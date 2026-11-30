@@ -1,7 +1,7 @@
 # Atalaya
 
-A home dashboard for the areas, lights, climate devices, blinds, automations and
-integrations of this Home Assistant.
+A home dashboard for this Home Assistant: the weather, your scenes, and a tile
+per area with its lights, climate and blinds.
 
 ## Use
 
@@ -26,5 +26,5 @@ name to `allowed_hosts`.
 ## Options
 
 - `language`: `auto` (Home Assistant's language, then the browser's), `es` or
-  `en`. Each visitor can still switch it from the top bar.
+  `en`. Each visitor can still switch it in Settings (the button in the corner).
 - `allowed_hosts`: extra host names to answer to.

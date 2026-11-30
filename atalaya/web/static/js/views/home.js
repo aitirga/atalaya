@@ -1,143 +1,159 @@
-// The overview: what is on, how warm it is, and every room at a glance.
+// The house at a glance: the sky outside, a few scenes, and one tile per room.
 
-import { html, useEffect } from "../../vendor/preact-htm.js";
-import { Sparkline } from "../charts.js";
+import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon, conditionIcon } from "../icons.js";
-import { degrees, num, stateLabel, t, weekday } from "../i18n.js";
-import { isDown, isOn, lightColor, shortName } from "../model.js";
+import { degrees, greeting, longDate, num, stateLabel, t, timeOfDay, weekday } from "../i18n.js";
+import { glowOf, isDown, isOn } from "../model.js";
 import { call } from "../store.js";
-import {
-  ClimateControl,
-  CoverButtons,
-  CoverControl,
-  Kpi,
-  LightControl,
-  RunButton,
-  SectionHead,
-  SwitchControl,
-  TargetStepper,
-  Toggle,
-  coverValue,
-  hvacTag,
-} from "../ui.js";
+import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone } from "../ui.js";
 
 const LOW_BATTERY = 20;
+const NOTICES_SHOWN = 3;
+const SCENES_SHOWN = 8;
+const FORECAST_DAYS = 5;
+const TWILIGHT_DEGREES = 6;
+const OVERCAST = new Set(["cloudy", "rainy", "pouring", "fog", "snowy", "snowy-rainy", "hail", "lightning", "lightning-rainy", "exceptional"]);
+const CLIMATE_ICON = { heat: "flame", cool: "snowflake", auto: "auto" };
 
+/** What is worth a look: devices you operate that stopped answering, and batteries about to run out. */
 export function attention(home) {
   return [
     ...home.offline.map((item) => ({ icon: "alert", text: t("attention.unavailable", { name: item.name }) })),
     ...home.batteries
       .filter((battery) => battery.level < LOW_BATTERY)
       .map((battery) => ({ icon: "battery", text: t("attention.battery", { name: battery.name, pct: num(battery.level) }) })),
-    ...home.updates.map((update) => ({
-      icon: "up",
-      text: t("attention.update", { name: update.state.a.title || update.name, version: update.state.a.latest_version || "" }),
-    })),
   ];
 }
 
-function Summary({ home }) {
-  const atHome = home.people.filter((person) => person.state.s === "home");
-  const weather = home.weather;
-  return html`<div class="kpis">
-    <${Kpi} label=${t("kpi.lights")} value=${home.lightsOn.length} sub=${t("kpi.lights.sub", { total: home.lights.length })} />
-    ${home.indoorAverage != null &&
-    html`<${Kpi} label=${t("kpi.indoor")} value=${degrees(home.indoorAverage)} sub=${t("kpi.indoor.sub", { n: home.indoorCount })} />`}
-    ${weather &&
-    html`<${Kpi} label=${t("kpi.outdoor")} value=${degrees(weather.a.temperature)} sub=${t(`weather.${weather.s}`)} />`}
-    ${home.climates.length > 0 &&
-    html`<${Kpi} label=${t("kpi.climate")} value=${home.climatesActive.length} sub=${t("kpi.climate.sub", { total: home.climates.length })} />`}
-    ${home.coverAverage != null &&
-    html`<${Kpi} label=${t("kpi.covers")} value=${num(home.coverAverage)} unit="%" sub=${t("kpi.covers.sub")} />`}
-    ${home.people.length > 0 &&
-    html`<${Kpi}
-      label=${t("kpi.people")}
-      value=${html`${atHome.length}<small> / ${home.people.length}</small>`}
-      sub=${atHome.map((person) => person.name).join(", ") || t("kpi.people.none")}
-    />`}
-  </div>`;
+function useNow(everyMs = 20000) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), everyMs);
+    return () => clearInterval(timer);
+  }, [everyMs]);
+  return now;
 }
 
-function Forecast({ weather }) {
-  if (!weather?.daily?.length) return null;
-  return html`<section>
-    <${SectionHead} title=${t("home.forecast")} />
-    <div class="card forecast">
-      ${weather.daily.map(
-        (day) => html`<div class="day">
-          <span class="dname">${weekday(day.datetime)}</span>
-          <${Icon} name=${conditionIcon(day.condition)} />
-          <span><span class="hi">${degrees(day.high, 0)}</span><span class="lo">${degrees(day.low, 0)}</span></span>
-          <span class="cond">${t(`weather.${day.condition}`)}</span>
-        </div>`,
-      )}
+/** day, cloud, twilight or night: from where the sun is, or from the clock when Home Assistant has no sun. */
+export function skyOf(home, now) {
+  const sun = home.sun;
+  let phase;
+  if (sun && !isDown(sun)) {
+    const elevation = sun.a.elevation;
+    phase = elevation != null && Math.abs(elevation) < TWILIGHT_DEGREES ? "twilight" : sun.s === "above_horizon" ? "day" : "night";
+  } else {
+    const hour = now.getHours();
+    phase = hour >= 8 && hour < 19 ? "day" : hour >= 21 || hour < 6 ? "night" : "twilight";
+  }
+  return phase === "day" && home.weather && OVERCAST.has(home.weather.s) ? "cloud" : phase;
+}
+
+const initials = (name) =>
+  name
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => word[0] || "")
+    .join("")
+    .toUpperCase();
+
+function Hero({ home }) {
+  const now = useNow();
+  const weather = home.weather;
+  const days = (home.forecast?.daily || []).slice(0, FORECAST_DAYS);
+  const lights = home.lightsOn.length;
+  return html`<header class=${`hero sky-${skyOf(home, now)}`}>
+    <div class="hero-top">
+      <div>
+        <div class="hero-date">${longDate(now)} · ${timeOfDay(now)}</div>
+        <h1>${greeting(now)}</h1>
+      </div>
+      ${weather &&
+      !isDown(weather) &&
+      html`<div class="hero-weather">
+        <${Icon} name=${conditionIcon(weather.s)} />
+        <div>
+          <div class="temp">${degrees(weather.a.temperature, 0)}</div>
+          <div class="cond">${t(`weather.${weather.s}`)}</div>
+        </div>
+      </div>`}
     </div>
-  </section>`;
+    <div class="hero-bottom">
+      <div class="glance">
+        ${home.lights.length > 0 &&
+        html`<span class="pill">
+          <${Icon} name="bulb" />${lights === 0 ? t("tile.lights.off") : lights === 1 ? t("tile.lights.one") : t("tile.lights.many", { n: lights })}
+        </span>`}
+        ${home.indoorAverage != null && html`<span class="pill"><${Icon} name="home" />${t("glance.indoor", { temp: degrees(home.indoorAverage) })}</span>`}
+        ${home.climatesActive.length > 0 &&
+        html`<span class="pill"><${Icon} name="thermo" />${t("glance.climate", { n: home.climatesActive.length })}</span>`}
+        ${home.people.length > 0 &&
+        html`<span class="avatars">
+          ${home.people.map((person) => {
+            const here = person.state.s === "home";
+            return html`<span class=${`avatar${here ? "" : " away"}`} title=${`${person.name}: ${stateLabel(person.state.s)}`}>${initials(person.name)}</span>`;
+          })}
+        </span>`}
+      </div>
+      ${days.length > 0 &&
+      html`<div class="forecast">
+        ${days.map(
+          (day) => html`<div class="day" title=${t(`weather.${day.condition}`)}>
+            <span class="dname">${weekday(day.datetime)}</span>
+            <${Icon} name=${conditionIcon(day.condition)} />
+            <span><span class="hi">${degrees(day.high, 0)}</span><span class="lo">${degrees(day.low, 0)}</span></span>
+          </div>`,
+        )}
+      </div>`}
+    </div>
+  </header>`;
 }
 
 function setLights(lights, on) {
   return call("light", on ? "turn_on" : "turn_off", lights.map((light) => light.id));
 }
 
-function RoomCard({ room, onOpen }) {
+const lightsText = (count) => (count === 0 ? t("tile.lights.off") : count === 1 ? t("tile.lights.one") : t("tile.lights.many", { n: count }));
+
+function RoomTile({ room, onOpen }) {
   const name = room.name || t("room.other");
-  const lightsOn = room.lights.filter((light) => isOn(light.state));
   const usable = room.lights.filter((light) => !isDown(light.state));
-  return html`<article class="card room">
-    <button type="button" class="room-head" aria-label=${t("room.details", { name })} onClick=${onOpen}>
-      <h3>${name}</h3>
-      ${room.temperature != null &&
-      html`<span class="reading">
-        ${degrees(room.temperature)}${room.humidity != null && html`<small>${num(room.humidity)} %</small>`}
-      </span>`}
-      <${Icon} name="chevron" />
-    </button>
-    ${room.temperatureSensor && html`<div class="room-spark"><${Sparkline} id=${room.temperatureSensor} label=${t("room.last24")} /></div>`}
-    ${room.lights.length > 0 &&
-    html`<div class="room-row">
-        <span class="rlabel">
-          <${Icon} name="bulb" />
-          <span>${t("room.lights")} · ${t("room.lights.count", { on: lightsOn.length, total: room.lights.length })}</span>
-        </span>
-        <${Toggle}
-          lit
-          on=${lightsOn.length > 0}
-          label=${`${name}: ${t("room.lights")}`}
-          disabled=${usable.length === 0}
-          onChange=${(next) => setLights(usable, next)}
-        />
+  const lit = room.lights.filter((light) => isOn(light.state));
+  const glow = glowOf(lit);
+  const positions = room.covers.map((cover) => cover.state.a.current_position).filter((value) => value != null);
+  const silent = [...room.lights, ...room.climates, ...room.covers].filter((item) => item.state.s === "unavailable").length;
+  return html`<article class=${`tile${glow ? " lit" : ""}`} style=${glow ? `--glow:${glow.join(" ")}` : ""}>
+    <button type="button" class="tile-hit" aria-label=${t("room.details", { name })} onClick=${onOpen}></button>
+    <div class="tile-head">
+      <div>
+        <h3>${name}</h3>
+        ${room.lights.length > 0 && html`<p>${lightsText(lit.length)}</p>`}
       </div>
-      <div class="chips">
-        ${room.lights.map((light) => {
-          const down = isDown(light.state);
-          const color = lightColor(light.state);
-          return html`<button
-            type="button"
-            class=${`chip${isOn(light.state) ? " on" : ""}${down ? " off-line" : ""}`}
-            aria-pressed=${String(isOn(light.state))}
-            disabled=${down}
-            title=${down ? stateLabel(light.state.s) : light.name}
-            onClick=${() => call("light", "toggle", light.id)}
-          >
-            <span class="swatch" style=${color ? `background:${color}` : ""}></span>
-            <span class="name">${shortName(light.name, room.name)}</span>
-          </button>`;
+      ${room.lights.length > 0 &&
+      html`<${PowerButton}
+        on=${lit.length > 0}
+        label=${`${name}: ${t("room.lights")}`}
+        disabled=${usable.length === 0}
+        onChange=${(next) => setLights(usable, next)}
+      />`}
+    </div>
+    <div class="tile-foot">
+      <div class="tile-temp">
+        ${room.temperature != null && html`<span class="big">${degrees(room.temperature)}</span>`}
+        ${room.humidity != null && html`<small><${Icon} name="drop" />${num(room.humidity)} %</small>`}
+      </div>
+      <div class="tile-chips">
+        ${room.climates.map((climate) => {
+          const tone = climateTone(climate.state);
+          if (tone === "off" || tone === "down") return null;
+          return html`<span class=${`tag ${tone === "auto" ? "accent" : tone}`}>
+            <${Icon} name=${CLIMATE_ICON[tone]} />${degrees(climate.state.a.temperature, 1)}
+          </span>`;
         })}
-      </div>`}
-    ${room.climates.map(
-      (climate) => html`<div class="room-row">
-        <span class="rlabel"><${Icon} name="thermo" /><span>${shortName(climate.name, room.name)}</span></span>
-        ${hvacTag(climate.state)}
-        <${TargetStepper} item=${climate} />
-      </div>`,
-    )}
-    ${room.covers.map(
-      (cover) => html`<div class="room-row">
-        <span class="rlabel"><${Icon} name="blinds" /><span>${shortName(cover.name, room.name)}</span></span>
-        <span class="rvalue">${coverValue(cover.state)}</span>
-        <${CoverButtons} item=${cover} />
-      </div>`,
-    )}
+        ${positions.length > 0 &&
+        html`<span class="tag"><${Icon} name="blinds" />${num(positions.reduce((a, b) => a + b, 0) / positions.length)} %</span>`}
+        ${silent > 0 && html`<span class="tag warn" title=${t("tile.silent", { n: silent })}><${Icon} name="alert" />${silent}</span>`}
+      </div>
+    </div>
   </article>`;
 }
 
@@ -151,72 +167,68 @@ export function RoomPanel({ room, onClose }) {
 
   const name = room.name || t("room.other");
   const usable = room.lights.filter((light) => !isDown(light.state));
-  const anyOn = room.lights.some((light) => isOn(light.state));
+  const lit = room.lights.filter((light) => isOn(light.state));
+  const glow = glowOf(lit);
+  const reading = [room.temperature != null && degrees(room.temperature), room.humidity != null && `${num(room.humidity)} %`].filter(Boolean).join(" · ");
   const group = (title, items, Control, extra) =>
     items.length > 0 &&
     html`<div class="group-title"><span>${title}</span><span class="grow"></span>${extra}</div>
       ${items.map((item) => html`<${Control} key=${item.id} item=${item} roomName=${room.name} />`)}`;
 
   return html`<div class="scrim" onClick=${onClose}></div>
-    <aside class="panel" role="dialog" aria-label=${name}>
+    <aside class=${`panel${glow ? " lit" : ""}`} style=${glow ? `--glow:${glow.join(" ")}` : ""} role="dialog" aria-modal="true" aria-label=${name}>
       <header class="panel-head">
-        <h2>${name}</h2>
-        ${room.temperature != null &&
-        html`<span class="muted">${degrees(room.temperature)}${room.humidity != null ? ` · ${num(room.humidity)} %` : ""}</span>`}
-        <button type="button" class="iconbtn" aria-label=${t("close")} title=${t("close")} onClick=${onClose}><${Icon} name="x" /></button>
+        <div class="grow">
+          <h2>${name}</h2>
+          ${reading && html`<p>${reading}</p>`}
+        </div>
+        <button type="button" class="round" aria-label=${t("close")} title=${t("close")} onClick=${onClose}><${Icon} name="x" /></button>
       </header>
       <div class="panel-body">
         ${group(
-          t("room.lights"),
+          lightsText(lit.length),
           room.lights,
           LightControl,
-          html`<${Toggle} lit on=${anyOn} label=${`${name}: ${t("room.lights")}`} disabled=${usable.length === 0} onChange=${(next) => setLights(usable, next)} />`,
+          html`<${Toggle} lit on=${lit.length > 0} label=${`${name}: ${t("room.lights")}`} disabled=${usable.length === 0} onChange=${(next) => setLights(usable, next)} />`,
         )}
         ${group(t("room.climate"), room.climates, ClimateControl)} ${group(t("room.covers"), room.covers, CoverControl)}
         ${group(t("room.switches"), room.switches, SwitchControl)}
-        ${room.sensors.length > 0 &&
-        html`<div class="group-title">${t("room.sensors")}</div>
-          ${room.sensors.map(
-            (sensor) => html`<div class="kv">
-              <span>${shortName(sensor.name, room.name)}</span>
-              <span>${isDown(sensor.state) ? stateLabel(sensor.state.s) : `${num(sensor.state.s, 1)} ${sensor.state.a.unit_of_measurement || ""}`}</span>
-            </div>`,
-          )}`}
       </div>
     </aside>`;
 }
 
 export function HomeView({ home, onOpenRoom }) {
   const issues = attention(home);
-  const shown = issues.slice(0, 5);
+  const scenes = home.runnables.slice(0, SCENES_SHOWN);
   return html`
-    <${Summary} home=${home} />
+    <${Hero} home=${home} />
     ${issues.length > 0 &&
+    html`<div class="notices" role="status">
+      ${issues.slice(0, NOTICES_SHOWN).map((issue) => html`<span class="notice"><${Icon} name=${issue.icon} />${issue.text}</span>`)}
+      ${issues.length > NOTICES_SHOWN && html`<a class="notice" href="#/system">${t("attention.more", { n: issues.length - NOTICES_SHOWN })}</a>`}
+    </div>`}
+    ${(scenes.length > 0 || home.lights.length > 0) &&
     html`<section>
-      <${SectionHead} title=${t("home.attention")} count=${issues.length}>
-        ${issues.length > shown.length && html`<a href="#/system">+${issues.length - shown.length}</a>`}
-      <//>
-      <div class="card list">
-        ${shown.map((issue) => html`<div class="item"><${Icon} name=${issue.icon} style="color:var(--warn)" /><span class="grow">${issue.text}</span></div>`)}
+      <div class="scenes">
+        ${scenes.map(
+          (item) => html`<${RunButton}
+            key=${item.id}
+            icon=${item.id.startsWith("scene.") ? "sparkles" : "play"}
+            label=${item.name}
+            onRun=${() => call(item.id.split(".")[0], "turn_on", item.id)}
+          />`,
+        )}
+        ${home.lights.length > 0 &&
+        html`<${RunButton} quiet icon="power" label=${t("home.all_off")} disabled=${home.lightsOn.length === 0} onRun=${() => setLights(home.lightsOn, false)} />`}
       </div>
     </section>`}
     <section>
-      <${SectionHead} title=${t("home.quick")} />
-      <div class="actions">
-        ${home.runnables.map(
-          (item) => html`<${RunButton} key=${item.id} label=${item.name} onRun=${() => call(item.id.split(".")[0], "turn_on", item.id)} />`,
-        )}
-        <${RunButton} icon="power" label=${t("home.all_off")} disabled=${home.lightsOn.length === 0} onRun=${() => setLights(home.lightsOn, false)} />
-      </div>
-    </section>
-    <section>
-      <${SectionHead} title=${t("home.rooms")} count=${home.rooms.length} />
+      <${SectionHead} title=${t("home.rooms")} />
       ${home.rooms.length === 0
         ? html`<div class="card empty">${t("home.no_rooms")}</div>`
         : html`<div class="rooms">
-            ${home.rooms.map((room) => html`<${RoomCard} key=${room.id || "other"} room=${room} onOpen=${() => onOpenRoom(room.id || "other")} />`)}
+            ${home.rooms.map((room) => html`<${RoomTile} key=${room.id || "other"} room=${room} onOpen=${() => onOpenRoom(room.id || "other")} />`)}
           </div>`}
     </section>
-    <${Forecast} weather=${home.forecast} />
   `;
 }

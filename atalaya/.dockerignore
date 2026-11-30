@@ -2,3 +2,4 @@
 DOCS.md
 CHANGELOG.md
 *.png
+!web/static/icons/*.png

@@ -85,6 +85,14 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _sun_now() -> tuple[str, float]:
+    """Where the demo sun is: a plain sine over the local day, highest at half past one."""
+    local = time.localtime()
+    hours = local.tm_hour + local.tm_min / 60
+    elevation = round(48 * math.sin((hours - 7.5) / 24 * 2 * math.pi), 1)
+    return ("above_horizon" if elevation > 0 else "below_horizon", elevation)
+
+
 class DemoHub(Hub):
     mode = "demo"
 
@@ -224,7 +232,8 @@ class DemoHub(Hub):
             wind_speed=9.0,
             wind_speed_unit="km/h",
         )
-        self._put("sun.sun", "below_horizon", "Sun")
+        sun, elevation = _sun_now()
+        self._put("sun.sun", sun, "Sun", elevation=elevation)
         self._put("script.buenas_noches", "off", "Buenas noches")
         self._put("script.modo_cine", "off", "Modo cine")
         self._put("scene.cena", "unknown", "Cena")

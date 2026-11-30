@@ -1,25 +1,24 @@
 # Atalaya
 
-A home dashboard that sits next to Home Assistant: every room, light, climate
-unit and blind on one dense page, with the automations, the integrations and the
-health of the installation one tab away. It reads the house from Home Assistant
-at run time, so there is nothing to configure and nothing about your home in
-this repository.
+A home dashboard that sits next to Home Assistant: the sky outside, a few scenes
+and one tile per room that glows with the colour of its lights. Tap a room for
+big, thumb-sized controls. It reads the house from Home Assistant at run time,
+so there is nothing to configure and nothing about your home in this repository.
 
-![The overview of the demo house](docs/screenshot.png)
+![The demo house](docs/screenshot.png)
 
 ## What it shows
 
-| Tab | Contents |
+| View | Contents |
 | --- | --- |
-| **Home** | Lights on, indoor and outdoor temperature, who is home, things that need attention, quick actions for scripts and scenes, a card per area with its last 24 h of temperature, and the forecast. A room opens in a floating panel with brightness, colour temperature, colour, climate and blind controls. |
-| **Climate** | Each climate device with its mode, target, fan speed and a 24 h chart of the room. |
-| **Automations** | Automations grouped by their `Group · name` prefix, with last run, run-now and enable. Scripts and scenes below. |
-| **Integrations** | What is installed (devices, entities, local or cloud), what Home Assistant has discovered on the network but is not set up, and the integrations added by recent Home Assistant releases. |
-| **System** | Versions, pending updates, entities that are not responding, batteries, and entity counts by type. |
+| **Home** | A header that follows the sky (day, overcast, twilight, night) with the weather, the forecast and who is home; scripts and scenes as one-tap buttons; a tile per area with its temperature and a power button for its lights. A room opens in a floating sheet with a slider per light, whites and colours, the thermostat and the blinds. |
+| **Climate** | A thermostat per climate device: target, mode, fan speed and a 24 h chart of the room. |
+| **Routines** | Automations grouped by their `Group · name` prefix, with last run, run-now and enable. Scripts and scenes below. |
+| **Settings** | Behind the button in the corner: versions, pending updates, entities that are not responding and batteries; and the integrations installed, discovered on the network, and added by recent Home Assistant releases. Language and theme are chosen here. |
 
 Spanish and English, following the language Home Assistant is set to. Light and
-dark themes, following the system.
+dark themes, following the system. On a phone, "Add to Home Screen" gives it its
+own icon and a full-screen window.
 
 ## Install it on Home Assistant
 

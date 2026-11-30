@@ -1,7 +1,7 @@
 name: Atalaya
 version: "0.2.1"
 slug: atalaya
-description: "A dense, fast home dashboard: rooms, lights, climate, blinds, automations and integrations"
+description: "A calm, visual home dashboard: the weather, your scenes, and a tile per room for lights, climate and blinds"
 url: https://github.com/aitirga/atalaya
 arch:
   - amd64

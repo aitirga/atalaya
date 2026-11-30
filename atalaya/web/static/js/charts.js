@@ -1,4 +1,4 @@
-// Temperature over the last day: a bare sparkline for cards, a readable chart for detail.
+// Temperature over the last day, as a chart you can read values from.
 
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { clock, degrees } from "./i18n.js";
@@ -79,25 +79,7 @@ function extent(points) {
   return [low, high];
 }
 
-export function Sparkline({ id, label }) {
-  const points = useHistory(id);
-  if (!points || points.length < 2) return html`<svg class="spark" aria-hidden="true"></svg>`;
-  const [low, high] = extent(points);
-  const span = Math.max(high - low, 1);
-  const start = points[0][0];
-  const duration = points[points.length - 1][0] - start || 1;
-  const xy = points.map(([when, value]) => [((when - start) / duration) * 100, 27 - ((value - low) / span) * 24]);
-  const line = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(2)} ${y.toFixed(2)}`).join("");
-  return html`<div title=${label}>
-    <svg class="spark" viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label=${`${label}: ${degrees(low)} – ${degrees(high)}`}>
-      <path class="area" d=${`${line}L100 30L0 30Z`} />
-      <path class="line" d=${line} />
-    </svg>
-    <div class="spark-meta"><span>24 h</span><span>${degrees(low)} – ${degrees(high)}</span></div>
-  </div>`;
-}
-
-const MARGIN = { top: 10, right: 10, bottom: 18, left: 34 };
+const MARGIN = { top: 10, right: 10, bottom: 20, left: 36 };
 
 export function LineChart({ id, title, height = 132 }) {
   const points = useHistory(id);

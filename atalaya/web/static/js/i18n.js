@@ -3,6 +3,22 @@
 import { effectiveLang } from "./store.js";
 
 const es = {
+  "tab.routines": "Rutinas",
+  "tab.settings": "Ajustes",
+  "theme.light": "Claro",
+  "theme.dark": "Oscuro",
+  "hello.morning": "Buenos días",
+  "hello.afternoon": "Buenas tardes",
+  "hello.night": "Buenas noches",
+  "glance.indoor": "Interior {temp}",
+  "glance.climate": "Clima en marcha · {n}",
+  "tile.lights.off": "Luces apagadas",
+  "tile.lights.one": "1 luz encendida",
+  "tile.lights.many": "{n} luces encendidas",
+  "tile.silent": "{n} sin respuesta",
+  "attention.more": "+{n} más",
+  "light.white": "Blanco",
+  "climate.running": "{on} de {total} en marcha",
   "tab.home": "Casa",
   "tab.climate": "Clima",
   "tab.automations": "Automatizaciones",
@@ -16,37 +32,19 @@ const es = {
   "theme.toggle": "Cambiar entre tema claro y oscuro",
   "lang.toggle": "Switch to English",
   loading: "Cargando la casa…",
-  "kpi.lights": "Luces encendidas",
-  "kpi.lights.sub": "de {total}",
-  "kpi.indoor": "Interior",
-  "kpi.indoor.sub": "media de {n} estancias",
-  "kpi.outdoor": "Exterior",
-  "kpi.climate": "Clima activo",
-  "kpi.climate.sub": "de {total} equipos",
-  "kpi.people": "En casa",
-  "kpi.people.none": "Nadie",
-  "kpi.covers": "Persianas",
-  "kpi.covers.sub": "apertura media",
-  "home.attention": "Requiere atención",
-  "home.quick": "Acciones rápidas",
   "home.rooms": "Estancias",
-  "home.forecast": "Previsión",
   "home.all_off": "Apagar todas las luces",
   "home.no_rooms": "Home Assistant todavía no tiene áreas con dispositivos. Asigna dispositivos a áreas y aparecerán aquí.",
   "attention.unavailable": "{name} no responde",
   "attention.battery": "{name}: batería al {pct} %",
-  "attention.update": "Actualización disponible: {name} {version}",
   "room.other": "Sin área",
   "room.lights": "Luces",
-  "room.lights.count": "{on} de {total}",
   "room.climate": "Clima",
   "room.covers": "Persianas",
   "room.switches": "Interruptores",
-  "room.sensors": "Sensores",
   "room.details": "Abrir {name}",
   "room.last24": "Temperatura, últimas 24 h",
   "light.brightness": "Brillo",
-  "light.temperature": "Temperatura de color",
   "light.color": "Color",
   "cover.open": "Subir",
   "cover.close": "Bajar",
@@ -58,7 +56,6 @@ const es = {
   "climate.lower": "Bajar la consigna",
   "climate.raise": "Subir la consigna",
   "climate.none": "No hay equipos de clima en Home Assistant.",
-  "climate.humidity": "humedad",
   "hvac.off": "Apagado",
   "hvac.auto": "Auto",
   "hvac.heat_cool": "Auto",
@@ -158,6 +155,22 @@ const es = {
 };
 
 const en = {
+  "tab.routines": "Routines",
+  "tab.settings": "Settings",
+  "theme.light": "Light",
+  "theme.dark": "Dark",
+  "hello.morning": "Good morning",
+  "hello.afternoon": "Good afternoon",
+  "hello.night": "Good evening",
+  "glance.indoor": "Indoors {temp}",
+  "glance.climate": "Climate running · {n}",
+  "tile.lights.off": "Lights off",
+  "tile.lights.one": "1 light on",
+  "tile.lights.many": "{n} lights on",
+  "tile.silent": "{n} not responding",
+  "attention.more": "+{n} more",
+  "light.white": "White",
+  "climate.running": "{on} of {total} running",
   "tab.home": "Home",
   "tab.climate": "Climate",
   "tab.automations": "Automations",
@@ -171,37 +184,19 @@ const en = {
   "theme.toggle": "Switch between light and dark theme",
   "lang.toggle": "Cambiar a español",
   loading: "Loading the house…",
-  "kpi.lights": "Lights on",
-  "kpi.lights.sub": "of {total}",
-  "kpi.indoor": "Indoor",
-  "kpi.indoor.sub": "average of {n} rooms",
-  "kpi.outdoor": "Outdoor",
-  "kpi.climate": "Climate running",
-  "kpi.climate.sub": "of {total} units",
-  "kpi.people": "At home",
-  "kpi.people.none": "Nobody",
-  "kpi.covers": "Blinds",
-  "kpi.covers.sub": "average opening",
-  "home.attention": "Needs attention",
-  "home.quick": "Quick actions",
   "home.rooms": "Rooms",
-  "home.forecast": "Forecast",
   "home.all_off": "Turn all lights off",
   "home.no_rooms": "Home Assistant has no areas with devices yet. Assign devices to areas and they will show up here.",
   "attention.unavailable": "{name} is not responding",
   "attention.battery": "{name}: battery at {pct}%",
-  "attention.update": "Update available: {name} {version}",
   "room.other": "No area",
   "room.lights": "Lights",
-  "room.lights.count": "{on} of {total}",
   "room.climate": "Climate",
   "room.covers": "Blinds",
   "room.switches": "Switches",
-  "room.sensors": "Sensors",
   "room.details": "Open {name}",
   "room.last24": "Temperature, last 24 h",
   "light.brightness": "Brightness",
-  "light.temperature": "Colour temperature",
   "light.color": "Colour",
   "cover.open": "Open",
   "cover.close": "Close",
@@ -213,7 +208,6 @@ const en = {
   "climate.lower": "Lower the target",
   "climate.raise": "Raise the target",
   "climate.none": "There are no climate devices in Home Assistant.",
-  "climate.humidity": "humidity",
   "hvac.off": "Off",
   "hvac.auto": "Auto",
   "hvac.heat_cool": "Auto",
@@ -357,4 +351,23 @@ export function weekday(iso) {
 
 export function clock(epochSeconds) {
   return new Date(epochSeconds * 1000).toLocaleTimeString(effectiveLang(), { hour: "2-digit", minute: "2-digit" });
+}
+
+/** "lunes, 30 de noviembre", with the first letter in capitals. */
+export function longDate(date) {
+  const text = date.toLocaleDateString(effectiveLang(), { weekday: "long", day: "numeric", month: "long" });
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+export function timeOfDay(date) {
+  return date.toLocaleTimeString(effectiveLang(), { hour: "2-digit", minute: "2-digit" });
+}
+
+/** Afternoons start and end later in Spain. */
+const DAY_PARTS = { es: [6, 13, 21], en: [5, 12, 18] };
+
+export function greeting(date) {
+  const [morning, afternoon, night] = DAY_PARTS[effectiveLang()];
+  const hour = date.getHours();
+  return t(hour >= morning && hour < afternoon ? "hello.morning" : hour >= afternoon && hour < night ? "hello.afternoon" : "hello.night");
 }

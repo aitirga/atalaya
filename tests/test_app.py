@@ -32,6 +32,10 @@ async def test_serves_the_page_with_security_headers(client):
     assert response.status == 200
     assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
     assert (await client.get("/static/js/main.js")).status == 200
+    manifest = await client.get("/static/manifest.json")
+    assert manifest.status == 200
+    for icon in [icon["src"] for icon in (await manifest.json())["icons"]] + ["icons/touch-180.png"]:
+        assert (await client.get(f"/static/{icon}")).status == 200, icon
     assert (await client.get("/static/../../pyproject.toml")).status in (403, 404)
 
 

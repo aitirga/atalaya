@@ -128,6 +128,7 @@ export function buildHome(store) {
     offline: down.filter((item) => OPERATED.has(domainOf(item.id))),
     domains,
     weather: weatherState,
+    sun: store.states["sun.sun"] || null,
     forecast: store.weather,
   };
 }
@@ -173,13 +174,38 @@ export function kelvinToRgb(kelvin) {
   return mix(neutral, cool, Math.min(1, (kelvin - 4000) / 3000));
 }
 
-/** A CSS colour for the light as it is now, or null when it is off. */
-export function lightColor(state) {
+/** [r, g, b] for the light as it is now, or null when it is off. */
+export function lightRgb(state) {
   if (!isOn(state)) return null;
   const { rgb_color: rgb, color_temp_kelvin: kelvin, color_mode: mode } = state.a;
-  if (rgb && mode !== "color_temp") return `rgb(${rgb.join(" ")})`;
-  if (kelvin) return `rgb(${kelvinToRgb(kelvin).join(" ")})`;
-  return "rgb(245 196 81)";
+  if (rgb && mode !== "color_temp") return rgb;
+  if (kelvin) return kelvinToRgb(kelvin);
+  return [245, 196, 81];
+}
+
+/** A CSS colour for the light as it is now, or null when it is off. */
+export function lightColor(state) {
+  const rgb = lightRgb(state);
+  return rgb ? `rgb(${rgb.join(" ")})` : null;
+}
+
+/**
+ * The colour a room glows with: its lit lights, the brighter ones counting more.
+ * White light is pulled towards amber or sky blue, since a white glow on a white card says nothing.
+ */
+export function glowOf(lights) {
+  let weight = 0;
+  const sum = [0, 0, 0];
+  for (const { state } of lights) {
+    const rgb = lightRgb(state);
+    if (!rgb) continue;
+    const spread = Math.max(...rgb) - Math.min(...rgb);
+    const tint = spread > 90 ? rgb : mix(rgb, rgb[2] > rgb[0] ? [120, 180, 255] : [255, 176, 64], 0.6);
+    const share = (state.a.brightness ?? 255) / 255 + 0.25;
+    tint.forEach((channel, i) => (sum[i] += channel * share));
+    weight += share;
+  }
+  return weight ? sum.map((channel) => Math.round(channel / weight)) : null;
 }
 
 export const COLOR_PRESETS = [
