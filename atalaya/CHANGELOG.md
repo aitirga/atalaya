@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.2
+
+- Each room shows the appliances in it, and the TV sits inside its room's block with power, input and volume; the appliance section is grouped by room.
+
 ## 0.6.1
 
 - Appliances no longer show up as a room (an oven's cavity temperature) or as a device that stopped responding when they are switched off.
