@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+
+- Lista de la compra: una pestaña con un bloque por pasillo, que se escribe como se habla y la ordena un modelo barato (gpt-6-luna); atajo de Siri («Apunta en la compra»), herramientas para el asistente y MCP, sugerencias de lo que suele acabarse y avisos opcionales al móvil. Las rutinas pasan a Ajustes. Robot aspirador con su página, mapa y limpieza por estancias.
+
 ## 0.6.5
 
 - Con una clave de TypeSafe, Jev hace al momento las órdenes habituales del chat (luces, persianas, escenas) sin pasar por el modelo
