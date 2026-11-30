@@ -14,6 +14,8 @@ const FORECAST_DAYS = 5;
 const TWILIGHT_DEGREES = 6;
 const OVERCAST = new Set(["cloudy", "rainy", "pouring", "fog", "snowy", "snowy-rainy", "hail", "lightning", "lightning-rainy", "exceptional"]);
 const CLIMATE_ICON = { heat: "flame", cool: "snowflake", auto: "auto" };
+// Scenes that automations create on the fly, to put things back later, carry their slug as a name.
+const isInternal = (item) => /^[a-z0-9]+(_[a-z0-9]+)+$/.test(item.name);
 
 /** What is worth a look: devices you operate that stopped answering, and batteries about to run out. */
 export function attention(home) {
@@ -165,6 +167,8 @@ export function RoomPanel({ room, onClose }) {
     return () => removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // A device's own settings show up as switches, a dozen at a time: they stay folded unless they are all there is.
+  const [unfolded, setUnfolded] = useState(room.lights.length + room.climates.length + room.covers.length === 0);
   const name = room.name || t("room.other");
   const usable = room.lights.filter((light) => !isDown(light.state));
   const lit = room.lights.filter((light) => isOn(light.state));
@@ -192,14 +196,19 @@ export function RoomPanel({ room, onClose }) {
           html`<${Toggle} lit on=${lit.length > 0} label=${`${name}: ${t("room.lights")}`} disabled=${usable.length === 0} onChange=${(next) => setLights(usable, next)} />`,
         )}
         ${group(t("room.climate"), room.climates, ClimateControl)} ${group(t("room.covers"), room.covers, CoverControl)}
-        ${group(t("room.switches"), room.switches, SwitchControl)}
+        ${room.switches.length > 0 &&
+        html`<button type="button" class="group-title fold" aria-expanded=${String(unfolded)} onClick=${() => setUnfolded(!unfolded)}>
+            <span>${t("room.switches")}</span><span class="count">${room.switches.length}</span><span class="grow"></span>
+            <${Icon} name=${unfolded ? "up" : "down"} />
+          </button>
+          ${unfolded && room.switches.map((item) => html`<${SwitchControl} key=${item.id} item=${item} roomName=${room.name} />`)}`}
       </div>
     </aside>`;
 }
 
 export function HomeView({ home, onOpenRoom }) {
   const issues = attention(home);
-  const scenes = home.runnables.slice(0, SCENES_SHOWN);
+  const scenes = home.runnables.filter((item) => !isInternal(item)).slice(0, SCENES_SHOWN);
   return html`
     <${Hero} home=${home} />
     ${issues.length > 0 &&
