@@ -62,7 +62,8 @@ export function buildHome(store) {
     const room = rooms.get(entry?.area) || other;
     const deviceClass = state.a.device_class;
 
-    if (state.s === "unavailable" && !item.category) down.push(item);
+    // An appliance that is switched off drops off the network: its own section says so, not a warning.
+    if (state.s === "unavailable" && !item.category && !APPLIANCES.has(entry?.platform)) down.push(item);
 
     switch (domain) {
       case "light":
