@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.5
+
+- Con una clave de TypeSafe, Jev hace al momento las órdenes habituales del chat (luces, persianas, escenas) sin pasar por el modelo
+
 ## 0.6.4
 
 - El asistente apaga todas las luces cuando dices «apaga las luces» (antes pedía un área «all» que no existe)
