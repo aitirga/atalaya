@@ -63,10 +63,11 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 /**
  * A level you set by hand and Home Assistant confirms later. Shows the hand's value
- * at once, sends it at most every SEND_EVERY_MS while it moves, and lets go when the
- * real value catches up (or after `hold` ms, if it never does).
+ * at once and lets go when the real value catches up (or after `hold` ms, if it never
+ * does). It is sent when the finger lifts; `live` also sends it at most every
+ * SEND_EVERY_MS while it moves, which makes the bar fight the state echoes coming back.
  */
-export function useLevel(value, onCommit, { tolerance = 2, hold = 5000 } = {}) {
+export function useLevel(value, onCommit, { tolerance = 2, hold = 5000, live = false } = {}) {
   const [local, setLocal] = useState(null);
   const moving = useRef(false);
   const lastSent = useRef(0);
@@ -98,6 +99,7 @@ export function useLevel(value, onCommit, { tolerance = 2, hold = 5000 } = {}) {
       return;
     }
     moving.current = true;
+    if (!live) return;
     const wait = SEND_EVERY_MS - (Date.now() - lastSent.current);
     if (wait <= 0) send(next);
     else {
@@ -140,7 +142,7 @@ function useDrag({ shown, min, max, step, set, disabled, vertical = false, inver
       start.current = null; // a swipe the other way: scrolling, or moving the sheet
       return;
     }
-    if (!drag.moved && Math.abs(along) < 5) return;
+    if (!drag.moved && Math.abs(along) < 4) return;
     drag.moved = true;
     const size = vertical ? drag.rect.height : drag.rect.width;
     const delta = (along / size) * (max - min) * (invert ? -1 : 1);

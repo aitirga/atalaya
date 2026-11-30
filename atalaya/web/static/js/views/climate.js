@@ -6,6 +6,7 @@ import { Icon } from "../icons.js";
 import { degrees, num, t } from "../i18n.js";
 import { isDown } from "../model.js";
 import { SectionHead, Thermostat, climateReading } from "../ui.js";
+import { ClimatePlan } from "./climate-plan.js";
 
 // Rooms keep their colour whatever is shown or hidden: the colour follows the room, never its rank.
 const SERIES = 8;
@@ -165,5 +166,6 @@ export function ClimateView({ home }) {
             })}
           </div>
         </section>`}
+    <${ClimatePlan} />
   `;
 }

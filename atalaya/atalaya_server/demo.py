@@ -284,7 +284,26 @@ class DemoHub(Hub):
         self._put("script.buenas_noches", "off", "Buenas noches")
         self._put("script.modo_cine", "off", "Modo cine")
         self._put("scene.cena", "unknown", "Cena")
-        self._put("input_select.clima_modo", "Auto", "Clima · modo", options=["Auto", "Eco", "Fuera", "Manual"])
+        self._put("input_select.clima_modo", "Auto", "Clima · modo", options=["Auto", "Invierno", "Verano", "Manual"])
+        # The helpers "Clima · controlador" works with, so the climate page shows its plan.
+        for slug, name, value in (
+            ("confort_invierno", "confort invierno", "21.0"),
+            ("noche_invierno", "noche invierno", "16.0"),
+            ("ausente_invierno", "ausente invierno", "16.0"),
+            ("confort_verano", "confort verano", "25.0"),
+        ):
+            self._put(f"input_number.clima_{slug}", value, f"Clima · {name}", unit_of_measurement="°C")
+        for slug, name, value in (
+            ("despertar_laborable", "despertar laborable", "07:00:00"),
+            ("despertar_fin_de_semana", "despertar fin de semana", "08:30:00"),
+            ("hora_de_dormir", "hora de dormir", "23:30:00"),
+            ("pausa_hasta", "pausa hasta", "2020-01-01 00:00:00"),
+        ):
+            self._put(f"input_datetime.clima_{slug}", value, f"Clima · {name}")
+        hour = datetime.now().hour + datetime.now().minute / 60  # noqa: DTZ005 - the house's own clock
+        night = "on" if hour >= 23.5 or hour < 6.5 else "off"
+        self._put("input_boolean.clima_modo_noche", night, "Clima · modo noche")
+        self._put("input_boolean.casa_modo_vacaciones", "off", "Casa · modo vacaciones")
         for slug, name, hours_ago in _AUTOMATIONS:
             triggered = (datetime.now(UTC) - timedelta(hours=hours_ago)).isoformat()
             self._put(f"automation.{slug}", "on", name, last_triggered=triggered, mode="single")

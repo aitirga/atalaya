@@ -39,6 +39,16 @@ sees no one, and the presence of other people is not sent to its browser at
 all. Settings shows who this device was recognised as, and its address when it
 was not.
 
+## Climate schedule
+
+When Home Assistant has the helpers of the "Clima · controlador" automation
+(`input_select.clima_modo`, the `input_number.clima_*` set points and the
+`input_datetime.clima_*` wake-up and bed times), the bottom of the climate page
+shows what it is doing: the season and mode, what it aims at now (day, night or
+nobody home), a manual pause and when it ends, and a bar of the coming hours
+(from three hours ago) with the day and night set points and the next change.
+Without those helpers the block is not shown.
+
 ## Appliances
 
 When Home Assistant has the integrations for them, Atalaya shows a tile per
