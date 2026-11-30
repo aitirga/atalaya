@@ -30,7 +30,7 @@ export function SystemView({ home, store }) {
         ${row(t("sys.version"), store.home.version || "–")} ${row(t("sys.location"), store.home.name || "–")}
         ${row(t("sys.timezone"), store.home.time_zone || "–")} ${row(t("sys.backend"), t(`sys.backend.${store.mode}`))}
         ${row(t("sys.entities"), num(total))} ${row(t("sys.areas"), num(store.areas.length))}
-        ${store.user && row(t("sys.user"), store.user)} ${row(t("sys.atalaya"), store.appVersion || "–")}
+        ${row(t("sys.atalaya"), store.appVersion || "–")}
       </div>
     </section>
 

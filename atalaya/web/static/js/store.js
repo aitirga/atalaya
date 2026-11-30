@@ -29,9 +29,9 @@ export const store = {
   entities: {},
   states: {},
   weather: null,
-  user: null,
   appVersion: null,
-  lang: readPref("lang"),
+  lang: readPref("lang"), // this visitor's own choice
+  defaultLang: null, // the language set in the app's options
   theme: readPref("theme"), // null follows the system
   toast: null,
 };
@@ -60,17 +60,8 @@ export function useStore() {
 
 // ---- preferences ----------------------------------------------------------
 
-/** Inside Home Assistant, the language of the logged-in user's profile. */
-function hostLang() {
-  try {
-    return window.parent !== window ? window.parent.document.documentElement.lang || null : null;
-  } catch {
-    return null; // framed by another origin
-  }
-}
-
 export function effectiveLang() {
-  const wanted = store.lang || hostLang() || store.home.language || navigator.language || "en";
+  const wanted = store.lang || store.defaultLang || store.home.language || navigator.language || "en";
   return /^(es|ca|gl|eu)/i.test(wanted) ? "es" : "en";
 }
 
@@ -150,7 +141,7 @@ function receive(message) {
       store.entities = message.entities || {};
       store.states = message.states || {};
       store.weather = message.weather;
-      if (message.user !== undefined) store.user = message.user;
+      store.defaultLang = message.language || null;
       if (message.app_version) store.appVersion = message.app_version;
       document.documentElement.lang = effectiveLang();
       break;

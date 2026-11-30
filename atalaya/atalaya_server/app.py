@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import ipaddress
 import json
+from collections.abc import Collection
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
@@ -16,34 +18,54 @@ from .hub import Hub, HubError, log
 from .policy import PolicyError, validate_call, validate_history
 
 HUB = web.AppKey("hub", Hub)
-_SAME_ORIGIN = web.AppKey("same_origin", bool)
+_LANGUAGE = web.AppKey("language", str)
 
 _CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-    "connect-src 'self' ws: wss:; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+    "connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 MAX_BROWSER_MESSAGE = 16 * 1024
+
+# Names that only resolve inside the home network or the tailnet.
+_PRIVATE_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".localhost", ".ts.net")
+
+
+def is_private_name(hostname: str, extra_hosts: Collection[str] = ()) -> bool:
+    """Whether a browser reached us by an address that only exists on the home network or the tailnet.
+
+    Atalaya has no login, so the network is the boundary. Answering only to IP
+    addresses, bare hostnames and private suffixes stops a website from pointing
+    its own domain at this server and reading or driving it through a visitor's
+    browser (DNS rebinding). Any other name has to be allowed explicitly.
+    """
+    hostname = hostname.lower().rstrip(".")
+    if not hostname:
+        return False
+    if hostname in {name.lower().rstrip(".") for name in extra_hosts}:
+        return True
+    try:
+        ipaddress.ip_address(hostname.strip("[]"))
+    except ValueError:
+        return "." not in hostname or hostname.endswith(_PRIVATE_SUFFIXES)
+    return True
 
 
 def create_app(
     hub: Hub,
     *,
     static_dir: Path,
-    trusted_ip: str | None = None,
-    require_same_origin: bool = True,
+    extra_hosts: Collection[str] = (),
+    language: str | None = None,
 ) -> web.Application:
-    """Build the app.
-
-    `trusted_ip` restricts every request to one peer: inside Home Assistant that
-    is the ingress gateway, which has already authenticated the user.
-    `require_same_origin` rejects WebSockets opened by other websites, which
-    matters when the server runs unauthenticated on a developer's machine.
-    """
+    """Build the app. `extra_hosts` are further names it may be reached by."""
 
     @web.middleware
     async def guard(request: web.Request, handler: Any) -> web.StreamResponse:
-        if trusted_ip is not None and request.remote != trusted_ip:
-            raise web.HTTPForbidden(text="Open Atalaya from the Home Assistant sidebar.")
+        hostname = urlsplit(f"//{request.host}").hostname or ""
+        if not is_private_name(hostname, extra_hosts):
+            raise web.HTTPForbidden(
+                text=f"Atalaya does not answer to {hostname!r}. Add it to the app's allowed_hosts option to use it."
+            )
         response = await handler(request)
         if not response.prepared:
             response.headers.setdefault("Cache-Control", "no-cache")
@@ -60,7 +82,7 @@ def create_app(
 
     app = web.Application(middlewares=[guard])
     app[HUB] = hub
-    app[_SAME_ORIGIN] = require_same_origin
+    app[_LANGUAGE] = language or ""
     app.router.add_get("/", index)
     app.router.add_get("/api/health", health)
     app.router.add_get("/api/ws", _websocket)
@@ -84,14 +106,15 @@ def _is_same_origin(request: web.Request) -> bool:
 
 async def _websocket(request: web.Request) -> web.WebSocketResponse:
     hub = request.app[HUB]
-    if request.app[_SAME_ORIGIN] and not _is_same_origin(request):
+    # The Origin is what tells our own page apart from any other website open
+    # in the same browser, which could otherwise open this socket too.
+    if not _is_same_origin(request):
         raise web.HTTPForbidden(text="cross-origin WebSocket refused")
 
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=MAX_BROWSER_MESSAGE)
     await ws.prepare(request)
-    user = request.headers.get("X-Remote-User-Display-Name") or request.headers.get("X-Remote-User-Name")
     queue = hub.attach()
-    await ws.send_json({**hub.snapshot(), "user": user, "app_version": __version__})
+    await ws.send_json({**hub.snapshot(), "app_version": __version__, "language": request.app[_LANGUAGE] or None})
 
     async def pump() -> None:
         while True:
@@ -105,7 +128,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
     try:
         async for message in ws:
             if message.type is WSMsgType.TEXT:
-                await ws.send_json(await _answer(hub, message.data, user))
+                await ws.send_json(await _answer(hub, message.data, request.remote))
     except ConnectionError:
         pass
     finally:
@@ -114,7 +137,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
     return ws
 
 
-async def _answer(hub: Hub, raw: str, user: str | None) -> dict[str, Any]:
+async def _answer(hub: Hub, raw: str, remote: str | None) -> dict[str, Any]:
     try:
         request = json.loads(raw)
         if not isinstance(request, dict):
@@ -127,7 +150,8 @@ async def _answer(hub: Hub, raw: str, user: str | None) -> dict[str, Any]:
         if kind == "call":
             domain, service, target, data = validate_call(request)
             await hub.call_service(domain, service, target, data)
-            log.info("%s called %s.%s on %s", user or "someone", domain, service, target)
+            # There is no login, so the device's address is the only record of who did it.
+            log.info("%s called %s.%s on %s", remote or "unknown", domain, service, target)
             result: Any = None
         elif kind == "history":
             result = await hub.history(*validate_history(request))

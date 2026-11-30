@@ -117,6 +117,7 @@ class DemoHub(Hub):
             "time_zone": "Europe/Madrid",
             "language": "es",
             "temperature_unit": "°C",
+            "url": None,
         }
         self.floors = [{"id": "principal", "name": "Planta principal", "level": 0}]
         self.areas = [{"id": area, "name": name, "floor": "principal"} for area, name, _, _ in _ROOMS]

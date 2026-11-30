@@ -12,6 +12,6 @@ COPY config.yaml ./
 COPY atalaya_server ./atalaya_server
 COPY web ./web
 
-USER 65534
+# Starts as root only to read /data/options.json, then drops to nobody (see __main__.py).
 EXPOSE 8099
 CMD ["python", "-m", "atalaya_server"]

@@ -99,6 +99,8 @@ class FakeHA:
                 "time_zone": "Europe/Madrid",
                 "language": "es",
                 "unit_system": {"temperature": "°C"},
+                "internal_url": "http://192.168.1.10:8123/",
+                "external_url": None,
             },
             "config/area_registry/list": AREAS,
             "config/floor_registry/list": FLOORS,
@@ -174,6 +176,7 @@ async def test_loads_the_home(connected):
         "time_zone": "Europe/Madrid",
         "language": "es",
         "temperature_unit": "°C",
+        "url": "http://192.168.1.10:8123",
     }
     assert hub.areas == [{"id": "salon", "name": "Salón", "floor": "casa"}]
     assert hub.floors == [{"id": "casa", "name": "Casa", "level": 0}]

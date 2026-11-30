@@ -147,8 +147,10 @@ export function IntegrationsView({ store }) {
     ${data.discovered.length > 0 &&
     html`<section>
       <${SectionHead} title=${t("int.discovered")} count=${data.discovered.length}>
-        ${store.mode === "supervisor" &&
-        html`<a class="btn small" href="/config/integrations/dashboard" target="_top"><${Icon} name="external" /><span>${t("int.open_ha")}</span></a>`}
+        ${store.home.url &&
+        html`<a class="btn small" href=${`${store.home.url}/config/integrations/dashboard`} target="_blank" rel="noopener noreferrer">
+          <${Icon} name="external" /><span>${t("int.open_ha")}</span>
+        </a>`}
       <//>
       <div class="card list">
         ${data.discovered.map(

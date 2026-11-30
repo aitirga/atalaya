@@ -19,10 +19,11 @@ def test_the_manifest_is_installable():
     assert manifest["slug"] == "atalaya"
     assert isinstance(manifest["version"], str), "quote the version so YAML keeps it a string"
     assert set(manifest["arch"]) == {"amd64", "aarch64"}
-    assert manifest["ingress"] is True and manifest["homeassistant_api"] is True
-    assert "ports" not in manifest, "the app is reachable through ingress only"
-    dockerfile = (ROOT / "atalaya" / "Dockerfile").read_text()
-    assert f"ATALAYA_PORT={manifest['ingress_port']}" in dockerfile
+    assert manifest["homeassistant_api"] is True
+    assert not manifest.get("ingress"), "Atalaya is a page of its own, not a panel in Home Assistant"
+    assert manifest["ports"] == {"8099/tcp": 8099}
+    assert "ATALAYA_PORT=8099" in (ROOT / "atalaya" / "Dockerfile").read_text()
+    assert set(manifest["options"]) == set(manifest["schema"]) == {"language", "allowed_hosts"}
 
 
 def test_one_version_everywhere():

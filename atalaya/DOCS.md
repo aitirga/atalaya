@@ -5,20 +5,26 @@ integrations of this Home Assistant.
 
 ## Use
 
-Start the app and open **Atalaya** from the sidebar. There is nothing to
-configure: it shows the areas defined in Home Assistant and the devices assigned
-to them. A device with no area appears under "No area"; hidden entities are not
-shown.
+Start the app and open `http://homeassistant.local:8099`, or this machine's IP
+address on port 8099. There is nothing to set up: it shows the areas defined in
+Home Assistant and the devices assigned to them. A device with no area appears
+under "No area"; hidden entities are not shown.
 
 ## Access
 
-Atalaya is served through Home Assistant's ingress, so it is only reachable by
-people logged in to Home Assistant. Every user can open it, not only
-administrators. Through it they can control lights, switches, climate, covers,
-scripts, scenes and automations; locks and alarm panels are not controllable
-from Atalaya.
+Atalaya has no login. Anyone who can reach port 8099 can see the house and
+control lights, switches, climate, covers, scripts, scenes and automations.
+Locks and alarm panels are never controllable from it.
 
-## Language and theme
+With the Tailscale app installed and signed in, the same page is reachable from
+any device on your tailnet: `http://homeassistant:8099` with MagicDNS.
 
-The language follows Home Assistant (Spanish or English) and can be switched
-from the top bar. The theme follows the system and can be switched there too.
+Atalaya only answers to IP addresses, `.local`, `.lan`, `.home.arpa` and
+`.ts.net` names and single-word host names. To reach it by another name, add the
+name to `allowed_hosts`.
+
+## Options
+
+- `language`: `auto` (Home Assistant's language, then the browser's), `es` or
+  `en`. Each visitor can still switch it from the top bar.
+- `allowed_hosts`: extra host names to answer to.

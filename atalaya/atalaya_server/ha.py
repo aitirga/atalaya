@@ -142,6 +142,8 @@ class HAHub(Hub):
             "time_zone": config.get("time_zone"),
             "language": config.get("language"),
             "temperature_unit": (config.get("unit_system") or {}).get("temperature", "°C"),
+            # Where a browser on the home network finds Home Assistant itself, when it is set.
+            "url": (config.get("internal_url") or config.get("external_url") or "").rstrip("/") or None,
         }
         await self._subscribe(self._on_state_changed, "subscribe_events", event_type="state_changed")
         for event_type in _REGISTRY_EVENTS:

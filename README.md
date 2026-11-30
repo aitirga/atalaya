@@ -30,13 +30,39 @@ so it needs Home Assistant OS or a Supervised installation, on `amd64` or
 1. In Home Assistant open the app store and add this repository's URL under
    **Repositories**: `https://github.com/aitirga/atalaya`
 2. Install **Atalaya** and start it. The image is built on the machine itself,
-   which takes about a minute the first time.
-3. Open it from the sidebar.
+   which takes under a minute.
+3. Open `http://homeassistant.local:8099` (or the machine's IP address, port 8099).
 
-It runs behind Home Assistant's own login through ingress. No port is opened on
-the host and no token has to be created.
+It is a page of its own, not a panel inside Home Assistant, and it has **no
+login**: anyone who can reach port 8099 can see the house and switch things.
+That is meant for a home network you trust. Locks and alarm panels are never
+controllable from it.
 
 Footprint: a 59 MB image and about 65 MB of memory.
+
+### From anywhere, through Tailscale
+
+Install the **Tailscale** app (Home Assistant Community Apps repository), start
+it, open its web UI and sign in to your tailnet. Then, from any device on the
+tailnet:
+
+- `http://homeassistant:8099` with MagicDNS, or
+- `http://homeassistant.<your-tailnet>.ts.net:8099`, or
+- `http://<the Tailscale IP>:8099`.
+
+Everyone on your tailnet can use Atalaya, like everyone on your Wi-Fi.
+
+### Options
+
+| Option | Default | |
+| --- | --- | --- |
+| `language` | `auto` | `es` or `en` for every visitor; `auto` uses Home Assistant's language, then the browser's. Each visitor can still switch it from the top bar. |
+| `allowed_hosts` | none | Extra host names to answer to, for example a name you give it on your router. |
+
+Atalaya only answers to IP addresses, `.local`, `.lan`, `.home.arpa` and
+`.ts.net` names, and single-word host names. Any other name is refused, so a
+website cannot point its own domain at your Beelink and drive Atalaya through a
+visitor's browser. That is what `allowed_hosts` is for when you need another name.
 
 ## Run it on your computer
 
@@ -71,8 +97,9 @@ checked in [`policy.py`](atalaya/atalaya_server/policy.py):
 - **history** of sensors, for the charts.
 - **integrations**, read-only.
 
-In app mode the server only answers the ingress gateway, which has already
-authenticated the user.
+There is no login: the home network and the tailnet are the boundary. Every
+service call is logged with the address of the device that made it (see the
+app's Log tab).
 
 ## Layout
 

@@ -9,13 +9,22 @@ arch:
 startup: application
 boot: auto
 
-# Served inside Home Assistant, behind its login. No port is published on the host.
-ingress: true
-ingress_port: 8099
-panel_icon: mdi:binoculars
-panel_title: Atalaya
-panel_admin: false
+# A page of its own, not a panel inside Home Assistant. It has no login:
+# anyone who can reach this port (home network, tailnet) can use it.
+ports:
+  8099/tcp: 8099
+ports_description:
+  8099/tcp: The Atalaya page
+webui: "http://[HOST]:[PORT:8099]/"
 
 # Lets the server reach Home Assistant Core through the Supervisor. The browser
 # never receives this access: see atalaya_server/policy.py for what it may ask.
 homeassistant_api: true
+
+options:
+  language: auto
+  allowed_hosts: []
+schema:
+  language: list(auto|es|en)
+  allowed_hosts:
+    - str
