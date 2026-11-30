@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+
+- The home view says whether you are detected at home or away, and the owner of Home Assistant also sees where everyone else is. People are recognised by their device; the new people_devices option ties laptops and tailnet addresses to a person.
+
 ## 0.3.1
 
 - A room's switches are folded by default, so the settings switches of a climate unit or a blind no longer bury its lights and thermostat. Scenes created on the fly by automations are left off the home view.
