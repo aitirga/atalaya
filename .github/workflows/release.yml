@@ -1,0 +1,53 @@
+name: Release
+
+# Publishes a new version of the app. Home Assistant offers an update as soon as
+# it sees a higher `version` in atalaya/config.yaml on main, so that line only
+# changes here, after the checks and both image builds have passed.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: New version (for example 0.2.0)
+        required: true
+        type: string
+      notes:
+        description: What changed, in one line (goes in the changelog)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    name: Publish ${{ inputs.version }}
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ inputs.version }}
+      NOTES: ${{ inputs.notes }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Write the version and the changelog entry
+        run: python3 tools/bump_version.py "$VERSION" "$NOTES"
+      - name: Commit, tag and push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "release: $VERSION"
+          git tag "v$VERSION"
+          # Fails, on purpose, if main moved since the checks ran.
+          git push origin HEAD:main "v$VERSION"
+      - name: Create the GitHub release
+        run: gh release create "v$VERSION" --title "$VERSION" --notes "$NOTES"

@@ -48,3 +48,20 @@ image arch="amd64":
 [group('Home Assistant app')]
 image-run: image
     $(command -v docker || command -v podman) run --rm -p 127.0.0.1:8099:8099 -e ATALAYA_DEMO=1 -e ATALAYA_HOST=0.0.0.0 atalaya:dev
+
+# Publish a version: GitHub runs the checks, then writes the version on main (just release 0.2.0 "What changed")
+[group('Release')]
+release version notes:
+    @test -z "$(git status --porcelain)" || { echo "Commit or stash your changes first." >&2; exit 1; }
+    @git fetch -q origin main
+    @test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || { echo "Push main first: the release is made from what is on GitHub." >&2; exit 1; }
+    gh workflow run release.yml -f version={{quote(version)}} -f notes={{quote(notes)}}
+    @sleep 6
+    gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status --interval 10
+    git pull -q --ff-only
+    @echo "Released {{version}}. Home Assistant will offer the update; 'just deploy' installs it now."
+
+# Show the last CI and release runs
+[group('Release')]
+runs:
+    gh run list --limit 8
