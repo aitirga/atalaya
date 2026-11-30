@@ -8,7 +8,7 @@ import { Icon } from "../icons.js";
 import { addStrings, ago, degrees, t } from "../i18n.js";
 import { isDown, isOn } from "../model.js";
 import { store } from "../store.js";
-import { SectionHead } from "../ui.js";
+import { SectionHead, useFold } from "../ui.js";
 
 const HELPERS = {
   automation: "automation.clima_controlador",
@@ -221,14 +221,16 @@ const at = (minutes) => `${((minutes / DAY) * 100).toFixed(3)}%`;
 const SEASON_ICON = { winter: "flame", summer: "snowflake", between: "auto", manual: "power", holidays: "walk" };
 
 export function ClimatePlan() {
+  const fold = useFold("climate.plan");
   const plan = climatePlan(store.states, new Date(), store.viewer.everyone);
   if (!plan) return null;
   const meta = [plan.mode && plan.mode !== "Auto" ? t("plan.mode", { mode: plan.mode }) : null, plan.checked ? t("plan.checked", { when: ago(plan.checked) }) : null]
     .filter(Boolean)
     .join(" · ");
   return html`<section class="plan-section">
-    <${SectionHead} title=${t("plan.title")} />
-    <div class=${`card plan${plan.enabled ? "" : " disabled"}`}>
+    <${SectionHead} title=${t("plan.title")} fold=${fold} />
+    ${fold[0] &&
+    html`<div class=${`card plan${plan.enabled ? "" : " disabled"}`}>
       <div class="plan-head">
         <span class=${`plan-icon ${plan.season}`}><${Icon} name=${SEASON_ICON[plan.season]} /></span>
         <div class="plan-name">
@@ -272,6 +274,6 @@ export function ClimatePlan() {
         <span>${t(plan.next.tomorrow ? "plan.tomorrow" : "plan.next", { time: plan.next.at, what: `${plan.next.label.toLowerCase()}, ${plan.next.value}` })}</span>
       </p>`}
       ${plan.facts.length > 0 && html`<ul class="plan-facts">${plan.facts.map((fact) => html`<li>${fact}</li>`)}</ul>`}
-    </div>
+    </div>`}
   </section>`;
 }

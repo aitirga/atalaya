@@ -302,6 +302,11 @@ section { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .section-head { display: flex; align-items: center; gap: 10px; min-height: 32px; flex-wrap: wrap; padding: 0 4px; }
 .section-head h2 { font: 620 18px var(--display); letter-spacing: -0.01em; }
 .section-head .count { color: var(--text-3); font-size: 13.5px; font-weight: 520; }
+.section-fold { display: inline-flex; align-items: center; gap: 10px; margin: 0 -8px; padding: 4px 8px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-align: left; }
+.section-fold .icon { width: 18px; height: 18px; color: var(--text-3); transition: color 0.15s; }
+.section-fold:hover .icon, .section-fold:focus-visible .icon { color: var(--text); }
+.section-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.section-head.folded h2 { color: var(--text-2); }
 
 .btn {
   display: inline-flex;
@@ -637,18 +642,18 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .tile-chips .tag.cool { background: color-mix(in srgb, var(--cool) 15%, transparent); }
 
 /* Areas that are one space: a block across the whole row, with the lights right on it. */
-.tile.wide { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(220px, 0.9fr) minmax(0, 2fr); gap: 22px 28px; }
-.wide-info { display: flex; flex-direction: column; justify-content: space-between; gap: 26px; min-width: 0; }
+.tile.wide { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(200px, 0.8fr) minmax(0, 2fr); gap: 16px 24px; min-height: 0; }
+.wide-info { display: flex; flex-direction: column; justify-content: space-between; gap: 16px; min-width: 0; }
 .tile.wide h3 { -webkit-line-clamp: 3; }
 .tile.wide .amp { color: var(--text-3); font-weight: 400; }
-.wide-lights { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 12px; align-content: start; }
-.device.compact .device-row { gap: 8px; }
-.device.compact .bar { height: 42px; border-radius: 14px; touch-action: pan-y pinch-zoom; }
-.device.compact .bar .label { padding: 0 14px; font-size: 14px; }
-.tile .device.compact .power { width: 36px; height: 36px; }
-.tile .device.compact .power .icon { width: 18px; height: 18px; }
-.device.compact .tint { width: 26px; height: 26px; }
-.device.compact .tint-slot { width: 26px; }
+.wide-lights { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; align-content: start; }
+.device.compact .device-row { gap: 6px; }
+.device.compact .bar { height: 36px; border-radius: 11px; touch-action: pan-y pinch-zoom; }
+.device.compact .bar .label { gap: 8px; padding: 0 11px; font-size: 13px; }
+.tile .device.compact .power { width: 30px; height: 30px; }
+.tile .device.compact .power .icon { width: 15px; height: 15px; }
+.device.compact .tint { width: 20px; height: 20px; border-width: 2px; }
+.device.compact .tint-slot { width: 20px; }
 .device.compact .swatches { padding: 4px 2px 2px; }
 .tile .bar { background: color-mix(in srgb, var(--text) 7%, transparent); }
 .tint {
@@ -930,7 +935,24 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .modes button .icon { width: 16px; height: 16px; }
 .modes button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .thermo-extra { display: flex; justify-content: center; }
-.climate-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 16px; }
+.climate-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); gap: 12px 16px; align-items: start; }
+.thermo-fold { display: block; flex: 1; min-width: 0; margin: -6px; padding: 6px; border: 0; border-radius: 12px; background: none; color: inherit; font: inherit; text-align: left; }
+.thermo-fold:focus-visible { outline: 2px solid var(--accent); outline-offset: 0; }
+.thermo-fold h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thermo-fold p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thermo { grid-template-columns: minmax(0, 1fr); }
+.thermo.folded { gap: 0; padding: 10px 12px 10px 16px; }
+.thermo.folded.heat, .thermo.folded.cool, .thermo.folded.auto { background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 14%, transparent), transparent 60%), var(--surface); }
+.thermo.folded .thermo-head { align-items: center; gap: 10px; }
+.thermo.folded h3 { font-size: 15px; }
+.thermo.folded .thermo-head p { font-size: 12.5px; }
+.thermo-mini { display: flex; align-items: center; gap: 4px; flex: none; }
+.thermo-mini .round { width: 32px; height: 32px; background: var(--surface-2); }
+.thermo-mini .round .icon { width: 15px; height: 15px; }
+.thermo-mini-target { min-width: 52px; text-align: center; font: 500 17px/1 var(--display); font-variant-numeric: tabular-nums; }
+.thermo.off .thermo-mini-target { color: var(--text-3); }
+.thermo-mini-target.pending { color: var(--accent); }
+.thermo.folded .thermo-state { width: 30px; height: 30px; padding: 0; justify-content: center; }
 
 /* ---- charts ------------------------------------------------------------- */
 
@@ -1241,7 +1263,9 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   .tile-chips { justify-content: flex-start; }
   .tile.wide { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .tile.wide .tile-foot { flex-direction: row; align-items: flex-end; }
-  .wide-lights { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .wide-lights { gap: 6px; }
+  .wide-lights .tint, .wide-lights .tint-slot, .wide-lights .swatches { display: none; }
+  .device.compact .bar { height: 38px; }
   .tv-strip { flex-wrap: wrap; gap: 10px; }
   .tv-name { max-width: none; flex: 1; }
   .tv-strip > .power { order: 2; }
@@ -1282,6 +1306,9 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   .panel[data-expanded="true"] .panel-head { padding-top: 6px; }
 
   .climate-grid { grid-template-columns: minmax(0, 1fr); }
+  .thermo.folded .thermo-head { gap: 8px; }
+  .thermo-mini { gap: 2px; }
+  .thermo-mini-target { min-width: 46px; font-size: 16px; }
   .two-col { grid-template-columns: minmax(0, 1fr); }
   .table th, .table td { padding-left: 14px; padding-right: 14px; }
   .search { min-width: 0; flex: 1; }

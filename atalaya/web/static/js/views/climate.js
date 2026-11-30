@@ -5,7 +5,7 @@ import { LineChart, TimeChart, useHistories } from "../charts.js";
 import { Icon } from "../icons.js";
 import { degrees, num, t } from "../i18n.js";
 import { isDown } from "../model.js";
-import { SectionHead, Thermostat, climateReading } from "../ui.js";
+import { SectionHead, Thermostat, climateReading, climateTone, useFold } from "../ui.js";
 import { ClimatePlan } from "./climate-plan.js";
 
 // Rooms keep their colour whatever is shown or hidden: the colour follows the room, never its rank.
@@ -66,14 +66,16 @@ function Temperatures({ home }) {
   const [hours, setHours] = useState(() => Number(readPref("temps.hours", 24)) || 24);
   const [humidity, setHumidity] = useState(() => readPref("temps.humidity", "0") === "1");
   const [hidden, setHidden] = useState(() => new Set());
+  const fold = useFold("climate.temps");
   const all = climateSeries(home);
   const temperatureIds = useMemo(() => all.map((item) => item.temperatureSource), [all.map((item) => item.temperatureSource).join()]);
   const humidityIds = useMemo(
     () => (humidity ? all.map((item) => item.humiditySource).filter(Boolean) : []),
     [humidity, all.map((item) => item.humiditySource).join()],
   );
-  const temperatures = useHistories(temperatureIds, hours);
-  const humidities = useHistories(humidityIds, hours);
+  // A folded chart asks Home Assistant for no history.
+  const temperatures = useHistories(fold[0] ? temperatureIds : [], hours);
+  const humidities = useHistories(fold[0] ? humidityIds : [], hours);
   if (!all.length) return null;
 
   const visible = all.filter((item) => !hidden.has(item.key));
@@ -95,7 +97,7 @@ function Temperatures({ home }) {
   const damp = visible.filter((item) => item.humiditySource);
 
   return html`<section>
-    <${SectionHead} title=${t("temps.title")}>
+    <${SectionHead} title=${t("temps.title")} fold=${fold}>
       <div class="filters">
         <button type="button" class="chip-toggle" aria-pressed=${String(humidity)} onClick=${flipHumidity}>
           <${Icon} name="drop" /><span>${t("temps.humidity")}</span>
@@ -107,7 +109,8 @@ function Temperatures({ home }) {
         </span>
       </div>
     <//>
-    <div class="card temps">
+    ${fold[0] &&
+    html`<div class="card temps">
       <div class="legend" role="group" aria-label=${t("temps.legend")}>
         ${all.map(
           (item) => html`<button
@@ -142,30 +145,38 @@ function Temperatures({ home }) {
               series=${damp.map((item) => ({ ...item, points: humidities[item.humiditySource], live: item.humidity }))}
             />`
           : html`<div class="empty">${t("temps.no_humidity")}</div>`}`}
-    </div>
+    </div>`}
+  </section>`;
+}
+
+/** One unit: off or unreachable ones start folded, and each keeps how it was last left on this device. */
+function Unit({ climate, room, color }) {
+  const fold = useFold(`climate.unit.${climate.id}`, !["off", "down"].includes(climateTone(climate.state)));
+  const reading = climateReading(climate.state, room);
+  const subtitle = [climate.areaName || room.name, reading].filter(Boolean).join(" · ");
+  return html`<${Thermostat} item=${climate} title=${climate.name} subtitle=${subtitle} fold=${fold}>
+    ${room.temperatureSource && html`<${LineChart} id=${room.temperatureSource} title=${t("room.last24")} color=${color} live=${room.temperature} />`}
+  <//>`;
+}
+
+function Units({ home }) {
+  const fold = useFold("climate.devices");
+  const cards = home.rooms.flatMap((room) => room.climates.map((climate) => ({ climate, room })));
+  if (cards.length === 0) return html`<div class="card empty">${t("climate.none")}</div>`;
+  const colors = Object.fromEntries(climateSeries(home).map((item) => [item.key, item.color]));
+  return html`<section>
+    <${SectionHead} title=${t("climate.devices")} count=${t("climate.running", { on: home.climatesActive.length, total: cards.length })} fold=${fold} />
+    ${fold[0] &&
+    html`<div class="climate-grid">
+      ${cards.map(({ climate, room }) => html`<${Unit} key=${climate.id} climate=${climate} room=${room} color=${colors[room.id || "other"]} />`)}
+    </div>`}
   </section>`;
 }
 
 export function ClimateView({ home }) {
-  const cards = home.rooms.flatMap((room) => room.climates.map((climate) => ({ climate, room })));
-  const colors = Object.fromEntries(climateSeries(home).map((item) => [item.key, item.color]));
   return html`
     <${Temperatures} home=${home} />
-    ${cards.length === 0
-      ? html`<div class="card empty">${t("climate.none")}</div>`
-      : html`<section>
-          <${SectionHead} title=${t("climate.devices")} count=${t("climate.running", { on: home.climatesActive.length, total: cards.length })} />
-          <div class="climate-grid">
-            ${cards.map(({ climate, room }) => {
-              const reading = climateReading(climate.state, room);
-              const subtitle = [climate.areaName || room.name, reading].filter(Boolean).join(" · ");
-              return html`<${Thermostat} key=${climate.id} item=${climate} title=${climate.name} subtitle=${subtitle}>
-                ${room.temperatureSource &&
-                html`<${LineChart} id=${room.temperatureSource} title=${t("room.last24")} color=${colors[room.id || "other"]} live=${room.temperature} />`}
-              <//>`;
-            })}
-          </div>
-        </section>`}
+    <${Units} home=${home} />
     <${ClimatePlan} />
   `;
 }

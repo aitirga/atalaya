@@ -7,7 +7,7 @@ import { Icon } from "../icons.js";
 import { num, t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
 import { call, effectiveLang, store } from "../store.js";
-import { SectionHead } from "../ui.js";
+import { SectionHead, useFold } from "../ui.js";
 
 const ENERGY_REFRESH_MS = 5 * 60_000;
 const HC_RUNNING = new Set(["run"]);
@@ -301,12 +301,14 @@ export function appliancesByRoom(rooms) {
 
 export function AppliancesSection({ rooms = [], onOpen }) {
   const energy = useEnergy();
+  const fold = useFold("home.appliances");
   if (!store.appliances.length) return null;
   const running = store.appliances.filter((appliance) => applianceNow(appliance).running).length;
   const groups = appliancesByRoom(rooms);
   return html`<section>
-    <${SectionHead} title=${t("appliances.title")} count=${running ? t("appliances.running", { n: running }) : null} />
-    <div class="appliance-groups">
+    <${SectionHead} title=${t("appliances.title")} count=${running ? t("appliances.running", { n: running }) : null} fold=${fold} />
+    ${fold[0] &&
+    html`<div class="appliance-groups">
       ${groups.map(
         (group) => html`<div class="appliance-group" key=${group.key}>
           <div class="appliance-room"><${Icon} name="home" /><span>${group.name}</span><span class="count">${group.items.length}</span></div>
@@ -317,7 +319,7 @@ export function AppliancesSection({ rooms = [], onOpen }) {
           </div>
         </div>`,
       )}
-    </div>
+    </div>`}
   </section>`;
 }
 

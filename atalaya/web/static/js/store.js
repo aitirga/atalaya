@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "../vendor/preact-htm.js";
 
-function readPref(key) {
+export function readPref(key) {
   try {
     return localStorage.getItem(`atalaya.${key}`);
   } catch {
@@ -10,7 +10,7 @@ function readPref(key) {
   }
 }
 
-function writePref(key, value) {
+export function writePref(key, value) {
   try {
     if (value == null) localStorage.removeItem(`atalaya.${key}`);
     else localStorage.setItem(`atalaya.${key}`, value);

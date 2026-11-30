@@ -7,7 +7,7 @@ import { glowOf, isDown, isOn, shortName } from "../model.js";
 import { call, store } from "../store.js";
 import { ApplianceChip, ApplianceRow, AppliancesSection, TvStrip } from "./appliances.js";
 import { RobotStrip } from "./robot.js";
-import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone } from "../ui.js";
+import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone, useFold } from "../ui.js";
 import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
 import { ShoppingGlance } from "./shopping.js";
@@ -274,6 +274,8 @@ export function RoomPanel({ room, onClose, onOpenAppliance }) {
 export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications, onOpenAppliance }) {
   const issues = attention(home);
   const scenes = home.runnables.filter((item) => !isInternal(item)).slice(0, SCENES_SHOWN);
+  const roomsFold = useFold("home.rooms");
+  const robotFold = useFold("home.robot");
   return html`
     <${Hero} home=${home} />
     <${NotificationStack} items=${notifications} onOpen=${onOpenNotifications} />
@@ -299,17 +301,18 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
     </section>`}
     <${ShoppingGlance} />
     <section>
-      <${SectionHead} title=${t("home.rooms")} />
-      ${home.rooms.length === 0
+      <${SectionHead} title=${t("home.rooms")} fold=${roomsFold} />
+      ${roomsFold[0] &&
+      (home.rooms.length === 0
         ? html`<div class="card empty">${t("home.no_rooms")}</div>`
         : html`<div class="rooms">
             ${home.rooms.map((room) => html`<${RoomTile} key=${room.id || "other"} room=${room} onOpen=${() => onOpenRoom(room.id || "other")} onOpenAppliance=${onOpenAppliance} />`)}
-          </div>`}
+          </div>`)}
     </section>
     ${store.vacuums.length > 0 &&
     html`<section>
-      <${SectionHead} title=${t("robot.section")} />
-      ${store.vacuums.map((robot) => html`<${RobotStrip} key=${robot.id} robot=${robot} />`)}
+      <${SectionHead} title=${t("robot.section")} fold=${robotFold} />
+      ${robotFold[0] && store.vacuums.map((robot) => html`<${RobotStrip} key=${robot.id} robot=${robot} />`)}
     </section>`}
     <${AppliancesSection} rooms=${home.rooms} onOpen=${onOpenAppliance} />
   `;

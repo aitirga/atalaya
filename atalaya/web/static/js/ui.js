@@ -4,7 +4,7 @@ import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { Icon } from "./icons.js";
 import { degrees, num, stateLabel, t } from "./i18n.js";
 import { COLOR_PRESETS, brightnessPct, coverTraits, isDown, isOn, kelvinToRgb, lightColor, lightTraits, shortName } from "./model.js";
-import { call } from "./store.js";
+import { call, readPref, writePref } from "./store.js";
 
 /** Show the new position at once, and settle when Home Assistant confirms it. */
 function useOptimistic(on, onChange) {
@@ -254,7 +254,8 @@ export function LightControl({ item, roomName, compact = false }) {
   const [colors, setColors] = useState(false);
   const name = shortName(item.name, item.areaName || roomName);
   const color = lightColor(state);
-  const idle = down ? stateLabel(state.s) : on ? null : stateLabel("off");
+  // Compact, an off light says nothing: its empty bar and grey button already do, and the name gets the room.
+  const idle = down ? stateLabel(state.s) : on ? null : compact ? "" : stateLabel("off");
   const tints = on && (traits.temperature || traits.color);
   return html`<div class=${`device${compact ? " compact" : ""}`}>
     <div class="device-row">
@@ -295,8 +296,11 @@ const MODE_TONE = { heat: "heat", cool: "cool", auto: "auto", heat_cool: "auto",
 /** What a climate device is doing, as the class that tints its card. */
 export const climateTone = (state) => (isDown(state) ? "down" : MODE_TONE[state.s] || "off");
 
-/** One climate device: what it is doing, the target with big buttons, and its modes. */
-export function Thermostat({ item, title, subtitle, children }) {
+/**
+ * One climate device: what it is doing, the target with big buttons, and its modes.
+ * Given `fold` (from useFold), the name folds it into one row that still sets the target.
+ */
+export function Thermostat({ item, title, subtitle, fold, children }) {
   const { id, state } = item;
   const attributes = state.a;
   const down = isDown(state);
@@ -323,14 +327,36 @@ export function Thermostat({ item, title, subtitle, children }) {
   };
   const modes = attributes.hvac_modes || [];
   const fans = attributes.fan_modes || [];
+  const [open, flip] = fold || [true, null];
+  const digits = step < 1 ? 1 : 0;
+  const stateText = down ? stateLabel(state.s) : t(`hvac.${state.s}`);
+  const name = html`<h3>${title}</h3>
+    ${subtitle && html`<p>${subtitle}</p>`}`;
+  if (!open)
+    return html`<article class=${`thermo folded ${climateTone(state)}`}>
+      <header class="thermo-head">
+        <button type="button" class="thermo-fold" aria-expanded="false" title=${t("climate.unfold")} onClick=${flip}>${name}</button>
+        <div class="thermo-mini">
+          <button type="button" class="round" disabled=${locked} aria-label=${`${title}: ${t("climate.lower")}`} onClick=${() => move(-step)}>
+            <${Icon} name="minus" />
+          </button>
+          <span class=${`thermo-mini-target${pending != null ? " pending" : ""}`} title=${t("climate.target")}>${degrees(target, digits)}</span>
+          <button type="button" class="round" disabled=${locked} aria-label=${`${title}: ${t("climate.raise")}`} onClick=${() => move(step)}>
+            <${Icon} name="plus" />
+          </button>
+        </div>
+        <span class="thermo-state" title=${stateText} aria-label=${stateText}>
+          <${Icon} name=${down ? "alert" : MODE_ICON[state.s] || "thermo"} />
+        </span>
+      </header>
+    </article>`;
   return html`<article class=${`thermo ${climateTone(state)}`}>
     <header class="thermo-head">
-      <div>
-        <h3>${title}</h3>
-        ${subtitle && html`<p>${subtitle}</p>`}
-      </div>
+      ${flip
+        ? html`<button type="button" class="thermo-fold" aria-expanded="true" title=${t("climate.fold")} onClick=${flip}>${name}</button>`
+        : html`<div>${name}</div>`}
       <span class="thermo-state">
-        ${!down && html`<${Icon} name=${MODE_ICON[state.s] || "thermo"} />`}${down ? stateLabel(state.s) : t(`hvac.${state.s}`)}
+        ${!down && html`<${Icon} name=${MODE_ICON[state.s] || "thermo"} />`}${stateText}
       </span>
     </header>
     <div class="thermo-dial">
@@ -338,7 +364,7 @@ export function Thermostat({ item, title, subtitle, children }) {
         <${Icon} name="minus" />
       </button>
       <div class=${`thermo-target${pending != null ? " pending" : ""}`}>
-        <span class="big">${degrees(target, step < 1 ? 1 : 0)}</span>
+        <span class="big">${degrees(target, digits)}</span>
         <small>${t("climate.target")}</small>
       </div>
       <button type="button" class="round" disabled=${locked} aria-label=${t("climate.raise")} title=${t("climate.raise")} onClick=${() => move(step)}>
@@ -512,12 +538,38 @@ export function RunButton({ label, icon = "play", small, quiet, onRun, disabled 
   </button>`;
 }
 
-export function SectionHead({ title, count, children }) {
-  return html`<div class="section-head">
-    <h2>${title}</h2>
-    ${count != null && html`<span class="count">${count}</span>`}
+/** Whether a block is open, remembered on this device; a choice never made follows `open`. */
+export function useFold(key, open = true) {
+  const saved = readPref(`fold.${key}`);
+  const [chosen, setChosen] = useState(saved == null ? null : saved === "1");
+  const shown = chosen ?? open;
+  const flip = (event) => {
+    event?.stopPropagation();
+    setChosen(!shown);
+    writePref(`fold.${key}`, shown ? "0" : "1");
+  };
+  return [shown, flip];
+}
+
+/** A section's title. Given `fold` (from useFold), the title folds the section and its tools hide with it. */
+export function SectionHead({ title, count, fold, children }) {
+  const counter = count != null && html`<span class="count">${count}</span>`;
+  if (!fold)
+    return html`<div class="section-head">
+      <h2>${title}</h2>
+      ${counter}
+      <span class="grow"></span>
+      ${children}
+    </div>`;
+  const [open, flip] = fold;
+  return html`<div class=${`section-head${open ? "" : " folded"}`}>
+    <h2>
+      <button type="button" class="section-fold" aria-expanded=${String(open)} onClick=${flip}>
+        <span>${title}</span>${counter}<${Icon} name=${open ? "up" : "down"} />
+      </button>
+    </h2>
     <span class="grow"></span>
-    ${children}
+    ${open && children}
   </div>`;
 }
 

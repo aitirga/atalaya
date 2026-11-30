@@ -49,6 +49,11 @@ nobody home), a manual pause and when it ends, and a bar of the coming hours
 (from three hours ago) with the day and night set points and the next change.
 Without those helpers the block is not shown.
 
+Every section on the climate page (temperatures, units, schedule) and on the
+home page (rooms, robot, appliances) folds from its title. Each unit also folds
+into one row that keeps the target buttons; units that are off start folded.
+What is folded is remembered on each device.
+
 ## Appliances
 
 When Home Assistant has the integrations for them, Atalaya shows a tile per
