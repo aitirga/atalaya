@@ -1,5 +1,5 @@
 name: Atalaya
-version: "0.1.0"
+version: "0.1.1"
 slug: atalaya
 description: "A dense, fast home dashboard: rooms, lights, climate, blinds, automations and integrations"
 url: https://github.com/aitirga/atalaya
