@@ -21,7 +21,8 @@ def test_the_manifest_is_installable():
     assert set(manifest["arch"]) == {"amd64", "aarch64"}
     assert manifest["homeassistant_api"] is True
     assert not manifest.get("ingress"), "Atalaya is a page of its own, not a panel in Home Assistant"
-    assert manifest["ports"] == {"8099/tcp": 8099}
+    assert manifest["host_network"] is True, "needed to answer over IPv6 and on the Tailscale interface"
+    assert "[PORT:8099]" in manifest["webui"]
     assert "ATALAYA_PORT=8099" in (ROOT / "atalaya" / "Dockerfile").read_text()
     assert set(manifest["options"]) == set(manifest["schema"]) == {"language", "allowed_hosts"}
 

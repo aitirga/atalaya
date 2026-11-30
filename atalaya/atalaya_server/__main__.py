@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import socket
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +30,7 @@ from .hub import Hub, log
 STATIC_DIR = Path(__file__).resolve().parent.parent / "web"
 APP_OPTIONS = Path("/data/options.json")
 UNPRIVILEGED = 65534  # nobody
+SUPERVISOR_ADDRESS = "172.30.32.2"  # fixed on every installation
 LANGUAGES = {"es", "en"}
 
 
@@ -43,6 +45,25 @@ def read_options(path: Path = APP_OPTIONS) -> dict[str, Any]:
     except (OSError, ValueError):
         return {}
     return options if isinstance(options, dict) else {}
+
+
+def supervisor_host() -> str:
+    """The Supervisor's name, or its fixed address when the name does not resolve."""
+    try:
+        socket.getaddrinfo("supervisor", 80)
+    except OSError:
+        return SUPERVISOR_ADDRESS
+    return "supervisor"
+
+
+def every_interface() -> list[str]:
+    """IPv4, plus IPv6 when this machine has it (binding "::" fails where it does not)."""
+    try:
+        with socket.socket(socket.AF_INET6, socket.SOCK_STREAM) as probe:
+            probe.bind(("::", 0))
+    except OSError:
+        return ["0.0.0.0"]  # noqa: S104
+    return ["0.0.0.0", "::"]  # noqa: S104
 
 
 def drop_privileges() -> None:
@@ -61,12 +82,12 @@ def main() -> None:
     drop_privileges()
 
     hub: Hub
-    host = os.environ.get("ATALAYA_HOST", "127.0.0.1")
+    hosts: list[str] = [os.environ.get("ATALAYA_HOST", "127.0.0.1")]
     if _truthy("ATALAYA_DEMO"):
         hub = DemoHub()
     elif supervisor_token:
-        hub = HAHub("ws://supervisor/core/websocket", supervisor_token, "supervisor")
-        host = "0.0.0.0"  # noqa: S104 - published to the home network and the tailnet on purpose
+        hub = HAHub(f"ws://{supervisor_host()}/core/websocket", supervisor_token, "supervisor")
+        hosts = every_interface()  # the home network and the tailnet, on purpose
     elif ha_url and ha_token:
         hub = HAHub(ha_url.replace("http", "ws", 1) + "/api/websocket", ha_token, "direct")
     else:
@@ -83,8 +104,8 @@ def main() -> None:
         language=language if language in LANGUAGES else None,
     )
     port = int(os.environ.get("ATALAYA_PORT", "8099"))
-    log.info("Atalaya (%s) on http://%s:%d", hub.mode, host, port)
-    web.run_app(app, host=host, port=port, print=None, access_log=None)
+    log.info("Atalaya (%s) on %s, port %d", hub.mode, " and ".join(hosts), port)
+    web.run_app(app, host=hosts, port=port, print=None, access_log=None)
 
 
 if __name__ == "__main__":

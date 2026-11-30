@@ -9,12 +9,12 @@ arch:
 startup: application
 boot: auto
 
-# A page of its own, not a panel inside Home Assistant. It has no login:
-# anyone who can reach this port (home network, tailnet) can use it.
-ports:
-  8099/tcp: 8099
-ports_description:
-  8099/tcp: The Atalaya page
+# A page of its own on port 8099, not a panel inside Home Assistant. It has no
+# login: anyone who can reach the port (home network, tailnet) can use it.
+# On the host's network so that it answers over IPv6 as well as IPv4 (phones and
+# Macs try IPv6 first for homeassistant.local, and Home Assistant only publishes
+# app ports over IPv4) and directly on the Tailscale interface.
+host_network: true
 webui: "http://[HOST]:[PORT:8099]/"
 
 # Lets the server reach Home Assistant Core through the Supervisor. The browser
