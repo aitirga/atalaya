@@ -706,6 +706,7 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .tv-sources .chips { flex-wrap: nowrap; }
 .tv-volume-group { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
 .tv-strip > .power { flex: none; }
+.tv-strip:not(.on) .tv-name { flex: 1; max-width: none; } /* off: nothing between the name and the power button */
 .tv-strip .round { width: 36px; height: 36px; background: color-mix(in srgb, var(--text) 8%, transparent); }
 .tv-strip .power { width: 42px; height: 42px; }
 .tv-strip .power[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 20px -8px var(--accent); }
