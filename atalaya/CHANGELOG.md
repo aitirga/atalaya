@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.3
+
+- The TV's power button sits on the right when the TV is off; the HTTPS certificate carries the name it was reached by on every connection.
+
 ## 0.6.2
 
 - Each room shows the appliances in it, and the TV sits inside its room's block with power, input and volume; the appliance section is grouped by room.
