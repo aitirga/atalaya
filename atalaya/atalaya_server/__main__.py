@@ -28,11 +28,9 @@ import asyncio
 import json
 import logging
 import os
-import shutil
 import signal
 import socket
 import ssl
-import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +43,7 @@ from .demo import DemoHub
 from .ha import HAHub
 from .hub import Hub, log
 from .mcp import MCPServer, load_token
+from .tls import certificate
 from .tools import Settings, Toolbox
 from .viewer import read_people_devices
 
@@ -98,54 +97,8 @@ def drop_privileges() -> None:
         os.setuid(UNPRIVILEGED)
 
 
-def certificate(options: dict[str, Any], data: Path) -> ssl.SSLContext | None:
-    """The HTTPS context: the certificate in /ssl when the options name one that exists, else a self-signed one."""
-    cert = SSL_DIR / str(options.get("certfile") or "fullchain.pem")
-    key = SSL_DIR / str(options.get("keyfile") or "privkey.pem")
-    if not (cert.is_file() and key.is_file()):
-        cert, key = data / "atalaya-selfsigned.crt", data / "atalaya-selfsigned.key"
-        if not (cert.is_file() and key.is_file()):
-            openssl = shutil.which("openssl")
-            if openssl is None:
-                log.warning("no certificate and no openssl to make one: HTTPS (and the voice) is off")
-                return None
-            names = "DNS:homeassistant.local,DNS:homeassistant,DNS:localhost,IP:127.0.0.1"
-            try:
-                subprocess.run(  # noqa: S603 - fixed arguments, no shell
-                    [
-                        openssl,
-                        "req",
-                        "-x509",
-                        "-newkey",
-                        "rsa:2048",
-                        "-nodes",
-                        "-days",
-                        "3650",
-                        "-subj",
-                        "/CN=Atalaya",
-                        "-addext",
-                        f"subjectAltName={names}",
-                        "-keyout",
-                        str(key),
-                        "-out",
-                        str(cert),
-                    ],
-                    check=True,
-                    capture_output=True,
-                    timeout=60,
-                )
-            except (OSError, subprocess.SubprocessError) as error:
-                log.warning("could not make a self-signed certificate (%s): HTTPS is off", error)
-                return None
-            key.chmod(0o600)
-            log.info("made a self-signed certificate for HTTPS; browsers ask once to trust it")
-    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
-    context.load_cert_chain(cert, key)
-    return context
-
-
 def _make_readable(*paths: Path) -> None:
-    """Files made as root that the server reads after dropping to nobody."""
+    """Files made as root that the server reads, or for the certificate rewrites, after dropping to nobody."""
     for path in paths:
         if path.exists() and hasattr(os, "chown") and os.geteuid() == 0:
             os.chown(path, UNPRIVILEGED, UNPRIVILEGED)
@@ -180,9 +133,12 @@ def main() -> None:
     mcp_token = load_token(
         str(options.get("mcp_token") or os.environ.get("ATALAYA_MCP_TOKEN") or ""), data / "mcp_token"
     )
+    extra_hosts = [str(name) for name in options.get("allowed_hosts") or []]
+    extra_hosts += [name.strip() for name in os.environ.get("ATALAYA_ALLOWED_HOSTS", "").split(",") if name.strip()]
     https_port = int(options.get("https_port", 8443) if supervisor_token else os.environ.get("ATALAYA_HTTPS_PORT", "0"))
-    tls = certificate(options, data) if https_port else None
-    _make_readable(data / "mcp_token", data / "atalaya-selfsigned.key", data / "atalaya-selfsigned.crt")
+    tls_dir = data / "tls"
+    tls = certificate(SSL_DIR, options, tls_dir, extra_hosts) if https_port else None
+    _make_readable(data / "mcp_token", tls_dir, *(tls_dir.iterdir() if tls_dir.is_dir() else ()))
     drop_privileges()
 
     hub: Hub
@@ -208,8 +164,6 @@ def main() -> None:
     room_groups += [entry for entry in os.environ.get("ATALAYA_ROOM_GROUPS", "").split(";") if entry.strip()]
     if not room_groups and hub.mode == "demo":
         room_groups = ["Salón + Cocina"]  # the demo shows what a wide block looks like
-    extra_hosts = [str(name) for name in options.get("allowed_hosts") or []]
-    extra_hosts += [name.strip() for name in os.environ.get("ATALAYA_ALLOWED_HOSTS", "").split(",") if name.strip()]
     app = create_app(
         hub,
         static_dir=STATIC_DIR,

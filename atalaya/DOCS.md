@@ -85,9 +85,15 @@ stray loop from spending the key.
 
 **The microphone needs HTTPS.** Browsers only lend it to secure pages, so Atalaya
 also serves itself on `https_port` (8443): `https://homeassistant.local:8443`.
+On the tailnet it is `https://homeassistant.<your-tailnet>.ts.net:8443`.
 It uses `/ssl/fullchain.pem` and `privkey.pem` when there are any, and otherwise
-makes a self-signed certificate on first start, which the browser asks you to
-trust once.
+signs a certificate itself, which the browser asks you to trust once. That
+certificate names `homeassistant.local`, `homeassistant`, `localhost` and every
+name in `allowed_hosts`, and learns the others: the first time a browser asks for
+a private name it lacks (the tailnet's `.ts.net` name, say), Atalaya adds it, and
+the browser asks once more. It lasts 820 days, because iPhones and Macs refuse
+any certificate that lasts longer than 825, and it is renewed a month before it
+ends.
 
 ## MCP server
 
