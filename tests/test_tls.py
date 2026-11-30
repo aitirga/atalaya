@@ -21,8 +21,8 @@ def _alt_names(cert: Path) -> str:
     return _openssl("x509", "-noout", "-ext", "subjectAltName", "-in", str(cert)).stdout
 
 
-def _handshake(server: ssl.SSLContext, name: str) -> ssl.SSLObject:
-    """Run a TLS handshake in memory, as a browser asking for ``name``; returns the server side."""
+def _handshake(server: ssl.SSLContext, name: str) -> str:
+    """Run a TLS handshake in memory, as a browser asking for ``name``; returns the names on the certificate it got."""
     client_ctx = ssl.create_default_context()
     client_ctx.check_hostname = False
     client_ctx.verify_mode = ssl.CERT_NONE
@@ -41,7 +41,16 @@ def _handshake(server: ssl.SSLContext, name: str) -> ssl.SSLObject:
         c_in.write(s_out.read())
         if done == 2:
             break
-    return srv
+    received = client.getpeercert(binary_form=True)
+    assert received is not None
+    pem = ssl.DER_cert_to_PEM_cert(received)
+    return subprocess.run(  # noqa: S603
+        ["openssl", "x509", "-noout", "-ext", "subjectAltName"],  # noqa: S607
+        input=pem,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
 
 
 def test_names_the_default_and_allowed_hosts_and_lasts_less_than_825_days(tmp_path: Path) -> None:
@@ -67,9 +76,14 @@ def test_keeps_a_current_certificate_and_remakes_it_for_a_new_allowed_host(tmp_p
 def test_learns_the_tailnet_name_from_the_browser(tmp_path: Path) -> None:
     signed = SelfSigned(tmp_path)
     assert signed.prepare()
-    _handshake(signed.context(), "homeassistant.tail1234.ts.net")
-    assert "homeassistant.tail1234.ts.net" in signed.names
-    assert "DNS:homeassistant.tail1234.ts.net" in _alt_names(signed.cert)
+    listening = signed.context()  # the socket keeps this one for good
+    tailnet = "homeassistant.tail1234.ts.net"
+    assert f"DNS:{tailnet}" in _handshake(listening, tailnet)
+    assert tailnet in signed.names
+    assert f"DNS:{tailnet}" in _alt_names(signed.cert)
+    # Later connections, by that name or another, get the new certificate too.
+    assert f"DNS:{tailnet}" in _handshake(listening, tailnet)
+    assert f"DNS:{tailnet}" in _handshake(listening, "homeassistant.local")
     # And it remembers it after a restart.
     again = SelfSigned(tmp_path)
     assert again.prepare()

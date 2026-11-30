@@ -51,6 +51,7 @@ class SelfSigned:
         self.key = folder / "atalaya.key"
         self.names_file = folder / "names"
         self.names: list[str] = []
+        self.current: ssl.SSLContext | None = None
 
     def _stored_names(self) -> list[str]:
         try:
@@ -121,9 +122,11 @@ class SelfSigned:
         return True
 
     def context(self) -> ssl.SSLContext:
+        """A context for the certificate on disk; it also becomes the one every later connection gets."""
         context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
         context.load_cert_chain(self.cert, self.key)
         context.sni_callback = self._on_server_name
+        self.current = context
         return context
 
     def learn(self, server_name: str | None) -> ssl.SSLContext | None:
@@ -141,9 +144,11 @@ class SelfSigned:
         return self.context()
 
     def _on_server_name(self, connection: ssl.SSLObject, server_name: str | None, _: ssl.SSLContext) -> None:
-        context = self.learn(server_name)
-        if context is not None:
-            connection.context = context
+        # The listening socket keeps the context it started with, so every connection
+        # is moved to the newest one, not just the one that taught it a name.
+        self.learn(server_name)
+        if self.current is not None and connection.context is not self.current:
+            connection.context = self.current
 
 
 def certificate(ssl_dir: Path, options: dict, folder: Path, extra_hosts: Collection[str] = ()) -> ssl.SSLContext | None:
