@@ -25,7 +25,7 @@ const LOW_BATTERY = 20;
 
 export function attention(home) {
   return [
-    ...home.down.map((item) => ({ icon: "alert", text: t("attention.unavailable", { name: item.name }) })),
+    ...home.offline.map((item) => ({ icon: "alert", text: t("attention.unavailable", { name: item.name }) })),
     ...home.batteries
       .filter((battery) => battery.level < LOW_BATTERY)
       .map((battery) => ({ icon: "battery", text: t("attention.battery", { name: battery.name, pct: num(battery.level) }) })),

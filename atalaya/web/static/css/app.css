@@ -239,14 +239,14 @@ input.search { width: 220px; max-width: 100%; }
 
 /* ---- weather ---------------------------------------------------------- */
 
-.forecast { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(84px, 1fr); overflow-x: auto; }
-.forecast .day { padding: 8px 12px; border-right: 1px solid var(--border); display: grid; gap: 2px; justify-items: start; }
+.forecast { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(104px, 1fr); overflow-x: auto; }
+.forecast .day { padding: 8px 12px; border-right: 1px solid var(--border); display: grid; gap: 2px; justify-items: start; min-width: 0; }
 .forecast .day:last-child { border-right: 0; }
 .forecast .day .dname { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-3); }
 .forecast .day .icon { width: 18px; height: 18px; color: var(--text-2); }
 .forecast .day .hi { font-weight: 600; }
 .forecast .day .lo { color: var(--text-3); margin-left: 4px; }
-.forecast .day .cond { font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.forecast .day .cond { font-size: 12px; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
 
 /* ---- floating room panel ---------------------------------------------- */
 

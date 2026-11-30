@@ -60,8 +60,17 @@ export function useStore() {
 
 // ---- preferences ----------------------------------------------------------
 
+/** Inside Home Assistant, the language of the logged-in user's profile. */
+function hostLang() {
+  try {
+    return window.parent !== window ? window.parent.document.documentElement.lang || null : null;
+  } catch {
+    return null; // framed by another origin
+  }
+}
+
 export function effectiveLang() {
-  const wanted = store.lang || store.home.language || navigator.language || "en";
+  const wanted = store.lang || hostLang() || store.home.language || navigator.language || "en";
   return /^(es|ca|gl|eu)/i.test(wanted) ? "es" : "en";
 }
 

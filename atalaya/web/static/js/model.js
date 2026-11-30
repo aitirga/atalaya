@@ -6,6 +6,8 @@ export const isOn = (state) => !!state && state.s === "on";
 
 const OUTDOOR = /out(door|side)|exterior/i;
 const COLOR_MODES = ["hs", "rgb", "xy", "rgbw", "rgbww"];
+// Things you operate. When one of these stops answering it is worth a warning; a phone sensor is not.
+const OPERATED = new Set(["light", "climate", "cover", "fan", "switch", "lock", "vacuum", "water_heater", "humidifier"]);
 
 export function nameOf(store, entityId) {
   return store.states[entityId]?.a?.friendly_name || store.entities[entityId]?.name || entityId;
@@ -123,6 +125,7 @@ export function buildHome(store) {
     updates: updates.sort(byName),
     batteries: batteries.sort((a, b) => a.level - b.level),
     down: down.sort(byName),
+    offline: down.filter((item) => OPERATED.has(domainOf(item.id))),
     domains,
     weather: weatherState,
     forecast: store.weather,

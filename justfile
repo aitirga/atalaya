@@ -61,6 +61,11 @@ release version notes:
     git pull -q --ff-only
     @echo "Released {{version}}. Home Assistant will offer the update; 'just deploy' installs it now."
 
+# Make the Home Assistant in .env fetch and install the newest release now (same network, admin HA_TOKEN)
+[group('Release')]
+deploy:
+    uv run python tools/deploy.py
+
 # Show the last CI and release runs
 [group('Release')]
 runs:

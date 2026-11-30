@@ -92,6 +92,31 @@ There is no bundler: the browser loads the modules in `web/static/js` as they
 are, and Preact with htm is vendored in `web/static/vendor` so the page works
 without internet access.
 
+## Changing it and releasing
+
+Home Assistant offers an update when the `version` in `atalaya/config.yaml` on
+`main` goes up, and builds the new image itself. Everything else you push to
+`main` is ignored by installed copies, so `main` is safe to work on.
+
+```bash
+just demo                              # try the change locally
+git commit -am "feat: ..." && git push # CI lints, tests and builds the image for amd64 and arm64
+just release 0.2.0 "What changed"      # checks again on GitHub, then bumps the version, tags and publishes
+```
+
+`just release` starts the **Release** workflow. It reruns the checks and both
+image builds first, and only if they pass does it write the new version and the
+changelog entry to `main`, tag `v0.2.0` and create the GitHub release. A release
+that would not build never reaches your Home Assistant.
+
+After that the update arrives one of three ways:
+
+- on its own, if **Auto update** is on for the app (Home Assistant refreshes its
+  app store a few times a day);
+- from the app's page in Home Assistant, with **Update**;
+- at once with `just deploy`, which asks the Home Assistant in `.env` to refresh
+  the store and install the update.
+
 ## The list of new integrations
 
 The "New in Home Assistant" table is a snapshot of the release notes (2026.8 to
@@ -101,7 +126,7 @@ release, append its block there and run `just catalog`.
 ## Development
 
 ```bash
-just check     # ruff and the tests
+just check     # ruff and the tests, as CI runs them
 just image     # build the app image the way the Supervisor does
 just image-run # run that image against the demo house
 ```
