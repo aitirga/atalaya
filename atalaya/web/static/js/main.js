@@ -134,7 +134,15 @@ function App() {
       ${loaded && route === "integrations" && html`<${IntegrationsView} store=${store} />`}
       ${loaded && route === "system" && html`<${SystemView} home=${home} store=${store} />`}
     </main>
-    ${room && html`<${RoomPanel} room=${room} onClose=${closeRoom} />`}
+    ${room &&
+    html`<${RoomPanel}
+      room=${room}
+      onClose=${closeRoom}
+      onOpenAppliance=${(id) => {
+        setRoomId(null);
+        setApplianceId(id);
+      }}
+    />`}
     ${inbox && html`<${NotificationsPanel} items=${store.notifications} onClose=${closeInbox} />`}
     ${applianceId && html`<${AppliancePanel} applianceId=${applianceId} onClose=${closeAppliance} />`}
     ${assistantOpen && html`<${AssistantPanel} onClose=${closeAssistant} />`}

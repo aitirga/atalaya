@@ -106,6 +106,105 @@ function summary(appliance, now) {
   return parts.filter(Boolean).join(" · ");
 }
 
+// ---- the TV's inputs ------------------------------------------------------------------
+
+// What is plugged into the TV (or its tuner), as webOS names it; everything else is an app.
+const DEVICE_SOURCE = /hdmi|apple tv$|^apple tv\b(?!\+)|ps\d|playstation|xbox|nintendo|switch|shield|\bpc\b|game console|chromecast|fire ?tv|blu-?ray|av\d?\b|live tv|tdt|antena|tuner|soundbar/i;
+
+/** { devices, apps }: the inputs worth a button, and the rest. */
+export function tvSources(list = []) {
+  const devices = list.filter((source) => DEVICE_SOURCE.test(source));
+  return { devices, apps: list.filter((source) => !devices.includes(source)) };
+}
+
+/** "PS5 Game Console" reads "PS5". */
+export const sourceLabel = (source) => source.replace(/\s*game console$/i, "").replace(/^live tv$/i, t("tv.live"));
+
+const SOURCE_ICON = (source) => (/apple tv|shield|chromecast|fire/i.test(source) ? "tv" : /ps\d|playstation|xbox|nintendo|switch|game/i.test(source) ? "gamepad" : /pc\b/i.test(source) ? "monitor" : /live tv|tdt|antena|tuner/i.test(source) ? "antenna" : "input");
+
+function SourceChips({ entity, media, compact = false }) {
+  const [apps, setApps] = useState(false);
+  const { devices, apps: rest } = tvSources(media.source_list);
+  const pick = (source) => call("media_player", "select_source", entity, { source });
+  const chip = (source) => html`<button
+    type="button"
+    class=${`chip${compact ? " small" : ""}`}
+    aria-pressed=${String(source === media.source)}
+    onClick=${(event) => {
+      event.stopPropagation();
+      pick(source);
+    }}
+  >
+    <${Icon} name=${SOURCE_ICON(source)} />${sourceLabel(source)}
+  </button>`;
+  return html`<div class="chips">
+      ${devices.map(chip)}
+      ${!compact &&
+      rest.length > 0 &&
+      html`<button type="button" class="chip quiet" aria-expanded=${String(apps)} onClick=${() => setApps(!apps)}>
+        <${Icon} name="grid" />${t("tv.apps", { n: rest.length })}
+      </button>`}
+    </div>
+    ${!compact && apps && html`<div class="chips apps">${rest.map(chip)}</div>`}`;
+}
+
+/** The TV on a room's block: on/off, what is on, the inputs and the volume, without opening anything. */
+export function TvStrip({ appliance, onOpen }) {
+  const now = applianceNow(appliance);
+  const entity = appliance.roles.media;
+  const media = attributes(entity);
+  const stop = (event) => event.stopPropagation();
+  return html`<div class=${`tv-strip${now.running ? " on" : ""}`} onClick=${stop}>
+    <button type="button" class="tv-name" onClick=${() => onOpen(appliance.id)}>
+      <span class="appliance-icon"><${Icon} name="tv" /></span>
+      <span class="tv-text"><b>${appliance.name}</b><small>${now.running ? (media.source ? sourceLabel(media.source) : summary(appliance, now)) : t("appliance.state.off")}</small></span>
+    </button>
+    ${now.running && media.source_list?.length > 0 && html`<div class="tv-sources"><${SourceChips} entity=${entity} media=${media} compact /></div>`}
+    ${now.running &&
+    html`<div class="tv-volume-group">
+      <button type="button" class="round" aria-label=${t("tv.volume_down")} onClick=${() => call("media_player", "volume_down", entity)}><${Icon} name="minus" /></button>
+      <span class="tv-volume">${media.volume_level != null ? `${num(media.volume_level * 100)} %` : ""}</span>
+      <button type="button" class="round" aria-label=${t("tv.volume_up")} onClick=${() => call("media_player", "volume_up", entity)}><${Icon} name="plus" /></button>
+    </div>`}
+    <button
+      type="button"
+      class="power"
+      aria-pressed=${String(now.running)}
+      aria-label=${t(now.running ? "tv.off" : "tv.on")}
+      title=${t(now.running ? "tv.off" : "tv.on")}
+      onClick=${() => call("media_player", now.running ? "turn_off" : "turn_on", entity)}
+    >
+      <${Icon} name="power" />
+    </button>
+  </div>`;
+}
+
+/** A room's appliance at a glance: its icon, its name and what it is doing; opens its sheet. */
+export function ApplianceChip({ appliance, onOpen }) {
+  const now = applianceNow(appliance);
+  return html`<button
+    type="button"
+    class=${`app-chip ${appliance.kind}${now.running ? " running" : ""}`}
+    title=${`${appliance.name}: ${summary(appliance, now)}`}
+    onClick=${(event) => {
+      event.stopPropagation();
+      onOpen(appliance.id);
+    }}
+  >
+    <${Icon} name=${appliance.kind} /><span class="ellipsis"><b>${appliance.name}</b> ${summary(appliance, now)}</span>
+  </button>`;
+}
+
+/** A row for the room sheet. */
+export function ApplianceRow({ appliance, onOpen }) {
+  const now = applianceNow(appliance);
+  return html`<button type="button" class=${`row app-row ${appliance.kind}${now.running ? " running" : ""}`} onClick=${() => onOpen(appliance.id)}>
+    <span class="row-icon"><${Icon} name=${appliance.kind} /></span>
+    <span class="row-text"><b>${appliance.name}</b><small>${summary(appliance, now)}</small></span>
+    <${Icon} name="chevron" />
+  </button>`;
+}
+
 // ---- energy ----------------------------------------------------------------------
 
 let energyCache = { at: 0, data: null, loading: null };
@@ -185,14 +284,34 @@ function ApplianceTile({ appliance, energy, onOpen }) {
   </article>`;
 }
 
-export function AppliancesSection({ onOpen }) {
+/** Appliances by the room they are in (rooms joined by room_groups count as one), then those in none. */
+export function appliancesByRoom(rooms) {
+  const groups = rooms
+    .map((room) => ({ key: room.id || "other", name: room.name || t("room.other"), items: room.appliances || [] }))
+    .filter((group) => group.items.length);
+  const placed = new Set(groups.flatMap((group) => group.items.map((item) => item.id)));
+  const loose = store.appliances.filter((item) => !placed.has(item.id));
+  return loose.length ? [...groups, { key: "none", name: t("appliances.no_room"), items: loose }] : groups;
+}
+
+export function AppliancesSection({ rooms = [], onOpen }) {
   const energy = useEnergy();
   if (!store.appliances.length) return null;
   const running = store.appliances.filter((appliance) => applianceNow(appliance).running).length;
+  const groups = appliancesByRoom(rooms);
   return html`<section>
     <${SectionHead} title=${t("appliances.title")} count=${running ? t("appliances.running", { n: running }) : null} />
-    <div class="rooms appliances">
-      ${store.appliances.map((appliance) => html`<${ApplianceTile} key=${appliance.id} appliance=${appliance} energy=${energy[appliance.id]} onOpen=${() => onOpen(appliance.id)} />`)}
+    <div class="appliance-groups">
+      ${groups.map(
+        (group) => html`<div class="appliance-group" key=${group.key}>
+          <div class="appliance-room"><${Icon} name="home" /><span>${group.name}</span><span class="count">${group.items.length}</span></div>
+          <div class="rooms appliances">
+            ${group.items.map(
+              (appliance) => html`<${ApplianceTile} key=${appliance.id} appliance=${appliance} energy=${energy[appliance.id]} onOpen=${() => onOpen(appliance.id)} />`,
+            )}
+          </div>
+        </div>`,
+      )}
     </div>
   </section>`;
 }
@@ -270,11 +389,7 @@ function TvControls({ appliance, now }) {
     ${now.running &&
     media.source_list?.length > 0 &&
     html`<div class="group-title"><span>${t("tv.source")}</span></div>
-      <div class="chips">
-        ${media.source_list.map(
-          (source) => html`<button type="button" class="chip" aria-pressed=${String(source === media.source)} onClick=${() => call("media_player", "select_source", entity, { source })}>${source}</button>`,
-        )}
-      </div>`}`;
+      <${SourceChips} entity=${entity} media=${media} />`}`;
 }
 
 function ThermomixControls({ appliance }) {

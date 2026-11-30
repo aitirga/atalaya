@@ -660,6 +660,68 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .tint-slot { flex: none; width: 30px; }
 .tint[aria-expanded="true"] { transform: scale(1.12); box-shadow: 0 0 0 2px var(--accent); }
 
+/* ---- appliances inside rooms ----------------------------------------------------- */
+
+.tile-apps { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.app-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  height: 32px;
+  padding: 0 12px 0 9px;
+  border: 0;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+  color: var(--text-2);
+  font-size: 12.5px;
+  transition: background 0.18s, transform 0.12s;
+}
+.app-chip:active { transform: scale(0.96); }
+.app-chip .icon { width: 16px; height: 16px; flex: none; }
+.app-chip b { color: var(--text); font-weight: 600; }
+.app-chip.running { background: var(--accent-soft); color: var(--accent); }
+.app-chip.running.oven, .app-chip.running.hob { background: color-mix(in srgb, var(--heat) 16%, transparent); color: var(--heat); }
+
+.wide-extra { position: relative; z-index: 1; grid-column: 1 / -1; display: grid; gap: 12px; min-width: 0; }
+.tv-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 10px 10px 10px 12px;
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  transition: background 0.3s;
+}
+.tv-strip.on { background: linear-gradient(100deg, rgb(70 110 255 / 0.2), rgb(150 90 255 / 0.12) 60%, color-mix(in srgb, var(--text) 5%, transparent)); }
+.tv-name { display: flex; align-items: center; gap: 10px; flex: 0 1 auto; min-width: 0; max-width: 220px; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+.tv-name .appliance-icon { flex: none; width: 40px; height: 40px; border-radius: 13px; }
+.tv-strip.on .tv-name .appliance-icon { background: var(--accent); color: var(--on-accent); }
+.tv-text { display: grid; min-width: 0; }
+.tv-text b { font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-text small { color: var(--text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tv-sources { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tv-sources::-webkit-scrollbar { display: none; }
+.tv-sources .chips { flex-wrap: nowrap; }
+.tv-volume-group { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+.tv-strip > .power { flex: none; }
+.tv-strip .round { width: 36px; height: 36px; background: color-mix(in srgb, var(--text) 8%, transparent); }
+.tv-strip .power { width: 42px; height: 42px; }
+.tv-strip .power[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); box-shadow: 0 8px 20px -8px var(--accent); }
+.chip .icon { width: 15px; height: 15px; flex: none; }
+.chip.small { height: 32px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.chips.apps { margin-top: 8px; }
+
+.appliance-groups { display: grid; gap: 20px; }
+.appliance-room { display: flex; align-items: center; gap: 8px; padding: 0 4px 10px; color: var(--text-2); font-size: 13.5px; font-weight: 620; }
+.appliance-room .icon { width: 16px; height: 16px; }
+.appliance-room .count { color: var(--text-3); font-weight: 520; }
+.rows.card-ish { padding: 4px; border-radius: 18px; background: var(--surface-2); }
+.app-row { width: 100%; border: 0; background: none; color: inherit; text-align: left; }
+.app-row > .icon { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+.app-row.running .row-icon { background: var(--accent); color: var(--on-accent); }
+
 /* ---- the room sheet ----------------------------------------------------- */
 
 .scrim {
@@ -1131,6 +1193,12 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   .tile.wide { grid-template-columns: minmax(0, 1fr); gap: 16px; }
   .tile.wide .tile-foot { flex-direction: row; align-items: flex-end; }
   .wide-lights { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .tv-strip { flex-wrap: wrap; gap: 10px; }
+  .tv-name { max-width: none; flex: 1; }
+  .tv-strip > .power { order: 2; }
+  .tv-sources { order: 3; flex-basis: 100%; }
+  .tv-volume-group { order: 4; flex-basis: 100%; justify-content: space-between; margin-left: 0; }
+  .tv-volume-group .round { width: 44px; height: 44px; }
 
   .scenes { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 4px 16px 14px; scrollbar-width: none; }
   .scenes::-webkit-scrollbar { display: none; }
@@ -1176,3 +1244,5 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   .rooms { grid-template-columns: minmax(0, 1fr); }
   .nav a { padding: 0 13px; }
 }
+
+.chip { display: inline-flex; align-items: center; gap: 6px; }

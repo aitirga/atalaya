@@ -5,7 +5,7 @@ import { Icon, conditionIcon } from "../icons.js";
 import { ago, degrees, greeting, longDate, num, t, timeOfDay, weekday } from "../i18n.js";
 import { glowOf, isDown, isOn, shortName } from "../model.js";
 import { call } from "../store.js";
-import { AppliancesSection } from "./appliances.js";
+import { ApplianceChip, ApplianceRow, AppliancesSection, TvStrip } from "./appliances.js";
 import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone } from "../ui.js";
 import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
@@ -120,8 +120,8 @@ function setLights(lights, on) {
 
 const lightsText = (count) => (count === 0 ? t("tile.lights.off") : count === 1 ? t("tile.lights.one") : t("tile.lights.many", { n: count }));
 
-function RoomTile({ room, onOpen }) {
-  if (room.wide) return html`<${WideTile} room=${room} onOpen=${onOpen} />`;
+function RoomTile({ room, onOpen, onOpenAppliance }) {
+  if (room.wide) return html`<${WideTile} room=${room} onOpen=${onOpen} onOpenAppliance=${onOpenAppliance} />`;
   const name = room.name || t("room.other");
   const usable = room.lights.filter((light) => !isDown(light.state));
   const lit = room.lights.filter((light) => isOn(light.state));
@@ -161,11 +161,17 @@ function RoomTile({ room, onOpen }) {
         ${silent > 0 && html`<span class="tag warn" title=${t("tile.silent", { n: silent })}><${Icon} name="alert" />${silent}</span>`}
       </div>
     </div>
+    ${room.appliances.length > 0 &&
+    html`<div class="tile-apps">
+      ${room.appliances.map((appliance) => html`<${ApplianceChip} key=${appliance.id} appliance=${appliance} onOpen=${onOpenAppliance} />`)}
+    </div>`}
   </article>`;
 }
 
 /** Areas that are one space, side by side in one block: their lights work right here. */
-function WideTile({ room, onOpen }) {
+function WideTile({ room, onOpen, onOpenAppliance }) {
+  const tvs = room.appliances.filter((appliance) => appliance.kind === "tv");
+  const others = room.appliances.filter((appliance) => appliance.kind !== "tv");
   const usable = room.lights.filter((light) => !isDown(light.state));
   const lit = room.lights.filter((light) => isOn(light.state));
   const glow = glowOf(lit);
@@ -206,11 +212,19 @@ function WideTile({ room, onOpen }) {
     html`<div class="wide-lights">
       ${room.lights.map((light) => html`<${LightControl} key=${light.id} item=${light} compact />`)}
     </div>`}
+    ${room.appliances.length > 0 &&
+    html`<div class="wide-extra">
+      ${tvs.map((tv) => html`<${TvStrip} key=${tv.id} appliance=${tv} onOpen=${onOpenAppliance} />`)}
+      ${others.length > 0 &&
+      html`<div class="tile-apps">
+        ${others.map((appliance) => html`<${ApplianceChip} key=${appliance.id} appliance=${appliance} onOpen=${onOpenAppliance} />`)}
+      </div>`}
+    </div>`}
   </article>`;
 }
 
 /** Everything in one room. Floats over the page instead of pushing it around. */
-export function RoomPanel({ room, onClose }) {
+export function RoomPanel({ room, onClose, onOpenAppliance }) {
   // A device's own settings show up as switches, a dozen at a time: they stay folded unless they are all there is.
   const [unfolded, setUnfolded] = useState(room.lights.length + room.climates.length + room.covers.length === 0);
   const name = room.name || t("room.other");
@@ -237,6 +251,14 @@ export function RoomPanel({ room, onClose }) {
       LightControl,
       html`<${Toggle} lit on=${lit.length > 0} label=${`${name}: ${t("room.lights")}`} disabled=${usable.length === 0} onChange=${(next) => setLights(usable, next)} />`,
     )}
+    ${room.appliances.length > 0 &&
+    html`<div class="group-title"><span>${t("room.appliances")}</span></div>
+      ${room.appliances.filter((appliance) => appliance.kind === "tv").map((tv) => html`<${TvStrip} key=${tv.id} appliance=${tv} onOpen=${onOpenAppliance} />`)}
+      <div class="rows card-ish">
+        ${room.appliances
+          .filter((appliance) => appliance.kind !== "tv")
+          .map((appliance) => html`<${ApplianceRow} key=${appliance.id} appliance=${appliance} onOpen=${onOpenAppliance} />`)}
+      </div>`}
     ${group(t("room.climate"), room.climates, ClimateControl)} ${group(t("room.covers"), room.covers, CoverControl)}
     ${room.switches.length > 0 &&
     html`<button type="button" class="group-title fold" aria-expanded=${String(unfolded)} onClick=${() => setUnfolded(!unfolded)}>
@@ -278,9 +300,9 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
       ${home.rooms.length === 0
         ? html`<div class="card empty">${t("home.no_rooms")}</div>`
         : html`<div class="rooms">
-            ${home.rooms.map((room) => html`<${RoomTile} key=${room.id || "other"} room=${room} onOpen=${() => onOpenRoom(room.id || "other")} />`)}
+            ${home.rooms.map((room) => html`<${RoomTile} key=${room.id || "other"} room=${room} onOpen=${() => onOpenRoom(room.id || "other")} onOpenAppliance=${onOpenAppliance} />`)}
           </div>`}
     </section>
-    <${AppliancesSection} onOpen=${onOpenAppliance} />
+    <${AppliancesSection} rooms=${home.rooms} onOpen=${onOpenAppliance} />
   `;
 }

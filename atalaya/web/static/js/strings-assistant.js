@@ -3,6 +3,12 @@
 import { addStrings } from "./i18n.js";
 
 addStrings("es", {
+  "tv.apps": "Apps ({n})",
+  "tv.live": "TV",
+  "tv.volume_down": "Bajar el volumen",
+  "tv.volume_up": "Subir el volumen",
+  "appliances.no_room": "Sin estancia",
+  "room.appliances": "Electrodomésticos",
   "assistant.title": "Asistente",
   "assistant.mode.chat": "Hablar",
   "assistant.mode.build": "Crear",
@@ -147,6 +153,12 @@ addStrings("es", {
 });
 
 addStrings("en", {
+  "tv.apps": "Apps ({n})",
+  "tv.live": "TV",
+  "tv.volume_down": "Volume down",
+  "tv.volume_up": "Volume up",
+  "appliances.no_room": "In no room",
+  "room.appliances": "Appliances",
   "assistant.title": "Assistant",
   "assistant.mode.chat": "Talk",
   "assistant.mode.build": "Create",

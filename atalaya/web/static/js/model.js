@@ -113,7 +113,11 @@ export function buildHome(store) {
       for (const key of ["lights", "climates", "covers", "switches", "sensors"]) room[key].sort(byName);
       return { ...room, ...readings(room) };
     });
-  const list = grouped(separate, store.roomGroups || []);
+  // Each room carries the appliances in it; a joined room carries those of all its areas.
+  const list = grouped(separate, store.roomGroups || []).map((room) => {
+    const areas = room.parts ? room.parts.map((part) => part.id) : [room.id];
+    return { ...room, appliances: (store.appliances || []).filter((appliance) => appliance.area && areas.includes(appliance.area)) };
+  });
 
   const lights = list.flatMap((room) => room.lights);
   const climates = list.flatMap((room) => room.climates);
