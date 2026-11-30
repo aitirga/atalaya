@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+
+- Los electrodomésticos de LG usan sus propios contadores de energía (hoy y este mes) y los que están desconectados se muestran como «Sin conexión».
+
 ## 0.7.0
 
 - Lista de la compra: una pestaña con un bloque por pasillo, que se escribe como se habla y la ordena un modelo barato (gpt-6-luna); atajo de Siri («Apunta en la compra»), herramientas para el asistente y MCP, sugerencias de lo que suele acabarse y avisos opcionales al móvil. Las rutinas pasan a Ajustes. Robot aspirador con su página, mapa y limpieza por estancias.
