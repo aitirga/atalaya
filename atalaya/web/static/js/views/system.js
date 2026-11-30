@@ -3,6 +3,7 @@
 import { html } from "../../vendor/preact-htm.js";
 import { num, t } from "../i18n.js";
 import { SectionHead } from "../ui.js";
+import { AssistantSettings } from "./assistant-settings.js";
 
 const LOW_BATTERY = 20;
 
@@ -39,6 +40,8 @@ export function SystemView({ home, store }) {
         )}
       </div>
     </section>
+
+    <${AssistantSettings} store=${store} />
 
     <section>
       <${SectionHead} title=${t("sys.updates")} count=${home.updates.length} />

@@ -133,6 +133,22 @@ class Hub:
     async def dismiss(self, notification_id: str) -> None:
         raise NotImplementedError
 
+    async def state_changes(self, entity_ids: list[str], hours: float) -> dict[str, list[tuple[float, str]]]:
+        """Every (timestamp, state) of these entities over the last hours, the first one being the state then."""
+        raise NotImplementedError
+
+    async def get_config(self, kind: str, entity_id: str) -> dict[str, Any]:
+        """The stored configuration of an automation or a script ("automation" or "script")."""
+        raise NotImplementedError
+
+    async def save_config(self, kind: str, object_id: str, config: dict[str, Any]) -> None:
+        """Create or replace an automation or a script; Home Assistant reloads it."""
+        raise NotImplementedError
+
+    async def notify_services(self) -> list[str]:
+        """The notify services there are (notify.mobile_app_<phone>...), for automations to send messages."""
+        return []
+
     # -- browsers ----------------------------------------------------------
 
     def snapshot(self, viewer: Viewer | None = None) -> dict[str, Any]:

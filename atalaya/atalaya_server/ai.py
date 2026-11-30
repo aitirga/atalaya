@@ -1,0 +1,360 @@
+"""The assistant: a chat and a voice that drive the house through the tools in tools.py.
+
+It runs on the owner's own OpenAI key (the `openai_api_key` option, or
+OPENAI_API_KEY outside Home Assistant). Nothing is kept: the page holds the
+conversation while it is open and sends it with every message, and the server
+forgets it once it has answered. OpenAI is asked not to store it either.
+
+* Chat: the Responses API, with the tools as functions, looped until the model
+  answers in words. Two modes share it: "chat" (do things, answer questions) and
+  "build" (write automations and scripts as drafts to review).
+* Voice: the Realtime API over WebRTC, straight from the browser to OpenAI. The
+  server only mints a short-lived key for a session it configures (model,
+  voice, instructions, tools), and runs the tools the model calls, which the
+  browser relays. The microphone needs HTTPS (or localhost): see __main__.py.
+
+Every route spends the owner's money, so each one checks the Origin and counts
+requests per device and per day.
+"""
+
+from __future__ import annotations
+
+import json
+import time
+from collections import deque
+from collections.abc import AsyncIterator
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+
+import aiohttp
+
+from .hub import log
+from .tools import CHAT, VOICE, Context, Toolbox, ToolError, strict_schema
+from .viewer import Viewer
+
+OPENAI_URL = "https://api.openai.com/v1"
+DEFAULT_MODEL = "gpt-5.6-terra"
+DEFAULT_VOICE_MODEL = "gpt-realtime-2.1"
+DEFAULT_VOICE = "marin"
+TRANSCRIPTION_MODEL = "gpt-realtime-whisper"
+MAX_STEPS = 10
+MAX_MESSAGES = 40
+MAX_MESSAGE_CHARS = 6000
+MAX_TOOL_OUTPUT = 24_000
+REQUEST_TIMEOUT = 90
+VOICE_KEY_SECONDS = 90  # time to open the WebRTC call with it; the call itself lasts longer
+
+
+@dataclass
+class Limits:
+    """How much one device and the whole house may spend."""
+
+    per_device_per_10_min: int = 40
+    tool_calls_per_10_min: int = 150
+    chat_per_day: int = 600
+    voice_per_day: int = 60
+
+
+@dataclass
+class _Budget:
+    limits: Limits
+    _recent: dict[tuple[str, str], deque[float]] = field(default_factory=dict)
+    _day: str = ""
+    _daily: dict[str, int] = field(default_factory=dict)
+
+    def take(self, kind: str, address: str) -> None:
+        """Count one request, or raise BudgetError when a limit is reached."""
+        today = datetime.now().date().isoformat()
+        if today != self._day:
+            self._day, self._daily = today, {}
+        window = self._recent.setdefault((kind, address), deque())
+        now = time.monotonic()
+        while window and now - window[0] > 600:
+            window.popleft()
+        per_device = self.limits.tool_calls_per_10_min if kind == "tool" else self.limits.per_device_per_10_min
+        if len(window) >= per_device:
+            raise BudgetError("too many requests from this device: wait a few minutes")
+        daily = {"chat": self.limits.chat_per_day, "voice": self.limits.voice_per_day}.get(kind)
+        if daily is not None and self._daily.get(kind, 0) >= daily:
+            raise BudgetError("the assistant has reached today's limit; it is available again tomorrow")
+        window.append(now)
+        self._daily[kind] = self._daily.get(kind, 0) + 1
+
+
+class BudgetError(RuntimeError):
+    pass
+
+
+class AssistantError(RuntimeError):
+    """OpenAI refused or failed; the message is safe to show."""
+
+
+_PERSONA = """You are Atalaya, the voice and chat of a home, running on the owner's Home Assistant.
+Reply in the language the person writes or speaks in ({lang} by default). Be brief and warm: one or two
+sentences unless asked for more. No markdown tables.
+
+How to act:
+- When asked to change something, do it with the tools straight away, then say what you did in a few words.
+  Ask first only when the request is genuinely ambiguous (two rooms with that name) or risky.
+- Never say something is done unless the tool returned ok. If a tool fails, say why plainly.
+- "All the lights", "the living room": use area targets or the entity ids listed below.
+- Appliances (oven, hob, dishwasher, washer, TV, Thermomix): use list_appliances and control_appliance. Bosch
+  appliances only start remotely with remote start enabled on the appliance and the door closed; the LG washer
+  runs the course chosen on its own panel. Hobs never switch on remotely. Say so when it matters.
+- Energy questions: appliance_energy. Its kWh are estimates from running time: say "about".
+- Locks and alarms are out of reach on purpose.
+- The person sees your words, and in the chat also a small card for each action and draft.
+
+The house now ({now}):
+{house}"""
+
+_BUILD = """
+You are in the automation workshop. The person describes what the house should do on its own, or a sequence to
+run on demand, and you write it:
+- Look up the real entity ids first (home_overview, search_entities for sensors, list_appliances, get_routine to
+  start from an existing one). Never invent an entity id.
+- Then call propose_automation (something that runs by itself: triggers, conditions, actions) or
+  propose_script (a named sequence to run by hand or by voice). Always a complete config in Home Assistant's
+  current spelling (triggers/conditions/actions with `trigger:` and `action:` keys).
+- "When I leave home": trigger on the person's entity going from home to not_home, or on zone.home dropping
+  to 0 for "when everybody leaves". Prefer `for:` of a couple of minutes to avoid false alarms.
+- For an appliance start, add a condition that its remote start is on, and send a message to the person's phone
+  when it cannot start: notify_targets lists the real notify services. Never invent one.
+- After proposing, explain in two or three short lines what it does and any catch. The person saves it with the
+  button on the draft; if they ask for changes, propose again with the same alias and id."""
+
+
+def _language(lang: str | None) -> str:
+    return "Spanish" if (lang or "es").startswith("es") else "English"
+
+
+class Assistant:
+    def __init__(
+        self,
+        toolbox: Toolbox,
+        api_key: str | None,
+        *,
+        model: str | None = None,
+        voice_model: str | None = None,
+        voice: str | None = None,
+        limits: Limits | None = None,
+    ) -> None:
+        self.toolbox = toolbox
+        self._key = (api_key or "").strip()
+        self.model = model or DEFAULT_MODEL
+        self.voice_model = voice_model or DEFAULT_VOICE_MODEL
+        self.voice = voice or DEFAULT_VOICE
+        self.budget = _Budget(limits or Limits())
+        self._http: aiohttp.ClientSession | None = None
+        # Where the page is also served over HTTPS, which the microphone needs (0: not served).
+        self.https_port = 0
+
+    @property
+    def enabled(self) -> bool:
+        return bool(self._key)
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "enabled": self.enabled,
+            "model": self.model if self.enabled else None,
+            "voice_model": self.voice_model if self.enabled else None,
+            "https_port": self.https_port or None,
+        }
+
+    async def close(self) -> None:
+        if self._http is not None:
+            await self._http.close()
+
+    def _session(self) -> aiohttp.ClientSession:
+        if self._http is None or self._http.closed:
+            self._http = aiohttp.ClientSession(
+                timeout=aiohttp.ClientTimeout(total=REQUEST_TIMEOUT),
+                headers={"Authorization": f"Bearer {self._key}"},
+            )
+        return self._http
+
+    async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+        if not self.enabled:
+            raise AssistantError("the assistant has no OpenAI key: set openai_api_key in the app's options")
+        try:
+            async with self._session().post(f"{OPENAI_URL}{path}", json=body) as response:
+                payload = await response.json(content_type=None)
+        except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+            raise AssistantError(f"could not reach OpenAI ({type(error).__name__})") from None
+        if response.status >= 400:
+            message = ((payload or {}).get("error") or {}).get("message") or f"HTTP {response.status}"
+            log.warning("OpenAI %s failed: %s", path, message)
+            if response.status == 401:
+                raise AssistantError("OpenAI refused the key: check openai_api_key")
+            if response.status == 429:
+                raise AssistantError("OpenAI says the key is over its limit or out of credit")
+            raise AssistantError(f"OpenAI: {message}")
+        return payload
+
+    def instructions(self, viewer: Viewer, mode: str, lang: str | None) -> str:
+        text = _PERSONA.format(
+            lang=_language(lang),
+            now=datetime.now(self.toolbox.time_zone()).strftime("%A %d %B %Y, %H:%M"),
+            house=self.toolbox.brief(viewer),
+        )
+        if viewer.person:
+            name = self.toolbox.hub.states.get(viewer.person, {}).get("a", {}).get("friendly_name")
+            text += f"\n\nYou are talking with {name} ({viewer.person}): 'I', 'me' and 'when I leave' mean them."
+        return text + (_BUILD if mode == "build" else "")
+
+    def _function_tools(self, audience: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "type": "function",
+                "name": tool.name,
+                "description": tool.description,
+                "parameters": tool.parameters,
+                "strict": strict_schema(tool.parameters),
+            }
+            for tool in self.toolbox.for_audience(audience)
+        ]
+
+    # -- chat ------------------------------------------------------------------
+
+    async def chat(
+        self, messages: Any, *, mode: str, viewer: Viewer, actor: str, lang: str | None
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Answer the last message, yielding what happens: tool calls, drafts, then the reply."""
+        history = _clean_history(messages)
+        if not history or history[-1]["role"] != "user":
+            raise AssistantError("the last message must be the person's")
+        context = Context(self.toolbox.hub, viewer, CHAT, actor)
+        conversation: list[dict[str, Any]] = list(history)
+        tools = self._function_tools(CHAT)
+        for _step in range(MAX_STEPS):
+            response = await self._post(
+                "/responses",
+                {
+                    "model": self.model,
+                    "instructions": self.instructions(viewer, mode, lang),
+                    "input": list(conversation),
+                    "tools": tools,
+                    "store": False,
+                    "include": ["reasoning.encrypted_content"],
+                    "reasoning": {"effort": "low"},
+                },
+            )
+            output = response.get("output") or []
+            conversation += output
+            calls = [item for item in output if item.get("type") == "function_call"]
+            if not calls:
+                text = "".join(
+                    part.get("text", "")
+                    for item in output
+                    if item.get("type") == "message"
+                    for part in item.get("content") or []
+                    if part.get("type") == "output_text"
+                ).strip()
+                yield {"type": "reply", "text": text or "…"}
+                return
+            for call in calls:
+                name = call.get("name", "")
+                try:
+                    arguments = json.loads(call.get("arguments") or "{}")
+                except ValueError:
+                    arguments = {}
+                outcome = await self.run_tool(name, arguments, context)
+                yield _event_for(name, arguments, outcome)
+                conversation.append(
+                    {"type": "function_call_output", "call_id": call.get("call_id"), "output": _clip(outcome)}
+                )
+        yield {"type": "reply", "text": "He hecho demasiados pasos seguidos; dime cómo seguir."}
+
+    async def run_tool(self, name: str, arguments: Any, context: Context) -> dict[str, Any]:
+        try:
+            return {"ok": True, "result": await self.toolbox.run(name, arguments, context)}
+        except ToolError as error:
+            return {"ok": False, "error": str(error)}
+
+    # -- voice -----------------------------------------------------------------
+
+    async def voice_session(self, viewer: Viewer, lang: str | None, recent: str = "") -> dict[str, Any]:
+        """A short-lived key for one Realtime call, configured with the house and the tools."""
+        instructions = self.instructions(viewer, "chat", lang) + (
+            "\n\nYou are speaking out loud: short sentences, no lists, no entity ids, no markdown. "
+            "Confirm actions in a few words ('Hecho, luces del salón al 40 %')."
+        )
+        if recent:
+            instructions += f"\n\nThe chat so far, for context:\n{recent[-4000:]}"
+        tools = [
+            {"type": "function", "name": t.name, "description": t.description, "parameters": t.parameters}
+            for t in self.toolbox.for_audience(VOICE)
+        ]
+        payload = await self._post(
+            "/realtime/client_secrets",
+            {
+                "expires_after": {"anchor": "created_at", "seconds": VOICE_KEY_SECONDS},
+                "session": {
+                    "type": "realtime",
+                    "model": self.voice_model,
+                    "instructions": instructions,
+                    "tools": tools,
+                    "tool_choice": "auto",
+                    "audio": {
+                        "input": {
+                            "turn_detection": {"type": "semantic_vad", "create_response": True},
+                            "transcription": {
+                                "model": TRANSCRIPTION_MODEL,
+                                "language": "es" if (lang or "es").startswith("es") else "en",
+                            },
+                            "noise_reduction": {"type": "far_field"},
+                        },
+                        "output": {"voice": self.voice},
+                    },
+                },
+            },
+        )
+        secret = payload.get("value") or (payload.get("client_secret") or {}).get("value")
+        if not secret:
+            raise AssistantError("OpenAI did not return a voice session key")
+        return {"key": secret, "expires_at": payload.get("expires_at"), "model": self.voice_model}
+
+
+def _clean_history(messages: Any) -> list[dict[str, Any]]:
+    """Only plain user/assistant text from the page: it holds the conversation, the server keeps nothing."""
+    if not isinstance(messages, list):
+        return []
+    cleaned = []
+    for message in messages[-MAX_MESSAGES:]:
+        if not isinstance(message, dict) or message.get("role") not in ("user", "assistant"):
+            continue
+        content = message.get("content")
+        if isinstance(content, str) and content.strip():
+            cleaned.append({"role": message["role"], "content": content[:MAX_MESSAGE_CHARS]})
+    return cleaned
+
+
+def _clip(outcome: dict[str, Any]) -> str:
+    text = json.dumps(outcome, ensure_ascii=False, default=str)
+    return text if len(text) <= MAX_TOOL_OUTPUT else text[:MAX_TOOL_OUTPUT] + "…(truncated)"
+
+
+def _event_for(name: str, arguments: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
+    """What the page shows for a tool call: a small card, or a draft to save."""
+    result = outcome.get("result") if outcome.get("ok") else None
+    if isinstance(result, dict) and "draft" in result:
+        return {"type": "draft", "draft": result["draft"]}
+    return {
+        "type": "tool",
+        "name": name,
+        "arguments": arguments,
+        "ok": bool(outcome.get("ok")),
+        "error": outcome.get("error"),
+        "summary": _summary(name, result),
+    }
+
+
+def _summary(name: str, result: Any) -> str | None:
+    if not isinstance(result, dict):
+        return None
+    if name in ("call_service", "control_appliance") and result.get("called"):
+        target = result.get("target") or {}
+        ids = target.get("entity_id") or target.get("area_id") or []
+        return f"{result['called']} → {', '.join(ids)}"
+    return None

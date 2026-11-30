@@ -7,6 +7,14 @@ The backend is chosen from the environment:
 * with ``HA_URL`` and ``HA_TOKEN`` it talks to that Home Assistant directly;
 * otherwise, or with ``ATALAYA_DEMO=1``, it serves an invented house.
 
+The assistant uses the ``openai_api_key`` option, or ``OPENAI_API_KEY``. The MCP
+server at /mcp takes the ``mcp_token`` option, or a token generated on first
+start and kept in the data folder (/data inside Home Assistant).
+
+Inside Home Assistant it also serves HTTPS on ``https_port`` (8443), because a
+browser only lends its microphone to a secure page: with the certificate in
+/ssl when there is one, or a self-signed one made on first start.
+
 ``ATALAYA_PEOPLE_DEVICES`` ties devices to people outside Home Assistant, as
 ``person=device`` pairs separated by commas (see viewer.py).
 
@@ -16,23 +24,35 @@ says otherwise.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import os
+import shutil
+import signal
 import socket
+import ssl
+import subprocess
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
+from . import assistant_routes
+from .ai import Assistant
 from .app import create_app
 from .demo import DemoHub
 from .ha import HAHub
 from .hub import Hub, log
+from .mcp import MCPServer, load_token
+from .tools import Settings, Toolbox
 from .viewer import read_people_devices
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "web"
 APP_OPTIONS = Path("/data/options.json")
+APP_DATA = Path("/data")
+LOCAL_DATA = Path(__file__).resolve().parent.parent.parent / ".data"
+SSL_DIR = Path("/ssl")
 UNPRIVILEGED = 65534  # nobody
 SUPERVISOR_ADDRESS = "172.30.32.2"  # fixed on every installation
 LANGUAGES = {"es", "en"}
@@ -78,11 +98,91 @@ def drop_privileges() -> None:
         os.setuid(UNPRIVILEGED)
 
 
+def certificate(options: dict[str, Any], data: Path) -> ssl.SSLContext | None:
+    """The HTTPS context: the certificate in /ssl when the options name one that exists, else a self-signed one."""
+    cert = SSL_DIR / str(options.get("certfile") or "fullchain.pem")
+    key = SSL_DIR / str(options.get("keyfile") or "privkey.pem")
+    if not (cert.is_file() and key.is_file()):
+        cert, key = data / "atalaya-selfsigned.crt", data / "atalaya-selfsigned.key"
+        if not (cert.is_file() and key.is_file()):
+            openssl = shutil.which("openssl")
+            if openssl is None:
+                log.warning("no certificate and no openssl to make one: HTTPS (and the voice) is off")
+                return None
+            names = "DNS:homeassistant.local,DNS:homeassistant,DNS:localhost,IP:127.0.0.1"
+            try:
+                subprocess.run(  # noqa: S603 - fixed arguments, no shell
+                    [
+                        openssl,
+                        "req",
+                        "-x509",
+                        "-newkey",
+                        "rsa:2048",
+                        "-nodes",
+                        "-days",
+                        "3650",
+                        "-subj",
+                        "/CN=Atalaya",
+                        "-addext",
+                        f"subjectAltName={names}",
+                        "-keyout",
+                        str(key),
+                        "-out",
+                        str(cert),
+                    ],
+                    check=True,
+                    capture_output=True,
+                    timeout=60,
+                )
+            except (OSError, subprocess.SubprocessError) as error:
+                log.warning("could not make a self-signed certificate (%s): HTTPS is off", error)
+                return None
+            key.chmod(0o600)
+            log.info("made a self-signed certificate for HTTPS; browsers ask once to trust it")
+    context = ssl.create_default_context(ssl.Purpose.CLIENT_AUTH)
+    context.load_cert_chain(cert, key)
+    return context
+
+
+def _make_readable(*paths: Path) -> None:
+    """Files made as root that the server reads after dropping to nobody."""
+    for path in paths:
+        if path.exists() and hasattr(os, "chown") and os.geteuid() == 0:
+            os.chown(path, UNPRIVILEGED, UNPRIVILEGED)
+
+
+async def serve(app: web.Application, hosts: list[str], port: int, https_port: int, tls: ssl.SSLContext | None) -> None:
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    for host in hosts:
+        await web.TCPSite(runner, host, port).start()
+        if tls is not None and https_port:
+            await web.TCPSite(runner, host, https_port, ssl_context=tls).start()
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        loop.add_signal_handler(signum, stop.set)
+    try:
+        await stop.wait()
+    finally:
+        await runner.cleanup()
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     supervisor_token = os.environ.get("SUPERVISOR_TOKEN")
     ha_url, ha_token = os.environ.get("HA_URL", "").rstrip("/"), os.environ.get("HA_TOKEN")
     options = read_options() if supervisor_token else {}
+
+    # What needs root (the data folder belongs to it) happens before dropping privileges.
+    data = APP_DATA if supervisor_token else LOCAL_DATA
+    data.mkdir(parents=True, exist_ok=True)
+    mcp_token = load_token(
+        str(options.get("mcp_token") or os.environ.get("ATALAYA_MCP_TOKEN") or ""), data / "mcp_token"
+    )
+    https_port = int(options.get("https_port", 8443) if supervisor_token else os.environ.get("ATALAYA_HTTPS_PORT", "0"))
+    tls = certificate(options, data) if https_port else None
+    _make_readable(data / "mcp_token", data / "atalaya-selfsigned.key", data / "atalaya-selfsigned.crt")
     drop_privileges()
 
     hub: Hub
@@ -91,9 +191,11 @@ def main() -> None:
         hub = DemoHub()
     elif supervisor_token:
         hub = HAHub(f"ws://{supervisor_host()}/core/websocket", supervisor_token, "supervisor")
+        hub.rest_url = f"http://{supervisor_host()}/core/api"
         hosts = every_interface()  # the home network and the tailnet, on purpose
     elif ha_url and ha_token:
         hub = HAHub(ha_url.replace("http", "ws", 1) + "/api/websocket", ha_token, "direct")
+        hub.rest_url = f"{ha_url}/api"
     else:
         log.info("No Home Assistant configured (HA_URL and HA_TOKEN): serving the demo house")
         hub = DemoHub()
@@ -115,9 +217,33 @@ def main() -> None:
         language=language if language in LANGUAGES else None,
         room_groups=room_groups,
     )
+    settings = Settings(
+        price_per_kwh=float(options.get("energy_price") or os.environ.get("ATALAYA_ENERGY_PRICE") or 0.15)
+    )
+    for entry in options.get("appliance_power") or []:
+        if isinstance(entry, dict) and entry.get("appliance") and entry.get("kw"):
+            settings.power_kw[str(entry["appliance"])] = float(entry["kw"])
+    toolbox = Toolbox(hub, settings)
+    assistant = Assistant(
+        toolbox,
+        str(options.get("openai_api_key") or os.environ.get("OPENAI_API_KEY") or ""),
+        model=str(options.get("ai_model") or os.environ.get("ATALAYA_AI_MODEL") or "") or None,
+        voice_model=str(options.get("voice_model") or os.environ.get("ATALAYA_VOICE_MODEL") or "") or None,
+        voice=str(options.get("voice") or os.environ.get("ATALAYA_VOICE") or "") or None,
+    )
+    assistant.https_port = https_port if tls else 0
+    assistant_routes.setup(app, toolbox, assistant, MCPServer(toolbox, mcp_token))
+
     port = int(os.environ.get("ATALAYA_PORT", "8099"))
-    log.info("Atalaya (%s) on %s, port %d", hub.mode, " and ".join(hosts), port)
-    web.run_app(app, host=hosts, port=port, print=None, access_log=None)
+    log.info(
+        "Atalaya (%s) on %s, port %d%s; assistant %s; MCP at /mcp",
+        hub.mode,
+        " and ".join(hosts),
+        port,
+        f" and HTTPS {https_port}" if tls else "",
+        f"on ({assistant.model}, voice {assistant.voice_model})" if assistant.enabled else "off (no OpenAI key)",
+    )
+    asyncio.run(serve(app, hosts, port, https_port, tls))
 
 
 if __name__ == "__main__":

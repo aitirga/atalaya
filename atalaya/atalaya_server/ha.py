@@ -39,6 +39,8 @@ class HAHub(Hub):
         self._entry_entities: Counter[str] = Counter()
         self._entry_devices: Counter[str] = Counter()
         self._history_cache: dict[tuple[str, int], tuple[float, list[list[float]]]] = {}
+        # Home Assistant's REST API, for what its WebSocket API does not offer (saving automations).
+        self.rest_url: str | None = None
 
     # -- connection --------------------------------------------------------
 
@@ -381,6 +383,54 @@ class HAHub(Hub):
             if (flow.get("context") or {}).get("source") not in ("user", "reconfigure")
         ]
         return {"installed": installed, "discovered": discovered}
+
+    async def state_changes(self, entity_ids: list[str], hours: float) -> dict[str, list[tuple[float, str]]]:
+        end = datetime.now(UTC)
+        start = end - timedelta(hours=hours)
+        raw = await self._command(
+            "history/history_during_period",
+            start_time=start.isoformat(),
+            end_time=end.isoformat(),
+            entity_ids=entity_ids,
+            minimal_response=True,
+            no_attributes=True,
+            significant_changes_only=False,
+        )
+        result: dict[str, list[tuple[float, str]]] = {}
+        for entity_id in entity_ids:
+            changes: list[tuple[float, str]] = []
+            for row in (raw or {}).get(entity_id, []):
+                try:
+                    changes.append((float(row.get("lu") or row.get("lc")), str(row["s"])))
+                except (KeyError, TypeError, ValueError):
+                    continue
+            result[entity_id] = changes
+        return result
+
+    async def get_config(self, kind: str, entity_id: str) -> dict[str, Any]:
+        answer = await self._command(f"{kind}/config", entity_id=entity_id)
+        return (answer or {}).get("config") or {}
+
+    async def save_config(self, kind: str, object_id: str, config: dict[str, Any]) -> None:
+        if not self.rest_url:
+            raise HubError("saving automations needs Home Assistant's REST API, which is not configured")
+        url = f"{self.rest_url}/config/{kind}/config/{object_id}"
+        headers = {"Authorization": f"Bearer {self._token}"}
+        timeout = aiohttp.ClientTimeout(total=COMMAND_TIMEOUT)
+        try:
+            async with (
+                aiohttp.ClientSession(timeout=timeout) as http,
+                http.post(url, json=config, headers=headers) as response,
+            ):
+                if response.status >= 400:
+                    detail = (await response.text())[:300]
+                    raise HubError(f"Home Assistant refused the {kind} ({response.status}): {detail}")
+        except aiohttp.ClientError as error:
+            raise HubError(f"could not reach Home Assistant: {error}") from None
+
+    async def notify_services(self) -> list[str]:
+        services = await self._command("get_services")
+        return sorted(f"notify.{name}" for name in (services or {}).get("notify", {}))
 
 
 def _domain(entity_id: str) -> str:

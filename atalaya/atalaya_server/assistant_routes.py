@@ -1,0 +1,190 @@
+"""HTTP routes for the assistant, the appliances and the MCP server.
+
+The page's own requests (chat, voice, tools, saving drafts, energy) must come
+from the page itself: the Origin header has to match the host, so another site
+open in the same browser cannot spend the owner's OpenAI key or switch things.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+from urllib.parse import urlsplit
+
+from aiohttp import web
+
+from .ai import Assistant, AssistantError, BudgetError
+from .automation import ConfigError
+from .hub import HubError, log
+from .mcp import MCPServer
+from .tools import VOICE, Context, Toolbox, ToolError, save_draft
+from .viewer import Viewer, normalize_address
+
+ASSISTANT = web.AppKey("assistant", Assistant)
+TOOLBOX = web.AppKey("toolbox", Toolbox)
+MCP_SERVER = web.AppKey("mcp", MCPServer)
+MAX_BODY = 192 * 1024
+
+
+def setup(app: web.Application, toolbox: Toolbox, assistant: Assistant, mcp: MCPServer) -> None:
+    app[TOOLBOX] = toolbox
+    app[ASSISTANT] = assistant
+    app[MCP_SERVER] = mcp
+    app.router.add_route("*", "/mcp", mcp.handle)
+    app.router.add_post("/api/ai/chat", _chat)
+    app.router.add_post("/api/ai/voice", _voice)
+    app.router.add_post("/api/ai/tool", _tool)
+    app.router.add_post("/api/ai/save", _save)
+    app.router.add_get("/api/ai/mcp", _mcp_details)
+    app.router.add_get("/api/appliances/energy", _energy)
+
+    async def close(_app: web.Application) -> None:
+        await assistant.close()
+
+    app.on_cleanup.append(close)
+
+
+def snapshot_extras(app: web.Application, viewer: Viewer) -> dict[str, Any]:
+    """What the page needs besides the house: whether the assistant is on, and the appliances."""
+    if TOOLBOX not in app:
+        return {}
+    return {
+        "assistant": app[ASSISTANT].describe(),
+        "appliances": [item.describe() for item in app[TOOLBOX].appliances()],
+    }
+
+
+def _same_origin(request: web.Request) -> None:
+    """Our own page, and nobody else's.
+
+    Browsers send Origin with every POST and every cross-origin request, but not
+    with a same-origin GET; those are told apart by Sec-Fetch-Site. A response to
+    a cross-origin GET could not be read anyway (there are no CORS headers), and
+    the host check in app.py stops DNS rebinding.
+    """
+    origin = request.headers.get("Origin")
+    if origin is not None:
+        if urlsplit(origin).netloc != request.host:
+            raise web.HTTPForbidden(text="cross-origin request refused")
+        return
+    if request.method != "GET" or request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+        raise web.HTTPForbidden(text="cross-origin request refused")
+
+
+async def _body(request: web.Request) -> dict[str, Any]:
+    _same_origin(request)
+    if request.content_length is not None and request.content_length > MAX_BODY:
+        raise web.HTTPRequestEntityTooLarge(max_size=MAX_BODY, actual_size=request.content_length)
+    try:
+        body = json.loads(await request.text())
+    except ValueError:
+        raise web.HTTPBadRequest(text="invalid JSON") from None
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text="expected an object")
+    return body
+
+
+async def _viewer(request: web.Request) -> Viewer:
+    return await request.app[TOOLBOX].hub.identify(normalize_address(request.remote))
+
+
+def _fail(message: str, status: int = 400) -> web.Response:
+    return web.json_response({"ok": False, "error": message}, status=status)
+
+
+async def _chat(request: web.Request) -> web.StreamResponse:
+    body = await _body(request)
+    assistant = request.app[ASSISTANT]
+    address = normalize_address(request.remote)
+    try:
+        assistant.budget.take("chat", address)
+    except BudgetError as error:
+        return _fail(str(error), 429)
+    if not assistant.enabled:
+        return _fail("the assistant has no OpenAI key: set openai_api_key in the app's options", 503)
+    viewer = await _viewer(request)
+    mode = "build" if body.get("mode") == "build" else "chat"
+
+    # One JSON object per line, as things happen: tool calls, drafts, then the reply.
+    response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"})
+    await response.prepare(request)
+    try:
+        async for event in assistant.chat(
+            body.get("messages"), mode=mode, viewer=viewer, actor=address, lang=body.get("lang")
+        ):
+            await response.write((json.dumps(event, ensure_ascii=False, default=str) + "\n").encode())
+    except AssistantError as error:
+        await response.write((json.dumps({"type": "error", "error": str(error)}) + "\n").encode())
+    except ConnectionResetError:
+        return response
+    await response.write_eof()
+    return response
+
+
+async def _voice(request: web.Request) -> web.Response:
+    body = await _body(request)
+    assistant = request.app[ASSISTANT]
+    try:
+        assistant.budget.take("voice", normalize_address(request.remote))
+        session = await assistant.voice_session(await _viewer(request), body.get("lang"), str(body.get("recent") or ""))
+    except BudgetError as error:
+        return _fail(str(error), 429)
+    except AssistantError as error:
+        return _fail(str(error), 502)
+    log.info("%s opened a voice session", request.remote or "unknown")
+    return web.json_response({"ok": True, **session}, headers={"Cache-Control": "no-store"})
+
+
+async def _tool(request: web.Request) -> web.Response:
+    """A tool the voice model called; the browser relays it here and the answer back to OpenAI."""
+    body = await _body(request)
+    assistant = request.app[ASSISTANT]
+    address = normalize_address(request.remote)
+    try:
+        assistant.budget.take("tool", address)
+    except BudgetError as error:
+        return _fail(str(error), 429)
+    context = Context(request.app[TOOLBOX].hub, await _viewer(request), VOICE, address)
+    outcome = await assistant.run_tool(str(body.get("name") or ""), body.get("arguments") or {}, context)
+    return web.json_response(outcome)
+
+
+async def _save(request: web.Request) -> web.Response:
+    """The Save button on a draft: checked again from scratch, then written to Home Assistant."""
+    body = await _body(request)
+    try:
+        result = await save_draft(
+            request.app[TOOLBOX], str(body.get("kind") or ""), body.get("config"), normalize_address(request.remote)
+        )
+    except (ConfigError, HubError, ToolError) as error:
+        return _fail(str(error))
+    return web.json_response({"ok": True, **result})
+
+
+async def _energy(request: web.Request) -> web.Response:
+    _same_origin(request)
+    toolbox = request.app[TOOLBOX]
+    try:
+        days = max(1, min(10, int(request.query.get("days", "7"))))
+    except ValueError:
+        days = 7
+    results = []
+    for item in toolbox.appliances():
+        if item.kind == "thermomix":
+            continue
+        try:
+            results.append(await toolbox.energy(item, days))
+        except (ToolError, HubError) as error:
+            results.append({"appliance": item.id, "error": str(error)})
+    return web.json_response({"ok": True, "energy": results})
+
+
+async def _mcp_details(request: web.Request) -> web.Response:
+    """How to connect an MCP client. The token only goes to the owner of the house."""
+    _same_origin(request)
+    viewer = await _viewer(request)
+    if not viewer.everyone:
+        return _fail("only the owner of the house sees the MCP token", 403)
+    return web.json_response(
+        {"ok": True, "token": request.app[MCP_SERVER].token, "path": "/mcp"}, headers={"Cache-Control": "no-store"}
+    )

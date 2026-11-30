@@ -1,0 +1,682 @@
+"""The tools the house offers to a model: one list for the MCP server, the chat and the voice assistant.
+
+Each tool says who may use it. Reading the house and switching things go
+through the same checks as the dashboard (policy.py). Saving an automation or a
+script is the one thing beyond what the dashboard can do: the chat and the voice
+only propose them (a person saves the draft from the page), and only an MCP
+client holding the token saves them directly.
+"""
+
+from __future__ import annotations
+
+import re
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, timedelta, tzinfo
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from . import appliances as appliance_mod
+from .automation import ConfigError, to_yaml, validate_automation, validate_script
+from .hub import Hub, HubError, log
+from .policy import AREA_TARGET_DOMAINS, PolicyError, check_scope, validate_call, validate_history
+from .viewer import Viewer
+
+# Who is asking: the MCP client (with the token), the chat, the voice assistant.
+MCP, CHAT, VOICE = "mcp", "chat", "voice"
+EVERYONE = frozenset({MCP, CHAT, VOICE})
+ENERGY_CACHE_SECONDS = 300
+MAX_SEARCH = 60
+BRIEF_LIMIT = 220
+
+# What a model may want to find: things you operate and what describes a room.
+_BRIEF_DOMAINS = (
+    "light",
+    "switch",
+    "fan",
+    "cover",
+    "climate",
+    "media_player",
+    "script",
+    "scene",
+    "input_boolean",
+    "input_select",
+    "todo",
+)
+_ATTRIBUTES = (
+    "unit_of_measurement",
+    "device_class",
+    "brightness",
+    "color_temp_kelvin",
+    "rgb_color",
+    "current_temperature",
+    "temperature",
+    "hvac_modes",
+    "hvac_action",
+    "fan_mode",
+    "fan_modes",
+    "current_position",
+    "options",
+    "source",
+    "source_list",
+    "volume_level",
+    "media_title",
+    "last_triggered",
+    "min",
+    "max",
+    "step",
+)
+
+
+# Scenes that automations create on the fly carry their slug as a name.
+_INTERNAL = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)+$")
+
+
+class ToolError(ValueError):
+    """The tool could not do what was asked; the message is for the model to read."""
+
+
+@dataclass
+class Settings:
+    """What the energy estimate needs: price per kWh and the power of each kind (or appliance)."""
+
+    price_per_kwh: float = 0.15
+    currency: str = "€"
+    power_kw: dict[str, float] = field(default_factory=dict)
+
+    def kw_for(self, appliance: appliance_mod.Appliance) -> float:
+        return self.power_kw.get(
+            appliance.id, self.power_kw.get(appliance.kind, appliance_mod.AVERAGE_KW.get(appliance.kind, 0.5))
+        )
+
+
+@dataclass
+class Context:
+    hub: Hub
+    viewer: Viewer
+    audience: str
+    actor: str  # for the log: an address, or "mcp"
+
+
+@dataclass
+class Tool:
+    name: str
+    description: str
+    parameters: dict[str, Any]
+    handler: Callable[[Toolbox, Context, dict[str, Any]], Awaitable[Any]]
+    audiences: frozenset[str] = EVERYONE
+    writes: bool = False
+
+    def schema(self) -> dict[str, Any]:
+        return {"name": self.name, "description": self.description, "parameters": self.parameters}
+
+
+def _object(properties: dict[str, Any] | None = None, required: list[str] | None = None) -> dict[str, Any]:
+    return {
+        "type": "object",
+        "properties": properties or {},
+        "required": required or [],
+        "additionalProperties": False,
+    }
+
+
+_IDS = {"type": "array", "items": {"type": "string"}}
+
+
+class Toolbox:
+    def __init__(self, hub: Hub, settings: Settings | None = None) -> None:
+        self.hub = hub
+        self.settings = settings or Settings()
+        self._energy_cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
+        self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
+
+    # -- the list ------------------------------------------------------------
+
+    def for_audience(self, audience: str) -> list[Tool]:
+        return [tool for tool in self.tools.values() if audience in tool.audiences]
+
+    async def run(self, name: str, arguments: Any, context: Context) -> Any:
+        tool = self.tools.get(name)
+        if tool is None or context.audience not in tool.audiences:
+            raise ToolError(f"there is no tool called {name!r}")
+        if not isinstance(arguments, dict):
+            raise ToolError("the arguments must be an object")
+        try:
+            return await tool.handler(self, context, arguments)
+        except (PolicyError, HubError, ConfigError, appliance_mod.ApplianceError) as error:
+            raise ToolError(str(error)) from None
+
+    # -- the house, as a model reads it -------------------------------------
+
+    def appliances(self) -> list[appliance_mod.Appliance]:
+        return appliance_mod.find_appliances(self.hub.entities, self.hub.states)
+
+    def appliance(self, appliance_id: str) -> appliance_mod.Appliance:
+        for item in self.appliances():
+            if appliance_id in (item.id, item.name):
+                return item
+        known = ", ".join(item.id for item in self.appliances()) or "none"
+        raise ToolError(f"no appliance {appliance_id!r}; the appliances are: {known}")
+
+    def area_name(self, area_id: str | None) -> str | None:
+        return next((area["name"] for area in self.hub.areas if area["id"] == area_id), None)
+
+    def describe(self, entity_id: str, viewer: Viewer, full: bool = False) -> dict[str, Any] | None:
+        state = self.hub.states.get(entity_id)
+        if state is None or not viewer.may_see(entity_id):
+            return None
+        entry = self.hub.entities.get(entity_id) or {}
+        attributes = state["a"]
+        item: dict[str, Any] = {
+            "entity_id": entity_id,
+            "name": attributes.get("friendly_name") or entry.get("name") or entity_id,
+            "state": state["s"],
+        }
+        area = self.area_name(entry.get("area"))
+        if area:
+            item["area"] = area
+        keys = attributes if full else _ATTRIBUTES
+        extra = {k: attributes[k] for k in keys if k in attributes and attributes[k] not in (None, [], "")}
+        extra.pop("friendly_name", None)
+        if extra:
+            item["attributes"] = extra
+        return item
+
+    def brief(self, viewer: Viewer) -> str:
+        """The house in a few hundred lines, for a system prompt: areas, what is in them, appliances."""
+        lines = [f"Home: {self.hub.home.get('name') or 'Home'} (time zone {self.hub.home.get('time_zone')})."]
+        by_area: dict[str, list[str]] = {}
+        count = 0
+        for entity_id in sorted(self.hub.states):
+            entry = self.hub.entities.get(entity_id) or {}
+            if not entity_id.startswith(_BRIEF_DOMAINS) or entry.get("hidden") or entry.get("category"):
+                continue
+            if entity_id.startswith("scene.") and _INTERNAL.match(
+                self.hub.states[entity_id]["a"].get("friendly_name") or "_"
+            ):
+                continue  # scenes automations make on the fly
+            if count >= BRIEF_LIMIT:
+                break
+            state = self.hub.states[entity_id]
+            name = state["a"].get("friendly_name") or entity_id
+            area = self.area_name(entry.get("area")) or "No area"
+            by_area.setdefault(area, []).append(f"{entity_id} ({name}) = {state['s']}")
+            count += 1
+        for area, items in by_area.items():
+            lines.append(f"\n[{area}]")
+            lines += [f"- {item}" for item in items]
+        people = [e for e in self.hub.states if e.startswith("person.") and viewer.may_see(e)]
+        if people:
+            lines.append("\n[People]")
+            lines += [
+                f"- {e} ({self.hub.states[e]['a'].get('friendly_name')}) = {self.hub.states[e]['s']}" for e in people
+            ]
+        found = self.appliances()
+        if found:
+            lines.append("\n[Appliances] (use list_appliances / control_appliance)")
+            for item in found:
+                current = appliance_mod.status(item, self.hub.states)
+                lines.append(f"- {item.id}: {item.name} ({item.kind}) = {current['state']}")
+        automations = [e for e in self.hub.states if e.startswith("automation.")]
+        if automations:
+            lines.append("\n[Automations]")
+            lines += [
+                f"- {e} ({self.hub.states[e]['a'].get('friendly_name')}) = {self.hub.states[e]['s']}"
+                for e in automations
+            ]
+        return "\n".join(lines)
+
+    def time_zone(self) -> tzinfo:
+        try:
+            return ZoneInfo(self.hub.home.get("time_zone") or "UTC")
+        except (ZoneInfoNotFoundError, ValueError):
+            return UTC
+
+    async def energy(self, appliance: appliance_mod.Appliance, days: int) -> dict[str, Any]:
+        """kWh and cost per day for the last days (today included), measured or estimated."""
+        key = (appliance.id, days)
+        cached = self._energy_cache.get(key)
+        if cached and time.time() - cached[0] < ENERGY_CACHE_SECONDS:
+            return cached[1]
+        zone = self.time_zone()
+        now = datetime.now(zone)
+        midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        bounds = [(midnight - timedelta(days=days - 1 - i)).timestamp() for i in range(days)] + [now.timestamp()]
+        hours_back = (now.timestamp() - bounds[0]) / 3600 + 0.01
+        kw = self.settings.kw_for(appliance)
+        method = "estimated"
+        source = appliance.energy_sensor or appliance.roles.get("status") or appliance.roles.get("media")
+        if source is None:
+            raise ToolError(f"{appliance.name} reports nothing to estimate its energy from")
+        changes = (await self.hub.state_changes([source], hours_back)).get(source, [])
+        if appliance.energy_sensor:
+            method = "measured"
+            kwh = _meter_deltas(changes, bounds, self.hub.states[source]["a"].get("unit_of_measurement"))
+            hours = [None] * days
+        else:
+            hours = appliance_mod.running_hours(appliance, changes, bounds[0], bounds[-1], bounds)
+            kwh = [round(h * kw, 3) for h in hours]
+        price = self.settings.price_per_kwh
+        result = {
+            "appliance": appliance.id,
+            "name": appliance.name,
+            "method": method,
+            "average_kw": None if method == "measured" else kw,
+            "price_per_kwh": price,
+            "currency": self.settings.currency,
+            "days": [
+                {
+                    "date": datetime.fromtimestamp(bounds[i], zone).date().isoformat(),
+                    "hours_running": None if hours[i] is None else round(hours[i], 2),
+                    "kwh": round(kwh[i], 3),
+                    "cost": round(kwh[i] * price, 2),
+                }
+                for i in range(days)
+            ],
+        }
+        total = sum(kwh)
+        result["total_kwh"] = round(total, 2)
+        result["total_cost"] = round(total * price, 2)
+        result["today_kwh"] = round(kwh[-1], 2)
+        # A month at this pace: the average of the full days, or today if that is all there is.
+        full_days = kwh[:-1] or kwh
+        result["month_kwh_projection"] = round(sum(full_days) / len(full_days) * 30, 1)
+        result["month_cost_projection"] = round(result["month_kwh_projection"] * price, 2)
+        self._energy_cache[key] = (time.time(), result)
+        return result
+
+
+def _meter_deltas(changes: list[tuple[float, str]], bounds: list[float], unit: str | None) -> list[float]:
+    """kWh per window from a cumulative energy meter, ignoring resets."""
+    scale = 0.001 if unit == "Wh" else 1.0
+    totals = [0.0] * (len(bounds) - 1)
+    previous: float | None = None
+    for when, raw in changes:
+        try:
+            value = float(raw) * scale
+        except ValueError:
+            continue
+        if previous is not None and value > previous:
+            for i in range(len(totals)):
+                if bounds[i] <= when < bounds[i + 1]:
+                    totals[i] += value - previous
+        previous = value
+    return totals
+
+
+# ---- the tools ------------------------------------------------------------------
+
+
+async def _overview(box: Toolbox, ctx: Context, _args: dict[str, Any]) -> Any:
+    return {"now": datetime.now(box.time_zone()).isoformat(timespec="minutes"), "house": box.brief(ctx.viewer)}
+
+
+async def _search(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    query = str(args.get("query") or "").lower().strip()
+    domain = str(args.get("domain") or "").strip()
+    area = str(args.get("area") or "").lower().strip()
+    found = []
+    for entity_id in sorted(box.hub.states):
+        if domain and not entity_id.startswith(f"{domain}."):
+            continue
+        item = box.describe(entity_id, ctx.viewer)
+        if item is None:
+            continue
+        if area and area not in (item.get("area") or "").lower():
+            continue
+        if query and query not in f"{entity_id} {item['name']}".lower():
+            continue
+        found.append(item)
+        if len(found) >= MAX_SEARCH:
+            break
+    return {"entities": found, "truncated": len(found) >= MAX_SEARCH}
+
+
+async def _get_states(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    ids = args.get("entity_ids") or []
+    if not isinstance(ids, list) or not ids:
+        raise ToolError("entity_ids is a non-empty list")
+    return {
+        "states": [
+            box.describe(str(e), ctx.viewer, full=True) or {"entity_id": e, "error": "not found"} for e in ids[:40]
+        ]
+    }
+
+
+async def _history(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    entity_ids, hours = validate_history({"entity_ids": args.get("entity_ids"), "hours": int(args.get("hours") or 24)})
+    return {"series": await box.hub.history(entity_ids, hours), "format": "[unix time, average value]"}
+
+
+async def _call_service(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    target: dict[str, Any] = {}
+    if args.get("entity_id"):
+        target["entity_id"] = args["entity_id"]
+    if args.get("area_id"):
+        target["area_id"] = args["area_id"]
+    request = {
+        "domain": args.get("domain"),
+        "service": args.get("service"),
+        "target": target,
+        "data": args.get("data") or {},
+    }
+    domain, service, checked, data = validate_call(request)
+    check_scope(domain, checked, box.hub.entities)
+    await box.hub.call_service(domain, service, checked, data)
+    log.info("%s (%s) called %s.%s on %s", ctx.actor, ctx.audience, domain, service, checked)
+    return {"ok": True, "called": f"{domain}.{service}", "target": checked}
+
+
+async def _list_appliances(box: Toolbox, _ctx: Context, _args: dict[str, Any]) -> Any:
+    found = box.appliances()
+    if not found:
+        return {
+            "appliances": [],
+            "note": "No appliance integration (Home Connect, LG ThinQ, LG webOS, Cookidoo) is set up yet.",
+        }
+    return {
+        "appliances": [
+            {
+                **appliance_mod.status(item, box.hub.states),
+                "can": appliance_mod.capabilities(item),
+                "entities": item.roles,
+            }
+            for item in found
+        ]
+    }
+
+
+async def _control_appliance(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    item = box.appliance(str(args.get("appliance") or ""))
+    current = appliance_mod.status(item, box.hub.states)
+    program = args.get("program")
+    if program and current.get("programs") and program not in current["programs"]:
+        # Accept "eco 50" for "dishcare_dishwasher_program_eco_50".
+        wanted = str(program).lower().replace(" ", "_")
+        program = next((p for p in current["programs"] if p.endswith(wanted)), None)
+        if program is None:
+            raise ToolError(f"unknown program; the programs are: {', '.join(current['programs'])}")
+    selected = current.get("program") if current.get("program") in (current.get("programs") or []) else None
+    step = appliance_mod.control(item, str(args.get("action") or ""), program, args.get("value"), selected)
+    blocked = item.roles.get("remote_start") and current.get("remote_start") == "off"
+    if step.domain in ("select", "button") and blocked and args.get("action") == "start":
+        raise ToolError(
+            f"{item.name} does not allow remote start right now: switch remote start on at the appliance first"
+        )
+    return await _call_service(
+        box, ctx, {"domain": step.domain, "service": step.service, "entity_id": step.entity_id, "data": step.data}
+    )
+
+
+async def _appliance_energy(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    days = max(1, min(10, int(args.get("days") or 7)))
+    wanted = args.get("appliance")
+    items = [box.appliance(str(wanted))] if wanted else box.appliances()
+    results = []
+    for item in items:
+        if item.kind == "thermomix":
+            continue
+        try:
+            results.append(await box.energy(item, days))
+        except ToolError as error:
+            results.append({"appliance": item.id, "error": str(error)})
+    return {
+        "energy": results,
+        "note": "Estimated kWh are running time x an average power for the appliance kind; none of these "
+        "appliances reports its consumption. Home Assistant keeps 10 days of history by default.",
+    }
+
+
+async def _notify_targets(box: Toolbox, _ctx: Context, _args: dict[str, Any]) -> Any:
+    return {
+        "notify_services": await box.hub.notify_services(),
+        "note": "Call one as an action with data {title, message}; mobile_app_* are the phones.",
+    }
+
+
+async def _list_routines(box: Toolbox, _ctx: Context, _args: dict[str, Any]) -> Any:
+    def items(domain: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "entity_id": e,
+                "name": s["a"].get("friendly_name"),
+                "state": s["s"],
+                "id": s["a"].get("id"),
+                "last_triggered": s["a"].get("last_triggered"),
+            }
+            for e, s in sorted(box.hub.states.items())
+            if e.startswith(f"{domain}.")
+        ]
+
+    return {"automations": items("automation"), "scripts": items("script"), "scenes": items("scene")}
+
+
+async def _get_routine(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    entity_id = str(args.get("entity_id") or "")
+    kind = entity_id.split(".", 1)[0]
+    if kind not in ("automation", "script") or entity_id not in box.hub.states:
+        raise ToolError("give the entity_id of an existing automation or script")
+    config = await box.hub.get_config(kind, entity_id)
+    return {"entity_id": entity_id, "config": config, "yaml": to_yaml(config)}
+
+
+def _draft(kind: str, config: dict[str, Any], warnings: list[str], object_id: str | None = None) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "object_id": object_id or config.get("id"),
+        "config": config,
+        "yaml": to_yaml(config),
+        "warnings": warnings,
+    }
+
+
+async def _known(box: Toolbox) -> dict[str, dict[str, Any]]:
+    """Entities plus notify services, which are not entities but may be targets of actions."""
+    try:
+        services = await box.hub.notify_services()
+    except HubError:
+        services = []
+    return {**box.hub.entities, **{name: {"platform": "notify"} for name in services}}
+
+
+async def _propose_automation(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    config, warnings = validate_automation(args.get("config"), await _known(box))
+    return {"draft": _draft("automation", config, warnings), "saved": False, "next": "the person reviews and saves it"}
+
+
+async def _propose_script(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    object_id, config, warnings = validate_script(args.get("config"), box.hub.entities)
+    return {
+        "draft": _draft("script", config, warnings, object_id),
+        "saved": False,
+        "next": "the person reviews and saves it",
+    }
+
+
+async def save_draft(box: Toolbox, kind: str, config: Any, actor: str) -> dict[str, Any]:
+    """Validate again and save; used by the MCP tools and by the page's Save button."""
+    known = await _known(box)
+    if kind == "automation":
+        checked, warnings = validate_automation(config, known)
+        object_id = checked["id"]
+    elif kind == "script":
+        object_id, checked, warnings = validate_script(config, known)
+    else:
+        raise ConfigError("kind is automation or script")
+    await box.hub.save_config(kind, object_id, checked)
+    log.info("%s saved the %s %r (%s)", actor, kind, checked["alias"], object_id)
+    return {"saved": True, "kind": kind, "object_id": object_id, "alias": checked["alias"], "warnings": warnings}
+
+
+async def _save_automation(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    return await save_draft(box, "automation", args.get("config"), ctx.actor)
+
+
+async def _save_script(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    return await save_draft(box, "script", args.get("config"), ctx.actor)
+
+
+_AUTOMATION_HELP = (
+    "Home Assistant automation as JSON, in the current spelling: {alias, description, triggers: [{trigger: state, "
+    "entity_id, from, to, for}], conditions: [...], actions: [{action: 'light.turn_on', target: {entity_id: ...}, "
+    "data: {...}}], mode}. Only entity ids that exist. Allowed actions: the dashboard's services (lights, switches, "
+    "climate, covers, scripts, scenes, media players, appliances via select.select_option / button.press / "
+    "number.set_value on their own entities), notify.*, persistent_notification.create, plus delay, wait_template, "
+    "wait_for_trigger, choose, if/then/else, repeat, parallel, variables, conditions. No locks, alarms, events or "
+    "device actions."
+)
+
+_TOOLS: list[Tool] = [
+    Tool(
+        "home_overview",
+        "Everything in the house in one go: areas and their lights, climate, covers, switches, media players, "
+        "scripts and scenes with their state; people; appliances; automations. The chat and the voice already have "
+        "this in their instructions: call it only to refresh it.",
+        _object(),
+        _overview,
+    ),
+    Tool(
+        "search_entities",
+        "Find entities by words in their name or id, by domain (light, sensor, binary_sensor...) or by area name. "
+        "Sensors are only found here, not in home_overview.",
+        _object(
+            {
+                "query": {"type": ["string", "null"], "description": "words in the name or id"},
+                "domain": {"type": ["string", "null"]},
+                "area": {"type": ["string", "null"], "description": "area name"},
+            },
+            ["query", "domain", "area"],
+        ),
+        _search,
+    ),
+    Tool(
+        "get_states",
+        "The current state and every attribute of some entities.",
+        _object({"entity_ids": _IDS}, ["entity_ids"]),
+        _get_states,
+    ),
+    Tool(
+        "get_history",
+        "Hourly averages of numeric sensors (temperature, humidity, power...) over the last hours (max 168).",
+        _object({"entity_ids": _IDS, "hours": {"type": "integer"}}, ["entity_ids", "hours"]),
+        _history,
+    ),
+    Tool(
+        "call_service",
+        "Do something in the house: turn lights on/off (data brightness_pct, color_temp_kelvin, rgb_color), switches, "
+        "climate (set_temperature with data temperature, set_hvac_mode), covers (set_cover_position with data "
+        "position), run scripts and scenes (turn_on), media players, automations (turn_on/turn_off/trigger). Target "
+        "entity ids of the service's domain, or area ids for lights, switches, fans, covers and climate. Locks and "
+        "alarms are not available.",
+        _object(
+            {
+                "domain": {"type": "string"},
+                "service": {"type": "string"},
+                "entity_id": {"type": ["array", "null"], "items": {"type": "string"}},
+                "area_id": {
+                    "type": ["array", "null"],
+                    "items": {"type": "string"},
+                    "description": f"only for {', '.join(sorted(AREA_TARGET_DOMAINS))}",
+                },
+                "data": {
+                    "type": ["object", "null"],
+                    "description": "flat service data",
+                    "additionalProperties": True,
+                },
+            },
+            ["domain", "service", "entity_id", "area_id", "data"],
+        ),
+        _call_service,
+        writes=True,
+    ),
+    Tool(
+        "list_appliances",
+        "The oven, hob, dishwasher, washer, TV and Thermomix: state, program, minutes left, door, remote start, "
+        "the programs they accept and what can be done with each.",
+        _object(),
+        _list_appliances,
+    ),
+    Tool(
+        "control_appliance",
+        "Operate an appliance: start (with a program, or the one selected), stop, pause, resume, power_on, "
+        "power_off, select_program, set_temperature (value in °C). Remote start must be allowed on the appliance.",
+        _object(
+            {
+                "appliance": {"type": "string", "description": "appliance id from list_appliances"},
+                "action": {"type": "string", "enum": list(appliance_mod.ACTIONS)},
+                "program": {"type": ["string", "null"]},
+                "value": {"type": ["number", "null"]},
+            },
+            ["appliance", "action", "program", "value"],
+        ),
+        _control_appliance,
+        writes=True,
+    ),
+    Tool(
+        "appliance_energy",
+        "Electricity used per day by the appliances (or one of them) over the last days, in kWh and money, plus a "
+        "projection for a month. Mostly estimated from running time.",
+        _object(
+            {"appliance": {"type": ["string", "null"]}, "days": {"type": ["integer", "null"]}},
+            ["appliance", "days"],
+        ),
+        _appliance_energy,
+    ),
+    Tool(
+        "list_routines",
+        "Every automation, script and scene, with its state and last run.",
+        _object(),
+        _list_routines,
+    ),
+    Tool(
+        "notify_targets",
+        "The notify services that exist (the phones with the Home Assistant app), for automations that send a message.",
+        _object(),
+        _notify_targets,
+    ),
+    Tool(
+        "get_routine",
+        "The configuration of an existing automation or script, to explain it or base a new one on it.",
+        _object({"entity_id": {"type": "string"}}, ["entity_id"]),
+        _get_routine,
+    ),
+    Tool(
+        "propose_automation",
+        "Draft an automation for the person to review and save on the page. Nothing is saved. " + _AUTOMATION_HELP,
+        _object({"config": {"type": "object", "additionalProperties": True}}, ["config"]),
+        _propose_automation,
+        audiences=frozenset({CHAT, VOICE, MCP}),
+    ),
+    Tool(
+        "propose_script",
+        "Draft a script (a reusable sequence: {alias, description, sequence: [actions], mode}) for the person to "
+        "review and save. Nothing is saved. Actions follow the same rules as automations.",
+        _object({"config": {"type": "object", "additionalProperties": True}}, ["config"]),
+        _propose_script,
+        audiences=frozenset({CHAT, VOICE, MCP}),
+    ),
+    Tool(
+        "save_automation",
+        "Create or replace an automation in Home Assistant (same id replaces). " + _AUTOMATION_HELP,
+        _object({"config": {"type": "object", "additionalProperties": True}}, ["config"]),
+        _save_automation,
+        audiences=frozenset({MCP}),
+        writes=True,
+    ),
+    Tool(
+        "save_script",
+        "Create or replace a script in Home Assistant. Config: {alias, description, sequence, mode, id?}.",
+        _object({"config": {"type": "object", "additionalProperties": True}}, ["config"]),
+        _save_script,
+        audiences=frozenset({MCP}),
+        writes=True,
+    ),
+]
+
+
+def strict_schema(schema: dict[str, Any]) -> bool:
+    """Whether OpenAI's strict mode can take this schema (it cannot with free-form objects)."""
+    if schema.get("additionalProperties") is True:
+        return False
+    return all(strict_schema(child) for child in schema.get("properties", {}).values() if isinstance(child, dict))

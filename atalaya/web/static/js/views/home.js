@@ -5,6 +5,7 @@ import { Icon, conditionIcon } from "../icons.js";
 import { ago, degrees, greeting, longDate, num, t, timeOfDay, weekday } from "../i18n.js";
 import { glowOf, isDown, isOn, shortName } from "../model.js";
 import { call } from "../store.js";
+import { AppliancesSection } from "./appliances.js";
 import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone } from "../ui.js";
 import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
@@ -246,7 +247,7 @@ export function RoomPanel({ room, onClose }) {
   <//>`;
 }
 
-export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications }) {
+export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications, onOpenAppliance }) {
   const issues = attention(home);
   const scenes = home.runnables.filter((item) => !isInternal(item)).slice(0, SCENES_SHOWN);
   return html`
@@ -280,5 +281,6 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications 
             ${home.rooms.map((room) => html`<${RoomTile} key=${room.id || "other"} room=${room} onOpen=${() => onOpenRoom(room.id || "other")} />`)}
           </div>`}
     </section>
+    <${AppliancesSection} onOpen=${onOpenAppliance} />
   `;
 }

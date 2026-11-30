@@ -32,6 +32,8 @@ export const store = {
   notifications: [], // Home Assistant's persistent notifications, newest first
   roomGroups: [], // areas shown as one block: [["Living room", "Kitchen"]]
   viewer: { address: "", person: null, everyone: false }, // who the server recognised this device as
+  assistant: { enabled: false }, // the AI chat and voice (see assistant.js)
+  appliances: [], // oven, dishwasher, washer, TV... and which entity plays which role
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
   defaultLang: null, // the language set in the app's options
@@ -150,6 +152,8 @@ function receive(message) {
       store.viewer = message.viewer || { address: "", person: null, everyone: false };
       store.defaultLang = message.language || null;
       if (message.app_version) store.appVersion = message.app_version;
+      store.assistant = message.assistant || { enabled: false };
+      store.appliances = message.appliances || [];
       document.documentElement.lang = effectiveLang();
       break;
     case "states":

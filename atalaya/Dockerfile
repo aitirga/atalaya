@@ -6,12 +6,14 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 COPY requirements.txt .
-RUN pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
+# openssl makes the self-signed certificate for HTTPS; tzdata gives the energy days their time zone.
+RUN apk add --no-cache openssl tzdata \
+    && pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 
 COPY config.yaml ./
 COPY atalaya_server ./atalaya_server
 COPY web ./web
 
 # Starts as root only to read /data/options.json, then drops to nobody (see __main__.py).
-EXPOSE 8099
+EXPOSE 8099 8443
 CMD ["python", "-m", "atalaya_server"]

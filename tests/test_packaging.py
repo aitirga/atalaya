@@ -27,8 +27,24 @@ def test_the_manifest_is_installable():
     assert (
         set(manifest["options"])
         == set(manifest["schema"])
-        == {"language", "allowed_hosts", "people_devices", "room_groups"}
+        == {
+            "language",
+            "allowed_hosts",
+            "people_devices",
+            "room_groups",
+            "openai_api_key",
+            "ai_model",
+            "voice_model",
+            "voice",
+            "energy_price",
+            "appliance_power",
+            "mcp_token",
+            "https_port",
+        }
     )
+    assert manifest["schema"]["openai_api_key"].startswith("password"), "the key must not show in the UI"
+    assert "ssl" in manifest["map"], "HTTPS for the microphone reads /ssl"
+    assert "openssl" in (ROOT / "atalaya" / "Dockerfile").read_text()
 
 
 def test_one_version_everywhere():

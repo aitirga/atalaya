@@ -13,6 +13,8 @@ import json
 import re
 from typing import Any
 
+from .appliances import PLATFORMS
+
 _ONOFF = frozenset({"turn_on", "turn_off", "toggle"})
 
 ALLOWED_SERVICES: dict[str, frozenset[str]] = {
@@ -38,9 +40,33 @@ ALLOWED_SERVICES: dict[str, frozenset[str]] = {
     "input_select": frozenset({"select_option"}),
     "input_number": frozenset({"set_value"}),
     "media_player": frozenset(
-        {"turn_on", "turn_off", "media_play_pause", "media_play", "media_pause", "volume_set", "volume_mute"}
+        {
+            "turn_on",
+            "turn_off",
+            "media_play_pause",
+            "media_play",
+            "media_pause",
+            "media_stop",
+            "media_next_track",
+            "media_previous_track",
+            "volume_set",
+            "volume_mute",
+            "volume_up",
+            "volume_down",
+            "select_source",
+        }
     ),
+    # Appliances only (see APPLIANCE_ONLY): start a program, press stop, set the oven.
+    "select": frozenset({"select_option"}),
+    "button": frozenset({"press"}),
+    "number": frozenset({"set_value"}),
+    "todo": frozenset({"add_item"}),
 }
+
+# Domains whose entities are mostly a device's own settings (a Zigbee radio's
+# restart button, a bulb's power-on behaviour). Atalaya only touches the ones
+# that belong to an appliance integration: see appliances.py.
+APPLIANCE_ONLY = frozenset({"select", "button", "number"})
 
 # Domains where "everything in this room" is a sensible thing to ask for.
 AREA_TARGET_DOMAINS = frozenset({"light", "switch", "fan", "cover", "climate"})
@@ -115,6 +141,15 @@ def validate_call(msg: dict[str, Any]) -> tuple[str, str, dict[str, list[str]], 
     if area_ids:
         target["area_id"] = area_ids
     return domain, service, target, data
+
+
+def check_scope(domain: str, target: dict[str, list[str]], entities: dict[str, dict[str, Any]]) -> None:
+    """Refuse select/button/number calls on anything that is not an appliance's."""
+    if domain not in APPLIANCE_ONLY:
+        return
+    for entity_id in target.get("entity_id", []):
+        if (entities.get(entity_id) or {}).get("platform") not in PLATFORMS:
+            raise PolicyError(f"{entity_id} is not an appliance's control")
 
 
 def validate_history(msg: dict[str, Any]) -> tuple[list[str], int]:

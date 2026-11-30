@@ -39,6 +39,71 @@ sees no one, and the presence of other people is not sent to its browser at
 all. Settings shows who this device was recognised as, and its address when it
 was not.
 
+## Appliances
+
+When Home Assistant has the integrations for them, Atalaya shows a tile per
+appliance under the rooms, and a sheet with its controls and what it costs:
+
+| Appliance | Integration | What you get |
+| --- | --- | --- |
+| Bosch oven, hob, dishwasher | Home Connect | state, program, time left, door; start a program, pause, stop, oven temperature. The hob is read-only. |
+| LG washer | LG ThinQ | state, time left; start and stop the course chosen on the machine (ThinQ cannot choose the course remotely) |
+| LG TV | LG webOS TV | power, volume, input, play/pause |
+| Thermomix | Cookidoo | the shopping list (the machine itself reports nothing) |
+
+Starting remotely needs **remote start** enabled on the appliance itself (and
+the door closed), which Bosch and LG require after every load.
+
+None of these appliances reports its electricity use. Atalaya estimates it from
+the time each one spent running (Home Assistant's history, 10 days by default)
+times an average power for its kind, at `energy_price` per kWh: today, the last
+7 days and a month at that pace. A real energy sensor on the device replaces the
+estimate. Adjust the power with `appliance_power` if you know better (an
+appliance's own energy label, or a smart plug's reading).
+
+## Assistant
+
+With `openai_api_key` set (your own OpenAI key: it is only spent when someone
+uses the assistant), the sparkle button in the top bar opens the assistant:
+
+- **Talk**: write or speak ("dim the living room to 30 %", "how long is left on
+  the dishwasher?", "what has the oven used this week?"). It acts at once and
+  says what it did; each action shows as a small card.
+- **Create**: describe what the house should do on its own ("when I leave home,
+  start the washer if it is ready, and tell me if it is not"). It writes the
+  automation or script, shows it, and **you** save it to Home Assistant with the
+  button on the draft.
+- **Voice**: the microphone talks to OpenAI's Realtime API directly from the
+  browser, with voice activity detection: just speak, it answers out loud. It
+  hangs up after 75 s of silence.
+
+Nothing is saved: the conversation lives in the open page and is gone when it is
+reloaded, and OpenAI is asked not to store it. The assistant can only do what the
+dashboard can (no locks, no alarm panels), and a generated automation is checked
+against the same list before it is saved. Per device and per day limits keep a
+stray loop from spending the key.
+
+**The microphone needs HTTPS.** Browsers only lend it to secure pages, so Atalaya
+also serves itself on `https_port` (8443): `https://homeassistant.local:8443`.
+It uses `/ssl/fullchain.pem` and `privkey.pem` when there are any, and otherwise
+makes a self-signed certificate on first start, which the browser asks you to
+trust once.
+
+## MCP server
+
+Atalaya is also an MCP server at `/mcp`, so Claude Code or any MCP client can use
+the same tools: read the house, switch things, run the appliances, read the
+energy, and create or change automations and scripts. Settings › Assistant and
+AI shows the owner the command to connect, with its token:
+
+```bash
+claude mcp add --transport http atalaya http://homeassistant.local:8099/mcp \
+  --header "Authorization: Bearer <token>"
+```
+
+The token is `mcp_token`, or one generated on first start and kept in the app's
+data. Whoever holds it can save automations, so keep it like a password.
+
 ## Options
 
 - `language`: `auto` (Home Assistant's language, then the browser's), `es` or
@@ -51,3 +116,11 @@ was not.
   Assistant follows. `person` is the person's entity (`ana` or
   `person.ana`) and `device` an IP address (for example the device's tailnet
   address) or a MAC address (a computer on the home network).
+- `openai_api_key`: your OpenAI key for the assistant; empty turns it off.
+- `ai_model`, `voice_model`, `voice`: the chat model (`gpt-5.6-terra`), the
+  Realtime voice model (`gpt-realtime-2.1`) and its voice (`marin`).
+- `energy_price`: euros per kWh for the estimates (0.15).
+- `appliance_power`: average kW while running, per kind (`oven`, `hob`,
+  `dishwasher`, `washer`, `tv`) or per appliance id (`lavavajillas`).
+- `mcp_token`: the MCP server's bearer token; empty generates one.
+- `https_port`: where the HTTPS page is served (8443); 0 turns it off.

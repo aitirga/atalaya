@@ -81,6 +81,33 @@ _DISCOVERED = [
 ]
 
 
+_OVEN_PROGRAMS = [
+    "cooking_oven_program_heating_mode_hot_air",
+    "cooking_oven_program_heating_mode_top_bottom_heating",
+    "cooking_oven_program_heating_mode_pizza_setting",
+    "cooking_oven_program_heating_mode_hot_air_grilling",
+    "cooking_oven_program_heating_mode_pre_heating",
+]
+_DISH_PROGRAMS = [
+    "dishcare_dishwasher_program_eco_50",
+    "dishcare_dishwasher_program_auto_2",
+    "dishcare_dishwasher_program_intensiv_70",
+    "dishcare_dishwasher_program_quick_45",
+    "dishcare_dishwasher_program_glas_40",
+    "dishcare_dishwasher_program_pre_rinse",
+]
+_PROGRAM_MINUTES = {"eco_50": 215, "auto_2": 140, "intensiv_70": 150, "quick_45": 45, "glas_40": 110, "pre_rinse": 15}
+
+# How the demo appliances were used: (start hour, hours, every n days, running state, idle state).
+_USAGE = {
+    "sensor.horno_operation_state": (20.5, 0.8, 1, "run", "ready"),
+    "sensor.placa_de_induccion_operation_state": (13.6, 0.6, 1, "run", "inactive"),
+    "sensor.lavavajillas_operation_state": (22.0, 3.5, 1, "run", "ready"),
+    "sensor.lavadora_current_status": (10.0, 1.6, 2, "running", "power_off"),
+    "media_player.tv_salon": (21.0, 2.5, 1, "on", "off"),
+}
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -102,19 +129,22 @@ class DemoHub(Hub):
         self._random = random.Random(7)
         self._base_temperature: dict[str, float] = {}
         self._light_memory: dict[str, dict[str, Any]] = {}
+        self._configs: dict[str, dict[str, Any]] = {}
         self._build()
 
     # -- the house ---------------------------------------------------------
 
     def _put(self, entity_id: str, state: str, name: str, area: str | None = None, **attributes: Any) -> None:
         category = attributes.pop("_category", None)
+        platform = attributes.pop("_platform", "demo")
+        device = attributes.pop("_device", name)
         self.entities[entity_id] = {
             "area": area,
             "name": name,
-            "device": name,
+            "device": device,
             "hidden": False,
             "category": category,
-            "platform": "demo",
+            "platform": platform,
         }
         self.states[entity_id] = {"s": state, "a": {"friendly_name": name, **attributes}, "lc": _now()}
 
@@ -297,6 +327,7 @@ class DemoHub(Hub):
                     "created_at": (created - timedelta(minutes=minutes)).isoformat(),
                 }
             )
+        self._build_appliances()
 
         today = datetime.now(UTC).replace(hour=11, minute=0, second=0, microsecond=0)
         conditions = ["partlycloudy", "sunny", "sunny", "rainy", "cloudy", "sunny"]
@@ -313,6 +344,124 @@ class DemoHub(Hub):
                 for i, condition in enumerate(conditions)
             ],
         }
+
+    def _build_appliances(self) -> None:
+        """The kitchen, the laundry and the TV, shaped like Home Connect, LG ThinQ, webOS and Cookidoo entities."""
+
+        def put(device: str, platform: str, area: str | None, entity_id: str, state: str, name: str, **attributes: Any):
+            self._put(entity_id, state, name, area, _platform=platform, _device=device, **attributes)
+
+        hc_states = ["inactive", "ready", "delayedstart", "run", "pause", "actionrequired", "finished", "error"]
+        finish = (datetime.now(UTC) + timedelta(minutes=26)).isoformat()
+        oven = ("Horno", "home_connect", "cocina")
+        put(*oven, "sensor.horno_operation_state", "run", "Estado", device_class="enum", options=hc_states)
+        put(
+            *oven,
+            "select.horno_selected_program",
+            "cooking_oven_program_heating_mode_hot_air",
+            "Programa seleccionado",
+            options=_OVEN_PROGRAMS,
+        )
+        put(
+            *oven,
+            "select.horno_active_program",
+            "cooking_oven_program_heating_mode_hot_air",
+            "Programa activo",
+            options=_OVEN_PROGRAMS,
+        )
+        put(*oven, "sensor.horno_program_finish_time", finish, "Fin del programa", device_class="timestamp")
+        put(*oven, "sensor.horno_program_progress", "38", "Progreso", unit_of_measurement="%")
+        put(
+            *oven,
+            "sensor.horno_current_oven_cavity_temperature",
+            "176",
+            "Temperatura",
+            device_class="temperature",
+            unit_of_measurement="°C",
+        )
+        put(
+            *oven,
+            "number.horno_setpoint_temperature",
+            "180",
+            "Temperatura objetivo",
+            min=30,
+            max=275,
+            step=5,
+            unit_of_measurement="°C",
+        )
+        put(*oven, "switch.horno_power", "on", "Encendido")
+        put(*oven, "binary_sensor.horno_door", "off", "Puerta", device_class="door")
+        put(*oven, "binary_sensor.horno_remote_start", "on", "Arranque remoto")
+        put(*oven, "button.horno_stop_program", "unknown", "Detener programa")
+        put(*oven, "button.horno_pause_program", "unknown", "Pausar programa")
+
+        hob = ("Placa de inducción", "home_connect", "cocina")
+        put(
+            *hob,
+            "sensor.placa_de_induccion_operation_state",
+            "inactive",
+            "Estado",
+            device_class="enum",
+            options=hc_states,
+        )
+        put(*hob, "switch.placa_de_induccion_power", "off", "Encendido")
+
+        dish = ("Lavavajillas", "home_connect", "cocina")
+        put(*dish, "sensor.lavavajillas_operation_state", "ready", "Estado", device_class="enum", options=hc_states)
+        put(
+            *dish,
+            "select.lavavajillas_selected_program",
+            "dishcare_dishwasher_program_eco_50",
+            "Programa seleccionado",
+            options=_DISH_PROGRAMS,
+        )
+        put(*dish, "select.lavavajillas_active_program", "unknown", "Programa activo", options=_DISH_PROGRAMS)
+        put(*dish, "sensor.lavavajillas_program_finish_time", "unknown", "Fin del programa", device_class="timestamp")
+        put(*dish, "sensor.lavavajillas_program_progress", "0", "Progreso", unit_of_measurement="%")
+        put(*dish, "sensor.lavavajillas_energy_forecast", "62", "Previsión de energía", unit_of_measurement="%")
+        put(*dish, "sensor.lavavajillas_water_forecast", "48", "Previsión de agua", unit_of_measurement="%")
+        put(*dish, "switch.lavavajillas_power", "on", "Encendido")
+        put(*dish, "binary_sensor.lavavajillas_door", "off", "Puerta", device_class="door")
+        put(*dish, "binary_sensor.lavavajillas_remote_start", "on", "Arranque remoto")
+        put(*dish, "button.lavavajillas_stop_program", "unknown", "Detener programa")
+        put(*dish, "button.lavavajillas_pause_program", "unknown", "Pausar programa")
+
+        washer = ("Lavadora", "lg_thinq", "lavadero")
+        put(*washer, "sensor.lavadora_current_status", "power_off", "Estado", device_class="enum")
+        put(
+            *washer,
+            "sensor.lavadora_remaining_time",
+            "0",
+            "Tiempo restante",
+            device_class="duration",
+            unit_of_measurement="min",
+        )
+        put(
+            *washer,
+            "select.lavadora_operation",
+            "unknown",
+            "Operación",
+            options=["start", "stop", "power_off", "wake_up"],
+        )
+        put(*washer, "binary_sensor.lavadora_remote_start", "on", "Arranque remoto")
+
+        put(
+            "TV Salón",
+            "webostv",
+            "salon",
+            "media_player.tv_salon",
+            "off",
+            "TV Salón",
+            device_class="tv",
+            source_list=["Live TV", "Netflix", "YouTube", "HDMI 1", "Apple TV"],
+            volume_level=0.18,
+            is_volume_muted=False,
+        )
+
+        thermomix = ("Cookidoo", "cookidoo", "cocina")
+        put(*thermomix, "todo.cookidoo_shopping_list", "4", "Lista de la compra")
+        put(*thermomix, "todo.cookidoo_additional_purchases", "1", "Compras adicionales")
+        self.areas.append({"id": "lavadero", "name": "Lavadero", "floor": "principal"})
 
     # -- life --------------------------------------------------------------
 
@@ -438,6 +587,124 @@ class DemoHub(Hub):
     def _call_input_select(self, entity_id: str, _service: str, data: dict[str, Any]) -> None:
         if data.get("option") in self.states[entity_id]["a"].get("options", []):
             self._update(entity_id, str(data["option"]))
+
+    def _call_select(self, entity_id: str, _service: str, data: dict[str, Any]) -> None:
+        option = str(data.get("option"))
+        if option not in self.states[entity_id]["a"].get("options", []):
+            raise HubError(f"{option!r} is not an option of {entity_id}")
+        device = entity_id.split(".", 1)[1].rsplit("_", 2)[0]
+        if entity_id.endswith("_active_program"):
+            minutes = next((m for key, m in _PROGRAM_MINUTES.items() if option.endswith(key)), 40)
+            finish = (datetime.now(UTC) + timedelta(minutes=minutes)).isoformat()
+            self._update(entity_id, option)
+            self._update(f"sensor.{device}_operation_state", "run")
+            self._update(f"sensor.{device}_program_finish_time", finish)
+            self._update(f"sensor.{device}_program_progress", "1")
+        elif entity_id == "select.lavadora_operation":
+            running = option == "start"
+            self._update(
+                "sensor.lavadora_current_status",
+                "running" if running else "power_off" if option == "power_off" else "end",
+            )
+            self._update("sensor.lavadora_remaining_time", "75" if running else "0")
+        else:
+            self._update(entity_id, option)
+
+    def _call_button(self, entity_id: str, _service: str, _data: dict[str, Any]) -> None:
+        device = entity_id.split(".", 1)[1].rsplit("_", 2)[0]
+        state = "pause" if entity_id.endswith("_pause_program") else "ready"
+        self._update(f"sensor.{device}_operation_state", state)
+        if state == "ready":
+            self._update(f"select.{device}_active_program", "unknown")
+            self._update(f"sensor.{device}_program_finish_time", "unknown")
+            self._update(f"sensor.{device}_program_progress", "0")
+
+    def _call_number(self, entity_id: str, _service: str, data: dict[str, Any]) -> None:
+        self._update(entity_id, str(data.get("value")))
+
+    def _call_switch(self, entity_id: str, service: str, data: dict[str, Any]) -> None:
+        self._call_onoff(entity_id, service, data)
+        if entity_id.endswith("_power") and self.states[entity_id]["s"] == "off":
+            device = entity_id.split(".", 1)[1].removesuffix("_power")
+            if f"sensor.{device}_operation_state" in self.states:
+                self._update(f"sensor.{device}_operation_state", "inactive")
+
+    def _call_media_player(self, entity_id: str, service: str, data: dict[str, Any]) -> None:
+        current = self.states[entity_id]
+        if service in ("turn_on", "turn_off"):
+            self._update(entity_id, "on" if service == "turn_on" else "off")
+        elif service == "select_source":
+            self._update(entity_id, "on", source=data.get("source"))
+        elif service == "volume_set":
+            self._update(entity_id, None, volume_level=float(data.get("volume_level", 0.2)))
+        elif service in ("volume_up", "volume_down"):
+            level = current["a"].get("volume_level") or 0.0
+            self._update(
+                entity_id,
+                None,
+                volume_level=round(min(1, max(0, level + (0.05 if service == "volume_up" else -0.05))), 2),
+            )
+        elif service == "volume_mute":
+            self._update(entity_id, None, is_volume_muted=bool(data.get("is_volume_muted")))
+        elif service in ("media_play", "media_pause", "media_play_pause", "media_stop"):
+            self._update(entity_id, "paused" if current["s"] == "playing" or service == "media_pause" else "playing")
+
+    def _call_todo(self, entity_id: str, _service: str, _data: dict[str, Any]) -> None:
+        self._update(entity_id, str(int(self.states[entity_id]["s"] or 0) + 1))
+
+    async def state_changes(self, entity_ids: list[str], hours: float) -> dict[str, list[tuple[float, str]]]:
+        end = time.time()
+        start = end - hours * 3600
+        result: dict[str, list[tuple[float, str]]] = {}
+        for entity_id in entity_ids:
+            usage = _USAGE.get(entity_id)
+            if usage is None:
+                current = self.states.get(entity_id)
+                result[entity_id] = [(start, current["s"])] if current else []
+                continue
+            hour, length, every, running, idle = usage
+            changes = [(start, idle)]
+            midnight = datetime.fromtimestamp(start).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+            day = 0
+            while midnight + day * 86400 < end:
+                if day % every == 0:
+                    begin = midnight + day * 86400 + hour * 3600
+                    if start < begin < end:
+                        changes += [(begin, running), (min(begin + length * 3600, end), idle)]
+                day += 1
+            result[entity_id] = changes
+        return result
+
+    async def get_config(self, kind: str, entity_id: str) -> dict[str, Any]:
+        stored = self._configs.get(entity_id)
+        if stored is not None:
+            return stored
+        if entity_id not in self.states:
+            raise HubError(f"no such {kind}")
+        return {"alias": self.states[entity_id]["a"].get("friendly_name"), "description": "Demo"}
+
+    async def save_config(self, kind: str, object_id: str, config: dict[str, Any]) -> None:
+        alias = str(config.get("alias") or object_id)
+        slug = (
+            "".join(c if c.isalnum() else "_" for c in alias.lower()).strip("_") if kind == "automation" else object_id
+        )
+        entity_id = f"{kind}.{slug}"
+        self._configs[entity_id] = config
+        self.entities[entity_id] = {
+            "area": None,
+            "name": alias,
+            "device": None,
+            "hidden": False,
+            "category": None,
+            "platform": kind,
+        }
+        attributes = {"friendly_name": alias, "id": object_id}
+        if kind == "automation":
+            attributes.update(last_triggered=None, mode=config.get("mode", "single"))
+        self.set_state(entity_id, {"s": "on" if kind == "automation" else "off", "a": attributes, "lc": _now()})
+
+    async def notify_services(self) -> list[str]:
+        return ["notify.mobile_app_telefono_de_ana", "notify.mobile_app_telefono_de_leo", "notify.notify"]
 
     async def history(self, entity_ids: list[str], hours: int) -> dict[str, list[list[float]]]:
         end = time.time()

@@ -14,6 +14,8 @@ so there is nothing to configure and nothing about your home in this repository.
 | **Home** | A header that follows the sky with the temperature indoors and outside, the forecast and who is home; Home Assistant's notifications as cards; scripts and scenes as one-tap buttons; a tile per area with its temperature and a power button for its lights. Areas that are one space (the `room_groups` option) share a wide block with their lights controllable right on it. A room opens in a sheet you drag on a phone, with a slider per light, whites and colours, the thermostat and the blinds (drawn as a window you pull up and down). |
 | **Climate** | Every room's temperature in one chart over 24 hours or 7 days, with humidity below on demand; then a thermostat per climate device with its own 24 h chart. |
 | **Routines** | Scripts and scenes, then automations grouped by their `Group · name` prefix, each with when it last ran, run-now and enable. |
+| **Appliances** | Under the rooms, when Home Assistant has Home Connect, LG ThinQ, LG webOS or Cookidoo: the Bosch oven, hob and dishwasher, the LG washer and TV, the Thermomix. State, program and time left, big controls, and an estimate of their kWh and cost. |
+| **Assistant** | The sparkle button: a chat and a voice that drive the house with your own OpenAI key, and a workshop that writes automations and scripts for you to save. Nothing is kept. |
 | **Settings** | Behind the button in the corner: versions, pending updates, entities that are not responding and batteries; and the integrations installed, discovered on the network, and added by recent Home Assistant releases. Language and theme are chosen here. |
 
 Taps take effect on screen at once and Home Assistant confirms them a moment
@@ -110,6 +112,28 @@ its owner's (by the phones Home Assistant follows, or the `people_devices`
 option) and its browser is sent that person's presence only; the person linked
 to Home Assistant's owner account is sent everybody's. See `viewer.py`.
 
+## The assistant and the MCP server
+
+```
+browser ──HTTP──▶ Atalaya ──Responses API──▶ OpenAI          (chat, "create")
+browser ══WebRTC══════════════════════════▶ OpenAI Realtime  (voice; Atalaya mints a short-lived key
+browser ──HTTP──▶ Atalaya  tools the voice calls             and runs the tools the browser relays)
+MCP client ──HTTP /mcp + bearer token──▶ Atalaya             (Claude Code, Claude Desktop…)
+```
+
+One list of tools ([`tools.py`](atalaya/atalaya_server/tools.py)) serves the MCP
+server, the chat and the voice: the house at a glance, search, states, history,
+service calls (through `policy.py`), the appliances and their energy, the
+routines, and drafting or saving automations and scripts. Saving is MCP-only;
+the page drafts and a person saves. Generated configs are checked in
+[`automation.py`](atalaya/atalaya_server/automation.py) against the same list
+as the dashboard. Appliances are recognised in
+[`appliances.py`](atalaya/atalaya_server/appliances.py) by integration and by
+the suffixes Home Assistant gives their entities.
+
+Locally, `just dev` and `just demo` use `OPENAI_API_KEY` from `.env`; the voice
+works on `http://127.0.0.1:8099` because browsers treat localhost as secure.
+
 ## Layout
 
 ```
@@ -118,7 +142,8 @@ atalaya/               the app
   config.yaml          app manifest (ingress, architectures)
   Dockerfile
   atalaya_server/      aiohttp server: hub.py (shared state), ha.py (Home Assistant),
-                       demo.py (invented house), policy.py, app.py
+                       demo.py (invented house), policy.py, app.py; tools.py, mcp.py,
+                       ai.py, assistant_routes.py, appliances.py, automation.py
   web/                 the page: Preact + htm as plain ES modules, no build step
 tools/build_catalog.py the list of integrations added per Home Assistant release
 tests/

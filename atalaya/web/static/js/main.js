@@ -9,6 +9,9 @@ import { HomeView, RoomPanel } from "./views/home.js";
 import { IntegrationsView } from "./views/integrations.js";
 import { NotificationsPanel } from "./views/notifications.js";
 import { SystemView } from "./views/system.js";
+import "./strings-assistant.js";
+import { AppliancePanel } from "./views/appliances.js";
+import { AssistantButton, AssistantPanel } from "./views/assistant.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button.
 const TABS = [
@@ -63,6 +66,10 @@ function App() {
   const [inbox, setInbox] = useState(false);
   const closeInbox = useCallback(() => setInbox(false), []);
   const openInbox = useCallback(() => setInbox(true), []);
+  const [applianceId, setApplianceId] = useState(null);
+  const closeAppliance = useCallback(() => setApplianceId(null), []);
+  const [assistantOpen, setAssistantOpen] = useState(false);
+  const closeAssistant = useCallback(() => setAssistantOpen(false), []);
 
   useEffect(() => {
     const onHash = () => {
@@ -86,8 +93,8 @@ function App() {
 
   // The page behind an open room stays where it is.
   useEffect(() => {
-    document.documentElement.style.overflow = room || inbox ? "hidden" : "";
-  }, [!!room, inbox]);
+    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen ? "hidden" : "";
+  }, [!!room, inbox, !!applianceId, assistantOpen]);
   const unread = store.notifications.length;
 
   return html`
@@ -96,6 +103,7 @@ function App() {
       <span class="spacer"></span>
       ${store.mode === "demo" && html`<span class="tag accent" title=${t("status.demo")}>Demo</span>`}
       <${Status} store=${store} />
+      <${AssistantButton} onOpen=${() => setAssistantOpen(true)} />
       <button
         type="button"
         class=${`iconbtn bell${unread ? " has" : ""}`}
@@ -120,7 +128,7 @@ function App() {
       ${loaded && store.link === "open" && !store.connected && html`<div class="banner"><${Icon} name="alert" /><span>${t("status.ha_down")}</span></div>`}
       ${!loaded && html`<div class="loading"><span class="logo"><${Icon} name="tower" /></span><span>${t("loading")}</span></div>`}
       ${loaded && inSettings && html`<${SettingsHead} route=${route} />`}
-      ${loaded && route === "" && html`<${HomeView} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} />`}
+      ${loaded && route === "" && html`<${HomeView} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${setApplianceId} />`}
       ${loaded && route === "climate" && html`<${ClimateView} home=${home} />`}
       ${loaded && route === "automations" && html`<${AutomationsView} home=${home} />`}
       ${loaded && route === "integrations" && html`<${IntegrationsView} store=${store} />`}
@@ -128,6 +136,8 @@ function App() {
     </main>
     ${room && html`<${RoomPanel} room=${room} onClose=${closeRoom} />`}
     ${inbox && html`<${NotificationsPanel} items=${store.notifications} onClose=${closeInbox} />`}
+    ${applianceId && html`<${AppliancePanel} applianceId=${applianceId} onClose=${closeAppliance} />`}
+    ${assistantOpen && html`<${AssistantPanel} onClose=${closeAssistant} />`}
     ${store.toast && html`<div class="toast" role="alert">${store.toast}</div>`}
   `;
 }

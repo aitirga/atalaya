@@ -445,3 +445,8 @@ export function greeting(date) {
   const hour = date.getHours();
   return t(hour >= morning && hour < afternoon ? "hello.morning" : hour >= afternoon && hour < night ? "hello.afternoon" : "hello.night");
 }
+
+/** Let a feature bring its own strings (see strings-assistant.js). */
+export function addStrings(lang, entries) {
+  Object.assign(DICTIONARIES[lang], entries);
+}

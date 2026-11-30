@@ -15,8 +15,9 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 
 from . import __version__
+from .assistant_routes import snapshot_extras
 from .hub import Hub, HubError, log
-from .policy import PolicyError, validate_call, validate_dismiss, validate_history
+from .policy import PolicyError, check_scope, validate_call, validate_dismiss, validate_history
 from .viewer import normalize_address
 
 HUB = web.AppKey("hub", Hub)
@@ -25,7 +26,8 @@ _ROOM_GROUPS = web.AppKey("room_groups", list)
 
 _CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-    "connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+    "connect-src 'self' ws: wss: https://api.openai.com; media-src 'self' blob:; "
+    "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 MAX_BROWSER_MESSAGE = 16 * 1024
 # How often a device nobody recognised is looked up again (its phone may have just joined the Wi-Fi).
@@ -131,15 +133,19 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=MAX_BROWSER_MESSAGE)
     await ws.prepare(request)
     address = normalize_address(request.remote)
-    extras = {
-        "app_version": __version__,
-        "language": request.app[_LANGUAGE] or None,
-        "room_groups": request.app[_ROOM_GROUPS],
-    }
+
+    def extras() -> dict[str, Any]:
+        return {
+            "app_version": __version__,
+            "language": request.app[_LANGUAGE] or None,
+            "room_groups": request.app[_ROOM_GROUPS],
+            **snapshot_extras(request.app, viewer),
+        }
+
     queue = hub.attach()
     viewer = await hub.identify(address)
     identified_at = time.monotonic()
-    await ws.send_json({**hub.snapshot(viewer), **extras})
+    await ws.send_json({**hub.snapshot(viewer), **extras()})
 
     async def pump() -> None:
         nonlocal viewer, identified_at
@@ -153,7 +159,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
                 # The people and their devices may have changed: recognise the visitor again.
                 before, viewer, identified_at = viewer, await hub.identify(address), time.monotonic()
                 if message.get("type") == "snapshot" or viewer != before:
-                    await ws.send_json({**hub.snapshot(viewer), **extras})
+                    await ws.send_json({**hub.snapshot(viewer), **extras()})
                     continue
             visible = hub.view(message, viewer)
             if visible is not None:
@@ -184,6 +190,7 @@ async def _answer(hub: Hub, raw: str, remote: str | None) -> dict[str, Any]:
     try:
         if kind == "call":
             domain, service, target, data = validate_call(request)
+            check_scope(domain, target, hub.entities)
             await hub.call_service(domain, service, target, data)
             # There is no login, so the device's address is the only record of who did it.
             log.info("%s called %s.%s on %s", remote or "unknown", domain, service, target)
