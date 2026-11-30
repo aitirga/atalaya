@@ -285,7 +285,9 @@ class HAHub(Hub):
 
     # -- requests from browsers -------------------------------------------
 
-    async def call_service(self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]) -> None:
+    async def _call_service(
+        self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]
+    ) -> None:
         await self._command("call_service", domain=domain, service=service, target=target, service_data=data)
 
     async def history(self, entity_ids: list[str], hours: int) -> dict[str, list[list[float]]]:

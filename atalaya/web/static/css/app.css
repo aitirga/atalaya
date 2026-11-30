@@ -755,7 +755,16 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .tv-sources { flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .tv-sources::-webkit-scrollbar { display: none; }
 .tv-sources .chips { flex-wrap: nowrap; }
-.tv-volume-group { display: flex; align-items: center; gap: 6px; flex: none; margin-left: auto; }
+.tv-volume-group { display: flex; align-items: center; gap: 8px; flex: 0 1 260px; min-width: 180px; margin-left: auto; }
+.bar.tv-volume { height: 42px; border-radius: 14px; touch-action: pan-y pinch-zoom; }
+.bar.tv-volume .label { padding: 0 14px; font-size: 14px; }
+.bar.tv-volume.muted .fill { filter: saturate(0.2); opacity: 0.55; }
+.tv-mute { flex: none; }
+.tv-mute.on { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+.tv-sheet-volume { margin-top: 14px; }
+.tv-sheet-volume .tv-volume-group { margin: 0; flex: none; }
+.tv-sheet-volume .round { width: 48px; height: 48px; }
+.tv-sheet-volume .bar.tv-volume { height: 52px; border-radius: 16px; }
 .tv-strip > .power { flex: none; }
 .tv-strip:not(.on) .tv-name { flex: 1; max-width: none; } /* off: nothing between the name and the power button */
 .tv-strip .round { width: 36px; height: 36px; background: color-mix(in srgb, var(--text) 8%, transparent); }
@@ -1310,7 +1319,7 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   .tv-name { max-width: none; flex: 1; }
   .tv-strip > .power { order: 2; }
   .tv-sources { order: 3; flex-basis: 100%; }
-  .tv-volume-group { order: 4; flex-basis: 100%; justify-content: space-between; margin-left: 0; }
+  .tv-volume-group { order: 4; flex-basis: 100%; margin-left: 0; }
   .tv-volume-group .round { width: 44px; height: 44px; }
 
   .scenes { flex-wrap: nowrap; overflow-x: auto; margin: 0 -16px; padding: 4px 16px 14px; scrollbar-width: none; }

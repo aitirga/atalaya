@@ -580,6 +580,9 @@ class DemoHub(Hub):
             source_list=["Live TV", "Netflix", "YouTube", "HDMI 1", "Apple TV"],
             volume_level=0.18,
             is_volume_muted=False,
+            # Like an LG on a soundbar: the volume goes up and down by steps, it cannot be set.
+            supported_features=24505,
+            sound_output="external_arc",
         )
 
         thermomix = ("Cookidoo", "cookidoo", "cocina")
@@ -620,7 +623,9 @@ class DemoHub(Hub):
 
     # -- requests from browsers -------------------------------------------
 
-    async def call_service(self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]) -> None:
+    async def _call_service(
+        self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]
+    ) -> None:
         entity_ids = self._targets(domain, target)
         if not entity_ids:
             raise HubError("no such entity")
@@ -766,7 +771,7 @@ class DemoHub(Hub):
             self._update(
                 entity_id,
                 None,
-                volume_level=round(min(1, max(0, level + (0.05 if service == "volume_up" else -0.05))), 2),
+                volume_level=round(min(1, max(0, level + (0.01 if service == "volume_up" else -0.01))), 2),
             )
         elif service == "volume_mute":
             self._update(entity_id, None, is_volume_muted=bool(data.get("is_volume_muted")))

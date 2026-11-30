@@ -63,11 +63,12 @@ const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
 /**
  * A level you set by hand and Home Assistant confirms later. Shows the hand's value
- * at once and lets go when the real value catches up (or after `hold` ms, if it never
- * does). It is sent when the finger lifts; `live` also sends it at most every
- * SEND_EVERY_MS while it moves, which makes the bar fight the state echoes coming back.
+ * at once and lets go only when the real value reaches it (or after `hold` ms, if it
+ * never does): echoes on the way, or the old value coming back first, do not move it.
+ * It is sent when the finger lifts; `live` also sends it at most every SEND_EVERY_MS
+ * while it moves, which makes the bar fight the state echoes coming back.
  */
-export function useLevel(value, onCommit, { tolerance = 2, hold = 5000, live = false } = {}) {
+export function useLevel(value, onCommit, { tolerance = 1, hold = 10_000, live = false } = {}) {
   const [local, setLocal] = useState(null);
   const moving = useRef(false);
   const lastSent = useRef(0);
@@ -81,8 +82,11 @@ export function useLevel(value, onCommit, { tolerance = 2, hold = 5000, live = f
     [],
   );
   useEffect(() => {
-    if (local != null && !moving.current && value != null && Math.abs(value - local) <= tolerance) setLocal(null);
-  }, [value]);
+    if (local != null && !moving.current && value != null && Math.abs(value - local) <= tolerance) {
+      clearTimeout(release.current);
+      setLocal(null);
+    }
+  }, [value, local]);
 
   const send = (next) => {
     clearTimeout(trailing.current);
@@ -177,7 +181,7 @@ function useDrag({ shown, min, max, step, set, disabled, vertical = false, inver
 
 /** A fat slider: the whole bar is the handle and the fill is the value. */
 export function Bar({ value, min = 0, max = 100, step = 1, onCommit, name, label, idle, color, className = "", disabled, unit = " %" }) {
-  const level = useLevel(value, onCommit);
+  const level = useLevel(value, onCommit, { tolerance: step });
   const handlers = useDrag({ shown: level.shown, min, max, step, set: level.set, disabled });
   const shown = level.shown ?? min;
   const fill = max > min ? clamp(((shown - min) / (max - min)) * 100, 0, 100) : 0;
@@ -435,9 +439,10 @@ export function CoverControl({ item, roomName }) {
       setGoal(null);
       return undefined;
     }
-    // A blind that stops short (an obstacle, a stop pressed elsewhere) ends the wait too.
+    // A blind that stops short (an obstacle, a stop pressed elsewhere) ends the wait too;
+    // one that has not started yet gets a few seconds to report that it is moving.
     clearTimeout(settle.current);
-    settle.current = setTimeout(() => setGoal(null), MOVING.has(state.s) ? 30000 : 4000);
+    settle.current = setTimeout(() => setGoal(null), MOVING.has(state.s) ? 30000 : 8000);
     return undefined;
   }, [position, state.s, goal]);
 
@@ -451,13 +456,14 @@ export function CoverControl({ item, roomName }) {
     return send("set_cover_position", { position: value }, value);
   };
   const usable = traits.position && !down && position != null;
-  const handlers = useDrag({ shown: hand ?? position ?? 0, min: 0, max: 100, step: 1, set, disabled: !usable, vertical: true, invert: true });
-  const shown = hand ?? position ?? 0;
+  // Where it was sent to, until it gets there; a dashed line marks where it is on the way.
+  const shown = hand ?? goal ?? position ?? 0;
+  const handlers = useDrag({ shown, min: 0, max: 100, step: 1, set, disabled: !usable, vertical: true, invert: true });
   const moving = MOVING.has(state.s);
   const status = down
     ? stateLabel(state.s)
-    : hand != null
-      ? `${num(hand)} %`
+    : hand != null || (goal != null && !moving)
+      ? `${num(hand ?? goal)} %`
       : moving
         ? `${stateLabel(state.s)}${goal != null ? ` · ${num(goal)} %` : ""}`
         : position == null
@@ -493,7 +499,7 @@ export function CoverControl({ item, roomName }) {
       ...${handlers}
     >
       <div class="shade"></div>
-      ${goal != null && hand == null && html`<div class="goal" style=${`--to:${100 - goal}%`}></div>`}
+      ${goal != null && hand == null && position != null && Math.abs(position - goal) > 2 && html`<div class="goal" style=${`--to:${100 - position}%`}></div>`}
     </div>
     <div class="blind-side">
       <div class="blind-name">${name}</div>

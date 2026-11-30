@@ -169,7 +169,7 @@ function receive(message) {
       break;
     case "states":
       for (const [entityId, state] of Object.entries(message.changed)) {
-        settle(entityId);
+        if (heldBack(entityId, state)) continue;
         if (state) store.states[entityId] = state;
         else delete store.states[entityId];
       }
@@ -217,13 +217,16 @@ export function request(type, payload = {}) {
 
 // ---- acting before Home Assistant answers ----------------------------------
 //
-// A tap should show its effect at once, not after the round trip to Home
-// Assistant and the device. For the services whose outcome is predictable the
-// store takes a guess straight away. Home Assistant's own state replaces the
-// guess as soon as it arrives; a guess nothing confirms is rolled back.
+// A tap or a slider should show its effect at once, not after the round trip to
+// Home Assistant and the device. For the services whose outcome is predictable
+// the store shows it straight away and keeps showing it until Home Assistant
+// reports it: a light fading, a TV stepping its volume or a first echo with the
+// old value do not pull the control back. Every real state that arrives in the
+// meantime is kept, and shown if the change is never confirmed (after the
+// guess's time) or the call fails.
 
-const GUESS_MS = 5000;
-const guesses = new Map(); // entity id -> { before, timer }
+const GUESS_MS = 10_000;
+const guesses = new Map(); // entity id -> { want, real, timer }
 
 function settle(entityId) {
   const guess = guesses.get(entityId);
@@ -242,33 +245,69 @@ function rollBack(entityId) {
   if (!guess) return;
   clearTimeout(guess.timer);
   guesses.delete(entityId);
-  if (guess.before) store.states[entityId] = guess.before;
+  if (guess.real) store.states[entityId] = guess.real;
   changed();
+}
+
+const shownWith = (state, want) => ({ ...state, s: want.s ?? state.s, a: { ...state.a, ...want.a } });
+const close = (a, b, tolerance) => (typeof a === "number" && typeof b === "number" ? Math.abs(a - b) <= tolerance : a === b);
+
+/** Whether a state Home Assistant reports is the change that was asked for. */
+function confirms(want, state) {
+  if (want.s != null && state.s !== want.s) return false;
+  return Object.entries(want.check).every(([key, tolerance]) => close(state.a[key], want.a[key], tolerance));
+}
+
+/** A state from Home Assistant: true when it is kept behind a guess it does not confirm yet. */
+function heldBack(entityId, state) {
+  const guess = guesses.get(entityId);
+  if (!guess) return false;
+  if (!state || state.s === "unavailable" || confirms(guess.want, state)) {
+    settle(entityId);
+    return false;
+  }
+  guess.real = state;
+  store.states[entityId] = shownWith(state, guess.want);
+  return true;
 }
 
 const ONOFF = { turn_on: true, turn_off: false };
 
-/** The state an entity is about to be in, or null when it cannot be told in advance. */
+/**
+ * What a call is about to change, or null when it cannot be told in advance:
+ * { s, a: attributes to show, check: { attribute: tolerance } that must match before
+ * the guess gives way, ms: how long to wait for that }. A guess is only checked on
+ * what Home Assistant reports faithfully: a colour comes back converted, so only
+ * the state and the brightness hold a light's guess.
+ */
 function predict(domain, service, state, data) {
   const attributes = state.a;
   const on = service === "toggle" ? state.s !== "on" : ONOFF[service];
   if (domain === "light") {
     if (on === undefined) return null;
-    if (!on) return { s: "off", a: { ...attributes, brightness: null } };
-    const next = { ...attributes };
-    if (data.brightness_pct != null) next.brightness = Math.max(1, Math.round(data.brightness_pct * 2.55));
-    else if (next.brightness == null) next.brightness = 255;
-    if (data.color_temp_kelvin != null) Object.assign(next, { color_temp_kelvin: data.color_temp_kelvin, color_mode: "color_temp" });
-    if (data.rgb_color) Object.assign(next, { rgb_color: data.rgb_color, color_mode: "rgb" });
-    return { s: "on", a: next };
+    if (!on) return { s: "off", a: { brightness: null }, check: {} };
+    const a = {};
+    const check = {};
+    if (data.brightness_pct != null) {
+      a.brightness = Math.max(1, Math.round(data.brightness_pct * 2.55));
+      check.brightness = 3;
+    } else if (attributes.brightness == null) a.brightness = 255;
+    if (data.color_temp_kelvin != null) Object.assign(a, { color_temp_kelvin: data.color_temp_kelvin, color_mode: "color_temp" });
+    if (data.rgb_color) Object.assign(a, { rgb_color: data.rgb_color, color_mode: "rgb" });
+    return { s: "on", a, check };
   }
   if (["switch", "input_boolean", "fan", "automation"].includes(domain)) {
-    return on === undefined ? null : { s: on ? "on" : "off", a: attributes };
+    return on === undefined ? null : { s: on ? "on" : "off", a: {}, check: {} };
   }
   if (domain === "climate") {
-    if (service === "set_temperature" && data.temperature != null) return { s: state.s, a: { ...attributes, temperature: data.temperature } };
-    if (service === "set_hvac_mode") return { s: data.hvac_mode, a: attributes };
-    if (service === "set_fan_mode") return { s: state.s, a: { ...attributes, fan_mode: data.fan_mode } };
+    if (service === "set_temperature" && data.temperature != null) return { a: { temperature: data.temperature }, check: { temperature: 0.05 } };
+    if (service === "set_hvac_mode") return { s: data.hvac_mode, a: {}, check: {} };
+    if (service === "set_fan_mode") return { a: { fan_mode: data.fan_mode }, check: { fan_mode: 0 } };
+  }
+  if (domain === "media_player") {
+    // A TV that only steps its volume takes a few seconds to get there (see volume.py).
+    if (service === "volume_set" && data.volume_level != null) return { a: { volume_level: data.volume_level }, check: { volume_level: 0.005 }, ms: 30_000 };
+    if (service === "volume_mute") return { a: { is_volume_muted: !!data.is_volume_muted }, check: { is_volume_muted: 0 } };
   }
   return null;
 }
@@ -277,12 +316,12 @@ function guess(domain, service, entityIds, data) {
   let any = false;
   for (const entityId of entityIds) {
     const state = store.states[entityId];
-    const next = state && predict(domain, service, state, data);
-    if (!next) continue;
-    const before = guesses.get(entityId)?.before || state;
+    const want = state && predict(domain, service, state, data);
+    if (!want) continue;
+    const real = guesses.get(entityId)?.real || state;
     settle(entityId);
-    guesses.set(entityId, { before, timer: setTimeout(() => rollBack(entityId), GUESS_MS) });
-    store.states[entityId] = { ...state, ...next };
+    guesses.set(entityId, { want, real, timer: setTimeout(() => rollBack(entityId), want.ms || GUESS_MS) });
+    store.states[entityId] = shownWith(real, want);
     any = true;
   }
   if (any) changed();

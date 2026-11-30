@@ -92,7 +92,7 @@ appliance under the rooms, and a sheet with its controls and what it costs:
 | --- | --- | --- |
 | Bosch oven, hob, dishwasher | Home Connect | state, program, time left, door; start a program, pause, stop, oven temperature. The hob is read-only. |
 | LG washer | LG ThinQ | state, time left; start and stop the course chosen on the machine (ThinQ cannot choose the course remotely) |
-| LG TV | LG webOS TV | power, volume, input, play/pause |
+| LG TV | LG webOS TV | power, volume slider (0–100 %, reached step by step on a soundbar), mute, input, play/pause |
 | Thermomix | Cookidoo | the shopping list (the machine itself reports nothing) |
 
 Starting remotely needs **remote start** enabled on the appliance itself (and

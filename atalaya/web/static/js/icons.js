@@ -40,6 +40,8 @@ const PATHS = {
   chevron: ["M9 6l6 6-6 6"],
   plus: ["M12 5v14", "M5 12h14"],
   minus: ["M5 12h14"],
+  volume: ["M4 9h4l5-4v14l-5-4H4z", "M16.5 8.5a5 5 0 0 1 0 7", "M19 6a8.5 8.5 0 0 1 0 12"],
+  mute: ["M4 9h4l5-4v14l-5-4H4z", "M17 9.5l5 5", "M22 9.5l-5 5"],
   up: ["M6 15l6-6 6 6"],
   down: ["M6 9l6 6 6-6"],
   stop: ["M7 7h10v10H7z"],

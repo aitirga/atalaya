@@ -14,6 +14,7 @@ from typing import Any
 
 from .presence import Presence, presence_for, visible_presence
 from .viewer import PRESENCE_DOMAINS, Neighbours, Viewer, needs_mac, person_of
+from .volume import Stepper, steps_only
 
 log = logging.getLogger("atalaya")
 
@@ -134,6 +135,8 @@ class Hub:
         self._flush_handle: asyncio.TimerHandle | None = None
         # Called with the data of each "atalaya_announce" event fired in Home Assistant (see announce.py).
         self.on_announce: Callable[[dict[str, Any]], None] | None = None
+        # A lambda, not self.states.get: the states are replaced when Home Assistant reconnects.
+        self._volume = Stepper(lambda entity_id: self.states.get(entity_id), self._volume_step)
 
     # -- backend interface -------------------------------------------------
 
@@ -141,7 +144,26 @@ class Hub:
         raise NotImplementedError
 
     async def call_service(self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]) -> None:
+        """Call a Home Assistant service. A volume level for a TV that only takes steps is
+        reached step by step in the background (see volume.py)."""
+        if domain == "media_player" and service == "volume_set" and isinstance(data.get("volume_level"), (int, float)):
+            stepped = [e for e in target.get("entity_id", []) if steps_only(self.states.get(e))]
+            for entity_id in stepped:
+                self._volume.start(entity_id, float(data["volume_level"]))
+            if stepped:
+                rest = {**target, "entity_id": [e for e in target["entity_id"] if e not in stepped]}
+                target = {key: ids for key, ids in rest.items() if ids}
+                if not target:
+                    return
+        await self._call_service(domain, service, target, data)
+
+    async def _call_service(
+        self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]
+    ) -> None:
         raise NotImplementedError
+
+    async def _volume_step(self, entity_id: str, service: str) -> None:
+        await self._call_service("media_player", service, {"entity_id": [entity_id]}, {})
 
     async def history(self, entity_ids: list[str], hours: int) -> dict[str, list[list[float]]]:
         raise NotImplementedError
