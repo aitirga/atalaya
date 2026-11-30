@@ -69,6 +69,9 @@ _ATTRIBUTES = (
 )
 
 
+# What a model may put as an area to mean every room.
+WHOLE_HOUSE = frozenset({"all", "everything", "everywhere", "home", "house", "casa", "toda_la_casa", "todo", "todas"})
+
 # Scenes that automations create on the fly carry their slug as a name.
 _INTERNAL = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)+$")
 
@@ -349,12 +352,53 @@ async def _history(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
     return {"series": await box.hub.history(entity_ids, hours), "format": "[unix time, average value]"}
 
 
-async def _call_service(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+def _whole_house(box: Toolbox, domain: str, viewer: Viewer) -> list[str]:
+    """Every entity of ``domain`` a person would call theirs: not hidden, not a setting, visible to the viewer."""
+    found = []
+    for entity_id in sorted(box.hub.states):
+        entry = box.hub.entities.get(entity_id) or {}
+        if entity_id.split(".", 1)[0] != domain or entry.get("hidden") or entry.get("category"):
+            continue
+        if viewer.may_see(entity_id):
+            found.append(entity_id)
+    return found
+
+
+def expand_target(box: Toolbox, domain: Any, args: dict[str, Any], viewer: Viewer) -> dict[str, Any]:
+    """The target, with "the whole house" turned into its entities and unknown areas refused.
+
+    Home Assistant takes ``area_id: all`` as an area called "all" and quietly does
+    nothing, so a model that means every light has to be handed the lights.
+    """
+    entity_ids = args.get("entity_id") or []
+    area_ids = args.get("area_id") or []
+    entity_ids = [entity_ids] if isinstance(entity_ids, str) else list(entity_ids)
+    area_ids = [area_ids] if isinstance(area_ids, str) else list(area_ids)
+    known = {area["id"] for area in box.hub.areas}
+    areas: list[Any] = []
+    for area in area_ids:
+        if not isinstance(area, str):
+            areas.append(area)  # validate_call refuses it
+        elif area.strip().lower().replace(" ", "_") in WHOLE_HOUSE:
+            if domain not in AREA_TARGET_DOMAINS:
+                raise PolicyError(f"{domain} cannot be targeted by area")
+            entity_ids += [e for e in _whole_house(box, str(domain), viewer) if e not in entity_ids]
+            if not entity_ids:
+                raise PolicyError(f"there is no {domain} in the house")
+        elif area not in known:
+            raise PolicyError(f"there is no area {area!r}; the areas are: {', '.join(sorted(known))}, or 'all'")
+        else:
+            areas.append(area)
     target: dict[str, Any] = {}
-    if args.get("entity_id"):
-        target["entity_id"] = args["entity_id"]
-    if args.get("area_id"):
-        target["area_id"] = args["area_id"]
+    if entity_ids:
+        target["entity_id"] = entity_ids
+    if areas:
+        target["area_id"] = areas
+    return target
+
+
+async def _call_service(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    target = expand_target(box, args.get("domain"), args, ctx.viewer)
     request = {
         "domain": args.get("domain"),
         "service": args.get("service"),
@@ -577,7 +621,8 @@ _TOOLS: list[Tool] = [
                 "area_id": {
                     "type": ["array", "null"],
                     "items": {"type": "string"},
-                    "description": f"only for {', '.join(sorted(AREA_TARGET_DOMAINS))}",
+                    "description": f"area ids from the house, or 'all' for the whole house; only for "
+                    f"{', '.join(sorted(AREA_TARGET_DOMAINS))}",
                 },
                 "data": {
                     "type": ["object", "null"],
