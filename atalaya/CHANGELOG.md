@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.4
+
+- El asistente apaga todas las luces cuando dices «apaga las luces» (antes pedía un área «all» que no existe)
+
 ## 0.6.3
 
 - The TV's power button sits on the right when the TV is off; the HTTPS certificate carries the name it was reached by on every connection.
