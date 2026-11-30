@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.3
+
+- El certificado con el nombre del tailnet se da en todas las conexiones, no solo en la primera
+
 ## 0.6.2
 
 - Each room shows the appliances in it, and the TV sits inside its room's block with power, input and volume; the appliance section is grouped by room.
