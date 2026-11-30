@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+
+- Atalaya is now a standalone page on port 8099 for the home network and the tailnet, instead of a Home Assistant sidebar panel
+
 ## 0.1.1
 
 - Follow the Home Assistant user's language, warn only about devices you operate, fix the forecast on narrow screens
