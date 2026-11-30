@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.0
+
+- AI assistant (chat and voice on your own OpenAI key) that can act on the house and draft automations; an MCP server at /mcp; kitchen and laundry appliances from Home Connect, LG ThinQ, LG webOS and Cookidoo, with state, program, time left, controls and estimated energy; HTTPS on port 8443 so phones can use the microphone.
+
 ## 0.5.0
 
 - Every tap shows at once; sliders drag smoothly, room panels are sheets you drag on a phone, and the app no longer zooms. Blinds are drawn as a window you pull up and down. The header shows the temperature indoors and outside in large type, presence with names, and Home Assistant's notifications as cards behind a bell. The climate view charts every room together (24 h or 7 days, humidity on demand) with smooth lines up to now. A new room_groups option joins areas that are one space into a wide block with their lights on it. Routines and Settings share the same look.
