@@ -1,0 +1,524 @@
+{
+ "source": "https://www.home-assistant.io/blog/categories/release-notes/",
+ "checked": "2026-11-30",
+ "releases": [
+  {
+   "version": "2026.11",
+   "date": "2026-11-04",
+   "title": "A lot in store!",
+   "url": "https://www.home-assistant.io/blog/2026/11/04/release-202611/",
+   "integrations": [
+    {
+     "domain": "abrp",
+     "name": "A Better Routeplanner",
+     "es": "Carga, autonomía y batería del vehículo",
+     "en": "Vehicle charge, range and battery sensors"
+    },
+    {
+     "domain": "aerosmart",
+     "name": "aerosmart",
+     "es": "Ventilación y bomba de calor por Modbus",
+     "en": "Ventilation and heat pump over Modbus"
+    },
+    {
+     "domain": "alpha_bidet_infrared",
+     "name": "Alpha Bidet Infrared",
+     "es": "Asiento bidé por emisor infrarrojo",
+     "en": "Bidet seat through an IR emitter"
+    },
+    {
+     "domain": "any_list",
+     "name": "AnyList",
+     "es": "Listas de la compra como listas de tareas",
+     "en": "Shopping lists as to-do lists"
+    },
+    {
+     "domain": "bluetti_modbus",
+     "name": "BLUETTI Modbus",
+     "es": "Estaciones de energía por Modbus TCP local",
+     "en": "Power stations over local Modbus TCP"
+    },
+    {
+     "domain": "bosch_smart_camera",
+     "name": "Bosch Smart Camera",
+     "es": "Conexión de la cuenta de cámaras Bosch",
+     "en": "Bosch camera account connection"
+    },
+    {
+     "domain": "chirpstack",
+     "name": "ChirpStack",
+     "es": "Servidor de red LoRaWAN ChirpStack",
+     "en": "ChirpStack LoRaWAN network server"
+    },
+    {
+     "domain": "debug_console",
+     "name": "Debug console",
+     "es": "Consola Python para desarrolladores",
+     "en": "Python console for developers"
+    },
+    {
+     "domain": "ecosmart",
+     "name": "ecosmart",
+     "es": "Precios mayoristas de electricidad (NZ)",
+     "en": "Wholesale electricity prices (NZ)"
+    },
+    {
+     "domain": "engie_be",
+     "name": "ENGIE Belgium",
+     "es": "Precios de luz y gas en Bélgica",
+     "en": "Electricity and gas prices in Belgium"
+    },
+    {
+     "domain": "flic_button",
+     "name": "Flic",
+     "es": "Botones Flic 2, Duo y Twist por Bluetooth",
+     "en": "Flic 2, Duo and Twist buttons over Bluetooth"
+    },
+    {
+     "domain": "foreca",
+     "name": "Foreca",
+     "es": "Previsión meteorológica de Foreca",
+     "en": "Foreca weather forecasts"
+    },
+    {
+     "domain": "grandstream_home",
+     "name": "Grandstream Home",
+     "es": "Control de accesos Grandstream en la red local",
+     "en": "Grandstream door access on the LAN"
+    },
+    {
+     "domain": "hase_iq",
+     "name": "Hase iQ",
+     "es": "Estufas de leña HASE, solo lectura",
+     "en": "HASE wood stoves, read-only"
+    },
+    {
+     "domain": "haven_iaq",
+     "name": "HAVEN IAQ",
+     "es": "Calidad del aire interior",
+     "en": "Indoor air quality monitors"
+    },
+    {
+     "domain": "helty_cloud",
+     "name": "Helty Flow Cloud",
+     "es": "Recuperadores de calor Helty",
+     "en": "Helty heat-recovery units"
+    },
+    {
+     "domain": "hp_printer",
+     "name": "HP Printer",
+     "es": "Tinta, tóner y páginas de impresoras HP",
+     "en": "HP printer ink, toner and page counts"
+    },
+    {
+     "domain": "hydroquebec_peak",
+     "name": "Hydro-Québec Peak Events",
+     "es": "Avisos de punta de demanda en invierno",
+     "en": "Winter peak-demand events"
+    },
+    {
+     "domain": "kaco_rs485",
+     "name": "KACO RS485",
+     "es": "Inversores KACO Powador por RS485",
+     "en": "KACO Powador inverters over RS485"
+    },
+    {
+     "domain": "libresync",
+     "name": "LibreSync",
+     "es": "Concentradores de audio LibreSync",
+     "en": "LibreSync audio hubs"
+    },
+    {
+     "domain": "lorawan",
+     "name": "LoRaWAN",
+     "es": "Sensores a través de servidores LoRaWAN",
+     "en": "Sensors through LoRaWAN network servers"
+    },
+    {
+     "domain": "marantz_rs232",
+     "name": "Marantz RS-232",
+     "es": "Receptores Marantz por puerto serie",
+     "en": "Marantz receivers over serial"
+    },
+    {
+     "domain": "marketplace",
+     "name": "Marketplace",
+     "es": "Integraciones, tarjetas y temas de la comunidad",
+     "en": "Community integrations, cards and themes"
+    },
+    {
+     "domain": "mijn_farmad_apotheek",
+     "name": "Mijn Farmad Apotheek",
+     "es": "Catálogo y pedidos de farmacia (NL)",
+     "en": "Pharmacy catalogue and orders (NL)"
+    },
+    {
+     "domain": "nature_remo",
+     "name": "Nature Remo",
+     "es": "Temperatura, humedad y consumo con Remo",
+     "en": "Temperature, humidity and energy from Remo"
+    },
+    {
+     "domain": "okok_scale",
+     "name": "OKOK Scale",
+     "es": "Básculas Bluetooth sin la app en la nube",
+     "en": "Bluetooth scales without the cloud app"
+    },
+    {
+     "domain": "philips_infrared",
+     "name": "Philips Infrared",
+     "es": "Televisores Philips por infrarrojos",
+     "en": "Philips TVs through IR"
+    },
+    {
+     "domain": "rainbowminer",
+     "name": "RainbowMiner",
+     "es": "Monitorización de minería por API local",
+     "en": "Mining monitoring over a local API"
+    },
+    {
+     "domain": "seafile",
+     "name": "Seafile",
+     "es": "Tamaño y actividad de bibliotecas Seafile",
+     "en": "Seafile library size and activity"
+    },
+    {
+     "domain": "sensecap_lorawan",
+     "name": "SenseCAP",
+     "es": "Sensores SenseCAP por LoRaWAN",
+     "en": "SenseCAP sensors over LoRaWAN"
+    },
+    {
+     "domain": "silvercrest_infrared",
+     "name": "SilverCrest Infrared",
+     "es": "Ventiladores SilverCrest por infrarrojos",
+     "en": "SilverCrest fans through IR"
+    },
+    {
+     "domain": "smartyplants",
+     "name": "SmartyPlants",
+     "es": "Humedad, luz y salud de las plantas",
+     "en": "Plant moisture, light and health"
+    },
+    {
+     "domain": "solyx_energy_cloud",
+     "name": "Solyx Energy Cloud",
+     "es": "Calienta el termo con excedente solar",
+     "en": "Heats a boiler with surplus solar"
+    },
+    {
+     "domain": "exicom_spin_ble",
+     "name": "Spin EV Charger",
+     "es": "Cargadores Exicom por Bluetooth",
+     "en": "Exicom EV chargers over Bluetooth"
+    },
+    {
+     "domain": "steamvr_base_station",
+     "name": "SteamVR Base Station",
+     "es": "Estaciones base de Valve Index",
+     "en": "Valve Index base stations"
+    },
+    {
+     "domain": "thethingsnetwork_lorawan",
+     "name": "The Things Network",
+     "es": "Sensores por TTN o The Things Stack",
+     "en": "Sensors through TTN or The Things Stack"
+    },
+    {
+     "domain": "xiaomi_weather",
+     "name": "Xiaomi Weather",
+     "es": "El tiempo en ciudades de China",
+     "en": "Weather for cities in mainland China"
+    },
+    {
+     "domain": "skoda",
+     "name": "Škoda",
+     "es": "Datos del vehículo por Škoda Connect",
+     "en": "Vehicle data through Škoda Connect"
+    }
+   ]
+  },
+  {
+   "version": "2026.10",
+   "date": "2026-10-07",
+   "title": "You are here",
+   "url": "https://www.home-assistant.io/blog/2026/10/07/release-202610/",
+   "integrations": [
+    {
+     "domain": "axle_energy",
+     "name": "Axle Energy",
+     "es": "Calendario de eventos de red",
+     "en": "Grid event schedule"
+    },
+    {
+     "domain": "bitvis",
+     "name": "Bitvis Power Hub",
+     "es": "Contador inteligente por el puerto HAN",
+     "en": "Smart meter data from the HAN port"
+    },
+    {
+     "domain": "gree_infrared",
+     "name": "Gree Infrared",
+     "es": "Aire acondicionado Gree por infrarrojos",
+     "en": "Gree air conditioners through IR"
+    },
+    {
+     "domain": "indi_allsky",
+     "name": "INDI Allsky",
+     "es": "Cámara de cielo completo y calidad del cielo",
+     "en": "All-sky camera and sky quality"
+    },
+    {
+     "domain": "kaco_modbus",
+     "name": "KACO Modbus",
+     "es": "Inversores KACO por Modbus TCP",
+     "en": "KACO inverters over Modbus TCP"
+    },
+    {
+     "domain": "my_pv",
+     "name": "my-PV",
+     "es": "Calentadores AC•THOR y AC ELWA 2",
+     "en": "AC•THOR and AC ELWA 2 heaters"
+    },
+    {
+     "domain": "osram_infrared",
+     "name": "OSRAM Infrared",
+     "es": "Luces RGB OSRAM/LEDVANCE por infrarrojos",
+     "en": "OSRAM/LEDVANCE RGB lights through IR"
+    },
+    {
+     "domain": "persang_infrared",
+     "name": "Persang Infrared",
+     "es": "Altavoz Persang por infrarrojos",
+     "en": "Persang speaker through IR"
+    },
+    {
+     "domain": "solaredge_modbus",
+     "name": "SolarEdge Modbus",
+     "es": "Inversores SolarEdge por Modbus TCP local",
+     "en": "SolarEdge inverters over local Modbus TCP"
+    },
+    {
+     "domain": "sunsynk",
+     "name": "Sunsynk",
+     "es": "Inversor híbrido y batería Sunsynk",
+     "en": "Sunsynk hybrid inverter and battery"
+    },
+    {
+     "domain": "theben_conexa",
+     "name": "Theben Conexa",
+     "es": "Pasarela de contador inteligente local",
+     "en": "Local smart meter gateway"
+    },
+    {
+     "domain": "threema",
+     "name": "Threema",
+     "es": "Mensajes cifrados por Threema Gateway",
+     "en": "Encrypted messages through Threema Gateway"
+    },
+    {
+     "domain": "vitesy",
+     "name": "Vitesy",
+     "es": "Purificador de aire para la nevera",
+     "en": "Fridge air purifier"
+    },
+    {
+     "domain": "willow",
+     "name": "Willow",
+     "es": "Sensores de plantas Willow",
+     "en": "Willow plant sensors"
+    },
+    {
+     "domain": "zonneplan",
+     "name": "Zonneplan",
+     "es": "Precios de luz y gas en Países Bajos",
+     "en": "Dutch electricity and gas prices"
+    }
+   ]
+  },
+  {
+   "version": "2026.9",
+   "date": "2026-09-02",
+   "title": "There's room on this bus",
+   "url": "https://www.home-assistant.io/blog/2026/09/02/release-20269/",
+   "integrations": [
+    {
+     "domain": "besen",
+     "name": "Besen",
+     "es": "Cargadores Besen por Bluetooth",
+     "en": "Besen EV chargers over Bluetooth"
+    },
+    {
+     "domain": "collection_image",
+     "name": "Collection image",
+     "es": "Imagen aleatoria de una carpeta",
+     "en": "Random picture from a media folder"
+    },
+    {
+     "domain": "flow_it",
+     "name": "Flow-it",
+     "es": "Ventilación Flow-it: velocidad y modos",
+     "en": "Flow-it ventilation: speed and modes"
+    },
+    {
+     "domain": "hotspring",
+     "name": "Hot Spring",
+     "es": "Spas HotSpring en la red local",
+     "en": "HotSpring spas on the local network"
+    },
+    {
+     "domain": "iseo_argo_ble",
+     "name": "ISEO Argo BLE",
+     "es": "Cerraduras ISEO Argo por Bluetooth",
+     "en": "ISEO Argo smart locks over Bluetooth"
+    },
+    {
+     "domain": "librenms",
+     "name": "LibreNMS",
+     "es": "Estado en línea de equipos monitorizados",
+     "en": "Online status of monitored devices"
+    },
+    {
+     "domain": "nexblue",
+     "name": "NexBlue",
+     "es": "Cargadores NexBlue, solo lectura",
+     "en": "NexBlue EV chargers, read-only"
+    },
+    {
+     "domain": "hortimax",
+     "name": "Ridder HortiMaX Pro",
+     "es": "Medidas de controladores de invernadero",
+     "en": "Greenhouse controller measurements"
+    },
+    {
+     "domain": "samsung_exlink",
+     "name": "Samsung TV via ExLink",
+     "es": "Televisores Samsung por RS-232",
+     "en": "Samsung TVs over RS-232"
+    },
+    {
+     "domain": "silla_prism",
+     "name": "Silla Prism",
+     "es": "Wallbox Silla Prism por MQTT local",
+     "en": "Silla Prism wallbox over local MQTT"
+    },
+    {
+     "domain": "sofar",
+     "name": "Sofar Inverter Modbus",
+     "es": "Inversores Sofar por Modbus TCP",
+     "en": "Sofar inverters over Modbus TCP"
+    },
+    {
+     "domain": "specialized_turbo",
+     "name": "Specialized Turbo",
+     "es": "Bicicletas eléctricas Specialized por Bluetooth",
+     "en": "Specialized e-bikes over Bluetooth"
+    },
+    {
+     "domain": "tonewinner",
+     "name": "Tonewinner",
+     "es": "Procesadores AV por RS-232",
+     "en": "AV processors over RS-232"
+    }
+   ]
+  },
+  {
+   "version": "2026.8",
+   "date": "2026-08-05",
+   "title": "Approachable by design",
+   "url": "https://www.home-assistant.io/blog/2026/08/05/release-20268/",
+   "integrations": [
+    {
+     "domain": "dyson_infrared",
+     "name": "Dyson Infrared",
+     "es": "Ventiladores Dyson por infrarrojos",
+     "en": "Dyson fans through IR"
+    },
+    {
+     "domain": "fuelprices_dk",
+     "name": "Fuelprices.dk",
+     "es": "Precios de combustible en Dinamarca",
+     "en": "Danish fuel prices"
+    },
+    {
+     "domain": "gatus",
+     "name": "Gatus",
+     "es": "Estado de cada servicio monitorizado",
+     "en": "Status of each monitored endpoint"
+    },
+    {
+     "domain": "geosphere_austria_warnings",
+     "name": "GeoSphere Austria Warnings",
+     "es": "Avisos meteorológicos de Austria",
+     "en": "Austrian weather warnings"
+    },
+    {
+     "domain": "google_health",
+     "name": "Google Health",
+     "es": "Pasos, peso y pulso de Google Health y Fitbit",
+     "en": "Steps, weight and heart rate from Google Health and Fitbit"
+    },
+    {
+     "domain": "harbor",
+     "name": "Harbor Sleep",
+     "es": "Vigilabebés Harbor en la red local",
+     "en": "Harbor baby monitor on the local network"
+    },
+    {
+     "domain": "harman_luxury",
+     "name": "Harman Luxury Audio",
+     "es": "Reproductores Arcam, JBL y Mark Levinson",
+     "en": "Arcam, JBL and Mark Levinson streamers"
+    },
+    {
+     "domain": "karakeep",
+     "name": "Karakeep",
+     "es": "Estadísticas de marcadores autoalojados",
+     "en": "Self-hosted bookmark statistics"
+    },
+    {
+     "domain": "led_infrared",
+     "name": "LED Infrared",
+     "es": "Luces LED por emisor infrarrojo",
+     "en": "LED lights through an IR emitter"
+    },
+    {
+     "domain": "litellm",
+     "name": "LiteLLM",
+     "es": "Proxy LiteLLM como agente de conversación",
+     "en": "LiteLLM proxy as a conversation agent"
+    },
+    {
+     "domain": "llama_cpp",
+     "name": "llama.cpp",
+     "es": "Modelos locales como agente de conversación",
+     "en": "Local models as a conversation agent"
+    },
+    {
+     "domain": "lyngdorf",
+     "name": "Lyngdorf",
+     "es": "Procesadores y amplificadores Lyngdorf",
+     "en": "Lyngdorf processors and amplifiers"
+    },
+    {
+     "domain": "midea",
+     "name": "Midea",
+     "es": "Aires acondicionados y purificadores Midea",
+     "en": "Midea air conditioners and purifiers"
+    },
+    {
+     "domain": "neopool",
+     "name": "NeoPool",
+     "es": "Controladores de piscina por Modbus TCP",
+     "en": "Pool controllers over Modbus TCP"
+    },
+    {
+     "domain": "scorpiontrack",
+     "name": "ScorpionTrack",
+     "es": "Localización de vehículos ScorpionTrack",
+     "en": "ScorpionTrack vehicle tracking"
+    }
+   ]
+  }
+ ]
+}

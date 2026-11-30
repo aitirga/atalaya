@@ -1,0 +1,313 @@
+"""A hub fed by a real Home Assistant over its WebSocket API."""
+
+from __future__ import annotations
+
+import asyncio
+import time
+from collections import Counter
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+import aiohttp
+
+from .hub import Hub, HubError, downsample, log, slim_state
+
+COMMAND_TIMEOUT = 30
+HISTORY_CACHE_SECONDS = 300
+_REGISTRY_EVENTS = (
+    "area_registry_updated",
+    "floor_registry_updated",
+    "device_registry_updated",
+    "entity_registry_updated",
+)
+
+
+class HAHub(Hub):
+    def __init__(self, ws_url: str, token: str, mode: str) -> None:
+        super().__init__()
+        self.mode = mode
+        self._ws_url = ws_url
+        self._token = token
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self._next_id = 0
+        self._results: dict[int, asyncio.Future[Any]] = {}
+        self._handlers: dict[int, Callable[[dict[str, Any]], None]] = {}
+        self._registry_reload: asyncio.Task[None] | None = None
+        self._entry_entities: Counter[str] = Counter()
+        self._entry_devices: Counter[str] = Counter()
+        self._history_cache: dict[tuple[str, int], tuple[float, list[list[float]]]] = {}
+
+    # -- connection --------------------------------------------------------
+
+    async def run(self) -> None:
+        delay = 1.0
+        async with aiohttp.ClientSession() as http:
+            while True:
+                started = time.monotonic()
+                try:
+                    await self._session(http)
+                except asyncio.CancelledError:
+                    raise
+                except Exception as error:  # noqa: BLE001 - any failure means "reconnect"
+                    log.warning("Home Assistant connection lost: %s", error)
+                self._disconnected()
+                delay = 1.0 if time.monotonic() - started > 60 else min(delay * 2, 30.0)
+                await asyncio.sleep(delay)
+
+    def _disconnected(self) -> None:
+        self._ws = None
+        for future in self._results.values():
+            if not future.done():
+                future.set_exception(HubError("Home Assistant is not connected"))
+        self._results.clear()
+        self._handlers.clear()
+        if self.connected:
+            self.connected = False
+            self.broadcast({"type": "status", "connected": False})
+
+    async def _session(self, http: aiohttp.ClientSession) -> None:
+        async with http.ws_connect(self._ws_url, heartbeat=30, max_msg_size=0) as ws:
+            hello = await ws.receive_json(timeout=COMMAND_TIMEOUT)
+            if hello.get("type") != "auth_required":
+                raise HubError(f"unexpected greeting: {hello.get('type')}")
+            await ws.send_json({"type": "auth", "access_token": self._token})
+            answer = await ws.receive_json(timeout=COMMAND_TIMEOUT)
+            if answer.get("type") != "auth_ok":
+                raise HubError(f"authentication refused: {answer.get('message', answer.get('type'))}")
+
+            self._ws = ws
+            reader = asyncio.create_task(self._read(ws))
+            try:
+                await self._bootstrap()
+                log.info(
+                    "Connected to Home Assistant %s: %d entities in %d areas",
+                    self.home.get("version"),
+                    len(self.states),
+                    len(self.areas),
+                )
+                await reader
+            finally:
+                reader.cancel()
+
+    async def _read(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        async for message in ws:
+            if message.type is not aiohttp.WSMsgType.TEXT:
+                continue
+            payload = message.json()
+            kind, ident = payload.get("type"), payload.get("id")
+            if kind == "result":
+                future = self._results.pop(ident, None)
+                if future is None or future.done():
+                    continue
+                if payload.get("success"):
+                    future.set_result(payload.get("result"))
+                else:
+                    error = payload.get("error") or {}
+                    future.set_exception(HubError(str(error.get("message") or error.get("code") or "failed")))
+            elif kind == "event":
+                handler = self._handlers.get(ident)
+                if handler is not None:
+                    try:
+                        handler(payload.get("event") or {})
+                    except Exception:  # noqa: BLE001 - one bad event must not end the session
+                        log.exception("event handler failed")
+
+    async def _command(self, type_: str, **fields: Any) -> Any:
+        if self._ws is None or self._ws.closed:
+            raise HubError("Home Assistant is not connected")
+        self._next_id += 1
+        ident = self._next_id
+        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        self._results[ident] = future
+        await self._ws.send_json({"id": ident, "type": type_, **fields})
+        try:
+            return await asyncio.wait_for(future, COMMAND_TIMEOUT)
+        except TimeoutError:
+            self._results.pop(ident, None)
+            raise HubError(f"{type_} timed out") from None
+
+    async def _subscribe(self, handler: Callable[[dict[str, Any]], None], type_: str, **fields: Any) -> None:
+        # The id is known before the command is sent, so no event can slip past.
+        self._handlers[self._next_id + 1] = handler
+        await self._command(type_, **fields)
+
+    # -- loading -----------------------------------------------------------
+
+    async def _bootstrap(self) -> None:
+        config = await self._command("get_config")
+        self.home = {
+            "name": config.get("location_name"),
+            "version": config.get("version"),
+            "time_zone": config.get("time_zone"),
+            "language": config.get("language"),
+            "temperature_unit": (config.get("unit_system") or {}).get("temperature", "°C"),
+        }
+        await self._subscribe(self._on_state_changed, "subscribe_events", event_type="state_changed")
+        for event_type in _REGISTRY_EVENTS:
+            await self._subscribe(self._on_registry_updated, "subscribe_events", event_type=event_type)
+        await self._load_registries()
+        self.states = {s["entity_id"]: slim_state(s) for s in await self._command("get_states")}
+        await self._subscribe_weather()
+        self.connected = True
+        self.broadcast_snapshot()
+
+    async def _load_registries(self) -> None:
+        areas, devices, entities = await asyncio.gather(
+            self._command("config/area_registry/list"),
+            self._command("config/device_registry/list"),
+            self._command("config/entity_registry/list"),
+        )
+        try:
+            floors = await self._command("config/floor_registry/list")
+        except HubError:
+            floors = []
+        self.floors = [{"id": f["floor_id"], "name": f["name"], "level": f.get("level")} for f in floors]
+        self.areas = [{"id": a["area_id"], "name": a["name"], "floor": a.get("floor_id")} for a in areas]
+
+        by_device = {d["id"]: d for d in devices}
+        self._entry_devices = Counter(entry for d in devices for entry in d.get("config_entries") or [])
+        self._entry_entities = Counter(e["config_entry_id"] for e in entities if e.get("config_entry_id"))
+        registry: dict[str, dict[str, Any]] = {}
+        for entity in entities:
+            if entity.get("disabled_by"):
+                continue
+            device = by_device.get(entity.get("device_id") or "", {})
+            registry[entity["entity_id"]] = {
+                "area": entity.get("area_id") or device.get("area_id"),
+                "name": entity.get("name") or entity.get("original_name"),
+                "device": device.get("name_by_user") or device.get("name"),
+                "hidden": bool(entity.get("hidden_by")),
+                "category": entity.get("entity_category"),
+                "platform": entity.get("platform"),
+            }
+        self.entities = registry
+
+    def _on_state_changed(self, event: dict[str, Any]) -> None:
+        data = event.get("data") or {}
+        entity_id, new_state = data.get("entity_id"), data.get("new_state")
+        if entity_id:
+            self.set_state(entity_id, slim_state(new_state) if new_state else None)
+
+    def _on_registry_updated(self, _event: dict[str, Any]) -> None:
+        if self._registry_reload is None or self._registry_reload.done():
+            self._registry_reload = asyncio.create_task(self._reload_registries_soon())
+
+    async def _reload_registries_soon(self) -> None:
+        await asyncio.sleep(2)  # registry edits arrive in bursts
+        try:
+            await self._load_registries()
+        except HubError as error:
+            log.warning("could not reload the registries: %s", error)
+            return
+        self.broadcast_snapshot()
+
+    async def _subscribe_weather(self) -> None:
+        entity_id = next((e for e in sorted(self.states) if e.startswith("weather.")), None)
+        if entity_id is None:
+            self.weather = None
+            return
+        self.weather = {"entity_id": entity_id, "daily": []}
+
+        def on_forecast(event: dict[str, Any]) -> None:
+            daily = [
+                {
+                    "datetime": day.get("datetime"),
+                    "condition": day.get("condition"),
+                    "high": day.get("temperature"),
+                    "low": day.get("templow"),
+                    "precipitation": day.get("precipitation"),
+                }
+                for day in (event.get("forecast") or [])[:6]
+            ]
+            self.weather = {"entity_id": entity_id, "daily": daily}
+            self.broadcast({"type": "weather", "weather": self.weather})
+
+        try:
+            await self._subscribe(on_forecast, "weather/subscribe_forecast", entity_id=entity_id, forecast_type="daily")
+        except HubError as error:
+            log.info("no daily forecast for %s: %s", entity_id, error)
+
+    # -- requests from browsers -------------------------------------------
+
+    async def call_service(self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]) -> None:
+        await self._command("call_service", domain=domain, service=service, target=target, service_data=data)
+
+    async def history(self, entity_ids: list[str], hours: int) -> dict[str, list[list[float]]]:
+        now = time.time()
+        result: dict[str, list[list[float]]] = {}
+        missing: list[str] = []
+        for entity_id in entity_ids:
+            cached = self._history_cache.get((entity_id, hours))
+            if cached and now - cached[0] < HISTORY_CACHE_SECONDS:
+                result[entity_id] = cached[1]
+            else:
+                missing.append(entity_id)
+        if not missing:
+            return result
+
+        end = datetime.now(UTC)
+        start = end - timedelta(hours=hours)
+        raw = await self._command(
+            "history/history_during_period",
+            start_time=start.isoformat(),
+            end_time=end.isoformat(),
+            entity_ids=missing,
+            minimal_response=True,
+            no_attributes=True,
+            significant_changes_only=False,
+        )
+        for entity_id in missing:
+            points: list[tuple[float, float]] = []
+            for row in (raw or {}).get(entity_id, []):
+                try:
+                    points.append((float(row.get("lu") or row.get("lc")), float(row["s"])))
+                except (KeyError, TypeError, ValueError):
+                    continue  # "unavailable", "unknown" and friends
+            series = downsample(points, start.timestamp(), end.timestamp())
+            self._history_cache[(entity_id, hours)] = (now, series)
+            result[entity_id] = series
+        return result
+
+    async def integrations(self) -> dict[str, Any]:
+        entries, flows = await asyncio.gather(
+            self._command("config_entries/get"), self._command("config_entries/flow/progress")
+        )
+        domains = sorted({e["domain"] for e in entries} | {f["handler"] for f in flows})
+        try:
+            manifests = {m["domain"]: m for m in await self._command("manifest/list", integrations=domains)}
+        except HubError:
+            manifests = {}
+
+        def described(domain: str) -> dict[str, Any]:
+            manifest = manifests.get(domain, {})
+            return {
+                "domain": domain,
+                "name": manifest.get("name") or domain,
+                "iot_class": manifest.get("iot_class"),
+                "type": manifest.get("integration_type"),
+                "built_in": manifest.get("is_built_in", True),
+                "docs": manifest.get("documentation"),
+            }
+
+        installed = [
+            {
+                **described(entry["domain"]),
+                "title": entry.get("title") or "",
+                "state": entry.get("state"),
+                "disabled": bool(entry.get("disabled_by")),
+                "devices": self._entry_devices.get(entry["entry_id"], 0),
+                "entities": self._entry_entities.get(entry["entry_id"], 0),
+            }
+            for entry in entries
+        ]
+        discovered = [
+            {
+                **described(flow["handler"]),
+                "title": ((flow.get("context") or {}).get("title_placeholders") or {}).get("name") or "",
+                "source": (flow.get("context") or {}).get("source"),
+            }
+            for flow in flows
+            if (flow.get("context") or {}).get("source") not in ("user", "reconfigure")
+        ]
+        return {"installed": installed, "discovered": discovered}

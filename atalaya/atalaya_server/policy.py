@@ -1,0 +1,127 @@
+"""What a browser is allowed to ask Home Assistant to do.
+
+Inside Home Assistant the server talks to Core with the Supervisor token, which
+is an administrator credential. The browser never gets that token and never
+gets a pass-through connection: every request is checked here first, so the
+dashboard can switch a light but cannot, say, create a user or restart Core.
+Locks and alarm panels are left out on purpose.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+_ONOFF = frozenset({"turn_on", "turn_off", "toggle"})
+
+ALLOWED_SERVICES: dict[str, frozenset[str]] = {
+    "light": _ONOFF,
+    "switch": _ONOFF,
+    "input_boolean": _ONOFF,
+    "fan": _ONOFF | {"set_percentage", "set_preset_mode"},
+    "climate": frozenset(
+        {
+            "turn_on",
+            "turn_off",
+            "set_temperature",
+            "set_hvac_mode",
+            "set_fan_mode",
+            "set_preset_mode",
+            "set_swing_mode",
+        }
+    ),
+    "cover": frozenset({"open_cover", "close_cover", "stop_cover", "set_cover_position"}),
+    "script": frozenset({"turn_on"}),
+    "scene": frozenset({"turn_on"}),
+    "automation": _ONOFF | {"trigger"},
+    "input_select": frozenset({"select_option"}),
+    "input_number": frozenset({"set_value"}),
+    "media_player": frozenset(
+        {"turn_on", "turn_off", "media_play_pause", "media_play", "media_pause", "volume_set", "volume_mute"}
+    ),
+}
+
+# Domains where "everything in this room" is a sensible thing to ask for.
+AREA_TARGET_DOMAINS = frozenset({"light", "switch", "fan", "cover", "climate"})
+
+MAX_TARGETS = 64
+MAX_DATA_BYTES = 2048
+MAX_HISTORY_ENTITIES = 16
+MAX_HISTORY_HOURS = 24 * 7
+
+_ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
+_AREA_ID = re.compile(r"^[a-z0-9_]+$")
+
+
+class PolicyError(ValueError):
+    """The request is outside what the dashboard may do."""
+
+
+def _id_list(value: Any, pattern: re.Pattern[str], what: str) -> list[str]:
+    if value is None:
+        return []
+    items = [value] if isinstance(value, str) else value
+    if not isinstance(items, list) or len(items) > MAX_TARGETS:
+        raise PolicyError(f"invalid {what} list")
+    for item in items:
+        if not isinstance(item, str) or not pattern.match(item):
+            raise PolicyError(f"invalid {what}: {item!r}")
+    return items
+
+
+def _is_plain(value: Any) -> bool:
+    if isinstance(value, (str, int, float, bool)) or value is None:
+        return True
+    if isinstance(value, list):
+        return len(value) <= 8 and all(isinstance(v, (str, int, float, bool)) for v in value)
+    return False
+
+
+def validate_call(msg: dict[str, Any]) -> tuple[str, str, dict[str, list[str]], dict[str, Any]]:
+    """Check a service call and return it as (domain, service, target, data)."""
+    domain, service = msg.get("domain"), msg.get("service")
+    if not isinstance(domain, str) or not isinstance(service, str):
+        raise PolicyError("domain and service are required")
+    if service not in ALLOWED_SERVICES.get(domain, ()):
+        raise PolicyError(f"{domain}.{service} is not allowed")
+
+    raw_target = msg.get("target") or {}
+    if not isinstance(raw_target, dict) or set(raw_target) - {"entity_id", "area_id"}:
+        raise PolicyError("target accepts entity_id and area_id only")
+    entity_ids = _id_list(raw_target.get("entity_id"), _ENTITY_ID, "entity_id")
+    area_ids = _id_list(raw_target.get("area_id"), _AREA_ID, "area_id")
+    if not entity_ids and not area_ids:
+        raise PolicyError("a target is required")
+    if any(e.split(".", 1)[0] != domain for e in entity_ids):
+        raise PolicyError("every entity must belong to the service's domain")
+    if area_ids and domain not in AREA_TARGET_DOMAINS:
+        raise PolicyError(f"{domain} cannot be targeted by area")
+
+    data = msg.get("data") or {}
+    if not isinstance(data, dict) or not all(isinstance(k, str) and _is_plain(v) for k, v in data.items()):
+        raise PolicyError("data must be a flat object")
+    if set(data) & {"entity_id", "area_id", "device_id", "label_id", "floor_id"}:
+        raise PolicyError("targets go in target, not data")
+    if len(json.dumps(data)) > MAX_DATA_BYTES:
+        raise PolicyError("data is too large")
+
+    target: dict[str, list[str]] = {}
+    if entity_ids:
+        target["entity_id"] = entity_ids
+    if area_ids:
+        target["area_id"] = area_ids
+    return domain, service, target, data
+
+
+def validate_history(msg: dict[str, Any]) -> tuple[list[str], int]:
+    """Check a history request and return (entity_ids, hours)."""
+    entity_ids = _id_list(msg.get("entity_ids"), _ENTITY_ID, "entity_id")
+    if not entity_ids or len(entity_ids) > MAX_HISTORY_ENTITIES:
+        raise PolicyError(f"between 1 and {MAX_HISTORY_ENTITIES} entities")
+    if any(e.split(".", 1)[0] != "sensor" for e in entity_ids):
+        raise PolicyError("history is available for sensors only")
+    hours = msg.get("hours", 24)
+    if not isinstance(hours, int) or isinstance(hours, bool) or not 1 <= hours <= MAX_HISTORY_HOURS:
+        raise PolicyError(f"hours must be between 1 and {MAX_HISTORY_HOURS}")
+    return entity_ids, hours

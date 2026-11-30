@@ -1,0 +1,21 @@
+name: Atalaya
+version: "0.1.0"
+slug: atalaya
+description: "A dense, fast home dashboard: rooms, lights, climate, blinds, automations and integrations"
+url: https://github.com/aitirga/atalaya
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+
+# Served inside Home Assistant, behind its login. No port is published on the host.
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:binoculars
+panel_title: Atalaya
+panel_admin: false
+
+# Lets the server reach Home Assistant Core through the Supervisor. The browser
+# never receives this access: see atalaya_server/policy.py for what it may ask.
+homeassistant_api: true

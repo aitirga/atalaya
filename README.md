@@ -1,0 +1,111 @@
+# Atalaya
+
+A home dashboard that sits next to Home Assistant: every room, light, climate
+unit and blind on one dense page, with the automations, the integrations and the
+health of the installation one tab away. It reads the house from Home Assistant
+at run time, so there is nothing to configure and nothing about your home in
+this repository.
+
+![The overview of the demo house](docs/screenshot.png)
+
+## What it shows
+
+| Tab | Contents |
+| --- | --- |
+| **Home** | Lights on, indoor and outdoor temperature, who is home, things that need attention, quick actions for scripts and scenes, a card per area with its last 24 h of temperature, and the forecast. A room opens in a floating panel with brightness, colour temperature, colour, climate and blind controls. |
+| **Climate** | Each climate device with its mode, target, fan speed and a 24 h chart of the room. |
+| **Automations** | Automations grouped by their `Group · name` prefix, with last run, run-now and enable. Scripts and scenes below. |
+| **Integrations** | What is installed (devices, entities, local or cloud), what Home Assistant has discovered on the network but is not set up, and the integrations added by recent Home Assistant releases. |
+| **System** | Versions, pending updates, entities that are not responding, batteries, and entity counts by type. |
+
+Spanish and English, following the language Home Assistant is set to. Light and
+dark themes, following the system.
+
+## Install it on Home Assistant
+
+Atalaya is packaged as a Home Assistant app (what used to be called an add-on),
+so it needs Home Assistant OS or a Supervised installation, on `amd64` or
+`aarch64`.
+
+1. In Home Assistant open the app store and add this repository's URL under
+   **Repositories**: `https://github.com/aitirga/atalaya`
+2. Install **Atalaya** and start it. The image is built on the machine itself,
+   which takes about a minute the first time.
+3. Open it from the sidebar.
+
+It runs behind Home Assistant's own login through ingress. No port is opened on
+the host and no token has to be created.
+
+Footprint: a 59 MB image and about 65 MB of memory.
+
+## Run it on your computer
+
+```bash
+just setup    # install dependencies, create .env
+just demo     # an invented house on http://127.0.0.1:8099
+just dev      # your own Home Assistant, using HA_URL and HA_TOKEN from .env
+```
+
+`just dev` needs a long-lived access token (Home Assistant › your profile ›
+Security). It listens on `127.0.0.1` only: in this mode the page has no login of
+its own, so do not expose it to the network.
+
+Run `just` for the full list of commands.
+
+## How it talks to Home Assistant
+
+```
+browser ──WebSocket──▶ Atalaya server ──WebSocket──▶ Home Assistant Core
+          curated API                   full API (admin)
+```
+
+The server keeps one connection to Home Assistant and one copy of the state,
+and pushes changes to every open browser. Inside Home Assistant that connection
+uses the Supervisor's token, which has administrator rights, so the browser is
+never given a pass-through. It can only send three kinds of request, each
+checked in [`policy.py`](atalaya/atalaya_server/policy.py):
+
+- **call** a service from a fixed list (lights, switches, climate, covers,
+  scripts, scenes, automations and a few more), aimed at entities of that same
+  domain. Locks and alarm panels are deliberately not on the list.
+- **history** of sensors, for the charts.
+- **integrations**, read-only.
+
+In app mode the server only answers the ingress gateway, which has already
+authenticated the user.
+
+## Layout
+
+```
+repository.yaml        makes this repository installable from Home Assistant
+atalaya/               the app
+  config.yaml          app manifest (ingress, architectures)
+  Dockerfile
+  atalaya_server/      aiohttp server: hub.py (shared state), ha.py (Home Assistant),
+                       demo.py (invented house), policy.py, app.py
+  web/                 the page: Preact + htm as plain ES modules, no build step
+tools/build_catalog.py the list of integrations added per Home Assistant release
+tests/
+```
+
+There is no bundler: the browser loads the modules in `web/static/js` as they
+are, and Preact with htm is vendored in `web/static/vendor` so the page works
+without internet access.
+
+## The list of new integrations
+
+The "New in Home Assistant" table is a snapshot of the release notes (2026.8 to
+2026.11, checked on 2026-11-30), kept in `tools/build_catalog.py`. To add a
+release, append its block there and run `just catalog`.
+
+## Development
+
+```bash
+just check     # ruff and the tests
+just image     # build the app image the way the Supervisor does
+just image-run # run that image against the demo house
+```
+
+The tests run the server against the demo house and against a stand-in Home
+Assistant that speaks the same WebSocket protocol; none of them needs a real
+installation.
