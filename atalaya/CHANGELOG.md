@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.3
+
+- Las secciones de Clima y Casa y cada equipo de clima se pliegan; las luces de Salón · Cocina van en dos columnas y más compactas; arreglos del robot vistos con el MOVA real
+
 ## 0.7.2
 
 - Programa del clima con barra temporal al final de la página de clima; los sliders de luz envían el brillo al soltar el dedo y son más compactos en Salón · Cocina
