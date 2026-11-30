@@ -92,7 +92,8 @@ export const robotSummary = (robot, now = robotNow(robot)) => [headline(robot, n
 
 function RobotDial({ now }) {
   const showing = now.busy && now.progress != null ? "progress" : "battery";
-  const level = Math.max(0, Math.min(100, (showing === "progress" ? now.progress : now.battery) ?? 0));
+  const reading = showing === "progress" ? now.progress : now.battery;
+  const level = Math.max(0, Math.min(100, reading ?? 0));
   const radius = 92;
   const length = 2 * Math.PI * radius;
   return html`<div class=${`robot-dial ${now.phase}${now.charging ? " charging" : ""}`}>
@@ -111,7 +112,7 @@ function RobotDial({ now }) {
       <g class="brush right"><path d="M154 70l12-6M154 70l4 13M154 70l-13-3" /></g>
     </svg>
     <div class="dial-figure">
-      <b>${level != null ? num(level) : "–"}<small>%</small></b>
+      <b>${reading != null ? html`${num(level)}<small>%</small>` : "–"}</b>
       <span>${t(showing === "progress" ? "robot.progress" : "robot.battery")}</span>
     </div>
   </div>`;
@@ -135,6 +136,8 @@ function HeroActions({ robot, now }) {
 
 function Hero({ robot, now }) {
   const sub = subline(robot, now);
+  // A run that cleaned nothing (building the map, washing the mops) is not worth showing.
+  const run = now.busy || (now.area != null && now.area > 0);
   return html`<section class=${`robot-hero ${now.phase}`}>
     <div class="robot-copy">
       <div class="robot-kicker"><${Icon} name="robot" /><span>${robot.name}</span></div>
@@ -143,8 +146,8 @@ function Hero({ robot, now }) {
       <div class="robot-stats">
         ${now.battery != null &&
         html`<span class="robot-stat"><${Icon} name=${now.charging ? "bolt" : "battery"} /><b>${num(now.battery)} %</b><small>${t("robot.battery")}</small></span>`}
-        ${now.area != null && html`<span class="robot-stat"><${Icon} name="area" /><b>${num(now.area)} m²</b><small>${t(now.busy ? "robot.cleaned" : "robot.last_area")}</small></span>`}
-        ${now.minutes != null && html`<span class="robot-stat"><${Icon} name="clock" /><b>${num(now.minutes)} min</b><small>${t(now.busy ? "robot.running" : "robot.last_time")}</small></span>`}
+        ${run && now.area != null && html`<span class="robot-stat"><${Icon} name="area" /><b>${num(now.area)} m²</b><small>${t(now.busy ? "robot.cleaned" : "robot.last_area")}</small></span>`}
+        ${run && now.minutes != null && html`<span class="robot-stat"><${Icon} name="clock" /><b>${num(now.minutes)} min</b><small>${t(now.busy ? "robot.running" : "robot.last_time")}</small></span>`}
       </div>
       <${HeroActions} robot=${robot} now=${now} />
     </div>
@@ -163,14 +166,15 @@ function MapCard({ robot, now }) {
     const timer = setInterval(() => setStamp(Date.now()), now.busy ? MAP_REFRESH_BUSY_MS : MAP_REFRESH_IDLE_MS);
     return () => clearInterval(timer);
   }, [camera, now.busy]);
-  if (!camera || broken) return null;
-  return html`<section class="card robot-card robot-map">
+  if (!camera) return null;
+  // The picture keeps loading while hidden, so a map that failed once (Home Assistant restarting) comes back.
+  return html`<section class="card robot-card robot-map" style=${broken ? "display: none" : ""}>
     <div class="robot-card-head">
       <h2>${t("robot.map")}</h2>
       ${now.busy && html`<span class="live"><i></i>${t("robot.live")}</span>`}
     </div>
     <div class="map-frame">
-      <img src=${`api/vacuum/map/${camera}?t=${Math.floor(stamp / 1000)}`} alt=${t("robot.map_of", { name: robot.name })} onError=${() => setBroken(true)} />
+      <img src=${`api/vacuum/map/${camera}?t=${Math.floor(stamp / 1000)}`} alt=${t("robot.map_of", { name: robot.name })} onLoad=${() => setBroken(false)} onError=${() => setBroken(true)} />
     </div>
   </section>`;
 }
@@ -270,6 +274,12 @@ const partName = (entityId) => {
   return text !== `robot.part.${key}` ? text : attributes(entityId).friendly_name || key;
 };
 
+const stationName = (entityId) => {
+  const key = entityId.match(/_(clean_water_tank|dirty_water_tank|dust_bag|detergent)_status$/)?.[1];
+  const text = key && t(`robot.station_part.${key}`);
+  return text && text !== `robot.station_part.${key}` ? text : attributes(entityId).friendly_name || entityId;
+};
+
 function CareCard({ robot }) {
   const parts = robot.consumables.map((entityId) => ({ entityId, left: number(entityId) })).filter((part) => part.left != null);
   const station = robot.station.map((entityId) => ({ entityId, state: value(entityId) })).filter((item) => item.state != null);
@@ -295,7 +305,7 @@ function CareCard({ robot }) {
     html`<div class="station">
       ${station.map((item) => {
         const fine = /^(installed|normal|ok|no_warning|enabled|idle|0)$/i.test(item.state);
-        return html`<span key=${item.entityId} class=${`tag ${fine ? "" : "warn"}`}>${attributes(item.entityId).friendly_name || item.entityId}: ${translated("robot.station", item.state)}</span>`;
+        return html`<span key=${item.entityId} class=${`tag ${fine ? "" : "warn"}`}>${stationName(item.entityId)}: ${translated("robot.station", item.state)}</span>`;
       })}
     </div>`}
     ${totalArea != null && html`<p class="robot-total">${t(count != null ? "robot.total_count" : "robot.total", { area: num(totalArea), n: num(count) })}</p>`}
