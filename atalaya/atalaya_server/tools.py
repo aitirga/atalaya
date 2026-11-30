@@ -288,6 +288,16 @@ class Toolbox:
         full_days = kwh[:-1] or kwh
         result["month_kwh_projection"] = round(sum(full_days) / len(full_days) * 30, 1)
         result["month_cost_projection"] = round(result["month_kwh_projection"] * price, 2)
+        month_meter = appliance.roles.get("energy_month")
+        if month_meter in self.hub.states:
+            try:
+                value = float(self.hub.states[month_meter]["s"])
+            except (TypeError, ValueError):
+                value = None
+            if value is not None:
+                scale = 0.001 if self.hub.states[month_meter]["a"].get("unit_of_measurement") == "Wh" else 1.0
+                result["month_kwh"] = round(value * scale, 2)
+                result["month_cost"] = round(value * scale * price, 2)
         self._energy_cache[key] = (time.time(), result)
         return result
 

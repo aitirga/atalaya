@@ -104,6 +104,9 @@ _ROLES: dict[str, tuple[str, tuple[str, ...]]] = {
     "resume": ("button", ("_resume_program", "_resume")),
     "start": ("button", ("_start_program", "_start")),
     "energy_forecast": ("sensor", ("_energy_forecast",)),
+    # LG ThinQ meters some appliances: energy so far today and this month.
+    "energy_today": ("sensor", ("_energy_today",)),
+    "energy_month": ("sensor", ("_energy_this_month",)),
     "water_forecast": ("sensor", ("_water_forecast",)),
     "media": ("media_player", ("",)),
     "shopping": ("todo", ("_shopping_list", "_shopping")),
@@ -185,12 +188,14 @@ def find_appliances(entities: dict[str, dict[str, Any]], states: dict[str, dict[
                 if match and match not in appliance.roles.values():
                     appliance.roles[role] = match
                     break
-        appliance.energy_sensor = next(
+        # A meter that only goes up (or resets at midnight) can be read as deltas; "last month" cannot.
+        appliance.energy_sensor = appliance.roles.get("energy_today") or next(
             (
                 e
                 for e in entity_ids
                 if e.startswith("sensor.")
                 and states[e]["a"].get("device_class") == "energy"
+                and states[e]["a"].get("state_class") == "total_increasing"
                 and states[e]["a"].get("unit_of_measurement") in ("kWh", "Wh")
             ),
             None,
@@ -248,6 +253,9 @@ def status(appliance: Appliance, states: dict[str, dict[str, Any]], now: datetim
     raw = _value(states, roles.get("status")) or _value(states, roles.get("media"))
     power = _value(states, roles.get("power"))
     state = normalize_state(raw) or ("off" if power == "off" else "on" if power == "on" else "")
+    source = roles.get("status") or roles.get("media")
+    if not state and source in states and states[source]["s"] == "unavailable":
+        state = "offline"  # switched off at the wall, or off the Wi-Fi: the cloud cannot reach it
     program = _value(states, roles.get("active_program")) or _value(states, roles.get("program"))
     remaining_min: float | None = None
     finish = _value(states, roles.get("finish"))

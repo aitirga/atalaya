@@ -449,6 +449,32 @@ class DemoHub(Hub):
             options=["start", "stop", "power_off", "wake_up"],
         )
         put(*washer, "binary_sensor.lavadora_remote_start", "on", "Arranque remoto")
+        put(
+            *washer,
+            "sensor.lavadora_energy_today",
+            "0.0",
+            "Energía hoy",
+            device_class="energy",
+            unit_of_measurement="Wh",
+            state_class="total_increasing",
+        )
+        put(
+            *washer,
+            "sensor.lavadora_energy_this_month",
+            "4514.0",
+            "Energía este mes",
+            device_class="energy",
+            unit_of_measurement="Wh",
+            state_class="total_increasing",
+        )
+        put(
+            *washer,
+            "sensor.lavadora_energy_last_month",
+            "4026.0",
+            "Energía mes pasado",
+            device_class="energy",
+            unit_of_measurement="Wh",
+        )
 
         put(
             "TV Salón",

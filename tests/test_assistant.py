@@ -401,3 +401,18 @@ async def test_the_page_reads_energy_without_an_origin_but_other_sites_cannot(ai
     assert (await client.get("/api/appliances/energy", headers={"Sec-Fetch-Site": "same-origin"})).status == 200
     assert (await client.get("/api/appliances/energy", headers={"Sec-Fetch-Site": "cross-site"})).status == 403
     assert (await client.get("/api/ai/mcp", headers={"Origin": "https://evil.example"})).status == 403
+
+
+async def test_a_metered_washer_reports_what_it_measured(toolbox, hub):
+    washer = toolbox.appliance("lavadora")
+    assert washer.energy_sensor == "sensor.lavadora_energy_today"  # not "last month"
+    report = await toolbox.energy(washer, 3)
+    assert report["method"] == "measured"
+    assert report["month_kwh"] == 4.51 and report["month_cost"] == pytest.approx(0.68)
+
+
+def test_an_unreachable_appliance_reads_offline(hub):
+    for entity_id in [e for e in hub.states if e.startswith(("sensor.lavavajillas_", "switch.lavavajillas_"))]:
+        hub.states[entity_id] = {**hub.states[entity_id], "s": "unavailable"}
+    dishwasher = next(item for item in find_appliances(hub.entities, hub.states) if item.id == "lavavajillas")
+    assert status(dishwasher, hub.states)["state"] == "offline"

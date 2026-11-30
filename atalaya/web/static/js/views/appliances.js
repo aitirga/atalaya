@@ -46,7 +46,10 @@ export function programLabel(program) {
 export function applianceNow(appliance) {
   const roles = appliance.roles;
   const power = value(roles.power);
-  const state = normalize(value(roles.status) || value(roles.media)) || (power === "off" ? "off" : power === "on" ? "on" : "");
+  const source = roles.status || roles.media;
+  const unreachable = !!source && store.states[source]?.s === "unavailable";
+  const state =
+    normalize(value(roles.status) || value(roles.media)) || (power === "off" ? "off" : power === "on" ? "on" : unreachable ? "offline" : "");
   const running = appliance.kind === "tv" ? TV_ON.has(state) : appliance.platform === "lg_thinq" ? !LG_IDLE.has(state) : HC_RUNNING.has(state);
   let remaining = null;
   const finish = value(roles.finish);
@@ -64,7 +67,7 @@ export function applianceNow(appliance) {
     state,
     running,
     paused: state === "pause",
-    off: !state || state === "off" || state === "inactive" || state === "power_off",
+    off: !state || ["off", "inactive", "power_off", "offline"].includes(state),
     program,
     programs,
     remaining,
@@ -245,7 +248,9 @@ function EnergyBlock({ report }) {
     <div class="energy-figures">
       <div><span class="big">${kwh(report.today_kwh)}</span><small>${t("energy.today")}</small></div>
       <div><span class="big">${kwh(report.total_kwh)}</span><small>${t("energy.week", { n: report.days.length })}</small></div>
-      <div><span class="big">${money(report.month_cost_projection)}</span><small>${t("energy.month", { kwh: kwh(report.month_kwh_projection) })}</small></div>
+      ${report.month_kwh != null
+        ? html`<div><span class="big">${money(report.month_cost)}</span><small>${t("energy.this_month", { kwh: kwh(report.month_kwh) })}</small></div>`
+        : html`<div><span class="big">${money(report.month_cost_projection)}</span><small>${t("energy.month", { kwh: kwh(report.month_kwh_projection) })}</small></div>`}
     </div>
     <div class="energy-bars" role="img" aria-label=${t("energy.chart")}>
       ${report.days.map(
