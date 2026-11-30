@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+
+- Appliances no longer show up as a room (an oven's cavity temperature) or as a device that stopped responding when they are switched off.
+
 ## 0.6.0
 
 - AI assistant (chat and voice on your own OpenAI key) that can act on the house and draft automations; an MCP server at /mcp; kitchen and laundry appliances from Home Connect, LG ThinQ, LG webOS and Cookidoo, with state, program, time left, controls and estimated energy; HTTPS on port 8443 so phones can use the microphone.
