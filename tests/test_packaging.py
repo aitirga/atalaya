@@ -40,9 +40,12 @@ def test_the_manifest_is_installable():
             "appliance_power",
             "mcp_token",
             "https_port",
+            "typesafe_api_key",
+            "jev_model",
         }
     )
     assert manifest["schema"]["openai_api_key"].startswith("password"), "the key must not show in the UI"
+    assert manifest["schema"]["typesafe_api_key"].startswith("password"), "the key must not show in the UI"
     assert "ssl" in manifest["map"], "HTTPS for the microphone reads /ssl"
     assert "openssl" in (ROOT / "atalaya" / "Dockerfile").read_text()
 

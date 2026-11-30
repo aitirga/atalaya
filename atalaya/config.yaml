@@ -39,6 +39,8 @@ options:
   appliance_power: []
   mcp_token: ""
   https_port: 8443
+  typesafe_api_key: ""
+  jev_model: jev-latest
 schema:
   language: list(auto|es|en)
   allowed_hosts:
@@ -65,3 +67,7 @@ schema:
   # Bearer token for the MCP server at /mcp; empty generates one, shown in Settings to the owner.
   mcp_token: password?
   https_port: int(0,65535)?
+  # TypeSafe's Jev sorts everyday orders in the chat (lights, blinds, scenes) and does them
+  # without the model; anything else still goes to the model. Empty: the model does everything.
+  typesafe_api_key: password?
+  jev_model: str?

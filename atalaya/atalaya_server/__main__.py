@@ -43,6 +43,7 @@ from .demo import DemoHub
 from .ha import HAHub
 from .hub import Hub, log
 from .mcp import MCPServer, load_token
+from .router import Jev, Router
 from .tls import certificate
 from .tools import Settings, Toolbox
 from .viewer import read_people_devices
@@ -186,6 +187,10 @@ def main() -> None:
         voice=str(options.get("voice") or os.environ.get("ATALAYA_VOICE") or "") or None,
     )
     assistant.https_port = https_port if tls else 0
+    typesafe_key = str(options.get("typesafe_api_key") or os.environ.get("TYPESAFE_API_KEY") or "").strip()
+    if typesafe_key:
+        jev_model = str(options.get("jev_model") or os.environ.get("ATALAYA_JEV_MODEL") or "jev-latest")
+        assistant.router = Router(Jev(typesafe_key, jev_model), toolbox)
     assistant_routes.setup(app, toolbox, assistant, MCPServer(toolbox, mcp_token))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))
@@ -195,7 +200,9 @@ def main() -> None:
         " and ".join(hosts),
         port,
         f" and HTTPS {https_port}" if tls else "",
-        f"on ({assistant.model}, voice {assistant.voice_model})" if assistant.enabled else "off (no OpenAI key)",
+        (f"on ({assistant.model}, voice {assistant.voice_model}" + (", Jev first" if assistant.router else "") + ")")
+        if assistant.enabled
+        else "off (no OpenAI key)",
     )
     asyncio.run(serve(app, hosts, port, https_port, tls))
 

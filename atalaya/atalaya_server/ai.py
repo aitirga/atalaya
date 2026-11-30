@@ -25,11 +25,14 @@ from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
 from .hub import log
+
+if TYPE_CHECKING:
+    from .router import Router
 from .tools import CHAT, VOICE, Context, Toolbox, ToolError, strict_schema
 from .viewer import Viewer
 
@@ -149,6 +152,8 @@ class Assistant:
         self._http: aiohttp.ClientSession | None = None
         # Where the page is also served over HTTPS, which the microphone needs (0: not served).
         self.https_port = 0
+        # Jev, which does everyday orders without the model (router.py); None without a TypeSafe key.
+        self.router: Router | None = None
 
     @property
     def enabled(self) -> bool:
@@ -165,6 +170,8 @@ class Assistant:
     async def close(self) -> None:
         if self._http is not None:
             await self._http.close()
+        if self.router is not None:
+            await self.router.jev.close()
 
     def _session(self) -> aiohttp.ClientSession:
         if self._http is None or self._http.closed:
@@ -224,6 +231,12 @@ class Assistant:
         history = _clean_history(messages)
         if not history or history[-1]["role"] != "user":
             raise AssistantError("the last message must be the person's")
+        if self.router is not None and mode == "chat":
+            done = await self.router.route(str(history[-1]["content"]), viewer, actor, lang)
+            if done is not None:
+                yield _event_for("call_service", done["arguments"], done["outcome"])
+                yield {"type": "reply", "text": done["reply"], "by": "jev"}
+                return
         context = Context(self.toolbox.hub, viewer, CHAT, actor)
         conversation: list[dict[str, Any]] = list(history)
         tools = self._function_tools(CHAT)

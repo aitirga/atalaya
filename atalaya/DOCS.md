@@ -83,6 +83,18 @@ dashboard can (no locks, no alarm panels), and a generated automation is checked
 against the same list before it is saved. Per device and per day limits keep a
 stray loop from spending the key.
 
+**Everyday orders skip the model.** With `typesafe_api_key` set, the chat first
+asks TypeSafe's Jev, a classifier that answers in about 0.2 s, what the message
+is: lights on or off, blinds up or down, or a scene, and in which room (or the
+whole house). When Jev is sure (85 % or more), Atalaya does it itself through the
+same tool and checks as the model and answers in a sentence ("Hecho: he apagado
+las luces de toda la casa"). Anything else goes to the model as before:
+questions, a brightness or colour, temperatures, times, appliances, several
+orders at once, automations, a doubtful answer, or Jev being slow or down.
+"Apaga las luces" with no room means every light, and so does raising or
+lowering the blinds; switching every light on without naming a room is left to
+the model, which can ask. Build mode and the voice always use the model.
+
 **The microphone needs HTTPS.** Browsers only lend it to secure pages, so Atalaya
 also serves itself on `https_port` (8443): `https://homeassistant.local:8443`.
 On the tailnet it is `https://homeassistant.<your-tailnet>.ts.net:8443`.
@@ -130,3 +142,7 @@ data. Whoever holds it can save automations, so keep it like a password.
   `dishwasher`, `washer`, `tv`) or per appliance id (`lavavajillas`).
 - `mcp_token`: the MCP server's bearer token; empty generates one.
 - `https_port`: where the HTTPS page is served (8443); 0 turns it off.
+- `typesafe_api_key`: your TypeSafe key, so Jev does everyday chat orders without
+  the model (see Assistant); empty sends everything to the model. Keys:
+  https://console.typesafe.ai/keys.
+- `jev_model`: the Jev model (`jev-latest`).
