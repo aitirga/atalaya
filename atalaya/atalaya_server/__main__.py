@@ -7,7 +7,8 @@ The backend is chosen from the environment:
 * with ``HA_URL`` and ``HA_TOKEN`` it talks to that Home Assistant directly;
 * otherwise, or with ``ATALAYA_DEMO=1``, it serves an invented house.
 
-The assistant uses the ``openai_api_key`` option, or ``OPENAI_API_KEY``. The MCP
+The assistant uses the ``openai_api_key`` option, or ``OPENAI_API_KEY``; the
+shopping list reads free text with the cheaper ``quick_model``. The MCP
 server at /mcp takes the ``mcp_token`` option, or a token generated on first
 start and kept in the data folder (/data inside Home Assistant).
 
@@ -36,7 +37,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import assistant_routes
+from . import assistant_routes, shopping_routes
 from .ai import Assistant
 from .app import create_app
 from .demo import DemoHub
@@ -44,6 +45,7 @@ from .ha import HAHub
 from .hub import Hub, log
 from .mcp import MCPServer, load_token
 from .router import Jev, Router
+from .shopping import Shopping, demo_shopping
 from .tls import certificate
 from .tools import Settings, Toolbox
 from .viewer import read_people_devices
@@ -139,7 +141,16 @@ def main() -> None:
     https_port = int(options.get("https_port", 8443) if supervisor_token else os.environ.get("ATALAYA_HTTPS_PORT", "0"))
     tls_dir = data / "tls"
     tls = certificate(SSL_DIR, options, tls_dir, extra_hosts) if https_port else None
-    _make_readable(data / "mcp_token", tls_dir, *(tls_dir.iterdir() if tls_dir.is_dir() else ()))
+    # The shopping list is written after dropping privileges: its folder must belong to nobody.
+    shopping_dir = data / "shopping"
+    shopping_dir.mkdir(exist_ok=True)
+    _make_readable(
+        data / "mcp_token",
+        tls_dir,
+        *(tls_dir.iterdir() if tls_dir.is_dir() else ()),
+        shopping_dir,
+        *shopping_dir.iterdir(),
+    )
     drop_privileges()
 
     hub: Hub
@@ -179,12 +190,14 @@ def main() -> None:
         if isinstance(entry, dict) and entry.get("appliance") and entry.get("kw"):
             settings.power_kw[str(entry["appliance"])] = float(entry["kw"])
     toolbox = Toolbox(hub, settings)
+    toolbox.shopping = demo_shopping() if hub.mode == "demo" else Shopping(shopping_dir / "list.json")
     assistant = Assistant(
         toolbox,
         str(options.get("openai_api_key") or os.environ.get("OPENAI_API_KEY") or ""),
         model=str(options.get("ai_model") or os.environ.get("ATALAYA_AI_MODEL") or "") or None,
         voice_model=str(options.get("voice_model") or os.environ.get("ATALAYA_VOICE_MODEL") or "") or None,
         voice=str(options.get("voice") or os.environ.get("ATALAYA_VOICE") or "") or None,
+        quick_model=str(options.get("quick_model") or os.environ.get("ATALAYA_QUICK_MODEL") or "") or None,
     )
     assistant.https_port = https_port if tls else 0
     typesafe_key = str(options.get("typesafe_api_key") or os.environ.get("TYPESAFE_API_KEY") or "").strip()
@@ -192,10 +205,13 @@ def main() -> None:
         jev_model = str(options.get("jev_model") or os.environ.get("ATALAYA_JEV_MODEL") or "jev-latest")
         assistant.router = Router(Jev(typesafe_key, jev_model), toolbox)
     assistant_routes.setup(app, toolbox, assistant, MCPServer(toolbox, mcp_token))
+    notify = [str(name) for name in options.get("shopping_notify") or []]
+    notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
+    shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))
     log.info(
-        "Atalaya (%s) on %s, port %d%s; assistant %s; MCP at /mcp",
+        "Atalaya (%s) on %s, port %d%s; assistant %s; MCP at /mcp; shopping list at /api/shopping/siri",
         hub.mode,
         " and ".join(hosts),
         port,

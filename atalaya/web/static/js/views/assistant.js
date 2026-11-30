@@ -8,9 +8,10 @@ import { t } from "../i18n.js";
 import { nameOf } from "../model.js";
 import { Sheet } from "../sheet.js";
 import { effectiveLang, store, toast } from "../store.js";
+import { ShoppingChatCard } from "./shopping.js";
 
 // Read-only tools are not worth a card: the person cares about what changed.
-const QUIET_TOOLS = new Set(["home_overview", "search_entities", "get_states", "get_history", "list_appliances", "appliance_energy", "list_routines", "get_routine", "notify_targets"]);
+const QUIET_TOOLS = new Set(["shopping_list", "home_overview", "search_entities", "get_states", "get_history", "list_appliances", "appliance_energy", "list_routines", "get_routine", "notify_targets"]);
 const SUGGESTIONS = {
   chat: ["suggest.chat.1", "suggest.chat.2", "suggest.chat.3"],
   build: ["suggest.build.1", "suggest.build.2", "suggest.build.3"],
@@ -75,6 +76,7 @@ function Message({ item, onSave }) {
     </div>`;
   if (item.kind === "error") return html`<div class="act bad"><${Icon} name="alert" /><span>${item.text}</span></div>`;
   if (item.kind === "draft") return html`<${Draft} item=${item} onSave=${onSave} />`;
+  if (item.kind === "shopping") return html`<${ShoppingChatCard} name=${item.name} result=${item.result} />`;
   return null;
 }
 
@@ -150,6 +152,8 @@ export function AssistantPanel({ onClose }) {
   const onToolEvent = (event) => {
     if (event.draft) {
       push({ kind: "draft", draft: event.draft });
+    } else if (event.shopping) {
+      push({ kind: "shopping", name: event.shopping.name, result: event.shopping.result });
     } else if (!QUIET_TOOLS.has(event.name) || !event.ok) {
       push({ kind: "action", label: actionLabel(event), ok: event.ok, error: event.error });
     }
@@ -173,6 +177,7 @@ export function AssistantPanel({ onClose }) {
           if (event.type === "reply") push({ kind: "assistant", text: event.text });
           else if (event.type === "error") push({ kind: "error", text: event.error });
           else if (event.type === "draft") onToolEvent({ draft: event.draft });
+          else if (event.type === "shopping") onToolEvent({ shopping: event });
           else if (event.type === "tool") onToolEvent(event);
         },
       });

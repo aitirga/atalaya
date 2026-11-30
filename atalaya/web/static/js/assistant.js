@@ -207,6 +207,7 @@ export async function startVoice({ lang, recent, onEvent }) {
 export function toolCard(name, outcome) {
   const result = outcome?.result;
   if (result && typeof result === "object" && result.draft) return { draft: result.draft };
+  if (name.startsWith("shopping_") && outcome?.ok) return { ok: true, shopping: { name, result } };
   let summary = null;
   if (result?.called) {
     const target = result.target || {};

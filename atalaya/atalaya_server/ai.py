@@ -8,6 +8,8 @@ forgets it once it has answered. OpenAI is asked not to store it either.
 * Chat: the Responses API, with the tools as functions, looped until the model
   answers in words. Two modes share it: "chat" (do things, answer questions) and
   "build" (write automations and scripts as drafts to review).
+* Quick: one structured answer from a cheap model (`quick_model`, gpt-6-luna),
+  for small jobs such as turning "leche, pan y fruta" into shopping list items.
 * Voice: the Realtime API over WebRTC, straight from the browser to OpenAI. The
   server only mints a short-lived key for a session it configures (model,
   voice, instructions, tools), and runs the tools the model calls, which the
@@ -38,6 +40,7 @@ from .viewer import Viewer
 
 OPENAI_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-5.6-terra"
+DEFAULT_QUICK_MODEL = "gpt-6-luna"
 DEFAULT_VOICE_MODEL = "gpt-realtime-2.1"
 DEFAULT_VOICE = "marin"
 TRANSCRIPTION_MODEL = "gpt-realtime-whisper"
@@ -57,6 +60,7 @@ class Limits:
     tool_calls_per_10_min: int = 150
     chat_per_day: int = 600
     voice_per_day: int = 60
+    quick_per_day: int = 1000
 
 
 @dataclass
@@ -78,7 +82,11 @@ class _Budget:
         per_device = self.limits.tool_calls_per_10_min if kind == "tool" else self.limits.per_device_per_10_min
         if len(window) >= per_device:
             raise BudgetError("too many requests from this device: wait a few minutes")
-        daily = {"chat": self.limits.chat_per_day, "voice": self.limits.voice_per_day}.get(kind)
+        daily = {
+            "chat": self.limits.chat_per_day,
+            "voice": self.limits.voice_per_day,
+            "quick": self.limits.quick_per_day,
+        }.get(kind)
         if daily is not None and self._daily.get(kind, 0) >= daily:
             raise BudgetError("the assistant has reached today's limit; it is available again tomorrow")
         window.append(now)
@@ -106,6 +114,9 @@ How to act:
   appliances only start remotely with remote start enabled on the appliance and the door closed; the LG washer
   runs the course chosen on its own panel. Hobs never switch on remotely. Say so when it matters.
 - Energy questions: appliance_energy. Its kWh are estimates from running time: say "about".
+- The shopping list ("la compra", "la lista"): shopping_add, shopping_list, shopping_update. Give each item a
+  short {lang} name, its aisle and one emoji; quantities only when said. When asked what is needed, call
+  shopping_list and answer in a sentence: the person also sees the list as a card.
 - Locks and alarms are out of reach on purpose.
 - The person sees your words, and in the chat also a small card for each action and draft.
 
@@ -141,6 +152,7 @@ class Assistant:
         model: str | None = None,
         voice_model: str | None = None,
         voice: str | None = None,
+        quick_model: str | None = None,
         limits: Limits | None = None,
     ) -> None:
         self.toolbox = toolbox
@@ -148,6 +160,7 @@ class Assistant:
         self.model = model or DEFAULT_MODEL
         self.voice_model = voice_model or DEFAULT_VOICE_MODEL
         self.voice = voice or DEFAULT_VOICE
+        self.quick_model = quick_model or DEFAULT_QUICK_MODEL
         self.budget = _Budget(limits or Limits())
         self._http: aiohttp.ClientSession | None = None
         # Where the page is also served over HTTPS, which the microphone needs (0: not served).
@@ -164,6 +177,7 @@ class Assistant:
             "enabled": self.enabled,
             "model": self.model if self.enabled else None,
             "voice_model": self.voice_model if self.enabled else None,
+            "quick_model": self.quick_model if self.enabled else None,
             "https_port": self.https_port or None,
         }
 
@@ -285,6 +299,36 @@ class Assistant:
         except ToolError as error:
             return {"ok": False, "error": str(error)}
 
+    # -- quick -----------------------------------------------------------------
+
+    async def structured(self, instructions: str, text: str, schema: dict[str, Any]) -> Any:
+        """One JSON answer from the cheap model, shaped by `schema`. No reasoning: these are small jobs.
+
+        The caller counts it against the budget (kind "quick"), per device.
+        """
+        response = await self._post(
+            "/responses",
+            {
+                "model": self.quick_model,
+                "instructions": instructions,
+                "input": text[:MAX_MESSAGE_CHARS],
+                "store": False,
+                "reasoning": {"effort": "none"},
+                "text": {"format": {"type": "json_schema", "name": "answer", "schema": schema, "strict": True}},
+            },
+        )
+        raw = "".join(
+            part.get("text", "")
+            for item in response.get("output") or []
+            if item.get("type") == "message"
+            for part in item.get("content") or []
+            if part.get("type") == "output_text"
+        )
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise AssistantError("the model did not answer in JSON") from None
+
     # -- voice -----------------------------------------------------------------
 
     async def voice_session(self, viewer: Viewer, lang: str | None, recent: str = "") -> dict[str, Any]:
@@ -353,6 +397,9 @@ def _event_for(name: str, arguments: dict[str, Any], outcome: dict[str, Any]) ->
     result = outcome.get("result") if outcome.get("ok") else None
     if isinstance(result, dict) and "draft" in result:
         return {"type": "draft", "draft": result["draft"]}
+    if name.startswith("shopping_") and outcome.get("ok"):
+        # The page draws these as a small list: what was added, ticked, or the whole list.
+        return {"type": "shopping", "name": name, "result": result}
     return {
         "type": "tool",
         "name": name,

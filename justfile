@@ -39,6 +39,11 @@ format:
 catalog:
     uv run python tools/build_catalog.py
 
+# Make the Siri shortcut for the shopping list, signed on a Mac (just siri-shortcut http://homeassistant.local:8099)
+[group('Data')]
+siri-shortcut address:
+    uv run python tools/siri_shortcut.py {{quote(address)}}
+
 # Build the Home Assistant app image locally, as the Supervisor would (docker or podman)
 [group('Home Assistant app')]
 image arch="amd64":

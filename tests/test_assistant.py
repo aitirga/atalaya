@@ -344,7 +344,13 @@ async def test_the_assistant_refuses_other_sites_and_works_without_a_key(aiohttp
 
     ws = await client.ws_connect("/api/ws", headers=origin(client))
     snapshot = await ws.receive_json()
-    assert snapshot["assistant"] == {"enabled": False, "model": None, "voice_model": None, "https_port": None}
+    assert snapshot["assistant"] == {
+        "enabled": False,
+        "model": None,
+        "voice_model": None,
+        "quick_model": None,
+        "https_port": None,
+    }
     assert {item["kind"] for item in snapshot["appliances"]} >= {"oven", "washer"}
     await ws.close()
 

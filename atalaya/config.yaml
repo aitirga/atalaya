@@ -33,6 +33,7 @@ options:
   room_groups: []
   openai_api_key: ""
   ai_model: gpt-5.6-terra
+  quick_model: gpt-6-luna
   voice_model: gpt-realtime-2.1
   voice: marin
   energy_price: 0.15
@@ -41,6 +42,7 @@ options:
   https_port: 8443
   typesafe_api_key: ""
   jev_model: jev-latest
+  shopping_notify: []
 schema:
   language: list(auto|es|en)
   allowed_hosts:
@@ -56,6 +58,8 @@ schema:
   # The assistant: your own OpenAI key, spent only when someone talks to it.
   openai_api_key: password?
   ai_model: str?
+  # A cheap model for small jobs: turning "leche, pan y fruta" into shopping list items.
+  quick_model: str?
   voice_model: str?
   voice: str?
   # Euros per kWh, and average kW of an appliance kind (oven, hob, dishwasher, washer, tv)
@@ -71,3 +75,6 @@ schema:
   # without the model; anything else still goes to the model. Empty: the model does everything.
   typesafe_api_key: password?
   jev_model: str?
+  # Phones told once a day what probably runs out (notify services: mobile_app_my_phone).
+  shopping_notify:
+    - str

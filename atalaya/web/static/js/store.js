@@ -34,6 +34,7 @@ export const store = {
   viewer: { address: "", person: null, everyone: false }, // who the server recognised this device as
   assistant: { enabled: false }, // the AI chat and voice (see assistant.js)
   appliances: [], // oven, dishwasher, washer, TV... and which entity plays which role
+  shopping: { items: [], suggestions: [], categories: [] }, // the shopping list (see shopping.js)
   vacuums: [], // robot vacuums, the same way (see vacuums.py)
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
@@ -44,6 +45,9 @@ export const store = {
 
 const listeners = new Set();
 let scheduled = false;
+
+/** Draw again after changing the store by hand (an optimistic tick, say). */
+export const refresh = () => changed();
 
 function changed() {
   if (scheduled) return;
@@ -155,6 +159,7 @@ function receive(message) {
       if (message.app_version) store.appVersion = message.app_version;
       store.assistant = message.assistant || { enabled: false };
       store.appliances = message.appliances || [];
+      if (message.shopping) store.shopping = message.shopping;
       store.vacuums = message.vacuums || [];
       document.documentElement.lang = effectiveLang();
       break;
@@ -167,6 +172,9 @@ function receive(message) {
       break;
     case "notifications":
       store.notifications = message.notifications || [];
+      break;
+    case "shopping":
+      store.shopping = message.shopping;
       break;
     case "weather":
       store.weather = message.weather;

@@ -45,12 +45,13 @@ def setup(app: web.Application, toolbox: Toolbox, assistant: Assistant, mcp: MCP
 
 
 def snapshot_extras(app: web.Application, viewer: Viewer) -> dict[str, Any]:
-    """What the page needs besides the house: whether the assistant is on, and the appliances."""
+    """What the page needs besides the house: whether the assistant is on, the appliances, the shopping list."""
     if TOOLBOX not in app:
         return {}
     return {
         "assistant": app[ASSISTANT].describe(),
         "appliances": [item.describe() for item in app[TOOLBOX].appliances()],
+        "shopping": app[TOOLBOX].shopping.describe(),
     }
 
 

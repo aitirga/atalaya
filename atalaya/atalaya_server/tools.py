@@ -21,6 +21,7 @@ from . import appliances as appliance_mod
 from .automation import ConfigError, to_yaml, validate_automation, validate_script
 from .hub import Hub, HubError, log
 from .policy import AREA_TARGET_DOMAINS, PolicyError, check_scope, validate_call, validate_history
+from .shopping import CATEGORIES, Shopping, ShoppingError
 from .viewer import Viewer
 
 # Who is asking: the MCP client (with the token), the chat, the voice assistant.
@@ -132,6 +133,7 @@ class Toolbox:
         self.hub = hub
         self.settings = settings or Settings()
         self._energy_cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
+        self.shopping = Shopping(None)  # __main__ gives it a file (or the demo list)
         self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 
     # -- the list ------------------------------------------------------------
@@ -147,7 +149,7 @@ class Toolbox:
             raise ToolError("the arguments must be an object")
         try:
             return await tool.handler(self, context, arguments)
-        except (PolicyError, HubError, ConfigError, appliance_mod.ApplianceError) as error:
+        except (PolicyError, HubError, ConfigError, appliance_mod.ApplianceError, ShoppingError) as error:
             raise ToolError(str(error)) from None
 
     # -- the house, as a model reads it -------------------------------------
@@ -561,6 +563,52 @@ async def _save_script(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
     return await save_draft(box, "script", args.get("config"), ctx.actor)
 
 
+def _shopping_view(box: Toolbox) -> dict[str, Any]:
+    items = [
+        {k: item.get(k) for k in ("name", "quantity", "category", "emoji", "done")}
+        for item in sorted(box.shopping.items, key=lambda item: CATEGORIES.index(item.get("category", "other")))
+    ]
+    return {
+        "items": items,
+        "pending": sum(1 for item in items if not item["done"]),
+        "probably_running_out": [
+            {k: entry[k] for k in ("name", "emoji", "every", "since")} for entry in box.shopping.suggestions()
+        ],
+        "note": "done items are in the cart (bought). Suggestions are products bought regularly and about due.",
+    }
+
+
+async def _shopping_list(box: Toolbox, _ctx: Context, _args: dict[str, Any]) -> Any:
+    return _shopping_view(box)
+
+
+async def _shopping_add(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    entries = args.get("items")
+    if not isinstance(entries, list) or not entries:
+        raise ToolError("items is a non-empty list")
+    added = box.shopping.add([entry for entry in entries if isinstance(entry, dict)], ctx.audience, ctx.actor)
+    log.info("%s (%s) added %s to the shopping list", ctx.actor, ctx.audience, [item["name"] for item in added])
+    return {"added": [{k: item.get(k) for k in ("name", "quantity", "category", "emoji", "merged")} for item in added]}
+
+
+async def _shopping_update(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    action = args.get("action")
+    names = [str(name) for name in args.get("names") or []]
+    if action not in ("bought", "remove", "not_bought") or not names:
+        raise ToolError("give names and an action: bought, remove or not_bought")
+    changed, missing = [], []
+    for name in names:
+        item = box.shopping.find_by_name(name, done=action == "not_bought")
+        if item is None:
+            missing.append(name)
+        elif action == "remove":
+            changed.append(box.shopping.remove(item["id"])["name"])
+        else:
+            changed.append(box.shopping.set_done(item["id"], action == "bought")["name"])
+    log.info("%s (%s) shopping %s: %s", ctx.actor, ctx.audience, action, changed)
+    return {"action": action, "changed": changed, "not_found": missing}
+
+
 _AUTOMATION_HELP = (
     "Home Assistant automation as JSON, in the current spelling: {alias, description, triggers: [{trigger: state, "
     "entity_id, from, to, for}], conditions: [...], actions: [{action: 'light.turn_on', target: {entity_id: ...}, "
@@ -667,6 +715,52 @@ _TOOLS: list[Tool] = [
             ["appliance", "days"],
         ),
         _appliance_energy,
+    ),
+    Tool(
+        "shopping_list",
+        "The shopping list: what is pending by aisle, what is already in the cart, and what probably runs out "
+        "soon (learned from how often it is bought).",
+        _object(),
+        _shopping_list,
+    ),
+    Tool(
+        "shopping_add",
+        "Put products on the shopping list. One entry per product, with a short natural name in the person's "
+        "language, plural when buying several ('Leche', 'Pan de molde', 'Limones'), the quantity only if said "
+        "('2 L', '1 kg', '6'), the supermarket aisle and one emoji. A product already on the list gets the new "
+        "quantity.",
+        _object(
+            {
+                "items": {
+                    "type": "array",
+                    "items": _object(
+                        {
+                            "name": {"type": "string"},
+                            "quantity": {"type": ["string", "null"]},
+                            "category": {"type": "string", "enum": list(CATEGORIES)},
+                            "emoji": {"type": "string"},
+                        },
+                        ["name", "quantity", "category", "emoji"],
+                    ),
+                }
+            },
+            ["items"],
+        ),
+        _shopping_add,
+        writes=True,
+    ),
+    Tool(
+        "shopping_update",
+        "Tick products off the shopping list as bought, put them back (not_bought), or remove them, by name.",
+        _object(
+            {
+                "names": {"type": "array", "items": {"type": "string"}},
+                "action": {"type": "string", "enum": ["bought", "remove", "not_bought"]},
+            },
+            ["names", "action"],
+        ),
+        _shopping_update,
+        writes=True,
     ),
     Tool(
         "list_routines",

@@ -42,6 +42,8 @@ def test_the_manifest_is_installable():
             "https_port",
             "typesafe_api_key",
             "jev_model",
+            "quick_model",
+            "shopping_notify",
         }
     )
     assert manifest["schema"]["openai_api_key"].startswith("password"), "the key must not show in the UI"

@@ -10,6 +10,7 @@ import { RobotStrip } from "./robot.js";
 import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone } from "../ui.js";
 import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
+import { ShoppingGlance } from "./shopping.js";
 
 const LOW_BATTERY = 20;
 const NOTICES_SHOWN = 3;
@@ -296,6 +297,7 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
         html`<${RunButton} quiet icon="power" label=${t("home.all_off")} disabled=${home.lightsOn.length === 0} onRun=${() => setLights(home.lightsOn, false)} />`}
       </div>
     </section>`}
+    <${ShoppingGlance} />
     <section>
       <${SectionHead} title=${t("home.rooms")} />
       ${home.rooms.length === 0

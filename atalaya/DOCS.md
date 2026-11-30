@@ -107,6 +107,35 @@ the browser asks once more. It lasts 820 days, because iPhones and Macs refuse
 any certificate that lasts longer than 825, and it is renewed a month before it
 ends.
 
+## Shopping list
+
+The cart tab is the family's shopping list, kept by Atalaya itself (in the app's
+data, so Home Assistant's backups include it). Things arrive from four places:
+
+- **The page**: type as you would say it ("2 litros de leche, pan y algo de
+  fruta"). With an OpenAI key a cheap model (`quick_model`, `gpt-6-luna`) splits
+  it into items with a quantity, an aisle and an emoji, in about two seconds;
+  without one, commas and "y" split it and a keyword table picks the aisle.
+- **The assistant**: "apunta lo necesario para una tortilla", "¿qué falta?". It
+  shows what it added, or the list, as a card in the chat.
+- **Siri**: a shortcut posts what you say to `/api/shopping/siri` and Siri reads
+  the answer out loud. The list's page shows how to build it in three actions,
+  and `just siri-shortcut <address>` makes it signed on a Mac. Name it
+  "Apunta en la compra" and say "Oye Siri, apunta en la compra". Besides adding
+  it understands "quita el pan", "ya he comprado la leche" and "¿qué falta?".
+- **MCP clients**: `shopping_list`, `shopping_add`, `shopping_update`.
+
+Items are grouped by aisle in a supermarket's order. Tap the circle when it is in
+the cart; tap the name to change the quantity or the aisle (the aisle you pick
+is remembered for that product from then on). Ticked items wait in "In the cart"
+for half a day.
+
+Every tick is a purchase. Once a product has been bought three times, Atalaya
+knows how often it runs out and suggests it again under "Usually needed" when it
+is about due; a product's sheet also lets you set the period by hand. Set
+`shopping_notify` to your phones' notify services (`mobile_app_my_phone`) to be
+told once a day, from 10:00, what is probably running out.
+
 ## MCP server
 
 Atalaya is also an MCP server at `/mcp`, so Claude Code or any MCP client can use
@@ -137,6 +166,10 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `openai_api_key`: your OpenAI key for the assistant; empty turns it off.
 - `ai_model`, `voice_model`, `voice`: the chat model (`gpt-5.6-terra`), the
   Realtime voice model (`gpt-realtime-2.1`) and its voice (`marin`).
+- `quick_model`: the cheap model that sorts typed and spoken shopping items
+  (`gpt-6-luna`).
+- `shopping_notify`: notify services told once a day what probably runs out,
+  for example `mobile_app_my_phone`; empty sends nothing.
 - `energy_price`: euros per kWh for the estimates (0.15).
 - `appliance_power`: average kW while running, per kind (`oven`, `hob`,
   `dishwasher`, `washer`, `tv`) or per appliance id (`lavavajillas`).
