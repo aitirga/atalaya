@@ -150,9 +150,24 @@ class HAHub(Hub):
             await self._subscribe(self._on_registry_updated, "subscribe_events", event_type=event_type)
         await self._load_registries()
         self.states = {s["entity_id"]: slim_state(s) for s in await self._command("get_states")}
+        self.sees_everyone = await self._owner_people()
         await self._subscribe_weather()
         self.connected = True
         self.broadcast_snapshot()
+
+    async def _owner_people(self) -> set[str]:
+        """The people linked to Home Assistant's owner account: they see where everybody is."""
+        try:
+            users = await self._command("config/auth/list")
+        except HubError as error:  # the token is not an administrator's
+            log.info("cannot tell who owns this Home Assistant (%s): nobody sees the others' presence", error)
+            return set()
+        owners = {user.get("id") for user in users or [] if user.get("is_owner")}
+        return {
+            entity_id
+            for entity_id, state in self.states.items()
+            if entity_id.startswith("person.") and state["a"].get("user_id") in owners
+        }
 
     async def _load_registries(self) -> None:
         areas, devices, entities = await asyncio.gather(

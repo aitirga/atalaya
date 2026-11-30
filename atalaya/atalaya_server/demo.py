@@ -222,6 +222,9 @@ class DemoHub(Hub):
 
         self._put("person.ana", "home", "Ana")
         self._put("person.leo", "not_home", "Leo")
+        # Whoever opens the demo is Ana, and the house is hers: she sees Leo too.
+        self.unrecognised_person = "person.ana"
+        self.sees_everyone = {"person.ana"}
         self._put(
             "weather.casa",
             "partlycloudy",

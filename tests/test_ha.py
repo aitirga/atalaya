@@ -58,6 +58,14 @@ STATES = [
         "last_changed": "t0",
     },
     {"entity_id": "weather.casa", "state": "sunny", "attributes": {"temperature": 12}, "last_changed": "t0"},
+    {"entity_id": "person.ana", "state": "home", "attributes": {"user_id": "u-ana"}, "last_changed": "t0"},
+    {"entity_id": "person.leo", "state": "not_home", "attributes": {"user_id": "u-leo"}, "last_changed": "t0"},
+    {"entity_id": "person.guest", "state": "home", "attributes": {"user_id": None}, "last_changed": "t0"},
+]
+USERS = [
+    {"id": "u-ana", "name": "Ana", "is_owner": True},
+    {"id": "u-leo", "name": "Leo", "is_owner": False},
+    {"id": "u-system", "name": "Supervisor", "is_owner": False, "system_generated": True},
 ]
 
 
@@ -107,6 +115,7 @@ class FakeHA:
             "config/device_registry/list": DEVICES,
             "config/entity_registry/list": ENTITIES,
             "get_states": STATES,
+            "config/auth/list": USERS,
             "config_entries/get": [
                 {"entry_id": "e1", "domain": "lifx", "title": "Sofá", "state": "loaded", "disabled_by": None},
                 {"entry_id": "e2", "domain": "tado", "title": "Casa", "state": "not_loaded", "disabled_by": "user"},
@@ -192,6 +201,11 @@ async def test_loads_the_home(connected):
     assert hub.entities["sensor.rssi"]["hidden"] is True
     assert "light.gone" not in hub.entities
     assert hub.states["light.sofa"] == {"s": "on", "a": {"friendly_name": "Sofá"}, "lc": "t0"}
+
+
+async def test_the_owner_of_home_assistant_sees_everyone(connected):
+    hub, _ = connected
+    assert hub.sees_everyone == {"person.ana"}
 
 
 async def test_state_changes_reach_the_browsers(connected):

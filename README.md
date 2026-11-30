@@ -100,6 +100,11 @@ There is no login: the home network and the tailnet are the boundary. Every
 service call is logged with the address of the device that made it (see the
 app's Log tab).
 
+Where people are is the one thing not everybody gets. A device is recognised as
+its owner's (by the phones Home Assistant follows, or the `people_devices`
+option) and its browser is sent that person's presence only; the person linked
+to Home Assistant's owner account is sent everybody's. See `viewer.py`.
+
 ## Layout
 
 ```

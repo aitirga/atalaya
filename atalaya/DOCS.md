@@ -23,8 +23,28 @@ Atalaya only answers to IP addresses, `.local`, `.lan`, `.home.arpa` and
 `.ts.net` names and single-word host names. To reach it by another name, add the
 name to `allowed_hosts`.
 
+## People
+
+The top of the home view says whether you are detected at home or away. Since
+there is no login, Atalaya recognises you by the device you open it with:
+
+- a phone Home Assistant already follows for you through the router (the device
+  trackers listed in your person) is recognised on the home Wi-Fi by itself;
+- any other device (a laptop, or a phone that comes in over Tailscale) is tied
+  to a person with the `people_devices` option.
+
+Everybody sees their own status only. The person linked to Home Assistant's
+owner account also sees where the others are. A device that belongs to nobody
+sees no one, and the presence of other people is not sent to its browser at
+all. Settings shows who this device was recognised as, and its address when it
+was not.
+
 ## Options
 
 - `language`: `auto` (Home Assistant's language, then the browser's), `es` or
   `en`. Each visitor can still switch it in Settings (the button in the corner).
 - `allowed_hosts`: extra host names to answer to.
+- `people_devices`: devices that belong to a person, besides the phones Home
+  Assistant follows. `person` is the person's entity (`ana` or
+  `person.ana`) and `device` an IP address (for example the device's tailnet
+  address) or a MAC address (a computer on the home network).

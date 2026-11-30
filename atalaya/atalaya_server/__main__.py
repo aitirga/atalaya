@@ -7,6 +7,9 @@ The backend is chosen from the environment:
 * with ``HA_URL`` and ``HA_TOKEN`` it talks to that Home Assistant directly;
 * otherwise, or with ``ATALAYA_DEMO=1``, it serves an invented house.
 
+``ATALAYA_PEOPLE_DEVICES`` ties devices to people outside Home Assistant, as
+``person=device`` pairs separated by commas (see viewer.py).
+
 Outside Home Assistant it listens on this computer only, unless ATALAYA_HOST
 says otherwise.
 """
@@ -26,6 +29,7 @@ from .app import create_app
 from .demo import DemoHub
 from .ha import HAHub
 from .hub import Hub, log
+from .viewer import read_people_devices
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "web"
 APP_OPTIONS = Path("/data/options.json")
@@ -93,6 +97,9 @@ def main() -> None:
     else:
         log.info("No Home Assistant configured (HA_URL and HA_TOKEN): serving the demo house")
         hub = DemoHub()
+
+    people_devices = [entry.strip() for entry in os.environ.get("ATALAYA_PEOPLE_DEVICES", "").split(",")]
+    hub.people_devices = read_people_devices(people_devices + (options.get("people_devices") or []))
 
     language = str(options.get("language") or os.environ.get("ATALAYA_LANGUAGE") or "auto")
     extra_hosts = [str(name) for name in options.get("allowed_hosts") or []]

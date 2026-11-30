@@ -481,21 +481,25 @@ section { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
   white-space: nowrap;
 }
 .glance .pill .icon { width: 17px; height: 17px; }
-.avatars { display: inline-flex; padding-left: 8px; }
+/* Where somebody is detected: a filled badge at home, a hollow one away. */
+.glance .pill.who { gap: 9px; padding-left: 4px; }
 .avatar {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  margin-left: -8px;
+  flex: none;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
-  border: 2px solid rgb(255 255 255 / 0.95);
+  border: 1.5px solid #fff;
   background: #fff;
   color: #17409f;
-  font: 700 13px var(--display);
+  font: 700 11px var(--display);
   text-shadow: none;
 }
-.avatar.away { background: rgb(255 255 255 / 0.14); border-color: rgb(255 255 255 / 0.45); color: rgb(255 255 255 / 0.85); }
+.pill.who.away .avatar,
+.pill.who.zone .avatar,
+.pill.who.unknown .avatar { background: transparent; border-color: rgb(255 255 255 / 0.6); color: #fff; }
+.pill.who.away, .pill.who.unknown { background: rgb(255 255 255 / 0.09); }
 .forecast { display: flex; gap: 6px; }
 .forecast .day {
   display: grid;
@@ -818,7 +822,8 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   .hero-weather .cond { margin: 0; font-size: 14px; text-align: left; }
   .glance { gap: 6px; }
   .glance .pill { height: 32px; padding: 0 11px; font-size: 13px; }
-  .avatar { width: 32px; height: 32px; }
+  .glance .pill.who { padding-left: 3px; }
+  .avatar { width: 26px; height: 26px; }
   .forecast { width: 100%; }
   .forecast .day { flex: 1; min-width: 0; padding: 9px 2px; }
 

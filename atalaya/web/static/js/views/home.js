@@ -2,7 +2,7 @@
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon, conditionIcon } from "../icons.js";
-import { degrees, greeting, longDate, num, stateLabel, t, timeOfDay, weekday } from "../i18n.js";
+import { ago, degrees, greeting, longDate, num, t, timeOfDay, weekday } from "../i18n.js";
 import { glowOf, isDown, isOn } from "../model.js";
 import { call } from "../store.js";
 import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone } from "../ui.js";
@@ -58,6 +58,17 @@ const initials = (name) =>
     .join("")
     .toUpperCase();
 
+/** Where Home Assistant detects somebody: at home, away, or in one of its zones. */
+function Presence({ person, mine }) {
+  const where = person.state.s;
+  const kind = where === "home" ? "home" : where === "not_home" ? "away" : isDown(person.state) ? "unknown" : "zone";
+  const text = t(`who.${mine ? "me" : "other"}.${kind}`, { name: person.name, zone: where });
+  const since = kind === "unknown" ? null : ago(person.state.lc);
+  return html`<span class=${`pill who ${kind}`} title=${since ? `${text} · ${since}` : text}>
+    <span class="avatar">${initials(person.name)}</span>${text}
+  </span>`;
+}
+
 function Hero({ home }) {
   const now = useNow();
   const weather = home.weather;
@@ -88,13 +99,8 @@ function Hero({ home }) {
         ${home.indoorAverage != null && html`<span class="pill"><${Icon} name="home" />${t("glance.indoor", { temp: degrees(home.indoorAverage) })}</span>`}
         ${home.climatesActive.length > 0 &&
         html`<span class="pill"><${Icon} name="thermo" />${t("glance.climate", { n: home.climatesActive.length })}</span>`}
-        ${home.people.length > 0 &&
-        html`<span class="avatars">
-          ${home.people.map((person) => {
-            const here = person.state.s === "home";
-            return html`<span class=${`avatar${here ? "" : " away"}`} title=${`${person.name}: ${stateLabel(person.state.s)}`}>${initials(person.name)}</span>`;
-          })}
-        </span>`}
+        ${home.me && html`<${Presence} person=${home.me} mine />`}
+        ${home.others.map((person) => html`<${Presence} key=${person.id} person=${person} />`)}
       </div>
       ${days.length > 0 &&
       html`<div class="forecast">

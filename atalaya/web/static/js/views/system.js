@@ -31,6 +31,12 @@ export function SystemView({ home, store }) {
         ${row(t("sys.timezone"), store.home.time_zone || "–")} ${row(t("sys.backend"), t(`sys.backend.${store.mode}`))}
         ${row(t("sys.entities"), num(total))} ${row(t("sys.areas"), num(store.areas.length))}
         ${row(t("sys.atalaya"), store.appVersion || "–")}
+        ${row(
+          t("sys.viewer"),
+          home.me
+            ? `${home.me.name}${store.viewer.everyone ? ` · ${t("sys.viewer.everyone")}` : ""}`
+            : `${t("sys.viewer.unknown")}${store.viewer.address ? ` · ${store.viewer.address}` : ""}`,
+        )}
       </div>
     </section>
 

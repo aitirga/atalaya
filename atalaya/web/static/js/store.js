@@ -29,6 +29,7 @@ export const store = {
   entities: {},
   states: {},
   weather: null,
+  viewer: { address: "", person: null, everyone: false }, // who the server recognised this device as
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
   defaultLang: null, // the language set in the app's options
@@ -141,6 +142,7 @@ function receive(message) {
       store.entities = message.entities || {};
       store.states = message.states || {};
       store.weather = message.weather;
+      store.viewer = message.viewer || { address: "", person: null, everyone: false };
       store.defaultLang = message.language || null;
       if (message.app_version) store.appVersion = message.app_version;
       document.documentElement.lang = effectiveLang();

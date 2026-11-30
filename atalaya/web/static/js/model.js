@@ -120,6 +120,9 @@ export function buildHome(store) {
     indoorAverage: indoor.length ? indoor.reduce((a, b) => a + b, 0) / indoor.length : null,
     indoorCount: indoor.length,
     people: people.sort(byName),
+    // The server only sends the people this visitor may see: themselves, and the rest if the house is theirs.
+    me: people.find((person) => person.id === store.viewer.person) || null,
+    others: store.viewer.everyone ? people.filter((person) => person.id !== store.viewer.person) : [],
     automations: automations.sort(byName),
     runnables: runnables.sort(byName),
     updates: updates.sort(byName),

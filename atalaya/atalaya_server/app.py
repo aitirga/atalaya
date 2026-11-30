@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import ipaddress
 import json
+import time
 from collections.abc import Collection
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from aiohttp import WSMsgType, web
 from . import __version__
 from .hub import Hub, HubError, log
 from .policy import PolicyError, validate_call, validate_history
+from .viewer import normalize_address
 
 HUB = web.AppKey("hub", Hub)
 _LANGUAGE = web.AppKey("language", str)
@@ -25,6 +27,8 @@ _CONTENT_SECURITY_POLICY = (
     "connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 MAX_BROWSER_MESSAGE = 16 * 1024
+# How often a device nobody recognised is looked up again (its phone may have just joined the Wi-Fi).
+IDENTIFY_RETRY_SECONDS = 60
 
 # Names that only resolve inside the home network or the tailnet.
 _PRIVATE_SUFFIXES = (".local", ".lan", ".home.arpa", ".internal", ".localhost", ".ts.net")
@@ -113,16 +117,30 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
 
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=MAX_BROWSER_MESSAGE)
     await ws.prepare(request)
+    address = normalize_address(request.remote)
+    extras = {"app_version": __version__, "language": request.app[_LANGUAGE] or None}
     queue = hub.attach()
-    await ws.send_json({**hub.snapshot(), "app_version": __version__, "language": request.app[_LANGUAGE] or None})
+    viewer = await hub.identify(address)
+    identified_at = time.monotonic()
+    await ws.send_json({**hub.snapshot(viewer), **extras})
 
     async def pump() -> None:
+        nonlocal viewer, identified_at
         while True:
             message = await queue.get()
             if message.get("type") == "bye":
                 await ws.close()
                 return
-            await ws.send_json(message)
+            stale = viewer.person is None and time.monotonic() - identified_at > IDENTIFY_RETRY_SECONDS
+            if message.get("type") == "snapshot" or stale:
+                # The people and their devices may have changed: recognise the visitor again.
+                before, viewer, identified_at = viewer, await hub.identify(address), time.monotonic()
+                if message.get("type") == "snapshot" or viewer != before:
+                    await ws.send_json({**hub.snapshot(viewer), **extras})
+                    continue
+            visible = hub.view(message, viewer)
+            if visible is not None:
+                await ws.send_json(visible)
 
     sender = asyncio.create_task(pump())
     try:

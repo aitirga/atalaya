@@ -11,6 +11,8 @@ import asyncio
 import logging
 from typing import Any
 
+from .viewer import Neighbours, Viewer, needs_mac, person_of
+
 log = logging.getLogger("atalaya")
 
 # Attributes that are large, or that carry short-lived access tokens.
@@ -59,6 +61,11 @@ class Hub:
         self.entities: dict[str, dict[str, Any]] = {}
         self.states: dict[str, dict[str, Any]] = {}
         self.weather: dict[str, Any] | None = None
+        # Who sees whose presence: see viewer.py.
+        self.people_devices: dict[str, str] = {}
+        self.sees_everyone: set[str] = set()
+        self.unrecognised_person: str | None = None
+        self._neighbours = Neighbours()
         self._clients: set[asyncio.Queue[dict[str, Any]]] = set()
         self._pending: dict[str, dict[str, Any] | None] = {}
         self._flush_handle: asyncio.TimerHandle | None = None
@@ -79,7 +86,9 @@ class Hub:
 
     # -- browsers ----------------------------------------------------------
 
-    def snapshot(self) -> dict[str, Any]:
+    def snapshot(self, viewer: Viewer | None = None) -> dict[str, Any]:
+        """The whole home, as much of it as this visitor may see (nobody's presence when there is no visitor)."""
+        viewer = viewer or Viewer()
         return {
             "type": "snapshot",
             "mode": self.mode,
@@ -88,9 +97,31 @@ class Hub:
             "floors": self.floors,
             "areas": self.areas,
             "entities": self.entities,
-            "states": self.states,
+            "states": {e: s for e, s in self.states.items() if viewer.may_see(e)},
             "weather": self.weather,
+            "viewer": viewer.describe(),
         }
+
+    async def identify(self, address: str) -> Viewer:
+        """Recognise the visitor at this address by the device they hold."""
+        person = person_of(self.states, self.people_devices, [address])
+        if person is None and needs_mac(address):
+            person = person_of(self.states, self.people_devices, [await self._neighbours.mac_of(address)])
+        person = person or self.unrecognised_person
+        if person is not None and person not in self.states:
+            person = None
+        return Viewer(address=address, person=person, everyone=person in self.sees_everyone)
+
+    @staticmethod
+    def view(message: dict[str, Any], viewer: Viewer) -> dict[str, Any] | None:
+        """A broadcast as this visitor may see it; None when nothing of it is for them."""
+        if viewer.everyone or message.get("type") != "states":
+            return message
+        changed = message["changed"]
+        if all(viewer.may_see(entity_id) for entity_id in changed):
+            return message
+        visible = {entity_id: state for entity_id, state in changed.items() if viewer.may_see(entity_id)}
+        return {**message, "changed": visible} if visible else None
 
     def attach(self) -> asyncio.Queue[dict[str, Any]]:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=CLIENT_QUEUE_SIZE)

@@ -24,7 +24,13 @@ homeassistant_api: true
 options:
   language: auto
   allowed_hosts: []
+  people_devices: []
 schema:
   language: list(auto|es|en)
   allowed_hosts:
     - str
+  # Devices that belong to a person besides the phones Home Assistant follows:
+  # an IP address (a tailnet one, say) or a MAC address. See the Documentation tab.
+  people_devices:
+    - person: str
+      device: str
