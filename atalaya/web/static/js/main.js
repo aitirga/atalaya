@@ -7,6 +7,7 @@ import { AutomationsView } from "./views/automations.js";
 import { ClimateView } from "./views/climate.js";
 import { HomeView, RoomPanel } from "./views/home.js";
 import { IntegrationsView } from "./views/integrations.js";
+import { NotificationsPanel } from "./views/notifications.js";
 import { SystemView } from "./views/system.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button.
@@ -59,11 +60,15 @@ function App() {
   const [route, setRoute] = useState(currentRoute);
   const [roomId, setRoomId] = useState(null);
   const closeRoom = useCallback(() => setRoomId(null), []);
+  const [inbox, setInbox] = useState(false);
+  const closeInbox = useCallback(() => setInbox(false), []);
+  const openInbox = useCallback(() => setInbox(true), []);
 
   useEffect(() => {
     const onHash = () => {
       setRoute(currentRoute());
       setRoomId(null);
+      setInbox(false);
       scrollTo(0, 0);
     };
     addEventListener("hashchange", onHash);
@@ -81,8 +86,9 @@ function App() {
 
   // The page behind an open room stays where it is.
   useEffect(() => {
-    document.documentElement.style.overflow = room ? "hidden" : "";
-  }, [!!room]);
+    document.documentElement.style.overflow = room || inbox ? "hidden" : "";
+  }, [!!room, inbox]);
+  const unread = store.notifications.length;
 
   return html`
     <header class="topbar">
@@ -90,6 +96,15 @@ function App() {
       <span class="spacer"></span>
       ${store.mode === "demo" && html`<span class="tag accent" title=${t("status.demo")}>Demo</span>`}
       <${Status} store=${store} />
+      <button
+        type="button"
+        class=${`iconbtn bell${unread ? " has" : ""}`}
+        aria-label=${unread ? t("notif.open_count", { n: unread }) : t("notif.title")}
+        title=${t("notif.title")}
+        onClick=${openInbox}
+      >
+        <${Icon} name="bell" />${unread > 0 && html`<span class="badge">${unread > 9 ? "9+" : unread}</span>`}
+      </button>
       <a class="iconbtn" href="#/system" aria-current=${inSettings ? "page" : null} aria-label=${t("tab.settings")} title=${t("tab.settings")}>
         <${Icon} name="settings" />
       </a>
@@ -105,16 +120,24 @@ function App() {
       ${loaded && store.link === "open" && !store.connected && html`<div class="banner"><${Icon} name="alert" /><span>${t("status.ha_down")}</span></div>`}
       ${!loaded && html`<div class="loading"><span class="logo"><${Icon} name="tower" /></span><span>${t("loading")}</span></div>`}
       ${loaded && inSettings && html`<${SettingsHead} route=${route} />`}
-      ${loaded && route === "" && html`<${HomeView} home=${home} onOpenRoom=${setRoomId} />`}
+      ${loaded && route === "" && html`<${HomeView} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} />`}
       ${loaded && route === "climate" && html`<${ClimateView} home=${home} />`}
       ${loaded && route === "automations" && html`<${AutomationsView} home=${home} />`}
       ${loaded && route === "integrations" && html`<${IntegrationsView} store=${store} />`}
       ${loaded && route === "system" && html`<${SystemView} home=${home} store=${store} />`}
     </main>
     ${room && html`<${RoomPanel} room=${room} onClose=${closeRoom} />`}
+    ${inbox && html`<${NotificationsPanel} items=${store.notifications} onClose=${closeInbox} />`}
     ${store.toast && html`<div class="toast" role="alert">${store.toast}</div>`}
   `;
 }
+
+// Safari ignores user-scalable=no for pinches and double taps; an app does not zoom.
+const typing = (target) => target instanceof Element && target.closest("input, textarea, select, [contenteditable]");
+for (const gesture of ["gesturestart", "gesturechange", "gestureend"]) {
+  document.addEventListener(gesture, (event) => event.preventDefault(), { passive: false });
+}
+document.addEventListener("dblclick", (event) => typing(event.target) || event.preventDefault(), { passive: false });
 
 applyTheme();
 connect();

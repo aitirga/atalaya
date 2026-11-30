@@ -1,5 +1,5 @@
 import pytest
-from atalaya_server.policy import PolicyError, validate_call, validate_history
+from atalaya_server.policy import PolicyError, validate_call, validate_dismiss, validate_history
 
 
 def call(**fields):
@@ -50,3 +50,16 @@ def test_history_is_for_sensors_and_bounded():
     ):
         with pytest.raises(PolicyError):
             validate_history(bad)
+
+
+def test_history_covers_climate_and_weather_but_not_lights():
+    assert validate_history({"entity_ids": ["climate.aire", "weather.casa"]}) == (["climate.aire", "weather.casa"], 24)
+    with pytest.raises(PolicyError):
+        validate_history({"entity_ids": ["light.sofa"]})
+
+
+@pytest.mark.parametrize("bad", [None, "", 7, "x" * 256, ["a"]])
+def test_dismiss_needs_a_notification_id(bad):
+    assert validate_dismiss({"notification_id": "n1"}) == "n1"
+    with pytest.raises(PolicyError):
+        validate_dismiss({"notification_id": bad})

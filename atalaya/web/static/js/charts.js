@@ -1,13 +1,13 @@
-// Temperature over the last day, as a chart you can read values from.
+// Readings over time: smooth lines over the whole window, up to now, with a crosshair to read them.
 
-import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
-import { clock, degrees } from "./i18n.js";
+import { html, useEffect, useMemo, useRef, useState } from "../vendor/preact-htm.js";
+import { clock, num, weekday } from "./i18n.js";
 import { request, useStore } from "./store.js";
 
-const REFRESH_MS = 5 * 60 * 1000;
-const BATCH_MS = 40;
+const REFRESH_MS = 2 * 60 * 1000;
+const BATCH_MS = 30;
 const BATCH_SIZE = 16;
-const cache = new Map();
+const cache = new Map(); // "id|hours" -> { at, points }
 const queued = new Map();
 let batchTimer = null;
 
@@ -27,7 +27,7 @@ function flush() {
         .then((data) => {
           for (const [key, job] of chunk) {
             const points = data[job.id] || [];
-            cache.set(key, points);
+            cache.set(key, { at: Date.now(), points });
             job.resolve(points);
           }
         })
@@ -38,6 +38,8 @@ function flush() {
 
 function load(id, hours) {
   const key = `${id}|${hours}`;
+  const fresh = cache.get(key);
+  if (fresh && Date.now() - fresh.at < REFRESH_MS - 5000) return Promise.resolve(fresh.points);
   const existing = queued.get(key);
   if (existing) return existing.promise;
   const job = { id, hours };
@@ -47,17 +49,22 @@ function load(id, hours) {
   return job.promise;
 }
 
-/** [[epochSeconds, value], …] for a sensor, refreshed every few minutes; null while loading. */
-export function useHistory(id, hours = 24) {
+/** { id: [[epochSeconds, value], …] | null } for several entities, refreshed every couple of minutes. */
+export function useHistories(ids, hours = 24) {
   const { link } = useStore();
-  const [points, setPoints] = useState(() => cache.get(`${id}|${hours}`) || null);
+  const key = ids.join(",");
+  const initial = () => Object.fromEntries(ids.map((id) => [id, cache.get(`${id}|${hours}`)?.points || null]));
+  const [data, setData] = useState(initial);
   useEffect(() => {
-    if (!id || link !== "open") return undefined;
+    setData(initial());
+    if (!ids.length || link !== "open") return undefined;
     let alive = true;
     const run = () =>
-      load(id, hours).then(
-        (data) => alive && setPoints(data),
-        () => {},
+      ids.forEach((id) =>
+        load(id, hours).then(
+          (points) => alive && setData((current) => ({ ...current, [id]: points })),
+          () => {},
+        ),
       );
     run();
     const timer = setInterval(run, REFRESH_MS);
@@ -65,24 +72,98 @@ export function useHistory(id, hours = 24) {
       alive = false;
       clearInterval(timer);
     };
-  }, [id, hours, link]);
-  return points;
+  }, [key, hours, link]);
+  return data;
 }
 
-function extent(points) {
-  let low = Infinity;
-  let high = -Infinity;
-  for (const [, value] of points) {
-    if (value < low) low = value;
-    if (value > high) high = value;
+// ---- geometry ---------------------------------------------------------------
+
+/** A smooth path through the points that never overshoots them (monotone cubic, Fritsch–Carlson). */
+function smoothPath(points) {
+  const n = points.length;
+  const f = (value) => value.toFixed(1);
+  if (n === 0) return "";
+  if (n === 1) return `M${f(points[0][0])} ${f(points[0][1])}h0.01`;
+  if (n === 2) return `M${f(points[0][0])} ${f(points[0][1])}L${f(points[1][0])} ${f(points[1][1])}`;
+  const dx = [];
+  const slope = [];
+  for (let i = 0; i < n - 1; i += 1) {
+    dx.push(points[i + 1][0] - points[i][0] || 1e-6);
+    slope.push((points[i + 1][1] - points[i][1]) / dx[i]);
   }
-  return [low, high];
+  const tangent = [slope[0]];
+  for (let i = 1; i < n - 1; i += 1) tangent.push(slope[i - 1] * slope[i] <= 0 ? 0 : (slope[i - 1] + slope[i]) / 2);
+  tangent.push(slope[n - 2]);
+  for (let i = 0; i < n - 1; i += 1) {
+    if (slope[i] === 0) {
+      tangent[i] = 0;
+      tangent[i + 1] = 0;
+      continue;
+    }
+    const a = tangent[i] / slope[i];
+    const b = tangent[i + 1] / slope[i];
+    const length = a * a + b * b;
+    if (length > 9) {
+      const k = 3 / Math.sqrt(length);
+      tangent[i] = k * a * slope[i];
+      tangent[i + 1] = k * b * slope[i];
+    }
+  }
+  let path = `M${f(points[0][0])} ${f(points[0][1])}`;
+  for (let i = 0; i < n - 1; i += 1) {
+    const [x0, y0] = points[i];
+    const [x1, y1] = points[i + 1];
+    const third = dx[i] / 3;
+    path += `C${f(x0 + third)} ${f(y0 + tangent[i] * third)} ${f(x1 - third)} ${f(y1 - tangent[i + 1] * third)} ${f(x1)} ${f(y1)}`;
+  }
+  return path;
 }
 
-const MARGIN = { top: 10, right: 10, bottom: 20, left: 36 };
+/** Split a series where readings stop for a while, so a gap shows as a gap. */
+function runs(points, maxGap) {
+  const out = [];
+  let current = [];
+  for (const point of points) {
+    if (current.length && point[0] - current[current.length - 1][0] > maxGap) {
+      out.push(current);
+      current = [];
+    }
+    current.push(point);
+  }
+  if (current.length) out.push(current);
+  return out;
+}
 
-export function LineChart({ id, title, height = 132 }) {
-  const points = useHistory(id);
+function niceStep(span, count) {
+  const raw = span / Math.max(1, count);
+  const power = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 2.5, 5, 10].map((m) => m * power).find((step) => step >= raw) || raw;
+}
+
+function timeTicks(start, end, hours) {
+  const ticks = [];
+  const first = new Date(start * 1000);
+  if (hours > 48) {
+    first.setHours(24, 0, 0, 0);
+    for (let when = first.getTime() / 1000; when < end - 3 * 3600; when += 86400) {
+      ticks.push([when + 43200, weekday(new Date((when + 43200) * 1000).toISOString())]);
+    }
+    return ticks;
+  }
+  const every = hours > 24 ? 12 : 6;
+  first.setMinutes(0, 0, 0);
+  first.setHours(Math.ceil((first.getHours() + 1) / every) * every);
+  for (let when = first.getTime() / 1000; when < end - 1800; when += every * 3600) ticks.push([when, clock(when)]);
+  return ticks;
+}
+
+const MARGIN = { top: 12, right: 14, bottom: 26, left: 40 };
+
+/**
+ * A chart of one or more series over [now - hours, now].
+ * series: [{ key, name, color, points, dashed, live }], where live is the reading right now.
+ */
+export function TimeChart({ series, hours = 24, height = 200, unit = "°", digits = 1, area = false, label = "" }) {
   const box = useRef(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState(null);
@@ -94,65 +175,128 @@ export function LineChart({ id, title, height = 132 }) {
     return () => observer.disconnect();
   }, []);
 
+  const end = Math.floor(Date.now() / 60000) * 60;
+  const start = end - hours * 3600;
+  const drawn = series
+    .filter((item) => item.points)
+    .map((item) => {
+      const points = item.points.filter(([when]) => when >= start - 1800);
+      const last = points[points.length - 1];
+      if (item.live != null && (!last || end - last[0] > 90)) points.push([end, item.live]);
+      return { ...item, points };
+    })
+    .filter((item) => item.points.length);
+  const waiting = series.some((item) => !item.points);
+
   let body = null;
-  if (points && points.length >= 2 && width > 80) {
-    const [rawLow, rawHigh] = extent(points);
-    const low = Math.floor(rawLow - 0.25);
-    const high = Math.max(Math.ceil(rawHigh + 0.25), low + 2);
-    const start = points[0][0];
-    const end = points[points.length - 1][0];
+  if (drawn.length && width > 80) {
+    const values = drawn.flatMap((item) => item.points.map(([, value]) => value));
+    let low = Math.min(...values);
+    let high = Math.max(...values);
+    const pad = Math.max((high - low) * 0.1, unit === "%" ? 2 : 0.4);
+    const step = niceStep(high - low + 2 * pad, height > 160 ? 4 : 3);
+    low = Math.floor((low - pad) / step) * step;
+    high = Math.ceil((high + pad) / step) * step;
     const plotW = width - MARGIN.left - MARGIN.right;
     const plotH = height - MARGIN.top - MARGIN.bottom;
-    const x = (when) => MARGIN.left + ((when - start) / (end - start || 1)) * plotW;
-    const y = (value) => MARGIN.top + (1 - (value - low) / (high - low)) * plotH;
-    const line = points.map(([when, value], i) => `${i ? "L" : "M"}${x(when).toFixed(1)} ${y(value).toFixed(1)}`).join("");
+    const x = (when) => MARGIN.left + ((when - start) / (end - start)) * plotW;
+    const y = (value) => MARGIN.top + (1 - (value - low) / (high - low || 1)) * plotH;
     const base = MARGIN.top + plotH;
-    const ticks = [low, (low + high) / 2, high];
-    const active = hover == null ? null : points[hover];
+    const ticks = [];
+    for (let tick = low; tick <= high + step / 2; tick += step) ticks.push(tick);
+    const gap = (hours > 48 ? 3 : 0.75) * 3600;
+
+    const lines = drawn.map((item) => {
+      const pieces = runs(item.points, gap).map((run) => run.map(([when, value]) => [x(when), y(value)]));
+      return { ...item, pieces, paths: pieces.map(smoothPath) };
+    });
+
+    const at = hover == null ? null : start + ((hover - MARGIN.left) / plotW) * (end - start);
+    const readings =
+      at == null
+        ? []
+        : drawn
+            .map((item) => {
+              let nearest = null;
+              for (const point of item.points) if (!nearest || Math.abs(point[0] - at) < Math.abs(nearest[0] - at)) nearest = point;
+              return nearest && Math.abs(nearest[0] - at) <= gap ? { ...item, point: nearest } : null;
+            })
+            .filter(Boolean)
+            .sort((a, b) => b.point[1] - a.point[1]);
 
     const track = (event) => {
       const rect = event.currentTarget.getBoundingClientRect();
-      const when = start + ((event.clientX - rect.left - MARGIN.left) / plotW) * (end - start);
-      let nearest = 0;
-      for (let i = 1; i < points.length; i += 1) {
-        if (Math.abs(points[i][0] - when) < Math.abs(points[nearest][0] - when)) nearest = i;
-      }
-      setHover(nearest);
+      setHover(Math.min(MARGIN.left + plotW, Math.max(MARGIN.left, event.clientX - rect.left)));
     };
+    const gradient = `fill-${label}`.replace(/[^\w-]/g, "");
+    const single = area && lines.length === 1 ? lines[0] : null;
 
     body = html`<svg
+        width=${width}
         height=${height}
         role="img"
-        aria-label=${`${title}: ${degrees(rawLow)} – ${degrees(rawHigh)}`}
+        aria-label=${`${label}: ${num(Math.min(...values), digits)}${unit} – ${num(Math.max(...values), digits)}${unit}`}
         onPointerMove=${track}
         onPointerDown=${track}
         onPointerLeave=${() => setHover(null)}
       >
+        ${single &&
+        html`<defs>
+          <linearGradient id=${gradient} x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" style=${`stop-color:${single.color};stop-opacity:0.26`} />
+            <stop offset="1" style=${`stop-color:${single.color};stop-opacity:0`} />
+          </linearGradient>
+        </defs>`}
         ${ticks.map(
           (tick) => html`<g>
             <line class="grid" x1=${MARGIN.left} x2=${width - MARGIN.right} y1=${y(tick)} y2=${y(tick)} />
-            <text class="axis" x=${MARGIN.left - 6} y=${y(tick) + 3.5} text-anchor="end">${degrees(tick, tick % 1 ? 1 : 0)}</text>
+            <text class="axis" x=${MARGIN.left - 8} y=${y(tick) + 4} text-anchor="end">${num(tick, step < 1 ? 1 : 0)}${unit}</text>
           </g>`,
         )}
-        <text class="axis" x=${MARGIN.left} y=${height - 4}>${clock(start)}</text>
-        <text class="axis" x=${MARGIN.left + plotW / 2} y=${height - 4} text-anchor="middle">${clock((start + end) / 2)}</text>
-        <text class="axis" x=${width - MARGIN.right} y=${height - 4} text-anchor="end">${clock(end)}</text>
-        <path class="area" d=${`${line}L${x(end).toFixed(1)} ${base}L${x(start).toFixed(1)} ${base}Z`} />
-        <path class="line" d=${line} />
-        ${active &&
+        ${timeTicks(start, end, hours).map(([when, text]) => html`<text class="axis" x=${x(when)} y=${height - 6} text-anchor="middle">${text}</text>`)}
+        ${single &&
+        single.pieces.map(
+          (piece, i) =>
+            piece.length > 1 &&
+            html`<path
+              class="area"
+              fill=${`url(#${gradient})`}
+              d=${`${single.paths[i]}L${piece[piece.length - 1][0].toFixed(1)} ${base}L${piece[0][0].toFixed(1)} ${base}Z`}
+            />`,
+        )}
+        ${lines.map((line) => line.paths.map((d) => html`<path class=${`line${line.dashed ? " dashed" : ""}`} d=${d} style=${`stroke:${line.color}`} />`))}
+        ${lines.map((line) => {
+          const last = line.pieces[line.pieces.length - 1];
+          const [px, py] = last[last.length - 1];
+          return html`<circle class="now" cx=${px} cy=${py} r="3.5" style=${`fill:${line.color}`} />`;
+        })}
+        ${hover != null &&
         html`<g>
-          <line class="cross" x1=${x(active[0])} x2=${x(active[0])} y1=${MARGIN.top} y2=${base} />
-          <circle class="marker" cx=${x(active[0])} cy=${y(active[1])} r="4.5" />
+          <line class="cross" x1=${hover} x2=${hover} y1=${MARGIN.top} y2=${base} />
+          ${readings.map((item) => html`<circle class="marker" cx=${x(item.point[0])} cy=${y(item.point[1])} r="4.5" style=${`fill:${item.color}`} />`)}
         </g>`}
       </svg>
-      ${active &&
-      html`<div class="tip" style=${`left:${Math.min(width - 50, Math.max(50, x(active[0])))}px;top:${y(active[1]) - 10}px`}>
-        ${degrees(active[1])}<small>${clock(active[0])}</small>
+      ${hover != null &&
+      readings.length > 0 &&
+      html`<div class=${`tip${hover > width / 2 ? " left" : ""}`} style=${`left:${hover}px`}>
+        <div class="tip-time">${hours > 48 ? `${weekday(new Date(at * 1000).toISOString())} ` : ""}${clock(at)}</div>
+        ${readings.map(
+          (item) => html`<div class="tip-row">
+            <i style=${`background:${item.color}`}></i><span>${item.name}</span><b>${num(item.point[1], digits)}${unit}</b>
+          </div>`,
+        )}
       </div>`}`;
   }
 
+  return html`<div class=${`chart${waiting && !body ? " waiting" : ""}`} ref=${box} style=${`height:${height}px`}>${body}</div>`;
+}
+
+/** One reading over the last day. */
+export function LineChart({ id, title, height = 120, color = "var(--accent)", live }) {
+  const ids = useMemo(() => (id ? [id] : []), [id]);
+  const data = useHistories(ids, 24);
   return html`<div>
-    <div class="chart-title"><span>${title}</span></div>
-    <div class="chart" ref=${box} style=${`min-height:${height}px`}>${body}</div>
+    ${title && html`<div class="chart-title">${title}</div>`}
+    <${TimeChart} label=${id} height=${height} area series=${[{ key: id, name: title || id, color, points: data[id], live }]} />
   </div>`;
 }

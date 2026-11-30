@@ -102,6 +102,10 @@ def main() -> None:
     hub.people_devices = read_people_devices(people_devices + (options.get("people_devices") or []))
 
     language = str(options.get("language") or os.environ.get("ATALAYA_LANGUAGE") or "auto")
+    room_groups = [str(entry) for entry in options.get("room_groups") or []]
+    room_groups += [entry for entry in os.environ.get("ATALAYA_ROOM_GROUPS", "").split(";") if entry.strip()]
+    if not room_groups and hub.mode == "demo":
+        room_groups = ["Salón + Cocina"]  # the demo shows what a wide block looks like
     extra_hosts = [str(name) for name in options.get("allowed_hosts") or []]
     extra_hosts += [name.strip() for name in os.environ.get("ATALAYA_ALLOWED_HOSTS", "").split(",") if name.strip()]
     app = create_app(
@@ -109,6 +113,7 @@ def main() -> None:
         static_dir=STATIC_DIR,
         extra_hosts=extra_hosts,
         language=language if language in LANGUAGES else None,
+        room_groups=room_groups,
     )
     port = int(os.environ.get("ATALAYA_PORT", "8099"))
     log.info("Atalaya (%s) on %s, port %d", hub.mode, " and ".join(hosts), port)

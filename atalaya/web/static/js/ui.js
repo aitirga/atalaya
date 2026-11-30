@@ -58,40 +58,145 @@ export function PowerButton({ on, onChange, label, disabled }) {
   </button>`;
 }
 
-/**
- * A fat slider: the whole bar is the handle and the fill is the value.
- * It sends values while dragging, and keeps showing the dragged value until Home Assistant catches up.
- */
-export function Bar({ value, min = 0, max = 100, step = 1, onCommit, name, label, idle, color, className = "", disabled }) {
-  const [local, setLocal] = useState(null);
-  const lastSent = useRef(0);
-  const release = useRef(null);
-  useEffect(() => () => clearTimeout(release.current), []);
+const SEND_EVERY_MS = 120;
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 
-  const shown = local ?? value ?? min;
-  const fill = max > min ? Math.min(100, Math.max(0, ((shown - min) / (max - min)) * 100)) : 0;
-  const text = local == null && idle != null ? idle : `${num(shown)} %`;
-  const onInput = (event) => {
-    const next = Number(event.target.value);
-    clearTimeout(release.current);
-    setLocal(next);
-    if (Date.now() - lastSent.current > 350) {
-      lastSent.current = Date.now();
-      onCommit(next);
-    }
-  };
-  const onChange = (event) => {
-    const next = Number(event.target.value);
+/**
+ * A level you set by hand and Home Assistant confirms later. Shows the hand's value
+ * at once, sends it at most every SEND_EVERY_MS while it moves, and lets go when the
+ * real value catches up (or after `hold` ms, if it never does).
+ */
+export function useLevel(value, onCommit, { tolerance = 2, hold = 5000 } = {}) {
+  const [local, setLocal] = useState(null);
+  const moving = useRef(false);
+  const lastSent = useRef(0);
+  const trailing = useRef(null);
+  const release = useRef(null);
+  useEffect(
+    () => () => {
+      clearTimeout(trailing.current);
+      clearTimeout(release.current);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (local != null && !moving.current && value != null && Math.abs(value - local) <= tolerance) setLocal(null);
+  }, [value]);
+
+  const send = (next) => {
+    clearTimeout(trailing.current);
     lastSent.current = Date.now();
     onCommit(next);
-    release.current = setTimeout(() => setLocal(null), 1800);
   };
+  const set = (next, final = false) => {
+    setLocal(next);
+    clearTimeout(release.current);
+    if (final) {
+      moving.current = false;
+      send(next);
+      release.current = setTimeout(() => setLocal(null), hold);
+      return;
+    }
+    moving.current = true;
+    const wait = SEND_EVERY_MS - (Date.now() - lastSent.current);
+    if (wait <= 0) send(next);
+    else {
+      clearTimeout(trailing.current);
+      trailing.current = setTimeout(() => send(next), wait);
+    }
+  };
+  const forget = () => {
+    moving.current = false;
+    clearTimeout(trailing.current);
+    clearTimeout(release.current);
+    setLocal(null);
+  };
+  return { shown: local ?? value, local, set, forget, moving };
+}
+
+/**
+ * Pointer handling for a bar you drag along one axis. Dragging moves the value by how far
+ * the finger travels (so it never jumps under the finger); a tap sets it where you tapped.
+ */
+function useDrag({ shown, min, max, step, set, disabled, vertical = false, invert = false }) {
+  const start = useRef(null);
+  const snap = (value) => clamp(Math.round(value / step) * step, min, max);
+  const fraction = (event, rect) =>
+    vertical ? (event.clientY - rect.top) / rect.height : (event.clientX - rect.left) / rect.width;
+  const toValue = (part) => min + (invert ? 1 - part : part) * (max - min);
+
+  const onPointerDown = (event) => {
+    if (disabled || event.button > 0) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    start.current = { x: event.clientX, y: event.clientY, value: shown ?? min, rect, moved: false, last: shown };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const onPointerMove = (event) => {
+    const drag = start.current;
+    if (!drag) return;
+    const along = vertical ? event.clientY - drag.y : event.clientX - drag.x;
+    const across = vertical ? event.clientX - drag.x : event.clientY - drag.y;
+    if (!drag.moved && Math.abs(across) >= 6 && Math.abs(across) > Math.abs(along)) {
+      start.current = null; // a swipe the other way: scrolling, or moving the sheet
+      return;
+    }
+    if (!drag.moved && Math.abs(along) < 5) return;
+    drag.moved = true;
+    const size = vertical ? drag.rect.height : drag.rect.width;
+    const delta = (along / size) * (max - min) * (invert ? -1 : 1);
+    drag.last = snap(drag.value + delta);
+    set(drag.last);
+  };
+  const finish = (event, cancelled) => {
+    const drag = start.current;
+    start.current = null;
+    if (!drag) return;
+    if (drag.moved) set(drag.last, true);
+    else if (!cancelled) set(snap(toValue(clamp(fraction(event, drag.rect), 0, 1))), true);
+  };
+  const onKeyDown = (event) => {
+    if (disabled) return;
+    const big = Math.max(step, (max - min) / 10);
+    const keys = { ArrowRight: step * 5, ArrowUp: step * 5, ArrowLeft: -step * 5, ArrowDown: -step * 5, PageUp: big, PageDown: -big };
+    if (event.key in keys) set(snap((shown ?? min) + keys[event.key]), true);
+    else if (event.key === "Home") set(min, true);
+    else if (event.key === "End") set(max, true);
+    else return;
+    event.preventDefault();
+  };
+  return {
+    onPointerDown,
+    onPointerMove,
+    onPointerUp: (event) => finish(event, false),
+    onPointerCancel: (event) => finish(event, true),
+    onKeyDown,
+  };
+}
+
+/** A fat slider: the whole bar is the handle and the fill is the value. */
+export function Bar({ value, min = 0, max = 100, step = 1, onCommit, name, label, idle, color, className = "", disabled, unit = " %" }) {
+  const level = useLevel(value, onCommit);
+  const handlers = useDrag({ shown: level.shown, min, max, step, set: level.set, disabled });
+  const shown = level.shown ?? min;
+  const fill = max > min ? clamp(((shown - min) / (max - min)) * 100, 0, 100) : 0;
+  const text = level.local == null && idle != null ? idle : `${num(shown)}${unit}`;
   const face = html`<span>${name}</span><span>${text}</span>`;
-  return html`<div class=${`bar ${className}`} style=${`--fill:${fill}%;${color ? `--c:${color};` : ""}`}>
+  return html`<div
+    class=${`bar ${className}${level.moving.current ? " drag" : ""}${disabled ? " disabled" : ""}`}
+    style=${`--fill:${fill}%;${color ? `--c:${color};` : ""}`}
+    role="slider"
+    tabindex=${disabled ? -1 : 0}
+    aria-label=${label}
+    aria-valuemin=${min}
+    aria-valuemax=${max}
+    aria-valuenow=${shown}
+    aria-valuetext=${text}
+    aria-disabled=${disabled ? "true" : null}
+    ...${handlers}
+  >
     <div class="fill"></div>
     <div class="label">${face}</div>
     <div class="label over" aria-hidden="true">${face}</div>
-    <input type="range" min=${min} max=${max} step=${step} value=${shown} aria-label=${label} disabled=${disabled} onInput=${onInput} onChange=${onChange} />
   </div>`;
 }
 
@@ -135,15 +240,21 @@ function Swatches({ item, traits }) {
   </div>`;
 }
 
-export function LightControl({ item, roomName }) {
+/**
+ * One light: a bar for its brightness (tap or drag), a power button, and its whites and colours.
+ * Compact, as on a wide room block, the colours stay behind a button showing the light's colour.
+ */
+export function LightControl({ item, roomName, compact = false }) {
   const { id, state } = item;
   const down = isDown(state);
   const on = isOn(state);
   const traits = lightTraits(state);
-  const name = shortName(item.name, roomName);
+  const [colors, setColors] = useState(false);
+  const name = shortName(item.name, item.areaName || roomName);
   const color = lightColor(state);
   const idle = down ? stateLabel(state.s) : on ? null : stateLabel("off");
-  return html`<div class="device">
+  const tints = on && (traits.temperature || traits.color);
+  return html`<div class=${`device${compact ? " compact" : ""}`}>
     <div class="device-row">
       ${traits.dimmable && !down
         ? html`<${Bar}
@@ -158,9 +269,21 @@ export function LightControl({ item, roomName }) {
             onCommit=${(value) => call("light", "turn_on", id, { brightness_pct: value })}
           />`
         : html`<${StaticBar} className=${`light${down ? " off-line" : ""}`} name=${name} text=${idle ?? stateLabel("on")} on=${on} color=${color} />`}
+      ${compact && !tints && html`<span class="tint-slot" aria-hidden="true"></span>`}
+      ${compact &&
+      tints &&
+      html`<button
+        type="button"
+        class="tint"
+        style=${`--c:${color}`}
+        aria-expanded=${String(colors)}
+        aria-label=${`${item.name}: ${t("light.color")}`}
+        title=${t("light.color")}
+        onClick=${() => setColors(!colors)}
+      ></button>`}
       <${PowerButton} on=${on} label=${item.name} disabled=${down} onChange=${(next) => call("light", next ? "turn_on" : "turn_off", id)} />
     </div>
-    ${on && (traits.temperature || traits.color) && html`<${Swatches} item=${item} traits=${traits} />`}
+    ${tints && (!compact || colors) && html`<${Swatches} item=${item} traits=${traits} />`}
   </div>`;
 }
 
@@ -175,14 +298,26 @@ export function Thermostat({ item, title, subtitle, children }) {
   const { id, state } = item;
   const attributes = state.a;
   const down = isDown(state);
-  const target = attributes.temperature;
   const step = attributes.target_temp_step || 0.5;
+  const [pending, setPending] = useState(null);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  useEffect(() => {
+    if (pending != null && attributes.temperature === pending) setPending(null);
+  }, [attributes.temperature]);
+  const target = pending ?? attributes.temperature;
   const locked = down || target == null;
+  // Taps add up on screen at once; Home Assistant gets the final target when they stop.
   const move = (delta) => {
     const low = attributes.min_temp ?? 7;
     const high = attributes.max_temp ?? 35;
     const next = Math.min(high, Math.max(low, Math.round((target + delta) / step) * step));
-    call("climate", "set_temperature", id, { temperature: next });
+    setPending(next);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      call("climate", "set_temperature", id, { temperature: next });
+      timer.current = setTimeout(() => setPending(null), 6000);
+    }, 450);
   };
   const modes = attributes.hvac_modes || [];
   const fans = attributes.fan_modes || [];
@@ -200,7 +335,7 @@ export function Thermostat({ item, title, subtitle, children }) {
       <button type="button" class="round" disabled=${locked} aria-label=${t("climate.lower")} title=${t("climate.lower")} onClick=${() => move(-step)}>
         <${Icon} name="minus" />
       </button>
-      <div class="thermo-target">
+      <div class=${`thermo-target${pending != null ? " pending" : ""}`}>
         <span class="big">${degrees(target, step < 1 ? 1 : 0)}</span>
         <small>${t("climate.target")}</small>
       </div>
@@ -246,33 +381,99 @@ export function climateReading(state, fallback = {}) {
 }
 
 export function ClimateControl({ item, roomName }) {
-  return html`<${Thermostat} item=${item} title=${shortName(item.name, roomName)} subtitle=${climateReading(item.state)} />`;
+  return html`<${Thermostat} item=${item} title=${shortName(item.name, item.areaName || roomName)} subtitle=${climateReading(item.state)} />`;
 }
 
+const MOVING = new Set(["opening", "closing"]);
+
+/**
+ * A blind drawn as a window: the shade comes down as it closes. Drag it up or down
+ * (or tap where it should stop); while it travels a line marks where it is going.
+ * Only current_position is trusted: some blinds report "running" long after they stop.
+ */
 export function CoverControl({ item, roomName }) {
   const { id, state } = item;
   const traits = coverTraits(state);
   const down = isDown(state);
-  const name = shortName(item.name, roomName);
-  const button = (service, icon, label, enabled) =>
+  const name = shortName(item.name, item.areaName || roomName);
+  const position = state.a.current_position ?? (state.s === "open" ? 100 : state.s === "closed" ? 0 : null);
+  const [goal, setGoal] = useState(null);
+  const [hand, setHand] = useState(null);
+  const settle = useRef(null);
+  useEffect(() => () => clearTimeout(settle.current), []);
+  useEffect(() => {
+    if (goal == null) return undefined;
+    if (position != null && Math.abs(position - goal) <= 2) {
+      setGoal(null);
+      return undefined;
+    }
+    // A blind that stops short (an obstacle, a stop pressed elsewhere) ends the wait too.
+    clearTimeout(settle.current);
+    settle.current = setTimeout(() => setGoal(null), MOVING.has(state.s) ? 30000 : 4000);
+    return undefined;
+  }, [position, state.s, goal]);
+
+  const send = (service, data, target) => {
+    setGoal(target);
+    call("cover", service, id, data);
+  };
+  const set = (value, final) => {
+    if (!final) return setHand(value);
+    setHand(null);
+    return send("set_cover_position", { position: value }, value);
+  };
+  const usable = traits.position && !down && position != null;
+  const handlers = useDrag({ shown: hand ?? position ?? 0, min: 0, max: 100, step: 1, set, disabled: !usable, vertical: true, invert: true });
+  const shown = hand ?? position ?? 0;
+  const moving = MOVING.has(state.s);
+  const status = down
+    ? stateLabel(state.s)
+    : hand != null
+      ? `${num(hand)} %`
+      : moving
+        ? `${stateLabel(state.s)}${goal != null ? ` · ${num(goal)} %` : ""}`
+        : position == null
+          ? stateLabel(state.s)
+          : position >= 99
+            ? t("cover.fully_open")
+            : position <= 1
+              ? t("cover.fully_closed")
+              : t("cover.open_at", { pct: num(position) });
+  const button = (service, icon, label, enabled, target) =>
     enabled &&
-    html`<button type="button" class="round" disabled=${down} aria-label=${`${item.name}: ${label}`} title=${label} onClick=${() => call("cover", service, id)}>
-      <${Icon} name=${icon} />
+    html`<button
+      type="button"
+      class="blind-btn"
+      disabled=${down}
+      aria-label=${`${item.name}: ${label}`}
+      onClick=${() => (service === "stop_cover" ? (setGoal(null), call("cover", service, id)) : send(service, {}, target))}
+    >
+      <${Icon} name=${icon} /><span>${label}</span>
     </button>`;
-  return html`<div class="device">
-    <div class="device-row">
-      ${traits.position && !down && state.a.current_position != null
-        ? html`<${Bar}
-            value=${state.a.current_position}
-            name=${name}
-            label=${`${item.name}: ${t("cover.position")}`}
-            onCommit=${(value) => call("cover", "set_cover_position", id, { position: value })}
-          />`
-        : html`<${StaticBar} className=${down ? "off-line" : ""} name=${name} text=${stateLabel(state.s)} on=${state.s === "open"} />`}
-      <span class="buttons">
-        ${button("open_cover", "up", t("cover.open"), traits.open)} ${button("stop_cover", "stop", t("cover.stop"), traits.stop)}
-        ${button("close_cover", "down", t("cover.close"), traits.close)}
-      </span>
+
+  return html`<div class=${`blind${moving ? " moving" : ""}${down ? " off-line" : ""}`}>
+    <div
+      class=${`window${usable ? "" : " fixed"}${hand != null ? " drag" : ""}`}
+      style=${`--shut:${100 - shown}%`}
+      role="slider"
+      tabindex=${usable ? 0 : -1}
+      aria-label=${`${item.name}: ${t("cover.position")}`}
+      aria-valuemin="0"
+      aria-valuemax="100"
+      aria-valuenow=${shown}
+      aria-valuetext=${status}
+      ...${handlers}
+    >
+      <div class="shade"></div>
+      ${goal != null && hand == null && html`<div class="goal" style=${`--to:${100 - goal}%`}></div>`}
+    </div>
+    <div class="blind-side">
+      <div class="blind-name">${name}</div>
+      <div class="blind-state">${status}</div>
+      <div class="blind-buttons">
+        ${button("open_cover", "up", t("cover.open"), traits.open, 100)} ${button("stop_cover", "stop", t("cover.stop"), traits.stop, null)}
+        ${button("close_cover", "down", t("cover.close"), traits.close, 0)}
+      </div>
     </div>
   </div>`;
 }
@@ -282,7 +483,7 @@ export function SwitchControl({ item, roomName }) {
   const domain = id.slice(0, id.indexOf("."));
   const down = isDown(state);
   return html`<div class="switch-row">
-    <span class="grow">${shortName(item.name, roomName)} ${down && html`<small>· ${stateLabel(state.s)}</small>`}</span>
+    <span class="grow">${shortName(item.name, item.areaName || roomName)} ${down && html`<small>· ${stateLabel(state.s)}</small>`}</span>
     <${Toggle} on=${isOn(state)} label=${item.name} disabled=${down} onChange=${(next) => call(domain, next ? "turn_on" : "turn_off", id)} />
   </div>`;
 }

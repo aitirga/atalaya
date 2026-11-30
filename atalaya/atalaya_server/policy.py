@@ -49,6 +49,9 @@ MAX_TARGETS = 64
 MAX_DATA_BYTES = 2048
 MAX_HISTORY_ENTITIES = 16
 MAX_HISTORY_HOURS = 24 * 7
+# Sensors chart their state; climate devices and the weather chart the temperature they report.
+HISTORY_DOMAINS = frozenset({"sensor", "climate", "weather"})
+MAX_NOTIFICATION_ID = 255
 
 _ENTITY_ID = re.compile(r"^[a-z0-9_]+\.[a-z0-9_]+$")
 _AREA_ID = re.compile(r"^[a-z0-9_]+$")
@@ -119,9 +122,17 @@ def validate_history(msg: dict[str, Any]) -> tuple[list[str], int]:
     entity_ids = _id_list(msg.get("entity_ids"), _ENTITY_ID, "entity_id")
     if not entity_ids or len(entity_ids) > MAX_HISTORY_ENTITIES:
         raise PolicyError(f"between 1 and {MAX_HISTORY_ENTITIES} entities")
-    if any(e.split(".", 1)[0] != "sensor" for e in entity_ids):
-        raise PolicyError("history is available for sensors only")
+    if any(e.split(".", 1)[0] not in HISTORY_DOMAINS for e in entity_ids):
+        raise PolicyError("history is available for sensors, climate devices and the weather only")
     hours = msg.get("hours", 24)
     if not isinstance(hours, int) or isinstance(hours, bool) or not 1 <= hours <= MAX_HISTORY_HOURS:
         raise PolicyError(f"hours must be between 1 and {MAX_HISTORY_HOURS}")
     return entity_ids, hours
+
+
+def validate_dismiss(msg: dict[str, Any]) -> str:
+    """Check a request to dismiss a Home Assistant notification and return its id."""
+    notification_id = msg.get("notification_id")
+    if not isinstance(notification_id, str) or not 0 < len(notification_id) <= MAX_NOTIFICATION_ID:
+        raise PolicyError("a notification_id is required")
+    return notification_id

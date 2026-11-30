@@ -26,7 +26,7 @@ export function SystemView({ home, store }) {
   return html`<div class="two-col">
     <section>
       <${SectionHead} title=${t("sys.ha")} />
-      <div class="card" style="padding:6px 0">
+      <div class="card kvs">
         ${row(t("sys.version"), store.home.version || "–")} ${row(t("sys.location"), store.home.name || "–")}
         ${row(t("sys.timezone"), store.home.time_zone || "–")} ${row(t("sys.backend"), t(`sys.backend.${store.mode}`))}
         ${row(t("sys.entities"), num(total))} ${row(t("sys.areas"), num(store.areas.length))}
@@ -42,12 +42,12 @@ export function SystemView({ home, store }) {
 
     <section>
       <${SectionHead} title=${t("sys.updates")} count=${home.updates.length} />
-      <div class="card list">
+      <div class="card rows">
         ${home.updates.length === 0
           ? html`<div class="empty">${t("sys.updates.none")}</div>`
           : home.updates.map(
-              (update) => html`<div class="item">
-                <span class="grow">${update.state.a.title || update.name}</span>
+              (update) => html`<div class="row">
+                <span class="row-text"><b>${update.state.a.title || update.name}</b></span>
                 <span class="mono">${update.state.a.installed_version} → ${update.state.a.latest_version}</span>
               </div>`,
             )}
@@ -56,11 +56,11 @@ export function SystemView({ home, store }) {
 
     <section>
       <${SectionHead} title=${t("sys.unavailable")} count=${home.down.length} />
-      <div class="card list">
+      <div class="card rows">
         ${home.down.length === 0
           ? html`<div class="empty">${t("sys.unavailable.none")}</div>`
           : home.down.slice(0, 60).map(
-              (item) => html`<div class="item"><span class="grow">${item.name}</span><span class="mono hide-s">${item.id}</span></div>`,
+              (item) => html`<div class="row"><span class="row-text"><b>${item.name}</b><small class="mono">${item.id}</small></span></div>`,
             )}
       </div>
     </section>

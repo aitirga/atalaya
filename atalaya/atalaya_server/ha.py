@@ -11,10 +11,12 @@ from typing import Any
 
 import aiohttp
 
-from .hub import Hub, HubError, downsample, log, slim_state
+from .hub import Hub, HubError, buckets_for, log, notification, resample, slim_state
 
 COMMAND_TIMEOUT = 30
-HISTORY_CACHE_SECONDS = 300
+HISTORY_CACHE_SECONDS = 60
+# Domains whose chart follows an attribute rather than the state.
+_HISTORY_ATTRIBUTE = {"climate": "current_temperature", "weather": "temperature"}
 _REGISTRY_EVENTS = (
     "area_registry_updated",
     "floor_registry_updated",
@@ -152,6 +154,7 @@ class HAHub(Hub):
         self.states = {s["entity_id"]: slim_state(s) for s in await self._command("get_states")}
         self.sees_everyone = await self._owner_people()
         await self._subscribe_weather()
+        await self._subscribe_notifications()
         self.connected = True
         self.broadcast_snapshot()
 
@@ -245,6 +248,25 @@ class HAHub(Hub):
         except HubError as error:
             log.info("no daily forecast for %s: %s", entity_id, error)
 
+    async def _subscribe_notifications(self) -> None:
+        self.notifications = {}
+        try:
+            await self._subscribe(self._on_notifications, "persistent_notification/subscribe")
+        except HubError as error:
+            log.info("no persistent notifications: %s", error)
+
+    def _on_notifications(self, event: dict[str, Any]) -> None:
+        kind = event.get("type")
+        items = {key: notification(raw) for key, raw in (event.get("notifications") or {}).items()}
+        if kind == "current":
+            self.notifications = items
+        elif kind == "removed":
+            for key in items:
+                self.notifications.pop(key, None)
+        else:  # added, updated
+            self.notifications.update(items)
+        self.broadcast_notifications()
+
     # -- requests from browsers -------------------------------------------
 
     async def call_service(self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]) -> None:
@@ -265,26 +287,57 @@ class HAHub(Hub):
 
         end = datetime.now(UTC)
         start = end - timedelta(hours=hours)
-        raw = await self._command(
-            "history/history_during_period",
-            start_time=start.isoformat(),
-            end_time=end.isoformat(),
-            entity_ids=missing,
-            minimal_response=True,
-            no_attributes=True,
-            significant_changes_only=False,
-        )
+        window = {
+            "start_time": start.isoformat(),
+            "end_time": end.isoformat(),
+            "significant_changes_only": False,
+        }
+        plain = [e for e in missing if _domain(e) not in _HISTORY_ATTRIBUTE]
+        rich = [e for e in missing if _domain(e) in _HISTORY_ATTRIBUTE]
+        raw: dict[str, list[dict[str, Any]]] = {}
+        if plain:
+            raw.update(
+                await self._command(
+                    "history/history_during_period",
+                    entity_ids=plain,
+                    minimal_response=True,
+                    no_attributes=True,
+                    **window,
+                )
+                or {}
+            )
+        if rich:
+            raw.update(
+                await self._command(
+                    "history/history_during_period",
+                    entity_ids=rich,
+                    minimal_response=False,
+                    no_attributes=False,
+                    **window,
+                )
+                or {}
+            )
         for entity_id in missing:
-            points: list[tuple[float, float]] = []
-            for row in (raw or {}).get(entity_id, []):
-                try:
-                    points.append((float(row.get("lu") or row.get("lc")), float(row["s"])))
-                except (KeyError, TypeError, ValueError):
-                    continue  # "unavailable", "unknown" and friends
-            series = downsample(points, start.timestamp(), end.timestamp())
+            attribute = _HISTORY_ATTRIBUTE.get(_domain(entity_id))
+            changes: list[tuple[float, float | None]] = []
+            for row in raw.get(entity_id) or []:
+                when = row.get("lu") or row.get("lc")
+                if when is None:
+                    continue
+                value = (row.get("a") or {}).get(attribute) if attribute else row.get("s")
+                changes.append((float(when), _number(value)))
+            series = resample(changes, start.timestamp(), end.timestamp(), buckets_for(hours))
             self._history_cache[(entity_id, hours)] = (now, series)
             result[entity_id] = series
         return result
+
+    async def dismiss(self, notification_id: str) -> None:
+        await self._command(
+            "call_service",
+            domain="persistent_notification",
+            service="dismiss",
+            service_data={"notification_id": notification_id},
+        )
 
     async def integrations(self) -> dict[str, Any]:
         entries, flows = await asyncio.gather(
@@ -328,3 +381,16 @@ class HAHub(Hub):
             if (flow.get("context") or {}).get("source") not in ("user", "reconfigure")
         ]
         return {"installed": installed, "discovered": discovered}
+
+
+def _domain(entity_id: str) -> str:
+    return entity_id.split(".", 1)[0]
+
+
+def _number(value: Any) -> float | None:
+    """A reading, or None for "unavailable", "unknown" and anything else that is not a number."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if number == number and abs(number) != float("inf") else None

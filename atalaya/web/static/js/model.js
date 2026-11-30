@@ -13,13 +13,22 @@ export function nameOf(store, entityId) {
   return store.states[entityId]?.a?.friendly_name || store.entities[entityId]?.name || entityId;
 }
 
-/** "Salón Persiana" reads as "Persiana" inside the Salón card. */
+const fold = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** "Salón Persiana" and "Persiana Salón" both read as "Persiana" inside the Salón card. */
 export function shortName(name, roomName) {
-  if (roomName && name.toLowerCase().startsWith(`${roomName.toLowerCase()} `)) {
-    const rest = name.slice(roomName.length + 1).trim();
-    if (rest) return rest[0].toUpperCase() + rest.slice(1);
+  if (!roomName || !name) return name;
+  const plain = fold(name);
+  const room = fold(roomName);
+  let rest = null;
+  if (plain.startsWith(`${room} `)) rest = name.slice(roomName.length + 1);
+  else if (plain.endsWith(` ${room}`)) rest = name.slice(0, name.length - roomName.length - 1);
+  else {
+    const inside = plain.indexOf(` ${room} `); // "Luz salón techo"
+    if (inside > 0) rest = `${name.slice(0, inside)} ${name.slice(inside + room.length + 2)}`;
   }
-  return name;
+  rest = rest?.replace(/^[\s·:–-]+|[\s·:–-]+$/g, "").replace(/\s+(del?|de la|of the|of)$/i, "").trim();
+  return rest ? rest[0].toUpperCase() + rest.slice(1) : name;
 }
 
 const numeric = (value) => {
@@ -47,7 +56,7 @@ export function buildHome(store) {
     domains[domain] = (domains[domain] || 0) + 1;
     const entry = store.entities[id];
     if (entry?.hidden) continue;
-    const item = { id, state, name: nameOf(store, id), category: entry?.category || null };
+    const item = { id, state, name: nameOf(store, id), category: entry?.category || null, device: entry?.device || null };
     const room = rooms.get(entry?.area) || other;
     const deviceClass = state.a.device_class;
 
@@ -95,17 +104,19 @@ export function buildHome(store) {
   }
 
   const byName = (a, b) => a.name.localeCompare(b.name);
-  const list = [...rooms.values(), other]
+  const separate = [...rooms.values(), other]
     .filter((room) => room.lights.length || room.climates.length || room.covers.length || room.sensors.length || (room.id && room.switches.length))
     .map((room) => {
       for (const key of ["lights", "climates", "covers", "switches", "sensors"]) room[key].sort(byName);
       return { ...room, ...readings(room) };
     });
+  const list = grouped(separate, store.roomGroups || []);
 
   const lights = list.flatMap((room) => room.lights);
   const climates = list.flatMap((room) => room.climates);
   const covers = list.flatMap((room) => room.covers);
   const indoor = list.map((room) => room.temperature).filter((value) => value != null);
+  const damp = list.map((room) => room.humidity).filter((value) => value != null);
   const positions = covers.map((cover) => cover.state.a.current_position).filter((value) => value != null);
   const weatherState = store.weather ? store.states[store.weather.entity_id] : null;
 
@@ -119,6 +130,7 @@ export function buildHome(store) {
     coverAverage: positions.length ? positions.reduce((a, b) => a + b, 0) / positions.length : null,
     indoorAverage: indoor.length ? indoor.reduce((a, b) => a + b, 0) / indoor.length : null,
     indoorCount: indoor.length,
+    indoorHumidity: damp.length ? damp.reduce((a, b) => a + b, 0) / damp.length : null,
     people: people.sort(byName),
     // The server only sends the people this visitor may see: themselves, and the rest if the house is theirs.
     me: people.find((person) => person.id === store.viewer.person) || null,
@@ -136,18 +148,86 @@ export function buildHome(store) {
   };
 }
 
-/** The room's temperature and humidity, and the sensor to chart. */
+const KINDS = ["lights", "climates", "covers", "switches", "sensors"];
+
+/**
+ * Areas that are one space ("Living room + Kitchen", from the app's room_groups option) become one
+ * wide room, in the place of its first area. Each device remembers its own area, for its short name.
+ */
+function grouped(rooms, groups) {
+  const taken = new Set();
+  const merged = new Map();
+  for (const names of groups) {
+    const parts = names
+      .map((name) => rooms.find((room) => room.id && !taken.has(room) && (room.id === name || fold(room.name) === fold(name))))
+      .filter(Boolean);
+    if (parts.length < 2) continue;
+    parts.forEach((room) => taken.add(room));
+    const room = {
+      id: parts.map((part) => part.id).join("+"),
+      name: parts.map((part) => part.name).join(" · "),
+      floor: parts[0].floor,
+      wide: true,
+      parts: parts.map((part) => ({ id: part.id, name: part.name, temperature: part.temperature })),
+    };
+    for (const kind of KINDS) {
+      room[kind] = parts.flatMap((part) => part[kind].map((item) => ({ ...item, areaName: part.name })));
+    }
+    merged.set(parts[0], { ...room, ...readings(room) });
+  }
+  return rooms.flatMap((room) => (merged.has(room) ? [merged.get(room)] : taken.has(room) ? [] : [room]));
+}
+
+/** A climate device that only heats, like a wall thermostat, measures the room better than an air conditioner. */
+const isThermostat = (climate) => {
+  const modes = climate.state.a.hvac_modes || [];
+  return !modes.includes("cool") && !(climate.state.a.fan_modes || []).length;
+};
+
+/**
+ * The room's temperature and humidity, and what to chart them from.
+ * Preference: a heating thermostat, then a sensor of its own, then an air conditioner's reading
+ * (they sit high on the wall and read warm). The chart follows the same choice, through the
+ * device's own sensor when it has one, since sensors keep the longest history.
+ */
 function readings(room) {
   const sensors = (deviceClass) =>
-    room.sensors.filter((sensor) => sensor.state.a.device_class === deviceClass && numeric(sensor.state.s) != null);
-  const indoorFirst = (items) => items.find((item) => !OUTDOOR.test(`${item.id} ${item.name}`)) || null;
-  const climate = room.climates.find((item) => item.state.a.current_temperature != null);
-  const temperatureSensor = indoorFirst(sensors("temperature"));
-  const humiditySensor = indoorFirst(sensors("humidity"));
+    room.sensors.filter(
+      (sensor) => sensor.state.a.device_class === deviceClass && numeric(sensor.state.s) != null && !OUTDOOR.test(`${sensor.id} ${sensor.name}`),
+    );
+  const temperatures = sensors("temperature");
+  const humidities = sensors("humidity");
+  const measuring = room.climates.filter((item) => !isDown(item.state) && item.state.a.current_temperature != null);
+  const conditioners = new Set(measuring.filter((item) => !isThermostat(item) && item.device).map((item) => item.device));
+  const sensorOf = (climate) => (climate.device ? temperatures.find((sensor) => sensor.device === climate.device) : null);
+
+  const thermostat = measuring.find(isThermostat);
+  const ownSensor = temperatures.find((sensor) => !sensor.device || !conditioners.has(sensor.device));
+  const conditioner = measuring.find((item) => !isThermostat(item));
+  let temperature = null;
+  let temperatureSource = null;
+  if (thermostat) {
+    temperature = thermostat.state.a.current_temperature;
+    temperatureSource = sensorOf(thermostat)?.id || thermostat.id;
+  } else if (ownSensor) {
+    temperature = numeric(ownSensor.state.s);
+    temperatureSource = ownSensor.id;
+  } else if (conditioner) {
+    temperature = conditioner.state.a.current_temperature;
+    temperatureSource = sensorOf(conditioner)?.id || conditioner.id;
+  } else if (temperatures.length) {
+    temperature = numeric(temperatures[0].state.s);
+    temperatureSource = temperatures[0].id;
+  }
+
+  const humiditySensor =
+    humidities.find((sensor) => !sensor.device || !conditioners.has(sensor.device)) || humidities[0] || null;
+  const climateHumidity = measuring.find((item) => item.state.a.current_humidity != null);
   return {
-    temperature: climate?.state.a.current_temperature ?? numeric(temperatureSensor?.state.s),
-    humidity: climate?.state.a.current_humidity ?? numeric(humiditySensor?.state.s),
-    temperatureSensor: temperatureSensor?.id || null,
+    temperature,
+    temperatureSource,
+    humidity: humiditySensor ? numeric(humiditySensor.state.s) : (climateHumidity?.state.a.current_humidity ?? null),
+    humiditySource: humiditySensor?.id || null,
   };
 }
 

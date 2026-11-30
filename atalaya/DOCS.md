@@ -44,6 +44,9 @@ was not.
 - `language`: `auto` (Home Assistant's language, then the browser's), `es` or
   `en`. Each visitor can still switch it in Settings (the button in the corner).
 - `allowed_hosts`: extra host names to answer to.
+- `room_groups`: areas that are really one space, shown as a single wide block
+  with their lights controllable right on it. One entry per block, the areas'
+  names (or ids) joined with `+`, for example `Sala de estar + Cocina`.
 - `people_devices`: devices that belong to a person, besides the phones Home
   Assistant follows. `person` is the person's entity (`ana` or
   `person.ana`) and `device` an IP address (for example the device's tailnet

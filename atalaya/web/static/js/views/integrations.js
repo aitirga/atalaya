@@ -73,38 +73,24 @@ function Catalog({ catalog, have, seen }) {
         <input class="search" type="search" placeholder=${t("int.search")} aria-label=${t("int.search")} value=${query} onInput=${(event) => setQuery(event.target.value)} />
       </div>
     <//>
-    <div class="card table-wrap">
+    <div class="card rows">
       ${rows.length === 0
         ? html`<div class="empty">${t("int.none")}</div>`
-        : html`<table class="table">
-            <thead>
-              <tr>
-                <th>${t("int.col.integration")}</th>
-                <th>${t("int.col.what")}</th>
-                <th class="tight">${t("int.col.release")}</th>
-                <th class="tight"></th>
-              </tr>
-            </thead>
-            <tbody>
-              ${rows.map(
-                (row) => html`<tr key=${`${row.version}.${row.domain}`}>
-                  <td>
-                    <span class="namecell">
-                      <${Glyph} name=${row.name} />
-                      <a href=${`https://www.home-assistant.io/integrations/${row.domain}`} target="_blank" rel="noopener noreferrer">${row.name}</a>
-                    </span>
-                  </td>
-                  <td class="sub">${row[lang]}</td>
-                  <td class="tight mono">${row.version}</td>
-                  <td class="tight">
-                    ${have.has(row.domain)
-                      ? html`<span class="tag ok">${t("int.have")}</span>`
-                      : seen.has(row.domain) && html`<span class="tag accent">${t("int.seen")}</span>`}
-                  </td>
-                </tr>`,
-              )}
-            </tbody>
-          </table>`}
+        : rows.map(
+            (row) => html`<div class="row" key=${`${row.version}.${row.domain}`}>
+              <${Glyph} name=${row.name} />
+              <span class="row-text">
+                <b><a href=${`https://www.home-assistant.io/integrations/${row.domain}`} target="_blank" rel="noopener noreferrer">${row.name}</a></b>
+                <small>${row[lang]}</small>
+              </span>
+              <span class="row-end">
+                ${have.has(row.domain)
+                  ? html`<span class="tag ok">${t("int.have")}</span>`
+                  : seen.has(row.domain) && html`<span class="tag accent">${t("int.seen")}</span>`}
+                <span class="tag hide-s">${row.version}</span>
+              </span>
+            </div>`,
+          )}
     </div>
   </section>`;
 }
@@ -152,11 +138,11 @@ export function IntegrationsView({ store }) {
           <${Icon} name="external" /><span>${t("int.open_ha")}</span>
         </a>`}
       <//>
-      <div class="card list">
+      <div class="card rows">
         ${data.discovered.map(
-          (item) => html`<div class="item">
+          (item) => html`<div class="row">
             <${Glyph} name=${item.name} />
-            <span class="grow">${item.name}${item.title && html` <span class="muted">· ${item.title}</span>`}</span>
+            <span class="row-text"><b>${item.name}</b>${item.title && html`<small>${item.title}</small>`}</span>
             ${connection(item.iot_class) && html`<span class="tag">${t(`iot.${connection(item.iot_class)}`)}</span>`}
           </div>`,
         )}
@@ -166,36 +152,26 @@ export function IntegrationsView({ store }) {
 
     <section>
       <${SectionHead} title=${t("int.installed")} count=${installed.length} />
-      <div class="card table-wrap">
-        <table class="table">
-          <thead>
-            <tr>
-              <th>${t("int.col.integration")}</th>
-              <th class="hide-s">${t("int.col.entries")}</th>
-              <th class="num">${t("int.col.devices")}</th>
-              <th class="num">${t("int.col.entities")}</th>
-              <th class="tight hide-s">${t("int.col.class")}</th>
-              <th class="tight">${t("int.col.state")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${installed.map(
-              (item) => html`<tr key=${item.domain}>
-                <td>
-                  <span class="namecell">
-                    <${Glyph} name=${item.name} />
-                    <span>${item.name}${!item.built_in && html` <span class="tag accent">${t("int.custom")}</span>`}</span>
-                  </span>
-                </td>
-                <td class="hide-s sub">${item.titles.join(", ")}</td>
-                <td class="num">${item.devices ? num(item.devices) : "–"}</td>
-                <td class="num">${item.entities ? num(item.entities) : "–"}</td>
-                <td class="tight hide-s">${connection(item.iot_class) ? t(`iot.${connection(item.iot_class)}`) : "–"}</td>
-                <td class="tight"><span class=${`tag ${STATUS_TONE[item.status]}`}>${t(`int.state.${item.status}`)}</span></td>
-              </tr>`,
-            )}
-          </tbody>
-        </table>
+      <div class="card rows">
+        ${installed.map(
+          (item) => html`<div class="row" key=${item.domain}>
+            <${Glyph} name=${item.name} />
+            <span class="row-text">
+              <b>${item.name}${!item.built_in && html` <span class="tag accent">${t("int.custom")}</span>`}</b>
+              <small>
+                ${[
+                  item.devices ? t("int.devices", { n: num(item.devices) }) : null,
+                  item.entities ? t("int.entities", { n: num(item.entities) }) : null,
+                  connection(item.iot_class) ? t(`iot.${connection(item.iot_class)}`) : null,
+                  item.titles.join(", ") || null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </small>
+            </span>
+            <span class=${`tag ${STATUS_TONE[item.status]}`}>${t(`int.state.${item.status}`)}</span>
+          </div>`,
+        )}
       </div>
     </section>
 

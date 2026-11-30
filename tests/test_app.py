@@ -2,16 +2,16 @@ from pathlib import Path
 
 import pytest
 from atalaya_server.__main__ import read_options
-from atalaya_server.app import create_app, is_private_name
+from atalaya_server.app import create_app, is_private_name, parse_room_groups
 from atalaya_server.demo import DemoHub
-from atalaya_server.hub import downsample, slim_state
+from atalaya_server.hub import buckets_for, notification, resample, slim_state
 
 WEB = Path(__file__).resolve().parent.parent / "atalaya" / "web"
 
 
 @pytest.fixture
 async def client(aiohttp_client):
-    return await aiohttp_client(create_app(DemoHub(), static_dir=WEB, language="es"))
+    return await aiohttp_client(create_app(DemoHub(), static_dir=WEB, language="es", room_groups=["Salón + Cocina"]))
 
 
 async def connect(client):
@@ -86,8 +86,12 @@ async def test_refused_and_malformed_requests_get_an_error(client):
 async def test_history_and_integrations(client):
     ws = await connect(client)
     await ws.receive_json()
-    history = await request(ws, id=1, type="history", entity_ids=["sensor.salon_temperatura"], hours=24)
-    assert len(history["data"]["sensor.salon_temperatura"]) == 72
+    history = await request(
+        ws, id=1, type="history", entity_ids=["sensor.salon_temperatura", "climate.aire_salon"], hours=24
+    )
+    for series in history["data"].values():
+        assert len(series) == 97  # every quarter hour, and the reading now
+        assert series[-1][0] - series[0][0] > 23.5 * 3600
     integrations = await request(ws, id=2, type="integrations")
     assert {"installed", "discovered"} <= set(integrations["data"])
 
@@ -150,7 +154,67 @@ def test_slim_state_drops_tokens_and_heavy_attributes():
     assert slim == {"s": "on", "a": {"friendly_name": "x"}, "lc": "now"}
 
 
-def test_downsample_averages_into_buckets():
-    points = [(0.0, 10.0), (1.0, 20.0), (99.0, 30.0)]
-    assert downsample(points, 0, 100, buckets=2) == [[25, 15.0], [75, 30.0]]
-    assert downsample([], 0, 100) == []
+def test_resample_weights_each_value_by_how_long_it_held():
+    # 10 for 90 s and 20 for 10 s: the first half is all 10, the second mostly 10.
+    assert resample([(0.0, 10.0), (90.0, 20.0)], 0, 100, buckets=2) == [[25, 10.0], [75, 12.0], [100, 20.0]]
+    # A value from before the window still counts, and holds until the end.
+    assert resample([(-50.0, 18.0)], 0, 100, buckets=2) == [[25, 18.0], [75, 18.0], [100, 18.0]]
+    # Unavailable leaves a gap rather than a made-up value.
+    assert resample([(0.0, 10.0), (50.0, None), (100.0, 12.0)], 0, 100, buckets=2) == [[25, 10.0]]
+    assert resample([], 0, 100) == []
+
+
+def test_buckets_follow_the_window():
+    assert (buckets_for(24), buckets_for(48), buckets_for(168)) == (96, 192, 168)
+
+
+def test_notification_keeps_what_the_page_shows():
+    raw = {"notification_id": "n1", "title": "Hola", "message": "x" * 5000, "created_at": "t", "extra": 1}
+    assert notification(raw) == {"id": "n1", "title": "Hola", "message": "x" * 4000, "created": "t"}
+
+
+async def test_notifications_arrive_with_the_snapshot_and_can_be_dismissed(client):
+    ws = await connect(client)
+    snapshot = await ws.receive_json()
+    ids = [item["id"] for item in snapshot["notifications"]]
+    assert ids == ["nuevo_dispositivo", "persiana_bateria"]  # newest first
+    answer = await request(ws, id=1, type="dismiss", notification_id="nuevo_dispositivo")
+    assert answer["ok"] is True
+    pushed = await ws.receive_json(timeout=2)
+    assert pushed["type"] == "notifications"
+    assert [item["id"] for item in pushed["notifications"]] == ["persiana_bateria"]
+    assert (await request(ws, id=2, type="dismiss", notification_id=""))["ok"] is False
+    assert (await request(ws, id=3, type="dismiss", notification_id="nuevo_dispositivo"))["ok"] is False
+
+
+async def test_a_blind_travels_to_its_position(client):
+    ws = await connect(client)
+    await ws.receive_json()
+    await request(
+        ws,
+        id=1,
+        type="call",
+        domain="cover",
+        service="set_cover_position",
+        target={"entity_id": "cover.salon_persiana"},
+        data={"position": 75},
+    )
+    seen = []
+    while not seen or seen[-1] != ("open", 75):
+        changed = (await ws.receive_json(timeout=3))["changed"]
+        if "cover.salon_persiana" in changed:
+            state = changed["cover.salon_persiana"]
+            seen.append((state["s"], state["a"]["current_position"]))
+    assert seen[0] == ("opening", 65) and ("opening", 70) in seen
+
+
+def test_room_groups_are_read_from_the_option():
+    assert parse_room_groups(["Sala de estar + Cocina", " solo ", "a+b+ +c"]) == [
+        ["Sala de estar", "Cocina"],
+        ["a", "b", "c"],
+    ]
+
+
+async def test_the_snapshot_carries_the_room_groups(client):
+    ws = await connect(client)
+    assert (await ws.receive_json())["room_groups"] == [["Salón", "Cocina"]]

@@ -88,6 +88,11 @@ class FakeHA:
         async for message in ws:
             data = message.json()
             await ws.send_json({"id": data["id"], "type": "result", **self.answer(data)})
+            if data["type"] == "persistent_notification/subscribe":
+                current = {"n1": {"notification_id": "n1", "title": "Hola", "message": "**Ojo**", "created_at": "t1"}}
+                await ws.send_json(
+                    {"id": data["id"], "type": "event", "event": {"type": "current", "notifications": current}}
+                )
             if data["type"] == "weather/subscribe_forecast":
                 forecast = [
                     {"datetime": "2026-12-01T11:00:00+00:00", "condition": "sunny", "temperature": 15, "templow": 6}
@@ -127,13 +132,17 @@ class FakeHA:
             "manifest/list": [{"domain": "lifx", "name": "LIFX", "iot_class": "local_polling", "is_built_in": True}],
             "history/history_during_period": {
                 "sensor.t": [
-                    {"s": "20.0", "lu": now - 3600},
-                    {"s": "unavailable", "lu": now - 1800},
+                    {"s": "20.0", "lu": now - 7000},
+                    {"s": "unavailable", "lu": now - 5300},  # off slot boundaries, so timing cannot matter
                     {"s": "22.0", "lu": now - 60},
-                ]
+                ],
+                "climate.c": [
+                    {"s": "heat", "a": {"current_temperature": 19.5}, "lu": now - 7200},
+                    {"s": "heat", "a": {"current_temperature": 20.5}, "lu": now - 600},
+                ],
             },
         }
-        if kind in ("subscribe_events", "weather/subscribe_forecast"):
+        if kind in ("subscribe_events", "weather/subscribe_forecast", "persistent_notification/subscribe"):
             self.subscriptions[data.get("event_type", kind)] = data["id"]
             return {"success": True, "result": None}
         if kind == "call_service":
@@ -238,8 +247,42 @@ async def test_service_calls_are_forwarded_and_errors_surface(connected):
 async def test_history_skips_non_numeric_states(connected):
     hub, _ = connected
     series = (await hub.history(["sensor.t"], 24))["sensor.t"]
-    assert [value for _, value in series] == [20.0, 22.0]
+    assert all(20.0 <= value <= 22.0 for _, value in series)  # a slot where it changed holds a weighted mix
+    assert series[0][1] == 20.0 and series[-1][1] == 22.0
+    assert abs(series[-1][0] - time.time()) < 5  # the line reaches now
+    half = 24 * 3600 / 96 / 2
+    unavailable = [when for when, _ in series if time.time() - 5300 <= when - half and when + half <= time.time() - 60]
+    assert unavailable == [], "no values for a slot the sensor spent unavailable"
     assert await hub.history(["sensor.t"], 24) == {"sensor.t": series}  # served from the cache
+
+
+async def test_climate_history_follows_the_room_temperature(connected):
+    hub, _ = connected
+    series = (await hub.history(["climate.c"], 24))["climate.c"]
+    assert series[0][1] == 19.5 and series[-1][1] == 20.5
+    assert all(19.5 <= value <= 20.5 for _, value in series)
+
+
+async def test_notifications_are_followed_and_dismissed(connected):
+    hub, fake = connected
+    await eventually(lambda: "n1" in hub.notifications)
+    assert hub.notifications["n1"] == {"id": "n1", "title": "Hola", "message": "**Ojo**", "created": "t1"}
+    queue = hub.attach()
+    await fake.socket.send_json(
+        {
+            "id": fake.subscriptions["persistent_notification/subscribe"],
+            "type": "event",
+            "event": {"type": "removed", "notifications": {"n1": {"notification_id": "n1"}}},
+        }
+    )
+    assert (await asyncio.wait_for(queue.get(), 2)) == {"type": "notifications", "notifications": []}
+    await hub.dismiss("n1")
+    sent = fake.calls[-1]
+    assert (sent["domain"], sent["service"], sent["service_data"]) == (
+        "persistent_notification",
+        "dismiss",
+        {"notification_id": "n1"},
+    )
 
 
 async def test_integrations_are_described_and_counted(connected):

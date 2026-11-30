@@ -25,6 +25,7 @@ options:
   language: auto
   allowed_hosts: []
   people_devices: []
+  room_groups: []
 schema:
   language: list(auto|es|en)
   allowed_hosts:
@@ -34,3 +35,6 @@ schema:
   people_devices:
     - person: str
       device: str
+  # Areas that are one space, shown as one wide block: "Living room + Kitchen".
+  room_groups:
+    - str

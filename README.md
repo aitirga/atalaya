@@ -11,10 +11,15 @@ so there is nothing to configure and nothing about your home in this repository.
 
 | View | Contents |
 | --- | --- |
-| **Home** | A header that follows the sky (day, overcast, twilight, night) with the weather, the forecast and who is home; scripts and scenes as one-tap buttons; a tile per area with its temperature and a power button for its lights. A room opens in a floating sheet with a slider per light, whites and colours, the thermostat and the blinds. |
-| **Climate** | A thermostat per climate device: target, mode, fan speed and a 24 h chart of the room. |
-| **Routines** | Automations grouped by their `Group · name` prefix, with last run, run-now and enable. Scripts and scenes below. |
+| **Home** | A header that follows the sky with the temperature indoors and outside, the forecast and who is home; Home Assistant's notifications as cards; scripts and scenes as one-tap buttons; a tile per area with its temperature and a power button for its lights. Areas that are one space (the `room_groups` option) share a wide block with their lights controllable right on it. A room opens in a sheet you drag on a phone, with a slider per light, whites and colours, the thermostat and the blinds (drawn as a window you pull up and down). |
+| **Climate** | Every room's temperature in one chart over 24 hours or 7 days, with humidity below on demand; then a thermostat per climate device with its own 24 h chart. |
+| **Routines** | Scripts and scenes, then automations grouped by their `Group · name` prefix, each with when it last ran, run-now and enable. |
 | **Settings** | Behind the button in the corner: versions, pending updates, entities that are not responding and batteries; and the integrations installed, discovered on the network, and added by recent Home Assistant releases. Language and theme are chosen here. |
+
+Taps take effect on screen at once and Home Assistant confirms them a moment
+later; if it does not, the page goes back to what is true. The bell in the top
+bar holds Home Assistant's notifications; dismissing one here dismisses it in
+Home Assistant too.
 
 Spanish and English, following the language Home Assistant is set to. Light and
 dark themes, following the system. On a phone, "Add to Home Screen" gives it its

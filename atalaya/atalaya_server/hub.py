@@ -18,7 +18,7 @@ log = logging.getLogger("atalaya")
 # Attributes that are large, or that carry short-lived access tokens.
 _DROPPED_ATTRIBUTES = frozenset({"effect_list", "forecast", "access_token", "entity_picture", "entity_picture_local"})
 
-FLUSH_SECONDS = 0.15
+FLUSH_SECONDS = 0.05
 CLIENT_QUEUE_SIZE = 256
 
 
@@ -32,18 +32,63 @@ def slim_state(state: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def downsample(points: list[tuple[float, float]], start: float, end: float, buckets: int = 72) -> list[list[float]]:
-    """Average (time, value) points into at most `buckets` evenly spaced ones."""
-    if not points or end <= start:
+def buckets_for(hours: int) -> int:
+    """Quarter hours for a day or two, hours beyond that."""
+    return min(hours * 4, 192) if hours <= 48 else min(hours, 240)
+
+
+def resample(
+    changes: list[tuple[float, float | None]], start: float, end: float, buckets: int = 96
+) -> list[list[float]]:
+    """Turn state changes into evenly spaced points, each the time-weighted mean of its slot.
+
+    Home Assistant records a sensor only when its value changes, so a value
+    holds until the next change. Averaging the changes that happen to fall in a
+    slot would skip quiet stretches and overweight noisy ones; weighting each
+    value by how long it held keeps every slot honest. A change to None
+    (unavailable) leaves a gap. The last value holds until `end`, which is
+    also where the series ends, so a chart reaches "now".
+    """
+    if not changes or end <= start:
         return []
     width = (end - start) / buckets
-    sums = [0.0] * buckets
-    counts = [0] * buckets
-    for when, value in points:
-        index = min(buckets - 1, max(0, int((when - start) / width)))
-        sums[index] += value
-        counts[index] += 1
-    return [[round(start + (i + 0.5) * width), round(sums[i] / counts[i], 2)] for i in range(buckets) if counts[i]]
+    totals = [0.0] * buckets
+    covered = [0.0] * buckets
+    ordered = sorted(changes, key=lambda change: change[0])
+    for index, (when, value) in enumerate(ordered):
+        until = ordered[index + 1][0] if index + 1 < len(ordered) else end
+        if value is None:
+            continue
+        begin, finish = max(when, start), min(until, end)
+        if finish <= begin:
+            continue
+        first = int((begin - start) // width)
+        last = min(buckets - 1, int((finish - start) // width))
+        for slot in range(max(0, first), last + 1):
+            low = max(begin, start + slot * width)
+            high = min(finish, start + (slot + 1) * width)
+            if high > low:
+                totals[slot] += value * (high - low)
+                covered[slot] += high - low
+    points = [
+        [round(start + (slot + 0.5) * width), round(totals[slot] / covered[slot], 2)]
+        for slot in range(buckets)
+        if covered[slot] > 0
+    ]
+    last_value = ordered[-1][1]
+    if points and last_value is not None and ordered[-1][0] < end:
+        points.append([round(end), round(last_value, 2)])
+    return points
+
+
+def notification(raw: dict[str, Any]) -> dict[str, Any]:
+    """What a browser needs from a Home Assistant persistent notification."""
+    return {
+        "id": str(raw.get("notification_id") or ""),
+        "title": str(raw.get("title") or ""),
+        "message": str(raw.get("message") or "")[:4000],
+        "created": raw.get("created_at"),
+    }
 
 
 class HubError(RuntimeError):
@@ -66,6 +111,7 @@ class Hub:
         self.sees_everyone: set[str] = set()
         self.unrecognised_person: str | None = None
         self._neighbours = Neighbours()
+        self.notifications: dict[str, dict[str, Any]] = {}
         self._clients: set[asyncio.Queue[dict[str, Any]]] = set()
         self._pending: dict[str, dict[str, Any] | None] = {}
         self._flush_handle: asyncio.TimerHandle | None = None
@@ -84,6 +130,9 @@ class Hub:
     async def integrations(self) -> dict[str, Any]:
         raise NotImplementedError
 
+    async def dismiss(self, notification_id: str) -> None:
+        raise NotImplementedError
+
     # -- browsers ----------------------------------------------------------
 
     def snapshot(self, viewer: Viewer | None = None) -> dict[str, Any]:
@@ -100,6 +149,7 @@ class Hub:
             "states": {e: s for e, s in self.states.items() if viewer.may_see(e)},
             "weather": self.weather,
             "viewer": viewer.describe(),
+            "notifications": self.notification_list(),
         }
 
     async def identify(self, address: str) -> Viewer:
@@ -122,6 +172,12 @@ class Hub:
             return message
         visible = {entity_id: state for entity_id, state in changed.items() if viewer.may_see(entity_id)}
         return {**message, "changed": visible} if visible else None
+
+    def notification_list(self) -> list[dict[str, Any]]:
+        return sorted(self.notifications.values(), key=lambda item: item.get("created") or "", reverse=True)
+
+    def broadcast_notifications(self) -> None:
+        self.broadcast({"type": "notifications", "notifications": self.notification_list()})
 
     def attach(self) -> asyncio.Queue[dict[str, Any]]:
         queue: asyncio.Queue[dict[str, Any]] = asyncio.Queue(maxsize=CLIENT_QUEUE_SIZE)

@@ -16,11 +16,12 @@ from aiohttp import WSMsgType, web
 
 from . import __version__
 from .hub import Hub, HubError, log
-from .policy import PolicyError, validate_call, validate_history
+from .policy import PolicyError, validate_call, validate_dismiss, validate_history
 from .viewer import normalize_address
 
 HUB = web.AppKey("hub", Hub)
 _LANGUAGE = web.AppKey("language", str)
+_ROOM_GROUPS = web.AppKey("room_groups", list)
 
 _CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
@@ -54,12 +55,23 @@ def is_private_name(hostname: str, extra_hosts: Collection[str] = ()) -> bool:
     return True
 
 
+def parse_room_groups(entries: Collection[str]) -> list[list[str]]:
+    """ "Living room + Kitchen" → ["Living room", "Kitchen"]: areas, by name or id, shown as one block."""
+    groups = []
+    for entry in entries:
+        names = [name.strip() for name in str(entry).split("+") if name.strip()]
+        if len(names) > 1:
+            groups.append(names[:6])
+    return groups
+
+
 def create_app(
     hub: Hub,
     *,
     static_dir: Path,
     extra_hosts: Collection[str] = (),
     language: str | None = None,
+    room_groups: Collection[str] = (),
 ) -> web.Application:
     """Build the app. `extra_hosts` are further names it may be reached by."""
 
@@ -87,6 +99,7 @@ def create_app(
     app = web.Application(middlewares=[guard])
     app[HUB] = hub
     app[_LANGUAGE] = language or ""
+    app[_ROOM_GROUPS] = parse_room_groups(room_groups)
     app.router.add_get("/", index)
     app.router.add_get("/api/health", health)
     app.router.add_get("/api/ws", _websocket)
@@ -118,7 +131,11 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=MAX_BROWSER_MESSAGE)
     await ws.prepare(request)
     address = normalize_address(request.remote)
-    extras = {"app_version": __version__, "language": request.app[_LANGUAGE] or None}
+    extras = {
+        "app_version": __version__,
+        "language": request.app[_LANGUAGE] or None,
+        "room_groups": request.app[_ROOM_GROUPS],
+    }
     queue = hub.attach()
     viewer = await hub.identify(address)
     identified_at = time.monotonic()
@@ -175,6 +192,11 @@ async def _answer(hub: Hub, raw: str, remote: str | None) -> dict[str, Any]:
             result = await hub.history(*validate_history(request))
         elif kind == "integrations":
             result = await hub.integrations()
+        elif kind == "dismiss":
+            notification_id = validate_dismiss(request)
+            await hub.dismiss(notification_id)
+            log.info("%s dismissed the notification %s", remote or "unknown", notification_id)
+            result = None
         else:
             raise PolicyError("unknown request")
     except (PolicyError, HubError) as error:

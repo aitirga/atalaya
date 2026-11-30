@@ -9,7 +9,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from .hub import Hub, HubError
+from .hub import Hub, HubError, buckets_for, notification, resample
 
 _SUPPORTED_COLOR = ["color_temp", "hs"]
 
@@ -98,6 +98,7 @@ class DemoHub(Hub):
 
     def __init__(self) -> None:
         super().__init__()
+        self._moving: dict[str, asyncio.Task[None]] = {}
         self._random = random.Random(7)
         self._base_temperature: dict[str, float] = {}
         self._light_memory: dict[str, dict[str, Any]] = {}
@@ -192,11 +193,20 @@ class DemoHub(Hub):
         self._put(
             "cover.salon_persiana",
             "open",
-            "Persiana",
+            "Persiana Salón",
             "salon",
             current_position=65,
             supported_features=15,
             device_class="shade",
+        )
+        self._put(
+            "cover.dormitorio_estor",
+            "closed",
+            "Estor del dormitorio, ventana grande",
+            "dormitorio",
+            current_position=0,
+            supported_features=15,
+            device_class="blind",
         )
         self._put("switch.terraza_riego", "off", "Riego", "terraza", device_class="switch")
         self._put("switch.cocina_cafetera", "on", "Cafetera", "cocina", device_class="outlet")
@@ -262,6 +272,31 @@ class DemoHub(Hub):
             title="Home Assistant Core",
             _category="config",
         )
+
+        created = datetime.now(UTC)
+        for minutes, notification_id, title, message in (
+            (
+                12,
+                "nuevo_dispositivo",
+                "Nuevo dispositivo encontrado",
+                "Se ha encontrado **Apple TV (Salón)** en la red. Puedes configurarlo en "
+                "[Integraciones](/config/integrations/dashboard).",
+            ),
+            (
+                95,
+                "persiana_bateria",
+                "Batería baja en la persiana",
+                "La persiana del salón está al 17 %. Cárgala pronto para que siga respondiendo a las automatizaciones.",
+            ),
+        ):
+            self.notifications[notification_id] = notification(
+                {
+                    "notification_id": notification_id,
+                    "title": title,
+                    "message": message,
+                    "created_at": (created - timedelta(minutes=minutes)).isoformat(),
+                }
+            )
 
         today = datetime.now(UTC).replace(hour=11, minute=0, second=0, microsecond=0)
         conditions = ["partlycloudy", "sunny", "sunny", "rainy", "cloudy", "sunny"]
@@ -361,14 +396,29 @@ class DemoHub(Hub):
         self._update(entity_id, mode, hvac_action=action.get(mode, "off"), **attributes)
 
     def _call_cover(self, entity_id: str, service: str, data: dict[str, Any]) -> None:
+        """A blind takes its time: it travels about 10 % a second, as real ones do."""
         position = self.states[entity_id]["a"].get("current_position", 0)
-        if service == "open_cover":
-            position = 100
-        elif service == "close_cover":
-            position = 0
-        elif service == "set_cover_position":
-            position = max(0, min(100, int(data.get("position", position))))
-        self._update(entity_id, "open" if position > 0 else "closed", current_position=position)
+        moving = self._moving.pop(entity_id, None)
+        if moving:
+            moving.cancel()
+        if service == "stop_cover":
+            self._update(entity_id, "open" if position > 0 else "closed")
+            return
+        goal = {"open_cover": 100, "close_cover": 0}.get(service)
+        if goal is None:
+            goal = max(0, min(100, int(data.get("position", position))))
+        if goal != position:
+            self._moving[entity_id] = asyncio.get_running_loop().create_task(self._travel(entity_id, position, goal))
+
+    async def _travel(self, entity_id: str, position: int, goal: int) -> None:
+        step = 5 if goal > position else -5
+        self._update(entity_id, "opening" if step > 0 else "closing")
+        while position != goal:
+            await asyncio.sleep(0.5)
+            position = min(goal, position + step) if step > 0 else max(goal, position + step)
+            self._update(entity_id, None, current_position=position)
+        self._update(entity_id, "open" if position > 0 else "closed")
+        self._moving.pop(entity_id, None)
 
     def _call_script(self, entity_id: str, _service: str, _data: dict[str, Any]) -> None:
         if entity_id == "script.buenas_noches":
@@ -394,23 +444,32 @@ class DemoHub(Hub):
         start = end - hours * 3600
         result: dict[str, list[list[float]]] = {}
         for entity_id in entity_ids:
+            state = self.states.get(entity_id)
+            attribute = {"climate": "current_temperature", "weather": "temperature"}.get(entity_id.split(".")[0])
             try:
-                base = float(self.states[entity_id]["s"])
-            except (KeyError, ValueError):
+                base = float(state["a"][attribute] if attribute else state["s"])  # type: ignore[index]
+            except (KeyError, TypeError, ValueError):
                 result[entity_id] = []
                 continue
             seed = sum(map(ord, entity_id))
             humidity = entity_id.endswith("_humedad")
-            series = []
-            for i in range(72):
-                when = start + (i + 0.5) * (end - start) / 72
+            outdoor = entity_id.startswith("weather.")
+            swing = -4.0 if humidity else 5.0 if outdoor else 1.3
+            changes: list[tuple[float, float | None]] = []
+            when = start - 600
+            while when < end:
                 daily = math.sin((when % 86400) / 86400 * 2 * math.pi - 2.4 + seed % 5 / 4)
-                wobble = math.sin(i / 3 + seed) * 0.15
-                value = base + (daily * (-4 if humidity else 1.3)) + wobble * (3 if humidity else 1)
-                series.append([round(when), round(value, 1)])
-            series[-1][1] = base
-            result[entity_id] = series
+                wobble = math.sin(when / 2400 + seed) * 0.15 * (3 if humidity else 1)
+                changes.append((when, round(base + daily * swing + wobble, 1)))
+                when += 600 + (seed % 7) * 60
+            changes.append((end - 60, base))
+            result[entity_id] = resample(changes, start, end, buckets_for(hours))
         return result
+
+    async def dismiss(self, notification_id: str) -> None:
+        if self.notifications.pop(notification_id, None) is None:
+            raise HubError("no such notification")
+        self.broadcast_notifications()
 
     async def integrations(self) -> dict[str, Any]:
         def described(domain: str, name: str, iot_class: str) -> dict[str, Any]:
