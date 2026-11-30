@@ -1,0 +1,292 @@
+/* The robot vacuum's page and its strip on Home. */
+
+.robot-page { display: grid; gap: 22px; grid-template-columns: minmax(0, 1fr); }
+.robot-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 22px; align-items: start; }
+.robot-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; min-width: 0; }
+
+/* ---- the hero: a colour per phase, the robot drawn from above ------------------------ */
+
+.robot-hero {
+  --tone-a: #14205a;
+  --tone-b: #2a3f9a;
+  --tone-c: #4a78e0;
+  --arc: #ffffff;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 28px;
+  padding: 32px 36px;
+  border-radius: var(--r-xl);
+  color: #fff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
+  background: linear-gradient(135deg, var(--tone-a) 0%, var(--tone-b) 55%, var(--tone-c) 100%);
+  box-shadow: 0 34px 64px -34px color-mix(in srgb, var(--tone-b) 85%, transparent);
+  transition: background 0.6s;
+}
+.robot-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 520px;
+  height: 520px;
+  right: -120px;
+  top: -200px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 255 255 / 0.22), rgb(255 255 255 / 0) 64%);
+}
+.robot-hero.cleaning { --tone-a: #0a4f5a; --tone-b: #0e8088; --tone-c: #2fb7a4; --arc: #b8ffe9; }
+.robot-hero.returning { --tone-a: #173070; --tone-b: #2756b8; --tone-c: #43a0e8; }
+.robot-hero.paused { --tone-a: #2c3550; --tone-b: #4a587a; --tone-c: #7486a6; }
+.robot-hero.error { --tone-a: #5c1626; --tone-b: #a3303a; --tone-c: #e0673f; --arc: #ffd6c9; }
+.robot-hero.off { --tone-a: #2b2f3a; --tone-b: #444a58; --tone-c: #646b7a; }
+
+.robot-copy { display: grid; gap: 14px; min-width: 0; }
+.robot-kicker, .robot-hero h1, .robot-sub { justify-self: start; }
+.robot-kicker { display: inline-flex; align-items: center; gap: 8px; font-size: 14.5px; font-weight: 560; opacity: 0.9; }
+.robot-kicker .icon { width: 18px; height: 18px; }
+.robot-hero h1 { font: 700 44px/1.05 var(--display); letter-spacing: -0.025em; }
+.robot-sub { font-size: 16px; font-weight: 520; opacity: 0.92; max-width: 46ch; }
+
+.robot-stats { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 4px; }
+.robot-stat {
+  display: inline-grid;
+  grid-template-columns: auto auto;
+  grid-template-rows: auto auto;
+  column-gap: 9px;
+  align-items: center;
+  padding: 10px 16px 10px 12px;
+  border-radius: 18px;
+  background: rgb(255 255 255 / 0.14);
+  border: 1px solid rgb(255 255 255 / 0.18);
+  backdrop-filter: blur(8px);
+}
+.robot-stat .icon { grid-row: span 2; width: 22px; height: 22px; opacity: 0.9; }
+.robot-stat b { font: 650 19px/1.1 var(--display); letter-spacing: -0.01em; }
+.robot-stat small { font-size: 12px; opacity: 0.8; }
+
+.robot-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.robot-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 50px;
+  padding: 0 22px;
+  border: 1px solid rgb(255 255 255 / 0.28);
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+  font-size: 15.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  transition: transform 0.12s, background 0.18s;
+}
+.robot-btn:hover { background: rgb(255 255 255 / 0.2); }
+.robot-btn:active { transform: scale(0.96); }
+.robot-btn .icon { width: 19px; height: 19px; }
+.robot-btn.primary { background: #fff; border-color: transparent; color: var(--tone-a); text-shadow: none; box-shadow: 0 14px 28px -14px rgb(0 0 0 / 0.5); }
+.robot-btn.primary:hover { background: #f1f5ff; }
+
+/* The dial: a ring of progress (or battery), the robot inside it. */
+.robot-dial { position: relative; width: 230px; height: 230px; flex: none; }
+.robot-dial svg { width: 100%; height: 100%; overflow: visible; }
+.dial-track { fill: none; stroke: rgb(255 255 255 / 0.16); stroke-width: 9; }
+.dial-arc { fill: none; stroke: var(--arc); stroke-width: 9; stroke-linecap: round; transition: stroke-dasharray 0.8s cubic-bezier(0.3, 0.8, 0.3, 1); filter: drop-shadow(0 0 6px rgb(255 255 255 / 0.45)); }
+.robot-dial.charging .dial-arc { animation: robot-breathe 2.4s ease-in-out infinite; }
+
+.bot-body { fill: rgb(255 255 255 / 0.96); filter: drop-shadow(0 10px 16px rgb(0 0 0 / 0.28)); }
+.bot-bumper { fill: none; stroke: rgb(20 30 60 / 0.16); stroke-width: 5; stroke-linecap: round; }
+.bot-lidar { fill: #1b2440; }
+.bot-lidar-eye { fill: var(--arc); }
+.robot-hero:not(.cleaning) .bot-lidar-eye { fill: #7aa5ff; }
+.bot-button { fill: rgb(20 30 60 / 0.2); }
+.brush path { fill: none; stroke: rgb(255 255 255 / 0.75); stroke-width: 2.4; stroke-linecap: round; }
+.brush { opacity: 0; transition: opacity 0.4s; }
+.brush.left { transform-origin: 66px 70px; }
+.brush.right { transform-origin: 154px 70px; }
+.waves circle { fill: none; stroke: rgb(255 255 255 / 0.5); stroke-width: 1.5; opacity: 0; transform-origin: 110px 110px; }
+
+.robot-dial.cleaning .brush { opacity: 1; }
+.robot-dial.cleaning .brush.left { animation: robot-spin 0.9s linear infinite reverse; }
+.robot-dial.cleaning .brush.right { animation: robot-spin 0.9s linear infinite; }
+.robot-dial.cleaning .waves circle { animation: robot-wave 2.6s ease-out infinite; }
+.robot-dial.cleaning .waves circle + circle { animation-delay: 1.3s; }
+.robot-dial.cleaning .bot { animation: robot-wander 6s ease-in-out infinite; transform-origin: 110px 110px; }
+.robot-dial.cleaning .bot-lidar-eye { animation: robot-blink 1.4s ease-in-out infinite; }
+.robot-dial.returning .bot { animation: robot-wander 3s ease-in-out infinite; transform-origin: 110px 110px; }
+
+.dial-figure {
+  position: absolute;
+  left: 50%;
+  bottom: -6px;
+  transform: translateX(-50%);
+  display: grid;
+  justify-items: center;
+  padding: 6px 14px 7px;
+  border-radius: 14px;
+  background: rgb(10 18 40 / 0.35);
+  border: 1px solid rgb(255 255 255 / 0.16);
+  backdrop-filter: blur(10px);
+  line-height: 1;
+}
+.dial-figure b { font: 700 22px var(--display); letter-spacing: -0.02em; }
+.dial-figure b small { font-size: 13px; font-weight: 600; margin-left: 2px; opacity: 0.8; }
+.dial-figure span { margin-top: 3px; font-size: 11px; font-weight: 560; text-transform: uppercase; letter-spacing: 0.06em; opacity: 0.75; }
+
+@keyframes robot-spin { to { transform: rotate(360deg); } }
+@keyframes robot-wave { 0% { opacity: 0.55; transform: scale(1); } 100% { opacity: 0; transform: scale(1.55); } }
+@keyframes robot-wander { 0%, 100% { transform: translate(0, 0) rotate(0); } 30% { transform: translate(4px, -3px) rotate(6deg); } 65% { transform: translate(-4px, 2px) rotate(-5deg); } }
+@keyframes robot-blink { 50% { opacity: 0.35; } }
+@keyframes robot-breathe { 50% { opacity: 0.55; } }
+
+/* ---- cards ----------------------------------------------------------------------------- */
+
+.robot-card { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 20px 22px 22px; min-width: 0; }
+.robot-card-head { display: flex; align-items: center; gap: 10px; min-height: 28px; }
+.robot-card-head h2 { font: 640 18px var(--display); letter-spacing: -0.01em; }
+.robot-card-head .muted { margin-left: auto; color: var(--text-3); font-size: 13.5px; font-weight: 520; }
+.robot-card-head .tag { margin-left: auto; }
+
+.live { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: var(--ok); font-size: 13px; font-weight: 600; }
+.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 1.2s ease-in-out infinite; }
+
+/* The map: Home Assistant's own picture of it, on a faint grid. */
+.map-frame {
+  display: grid;
+  place-items: center;
+  min-height: 200px;
+  padding: 14px;
+  border-radius: var(--r-m);
+  background:
+    linear-gradient(var(--line) 1px, transparent 1px) 0 0 / 22px 22px,
+    linear-gradient(90deg, var(--line) 1px, transparent 1px) 0 0 / 22px 22px,
+    var(--surface-2);
+}
+.map-frame img { display: block; width: 100%; max-height: 420px; object-fit: contain; animation: fade 0.3s ease-out; }
+
+/* Rooms: one tinted button each, numbered in the order they were picked. */
+.room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
+.room-pick {
+  --hue: 210;
+  position: relative;
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  min-height: 104px;
+  padding: 14px;
+  border: 2px solid transparent;
+  border-radius: var(--r-m);
+  background: hsl(var(--hue) 85% 60% / 0.12);
+  color: var(--text);
+  text-align: left;
+  transition: transform 0.12s, background 0.2s, border-color 0.2s, box-shadow 0.2s;
+}
+.room-pick:hover { background: hsl(var(--hue) 85% 60% / 0.18); }
+.room-pick:active { transform: scale(0.97); }
+.room-pick[aria-pressed="true"] { border-color: var(--accent); background: hsl(var(--hue) 85% 60% / 0.22); box-shadow: 0 12px 26px -16px var(--accent); }
+.room-icon { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 13px; background: hsl(var(--hue) 70% 50%); color: #fff; box-shadow: 0 8px 16px -8px hsl(var(--hue) 70% 40%); }
+.room-icon .icon { width: 21px; height: 21px; }
+.room-name { align-self: end; font-weight: 620; font-size: 15px; line-height: 1.2; overflow-wrap: anywhere; }
+.room-order {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 13px;
+  font-weight: 700;
+}
+.room-badge { position: absolute; top: 12px; right: 12px; display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 620; }
+.room-badge .icon { width: 12px; height: 12px; }
+.room-badge.now { background: var(--ok); color: #fff; }
+.room-badge.now i { width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: pulse 1s ease-in-out infinite; }
+.room-badge.done { background: color-mix(in srgb, var(--ok) 16%, transparent); color: var(--ok); }
+.room-badge.queued { background: var(--surface-3); color: var(--text-2); }
+.room-pick.current { border-color: color-mix(in srgb, var(--ok) 70%, transparent); animation: robot-room 2s ease-in-out infinite; }
+.room-pick.cleaned .room-icon { filter: saturate(0.6); }
+@keyframes robot-room { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--ok) 18%, transparent); } }
+
+.room-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.room-foot .btn.primary:disabled { opacity: 0.45; box-shadow: none; }
+
+/* How it cleans. */
+.robot-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.choice-label { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13.5px; font-weight: 600; }
+.choice-label .icon { width: 16px; height: 16px; color: var(--accent); }
+.robot-choice .seg { justify-self: start; }
+
+/* Maintenance: the life left in each part. */
+.parts { display: grid; gap: 12px; }
+.part { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr) 46px; align-items: center; gap: 12px; font-size: 14px; }
+.part-name { font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.part-bar { position: relative; height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.part-bar i { position: absolute; inset: 0 auto 0 0; width: var(--p); border-radius: inherit; background: var(--ok); transition: width 0.6s; }
+.part.mid .part-bar i { background: var(--warn); }
+.part.low .part-bar i { background: var(--bad); }
+.part-left { text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; font-weight: 560; }
+.part.low .part-left { color: var(--bad); }
+.station { display: flex; flex-wrap: wrap; gap: 8px; }
+.robot-total { color: var(--text-3); font-size: 13px; }
+
+/* ---- the strip on Home ---------------------------------------------------------------- */
+
+.robot-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 12px 12px 14px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+}
+.robot-strip.cleaning { background: linear-gradient(100deg, color-mix(in srgb, #2fb7a4 22%, var(--surface)), var(--surface) 70%); }
+.robot-strip-main { position: relative; display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; color: inherit; }
+.robot-strip-main:hover { text-decoration: none; }
+.robot-strip-icon { display: grid; place-items: center; flex: none; width: 44px; height: 44px; border-radius: 14px; background: var(--accent-soft); color: var(--accent); }
+.robot-strip.cleaning .robot-strip-icon { background: #14998f; color: #fff; }
+.robot-strip.cleaning .robot-strip-icon .icon { animation: robot-spin 3s linear infinite; }
+.robot-strip-text { display: grid; min-width: 0; }
+.robot-strip-text b { font-weight: 640; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.robot-strip-text small { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.robot-strip-bar { flex: 0 1 160px; height: 6px; margin-left: auto; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.robot-strip-bar i { display: block; width: var(--p); height: 100%; border-radius: inherit; background: #14998f; transition: width 0.6s; }
+.robot-strip .power[aria-pressed="true"] { background: #14998f; color: #fff; box-shadow: 0 8px 20px -8px #14998f; }
+
+/* ---- small screens ---------------------------------------------------------------------- */
+
+/* With the robot's tab the bar has four: on a phone only the current one keeps its label. */
+@media (max-width: 520px) {
+  .nav:has(> a:nth-child(4)) a { padding: 0 14px; }
+  .nav:has(> a:nth-child(4)) a:not([aria-current="page"]) span { display: none; }
+}
+
+@media (max-width: 900px) {
+  .robot-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 760px) {
+  .robot-hero { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 22px 18px 20px; border-radius: 26px; }
+  .robot-dial { grid-row: 1; justify-self: center; width: 180px; height: 180px; }
+  .robot-hero h1 { font-size: 34px; }
+  .robot-sub { font-size: 15px; }
+  .robot-actions { width: 100%; }
+  .robot-btn { flex: 1 1 auto; justify-content: center; height: 48px; padding: 0 16px; }
+  .robot-btn.primary { flex-basis: 100%; }
+  .robot-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .robot-stat { padding: 9px 10px; column-gap: 7px; }
+  .robot-stat .icon { width: 18px; height: 18px; }
+  .robot-stat b { font-size: 16px; white-space: nowrap; }
+  .robot-card { padding: 18px 16px 18px; }
+  .room-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .room-pick { min-height: 96px; }
+  .robot-strip-bar { display: none; }
+}

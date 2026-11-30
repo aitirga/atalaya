@@ -10,14 +10,17 @@ import { IntegrationsView } from "./views/integrations.js";
 import { NotificationsPanel } from "./views/notifications.js";
 import { SystemView } from "./views/system.js";
 import "./strings-assistant.js";
+import "./strings-robot.js";
 import { AppliancePanel } from "./views/appliances.js";
 import { AssistantButton, AssistantPanel } from "./views/assistant.js";
+import { RobotView } from "./views/robot.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button.
 const TABS = [
   ["", "tab.home", "home"],
   ["climate", "tab.climate", "thermo"],
   ["automations", "tab.routines", "bolt"],
+  ["robot", "tab.robot", "robot"], // only when there is one
 ];
 const SETTINGS = [
   ["system", "tab.system"],
@@ -118,7 +121,7 @@ function App() {
       </a>
     </header>
     <nav class="nav" aria-label="Atalaya">
-      ${TABS.map(
+      ${TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0).map(
         ([path, label, icon]) => html`<a href=${`#/${path}`} aria-current=${route === path ? "page" : null}>
           <${Icon} name=${icon} /><span>${t(label)}</span>
         </a>`,
@@ -131,6 +134,7 @@ function App() {
       ${loaded && route === "" && html`<${HomeView} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${setApplianceId} />`}
       ${loaded && route === "climate" && html`<${ClimateView} home=${home} />`}
       ${loaded && route === "automations" && html`<${AutomationsView} home=${home} />`}
+      ${loaded && route === "robot" && html`<${RobotView} />`}
       ${loaded && route === "integrations" && html`<${IntegrationsView} store=${store} />`}
       ${loaded && route === "system" && html`<${SystemView} home=${home} store=${store} />`}
     </main>

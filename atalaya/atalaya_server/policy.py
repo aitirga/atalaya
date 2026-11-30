@@ -14,6 +14,7 @@ import re
 from typing import Any
 
 from .appliances import PLATFORMS
+from .vacuums import PLATFORMS as VACUUM_PLATFORMS
 
 _ONOFF = frozenset({"turn_on", "turn_off", "toggle"})
 
@@ -61,12 +62,19 @@ ALLOWED_SERVICES: dict[str, frozenset[str]] = {
     "button": frozenset({"press"}),
     "number": frozenset({"set_value"}),
     "todo": frozenset({"add_item"}),
+    # Robot vacuums: clean, pause, send home, find; and clean chosen rooms (see vacuums.py).
+    "vacuum": frozenset({"start", "pause", "stop", "return_to_base", "locate", "set_fan_speed"}),
+    "dreame_vacuum": frozenset({"vacuum_clean_segment"}),
 }
+
+# Integration services that act on another domain's entities: the domain their targets are in.
+TARGET_DOMAIN: dict[str, str] = {"dreame_vacuum": "vacuum"}
 
 # Domains whose entities are mostly a device's own settings (a Zigbee radio's
 # restart button, a bulb's power-on behaviour). Atalaya only touches the ones
-# that belong to an appliance integration: see appliances.py.
+# that belong to an appliance integration or a robot vacuum: see appliances.py and vacuums.py.
 APPLIANCE_ONLY = frozenset({"select", "button", "number"})
+CONTROL_PLATFORMS = PLATFORMS | VACUUM_PLATFORMS
 
 # Domains where "everything in this room" is a sensible thing to ask for.
 AREA_TARGET_DOMAINS = frozenset({"light", "switch", "fan", "cover", "climate"})
@@ -103,7 +111,7 @@ def _is_plain(value: Any) -> bool:
     if isinstance(value, (str, int, float, bool)) or value is None:
         return True
     if isinstance(value, list):
-        return len(value) <= 8 and all(isinstance(v, (str, int, float, bool)) for v in value)
+        return len(value) <= 16 and all(isinstance(v, (str, int, float, bool)) for v in value)
     return False
 
 
@@ -122,7 +130,7 @@ def validate_call(msg: dict[str, Any]) -> tuple[str, str, dict[str, list[str]], 
     area_ids = _id_list(raw_target.get("area_id"), _AREA_ID, "area_id")
     if not entity_ids and not area_ids:
         raise PolicyError("a target is required")
-    if any(e.split(".", 1)[0] != domain for e in entity_ids):
+    if any(e.split(".", 1)[0] != TARGET_DOMAIN.get(domain, domain) for e in entity_ids):
         raise PolicyError("every entity must belong to the service's domain")
     if area_ids and domain not in AREA_TARGET_DOMAINS:
         raise PolicyError(f"{domain} cannot be targeted by area")
@@ -144,11 +152,17 @@ def validate_call(msg: dict[str, Any]) -> tuple[str, str, dict[str, list[str]], 
 
 
 def check_scope(domain: str, target: dict[str, list[str]], entities: dict[str, dict[str, Any]]) -> None:
-    """Refuse select/button/number calls on anything that is not an appliance's."""
+    """Refuse select/button/number calls on anything that is not an appliance's or a robot's,
+    and an integration's service on another integration's entities."""
+    if domain in TARGET_DOMAIN:
+        for entity_id in target.get("entity_id", []):
+            if (entities.get(entity_id) or {}).get("platform") != domain:
+                raise PolicyError(f"{entity_id} does not belong to {domain}")
+        return
     if domain not in APPLIANCE_ONLY:
         return
     for entity_id in target.get("entity_id", []):
-        if (entities.get(entity_id) or {}).get("platform") not in PLATFORMS:
+        if (entities.get(entity_id) or {}).get("platform") not in CONTROL_PLATFORMS:
             raise PolicyError(f"{entity_id} is not an appliance's control")
 
 

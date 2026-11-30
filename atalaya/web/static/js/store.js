@@ -34,6 +34,7 @@ export const store = {
   viewer: { address: "", person: null, everyone: false }, // who the server recognised this device as
   assistant: { enabled: false }, // the AI chat and voice (see assistant.js)
   appliances: [], // oven, dishwasher, washer, TV... and which entity plays which role
+  vacuums: [], // robot vacuums, the same way (see vacuums.py)
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
   defaultLang: null, // the language set in the app's options
@@ -154,6 +155,7 @@ function receive(message) {
       if (message.app_version) store.appVersion = message.app_version;
       store.assistant = message.assistant || { enabled: false };
       store.appliances = message.appliances || [];
+      store.vacuums = message.vacuums || [];
       document.documentElement.lang = effectiveLang();
       break;
     case "states":

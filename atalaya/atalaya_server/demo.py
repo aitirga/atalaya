@@ -9,6 +9,8 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .demo_robot import SLUG as ROBOT_SLUG
+from .demo_robot import DemoRobot
 from .hub import Hub, HubError, buckets_for, notification, resample
 
 _SUPPORTED_COLOR = ["color_temp", "hs"]
@@ -71,6 +73,7 @@ _INSTALLED = [
     ("radio_browser", "Radio Browser", "cloud_polling", 0, 0, "Radio Browser"),
     ("sun", "Sun", "calculated", 1, 8, "Sun"),
     ("backup", "Backup", "calculated", 1, 4, "Backup"),
+    ("dreame_vacuum", "Dreame Vacuum", "cloud_polling", 1, 31, "MOVA P50 Ultra"),
 ]
 
 _DISCOVERED = [
@@ -130,6 +133,7 @@ class DemoHub(Hub):
         self._base_temperature: dict[str, float] = {}
         self._light_memory: dict[str, dict[str, Any]] = {}
         self._configs: dict[str, dict[str, Any]] = {}
+        self.robot = DemoRobot(self._put, self._update, self.states)
         self._build()
 
     # -- the house ---------------------------------------------------------
@@ -328,6 +332,7 @@ class DemoHub(Hub):
                 }
             )
         self._build_appliances()
+        self.robot.build()
 
         today = datetime.now(UTC).replace(hour=11, minute=0, second=0, microsecond=0)
         conditions = ["partlycloudy", "sunny", "sunny", "rainy", "cloudy", "sunny"]
@@ -648,6 +653,17 @@ class DemoHub(Hub):
             self._update(entity_id, None, is_volume_muted=bool(data.get("is_volume_muted")))
         elif service in ("media_play", "media_pause", "media_play_pause", "media_stop"):
             self._update(entity_id, "paused" if current["s"] == "playing" or service == "media_pause" else "playing")
+
+    def _call_vacuum(self, _entity_id: str, service: str, data: dict[str, Any]) -> None:
+        self.robot.call("vacuum", service, data)
+
+    def _call_dreame_vacuum(self, _entity_id: str, service: str, data: dict[str, Any]) -> None:
+        self.robot.call("dreame_vacuum", service, data)
+
+    async def camera_image(self, entity_id: str) -> tuple[bytes, str]:
+        if entity_id != f"camera.{ROBOT_SLUG}_map":
+            raise HubError("no such camera")
+        return self.robot.map_svg(), "image/svg+xml"
 
     def _call_todo(self, entity_id: str, _service: str, _data: dict[str, Any]) -> None:
         self._update(entity_id, str(int(self.states[entity_id]["s"] or 0) + 1))

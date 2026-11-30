@@ -428,6 +428,24 @@ class HAHub(Hub):
         except aiohttp.ClientError as error:
             raise HubError(f"could not reach Home Assistant: {error}") from None
 
+    async def camera_image(self, entity_id: str) -> tuple[bytes, str]:
+        if not self.rest_url:
+            raise HubError("cameras need Home Assistant's REST API, which is not configured")
+        url = f"{self.rest_url}/camera_proxy/{entity_id}"
+        headers = {"Authorization": f"Bearer {self._token}"}
+        timeout = aiohttp.ClientTimeout(total=COMMAND_TIMEOUT)
+        try:
+            async with aiohttp.ClientSession(timeout=timeout) as http, http.get(url, headers=headers) as response:
+                if response.status >= 400:
+                    raise HubError(f"Home Assistant has no picture for {entity_id} ({response.status})")
+                body = await response.read()
+                kind = response.headers.get("Content-Type", "image/png").split(";", 1)[0]
+        except aiohttp.ClientError as error:
+            raise HubError(f"could not reach Home Assistant: {error}") from None
+        if not kind.startswith("image/") or kind == "image/svg+xml":
+            raise HubError(f"{entity_id} did not answer with a picture")
+        return body, kind
+
     async def notify_services(self) -> list[str]:
         services = await self._command("get_services")
         return sorted(f"notify.{name}" for name in (services or {}).get("notify", {}))

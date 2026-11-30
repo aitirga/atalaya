@@ -4,8 +4,9 @@ import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon, conditionIcon } from "../icons.js";
 import { ago, degrees, greeting, longDate, num, t, timeOfDay, weekday } from "../i18n.js";
 import { glowOf, isDown, isOn, shortName } from "../model.js";
-import { call } from "../store.js";
+import { call, store } from "../store.js";
 import { ApplianceChip, ApplianceRow, AppliancesSection, TvStrip } from "./appliances.js";
+import { RobotStrip } from "./robot.js";
 import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone } from "../ui.js";
 import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
@@ -303,6 +304,11 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
             ${home.rooms.map((room) => html`<${RoomTile} key=${room.id || "other"} room=${room} onOpen=${() => onOpenRoom(room.id || "other")} onOpenAppliance=${onOpenAppliance} />`)}
           </div>`}
     </section>
+    ${store.vacuums.length > 0 &&
+    html`<section>
+      <${SectionHead} title=${t("robot.section")} />
+      ${store.vacuums.map((robot) => html`<${RobotStrip} key=${robot.id} robot=${robot} />`)}
+    </section>`}
     <${AppliancesSection} rooms=${home.rooms} onOpen=${onOpenAppliance} />
   `;
 }

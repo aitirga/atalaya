@@ -6,6 +6,8 @@ export const isOn = (state) => !!state && state.s === "on";
 
 // An oven's cavity or a fridge's inside is not the room's temperature: appliances never count as one.
 const APPLIANCES = new Set(["home_connect", "lg_thinq", "webostv", "cookidoo", "miele", "smartthings"]);
+// The robot vacuum's own sensors and settings belong on its page, not in the rooms or the warnings.
+const ROBOTS = new Set(["dreame_vacuum"]);
 const OUTDOOR = /out(door|side)|exterior/i;
 const COLOR_MODES = ["hs", "rgb", "xy", "rgbw", "rgbww"];
 // Things you operate. When one of these stops answering it is worth a warning; a phone sensor is not.
@@ -63,7 +65,8 @@ export function buildHome(store) {
     const deviceClass = state.a.device_class;
 
     // An appliance that is switched off drops off the network: its own section says so, not a warning.
-    if (state.s === "unavailable" && !item.category && !APPLIANCES.has(entry?.platform)) down.push(item);
+    const robotPart = ROBOTS.has(entry?.platform) && domain !== "vacuum";
+    if (state.s === "unavailable" && !item.category && !APPLIANCES.has(entry?.platform) && !robotPart) down.push(item);
 
     switch (domain) {
       case "light":
@@ -78,10 +81,10 @@ export function buildHome(store) {
       case "switch":
       case "input_boolean":
       case "fan":
-        if (!item.category) room.switches.push(item);
+        if (!item.category && !robotPart) room.switches.push(item);
         break;
       case "sensor":
-        if (deviceClass === "battery") {
+        if (deviceClass === "battery" && !robotPart) {
           const level = numeric(state.s);
           if (level != null) batteries.push({ ...item, level });
         } else if (!item.category && !APPLIANCES.has(entry?.platform) && (deviceClass === "temperature" || deviceClass === "humidity")) {

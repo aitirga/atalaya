@@ -18,6 +18,7 @@ from . import __version__
 from .assistant_routes import snapshot_extras
 from .hub import Hub, HubError, log
 from .policy import PolicyError, check_scope, validate_call, validate_dismiss, validate_history
+from .vacuums import find_vacuums, map_camera
 from .viewer import normalize_address
 
 HUB = web.AppKey("hub", Hub)
@@ -105,6 +106,7 @@ def create_app(
     app.router.add_get("/", index)
     app.router.add_get("/api/health", health)
     app.router.add_get("/api/ws", _websocket)
+    app.router.add_get("/api/vacuum/map/{entity_id}", _vacuum_map)
     app.router.add_static("/static", static_dir / "static")
     app.cleanup_ctx.append(_run_hub)
     return app
@@ -139,6 +141,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             "app_version": __version__,
             "language": request.app[_LANGUAGE] or None,
             "room_groups": request.app[_ROOM_GROUPS],
+            "vacuums": [robot.describe() for robot in find_vacuums(hub.entities, hub.states)],
             **snapshot_extras(request.app, viewer),
         }
 
@@ -176,6 +179,21 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
         hub.detach(queue)
         sender.cancel()
     return ws
+
+
+async def _vacuum_map(request: web.Request) -> web.Response:
+    """A robot's map, fetched from Home Assistant so the page never holds its camera token."""
+    if request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+        raise web.HTTPForbidden(text="cross-origin request refused")
+    hub = request.app[HUB]
+    entity_id = request.match_info["entity_id"]
+    if not map_camera(find_vacuums(hub.entities, hub.states), entity_id):
+        raise web.HTTPNotFound(text="no such map")
+    try:
+        body, kind = await hub.camera_image(entity_id)
+    except HubError as error:
+        raise web.HTTPBadGateway(text=str(error)) from None
+    return web.Response(body=body, content_type=kind, headers={"Cache-Control": "no-store"})
 
 
 async def _answer(hub: Hub, raw: str, remote: str | None) -> dict[str, Any]:

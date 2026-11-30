@@ -149,6 +149,10 @@ class Hub:
         """The notify services there are (notify.mobile_app_<phone>...), for automations to send messages."""
         return []
 
+    async def camera_image(self, entity_id: str) -> tuple[bytes, str]:
+        """A camera's current picture and its content type (a robot's map)."""
+        raise HubError("this backend has no cameras")
+
     # -- browsers ----------------------------------------------------------
 
     def snapshot(self, viewer: Viewer | None = None) -> dict[str, Any]:
