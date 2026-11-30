@@ -288,5 +288,6 @@ def test_the_siri_shortcut_posts_what_was_said(tmp_path):
         field["WFValue"]["Value"]["attachmentsByRange"]["{0, 1}"]["OutputUUID"]
         == ask["WFWorkflowActionParameters"]["UUID"]
     )
+    assert len(set(siri_shortcut.NAMES)) == len(siri_shortcut.NAMES) >= 4
     shown = show["WFWorkflowActionParameters"]["Text"]["Value"]["attachmentsByRange"]["{0, 1}"]
     assert shown["OutputUUID"] == fetch["WFWorkflowActionParameters"]["UUID"]

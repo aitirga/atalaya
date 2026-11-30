@@ -1,6 +1,11 @@
-"""Make the Siri shortcut for the shopping list: «Oye Siri, apunta en la compra».
+"""Make the Siri shortcuts for the shopping list: «Oye Siri, apunta en la compra».
 
-    uv run python tools/siri_shortcut.py http://homeassistant.local:8099 [--name "Apunta en la compra"] [--out DIR]
+    uv run python tools/siri_shortcut.py http://homeassistant.local:8099 [--name "Apunta en la compra" ...] [--out DIR]
+
+Siri runs a shortcut only by its exact name, and a shortcut has one name, so
+every way of saying it is a shortcut of its own, all alike: "Apunta en la
+compra", "Apunta en la lista de la compra", "Apunta en la lista", "Añade a la
+compra"... (NAMES; --name, once or more, makes others instead).
 
 The shortcut asks what to note down, posts it to Atalaya's /api/shopping/siri
 and shows the answer, which Siri reads out. It understands more than adding:
@@ -26,7 +31,17 @@ import uuid
 from pathlib import Path
 from urllib.parse import urlsplit
 
-DEFAULT_NAME = "Apunta en la compra"
+# What you say to Siri. "Añade X a la lista de la compra" with the product in it still goes to Reminders:
+# a shortcut cannot take words from the phrase, so it asks for them.
+NAMES = (
+    "Apunta en la compra",
+    "Apunta en la lista de la compra",
+    "Apunta en la lista",
+    "Apunta a la compra",
+    "Añade a la compra",
+    "Añade a la lista de la compra",
+    "Añade a la lista",
+)
 OUT = Path(__file__).resolve().parent.parent / ".data" / "siri"
 OBJECT = "￼"  # where Shortcuts draws a variable inside a text
 
@@ -105,30 +120,41 @@ def build(url: str, *, prompt: str = "¿Qué apunto?") -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("address", help="where the phone reaches Atalaya, e.g. http://homeassistant.local:8099")
-    parser.add_argument("--name", default=DEFAULT_NAME, help="the shortcut's name, which is also what you say to Siri")
+    parser.add_argument(
+        "--name", action="append", help="a shortcut's name, which is what you say to Siri (default: all of NAMES)"
+    )
     parser.add_argument("--out", type=Path, default=OUT)
     args = parser.parse_args()
 
     url = endpoint(args.address)
     args.out.mkdir(parents=True, exist_ok=True)
-    unsigned = args.out / f"{args.name} (sin firmar).shortcut"
+    print(f"Shortcuts for {url}")
+    failed = 0
+    for name in args.name or NAMES:
+        failed += not make(name, url, args.out)
+    print("Open each .shortcut to add it to Shortcuts (iCloud takes them to the iPhone).")
+    return 1 if failed else 0
+
+
+def make(name: str, url: str, out: Path) -> bool:
+    """Write one shortcut, signed when this is a Mac. True when it is ready to open."""
+    unsigned = out / f"{name} (sin firmar).shortcut"
     unsigned.write_bytes(plistlib.dumps(build(url), fmt=plistlib.FMT_BINARY))
-    print(f"Shortcut for {url}")
     if not shutil.which("shortcuts"):
-        print(f"Unsigned: {unsigned}\nSign it on a Mac: shortcuts sign -m anyone -i <file> -o <signed>")
-        return 0
-    signed = args.out / f"{args.name}.shortcut"
+        print(f"  unsigned: {unsigned} (sign it on a Mac: shortcuts sign -m anyone -i <file> -o <signed>)")
+        return True
+    signed = out / f"{name}.shortcut"
     result = subprocess.run(  # noqa: S603 - fixed program, our own files
         ["shortcuts", "sign", "--mode", "anyone", "--input", str(unsigned), "--output", str(signed)],  # noqa: S607
         capture_output=True,
         text=True,
     )
     if result.returncode != 0 or not signed.exists():
-        print(f"Signing failed ({result.stderr.strip() or result.returncode}). Unsigned: {unsigned}", file=sys.stderr)
-        return 1
+        print(f"  signing failed ({result.stderr.strip() or result.returncode}): {unsigned}", file=sys.stderr)
+        return False
     unsigned.unlink()
-    print(f"Signed: {signed}\nOpen it to add it to Shortcuts (iCloud takes it to the iPhone).")
-    return 0
+    print(f"  {signed}")
+    return True
 
 
 if __name__ == "__main__":

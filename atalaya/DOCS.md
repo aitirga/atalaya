@@ -120,9 +120,11 @@ data, so Home Assistant's backups include it). Things arrive from four places:
   shows what it added, or the list, as a card in the chat.
 - **Siri**: a shortcut posts what you say to `/api/shopping/siri` and Siri reads
   the answer out loud. The list's page shows how to build it in three actions,
-  and `just siri-shortcut <address>` makes it signed on a Mac. Name it
-  "Apunta en la compra" and say "Oye Siri, apunta en la compra". Besides adding
-  it understands "quita el pan", "ya he comprado la leche" and "¿qué falta?".
+  and `just siri-shortcut <address>` makes it signed on a Mac. Siri runs a
+  shortcut by its exact name, so that command makes one per way of saying it:
+  "Apunta en la compra", "Apunta en la lista (de la compra)", "Añade a la
+  compra", "Añade a la lista (de la compra)". Besides adding it understands
+  "quita el pan", "ya he comprado la leche" and "¿qué falta?".
 - **MCP clients**: `shopping_list`, `shopping_add`, `shopping_update`.
 
 Items are grouped by aisle in a supermarket's order. Tap the circle when it is in

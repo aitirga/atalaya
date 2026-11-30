@@ -39,7 +39,7 @@ format:
 catalog:
     uv run python tools/build_catalog.py
 
-# Make the Siri shortcut for the shopping list, signed on a Mac (just siri-shortcut http://homeassistant.local:8099)
+# Make the Siri shortcuts for the shopping list, one per phrase, signed on a Mac (just siri-shortcut http://homeassistant.local:8099)
 [group('Data')]
 siri-shortcut address:
     uv run python tools/siri_shortcut.py {{quote(address)}}
