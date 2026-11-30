@@ -4,6 +4,8 @@ export const domainOf = (entityId) => entityId.slice(0, entityId.indexOf("."));
 export const isDown = (state) => !state || state.s === "unavailable" || state.s === "unknown";
 export const isOn = (state) => !!state && state.s === "on";
 
+// An oven's cavity or a fridge's inside is not the room's temperature: appliances never count as one.
+const APPLIANCES = new Set(["home_connect", "lg_thinq", "webostv", "cookidoo", "miele", "smartthings"]);
 const OUTDOOR = /out(door|side)|exterior/i;
 const COLOR_MODES = ["hs", "rgb", "xy", "rgbw", "rgbww"];
 // Things you operate. When one of these stops answering it is worth a warning; a phone sensor is not.
@@ -81,7 +83,7 @@ export function buildHome(store) {
         if (deviceClass === "battery") {
           const level = numeric(state.s);
           if (level != null) batteries.push({ ...item, level });
-        } else if (!item.category && (deviceClass === "temperature" || deviceClass === "humidity")) {
+        } else if (!item.category && !APPLIANCES.has(entry?.platform) && (deviceClass === "temperature" || deviceClass === "humidity")) {
           room.sensors.push(item);
         }
         break;
