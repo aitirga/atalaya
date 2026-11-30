@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.2
+
+- Programa del clima con barra temporal al final de la página de clima; los sliders de luz envían el brillo al soltar el dedo y son más compactos en Salón · Cocina
+
 ## 0.7.1
 
 - Los electrodomésticos de LG usan sus propios contadores de energía (hoy y este mes) y los que están desconectados se muestran como «Sin conexión».
