@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+
+- Every tap shows at once; sliders drag smoothly, room panels are sheets you drag on a phone, and the app no longer zooms. Blinds are drawn as a window you pull up and down. The header shows the temperature indoors and outside in large type, presence with names, and Home Assistant's notifications as cards behind a bell. The climate view charts every room together (24 h or 7 days, humidity on demand) with smooth lines up to now. A new room_groups option joins areas that are one space into a wide block with their lights on it. Routines and Settings share the same look.
+
 ## 0.4.0
 
 - The home view says whether you are detected at home or away, and the owner of Home Assistant also sees where everyone else is. People are recognised by their device; the new people_devices option ties laptops and tailnet addresses to a person.
