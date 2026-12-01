@@ -97,12 +97,23 @@ def parse_networks(text: str) -> list[tuple[str, ipaddress.IPv4Network]]:
     return found
 
 
-def parse_reachable(text: str) -> set[str]:
-    """The MAC addresses that `ip neigh show` lists as answering now (REACHABLE)."""
+def parse_reachable(text: str, networks: Iterable[ipaddress.IPv4Network]) -> set[str]:
+    """The MAC addresses that `ip neigh show` lists as answering now (REACHABLE) on the home networks.
+
+    The table also holds the containers of Home Assistant's apps (hassio, docker bridges), whose
+    made-up MAC addresses look private like a phone's: only addresses in the swept networks count.
+    """
+    networks = list(networks)
     macs: set[str] = set()
     for line in text.splitlines():
         match = _NEIGHBOUR_LINE.match(line.strip())
-        if match and match.group(3) == "REACHABLE":
+        try:
+            address = ipaddress.ip_address(match.group(1)) if match else None
+        except ValueError:
+            continue
+        if address is None or address.version != 4 or not any(address in network for network in networks):
+            continue
+        if match.group(3) == "REACHABLE":
             mac = normalize_mac(match.group(2))
             if mac:
                 macs.add(mac)
@@ -145,7 +156,7 @@ class Sweep:
                     with contextlib.suppress(OSError):  # discard port: nothing answers, the ARP is what counts
                         udp.sendto(b"", (str(host), 9))
         await asyncio.sleep(SWEEP_SETTLE)
-        answered = parse_reachable(await _run("ip", "neigh", "show"))
+        answered = parse_reachable(await _run("ip", "neigh", "show"), [network for _, network in networks])
         now = time.monotonic()
         for mac in answered:
             self.seen[mac] = now
@@ -275,6 +286,7 @@ class Presence:
         self.sweep = sweep if sweep is not None else Sweep()
         self.current: dict[str, Any] = {"people": {}, "household": None}
         self._asked: dict[str, float] = {}  # tracker -> when its phone was last asked for a fix
+        self.visitor_names: list[str] = []  # for the log: what was taken for visitors' phones
 
     def compute(self, now: float | None = None) -> dict[str, Any]:
         now = time.time() if now is None else now
@@ -308,6 +320,7 @@ class Presence:
                 if state.get("s") == "home" and attributes.get("source_type") in ROUTER_SOURCES:
                     on_wifi.add(mac)
         visitors = sorted(mac for mac in on_wifi - theirs if is_phone(mac, names.get(mac)))
+        self.visitor_names = [names.get(mac) or mac[:8] + "…" for mac in visitors]
         at_home = sum(1 for reading in people.values() if reading["where"] == "home")
         household = {"people": at_home, "visitors": len(visitors), "total": at_home + len(visitors)}
         return {"people": people, "household": household}
@@ -320,10 +333,11 @@ class Presence:
             if new["household"] != old.get("household"):
                 household = new["household"]
                 log.info(
-                    "at home: %d (%d people, %d visitors' phones)",
+                    "at home: %d (%d people, %d visitors' phones%s)",
                     household["total"],
                     household["people"],
                     household["visitors"],
+                    f": {', '.join(self.visitor_names)}" if self.visitor_names else "",
                 )
             changed = sorted(
                 p for p in new["people"].keys() | old["people"].keys() if new["people"].get(p) != old["people"].get(p)

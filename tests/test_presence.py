@@ -1,5 +1,6 @@
 """Who is at home: Wi-Fi and location fused per person, visitors' phones, and who may see what."""
 
+import ipaddress
 import time
 from datetime import UTC, datetime
 
@@ -177,13 +178,16 @@ def test_networks_worth_sweeping():
     assert [(own, str(net)) for own, net in parse_networks(text)] == [("192.168.50.20", "192.168.50.0/24")]
 
 
-def test_only_neighbours_that_answer_are_here():
+def test_only_neighbours_on_the_home_network_that_answer_are_here():
     text = """192.168.50.1 dev enp1s0 lladdr 04:42:1a:00:00:01 router REACHABLE
 192.168.50.30 dev enp1s0 lladdr BA:F9:76:9D:66:8D REACHABLE
 192.168.50.31 dev enp1s0 lladdr ea:ea:f5:00:75:da STALE
 192.168.50.32 dev enp1s0  FAILED
-fe80::1 dev enp1s0 lladdr 04:42:1a:00:00:01 router DELAY"""
-    assert parse_reachable(text) == {"04:42:1a:00:00:01", "ba:f9:76:9d:66:8d"}
+172.30.33.4 dev hassio lladdr 02:42:ac:1e:21:04 REACHABLE
+172.17.0.2 dev docker0 lladdr 02:42:ac:11:00:02 REACHABLE
+fe80::1 dev enp1s0 lladdr 06:42:1a:00:00:09 router REACHABLE"""
+    home = [ipaddress.IPv4Network("192.168.50.0/24")]
+    assert parse_reachable(text, home) == {"04:42:1a:00:00:01", "ba:f9:76:9d:66:8d"}
 
 
 def test_distance():
