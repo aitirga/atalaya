@@ -304,6 +304,13 @@ function predict(domain, service, state, data) {
     if (service === "set_hvac_mode") return { s: data.hvac_mode, a: {}, check: {} };
     if (service === "set_fan_mode") return { a: { fan_mode: data.fan_mode }, check: { fan_mode: 0 } };
   }
+  // Helpers report their value as the state: a number as Python writes a float ("21.0"), a time as "07:15:00".
+  if (domain === "input_select" && service === "select_option") return { s: String(data.option), a: {}, check: {} };
+  if (domain === "input_number" && service === "set_value" && Number.isFinite(Number(data.value))) {
+    const value = Number(data.value);
+    return { s: Number.isInteger(value) ? value.toFixed(1) : String(value), a: {}, check: {} };
+  }
+  if (domain === "input_datetime" && service === "set_datetime" && (data.datetime || data.time)) return { s: String(data.datetime || data.time), a: {}, check: {} };
   if (domain === "media_player") {
     // A TV that only steps its volume takes a few seconds to get there (see volume.py).
     if (service === "volume_set" && data.volume_level != null) return { a: { volume_level: data.volume_level }, check: { volume_level: 0.005 }, ms: 30_000 };

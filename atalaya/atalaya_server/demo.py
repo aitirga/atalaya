@@ -360,20 +360,28 @@ class DemoHub(Hub):
         self._put("scene.cena", "unknown", "Cena")
         self._put("input_select.clima_modo", "Auto", "Clima · modo", options=["Auto", "Invierno", "Verano", "Manual"])
         # The helpers "Clima · controlador" works with, so the climate page shows its plan.
-        for slug, name, value in (
-            ("confort_invierno", "confort invierno", "21.0"),
-            ("noche_invierno", "noche invierno", "16.0"),
-            ("ausente_invierno", "ausente invierno", "16.0"),
-            ("confort_verano", "confort verano", "25.0"),
+        for slug, name, value, low, high in (
+            ("confort_invierno", "confort invierno", "21.0", 16, 25),
+            ("noche_invierno", "noche invierno", "16.0", 5, 21),
+            ("ausente_invierno", "ausente invierno", "16.0", 5, 21),
+            ("confort_verano", "confort verano", "25.0", 22, 29),
         ):
-            self._put(f"input_number.clima_{slug}", value, f"Clima · {name}", unit_of_measurement="°C")
-        for slug, name, value in (
-            ("despertar_laborable", "despertar laborable", "07:00:00"),
-            ("despertar_fin_de_semana", "despertar fin de semana", "08:30:00"),
-            ("hora_de_dormir", "hora de dormir", "23:30:00"),
-            ("pausa_hasta", "pausa hasta", "2020-01-01 00:00:00"),
+            self._put(
+                f"input_number.clima_{slug}",
+                value,
+                f"Clima · {name}",
+                unit_of_measurement="°C",
+                min=low,
+                max=high,
+                step=0.5,
+            )
+        for slug, name, value, has_date in (
+            ("despertar_laborable", "despertar laborable", "07:00:00", False),
+            ("despertar_fin_de_semana", "despertar fin de semana", "08:30:00", False),
+            ("hora_de_dormir", "hora de dormir", "23:30:00", False),
+            ("pausa_hasta", "pausa hasta", "2020-01-01 00:00:00", True),
         ):
-            self._put(f"input_datetime.clima_{slug}", value, f"Clima · {name}")
+            self._put(f"input_datetime.clima_{slug}", value, f"Clima · {name}", has_date=has_date, has_time=True)
         hour = datetime.now().hour + datetime.now().minute / 60  # noqa: DTZ005 - the house's own clock
         night = "on" if hour >= 23.5 or hour < 6.5 else "off"
         self._put("input_boolean.clima_modo_noche", night, "Clima · modo noche")
@@ -716,6 +724,19 @@ class DemoHub(Hub):
     def _call_input_select(self, entity_id: str, _service: str, data: dict[str, Any]) -> None:
         if data.get("option") in self.states[entity_id]["a"].get("options", []):
             self._update(entity_id, str(data["option"]))
+
+    def _call_input_number(self, entity_id: str, _service: str, data: dict[str, Any]) -> None:
+        attributes = self.states[entity_id]["a"]
+        value = float(data.get("value", self.states[entity_id]["s"]))
+        if not attributes.get("min", value) <= value <= attributes.get("max", value):
+            raise HubError(f"{value} is outside {entity_id}'s range")
+        self._update(entity_id, str(value))
+
+    def _call_input_datetime(self, entity_id: str, _service: str, data: dict[str, Any]) -> None:
+        if "datetime" in data:
+            self._update(entity_id, str(data["datetime"]))
+        elif "time" in data:
+            self._update(entity_id, str(data["time"]))
 
     def _call_select(self, entity_id: str, _service: str, data: dict[str, Any]) -> None:
         option = str(data.get("option"))

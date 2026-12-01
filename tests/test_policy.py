@@ -19,6 +19,23 @@ def test_accepts_an_area_target_for_lights():
     assert call(domain="light", service="turn_off", target={"area_id": ["salon"]})[2] == {"area_id": ["salon"]}
 
 
+def test_accepts_the_climate_schedule_helpers():
+    assert call(
+        domain="input_number",
+        service="set_value",
+        target={"entity_id": "input_number.clima_noche_invierno"},
+        data={"value": 16.5},
+    )
+    assert call(
+        domain="input_datetime",
+        service="set_datetime",
+        target={"entity_id": "input_datetime.clima_hora_de_dormir"},
+        data={"time": "23:15:00"},
+    )
+    with pytest.raises(PolicyError):
+        call(domain="input_datetime", service="reload", target={"entity_id": "input_datetime.clima_hora_de_dormir"})
+
+
 @pytest.mark.parametrize(
     "fields",
     [

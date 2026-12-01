@@ -40,6 +40,7 @@ ALLOWED_SERVICES: dict[str, frozenset[str]] = {
     "automation": _ONOFF | {"trigger"},
     "input_select": frozenset({"select_option"}),
     "input_number": frozenset({"set_value"}),
+    "input_datetime": frozenset({"set_datetime"}),
     "media_player": frozenset(
         {
             "turn_on",

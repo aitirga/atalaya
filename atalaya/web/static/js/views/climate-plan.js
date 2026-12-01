@@ -1,16 +1,18 @@
 // What the house's climate automation is doing: its mode, what it aims at now, and a bar of the coming hours.
+// A tap on it opens the schedule to change (climate-plan-sheet.js).
 //
 // It reads the helpers the "Clima · controlador" automation works with (mode, set points, wake-up
 // and bed times, the manual pause, holidays). A house without them shows nothing.
 
-import { html } from "../../vendor/preact-htm.js";
+import { html, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { addStrings, ago, degrees, t } from "../i18n.js";
 import { isDown, isOn } from "../model.js";
 import { store } from "../store.js";
 import { SectionHead, useFold } from "../ui.js";
+import { PlanSheet } from "./climate-plan-sheet.js";
 
-const HELPERS = {
+export const HELPERS = {
   automation: "automation.clima_controlador",
   mode: "input_select.clima_modo",
   comfort: "input_number.clima_confort_invierno",
@@ -25,7 +27,7 @@ const HELPERS = {
   holidays: "input_boolean.casa_modo_vacaciones",
   boiler: "climate.calefaccion",
 };
-const EARLY = 30; // the night ends half an hour before waking up, so the house is warm by then
+export const EARLY = 30; // the night ends half an hour before waking up, so the house is warm by then
 const SUMMER_MARGIN = 1; // the living room's air cools once it is this far above the set point
 const WINTER_MONTHS = new Set([10, 11, 0, 1, 2]); // November to March
 const SUMMER_MONTHS = new Set([5, 6, 7, 8]); // June to September
@@ -92,18 +94,18 @@ addStrings("en", {
   "plan.facts.summer": "In summer the living room's air cools only by day, with someone home",
 });
 
-const minutesOf = (text) => {
+export const minutesOf = (text) => {
   const match = /^(\d{1,2}):(\d{2})/.exec(text || "");
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
 };
-const clockOf = (minutes) => {
+export const clockOf = (minutes) => {
   const m = ((Math.round(minutes) % DAY) + DAY) % DAY;
   return `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
 };
 const numberOf = (state) => (state && !isDown(state) && state.s !== "" ? Number(state.s) : null);
 /** Whole degrees as "21°", halves as "17,5°". */
-const deg = (value) => degrees(value, value != null && Number.isInteger(Number(value)) ? 0 : 1);
-const isWeekend = (date) => date.getDay() === 0 || date.getDay() === 6;
+export const deg = (value) => degrees(value, value != null && Number.isInteger(Number(value)) ? 0 : 1);
+export const isWeekend = (date) => date.getDay() === 0 || date.getDay() === 6;
 
 function seasonOf(mode, boiler, now) {
   if (mode === "Manual") return "manual";
@@ -222,6 +224,7 @@ const SEASON_ICON = { winter: "flame", summer: "snowflake", between: "auto", man
 
 export function ClimatePlan() {
   const fold = useFold("climate.plan");
+  const [editing, setEditing] = useState(false);
   const plan = climatePlan(store.states, new Date(), store.viewer.everyone);
   if (!plan) return null;
   const meta = [plan.mode && plan.mode !== "Auto" ? t("plan.mode", { mode: plan.mode }) : null, plan.checked ? t("plan.checked", { when: ago(plan.checked) }) : null]
@@ -230,7 +233,7 @@ export function ClimatePlan() {
   return html`<section class="plan-section">
     <${SectionHead} title=${t("plan.title")} fold=${fold} />
     ${fold[0] &&
-    html`<div class=${`card plan${plan.enabled ? "" : " disabled"}`}>
+    html`<div class=${`card plan editable${plan.enabled ? "" : " disabled"}`} onClick=${() => setEditing(true)}>
       <div class="plan-head">
         <span class=${`plan-icon ${plan.season}`}><${Icon} name=${SEASON_ICON[plan.season]} /></span>
         <div class="plan-name">
@@ -238,6 +241,9 @@ export function ClimatePlan() {
           <small>${t(`plan.season.${plan.season}`)}${meta ? ` · ${meta}` : ""}</small>
         </div>
         ${!plan.enabled && html`<span class="tag warn">${t("plan.off")}</span>`}
+        <button type="button" class="btn small plan-edit" aria-label=${t("edit.open_label")} aria-haspopup="dialog">
+          <${Icon} name="settings" /><span>${t("edit.open")}</span>
+        </button>
       </div>
 
       <div class="plan-now">
@@ -252,7 +258,7 @@ export function ClimatePlan() {
         </div>
       </div>
 
-      <div class="plan-track" role="img" aria-label=${t("plan.bar", { n: WINDOW_BEFORE })}>
+      <div class="plan-track" role="img" aria-label=${t("plan.bar", { n: WINDOW_BEFORE })} title=${t("edit.open_label")}>
         <div class="plan-bar">
           ${plan.segments.map(
             (segment) => html`<div class=${`plan-seg ${segment.tone}`} style=${`left:${at(segment.from)};width:${at(segment.to - segment.from)}`} title=${`${clockOf(plan.start + segment.from)}–${clockOf(plan.start + segment.to)} · ${segment.label} · ${segment.value}`}>
@@ -275,5 +281,6 @@ export function ClimatePlan() {
       </p>`}
       ${plan.facts.length > 0 && html`<ul class="plan-facts">${plan.facts.map((fact) => html`<li>${fact}</li>`)}</ul>`}
     </div>`}
+    ${editing && html`<${PlanSheet} plan=${plan} onClose=${() => setEditing(false)} />`}
   </section>`;
 }

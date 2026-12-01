@@ -78,6 +78,16 @@ nobody home), a manual pause and when it ends, and a bar of the coming hours
 (from three hours ago) with the day and night set points and the next change.
 Without those helpers the block is not shown.
 
+A tap on that block (or its **Adjust** button) opens the schedule to change it:
+a day from midnight to midnight where you drag the sun (wake-up time, weekdays
+and weekends apart) and the moon (bedtime), the same times with − and + or the
+phone's own time picker, the winter set points (day, night, nobody home) and
+the summer one, the mode (Auto, Winter, Summer, Manual), a pause of 1, 2 or 4
+hours or resuming at once, holidays, and switching the automation off. Each
+change writes the helper straight away (`input_number.set_value`,
+`input_datetime.set_datetime`, `input_select.select_option`), and the controller
+reacts to it on its own.
+
 Every section on the climate page (temperatures, units, schedule) and on the
 home page (rooms, robot, appliances) folds from its title. Each unit also folds
 into one row that keeps the target buttons; units that are off start folded.
