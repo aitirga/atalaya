@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.1
+
+- Atalaya sabe quién viene a casa: sigue la distancia de cada persona, calcula en cuántos minutos llega y lo publica en Home Assistant (sensor.atalaya_llegada, binary_sensor.atalaya_alguien_en_casa, sensor.atalaya_distancia_<persona>). El móvil recuerda el permiso de ubicación y lo usa siempre que Atalaya está abierta. Se ignoran las ubicaciones aproximadas (por IP).
+
 ## 0.8.0
 
 - La distancia de quien está fuera respeta la precisión de su ubicación, y el móvil que abre Atalaya desde fuera puede compartir la suya. La voz escucha desde que se pulsa el micrófono. Los electrodomésticos de la portada, en celdas pequeñas. Doble toque para apagar un equipo de clima.
