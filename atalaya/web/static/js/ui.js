@@ -329,6 +329,21 @@ export function Thermostat({ item, title, subtitle, fold, children }) {
       timer.current = setTimeout(() => setPending(null), 6000);
     }, 450);
   };
+  // Turning off takes a second tap: a brush while scrolling must not leave the house cold.
+  const [arming, setArming] = useState(false);
+  const armTimer = useRef(null);
+  useEffect(() => () => clearTimeout(armTimer.current), []);
+  useEffect(() => setArming(false), [state.s]);
+  const pick = (mode) => {
+    clearTimeout(armTimer.current);
+    if (mode === "off" && state.s !== "off" && !arming) {
+      setArming(true);
+      armTimer.current = setTimeout(() => setArming(false), 3500);
+      return;
+    }
+    setArming(false);
+    call("climate", "set_hvac_mode", id, { hvac_mode: mode });
+  };
   const modes = attributes.hvac_modes || [];
   const fans = attributes.fan_modes || [];
   const [open, flip] = fold || [true, null];
@@ -380,11 +395,12 @@ export function Thermostat({ item, title, subtitle, fold, children }) {
       ${modes.map(
         (mode) => html`<button
           type="button"
+          class=${mode === "off" && arming ? "arming" : undefined}
           aria-pressed=${String(state.s === mode)}
           disabled=${down}
-          onClick=${() => call("climate", "set_hvac_mode", id, { hvac_mode: mode })}
+          onClick=${() => pick(mode)}
         >
-          <${Icon} name=${MODE_ICON[mode] || "thermo"} />${t(`hvac.${mode}`)}
+          <${Icon} name=${MODE_ICON[mode] || "thermo"} />${mode === "off" && arming ? t("hvac.off_confirm") : t(`hvac.${mode}`)}
         </button>`,
       )}
     </div>`}
