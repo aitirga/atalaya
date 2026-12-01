@@ -391,6 +391,9 @@ def test_a_short_trip_counts_only_in_the_last_kilometre():
     assert is_coming({**errand, "km": 0.9})  # the last kilometre
     assert is_coming({"eta_minutes": 25, "km": 22.0, "trip_km": 41.0})  # from Barcelona: from the start
     assert not is_coming({"eta_minutes": None, "km": 0.5, "trip_km": 0.6})  # not on the way
+    across_town = {"eta_minutes": 20, "km": 5.5, "trip_km": 7.0}  # from the other end of the city
+    assert not is_coming(across_town)
+    assert is_coming({**across_town, "km": 1.0})
 
 
 async def test_the_exporter_writes_everything_as_soon_as_it_starts():

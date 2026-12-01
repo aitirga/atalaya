@@ -86,10 +86,10 @@ time, say):
 | `sensor.atalaya_llegada` | minutes until the first person on their way arrives, unknown otherwise | `persona`, `km` |
 | `sensor.atalaya_distancia_<person>` | km from home (0 at home) | `tendencia` (acercandose, alejandose, quieto), `llegada_min`, `donde`, `via` |
 
-A trip counts for `sensor.atalaya_llegada` in two ways: a long one (it began 5 km
-or more from home) from the start, so the house can be ready when you arrive; a
-short one, around the neighbourhood, only in the last kilometre, so popping out to
-the shops does not start the heating.
+A trip counts for `sensor.atalaya_llegada` in two ways: a long one (it began 15
+km or more from home, from out of town) from the start, so the house can be ready
+when you arrive; any trip within the city only in the last kilometre, or the
+heating would be on all day.
 
 They are written again whenever they change and every ten minutes, so they come
 back after Home Assistant restarts. Only the owner's browser sees them all; a

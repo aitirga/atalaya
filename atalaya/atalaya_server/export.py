@@ -8,9 +8,9 @@ Assistant's REST API, a few entities of its own:
   reading (Wi-Fi first, then the freshest location); `personas` lists them.
 - `sensor.atalaya_llegada`: in how many minutes the first person coming home
   arrives; unknown when nobody is on their way. `persona` and `km` say who and
-  how far. A long trip (one that began 5 km or more from home) counts from the
-  start, so the house can be ready; a short one, around the neighbourhood, only
-  in the last kilometre, so popping out to the shops does not start the heating.
+  how far. A long trip (one that began 15 km or more from home, from out of
+  town) counts from the start, so the house can be ready; any trip within the
+  city only in the last kilometre, or the heating would be on all day.
 - `sensor.atalaya_distancia_<person>`: each person's distance from home in km
   (0 at home, unknown when it is not known), with `tendencia`
   (acercandose | alejandose | quieto), `llegada_min`, `donde` and `via`.
@@ -30,7 +30,7 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 REWRITE_EVERY = 10 * 60.0  # written again this often, in case Home Assistant restarted
-LONG_TRIP_KM = 5.0  # a trip home that began this far counts from the start
+LONG_TRIP_KM = 15.0  # a trip home that began this far (from out of town) counts from the start
 NEAR_KM = 1.0  # a shorter one only this close
 TRENDS = {"approaching": "acercandose", "leaving": "alejandose", "still": "quieto"}
 
