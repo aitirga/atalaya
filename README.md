@@ -117,8 +117,8 @@ to Home Assistant's owner account is sent everybody's. See `viewer.py`.
 
 ```
 browser ──HTTP──▶ Atalaya ──Responses API──▶ OpenAI          (chat, "create")
-browser ══WebRTC══════════════════════════▶ OpenAI Realtime  (voice; Atalaya mints a short-lived key
-browser ──HTTP──▶ Atalaya  tools the voice calls             and runs the tools the browser relays)
+browser ══WebRTC══════════════════════════▶ OpenAI Realtime  (voice; Atalaya opens the call with the
+browser ──HTTP──▶ Atalaya  tools the voice calls             page's offer and runs the tools it relays)
 MCP client ──HTTP /mcp + bearer token──▶ Atalaya             (Claude Code, Claude Desktop…)
 ```
 

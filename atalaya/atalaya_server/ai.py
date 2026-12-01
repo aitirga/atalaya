@@ -11,8 +11,9 @@ forgets it once it has answered. OpenAI is asked not to store it either.
 * Quick: one structured answer from a cheap model (`quick_model`, gpt-6-luna),
   for small jobs such as turning "leche, pan y fruta" into shopping list items.
 * Voice: the Realtime API over WebRTC, straight from the browser to OpenAI. The
-  server only mints a short-lived key for a session it configures (model,
-  voice, instructions, tools), and runs the tools the model calls, which the
+  server opens the call: it hands OpenAI the browser's offer together with the
+  session it configures (model, voice, instructions, tools) in one request, so
+  no key reaches the browser. It also runs the tools the model calls, which the
   browser relays. The microphone needs HTTPS (or localhost): see __main__.py.
 
 Every route spends the owner's money, so each one checks the Origin and counts
@@ -49,7 +50,7 @@ MAX_MESSAGES = 40
 MAX_MESSAGE_CHARS = 6000
 MAX_TOOL_OUTPUT = 24_000
 REQUEST_TIMEOUT = 90
-VOICE_KEY_SECONDS = 90  # time to open the WebRTC call with it; the call itself lasts longer
+MAX_SDP = 32 * 1024  # a browser's offer is a few kB
 
 
 @dataclass
@@ -204,14 +205,28 @@ class Assistant:
         except (aiohttp.ClientError, TimeoutError, ValueError) as error:
             raise AssistantError(f"could not reach OpenAI ({type(error).__name__})") from None
         if response.status >= 400:
-            message = ((payload or {}).get("error") or {}).get("message") or f"HTTP {response.status}"
-            log.warning("OpenAI %s failed: %s", path, message)
-            if response.status == 401:
-                raise AssistantError("OpenAI refused the key: check openai_api_key")
-            if response.status == 429:
-                raise AssistantError("OpenAI says the key is over its limit or out of credit")
-            raise AssistantError(f"OpenAI: {message}")
+            _refused(path, response.status, payload)
         return payload
+
+    async def _open_call(self, sdp: str, session: dict[str, Any]) -> str:
+        """Answer a browser's WebRTC offer with a Realtime call configured by `session` (one request)."""
+        if not self.enabled:
+            raise AssistantError("the assistant has no OpenAI key: set openai_api_key in the app's options")
+        form = aiohttp.FormData()  # a content type on each field makes it multipart, as OpenAI wants
+        form.add_field("sdp", sdp, content_type="application/sdp")
+        form.add_field("session", json.dumps(session), content_type="application/json")
+        try:
+            async with self._session().post(f"{OPENAI_URL}/realtime/calls", data=form) as response:
+                answer = await response.text()
+        except (aiohttp.ClientError, TimeoutError) as error:
+            raise AssistantError(f"could not reach OpenAI ({type(error).__name__})") from None
+        if response.status >= 400:
+            try:
+                payload = json.loads(answer)
+            except ValueError:
+                payload = None
+            _refused("/realtime/calls", response.status, payload)
+        return answer
 
     def instructions(self, viewer: Viewer, mode: str, lang: str | None) -> str:
         text = _PERSONA.format(
@@ -331,8 +346,14 @@ class Assistant:
 
     # -- voice -----------------------------------------------------------------
 
-    async def voice_session(self, viewer: Viewer, lang: str | None, recent: str = "") -> dict[str, Any]:
-        """A short-lived key for one Realtime call, configured with the house and the tools."""
+    async def voice_call(self, viewer: Viewer, lang: str | None, sdp: str, recent: str = "") -> str:
+        """Open a Realtime call for the browser's offer `sdp`, configured with the house and the tools.
+
+        Returns OpenAI's answer for the browser. Minting a key for the browser instead costs one
+        more trip to OpenAI before the call can start.
+        """
+        if not sdp.startswith("v=0") or len(sdp) > MAX_SDP:
+            raise AssistantError("the browser sent no usable offer")
         instructions = self.instructions(viewer, "chat", lang) + (
             "\n\nYou are speaking out loud: short sentences, no lists, no entity ids, no markdown. "
             "Confirm actions in a few words ('Hecho, luces del salón al 40 %')."
@@ -343,34 +364,38 @@ class Assistant:
             {"type": "function", "name": t.name, "description": t.description, "parameters": t.parameters}
             for t in self.toolbox.for_audience(VOICE)
         ]
-        payload = await self._post(
-            "/realtime/client_secrets",
+        return await self._open_call(
+            sdp,
             {
-                "expires_after": {"anchor": "created_at", "seconds": VOICE_KEY_SECONDS},
-                "session": {
-                    "type": "realtime",
-                    "model": self.voice_model,
-                    "instructions": instructions,
-                    "tools": tools,
-                    "tool_choice": "auto",
-                    "audio": {
-                        "input": {
-                            "turn_detection": {"type": "semantic_vad", "create_response": True},
-                            "transcription": {
-                                "model": TRANSCRIPTION_MODEL,
-                                "language": "es" if (lang or "es").startswith("es") else "en",
-                            },
-                            "noise_reduction": {"type": "far_field"},
+                "type": "realtime",
+                "model": self.voice_model,
+                "instructions": instructions,
+                "tools": tools,
+                "tool_choice": "auto",
+                "audio": {
+                    "input": {
+                        "turn_detection": {"type": "semantic_vad", "create_response": True},
+                        "transcription": {
+                            "model": TRANSCRIPTION_MODEL,
+                            "language": "es" if (lang or "es").startswith("es") else "en",
                         },
-                        "output": {"voice": self.voice},
+                        "noise_reduction": {"type": "far_field"},
                     },
+                    "output": {"voice": self.voice},
                 },
             },
         )
-        secret = payload.get("value") or (payload.get("client_secret") or {}).get("value")
-        if not secret:
-            raise AssistantError("OpenAI did not return a voice session key")
-        return {"key": secret, "expires_at": payload.get("expires_at"), "model": self.voice_model}
+
+
+def _refused(path: str, status: int, payload: Any) -> None:
+    """Raise what OpenAI's error means, in words the page can show."""
+    message = ((payload if isinstance(payload, dict) else {}).get("error") or {}).get("message") or f"HTTP {status}"
+    log.warning("OpenAI %s failed: %s", path, message)
+    if status == 401:
+        raise AssistantError("OpenAI refused the key: check openai_api_key")
+    if status == 429:
+        raise AssistantError("OpenAI says the key is over its limit or out of credit")
+    raise AssistantError(f"OpenAI: {message}")
 
 
 def _clean_history(messages: Any) -> list[dict[str, Any]]:

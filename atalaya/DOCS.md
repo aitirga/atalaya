@@ -129,7 +129,9 @@ uses the assistant), the sparkle button in the top bar opens the assistant:
   button on the draft.
 - **Voice**: the microphone talks to OpenAI's Realtime API directly from the
   browser, with voice activity detection: just speak, it answers out loud. It
-  hangs up after 75 s of silence.
+  listens from the moment you press the button: what you say while the call
+  connects (a second or two) is kept and sent as soon as it opens. It hangs up
+  after 75 s of silence.
 
 Nothing is saved: the conversation lives in the open page and is gone when it is
 reloaded, and OpenAI is asked not to store it. The assistant can only do what the

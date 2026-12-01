@@ -1,9 +1,9 @@
-// Talking to the assistant: the chat over HTTP, the voice over WebRTC straight to OpenAI.
+// Talking to the assistant: the chat over HTTP, the voice over WebRTC straight to OpenAI
+// (Atalaya opens the call with the page's offer, so no OpenAI key reaches the browser).
 //
 // Nothing is kept: the conversation lives in this tab while it is open, and is sent
 // whole with each message. The server forgets it as soon as it has answered.
 
-const OPENAI_CALLS = "https://api.openai.com/v1/realtime/calls";
 const VOICE_IDLE_MS = 75_000; // hang up after this long without anyone speaking
 const VOICE_MAX_MS = 15 * 60_000;
 
@@ -72,14 +72,67 @@ export function secureUrl(httpsPort) {
   return `https://${location.hostname}:${httpsPort}${location.pathname}`;
 }
 
+const MIC = { audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } };
+
 /**
- * A voice conversation. Events for the page:
+ * The microphone, recording from the first instant. Its track carries nothing until
+ * `release()`; then it plays what was said meanwhile and catches up during the pauses
+ * (voice-buffer.worklet.js). Without AudioWorklet it is the bare microphone and
+ * `buffered` is false: what is said before the call connects is lost, as it used to be.
+ */
+async function openMicrophone() {
+  // Made before any await, while the click still counts as a gesture (Safari needs it).
+  const context = window.AudioContext && "audioWorklet" in AudioContext.prototype ? new AudioContext() : null;
+  context?.resume().catch(() => {});
+  let mic;
+  try {
+    mic = await navigator.mediaDevices.getUserMedia(MIC);
+  } catch (error) {
+    context?.close().catch(() => {});
+    throw error;
+  }
+  const stopMic = () => mic.getTracks().forEach((track) => track.stop());
+  const bare = { track: mic.getAudioTracks()[0], stream: mic, buffered: false, release() {}, close: stopMic };
+  if (!context) return bare;
+  try {
+    await context.audioWorklet.addModule(new URL("./voice-buffer.worklet.js", import.meta.url));
+    const node = new AudioWorkletNode(context, "voice-buffer", {
+      numberOfInputs: 1,
+      numberOfOutputs: 1,
+      outputChannelCount: [1],
+      channelCount: 1,
+      channelCountMode: "explicit",
+    });
+    const out = context.createMediaStreamDestination();
+    context.createMediaStreamSource(mic).connect(node).connect(out);
+    return {
+      track: out.stream.getAudioTracks()[0],
+      stream: out.stream,
+      buffered: true,
+      release: () => node.port.postMessage("release"),
+      close: () => {
+        stopMic();
+        context.close().catch(() => {});
+      },
+    };
+  } catch (error) {
+    console.warn("[Atalaya voice] no buffer, using the bare microphone:", error);
+    context.close().catch(() => {});
+    return bare;
+  }
+}
+
+/**
+ * A voice conversation, returned at once (hang up with `stop()` even while it connects).
+ * It records from the first instant: what is said while the call connects is kept and
+ * sent as soon as it opens. Events for the page:
  *   {type: "state", state: "connecting" | "listening" | "hearing" | "thinking" | "speaking" | "ended", error?}
  *   {type: "user", text}            what the person said, once transcribed
  *   {type: "assistant", text, done} what the assistant says, growing as it speaks
  *   {type: "tool", ...}             an action it took (as in the chat)
+ * "listening" comes as soon as the microphone records, before the call has connected.
  */
-export async function startVoice({ lang, recent, onEvent }) {
+export function startVoice({ lang, recent, onEvent }) {
   let ended = false;
   let idleTimer;
   let maxTimer;
@@ -96,7 +149,7 @@ export async function startVoice({ lang, recent, onEvent }) {
     ended = true;
     clearTimeout(idleTimer);
     clearTimeout(maxTimer);
-    mic?.getTracks().forEach((track) => track.stop());
+    mic?.close();
     pc?.close();
     if (audio) audio.srcObject = null;
   };
@@ -105,17 +158,22 @@ export async function startVoice({ lang, recent, onEvent }) {
     idleTimer = setTimeout(() => stop(), VOICE_IDLE_MS);
   };
 
-  emit({ type: "state", state: "connecting" });
-  try {
-    mic = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    const session = await post("api/ai/voice", { lang, recent });
-    pc = new RTCPeerConnection();
+  const connect = async () => {
+    const microphone = openMicrophone();
+    microphone.then((opened) => (ended ? opened.close() : null)).catch(() => {}); // hung up meanwhile
+    // Made inside the click, like the microphone, so Safari lets it play the answer.
     audio = new Audio();
     audio.autoplay = true;
+
+    mic = await microphone;
+    if (ended) return;
+    if (mic.buffered) emit({ type: "state", state: "listening" }); // recording already: speak now
+
+    pc = new RTCPeerConnection();
     pc.ontrack = (event) => {
       audio.srcObject = event.streams[0];
     };
-    pc.addTrack(mic.getAudioTracks()[0], mic);
+    pc.addTrack(mic.track, mic.stream);
     pc.onconnectionstatechange = () => {
       if (["failed", "closed", "disconnected"].includes(pc.connectionState)) stop(pc.connectionState === "failed" ? "connection" : undefined);
     };
@@ -123,6 +181,7 @@ export async function startVoice({ lang, recent, onEvent }) {
     const send = (message) => channel.readyState === "open" && channel.send(JSON.stringify(message));
 
     channel.onopen = () => {
+      mic.release(); // what was said while connecting goes out now
       emit({ type: "state", state: "listening" });
       awake();
     };
@@ -188,18 +247,14 @@ export async function startVoice({ lang, recent, onEvent }) {
 
     const offer = await pc.createOffer();
     await pc.setLocalDescription(offer);
-    const answer = await fetch(OPENAI_CALLS, {
-      method: "POST",
-      body: offer.sdp,
-      headers: { Authorization: `Bearer ${session.key}`, "Content-Type": "application/sdp" },
-    });
-    if (!answer.ok) throw new Error(`OpenAI ${answer.status}`);
-    await pc.setRemoteDescription({ type: "answer", sdp: await answer.text() });
+    // One trip: Atalaya hands OpenAI the offer and the session together, and returns its answer.
+    const { sdp } = await post("api/ai/voice", { lang, recent, sdp: offer.sdp });
+    if (ended) return;
+    await pc.setRemoteDescription({ type: "answer", sdp });
     maxTimer = setTimeout(() => stop(), VOICE_MAX_MS);
-  } catch (error) {
-    stop(error.name === "NotAllowedError" ? "denied" : error.message);
-    throw error;
-  }
+  };
+
+  connect().catch((error) => stop(error.name === "NotAllowedError" ? "denied" : error.message));
   return { stop: () => stop() };
 }
 

@@ -128,13 +128,15 @@ async def _voice(request: web.Request) -> web.Response:
     assistant = request.app[ASSISTANT]
     try:
         assistant.budget.take("voice", normalize_address(request.remote))
-        session = await assistant.voice_session(await _viewer(request), body.get("lang"), str(body.get("recent") or ""))
+        answer = await assistant.voice_call(
+            await _viewer(request), body.get("lang"), str(body.get("sdp") or ""), str(body.get("recent") or "")
+        )
     except BudgetError as error:
         return _fail(str(error), 429)
     except AssistantError as error:
         return _fail(str(error), 502)
-    log.info("%s opened a voice session", request.remote or "unknown")
-    return web.json_response({"ok": True, **session}, headers={"Cache-Control": "no-store"})
+    log.info("%s opened a voice call", request.remote or "unknown")
+    return web.json_response({"ok": True, "sdp": answer}, headers={"Cache-Control": "no-store"})
 
 
 async def _tool(request: web.Request) -> web.Response:

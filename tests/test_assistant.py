@@ -28,9 +28,11 @@ class FakeAssistant(Assistant):
 
     async def _post(self, path, body):
         self.sent.append((path, body))
-        if path == "/realtime/client_secrets":
-            return {"value": "ek_test", "expires_at": 123}
         return self.script.pop(0)
+
+    async def _open_call(self, sdp, session):
+        self.sent.append(("/realtime/calls", {"sdp": sdp, "session": session}))
+        return "v=0\r\nanswer"
 
 
 def function_call(name, arguments, call_id="c1"):
@@ -355,12 +357,15 @@ async def test_the_assistant_refuses_other_sites_and_works_without_a_key(aiohttp
     await ws.close()
 
 
-async def test_voice_mints_a_session_and_relays_tools(aiohttp_client, hub):
+async def test_voice_opens_the_call_and_relays_tools(aiohttp_client, hub):
     assistant = FakeAssistant(Toolbox(hub), [])
     client = await make_client(aiohttp_client, hub, assistant)
-    session = await (await client.post("/api/ai/voice", json={"lang": "es"}, headers=origin(client))).json()
-    assert session == {"ok": True, "key": "ek_test", "expires_at": 123, "model": assistant.voice_model}
-    config = assistant.sent[0][1]["session"]
+    offer = "v=0\r\noffer"
+    call = await (await client.post("/api/ai/voice", json={"lang": "es", "sdp": offer}, headers=origin(client))).json()
+    assert call == {"ok": True, "sdp": "v=0\r\nanswer"}  # the page never sees a key
+    sent = assistant.sent[0][1]
+    assert sent["sdp"] == offer
+    config = sent["session"]
     assert config["audio"]["input"]["turn_detection"]["type"] == "semantic_vad"
     assert "save_automation" not in {tool["name"] for tool in config["tools"]}
 
@@ -416,3 +421,11 @@ def test_an_unreachable_appliance_reads_offline(hub):
         hub.states[entity_id] = {**hub.states[entity_id], "s": "unavailable"}
     dishwasher = next(item for item in find_appliances(hub.entities, hub.states) if item.id == "lavavajillas")
     assert status(dishwasher, hub.states)["state"] == "offline"
+
+
+async def test_voice_needs_an_offer(aiohttp_client, hub):
+    assistant = FakeAssistant(Toolbox(hub), [])
+    client = await make_client(aiohttp_client, hub, assistant)
+    response = await client.post("/api/ai/voice", json={"lang": "es"}, headers=origin(client))
+    assert response.status == 502 and "offer" in (await response.json())["error"]
+    assert assistant.sent == []

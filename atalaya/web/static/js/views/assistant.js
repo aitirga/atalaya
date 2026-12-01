@@ -218,37 +218,33 @@ export function AssistantPanel({ onClose }) {
       .slice(-8)
       .map((m) => `${m.role}: ${m.content}`)
       .join("\n");
-    try {
-      voiceRef.current = await startVoice({
-        lang: effectiveLang(),
-        recent,
-        onEvent: (event) => {
-          if (event.type === "state") {
-            if (event.state === "ended") {
-              voiceRef.current = null;
-              setVoice(null);
-              if (event.error) push({ kind: "error", text: t(`voice.error.${event.error}`) === `voice.error.${event.error}` ? event.error : t(`voice.error.${event.error}`) });
-            } else setVoice({ state: event.state });
-          } else if (event.type === "user") {
-            push({ kind: "user", text: event.text });
-          } else if (event.type === "assistant") {
-            if (liveKey == null) {
-              liveKey = nextKey;
-              push({ kind: "assistant", text: event.text, live: !event.done });
-            } else {
-              const key = liveKey;
-              update((current) => current.map((item) => (item.key === key ? { ...item, text: event.text, live: !event.done } : item)));
-            }
-            if (event.done) liveKey = null;
-          } else if (event.type === "tool") {
-            onToolEvent(event);
+    // It returns at once and records while it connects; failures arrive as an "ended" state.
+    voiceRef.current = startVoice({
+      lang: effectiveLang(),
+      recent,
+      onEvent: (event) => {
+        if (event.type === "state") {
+          if (event.state === "ended") {
+            voiceRef.current = null;
+            setVoice(null);
+            if (event.error) push({ kind: "error", text: t(`voice.error.${event.error}`) === `voice.error.${event.error}` ? event.error : t(`voice.error.${event.error}`) });
+          } else setVoice({ state: event.state });
+        } else if (event.type === "user") {
+          push({ kind: "user", text: event.text });
+        } else if (event.type === "assistant") {
+          if (liveKey == null) {
+            liveKey = nextKey;
+            push({ kind: "assistant", text: event.text, live: !event.done });
+          } else {
+            const key = liveKey;
+            update((current) => current.map((item) => (item.key === key ? { ...item, text: event.text, live: !event.done } : item)));
           }
-        },
-      });
-    } catch {
-      voiceRef.current = null;
-      setVoice(null);
-    }
+          if (event.done) liveKey = null;
+        } else if (event.type === "tool") {
+          onToolEvent(event);
+        }
+      },
+    });
   };
 
   const clear = () => {

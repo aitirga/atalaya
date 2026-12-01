@@ -28,7 +28,7 @@ _ROOM_GROUPS = web.AppKey("room_groups", list)
 
 _CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-    "connect-src 'self' ws: wss: https://api.openai.com; media-src 'self' blob:; "
+    "connect-src 'self' ws: wss:; media-src 'self' blob:; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 MAX_BROWSER_MESSAGE = 16 * 1024
