@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.9
+
+- Maqueta: la casa en 3D con las luces, los aires, la tele y las persianas en vivo, el sol real y la noche; tocar una estancia abre su ficha. El plano se pega en Ajustes › Sistema.
+
 ## 0.7.8
 
 - Quién está en casa, por la wifi y la ubicación del móvil, con cuántos hay; pide la ubicación al móvil del dueño cuando es vieja. Lista de la compra por voz. Sin selección de texto.
