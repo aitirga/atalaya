@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.4
+
+- Avisos en los altavoces: un sonido, unas palabras o ambos en las estancias que elijas, desde el botón Aviso de la portada, la ficha de cada estancia, el asistente o MCP (announce, announce_options). Los sonidos son los archivos de /media/avisos y la voz el TTS de Home Assistant.
+
 ## 0.7.3
 
 - Las secciones de Clima y Casa y cada equipo de clima se pliegan; las luces de Salón · Cocina van en dos columnas y más compactas; arreglos del robot vistos con el MOVA real
