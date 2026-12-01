@@ -130,10 +130,16 @@ html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
 /* Apps scroll without showing a scrollbar: hidden everywhere, scrolling still works. */
 * { scrollbar-width: none; }
 *::-webkit-scrollbar { display: none; width: 0; height: 0; }
-button, a, .tile, .bar, .window, .nav, .topbar, .seg, .chip-toggle, .legend-item, .row, .pill, .forecast {
+/* Nothing is selected by a long press or a drag: only what you type into. */
+html {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
+}
+input, textarea, select, [contenteditable]:not([contenteditable="false"]) {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 body {
   margin: 0;
