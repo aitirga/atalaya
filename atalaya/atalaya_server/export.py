@@ -121,12 +121,14 @@ class Exporter:
         return done
 
     async def run(self) -> None:
-        """For as long as the app runs."""
-        last_full = 0.0
+        """For as long as the app runs: everything at once, then what changes, and everything again every so often."""
+        last_full = -REWRITE_EVERY
         loop = asyncio.get_running_loop()
         while True:
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(self._changed.wait(), REWRITE_EVERY)
+            waited = loop.time() - last_full
+            if waited < REWRITE_EVERY:
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._changed.wait(), REWRITE_EVERY - waited)
             self._changed.clear()
             everything = loop.time() - last_full >= REWRITE_EVERY
             try:

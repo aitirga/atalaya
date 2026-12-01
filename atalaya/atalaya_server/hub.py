@@ -291,6 +291,7 @@ class Hub:
     def broadcast_snapshot(self) -> None:
         self._pending.clear()
         self.presence.current = self.presence.compute()  # the snapshot carries it: no separate message
+        self.presence.changed.set()  # but Home Assistant is told (export.py)
         self.broadcast(self.snapshot())
 
     def set_state(self, entity_id: str, state: dict[str, Any] | None) -> None:

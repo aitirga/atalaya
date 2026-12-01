@@ -391,3 +391,27 @@ def test_a_short_trip_counts_only_in_the_last_kilometre():
     assert is_coming({**errand, "km": 0.9})  # the last kilometre
     assert is_coming({"eta_minutes": 25, "km": 22.0, "trip_km": 41.0})  # from Barcelona: from the start
     assert not is_coming({"eta_minutes": None, "km": 0.5, "trip_km": 0.6})  # not on the way
+
+
+async def test_the_exporter_writes_everything_as_soon_as_it_starts():
+    import asyncio
+
+    from atalaya_server.export import Exporter
+
+    written: list[str] = []
+
+    async def write(entity_id, state, attributes):
+        written.append(entity_id)
+
+    exporter = Exporter(lambda: {"people": {"person.ana": {"where": "home"}}}, dict, write, asyncio.Event())
+    task = asyncio.create_task(exporter.run())
+    await asyncio.sleep(0.05)
+    task.cancel()
+    assert len(written) == 3  # without waiting for any change
+
+
+def test_a_new_snapshot_of_the_house_is_told_to_home_assistant():
+    hub = DemoHub()
+    hub.presence.changed.clear()
+    hub.broadcast_snapshot()
+    assert hub.presence.changed.is_set()
