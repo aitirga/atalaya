@@ -127,6 +127,9 @@
 *, *::before, *::after { box-sizing: border-box; }
 /* An app, not a document: no double-tap or pinch zoom, no accidental text selection on controls. */
 html { -webkit-text-size-adjust: 100%; touch-action: manipulation; }
+/* Apps scroll without showing a scrollbar: hidden everywhere, scrolling still works. */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; width: 0; height: 0; }
 button, a, .tile, .bar, .window, .nav, .topbar, .seg, .chip-toggle, .legend-item, .row, .pill, .forecast {
   -webkit-user-select: none;
   user-select: none;
@@ -190,37 +193,69 @@ button:disabled { cursor: default; opacity: 0.45; }
 }
 .spacer { flex: 1; }
 
-/* The navigation floats: top centre on a desk, a thumb-reach bar on a phone. */
+/* The navigation floats: top centre on a desk, a thumb-reach bar on a phone. It is a pill of
+   liquid glass (vendor/cristal-liquido): only icons, and the current tab opens to show its name. */
 .nav {
   position: fixed;
   z-index: 30;
-  top: 19px;
+  top: 16px;
   left: 50%;
   transform: translateX(-50%);
-  display: flex;
-  gap: 4px;
-  padding: 5px;
-  border-radius: 999px;
-  background: var(--glass);
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow);
-  -webkit-backdrop-filter: blur(22px) saturate(1.6);
-  backdrop-filter: blur(22px) saturate(1.6);
+  width: max-content; /* with left: 50% it would only get half the screen and squeeze the open tab */
 }
-.nav a {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 38px;
-  padding: 0 16px;
-  border-radius: 999px;
-  color: var(--text-2);
-  font-weight: 560;
-  white-space: nowrap;
-  transition: background 0.18s, color 0.18s;
+.nav .lg-tab:hover { text-decoration: none; color: var(--text); }
+.nav .lg-tab[aria-current="page"]:hover { color: var(--lg-tab-fg-active); }
+.nav .lg-tab__label { font-family: var(--font); font-weight: 600; letter-spacing: -0.005em; }
+.nav .lg-tab__icon { stroke-width: 1.9; }
+
+/* The glass, in the colours of each theme. */
+:root {
+  --lg-tint: rgb(255 255 255 / 0.4);
+  --lg-blur: 3px;
+  --lg-blur-flat: 14px;
+  --lg-contrast: 0.88;
+  --lg-brightness: 1.08;
+  --lg-saturate: 1.8;
+  --lg-fallback-bg: var(--panel);
+  --lg-rim: rgb(255 255 255 / 0.95);
+  --lg-rim-soft: rgb(255 255 255 / 0.45);
+  --lg-bevel: rgb(255 255 255 / 0.7);
+  --lg-shadow: 0 18px 40px -18px rgb(20 30 60 / 0.38), 0 2px 6px -2px rgb(20 30 60 / 0.12);
+  --lg-indicator: rgb(20 35 80 / 0.085);
+  --lg-indicator-lift: rgb(255 255 255 / 0.55);
+  --lg-indicator-rim: rgb(255 255 255 / 0.85);
+  --lg-tab-fg: var(--text-2);
+  --lg-tab-fg-muted: var(--text-2);
+  --lg-tab-fg-active: var(--accent);
 }
-.nav a:hover { text-decoration: none; color: var(--text); }
-.nav a[aria-current="page"] { background: var(--text); color: var(--bg); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --lg-tint: rgb(255 255 255 / 0.07);
+    --lg-contrast: 0.8;
+    --lg-brightness: 1.1;
+    --lg-saturate: 1.6;
+    --lg-rim: rgb(255 255 255 / 0.42);
+    --lg-rim-soft: rgb(255 255 255 / 0.1);
+    --lg-bevel: rgb(255 255 255 / 0.16);
+    --lg-shadow: 0 18px 44px -16px rgb(0 0 0 / 0.75), 0 2px 6px -2px rgb(0 0 0 / 0.4);
+    --lg-indicator: rgb(0 0 0 / 0.32);
+    --lg-indicator-lift: rgb(255 255 255 / 0.1);
+    --lg-indicator-rim: rgb(255 255 255 / 0.12);
+  }
+}
+:root[data-theme="dark"] {
+  --lg-tint: rgb(255 255 255 / 0.07);
+  --lg-contrast: 0.8;
+  --lg-brightness: 1.1;
+  --lg-saturate: 1.6;
+  --lg-rim: rgb(255 255 255 / 0.42);
+  --lg-rim-soft: rgb(255 255 255 / 0.1);
+  --lg-bevel: rgb(255 255 255 / 0.16);
+  --lg-shadow: 0 18px 44px -16px rgb(0 0 0 / 0.75), 0 2px 6px -2px rgb(0 0 0 / 0.4);
+  --lg-indicator: rgb(0 0 0 / 0.32);
+  --lg-indicator-lift: rgb(255 255 255 / 0.1);
+  --lg-indicator-rim: rgb(255 255 255 / 0.12);
+}
 
 .iconbtn {
   display: inline-grid;
@@ -1222,8 +1257,7 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 
 @media (max-width: 760px) {
   .topbar { min-height: 60px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
-  .nav { top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); box-shadow: var(--shadow-pop); }
-  .nav a { height: 46px; padding: 0 18px; }
+  .nav { top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); }
   .page { gap: 22px; padding: 4px max(16px, env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
   .status .txt { display: none; }
@@ -1318,7 +1352,6 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 
 @media (max-width: 380px) {
   .rooms { grid-template-columns: minmax(0, 1fr); }
-  .nav a { padding: 0 13px; }
 }
 
 .chip { display: inline-flex; align-items: center; gap: 6px; }

@@ -20,35 +20,29 @@
 
 /* ---- the badge on the tab --------------------------------------------------- */
 
-.nav a { position: relative; }
+/* A bubble on the corner of the icon of a closed tab. */
 .nav-badge {
-  display: inline-grid;
+  position: absolute;
+  z-index: 3;
+  top: 5px;
+  left: calc(50% + 3px);
+  display: grid;
   place-items: center;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 6px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
   border-radius: 999px;
   background: #27a35c;
   color: #fff;
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.12);
+  pointer-events: none;
 }
-.nav a[aria-current="page"] .nav-badge { background: var(--bg); color: var(--text); }
-@media (max-width: 760px) {
-  /* A tab that shows only its icon keeps the count, as a dot on the corner (doubled class: it outranks the rule hiding labels). */
-  .nav a:not([aria-current="page"]) span.nav-badge.nav-badge {
-    display: grid;
-    position: absolute;
-    top: 3px;
-    right: 2px;
-    min-width: 18px;
-    height: 18px;
-    padding: 0 5px;
-    font-size: 10.5px;
-    box-shadow: 0 0 0 2px var(--surface-solid);
-  }
-}
+/* On the list's own page the count is already in sight. */
+.nav .lg-tab[aria-current="page"] .nav-badge { opacity: 0; transform: scale(0.5); }
+.nav-badge { transition: opacity 200ms ease, transform var(--lg-dur) var(--lg-spring); }
 
 /* ---- the header: title, progress and the quick add --------------------------- */
 

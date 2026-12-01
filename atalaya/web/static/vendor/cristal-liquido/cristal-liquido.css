@@ -1,0 +1,378 @@
+/* ==========================================================================
+   cristal-liquido.css v1.1.0 — cristal líquido estilo iOS 26 para la web
+   Origen: ~/.claude/skills/cristal-liquido (no editar la copia vendorizada: actualizar desde la skill)
+   Capas:  backdrop (blur + tono)  →  tinte  →  canto especular  →  bisel
+   Refracción real en los bordes: la añade cristal-liquido.js (solo Chromium).
+   ========================================================================== */
+
+:root {
+  /* --- superficie ---------------------------------------------------- */
+  --lg-blur: 3px;            /* desenfoque con refracción (iOS: poco, el texto de detrás se lee) */
+  --lg-blur-flat: 10px;      /* desenfoque sin refracción (Safari/Firefox): más, para que siga pareciendo cristal */
+  --lg-saturate: 1.6;        /* el fondo gana viveza al pasar por el cristal */
+  --lg-contrast: 0.72;       /* <1 lleva negros y blancos hacia gris medio: tinte adaptativo */
+  --lg-brightness: 1.06;
+  --lg-tint: rgb(255 255 255 / 0.07);
+  --lg-fallback-bg: rgb(48 48 52 / 0.92);   /* sin backdrop-filter o transparencia reducida */
+
+  /* --- canto y bisel ------------------------------------------------- */
+  --lg-rim: rgb(255 255 255 / 0.5);         /* brillo especular del canto (arriba-izq / abajo-dcha) */
+  --lg-rim-soft: rgb(255 255 255 / 0.12);   /* resto del canto */
+  --lg-rim-width: 1px;
+  --lg-bevel: rgb(255 255 255 / 0.18);      /* resplandor interior junto al canto */
+  --lg-shadow: 0 10px 30px -8px rgb(0 0 0 / 0.45), 0 2px 6px -2px rgb(0 0 0 / 0.3);
+  --lg-radius: 999px;
+
+  /* --- refracción (liquid-glass.js) ---------------------------------- */
+  --lg-refraction: 60;       /* px máx. de desplazamiento en el borde (>0: muestrea hacia dentro) */
+  --lg-bezel: 20;            /* px de anchura de la banda que refracta */
+
+  /* --- indicador de pestaña ------------------------------------------ */
+  --lg-indicator: rgb(0 0 0 / 0.30);
+  --lg-indicator-lift: rgb(255 255 255 / 0.10);
+  --lg-indicator-rim: rgb(255 255 255 / 0.14);
+  --lg-tab-fg: rgb(255 255 255 / 0.96);
+  --lg-tab-fg-muted: rgb(255 255 255 / 0.92);
+  --lg-tab-fg-active: rgb(255 255 255 / 1);
+
+  /* --- movimiento ---------------------------------------------------- */
+  --lg-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --lg-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
+  --lg-spring-smooth: var(--lg-ease-out);
+  --lg-dur: 520ms;
+}
+
+/* Muelles reales con linear() cuando el navegador lo soporta. */
+@supports (transition-timing-function: linear(0, 1)) {
+  :root {
+    /* k=420 c=26 → ~7% de rebote, ~555ms */
+    --lg-spring: linear(0, 0.0808, 0.2482, 0.4352, 0.6249, 0.7859, 0.9088, 0.9933, 1.0441, 1.0676, 1.0738, 1.0678, 1.0554, 1.0409, 1.0269, 1.0157, 1.0067, 1.0005, 0.9967, 0.995, 0.9946, 0.995, 0.9959, 0.997, 0.998, 0.9989, 0.9995, 1, 1);
+    /* k=320 c=36 → críticamente amortiguado, ~560ms */
+    --lg-spring-smooth: linear(0, 0.0582, 0.172, 0.3024, 0.4288, 0.5417, 0.6378, 0.7171, 0.781, 0.8317, 0.8715, 0.9023, 0.9261, 0.9442, 0.9586, 0.969, 0.9768, 0.9826, 0.987, 0.9903, 0.9928, 0.9947, 0.996, 0.997, 0.9978, 0.9984, 0.9988, 0.9991, 1);
+  }
+}
+
+/* Cristal claro (fondos claros, modo claro del sistema). */
+.lg-light, [data-lg-theme="light"] {
+  --lg-tint: rgb(255 255 255 / 0.28);
+  --lg-contrast: 0.8;
+  --lg-brightness: 1.12;
+  --lg-saturate: 1.8;
+  --lg-fallback-bg: rgb(246 246 248 / 0.94);
+  --lg-rim: rgb(255 255 255 / 0.95);
+  --lg-rim-soft: rgb(255 255 255 / 0.35);
+  --lg-bevel: rgb(255 255 255 / 0.5);
+  --lg-shadow: 0 10px 30px -10px rgb(0 0 0 / 0.25), 0 1px 4px -1px rgb(0 0 0 / 0.12);
+  --lg-indicator: rgb(0 0 0 / 0.08);
+  --lg-indicator-lift: rgb(255 255 255 / 0.4);
+  --lg-indicator-rim: rgb(255 255 255 / 0.7);
+  --lg-tab-fg: rgb(20 20 24 / 0.9);
+  --lg-tab-fg-muted: rgb(20 20 24 / 0.82);
+  --lg-tab-fg-active: rgb(20 20 24);
+}
+
+/* ==========================================================================
+   Superficie de cristal
+   ========================================================================== */
+.lg {
+  position: relative;
+  border-radius: var(--lg-radius);
+  background: var(--lg-tint);
+  -webkit-backdrop-filter: blur(var(--lg-blur-flat)) saturate(var(--lg-saturate)) contrast(var(--lg-contrast)) brightness(var(--lg-brightness));
+          backdrop-filter: blur(var(--lg-blur-flat)) saturate(var(--lg-saturate)) contrast(var(--lg-contrast)) brightness(var(--lg-brightness));
+  box-shadow:
+    /* bisel: luz que entra por el canto superior e inferior */
+    inset 0 1px 1px -0.5px var(--lg-rim),
+    inset 0 -1px 1px -0.5px var(--lg-rim-soft),
+    inset 1.5px 3px 10px -6px var(--lg-bevel),
+    inset -1.5px -3px 10px -6px var(--lg-bevel),
+    var(--lg-shadow);
+  color: var(--lg-tab-fg);
+}
+
+/* Canto especular: borde de 1px con gradiente, brillante en diagonal. */
+.lg::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  border-radius: inherit;
+  padding: var(--lg-rim-width);
+  background:
+    linear-gradient(var(--lg-rim-angle, 125deg),
+      var(--lg-rim) 0%,
+      var(--lg-rim-soft) 22%,
+      transparent 42%,
+      transparent 58%,
+      var(--lg-rim-soft) 78%,
+      var(--lg-rim) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+/* Sin backdrop-filter o con transparencia reducida: superficie opaca. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .lg { background: var(--lg-fallback-bg); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .lg {
+    background: var(--lg-fallback-bg);
+    -webkit-backdrop-filter: none !important;
+            backdrop-filter: none !important;
+  }
+}
+@media (prefers-contrast: more) {
+  .lg { --lg-rim: rgb(255 255 255 / 0.9); --lg-rim-soft: rgb(255 255 255 / 0.6); background: var(--lg-fallback-bg); }
+}
+
+/* ==========================================================================
+   Barra de pestañas con indicador líquido
+   <nav class="lg lg-tabbar" role="tablist">
+     <span class="lg-indicator" aria-hidden="true"></span>
+     <button class="lg-tab" role="tab" aria-selected="true">
+       <svg class="lg-tab__icon">…</svg><span class="lg-tab__label"><span>Home</span></span>
+     </button> …
+   ========================================================================== */
+.lg-tabbar {
+  --lg-tabbar-pad: 6px;
+  --lg-tabbar-h: 68px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  align-items: stretch;
+  height: var(--lg-tabbar-h);
+  padding: var(--lg-tabbar-pad);
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: height var(--lg-dur) var(--lg-spring-smooth), padding var(--lg-dur) var(--lg-spring-smooth);
+}
+
+.lg-tab {
+  all: unset;
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-rows: auto auto;
+  place-items: center;
+  align-content: center;
+  border-radius: var(--lg-radius);
+  color: var(--lg-tab-fg-muted);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-drag: none;
+  transition: color 240ms var(--lg-ease-out), transform 320ms var(--lg-spring);
+}
+.lg-tab[aria-selected="true"] { color: var(--lg-tab-fg-active); }
+.lg-tab:active { transform: scale(0.94); }
+.lg-tab:focus-visible { outline: 2px solid var(--lg-tab-fg-active); outline-offset: -4px; }
+
+.lg-tab__icon { width: 26px; height: 26px; display: block; transition: transform var(--lg-dur) var(--lg-spring); }
+
+/* Etiqueta plegable: 1fr ↔ 0fr anima la altura sin medir nada. */
+.lg-tab__label {
+  display: grid;
+  grid-template-rows: 1fr;
+  font: 500 12px/1.25 system-ui, -apple-system, "SF Pro Text", sans-serif;
+  letter-spacing: 0.01em;
+  transition: grid-template-rows var(--lg-dur) var(--lg-spring-smooth);
+}
+.lg-tab__label > span {
+  overflow: hidden;
+  min-height: 0;
+  padding-top: 3px;
+  white-space: nowrap;
+  transition: opacity 260ms var(--lg-ease-out), filter 320ms var(--lg-ease-out), transform var(--lg-dur) var(--lg-spring-smooth);
+}
+
+/* Modo compacto (al hacer scroll hacia abajo): solo iconos, barra baja. */
+.lg-tabbar.is-compact { --lg-tabbar-h: 52px; --lg-tabbar-pad: 5px; }
+.lg-tabbar.is-compact:not(.lg-tabbar--inline) .lg-tab__label { grid-template-rows: 0fr; }
+.lg-tabbar.is-compact:not(.lg-tabbar--inline) .lg-tab__label > span { opacity: 0; filter: blur(6px); transform: translateY(-4px) scale(0.9); padding-top: 0; }
+
+/* Variante EN LÍNEA: solo iconos; la pestaña elegida se expande y muestra su texto
+   al lado (icono → icono + texto). El indicador acompaña el cambio de ancho.
+   <nav class="lg lg-tabbar lg-tabbar--inline">  — mismas pestañas que arriba. */
+.lg-tabbar--inline {
+  --lg-tabbar-h: 58px;
+  --lg-tab-min: calc(var(--lg-tabbar-h) - 2 * var(--lg-tabbar-pad));
+  display: inline-flex;
+  gap: 2px;
+}
+.lg-tabbar--inline .lg-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--lg-tab-min);
+  padding-inline: 14px;
+  box-sizing: border-box;
+  transition: color 240ms var(--lg-ease-out), transform 320ms var(--lg-spring), padding var(--lg-dur) var(--lg-spring);
+}
+.lg-tabbar--inline .lg-tab__icon { width: 24px; height: 24px; }
+.lg-tabbar--inline .lg-tab__label {
+  grid-template-rows: none;
+  grid-template-columns: 0fr;
+  font-size: 15px;
+  font-weight: 600;
+  transition: grid-template-columns var(--lg-dur) var(--lg-spring);
+}
+.lg-tabbar--inline .lg-tab__label > span {
+  min-width: 0;
+  padding: 0;
+  opacity: 0;
+  filter: blur(5px);
+  transform: translateX(-8px) scale(0.92);
+  transition: opacity 200ms var(--lg-ease-out), filter 260ms var(--lg-ease-out), transform var(--lg-dur) var(--lg-spring), padding var(--lg-dur) var(--lg-spring);
+}
+.lg-tabbar--inline .lg-tab:is([aria-selected="true"], [aria-current="page"]) { padding-inline: 16px 18px; }
+.lg-tabbar--inline .lg-tab:is([aria-selected="true"], [aria-current="page"]) .lg-tab__label { grid-template-columns: 1fr; }
+.lg-tabbar--inline .lg-tab:is([aria-selected="true"], [aria-current="page"]) .lg-tab__label > span {
+  padding-left: 8px;
+  opacity: 1;
+  filter: blur(0);
+  transform: none;
+  transition-delay: 50ms, 50ms, 0ms, 0ms;
+}
+/* el icono "respira" al elegirse */
+.lg-tabbar--inline .lg-tab:is([aria-selected="true"], [aria-current="page"]) .lg-tab__icon { animation: lg-pop var(--lg-dur) var(--lg-spring); }
+@keyframes lg-pop { 40% { transform: scale(0.86); } }
+.lg-tab[aria-current="page"] { color: var(--lg-tab-fg-active); }
+
+/* Indicador: NO lleva backdrop-filter (dentro de otro cristal no vería la página). */
+.lg-indicator {
+  --lift: 0;           /* 0…1, lo escribe el JS según la velocidad */
+  position: absolute;
+  z-index: 1;
+  top: var(--lg-tabbar-pad);
+  bottom: var(--lg-tabbar-pad);
+  left: 0;
+  width: 0;
+  border-radius: var(--lg-radius);
+  background: var(--lg-indicator);
+  box-shadow:
+    inset 0 0 0 0.5px var(--lg-indicator-rim),
+    inset 0 1px 1px -0.5px rgb(255 255 255 / calc(0.18 + var(--lift) * 0.4)),
+    0 calc(var(--lift) * 10px) calc(var(--lift) * 24px) -6px rgb(0 0 0 / 0.35);
+  transform-origin: center;
+  will-change: transform, width;
+  pointer-events: none;
+  transition: top var(--lg-dur) var(--lg-spring-smooth), bottom var(--lg-dur) var(--lg-spring-smooth);
+}
+/* el brillo de "levantado" solo aparece mientras se mueve */
+.lg-indicator::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(120% 140% at 30% 0%, var(--lg-indicator-lift), transparent 70%);
+  opacity: var(--lift);
+}
+
+/* ==========================================================================
+   Morph icono ↔ texto
+   1) Expansión:  <button class="lg lg-expand" aria-expanded="false">
+                    <svg class="lg-expand__icon"/><span class="lg-expand__label"><span>Ver todo</span></span>
+   2) Conversión: <button class="lg lg-morph" data-lg-state="idle">
+                    <span data-lg-face="idle">＋</span><span data-lg-face="done" data-lg-split>Siguiendo</span>
+   ========================================================================== */
+.lg-expand {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: var(--lg-expand-h, 44px);
+  padding-inline: calc((var(--lg-expand-h, 44px) - 22px) / 2);
+  border-radius: var(--lg-radius);
+  font: 600 15px/1 system-ui, -apple-system, sans-serif;
+  color: var(--lg-tab-fg-active);
+  cursor: pointer;
+  transition: padding var(--lg-dur) var(--lg-spring), transform 300ms var(--lg-spring);
+}
+.lg-expand:active { transform: scale(0.95); }
+.lg-expand:focus-visible { outline: 2px solid var(--lg-tab-fg-active); outline-offset: 2px; }
+.lg-expand__icon { width: 22px; height: 22px; flex: none; transition: transform var(--lg-dur) var(--lg-spring); }
+.lg-expand__label {
+  display: grid;
+  grid-template-columns: 0fr;
+  transition: grid-template-columns var(--lg-dur) var(--lg-spring);
+}
+.lg-expand__label > span {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  filter: blur(5px);
+  transform: translateX(-8px);
+  transition: opacity 220ms var(--lg-ease-out), filter 280ms var(--lg-ease-out), transform var(--lg-dur) var(--lg-spring), padding var(--lg-dur) var(--lg-spring);
+}
+.lg-expand[aria-expanded="true"] { padding-inline: 16px 14px; }
+.lg-expand[aria-expanded="true"] .lg-expand__label { grid-template-columns: 1fr; }
+.lg-expand[aria-expanded="true"] .lg-expand__label > span {
+  opacity: 1; filter: blur(0); transform: none; padding-inline: 8px 0;
+  transition-delay: 40ms, 40ms, 0ms, 0ms;
+}
+/* etiqueta antes del icono ("Ver todo ›"): crece hacia la izquierda */
+.lg-expand__label:first-child > span { transform: translateX(8px); }
+.lg-expand[aria-expanded="true"] .lg-expand__label:first-child > span { padding-inline: 2px 6px; transform: none; }
+.lg-expand[aria-expanded="true"] .lg-expand__icon { transform: rotate(var(--lg-expand-rotate, 0deg)); }
+
+.lg-morph {
+  all: unset;
+  box-sizing: border-box;
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  height: var(--lg-morph-h, 44px);
+  min-width: var(--lg-morph-h, 44px);
+  padding-inline: 14px;
+  border-radius: var(--lg-radius);
+  font: 600 15px/1 system-ui, -apple-system, sans-serif;
+  color: var(--lg-tab-fg-active);
+  cursor: pointer;
+  overflow: hidden;
+  transition: transform 300ms var(--lg-spring), background-color 300ms var(--lg-ease-out);
+}
+.lg-morph:active { transform: scale(0.95); }
+.lg-morph:focus-visible { outline: 2px solid var(--lg-tab-fg-active); outline-offset: 2px; }
+.lg-morph [data-lg-face] {
+  grid-area: 1 / 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  transition: opacity 240ms var(--lg-ease-out), filter 300ms var(--lg-ease-out), transform var(--lg-dur) var(--lg-spring);
+}
+/* la cara inactiva sale del flujo para que el ancho sea el de la activa */
+.lg-morph [data-lg-face]:not(.is-active) {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  opacity: 0;
+  filter: blur(6px);
+  transform: scale(0.6);
+  pointer-events: none;
+}
+/* letras en cascada (data-lg-split) */
+.lg-morph .lg-char {
+  display: inline-block;
+  white-space: pre;
+  transition: opacity 260ms var(--lg-ease-out), filter 320ms var(--lg-ease-out), transform 420ms var(--lg-spring);
+  transition-delay: calc(var(--i, 0) * 16ms + 60ms);
+}
+.lg-morph [data-lg-face]:not(.is-active) .lg-char { opacity: 0; filter: blur(4px); transform: translateY(5px); transition-delay: 0ms; }
+.lg-morph [data-lg-face]:not(.is-active) .lg-char + .lg-char { transition-delay: 0ms; }
+
+/* ==========================================================================
+   Movimiento reducido: sin muelles ni desenfoques animados
+   ========================================================================== */
+@media (prefers-reduced-motion: reduce) {
+  .lg, .lg *, .lg *::before, .lg *::after {
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
+    animation: none !important;
+  }
+}

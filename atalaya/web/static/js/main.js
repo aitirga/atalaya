@@ -1,4 +1,4 @@
-import { html, render, useCallback, useEffect, useState } from "../vendor/preact-htm.js";
+import { html, render, useCallback, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { Icon } from "./icons.js";
 import { t } from "./i18n.js";
 import { buildHome } from "./model.js";
@@ -65,6 +65,34 @@ function SettingsHead({ route }) {
   </div>`;
 }
 
+// The navigation is a pill of liquid glass (static/vendor/cristal-liquido): only icons, and the
+// current tab opens up to show its name. The indicator slides, stretches and can be dragged.
+function useGlassNav(route, tabCount) {
+  const nav = useRef(null);
+  const tabs = useRef(null);
+  useEffect(() => {
+    const glass = window.LiquidGlass;
+    if (!glass || !nav.current) return undefined;
+    const lens = glass.refract(nav.current);
+    // The router owns the state: a drag ends on a tab, and going there is a hash change.
+    tabs.current = glass.tabs(nav.current, {
+      aria: false,
+      keyboard: false,
+      onChange: (_, link) => {
+        const target = link.getAttribute("href");
+        if (location.hash !== target) location.hash = target;
+      },
+    });
+    return () => {
+      lens.destroy();
+      tabs.current?.destroy();
+      tabs.current = null;
+    };
+  }, []);
+  useEffect(() => tabs.current?.refresh(), [route, tabCount]);
+  return nav;
+}
+
 function App() {
   const store = useStore();
   const [route, setRoute] = useState(currentRoute);
@@ -105,6 +133,8 @@ function App() {
   }, [!!room, inbox, !!applianceId, assistantOpen]);
   const unread = store.notifications.length;
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
+  const tabs = TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0);
+  const navRef = useGlassNav(route, tabs.length);
 
   return html`
     <header class="topbar">
@@ -126,10 +156,12 @@ function App() {
         <${Icon} name="settings" />
       </a>
     </header>
-    <nav class="nav" aria-label="Atalaya">
-      ${TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0).map(
-        ([path, label, icon]) => html`<a href=${`#/${path}`} aria-current=${route === path ? "page" : null}>
-          <${Icon} name=${icon} /><span>${t(label)}</span>
+    <nav class="nav lg lg-tabbar lg-tabbar--inline" aria-label="Atalaya" ref=${navRef}>
+      <span class="lg-indicator" aria-hidden="true"></span>
+      ${tabs.map(
+        ([path, label, icon]) => html`<a class="lg-tab" href=${`#/${path}`} title=${t(label)} aria-current=${route === path ? "page" : null}>
+          <${Icon} name=${icon} class="icon lg-tab__icon" />
+          <span class="lg-tab__label"><span>${t(label)}</span></span>
           ${path === "compra" && toBuy > 0 && html`<span class="nav-badge">${toBuy > 99 ? "99+" : toBuy}</span>`}
         </a>`,
       )}

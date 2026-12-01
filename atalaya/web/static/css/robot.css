@@ -263,12 +263,6 @@
 
 /* ---- small screens ---------------------------------------------------------------------- */
 
-/* With the robot's tab the bar has four: on a phone only the current one keeps its label. */
-@media (max-width: 520px) {
-  .nav:has(> a:nth-child(4)) a { padding: 0 14px; }
-  .nav:has(> a:nth-child(4)) a:not([aria-current="page"]) span { display: none; }
-}
-
 @media (max-width: 900px) {
   .robot-grid { grid-template-columns: minmax(0, 1fr); }
 }
