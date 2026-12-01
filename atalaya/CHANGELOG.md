@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.3
+
+- Atalaya publica en Home Assistant quién está en casa y quién llega nada más arrancar y cada vez que se reconecta, sin esperar a un cambio.
+
 ## 0.8.2
 
 - La llegada a casa distingue trayectos: uno largo (que empezó a 5 km o más) cuenta desde el principio para que la casa esté lista; uno corto, por la zona, solo en el último kilómetro.
