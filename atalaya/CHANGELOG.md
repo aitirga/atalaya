@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.6
+
+- La barra de navegación es una píldora de cristal líquido: solo iconos, la pestaña elegida se abre con su nombre y el indicador se desliza y se puede arrastrar. Sin barras de scroll.
+
 ## 0.7.5
 
 - Los avisos con voz suenan en los HomePod: la voz se guarda antes como archivo en /media/avisos/voz y se reutiliza. Las automatizaciones de Home Assistant pueden pedir avisos con el evento atalaya_announce.
