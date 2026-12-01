@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.7
+
+- El volumen de la TV es una barra de 0 a 100 % con botón de silencio; con la barra de sonido se alcanza paso a paso. Las barras de luces, TV, persianas y clima se quedan donde se sueltan hasta que Home Assistant confirma el cambio. Arreglos del robot vistos con el MOVA real.
+
 ## 0.7.6
 
 - La barra de navegación es una píldora de cristal líquido: solo iconos, la pestaña elegida se abre con su nombre y el indicador se desliza y se puede arrastrar. Sin barras de scroll.
