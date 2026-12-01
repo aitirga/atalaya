@@ -36,6 +36,7 @@ export const store = {
   appliances: [], // oven, dishwasher, washer, TV... and which entity plays which role
   shopping: { items: [], suggestions: [], categories: [] }, // the shopping list (see shopping.js)
   vacuums: [], // robot vacuums, the same way (see vacuums.py)
+  announce: { rooms: [], sounds: [], speaks: false }, // rooms with a speaker, sounds and voice (see announce.py)
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
   defaultLang: null, // the language set in the app's options
@@ -161,6 +162,7 @@ function receive(message) {
       store.appliances = message.appliances || [];
       if (message.shopping) store.shopping = message.shopping;
       store.vacuums = message.vacuums || [];
+      store.announce = message.announce || { rooms: [], sounds: [], speaks: false };
       document.documentElement.lang = effectiveLang();
       break;
     case "states":

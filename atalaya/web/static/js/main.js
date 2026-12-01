@@ -13,6 +13,7 @@ import "./strings-assistant.js";
 import "./strings-shopping.js";
 import { ShoppingView } from "./views/shopping.js";
 import "./strings-robot.js";
+import "./strings-announce.js";
 import { AppliancePanel } from "./views/appliances.js";
 import { AssistantButton, AssistantPanel } from "./views/assistant.js";
 import { RobotView } from "./views/robot.js";

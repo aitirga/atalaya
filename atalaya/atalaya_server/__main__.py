@@ -37,7 +37,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import assistant_routes, shopping_routes
+from . import announce, assistant_routes, shopping_routes
 from .ai import Assistant
 from .app import create_app
 from .demo import DemoHub
@@ -208,6 +208,7 @@ def main() -> None:
     notify = [str(name) for name in options.get("shopping_notify") or []]
     notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)
+    announce.setup(app, toolbox.announcer)
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))
     log.info(

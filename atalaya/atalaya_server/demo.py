@@ -133,6 +133,7 @@ class DemoHub(Hub):
         self._base_temperature: dict[str, float] = {}
         self._light_memory: dict[str, dict[str, Any]] = {}
         self._configs: dict[str, dict[str, Any]] = {}
+        self.played: list[tuple[str, str]] = []  # (speaker, media) of every announcement, for the tests
         self.robot = DemoRobot(self._put, self._update, self.states)
         self._build()
 
@@ -281,6 +282,22 @@ class DemoHub(Hub):
         )
         sun, elevation = _sun_now()
         self._put("sun.sun", sun, "Sun", elevation=elevation)
+        # Speakers for announcements, a voice and a folder of sounds (see announce.py).
+        for area, name in (
+            ("salon", "HomePod Salón"),
+            ("dormitorio", "HomePod Dormitorio"),
+            ("estudio", "HomePod Estudio"),
+        ):
+            self._put(
+                f"media_player.homepod_{area}",
+                "idle",
+                name,
+                area,
+                volume_level=0.4,
+                supported_features=448439,
+                _platform="apple_tv",
+            )
+        self._put("tts.demo_voz", "unknown", "Voz demo", _platform="demo")
         self._put("script.buenas_noches", "off", "Buenas noches")
         self._put("script.modo_cine", "off", "Modo cine")
         self._put("scene.cena", "unknown", "Cena")
@@ -696,6 +713,8 @@ class DemoHub(Hub):
             )
         elif service == "volume_mute":
             self._update(entity_id, None, is_volume_muted=bool(data.get("is_volume_muted")))
+        elif service == "play_media":
+            self.played.append((entity_id, str(data.get("media_content_id"))))
         elif service in ("media_play", "media_pause", "media_play_pause", "media_stop"):
             self._update(entity_id, "paused" if current["s"] == "playing" or service == "media_pause" else "playing")
 
@@ -763,6 +782,14 @@ class DemoHub(Hub):
         if kind == "automation":
             attributes.update(last_triggered=None, mode=config.get("mode", "single"))
         self.set_state(entity_id, {"s": "on" if kind == "automation" else "off", "a": attributes, "lc": _now()})
+
+    async def browse_media(self, content_id: str) -> list[dict[str, Any]]:
+        if content_id.rstrip("/") != "media-source://media_source/local/avisos":
+            return []
+        return [
+            {"id": f"{content_id.rstrip('/')}/{name}.mp3", "title": f"{name}.mp3", "folder": False}
+            for name in ("aviso", "timbre", "alarma", "lavadora")
+        ]
 
     async def notify_services(self) -> list[str]:
         return ["notify.mobile_app_telefono_de_ana", "notify.mobile_app_telefono_de_leo", "notify.notify"]

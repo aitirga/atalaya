@@ -11,6 +11,7 @@ import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, Sec
 import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
 import { ShoppingGlance } from "./shopping.js";
+import { AnnounceComposer, AnnounceSheet, speakerAreas } from "./announce.js";
 
 const LOW_BATTERY = 20;
 const NOTICES_SHOWN = 3;
@@ -233,6 +234,7 @@ export function RoomPanel({ room, onClose, onOpenAppliance }) {
   const usable = room.lights.filter((light) => !isDown(light.state));
   const lit = room.lights.filter((light) => isOn(light.state));
   const glow = glowOf(lit);
+  const heard = room.id || room.parts ? speakerAreas(room.parts ? room.parts.map((part) => part.id) : [room.id]) : [];
   const reading = [room.temperature != null && degrees(room.temperature), room.humidity != null && `${num(room.humidity)} %`].filter(Boolean).join(" · ");
   const group = (title, items, Control, extra) =>
     items.length > 0 &&
@@ -268,6 +270,9 @@ export function RoomPanel({ room, onClose, onOpenAppliance }) {
         <${Icon} name=${unfolded ? "up" : "down"} />
       </button>
       ${unfolded && room.switches.map((item) => html`<${SwitchControl} key=${item.id} item=${item} roomName=${item.areaName || room.name} />`)}`}
+    ${heard.length > 0 &&
+    html`<div class="group-title"><span>${t("announce.room")}</span></div>
+      <${AnnounceComposer} areas=${heard} />`}
   <//>`;
 }
 
@@ -276,6 +281,8 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
   const scenes = home.runnables.filter((item) => !isInternal(item)).slice(0, SCENES_SHOWN);
   const roomsFold = useFold("home.rooms");
   const robotFold = useFold("home.robot");
+  const [announcing, setAnnouncing] = useState(false);
+  const speakers = store.announce.rooms.length > 0;
   return html`
     <${Hero} home=${home} />
     <${NotificationStack} items=${notifications} onOpen=${onOpenNotifications} />
@@ -284,7 +291,7 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
       ${issues.slice(0, NOTICES_SHOWN).map((issue) => html`<span class="notice"><${Icon} name=${issue.icon} /><span>${issue.text}</span></span>`)}
       ${issues.length > NOTICES_SHOWN && html`<a class="notice" href="#/system">${t("attention.more", { n: issues.length - NOTICES_SHOWN })}</a>`}
     </div>`}
-    ${(scenes.length > 0 || home.lights.length > 0) &&
+    ${(scenes.length > 0 || home.lights.length > 0 || speakers) &&
     html`<section>
       <div class="scenes">
         ${scenes.map(
@@ -295,6 +302,8 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
             onRun=${() => call(item.id.split(".")[0], "turn_on", item.id)}
           />`,
         )}
+        ${speakers &&
+        html`<button type="button" class="btn" onClick=${() => setAnnouncing(true)}><${Icon} name="speaker" /><span>${t("announce.button")}</span></button>`}
         ${home.lights.length > 0 &&
         html`<${RunButton} quiet icon="power" label=${t("home.all_off")} disabled=${home.lightsOn.length === 0} onRun=${() => setLights(home.lightsOn, false)} />`}
       </div>
@@ -315,5 +324,6 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
       ${robotFold[0] && store.vacuums.map((robot) => html`<${RobotStrip} key=${robot.id} robot=${robot} />`)}
     </section>`}
     <${AppliancesSection} rooms=${home.rooms} onOpen=${onOpenAppliance} />
+    ${announcing && html`<${AnnounceSheet} onClose=${() => setAnnouncing(false)} />`}
   `;
 }

@@ -18,6 +18,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import appliances as appliance_mod
+from .announce import MAX_MESSAGE, AnnounceError, Announcer
 from .automation import ConfigError, to_yaml, validate_automation, validate_script
 from .hub import Hub, HubError, log
 from .policy import AREA_TARGET_DOMAINS, PolicyError, check_scope, validate_call, validate_history
@@ -72,6 +73,9 @@ _ATTRIBUTES = (
 
 # What a model may put as an area to mean every room.
 WHOLE_HOUSE = frozenset({"all", "everything", "everywhere", "home", "house", "casa", "toda_la_casa", "todo", "todas"})
+
+# What a tool may fail with, passed on to the model as a ToolError.
+_TOOL_ERRORS = (PolicyError, HubError, ConfigError, appliance_mod.ApplianceError, ShoppingError, AnnounceError)
 
 # Scenes that automations create on the fly carry their slug as a name.
 _INTERNAL = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)+$")
@@ -134,6 +138,7 @@ class Toolbox:
         self.settings = settings or Settings()
         self._energy_cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
         self.shopping = Shopping(None)  # __main__ gives it a file (or the demo list)
+        self.announcer = Announcer(hub)
         self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 
     # -- the list ------------------------------------------------------------
@@ -149,7 +154,7 @@ class Toolbox:
             raise ToolError("the arguments must be an object")
         try:
             return await tool.handler(self, context, arguments)
-        except (PolicyError, HubError, ConfigError, appliance_mod.ApplianceError, ShoppingError) as error:
+        except _TOOL_ERRORS as error:
             raise ToolError(str(error)) from None
 
     # -- the house, as a model reads it -------------------------------------
@@ -619,6 +624,19 @@ async def _shopping_update(box: Toolbox, ctx: Context, args: dict[str, Any]) -> 
     return {"action": action, "changed": changed, "not_found": missing}
 
 
+async def _announce_options(box: Toolbox, _ctx: Context, _args: dict[str, Any]) -> Any:
+    await box.announcer.sounds(fresh=True)
+    return {
+        **box.announcer.describe(),
+        "note": "rooms: the area ids that have a speaker. sounds: names for the sound argument.",
+    }
+
+
+async def _announce(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    plan = await box.announcer.plan(args.get("rooms"), args.get("message"), args.get("sound"), args.get("volume"))
+    return box.announcer.start(plan, f"{ctx.actor} ({ctx.audience})")
+
+
 _AUTOMATION_HELP = (
     "Home Assistant automation as JSON, in the current spelling: {alias, description, triggers: [{trigger: state, "
     "entity_id, from, to, for}], conditions: [...], actions: [{action: 'light.turn_on', target: {entity_id: ...}, "
@@ -770,6 +788,38 @@ _TOOLS: list[Tool] = [
             ["names", "action"],
         ),
         _shopping_update,
+        writes=True,
+    ),
+    Tool(
+        "announce_options",
+        "Where an announcement can be heard (the rooms with a speaker), the sounds there are (chime, doorbell, "
+        "alarm...) and whether the house can speak.",
+        _object(),
+        _announce_options,
+    ),
+    Tool(
+        "announce",
+        "Make an announcement out loud on the speakers of some rooms: a sound, a short spoken message, or a sound "
+        "and then the message. Use it when someone asks to tell, call or warn people at home ('dile al estudio que "
+        "la cena está lista'), never to answer the person you are talking to. Write the message as it should be "
+        f"heard, in the house's language, at most {MAX_MESSAGE} characters. It plays in the background.",
+        _object(
+            {
+                "rooms": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "area ids (or names) with a speaker, or ['all'] for the whole house",
+                },
+                "message": {"type": ["string", "null"], "description": "what to say; null for a sound alone"},
+                "sound": {
+                    "type": ["string", "null"],
+                    "description": "a sound from announce_options, played before the message (e.g. 'aviso')",
+                },
+                "volume": {"type": ["number", "null"], "description": "0.1 to 1; null for 0.5"},
+            },
+            ["rooms", "message", "sound", "volume"],
+        ),
+        _announce,
         writes=True,
     ),
     Tool(

@@ -446,6 +446,20 @@ class HAHub(Hub):
             raise HubError(f"{entity_id} did not answer with a picture")
         return body, kind
 
+    async def browse_media(self, content_id: str) -> list[dict[str, Any]]:
+        try:
+            folder = await self._command("media_source/browse_media", media_content_id=content_id)
+        except HubError:
+            return []  # no such folder (yet)
+        return [
+            {
+                "id": child.get("media_content_id"),
+                "title": child.get("title"),
+                "folder": bool(child.get("can_expand")),
+            }
+            for child in (folder or {}).get("children") or []
+        ]
+
     async def notify_services(self) -> list[str]:
         services = await self._command("get_services")
         return sorted(f"notify.{name}" for name in (services or {}).get("notify", {}))

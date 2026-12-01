@@ -296,3 +296,11 @@
 @keyframes msg-in { from { opacity: 0; transform: translateY(6px); } }
 @keyframes dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 @keyframes ring { 0% { box-shadow: 0 0 0 0 var(--ai-line); } 100% { box-shadow: 0 0 0 16px transparent; } }
+
+/* ---- announcements on the speakers ------------------------------------------- */
+
+.announce { display: grid; gap: 14px; }
+.announce-input input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.announce-input .send { background: var(--accent); color: var(--on-accent); }
+.announce-sounds .chip { height: 36px; padding: 0 14px; }
+.announce-foot { display: flex; align-items: center; gap: 8px; }

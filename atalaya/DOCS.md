@@ -153,11 +153,34 @@ is about due; a product's sheet also lets you set the period by hand. Set
 `shopping_notify` to your phones' notify services (`mobile_app_my_phone`) to be
 told once a day, from 10:00, what is probably running out.
 
+## Announcements
+
+Atalaya can make an announcement out loud: a sound, a few spoken words, or a
+sound and then the words, on the speakers of the rooms you choose. A speaker is
+a media player that is in an area, can play media and is not a TV: HomePods
+(through Home Assistant's Apple TV integration), Sonos, Google speakers... One
+speaker per area is used, so the second half of a stereo pair is left alone.
+
+- **The page**: the **Announce** button next to the scenes opens a sheet to
+  choose the rooms (or the whole house), write the message, pick a sound and a
+  volume. Every room with a speaker also has an **Announcement** section at the
+  end of its panel, for that room only.
+- **The assistant**: "dile al estudio que la cena está lista".
+- **MCP clients**: `announce_options` lists the rooms, sounds and voice;
+  `announce` plays.
+
+The sounds are the audio files in Home Assistant's media folder `avisos`
+(`/media/avisos`, uploaded from Media › Local media). The words are spoken by
+Home Assistant's own text-to-speech, with the most natural engine installed (any
+engine before Google Translate, such as the OpenAI integration's). Each speaker
+plays at the volume asked and then goes back to the volume it had, when Home
+Assistant knows it. Announcements wait for each other; the rooms play together.
+
 ## MCP server
 
 Atalaya is also an MCP server at `/mcp`, so Claude Code or any MCP client can use
 the same tools: read the house, switch things, run the appliances, read the
-energy, and create or change automations and scripts. Settings › Assistant and
+energy, make announcements on the speakers, and create or change automations and scripts. Settings › Assistant and
 AI shows the owner the command to connect, with its token:
 
 ```bash

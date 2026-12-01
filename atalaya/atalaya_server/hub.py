@@ -153,6 +153,10 @@ class Hub:
         """A camera's current picture and its content type (a robot's map)."""
         raise HubError("this backend has no cameras")
 
+    async def browse_media(self, content_id: str) -> list[dict[str, Any]]:
+        """What a media source folder holds: [{id, title, folder}], empty when it does not exist."""
+        return []
+
     # -- browsers ----------------------------------------------------------
 
     def snapshot(self, viewer: Viewer | None = None) -> dict[str, Any]:
