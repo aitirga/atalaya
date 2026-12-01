@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.5
+
+- El tiempo a casa se calcula en transporte público (Transitous, datos abiertos, espera incluida) y a pie, además de por la velocidad; se queda el más rápido. Se puede desactivar con transit_eta.
+
 ## 0.8.4
 
 - Dentro de la ciudad la llegada a casa solo cuenta en el último kilómetro; la antelación queda para los viajes desde fuera (15 km o más).
