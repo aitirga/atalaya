@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.8
+
+- Quién está en casa, por la wifi y la ubicación del móvil, con cuántos hay; pide la ubicación al móvil del dueño cuando es vieja. Lista de la compra por voz. Sin selección de texto.
+
 ## 0.7.7
 
 - El volumen de la TV es una barra de 0 a 100 % con botón de silencio; con la barra de sonido se alcanza paso a paso. Las barras de luces, TV, persianas y clima se quedan donde se sueltan hasta que Home Assistant confirma el cambio. Arreglos del robot vistos con el MOVA real.
