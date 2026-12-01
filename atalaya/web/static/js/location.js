@@ -2,11 +2,12 @@
 //
 // Away from home the Wi-Fi cannot see the phone, and the Home Assistant app's last
 // fix may be hours old. The page open in the phone's browser can say where it is
-// right now. It does so only for a device Atalaya recognises as somebody's, only on
-// a secure page (browsers lend the location to HTTPS only), never while the home
-// Wi-Fi sees the phone, and it never asks by itself: the first time, the person
-// taps their own pill. From then on, while the browser keeps the permission, it
-// shares each time the page is looked at and every few minutes while it stays open.
+// right now. It does so only for a device Atalaya recognises as somebody's and only
+// on a secure page (browsers lend the location to HTTPS only). It never asks by
+// itself: the first time, the person taps their own pill while out. Once they have
+// said yes it is remembered on this device, and from then on the page shares where
+// it is each time it is looked at and every few minutes while it stays open, at home
+// too (a phone the Wi-Fi misses is still found at home), until the browser refuses.
 
 import { readPref, refresh, request, store, writePref } from "./store.js";
 
@@ -28,7 +29,8 @@ export function outside() {
   return !!reading && !reading.via.startsWith("wifi");
 }
 
-const optedIn = () => geo.state === "granted" || (geo.state === "prompt" && readPref("geo") === "on");
+/** Whether this device said yes once: the browser keeps the permission, or this page remembers it. */
+export const optedIn = () => geo.state === "granted" || (geo.state === "prompt" && readPref("geo") === "on");
 
 /** Ask the browser where the phone is and tell Atalaya (the first time, the browser asks the person). */
 export function shareLocation() {
@@ -61,7 +63,7 @@ export function shareLocation() {
 }
 
 function tick() {
-  if (document.visibilityState !== "visible" || !optedIn() || !outside()) return;
+  if (document.visibilityState !== "visible" || !optedIn() || !store.viewer.person || store.link !== "open") return;
   if (Date.now() - lastSent >= EVERY_MS) shareLocation();
 }
 

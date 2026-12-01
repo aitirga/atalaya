@@ -24,6 +24,9 @@ from typing import Any
 
 # What tells where somebody is: the person, the devices that locate them, and the zones that count them.
 PRESENCE_DOMAINS = ("person.", "device_tracker.", "zone.")
+# The entities Atalaya itself writes about who is home and who is coming (export.py).
+EXPORTED = ("sensor.atalaya_distancia_", "sensor.atalaya_llegada", "binary_sensor.atalaya_alguien_en_casa")
+EXPORTED_DISTANCE = "sensor.atalaya_distancia_"
 
 NEIGHBOUR_CACHE_SECONDS = 5.0
 NEIGHBOUR_TIMEOUT = 2.0
@@ -42,7 +45,12 @@ class Viewer:
     everyone: bool = False  # whether they see where the others are
 
     def may_see(self, entity_id: str) -> bool:
-        if self.everyone or not entity_id.startswith(PRESENCE_DOMAINS):
+        if self.everyone:
+            return True
+        if entity_id.startswith(EXPORTED):
+            # What Atalaya writes into Home Assistant about people (export.py): one's own distance only.
+            return self.person is not None and entity_id == f"{EXPORTED_DISTANCE}{self.person[7:]}"
+        if not entity_id.startswith(PRESENCE_DOMAINS):
             return True
         return entity_id == self.person
 

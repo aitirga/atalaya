@@ -838,6 +838,9 @@ class DemoHub(Hub):
             result[entity_id] = changes
         return result
 
+    async def write_state(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
+        self.set_state(entity_id, {"s": state, "a": attributes, "lc": _now()})
+
     async def get_config(self, kind: str, entity_id: str) -> dict[str, Any]:
         stored = self._configs.get(entity_id)
         if stored is not None:

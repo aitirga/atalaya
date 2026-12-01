@@ -200,6 +200,10 @@ class Hub:
         await self.call_service("notify", service, {}, {"message": "request_location_update"})
         return True
 
+    async def write_state(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
+        """Write an entity of Atalaya's own into Home Assistant (who is home, who is coming: export.py)."""
+        raise HubError("this backend cannot write entities")
+
     async def camera_image(self, entity_id: str) -> tuple[bytes, str]:
         """A camera's current picture and its content type (a robot's map)."""
         raise HubError("this backend has no cameras")

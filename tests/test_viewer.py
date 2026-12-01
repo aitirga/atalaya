@@ -137,8 +137,24 @@ async def test_everyone_else_sees_only_themselves(aiohttp_client):
     hub.set_state("person.ana", {"s": "not_home", "a": {}, "lc": "now"})
     hub._flush()
     hub.set_state("person.leo", {"s": "home", "a": {}, "lc": "now"})
-    pushed = await ws.receive_json(timeout=2)
-    assert pushed["changed"] == {"person.leo": {"s": "home", "a": {}, "lc": "now"}}
+    changed: dict = {}
+    while "person.leo" not in changed:  # Atalaya's own entities may come in a batch of their own first
+        pushed = await ws.receive_json(timeout=2)
+        if pushed["type"] == "states":
+            changed.update(pushed["changed"])
+    assert changed["person.leo"] == {"s": "home", "a": {}, "lc": "now"}
+    # Besides, at most his own distance as Atalaya tells Home Assistant (export.py); never Ana's.
+    assert set(changed) <= {"person.leo", "sensor.atalaya_distancia_leo"}
+
+
+def test_what_atalaya_tells_home_assistant_about_people_is_filtered_too():
+    leo = Viewer(person="person.leo")
+    assert leo.may_see("sensor.atalaya_distancia_leo")
+    assert not leo.may_see("sensor.atalaya_distancia_ana")
+    assert not leo.may_see("sensor.atalaya_llegada")
+    assert not leo.may_see("binary_sensor.atalaya_alguien_en_casa")
+    assert not Viewer().may_see("sensor.atalaya_distancia_leo")
+    assert Viewer(person="person.ana", everyone=True).may_see("sensor.atalaya_llegada")
 
 
 async def test_a_visitor_is_recognised_again_when_the_home_is_reloaded(aiohttp_client):

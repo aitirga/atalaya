@@ -62,12 +62,40 @@ distance at all when the location is less precise than the distance itself.
 
 **Your phone's own location.** When you open Atalaya on your phone from outside
 (over the tailnet, on the HTTPS page: browsers only lend the location to secure
-pages), your pill shows a pin: tap it and allow the location, and the page tells
-Atalaya where the phone is. From then on it does so by itself whenever you look
-at the page and every three minutes while it stays open, never while the home
-Wi-Fi sees the phone. Only a device Atalaya recognises as yours can say where you
+pages), your pill shows a pin: tap it and allow the location. That yes is
+remembered on the phone: from then on the page tells Atalaya where the phone is
+whenever you look at it and every three minutes while it stays open, at home too
+(so a phone the Wi-Fi misses is still found at home). Only a precise location
+counts: one wider than 1.5 km (located by IP, or with iOS's "Precise Location"
+off) is ignored, and each one received is logged with its distance and accuracy,
+never its coordinates. Only a device Atalaya recognises as yours can say where you
 are, the location is kept in memory only (forgotten after a day), and while it
 is fresh the Home Assistant app is not woken up for one.
+
+### Coming home
+
+Atalaya follows each person's distance from home over time, from every location
+that arrives. When it shrinks by more than the locations are wide, they are on
+their way, at the speed it shrank; the pill says "home in ~14 min". Home
+Assistant gets it as entities its automations can use (to start the heating in
+time, say):
+
+| Entity | State | Attributes |
+|---|---|---|
+| `binary_sensor.atalaya_alguien_en_casa` | on while somebody is home by Atalaya's reading | `personas` |
+| `sensor.atalaya_llegada` | minutes until the first person on their way arrives, unknown otherwise | `persona`, `km` |
+| `sensor.atalaya_distancia_<person>` | km from home (0 at home) | `tendencia` (acercandose, alejandose, quieto), `llegada_min`, `donde`, `via` |
+
+They are written again whenever they change and every ten minutes, so they come
+back after Home Assistant restarts. Only the owner's browser sees them all; a
+person sees only their own distance.
+
+The arrival is only as good as the locations: the Home Assistant app on the phone
+needs location **Always** with **Precise Location** on (iOS Settings → Home
+Assistant → Location), and Background App Refresh. A few *passive* zones around
+home, rings of 2, 10 and 30 km say, make the app send a location as it crosses
+each one even when iOS keeps it asleep; passive zones change nobody's state.
+
 
 When neither says anything, Home Assistant's word stands. Hover a person's pill
 to see how they were found.

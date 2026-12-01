@@ -20,6 +20,13 @@ Wi-Fi at home wins: a phone on the home network is at home whatever its last fix
 says. Without it, the freshest fresh fix decides; without either, Home
 Assistant's word.
 
+**Coming home.** Each person's distance from home is followed over time, from
+every fix that arrives (the app's and the browser's). When it shrinks by more than
+the fixes are wide, they are coming home, at the speed it shrank, and their arrival
+is that distance at that speed. Home Assistant gets it as sensors (export.py) so its
+automations can, say, start the heating in time; passive zones around home (rings
+a few kilometres wide) make the phone's app send a fix as it crosses them.
+
 The distance from home is a straight line from the fix to the centre of the
 home zone, never finer than the fix is accurate: a fix a couple of kilometres
 wide (a phone located by its cell tower) is given in whole kilometres, and one
@@ -57,9 +64,15 @@ FRESH_FIX = 15 * 60.0  # a location newer than this decides
 REFRESH_AFTER = 20 * 60.0  # an owner's phone with an older fix is asked for a new one...
 REFRESH_EVERY = 30 * 60.0  # ...at most this often
 FINE_ACCURACY = 250.0  # a fix this accurate (metres) gives the distance to a tenth of a kilometre
-MAX_ACCURACY = 20_000.0  # a browser's fix less accurate than this says nothing worth keeping
+MAX_ACCURACY = 1_500.0  # a browser's fix wider than this is a guess (by IP, or "approximate location"): ignored
 BROWSER_EVERY = 20.0  # a browser's fixes closer together than this are one
 BROWSER_KEEP = 24 * 3600.0  # a browser's last fix is forgotten after this
+TRACK_KEEP = 90 * 60.0  # the fixes kept to tell whether somebody is coming home
+TRACK_FRESH = 20 * 60.0  # a trend older than this says nothing about now
+TRACK_MIN_GAP = 90.0  # two fixes closer in time than this cannot tell a trend
+TRACK_NOISE = 200.0  # metres a distance may wander by without anybody moving
+MIN_SPEED = 0.8  # m/s: slower than a walk is not coming home
+MAX_SPEED = 70.0  # m/s: faster than a car on a motorway is a bad fix
 MAX_HOSTS = 1024  # a /22 at most: bigger networks are not a home
 ROUTER_SOURCES = {"router", "bluetooth", "bluetooth_le"}
 
@@ -276,21 +289,7 @@ def read_person(
         (state.get("a") or {}).get("source_type") in ROUTER_SOURCES and state.get("s") == "home"
         for _, state in trackers
     )
-    # Each fix: (where it says, its point, how wide it is in metres, how old in seconds, the source).
-    fixes: list[tuple[Any, Mapping[str, Any], float | None, float, str]] = []
-    for _, state in trackers:
-        attributes = state.get("a") or {}
-        if attributes.get("source_type") != "gps" or attributes.get("latitude") is None:
-            continue
-        age = _seconds_since(state.get("lu") or state.get("lc"), now)
-        if age is not None:
-            fixes.append((state.get("s"), attributes, _accuracy(attributes), age, "gps"))
-    if browser_fix is not None:
-        age = max(0.0, now - float(browser_fix["at"]))
-        accuracy = browser_fix.get("accuracy")
-        fixes.append((zone_of(browser_fix, accuracy, states), browser_fix, accuracy, age, "browser"))
-    fixes.sort(key=lambda fix: fix[3])
-    fix = fixes[0] if fixes else None
+    fix = freshest_fix(trackers, states, now, browser_fix)
     fresh = fix is not None and fix[3] <= FRESH_FIX
     home_zone = (states.get("zone.home") or {}).get("a") or {}
 
@@ -309,6 +308,65 @@ def read_person(
     if reading["where"] == "home":
         reading["km"] = None
     return reading
+
+
+Fix = tuple[Any, Mapping[str, Any], float | None, float, str]
+
+
+def freshest_fix(
+    trackers: list[tuple[str, Mapping[str, Any]]],
+    states: Mapping[str, Mapping[str, Any]],
+    now: float,
+    browser_fix: Mapping[str, Any] | None = None,
+) -> Fix | None:
+    """The newest location of somebody: (where it says, its point, how wide in metres, how old in seconds, source)."""
+    fixes: list[Fix] = []
+    for _, state in trackers:
+        attributes = state.get("a") or {}
+        if attributes.get("source_type") != "gps" or attributes.get("latitude") is None:
+            continue
+        age = _seconds_since(state.get("lu") or state.get("lc"), now)
+        if age is not None:
+            fixes.append((state.get("s"), attributes, _accuracy(attributes), age, "gps"))
+    if browser_fix is not None:
+        age = max(0.0, now - float(browser_fix["at"]))
+        accuracy = browser_fix.get("accuracy")
+        fixes.append((zone_of(browser_fix, accuracy, states), browser_fix, accuracy, age, "browser"))
+    fixes.sort(key=lambda fix: fix[3])
+    return fixes[0] if fixes else None
+
+
+def approach(track: list[tuple[float, float, float]], now: float) -> dict[str, Any]:
+    """Whether somebody is coming home, from their distances over time [(when, metres, accuracy)], oldest first.
+
+    The newest distance is compared with older ones, the most recent first, until one differs
+    by more than both fixes are wide: the first that does gives the direction and the speed.
+    A fix that would mean an impossible speed is skipped. The arrival is the distance left at
+    that speed, counting the time since the newest fix.
+    """
+    result: dict[str, Any] = {"trend": None, "eta_minutes": None}
+    if not track or now - track[-1][0] > TRACK_FRESH:
+        return result
+    at, metres, accuracy = track[-1]
+    for before_at, before_metres, before_accuracy in reversed(track[:-1]):
+        gap = at - before_at
+        if gap < TRACK_MIN_GAP:
+            continue
+        moved = before_metres - metres
+        if abs(moved) <= max(TRACK_NOISE, accuracy + before_accuracy):
+            result["trend"] = "still"
+            continue
+        speed = abs(moved) / gap
+        if speed > MAX_SPEED:
+            continue
+        if moved < 0:
+            result["trend"] = "leaving"
+        elif speed >= MIN_SPEED:
+            result["trend"] = "approaching"
+            left = max(0.0, metres - speed * (now - at))
+            result["eta_minutes"] = math.ceil(left / speed / 60)
+        break
+    return result
 
 
 def _where(state: Any) -> str:
@@ -348,6 +406,8 @@ class Presence:
         self.current: dict[str, Any] = {"people": {}, "household": None}
         self._asked: dict[str, float] = {}  # tracker -> when its phone was last asked for a fix
         self.browser_fixes: dict[str, dict[str, Any]] = {}  # person -> what their browser last shared
+        self.tracks: dict[str, list[tuple[float, float, float]]] = {}  # person -> [(when, metres from home, accuracy)]
+        self.changed = asyncio.Event()  # set when what Home Assistant is told may have changed (export.py)
         self.visitor_names: list[str] = []  # for the log: what was taken for visitors' phones
 
     def compute(self, now: float | None = None) -> dict[str, Any]:
@@ -368,13 +428,14 @@ class Presence:
 
         for person_id in [p for p, fix in self.browser_fixes.items() if now - fix["at"] > BROWSER_KEEP]:
             del self.browser_fixes[person_id]
-        people = {
-            person_id: read_person(
-                person_id, states, owned.get(person_id, set()), present, now, self.browser_fixes.get(person_id)
-            )
-            for person_id in states
-            if person_id.startswith("person.")
-        }
+        people = {}
+        for person_id in [p for p in states if p.startswith("person.")]:
+            browser_fix = self.browser_fixes.get(person_id)
+            reading = read_person(person_id, states, owned.get(person_id, set()), present, now, browser_fix)
+            reading.update(trend=None, eta_minutes=None)
+            if reading["where"] != "home":
+                reading.update(approach(self._track(person_id, states, now, browser_fix), now))
+            people[person_id] = reading
         theirs = set().union(*owned.values()) if owned else set()
         on_wifi = set(present)
         names: dict[str, str] = dict(self._lan_names())
@@ -390,6 +451,27 @@ class Presence:
         at_home = sum(1 for reading in people.values() if reading["where"] == "home")
         household = {"people": at_home, "visitors": len(visitors), "total": at_home + len(visitors)}
         return {"people": people, "household": household}
+
+    def _track(
+        self, person_id: str, states: Mapping[str, Mapping[str, Any]], now: float, browser_fix: Mapping[str, Any] | None
+    ) -> list[tuple[float, float, float]]:
+        """Add the person's newest fix to their distances over time, and return them."""
+        track = self.tracks.setdefault(person_id, [])
+        trackers = [
+            (t, states.get(t) or {})
+            for t in ((states.get(person_id) or {}).get("a") or {}).get("device_trackers") or []
+        ]
+        fix = freshest_fix(trackers, states, now, browser_fix)
+        home_zone = (states.get("zone.home") or {}).get("a") or {}
+        metres = distance_m(fix[1], home_zone) if fix is not None else None
+        if fix is not None and metres is not None:
+            at = now - fix[3]
+            if not track or at - track[-1][0] > 1.0:
+                track.append((at, metres, fix[2] or 0.0))
+                track.sort(key=lambda sample: sample[0])
+        while track and now - track[0][0] > TRACK_KEEP:
+            track.pop(0)
+        return track
 
     def refresh(self, now: float | None = None) -> None:
         """Recompute, and tell the browsers if anything they show changed."""
@@ -409,6 +491,7 @@ class Presence:
                 p for p in new["people"].keys() | old["people"].keys() if new["people"].get(p) != old["people"].get(p)
             )
             self._publish({"type": "presence", **new, "changed": changed})
+            self.changed.set()
 
     def report_location(
         self,

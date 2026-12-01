@@ -444,6 +444,22 @@ class HAHub(Hub):
         except aiohttp.ClientError as error:
             raise HubError(f"could not reach Home Assistant: {error}") from None
 
+    async def write_state(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
+        if not self.rest_url:
+            raise HubError("writing entities needs Home Assistant's REST API, which is not configured")
+        url = f"{self.rest_url}/states/{entity_id}"
+        headers = {"Authorization": f"Bearer {self._token}"}
+        timeout = aiohttp.ClientTimeout(total=COMMAND_TIMEOUT)
+        try:
+            async with (
+                aiohttp.ClientSession(timeout=timeout) as http,
+                http.post(url, json={"state": state, "attributes": attributes}, headers=headers) as response,
+            ):
+                if response.status >= 400:
+                    raise HubError(f"Home Assistant refused {entity_id} ({response.status})")
+        except aiohttp.ClientError as error:
+            raise HubError(f"could not reach Home Assistant: {error}") from None
+
     async def camera_image(self, entity_id: str) -> tuple[bytes, str]:
         if not self.rest_url:
             raise HubError("cameras need Home Assistant's REST API, which is not configured")

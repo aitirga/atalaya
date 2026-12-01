@@ -274,3 +274,112 @@ async def test_a_browser_that_shares_its_location_spares_the_app_a_push():
     assert not presence.report_location("person.aitor", 40.4301, -3.7038, 50_000.0, now=NOW + 60)  # too vague
     presence.refresh(NOW + 25 * 3600)  # a day later the browser's word is forgotten
     assert presence.browser_fixes == {}
+
+
+def test_coming_home_at_a_steady_speed_gives_the_arrival():
+    from atalaya_server.presence import approach
+
+    # 20 km away, then 15 km five minutes later: 1 km a minute, 15 minutes to go.
+    track = [(NOW - 600, 20_000.0, 20.0), (NOW - 300, 15_000.0, 20.0)]
+    assert approach(track, NOW - 300) == {"trend": "approaching", "eta_minutes": 15}
+    assert approach(track, NOW) == {"trend": "approaching", "eta_minutes": 10}  # five minutes on
+
+
+def test_a_wandering_fix_is_not_a_trip():
+    from atalaya_server.presence import approach
+
+    assert approach([(NOW - 600, 3_000.0, 150.0), (NOW, 2_850.0, 120.0)], NOW) == {
+        "trend": "still",
+        "eta_minutes": None,
+    }
+    assert approach([(NOW - 600, 3_000.0, 20.0), (NOW, 6_000.0, 20.0)], NOW)["trend"] == "leaving"
+    assert approach([(NOW - 120, 40_000.0, 20.0), (NOW, 2_000.0, 20.0)], NOW)["trend"] is None  # 300 m/s: a bad fix
+    assert approach([(NOW - 3000, 20_000.0, 20.0), (NOW - 2400, 15_000.0, 20.0)], NOW)["trend"] is None  # too old
+    assert approach([(NOW, 15_000.0, 20.0)], NOW)["trend"] is None  # one fix tells nothing
+
+
+def test_the_newest_movement_decides_not_the_first_fix_of_the_day():
+    from atalaya_server.presence import approach
+
+    # At work all morning (40 km), then on the motorway: the speed is the motorway's.
+    track = [
+        (NOW - 5000, 40_000.0, 20.0),
+        (NOW - 900, 40_000.0, 20.0),
+        (NOW - 300, 31_000.0, 20.0),
+        (NOW, 26_500.0, 20.0),
+    ]
+    assert approach(track, NOW) == {"trend": "approaching", "eta_minutes": 30}  # 54 km/h, 26.5 km
+
+
+def test_presence_follows_the_app_fixes_and_says_when_somebody_arrives():
+    data = {**states(wifi="not_home", fix_age=0, fix_lat=40.6000), **ZONES}  # ~20 km north
+    data["device_tracker.app"]["a"]["gps_accuracy"] = 20
+    presence = Presence(lambda: data, dict, dict, set, lambda _m: None)
+    presence.refresh(NOW)
+    assert presence.current["people"]["person.aitor"]["trend"] is None
+    data["device_tracker.app"]["a"]["latitude"] = 40.5550  # ~15 km, five minutes later
+    data["device_tracker.app"]["lu"] = stamp(-300)
+    presence.refresh(NOW + 300)
+    reading = presence.current["people"]["person.aitor"]
+    assert reading["trend"] == "approaching" and reading["eta_minutes"] == pytest.approx(16, abs=1)
+    assert presence.changed.is_set()
+
+
+def test_a_guessed_browser_location_is_ignored():
+    presence = Presence(lambda: states(wifi="not_home"), dict, dict, set, lambda _m: None)
+    assert not presence.report_location("person.aitor", 41.3874, 2.1686, 4_000.0, now=NOW)  # by IP: a city centre
+    assert presence.browser_fixes == {}
+
+
+def test_home_assistant_is_told_who_is_home_and_who_is_coming():
+    from atalaya_server.export import entities
+
+    presence = {
+        "people": {
+            "person.aitor": {
+                "where": "away",
+                "km": 15.0,
+                "trend": "approaching",
+                "eta_minutes": 16,
+                "via": "gps",
+                "fix_minutes": 0,
+            },
+            "person.ana": {
+                "where": "home",
+                "km": None,
+                "trend": None,
+                "eta_minutes": None,
+                "via": "wifi",
+                "fix_minutes": None,
+            },
+        }
+    }
+    data = {"person.aitor": {"a": {"friendly_name": "Aitor"}}, "person.ana": {"a": {"friendly_name": "Ana"}}}
+    found = entities(presence, data)
+    assert found["binary_sensor.atalaya_alguien_en_casa"][0] == "on"
+    assert found["binary_sensor.atalaya_alguien_en_casa"][1]["personas"] == ["Ana"]
+    assert found["sensor.atalaya_llegada"][0] == "16" and found["sensor.atalaya_llegada"][1]["persona"] == "Aitor"
+    assert found["sensor.atalaya_distancia_aitor"][0] == "15.0"
+    assert found["sensor.atalaya_distancia_aitor"][1]["tendencia"] == "acercandose"
+    assert found["sensor.atalaya_distancia_ana"][0] == "0"
+    presence["people"]["person.aitor"].update(trend="leaving", eta_minutes=None)
+    assert entities(presence, data)["sensor.atalaya_llegada"][0] == "unknown"
+
+
+async def test_the_exporter_writes_only_what_changed():
+    import asyncio
+
+    from atalaya_server.export import Exporter
+
+    written: list[str] = []
+
+    async def write(entity_id, state, attributes):
+        written.append(entity_id)
+
+    current = {"people": {"person.ana": {"where": "home"}}}
+    exporter = Exporter(lambda: current, dict, write, asyncio.Event())
+    assert len(await exporter.once()) == 3
+    assert await exporter.once() == []
+    current["people"]["person.ana"] = {"where": "away", "km": 2.0}
+    assert set(await exporter.once()) == {"binary_sensor.atalaya_alguien_en_casa", "sensor.atalaya_distancia_ana"}
+    assert len(await exporter.once(everything=True)) == 3

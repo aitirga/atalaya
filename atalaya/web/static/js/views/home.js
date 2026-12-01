@@ -11,7 +11,7 @@ import { RobotStrip } from "./robot.js";
 import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone, useFold } from "../ui.js";
 import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
-import { geo, outside, shareLocation } from "../location.js";
+import { geo, optedIn, outside, shareLocation } from "../location.js";
 import { ShoppingGlance } from "./shopping.js";
 import { AnnounceComposer, AnnounceSheet, speakerAreas } from "./announce.js";
 
@@ -74,15 +74,18 @@ function Presence({ person, mine }) {
   let text = t(`who.${mine ? "me" : "other"}.${kind}`, { name: person.name, zone: reading?.zone || person.state.s });
   // The server rounds the distance to what the fix is worth: tenths only when it is close and accurate.
   if (kind === "away" && reading?.km != null) text += ` · ${t("who.km", { km: num(reading.km, Number.isInteger(reading.km) ? 0 : 1) })}`;
+  // On the way home: in how many minutes, by how fast the distance has been shrinking.
+  if (kind !== "home" && reading?.eta_minutes != null) text += ` · ${t(mine ? "who.eta.me" : "who.eta.other", { n: reading.eta_minutes })}`;
   // How it is known, in the tooltip: "On the home Wi-Fi", "From the phone's location · 6 minutes ago".
   const how = reading
     ? [
         t(`who.via.${reading.via}`),
         !reading.via.startsWith("wifi") && reading.fix_minutes != null ? t("who.fix", { age: minutesAgo(reading.fix_minutes) }) : null,
+        reading.trend ? t(`who.trend.${reading.trend}`) : null,
       ]
     : [];
   // Out of the house, this phone can say where it is: the first time, with a tap on one's own pill.
-  const offer = mine && outside() ? geo.state : null;
+  const offer = mine && outside() && !optedIn() ? geo.state : null;
   const hint = offer === "prompt" ? t("who.share") : offer === "insecure" ? t("who.share.https") : null;
   const since = kind === "unknown" ? null : ago(person.state.lc);
   const title = [text, ...how, since, hint].filter(Boolean).join(" · ");

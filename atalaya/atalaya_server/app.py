@@ -16,9 +16,11 @@ from aiohttp import WSMsgType, web
 
 from . import __version__
 from .assistant_routes import snapshot_extras
+from .export import Exporter
 from .floorplan import FLOORPLAN
 from .hub import Hub, HubError, log
 from .policy import PolicyError, check_scope, validate_call, validate_dismiss, validate_history, validate_location
+from .presence import distance_m
 from .vacuums import find_vacuums, map_camera
 from .viewer import Viewer, normalize_address
 
@@ -114,7 +116,13 @@ def create_app(
 
 
 async def _run_hub(app: web.Application):
-    tasks = [asyncio.create_task(app[HUB].run()), asyncio.create_task(app[HUB].presence.run())]
+    hub = app[HUB]
+    exporter = Exporter(lambda: hub.presence.current, lambda: hub.states, hub.write_state, hub.presence.changed)
+    tasks = [
+        asyncio.create_task(hub.run()),
+        asyncio.create_task(hub.presence.run()),
+        asyncio.create_task(exporter.run()),
+    ]
     yield
     for task in tasks:
         task.cancel()
@@ -230,7 +238,20 @@ async def _answer(hub: Hub, raw: str, remote: str | None, viewer: Viewer | None 
             # Only where the visitor's own device is: a device nobody recognises locates no one.
             if viewer is None or viewer.person is None:
                 raise PolicyError("this device does not belong to anybody")
-            result = {"kept": hub.presence.report_location(viewer.person, *validate_location(request))}
+            latitude, longitude, accuracy, age = validate_location(request)
+            kept = hub.presence.report_location(viewer.person, latitude, longitude, accuracy, age)
+            home = (hub.states.get("zone.home") or {}).get("a") or {}
+            metres = distance_m({"latitude": latitude, "longitude": longitude}, home)
+            # Where from and how good, never the coordinates: enough to tell a phone's GPS from a guess by IP.
+            log.info(
+                "%s shared %s's location: %s km from home, ±%s m, %s",
+                remote or "unknown",
+                viewer.person,
+                "?" if metres is None else f"{metres / 1000:.1f}",
+                "?" if accuracy is None else f"{accuracy:.0f}",
+                "kept" if kept else "ignored",
+            )
+            result = {"kept": kept}
         else:
             raise PolicyError("unknown request")
     except (PolicyError, HubError) as error:
