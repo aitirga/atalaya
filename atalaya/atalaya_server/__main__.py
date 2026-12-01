@@ -46,6 +46,7 @@ from .ha import HAHub
 from .hub import Hub, log
 from .mcp import MCPServer, load_token
 from .router import Jev, Router
+from .routing import TransitRouter
 from .shopping import Shopping, demo_shopping
 from .tls import certificate
 from .tools import Settings, Toolbox
@@ -182,6 +183,9 @@ def main() -> None:
     hub.people_devices = read_people_devices(people_devices + (options.get("people_devices") or []))
     # Whether the owner's phone may be asked for its location when the last one is old (presence.py).
     hub.ask_locations = bool(options.get("ask_location", True)) and not _falsy("ATALAYA_ASK_LOCATION")
+    # Journeys home by public transport (routing.py): on unless turned off; never in the demo house.
+    if bool(options.get("transit_eta", True)) and not _falsy("ATALAYA_TRANSIT_ETA") and hub.mode != "demo":
+        hub.presence.router = TransitRouter()
 
     language = str(options.get("language") or os.environ.get("ATALAYA_LANGUAGE") or "auto")
     room_groups = [str(entry) for entry in options.get("room_groups") or []]

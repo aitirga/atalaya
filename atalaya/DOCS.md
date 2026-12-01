@@ -76,7 +76,13 @@ is fresh the Home Assistant app is not woken up for one.
 
 Atalaya follows each person's distance from home over time, from every location
 that arrives. When it shrinks by more than the locations are wide, they are on
-their way, at the speed it shrank; the pill says "home in ~14 min". Home
+their way; the pill says "home in ~14 min". That time is the soonest of three:
+the journey home by public transport from where they are (asked to
+[Transitous](https://transitous.org), open transport data, no key; the wait for
+the next train counts), walking it (5 km/h, streets 30 % longer than a straight
+line), and the speed the distance has been shrinking at (a car). Transitous is
+sent only two places, where the person is and where home is, and only while
+somebody is on their way; turn it off with `transit_eta`. Home
 Assistant gets it as entities its automations can use (to start the heating in
 time, say):
 
@@ -360,6 +366,7 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `appliance_power`: average kW while running, per kind (`oven`, `hob`,
   `dishwasher`, `washer`, `tv`) or per appliance id (`lavavajillas`).
 - `mcp_token`: the MCP server's bearer token; empty generates one.
+- `transit_eta`: work out the time home by public transport with Transitous (on by default).
 - `https_port`: where the HTTPS page is served (8443); 0 turns it off.
 - `typesafe_api_key`: your TypeSafe key, so Jev does everyday chat orders without
   the model (see Assistant); empty sends everything to the model. Keys:

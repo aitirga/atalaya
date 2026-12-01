@@ -418,3 +418,52 @@ def test_a_new_snapshot_of_the_house_is_told_to_home_assistant():
     hub.presence.changed.clear()
     hub.broadcast_snapshot()
     assert hub.presence.changed.is_set()
+
+
+def test_the_soonest_arrival_of_a_plan_counts_the_wait():
+    from atalaya_server.routing import soonest_arrival, walking_minutes
+
+    plan = {
+        "itineraries": [{"endTime": "2026-12-01T11:27:00Z"}, {"endTime": "2026-12-01T11:24:00Z"}],
+        "direct": [{"endTime": "bad"}],
+    }
+    assert soonest_arrival(plan) == datetime(2026, 12, 1, 11, 24, tzinfo=UTC).timestamp()
+    assert soonest_arrival({"itineraries": []}) is None
+    assert walking_minutes(1_000) == 16  # 1.3 km of streets at 5 km/h
+
+
+class FakeRouter:
+    def __init__(self, minutes):
+        self.minutes, self.asked = minutes, []
+
+    def ready(self, now=None):
+        return True
+
+    async def minutes_home(self, origin, home):
+        self.asked.append((round(origin["latitude"], 4), round(origin["longitude"], 4)))
+        return self.minutes
+
+
+async def test_on_the_metro_the_journey_home_beats_the_speed():
+    # Two fixes 6 minutes apart that close only 1 km: by speed, 20 minutes for 6 km.
+    data = {**states(wifi="not_home", fix_age=0, fix_lat=40.4708), **ZONES}  # ~6 km north
+    data["device_tracker.app"]["a"]["gps_accuracy"] = 20
+    presence = Presence(lambda: data, dict, dict, set, lambda _m: None)
+    presence.router = FakeRouter(12)
+    presence.refresh(NOW)
+    data["device_tracker.app"]["a"]["latitude"] = 40.4618  # ~5 km
+    data["device_tracker.app"]["lu"] = stamp(-360)
+    presence.refresh(NOW + 360)
+    by_speed = presence.current["people"]["person.aitor"]["eta_minutes"]
+    assert presence.current["people"]["person.aitor"]["trend"] == "approaching" and by_speed >= 25
+
+    assert await presence.route_once(NOW + 360) == ["person.aitor"]
+    assert presence.current["people"]["person.aitor"]["eta_minutes"] == 12  # the metro's
+    assert await presence.route_once(NOW + 400) == []  # same place, a minute later: not asked again
+    presence.refresh(NOW + 360 + 11 * 60)  # too old to trust: back to the speed or walking
+    assert presence.current["people"]["person.aitor"]["eta_minutes"] != 1
+
+
+async def test_without_a_router_nothing_is_asked():
+    presence = Presence(lambda: states(), dict, dict, set, lambda _m: None)
+    assert await presence.route_once(NOW) == []

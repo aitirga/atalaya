@@ -23,7 +23,9 @@ Assistant's word.
 **Coming home.** Each person's distance from home is followed over time, from
 every fix that arrives (the app's and the browser's). When it shrinks by more than
 the fixes are wide, they are coming home, at the speed it shrank, and their arrival
-is that distance at that speed. Home Assistant gets it as sensors (export.py) so its
+is the soonest of: that distance at that speed (a car), the journey home by public
+transport from where they are (routing.py, Transitous) and walking it. Home
+Assistant gets it as sensors (export.py) so its
 automations can, say, start the heating in time; passive zones around home (rings
 a few kilometres wide) make the phone's app send a fix as it crosses them.
 
@@ -53,6 +55,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping
 from datetime import datetime
 from typing import Any
 
+from .routing import TransitRouter, walking_minutes
 from .viewer import normalize_mac
 
 log = logging.getLogger(__name__)
@@ -73,6 +76,9 @@ TRACK_MIN_GAP = 90.0  # two fixes closer in time than this cannot tell a trend
 TRACK_NOISE = 200.0  # metres a distance may wander by without anybody moving
 MIN_SPEED = 0.8  # m/s: slower than a walk is not coming home
 MAX_SPEED = 70.0  # m/s: faster than a car on a motorway is a bad fix
+ROUTE_AGAIN = 4 * 60.0  # a journey home is asked again after this...
+ROUTE_MOVED = 300.0  # ...or once they have moved this far from where it was asked
+ROUTE_FRESH = 10 * 60.0  # an older journey is not used (they may have taken another way)
 MAX_HOSTS = 1024  # a /22 at most: bigger networks are not a home
 ROUTER_SOURCES = {"router", "bluetooth", "bluetooth_le"}
 
@@ -410,6 +416,10 @@ class Presence:
         self.browser_fixes: dict[str, dict[str, Any]] = {}  # person -> what their browser last shared
         self.tracks: dict[str, list[tuple[float, float, float]]] = {}  # person -> [(when, metres from home, accuracy)]
         self.changed = asyncio.Event()  # set when what Home Assistant is told may have changed (export.py)
+        self.router: TransitRouter | None = None  # journeys home by public transport (routing.py)
+        self.routes: dict[str, dict[str, Any]] = {}  # person -> {"from": point, "at": when, "minutes": int}
+        self._want_route: dict[str, dict[str, float]] = {}  # person on their way -> where they are
+        self._points: dict[str, dict[str, float]] = {}  # person -> their newest point
         self.visitor_names: list[str] = []  # for the log: what was taken for visitors' phones
 
     def compute(self, now: float | None = None) -> dict[str, Any]:
@@ -436,7 +446,10 @@ class Presence:
             reading = read_person(person_id, states, owned.get(person_id, set()), present, now, browser_fix)
             reading.update(trend=None, eta_minutes=None, trip_km=None)
             if reading["where"] != "home":
-                reading.update(approach(self._track(person_id, states, now, browser_fix), now))
+                track = self._track(person_id, states, now, browser_fix)
+                reading.update(approach(track, now))
+                if reading["trend"] == "approaching":
+                    reading["eta_minutes"] = self._arrival(person_id, track[-1][1], reading["eta_minutes"], now)
             people[person_id] = reading
         theirs = set().union(*owned.values()) if owned else set()
         on_wifi = set(present)
@@ -467,6 +480,7 @@ class Presence:
         home_zone = (states.get("zone.home") or {}).get("a") or {}
         metres = distance_m(fix[1], home_zone) if fix is not None else None
         if fix is not None and metres is not None:
+            self._points[person_id] = {"latitude": float(fix[1]["latitude"]), "longitude": float(fix[1]["longitude"])}
             at = now - fix[3]
             if not track or at - track[-1][0] > 1.0:
                 track.append((at, metres, fix[2] or 0.0))
@@ -474,6 +488,52 @@ class Presence:
         while track and now - track[0][0] > TRACK_KEEP:
             track.pop(0)
         return track
+
+    def _arrival(self, person_id: str, metres: float, by_speed: int | None, now: float) -> int:
+        """The soonest way home: at the speed they have been going, by public transport, or walking."""
+        point = self._points.get(person_id)
+        if point is not None:
+            self._want_route[person_id] = point
+        options = [walking_minutes(metres)] + ([by_speed] if by_speed is not None else [])
+        route = self.routes.get(person_id)
+        usable = route is not None and point is not None and now - route["at"] <= ROUTE_FRESH
+        if usable and (distance_m(route["from"], point) or 0.0) <= ROUTE_MOVED:
+            options.append(max(0, math.ceil(route["minutes"] - (now - route["at"]) / 60)))
+        return min(options)
+
+    async def route_once(self, now: float | None = None) -> list[str]:
+        """Ask for the journeys home of those on their way that need one; the people asked for."""
+        if self.router is None:
+            return []
+        now = time.time() if now is None else now
+        home = ((self._states().get("zone.home") or {}).get("a")) or {}
+        if home.get("latitude") is None:
+            return []
+        wanted, self._want_route = self._want_route, {}
+        asked: list[str] = []
+        for person_id, point in wanted.items():
+            route = self.routes.get(person_id)
+            fresh = route is not None and now - route["at"] < ROUTE_AGAIN
+            if fresh and (distance_m(route["from"], point) or 0.0) <= ROUTE_MOVED:
+                continue
+            if not self.router.ready():
+                break
+            minutes = await self.router.minutes_home(point, home)
+            if minutes is not None:
+                self.routes[person_id] = {"from": point, "at": now, "minutes": minutes}
+                asked.append(person_id)
+        if asked:
+            self.refresh(now)
+        return asked
+
+    async def run_routes(self) -> None:
+        """Journeys home for those on their way, for as long as the app runs."""
+        while True:
+            try:
+                await self.route_once()
+            except Exception:  # noqa: BLE001 - a failed journey must not stop presence
+                log.exception("could not work out a journey home")
+            await asyncio.sleep(20)
 
     def refresh(self, now: float | None = None) -> None:
         """Recompute, and tell the browsers if anything they show changed."""

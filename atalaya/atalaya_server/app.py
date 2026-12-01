@@ -122,6 +122,7 @@ async def _run_hub(app: web.Application):
         asyncio.create_task(hub.run()),
         asyncio.create_task(hub.presence.run()),
         asyncio.create_task(exporter.run()),
+        asyncio.create_task(hub.presence.run_routes()),
     ]
     yield
     for task in tasks:
