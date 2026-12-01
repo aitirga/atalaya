@@ -22,7 +22,8 @@ import {
   update,
 } from "../shopping.js";
 import { Sheet } from "../sheet.js";
-import { store } from "../store.js";
+import { effectiveLang, store } from "../store.js";
+import { secureUrl } from "../assistant.js";
 import { SectionHead } from "../ui.js";
 
 const TICK_MS = 900; // a ticked item lingers in its aisle before it moves to the cart
@@ -45,14 +46,68 @@ function Progress({ done, total }) {
   </svg>`;
 }
 
+// Dictation: the browser's own speech recognition (Safari, Chrome, Edge), no key spent. Firefox has none.
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+
 function QuickAdd({ onAdded }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState(null);
+  const [listening, setListening] = useState(false);
+  const recognition = useRef(null);
   const ai = !!store.assistant?.enabled;
-  const submit = async (event) => {
+  useEffect(() => () => recognition.current?.abort(), []);
+
+  const tell = (message, ms = 3200) => {
+    setSaid(message);
+    setTimeout(() => setSaid((current) => (current === message ? null : current)), ms);
+  };
+  const submit = (event) => {
     event.preventDefault();
-    const words = text.trim();
+    add(text.trim());
+  };
+  // Say it ("leche, pan y algo de fruta"): the words appear as you speak and go in when you stop.
+  const listen = () => {
+    if (recognition.current) {
+      recognition.current.stop();
+      return;
+    }
+    if (!window.isSecureContext) {
+      const secure = secureUrl(store.assistant?.https_port);
+      tell(secure ? t("voice.https", { url: secure }) : t("shop.voice.unsupported"), 7000);
+      return;
+    }
+    const listener = new Recognition();
+    listener.lang = effectiveLang() === "en" ? "en-GB" : "es-ES";
+    listener.interimResults = true;
+    listener.continuous = false;
+    let heard = "";
+    listener.onresult = (event) => {
+      let interim = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        const result = event.results[i];
+        if (result.isFinal) heard += result[0].transcript;
+        else interim += result[0].transcript;
+      }
+      setText(`${heard}${interim}`.trim());
+    };
+    listener.onerror = (event) => {
+      if (event.error === "not-allowed" || event.error === "service-not-allowed") tell(t("shop.voice.denied"), 5000);
+      else if (event.error !== "no-speech" && event.error !== "aborted") tell(t("shop.voice.failed"));
+    };
+    listener.onend = () => {
+      recognition.current = null;
+      setListening(false);
+      if (heard.trim()) add(heard.trim());
+    };
+    recognition.current = listener;
+    setSaid(null);
+    setText("");
+    setListening(true);
+    listener.start();
+  };
+
+  const add = async (words) => {
     if (!words || busy) return;
     setBusy(true);
     const answer = await addText(words);
@@ -61,24 +116,36 @@ function QuickAdd({ onAdded }) {
     setText("");
     const names = (answer.items || []).map((item) => item.name);
     onAdded(answer.items || []);
-    setSaid(answer.speech || t("shop.added", { names: names.join(", ") }));
-    setTimeout(() => setSaid(null), 3200);
+    tell(answer.speech || t("shop.added", { names: names.join(", ") }));
   };
-  return html`<form class=${`shop-add${ai ? " ai" : ""}${busy ? " busy" : ""}`} onSubmit=${submit}>
+  const dictate = Recognition && !text.trim() && !busy;
+  return html`<form class=${`shop-add${ai ? " ai" : ""}${busy ? " busy" : ""}${listening ? " listening" : ""}`} onSubmit=${submit}>
     <span class="shop-add-icon"><${Icon} name=${ai ? "sparkles" : "plus"} /></span>
     <input
       type="text"
       enterkeyhint="done"
       autocomplete="off"
       aria-label=${t("shop.add")}
-      placeholder=${t(ai ? "shop.add.placeholder_ai" : "shop.add.placeholder")}
+      placeholder=${listening ? t("shop.voice.listening") : t(ai ? "shop.add.placeholder_ai" : "shop.add.placeholder")}
       value=${text}
       disabled=${busy}
+      readonly=${listening}
       onInput=${(event) => setText(event.target.value)}
     />
-    <button type="submit" class="shop-add-go" disabled=${busy || !text.trim()} aria-label=${t("shop.add")} title=${t("shop.add")}>
-      ${busy ? html`<span class="dots"><i></i><i></i><i></i></span>` : html`<${Icon} name="plus" />`}
-    </button>
+    ${dictate || listening
+      ? html`<button
+          type="button"
+          class="shop-add-go mic"
+          aria-pressed=${listening}
+          aria-label=${t(listening ? "shop.voice.stop" : "shop.voice")}
+          title=${t(listening ? "shop.voice.stop" : "shop.voice")}
+          onClick=${listen}
+        >
+          <${Icon} name="mic" />
+        </button>`
+      : html`<button type="submit" class="shop-add-go" disabled=${busy || !text.trim()} aria-label=${t("shop.add")} title=${t("shop.add")}>
+          ${busy ? html`<span class="dots"><i></i><i></i><i></i></span>` : html`<${Icon} name="plus" />`}
+        </button>`}
     ${(said || busy) && html`<p class="shop-said" role="status">${busy ? t("shop.thinking") : said}</p>`}
   </form>`;
 }

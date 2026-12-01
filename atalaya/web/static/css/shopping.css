@@ -113,6 +113,15 @@
 .shop-add-go:active:not(:disabled) { transform: scale(0.92); }
 .shop-add-go:disabled { opacity: 0.35; }
 .shop-add-go .dots i { background: #fff; }
+/* The microphone: quiet until it listens, then green and breathing. */
+.shop-add-go.mic { background: var(--surface-2); color: var(--text-2); }
+.shop-add.ai .shop-add-go.mic { background: var(--ai-soft); color: var(--ai); }
+.shop-add-go.mic[aria-pressed="true"] { background: #27a35c; color: #fff; animation: mic-breathe 1.6s ease-in-out infinite; }
+.shop-add.listening { border-color: color-mix(in srgb, #27a35c 55%, transparent); }
+@keyframes mic-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgb(39 163 92 / 0.45); }
+  50% { box-shadow: 0 0 0 9px rgb(39 163 92 / 0); }
+}
 .shop-add.busy { background: linear-gradient(90deg, var(--surface-solid) 30%, var(--ai-soft) 50%, var(--surface-solid) 70%) 0 0 / 200% 100%; animation: shimmer 1.4s linear infinite; }
 .shop-said {
   position: absolute;
