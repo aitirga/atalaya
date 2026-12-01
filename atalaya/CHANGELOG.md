@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.5
+
+- Los avisos con voz suenan en los HomePod: la voz se guarda antes como archivo en /media/avisos/voz y se reutiliza. Las automatizaciones de Home Assistant pueden pedir avisos con el evento atalaya_announce.
+
 ## 0.7.4
 
 - Avisos en los altavoces: un sonido, unas palabras o ambos en las estancias que elijas, desde el botón Aviso de la portada, la ficha de cada estancia, el asistente o MCP (announce, announce_options). Los sonidos son los archivos de /media/avisos y la voz el TTS de Home Assistant.
