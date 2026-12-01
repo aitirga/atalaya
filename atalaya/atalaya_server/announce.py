@@ -6,18 +6,24 @@ first by entity id, so the second half of a stereo pair is not sent the same sou
 
 The sounds are the audio files in Home Assistant's media folder `avisos`
 (/media/avisos). The words are spoken by Home Assistant's own text-to-speech, with
-the most natural voice installed: any engine before Google Translate. Each speaker
-turns to the volume asked, plays the sound, then the words, and goes back to the
-volume it had when Home Assistant knows it. The rooms play at the same time, and
-an announcement waits for the one before it to end.
+the most natural voice installed: any engine before Google Translate. The speech
+is kept as a file in /media/avisos/voz before it plays (and reused when the same
+words come again): AirPlay speakers decode a URL as it arrives and cannot start on
+speech a cloud voice is still generating. Each speaker turns to the volume asked,
+plays the sound, then the words, and goes back to the volume it had when Home
+Assistant knows it. The rooms play at the same time, and an announcement waits for
+the one before it to end.
 
 The page posts to /api/announce (same origin, like the shopping list); the chat,
-the voice assistant and MCP clients use the `announce` tool.
+the voice assistant and MCP clients use the `announce` tool; Home Assistant's
+automations and scripts fire the event `atalaya_announce` with the same fields
+(rooms, or speakers by entity id; message; sound; volume).
 """
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import time
 from dataclasses import dataclass
 from pathlib import PurePosixPath
@@ -29,6 +35,7 @@ from aiohttp import web
 from .hub import Hub, HubError, log
 
 SOUNDS_FOLDER = "media-source://media_source/local/avisos"
+SPEECH_FOLDER = f"{SOUNDS_FOLDER}/voz"
 SOUND_SUFFIXES = (".mp3", ".m4a", ".aac", ".wav", ".ogg", ".flac")
 SOUNDS_FRESH_SECONDS = 300
 MAX_MESSAGE = 300
@@ -58,6 +65,8 @@ class Announcer:
         self._running: set[asyncio.Task[None]] = set()
         self._sounds: dict[str, str] = {}
         self._sounds_at = 0.0
+        self._said: dict[str, str] = {}  # speech already kept in a file: its name -> media id
+        hub.on_announce = self.from_event
 
     # -- what there is --------------------------------------------------------
 
@@ -131,6 +140,9 @@ class Announcer:
             elif key in speakers or key.casefold() in by_name:
                 area = key if key in speakers else by_name[key.casefold()]
                 chosen[area] = speakers[area]
+            elif (self.hub.entities.get(key) or {}).get("area") in speakers and key.startswith("media_player."):
+                area = self.hub.entities[key]["area"]  # a speaker by its entity id: its room's speaker
+                chosen[area] = speakers[area]
             else:
                 known = ", ".join(f"{area} ({self.area_name(area)})" for area in speakers)
                 raise AnnounceError(f"no speaker in {room!r}; the rooms with one are: {known}, or 'all'")
@@ -177,10 +189,45 @@ class Announcer:
             "volume": plan.volume,
         }
 
+    def from_event(self, data: dict[str, Any]) -> None:
+        """An `atalaya_announce` event fired by an automation or a script in Home Assistant."""
+
+        async def announce() -> None:
+            rooms = data.get("rooms") or data.get("speakers") or ["all"]
+            try:
+                plan = await self.plan(rooms, data.get("message"), data.get("sound"), data.get("volume"))
+            except AnnounceError as error:
+                log.warning("Home Assistant asked for an announcement that cannot be made: %s", error)
+                return
+            self.start(plan, "home assistant")
+
+        task = asyncio.create_task(announce())
+        self._running.add(task)
+        task.add_done_callback(self._running.discard)
+
     async def play(self, plan: Plan) -> None:
         async with self._turn:
-            speech = self._speech(plan.message) if plan.message else None
+            speech = await self._speech_file(plan.message) if plan.message else None
             await asyncio.gather(*(self._on(speaker, plan, speech) for speaker in plan.speakers.values()))
+
+    async def _speech_file(self, message: str) -> str:
+        """The words as a file in the media folder, made once per voice and text; the live speech if that fails."""
+        content = self._speech(message)
+        stem = hashlib.sha256(content.encode()).hexdigest()[:20]
+        if stem in self._said:
+            return self._said[stem]
+        try:
+            kept = {
+                PurePosixPath(str(child.get("title"))).stem: str(child["id"])
+                for child in await self.hub.browse_media(SPEECH_FOLDER)
+                if not child.get("folder") and child.get("id")
+            }
+            media = kept.get(stem) or await self.hub.save_speech(content, SPEECH_FOLDER, stem)
+        except HubError as error:
+            log.warning("could not keep the speech in a file, playing it live: %s", error)
+            return content
+        self._said[stem] = media
+        return media
 
     def _speech(self, message: str) -> str:
         voice = self.voice()

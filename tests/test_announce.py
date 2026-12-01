@@ -6,6 +6,7 @@ from atalaya_server.ai import Assistant
 from atalaya_server.announce import AnnounceError, Announcer
 from atalaya_server.app import create_app
 from atalaya_server.demo import DemoHub
+from atalaya_server.hub import HubError
 from atalaya_server.mcp import MCPServer
 from atalaya_server.tools import MCP, Context, Toolbox, ToolError
 from atalaya_server.viewer import Viewer
@@ -13,6 +14,13 @@ from test_assistant import TOKEN, WEB, origin
 
 TTS = "media-source://tts/tts.demo_voz?message="
 SOUNDS = "media-source://media_source/local/avisos/"
+VOICE = f"{SOUNDS}voz/"
+
+
+def said(hub, media):
+    """What a speech file played by a speaker holds."""
+    assert media.startswith(VOICE), media
+    return hub.saved_speech[media]
 
 
 @pytest.fixture
@@ -26,7 +34,8 @@ def announcer(hub):
 
 
 async def finished(announcer):
-    await asyncio.gather(*announcer._running)
+    while announcer._running:  # an event starts the announcement it plans
+        await asyncio.gather(*announcer._running)
 
 
 def test_one_speaker_per_room_and_never_a_tv(hub, announcer):
@@ -79,7 +88,9 @@ async def test_each_speaker_plays_the_sound_then_the_words_and_gets_its_volume_b
     }
     await finished(announcer)
     for speaker in ("media_player.homepod_salon", "media_player.homepod_estudio"):
-        assert [media for who, media in hub.played if who == speaker] == [f"{SOUNDS}aviso.mp3", f"{TTS}Hola"]
+        sound, words = [media for who, media in hub.played if who == speaker]
+        assert sound == f"{SOUNDS}aviso.mp3" and said(hub, words) == f"{TTS}Hola"
+    assert len(hub.saved_speech) == 1  # said once, played in both rooms
     assert hub.states["media_player.homepod_salon"]["a"]["volume_level"] == 0.33
     assert hub.states["media_player.homepod_estudio"]["a"]["volume_level"] == 0.6  # unknown before: left as played
 
@@ -95,9 +106,42 @@ async def test_models_announce_through_the_tool(hub):
     )
     assert done["rooms"] == ["Estudio"] and done["volume"] == 0.5
     await finished(box.announcer)
-    assert hub.played == [("media_player.homepod_estudio", f"{TTS}A%20cenar")]
+    [(speaker, words)] = hub.played
+    assert speaker == "media_player.homepod_estudio" and said(hub, words) == f"{TTS}A%20cenar"
     with pytest.raises(ToolError, match="no speaker in 'garaje'"):
         await box.run("announce", {"rooms": ["garaje"], "message": "x", "sound": None, "volume": None}, context)
+
+
+async def test_the_same_words_are_kept_once_and_reused(hub, announcer):
+    for _ in range(2):
+        announcer.start(await announcer.plan(["estudio"], "La cena está lista"), "test")
+        await finished(announcer)
+    assert len(hub.saved_speech) == 1
+    fresh = Announcer(hub)  # after a restart, the file in the folder is found again
+    fresh.start(await fresh.plan(["salon"], "La cena está lista"), "test")
+    await finished(fresh)
+    assert len(hub.saved_speech) == 1 and len({media for _, media in hub.played}) == 1
+
+
+async def test_speech_plays_live_when_it_cannot_be_kept(hub, announcer, monkeypatch):
+    async def refuse(*_args):
+        raise HubError("no REST API")
+
+    monkeypatch.setattr(hub, "save_speech", refuse)
+    announcer.start(await announcer.plan(["estudio"], "Hola"), "test")
+    await finished(announcer)
+    assert hub.played == [("media_player.homepod_estudio", f"{TTS}Hola")]
+
+
+async def test_home_assistant_announces_with_an_event(hub, announcer):
+    hub._put("media_player.homepod_salon_2", "off", "HomePod Salón (2)", "salon", supported_features=448439)
+    hub.on_announce({"speakers": ["media_player.homepod_salon_2"], "sound": "timbre", "volume": 0.3})
+    await finished(announcer)
+    assert hub.played == [("media_player.homepod_salon", f"{SOUNDS}timbre.mp3")]  # the room's speaker
+    hub.played.clear()
+    hub.on_announce({"rooms": ["garaje"], "message": "Hola"})  # logged, nothing plays
+    await finished(announcer)
+    assert hub.played == []
 
 
 @pytest.fixture

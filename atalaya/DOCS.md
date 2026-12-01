@@ -168,11 +168,25 @@ speaker per area is used, so the second half of a stereo pair is left alone.
 - **The assistant**: "dile al estudio que la cena está lista".
 - **MCP clients**: `announce_options` lists the rooms, sounds and voice;
   `announce` plays.
+- **Home Assistant's automations and scripts**: fire the event
+  `atalaya_announce` with the same fields:
+
+  ```yaml
+  - event: atalaya_announce
+    event_data:
+      rooms: [estudio]            # area ids or names, a speaker's entity id, or [all]
+      message: La cena está lista # optional
+      sound: aviso                # optional: a file of /media/avisos, without extension
+      volume: 0.5                 # optional, 0.1 to 1
+  ```
 
 The sounds are the audio files in Home Assistant's media folder `avisos`
 (`/media/avisos`, uploaded from Media › Local media). The words are spoken by
 Home Assistant's own text-to-speech, with the most natural engine installed (any
-engine before Google Translate, such as the OpenAI integration's). Each speaker
+engine before Google Translate, such as the OpenAI integration's). The speech is
+kept as a file in `/media/avisos/voz` before it plays, and the same words reuse
+it: HomePods and other AirPlay speakers cannot start on speech that a cloud voice
+is still generating. Delete that folder's files whenever you like. Each speaker
 plays at the volume asked and then goes back to the volume it had, when Home
 Assistant knows it. Announcements wait for each other; the rooms play together.
 

@@ -14,6 +14,8 @@ import aiohttp
 from .hub import Hub, HubError, buckets_for, log, notification, resample, slim_state
 
 COMMAND_TIMEOUT = 30
+SPEECH_TIMEOUT = 60  # a long message from a cloud voice
+ANNOUNCE_EVENT = "atalaya_announce"
 HISTORY_CACHE_SECONDS = 60
 # Domains whose chart follows an attribute rather than the state.
 _HISTORY_ATTRIBUTE = {"climate": "current_temperature", "weather": "temperature"}
@@ -150,6 +152,7 @@ class HAHub(Hub):
             "url": (config.get("internal_url") or config.get("external_url") or "").rstrip("/") or None,
         }
         await self._subscribe(self._on_state_changed, "subscribe_events", event_type="state_changed")
+        await self._subscribe(self._on_announce_event, "subscribe_events", event_type=ANNOUNCE_EVENT)
         for event_type in _REGISTRY_EVENTS:
             await self._subscribe(self._on_registry_updated, "subscribe_events", event_type=event_type)
         await self._load_registries()
@@ -210,6 +213,10 @@ class HAHub(Hub):
         entity_id, new_state = data.get("entity_id"), data.get("new_state")
         if entity_id:
             self.set_state(entity_id, slim_state(new_state) if new_state else None)
+
+    def _on_announce_event(self, event: dict[str, Any]) -> None:
+        if self.on_announce is not None:
+            self.on_announce(event.get("data") or {})
 
     def _on_registry_updated(self, _event: dict[str, Any]) -> None:
         if self._registry_reload is None or self._registry_reload.done():
@@ -445,6 +452,34 @@ class HAHub(Hub):
         if not kind.startswith("image/") or kind == "image/svg+xml":
             raise HubError(f"{entity_id} did not answer with a picture")
         return body, kind
+
+    async def save_speech(self, content_id: str, folder: str, stem: str) -> str:
+        if not self.rest_url:
+            raise HubError("keeping speech in a file needs Home Assistant's REST API, which is not configured")
+        resolved = await self._command("media_source/resolve_media", media_content_id=content_id)
+        address = str((resolved or {}).get("url") or "")
+        if not address.startswith("/api/"):
+            raise HubError(f"unexpected address for the speech: {address!r}")
+        suffix = address.split("?", 1)[0].rsplit(".", 1)[-1].lower()
+        name = f"{stem}.{suffix if suffix.isalnum() and len(suffix) <= 4 else 'mp3'}"
+        headers = {"Authorization": f"Bearer {self._token}"}
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=SPEECH_TIMEOUT)) as http:
+                async with http.get(self.rest_url + address.removeprefix("/api"), headers=headers) as response:
+                    if response.status >= 400:
+                        raise HubError(f"Home Assistant could not say it ({response.status})")
+                    audio = await response.read()
+                form = aiohttp.FormData()
+                form.add_field("media_content_id", folder)
+                form.add_field("file", audio, filename=name, content_type=resolved.get("mime_type") or "audio/mpeg")
+                upload = f"{self.rest_url}/media_source/local_source/upload"
+                async with http.post(upload, data=form, headers=headers) as response:
+                    if response.status >= 400:
+                        raise HubError(f"could not keep the speech in {folder} ({response.status})")
+                    saved = await response.json()
+        except aiohttp.ClientError as error:
+            raise HubError(f"could not reach Home Assistant: {error}") from None
+        return str(saved["media_content_id"])
 
     async def browse_media(self, content_id: str) -> list[dict[str, Any]]:
         try:

@@ -134,6 +134,7 @@ class DemoHub(Hub):
         self._light_memory: dict[str, dict[str, Any]] = {}
         self._configs: dict[str, dict[str, Any]] = {}
         self.played: list[tuple[str, str]] = []  # (speaker, media) of every announcement, for the tests
+        self.saved_speech: dict[str, str] = {}  # media id -> the speech it holds
         self.robot = DemoRobot(self._put, self._update, self.states)
         self._build()
 
@@ -783,10 +784,18 @@ class DemoHub(Hub):
             attributes.update(last_triggered=None, mode=config.get("mode", "single"))
         self.set_state(entity_id, {"s": "on" if kind == "automation" else "off", "a": attributes, "lc": _now()})
 
+    async def save_speech(self, content_id: str, folder: str, stem: str) -> str:
+        media = f"{folder}/{stem}.mp3"
+        self.saved_speech[media] = content_id
+        return media
+
     async def browse_media(self, content_id: str) -> list[dict[str, Any]]:
+        if content_id.rstrip("/") == "media-source://media_source/local/avisos/voz":
+            return [{"id": media, "title": media.rsplit("/", 1)[1], "folder": False} for media in self.saved_speech]
         if content_id.rstrip("/") != "media-source://media_source/local/avisos":
             return []
-        return [
+        folder = [{"id": f"{content_id.rstrip('/')}/voz", "title": "voz", "folder": True}]
+        return folder + [
             {"id": f"{content_id.rstrip('/')}/{name}.mp3", "title": f"{name}.mp3", "folder": False}
             for name in ("aviso", "timbre", "alarma", "lavadora")
         ]

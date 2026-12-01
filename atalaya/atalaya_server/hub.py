@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from .viewer import Neighbours, Viewer, needs_mac, person_of
@@ -115,6 +116,8 @@ class Hub:
         self._clients: set[asyncio.Queue[dict[str, Any]]] = set()
         self._pending: dict[str, dict[str, Any] | None] = {}
         self._flush_handle: asyncio.TimerHandle | None = None
+        # Called with the data of each "atalaya_announce" event fired in Home Assistant (see announce.py).
+        self.on_announce: Callable[[dict[str, Any]], None] | None = None
 
     # -- backend interface -------------------------------------------------
 
@@ -156,6 +159,14 @@ class Hub:
     async def browse_media(self, content_id: str) -> list[dict[str, Any]]:
         """What a media source folder holds: [{id, title, folder}], empty when it does not exist."""
         return []
+
+    async def save_speech(self, content_id: str, folder: str, stem: str) -> str:
+        """Have Home Assistant say something into a file of a local media folder and return the file's media id.
+
+        AirPlay speakers (pyatv) decode a URL as it arrives and cannot start on
+        speech that is still being generated, so announcements play a whole file.
+        """
+        raise HubError("this backend cannot keep speech in a file")
 
     # -- browsers ----------------------------------------------------------
 
