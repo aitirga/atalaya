@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- La distancia de quien está fuera respeta la precisión de su ubicación, y el móvil que abre Atalaya desde fuera puede compartir la suya. La voz escucha desde que se pulsa el micrófono. Los electrodomésticos de la portada, en celdas pequeñas. Doble toque para apagar un equipo de clima.
+
 ## 0.7.9
 
 - Maqueta: la casa en 3D con las luces, los aires, la tele y las persianas en vivo, el sol real y la noche; tocar una estancia abre su ficha. El plano se pega en Ajustes › Sistema.
