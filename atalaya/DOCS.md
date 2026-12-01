@@ -229,6 +229,46 @@ is still generating. Delete that folder's files whenever you like. Each speaker
 plays at the volume asked and then goes back to the volume it had, when Home
 Assistant knows it. Announcements wait for each other; the rooms play together.
 
+## The house in 3D
+
+The **Model** tab (Maqueta) shows the house as a cut-away 3D model: its lamps
+light their rooms in their real colour and brightness, the air conditioners blow
+warm or cool air while they run, the TV glows, blinds come down as far as they
+are, the robot moves while it cleans, and a room with a presence sensor on
+glows softly. The sun lights it from where it really is (Home Assistant's
+`sun.sun`), and at night only the lamps do. Each room shows its temperature;
+tap it, or its floor, to open its panel. Drag to turn, pinch to zoom.
+
+The tab appears once there is a floor plan. Paste it in **Settings › System ›
+Floor plan**: it is kept in the app's data (and in Home Assistant's backups of
+the app), never in Atalaya's repository. It is JSON:
+
+```json
+{
+  "name": "Casa",
+  "cell": 0.8,
+  "bearing": 135,
+  "grid": ["#####W####", "#........#", "D...o....+", "##########"],
+  "rooms": [{"name": "Salón", "area": "living_room", "x": 1, "z": 1, "w": 8, "d": 2, "floor": "wood"}],
+  "lights": [{"entity": "light.salon_sofa", "x": 4, "z": 1.5, "kind": "ceiling"}],
+  "things": [{"entity": "climate.aire_salon", "kind": "ac", "x": 1.2, "z": 1, "facing": "east"}]
+}
+```
+
+- `grid`: one text row per row of cells, each `cell` metres wide: `#` wall,
+  `.` floor, `o` furniture, `W` window, `G` glass door, `=` railing, `+` inner
+  door, `D` front door, a space for outside.
+- `rooms`: rectangles of floor cells (`x`, `z` of the top-left cell, `w`, `d`
+  in cells); `area` ties one to a Home Assistant area. `floor`: `wood`, `tile`,
+  `terracotta`, `stone`, `deck` or `grass`.
+- `lights`: where each light hangs, in cells (fractions allowed); `kind` is
+  `ceiling`, `pendant`, `lamp` or `wall`, and `y` the height in metres of a lamp.
+- `things`: `ac`, `tv`, `blind` (`w`: its width in cells), `robot`, `speaker`,
+  `presence` or `door` (a door contact), each with its entity, its cell and
+  where it faces.
+- `bearing`: the compass direction the top of the grid points to (0 when north
+  is up), so the sun comes in through the right windows.
+
 ## MCP server
 
 Atalaya is also an MCP server at `/mcp`, so Claude Code or any MCP client can use

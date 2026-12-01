@@ -1,0 +1,117 @@
+/* The 3D model of the house (views/house.js, js/house3d/scene.js). */
+
+.house3d {
+  position: relative;
+  height: clamp(420px, calc(100dvh - 150px), 980px);
+  border-radius: var(--r-xl);
+  overflow: hidden;
+  isolation: isolate;
+  box-shadow: var(--shadow);
+  /* The sky behind the model: the canvas is transparent. */
+  background: radial-gradient(120% 90% at 70% 0%, #fdfaf3 0%, #e4ecf7 55%, #cfdaea 100%);
+  transition: background 1.2s;
+}
+.house3d.sky-twilight { background: radial-gradient(120% 90% at 75% 0%, #f7cfa8 0%, #9a86b8 50%, #3b3d73 100%); }
+.house3d.sky-night { background: radial-gradient(120% 90% at 70% 0%, #26315e 0%, #121a38 55%, #070b1c 100%); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .house3d.sky-day { background: radial-gradient(120% 90% at 70% 0%, #2f4168 0%, #1a2440 55%, #0d1426 100%); }
+}
+:root[data-theme="dark"] .house3d.sky-day { background: radial-gradient(120% 90% at 70% 0%, #2f4168 0%, #1a2440 55%, #0d1426 100%); }
+
+.house3d-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+.house3d-canvas:active { cursor: grabbing; }
+
+.house3d-head {
+  position: absolute;
+  top: 18px;
+  left: 20px;
+  display: grid;
+  gap: 2px;
+  pointer-events: none;
+  color: var(--text);
+}
+.sky-night .house3d-head, .sky-twilight .house3d-head { color: #f1f4fb; }
+.house3d-title { font: 300 30px/1.1 var(--display); letter-spacing: -0.02em; }
+.house3d-sub { font-size: 14px; opacity: 0.75; font-variant-numeric: tabular-nums; }
+.house3d-reset { position: absolute; top: 14px; right: 14px; background: var(--surface); backdrop-filter: blur(12px); }
+
+.house3d-labels { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.h3-label {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 7px;
+  padding: 6px 11px 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px -8px rgb(10 20 40 / 0.35);
+  color: var(--text);
+  font: 560 13px var(--font);
+  white-space: nowrap;
+  pointer-events: auto;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: opacity 0.2s, background 0.3s;
+  will-change: transform;
+}
+.h3-label::before {
+  content: "";
+  align-self: center;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-3);
+  opacity: 0.5;
+  transition: background 0.3s, box-shadow 0.3s, opacity 0.3s;
+}
+.h3-label.lit::before { background: var(--lit); opacity: 1; box-shadow: 0 0 10px 2px color-mix(in srgb, var(--lit) 60%, transparent); }
+.h3-label.busy .h3-detail { color: var(--accent); }
+.h3-label:active { transform-origin: center; }
+.h3-detail { font: 400 13px var(--display); color: var(--text-2); font-variant-numeric: tabular-nums; }
+
+.house3d-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--text-2); text-align: center; padding: 24px; }
+.house3d-loading .logo { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 17px; background: var(--surface); animation: pulse 1.4s ease-in-out infinite; }
+.house3d-loading .logo .icon { width: 30px; height: 30px; }
+
+.house-empty { display: grid; justify-items: center; gap: 10px; padding: 48px 24px; }
+.house-empty-icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 18px; background: var(--accent-soft); color: var(--accent); }
+.house-empty-icon .icon { width: 28px; height: 28px; }
+
+.floorplan-card { padding: 6px; }
+.floorplan-edit { display: grid; gap: 10px; padding: 6px 10px 10px; }
+.floorplan-edit textarea {
+  width: 100%;
+  min-height: 320px;
+  resize: vertical;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--surface-2);
+  color: var(--text);
+  font: 12.5px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+  tab-size: 1;
+  white-space: pre;
+}
+.floorplan-error { color: var(--bad); font-size: 13.5px; }
+.floorplan-actions { display: flex; align-items: center; gap: 8px; }
+.btn.small.primary { background: var(--accent); color: var(--on-accent); }
+.btn.small.primary .icon { color: var(--on-accent); }
+
+@media (max-width: 760px) {
+  .house3d { height: calc(100dvh - 200px); min-height: 380px; border-radius: var(--r-l); margin: 0 -8px; }
+  .house3d-title { font-size: 24px; }
+  .floorplan-edit textarea { font-size: 16px; }
+}

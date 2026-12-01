@@ -37,10 +37,11 @@ from typing import Any
 
 from aiohttp import web
 
-from . import announce, assistant_routes, shopping_routes
+from . import announce, assistant_routes, floorplan, shopping_routes
 from .ai import Assistant
 from .app import create_app
 from .demo import DemoHub
+from .floorplan import FloorPlan, demo_plan
 from .ha import HAHub
 from .hub import Hub, log
 from .mcp import MCPServer, load_token
@@ -148,12 +149,17 @@ def main() -> None:
     # The shopping list is written after dropping privileges: its folder must belong to nobody.
     shopping_dir = data / "shopping"
     shopping_dir.mkdir(exist_ok=True)
+    # The floor plan of the house, for the 3D view: the owner's, so here and not in the repository.
+    casa_dir = data / "casa"
+    casa_dir.mkdir(exist_ok=True)
     _make_readable(
         data / "mcp_token",
         tls_dir,
         *(tls_dir.iterdir() if tls_dir.is_dir() else ()),
         shopping_dir,
         *shopping_dir.iterdir(),
+        casa_dir,
+        *casa_dir.iterdir(),
     )
     drop_privileges()
 
@@ -215,6 +221,7 @@ def main() -> None:
     notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)
     announce.setup(app, toolbox.announcer)
+    floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))
     log.info(

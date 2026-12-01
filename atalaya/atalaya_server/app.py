@@ -16,6 +16,7 @@ from aiohttp import WSMsgType, web
 
 from . import __version__
 from .assistant_routes import snapshot_extras
+from .floorplan import FLOORPLAN
 from .hub import Hub, HubError, log
 from .policy import PolicyError, check_scope, validate_call, validate_dismiss, validate_history
 from .vacuums import find_vacuums, map_camera
@@ -144,6 +145,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             "language": request.app[_LANGUAGE] or None,
             "room_groups": request.app[_ROOM_GROUPS],
             "vacuums": [robot.describe() for robot in find_vacuums(hub.entities, hub.states)],
+            "floorplan": request.app[FLOORPLAN].describe() if FLOORPLAN in request.app else None,
             **snapshot_extras(request.app, viewer),
         }
 

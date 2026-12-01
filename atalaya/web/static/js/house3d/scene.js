@@ -1,0 +1,752 @@
+// The house in 3D: a cut-away model of the floor plan whose lamps, air conditioners, TV and
+// blinds follow Home Assistant live, lit by the real sun (or the night) from where it is.
+//
+// Plain three.js, no framework: views/house.js mounts it on a canvas and feeds it the states.
+// Coordinates come in plan cells (floorplan.py) and are turned into metres here.
+
+import * as T from "../../vendor/three/three-casa.js";
+
+const WALL = 1.05; // the cut height of the walls: low enough to look into every room
+const SILL = 0.38;
+const LAMP_FLOAT = WALL + 0.32; // ceiling lights float over the cut walls
+const WALLISH = new Set(["#", "W", "G", "=", "+", "D"]);
+const SOLID = new Set(["#", "W", "G", "="]);
+
+const PALETTE = {
+  light: {
+    wall: "#f6f3ee",
+    cap: "#59606f",
+    glass: "#a9d2f5",
+    furniture: "#ece5da",
+    furnitureTop: "#f7f3ec",
+    ground: "#dfe5ee",
+    floors: { wood: "#e3d2b8", tile: "#e6e7e3", terracotta: "#dba586", stone: "#d8d4cc", deck: "#c19f78", grass: "#afc897" },
+    door: "#b48a5c",
+  },
+  dark: {
+    wall: "#4b5263",
+    cap: "#161a24",
+    glass: "#7fb1e6",
+    furniture: "#3d4352",
+    furnitureTop: "#474e5f",
+    ground: "#0f1522",
+    floors: { wood: "#3b342c", tile: "#30343b", terracotta: "#4b3326", stone: "#38383a", deck: "#3f3427", grass: "#2c3b29" },
+    door: "#6b5238",
+  },
+};
+
+const clamp01 = (value) => Math.min(1, Math.max(0, value));
+
+/** A light's colour from its state: the colour it reports, or its white temperature. */
+export function lampColor(attributes) {
+  const rgb = attributes?.rgb_color;
+  if (Array.isArray(rgb) && rgb.length === 3) return rgb.map((value) => value / 255);
+  const kelvin = attributes?.color_temp_kelvin || (attributes?.color_temp ? 1e6 / attributes.color_temp : 2900);
+  return kelvinToRgb(kelvin);
+}
+
+// Tanner Helland's approximation of a black body's colour.
+export function kelvinToRgb(kelvin) {
+  const t = Math.min(40000, Math.max(1000, kelvin)) / 100;
+  const r = t <= 66 ? 255 : 329.7 * (t - 60) ** -0.1332;
+  const g = t <= 66 ? 99.47 * Math.log(t) - 161.12 : 288.12 * (t - 60) ** -0.0755;
+  const b = t >= 66 ? 255 : t <= 19 ? 0 : 138.52 * Math.log(t - 10) - 305.04;
+  return [r, g, b].map((value) => clamp01(value / 255));
+}
+
+/** Where the sun shines from, in the plan's frame: a unit vector, or null below the horizon. */
+export function sunDirection(azimuth, elevation, bearing = 0) {
+  if (elevation == null || elevation <= 0 || azimuth == null) return null;
+  const turn = ((azimuth - bearing) * Math.PI) / 180; // clockwise from the top of the plan
+  const up = (elevation * Math.PI) / 180;
+  return new T.Vector3(Math.cos(up) * Math.sin(turn), Math.sin(up), -Math.cos(up) * Math.cos(turn));
+}
+
+/** Runs of furniture cells joined into rectangles, so a sofa is one piece and not four. */
+export function furnitureBlocks(grid) {
+  const taken = grid.map((row) => [...row].map(() => false));
+  const blocks = [];
+  for (let z = 0; z < grid.length; z++) {
+    for (let x = 0; x < grid[z].length; x++) {
+      if (grid[z][x] !== "o" || taken[z][x]) continue;
+      let w = 1;
+      while (grid[z][x + w] === "o" && !taken[z][x + w]) w++;
+      let d = 1;
+      const rowFree = (zz) => grid[zz] && [...Array(w).keys()].every((i) => grid[zz][x + i] === "o" && !taken[zz][x + i]);
+      while (rowFree(z + d)) d++;
+      for (let zz = z; zz < z + d; zz++) for (let xx = x; xx < x + w; xx++) taken[zz][xx] = true;
+      blocks.push({ x, z, w, d });
+    }
+  }
+  return blocks;
+}
+
+function radialTexture(stops) {
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  const gradient = ctx.createRadialGradient(64, 64, 0, 64, 64, 64);
+  for (const [at, color] of stops) gradient.addColorStop(at, color);
+  ctx.fillStyle = gradient;
+  ctx.fillRect(0, 0, 128, 128);
+  const texture = new T.CanvasTexture(canvas);
+  texture.colorSpace = T.SRGBColorSpace;
+  return texture;
+}
+
+export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = () => {} } = {}) {
+  const cell = plan.cell || 0.8;
+  const grid = plan.grid;
+  const width = Math.max(...grid.map((row) => row.length));
+  const depth = grid.length;
+  const centerX = (width - 1) / 2;
+  const centerZ = (depth - 1) / 2;
+  const at = (px, pz) => [(px - centerX) * cell, (pz - centerZ) * cell];
+  const glyph = (px, pz) => grid[pz]?.[px] ?? " ";
+  const span = Math.max(width, depth) * cell;
+
+  const renderer = new T.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+  renderer.outputColorSpace = T.SRGBColorSpace;
+  renderer.toneMapping = T.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = T.PCFSoftShadowMap;
+
+  const scene = new T.Scene();
+  const camera = new T.PerspectiveCamera(34, 1, 0.1, 200);
+  const controls = new T.OrbitControls(camera, canvas);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.screenSpacePanning = true;
+  controls.maxPolarAngle = 1.28;
+  controls.minPolarAngle = 0.12;
+  controls.minDistance = span * 0.35;
+  controls.maxDistance = span * 2.4;
+
+  const home = new T.Group();
+  scene.add(home);
+  let dirty = true; // something changed: draw the next frame even if nothing moves
+  const OFF = new T.Color("#9ba1ab");
+  const WHITE = new T.Color(1, 1, 1);
+  const IDLE_STRIP = new T.Color("#333944");
+  const disposables = [];
+  const keep = (thing) => (disposables.push(thing), thing);
+
+  // ---- materials ----------------------------------------------------------------------
+  const mats = {
+    wall: keep(new T.MeshStandardMaterial({ roughness: 0.92 })),
+    cap: keep(new T.MeshStandardMaterial({ roughness: 0.8 })),
+    glass: keep(new T.MeshStandardMaterial({ transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1, depthWrite: false })),
+    rail: keep(new T.MeshStandardMaterial({ roughness: 0.4, metalness: 0.5 })),
+    furniture: keep(new T.MeshStandardMaterial({ roughness: 0.85 })),
+    ground: keep(new T.MeshStandardMaterial({ roughness: 1 })),
+    door: keep(new T.MeshStandardMaterial({ roughness: 0.7 })),
+    dark: keep(new T.MeshStandardMaterial({ color: "#20242c", roughness: 0.35, metalness: 0.2 })),
+    white: keep(new T.MeshStandardMaterial({ color: "#f3f4f6", roughness: 0.5 })),
+  };
+  const floorMats = new Map();
+  const floorMat = (kind) => {
+    if (!floorMats.has(kind)) floorMats.set(kind, keep(new T.MeshStandardMaterial({ roughness: 0.75 })));
+    return floorMats.get(kind);
+  };
+
+  // ---- ground, floors -------------------------------------------------------------------
+  const ground = new T.Mesh(keep(new T.CircleGeometry(span * 4, 64)), mats.ground);
+  ground.rotation.x = -Math.PI / 2;
+  ground.position.y = -0.06;
+  ground.receiveShadow = true;
+  home.add(ground);
+
+  const floors = [];
+  for (const room of plan.rooms || []) {
+    const material = floorMat(room.floor || "wood").clone();
+    keep(material);
+    const geometry = keep(new T.BoxGeometry((room.w + 1) * cell, 0.06, (room.d + 1) * cell));
+    const mesh = new T.Mesh(geometry, material);
+    const [x, z] = at(room.x + (room.w - 1) / 2, room.z + (room.d - 1) / 2);
+    mesh.position.set(x, -0.03, z);
+    mesh.receiveShadow = true;
+    mesh.userData = { area: room.area || null, kind: room.floor || "wood", glow: 0, target: 0, base: new T.Color() };
+    home.add(mesh);
+    floors.push(mesh);
+  }
+
+  // ---- walls: a post on each wall cell and an arm towards each wall neighbour -------------
+  const parts = { wall: [], cap: [], glass: [], rail: [] };
+  const thick = Math.min(0.16, cell * 0.2);
+  const addBox = (kind, x, y, z, sx, sy, sz) => parts[kind].push([x, y, z, sx, sy, sz]);
+  const segment = (kind, x0, z0, x1, z1) => {
+    // A piece of wall from one point to another (axis-aligned), drawn the way its cell is.
+    const cx = (x0 + x1) / 2;
+    const cz = (z0 + z1) / 2;
+    const sx = Math.abs(x1 - x0) + thick;
+    const sz = Math.abs(z1 - z0) + thick;
+    if (kind === "#") {
+      addBox("wall", cx, WALL / 2, cz, sx, WALL, sz);
+      addBox("cap", cx, WALL + 0.012, cz, sx, 0.024, sz);
+    } else if (kind === "W") {
+      addBox("wall", cx, SILL / 2, cz, sx, SILL, sz);
+      addBox("cap", cx, SILL + 0.012, cz, sx, 0.024, sz);
+      addBox("glass", cx, (SILL + WALL) / 2 + 0.012, cz, sx, WALL - SILL, sz * 0.4);
+      addBox("rail", cx, WALL, cz, sx, 0.03, sz * 0.6);
+    } else if (kind === "G") {
+      addBox("glass", cx, WALL / 2, cz, sx, WALL, sz * 0.4);
+      addBox("rail", cx, WALL, cz, sx, 0.03, sz * 0.6);
+      addBox("rail", cx, 0.015, cz, sx, 0.03, sz * 0.6);
+    } else if (kind === "=") {
+      addBox("glass", cx, 0.45, cz, sx, 0.9, sz * 0.3);
+      addBox("rail", cx, 0.92, cz, sx, 0.04, sz * 0.5);
+    }
+  };
+  for (let pz = 0; pz < depth; pz++) {
+    for (let px = 0; px < width; px++) {
+      const kind = glyph(px, pz);
+      if (!SOLID.has(kind)) continue;
+      const [x, z] = at(px, pz);
+      let arms = 0;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (!WALLISH.has(glyph(px + dx, pz + dz))) continue;
+        arms++;
+        segment(kind, x, z, x + (dx * cell) / 2, z + (dz * cell) / 2);
+      }
+      if (!arms) segment(kind, x, z, x, z);
+    }
+  }
+  const unit = keep(new T.BoxGeometry(1, 1, 1));
+  const dummy = new T.Object3D();
+  for (const [kind, boxes] of Object.entries(parts)) {
+    if (!boxes.length) continue;
+    const mesh = new T.InstancedMesh(unit, mats[kind], boxes.length);
+    boxes.forEach(([x, y, z, sx, sy, sz], index) => {
+      dummy.position.set(x, y, z);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(index, dummy.matrix);
+    });
+    mesh.castShadow = kind !== "glass";
+    mesh.receiveShadow = kind === "wall" || kind === "cap";
+    home.add(mesh);
+  }
+
+  // Doors: a wooden threshold on each inner door, and the front door ajar.
+  for (let pz = 0; pz < depth; pz++) {
+    for (let px = 0; px < width; px++) {
+      const kind = glyph(px, pz);
+      if (kind !== "+" && kind !== "D") continue;
+      const [x, z] = at(px, pz);
+      const alongX = WALLISH.has(glyph(px - 1, pz)) || WALLISH.has(glyph(px + 1, pz));
+      const sill = new T.Mesh(unit, mats.door);
+      sill.scale.set(alongX ? cell : thick * 1.6, 0.02, alongX ? thick * 1.6 : cell);
+      sill.position.set(x, 0.01, z);
+      sill.receiveShadow = true;
+      home.add(sill);
+      if (kind === "D") {
+        const leaf = new T.Mesh(unit, mats.door);
+        leaf.scale.set(alongX ? cell * 0.92 : 0.05, WALL * 0.98, alongX ? 0.05 : cell * 0.92);
+        const hinge = new T.Group();
+        hinge.position.set(alongX ? x - cell / 2 : x, 0, alongX ? z : z - cell / 2);
+        leaf.position.set(alongX ? (cell * 0.92) / 2 : 0, (WALL * 0.98) / 2, alongX ? 0 : (cell * 0.92) / 2);
+        hinge.rotation.y = alongX ? -0.5 : 0.5;
+        leaf.castShadow = true;
+        hinge.add(leaf);
+        home.add(hinge);
+      }
+    }
+  }
+
+  // ---- furniture ---------------------------------------------------------------------------
+  for (const block of furnitureBlocks(grid)) {
+    const big = block.w * block.d;
+    const h = big >= 6 ? 0.42 : big >= 3 ? 0.5 : 0.56;
+    const inset = cell * 0.12;
+    const sx = block.w * cell - inset;
+    const sz = block.d * cell - inset;
+    const geometry = keep(new T.RoundedBoxGeometry(sx, h, sz, 3, Math.min(0.08, sx / 4, sz / 4)));
+    const mesh = new T.Mesh(geometry, mats.furniture);
+    const [x, z] = at(block.x + (block.w - 1) / 2, block.z + (block.d - 1) / 2);
+    mesh.position.set(x, h / 2, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    home.add(mesh);
+  }
+
+  // ---- lights ------------------------------------------------------------------------------
+  const glowTexture = keep(radialTexture([[0, "rgba(255,255,255,1)"], [0.25, "rgba(255,255,255,0.55)"], [1, "rgba(255,255,255,0)"]]));
+  const poolTexture = keep(radialTexture([[0, "rgba(255,255,255,0.95)"], [0.45, "rgba(255,255,255,0.35)"], [1, "rgba(255,255,255,0)"]]));
+  const bulbGeometry = keep(new T.SphereGeometry(0.07, 16, 12));
+  const discGeometry = keep(new T.CylinderGeometry(0.26, 0.26, 0.04, 32));
+  const shadeGeometry = keep(new T.CylinderGeometry(0.08, 0.2, 0.16, 24, 1, false));
+  const poolGeometry = keep(new T.CircleGeometry(1, 48));
+
+  const lamps = plan.lights.map((spec) => {
+    const [x, z] = at(spec.x, spec.z);
+    const kind = spec.kind || "ceiling";
+    const y = kind === "ceiling" || kind === "pendant" ? LAMP_FLOAT : Math.min(spec.y ?? 1, WALL + 0.15);
+    const group = new T.Group();
+    group.position.set(x, y, z);
+    const bulbMaterial = keep(new T.MeshBasicMaterial({ color: "#555a63" }));
+    const bulb = new T.Mesh(kind === "ceiling" ? discGeometry : bulbGeometry, bulbMaterial);
+    group.add(bulb);
+    let shadeMaterial = null;
+    if (kind === "pendant" || kind === "lamp") {
+      // A fabric shade: lit from inside when the lamp is on.
+      shadeMaterial = keep(new T.MeshStandardMaterial({ color: "#efe9de", roughness: 0.7, emissive: "#000000" }));
+      const shade = new T.Mesh(shadeGeometry, shadeMaterial);
+      shade.position.y = 0.07;
+      group.add(shade);
+    }
+    const glowMaterial = keep(new T.SpriteMaterial({ map: glowTexture, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+    const glow = new T.Sprite(glowMaterial);
+    glow.scale.setScalar(kind === "ceiling" ? 1.4 : 0.9);
+    group.add(glow);
+    const light = new T.PointLight("#ffffff", 0, kind === "ceiling" ? 6.5 : 4.5, 1.4);
+    light.position.y = kind === "ceiling" || kind === "pendant" ? -0.25 : 0.05;
+    group.add(light);
+    const poolMaterial = keep(new T.MeshBasicMaterial({ map: poolTexture, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
+    const pool = new T.Mesh(poolGeometry, poolMaterial);
+    pool.rotation.x = -Math.PI / 2;
+    pool.position.set(x, 0.012, z);
+    const reach = kind === "ceiling" ? 1.9 : kind === "pendant" ? 1.25 : 1.0;
+    pool.scale.setScalar(reach);
+    home.add(group, pool);
+    return {
+      spec,
+      light,
+      glow,
+      pool,
+      bulbMaterial,
+      shadeMaterial,
+      level: 0,
+      target: 0,
+      color: new T.Color(1, 0.85, 0.65),
+      targetColor: new T.Color(1, 0.85, 0.65),
+    };
+  });
+
+  // ---- things: air conditioners, TV, blinds, the robot, speakers, doors ---------------------
+  const FACING = { north: Math.PI, south: 0, east: Math.PI / 2, west: -Math.PI / 2 };
+  const things = plan.things.map((spec) => {
+    const [x, z] = at(spec.x, spec.z);
+    const group = new T.Group();
+    group.position.set(x, 0, z);
+    group.rotation.y = FACING[spec.facing || "south"] ?? 0;
+    const thing = { spec, group, value: 0, target: 0, active: false, phase: Math.random() * 10 };
+    if (spec.kind === "ac") {
+      const body = new T.Mesh(keep(new T.RoundedBoxGeometry(0.86, 0.26, 0.2, 2, 0.05)), mats.white);
+      body.position.set(0, WALL - 0.12, 0.1);
+      body.castShadow = true;
+      const stripMaterial = keep(new T.MeshBasicMaterial({ color: "#333944" }));
+      const strip = new T.Mesh(unit, stripMaterial);
+      strip.scale.set(0.7, 0.025, 0.02);
+      strip.position.set(0, WALL - 0.2, 0.205);
+      const count = 42;
+      const positions = new Float32Array(count * 3);
+      const geometry = keep(new T.BufferGeometry());
+      geometry.setAttribute("position", new T.BufferAttribute(positions, 3));
+      const air = new T.Points(geometry, keep(new T.PointsMaterial({ size: 0.07, map: glowTexture, transparent: true, depthWrite: false, blending: T.AdditiveBlending, opacity: 0 })));
+      air.frustumCulled = false;
+      group.add(body, strip, air);
+      Object.assign(thing, { stripMaterial, air, seeds: Array.from({ length: count }, () => [Math.random(), Math.random() - 0.5, Math.random()]) });
+    } else if (spec.kind === "tv") {
+      const panel = new T.Mesh(unit, mats.dark);
+      panel.scale.set(1.25, 0.72, 0.05);
+      panel.position.set(0, 0.86, 0.05);
+      const screenMaterial = keep(new T.MeshBasicMaterial({ color: "#0b0d12" }));
+      const screen = new T.Mesh(keep(new T.PlaneGeometry(1.19, 0.66)), screenMaterial);
+      screen.position.set(0, 0.86, 0.078);
+      const light = new T.PointLight("#7fb0ff", 0, 3.2, 1.6);
+      light.position.set(0, 0.86, 0.5);
+      panel.castShadow = true;
+      group.add(panel, screen, light);
+      Object.assign(thing, { screenMaterial, light });
+    } else if (spec.kind === "blind") {
+      const along = (spec.w || 2) * cell;
+      const fabric = new T.Mesh(unit, keep(new T.MeshStandardMaterial({ color: "#efe7d6", roughness: 0.95, transparent: true, opacity: 0.92 })));
+      const bar = new T.Mesh(unit, mats.rail);
+      bar.scale.set(along, 0.05, 0.06);
+      bar.position.set(0, WALL + 0.02, 0);
+      fabric.castShadow = true;
+      group.add(fabric, bar);
+      Object.assign(thing, { fabric, along });
+    } else if (spec.kind === "robot") {
+      const body = new T.Mesh(keep(new T.CylinderGeometry(0.17, 0.17, 0.08, 32)), mats.dark);
+      body.position.y = 0.05;
+      body.castShadow = true;
+      const ledMaterial = keep(new T.MeshBasicMaterial({ color: "#5ad19a" }));
+      const led = new T.Mesh(keep(new T.SphereGeometry(0.03, 10, 8)), ledMaterial);
+      led.position.set(0, 0.1, 0.1);
+      group.add(body, led);
+      Object.assign(thing, { body, led, ledMaterial, home: new T.Vector3(x, 0, z) });
+    } else if (spec.kind === "speaker") {
+      const body = new T.Mesh(keep(new T.CylinderGeometry(0.07, 0.07, 0.15, 24)), mats.white);
+      body.position.y = 0.6;
+      const ringMaterial = keep(new T.MeshBasicMaterial({ color: "#9bc3ff", transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide }));
+      const ring = new T.Mesh(keep(new T.RingGeometry(0.16, 0.19, 40)), ringMaterial);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.62;
+      group.add(body, ring);
+      Object.assign(thing, { ring, ringMaterial });
+    } else if (spec.kind === "door") {
+      const leaf = new T.Mesh(unit, mats.door);
+      leaf.scale.set(cell * 0.9, WALL, 0.05);
+      leaf.position.set((cell * 0.9) / 2, WALL / 2, 0);
+      const hinge = new T.Group();
+      hinge.position.x = -cell * 0.45;
+      hinge.add(leaf);
+      group.add(hinge);
+      Object.assign(thing, { hinge });
+    }
+    home.add(group);
+    return thing;
+  });
+
+  // ---- sky light ------------------------------------------------------------------------------
+  const hemisphere = new T.HemisphereLight("#dfe9ff", "#e9dcc8", 1.4);
+  const sun = new T.DirectionalLight("#fff3df", 0);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  const shade = span * 0.8;
+  Object.assign(sun.shadow.camera, { left: -shade, right: shade, top: shade, bottom: -shade, near: 0.5, far: span * 4 });
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.02;
+  scene.add(hemisphere, sun, sun.target);
+  const sky = { daylight: 1, target: 1 };
+
+  // ---- labels ----------------------------------------------------------------------------------
+  const labels = new Map(); // area -> { el, position }
+  const areaCenters = new Map();
+  for (const room of plan.rooms || []) {
+    if (!room.area) continue;
+    const size = room.w * room.d;
+    if ((areaCenters.get(room.area)?.size || 0) >= size) continue;
+    const [x, z] = at(room.x + (room.w - 1) / 2, room.z + (room.d - 1) / 2);
+    areaCenters.set(room.area, { size, position: new T.Vector3(x, WALL + 0.1, z) });
+  }
+
+  function setLabels(items) {
+    const seen = new Set();
+    for (const item of items) {
+      const center = areaCenters.get(item.area);
+      if (!center) continue;
+      seen.add(item.area);
+      let label = labels.get(item.area);
+      if (!label) {
+        const el = document.createElement("button");
+        el.type = "button";
+        el.className = "h3-label";
+        el.addEventListener("click", () => onPickRoom(item.area));
+        overlay.appendChild(el);
+        label = { el, position: center.position, key: "" };
+        labels.set(item.area, label);
+      }
+      const key = `${item.title}|${item.detail || ""}|${item.lit ? 1 : 0}|${item.busy ? 1 : 0}`;
+      if (key !== label.key) {
+        label.key = key;
+        label.el.classList.toggle("lit", !!item.lit);
+        label.el.classList.toggle("busy", !!item.busy);
+        label.el.replaceChildren();
+        const title = document.createElement("span");
+        title.className = "h3-name";
+        title.textContent = item.title;
+        label.el.appendChild(title);
+        if (item.detail) {
+          const detail = document.createElement("span");
+          detail.className = "h3-detail";
+          detail.textContent = item.detail;
+          label.el.appendChild(detail);
+        }
+      }
+    }
+    for (const [area, label] of labels) {
+      if (seen.has(area)) continue;
+      label.el.remove();
+      labels.delete(area);
+    }
+    dirty = true;
+  }
+
+  const projected = new T.Vector3();
+  function placeLabels(viewWidth, viewHeight) {
+    for (const label of labels.values()) {
+      projected.copy(label.position).project(camera);
+      const visible = projected.z < 1 && Math.abs(projected.x) < 1.1 && Math.abs(projected.y) < 1.1;
+      label.el.style.opacity = visible ? "" : "0";
+      label.el.style.transform = `translate(-50%, -100%) translate(${((projected.x + 1) / 2) * viewWidth}px, ${((1 - projected.y) / 2) * viewHeight}px)`;
+    }
+  }
+
+  // ---- theme -------------------------------------------------------------------------------------
+  function setTheme(isDark) {
+    const palette = PALETTE[isDark ? "dark" : "light"];
+    mats.wall.color.set(palette.wall);
+    mats.cap.color.set(palette.cap);
+    mats.glass.color.set(palette.glass);
+    mats.rail.color.set(isDark ? "#8d97a8" : "#b9c0cc");
+    mats.furniture.color.set(palette.furniture);
+    mats.ground.color.set(palette.ground);
+    mats.door.color.set(palette.door);
+    for (const floor of floors) {
+      floor.userData.base.set(palette.floors[floor.userData.kind] || palette.floors.wood);
+      floor.material.color.copy(floor.userData.base);
+    }
+    dirty = true;
+  }
+  setTheme(dark);
+
+  // ---- view ------------------------------------------------------------------------------------
+  const center = new T.Vector3(0, 0.3, 0);
+  let userMoved = false;
+  controls.addEventListener("start", () => (userMoved = true));
+  /** The first view: from the south-east, the whole house in the frame (turned on a tall phone). */
+  function resetView() {
+    const tall = camera.aspect < 0.9;
+    const turn = tall && width > depth; // the long side of the house along the screen's long side
+    const across = (turn ? depth : width) * cell; // what has to fit side to side
+    const halfWide = Math.atan(Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
+    const distance = Math.max(span * 1.18, (across * 0.54) / Math.tan(halfWide));
+    const [sx, sz] = turn ? [0.72, -0.3] : [0.42, 0.72];
+    camera.position.set(center.x + distance * sx, distance * 0.78, center.z + distance * sz);
+    controls.target.copy(center);
+    controls.maxDistance = Math.max(span * 2.4, distance * 1.4);
+    controls.update();
+    userMoved = false;
+    dirty = true;
+  }
+
+  // ---- picking ------------------------------------------------------------------------------------
+  const raycaster = new T.Raycaster();
+  const pointer = new T.Vector2();
+  let downAt = null;
+  const pickables = floors.filter((floor) => floor.userData.area);
+  const onDown = (event) => {
+    downAt = { x: event.clientX, y: event.clientY, t: performance.now() };
+  };
+  const onUp = (event) => {
+    if (!downAt) return;
+    const moved = Math.hypot(event.clientX - downAt.x, event.clientY - downAt.y);
+    const quick = performance.now() - downAt.t < 450;
+    downAt = null;
+    if (moved > 8 || !quick) return;
+    const rect = canvas.getBoundingClientRect();
+    pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    raycaster.setFromCamera(pointer, camera);
+    const hit = raycaster.intersectObjects(pickables, false)[0];
+    if (hit) onPickRoom(hit.object.userData.area);
+  };
+  canvas.addEventListener("pointerdown", onDown);
+  canvas.addEventListener("pointerup", onUp);
+
+  // ---- state ----------------------------------------------------------------------------------------
+
+  /** Feed it the house: Home Assistant's states, the labels, which areas have someone in them. */
+  function update({ states, labels: labelItems, occupied }) {
+    for (const lamp of lamps) {
+      const state = states[lamp.spec.entity];
+      const on = state?.s === "on";
+      const brightness = on ? (state.a.brightness ?? 255) / 255 : 0;
+      lamp.target = on ? 0.18 + 0.82 * brightness : 0;
+      if (on) lamp.targetColor.setRGB(...lampColor(state.a), T.SRGBColorSpace);
+    }
+    for (const thing of things) {
+      const state = states[thing.spec.entity];
+      const s = state?.s;
+      if (thing.spec.kind === "ac") {
+        const mode = s && s !== "off" && s !== "unavailable" ? s : null;
+        const action = state?.a?.hvac_action;
+        thing.active = !!mode && action !== "idle" && action !== "off";
+        thing.mode = mode === "heat" || action === "heating" ? "heat" : mode === "dry" || mode === "fan_only" ? "fan" : mode === "auto" ? "auto" : "cool";
+        thing.target = mode ? 1 : 0;
+      } else if (thing.spec.kind === "tv") {
+        thing.target = ["on", "playing", "paused", "idle", "buffering"].includes(s) ? 1 : 0;
+        thing.active = thing.target > 0;
+      } else if (thing.spec.kind === "blind") {
+        const position = state?.a?.current_position;
+        thing.target = position != null ? 1 - position / 100 : s === "closed" ? 1 : 0;
+      } else if (thing.spec.kind === "robot") {
+        thing.active = s === "cleaning" || s === "returning";
+        thing.target = thing.active ? 1 : 0;
+        thing.error = s === "error";
+      } else if (thing.spec.kind === "speaker") {
+        thing.active = s === "playing";
+        thing.target = thing.active ? 1 : 0;
+      } else if (thing.spec.kind === "door") {
+        thing.target = s === "on" || s === "open" ? 1 : 0;
+      }
+    }
+    for (const floor of floors) floor.userData.target = floor.userData.area && occupied?.has(floor.userData.area) ? 1 : 0;
+    if (labelItems) setLabels(labelItems);
+    dirty = true;
+  }
+
+  /** Light from the sky: the sun where Home Assistant says it is, or night. */
+  function setSky({ azimuth, elevation }) {
+    const direction = sunDirection(azimuth, elevation, plan.bearing || 0);
+    sky.target = direction ? clamp01(0.25 + elevation / 25) : 0;
+    if (direction) {
+      sun.position.copy(direction).multiplyScalar(span * 1.6);
+      sun.target.position.set(0, 0, 0);
+      const low = clamp01(1 - elevation / 30);
+      sun.color.setRGB(1, 0.93 - 0.18 * low, 0.84 - 0.34 * low);
+      sky.sunTarget = 2.4 * clamp01(elevation / 12);
+    } else {
+      sky.sunTarget = 0;
+    }
+    dirty = true;
+  }
+
+  const approach = (value, target, rate, dt) => value + (target - value) * (1 - Math.exp(-rate * dt));
+  const clock = new T.Clock();
+  let running = false;
+  let frame = 0;
+  let viewWidth = 0;
+  let viewHeight = 0;
+  const airColors = { heat: new T.Color("#ffab66"), cool: new T.Color("#8cd3ff"), fan: new T.Color("#dfe8f2"), auto: new T.Color("#b9f0d6") };
+
+  function step() {
+    frame = requestAnimationFrame(step);
+    const dt = Math.min(0.05, clock.getDelta());
+    const time = clock.elapsedTime;
+    const moved = controls.update();
+    let busy = false;
+
+    sky.daylight = approach(sky.daylight, sky.target, 2, dt);
+    if (Math.abs(sky.daylight - sky.target) > 0.002) busy = true;
+    const day = sky.daylight;
+    hemisphere.intensity = 0.62 + 0.95 * day;
+    hemisphere.color.setRGB(0.42 + 0.45 * day, 0.5 + 0.41 * day, 0.78 + 0.22 * day);
+    hemisphere.groundColor.setRGB(0.16 + 0.75 * day, 0.16 + 0.7 * day, 0.24 + 0.54 * day);
+    sun.intensity = approach(sun.intensity, sky.sunTarget || 0, 2, dt);
+
+    for (const lamp of lamps) {
+      lamp.level = approach(lamp.level, lamp.target, 7, dt);
+      lamp.color.lerp(lamp.targetColor, 1 - Math.exp(-6 * dt));
+      if (Math.abs(lamp.level - lamp.target) > 0.002) busy = true;
+      const level = lamp.level;
+      // The night makes a lamp count for more; by day it only warms its corner.
+      const presence = 0.55 + 0.45 * (1 - day);
+      lamp.light.color.copy(lamp.color);
+      lamp.light.intensity = level * (lamp.spec.kind === "ceiling" ? 9 : 5.5) * presence;
+      lamp.glow.material.color.copy(lamp.color);
+      lamp.glow.material.opacity = level * 0.95;
+      lamp.pool.material.color.copy(lamp.color);
+      lamp.pool.material.opacity = level * (0.22 + 0.4 * (1 - day));
+      lamp.bulbMaterial.color.copy(level > 0.02 ? lamp.color : OFF);
+      if (level > 0.02) lamp.bulbMaterial.color.lerp(WHITE, 0.35);
+      if (lamp.shadeMaterial) lamp.shadeMaterial.emissive.copy(lamp.color).multiplyScalar(level * 0.75);
+    }
+
+    for (const thing of things) {
+      thing.value = approach(thing.value, thing.target, thing.spec.kind === "blind" ? 2.5 : 5, dt);
+      if (Math.abs(thing.value - thing.target) > 0.002) busy = true;
+      if (thing.spec.kind === "ac") {
+        const color = airColors[thing.mode] || airColors.cool;
+        thing.stripMaterial.color.copy(thing.value > 0.05 ? color : IDLE_STRIP);
+        const flow = thing.active ? thing.value : thing.value * 0.25;
+        thing.air.material.opacity = flow * 0.85;
+        thing.air.material.color.copy(color);
+        if (flow > 0.01) {
+          busy = true;
+          const positions = thing.air.geometry.attributes.position.array;
+          thing.seeds.forEach(([offset, spread, lift], index) => {
+            const t = (time * 0.32 + offset) % 1;
+            positions[index * 3] = spread * (0.75 + t * 0.8);
+            positions[index * 3 + 1] = WALL - 0.22 - t * (0.55 + lift * 0.25) + (thing.mode === "heat" ? t * t * 0.3 : 0);
+            positions[index * 3 + 2] = 0.22 + t * 1.6;
+          });
+          thing.air.geometry.attributes.position.needsUpdate = true;
+        }
+      } else if (thing.spec.kind === "tv") {
+        const flicker = thing.value * (0.75 + 0.25 * Math.sin(time * 7.3 + Math.sin(time * 2.1) * 3));
+        thing.screenMaterial.color.setRGB(0.04 + 0.42 * flicker, 0.05 + 0.55 * flicker, 0.07 + 0.85 * flicker);
+        thing.light.intensity = flicker * 2.4 * (0.4 + 0.6 * (1 - day));
+        if (thing.active) busy = true;
+      } else if (thing.spec.kind === "blind") {
+        const drop = Math.max(0.02, thing.value * WALL);
+        thing.fabric.scale.set(thing.along, drop, 0.03);
+        thing.fabric.position.set(0, WALL - drop / 2, 0);
+      } else if (thing.spec.kind === "robot") {
+        if (thing.active) {
+          busy = true;
+          thing.phase += dt * 0.5;
+          const radius = 0.9 + 0.4 * Math.sin(thing.phase * 0.37);
+          thing.group.position.set(thing.home.x + Math.cos(thing.phase) * radius, 0, thing.home.z + Math.sin(thing.phase * 1.3) * radius * 0.6);
+          thing.group.rotation.y = -thing.phase;
+        } else {
+          thing.group.position.lerp(thing.home, 1 - Math.exp(-3 * dt));
+        }
+        thing.ledMaterial.color.set(thing.error ? "#ff6b6b" : thing.active ? "#7fd3ff" : "#5ad19a");
+      } else if (thing.spec.kind === "speaker") {
+        const pulse = (time * 0.8) % 1;
+        thing.ring.scale.setScalar(1 + pulse * 2.2);
+        thing.ringMaterial.opacity = thing.value * (1 - pulse) * 0.7;
+        if (thing.active) busy = true;
+      } else if (thing.spec.kind === "door") {
+        thing.hinge.rotation.y = -thing.value * 1.35;
+      }
+    }
+
+    for (const floor of floors) {
+      const data = floor.userData;
+      data.glow = approach(data.glow, data.target, 3, dt);
+      if (Math.abs(data.glow - data.target) > 0.002) busy = true;
+      floor.material.emissive.setRGB(0.25 * data.glow, 0.4 * data.glow, 0.85 * data.glow);
+      floor.material.emissiveIntensity = data.glow > 0 ? 0.18 + 0.06 * Math.sin(time * 2) : 0;
+      if (data.target > 0) busy = true;
+    }
+
+    if (moved || busy || dirty) {
+      renderer.render(scene, camera);
+      placeLabels(viewWidth, viewHeight);
+      dirty = false;
+    }
+  }
+
+  function resize() {
+    const rect = canvas.parentElement.getBoundingClientRect();
+    viewWidth = Math.max(1, rect.width);
+    viewHeight = Math.max(1, rect.height);
+    renderer.setSize(viewWidth, viewHeight, false);
+    camera.aspect = viewWidth / viewHeight;
+    // A narrow phone sees the whole house by standing further back.
+    camera.fov = viewWidth < viewHeight ? 46 : 34;
+    camera.updateProjectionMatrix();
+    if (!userMoved) resetView();
+    dirty = true;
+  }
+  const observer = new ResizeObserver(resize);
+  observer.observe(canvas.parentElement);
+  resize();
+
+  function start() {
+    if (running) return;
+    running = true;
+    clock.getDelta();
+    frame = requestAnimationFrame(step);
+  }
+  function stop() {
+    running = false;
+    cancelAnimationFrame(frame);
+  }
+  const onVisibility = () => (document.hidden ? stop() : start());
+  document.addEventListener("visibilitychange", onVisibility);
+  start();
+
+  return {
+    update,
+    setSky,
+    setTheme,
+    resetView,
+    dispose() {
+      stop();
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", onVisibility);
+      canvas.removeEventListener("pointerdown", onDown);
+      canvas.removeEventListener("pointerup", onUp);
+      controls.dispose();
+      for (const label of labels.values()) label.el.remove();
+      for (const thing of disposables) thing.dispose?.();
+      renderer.dispose();
+    },
+  };
+}

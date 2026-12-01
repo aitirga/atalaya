@@ -14,3 +14,10 @@ network with no internet access.
 edge, a sliding indicator, the open tab showing its name). It is a copy of the
 author's `cristal-liquido` skill; update it from there with its `install.sh`
 rather than editing it here. Atalaya's colours for it are in `css/app.css`.
+
+`three/three-casa.js` is the part of [three.js](https://threejs.org) 0.186.0 that
+the 3D model of the house uses (MIT License, © three.js authors, `three/LICENSE`):
+the classes listed in `three/entry.js`, bundled and minified into one ES module.
+It only loads when the Model tab is opened. To rebuild it, bundle `entry.js`
+against the `three` npm package with any bundler (Vite's library mode:
+`formats: ["es"]`, `minify: true`).

@@ -36,6 +36,7 @@ export const store = {
   assistant: { enabled: false }, // the AI chat and voice (see assistant.js)
   appliances: [], // oven, dishwasher, washer, TV... and which entity plays which role
   shopping: { items: [], suggestions: [], categories: [] }, // the shopping list (see shopping.js)
+  floorplan: null, // the plan of the house for the 3D model: { plan, custom } (see floorplan.py)
   vacuums: [], // robot vacuums, the same way (see vacuums.py)
   announce: { rooms: [], sounds: [], speaks: false }, // rooms with a speaker, sounds and voice (see announce.py)
   appVersion: null,
@@ -164,6 +165,7 @@ function receive(message) {
       store.appliances = message.appliances || [];
       if (message.shopping) store.shopping = message.shopping;
       store.vacuums = message.vacuums || [];
+      store.floorplan = message.floorplan || null;
       store.announce = message.announce || { rooms: [], sounds: [], speaks: false };
       document.documentElement.lang = effectiveLang();
       break;
@@ -182,6 +184,9 @@ function receive(message) {
       break;
     case "shopping":
       store.shopping = message.shopping;
+      break;
+    case "floorplan":
+      store.floorplan = message.floorplan || null;
       break;
     case "weather":
       store.weather = message.weather;
