@@ -3,6 +3,7 @@
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon, conditionIcon } from "../icons.js";
 import { ago, degrees, greeting, longDate, num, t, timeOfDay, weekday } from "../i18n.js";
+import { effectiveLang } from "../store.js";
 import { glowOf, isDown, isOn, shortName } from "../model.js";
 import { call, store } from "../store.js";
 import { ApplianceChip, ApplianceRow, AppliancesSection, TvStrip } from "./appliances.js";
@@ -58,14 +59,49 @@ export function skyOf(home, now) {
 
 const PRESENCE_ICON = { home: "home", away: "walk", zone: "pin", unknown: "user" };
 
-/** Where Home Assistant detects somebody: at home, away, or in one of its zones. */
-function Presence({ person, mine }) {
+const kindOf = (person) => {
+  if (person.reading?.where) return person.reading.where;
   const where = person.state.s;
-  const kind = where === "home" ? "home" : where === "not_home" ? "away" : isDown(person.state) ? "unknown" : "zone";
-  const text = t(`who.${mine ? "me" : "other"}.${kind}`, { name: person.name, zone: where });
+  return where === "home" ? "home" : where === "not_home" ? "away" : isDown(person.state) ? "unknown" : "zone";
+};
+const minutesAgo = (minutes) => ago(new Date(Date.now() - minutes * 60000).toISOString());
+
+/** Where somebody is: their Wi-Fi first, then their phone's location, then Home Assistant's word. */
+function Presence({ person, mine }) {
+  const reading = person.reading;
+  const kind = kindOf(person);
+  let text = t(`who.${mine ? "me" : "other"}.${kind}`, { name: person.name, zone: reading?.zone || person.state.s });
+  if (kind === "away" && reading?.km != null) text += ` · ${t("who.km", { km: num(reading.km, reading.km < 10 ? 1 : 0) })}`;
+  // How it is known, in the tooltip: "On the home Wi-Fi", "From the phone's location · 6 minutes ago".
+  const how = reading
+    ? [
+        t(`who.via.${reading.via}`),
+        !reading.via.startsWith("wifi") && reading.fix_minutes != null ? t("who.fix", { age: minutesAgo(reading.fix_minutes) }) : null,
+      ]
+    : [];
   const since = kind === "unknown" ? null : ago(person.state.lc);
-  return html`<span class=${`pill who ${kind}`} title=${since ? `${text} · ${since}` : text}>
-    <span class="avatar"><${Icon} name=${PRESENCE_ICON[kind]} /></span><span class="ellipsis">${text}</span>
+  const title = [text, ...how, since].filter(Boolean).join(" · ");
+  const icon = kind === "home" && reading?.via.startsWith("wifi") ? "wifi" : PRESENCE_ICON[kind];
+  return html`<span class=${`pill who ${kind}`} title=${title}>
+    <span class="avatar"><${Icon} name=${icon} /></span><span class="ellipsis">${text}</span>
+  </span>`;
+}
+
+/** How many are home: the people found at home and the visitors' phones on the Wi-Fi (owners only). */
+function Household({ home }) {
+  const household = home.household;
+  if (!household) return null;
+  const names = [
+    ...(home.me && kindOf(home.me) === "home" ? [t("house.you")] : []),
+    ...home.others.filter((person) => kindOf(person) === "home").map((person) => person.name),
+  ];
+  const list = names.length ? new Intl.ListFormat(effectiveLang(), { type: "conjunction" }).format(names) : "";
+  const visitors = household.visitors;
+  const title = visitors
+    ? t(visitors === 1 ? "house.visitor.one" : "house.visitor.many", { names: list || t("house.nobody_known"), n: visitors })
+    : list || t("house.nobody");
+  return html`<span class="pill" title=${title}>
+    <${Icon} name="users" />${household.total ? t("house.count", { n: household.total }) : t("house.nobody")}
   </span>`;
 }
 
@@ -111,8 +147,11 @@ function Hero({ home }) {
       ${home.lights.length > 0 &&
       html`<span class="pill"><${Icon} name="bulb" />${lights === 0 ? t("tile.lights.off") : lights === 1 ? t("tile.lights.one") : t("tile.lights.many", { n: lights })}</span>`}
       ${home.climatesActive.length > 0 && html`<span class="pill"><${Icon} name="thermo" />${t("glance.climate", { n: home.climatesActive.length })}</span>`}
+      <${Household} home=${home} />
       ${home.me && html`<${Presence} person=${home.me} mine />`}
-      ${home.others.map((person) => html`<${Presence} key=${person.id} person=${person} />`)}
+      ${home.others
+        .filter((person) => !home.household || kindOf(person) !== "home") // the count already says who is home
+        .map((person) => html`<${Presence} key=${person.id} person=${person} />`)}
     </div>
   </header>`;
 }

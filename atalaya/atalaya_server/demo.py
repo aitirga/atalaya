@@ -111,6 +111,10 @@ _USAGE = {
 }
 
 
+def _ago(**delta: float) -> str:
+    return (datetime.now(UTC) - timedelta(**delta)).isoformat()
+
+
 def _now() -> str:
     return datetime.now(UTC).isoformat()
 
@@ -266,8 +270,60 @@ class DemoHub(Hub):
         )
         self._put("binary_sensor.terraza_puerta", "unavailable", "Puerta terraza", "terraza", device_class="door")
 
-        self._put("person.ana", "home", "Ana")
-        self._put("person.leo", "not_home", "Leo")
+        # Ana is home: the router sees her phone. Leo is out: his phone's app placed him 12 km away
+        # six minutes ago. A visitor's phone is on the Wi-Fi; Ana's watch is too, and is no phone.
+        self._put("zone.home", "1", "Casa", latitude=40.4168, longitude=-3.7038, radius=100)
+        self._put(
+            "device_tracker.ana_iphone",
+            "home",
+            "iPhone de Ana",
+            source_type="router",
+            mac="ca:12:34:56:78:9a",
+            host_name="iPhone",
+            _platform="asuswrt",
+        )
+        self._put(
+            "device_tracker.ana_app",
+            "home",
+            "Ana (app)",
+            source_type="gps",
+            latitude=40.4169,
+            longitude=-3.7037,
+            gps_accuracy=12,
+            _platform="mobile_app",
+        )
+        self._put(
+            "device_tracker.leo_app",
+            "not_home",
+            "Leo (app)",
+            source_type="gps",
+            latitude=40.5249,
+            longitude=-3.7038,
+            gps_accuracy=20,
+            _platform="mobile_app",
+        )
+        self.states["device_tracker.leo_app"]["lu"] = _ago(minutes=6)
+        self._put(
+            "device_tracker.galaxy_s24",
+            "home",
+            "Galaxy-S24",
+            source_type="router",
+            mac="de:ad:be:ef:00:01",
+            host_name="Galaxy-S24",
+            _platform="asuswrt",
+        )
+        self._put(
+            "device_tracker.watch",
+            "home",
+            "Watch",
+            source_type="router",
+            mac="f6:00:00:00:00:02",
+            host_name="Watch",
+            _platform="asuswrt",
+        )
+        self._put("person.ana", "home", "Ana", device_trackers=["device_tracker.ana_iphone", "device_tracker.ana_app"])
+        self._put("person.leo", "not_home", "Leo", device_trackers=["device_tracker.leo_app"])
+        self.presence.sweep.available = False  # the demo does not sweep whatever network it runs on
         # Whoever opens the demo is Ana, and the house is hers: she sees Leo too.
         self.unrecognised_person = "person.ana"
         self.sees_everyone = {"person.ana"}

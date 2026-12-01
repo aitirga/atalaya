@@ -113,11 +113,13 @@ def create_app(
 
 
 async def _run_hub(app: web.Application):
-    task = asyncio.create_task(app[HUB].run())
+    tasks = [asyncio.create_task(app[HUB].run()), asyncio.create_task(app[HUB].presence.run())]
     yield
-    task.cancel()
-    with contextlib.suppress(asyncio.CancelledError):
-        await task
+    for task in tasks:
+        task.cancel()
+    for task in tasks:
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 def _is_same_origin(request: web.Request) -> bool:

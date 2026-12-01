@@ -32,6 +32,7 @@ export const store = {
   notifications: [], // Home Assistant's persistent notifications, newest first
   roomGroups: [], // areas shown as one block: [["Living room", "Kitchen"]]
   viewer: { address: "", person: null, everyone: false }, // who the server recognised this device as
+  presence: { people: {}, household: null }, // where each visible person is, and how many are home (presence.py)
   assistant: { enabled: false }, // the AI chat and voice (see assistant.js)
   appliances: [], // oven, dishwasher, washer, TV... and which entity plays which role
   shopping: { items: [], suggestions: [], categories: [] }, // the shopping list (see shopping.js)
@@ -156,6 +157,7 @@ function receive(message) {
       forgetGuesses();
       store.roomGroups = message.room_groups || [];
       store.viewer = message.viewer || { address: "", person: null, everyone: false };
+      store.presence = message.presence || { people: {}, household: null };
       store.defaultLang = message.language || null;
       if (message.app_version) store.appVersion = message.app_version;
       store.assistant = message.assistant || { enabled: false };
@@ -174,6 +176,9 @@ function receive(message) {
       break;
     case "notifications":
       store.notifications = message.notifications || [];
+      break;
+    case "presence":
+      store.presence = { people: message.people || {}, household: message.household || null };
       break;
     case "shopping":
       store.shopping = message.shopping;

@@ -39,6 +39,35 @@ sees no one, and the presence of other people is not sent to its browser at
 all. Settings shows who this device was recognised as, and its address when it
 was not.
 
+### How Atalaya tells who is home
+
+Home Assistant's person trusts whichever tracker spoke last, so a phone whose
+app stopped sending its location can leave you "away" on the sofa. Atalaya reads
+each person from two sources:
+
+1. **The home Wi-Fi.** The router's trackers of their phone, and a sweep of the
+   home network that Atalaya makes itself every two minutes (it asks every
+   address who has it, so it also sees devices whose tracker Home Assistant has
+   disabled). A phone on the Wi-Fi means home, whatever its last location says.
+2. **The phone's location**, from the Home Assistant app. A location less than
+   15 minutes old decides when the Wi-Fi does not see the phone; an older one
+   is shown with its age ("location from 6 hours ago"), and the distance from
+   home when away.
+
+When neither says anything, Home Assistant's word stands. Hover a person's pill
+to see how they were found.
+
+If the owner's phone has not sent its location for 20 minutes and is not on the
+Wi-Fi, Atalaya asks the Home Assistant app on it for one: a silent push, at most
+every half hour, never to anybody else's phone. Turn it off with `ask_location`.
+
+The owner also sees **how many are home**: the people found at home plus the
+phones on the Wi-Fi that belong to nobody Home Assistant knows (visitors). A
+device counts as a phone when its name says so (iPhone, Galaxy, Redmi, Pixel…)
+or when it uses a private Wi-Fi address, as phones do, and its name is not a
+computer's, a watch's, a tablet's or a TV's. Name your devices in the router to
+help it.
+
 ## Climate schedule
 
 When Home Assistant has the helpers of the "Clima · controlador" automation
@@ -213,6 +242,9 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `room_groups`: areas that are really one space, shown as a single wide block
   with their lights controllable right on it. One entry per block, the areas'
   names (or ids) joined with `+`, for example `Sala de estar + Cocina`.
+- `ask_location` (on by default): when the owner's phone has an old location
+  and is not on the home Wi-Fi, ask the Home Assistant app on it for a new one
+  (a silent push, at most every half hour). See People.
 - `people_devices`: devices that belong to a person, besides the phones Home
   Assistant follows. `person` is the person's entity (`ana` or
   `person.ana`) and `device` an IP address (for example the device's tailnet

@@ -1,0 +1,385 @@
+"""Who is at home: each person, read from their Wi-Fi and their phone's location, and how many people that makes.
+
+Home Assistant already has a person entity, but it trusts whichever tracker spoke
+last, so a phone whose app stopped sending its location leaves its owner "away"
+for hours while they sit on the sofa. Here each person is read from two sources:
+
+- **Wi-Fi.** The router's trackers of their devices, and a sweep of the home
+  network that Atalaya makes itself every couple of minutes: one empty UDP packet
+  to each address makes the kernel ask who has it (ARP), and the devices that
+  answer are on the network now. A phone counts as here for a while after it was
+  last seen, because a sleeping phone sometimes misses a sweep.
+- **Location.** The Home Assistant app on their phone. A fix is trusted while it
+  is fresh; an older one is shown with its age. When the owner's phone has an old
+  fix and the Wi-Fi does not see it, the phone is asked for a new one (a silent
+  push of the app), at most every half hour.
+
+Wi-Fi at home wins: a phone on the home network is at home whatever its last fix
+says. Without it, a fresh fix decides; without either, Home Assistant's word.
+
+The number of people at home is the people found at home plus the phones on the
+Wi-Fi that belong to nobody Home Assistant knows (visitors). A device is a phone
+when its name says so, or when it uses a private (random) address, as phones do,
+and its name is not that of a computer, a watch, a tablet, a TV or a speaker.
+The count and the visitors are only for those who see everybody (viewer.py).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import ipaddress
+import logging
+import math
+import re
+import socket
+import time
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from datetime import datetime
+from typing import Any
+
+from .viewer import normalize_mac
+
+log = logging.getLogger(__name__)
+
+SWEEP_SECONDS = 120.0  # how often the home network is swept
+SWEEP_SETTLE = 7.0  # the kernel waits 5 s before re-asking a known neighbour
+PRESENT_FOR = 600.0  # a device seen this recently is still here
+FRESH_FIX = 15 * 60.0  # a location newer than this decides
+REFRESH_AFTER = 20 * 60.0  # an owner's phone with an older fix is asked for a new one...
+REFRESH_EVERY = 30 * 60.0  # ...at most this often
+MAX_HOSTS = 1024  # a /22 at most: bigger networks are not a home
+ROUTER_SOURCES = {"router", "bluetooth", "bluetooth_le"}
+
+# Network interfaces that are not the home network.
+_SKIP_INTERFACES = re.compile(r"^(lo|docker|hassio|veth|br-|tailscale|ts\d|wg|tun|zt|virbr)")
+_ADDRESS_LINE = re.compile(r"^\d+:\s+(\S+)\s+inet\s+(\S+)")
+_NEIGHBOUR_LINE = re.compile(r"^(\S+)\s.*\blladdr\s+(\S+)\s+(?:\S+\s+)*?([A-Z]+)\s*$")
+
+# A phone model in the name is a phone. A generic name ("android", "phone") only with a private
+# address: Android TV boxes call themselves android-<n> too, with their real address.
+PHONE_MODEL = re.compile(
+    r"iphone|galaxy|redmi|xiaomi|poco|pixel|oneplus|huawei|honor|oppo|realme|vivo|motorola|moto[-_ ]|"
+    r"nokia|xperia|\bsm[-_][a-z]\d",
+    re.IGNORECASE,
+)
+PHONE_WORD = re.compile(r"android|phone|movil|m[oó]vil", re.IGNORECASE)
+NOT_PHONE_NAME = re.compile(
+    r"watch|ipad|tablet|\btab\b|mac|imac|book|laptop|portatil|port[aá]til|\bpc\b|_pc|pc_|desktop|windows|"
+    r"tv|chromecast|fire[-_ ]?stick|roku|homepod|echo|alexa|amazon|kindle|sonos|speaker|printer|brw|epson|hp[-_]|"
+    r"playstation|ps[45]|xbox|switch|nintendo|router|repeater|extender|nas|synology|raspberry|esp|shelly|"
+    r"tasmota|lifx|hue|tuya|slzb|homeassistant|camera|cam[-_]|vacuum|robot|dreame|roborock|bosch|lg[-_]|"
+    r"samsung[-_]?(tv|fridge)|thermo|plug|bulb|light|sensor|hub|bridge",
+    re.IGNORECASE,
+)
+
+
+# -- the home network -----------------------------------------------------------
+
+
+def parse_networks(text: str) -> list[tuple[str, ipaddress.IPv4Network]]:
+    """`ip -4 -o addr show` as [(our address, its network)] for the networks worth sweeping."""
+    found: list[tuple[str, ipaddress.IPv4Network]] = []
+    for line in text.splitlines():
+        match = _ADDRESS_LINE.match(line.strip())
+        if not match or _SKIP_INTERFACES.match(match.group(1)):
+            continue
+        try:
+            interface = ipaddress.IPv4Interface(match.group(2))
+        except ValueError:
+            continue
+        network = interface.network
+        if not network.is_private or network.overlaps(ipaddress.IPv4Network("100.64.0.0/10")):
+            continue  # public, or a tailnet
+        if network.num_addresses > MAX_HOSTS or network.prefixlen > 30:
+            continue
+        found.append((str(interface.ip), network))
+    return found
+
+
+def parse_reachable(text: str) -> set[str]:
+    """The MAC addresses that `ip neigh show` lists as answering now (REACHABLE)."""
+    macs: set[str] = set()
+    for line in text.splitlines():
+        match = _NEIGHBOUR_LINE.match(line.strip())
+        if match and match.group(3) == "REACHABLE":
+            mac = normalize_mac(match.group(2))
+            if mac:
+                macs.add(mac)
+    return macs
+
+
+async def _run(*command: str, timeout: float = 3.0) -> str:
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *command, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL
+        )
+        output, _ = await asyncio.wait_for(process.communicate(), timeout)
+    except (OSError, TimeoutError):
+        return ""  # no `ip` here (a Mac, Windows): there is no sweep
+    return output.decode(errors="replace")
+
+
+class Sweep:
+    """The devices on the home network, found by asking every address for its owner."""
+
+    def __init__(self) -> None:
+        self.seen: dict[str, float] = {}  # MAC -> when it last answered (monotonic)
+        self.available = True
+
+    def present(self, now: float | None = None) -> set[str]:
+        now = time.monotonic() if now is None else now
+        return {mac for mac, when in self.seen.items() if now - when <= PRESENT_FOR}
+
+    async def once(self) -> set[str]:
+        networks = parse_networks(await _run("ip", "-4", "-o", "addr", "show", "scope", "global"))
+        if not networks:
+            self.available = False
+            return set()
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+            udp.setblocking(False)
+            for own, network in networks:
+                for host in network.hosts():
+                    if str(host) == own:
+                        continue
+                    with contextlib.suppress(OSError):  # discard port: nothing answers, the ARP is what counts
+                        udp.sendto(b"", (str(host), 9))
+        await asyncio.sleep(SWEEP_SETTLE)
+        answered = parse_reachable(await _run("ip", "neigh", "show"))
+        now = time.monotonic()
+        for mac in answered:
+            self.seen[mac] = now
+        for mac in [mac for mac, when in self.seen.items() if now - when > 4 * PRESENT_FOR]:
+            del self.seen[mac]
+        return answered
+
+
+# -- reading people ----------------------------------------------------------------
+
+
+def is_private_mac(mac: str) -> bool:
+    """A locally administered address: what phones use on Wi-Fi to stay private."""
+    try:
+        return bool(int(mac.split(":")[0], 16) & 0x02)
+    except ValueError:
+        return False
+
+
+def is_phone(mac: str, name: str | None) -> bool:
+    """Whether a device on the Wi-Fi is somebody's phone, by its name and its kind of address."""
+    name = (name or "").replace("’", "'")
+    if re.search(r"watch|ipad|tablet", name, re.IGNORECASE):
+        return False
+    if PHONE_MODEL.search(name):
+        return True
+    if NOT_PHONE_NAME.search(name):
+        return False
+    return is_private_mac(mac)  # unnamed, or a generic name like android-dhcp-11
+
+
+def distance_m(a: Mapping[str, Any], b: Mapping[str, Any]) -> float | None:
+    """Metres between two things with latitude and longitude."""
+    try:
+        lat1, lon1 = math.radians(float(a["latitude"])), math.radians(float(a["longitude"]))
+        lat2, lon2 = math.radians(float(b["latitude"])), math.radians(float(b["longitude"]))
+    except (KeyError, TypeError, ValueError):
+        return None
+    h = math.sin((lat2 - lat1) / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2
+    return 2 * 6_371_000 * math.asin(math.sqrt(h))
+
+
+def _seconds_since(stamp: Any, now: float) -> float | None:
+    try:
+        return max(0.0, now - datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
+
+
+def read_person(
+    person_id: str,
+    states: Mapping[str, Mapping[str, Any]],
+    person_macs: set[str],
+    present: set[str],
+    now: float,
+) -> dict[str, Any]:
+    """Where one person is, from their Wi-Fi and their phone's location."""
+    person = states.get(person_id) or {}
+    trackers = [(t, states.get(t) or {}) for t in (person.get("a") or {}).get("device_trackers") or []]
+    wifi = bool(person_macs & present) or any(
+        (state.get("a") or {}).get("source_type") in ROUTER_SOURCES and state.get("s") == "home"
+        for _, state in trackers
+    )
+    fixes = [
+        (tracker, state, _seconds_since(state.get("lu") or state.get("lc"), now))
+        for tracker, state in trackers
+        if (state.get("a") or {}).get("source_type") == "gps" and (state.get("a") or {}).get("latitude") is not None
+    ]
+    fixes = [fix for fix in fixes if fix[2] is not None]
+    fixes.sort(key=lambda fix: fix[2])
+    fix = fixes[0] if fixes else None
+    home_zone = (states.get("zone.home") or {}).get("a") or {}
+
+    reading: dict[str, Any] = {"where": None, "zone": None, "via": "ha", "fix_minutes": None, "km": None}
+    if fix is not None:
+        reading["fix_minutes"] = int(fix[2] // 60)  # whole minutes: the browsers hear of it once a minute at most
+        metres = distance_m(fix[1].get("a") or {}, home_zone)
+        if metres is not None and fix[1].get("s") != "home":
+            reading["km"] = round(metres / 1000, 1 if metres < 10_000 else 0)
+    if wifi:
+        reading.update(
+            where="home", via="wifi+gps" if fix and fix[2] <= FRESH_FIX and fix[1].get("s") == "home" else "wifi"
+        )
+        reading["km"] = None
+    elif fix is not None and fix[2] <= FRESH_FIX:
+        reading.update(where=_where(fix[1].get("s")), zone=_zone(fix[1].get("s")), via="gps")
+    else:
+        reading.update(where=_where(person.get("s")), zone=_zone(person.get("s")))
+    if reading["where"] == "home":
+        reading["km"] = None
+    return reading
+
+
+def _where(state: Any) -> str:
+    if state == "home":
+        return "home"
+    if state == "not_home":
+        return "away"
+    if state in (None, "unknown", "unavailable"):
+        return "unknown"
+    return "zone"
+
+
+def _zone(state: Any) -> str | None:
+    return str(state) if _where(state) == "zone" else None
+
+
+# -- the engine --------------------------------------------------------------------
+
+
+class Presence:
+    """Keeps `hub.presence` up to date and tells the browsers when it changes."""
+
+    def __init__(
+        self,
+        states: Callable[[], Mapping[str, Mapping[str, Any]]],
+        people_devices: Callable[[], Mapping[str, str]],
+        lan_names: Callable[[], Mapping[str, str]],
+        owners: Callable[[], Iterable[str]],
+        publish: Callable[[dict[str, Any]], None],
+        ask_location: Callable[[str], Awaitable[bool]] | None = None,
+        sweep: Sweep | None = None,
+    ) -> None:
+        self._states, self._people_devices, self._lan_names, self._owners = states, people_devices, lan_names, owners
+        self._publish = publish
+        self._ask_location = ask_location
+        self.sweep = sweep if sweep is not None else Sweep()
+        self.current: dict[str, Any] = {"people": {}, "household": None}
+        self._asked: dict[str, float] = {}  # tracker -> when its phone was last asked for a fix
+
+    def compute(self, now: float | None = None) -> dict[str, Any]:
+        now = time.time() if now is None else now
+        states = self._states()
+        present = self.sweep.present()
+        owned: dict[str, set[str]] = {}
+        for device, person in self._people_devices().items():
+            if normalize_mac(device):
+                owned.setdefault(person, set()).add(device)
+        for person_id, state in states.items():
+            if not person_id.startswith("person."):
+                continue
+            for tracker in (state.get("a") or {}).get("device_trackers") or []:
+                mac = normalize_mac(((states.get(tracker) or {}).get("a") or {}).get("mac"))
+                if mac:
+                    owned.setdefault(person_id, set()).add(mac)
+
+        people = {
+            person_id: read_person(person_id, states, owned.get(person_id, set()), present, now)
+            for person_id in states
+            if person_id.startswith("person.")
+        }
+        theirs = set().union(*owned.values()) if owned else set()
+        on_wifi = set(present)
+        names: dict[str, str] = dict(self._lan_names())
+        for entity_id, state in states.items():
+            attributes = state.get("a") or {}
+            mac = normalize_mac(attributes.get("mac"))
+            if entity_id.startswith("device_tracker.") and mac:
+                names.setdefault(mac, attributes.get("host_name") or attributes.get("friendly_name") or "")
+                if state.get("s") == "home" and attributes.get("source_type") in ROUTER_SOURCES:
+                    on_wifi.add(mac)
+        visitors = sorted(mac for mac in on_wifi - theirs if is_phone(mac, names.get(mac)))
+        at_home = sum(1 for reading in people.values() if reading["where"] == "home")
+        household = {"people": at_home, "visitors": len(visitors), "total": at_home + len(visitors)}
+        return {"people": people, "household": household}
+
+    def refresh(self, now: float | None = None) -> None:
+        """Recompute, and tell the browsers if anything they show changed."""
+        new = self.compute(now)
+        if new != self.current:
+            old, self.current = self.current, new
+            if new["household"] != old.get("household"):
+                household = new["household"]
+                log.info(
+                    "at home: %d (%d people, %d visitors' phones)",
+                    household["total"],
+                    household["people"],
+                    household["visitors"],
+                )
+            changed = sorted(
+                p for p in new["people"].keys() | old["people"].keys() if new["people"].get(p) != old["people"].get(p)
+            )
+            self._publish({"type": "presence", **new, "changed": changed})
+
+    async def ask_for_fixes(self, now: float | None = None) -> list[str]:
+        """Ask the owners' phones for a new location when it is old and the Wi-Fi does not see them."""
+        if self._ask_location is None:
+            return []
+        now = time.time() if now is None else now
+        states = self._states()
+        asked: list[str] = []
+        for person_id in self._owners():
+            reading = self.current["people"].get(person_id)
+            if not reading or reading["via"].startswith("wifi"):
+                continue
+            for tracker in ((states.get(person_id) or {}).get("a") or {}).get("device_trackers") or []:
+                state = states.get(tracker) or {}
+                if (state.get("a") or {}).get("source_type") != "gps":
+                    continue
+                age = _seconds_since(state.get("lu") or state.get("lc"), now)
+                if age is None or age < REFRESH_AFTER or now - self._asked.get(tracker, 0) < REFRESH_EVERY:
+                    continue
+                self._asked[tracker] = now
+                if await self._ask_location(tracker):
+                    asked.append(tracker)
+        return asked
+
+    async def run(self) -> None:
+        """Sweep the network and ask for old fixes, for as long as the app runs."""
+        while True:
+            if self.sweep.available:
+                try:
+                    await self.sweep.once()
+                except Exception:  # noqa: BLE001 - a failed sweep must not stop presence
+                    log.exception("the home network sweep failed")
+            self.refresh()
+            try:
+                for tracker in await self.ask_for_fixes():
+                    log.info("asked %s for a new location", tracker)
+            except Exception:  # noqa: BLE001
+                log.exception("could not ask a phone for its location")
+            await asyncio.sleep(SWEEP_SECONDS if self.sweep.available else 60)
+
+
+def presence_for(message: Mapping[str, Any], may_see: Callable[[str], bool], everyone: bool) -> dict[str, Any] | None:
+    """A presence broadcast as one visitor may see it; None when nobody they may see changed."""
+    if not everyone and not any(may_see(person) for person in message.get("changed") or []):
+        return None
+    return {"type": "presence", **visible_presence(message, may_see, everyone)}
+
+
+def visible_presence(presence: Mapping[str, Any], may_see: Callable[[str], bool], everyone: bool) -> dict[str, Any]:
+    """Presence as one visitor may see it: the people they may see, the count only if they see everybody."""
+    return {
+        "people": {p: r for p, r in (presence.get("people") or {}).items() if may_see(p)},
+        "household": presence.get("household") if everyone else None,
+    }

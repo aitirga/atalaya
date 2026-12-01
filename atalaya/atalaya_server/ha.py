@@ -12,6 +12,7 @@ from typing import Any
 import aiohttp
 
 from .hub import Hub, HubError, buckets_for, log, notification, resample, slim_state
+from .viewer import normalize_mac
 
 COMMAND_TIMEOUT = 30
 SPEECH_TIMEOUT = 60  # a long message from a cloud voice
@@ -193,6 +194,12 @@ class HAHub(Hub):
         by_device = {d["id"]: d for d in devices}
         self._entry_devices = Counter(entry for d in devices for entry in d.get("config_entries") or [])
         self._entry_entities = Counter(e["config_entry_id"] for e in entities if e.get("config_entry_id"))
+        # Every device the router has ever seen, disabled trackers included: its MAC is the unique id.
+        self.lan_names = {
+            mac: str(entity.get("name") or entity.get("original_name") or entity["entity_id"].split(".", 1)[1])
+            for entity in entities
+            if entity["entity_id"].startswith("device_tracker.") and (mac := normalize_mac(entity.get("unique_id")))
+        }
         registry: dict[str, dict[str, Any]] = {}
         for entity in entities:
             if entity.get("disabled_by"):

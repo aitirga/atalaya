@@ -6,8 +6,9 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 COPY requirements.txt .
-# openssl makes the self-signed certificate for HTTPS; tzdata gives the energy days their time zone.
-RUN apk add --no-cache openssl tzdata \
+# openssl makes the self-signed certificate for HTTPS; tzdata gives the energy days their time zone;
+# iproute2 is the full `ip` (busybox's lacks -o), for the sweep of the home network (presence.py).
+RUN apk add --no-cache openssl tzdata iproute2 \
     && pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 
 COPY config.yaml ./

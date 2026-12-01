@@ -31,6 +31,7 @@ def test_the_manifest_is_installable():
             "language",
             "allowed_hosts",
             "people_devices",
+            "ask_location",
             "room_groups",
             "openai_api_key",
             "ai_model",

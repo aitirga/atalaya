@@ -30,6 +30,7 @@ options:
   language: auto
   allowed_hosts: []
   people_devices: []
+  ask_location: true
   room_groups: []
   openai_api_key: ""
   ai_model: gpt-5.6-terra
@@ -52,6 +53,9 @@ schema:
   people_devices:
     - person: str
       device: str
+  # When the owner's phone has not sent its location for a while and the Wi-Fi does not see it,
+  # ask the Home Assistant app on it for one (a silent push, at most every half hour).
+  ask_location: bool
   # Areas that are one space, shown as one wide block: "Living room + Kitchen".
   room_groups:
     - str

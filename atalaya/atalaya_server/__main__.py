@@ -60,6 +60,10 @@ SUPERVISOR_ADDRESS = "172.30.32.2"  # fixed on every installation
 LANGUAGES = {"es", "en"}
 
 
+def _falsy(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"0", "false", "no", "off"}
+
+
 def _truthy(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
@@ -170,6 +174,8 @@ def main() -> None:
 
     people_devices = [entry.strip() for entry in os.environ.get("ATALAYA_PEOPLE_DEVICES", "").split(",")]
     hub.people_devices = read_people_devices(people_devices + (options.get("people_devices") or []))
+    # Whether the owner's phone may be asked for its location when the last one is old (presence.py).
+    hub.ask_locations = bool(options.get("ask_location", True)) and not _falsy("ATALAYA_ASK_LOCATION")
 
     language = str(options.get("language") or os.environ.get("ATALAYA_LANGUAGE") or "auto")
     room_groups = [str(entry) for entry in options.get("room_groups") or []]

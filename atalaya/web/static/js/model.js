@@ -92,7 +92,8 @@ export function buildHome(store) {
         }
         break;
       case "person":
-        people.push(item);
+        // Where Atalaya reads them to be (Wi-Fi first, then a fresh location), beside Home Assistant's word.
+        people.push({ ...item, reading: store.presence?.people?.[id] || null });
         break;
       case "automation":
         automations.push(item);
@@ -145,6 +146,7 @@ export function buildHome(store) {
     // The server only sends the people this visitor may see: themselves, and the rest if the house is theirs.
     me: people.find((person) => person.id === store.viewer.person) || null,
     others: store.viewer.everyone ? people.filter((person) => person.id !== store.viewer.person) : [],
+    household: store.presence?.household || null, // only for whoever sees everybody
     automations: automations.sort(byName),
     runnables: runnables.sort(byName),
     updates: updates.sort(byName),

@@ -12,7 +12,8 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from .viewer import Neighbours, Viewer, needs_mac, person_of
+from .presence import Presence, presence_for, visible_presence
+from .viewer import PRESENCE_DOMAINS, Neighbours, Viewer, needs_mac, person_of
 
 log = logging.getLogger("atalaya")
 
@@ -26,11 +27,14 @@ CLIENT_QUEUE_SIZE = 256
 def slim_state(state: dict[str, Any]) -> dict[str, Any]:
     """Reduce a Home Assistant state object to what the dashboard draws."""
     attributes = state.get("attributes") or {}
-    return {
+    slim = {
         "s": state.get("state"),
         "a": {k: v for k, v in attributes.items() if k not in _DROPPED_ATTRIBUTES},
         "lc": state.get("last_changed"),
     }
+    if str(state.get("entity_id") or "").startswith("device_tracker."):
+        slim["lu"] = state.get("last_updated")  # a new location changes the attributes, not the state
+    return slim
 
 
 def buckets_for(hours: int) -> int:
@@ -112,6 +116,18 @@ class Hub:
         self.sees_everyone: set[str] = set()
         self.unrecognised_person: str | None = None
         self._neighbours = Neighbours()
+        # Who is at home (presence.py): the router's devices by MAC address, named, and whether
+        # the owner's phone may be asked for a new location when its last one is old.
+        self.lan_names: dict[str, str] = {}
+        self.ask_locations = True
+        self.presence = Presence(
+            states=lambda: self.states,
+            people_devices=lambda: self.people_devices,
+            lan_names=lambda: self.lan_names,
+            owners=lambda: self.sees_everyone,
+            publish=self.broadcast,
+            ask_location=self._ask_location,
+        )
         self.notifications: dict[str, dict[str, Any]] = {}
         self._clients: set[asyncio.Queue[dict[str, Any]]] = set()
         self._pending: dict[str, dict[str, Any] | None] = {}
@@ -152,6 +168,16 @@ class Hub:
         """The notify services there are (notify.mobile_app_<phone>...), for automations to send messages."""
         return []
 
+    async def _ask_location(self, tracker: str) -> bool:
+        """Ask the phone behind a Home Assistant app tracker for its location now (a silent push)."""
+        if not self.ask_locations:
+            return False
+        service = "mobile_app_" + tracker.removeprefix("device_tracker.")
+        if f"notify.{service}" not in await self.notify_services():
+            return False
+        await self.call_service("notify", service, {}, {"message": "request_location_update"})
+        return True
+
     async def camera_image(self, entity_id: str) -> tuple[bytes, str]:
         """A camera's current picture and its content type (a robot's map)."""
         raise HubError("this backend has no cameras")
@@ -185,6 +211,7 @@ class Hub:
             "weather": self.weather,
             "viewer": viewer.describe(),
             "notifications": self.notification_list(),
+            "presence": visible_presence(self.presence.current, viewer.may_see, viewer.everyone),
         }
 
     async def identify(self, address: str) -> Viewer:
@@ -200,6 +227,8 @@ class Hub:
     @staticmethod
     def view(message: dict[str, Any], viewer: Viewer) -> dict[str, Any] | None:
         """A broadcast as this visitor may see it; None when nothing of it is for them."""
+        if message.get("type") == "presence":
+            return presence_for(message, viewer.may_see, viewer.everyone)
         if viewer.everyone or message.get("type") != "states":
             return message
         changed = message["changed"]
@@ -235,6 +264,7 @@ class Hub:
 
     def broadcast_snapshot(self) -> None:
         self._pending.clear()
+        self.presence.current = self.presence.compute()  # the snapshot carries it: no separate message
         self.broadcast(self.snapshot())
 
     def set_state(self, entity_id: str, state: dict[str, Any] | None) -> None:
@@ -252,3 +282,5 @@ class Hub:
         if self._pending:
             changed, self._pending = self._pending, {}
             self.broadcast({"type": "states", "changed": changed})
+            if any(entity_id.startswith(PRESENCE_DOMAINS) for entity_id in changed):
+                self.presence.refresh()
