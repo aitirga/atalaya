@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.4
+
+- Dentro de la ciudad la llegada a casa solo cuenta en el último kilómetro; la antelación queda para los viajes desde fuera (15 km o más).
+
 ## 0.8.3
 
 - Atalaya publica en Home Assistant quién está en casa y quién llega nada más arrancar y cada vez que se reconecta, sin esperar a un cambio.
