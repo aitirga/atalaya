@@ -9,12 +9,14 @@ from atalaya_server.demo import DemoHub
 from atalaya_server.presence import (
     Presence,
     Sweep,
+    distance_km,
     distance_m,
     is_phone,
     parse_networks,
     parse_reachable,
     read_person,
     visible_presence,
+    zone_of,
 )
 from atalaya_server.viewer import Viewer
 
@@ -194,3 +196,81 @@ def test_distance():
     madrid, toledo = {"latitude": 40.4168, "longitude": -3.7038}, {"latitude": 39.8628, "longitude": -4.0273}
     assert distance_m(madrid, toledo) == pytest.approx(67_600, rel=0.02)
     assert distance_m({}, toledo) is None
+
+
+def test_the_distance_is_never_finer_than_the_fix():
+    assert distance_km(3_240, 20) == 3.2  # a GPS fix: to the tenth
+    assert distance_km(3_240, 900) == 3.0  # located by the cell tower: whole kilometres
+    assert distance_km(3_240, None) == 3.2
+    assert distance_km(37_400, 10) == 37.0
+    assert distance_km(1_800, 2_500) is None  # wider than the distance itself: no distance at all
+    assert distance_km(1_200, 1_100) == 1.0
+
+
+def test_a_vague_fix_shows_no_distance():
+    data = states(wifi="not_home", fix_age=120, fix_lat=40.4300)  # about 1.5 km north
+    data["device_tracker.app"]["a"]["gps_accuracy"] = 3_000
+    reading = read_person("person.aitor", data, set(), set(), NOW)
+    assert reading["where"] == "away" and reading["km"] is None
+
+
+ZONES = {
+    "zone.home": {"s": "1", "a": {"latitude": 40.4168, "longitude": -3.7038, "radius": 100}},
+    "zone.work": {
+        "s": "0",
+        "a": {"latitude": 40.4500, "longitude": -3.6900, "radius": 200, "friendly_name": "Trabajo"},
+    },
+    "zone.quiet": {"s": "0", "a": {"latitude": 40.4500, "longitude": -3.6900, "radius": 900, "passive": True}},
+}
+
+
+def test_a_point_falls_in_a_zone_as_home_assistant_says():
+    assert zone_of({"latitude": 40.4169, "longitude": -3.7038}, 10, ZONES) == "home"
+    assert zone_of({"latitude": 40.4180, "longitude": -3.7038}, 10, ZONES) == "not_home"  # 130 m away
+    assert zone_of({"latitude": 40.4180, "longitude": -3.7038}, 50, ZONES) == "home"  # within reach of its accuracy
+    assert zone_of({"latitude": 40.4505, "longitude": -3.6900}, 20, ZONES) == "Trabajo"
+    assert zone_of({"latitude": 40.4550, "longitude": -3.6900}, 20, ZONES) == "not_home"  # only a passive zone
+
+
+def test_the_browser_of_somebody_out_decides_with_its_fresh_fix():
+    data = {**states(wifi="not_home"), **ZONES}
+    browser = {"latitude": 40.4505, "longitude": -3.6900, "accuracy": 15.0, "at": NOW - 30}
+    reading = read_person("person.aitor", data, set(), set(), NOW, browser)
+    assert reading == {"where": "zone", "zone": "Trabajo", "via": "browser", "fix_minutes": 0, "km": 3.9}
+
+    browser = {"latitude": 40.4300, "longitude": -3.7038, "accuracy": 15.0, "at": NOW - 30}
+    reading = read_person("person.aitor", data, set(), set(), NOW, browser)
+    assert reading["where"] == "away" and reading["via"] == "browser" and reading["km"] == 1.5
+
+
+def test_the_wifi_still_wins_over_the_browser():
+    browser = {"latitude": 40.75, "longitude": -3.7038, "accuracy": 15.0, "at": NOW - 30}
+    reading = read_person("person.aitor", states(), set(), set(), NOW, browser)
+    assert reading["where"] == "home" and reading["via"] == "wifi" and reading["km"] is None
+
+
+def test_an_old_browser_fix_loses_to_a_newer_one_from_the_app():
+    browser = {"latitude": 40.4505, "longitude": -3.6900, "accuracy": 15.0, "at": NOW - 3600}
+    reading = read_person("person.aitor", states(wifi="not_home", fix_age=60), set(), set(), NOW, browser)
+    assert reading["via"] == "gps" and reading["km"] == pytest.approx(37, abs=1)
+
+
+async def test_a_browser_that_shares_its_location_spares_the_app_a_push():
+    asked: list[str] = []
+
+    async def ask(tracker: str) -> bool:
+        asked.append(tracker)
+        return True
+
+    published: list[dict] = []
+    data = {**states(wifi="not_home"), **ZONES}
+    presence = Presence(lambda: data, dict, dict, lambda: {"person.aitor"}, published.append, ask_location=ask)
+    assert presence.report_location("person.aitor", 40.4300, -3.7038, 15.0, age=5, now=NOW)
+    assert presence.current["people"]["person.aitor"]["via"] == "browser"
+    assert published and published[-1]["changed"] == ["person.aitor"]
+    assert await presence.ask_for_fixes(NOW) == [] and asked == []
+
+    assert not presence.report_location("person.aitor", 40.4301, -3.7038, 15.0, now=NOW + 5)  # too soon
+    assert not presence.report_location("person.aitor", 40.4301, -3.7038, 50_000.0, now=NOW + 60)  # too vague
+    presence.refresh(NOW + 25 * 3600)  # a day later the browser's word is forgotten
+    assert presence.browser_fixes == {}

@@ -599,6 +599,10 @@ a.temp-block:hover { text-decoration: none; background: rgb(255 255 255 / 0.18);
 .pill.who.zone .avatar,
 .pill.who.unknown .avatar { background: rgb(255 255 255 / 0.16); color: #fff; }
 .pill.who.away, .pill.who.unknown { background: rgb(255 255 255 / 0.09); }
+/* One's own pill, out of the house, offering this phone's location: a tap shares it. */
+button.pill.who.share { font: inherit; font-size: 13.5px; font-weight: 560; color: inherit; cursor: pointer; padding-right: 11px; }
+button.pill.who.share > .icon { opacity: 0.75; }
+button.pill.who.share:hover > .icon, button.pill.who.share:focus-visible > .icon { opacity: 1; }
 .forecast { display: flex; gap: 6px; }
 .forecast .day {
   display: grid;

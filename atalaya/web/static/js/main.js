@@ -2,6 +2,7 @@ import { html, render, useCallback, useEffect, useRef, useState } from "../vendo
 import { Icon } from "./icons.js";
 import { t } from "./i18n.js";
 import { buildHome } from "./model.js";
+import { startLocation } from "./location.js";
 import { applyTheme, connect, effectiveLang, isDark, setLang, toggleTheme, useStore } from "./store.js";
 import { AutomationsView } from "./views/automations.js";
 import { ClimateView } from "./views/climate.js";
@@ -207,4 +208,5 @@ document.addEventListener("dblclick", (event) => typing(event.target) || event.p
 
 applyTheme();
 connect();
+startLocation();
 render(html`<${App} />`, document.getElementById("app"));

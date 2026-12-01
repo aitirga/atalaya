@@ -186,3 +186,18 @@ def validate_dismiss(msg: dict[str, Any]) -> str:
     if not isinstance(notification_id, str) or not 0 < len(notification_id) <= MAX_NOTIFICATION_ID:
         raise PolicyError("a notification_id is required")
     return notification_id
+
+
+def _number(value: Any, low: float, high: float, what: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not low <= value <= high:
+        raise PolicyError(f"{what} must be a number between {low:g} and {high:g}")
+    return float(value)
+
+
+def validate_location(msg: dict[str, Any]) -> tuple[float, float, float | None, float]:
+    """Check where a browser says its device is: (latitude, longitude, accuracy in metres, age in seconds)."""
+    latitude = _number(msg.get("latitude"), -90, 90, "latitude")
+    longitude = _number(msg.get("longitude"), -180, 180, "longitude")
+    accuracy = None if msg.get("accuracy") is None else _number(msg.get("accuracy"), 0, 1_000_000, "accuracy")
+    age = _number(msg.get("age", 0), 0, 3600, "age")
+    return latitude, longitude, accuracy, age

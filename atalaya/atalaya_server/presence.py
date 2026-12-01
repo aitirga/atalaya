@@ -9,13 +9,21 @@ for hours while they sit on the sofa. Here each person is read from two sources:
   to each address makes the kernel ask who has it (ARP), and the devices that
   answer are on the network now. A phone counts as here for a while after it was
   last seen, because a sleeping phone sometimes misses a sweep.
-- **Location.** The Home Assistant app on their phone. A fix is trusted while it
-  is fresh; an older one is shown with its age. When the owner's phone has an old
-  fix and the Wi-Fi does not see it, the phone is asked for a new one (a silent
-  push of the app), at most every half hour.
+- **Location.** The Home Assistant app on their phone, and the phone itself when
+  it has Atalaya open from outside (over the tailnet, on the HTTPS page) and lets
+  the browser share where it is. A fix is trusted while it is fresh; an older one
+  is shown with its age. When the owner's phone has an old fix and the Wi-Fi does
+  not see it, the phone is asked for a new one (a silent push of the app), at most
+  every half hour.
 
 Wi-Fi at home wins: a phone on the home network is at home whatever its last fix
-says. Without it, a fresh fix decides; without either, Home Assistant's word.
+says. Without it, the freshest fresh fix decides; without either, Home
+Assistant's word.
+
+The distance from home is a straight line from the fix to the centre of the
+home zone, never finer than the fix is accurate: a fix a couple of kilometres
+wide (a phone located by its cell tower) is given in whole kilometres, and one
+wider than its own distance gives none.
 
 The number of people at home is the people found at home plus the phones on the
 Wi-Fi that belong to nobody Home Assistant knows (visitors). A device is a phone
@@ -48,6 +56,10 @@ PRESENT_FOR = 600.0  # a device seen this recently is still here
 FRESH_FIX = 15 * 60.0  # a location newer than this decides
 REFRESH_AFTER = 20 * 60.0  # an owner's phone with an older fix is asked for a new one...
 REFRESH_EVERY = 30 * 60.0  # ...at most this often
+FINE_ACCURACY = 250.0  # a fix this accurate (metres) gives the distance to a tenth of a kilometre
+MAX_ACCURACY = 20_000.0  # a browser's fix less accurate than this says nothing worth keeping
+BROWSER_EVERY = 20.0  # a browser's fixes closer together than this are one
+BROWSER_KEEP = 24 * 3600.0  # a browser's last fix is forgotten after this
 MAX_HOSTS = 1024  # a /22 at most: bigger networks are not a home
 ROUTER_SOURCES = {"router", "bluetooth", "bluetooth_le"}
 
@@ -199,10 +211,53 @@ def distance_m(a: Mapping[str, Any], b: Mapping[str, Any]) -> float | None:
     return 2 * 6_371_000 * math.asin(math.sqrt(h))
 
 
+def distance_km(metres: float, accuracy: float | None) -> float | None:
+    """A distance as worth showing: tenths only for a close, accurate fix, none when the fix is wider than it."""
+    accuracy = accuracy if accuracy is not None and accuracy >= 0 else 0.0
+    if accuracy > metres:
+        return None  # "somewhere within 3 km of a point 2 km away" says nothing
+    if metres < 10_000 and accuracy <= FINE_ACCURACY:
+        return round(metres / 1000, 1)
+    return float(max(1, round(metres / 1000)))
+
+
+def zone_of(point: Mapping[str, Any], accuracy: float | None, states: Mapping[str, Mapping[str, Any]]) -> str:
+    """The zone a point is in, as Home Assistant would say it: "home", a zone's name, or "not_home".
+
+    As Home Assistant does: a zone holds the point when it is within the zone's radius plus the
+    fix's accuracy; of several, the closest (then the smallest) wins, and passive zones count no one.
+    """
+    best: tuple[float, float, str] | None = None
+    for entity_id, state in states.items():
+        if not entity_id.startswith("zone."):
+            continue
+        attributes = state.get("a") or {}
+        if attributes.get("passive"):
+            continue
+        metres = distance_m(point, attributes)
+        try:
+            radius = float(attributes.get("radius") or 0)
+        except (TypeError, ValueError):
+            continue
+        if metres is None or metres >= radius + max(accuracy or 0.0, 0.0):
+            continue
+        name = "home" if entity_id == "zone.home" else str(attributes.get("friendly_name") or entity_id[5:])
+        if best is None or (metres, radius) < best[:2]:
+            best = (metres, radius, name)
+    return best[2] if best else "not_home"
+
+
 def _seconds_since(stamp: Any, now: float) -> float | None:
     try:
         return max(0.0, now - datetime.fromisoformat(str(stamp).replace("Z", "+00:00")).timestamp())
     except ValueError:
+        return None
+
+
+def _accuracy(attributes: Mapping[str, Any]) -> float | None:
+    try:
+        return float(attributes["gps_accuracy"])
+    except (KeyError, TypeError, ValueError):
         return None
 
 
@@ -212,37 +267,43 @@ def read_person(
     person_macs: set[str],
     present: set[str],
     now: float,
+    browser_fix: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Where one person is, from their Wi-Fi and their phone's location."""
+    """Where one person is, from their Wi-Fi, their phone's location and what their browser shared."""
     person = states.get(person_id) or {}
     trackers = [(t, states.get(t) or {}) for t in (person.get("a") or {}).get("device_trackers") or []]
     wifi = bool(person_macs & present) or any(
         (state.get("a") or {}).get("source_type") in ROUTER_SOURCES and state.get("s") == "home"
         for _, state in trackers
     )
-    fixes = [
-        (tracker, state, _seconds_since(state.get("lu") or state.get("lc"), now))
-        for tracker, state in trackers
-        if (state.get("a") or {}).get("source_type") == "gps" and (state.get("a") or {}).get("latitude") is not None
-    ]
-    fixes = [fix for fix in fixes if fix[2] is not None]
-    fixes.sort(key=lambda fix: fix[2])
+    # Each fix: (where it says, its point, how wide it is in metres, how old in seconds, the source).
+    fixes: list[tuple[Any, Mapping[str, Any], float | None, float, str]] = []
+    for _, state in trackers:
+        attributes = state.get("a") or {}
+        if attributes.get("source_type") != "gps" or attributes.get("latitude") is None:
+            continue
+        age = _seconds_since(state.get("lu") or state.get("lc"), now)
+        if age is not None:
+            fixes.append((state.get("s"), attributes, _accuracy(attributes), age, "gps"))
+    if browser_fix is not None:
+        age = max(0.0, now - float(browser_fix["at"]))
+        accuracy = browser_fix.get("accuracy")
+        fixes.append((zone_of(browser_fix, accuracy, states), browser_fix, accuracy, age, "browser"))
+    fixes.sort(key=lambda fix: fix[3])
     fix = fixes[0] if fixes else None
+    fresh = fix is not None and fix[3] <= FRESH_FIX
     home_zone = (states.get("zone.home") or {}).get("a") or {}
 
     reading: dict[str, Any] = {"where": None, "zone": None, "via": "ha", "fix_minutes": None, "km": None}
     if fix is not None:
-        reading["fix_minutes"] = int(fix[2] // 60)  # whole minutes: the browsers hear of it once a minute at most
-        metres = distance_m(fix[1].get("a") or {}, home_zone)
-        if metres is not None and fix[1].get("s") != "home":
-            reading["km"] = round(metres / 1000, 1 if metres < 10_000 else 0)
+        reading["fix_minutes"] = int(fix[3] // 60)  # whole minutes: the browsers hear of it once a minute at most
+        metres = distance_m(fix[1], home_zone)
+        if metres is not None and fix[0] != "home":
+            reading["km"] = distance_km(metres, fix[2])
     if wifi:
-        reading.update(
-            where="home", via="wifi+gps" if fix and fix[2] <= FRESH_FIX and fix[1].get("s") == "home" else "wifi"
-        )
-        reading["km"] = None
-    elif fix is not None and fix[2] <= FRESH_FIX:
-        reading.update(where=_where(fix[1].get("s")), zone=_zone(fix[1].get("s")), via="gps")
+        reading.update(where="home", via="wifi+gps" if fresh and fix[0] == "home" else "wifi")
+    elif fresh:
+        reading.update(where=_where(fix[0]), zone=_zone(fix[0]), via=fix[4])
     else:
         reading.update(where=_where(person.get("s")), zone=_zone(person.get("s")))
     if reading["where"] == "home":
@@ -286,6 +347,7 @@ class Presence:
         self.sweep = sweep if sweep is not None else Sweep()
         self.current: dict[str, Any] = {"people": {}, "household": None}
         self._asked: dict[str, float] = {}  # tracker -> when its phone was last asked for a fix
+        self.browser_fixes: dict[str, dict[str, Any]] = {}  # person -> what their browser last shared
         self.visitor_names: list[str] = []  # for the log: what was taken for visitors' phones
 
     def compute(self, now: float | None = None) -> dict[str, Any]:
@@ -304,8 +366,12 @@ class Presence:
                 if mac:
                     owned.setdefault(person_id, set()).add(mac)
 
+        for person_id in [p for p, fix in self.browser_fixes.items() if now - fix["at"] > BROWSER_KEEP]:
+            del self.browser_fixes[person_id]
         people = {
-            person_id: read_person(person_id, states, owned.get(person_id, set()), present, now)
+            person_id: read_person(
+                person_id, states, owned.get(person_id, set()), present, now, self.browser_fixes.get(person_id)
+            )
             for person_id in states
             if person_id.startswith("person.")
         }
@@ -344,6 +410,27 @@ class Presence:
             )
             self._publish({"type": "presence", **new, "changed": changed})
 
+    def report_location(
+        self,
+        person_id: str,
+        latitude: float,
+        longitude: float,
+        accuracy: float | None,
+        age: float = 0.0,
+        now: float | None = None,
+    ) -> bool:
+        """Keep where a person's own browser says it is; False when it was ignored (too soon, too vague)."""
+        now = time.time() if now is None else now
+        if accuracy is not None and accuracy > MAX_ACCURACY:
+            return False
+        at = now - max(0.0, age)
+        last = self.browser_fixes.get(person_id)
+        if last is not None and at - last["at"] < BROWSER_EVERY:
+            return False
+        self.browser_fixes[person_id] = {"latitude": latitude, "longitude": longitude, "accuracy": accuracy, "at": at}
+        self.refresh(now)
+        return True
+
     async def ask_for_fixes(self, now: float | None = None) -> list[str]:
         """Ask the owners' phones for a new location when it is old and the Wi-Fi does not see them."""
         if self._ask_location is None:
@@ -353,8 +440,8 @@ class Presence:
         asked: list[str] = []
         for person_id in self._owners():
             reading = self.current["people"].get(person_id)
-            if not reading or reading["via"].startswith("wifi"):
-                continue
+            if not reading or reading["via"].startswith("wifi") or reading["via"] == "browser":
+                continue  # on the Wi-Fi, or the browser has just said where
             for tracker in ((states.get(person_id) or {}).get("a") or {}).get("device_trackers") or []:
                 state = states.get(tracker) or {}
                 if (state.get("a") or {}).get("source_type") != "gps":

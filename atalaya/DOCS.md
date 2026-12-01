@@ -49,10 +49,25 @@ each person from two sources:
    home network that Atalaya makes itself every two minutes (it asks every
    address who has it, so it also sees devices whose tracker Home Assistant has
    disabled). A phone on the Wi-Fi means home, whatever its last location says.
-2. **The phone's location**, from the Home Assistant app. A location less than
-   15 minutes old decides when the Wi-Fi does not see the phone; an older one
-   is shown with its age ("location from 6 hours ago"), and the distance from
-   home when away.
+2. **The phone's location**, from the Home Assistant app, or from Atalaya
+   itself when you open it on your phone away from home (see below). The
+   freshest location less than 15 minutes old decides when the Wi-Fi does not
+   see the phone; an older one is shown with its age ("location from 6 hours
+   ago"), and the distance from home when away.
+
+The distance is a straight line from the location to the centre of the home
+zone, as precise as the location is: tenths of a kilometre for an accurate fix
+under 10 km, whole kilometres for a phone located by its cell tower, and no
+distance at all when the location is less precise than the distance itself.
+
+**Your phone's own location.** When you open Atalaya on your phone from outside
+(over the tailnet, on the HTTPS page: browsers only lend the location to secure
+pages), your pill shows a pin: tap it and allow the location, and the page tells
+Atalaya where the phone is. From then on it does so by itself whenever you look
+at the page and every three minutes while it stays open, never while the home
+Wi-Fi sees the phone. Only a device Atalaya recognises as yours can say where you
+are, the location is kept in memory only (forgotten after a day), and while it
+is fresh the Home Assistant app is not woken up for one.
 
 When neither says anything, Home Assistant's word stands. Hover a person's pill
 to see how they were found.

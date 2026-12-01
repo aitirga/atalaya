@@ -11,6 +11,7 @@ import { RobotStrip } from "./robot.js";
 import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone, useFold } from "../ui.js";
 import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
+import { geo, outside, shareLocation } from "../location.js";
 import { ShoppingGlance } from "./shopping.js";
 import { AnnounceComposer, AnnounceSheet, speakerAreas } from "./announce.js";
 
@@ -66,12 +67,13 @@ const kindOf = (person) => {
 };
 const minutesAgo = (minutes) => ago(new Date(Date.now() - minutes * 60000).toISOString());
 
-/** Where somebody is: their Wi-Fi first, then their phone's location, then Home Assistant's word. */
+/** Where somebody is: their Wi-Fi first, then the freshest location (their phone's app, or this page), then Home Assistant's word. */
 function Presence({ person, mine }) {
   const reading = person.reading;
   const kind = kindOf(person);
   let text = t(`who.${mine ? "me" : "other"}.${kind}`, { name: person.name, zone: reading?.zone || person.state.s });
-  if (kind === "away" && reading?.km != null) text += ` · ${t("who.km", { km: num(reading.km, reading.km < 10 ? 1 : 0) })}`;
+  // The server rounds the distance to what the fix is worth: tenths only when it is close and accurate.
+  if (kind === "away" && reading?.km != null) text += ` · ${t("who.km", { km: num(reading.km, Number.isInteger(reading.km) ? 0 : 1) })}`;
   // How it is known, in the tooltip: "On the home Wi-Fi", "From the phone's location · 6 minutes ago".
   const how = reading
     ? [
@@ -79,12 +81,19 @@ function Presence({ person, mine }) {
         !reading.via.startsWith("wifi") && reading.fix_minutes != null ? t("who.fix", { age: minutesAgo(reading.fix_minutes) }) : null,
       ]
     : [];
+  // Out of the house, this phone can say where it is: the first time, with a tap on one's own pill.
+  const offer = mine && outside() ? geo.state : null;
+  const hint = offer === "prompt" ? t("who.share") : offer === "insecure" ? t("who.share.https") : null;
   const since = kind === "unknown" ? null : ago(person.state.lc);
-  const title = [text, ...how, since].filter(Boolean).join(" · ");
+  const title = [text, ...how, since, hint].filter(Boolean).join(" · ");
   const icon = kind === "home" && reading?.via.startsWith("wifi") ? "wifi" : PRESENCE_ICON[kind];
-  return html`<span class=${`pill who ${kind}`} title=${title}>
-    <span class="avatar"><${Icon} name=${icon} /></span><span class="ellipsis">${text}</span>
-  </span>`;
+  const body = html`<span class="avatar"><${Icon} name=${icon} /></span><span class="ellipsis">${text}</span>`;
+  if (offer === "prompt") {
+    return html`<button type="button" class=${`pill who ${kind} share`} title=${title} aria-label=${title} onClick=${shareLocation}>
+      ${body}<${Icon} name="pin" />
+    </button>`;
+  }
+  return html`<span class=${`pill who ${kind}`} title=${title}>${body}</span>`;
 }
 
 /** How many are home: the people found at home and the visitors' phones on the Wi-Fi (owners only). */

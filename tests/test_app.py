@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 from atalaya_server.__main__ import read_options
-from atalaya_server.app import create_app, is_private_name, parse_room_groups
+from atalaya_server.app import HUB, create_app, is_private_name, parse_room_groups
 from atalaya_server.demo import DemoHub
 from atalaya_server.hub import buckets_for, notification, resample, slim_state
 
@@ -218,3 +218,26 @@ def test_room_groups_are_read_from_the_option():
 async def test_the_snapshot_carries_the_room_groups(client):
     ws = await connect(client)
     assert (await ws.receive_json())["room_groups"] == [["Salón", "Cocina"]]
+
+
+async def test_a_recognised_browser_shares_where_its_device_is(client):
+    hub = client.app[HUB]
+    ws = await connect(client)
+    await ws.receive_json(timeout=2)  # the snapshot
+    answer = await request(ws, id=1, type="location", latitude=40.5, longitude=-3.6, accuracy=12, age=3)
+    assert answer["ok"] and answer["data"] == {"kept": True}
+    assert hub.presence.browser_fixes["person.ana"]["latitude"] == 40.5
+    bad = await request(ws, id=2, type="location", latitude=140, longitude=-3.6)
+    assert not bad["ok"] and "latitude" in bad["error"]
+    await ws.close()
+
+
+async def test_a_browser_nobody_recognises_locates_no_one(aiohttp_client):
+    hub = DemoHub()
+    hub.unrecognised_person = None
+    client = await aiohttp_client(create_app(hub, static_dir=WEB))
+    ws = await connect(client)
+    await ws.receive_json(timeout=2)
+    answer = await request(ws, id=1, type="location", latitude=40.5, longitude=-3.6)
+    assert not answer["ok"] and hub.presence.browser_fixes == {}
+    await ws.close()
