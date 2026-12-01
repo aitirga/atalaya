@@ -303,25 +303,19 @@ function EnergyBlock({ report }) {
 
 // ---- the section on Home ------------------------------------------------------------
 
-function ApplianceTile({ appliance, energy, onOpen }) {
+/** A small square in the grid: the icon, the name, how it is; a thin bar while it runs. */
+function ApplianceCell({ appliance, energy, onOpen }) {
   const now = applianceNow(appliance);
   const today = energy?.today_kwh;
-  return html`<article class=${`tile appliance-tile ${appliance.kind}${now.running ? " running" : ""}`}>
-    <button type="button" class="tile-hit" aria-label=${appliance.name} onClick=${onOpen}></button>
-    <div class="tile-head">
-      <div>
-        <h3>${appliance.name}</h3>
-        <p>${summary(appliance, now)}</p>
-      </div>
+  return html`<button type="button" class=${`app-cell ${appliance.kind}${now.running ? " running" : ""}`} onClick=${onOpen}>
+    <span class="app-cell-top">
       <span class="appliance-icon"><${Icon} name=${appliance.kind} /></span>
-    </div>
-    <div class="tile-foot">
-      ${now.running && now.progress != null
-        ? html`<div class="progress" style=${{ "--p": `${Math.min(100, now.progress)}%` }}><i></i></div>`
-        : html`<span class="grow"></span>`}
-      ${today != null && today >= 0.05 && html`<span class="tag">≈ ${kwh(today)} kWh</span>`}
-    </div>
-  </article>`;
+      ${today != null && today >= 0.05 && html`<span class="app-cell-kwh">${kwh(today)} kWh</span>`}
+    </span>
+    <b>${appliance.name}</b>
+    <small>${summary(appliance, now)}</small>
+    ${now.running && now.progress != null && html`<span class="progress" style=${{ "--p": `${Math.min(100, now.progress)}%` }}><i></i></span>`}
+  </button>`;
 }
 
 /** Appliances by the room they are in (rooms joined by room_groups count as one), then those in none. */
@@ -347,9 +341,9 @@ export function AppliancesSection({ rooms = [], onOpen }) {
       ${groups.map(
         (group) => html`<div class="appliance-group" key=${group.key}>
           <div class="appliance-room"><${Icon} name="home" /><span>${group.name}</span><span class="count">${group.items.length}</span></div>
-          <div class="rooms appliances">
+          <div class="appliances">
             ${group.items.map(
-              (appliance) => html`<${ApplianceTile} key=${appliance.id} appliance=${appliance} energy=${energy[appliance.id]} onOpen=${() => onOpen(appliance.id)} />`,
+              (appliance) => html`<${ApplianceCell} key=${appliance.id} appliance=${appliance} energy=${energy[appliance.id]} onOpen=${() => onOpen(appliance.id)} />`,
             )}
           </div>
         </div>`,
