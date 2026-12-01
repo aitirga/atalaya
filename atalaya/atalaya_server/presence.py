@@ -344,9 +344,11 @@ def approach(track: list[tuple[float, float, float]], now: float) -> dict[str, A
     A fix that would mean an impossible speed is skipped. The arrival is the distance left at
     that speed, counting the time since the newest fix.
     """
-    result: dict[str, Any] = {"trend": None, "eta_minutes": None}
+    result: dict[str, Any] = {"trend": None, "eta_minutes": None, "trip_km": None}
     if not track or now - track[-1][0] > TRACK_FRESH:
         return result
+    # How far from home the trip began: the farthest they have been lately (see export.py).
+    result["trip_km"] = round(max(sample[1] for sample in track) / 1000, 1)
     at, metres, accuracy = track[-1]
     for before_at, before_metres, before_accuracy in reversed(track[:-1]):
         gap = at - before_at
@@ -432,7 +434,7 @@ class Presence:
         for person_id in [p for p in states if p.startswith("person.")]:
             browser_fix = self.browser_fixes.get(person_id)
             reading = read_person(person_id, states, owned.get(person_id, set()), present, now, browser_fix)
-            reading.update(trend=None, eta_minutes=None)
+            reading.update(trend=None, eta_minutes=None, trip_km=None)
             if reading["where"] != "home":
                 reading.update(approach(self._track(person_id, states, now, browser_fix), now))
             people[person_id] = reading

@@ -8,7 +8,9 @@ Assistant's REST API, a few entities of its own:
   reading (Wi-Fi first, then the freshest location); `personas` lists them.
 - `sensor.atalaya_llegada`: in how many minutes the first person coming home
   arrives; unknown when nobody is on their way. `persona` and `km` say who and
-  how far.
+  how far. A long trip (one that began 5 km or more from home) counts from the
+  start, so the house can be ready; a short one, around the neighbourhood, only
+  in the last kilometre, so popping out to the shops does not start the heating.
 - `sensor.atalaya_distancia_<person>`: each person's distance from home in km
   (0 at home, unknown when it is not known), with `tendencia`
   (acercandose | alejandose | quieto), `llegada_min`, `donde` and `via`.
@@ -28,6 +30,8 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 REWRITE_EVERY = 10 * 60.0  # written again this often, in case Home Assistant restarted
+LONG_TRIP_KM = 5.0  # a trip home that began this far counts from the start
+NEAR_KM = 1.0  # a shorter one only this close
 TRENDS = {"approaching": "acercandose", "leaving": "alejandose", "still": "quieto"}
 
 Write = Callable[[str, str, dict[str, Any]], Awaitable[None]]
@@ -50,9 +54,7 @@ def entities(
         )
     }
 
-    coming = sorted(
-        (reading["eta_minutes"], p) for p, reading in people.items() if reading.get("eta_minutes") is not None
-    )
+    coming = sorted((reading["eta_minutes"], p) for p, reading in people.items() if is_coming(reading))
     arrival: dict[str, Any] = {
         "friendly_name": "Atalaya · llegada a casa",
         "unit_of_measurement": "min",
@@ -76,12 +78,21 @@ def entities(
                 "icon": "mdi:map-marker-distance",
                 "tendencia": TRENDS.get(reading.get("trend") or ""),
                 "llegada_min": reading.get("eta_minutes"),
+                "viaje_desde_km": reading.get("trip_km"),
                 "donde": where,
                 "via": reading.get("via"),
                 "ubicacion_de_hace_min": reading.get("fix_minutes"),
             },
         )
     return result
+
+
+def is_coming(reading: Mapping[str, Any]) -> bool:
+    """Whether somebody on their way counts as arriving: a long trip from the start, a short one near home."""
+    if reading.get("eta_minutes") is None:
+        return False
+    km, trip = reading.get("km"), reading.get("trip_km")
+    return (trip is not None and trip >= LONG_TRIP_KM) or (km is not None and km <= NEAR_KM)
 
 
 class Exporter:

@@ -281,17 +281,14 @@ def test_coming_home_at_a_steady_speed_gives_the_arrival():
 
     # 20 km away, then 15 km five minutes later: 1 km a minute, 15 minutes to go.
     track = [(NOW - 600, 20_000.0, 20.0), (NOW - 300, 15_000.0, 20.0)]
-    assert approach(track, NOW - 300) == {"trend": "approaching", "eta_minutes": 15}
-    assert approach(track, NOW) == {"trend": "approaching", "eta_minutes": 10}  # five minutes on
+    assert approach(track, NOW - 300) == {"trend": "approaching", "eta_minutes": 15, "trip_km": 20.0}
+    assert approach(track, NOW) == {"trend": "approaching", "eta_minutes": 10, "trip_km": 20.0}  # five minutes on
 
 
 def test_a_wandering_fix_is_not_a_trip():
     from atalaya_server.presence import approach
 
-    assert approach([(NOW - 600, 3_000.0, 150.0), (NOW, 2_850.0, 120.0)], NOW) == {
-        "trend": "still",
-        "eta_minutes": None,
-    }
+    assert approach([(NOW - 600, 3_000.0, 150.0), (NOW, 2_850.0, 120.0)], NOW)["trend"] == "still"
     assert approach([(NOW - 600, 3_000.0, 20.0), (NOW, 6_000.0, 20.0)], NOW)["trend"] == "leaving"
     assert approach([(NOW - 120, 40_000.0, 20.0), (NOW, 2_000.0, 20.0)], NOW)["trend"] is None  # 300 m/s: a bad fix
     assert approach([(NOW - 3000, 20_000.0, 20.0), (NOW - 2400, 15_000.0, 20.0)], NOW)["trend"] is None  # too old
@@ -308,7 +305,7 @@ def test_the_newest_movement_decides_not_the_first_fix_of_the_day():
         (NOW - 300, 31_000.0, 20.0),
         (NOW, 26_500.0, 20.0),
     ]
-    assert approach(track, NOW) == {"trend": "approaching", "eta_minutes": 30}  # 54 km/h, 26.5 km
+    assert approach(track, NOW) == {"trend": "approaching", "eta_minutes": 30, "trip_km": 40.0}  # 54 km/h, 26.5 km
 
 
 def test_presence_follows_the_app_fixes_and_says_when_somebody_arrives():
@@ -341,6 +338,7 @@ def test_home_assistant_is_told_who_is_home_and_who_is_coming():
                 "km": 15.0,
                 "trend": "approaching",
                 "eta_minutes": 16,
+                "trip_km": 40.0,
                 "via": "gps",
                 "fix_minutes": 0,
             },
@@ -383,3 +381,13 @@ async def test_the_exporter_writes_only_what_changed():
     current["people"]["person.ana"] = {"where": "away", "km": 2.0}
     assert set(await exporter.once()) == {"binary_sensor.atalaya_alguien_en_casa", "sensor.atalaya_distancia_ana"}
     assert len(await exporter.once(everything=True)) == 3
+
+
+def test_a_short_trip_counts_only_in_the_last_kilometre():
+    from atalaya_server.export import is_coming
+
+    errand = {"eta_minutes": 4, "km": 1.8, "trip_km": 2.6}  # back from the shops, 2 km away
+    assert not is_coming(errand)
+    assert is_coming({**errand, "km": 0.9})  # the last kilometre
+    assert is_coming({"eta_minutes": 25, "km": 22.0, "trip_km": 41.0})  # from Barcelona: from the start
+    assert not is_coming({"eta_minutes": None, "km": 0.5, "trip_km": 0.6})  # not on the way

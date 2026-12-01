@@ -86,6 +86,11 @@ time, say):
 | `sensor.atalaya_llegada` | minutes until the first person on their way arrives, unknown otherwise | `persona`, `km` |
 | `sensor.atalaya_distancia_<person>` | km from home (0 at home) | `tendencia` (acercandose, alejandose, quieto), `llegada_min`, `donde`, `via` |
 
+A trip counts for `sensor.atalaya_llegada` in two ways: a long one (it began 5 km
+or more from home) from the start, so the house can be ready when you arrive; a
+short one, around the neighbourhood, only in the last kilometre, so popping out to
+the shops does not start the heating.
+
 They are written again whenever they change and every ten minutes, so they come
 back after Home Assistant restarts. Only the owner's browser sees them all; a
 person sees only their own distance.
@@ -93,7 +98,7 @@ person sees only their own distance.
 The arrival is only as good as the locations: the Home Assistant app on the phone
 needs location **Always** with **Precise Location** on (iOS Settings → Home
 Assistant → Location), and Background App Refresh. A few *passive* zones around
-home, rings of 2, 10 and 30 km say, make the app send a location as it crosses
+home, rings of 1, 10 and 30 km say, make the app send a location as it crosses
 each one even when iOS keeps it asleep; passive zones change nobody's state.
 
 
