@@ -44,6 +44,8 @@ AUTHORIZE_URL = "https://login.tado.com/oauth2/device_authorize"
 TOKEN_URL = "https://login.tado.com/oauth2/token"  # noqa: S105 - a URL, not a secret
 MY_API = "https://my.tado.com/api/v2"
 HOPS_API = "https://hops.tado.com"
+EIQ_API = "https://energy-insights.tado.com/api"  # Energy IQ: the gas tariff, and tado's estimate of the gas
+ENERGY_CACHE = 6 * 3600
 TIMEOUT = 20
 HEADERS = {"Referer": "https://app.tado.com/", "User-Agent": "Atalaya"}
 
@@ -126,6 +128,34 @@ def samples_to_segments(samples: list[list[float]], start: float, end: float, ga
     return merge(segments)
 
 
+def _first(data: dict[str, Any], *keys: str) -> Any:
+    for key in keys:
+        if data.get(key) is not None:
+            return data[key]
+    return None
+
+
+def parse_energy(answer: dict[str, Any]) -> dict[str, Any] | None:
+    """tado's estimate of a month's gas from an Energy IQ answer, whichever of its shapes it comes in."""
+    details = answer.get("details") if isinstance(answer.get("details"), dict) else {}
+    source = {**answer, **details}
+    consumption = _first(source, "totalConsumption", "consumption")
+    cents = _first(source, "totalCostInCents", "costInCents")
+    cost = _first(source, "totalCost", "cost")
+    if isinstance(consumption, dict):
+        consumption = _first(consumption, "value", "amount")
+    if cents is not None:
+        cost = float(cents) / 100
+    if consumption is None and cost is None:
+        return None
+    return {
+        "consumption": float(consumption) if isinstance(consumption, (int, float)) else None,
+        "unit": str(_first(source, "unit", "consumptionUnit") or "m3"),
+        "cost": float(cost) if isinstance(cost, (int, float)) else None,
+        "currency": str(_first(source, "currency") or "EUR"),
+    }
+
+
 def parse_rate_limit(header: str | None) -> tuple[int | None, int | None]:
     """(requests left, seconds until they are renewed) from `"perday";r=57;t=1301`."""
     if not header:
@@ -189,6 +219,7 @@ class Tado:
         self._access: str | None = None
         self._expires = 0.0
         self._backfills: list[float] = []
+        self._energy: dict[str, tuple[float, Any]] = {}
         self._lock = asyncio.Lock()
         self._http: aiohttp.ClientSession | None = None
         self._task: asyncio.Task[None] | None = None
@@ -487,10 +518,54 @@ class Tado:
         if self._http is not None:
             await self._http.close()
 
+    async def _cached(self, key: str, fetch: Callable[[], Any]) -> Any:
+        """An Energy IQ answer, asked for at most every few hours (and None when tado gives none)."""
+        cached = self._energy.get(key)
+        if cached and time.time() - cached[0] < ENERGY_CACHE:
+            return cached[1]
+        if not (self.linked and self.home_id) or time.time() < self.blocked_until:
+            return cached[1] if cached else None
+        try:
+            value = await fetch()
+        except (TadoError, aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError) as error:
+            log.info("tado: no %s: %s", key, error)
+            value = None
+        self._energy[key] = (time.time(), value)
+        return value
+
+    async def tariff(self) -> dict[str, Any] | None:
+        """The gas tariff the owner gave tado: {"cents": per unit, "unit": "m3" or "kWh"}, the newest one."""
+
+        async def fetch() -> dict[str, Any] | None:
+            answer = await self._get(f"{EIQ_API}/homes/{self.home_id}/tariffs")
+            tariffs = answer if isinstance(answer, list) else (answer or {}).get("tariffs") or []
+            tariffs = [t for t in tariffs if isinstance(t, dict) and t.get("tariffInCents") is not None]
+            if not tariffs:
+                return None
+            newest = max(tariffs, key=lambda t: str(t.get("startDate") or ""))
+            return {"cents": float(newest["tariffInCents"]), "unit": str(newest.get("unit") or "kWh")}
+
+        return await self._cached("tariff", fetch)
+
+    async def energy(self, month: str) -> dict[str, Any] | None:
+        """tado's own estimate of a month's gas ("2026-12"): {consumption, unit, cost, currency}, if it gives one."""
+
+        async def fetch() -> dict[str, Any] | None:
+            answer = await self._get(
+                f"{EIQ_API}/homes/{self.home_id}/consumption", {"month": month, "ngsw-bypass": "true"}
+            )
+            if not isinstance(answer, dict):
+                return None
+            log.info("tado: Energy IQ for %s has %s", month, ", ".join(sorted(answer)))
+            return parse_energy(answer)
+
+        return await self._cached(f"energy|{month}", fetch)
+
     def _may_backfill(self) -> bool:
         now = time.time()
         self._backfills = [t for t in self._backfills if now - t < 3600]
-        if len(self._backfills) >= BACKFILL_PER_HOUR or now < self.blocked_until:
+        allowed = BACKFILL_PER_HOUR * (8 if (self.remaining or 0) > 1000 else 1)  # Auto-Assist: a month in an hour
+        if len(self._backfills) >= allowed or now < self.blocked_until:
             return False
         return self.remaining is None or self.remaining > RESERVE + 10
 

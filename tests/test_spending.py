@@ -173,3 +173,8 @@ def test_the_set_points_are_given_at_each_change():
         (4000.0, "heat", 20.0, 17.0, None),  # after the window
     ]
     assert set_points(rows, 300.0, 3000.0) == [[300.0, "heat", 16.0], [900.0, "heat", 21.0], [1500.0, "off", 21.0]]
+
+
+async def test_the_demo_house_reports_its_gas(client):
+    answer = await (await client.get("/api/spending", headers=origin(client))).json()
+    assert answer["gas"] is None  # this client was set up without a meter

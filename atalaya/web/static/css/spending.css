@@ -117,3 +117,17 @@
   .spend-row-bar { grid-column: 1 / -1; grid-row: 2; margin-bottom: 8px; }
 }
 .bad-text { color: var(--bad, #c0392b); }
+
+/* Gas: its readings, and the sheet to add one (typed or from a photo). */
+.gas-empty { text-align: left; }
+.gas-readings .row-icon .icon { width: 18px; height: 18px; }
+.gas-form { display: grid; gap: 14px; }
+.gas-form.inline { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; margin-top: 10px; }
+.gas-field { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); font-weight: 560; }
+.gas-field input { height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-solid); font-size: 17px; font-variant-numeric: tabular-nums; }
+.gas-form.inline .gas-field input { height: 38px; font-size: 15px; }
+.gas-field input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.gas-photo { justify-self: start; cursor: pointer; }
+.gas-message { margin: 0; color: var(--text-2); font-size: 13.5px; }
+.gas-settings { margin-top: 8px; color: var(--text-2); font-size: 13px; }
+.gas-settings summary { cursor: pointer; width: max-content; font-weight: 600; }

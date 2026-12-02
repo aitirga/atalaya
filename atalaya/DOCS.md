@@ -179,6 +179,22 @@ compares at the same point, the last 30 days, each device's share this month
 against last month, and the hours the heating ran, from tado when it is linked
 (gas is not metered, so the heating counts in hours, not money). Everything is at `energy_price` per kWh.
 
+**Gas.** No sensor reads the gas meter, so under Spending you add its readings:
+typed, or from a photo the assistant's model reads (you check the number before
+it is kept; it needs `openai_api_key`). Between two readings the gas is shared
+out over the days by how hard the heating worked each day, plus a little every
+hour for the hot water; after the last reading, at the same rate. A cubic metre
+is 11.7 kWh unless you set the factor on your bill, priced at the gas price
+(tado's tariff, when tado is linked and has one, until you set your own) plus
+a fixed charge a day if you give it. When tado is linked and its Energy IQ has
+an estimate of the month's gas, Spending shows it too. Only the owner removes
+readings or changes the price.
+
+The climate schedule marks, for today, where the boiler left it: nobody home
+(the away set point), a change by hand, or the heating off.
+
+tado is unlinked from **Settings → Integrations**.
+
 Every section on the climate page (temperatures, units, schedule) and on the
 home page (rooms, robot, appliances) folds from its title. Each unit also folds
 into one row that keeps the target buttons; units that are off start folded.

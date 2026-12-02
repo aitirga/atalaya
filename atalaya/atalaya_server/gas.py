@@ -1,0 +1,215 @@
+"""The gas the boiler burns: from readings of the meter, spread over the days by how hard it heated.
+
+No sensor reads the gas meter, so its readings come from the owner, typed or from a
+photo the assistant's model reads (the owner checks the number before it is kept).
+
+Between two readings the gas used is known. It is spread over those days in
+proportion to how hard the heating worked each day (its hours at full power,
+from tado or worked out, spending.py), plus a little every hour for the hot water
+and the hob (BASE_PER_HOUR). After the last reading, and before the first, the
+same rate (kWh per hour at full power, from the readings of the last weeks) gives
+an estimate. A day with no reading on both sides is estimated, not measured.
+
+A cubic metre is FACTOR kWh (Spanish bills give 11.5 to 11.9, the gas's heating
+value times the pressure correction), at price_per_kwh, plus a fixed charge a day.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import secrets
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger("atalaya")
+
+FACTOR = 11.7  # kWh per m³
+PRICE_PER_KWH = 0.07  # € per kWh, about Spain's regulated rate
+BASE_PER_HOUR = 0.04  # hours at full power an hour that the hot water and the hob burn, heating or not
+RATE_DAYS = 60  # readings this recent set the rate for the days without them
+MAX_READINGS = 400
+MAX_M3 = 10_000_000
+
+
+class GasError(ValueError):
+    pass
+
+
+@dataclass
+class Gas:
+    path: Path | None
+    readings: list[dict[str, Any]] = field(default_factory=list)  # {id, at, m3, source}
+    factor: float = FACTOR
+    price_per_kwh: float = PRICE_PER_KWH
+    fixed_per_day: float = 0.0
+    priced: bool = False  # whether the owner set the price (else tado's tariff, when there is one, may)
+
+    def __post_init__(self) -> None:
+        if self.path is None or not self.path.exists():
+            return
+        try:
+            data = json.loads(self.path.read_text())
+        except (OSError, ValueError) as error:
+            log.warning("gas: could not read %s: %s", self.path, error)
+            return
+        self.readings = sorted(
+            (r for r in data.get("readings") or [] if isinstance(r, dict) and "at" in r and "m3" in r),
+            key=lambda r: r["at"],
+        )
+        self.factor = float(data.get("factor") or FACTOR)
+        self.price_per_kwh = float(data.get("price_per_kwh") or PRICE_PER_KWH)
+        self.fixed_per_day = float(data.get("fixed_per_day") or 0.0)
+        self.priced = bool(data.get("priced"))
+
+    def _save(self) -> None:
+        if self.path is None:
+            return
+        data = {
+            "readings": self.readings,
+            "factor": self.factor,
+            "price_per_kwh": self.price_per_kwh,
+            "fixed_per_day": self.fixed_per_day,
+            "priced": self.priced,
+        }
+        temporary = self.path.with_suffix(".tmp")
+        try:
+            temporary.write_text(json.dumps(data, indent=1))
+            os.chmod(temporary, 0o600)
+            temporary.replace(self.path)
+        except OSError as error:
+            log.warning("gas: could not write %s: %s", self.path, error)
+
+    # -- readings and settings -----------------------------------------------------------
+
+    def add(self, m3: Any, at: Any = None, source: str = "manual", now: float | None = None) -> dict[str, Any]:
+        """Keep a reading of the meter (m³). A meter only goes up: one lower than an earlier reading is refused."""
+        now = time.time() if now is None else now
+        try:
+            value = float(m3)
+            when = now if at in (None, "") else float(at)
+        except (TypeError, ValueError):
+            raise GasError("a reading is a number of m³") from None
+        if not 0 <= value < MAX_M3:
+            raise GasError("that is not a reading of a gas meter")
+        if not now - 3 * 365 * 86400 < when <= now + 300:
+            raise GasError("a reading's date cannot be in the future or years ago")
+        before = [r for r in self.readings if r["at"] <= when]
+        after = [r for r in self.readings if r["at"] > when]
+        if before and value < before[-1]["m3"]:
+            raise GasError(f"the meter read {before[-1]['m3']:g} m³ before that: it cannot go down")
+        if after and value > after[0]["m3"]:
+            raise GasError(f"the meter read {after[0]['m3']:g} m³ after that: it cannot have gone down")
+        reading = {"id": secrets.token_hex(4), "at": round(when), "m3": round(value, 3), "source": source}
+        self.readings = sorted([*self.readings, reading], key=lambda r: r["at"])[-MAX_READINGS:]
+        self._save()
+        return reading
+
+    def remove(self, reading_id: str) -> None:
+        kept = [r for r in self.readings if r["id"] != reading_id]
+        if len(kept) == len(self.readings):
+            raise GasError("no such reading")
+        self.readings = kept
+        self._save()
+
+    def configure(self, values: dict[str, Any]) -> None:
+        """The conversion factor (kWh per m³), the price per kWh and the fixed charge a day."""
+        limits = {"factor": (5.0, 20.0), "price_per_kwh": (0.0, 2.0), "fixed_per_day": (0.0, 20.0)}
+        for key, (low, high) in limits.items():
+            if key not in values:
+                continue
+            try:
+                value = float(values[key])
+            except (TypeError, ValueError):
+                raise GasError(f"{key} is a number") from None
+            if not low <= value <= high:
+                raise GasError(f"{key} goes from {low:g} to {high:g}")
+            setattr(self, key, value)
+            if key == "price_per_kwh":
+                self.priced = True
+        self._save()
+
+    def tariff(self, price_per_kwh: float) -> None:
+        """tado's tariff, when the owner has not set a price of their own."""
+        if not self.priced and 0 < price_per_kwh < 2 and abs(price_per_kwh - self.price_per_kwh) > 1e-6:
+            self.price_per_kwh = price_per_kwh
+            self._save()
+
+    def describe(self) -> dict[str, Any]:
+        return {
+            "readings": self.readings[-60:],
+            "factor": self.factor,
+            "price_per_kwh": self.price_per_kwh,
+            "fixed_per_day": self.fixed_per_day,
+            "priced": self.priced,
+        }
+
+    # -- the estimate ----------------------------------------------------------------------
+
+    def per_day(self, bounds: list[float], work: list[float]) -> tuple[list[float], list[bool], float | None]:
+        """kWh per day [bounds[i], bounds[i+1]), whether each is measured (readings on both sides), and the rate.
+
+        `work` is each day's heating in hours at full power.
+        """
+        days = len(bounds) - 1
+        weight = [work[i] + BASE_PER_HOUR * (bounds[i + 1] - bounds[i]) / 3600 for i in range(days)]
+        kwh = [0.0] * days
+        measured = [False] * days
+
+        def share(since: float, until: float, i: int) -> float:
+            """The part of day i's weight inside [since, until]."""
+            span = bounds[i + 1] - bounds[i]
+            overlap = min(until, bounds[i + 1]) - max(since, bounds[i])
+            return weight[i] * overlap / span if overlap > 0 and span > 0 else 0.0
+
+        # The rate: kWh per unit of weight over the recent pairs of readings that fall in the days known.
+        used = 0.0
+        weighed = 0.0
+        pairs = list(zip(self.readings, self.readings[1:], strict=False))
+        for a, b in pairs:
+            if b["at"] < bounds[-1] - RATE_DAYS * 86400 or a["at"] < bounds[0]:
+                continue
+            w = sum(share(a["at"], b["at"], i) for i in range(days))
+            if w > 0:
+                used += (b["m3"] - a["m3"]) * self.factor
+                weighed += w
+        rate = used / weighed if weighed > 0 else None
+
+        # Days between two readings take their part of what the meter went up by.
+        for a, b in pairs:
+            whole = sum(share(a["at"], b["at"], i) for i in range(days))
+            if whole <= 0:
+                continue
+            gas = (b["m3"] - a["m3"]) * self.factor
+            # The readings may begin before the days known: scale by the part of the time that is inside.
+            inside = (min(b["at"], bounds[-1]) - max(a["at"], bounds[0])) / max(1.0, b["at"] - a["at"])
+            if a["at"] < bounds[0] or b["at"] > bounds[-1]:
+                gas *= max(0.0, min(1.0, inside))
+            for i in range(days):
+                part = share(a["at"], b["at"], i)
+                if part > 0:
+                    kwh[i] += gas * part / whole
+                    if a["at"] <= bounds[i] and b["at"] >= bounds[i + 1]:
+                        measured[i] = True
+        # The rest, before the first reading and after the last, at the rate.
+        if rate is not None:
+            first = self.readings[0]["at"] if self.readings else bounds[-1]
+            last = self.readings[-1]["at"] if self.readings else bounds[0]
+            for i in range(days):
+                kwh[i] += rate * (share(bounds[0], first, i) + share(last, bounds[-1], i))
+        return [round(v, 3) for v in kwh], measured, (round(rate, 3) if rate is not None else None)
+
+
+def demo_gas() -> Gas:
+    """The demo house's meter, read twice in the last weeks."""
+    now = time.time()
+    return Gas(
+        None,
+        readings=[
+            {"id": "demo1", "at": round(now - 15 * 86400), "m3": 1520.4, "source": "manual"},
+            {"id": "demo2", "at": round(now - 3 * 86400), "m3": 1561.8, "source": "photo"},
+        ],
+    )

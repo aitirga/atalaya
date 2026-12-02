@@ -33,6 +33,7 @@ from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
 from .appliances import Appliance, is_running, status
+from .gas import Gas
 from .tado import HIGH, LOW, MEDIUM, Tado, match_rooms, merge
 
 log = logging.getLogger("atalaya")
@@ -234,9 +235,10 @@ def window(now: datetime) -> tuple[list[date], list[float]]:
 class Spending:
     """Builds the report of /api/spending, cached for a few minutes."""
 
-    def __init__(self, toolbox: Any, tado: Tado | None = None) -> None:
+    def __init__(self, toolbox: Any, tado: Tado | None = None, gas: Gas | None = None) -> None:
         self.toolbox = toolbox
         self.tado = tado
+        self.gas = gas
         self._cache: tuple[float, dict[str, Any]] | None = None
 
     async def report(self, now: datetime | None = None) -> dict[str, Any]:
@@ -293,8 +295,10 @@ class Spending:
 
         heating = []
         for heater in await self.heating(bounds[0], bounds[-1]):
+            heater.pop("targets", None)
             on, full = heating_hours(heater.pop("segments"), bounds)
             heating.append({**heater, "hours_on": on, "hours_full": full})
+        gas, tado_energy = await self._gas(days, bounds, heating)
 
         result = {
             "generated_at": now.timestamp(),
@@ -303,9 +307,31 @@ class Spending:
             "currency": settings.currency,
             "consumers": consumers,
             "heating": heating,
+            "gas": gas,
+            "tado_energy": tado_energy,
         }
         self._cache = (time.time(), result)
         return result
+
+    async def _gas(
+        self, days: list[date], bounds: list[float], heating: list[dict[str, Any]]
+    ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        """The gas per day from the meter's readings, and tado's own estimate of it, when there are."""
+        tado_energy = None
+        if self.tado is not None and self.tado.linked:
+            tariff = await self.tado.tariff()
+            if tariff and self.gas is not None:
+                per_unit = tariff["cents"] / 100
+                self.gas.tariff(per_unit / self.gas.factor if tariff["unit"].lower().startswith("m") else per_unit)
+            this, last = days[-1].strftime("%Y-%m"), days[0].strftime("%Y-%m")
+            month, last_month = await self.tado.energy(this), await self.tado.energy(last)
+            if month or last_month:
+                tado_energy = {"month": month, "last_month": last_month}
+        if self.gas is None:
+            return None, tado_energy
+        work = [sum(heater["hours_full"][i] for heater in heating) for i in range(len(days))]
+        kwh, measured, rate = self.gas.per_day(bounds, work)
+        return {**self.gas.describe(), "kwh": kwh, "measured": measured, "rate": rate}, tado_energy
 
     def forget(self) -> None:
         """Drop the cached report, so the next one is made anew (the heating's source changed)."""

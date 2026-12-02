@@ -16,6 +16,7 @@ from aiohttp import web
 
 from .ai import Assistant, AssistantError, BudgetError
 from .automation import ConfigError
+from .gas import Gas, GasError
 from .hub import HubError, log
 from .mcp import MCPServer
 from .policy import PolicyError, time_window
@@ -29,16 +30,24 @@ TOOLBOX = web.AppKey("toolbox", Toolbox)
 MCP_SERVER = web.AppKey("mcp", MCPServer)
 SPENDING = web.AppKey("spending", Spending)
 TADO = web.AppKey("tado", Tado)
+GAS = web.AppKey("gas", Gas)
+MAX_PHOTO = 8 * 1024 * 1024
+PHOTO_TYPES = ("image/jpeg", "image/png", "image/webp", "image/heic", "image/heif")
 MAX_BODY = 192 * 1024
 
 
 def setup(
-    app: web.Application, toolbox: Toolbox, assistant: Assistant, mcp: MCPServer, tado: Tado | None = None
+    app: web.Application,
+    toolbox: Toolbox,
+    assistant: Assistant,
+    mcp: MCPServer,
+    tado: Tado | None = None,
+    gas: Gas | None = None,
 ) -> None:
     app[TOOLBOX] = toolbox
     app[ASSISTANT] = assistant
     app[MCP_SERVER] = mcp
-    app[SPENDING] = Spending(toolbox, tado)
+    app[SPENDING] = Spending(toolbox, tado, gas)
     app.router.add_route("*", "/mcp", mcp.handle)
     app.router.add_post("/api/ai/chat", _chat)
     app.router.add_post("/api/ai/voice", _voice)
@@ -48,6 +57,13 @@ def setup(
     app.router.add_get("/api/appliances/energy", _energy)
     app.router.add_get("/api/spending", _spending)
     app.router.add_get("/api/heating", _heating)
+    if gas is not None:
+        app[GAS] = gas
+        app.router.add_get("/api/gas", _gas)
+        app.router.add_post("/api/gas/reading", _gas_reading)
+        app.router.add_delete("/api/gas/reading/{id}", _gas_forget)
+        app.router.add_put("/api/gas", _gas_settings)
+        app.router.add_post("/api/gas/photo", _gas_photo)
     if tado is not None:
         app[TADO] = tado
         tado.zone_from = toolbox.time_zone
@@ -232,6 +248,78 @@ async def _heating(request: web.Request) -> web.Response:
         return _fail(str(error))
     tado = spending.tado.describe() if spending.tado is not None else None
     return web.json_response({"ok": True, "heaters": heaters, "tado": tado})
+
+
+def _gas_answer(request: web.Request, extra: dict[str, Any] | None = None) -> web.Response:
+    request.app[SPENDING].forget()
+    return web.json_response({"ok": True, **request.app[GAS].describe(), **(extra or {})})
+
+
+async def _gas(request: web.Request) -> web.Response:
+    """The gas meter's readings and how they are priced."""
+    _same_origin(request)
+    return web.json_response({"ok": True, **request.app[GAS].describe()})
+
+
+async def _gas_reading(request: web.Request) -> web.Response:
+    """Keep a reading of the gas meter, typed or read from a photo and checked: {"m3": 1234.567, "at": unix time}."""
+    body = await _body(request)
+    source = "photo" if body.get("source") == "photo" else "manual"
+    try:
+        reading = request.app[GAS].add(body.get("m3"), body.get("at"), source)
+    except GasError as error:
+        return _fail(str(error))
+    log.info("%s read the gas meter: %s m³", normalize_address(request.remote) or "unknown", reading["m3"])
+    return _gas_answer(request, {"reading": reading})
+
+
+async def _gas_forget(request: web.Request) -> web.Response:
+    await _owner_only(request)
+    try:
+        request.app[GAS].remove(request.match_info["id"])
+    except GasError as error:
+        return _fail(str(error), 404)
+    return _gas_answer(request)
+
+
+async def _gas_settings(request: web.Request) -> web.Response:
+    """The kWh per m³, the price per kWh and the fixed charge a day of the gas."""
+    body = await _body(request)
+    await _owner_only(request)
+    try:
+        request.app[GAS].configure(body)
+    except GasError as error:
+        return _fail(str(error))
+    return _gas_answer(request)
+
+
+async def _gas_photo(request: web.Request) -> web.Response:
+    """Read a photo of the gas meter with the assistant's model; the page shows the number to check, not kept yet."""
+    _same_origin(request)
+    kind = (request.content_type or "").lower()
+    if kind not in PHOTO_TYPES:
+        return _fail("send a photo (JPEG, PNG, WebP or HEIC)", 415)
+    if request.content_length is not None and request.content_length > MAX_PHOTO:
+        raise web.HTTPRequestEntityTooLarge(max_size=MAX_PHOTO, actual_size=request.content_length)
+    image = await request.content.read(MAX_PHOTO + 1)
+    if len(image) > MAX_PHOTO:
+        raise web.HTTPRequestEntityTooLarge(max_size=MAX_PHOTO, actual_size=len(image))
+    assistant = request.app[ASSISTANT]
+    try:
+        assistant.budget.take("quick", normalize_address(request.remote))
+        answer = await assistant.read_meter(image, kind)
+    except BudgetError as error:
+        return _fail(str(error), 429)
+    except AssistantError as error:
+        return _fail(str(error), 502)
+    return web.json_response({"ok": True, **answer}, headers={"Cache-Control": "no-store"})
+
+
+async def _owner_only(request: web.Request) -> None:
+    _same_origin(request)
+    viewer = await _viewer(request)
+    if not viewer.everyone:
+        raise web.HTTPForbidden(text="only the owner of the house changes this")
 
 
 async def _owner(request: web.Request) -> Tado:

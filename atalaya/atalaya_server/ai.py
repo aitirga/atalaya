@@ -22,6 +22,7 @@ requests per device and per day.
 
 from __future__ import annotations
 
+import base64
 import json
 import time
 from collections import deque
@@ -96,6 +97,26 @@ class _Budget:
 
 class BudgetError(RuntimeError):
     pass
+
+
+_METER = """You read gas meters from photos. Give the register: the total volume in cubic metres (m³).
+The register is the row of number wheels or digits. Whole m³ are on black or white wheels; the decimals
+are on red wheels, after a comma, or marked with a red frame. Leave out the serial number, the year,
+the meter's model, G4 or Qmax and any other print. Read every digit you can; if one wheel is between
+two numbers, take the lower one. If the photo shows no gas meter or the register cannot be read, give
+null. "sure" is false when any digit was a guess. "note" says, in a few words in Spanish, what was hard
+or what is wrong with the photo (empty when nothing)."""
+
+_METER_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "m3": {"type": ["number", "null"]},
+        "sure": {"type": "boolean"},
+        "note": {"type": "string"},
+    },
+    "required": ["m3", "sure", "note"],
+    "additionalProperties": False,
+}
 
 
 class AssistantError(RuntimeError):
@@ -330,6 +351,42 @@ class Assistant:
                 "store": False,
                 "reasoning": {"effort": "none"},
                 "text": {"format": {"type": "json_schema", "name": "answer", "schema": schema, "strict": True}},
+            },
+        )
+        raw = "".join(
+            part.get("text", "")
+            for item in response.get("output") or []
+            if item.get("type") == "message"
+            for part in item.get("content") or []
+            if part.get("type") == "output_text"
+        )
+        try:
+            return json.loads(raw)
+        except ValueError:
+            raise AssistantError("the model did not answer in JSON") from None
+
+    async def read_meter(self, image: bytes, mime: str) -> dict[str, Any]:
+        """What a photo of a gas meter reads, in m³: {"m3": number or null, "sure": bool, "note": text}.
+
+        The owner checks the number before it is kept (gas.py). The caller counts it against the budget.
+        """
+        picture = f"data:{mime};base64,{base64.b64encode(image).decode()}"
+        response = await self._post(
+            "/responses",
+            {
+                "model": self.model,
+                "instructions": _METER,
+                "input": [
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "input_text", "text": "Read this gas meter."},
+                            {"type": "input_image", "image_url": picture, "detail": "high"},
+                        ],
+                    }
+                ],
+                "store": False,
+                "text": {"format": {"type": "json_schema", "name": "meter", "schema": _METER_SCHEMA, "strict": True}},
             },
         )
         raw = "".join(

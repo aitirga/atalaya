@@ -10,6 +10,7 @@ import { Icon } from "../icons.js";
 import { num, t } from "../i18n.js";
 import { effectiveLang, store, useStore } from "../store.js";
 import { Kpi, SectionHead } from "../ui.js";
+import { GasSection } from "./gas.js";
 
 const REPORT_MS = 60_000;
 const TICK_MS = 5_000;
@@ -21,6 +22,7 @@ let cached = null; // { at, report }
 function useReport() {
   const { link } = useStore();
   const [state, setState] = useState(() => ({ report: cached?.report || null, error: null }));
+  const [version, setVersion] = useState(0);
   useEffect(() => {
     if (link !== "open") return undefined;
     let alive = true;
@@ -32,14 +34,14 @@ function useReport() {
         },
         (error) => alive && setState((current) => ({ ...current, error: String(error.message || error) })),
       );
-    if (!cached || Date.now() - cached.at > REPORT_MS - 5000) load();
+    if (version || !cached || Date.now() - cached.at > REPORT_MS - 5000) load();
     const timer = setInterval(load, REPORT_MS);
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, [link]);
-  return state;
+  }, [link, version]);
+  return { ...state, reload: () => setVersion((value) => value + 1) };
 }
 
 function useTick(ms) {
@@ -249,7 +251,7 @@ function Heating({ figures }) {
 }
 
 export function SpendingView() {
-  const { report, error } = useReport();
+  const { report, error, reload } = useReport();
   useStore(); // the power sensors re-render this page as they change
   useTick(TICK_MS);
   if (!report) {
@@ -278,6 +280,7 @@ export function SpendingView() {
     </div>
     <${Days} figures=${f} money=${money} />
     <${Who} figures=${f} money=${money} />
+    <${GasSection} report=${report} money=${money} onChange=${reload} />
     <${Heating} figures=${f} />
     <p class="spend-note">${t("spend.note", { price: num(f.price, 3), currency })}</p>
   `;

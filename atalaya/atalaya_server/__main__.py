@@ -42,6 +42,7 @@ from .ai import Assistant
 from .app import create_app
 from .demo import DemoHub
 from .floorplan import FloorPlan, demo_plan
+from .gas import Gas, demo_gas
 from .ha import HAHub
 from .hub import Hub, log
 from .mcp import MCPServer, load_token
@@ -157,6 +158,9 @@ def main() -> None:
     # The link to the owner's tado account (tado.py): its token and the heating it reported.
     tado_dir = data / "tado"
     tado_dir.mkdir(exist_ok=True)
+    # The gas meter's readings (gas.py), typed or read from photos.
+    gas_dir = data / "gas"
+    gas_dir.mkdir(exist_ok=True)
     _make_readable(
         data / "mcp_token",
         tls_dir,
@@ -167,6 +171,8 @@ def main() -> None:
         *casa_dir.iterdir(),
         tado_dir,
         *tado_dir.iterdir(),
+        gas_dir,
+        *gas_dir.iterdir(),
     )
     drop_privileges()
 
@@ -227,7 +233,8 @@ def main() -> None:
         jev_model = str(options.get("jev_model") or os.environ.get("ATALAYA_JEV_MODEL") or "jev-latest")
         assistant.router = Router(Jev(typesafe_key, jev_model), toolbox)
     tado = None if hub.mode == "demo" else Tado(tado_dir)
-    assistant_routes.setup(app, toolbox, assistant, MCPServer(toolbox, mcp_token), tado)
+    gas = demo_gas() if hub.mode == "demo" else Gas(gas_dir / "gas.json")
+    assistant_routes.setup(app, toolbox, assistant, MCPServer(toolbox, mcp_token), tado, gas)
     notify = [str(name) for name in options.get("shopping_notify") or []]
     notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)
