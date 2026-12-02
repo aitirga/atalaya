@@ -91,3 +91,44 @@ def test_a_meter_photo_that_goes_down_or_jumps_is_not_sure():
     assert lower["sure"] is False and "1230" in lower["note"]
     jump = meter_answer({"whole": "12345", "decimals": "000", "sure": True, "note": ""}, last, now=NOW)
     assert jump["sure"] is False
+
+
+async def test_the_whole_photo_reaches_the_model(aiohttp_client, tmp_path):
+    # A phone's photo arrives in many chunks: all of them go to the model, not just the first.
+    import base64
+    import json
+
+    from atalaya_server import assistant_routes
+    from atalaya_server.app import create_app
+    from atalaya_server.demo import DemoHub
+    from atalaya_server.mcp import MCPServer
+    from atalaya_server.tools import Toolbox
+    from test_assistant import TOKEN, WEB, FakeAssistant, origin, reply
+
+    hub = DemoHub()
+    toolbox = Toolbox(hub)
+    answer = {"whole": "01234", "decimals": "567", "sure": True, "note": ""}
+    assistant = FakeAssistant(toolbox, [reply(json.dumps(answer))])
+    app = create_app(hub, static_dir=WEB, language="es")
+    assistant_routes.setup(app, toolbox, assistant, MCPServer(toolbox, TOKEN), gas=Gas(tmp_path / "gas.json"))
+    client = await aiohttp_client(app)
+    photo = bytes(range(256)) * (3 * 1024 * 1024 // 256)  # 3 MB, more than aiohttp's 1 MB default body
+
+    async def chunks():
+        for start in range(0, len(photo), 64 * 1024):
+            yield photo[start : start + 64 * 1024]
+
+    response = await client.post(
+        "/api/gas/photo", data=chunks(), headers={**origin(client), "Content-Type": "image/jpeg"}
+    )
+    body = await response.json()
+    assert response.status == 200, body
+    assert body["m3"] == 1234.567
+    sent = assistant.sent[0][1]["input"][0]["content"][1]["image_url"]
+    assert base64.b64decode(sent.split(",", 1)[1]) == photo
+
+    too_big = bytes(9 * 1024 * 1024)
+    response = await client.post(
+        "/api/gas/photo", data=too_big, headers={**origin(client), "Content-Type": "image/jpeg"}
+    )
+    assert response.status == 413

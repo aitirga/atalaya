@@ -302,14 +302,19 @@ async def _gas_photo(request: web.Request) -> web.Response:
         return _fail("send a photo (JPEG, PNG, WebP or HEIC)", 415)
     if request.content_length is not None and request.content_length > MAX_PHOTO:
         raise web.HTTPRequestEntityTooLarge(max_size=MAX_PHOTO, actual_size=request.content_length)
-    image = await request.content.read(MAX_PHOTO + 1)
-    if len(image) > MAX_PHOTO:
-        raise web.HTTPRequestEntityTooLarge(max_size=MAX_PHOTO, actual_size=len(image))
+    # The photo arrives in chunks, and `content.read(n)` gives only what has come so far: read to the end.
+    image = bytearray()
+    async for chunk in request.content.iter_chunked(64 * 1024):
+        image += chunk
+        if len(image) > MAX_PHOTO:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_PHOTO, actual_size=len(image))
+    if not image:
+        return _fail("send a photo (JPEG, PNG, WebP or HEIC)")
     assistant = request.app[ASSISTANT]
     try:
         assistant.budget.take("quick", normalize_address(request.remote))
         readings = request.app[GAS].readings
-        answer = await assistant.read_meter(image, kind, readings[-1] if readings else None)
+        answer = await assistant.read_meter(bytes(image), kind, readings[-1] if readings else None)
     except BudgetError as error:
         return _fail(str(error), 429)
     except AssistantError as error:
