@@ -217,7 +217,10 @@ button:disabled { cursor: default; opacity: 0.45; }
 .nav .lg-tab__label { font-family: var(--font); font-weight: 600; letter-spacing: -0.005em; }
 .nav .lg-tab__icon { stroke-width: 1.9; }
 
-/* A long press on Casa: a small glass menu of shortcuts next to the bar. */
+/* Holding Casa: the tab sinks while it is held, then a small glass menu of shortcuts grows out of
+   it. The finger slides onto a shortcut (.is-active) and lifting it opens that one. */
+.nav .lg-tab .lg-tab__icon { transition: transform 0.2s ease-out; }
+.nav .lg-tab.is-holding .lg-tab__icon { transform: scale(0.8); transition: transform 0.38s cubic-bezier(0.4, 0, 0.9, 0.6); }
 .quick-backdrop { position: fixed; inset: 0; z-index: 40; background: rgb(10 20 40 / 0.12); animation: fade 0.18s ease-out; }
 .quick-menu {
   --lg-radius: 22px;
@@ -228,13 +231,14 @@ button:disabled { cursor: default; opacity: 0.45; }
   width: 240px;
   padding: 6px;
   background: color-mix(in srgb, var(--panel) 88%, transparent); /* readable over the dark hero */
-  transform-origin: 30px 100%;
-  animation: quick-pop 0.28s cubic-bezier(0.34, 1.4, 0.64, 1);
+  transform-origin: var(--quick-origin, 30px) calc(100% + 32px); /* the middle of the Casa tab */
+  animation: quick-grow 0.34s cubic-bezier(0.3, 1.36, 0.5, 1) backwards;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+  touch-action: none;
 }
-.quick-menu.below { transform-origin: 30px 0; }
+.quick-menu.below { transform-origin: var(--quick-origin, 30px) -32px; }
 .quick-item {
   position: relative;
   z-index: 4;
@@ -251,8 +255,14 @@ button:disabled { cursor: default; opacity: 0.45; }
   text-align: left;
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  transition: transform 0.16s cubic-bezier(0.3, 1.4, 0.5, 1), background-color 0.12s ease-out;
+  animation: quick-item 0.26s ease-out backwards;
+  animation-delay: calc(70ms + var(--i, 0) * 45ms);
 }
-.quick-item:hover, .quick-item:focus-visible { background: var(--lg-indicator); outline: none; }
+.quick-menu.below .quick-item { --quick-from: -8px; }
+.quick-item:hover, .quick-item:focus-visible, .quick-item.is-active { background: var(--lg-indicator); outline: none; }
+.quick-menu.held .quick-item:not(.is-active) { background: transparent; } /* only the finger chooses */
+.quick-item.is-active { transform: scale(1.035); }
 .quick-item:active { transform: scale(0.97); }
 .quick-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; color: #fff; flex: none; }
 .quick-icon.tv { background: linear-gradient(140deg, #1648c4, #3f8cf2); }
@@ -261,8 +271,10 @@ button:disabled { cursor: default; opacity: 0.45; }
 .quick-text { display: grid; flex: 1; min-width: 0; }
 .quick-text strong { font-weight: 640; }
 .quick-text small { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.quick-go { width: 16px; height: 16px; color: var(--text-2); }
-@keyframes quick-pop { from { opacity: 0; transform: scale(0.85); } }
+.quick-go { width: 16px; height: 16px; color: var(--text-2); transition: transform 0.16s ease-out, color 0.12s ease-out; }
+.quick-item.is-active .quick-go { color: var(--text); transform: translateX(3px); }
+@keyframes quick-grow { from { opacity: 0; transform: scale(0.18); } 55% { opacity: 1; } }
+@keyframes quick-item { from { opacity: 0; transform: translateY(var(--quick-from, 8px)) scale(0.94); } }
 
 /* The glass, in the colours of each theme. */
 :root {

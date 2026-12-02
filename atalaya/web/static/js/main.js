@@ -144,9 +144,12 @@ function App() {
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
   const tabs = TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0);
   const navRef = useGlassNav(route, tabs.length);
-  const [quick, setQuick] = useState(null); // where the bar was when Casa was held
+  // Holding Casa: where the bar and the tab were, whether that finger is still down, and the
+  // shortcut it is over.
+  const [quick, setQuick] = useState(null);
+  const quickOpen = useRef(false);
+  quickOpen.current = quick !== null;
   const shortcuts = quickActions(home, store.appliances || []);
-  useHomeLongPress(navRef, loaded && shortcuts.length > 0, setQuick);
   const closeQuick = useCallback(() => setQuick(null), []);
   const pickQuick = useCallback((id) => {
     setQuick(null);
@@ -155,6 +158,14 @@ function App() {
     if (location.hash.replace(/^#\/?/, "") !== "") location.hash = "#/";
     setApplianceId(id);
   }, []);
+  useHomeLongPress(navRef, loaded && shortcuts.length > 0, {
+    isOpen: () => quickOpen.current,
+    onOpen: ({ bar, tab, held }) => setQuick({ anchor: { bar, tab }, held, active: null }),
+    onHover: (id) => setQuick((menu) => menu && { ...menu, active: id }),
+    onRelease: () => setQuick((menu) => menu && { ...menu, held: false, active: null }),
+    onPick: pickQuick,
+    onClose: closeQuick,
+  });
 
   return html`
     <header class="topbar">
@@ -211,7 +222,7 @@ function App() {
     ${inbox && html`<${NotificationsPanel} items=${store.notifications} onClose=${closeInbox} />`}
     ${applianceId && html`<${AppliancePanel} applianceId=${applianceId} onClose=${closeAppliance} />`}
     ${assistantOpen && html`<${AssistantPanel} onClose=${closeAssistant} />`}
-    ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick} onPick=${pickQuick} onClose=${closeQuick} />`}
+    ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick.anchor} active=${quick.active} held=${quick.held} onPick=${pickQuick} onClose=${closeQuick} />`}
     ${store.toast && html`<div class="toast" role="alert">${store.toast}</div>`}
   `;
 }
