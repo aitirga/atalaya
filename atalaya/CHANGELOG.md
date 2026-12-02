@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.9
+
+- Gas en Gasto con lecturas del contador a mano o por foto (la lee la IA). El programa del clima marca cuándo la caldera no lo siguió. tado° se desconecta desde Integraciones. La barra de abajo responde al primer toque.
+
 ## 0.8.8
 
 - Las gráficas de Clima muestran un día entero (o una semana) y se puede ir hacia atrás por los días. La calefacción va en tres niveles (baja, media, alta) y, si conectas tu cuenta de tado°, sale de tado°.
