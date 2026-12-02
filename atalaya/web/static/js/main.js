@@ -21,6 +21,7 @@ import { RobotView } from "./views/robot.js";
 import "./strings-house.js";
 import "./strings-spending.js";
 import { SpendingView } from "./views/spending.js";
+import { QuickMenu, quickActions, useHomeLongPress } from "./views/quick-actions.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button.
 const TABS = [
@@ -143,6 +144,17 @@ function App() {
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
   const tabs = TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0);
   const navRef = useGlassNav(route, tabs.length);
+  const [quick, setQuick] = useState(null); // where the bar was when Casa was held
+  const shortcuts = quickActions(home, store.appliances || []);
+  useHomeLongPress(navRef, loaded && shortcuts.length > 0, setQuick);
+  const closeQuick = useCallback(() => setQuick(null), []);
+  const pickQuick = useCallback((id) => {
+    setQuick(null);
+    setRoomId(null);
+    setInbox(false);
+    if (location.hash.replace(/^#\/?/, "") !== "") location.hash = "#/";
+    setApplianceId(id);
+  }, []);
 
   return html`
     <header class="topbar">
@@ -199,6 +211,7 @@ function App() {
     ${inbox && html`<${NotificationsPanel} items=${store.notifications} onClose=${closeInbox} />`}
     ${applianceId && html`<${AppliancePanel} applianceId=${applianceId} onClose=${closeAppliance} />`}
     ${assistantOpen && html`<${AssistantPanel} onClose=${closeAssistant} />`}
+    ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick} onPick=${pickQuick} onClose=${closeQuick} />`}
     ${store.toast && html`<div class="toast" role="alert">${store.toast}</div>`}
   `;
 }
