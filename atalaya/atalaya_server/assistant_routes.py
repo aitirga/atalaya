@@ -93,6 +93,7 @@ def snapshot_extras(app: web.Application, viewer: Viewer) -> dict[str, Any]:
         "appliances": [item.describe() for item in app[TOOLBOX].appliances()],
         "shopping": app[TOOLBOX].shopping.describe(),
         "announce": app[TOOLBOX].announcer.describe(),
+        "boosts": app[TOOLBOX].booster.describe(),
     }
 
 

@@ -142,6 +142,26 @@ change writes the helper straight away (`input_number.set_value`,
 `input_datetime.set_datetime`, `input_select.select_option`), and the controller
 reacts to it on its own.
 
+### Push
+
+A room's panel has a **Push** button above its climate units: every unit in
+the room runs at full power for an hour, then goes back to how it was. In winter
+(or with the mode on Winter) it heats at the unit's highest set point, in summer
+it cools at the lowest, always with the strongest fan; in April, May and
+October the room's temperature decides. While it runs the button glows with the
+time left and a **Stop** button; the room's tile marks the unit with a bolt. A
+second push restarts the hour. A unit changed by hand during the push is left as
+it is at the end. The assistant can do the same (`climate_boost`).
+
+The controller drives the boiler (`climate.calefaccion`) and the living room's
+air conditioner on its own, so pushing the living room pauses it for the hour
+(`input_datetime.clima_pausa_hasta`) and first writes the push's set point to
+`input_number.clima_ultima_consigna_tado`, so "Clima · pausa por cambio manual"
+does not take it for a change by hand. At the end the pause is lifted, unless
+somebody changed something by hand during the push, and the controller takes
+over again at once. The pushes are kept in `/data/boost`, so restarting the app
+still ends them on time.
+
 ## Heating and spending
 
 The climate charts show a whole day, today by default, from midnight to

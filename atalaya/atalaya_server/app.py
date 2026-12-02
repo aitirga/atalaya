@@ -16,6 +16,7 @@ from aiohttp import WSMsgType, web
 
 from . import __version__
 from .assistant_routes import snapshot_extras
+from .boost import BOOSTER, Booster, BoostError
 from .export import Exporter
 from .floorplan import FLOORPLAN
 from .hub import Hub, HubError, log
@@ -158,6 +159,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             "room_groups": request.app[_ROOM_GROUPS],
             "vacuums": [robot.describe() for robot in find_vacuums(hub.entities, hub.states)],
             "floorplan": request.app[FLOORPLAN].describe() if FLOORPLAN in request.app else None,
+            "boosts": request.app[BOOSTER].describe() if BOOSTER in request.app else {},
             **snapshot_extras(request.app, viewer),
         }
 
@@ -188,7 +190,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
     try:
         async for message in ws:
             if message.type is WSMsgType.TEXT:
-                await ws.send_json(await _answer(hub, message.data, request.remote, viewer))
+                await ws.send_json(await _answer(hub, message.data, request.remote, viewer, request.app.get(BOOSTER)))
     except ConnectionError:
         pass
     finally:
@@ -238,7 +240,9 @@ async def _vacuum_last(request: web.Request) -> web.Response:
     return web.json_response(answer)
 
 
-async def _answer(hub: Hub, raw: str, remote: str | None, viewer: Viewer | None = None) -> dict[str, Any]:
+async def _answer(
+    hub: Hub, raw: str, remote: str | None, viewer: Viewer | None = None, booster: Booster | None = None
+) -> dict[str, Any]:
     try:
         request = json.loads(raw)
         if not isinstance(request, dict):
@@ -282,8 +286,14 @@ async def _answer(hub: Hub, raw: str, remote: str | None, viewer: Viewer | None 
                 "kept" if kept else "ignored",
             )
             result = {"kept": kept}
+        elif kind == "boost" and booster is not None:
+            # A room's climate at full power for an hour, or that push ended now (boost.py).
+            if request.get("action") == "stop":
+                result = await booster.stop(request.get("rooms"), remote or "unknown")
+            else:
+                result = await booster.start(request.get("rooms"), request.get("mode"), remote or "unknown")
         else:
             raise PolicyError("unknown request")
-    except (PolicyError, HubError) as error:
+    except (PolicyError, HubError, BoostError) as error:
         return {"type": "result", "id": ident, "ok": False, "error": str(error)}
     return {"type": "result", "id": ident, "ok": True, "data": result}

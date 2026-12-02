@@ -39,6 +39,7 @@ export const store = {
   floorplan: null, // the plan of the house for the 3D model: { plan, custom } (see floorplan.py)
   vacuums: [], // robot vacuums, the same way (see vacuums.py)
   announce: { rooms: [], sounds: [], speaks: false }, // rooms with a speaker, sounds and voice (see announce.py)
+  boosts: {}, // climate units at full power for an hour: { entity_id: { mode, until, started } } (see boost.py)
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
   defaultLang: null, // the language set in the app's options
@@ -167,6 +168,7 @@ function receive(message) {
       store.vacuums = message.vacuums || [];
       store.floorplan = message.floorplan || null;
       store.announce = message.announce || { rooms: [], sounds: [], speaks: false };
+      store.boosts = message.boosts || {};
       document.documentElement.lang = effectiveLang();
       break;
     case "states":
@@ -184,6 +186,9 @@ function receive(message) {
       break;
     case "shopping":
       store.shopping = message.shopping;
+      break;
+    case "boosts":
+      store.boosts = message.boosts || {};
       break;
     case "floorplan":
       store.floorplan = message.floorplan || null;

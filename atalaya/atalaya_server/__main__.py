@@ -37,9 +37,10 @@ from typing import Any
 
 from aiohttp import web
 
-from . import announce, assistant_routes, floorplan, shopping_routes
+from . import announce, assistant_routes, boost, floorplan, shopping_routes
 from .ai import Assistant
 from .app import create_app
+from .boost import Booster
 from .demo import DemoHub
 from .floorplan import FloorPlan, demo_plan
 from .gas import Gas, demo_gas
@@ -161,6 +162,9 @@ def main() -> None:
     # The gas meter's readings (gas.py), typed or read from photos.
     gas_dir = data / "gas"
     gas_dir.mkdir(exist_ok=True)
+    # The rooms whose climate is pushed for an hour (boost.py), so a restart still undoes them.
+    boost_dir = data / "boost"
+    boost_dir.mkdir(exist_ok=True)
     _make_readable(
         data / "mcp_token",
         tls_dir,
@@ -173,6 +177,8 @@ def main() -> None:
         *tado_dir.iterdir(),
         gas_dir,
         *gas_dir.iterdir(),
+        boost_dir,
+        *boost_dir.iterdir(),
     )
     drop_privileges()
 
@@ -239,6 +245,9 @@ def main() -> None:
     notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)
     announce.setup(app, toolbox.announcer)
+    if hub.mode != "demo":
+        toolbox.booster = Booster(hub, boost_dir / "boosts.json")
+    boost.setup(app, toolbox.booster)
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))

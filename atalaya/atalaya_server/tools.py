@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from . import appliances as appliance_mod
 from .announce import MAX_MESSAGE, AnnounceError, Announcer
 from .automation import ConfigError, to_yaml, validate_automation, validate_script
+from .boost import Booster, BoostError
 from .hub import Hub, HubError, log
 from .policy import AREA_TARGET_DOMAINS, PolicyError, check_scope, validate_call, validate_history
 from .shopping import CATEGORIES, Shopping, ShoppingError
@@ -75,7 +76,15 @@ _ATTRIBUTES = (
 WHOLE_HOUSE = frozenset({"all", "everything", "everywhere", "home", "house", "casa", "toda_la_casa", "todo", "todas"})
 
 # What a tool may fail with, passed on to the model as a ToolError.
-_TOOL_ERRORS = (PolicyError, HubError, ConfigError, appliance_mod.ApplianceError, ShoppingError, AnnounceError)
+_TOOL_ERRORS = (
+    PolicyError,
+    HubError,
+    ConfigError,
+    appliance_mod.ApplianceError,
+    ShoppingError,
+    AnnounceError,
+    BoostError,
+)
 
 # Scenes that automations create on the fly carry their slug as a name.
 _INTERNAL = re.compile(r"^[a-z0-9]+(_[a-z0-9]+)+$")
@@ -139,6 +148,7 @@ class Toolbox:
         self._energy_cache: dict[tuple[str, int], tuple[float, dict[str, Any]]] = {}
         self.shopping = Shopping(None)  # __main__ gives it a file (or the demo list)
         self.announcer = Announcer(hub)
+        self.booster = Booster(hub)  # __main__ gives it a file
         self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 
     # -- the list ------------------------------------------------------------
@@ -626,6 +636,13 @@ async def _shopping_update(box: Toolbox, ctx: Context, args: dict[str, Any]) -> 
     return {"action": action, "changed": changed, "not_found": missing}
 
 
+async def _climate_boost(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    actor = f"{ctx.actor} ({ctx.audience})"
+    if args.get("action") == "stop":
+        return await box.booster.stop(args.get("rooms"), actor)
+    return await box.booster.start(args.get("rooms"), args.get("mode"), actor)
+
+
 async def _announce_options(box: Toolbox, _ctx: Context, _args: dict[str, Any]) -> Any:
     await box.announcer.sounds(fresh=True)
     return {
@@ -822,6 +839,23 @@ _TOOLS: list[Tool] = [
             ["rooms", "message", "sound", "volume"],
         ),
         _announce,
+        writes=True,
+    ),
+    Tool(
+        "climate_boost",
+        "A push ('push de calor', 'a tope'): every climate unit of a room at full power for one hour (heat at its "
+        "highest set point in winter, cool at its lowest in summer, the strongest fan), then each is put back as it "
+        "was and the house's climate automation takes over again. The season decides heat or cool unless mode is "
+        "given. Pushing a pushed room starts its hour again; action 'stop' ends it now.",
+        _object(
+            {
+                "rooms": {"type": "array", "items": {"type": "string"}, "description": "area ids (or names)"},
+                "action": {"type": "string", "enum": ["start", "stop"]},
+                "mode": {"type": ["string", "null"], "enum": ["heat", "cool", None], "description": "null: by season"},
+            },
+            ["rooms", "action", "mode"],
+        ),
+        _climate_boost,
         writes=True,
     ),
     Tool(

@@ -14,6 +14,7 @@ import { NotificationStack } from "./notifications.js";
 import { geo, optedIn, outside, shareLocation } from "../location.js";
 import { ShoppingGlance } from "./shopping.js";
 import { AnnounceComposer, AnnounceSheet, speakerAreas } from "./announce.js";
+import { BoostButton } from "./boost.js";
 
 const LOW_BATTERY = 20;
 const NOTICES_SHOWN = 3;
@@ -206,8 +207,9 @@ function RoomTile({ room, onOpen, onOpenAppliance }) {
         ${room.climates.map((climate) => {
           const tone = climateTone(climate.state);
           if (tone === "off" || tone === "down") return null;
-          return html`<span class=${`tag ${tone === "auto" ? "accent" : tone}`}>
-            <${Icon} name=${CLIMATE_ICON[tone]} />${degrees(climate.state.a.temperature, 1)}
+          const boosted = Boolean(store.boosts[climate.id]);
+          return html`<span class=${`tag ${tone === "auto" ? "accent" : tone}${boosted ? " boosted" : ""}`} title=${boosted ? t(`boost.${store.boosts[climate.id].mode}`) : undefined}>
+            <${Icon} name=${CLIMATE_ICON[tone]} />${degrees(climate.state.a.temperature, 1)}${boosted && html`<${Icon} name="bolt" />`}
           </span>`;
         })}
         ${positions.length > 0 &&
@@ -285,7 +287,8 @@ export function RoomPanel({ room, onClose, onOpenAppliance }) {
   const usable = room.lights.filter((light) => !isDown(light.state));
   const lit = room.lights.filter((light) => isOn(light.state));
   const glow = glowOf(lit);
-  const heard = room.id || room.parts ? speakerAreas(room.parts ? room.parts.map((part) => part.id) : [room.id]) : [];
+  const areas = room.parts ? room.parts.map((part) => part.id) : room.id ? [room.id] : [];
+  const heard = areas.length ? speakerAreas(areas) : [];
   const reading = [room.temperature != null && degrees(room.temperature), room.humidity != null && `${num(room.humidity)} %`].filter(Boolean).join(" · ");
   const group = (title, items, Control, extra) =>
     items.length > 0 &&
@@ -314,7 +317,11 @@ export function RoomPanel({ room, onClose, onOpenAppliance }) {
           .filter((appliance) => appliance.kind !== "tv")
           .map((appliance) => html`<${ApplianceRow} key=${appliance.id} appliance=${appliance} onOpen=${onOpenAppliance} />`)}
       </div>`}
-    ${group(t("room.climate"), room.climates, ClimateControl)} ${group(t("room.covers"), room.covers, CoverControl)}
+    ${room.climates.length > 0 &&
+    html`<div class="group-title"><span>${t("room.climate")}</span></div>
+      <${BoostButton} areas=${areas} climates=${room.climates} />
+      ${room.climates.map((item) => html`<${ClimateControl} key=${item.id} item=${item} roomName=${item.areaName || room.name} />`)}`}
+    ${group(t("room.covers"), room.covers, CoverControl)}
     ${room.switches.length > 0 &&
     html`<button type="button" class="group-title fold" aria-expanded=${String(unfolded)} onClick=${() => setUnfolded(!unfolded)}>
         <span>${t("room.switches")}</span><span class="count">${room.switches.length}</span><span class="grow"></span>
