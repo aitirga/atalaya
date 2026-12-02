@@ -116,3 +116,4 @@
   .spend-row { grid-template-columns: minmax(0, 1fr) 5.8em; }
   .spend-row-bar { grid-column: 1 / -1; grid-row: 2; margin-bottom: 8px; }
 }
+.bad-text { color: var(--bad, #c0392b); }

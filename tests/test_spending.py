@@ -160,3 +160,16 @@ async def test_the_heating_is_given_for_the_charts(client):
     assert all(0 < level <= 1 and start < end for start, end, level in heater["segments"])
     refused = await client.get("/api/heating", headers={"Sec-Fetch-Site": "cross-site"})
     assert refused.status == 403
+
+
+def test_the_set_points_are_given_at_each_change():
+    from atalaya_server.spending import set_points
+
+    rows = [
+        (0.0, "heat", 19.0, 16.0, None),  # before the window: what it was at the start
+        (500.0, "heat", 19.5, 16.0, None),  # only the temperature moved
+        (900.0, "heat", 19.5, 21.0, None),
+        (1500.0, "off", 20.0, 21.0, None),
+        (4000.0, "heat", 20.0, 17.0, None),  # after the window
+    ]
+    assert set_points(rows, 300.0, 3000.0) == [[300.0, "heat", 16.0], [900.0, "heat", 21.0], [1500.0, "off", 21.0]]

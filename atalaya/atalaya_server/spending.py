@@ -93,6 +93,22 @@ def heating_segments(rows: list[Row], start: float, end: float) -> list[list[flo
     return segments
 
 
+def set_points(rows: list[Row], start: float, end: float) -> list[list[Any]]:
+    """[[when, state, set point]] at each change over [start, end], the first at `start`: what it was asked for."""
+    points: list[list[Any]] = []
+    for when, state, _current, target, _action in rows:
+        if when > end:
+            break
+        point = [max(when, start), state, target]
+        if points and points[-1][1:] == point[1:]:
+            continue
+        if points and points[-1][0] == point[0]:
+            points[-1] = point
+        else:
+            points.append(point)
+    return points
+
+
 def heating_hours(segments: list[list[float]], bounds: list[float]) -> tuple[list[float], list[float]]:
     """Per window [bounds[i], bounds[i+1]): the hours it heated at all, and the hours at full power they add up to."""
     on = [0.0] * (len(bounds) - 1)
@@ -355,6 +371,7 @@ class Spending:
                     "name": (hub.states[entity_id].get("a") or {}).get("friendly_name") or entity_id,
                     "method": method,
                     "segments": estimated,
+                    "targets": set_points(rows, start, end),
                 }
             )
         return found

@@ -5,6 +5,7 @@
 // and bed times, the manual pause, holidays). A house without them shows nothing.
 
 import { html, useState } from "../../vendor/preact-htm.js";
+import { useHeating } from "../charts.js";
 import { Icon } from "../icons.js";
 import { addStrings, ago, degrees, t } from "../i18n.js";
 import { isDown, isOn } from "../model.js";
@@ -63,6 +64,10 @@ addStrings("es", {
   "plan.facts.away": "Sin nadie en casa baja a {t}",
   "plan.facts.turbo": "Si el salón se queda 1,5° por debajo, el aire ayuda en calor",
   "plan.facts.summer": "En verano, el aire del salón enfría solo con gente en casa y de día",
+  "plan.changed": "Cambiado a mano",
+  "plan.boiler_off": "Calefacción apagada",
+  "plan.past": "Hoy, fuera del programa",
+  "plan.past_row": "{from}–{to}",
 });
 addStrings("en", {
   "plan.title": "Climate schedule",
@@ -92,6 +97,10 @@ addStrings("en", {
   "plan.facts.away": "With nobody home it drops to {t}",
   "plan.facts.turbo": "When the living room falls 1.5° short, its air conditioner helps heat",
   "plan.facts.summer": "In summer the living room's air cools only by day, with someone home",
+  "plan.changed": "Changed by hand",
+  "plan.boiler_off": "Heating off",
+  "plan.past": "Today, off the schedule",
+  "plan.past_row": "{from}–{to}",
 });
 
 export const minutesOf = (text) => {
@@ -195,6 +204,9 @@ export function climatePlan(states, now = new Date(), everyone = false) {
   const next = later ? { tomorrow: later.at >= DAY, at: clockOf(later.at), ...what(later.part) } : null;
 
   return {
+    set,
+    allTurns: fixed ? [] : turns,
+    midnight: new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 1000,
     name: automation?.a.friendly_name || null,
     enabled: automation ? isOn(automation) : true,
     checked: automation?.a.last_triggered || null,
@@ -218,15 +230,68 @@ export function climatePlan(states, now = new Date(), everyone = false) {
   };
 }
 
+const MIN_CHANGE = 10 * 60; // shorter differences are the automation catching up, not a change of plan
+const near = (a, b) => a != null && b != null && Math.abs(Number(a) - Number(b)) < 0.05;
+
+/**
+ * When the boiler did not do what the schedule said, from its set points [[when, state, set point]]:
+ * [{ from, to, kind: "away" | "changed" | "off", value }] in unix seconds, up to now.
+ * Only winter has a schedule of set points to hold it to.
+ */
+export function departures(plan, targets, now = Date.now() / 1000) {
+  if (plan.season !== "winter" || !targets?.length) return [];
+  const minuteOf = (when) => (when - plan.midnight) / 60;
+  const partAt = (when) => [...plan.allTurns].reverse().find((turn) => turn.at <= minuteOf(when))?.part ?? "night";
+  // Cut at every change of set point and every turn of the schedule, and compare each piece.
+  const cuts = new Set(targets.map(([when]) => when));
+  for (const turn of plan.allTurns) cuts.add(plan.midnight + turn.at * 60);
+  const edges = [...cuts].filter((when) => when >= targets[0][0] && when < now).sort((a, b) => a - b);
+  const out = [];
+  edges.forEach((from, i) => {
+    const to = i + 1 < edges.length ? edges[i + 1] : now;
+    const [, state, target] = [...targets].reverse().find(([when]) => when <= from) || targets[0];
+    const expected = plan.set[partAt(from)];
+    let kind = null;
+    if (state === "off") kind = "off";
+    else if (near(target, expected)) kind = null;
+    else if (near(target, plan.set.away)) kind = "away";
+    else if (target != null) kind = "changed";
+    if (!kind) return;
+    const last = out[out.length - 1];
+    if (last && last.kind === kind && near(last.value, target) && Math.abs(last.to - from) < 1) last.to = to;
+    else out.push({ from, to, kind, value: target });
+  });
+  return out.filter((item) => item.to - item.from >= MIN_CHANGE);
+}
+
+const DEPARTURE = {
+  away: (item) => `${t("plan.away")} · ${deg(item.value)}`,
+  changed: (item) => `${t("plan.changed")} · ${deg(item.value)}`,
+  off: () => t("plan.boiler_off"),
+};
+
 const edge = (minutes) => (minutes < 40 ? " start" : minutes > DAY - 40 ? " end" : "");
 const at = (minutes) => `${((minutes / DAY) * 100).toFixed(3)}%`;
 const SEASON_ICON = { winter: "flame", summer: "snowflake", between: "auto", manual: "power", holidays: "walk" };
+
+const minutesSince = (plan, when) => (when - plan.midnight) / 60;
 
 export function ClimatePlan() {
   const fold = useFold("climate.plan");
   const [editing, setEditing] = useState(false);
   const plan = climatePlan(store.states, new Date(), store.viewer.everyone);
+  // The boiler's set points since midnight (or since the bar starts, before it), to see where it left the schedule.
+  const since = plan ? Math.min(plan.midnight, plan.midnight + plan.start * 60) : 0;
+  const until = Math.ceil(Date.now() / 600000) * 600;
+  const { heaters } = useHeating(since, until, Boolean(plan) && fold[0] && plan.season === "winter");
   if (!plan) return null;
+  const boiler = heaters.find((heater) => heater.entity === HELPERS.boiler) || heaters[0];
+  const past = departures(plan, boiler?.targets);
+  const barStart = plan.midnight + plan.start * 60;
+  const onBar = past
+    .map((item) => ({ ...item, left: (item.from - barStart) / 60, right: (item.to - barStart) / 60 }))
+    .filter((item) => item.right > 0)
+    .map((item) => ({ ...item, left: Math.max(0, item.left) }));
   const meta = [plan.mode && plan.mode !== "Auto" ? t("plan.mode", { mode: plan.mode }) : null, plan.checked ? t("plan.checked", { when: ago(plan.checked) }) : null]
     .filter(Boolean)
     .join(" · ");
@@ -266,6 +331,15 @@ export function ClimatePlan() {
             </div>`,
           )}
           ${plan.pause && html`<div class="plan-pause" style=${`left:${at(plan.pause.from)};width:${at(plan.pause.to - plan.pause.from)}`} title=${t("plan.paused")}></div>`}
+          ${onBar.map(
+            (item) => html`<div
+              class=${`plan-dev ${item.kind}`}
+              style=${`left:${at(item.left)};width:${at(item.right - item.left)}`}
+              title=${`${clockOf(minutesSince(plan, item.from))}–${clockOf(minutesSince(plan, item.to))} · ${DEPARTURE[item.kind](item)}`}
+            >
+              ${item.right - item.left >= 70 && item.value != null && item.kind !== "off" && html`<span>${deg(item.value)}</span>`}
+            </div>`,
+          )}
         </div>
         <div class="plan-now-mark" style=${`left:${at(plan.now)}`}><i></i></div>
         <div class="plan-axis">
@@ -274,6 +348,19 @@ export function ClimatePlan() {
         </div>
       </div>
 
+      ${past.length > 0 &&
+      html`<div class="plan-past">
+        <span class="plan-kicker">${t("plan.past")}</span>
+        <ul>
+          ${past.map(
+            (item) => html`<li class=${item.kind}>
+              <i></i>
+              <b>${t("plan.past_row", { from: clockOf(minutesSince(plan, item.from)), to: clockOf(minutesSince(plan, item.to)) })}</b>
+              <span>${DEPARTURE[item.kind](item)}</span>
+            </li>`,
+          )}
+        </ul>
+      </div>`}
       ${plan.next &&
       html`<p class="plan-next">
         <${Icon} name="clock" />

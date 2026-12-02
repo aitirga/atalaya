@@ -4,6 +4,7 @@ import { html, useEffect, useMemo, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { num, t } from "../i18n.js";
 import { effectiveLang, request } from "../store.js";
+import { useTadoLink } from "../tado-link.js";
 import { Kpi, SectionHead } from "../ui.js";
 
 function connection(iotClass) {
@@ -95,6 +96,42 @@ function Catalog({ catalog, have, seen }) {
   </section>`;
 }
 
+/** The owner's tado° account, which Atalaya reads the heating from (tado.py): linked or not, and the way back. */
+function TadoAccount() {
+  const { status, pending, busy, link, unlink } = useTadoLink();
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    if (!sure) return undefined;
+    const timer = setTimeout(() => setSure(false), 4000);
+    return () => clearTimeout(timer);
+  }, [sure]);
+  if (!status) return null;
+  const details = status.linked
+    ? [status.home, status.rooms.join(", "), status.remaining != null ? t("tado.remaining", { n: num(status.remaining) }) : null]
+    : [t("tado.why")];
+  return html`<section>
+    <${SectionHead} title=${t("tado.accounts")} />
+    <div class="card rows">
+      <div class="row">
+        <${Glyph} name="tado" />
+        <span class="row-text">
+          <b>tado°</b>
+          <small>${pending ? t("tado.confirm", { code: pending.code }) : details.filter(Boolean).join(" · ")}</small>
+          ${status.error && html`<small class="bad-text">${status.error}</small>`}
+        </span>
+        <span class=${`tag ${status.linked ? "ok" : ""}`}>${t(status.linked ? "tado.state.linked" : "tado.state.unlinked")}</span>
+        ${pending
+          ? html`<a class="btn small" href=${pending.url} target="_blank" rel="noopener">${t("tado.open")}</a>`
+          : status.linked
+            ? html`<button type="button" class="btn small" disabled=${busy} onClick=${() => (sure ? (setSure(false), unlink()) : setSure(true))}>
+                ${t(sure ? "tado.unlink_sure" : "tado.unlink")}
+              </button>`
+            : html`<button type="button" class="btn small" disabled=${busy} onClick=${link}>${t("tado.link")}</button>`}
+      </div>
+    </div>
+  </section>`;
+}
+
 export function IntegrationsView({ store }) {
   const [data, setData] = useState(null);
   const catalog = useCatalog();
@@ -129,6 +166,8 @@ export function IntegrationsView({ store }) {
       versions.length > 0 &&
       html`<${Kpi} label=${t("int.new")} value=${newCount} sub=${t("int.new.sub", { from: versions[versions.length - 1], to: versions[0] })} />`}
     </div>
+
+    <${TadoAccount} />
 
     ${data.discovered.length > 0 &&
     html`<section>

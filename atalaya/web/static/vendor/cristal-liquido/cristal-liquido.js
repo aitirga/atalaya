@@ -186,7 +186,7 @@
     let index = Math.max(0, items.findIndex(isSelected));
     const L = { x: 0, v: 0, t: 0, p: LEAD };
     const R = { x: 0, v: 0, t: 0, p: LEAD };
-    let raf = 0, prev = 0, drag = null, suppressClick = false, still = 0;
+    let raf = 0, prev = 0, drag = null, suppressUntil = 0, still = 0;
 
     const geo = (i) => ({ l: items[i].offsetLeft, r: items[i].offsetLeft + items[i].offsetWidth, w: items[i].offsetWidth });
 
@@ -272,14 +272,20 @@
     };
     const localX = (e) => e.clientX - nav.getBoundingClientRect().left - nav.clientLeft;
 
+    // A press belongs to the bar from the first touch: the pointer is captured at once (a page still
+    // scrolling cannot take it), the indicator heads for the pressed tab, and lifting the finger
+    // goes there — without waiting for a click, which a browser may swallow to stop a scroll.
     function onDown(e) {
       if (e.button !== 0 || !e.isPrimary) return;
-      drag = { id: e.pointerId, x0: e.clientX, active: false };
+      const tab = e.target.closest('.lg-tab');
+      drag = { id: e.pointerId, x0: e.clientX, active: false, tab };
+      try { nav.setPointerCapture(e.pointerId); } catch (_) { /* a pointer already gone */ }
+      if (tab && items.includes(tab)) { const g = geo(items.indexOf(tab)); moveTo(g.l, g.r, false); }
     }
     function onMove(e) {
       if (!drag || e.pointerId !== drag.id) return;
       if (!drag.active && Math.abs(e.clientX - drag.x0) < 6) return;
-      if (!drag.active) { drag.active = true; nav.setPointerCapture(e.pointerId); nav.classList.add('is-dragging'); }
+      if (!drag.active) { drag.active = true; nav.classList.add('is-dragging'); }
       const g = geo(index);
       const first = geo(0), last = geo(items.length - 1);
       const minC = (first.l + first.r) / 2, maxC = (last.l + last.r) / 2;
@@ -291,19 +297,19 @@
     }
     function onUp(e) {
       if (!drag || e.pointerId !== drag.id) return;
-      const wasDrag = drag.active;
+      const { active, tab } = drag;
       drag = null;
       nav.classList.remove('is-dragging');
-      if (wasDrag) {
-        suppressClick = true; // el click que sigue al arrastre no debe re-seleccionar
-        setTimeout(() => { suppressClick = false; }, 0);
-        select(nearest((L.x + R.x) / 2));
-      }
+      // The click that follows (if the browser sends one) must not select again.
+      suppressUntil = performance.now() + 600;
+      if (active) select(nearest((L.x + R.x) / 2));
+      else if (e.type === 'pointerup' && tab && items.includes(tab)) select(items.indexOf(tab));
+      else select(index, { silent: true }); // cancelled: back where it was
     }
     function onClick(e) {
       const tab = e.target.closest('.lg-tab');
-      if (suppressClick) { suppressClick = false; e.preventDefault(); return; }
-      if (tab) select(items.indexOf(tab));
+      if (performance.now() < suppressUntil) { e.preventDefault(); return; }
+      if (tab) { e.preventDefault(); select(items.indexOf(tab)); }
     }
     function onKey(e) {
       if (opts.keyboard === false) return;

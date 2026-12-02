@@ -922,8 +922,15 @@ class DemoHub(Hub):
         when = start - start % 900
         rows: list[tuple[float, str, float | None, float | None, str | None]] = []
         while when < end:
-            hour = datetime.fromtimestamp(when).hour + datetime.fromtimestamp(when).minute / 60
-            target = 21.0 if 6.5 <= hour < 23 else 16.0
+            moment = datetime.fromtimestamp(when)  # noqa: DTZ006 - the house's own clock
+            hour = moment.hour + moment.minute / 60
+            wake = 8.0 if moment.weekday() >= 5 else 6.5  # half an hour before the alarm, as the schedule has it
+            target = 21.0 if wake <= hour < 23.5 else 16.0
+            # Off the schedule: a warmer morning by hand, and nobody home mid-morning.
+            if 7.5 <= hour < 8.0:
+                target = 22.5
+            elif 9.25 <= hour < 10.75:
+                target = 16.0
             # The room lags behind the set point: cold in the morning, a little over it by the evening.
             current = round(target - 1.4 * math.exp(-((hour - 6.5) % 24) / 2.5) + 0.3 * math.sin(when / 5400), 1)
             if target == 16.0:

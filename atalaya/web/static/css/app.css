@@ -209,6 +209,9 @@ button:disabled { cursor: default; opacity: 0.45; }
   transform: translateX(-50%);
   width: max-content; /* with left: 50% it would only get half the screen and squeeze the open tab */
 }
+/* A touch on the bar is the bar's: it never starts a scroll of the page, so the first tap counts. */
+.nav { touch-action: none; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.nav .lg-tab { -webkit-user-drag: none; }
 .nav .lg-tab:hover { text-decoration: none; color: var(--text); }
 .nav .lg-tab[aria-current="page"]:hover { color: var(--lg-tab-fg-active); }
 .nav .lg-tab__label { font-family: var(--font); font-weight: 600; letter-spacing: -0.005em; }
@@ -1077,6 +1080,20 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .plan-seg.cool { background: color-mix(in srgb, var(--cool) 24%, transparent); color: color-mix(in srgb, var(--cool) 80%, var(--text)); }
 .plan-seg.rest { background: var(--surface-2); color: var(--text-2); }
 .plan-pause { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--warn) 30%, transparent) 0 5px, transparent 5px 10px); }
+/* Where the boiler left the schedule: nobody home, a change by hand, switched off. */
+.plan-dev { position: absolute; top: 0; bottom: 0; display: grid; place-items: center; overflow: hidden; font-size: 11.5px; font-weight: 650; font-variant-numeric: tabular-nums; box-shadow: inset 0 0 0 1.5px var(--c); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 30%, var(--surface-solid)) 0 5px, color-mix(in srgb, var(--c) 14%, var(--surface-solid)) 5px 10px); color: color-mix(in srgb, var(--c) 75%, var(--text)); }
+.plan-dev.away { --c: var(--night); }
+.plan-dev.changed { --c: var(--warn); }
+.plan-dev.off { --c: var(--text-3); }
+.plan-dev span { padding: 1px 5px; border-radius: 6px; background: var(--surface-solid); }
+.plan-past { display: grid; gap: 6px; margin-top: -6px; }
+.plan-past ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.plan-past li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text-2); }
+.plan-past li i { flex: none; width: 14px; height: 10px; border-radius: 3px; box-shadow: inset 0 0 0 1.5px var(--c); background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--c) 35%, transparent) 0 3px, transparent 3px 6px); }
+.plan-past li.away { --c: var(--night); }
+.plan-past li.changed { --c: var(--warn); }
+.plan-past li.off { --c: var(--text-3); }
+.plan-past li b { font-weight: 620; color: var(--text); font-variant-numeric: tabular-nums; }
 .plan-now-mark { position: absolute; top: 20px; bottom: 22px; width: 0; pointer-events: none; }
 .plan-now-mark::before { content: ""; position: absolute; top: 0; bottom: 0; left: -1.5px; width: 3px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--surface-solid); }
 .plan-now-mark i { position: absolute; bottom: -5px; left: -5px; width: 10px; height: 10px; border-radius: 50%; background: var(--text); box-shadow: 0 0 0 2px var(--surface-solid); }

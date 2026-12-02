@@ -3,11 +3,12 @@
 // grey bars show the heating in tado's three strengths (charts.js, spending.py, tado.py).
 
 import { html, useEffect, useMemo, useState } from "../../vendor/preact-htm.js";
-import { LineChart, TimeChart, forgetHeating, heatingHours, levelAt, strengthName, useHeating, useHistories } from "../charts.js";
+import { LineChart, TimeChart, heatingHours, levelAt, strengthName, useHeating, useHistories } from "../charts.js";
 import { Icon } from "../icons.js";
 import { degrees, num, t } from "../i18n.js";
 import { isDown } from "../model.js";
-import { effectiveLang, store, toast } from "../store.js";
+import { effectiveLang, store } from "../store.js";
+import { useTadoLink } from "../tado-link.js";
 import { SectionHead, Thermostat, climateReading, climateTone, useFold } from "../ui.js";
 import { ClimatePlan } from "./climate-plan.js";
 import "../strings-house.js";
@@ -154,66 +155,23 @@ function noteKey(method) {
   return method === "tado" ? "heat.note_tado" : method === "measured" ? "heat.note_measured" : "heat.note";
 }
 
-/** What the grey bars are, and, when they are only worked out, a button to take them from tado instead. */
+/** A button to link tado, and then the code to confirm on tado's page. */
+function TadoLinkButton({ onLinked }) {
+  const { pending, busy, link } = useTadoLink(onLinked);
+  if (pending)
+    return html`<span class="tado-pending">
+      ${t("tado.confirm", { code: pending.code })}
+      <a href=${pending.url} target="_blank" rel="noopener">${t("tado.open")}</a>
+    </span>`;
+  return html`<button type="button" class="note-action" disabled=${busy} onClick=${link}>${t("tado.link")}</button>`;
+}
+
+/** What the grey bars are, and, while tado is not linked, a button to link it (it is unlinked in Integraciones). */
 function HeatNote({ method, tado, onLinked }) {
-  const [pending, setPending] = useState(null);
-  const [busy, setBusy] = useState(false);
-  useEffect(() => {
-    if (!pending) return undefined;
-    const timer = setInterval(async () => {
-      try {
-        const answer = await (await fetch("api/tado")).json();
-        if (answer.linked) {
-          setPending(null);
-          forgetHeating();
-          onLinked();
-          toast(t("tado.linked"));
-        } else if (!answer.pending) {
-          setPending(null);
-          if (answer.error) toast(t("tado.error", { error: answer.error }));
-        }
-      } catch {
-        /* the next try will tell */
-      }
-    }, 3000);
-    return () => clearInterval(timer);
-  }, [pending]);
-
-  const send = async (method_) => {
-    setBusy(true);
-    try {
-      const response = await fetch(method_ === "DELETE" ? "api/tado" : "api/tado/link", { method: method_ });
-      const answer = await response.json().catch(() => ({}));
-      if (!response.ok || !answer.ok) throw new Error(answer.error || response.statusText);
-      if (method_ === "DELETE") {
-        forgetHeating();
-        onLinked();
-      } else {
-        setPending(answer.pending);
-        window.open(answer.pending.url, "_blank", "noopener");
-      }
-    } catch (error) {
-      toast(t("tado.error", { error: error.message }));
-    } finally {
-      setBusy(false);
-    }
-  };
-
   return html`<div class="chart-note">
     <i></i>
     <span>${t(noteKey(method))}</span>
-    ${tado &&
-    !tado.linked &&
-    !pending &&
-    html`<button type="button" class="note-action" disabled=${busy} onClick=${() => send("POST")}>${t("tado.link")}</button>`}
-    ${pending &&
-    html`<span class="tado-pending">
-      ${t("tado.confirm", { code: pending.code })}
-      <a href=${pending.url} target="_blank" rel="noopener">${t("tado.open")}</a>
-    </span>`}
-    ${tado?.linked &&
-    method === "tado" &&
-    html`<button type="button" class="note-action quiet" disabled=${busy} onClick=${() => send("DELETE")}>${t("tado.unlink")}</button>`}
+    ${tado && !tado.linked && html`<${TadoLinkButton} onLinked=${onLinked} />`}
   </div>`;
 }
 
