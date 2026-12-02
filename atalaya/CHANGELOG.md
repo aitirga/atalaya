@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.13
+
+- Leer la foto del contador de gas entera: a OpenAI solo le llegaba un trozo y decía que no veía el contador.
+
 ## 0.8.12
 
 - Push de calor o frío por habitación: cada aire (y la caldera en el salón) va al máximo durante una hora según la estación y luego vuelve a como estaba. La habitación en push se anima con brasas o con nieve.
