@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.15
+
+- Mantén pulsado Casa en la barra de abajo para ir directo a la TV del salón o al horno (en el ordenador, clic derecho).
+
 ## 0.8.14
 
 - La maqueta 3D se ve mucho mejor de noche: el cielo nocturno y una luna cenital iluminan las habitaciones aunque no haya nada encendido, y las lámparas alumbran más y llegan más lejos, sobre todo con el tema oscuro.
