@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.10
+
+- El robot muestra cuándo fue su última limpieza (hoy, de 10:30 a 11:18), sacado de su historial en Home Assistant.
+
 ## 0.8.9
 
 - Gas en Gasto con lecturas del contador a mano o por foto (la lee la IA). El programa del clima marca cuándo la caldera no lo siguió. tado° se desconecta desde Integraciones. La barra de abajo responde al primer toque.
