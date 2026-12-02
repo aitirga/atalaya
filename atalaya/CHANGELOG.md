@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.8
+
+- Las gráficas de Clima muestran un día entero (o una semana) y se puede ir hacia atrás por los días. La calefacción va en tres niveles (baja, media, alta) y, si conectas tu cuenta de tado°, sale de tado°.
+
 ## 0.8.7
 
 - Nueva pestaña Gasto con la potencia en vivo, el gasto de hoy y del mes con su previsión, los últimos 30 días y quién gasta. La calefacción aparece como barras grises en las gráficas de Clima, y la maqueta 3D abre la pestaña Clima.
