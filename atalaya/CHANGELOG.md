@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.6
+
+- Un móvil que vuelve a la wifi con otra dirección (tras un corte de luz, por ejemplo) sigue contando como el de su dueño, que ya no sale fuera de casa ni se cuenta como visita.
+
 ## 0.8.5
 
 - El tiempo a casa se calcula en transporte público (Transitous, datos abiertos, espera incluida) y a pie, además de por la velocidad; se queda el más rápido. Se puede desactivar con transit_eta.
