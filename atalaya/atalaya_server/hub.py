@@ -178,6 +178,12 @@ class Hub:
         """Every (timestamp, state) of these entities over the last hours, the first one being the state then."""
         raise NotImplementedError
 
+    async def climate_history(
+        self, entity_id: str, hours: float
+    ) -> list[tuple[float, str, float | None, float | None, str | None]]:
+        """A climate's (when, state, temperature, set point, hvac_action) over the last hours, the first being then."""
+        raise NotImplementedError
+
     async def get_config(self, kind: str, entity_id: str) -> dict[str, Any]:
         """The stored configuration of an automation or a script ("automation" or "script")."""
         raise NotImplementedError

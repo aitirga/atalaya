@@ -1,12 +1,16 @@
-// Every room's temperature in one chart (humidity on demand), then each climate device.
+// The house in 3D, every room's temperature in one chart (humidity on demand), then each climate device.
+// Behind the temperatures, grey bars show how hard the heating worked (charts.js, spending.py).
 
 import { html, useMemo, useState } from "../../vendor/preact-htm.js";
-import { LineChart, TimeChart, useHistories } from "../charts.js";
+import { LineChart, TimeChart, useHeating, useHistories } from "../charts.js";
 import { Icon } from "../icons.js";
 import { degrees, num, t } from "../i18n.js";
 import { isDown } from "../model.js";
+import { store } from "../store.js";
 import { SectionHead, Thermostat, climateReading, climateTone, useFold } from "../ui.js";
 import { ClimatePlan } from "./climate-plan.js";
+import "../strings-house.js";
+import { HouseView } from "./house.js";
 
 // Rooms keep their colour whatever is shown or hidden: the colour follows the room, never its rank.
 const SERIES = 8;
@@ -62,9 +66,24 @@ export function climateSeries(home) {
   return outdoor ? [...rooms, outdoor] : rooms;
 }
 
+/** The heaters as grey bars for a chart, named for its legend and tooltip. */
+function heatBands(heaters, only) {
+  return heaters
+    .filter((heater) => !only || heater.entity === only)
+    .map((heater) => ({ key: heater.entity, name: t("heat.band"), segments: heater.segments, method: heater.method }));
+}
+
+/** How hard a heater works right now, 0 to 1, from the newest of its segments; null when it is not known. */
+function levelNow(heater) {
+  const last = heater?.segments?.[heater.segments.length - 1];
+  if (!heater) return null;
+  return last && Date.now() / 1000 - last[1] < 15 * 60 ? last[2] : 0;
+}
+
 function Temperatures({ home }) {
   const [hours, setHours] = useState(() => Number(readPref("temps.hours", 24)) || 24);
   const [humidity, setHumidity] = useState(() => readPref("temps.humidity", "0") === "1");
+  const [heat, setHeat] = useState(() => readPref("temps.heat", "1") === "1");
   const [hidden, setHidden] = useState(() => new Set());
   const fold = useFold("climate.temps");
   const all = climateSeries(home);
@@ -76,7 +95,13 @@ function Temperatures({ home }) {
   // A folded chart asks Home Assistant for no history.
   const temperatures = useHistories(fold[0] ? temperatureIds : [], hours);
   const humidities = useHistories(fold[0] ? humidityIds : [], hours);
+  const heaters = useHeating(hours, fold[0]);
   if (!all.length) return null;
+  const flipHeat = () => {
+    setHeat(!heat);
+    writePref("temps.heat", heat ? "0" : "1");
+  };
+  const heating = levelNow(heaters[0]);
 
   const visible = all.filter((item) => !hidden.has(item.key));
   const flip = (key) =>
@@ -126,13 +151,27 @@ function Temperatures({ home }) {
             ${humidity && html`<span class="legend-sub">${item.humidity != null ? `${num(item.humidity)} %` : "–"}</span>`}
           </button>`,
         )}
+        ${heaters.length > 0 &&
+        html`<button
+          type="button"
+          class="legend-item heat"
+          aria-pressed=${String(heat)}
+          title=${t(heaters[0].method === "measured" ? "heat.hint_measured" : "heat.hint")}
+          onClick=${flipHeat}
+        >
+          <i></i>
+          <span class="legend-name">${t("heat.band")}</span>
+          <span class="legend-value">${heating ? `${num(heating * 100)} %` : t("heat.resting")}</span>
+        </button>`}
       </div>
       <${TimeChart}
         label=${t("temps.title")}
         hours=${hours}
         height=${240}
+        bands=${heat ? heatBands(heaters) : []}
         series=${visible.map((item) => ({ ...item, points: temperatures[item.temperatureSource], live: item.temperature }))}
       />
+      ${heat && heaters.length > 0 && html`<p class="chart-note"><i></i>${t(heaters[0].method === "measured" ? "heat.note_measured" : "heat.note")}</p>`}
       ${humidity &&
       html`<div class="chart-title">${t("temps.humidity")}</div>
         ${damp.length
@@ -150,17 +189,20 @@ function Temperatures({ home }) {
 }
 
 /** One unit: off or unreachable ones start folded, and each keeps how it was last left on this device. */
-function Unit({ climate, room, color }) {
+function Unit({ climate, room, color, heaters }) {
   const fold = useFold(`climate.unit.${climate.id}`, !["off", "down"].includes(climateTone(climate.state)));
+  const bands = heatBands(heaters, climate.id);
   const reading = climateReading(climate.state, room);
   const subtitle = [climate.areaName || room.name, reading].filter(Boolean).join(" · ");
   return html`<${Thermostat} item=${climate} title=${climate.name} subtitle=${subtitle} fold=${fold}>
-    ${room.temperatureSource && html`<${LineChart} id=${room.temperatureSource} title=${t("room.last24")} color=${color} live=${room.temperature} />`}
+    ${room.temperatureSource && html`<${LineChart} id=${room.temperatureSource} title=${t("room.last24")} color=${color} live=${room.temperature} bands=${bands} />`}
+    ${bands.length > 0 && html`<p class="chart-note"><i></i>${t(bands[0].method === "measured" ? "heat.note_measured" : "heat.note")}</p>`}
   <//>`;
 }
 
 function Units({ home }) {
   const fold = useFold("climate.devices");
+  const heaters = useHeating(24, fold[0]);
   const cards = home.rooms.flatMap((room) => room.climates.map((climate) => ({ climate, room })));
   if (cards.length === 0) return html`<div class="card empty">${t("climate.none")}</div>`;
   const colors = Object.fromEntries(climateSeries(home).map((item) => [item.key, item.color]));
@@ -168,13 +210,16 @@ function Units({ home }) {
     <${SectionHead} title=${t("climate.devices")} count=${t("climate.running", { on: home.climatesActive.length, total: cards.length })} fold=${fold} />
     ${fold[0] &&
     html`<div class="climate-grid">
-      ${cards.map(({ climate, room }) => html`<${Unit} key=${climate.id} climate=${climate} room=${room} color=${colors[room.id || "other"]} />`)}
+      ${cards.map(
+        ({ climate, room }) => html`<${Unit} key=${climate.id} climate=${climate} room=${room} color=${colors[room.id || "other"]} heaters=${heaters} />`,
+      )}
     </div>`}
   </section>`;
 }
 
-export function ClimateView({ home }) {
+export function ClimateView({ home, onOpenRoom }) {
   return html`
+    ${store.floorplan?.plan && html`<${HouseView} home=${home} onOpenRoom=${onOpenRoom} compact />`}
     <${Temperatures} home=${home} />
     <${Units} home=${home} />
     <${ClimatePlan} />

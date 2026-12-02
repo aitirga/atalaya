@@ -1,4 +1,6 @@
 // Readings over time: smooth lines over the whole window, up to now, with a crosshair to read them.
+// Behind them, grey bars can show how hard the heating worked: one bar per slice of time, side by side,
+// as dark as the heating was strong.
 
 import { html, useEffect, useMemo, useRef, useState } from "../vendor/preact-htm.js";
 import { clock, num, weekday } from "./i18n.js";
@@ -74,6 +76,57 @@ export function useHistories(ids, hours = 24) {
     };
   }, [key, hours, link]);
   return data;
+}
+
+// ---- the heating ------------------------------------------------------------
+
+const heatingCache = new Map(); // hours -> { at, heaters }
+
+/** Each heater's work over the last hours: [{ entity, name, method, segments: [[from, to, level]] }]. */
+export function useHeating(hours = 24, enabled = true) {
+  const { link } = useStore();
+  const [heaters, setHeaters] = useState(() => heatingCache.get(hours)?.heaters || []);
+  useEffect(() => {
+    setHeaters(heatingCache.get(hours)?.heaters || []);
+    if (!enabled || link !== "open") return undefined;
+    let alive = true;
+    const run = () => {
+      const cached = heatingCache.get(hours);
+      if (cached && Date.now() - cached.at < REFRESH_MS - 5000) return setHeaters(cached.heaters);
+      fetch(`api/heating?hours=${hours}`)
+        .then((response) => (response.ok ? response.json() : null))
+        .then((payload) => {
+          if (!payload?.ok) return;
+          heatingCache.set(hours, { at: Date.now(), heaters: payload.heaters });
+          if (alive) setHeaters(payload.heaters);
+        })
+        .catch(() => {});
+    };
+    run();
+    const timer = setInterval(run, REFRESH_MS);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, [hours, enabled, link]);
+  return heaters;
+}
+
+const BAND_OPACITY = 0.34; // a bar of the heating flat out: dark enough to see, light enough to read the lines over
+
+/** The heating's level in each slice of [start, end]: the average over the slice, 0 when it rested. */
+function bandBins(segments, start, end, size) {
+  const bins = [];
+  for (let from = start; from < end; from += size) {
+    const to = Math.min(end, from + size);
+    let work = 0;
+    for (const [since, until, level] of segments) {
+      const overlap = Math.min(until, to) - Math.max(since, from);
+      if (overlap > 0) work += overlap * level;
+    }
+    bins.push([from, to, work / (to - from)]);
+  }
+  return bins;
 }
 
 // ---- geometry ---------------------------------------------------------------
@@ -163,7 +216,7 @@ const MARGIN = { top: 12, right: 14, bottom: 26, left: 40 };
  * A chart of one or more series over [now - hours, now].
  * series: [{ key, name, color, points, dashed, live }], where live is the reading right now.
  */
-export function TimeChart({ series, hours = 24, height = 200, unit = "°", digits = 1, area = false, label = "" }) {
+export function TimeChart({ series, bands = [], hours = 24, height = 200, unit = "°", digits = 1, area = false, label = "" }) {
   const box = useRef(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState(null);
@@ -228,6 +281,14 @@ export function TimeChart({ series, hours = 24, height = 200, unit = "°", digit
       const rect = event.currentTarget.getBoundingClientRect();
       setHover(Math.min(MARGIN.left + plotW, Math.max(MARGIN.left, event.clientX - rect.left)));
     };
+    const slice = hours > 48 ? 3600 : 600;
+    const shaded = bands.map((band) => ({ ...band, bins: bandBins(band.segments || [], start, end, slice) }));
+    const heat =
+      at == null
+        ? []
+        : shaded
+            .map((band) => ({ ...band, level: band.bins.find(([from, to]) => from <= at && at < to)?.[2] || 0 }))
+            .filter((band) => band.level > 0.005);
     const gradient = `fill-${label}`.replace(/[^\w-]/g, "");
     const single = area && lines.length === 1 ? lines[0] : null;
 
@@ -240,6 +301,20 @@ export function TimeChart({ series, hours = 24, height = 200, unit = "°", digit
         onPointerDown=${track}
         onPointerLeave=${() => setHover(null)}
       >
+        ${shaded.length > 0 &&
+        html`<defs>
+          ${shaded.map(
+            (band, i) => html`<linearGradient id=${`${gradient}-heat-${i}`} gradientUnits="userSpaceOnUse" x1=${MARGIN.left} x2=${MARGIN.left + plotW} y1="0" y2="0">
+              ${band.bins.flatMap(([from, to, level]) => {
+                const style = `stop-color:var(--text-2);stop-opacity:${(level * BAND_OPACITY).toFixed(3)}`;
+                return [
+                  html`<stop offset=${((x(from) - MARGIN.left) / plotW).toFixed(5)} style=${style} />`,
+                  html`<stop offset=${((x(to) - MARGIN.left) / plotW).toFixed(5)} style=${style} />`,
+                ];
+              })}
+            </linearGradient>`,
+          )}
+        </defs>`}
         ${single &&
         html`<defs>
           <linearGradient id=${gradient} x1="0" x2="0" y1="0" y2="1">
@@ -247,6 +322,12 @@ export function TimeChart({ series, hours = 24, height = 200, unit = "°", digit
             <stop offset="1" style=${`stop-color:${single.color};stop-opacity:0`} />
           </linearGradient>
         </defs>`}
+        ${shaded.map(
+          // One strip per heater whose colour changes slice by slice: the bars touch without a seam.
+          (band, i) =>
+            band.bins.some(([, , level]) => level > 0.005) &&
+            html`<rect class="band" aria-hidden="true" x=${MARGIN.left} y=${MARGIN.top} width=${plotW} height=${plotH} fill=${`url(#${gradient}-heat-${i})`} />`,
+        )}
         ${ticks.map(
           (tick) => html`<g>
             <line class="grid" x1=${MARGIN.left} x2=${width - MARGIN.right} y1=${y(tick)} y2=${y(tick)} />
@@ -277,12 +358,17 @@ export function TimeChart({ series, hours = 24, height = 200, unit = "°", digit
         </g>`}
       </svg>
       ${hover != null &&
-      readings.length > 0 &&
+      (readings.length > 0 || heat.length > 0) &&
       html`<div class=${`tip${hover > width / 2 ? " left" : ""}`} style=${`left:${hover}px`}>
         <div class="tip-time">${hours > 48 ? `${weekday(new Date(at * 1000).toISOString())} ` : ""}${clock(at)}</div>
         ${readings.map(
           (item) => html`<div class="tip-row">
             <i style=${`background:${item.color}`}></i><span>${item.name}</span><b>${num(item.point[1], digits)}${unit}</b>
+          </div>`,
+        )}
+        ${heat.map(
+          (band) => html`<div class="tip-row heat">
+            <i style=${`opacity:${Math.max(0.25, band.level).toFixed(2)}`}></i><span>${band.name}</span><b>${num(band.level * 100)} %</b>
           </div>`,
         )}
       </div>`}`;
@@ -292,11 +378,11 @@ export function TimeChart({ series, hours = 24, height = 200, unit = "°", digit
 }
 
 /** One reading over the last day. */
-export function LineChart({ id, title, height = 120, color = "var(--accent)", live }) {
+export function LineChart({ id, title, height = 120, color = "var(--accent)", live, bands = [], hours = 24 }) {
   const ids = useMemo(() => (id ? [id] : []), [id]);
-  const data = useHistories(ids, 24);
+  const data = useHistories(ids, hours);
   return html`<div>
     ${title && html`<div class="chart-title">${title}</div>`}
-    <${TimeChart} label=${id} height=${height} area series=${[{ key: id, name: title || id, color, points: data[id], live }]} />
+    <${TimeChart} label=${id} height=${height} hours=${hours} area bands=${bands} series=${[{ key: id, name: title || id, color, points: data[id], live }]} />
   </div>`;
 }

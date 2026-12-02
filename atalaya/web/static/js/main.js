@@ -19,13 +19,14 @@ import { AppliancePanel } from "./views/appliances.js";
 import { AssistantButton, AssistantPanel } from "./views/assistant.js";
 import { RobotView } from "./views/robot.js";
 import "./strings-house.js";
-import { HouseView } from "./views/house.js";
+import "./strings-spending.js";
+import { SpendingView } from "./views/spending.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button.
 const TABS = [
   ["", "tab.home", "home"],
-  ["maqueta", "tab.house", "cube"], // only when there is a floor plan
-  ["climate", "tab.climate", "thermo"],
+  ["climate", "tab.climate", "thermo"], // the 3D model of the house opens it, when there is a floor plan
+  ["gasto", "tab.spending", "bolt"],
   ["compra", "tab.shopping", "cart"],
   ["robot", "tab.robot", "robot"], // only when there is one
 ];
@@ -36,8 +37,11 @@ const SETTINGS = [
 ];
 const ROUTES = [...TABS, ...SETTINGS].map(([path]) => path);
 
+const MOVED = { maqueta: "climate" }; // the model has its own place no more: it heads Clima
+
 const currentRoute = () => {
-  const route = location.hash.replace(/^#\/?/, "");
+  const asked = location.hash.replace(/^#\/?/, "");
+  const route = MOVED[asked] ?? asked;
   return ROUTES.includes(route) ? route : "";
 };
 
@@ -137,7 +141,7 @@ function App() {
   }, [!!room, inbox, !!applianceId, assistantOpen]);
   const unread = store.notifications.length;
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
-  const tabs = TABS.filter(([path]) => (path !== "robot" || store.vacuums.length > 0) && (path !== "maqueta" || !!store.floorplan?.plan));
+  const tabs = TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0);
   const navRef = useGlassNav(route, tabs.length);
 
   return html`
@@ -175,8 +179,8 @@ function App() {
       ${!loaded && html`<div class="loading"><span class="logo"><${Icon} name="tower" /></span><span>${t("loading")}</span></div>`}
       ${loaded && inSettings && html`<${SettingsHead} route=${route} />`}
       ${loaded && route === "" && html`<${HomeView} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${setApplianceId} />`}
-      ${loaded && route === "maqueta" && html`<${HouseView} home=${home} onOpenRoom=${setRoomId} />`}
-      ${loaded && route === "climate" && html`<${ClimateView} home=${home} />`}
+      ${loaded && route === "climate" && html`<${ClimateView} home=${home} onOpenRoom=${setRoomId} />`}
+      ${loaded && route === "gasto" && html`<${SpendingView} home=${home} />`}
       ${loaded && route === "automations" && html`<${AutomationsView} home=${home} />`}
       ${loaded && route === "compra" && html`<${ShoppingView} />`}
       ${loaded && route === "robot" && html`<${RobotView} />`}

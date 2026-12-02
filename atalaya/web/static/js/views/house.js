@@ -83,7 +83,7 @@ function useHouse(canvasRef, overlayRef, plan, onPickRoom) {
   return [house, problem];
 }
 
-export function HouseView({ home, onOpenRoom }) {
+export function HouseView({ home, onOpenRoom, compact = false }) {
   // A new snapshot brings an equal plan as a new object: only a real change rebuilds the model.
   const planText = store.floorplan?.plan ? JSON.stringify(store.floorplan.plan) : "";
   const plan = useMemo(() => (planText ? JSON.parse(planText) : null), [planText]);
@@ -115,7 +115,7 @@ export function HouseView({ home, onOpenRoom }) {
   const elevation = sun?.elevation;
   const sky = elevation == null ? "day" : elevation > 6 ? "day" : elevation > -6 ? "twilight" : "night";
   const lightsOn = home.lightsOn.length;
-  return html`<section class=${`house3d sky-${sky}`}>
+  return html`<section class=${`house3d sky-${sky}${compact ? " compact" : ""}`}>
     <canvas ref=${canvasRef} class="house3d-canvas" aria-label=${t("house.title")}></canvas>
     <div ref=${overlayRef} class="house3d-labels"></div>
     <div class="house3d-head">

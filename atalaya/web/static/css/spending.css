@@ -1,0 +1,93 @@
+/* Gasto (views/spending.js) and the heating's grey bars on the climate charts (charts.js). */
+
+/* The heating behind a chart: grey bars side by side, as dark as it worked. */
+.tip-row.heat i { border-radius: 2px; background: var(--text-2); }
+.legend-item.heat i { border-radius: 3px; background: linear-gradient(90deg, rgb(74 86 111 / 0.15), rgb(74 86 111 / 0.7)); }
+.chart-note { display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--text-3); font-size: 12px; line-height: 1.35; }
+.chart-note i { flex: none; width: 18px; height: 10px; border-radius: 2px; background: linear-gradient(90deg, rgb(74 86 111 / 0.12), rgb(74 86 111 / 0.55)); }
+
+/* Now: a big figure and who draws it. */
+.spend-now {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 24px 30px;
+  align-items: center;
+  padding: 28px 30px;
+  border-radius: var(--r-xl);
+  color: #fff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
+  background: linear-gradient(140deg, #8a3d0c 0%, #d0601d 52%, #f0a33a 100%);
+  box-shadow: 0 34px 64px -34px rgb(160 70 20 / 0.7);
+}
+.spend-now::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 380px;
+  height: 380px;
+  top: -170px;
+  left: -90px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(255 230 170 / 0.42), rgb(255 230 170 / 0) 66%);
+}
+.spend-now-main { display: grid; gap: 4px; min-width: 0; }
+.spend-now-label { display: inline-flex; align-items: center; gap: 7px; font-size: 14.5px; font-weight: 560; opacity: 0.9; }
+.spend-now-label .icon { width: 17px; height: 17px; }
+.spend-now-value { font: 300 64px/1 var(--display); letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+.spend-now-sub { font-size: 14px; opacity: 0.9; }
+.spend-now-who { display: grid; gap: 9px; min-width: 0; }
+.spend-draw { display: grid; grid-template-columns: minmax(0, 8.5em) minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13.5px; }
+.spend-draw-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.92; }
+.spend-draw-bar { height: 7px; border-radius: 4px; background: rgb(255 255 255 / 0.2); overflow: hidden; }
+.spend-draw-bar i { display: block; height: 100%; border-radius: inherit; background: rgb(255 255 255 / 0.88); }
+.spend-draw b { font-weight: 620; font-variant-numeric: tabular-nums; }
+.spend-quiet { font-size: 14px; opacity: 0.85; }
+
+.spend-kpis .value { font-variant-numeric: tabular-nums; }
+
+/* The last 30 days: today shows what it has used and, lighter, where it is heading. */
+.spend-days { display: grid; gap: 12px; padding: 18px 18px 14px; }
+.spend-bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; align-items: end; height: 150px; padding-bottom: 18px; }
+.spend-bar { position: relative; display: grid; align-items: end; height: 100%; }
+.spend-bar i { grid-area: 1 / 1; display: block; min-height: 2px; border-radius: 5px 5px 2px 2px; background: var(--heat); opacity: 0.78; }
+.spend-bar.weekend i { opacity: 0.55; }
+.spend-bar.today i { opacity: 1; }
+.spend-bar i.ahead { opacity: 1; background: transparent; border: 1.5px dashed color-mix(in srgb, var(--heat) 70%, transparent); }
+.spend-bar small { position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); color: var(--text-3); font-size: 10.5px; white-space: nowrap; }
+.spend-bar.today small { color: var(--text); font-weight: 600; }
+.spend-days-foot { display: flex; flex-wrap: wrap; gap: 6px 18px; color: var(--text-2); font-size: 13px; }
+.spend-days-foot b.up { color: var(--bad); }
+.spend-days-foot b.down { color: var(--ok); }
+
+/* Who uses it: this month's bar, last month's mark. */
+.spend-who { display: grid; gap: 4px; padding: 10px 18px; }
+.spend-row { display: grid; grid-template-columns: minmax(0, 11em) minmax(0, 1fr) 6.5em; align-items: center; gap: 14px; min-height: 46px; }
+.spend-row + .spend-row { border-top: 1px solid var(--line); }
+.spend-row-name { display: grid; min-width: 0; }
+.spend-row-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; }
+.spend-row-name small { color: var(--text-3); font-size: 11.5px; }
+.spend-row-name small.measured { color: var(--ok); }
+.spend-row-bar { position: relative; height: 10px; border-radius: 5px; background: var(--surface-2); }
+.spend-row-bar i { display: block; height: 100%; border-radius: inherit; background: var(--heat); }
+.spend-row-bar em { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--text-2); }
+.spend-row-value { display: grid; justify-items: end; }
+.spend-row-value b { font-variant-numeric: tabular-nums; }
+.spend-row-value small { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+
+.spend-note { padding: 0 6px; color: var(--text-3); font-size: 12.5px; line-height: 1.45; }
+
+@media (max-width: 760px) {
+  .spend-now { grid-template-columns: minmax(0, 1fr); padding: 24px 22px; }
+  .spend-now-value { font-size: 54px; }
+  .spend-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .spend-kpis .kpi { padding: 14px 12px; }
+  .spend-kpis .value { font-size: 24px; }
+  .spend-kpis .label { font-size: 12.5px; }
+  .spend-kpis .sub { font-size: 11.5px; line-height: 1.3; }
+  .spend-bars { gap: 2px; height: 120px; }
+  .spend-row { grid-template-columns: minmax(0, 1fr) 5.8em; }
+  .spend-row-bar { grid-column: 1 / -1; grid-row: 2; margin-bottom: 8px; }
+}

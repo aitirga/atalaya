@@ -18,6 +18,9 @@
 }
 :root[data-theme="dark"] .house3d.sky-day { background: radial-gradient(120% 90% at 70% 0%, #2f4168 0%, #1a2440 55%, #0d1426 100%); }
 
+/* At the head of Clima: shorter, the charts follow. */
+.house3d.compact { height: clamp(340px, 56dvh, 620px); }
+
 .house3d-canvas {
   position: absolute;
   inset: 0;
@@ -112,6 +115,7 @@
 
 @media (max-width: 760px) {
   .house3d { height: calc(100dvh - 200px); min-height: 380px; border-radius: var(--r-l); margin: 0 -8px; }
+  .house3d.compact { height: clamp(300px, 52dvh, 520px); min-height: 0; }
   .house3d-title { font-size: 24px; }
   .floorplan-edit textarea { font-size: 16px; }
 }

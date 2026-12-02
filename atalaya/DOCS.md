@@ -142,6 +142,26 @@ change writes the helper straight away (`input_number.set_value`,
 `input_datetime.set_datetime`, `input_select.select_option`), and the controller
 reacts to it on its own.
 
+## Heating and spending
+
+A thermostat that only heats (a boiler's, such as a tado° X over Matter) shows
+on the climate charts (all the rooms, and its own) as grey bars behind the
+lines, side by side, darker the harder it worked. When the thermostat reports
+`hvac_action`, that is what they show. A tado° X over Matter does not, so
+Atalaya works it out from what the thermostat wants: nothing while the room is
+at its set point, flat out once it is a degree below, and in proportion in
+between.
+
+The **Spending** tab adds up what can be read or worked out device by device,
+since there is no meter of the whole house: devices with their own energy
+sensor (air conditioners, smart plugs) from Home Assistant's statistics, and
+the appliances above, measured or estimated. It shows the power drawn now and
+by whom (live, from the power sensors), today and this month so far with what
+they will come to at the pace of the last 7 days, last month and how this one
+compares at the same point, the last 30 days, each device's share this month
+against last month, and the hours the heating ran (gas is not metered, so the
+heating counts in hours, not money). Everything is at `energy_price` per kWh.
+
 Every section on the climate page (temperatures, units, schedule) and on the
 home page (rooms, robot, appliances) folds from its title. Each unit also folds
 into one row that keeps the target buttons; units that are off start folded.
@@ -287,7 +307,7 @@ Assistant knows it. Announcements wait for each other; the rooms play together.
 
 ## The house in 3D
 
-The **Model** tab (Maqueta) shows the house as a cut-away 3D model: its lamps
+The top of the **Climate** tab shows the house as a cut-away 3D model: its lamps
 light their rooms in their real colour and brightness, the air conditioners blow
 warm or cool air while they run, the TV glows, blinds come down as far as they
 are, the robot moves while it cleans, and a room with a presence sensor on

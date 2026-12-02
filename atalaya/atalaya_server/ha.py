@@ -424,6 +424,38 @@ class HAHub(Hub):
             result[entity_id] = changes
         return result
 
+    async def climate_history(
+        self, entity_id: str, hours: float
+    ) -> list[tuple[float, str, float | None, float | None, str | None]]:
+        end = datetime.now(UTC)
+        raw = await self._command(
+            "history/history_during_period",
+            start_time=(end - timedelta(hours=hours)).isoformat(),
+            end_time=end.isoformat(),
+            entity_ids=[entity_id],
+            minimal_response=False,
+            no_attributes=False,
+            significant_changes_only=False,
+        )
+        rows = []
+        attributes: dict[str, Any] = {}
+        for row in (raw or {}).get(entity_id) or []:
+            when = row.get("lu") or row.get("lc")
+            if when is None:
+                continue
+            attributes = row.get("a") or attributes  # a row whose attributes did not change may leave them out
+            action = attributes.get("hvac_action")
+            rows.append(
+                (
+                    float(when),
+                    str(row.get("s")),
+                    _number(attributes.get("current_temperature")),
+                    _number(attributes.get("temperature")),
+                    str(action) if action else None,
+                )
+            )
+        return rows
+
     async def get_config(self, kind: str, entity_id: str) -> dict[str, Any]:
         answer = await self._command(f"{kind}/config", entity_id=entity_id)
         return (answer or {}).get("config") or {}

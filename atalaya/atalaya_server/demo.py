@@ -230,6 +230,54 @@ class DemoHub(Hub):
                 target_temp_step=0.5,
                 hvac_action="heating" if mode == "heat" else "off",
             )
+            # What the unit draws and has used, as an air conditioner's integration reports it.
+            self._put(
+                f"sensor.aire_{area}_potencia",
+                "640" if mode == "heat" else "0",
+                f"{name} potencia",
+                area,
+                _device=name,
+                device_class="power",
+                unit_of_measurement="W",
+                state_class="measurement",
+            )
+            self._put(
+                f"sensor.aire_{area}_energia_total",
+                str({"salon": 412.6, "dormitorio": 96.3, "estudio": 138.9}[area]),
+                f"{name} energía total",
+                area,
+                _device=name,
+                device_class="energy",
+                unit_of_measurement="kWh",
+                state_class="total_increasing",
+            )
+        # A boiler's thermostat (a tado° X over Matter): it says what it wants, never whether the boiler runs.
+        self._put(
+            "climate.calefaccion",
+            "heat",
+            "Calefacción",
+            "salon",
+            hvac_modes=["off", "heat"],
+            current_temperature=self._base_temperature["salon"],
+            temperature=21.0,
+            min_temp=5,
+            max_temp=30,
+            supported_features=385,
+        )
+        for entity_id, name, state, kind, unit, state_class in (
+            ("sensor.enchufe_estudio_potencia", "Enchufe Estudio potencia", "38", "power", "W", "measurement"),
+            ("sensor.enchufe_estudio_energia", "Enchufe Estudio energía", "51.2", "energy", "kWh", "total_increasing"),
+        ):
+            self._put(
+                entity_id,
+                state,
+                name,
+                "estudio",
+                _device="Enchufe Estudio",
+                device_class=kind,
+                unit_of_measurement=unit,
+                state_class=state_class,
+            )
         self._put(
             "cover.salon_persiana",
             "open",
@@ -820,6 +868,9 @@ class DemoHub(Hub):
         start = end - hours * 3600
         result: dict[str, list[tuple[float, str]]] = {}
         for entity_id in entity_ids:
+            if ((self.states.get(entity_id) or {}).get("a") or {}).get("device_class") == "energy":
+                result[entity_id] = self._meter_history(entity_id, start, end)
+                continue
             usage = _USAGE.get(entity_id)
             if usage is None:
                 current = self.states.get(entity_id)
@@ -837,6 +888,49 @@ class DemoHub(Hub):
                 day += 1
             result[entity_id] = changes
         return result
+
+    def _meter_history(self, entity_id: str, start: float, end: float) -> list[tuple[float, str]]:
+        """An energy counter going up hour by hour to its reading now: the living room's air most, on winter
+        evenings; the plug is a computer, used less at weekends."""
+        seed = sum(map(ord, entity_id))
+        base = 3.2 if "salon" in entity_id else 0.6 if "aire" in entity_id else 0.45
+        steps: list[tuple[float, float]] = []
+        when = start
+        while when < end:
+            moment = datetime.fromtimestamp(when)
+            cold = 1.0 + 0.5 * math.cos((moment.timetuple().tm_yday - 15) / 365 * 2 * math.pi)
+            weekend = 0.6 if moment.weekday() >= 5 and "enchufe" in entity_id else 1.0
+            wobble = 0.75 + ((seed * 31 + moment.toordinal() * 17) % 50) / 100
+            evening = 2.2 if 18 <= moment.hour < 23 else 0.4 if moment.hour < 7 else 1.0
+            steps.append((when, base * cold * weekend * wobble * evening / 24 / 1.04))
+            when += 3600
+        total = float(self.states[entity_id]["s"])
+        used = sum(step for _, step in steps)
+        changes, reading = [], total - used
+        for when, step in steps:
+            changes.append((when, f"{reading:.3f}"))
+            reading += step
+        return changes
+
+    async def climate_history(
+        self, entity_id: str, hours: float
+    ) -> list[tuple[float, str, float | None, float | None, str | None]]:
+        state = self.states.get(entity_id)
+        if not state:
+            return []
+        end = time.time()
+        when = end - hours * 3600
+        rows: list[tuple[float, str, float | None, float | None, str | None]] = []
+        while when < end:
+            hour = datetime.fromtimestamp(when).hour + datetime.fromtimestamp(when).minute / 60
+            target = 21.0 if 6.5 <= hour < 23 else 16.0
+            # The room lags behind the set point: cold in the morning, a little over it by the evening.
+            current = round(target - 1.4 * math.exp(-((hour - 6.5) % 24) / 2.5) + 0.3 * math.sin(when / 5400), 1)
+            if target == 16.0:
+                current = round(max(16.4, 20.6 - (hour - 23) % 24 * 0.5), 1)
+            rows.append((when, str(state["s"]), current, target, None))
+            when += 900
+        return rows
 
     async def write_state(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
         self.set_state(entity_id, {"s": state, "a": attributes, "lc": _now()})

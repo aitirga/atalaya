@@ -17,12 +17,14 @@ from .ai import Assistant, AssistantError, BudgetError
 from .automation import ConfigError
 from .hub import HubError, log
 from .mcp import MCPServer
+from .spending import Spending
 from .tools import VOICE, Context, Toolbox, ToolError, save_draft
 from .viewer import Viewer, normalize_address
 
 ASSISTANT = web.AppKey("assistant", Assistant)
 TOOLBOX = web.AppKey("toolbox", Toolbox)
 MCP_SERVER = web.AppKey("mcp", MCPServer)
+SPENDING = web.AppKey("spending", Spending)
 MAX_BODY = 192 * 1024
 
 
@@ -30,6 +32,7 @@ def setup(app: web.Application, toolbox: Toolbox, assistant: Assistant, mcp: MCP
     app[TOOLBOX] = toolbox
     app[ASSISTANT] = assistant
     app[MCP_SERVER] = mcp
+    app[SPENDING] = Spending(toolbox)
     app.router.add_route("*", "/mcp", mcp.handle)
     app.router.add_post("/api/ai/chat", _chat)
     app.router.add_post("/api/ai/voice", _voice)
@@ -37,6 +40,8 @@ def setup(app: web.Application, toolbox: Toolbox, assistant: Assistant, mcp: MCP
     app.router.add_post("/api/ai/save", _save)
     app.router.add_get("/api/ai/mcp", _mcp_details)
     app.router.add_get("/api/appliances/energy", _energy)
+    app.router.add_get("/api/spending", _spending)
+    app.router.add_get("/api/heating", _heating)
 
     async def close(_app: web.Application) -> None:
         await assistant.close()
@@ -181,6 +186,30 @@ async def _energy(request: web.Request) -> web.Response:
         except (ToolError, HubError) as error:
             results.append({"appliance": item.id, "error": str(error)})
     return web.json_response({"ok": True, "energy": results})
+
+
+async def _spending(request: web.Request) -> web.Response:
+    """What the house draws now and has used day by day (spending.py)."""
+    _same_origin(request)
+    try:
+        report = await request.app[SPENDING].report()
+    except HubError as error:
+        return _fail(str(error))
+    return web.json_response({"ok": True, **report})
+
+
+async def _heating(request: web.Request) -> web.Response:
+    """When each heater worked and how hard, over the last hours, for the climate charts."""
+    _same_origin(request)
+    try:
+        hours = max(1, min(168, int(request.query.get("hours", "24"))))
+    except ValueError:
+        hours = 24
+    try:
+        heaters = await request.app[SPENDING].heating(hours)
+    except HubError as error:
+        return _fail(str(error))
+    return web.json_response({"ok": True, "heaters": heaters})
 
 
 async def _mcp_details(request: web.Request) -> web.Response:

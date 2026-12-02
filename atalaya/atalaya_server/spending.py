@@ -1,0 +1,325 @@
+"""What the house spends: the power it draws now, the energy of each day, and the heating.
+
+Home Assistant here has no meter of the whole house, so the spending is the sum of
+what can be read or worked out, device by device:
+
+- **Meters.** A device with its own energy sensor (the air conditioners, a smart
+  plug) is measured: its kWh per day are what its counter went up by, from its
+  history. A counter that falls has been reset, and one that jumps faster than
+  MAX_KW could fill it is wrong: both are skipped rather than counted. One that
+  falls to a thousandth changed its unit (an integration that gave Wh as kWh
+  until it was fixed), so nothing before that counts. Its power sensor, when it has one, is what it
+  draws now. A utility meter is a copy of another sensor and is left out.
+- **Appliances.** The oven, hob, dishwasher, washer and TV (appliances.py) are
+  measured when they meter themselves and estimated otherwise: the time they ran
+  times an average power. While one runs, that power is what it draws now.
+- **Heating.** A boiler's thermostat (a climate that only heats) says neither
+  whether the boiler is on nor how hard. It is worked out from what the
+  thermostat wants: nothing while the room is at its set point, flat out once it
+  is HEAT_BAND degrees below it, and in proportion in between, as a thermostat's
+  controller does. Its gas is not metered, so the heating counts in hours, not
+  money.
+
+The page does the sums (today so far, the month, what is to come) and keeps them
+going live from the power sensors between two reports.
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta, tzinfo
+from typing import Any
+
+from .appliances import Appliance, is_running, status
+
+log = logging.getLogger("atalaya")
+
+MAX_KW = 10.0  # no single device in a home draws more: a counter that rises faster is wrong
+HEAT_BAND = 1.0  # °C below the set point at which a boiler is taken to run flat out
+REPORT_CACHE_SECONDS = 300
+ENERGY_UNITS = {"kWh": 1.0, "Wh": 0.001, "MWh": 1000.0}
+POWER_UNITS = {"W": 1.0, "kW": 1000.0}
+
+Row = tuple[float, str, float | None, float | None, str | None]  # (when, state, temperature, set point, action)
+
+
+# -- heating ------------------------------------------------------------------------
+
+
+def heaters(states: dict[str, dict[str, Any]]) -> list[str]:
+    """The climates that only heat (a boiler's thermostat, radiators): air conditioners also cool."""
+    found = []
+    for entity_id, state in states.items():
+        modes = set((state.get("a") or {}).get("hvac_modes") or [])
+        if entity_id.startswith("climate.") and "heat" in modes and modes <= {"off", "heat", "auto"}:
+            found.append(entity_id)
+    return sorted(found)
+
+
+def heating_level(state: str, current: float | None, target: float | None, action: str | None = None) -> float:
+    """How hard a heater works, 0 to 1: on or off when it says so (hvac_action), else worked out from its set point."""
+    if action is not None:
+        return 1.0 if action == "heating" else 0.0
+    if state not in ("heat", "auto") or current is None or target is None:
+        return 0.0
+    return max(0.0, min(1.0, (target - current) / HEAT_BAND))
+
+
+def heating_segments(rows: list[Row], start: float, end: float) -> list[list[float]]:
+    """[[from, to, level]] over [start, end], one per change of level, without the idle ones.
+
+    The first row holds the state at `start` (Home Assistant's history starts that way).
+    """
+    segments: list[list[float]] = []
+    for index, (when, state, current, target, action) in enumerate(rows):
+        since = max(when, start)
+        until = min(rows[index + 1][0] if index + 1 < len(rows) else end, end)
+        level = round(heating_level(state, current, target, action), 2)
+        if until <= since or level <= 0:
+            continue
+        if segments and segments[-1][1] == since and segments[-1][2] == level:
+            segments[-1][1] = until
+        else:
+            segments.append([since, until, level])
+    return segments
+
+
+def heating_hours(segments: list[list[float]], bounds: list[float]) -> tuple[list[float], list[float]]:
+    """Per window [bounds[i], bounds[i+1]): the hours it heated at all, and the hours at full power they add up to."""
+    on = [0.0] * (len(bounds) - 1)
+    full = [0.0] * (len(bounds) - 1)
+    for since, until, level in segments:
+        for i in range(len(on)):
+            overlap = min(until, bounds[i + 1]) - max(since, bounds[i])
+            if overlap > 0:
+                on[i] += overlap / 3600
+                full[i] += overlap / 3600 * level
+    return [round(h, 2) for h in on], [round(h, 2) for h in full]
+
+
+def _method(rows: list[Row]) -> str:
+    return "measured" if any(row[4] is not None for row in rows) else "estimated"
+
+
+def _running(appliance: Appliance, states: dict[str, dict[str, Any]]) -> bool:
+    return is_running(appliance, status(appliance, states).get("state") or "")
+
+
+# -- meters -------------------------------------------------------------------------
+
+
+@dataclass
+class Meter:
+    id: str
+    name: str
+    area: str | None
+    energy: str | None  # a cumulative kWh sensor
+    power: str | None  # what it draws now, in W or kW
+
+
+def _unit(states: dict[str, dict[str, Any]], entity_id: str) -> str | None:
+    return ((states.get(entity_id) or {}).get("a") or {}).get("unit_of_measurement")
+
+
+def find_meters(
+    entities: dict[str, dict[str, Any]], states: dict[str, dict[str, Any]], skip: set[str] | None = None
+) -> list[Meter]:
+    """One meter per device with an energy or a power sensor, leaving out the entities in `skip` (appliances)."""
+    skip = skip or set()
+    devices: dict[str, dict[str, Any]] = {}
+    for entity_id, info in entities.items():
+        if not entity_id.startswith("sensor.") or entity_id in skip or info.get("platform") == "utility_meter":
+            continue
+        attributes = (states.get(entity_id) or {}).get("a") or {}
+        unit = attributes.get("unit_of_measurement")
+        kind = attributes.get("device_class")
+        device = info.get("device") or attributes.get("friendly_name") or entity_id
+        if kind == "energy" and unit in ENERGY_UNITS and attributes.get("state_class") == "total_increasing":
+            role = "energy"
+        elif kind == "power" and unit in POWER_UNITS:
+            role = "power"
+        else:
+            continue
+        found = devices.setdefault(device, {"area": info.get("area"), "energy": [], "power": []})
+        found[role].append(entity_id)
+    meters = []
+    for device, found in devices.items():
+        # Of several energy sensors, the one that says "total" (a lifetime counter), then the first.
+        energy = sorted(found["energy"], key=lambda e: ("total" not in e, e))
+        power = sorted(found["power"])
+        slug = (energy or power)[0].split(".", 1)[1]
+        meters.append(Meter(slug, device, found["area"], energy[0] if energy else None, power[0] if power else None))
+    return sorted(meters, key=lambda meter: meter.name.lower())
+
+
+def watts(states: dict[str, dict[str, Any]], entity_id: str | None) -> float | None:
+    """A power sensor's reading in W, or None when it has none."""
+    state = states.get(entity_id or "")
+    if not state:
+        return None
+    try:
+        return float(state["s"]) * POWER_UNITS.get(_unit(states, entity_id or "") or "W", 1.0)
+    except (TypeError, ValueError):
+        return None
+
+
+def meter_deltas(changes: list[tuple[float, str]], bounds: list[float], unit: str | None) -> list[float]:
+    """kWh per window [bounds[i], bounds[i+1]) from a cumulative meter's history.
+
+    A fall is a reset, and a rise faster than MAX_KW is a wrong reading: neither counts.
+    """
+    scale = ENERGY_UNITS.get(unit or "kWh", 1.0)
+    totals = [0.0] * (len(bounds) - 1)
+    readings: list[tuple[float, float]] = []
+    for when, raw in changes:
+        try:
+            readings.append((when, float(raw) * scale))
+        except ValueError:
+            continue
+    # Only what the counter said since it last changed its unit (a fall to a thousandth).
+    for index in range(len(readings) - 1, 0, -1):
+        before, after = readings[index - 1][1], readings[index][1]
+        if before > 0 and 0.0008 < after / before < 0.0012:
+            readings = readings[index:]
+            break
+    previous: tuple[float, float] | None = None
+    for when, value in readings:
+        if previous is not None and value > previous[1]:
+            rise, hours = value - previous[1], (when - previous[0]) / 3600
+            if rise <= MAX_KW * max(hours, 1 / 60):
+                for i in range(len(totals)):
+                    if bounds[i] <= when < bounds[i + 1]:
+                        totals[i] += rise
+        previous = (when, value)
+    return totals
+
+
+# -- the report ---------------------------------------------------------------------
+
+
+def window(now: datetime) -> tuple[list[date], list[float]]:
+    """The days the report covers, from the first of last month to today, and their bounds (the last is now)."""
+    first = (now.replace(day=1) - timedelta(days=1)).replace(day=1)
+    days = [first + timedelta(days=i) for i in range((now.date() - first.date()).days + 1)]
+    zone = now.tzinfo
+    bounds = [datetime(d.year, d.month, d.day, tzinfo=zone).timestamp() for d in days] + [now.timestamp()]
+    return [d.date() for d in days], bounds
+
+
+class Spending:
+    """Builds the report of /api/spending, cached for a few minutes."""
+
+    def __init__(self, toolbox: Any) -> None:
+        self.toolbox = toolbox
+        self._cache: tuple[float, dict[str, Any]] | None = None
+
+    async def report(self, now: datetime | None = None) -> dict[str, Any]:
+        if now is None and self._cache and time.time() - self._cache[0] < REPORT_CACHE_SECONDS:
+            return self._refreshed(self._cache[1])
+        zone: tzinfo = self.toolbox.time_zone()
+        now = now or datetime.now(zone)
+        hub = self.toolbox.hub
+        days, bounds = window(now)
+        settings = self.toolbox.settings
+        appliances: list[Appliance] = [a for a in self.toolbox.appliances() if a.kind != "thermomix"]
+        consumers: list[dict[str, Any]] = []
+
+        meters = find_meters(hub.entities, hub.states, {e for a in appliances for e in a.entities})
+        energy_ids = [m.energy for m in meters if m.energy]
+        hours_back = (now.timestamp() - bounds[0]) / 3600 + 0.01
+        history = await hub.state_changes(energy_ids, hours_back) if energy_ids else {}
+        for meter in meters:
+            kwh = [0.0] * len(days)
+            if meter.energy:
+                kwh = meter_deltas(history.get(meter.energy) or [], bounds, _unit(hub.states, meter.energy))
+            consumers.append(
+                {
+                    "id": meter.id,
+                    "name": meter.name,
+                    "area": meter.area,
+                    "kind": "meter",
+                    "method": "measured" if meter.energy else "live",
+                    "power_entity": meter.power,
+                    "running_kw": None,
+                    "kwh": [round(v, 3) for v in kwh],
+                }
+            )
+
+        for appliance in appliances:
+            try:
+                report = await self.toolbox.energy(appliance, len(days))
+            except Exception as error:  # noqa: BLE001 - an appliance with nothing to go by is left out
+                log.debug("no energy for %s: %s", appliance.id, error)
+                continue
+            running = _running(appliance, hub.states)
+            consumers.append(
+                {
+                    "id": appliance.id,
+                    "name": appliance.name,
+                    "area": appliance.area,
+                    "kind": appliance.kind,
+                    "method": report["method"],
+                    "power_entity": None,
+                    "running_kw": settings.kw_for(appliance) if running and report["method"] != "measured" else 0.0,
+                    "kwh": [day["kwh"] for day in report["days"]],
+                }
+            )
+
+        heating = []
+        for entity_id in heaters(hub.states):
+            rows = await hub.climate_history(entity_id, (now.timestamp() - bounds[0]) / 3600 + 0.01)
+            segments = heating_segments(rows, bounds[0], bounds[-1])
+            on, full = heating_hours(segments, bounds)
+            heating.append(
+                {
+                    "entity": entity_id,
+                    "name": (hub.states[entity_id].get("a") or {}).get("friendly_name") or entity_id,
+                    "method": _method(rows),
+                    "hours_on": on,
+                    "hours_full": full,
+                }
+            )
+
+        result = {
+            "generated_at": now.timestamp(),
+            "days": [d.isoformat() for d in days],
+            "price_per_kwh": settings.price_per_kwh,
+            "currency": settings.currency,
+            "consumers": consumers,
+            "heating": heating,
+        }
+        self._cache = (time.time(), result)
+        return result
+
+    def _refreshed(self, report: dict[str, Any]) -> dict[str, Any]:
+        """A cached report with what the appliances draw now brought up to date (it changes every minute)."""
+        hub = self.toolbox.hub
+        appliances = {a.id: a for a in self.toolbox.appliances()}
+        consumers = []
+        for consumer in report["consumers"]:
+            appliance = appliances.get(consumer["id"])
+            if appliance is not None and consumer["method"] == "estimated":
+                running = _running(appliance, hub.states)
+                consumer = {**consumer, "running_kw": self.toolbox.settings.kw_for(appliance) if running else 0.0}
+            consumers.append(consumer)
+        return {**report, "consumers": consumers}
+
+    async def heating(self, hours: int) -> list[dict[str, Any]]:
+        """Each heater's work over the last hours, as segments for the charts."""
+        hub = self.toolbox.hub
+        end = time.time()
+        start = end - hours * 3600
+        found = []
+        for entity_id in heaters(hub.states):
+            rows = await hub.climate_history(entity_id, hours)
+            found.append(
+                {
+                    "entity": entity_id,
+                    "name": (hub.states[entity_id].get("a") or {}).get("friendly_name") or entity_id,
+                    "method": _method(rows),
+                    "segments": heating_segments(rows, start, end),
+                }
+            )
+        return found
