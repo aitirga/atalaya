@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.7
+
+- Nueva pestaña Gasto con la potencia en vivo, el gasto de hoy y del mes con su previsión, los últimos 30 días y quién gasta. La calefacción aparece como barras grises en las gráficas de Clima, y la maqueta 3D abre la pestaña Clima.
+
 ## 0.8.6
 
 - Un móvil que vuelve a la wifi con otra dirección (tras un corte de luz, por ejemplo) sigue contando como el de su dueño, que ya no sale fuera de casa ni se cuenta como visita.
