@@ -3,8 +3,8 @@
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
-import { num, t } from "../i18n.js";
-import { call, store } from "../store.js";
+import { clock, num, t } from "../i18n.js";
+import { call, effectiveLang, store } from "../store.js";
 
 const MAP_REFRESH_BUSY_MS = 4000;
 const MAP_REFRESH_IDLE_MS = 60_000;
@@ -76,13 +76,62 @@ function headline(robot, now) {
   return t(`robot.phase.${now.phase}`);
 }
 
-function subline(robot, now) {
+// ---- the last clean ------------------------------------------------------------------
+
+const lastRuns = new Map(); // robot -> { last: { start, end, minutes } | null, days }
+
+/** When the robot last cleaned, from its history; asked again each time it comes back. */
+function useLastRun(entity, busy) {
+  const [answer, setAnswer] = useState(lastRuns.get(entity));
+  useEffect(() => {
+    if (busy) return undefined;
+    let alive = true;
+    fetch(`api/vacuum/last/${entity}`)
+      .then((response) => (response.ok ? response.json() : Promise.reject(new Error(String(response.status)))))
+      .then(
+        (data) => {
+          lastRuns.set(entity, data);
+          if (alive) setAnswer(data);
+        },
+        () => {},
+      );
+    return () => {
+      alive = false;
+    };
+  }, [entity, busy]);
+  return answer;
+}
+
+/** "hoy, de 10:30 a 11:18", "ayer, de…", "el martes, de 9:30 a 10:15", "el 12 de noviembre". */
+export function whenText(start, end, today = new Date()) {
+  const at = new Date(start * 1000);
+  const midnight = (date) => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+  const days = Math.round((midnight(today) - midnight(at)) / 86_400_000);
+  const span = { from: clock(start), to: clock(end) };
+  if (days <= 0) return t("robot.when.today", span);
+  if (days === 1) return t("robot.when.yesterday", span);
+  if (days < 7) return t("robot.when.weekday", { day: at.toLocaleDateString(effectiveLang(), { weekday: "long" }), ...span });
+  return t("robot.when.date", { date: at.toLocaleDateString(effectiveLang(), { day: "numeric", month: "long" }) });
+}
+
+function lastClean(now, history) {
+  if (now.busy) return null;
+  if (history?.last) {
+    const when = t("robot.last_when", { when: whenText(history.last.start, history.last.end) });
+    // The robot's own sensors give the minutes as a stat; without them, the history does.
+    return now.minutes == null ? `${when} · ${num(history.last.minutes)} min` : when;
+  }
+  if (history && history.last === null) return t("robot.no_recent", { n: history.days });
+  return now.area != null && now.minutes != null && now.area > 0 ? t("robot.last", { area: num(now.area), min: num(now.minutes) }) : null;
+}
+
+function subline(robot, now, history) {
   const parts = [];
   if (now.room) parts.push(t("robot.cleaning_in", { room: now.room }));
   if (now.phase === "error") parts.push(translated("robot.error", now.error));
   else if (now.detail && !["charging", "charging_completed", "idle", "paused", "returning"].includes(now.detail)) parts.push(translated("robot.state", now.detail));
   if (now.busy && now.queued.size > 1) parts.push(t("robot.rooms_of", { done: now.done.size, n: now.queued.size }));
-  if (!now.busy && now.area != null && now.minutes != null && now.area > 0) parts.push(t("robot.last", { area: num(now.area), min: num(now.minutes) }));
+  parts.push(lastClean(now, history));
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -135,7 +184,8 @@ function HeroActions({ robot, now }) {
 }
 
 function Hero({ robot, now }) {
-  const sub = subline(robot, now);
+  const history = useLastRun(robot.entity, now.busy);
+  const sub = subline(robot, now, history);
   // A run that cleaned nothing (building the map, washing the mops) is not worth showing.
   const run = now.busy || (now.area != null && now.area > 0);
   return html`<section class=${`robot-hero ${now.phase}`}>

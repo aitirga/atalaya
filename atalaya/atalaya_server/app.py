@@ -21,12 +21,13 @@ from .floorplan import FLOORPLAN
 from .hub import Hub, HubError, log
 from .policy import PolicyError, check_scope, validate_call, validate_dismiss, validate_history, validate_location
 from .presence import distance_m
-from .vacuums import find_vacuums, map_camera
+from .vacuums import LAST_RUN_DAYS, find_vacuums, last_run, map_camera
 from .viewer import Viewer, normalize_address
 
 HUB = web.AppKey("hub", Hub)
 _LANGUAGE = web.AppKey("language", str)
 _ROOM_GROUPS = web.AppKey("room_groups", list)
+_LAST_RUNS = web.AppKey("last_runs", dict)  # robot -> (its state's last change, when asked, the answer)
 
 _CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
@@ -106,10 +107,12 @@ def create_app(
     app[HUB] = hub
     app[_LANGUAGE] = language or ""
     app[_ROOM_GROUPS] = parse_room_groups(room_groups)
+    app[_LAST_RUNS] = {}
     app.router.add_get("/", index)
     app.router.add_get("/api/health", health)
     app.router.add_get("/api/ws", _websocket)
     app.router.add_get("/api/vacuum/map/{entity_id}", _vacuum_map)
+    app.router.add_get("/api/vacuum/last/{entity_id}", _vacuum_last)
     app.router.add_static("/static", static_dir / "static")
     app.cleanup_ctx.append(_run_hub)
     return app
@@ -207,6 +210,32 @@ async def _vacuum_map(request: web.Request) -> web.Response:
     except HubError as error:
         raise web.HTTPBadGateway(text=str(error)) from None
     return web.Response(body=body, content_type=kind, headers={"Cache-Control": "no-store"})
+
+
+LAST_RUN_CACHE_SECONDS = 1800
+
+
+async def _vacuum_last(request: web.Request) -> web.Response:
+    """When a robot last cleaned, from its history in Home Assistant: {last: {start, end, minutes} | null, days}."""
+    if request.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site"):
+        raise web.HTTPForbidden(text="cross-origin request refused")
+    hub = request.app[HUB]
+    entity_id = request.match_info["entity_id"]
+    if not any(robot.entity == entity_id for robot in find_vacuums(hub.entities, hub.states)):
+        raise web.HTTPNotFound(text="no such robot")
+    # The answer only changes when the robot does: it is kept until its state changes.
+    seen = (hub.states.get(entity_id) or {}).get("lc")
+    cache = request.app[_LAST_RUNS]
+    cached = cache.get(entity_id)
+    if cached and cached[0] == seen and time.time() - cached[1] < LAST_RUN_CACHE_SECONDS:
+        return web.json_response(cached[2])
+    try:
+        changes = (await hub.state_changes([entity_id], LAST_RUN_DAYS * 24)).get(entity_id, [])
+    except HubError as error:
+        raise web.HTTPBadGateway(text=str(error)) from None
+    answer = {"last": last_run(changes), "days": LAST_RUN_DAYS}
+    cache[entity_id] = (seen, time.time(), answer)
+    return web.json_response(answer)
 
 
 async def _answer(hub: Hub, raw: str, remote: str | None, viewer: Viewer | None = None) -> dict[str, Any]:

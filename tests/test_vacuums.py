@@ -5,7 +5,7 @@ import pytest
 from atalaya_server.app import HUB, create_app
 from atalaya_server.demo import DemoHub
 from atalaya_server.policy import PolicyError, check_scope, validate_call
-from atalaya_server.vacuums import find_vacuums, map_camera
+from atalaya_server.vacuums import find_vacuums, last_run, map_camera
 
 WEB = Path(__file__).resolve().parent.parent / "atalaya" / "web"
 
@@ -145,3 +145,36 @@ def test_the_demo_robot_returns_home_and_charges():
         await hub.robot.stop()
 
     asyncio.run(run())
+
+
+def test_the_last_clean_is_the_last_run_that_ended():
+    m = 60.0
+    changes = [
+        (0.0, "docked"),
+        (10 * m, "cleaning"),  # a morning clean, paused for a while and back home
+        (30 * m, "paused"),
+        (40 * m, "cleaning"),
+        (55 * m, "returning"),
+        (57 * m, "docked"),
+        (100 * m, "cleaning"),  # a minute washing the mops is not a clean
+        (101 * m, "docked"),
+        (200 * m, "cleaning"),  # still out: not over yet
+        (210 * m, "unavailable"),
+    ]
+    assert last_run(changes) == {"start": 600, "end": 57 * 60, "minutes": 35}
+    assert last_run([(0.0, "cleaning"), (300.0, "unavailable"), (900.0, "error")]) == {
+        "start": 0,
+        "end": 900,
+        "minutes": 15,
+    }
+    assert last_run([(0.0, "docked")]) is None
+
+
+async def test_the_robot_says_when_it_last_cleaned(client):
+    answer = await (await client.get("/api/vacuum/last/vacuum.mova_p50_ultra")).json()
+    assert answer["days"] == 10
+    last = answer["last"]
+    assert 2 <= last["minutes"] <= 48 and last["end"] - last["start"] <= 48 * 60  # every other day at 10:30
+    assert (await client.get("/api/vacuum/last/vacuum.anything")).status == 404
+    refused = await client.get("/api/vacuum/last/vacuum.mova_p50_ultra", headers={"Sec-Fetch-Site": "cross-site"})
+    assert refused.status == 403

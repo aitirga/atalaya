@@ -108,6 +108,7 @@ _USAGE = {
     "sensor.lavavajillas_operation_state": (22.0, 3.5, 1, "run", "ready"),
     "sensor.lavadora_current_status": (10.0, 1.6, 2, "running", "power_off"),
     "media_player.tv_salon": (21.0, 2.5, 1, "on", "off"),
+    f"vacuum.{ROBOT_SLUG}": (10.5, 0.8, 2, "cleaning", "docked"),
 }
 
 

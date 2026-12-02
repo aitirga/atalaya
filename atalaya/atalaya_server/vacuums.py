@@ -154,3 +154,42 @@ def find_vacuums(entities: dict[str, dict[str, Any]], states: dict[str, dict[str
 def map_camera(vacuums: list[Vacuum], entity_id: str) -> bool:
     """Whether a camera is one of the robots' maps, the only cameras Atalaya shows."""
     return any(robot.roles.get("map") == entity_id for robot in vacuums)
+
+
+# ---- the last clean -----------------------------------------------------------------------
+
+# A robot out of its base: cleaning, paused in the middle, or on its way back.
+BUSY = frozenset({"cleaning", "paused", "returning"})
+# States that say nothing about the run (the robot dropped off the network for a while).
+_SILENT = frozenset({"unavailable", "unknown"})
+# Shorter than this cleaning, it was only washing its mops or trying a button.
+MIN_RUN_SECONDS = 120
+# How far back to look: what Home Assistant's recorder keeps by default.
+LAST_RUN_DAYS = 10
+
+
+def last_run(changes: list[tuple[float, str]]) -> dict[str, float] | None:
+    """The last clean that ended, from the robot's state changes: {start, end, minutes} cleaning.
+
+    A run starts when the robot starts cleaning and ends when it is back (docked, idle, or in
+    error); pauses and the way home are part of it but not of its minutes.
+    """
+    found: dict[str, float] | None = None
+    start: float | None = None
+    cleaning_since: float | None = None
+    cleaned = 0.0
+    for when, state in changes:
+        if state in _SILENT:
+            continue
+        if cleaning_since is not None:
+            cleaned += when - cleaning_since
+            cleaning_since = None
+        if state == "cleaning":
+            if start is None:
+                start, cleaned = when, 0.0
+            cleaning_since = when
+        elif state not in BUSY and start is not None:
+            if cleaned >= MIN_RUN_SECONDS:
+                found = {"start": round(start), "end": round(when), "minutes": round(cleaned / 60)}
+            start = None
+    return found
