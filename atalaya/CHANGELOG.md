@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.16
+
+- Mantener pulsado Casa es ahora un solo gesto: el menú crece desde la pestaña, deslizas el dedo hasta la TV o el horno y al soltar se abre.
+
 ## 0.8.15
 
 - Mantén pulsado Casa en la barra de abajo para ir directo a la TV del salón o al horno (en el ordenador, clic derecho).
