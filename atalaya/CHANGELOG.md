@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.14
+
+- La maqueta 3D se ve mucho mejor de noche: el cielo nocturno y una luna cenital iluminan las habitaciones aunque no haya nada encendido, y las lámparas alumbran más y llegan más lejos, sobre todo con el tema oscuro.
+
 ## 0.8.13
 
 - Leer la foto del contador de gas entera: a OpenAI solo le llegaba un trozo y decía que no veía el contador.
