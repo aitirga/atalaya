@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.11
+
+- La lectura del contador por foto es más fiable: la IA ve la foto a resolución completa, copia los dígitos tal cual y avisa si no cuadran con la lectura anterior. La gráfica de temperaturas ya no se sale al girar el móvil, va con lecturas cada 5 minutos (30 en la semana), y el salón sigue al sensor real en vez de a la media de 7 días. Con Auto-Assist, tado° se consulta cada minuto.
+
 ## 0.8.10
 
 - El robot muestra cuándo fue su última limpieza (hoy, de 10:30 a 11:18), sacado de su historial en Home Assistant.
