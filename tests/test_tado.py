@@ -69,7 +69,7 @@ def test_the_quota_is_spread_over_what_is_left_of_the_day():
     assert parse_rate_limit(None) == (None, None)
     assert pace(None, None, 1) == 20 * 60  # before tado has said
     assert pace(RESERVE + 72, 86400, 1) == 1200  # 72 requests for a day: one every 20 minutes
-    assert pace(20000, 86400, 1) == 300  # Auto-Assist: as often as is worth it
+    assert pace(20000, 86400, 1) == 60  # Auto-Assist: every minute, as often as is worth it
     assert pace(RESERVE + 1, 600, 2) == 660  # too few for a round: wait until they are renewed
 
 

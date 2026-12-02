@@ -6,7 +6,7 @@ import { html, useEffect, useMemo, useRef, useState } from "../vendor/preact-htm
 import { clock, num, t, weekday } from "./i18n.js";
 import { request, useStore } from "./store.js";
 
-const REFRESH_MS = 2 * 60 * 1000;
+const REFRESH_MS = 60 * 1000; // the readings are kept in five-minute slots, and today's heating a minute behind
 const BATCH_MS = 30;
 const BATCH_SIZE = 16;
 const cache = new Map(); // "id|start|end" -> { at, points }
@@ -363,6 +363,12 @@ export function TimeChart({ series, bands = [], start, end, height = 200, unit =
         )}
         ${today && html`<line class="now-line" x1=${x(now)} x2=${x(now)} y1=${MARGIN.top} y2=${base} />`}
         ${timeTicks(start, end, width).map(([when, text]) => html`<text class="axis" x=${x(when)} y=${height - 6} text-anchor="middle">${text}</text>`)}
+        <defs>
+          <clipPath id=${`${gradient}-plot`}>
+            <rect x=${MARGIN.left - 5} y="0" width=${plotW + 10} height=${height} />
+          </clipPath>
+        </defs>
+        <g clip-path=${`url(#${gradient}-plot)`}>
         ${single &&
         single.pieces.map(
           (piece, i) =>
@@ -379,6 +385,7 @@ export function TimeChart({ series, bands = [], start, end, height = 200, unit =
           const [px, py] = last[last.length - 1];
           return html`<circle class="now" cx=${px} cy=${py} r="3.5" style=${`fill:${line.color}`} />`;
         })}
+        </g>
         ${hover != null &&
         html`<g>
           <line class="cross" x1=${hover} x2=${hover} y1=${MARGIN.top} y2=${base} />

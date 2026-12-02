@@ -1014,8 +1014,9 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 
 /* ---- charts ------------------------------------------------------------- */
 
-.chart { position: relative; }
-.chart svg { display: block; overflow: visible; touch-action: pan-y; }
+/* The svg is drawn at the width the box measures; laid out of the flow, it never holds the box wider (a phone turned upright). */
+.chart { position: relative; min-width: 0; }
+.chart svg { position: absolute; top: 0; left: 0; display: block; overflow: visible; touch-action: pan-y; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
 .chart .axis { fill: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart .line { fill: none; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }

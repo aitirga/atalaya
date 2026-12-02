@@ -69,3 +69,25 @@ def test_tados_estimate_is_read_from_its_answer():
         "currency": "EUR",
     }
     assert parse_energy({"something": "else"}) is None
+
+
+def test_the_meter_photo_answer_is_built_from_the_digits():
+    from atalaya_server.ai import meter_answer
+
+    read = meter_answer({"whole": "01234", "decimals": "567", "sure": True, "note": ""})
+    assert read == {"m3": 1234.567, "sure": True, "note": "", "digits": "01234,567"}
+    assert meter_answer({"whole": "0 1 2 3 4", "decimals": "", "sure": True, "note": ""})["m3"] == 1234
+    nothing = meter_answer({"whole": "", "decimals": "", "sure": True, "note": "no es un contador"})
+    assert nothing["m3"] is None and nothing["note"] == "no es un contador"
+
+
+def test_a_meter_photo_that_goes_down_or_jumps_is_not_sure():
+    from atalaya_server.ai import meter_answer
+
+    last = {"at": NOW - DAY, "m3": 1230.0}
+    fine = meter_answer({"whole": "01234", "decimals": "567", "sure": True, "note": ""}, last, now=NOW)
+    assert fine["sure"] is True
+    lower = meter_answer({"whole": "01229", "decimals": "000", "sure": True, "note": ""}, last, now=NOW)
+    assert lower["sure"] is False and "1230" in lower["note"]
+    jump = meter_answer({"whole": "12345", "decimals": "000", "sure": True, "note": ""}, last, now=NOW)
+    assert jump["sure"] is False

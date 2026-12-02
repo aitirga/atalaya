@@ -7,7 +7,7 @@ import time
 import pytest
 from aiohttp import web
 from atalaya_server.ha import HAHub
-from atalaya_server.hub import HubError
+from atalaya_server.hub import HubError, buckets_for
 
 AREAS = [{"area_id": "salon", "name": "Salón", "floor_id": "casa"}]
 FLOORS = [{"floor_id": "casa", "name": "Casa", "level": 0}]
@@ -250,7 +250,7 @@ async def test_history_skips_non_numeric_states(connected):
     assert all(20.0 <= value <= 22.0 for _, value in series)  # a slot where it changed holds a weighted mix
     assert series[0][1] == 20.0 and series[-1][1] == 22.0
     assert abs(series[-1][0] - time.time()) < 5  # the line reaches now
-    half = 24 * 3600 / 96 / 2
+    half = 24 * 3600 / buckets_for(24) / 2
     unavailable = [when for when, _ in series if time.time() - 5300 <= when - half and when + half <= time.time() - 60]
     assert unavailable == [], "no values for a slot the sensor spent unavailable"
     assert await hub.history(["sensor.t"], time.time() - 86400, time.time()) == {

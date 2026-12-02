@@ -9,7 +9,7 @@ import { Sheet } from "../sheet.js";
 import { Kpi, SectionHead } from "../ui.js";
 
 const PACE_DAYS = 7;
-const PHOTO_SIDE = 1600; // px: plenty for the digits, and a small upload
+const PHOTO_SIDE = 3072; // px: the register is a small part of the photo, and the model reads it at this size
 
 addStrings("es", {
   "gas.title": "Gas",
@@ -137,7 +137,7 @@ export function gasFigures(report, nowMs) {
 }
 
 async function shrink(file) {
-  // A phone's photo is several MB: a smaller JPEG keeps the digits and uploads fast.
+  // A phone's photo is several MB and may be HEIC: a JPEG of 3072 px keeps every digit and uploads in a moment.
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, PHOTO_SIDE / Math.max(bitmap.width, bitmap.height));
@@ -145,7 +145,7 @@ async function shrink(file) {
     canvas.width = Math.round(bitmap.width * scale);
     canvas.height = Math.round(bitmap.height * scale);
     canvas.getContext("2d").drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    return await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob || file), "image/jpeg", 0.86));
+    return await new Promise((resolve) => canvas.toBlob((blob) => resolve(blob || file), "image/jpeg", 0.92));
   } catch {
     return file; // a format the browser cannot draw (HEIC on a desk): send it as it is
   }

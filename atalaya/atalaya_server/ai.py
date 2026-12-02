@@ -99,24 +99,63 @@ class BudgetError(RuntimeError):
     pass
 
 
-_METER = """You read gas meters from photos. Give the register: the total volume in cubic metres (m³).
-The register is the row of number wheels or digits. Whole m³ are on black or white wheels; the decimals
-are on red wheels, after a comma, or marked with a red frame. Leave out the serial number, the year,
-the meter's model, G4 or Qmax and any other print. Read every digit you can; if one wheel is between
-two numbers, take the lower one. If the photo shows no gas meter or the register cannot be read, give
-null. "sure" is false when any digit was a guess. "note" says, in a few words in Spanish, what was hard
-or what is wrong with the photo (empty when nothing)."""
+_METER = """You read domestic gas meters (Spain: Elster/Honeywell BK-G4, Itron/Actaris Gallus, Pietro Fiorentini,
+Sagemcom, Diehl...) from a phone photo. Give the register: the total volume that has gone through, in m³.
+
+How to find the register: it is the counter labelled "m³", a single row of 8 number wheels (sometimes 7 or 9)
+in a window. The first wheels, on a black or dark background, are whole m³ (usually 5, often starting with
+zeros). The last ones, red or in a red frame, sometimes after a comma, are the decimals (usually 3; the very
+last may be a small unmarked wheel or a dial: leave it out if it has no digit). Everything else is not the
+register: the serial number and its barcode, the year, "G4", "Qmax/Qmin", pmax, "V 1,2 dm³", "1 imp = 0,01 m³",
+the model and the brand.
+
+How to read it: look closely, wheel by wheel, from left to right, and write the digits exactly as they show,
+keeping the leading zeros. A wheel caught between two digits is the lower one, except a 9 turning to 0, which
+is still 9. Do not round and do not make up a digit you cannot see: when a wheel cannot be read, say so in the
+note and set sure to false.
+
+whole: the black wheels' digits (only digits). decimals: the red wheels' digits (only digits, may be empty).
+sure: true only when every digit is clear. note: in a few words in Spanish, what was hard or what is wrong with
+the photo (blurry, glare, cut off, not a gas meter), or empty. If the photo shows no gas meter or the register
+cannot be read at all, whole is empty."""
 
 _METER_SCHEMA: dict[str, Any] = {
     "type": "object",
     "properties": {
-        "m3": {"type": ["number", "null"]},
+        "whole": {"type": "string"},
+        "decimals": {"type": "string"},
         "sure": {"type": "boolean"},
         "note": {"type": "string"},
     },
-    "required": ["m3", "sure", "note"],
+    "required": ["whole", "decimals", "sure", "note"],
     "additionalProperties": False,
 }
+
+
+def meter_answer(raw: dict[str, Any], last: dict[str, Any] | None = None, now: float | None = None) -> dict[str, Any]:
+    """The model's digits as {"m3", "sure", "note", "digits"}, checked against the last reading kept.
+
+    The digits come as text so that the decimals are never the model's arithmetic: "01234" and "567"
+    are 1234.567 m³. A meter only goes up, and a home burns a few m³ a day at most (a boiler at full
+    power, 24 kW, burns about 2 m³ an hour), so a reading that goes down or jumps is flagged, not kept.
+    """
+    whole = "".join(ch for ch in str(raw.get("whole") or "") if ch.isdigit())
+    decimals = "".join(ch for ch in str(raw.get("decimals") or "") if ch.isdigit())
+    note = str(raw.get("note") or "").strip()
+    if not whole:
+        return {"m3": None, "sure": False, "note": note, "digits": ""}
+    m3 = round(int(whole) + (int(decimals) / 10 ** len(decimals) if decimals else 0.0), 3)
+    sure = bool(raw.get("sure"))
+    if last is not None:
+        now = time.time() if now is None else now
+        hours = max(1.0, (now - float(last["at"])) / 3600)
+        if m3 < float(last["m3"]):
+            sure = False
+            note = f"{note} · Menor que la última lectura ({last['m3']:g} m³)".strip(" ·")
+        elif m3 - float(last["m3"]) > 3 * hours + 5:
+            sure = False
+            note = f"{note} · Demasiado por encima de la última lectura ({last['m3']:g} m³)".strip(" ·")
+    return {"m3": m3, "sure": sure, "note": note, "digits": f"{whole},{decimals}" if decimals else whole}
 
 
 class AssistantError(RuntimeError):
@@ -365,10 +404,13 @@ class Assistant:
         except ValueError:
             raise AssistantError("the model did not answer in JSON") from None
 
-    async def read_meter(self, image: bytes, mime: str) -> dict[str, Any]:
-        """What a photo of a gas meter reads, in m³: {"m3": number or null, "sure": bool, "note": text}.
+    async def read_meter(self, image: bytes, mime: str, last: dict[str, Any] | None = None) -> dict[str, Any]:
+        """What a photo of a gas meter reads: {"m3": number or None, "sure": bool, "note": text, "digits": text}.
 
-        The owner checks the number before it is kept (gas.py). The caller counts it against the budget.
+        The photo goes at its own resolution ("original": the digits of a register are a small part of
+        a photo, and "high" would shrink it to 2048 px), and the model thinks before it answers. `last`
+        is the last reading kept ({"at", "m3"}), to flag a reading that cannot be. The owner checks the
+        number before it is kept (gas.py). The caller counts it against the budget.
         """
         picture = f"data:{mime};base64,{base64.b64encode(image).decode()}"
         response = await self._post(
@@ -380,12 +422,13 @@ class Assistant:
                     {
                         "role": "user",
                         "content": [
-                            {"type": "input_text", "text": "Read this gas meter."},
-                            {"type": "input_image", "image_url": picture, "detail": "high"},
+                            {"type": "input_text", "text": "Read the register of this gas meter."},
+                            {"type": "input_image", "image_url": picture, "detail": "original"},
                         ],
                     }
                 ],
                 "store": False,
+                "reasoning": {"effort": "medium"},
                 "text": {"format": {"type": "json_schema", "name": "meter", "schema": _METER_SCHEMA, "strict": True}},
             },
         )
@@ -397,9 +440,12 @@ class Assistant:
             if part.get("type") == "output_text"
         )
         try:
-            return json.loads(raw)
+            answer = json.loads(raw)
         except ValueError:
             raise AssistantError("the model did not answer in JSON") from None
+        if not isinstance(answer, dict):
+            raise AssistantError("the model did not answer in JSON")
+        return meter_answer(answer, last)
 
     # -- voice -----------------------------------------------------------------
 

@@ -8,6 +8,8 @@ export const isOn = (state) => !!state && state.s === "on";
 const APPLIANCES = new Set(["home_connect", "lg_thinq", "webostv", "cookidoo", "miele", "smartthings"]);
 // The robot vacuum's own sensors and settings belong on its page, not in the rooms or the warnings.
 const ROBOTS = new Set(["dreame_vacuum"]);
+// Helpers that work a reading out of another (a 7-day mean, a filter): the room's temperature is the reading itself.
+const DERIVED = new Set(["statistics", "min_max", "filter", "derivative", "trend", "integration", "utility_meter"]);
 const OUTDOOR = /out(door|side)|exterior/i;
 const COLOR_MODES = ["hs", "rgb", "xy", "rgbw", "rgbww"];
 // Things you operate. When one of these stops answering it is worth a warning; a phone sensor is not.
@@ -87,7 +89,12 @@ export function buildHome(store) {
         if (deviceClass === "battery" && !robotPart) {
           const level = numeric(state.s);
           if (level != null) batteries.push({ ...item, level });
-        } else if (!item.category && !APPLIANCES.has(entry?.platform) && (deviceClass === "temperature" || deviceClass === "humidity")) {
+        } else if (
+          !item.category &&
+          !APPLIANCES.has(entry?.platform) &&
+          !DERIVED.has(entry?.platform) &&
+          (deviceClass === "temperature" || deviceClass === "humidity")
+        ) {
           room.sensors.push(item);
         }
         break;

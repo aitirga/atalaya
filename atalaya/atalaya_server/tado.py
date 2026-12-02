@@ -13,7 +13,8 @@ tado's refresh tokens are single use, so each new one is written at once.
 Quota: tado allows 100 requests a day to an account without its Auto-Assist
 subscription (20 000 with it). Every answer says how many are left (the RateLimit
 header), so the requests are spread over what is left of the day, keeping a
-reserve for the owner's other apps. Past days do not change and are kept for good.
+reserve for the owner's other apps: about every 20 minutes without Auto-Assist,
+every minute with it. Past days do not change and are kept for good.
 
 When a day's report cannot be had (an error, or the quota), the samples of each
 room's heating power taken along the day stand in for it, and when there are none
@@ -50,7 +51,7 @@ TIMEOUT = 20
 HEADERS = {"Referer": "https://app.tado.com/", "User-Agent": "Atalaya"}
 
 RESERVE = 20  # requests a day left for the owner's other apps
-MIN_INTERVAL = 5 * 60
+MIN_INTERVAL = 60  # with Auto-Assist's 20 000 a day: today's heating a minute behind at most
 MAX_INTERVAL = 2 * 3600
 FIRST_INTERVAL = 20 * 60  # before tado has said how many requests are left
 BACKFILL_PER_HOUR = 6  # past days fetched in an hour, so a month of them does not eat a day's quota

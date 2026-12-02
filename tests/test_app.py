@@ -90,7 +90,7 @@ async def test_history_and_integrations(client):
         ws, id=1, type="history", entity_ids=["sensor.salon_temperatura", "climate.aire_salon"], hours=24
     )
     for series in history["data"].values():
-        assert len(series) == 97  # every quarter hour, and the reading now
+        assert len(series) == 289  # every five minutes, and the reading now
         assert series[-1][0] - series[0][0] > 23.5 * 3600
     integrations = await request(ws, id=2, type="integrations")
     assert {"installed", "discovered"} <= set(integrations["data"])
@@ -165,7 +165,7 @@ def test_resample_weights_each_value_by_how_long_it_held():
 
 
 def test_buckets_follow_the_window():
-    assert (buckets_for(24), buckets_for(48), buckets_for(168)) == (96, 192, 168)
+    assert (buckets_for(24), buckets_for(48), buckets_for(168)) == (288, 576, 336)
 
 
 def test_notification_keeps_what_the_page_shows():

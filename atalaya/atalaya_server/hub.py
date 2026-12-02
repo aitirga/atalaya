@@ -39,8 +39,12 @@ def slim_state(state: dict[str, Any]) -> dict[str, Any]:
 
 
 def buckets_for(hours: int) -> int:
-    """Quarter hours for a day or two, hours beyond that."""
-    return min(hours * 4, 192) if hours <= 48 else min(hours, 240)
+    """Five minutes for a day or two, half hours beyond that (a week).
+
+    The sensors change every minute or few (tado's every minute), so slots of five
+    minutes still hold a reading or more each and draw the curve as it went.
+    """
+    return min(hours * 12, 576) if hours <= 48 else min(hours * 2, 360)
 
 
 def resample(

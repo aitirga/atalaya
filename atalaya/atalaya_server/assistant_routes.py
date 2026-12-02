@@ -307,7 +307,8 @@ async def _gas_photo(request: web.Request) -> web.Response:
     assistant = request.app[ASSISTANT]
     try:
         assistant.budget.take("quick", normalize_address(request.remote))
-        answer = await assistant.read_meter(image, kind)
+        readings = request.app[GAS].readings
+        answer = await assistant.read_meter(image, kind, readings[-1] if readings else None)
     except BudgetError as error:
         return _fail(str(error), 429)
     except AssistantError as error:
