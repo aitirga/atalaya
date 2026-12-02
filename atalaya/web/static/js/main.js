@@ -26,9 +26,9 @@ import { SpendingView } from "./views/spending.js";
 const TABS = [
   ["", "tab.home", "home"],
   ["climate", "tab.climate", "thermo"], // the 3D model of the house opens it, when there is a floor plan
-  ["gasto", "tab.spending", "bolt"],
   ["compra", "tab.shopping", "cart"],
   ["robot", "tab.robot", "robot"], // only when there is one
+  ["gasto", "tab.spending", "bolt"],
 ];
 const SETTINGS = [
   ["system", "tab.system"],
