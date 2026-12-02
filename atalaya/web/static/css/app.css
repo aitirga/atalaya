@@ -1537,3 +1537,110 @@ button.boost > .icon { width: 18px; height: 18px; color: var(--tone); flex: none
 }
 @media (prefers-reduced-motion: reduce) { .boost.on .boost-icon { animation: none; } }
 .tile-chips .tag.boosted .icon:last-child { color: inherit; }
+
+/* ---- a pushed room, drawn: embers over a warm glow, or snow over frost (BoostFx in views/boost.js) ---- */
+.tile.boosted { --tone: var(--heat); border-color: color-mix(in srgb, var(--tone) 45%, var(--border)); animation: boost-breathe 3.2s ease-in-out infinite; }
+.tile.boosted.cool { --tone: var(--cool); }
+@keyframes boost-breathe {
+  0%, 100% { box-shadow: var(--shadow), 0 0 0 0 color-mix(in srgb, var(--tone) 0%, transparent); }
+  50% { box-shadow: var(--shadow), 0 10px 34px -8px color-mix(in srgb, var(--tone) 55%, transparent); }
+}
+.boost { position: relative; overflow: hidden; isolation: isolate; }
+.boost > :not(.boost-fx) { position: relative; z-index: 1; }
+
+.boost-fx { position: absolute; inset: 0; z-index: 0; overflow: hidden; border-radius: inherit; pointer-events: none; }
+.boost-fx::before, .boost-fx::after { content: ""; position: absolute; pointer-events: none; }
+
+/* Heat: a glow that breathes at the bottom, flames that lick upwards, embers that rise and fade. */
+.boost-fx.heat::before {
+  inset: 0;
+  background:
+    radial-gradient(90% 60% at 50% 112%, color-mix(in srgb, #ffb347 68%, transparent), transparent 70%),
+    radial-gradient(130% 80% at 50% 118%, color-mix(in srgb, var(--heat) 62%, transparent), transparent 72%);
+  animation: boost-glow 2.6s ease-in-out infinite alternate;
+}
+.boost-fx.heat::after {
+  left: -10%; right: -10%; bottom: -30px; height: 70%;
+  background:
+    radial-gradient(22% 60% at 20% 100%, color-mix(in srgb, #ff7a1a 60%, transparent), transparent 70%),
+    radial-gradient(18% 75% at 48% 100%, color-mix(in srgb, #ffc04d 65%, transparent), transparent 70%),
+    radial-gradient(24% 55% at 78% 100%, color-mix(in srgb, #ff5a1f 55%, transparent), transparent 70%);
+  filter: blur(10px);
+  transform-origin: 50% 100%;
+  animation: boost-flames 1.7s ease-in-out infinite alternate;
+  mix-blend-mode: screen;
+  opacity: 0.85;
+}
+.boost-fx.heat i {
+  position: absolute;
+  left: var(--x);
+  bottom: -6px;
+  width: var(--s);
+  height: var(--s);
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff6c9 0%, #ffb02e 45%, #ff5a1f 100%);
+  box-shadow: 0 0 6px 1px #ff9a2e, 0 0 12px 2px color-mix(in srgb, #ff5a1f 60%, transparent);
+  opacity: 0;
+  animation: boost-rise var(--d) cubic-bezier(0.3, 0.1, 0.6, 1) var(--delay) infinite;
+}
+@keyframes boost-glow {
+  from { opacity: 0.7; transform: scaleY(0.94); transform-origin: 50% 100%; }
+  to { opacity: 1; transform: scaleY(1.06); transform-origin: 50% 100%; }
+}
+@keyframes boost-flames {
+  0% { transform: scaleY(0.85) scaleX(1.02) translateX(-2%); }
+  50% { transform: scaleY(1.12) scaleX(0.97) translateX(1.5%); }
+  100% { transform: scaleY(0.95) scaleX(1.03) translateX(-1%); }
+}
+@keyframes boost-rise {
+  0% { transform: translate(0, 0) scale(1); opacity: 0; }
+  12% { opacity: 1; }
+  60% { opacity: 0.9; }
+  100% { transform: translate(var(--dx), -190px) scale(0.3); opacity: 0; }
+}
+
+/* Cold: frost on the edges, a cold light from above, a shine that sweeps across, snow that drifts down. */
+.boost-fx.cool::before {
+  inset: 0;
+  background: radial-gradient(120% 70% at 50% -15%, color-mix(in srgb, var(--cool) 42%, transparent), transparent 70%);
+  box-shadow: inset 0 0 26px 2px color-mix(in srgb, #bfe6ff 55%, transparent), inset 0 0 2px 1px color-mix(in srgb, #ffffff 60%, transparent);
+  animation: boost-frost 3.4s ease-in-out infinite alternate;
+}
+.boost-fx.cool::after {
+  top: -50%; bottom: -50%; width: 38%; left: -60%;
+  background: linear-gradient(100deg, transparent, color-mix(in srgb, #ffffff 38%, transparent), transparent);
+  transform: rotate(12deg);
+  animation: boost-shine 5.5s ease-in-out infinite;
+}
+.boost-fx.cool i, .boost-fx.cool b {
+  position: absolute;
+  left: var(--x);
+  top: -16px;
+  opacity: 0;
+  animation: boost-fall var(--d) linear var(--delay) infinite;
+}
+.boost-fx.cool i {
+  width: var(--s);
+  height: var(--s);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--cool) 45%, #ffffff);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--cool) 70%, transparent);
+}
+.boost-fx.cool b { width: var(--s); height: var(--s); color: color-mix(in srgb, var(--cool) 55%, #ffffff); filter: drop-shadow(0 0 3px color-mix(in srgb, var(--cool) 70%, transparent)); }
+.boost-fx.cool b .icon { display: block; width: 100%; height: 100%; animation: boost-spin calc(var(--d) * 1.3) linear infinite; }
+@keyframes boost-frost { from { opacity: 0.75; } to { opacity: 1; } }
+@keyframes boost-shine { 0%, 55% { left: -60%; } 100% { left: 130%; } }
+@keyframes boost-fall {
+  0% { transform: translate(0, 0); opacity: 0; }
+  10% { opacity: 0.95; }
+  50% { transform: translate(9px, 110px); }
+  85% { opacity: 0.8; }
+  100% { transform: translate(-6px, 230px); opacity: 0; }
+}
+@keyframes boost-spin { to { transform: rotate(360deg); } }
+
+/* Without motion: the glow or the frost stay, nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .tile.boosted, .boost-fx::before, .boost-fx::after { animation: none; }
+  .boost-fx i, .boost-fx b, .boost-fx.cool::after { display: none; }
+}

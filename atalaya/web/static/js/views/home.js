@@ -14,7 +14,7 @@ import { NotificationStack } from "./notifications.js";
 import { geo, optedIn, outside, shareLocation } from "../location.js";
 import { ShoppingGlance } from "./shopping.js";
 import { AnnounceComposer, AnnounceSheet, speakerAreas } from "./announce.js";
-import { BoostButton } from "./boost.js";
+import { BoostButton, BoostFx, boostOf } from "./boost.js";
 
 const LOW_BATTERY = 20;
 const NOTICES_SHOWN = 3;
@@ -183,7 +183,9 @@ function RoomTile({ room, onOpen, onOpenAppliance }) {
   const glow = glowOf(lit);
   const positions = room.covers.map((cover) => cover.state.a.current_position).filter((value) => value != null);
   const silent = [...room.lights, ...room.climates, ...room.covers].filter((item) => item.state.s === "unavailable").length;
-  return html`<article class=${`tile${glow ? " lit" : ""}`} style=${glow ? `--glow:${glow.join(" ")}` : ""}>
+  const boost = boostOf(room.climates);
+  return html`<article class=${`tile${glow ? " lit" : ""}${boost ? ` boosted ${boost.mode}` : ""}`} style=${glow ? `--glow:${glow.join(" ")}` : ""}>
+    ${boost && html`<${BoostFx} mode=${boost.mode} />`}
     <button type="button" class="tile-hit" aria-label=${t("room.details", { name })} onClick=${onOpen}></button>
     <div class="tile-head">
       <div>
@@ -233,7 +235,9 @@ function WideTile({ room, onOpen, onOpenAppliance }) {
   const glow = glowOf(lit);
   const running = room.climates.filter((climate) => !["off", "down"].includes(climateTone(climate.state)));
   const positions = room.covers.map((cover) => cover.state.a.current_position).filter((value) => value != null);
-  return html`<article class=${`tile wide${glow ? " lit" : ""}`} style=${glow ? `--glow:${glow.join(" ")}` : ""}>
+  const boost = boostOf(room.climates);
+  return html`<article class=${`tile wide${glow ? " lit" : ""}${boost ? ` boosted ${boost.mode}` : ""}`} style=${glow ? `--glow:${glow.join(" ")}` : ""}>
+    ${boost && html`<${BoostFx} mode=${boost.mode} />`}
     <button type="button" class="tile-hit" aria-label=${t("room.details", { name: room.name })} onClick=${onOpen}></button>
     <div class="wide-info">
       <div class="tile-head">

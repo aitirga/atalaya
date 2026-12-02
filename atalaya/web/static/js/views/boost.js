@@ -52,6 +52,33 @@ export function boostOf(climates) {
   return { mode: found[0].mode, until: Math.max(...found.map((item) => item.until)) };
 }
 
+// Where each ember or snowflake starts, how big it is and how it moves: fixed, so a tile looks the same on every render.
+const PARTICLES = [
+  [6, 3, 3.4, 0.0, 10], [14, 2, 4.1, 1.6, -8], [22, 4, 3.0, 0.7, 14], [31, 2, 4.6, 2.4, -12],
+  [39, 3, 3.6, 1.1, 8], [47, 2, 4.3, 0.3, -6], [55, 4, 3.2, 2.0, 12], [63, 2, 4.8, 0.9, -14],
+  [71, 3, 3.5, 2.8, 6], [79, 2, 4.0, 1.4, -10], [87, 4, 3.3, 0.5, 12], [94, 2, 4.4, 2.2, -8],
+  [18, 3, 5.0, 3.2, 4], [68, 3, 5.2, 3.6, -4],
+];
+const FLAKES = [
+  [12, 14, 7.5, 0.0], [38, 11, 9.0, 2.6], [64, 16, 8.0, 1.2], [88, 12, 9.5, 3.8],
+];
+
+/** The room's climate at full power, drawn: embers rising from a warm glow, or snow falling over frost. */
+export function BoostFx({ mode }) {
+  const cool = mode === "cool";
+  return html`<div class=${`boost-fx ${cool ? "cool" : "heat"}`} aria-hidden="true">
+    ${PARTICLES.map(
+      ([x, size, duration, delay, drift]) =>
+        html`<i style=${`--x:${x}%;--s:${size + 1}px;--d:${duration * (cool ? 1.9 : 1)}s;--delay:-${delay * (cool ? 1.9 : 1)}s;--dx:${drift}px`}></i>`,
+    )}
+    ${cool &&
+    FLAKES.map(
+      ([x, size, duration, delay]) =>
+        html`<b style=${`--x:${x}%;--s:${size}px;--d:${duration}s;--delay:-${delay}s`}><${Icon} name="snowflake" /></b>`,
+    )}
+  </div>`;
+}
+
 function useMinute() {
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -76,6 +103,7 @@ export function BoostButton({ areas, climates }) {
   if (running) {
     const left = Math.max(1, Math.ceil((running.until - Date.now() / 1000) / 60));
     return html`<div class=${`boost on ${running.mode}`} role="status">
+      <${BoostFx} mode=${running.mode} />
       <span class="boost-icon"><${Icon} name=${running.mode === "cool" ? "snowflake" : "flame"} /></span>
       <div class="boost-text">
         <b>${t(`boost.${running.mode}`)}</b>
