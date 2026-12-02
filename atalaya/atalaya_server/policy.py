@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from typing import Any
 
 from .appliances import PLATFORMS
@@ -84,6 +85,7 @@ MAX_TARGETS = 64
 MAX_DATA_BYTES = 2048
 MAX_HISTORY_ENTITIES = 16
 MAX_HISTORY_HOURS = 24 * 7
+MAX_HISTORY_AGE = 400 * 86400
 # Sensors chart their state; climate devices and the weather chart the temperature they report.
 HISTORY_DOMAINS = frozenset({"sensor", "climate", "weather"})
 MAX_NOTIFICATION_ID = 255
@@ -167,17 +169,31 @@ def check_scope(domain: str, target: dict[str, list[str]], entities: dict[str, d
             raise PolicyError(f"{entity_id} is not an appliance's control")
 
 
-def validate_history(msg: dict[str, Any]) -> tuple[list[str], int]:
-    """Check a history request and return (entity_ids, hours)."""
+def validate_history(msg: dict[str, Any], now: float | None = None) -> tuple[list[str], float, float]:
+    """Check a history request and return (entity_ids, start, end), end being no later than now.
+
+    The window is either the last `hours`, or from `start` to `end` (unix times, such as a day or a week).
+    """
     entity_ids = _id_list(msg.get("entity_ids"), _ENTITY_ID, "entity_id")
     if not entity_ids or len(entity_ids) > MAX_HISTORY_ENTITIES:
         raise PolicyError(f"between 1 and {MAX_HISTORY_ENTITIES} entities")
     if any(e.split(".", 1)[0] not in HISTORY_DOMAINS for e in entity_ids):
         raise PolicyError("history is available for sensors, climate devices and the weather only")
+    now = time.time() if now is None else now
+    if "start" in msg or "end" in msg:
+        start, end = time_window(msg.get("start"), msg.get("end"), now)
+        return entity_ids, start, end
     hours = msg.get("hours", 24)
     if not isinstance(hours, int) or isinstance(hours, bool) or not 1 <= hours <= MAX_HISTORY_HOURS:
         raise PolicyError(f"hours must be between 1 and {MAX_HISTORY_HOURS}")
-    return entity_ids, hours
+    return entity_ids, now - hours * 3600, now
+
+
+def time_window(start: Any, end: Any, now: float) -> tuple[float, float]:
+    """A window [start, end] of at most a week (and a DST hour), within the last year, cut at now."""
+    start = _number(start, now - MAX_HISTORY_AGE, now, "start")
+    end = _number(end, start + 60, start + MAX_HISTORY_HOURS * 3600 + 3600, "end")
+    return start, min(end, now)
 
 
 def validate_dismiss(msg: dict[str, Any]) -> str:

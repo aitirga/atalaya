@@ -1,15 +1,15 @@
-// Readings over time: smooth lines over the whole window, up to now, with a crosshair to read them.
-// Behind them, grey bars can show how hard the heating worked: one bar per slice of time, side by side,
-// as dark as the heating was strong.
+// Readings over a window of time (a day, a week), smooth lines up to now, with a crosshair to read them.
+// Behind them, grey bars can show the heating: side by side without a gap, in tado's three strengths
+// (low, medium, high), each darker than the one before.
 
 import { html, useEffect, useMemo, useRef, useState } from "../vendor/preact-htm.js";
-import { clock, num, weekday } from "./i18n.js";
+import { clock, num, t, weekday } from "./i18n.js";
 import { request, useStore } from "./store.js";
 
 const REFRESH_MS = 2 * 60 * 1000;
 const BATCH_MS = 30;
 const BATCH_SIZE = 16;
-const cache = new Map(); // "id|hours" -> { at, points }
+const cache = new Map(); // "id|start|end" -> { at, points }
 const queued = new Map();
 let batchTimer = null;
 
@@ -17,15 +17,17 @@ function flush() {
   batchTimer = null;
   const jobs = [...queued.entries()];
   queued.clear();
-  const byHours = new Map();
+  const byWindow = new Map();
   for (const [key, job] of jobs) {
-    if (!byHours.has(job.hours)) byHours.set(job.hours, []);
-    byHours.get(job.hours).push([key, job]);
+    const span = `${job.start}|${job.end}`;
+    if (!byWindow.has(span)) byWindow.set(span, []);
+    byWindow.get(span).push([key, job]);
   }
-  for (const [hours, group] of byHours) {
+  for (const group of byWindow.values()) {
+    const { start, end } = group[0][1];
     for (let i = 0; i < group.length; i += BATCH_SIZE) {
       const chunk = group.slice(i, i + BATCH_SIZE);
-      request("history", { entity_ids: chunk.map(([, job]) => job.id), hours })
+      request("history", { entity_ids: chunk.map(([, job]) => job.id), start, end })
         .then((data) => {
           for (const [key, job] of chunk) {
             const points = data[job.id] || [];
@@ -38,24 +40,27 @@ function flush() {
   }
 }
 
-function load(id, hours) {
-  const key = `${id}|${hours}`;
+/** Whether a window reaches the present: only then do its readings change. */
+const live = (end) => end * 1000 > Date.now() - 5 * 60 * 1000;
+
+function load(id, start, end) {
+  const key = `${id}|${start}|${end}`;
   const fresh = cache.get(key);
-  if (fresh && Date.now() - fresh.at < REFRESH_MS - 5000) return Promise.resolve(fresh.points);
+  if (fresh && (!live(end) || Date.now() - fresh.at < REFRESH_MS - 5000)) return Promise.resolve(fresh.points);
   const existing = queued.get(key);
   if (existing) return existing.promise;
-  const job = { id, hours };
+  const job = { id, start, end };
   job.promise = new Promise((resolve, reject) => Object.assign(job, { resolve, reject }));
   queued.set(key, job);
   if (!batchTimer) batchTimer = setTimeout(flush, BATCH_MS);
   return job.promise;
 }
 
-/** { id: [[epochSeconds, value], …] | null } for several entities, refreshed every couple of minutes. */
-export function useHistories(ids, hours = 24) {
+/** { id: [[epochSeconds, value], …] | null } for several entities over [start, end], kept fresh while it reaches now. */
+export function useHistories(ids, start, end) {
   const { link } = useStore();
   const key = ids.join(",");
-  const initial = () => Object.fromEntries(ids.map((id) => [id, cache.get(`${id}|${hours}`)?.points || null]));
+  const initial = () => Object.fromEntries(ids.map((id) => [id, cache.get(`${id}|${start}|${end}`)?.points || null]));
   const [data, setData] = useState(initial);
   useEffect(() => {
     setData(initial());
@@ -63,71 +68,86 @@ export function useHistories(ids, hours = 24) {
     let alive = true;
     const run = () =>
       ids.forEach((id) =>
-        load(id, hours).then(
+        load(id, start, end).then(
           (points) => alive && setData((current) => ({ ...current, [id]: points })),
           () => {},
         ),
       );
     run();
-    const timer = setInterval(run, REFRESH_MS);
+    const timer = live(end) ? setInterval(run, REFRESH_MS) : null;
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, [key, hours, link]);
+  }, [key, start, end, link]);
   return data;
 }
 
 // ---- the heating ------------------------------------------------------------
 
-const heatingCache = new Map(); // hours -> { at, heaters }
+const heatingCache = new Map(); // "start|end" -> { at, heaters, tado }
+const NO_HEATING = { heaters: [], tado: null };
 
-/** Each heater's work over the last hours: [{ entity, name, method, segments: [[from, to, level]] }]. */
-export function useHeating(hours = 24, enabled = true) {
+export function forgetHeating() {
+  heatingCache.clear();
+}
+
+/**
+ * Each heater's work over [start, end]: { heaters: [{ entity, name, method, segments: [[from, to, level]] }], tado },
+ * level being 0.33, 0.67 or 1 (low, medium, high), and tado whether the owner's tado account is linked.
+ */
+export function useHeating(start, end, enabled = true, version = 0) {
   const { link } = useStore();
-  const [heaters, setHeaters] = useState(() => heatingCache.get(hours)?.heaters || []);
+  const key = `${start}|${end}`;
+  const [answer, setAnswer] = useState(() => heatingCache.get(key) || NO_HEATING);
   useEffect(() => {
-    setHeaters(heatingCache.get(hours)?.heaters || []);
+    setAnswer(heatingCache.get(key) || NO_HEATING);
     if (!enabled || link !== "open") return undefined;
     let alive = true;
     const run = () => {
-      const cached = heatingCache.get(hours);
-      if (cached && Date.now() - cached.at < REFRESH_MS - 5000) return setHeaters(cached.heaters);
-      fetch(`api/heating?hours=${hours}`)
+      const cached = heatingCache.get(key);
+      if (cached && (!live(end) || Date.now() - cached.at < REFRESH_MS - 5000)) return setAnswer(cached);
+      fetch(`api/heating?start=${start}&end=${end}`)
         .then((response) => (response.ok ? response.json() : null))
         .then((payload) => {
           if (!payload?.ok) return;
-          heatingCache.set(hours, { at: Date.now(), heaters: payload.heaters });
-          if (alive) setHeaters(payload.heaters);
+          const fresh = { at: Date.now(), heaters: payload.heaters, tado: payload.tado };
+          heatingCache.set(key, fresh);
+          if (alive) setAnswer(fresh);
         })
         .catch(() => {});
     };
     run();
-    const timer = setInterval(run, REFRESH_MS);
+    const timer = live(end) ? setInterval(run, REFRESH_MS) : null;
     return () => {
       alive = false;
       clearInterval(timer);
     };
-  }, [hours, enabled, link]);
-  return heaters;
+  }, [key, enabled, link, version]);
+  return answer;
 }
 
-const BAND_OPACITY = 0.34; // a bar of the heating flat out: dark enough to see, light enough to read the lines over
+// tado's app shows its three strengths in three greys: these are as dark as its, over the chart's lines.
+const STRENGTHS = [
+  [0.84, "heat.high", 0.36],
+  [0.5, "heat.medium", 0.22],
+  [0, "heat.low", 0.11],
+];
 
-/** The heating's level in each slice of [start, end]: the average over the slice, 0 when it rested. */
-function bandBins(segments, start, end, size) {
-  const bins = [];
-  for (let from = start; from < end; from += size) {
-    const to = Math.min(end, from + size);
-    let work = 0;
-    for (const [since, until, level] of segments) {
-      const overlap = Math.min(until, to) - Math.max(since, from);
-      if (overlap > 0) work += overlap * level;
-    }
-    bins.push([from, to, work / (to - from)]);
-  }
-  return bins;
+const strength = (level) => STRENGTHS.find(([least]) => level > least) || STRENGTHS[STRENGTHS.length - 1];
+
+/** "Alta", "Media" or "Baja" for a level (0.33, 0.67, 1). */
+export const strengthName = (level) => strength(level)[1];
+const strengthOpacity = (level) => (level > 0 ? strength(level)[2] : 0);
+
+/** The level at a moment, 0 when it rested. */
+export function levelAt(segments, when) {
+  for (const [from, to, level] of segments || []) if (from <= when && when < to) return level;
+  return 0;
 }
+
+/** Hours the heating worked over the segments. */
+export const heatingHours = (segments) => (segments || []).reduce((sum, [from, to]) => sum + (to - from) / 3600, 0);
 
 // ---- geometry ---------------------------------------------------------------
 
@@ -193,17 +213,18 @@ function niceStep(span, count) {
   return [1, 2, 2.5, 5, 10].map((m) => m * power).find((step) => step >= raw) || raw;
 }
 
-function timeTicks(start, end, hours) {
+function timeTicks(start, end, width) {
   const ticks = [];
   const first = new Date(start * 1000);
-  if (hours > 48) {
-    first.setHours(24, 0, 0, 0);
-    for (let when = first.getTime() / 1000; when < end - 3 * 3600; when += 86400) {
-      ticks.push([when + 43200, weekday(new Date((when + 43200) * 1000).toISOString())]);
+  if (end - start > 48 * 3600) {
+    for (const day = new Date(first); day.getTime() / 1000 < end - 3 * 3600; day.setDate(day.getDate() + 1)) {
+      const noon = new Date(day);
+      noon.setHours(12, 0, 0, 0);
+      ticks.push([noon.getTime() / 1000, weekday(noon.toISOString())]);
     }
     return ticks;
   }
-  const every = hours > 24 ? 12 : 6;
+  const every = width > 560 ? 3 : 6;
   first.setMinutes(0, 0, 0);
   first.setHours(Math.ceil((first.getHours() + 1) / every) * every);
   for (let when = first.getTime() / 1000; when < end - 1800; when += every * 3600) ticks.push([when, clock(when)]);
@@ -213,10 +234,10 @@ function timeTicks(start, end, hours) {
 const MARGIN = { top: 12, right: 14, bottom: 26, left: 40 };
 
 /**
- * A chart of one or more series over [now - hours, now].
+ * A chart of one or more series over [start, end] (unix seconds): a whole day, say, drawn up to now.
  * series: [{ key, name, color, points, dashed, live }], where live is the reading right now.
  */
-export function TimeChart({ series, bands = [], hours = 24, height = 200, unit = "°", digits = 1, area = false, label = "" }) {
+export function TimeChart({ series, bands = [], start, end, height = 200, unit = "°", digits = 1, area = false, label = "" }) {
   const box = useRef(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState(null);
@@ -228,14 +249,15 @@ export function TimeChart({ series, bands = [], hours = 24, height = 200, unit =
     return () => observer.disconnect();
   }, []);
 
-  const end = Math.floor(Date.now() / 60000) * 60;
-  const start = end - hours * 3600;
+  const now = Math.floor(Date.now() / 60000) * 60;
+  const today = start <= now && now < end; // the window reaches the present: lines stop at now
+  const long = end - start > 48 * 3600;
   const drawn = series
     .filter((item) => item.points)
     .map((item) => {
-      const points = item.points.filter(([when]) => when >= start - 1800);
+      const points = item.points.filter(([when]) => when >= start - 1800 && when <= end + 1800);
       const last = points[points.length - 1];
-      if (item.live != null && (!last || end - last[0] > 90)) points.push([end, item.live]);
+      if (today && item.live != null && (!last || now - last[0] > 90)) points.push([now, item.live]);
       return { ...item, points };
     })
     .filter((item) => item.points.length);
@@ -257,7 +279,7 @@ export function TimeChart({ series, bands = [], hours = 24, height = 200, unit =
     const base = MARGIN.top + plotH;
     const ticks = [];
     for (let tick = low; tick <= high + step / 2; tick += step) ticks.push(tick);
-    const gap = (hours > 48 ? 3 : 0.75) * 3600;
+    const gap = (long ? 3 : 0.75) * 3600;
 
     const lines = drawn.map((item) => {
       const pieces = runs(item.points, gap).map((run) => run.map(([when, value]) => [x(when), y(value)]));
@@ -281,14 +303,25 @@ export function TimeChart({ series, bands = [], hours = 24, height = 200, unit =
       const rect = event.currentTarget.getBoundingClientRect();
       setHover(Math.min(MARGIN.left + plotW, Math.max(MARGIN.left, event.clientX - rect.left)));
     };
-    const slice = hours > 48 ? 3600 : 600;
-    const shaded = bands.map((band) => ({ ...band, bins: bandBins(band.segments || [], start, end, slice) }));
-    const heat =
-      at == null
-        ? []
-        : shaded
-            .map((band) => ({ ...band, level: band.bins.find(([from, to]) => from <= at && at < to)?.[2] || 0 }))
-            .filter((band) => band.level > 0.005);
+    // Each heater is one strip whose grey changes where its strength does: hard stops, so no seams.
+    const offset = (when) => Math.min(1, Math.max(0, (x(when) - MARGIN.left) / plotW)).toFixed(5);
+    const shaded = bands
+      .map((band) => ({
+        ...band,
+        stops: (band.segments || [])
+          .filter(([from, to, level]) => to > start && from < end && level > 0)
+          .flatMap(([from, to, level]) => {
+            const opacity = strengthOpacity(level).toFixed(2);
+            return [
+              [offset(from), 0],
+              [offset(from), opacity],
+              [offset(to), opacity],
+              [offset(to), 0],
+            ];
+          }),
+      }))
+      .map((band, index) => ({ ...band, index }));
+    const heat = at == null ? [] : shaded.map((band) => ({ ...band, level: levelAt(band.segments, at) })).filter((band) => band.level > 0);
     const gradient = `fill-${label}`.replace(/[^\w-]/g, "");
     const single = area && lines.length === 1 ? lines[0] : null;
 
@@ -301,17 +334,12 @@ export function TimeChart({ series, bands = [], hours = 24, height = 200, unit =
         onPointerDown=${track}
         onPointerLeave=${() => setHover(null)}
       >
-        ${shaded.length > 0 &&
+        ${shaded.some((band) => band.stops.length) &&
         html`<defs>
           ${shaded.map(
-            (band, i) => html`<linearGradient id=${`${gradient}-heat-${i}`} gradientUnits="userSpaceOnUse" x1=${MARGIN.left} x2=${MARGIN.left + plotW} y1="0" y2="0">
-              ${band.bins.flatMap(([from, to, level]) => {
-                const style = `stop-color:var(--text-2);stop-opacity:${(level * BAND_OPACITY).toFixed(3)}`;
-                return [
-                  html`<stop offset=${((x(from) - MARGIN.left) / plotW).toFixed(5)} style=${style} />`,
-                  html`<stop offset=${((x(to) - MARGIN.left) / plotW).toFixed(5)} style=${style} />`,
-                ];
-              })}
+            (band) => html`<linearGradient id=${`${gradient}-heat-${band.index}`} gradientUnits="userSpaceOnUse" x1=${MARGIN.left} x2=${MARGIN.left + plotW} y1="0" y2="0">
+              <stop offset="0" style="stop-color:var(--text-2);stop-opacity:0" />
+              ${band.stops.map(([at, opacity]) => html`<stop offset=${at} style=${`stop-color:var(--text-2);stop-opacity:${opacity}`} />`)}
             </linearGradient>`,
           )}
         </defs>`}
@@ -323,10 +351,9 @@ export function TimeChart({ series, bands = [], hours = 24, height = 200, unit =
           </linearGradient>
         </defs>`}
         ${shaded.map(
-          // One strip per heater whose colour changes slice by slice: the bars touch without a seam.
-          (band, i) =>
-            band.bins.some(([, , level]) => level > 0.005) &&
-            html`<rect class="band" aria-hidden="true" x=${MARGIN.left} y=${MARGIN.top} width=${plotW} height=${plotH} fill=${`url(#${gradient}-heat-${i})`} />`,
+          (band) =>
+            band.stops.length > 0 &&
+            html`<rect class="band" aria-hidden="true" x=${MARGIN.left} y=${MARGIN.top} width=${plotW} height=${plotH} fill=${`url(#${gradient}-heat-${band.index})`} />`,
         )}
         ${ticks.map(
           (tick) => html`<g>
@@ -334,7 +361,8 @@ export function TimeChart({ series, bands = [], hours = 24, height = 200, unit =
             <text class="axis" x=${MARGIN.left - 8} y=${y(tick) + 4} text-anchor="end">${num(tick, step < 1 ? 1 : 0)}${unit}</text>
           </g>`,
         )}
-        ${timeTicks(start, end, hours).map(([when, text]) => html`<text class="axis" x=${x(when)} y=${height - 6} text-anchor="middle">${text}</text>`)}
+        ${today && html`<line class="now-line" x1=${x(now)} x2=${x(now)} y1=${MARGIN.top} y2=${base} />`}
+        ${timeTicks(start, end, width).map(([when, text]) => html`<text class="axis" x=${x(when)} y=${height - 6} text-anchor="middle">${text}</text>`)}
         ${single &&
         single.pieces.map(
           (piece, i) =>
@@ -360,7 +388,7 @@ export function TimeChart({ series, bands = [], hours = 24, height = 200, unit =
       ${hover != null &&
       (readings.length > 0 || heat.length > 0) &&
       html`<div class=${`tip${hover > width / 2 ? " left" : ""}`} style=${`left:${hover}px`}>
-        <div class="tip-time">${hours > 48 ? `${weekday(new Date(at * 1000).toISOString())} ` : ""}${clock(at)}</div>
+        <div class="tip-time">${long ? `${weekday(new Date(at * 1000).toISOString())} ` : ""}${clock(at)}</div>
         ${readings.map(
           (item) => html`<div class="tip-row">
             <i style=${`background:${item.color}`}></i><span>${item.name}</span><b>${num(item.point[1], digits)}${unit}</b>
@@ -368,7 +396,7 @@ export function TimeChart({ series, bands = [], hours = 24, height = 200, unit =
         )}
         ${heat.map(
           (band) => html`<div class="tip-row heat">
-            <i style=${`opacity:${Math.max(0.25, band.level).toFixed(2)}`}></i><span>${band.name}</span><b>${num(band.level * 100)} %</b>
+            <i style=${`opacity:${(strengthOpacity(band.level) / 0.36).toFixed(2)}`}></i><span>${band.name}</span><b>${t(strengthName(band.level))}</b>
           </div>`,
         )}
       </div>`}`;
@@ -377,12 +405,19 @@ export function TimeChart({ series, bands = [], hours = 24, height = 200, unit =
   return html`<div class=${`chart${waiting && !body ? " waiting" : ""}`} ref=${box} style=${`height:${height}px`}>${body}</div>`;
 }
 
-/** One reading over the last day. */
-export function LineChart({ id, title, height = 120, color = "var(--accent)", live, bands = [], hours = 24 }) {
+/** The last day, ending now: what a chart shows when nobody picks a day. */
+export function lastDay() {
+  const end = Math.ceil(Date.now() / 600000) * 600;
+  return [end - 86400, end];
+}
+
+/** One reading over [start, end] (the last day unless given). */
+export function LineChart({ id, title, height = 120, color = "var(--accent)", live, bands = [], start, end }) {
   const ids = useMemo(() => (id ? [id] : []), [id]);
-  const data = useHistories(ids, hours);
+  const [from, to] = start == null ? lastDay() : [start, end];
+  const data = useHistories(ids, from, to);
   return html`<div>
     ${title && html`<div class="chart-title">${title}</div>`}
-    <${TimeChart} label=${id} height=${height} hours=${hours} area bands=${bands} series=${[{ key: id, name: title || id, color, points: data[id], live }]} />
+    <${TimeChart} label=${id} height=${height} start=${from} end=${to} area bands=${bands} series=${[{ key: id, name: title || id, color, points: data[id], live }]} />
   </div>`;
 }

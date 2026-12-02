@@ -1,12 +1,13 @@
 // The house in 3D, every room's temperature in one chart (humidity on demand), then each climate device.
-// Behind the temperatures, grey bars show how hard the heating worked (charts.js, spending.py).
+// The charts show a whole day (or week) that can be stepped back and forth; behind the temperatures,
+// grey bars show the heating in tado's three strengths (charts.js, spending.py, tado.py).
 
-import { html, useMemo, useState } from "../../vendor/preact-htm.js";
-import { LineChart, TimeChart, useHeating, useHistories } from "../charts.js";
+import { html, useEffect, useMemo, useState } from "../../vendor/preact-htm.js";
+import { LineChart, TimeChart, forgetHeating, heatingHours, levelAt, strengthName, useHeating, useHistories } from "../charts.js";
 import { Icon } from "../icons.js";
 import { degrees, num, t } from "../i18n.js";
 import { isDown } from "../model.js";
-import { store } from "../store.js";
+import { effectiveLang, store, toast } from "../store.js";
 import { SectionHead, Thermostat, climateReading, climateTone, useFold } from "../ui.js";
 import { ClimatePlan } from "./climate-plan.js";
 import "../strings-house.js";
@@ -16,10 +17,7 @@ import { HouseView } from "./house.js";
 const SERIES = 8;
 const colorOf = (index) => `var(--series-${(index % SERIES) + 1})`;
 const OUTDOOR_COLOR = "var(--text-3)";
-const RANGES = [
-  [24, "temps.day"],
-  [168, "temps.week"],
-];
+const SPANS = ["day", "week"];
 
 function readPref(key, fallback) {
   try {
@@ -73,15 +71,155 @@ function heatBands(heaters, only) {
     .map((heater) => ({ key: heater.entity, name: t("heat.band"), segments: heater.segments, method: heater.method }));
 }
 
-/** How hard a heater works right now, 0 to 1, from the newest of its segments; null when it is not known. */
-function levelNow(heater) {
-  const last = heater?.segments?.[heater.segments.length - 1];
-  if (!heater) return null;
-  return last && Date.now() / 1000 - last[1] < 15 * 60 ? last[2] : 0;
+// ---- the window: a day or a week, this one or one before -------------------------------
+
+const shortDate = (date) => date.toLocaleDateString(effectiveLang(), { weekday: "short", day: "numeric", month: "short" });
+
+/** [start, end] in unix seconds of the day (or the week, from Monday) `offset` steps from this one. */
+export function windowOf(span, offset, today = new Date()) {
+  const start = new Date(today);
+  start.setHours(0, 0, 0, 0);
+  if (span === "week") start.setDate(start.getDate() - ((start.getDay() + 6) % 7) + offset * 7);
+  else start.setDate(start.getDate() + offset);
+  const end = new Date(start);
+  end.setDate(end.getDate() + (span === "week" ? 7 : 1));
+  return [start.getTime() / 1000, end.getTime() / 1000];
 }
 
-function Temperatures({ home }) {
-  const [hours, setHours] = useState(() => Number(readPref("temps.hours", 24)) || 24);
+function windowLabel(span, offset, start, end) {
+  if (span === "week") {
+    if (offset === 0) return t("temps.this_week");
+    if (offset === -1) return t("temps.last_week");
+    const format = { day: "numeric", month: "short" };
+    const last = new Date((end - 86400) * 1000);
+    return `${new Date(start * 1000).toLocaleDateString(effectiveLang(), format)} – ${last.toLocaleDateString(effectiveLang(), format)}`;
+  }
+  if (offset === 0) return t("temps.today");
+  if (offset === -1) return t("temps.yesterday");
+  return shortDate(new Date(start * 1000));
+}
+
+const OLDEST = { day: -365, week: -52 };
+
+function useWindow() {
+  const [span, setSpan] = useState(() => (readPref("temps.span", "day") === "week" ? "week" : "day"));
+  const [offset, setOffset] = useState(0);
+  // A page left open past midnight moves on to the new day.
+  const [, setDay] = useState(() => new Date().getDate());
+  useEffect(() => {
+    const timer = setInterval(() => setDay(new Date().getDate()), 60 * 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const [start, end] = windowOf(span, offset);
+  return {
+    span,
+    offset,
+    start,
+    end,
+    label: windowLabel(span, offset, start, end),
+    pick(value) {
+      setSpan(value);
+      setOffset(0);
+      writePref("temps.span", value);
+    },
+    step(by) {
+      setOffset((current) => Math.min(0, Math.max(OLDEST[span], current + by)));
+    },
+    reset: () => setOffset(0),
+  };
+}
+
+function WindowPicker({ win }) {
+  return html`<span class="seg" role="group" aria-label=${t("temps.range")}>
+      ${SPANS.map(
+        (value) => html`<button type="button" aria-pressed=${String(win.span === value)} onClick=${() => win.pick(value)}>${t(`temps.${value}`)}</button>`,
+      )}
+    </span>
+    <span class="day-nav" role="group" aria-label=${t("temps.when")}>
+      <button type="button" class="round" aria-label=${t("temps.prev")} title=${t("temps.prev")} onClick=${() => win.step(-1)}>
+        <${Icon} name="chevron" />
+      </button>
+      <button type="button" class="day-nav-label" title=${win.offset ? t("temps.back") : ""} onClick=${win.reset} disabled=${win.offset === 0}>
+        ${win.label}
+      </button>
+      <button type="button" class="round" aria-label=${t("temps.next")} title=${t("temps.next")} onClick=${() => win.step(1)} disabled=${win.offset === 0}>
+        <${Icon} name="chevron" />
+      </button>
+    </span>`;
+}
+
+// ---- the heating's note, and linking tado ------------------------------------------------
+
+function noteKey(method) {
+  return method === "tado" ? "heat.note_tado" : method === "measured" ? "heat.note_measured" : "heat.note";
+}
+
+/** What the grey bars are, and, when they are only worked out, a button to take them from tado instead. */
+function HeatNote({ method, tado, onLinked }) {
+  const [pending, setPending] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!pending) return undefined;
+    const timer = setInterval(async () => {
+      try {
+        const answer = await (await fetch("api/tado")).json();
+        if (answer.linked) {
+          setPending(null);
+          forgetHeating();
+          onLinked();
+          toast(t("tado.linked"));
+        } else if (!answer.pending) {
+          setPending(null);
+          if (answer.error) toast(t("tado.error", { error: answer.error }));
+        }
+      } catch {
+        /* the next try will tell */
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [pending]);
+
+  const send = async (method_) => {
+    setBusy(true);
+    try {
+      const response = await fetch(method_ === "DELETE" ? "api/tado" : "api/tado/link", { method: method_ });
+      const answer = await response.json().catch(() => ({}));
+      if (!response.ok || !answer.ok) throw new Error(answer.error || response.statusText);
+      if (method_ === "DELETE") {
+        forgetHeating();
+        onLinked();
+      } else {
+        setPending(answer.pending);
+        window.open(answer.pending.url, "_blank", "noopener");
+      }
+    } catch (error) {
+      toast(t("tado.error", { error: error.message }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return html`<div class="chart-note">
+    <i></i>
+    <span>${t(noteKey(method))}</span>
+    ${tado &&
+    !tado.linked &&
+    !pending &&
+    html`<button type="button" class="note-action" disabled=${busy} onClick=${() => send("POST")}>${t("tado.link")}</button>`}
+    ${pending &&
+    html`<span class="tado-pending">
+      ${t("tado.confirm", { code: pending.code })}
+      <a href=${pending.url} target="_blank" rel="noopener">${t("tado.open")}</a>
+    </span>`}
+    ${tado?.linked &&
+    method === "tado" &&
+    html`<button type="button" class="note-action quiet" disabled=${busy} onClick=${() => send("DELETE")}>${t("tado.unlink")}</button>`}
+  </div>`;
+}
+
+// ---- the charts ---------------------------------------------------------------------------
+
+function Temperatures({ home, win, heating, onLinked }) {
   const [humidity, setHumidity] = useState(() => readPref("temps.humidity", "0") === "1");
   const [heat, setHeat] = useState(() => readPref("temps.heat", "1") === "1");
   const [hidden, setHidden] = useState(() => new Set());
@@ -93,28 +231,28 @@ function Temperatures({ home }) {
     [humidity, all.map((item) => item.humiditySource).join()],
   );
   // A folded chart asks Home Assistant for no history.
-  const temperatures = useHistories(fold[0] ? temperatureIds : [], hours);
-  const humidities = useHistories(fold[0] ? humidityIds : [], hours);
-  const heaters = useHeating(hours, fold[0]);
+  const temperatures = useHistories(fold[0] ? temperatureIds : [], win.start, win.end);
+  const humidities = useHistories(fold[0] ? humidityIds : [], win.start, win.end);
+  const { heaters, tado } = heating;
   if (!all.length) return null;
   const flipHeat = () => {
     setHeat(!heat);
     writePref("temps.heat", heat ? "0" : "1");
   };
-  const heating = levelNow(heaters[0]);
+  const now = Date.now() / 1000;
+  const current = win.start <= now && now < win.end;
+  const first = heaters[0];
+  const level = first ? levelAt(first.segments, now) : 0;
+  const heatValue = current ? (level ? t(strengthName(level)) : t("heat.resting")) : t("heat.hours", { h: num(heatingHours(first?.segments), 1) });
 
   const visible = all.filter((item) => !hidden.has(item.key));
   const flip = (key) =>
-    setHidden((current) => {
-      const next = new Set(current);
+    setHidden((existing) => {
+      const next = new Set(existing);
       if (next.has(key)) next.delete(key);
       else if (all.length - next.size > 1) next.add(key);
       return next;
     });
-  const pickHours = (value) => {
-    setHours(value);
-    writePref("temps.hours", value);
-  };
   const flipHumidity = () => {
     setHumidity(!humidity);
     writePref("temps.humidity", humidity ? "0" : "1");
@@ -127,11 +265,7 @@ function Temperatures({ home }) {
         <button type="button" class="chip-toggle" aria-pressed=${String(humidity)} onClick=${flipHumidity}>
           <${Icon} name="drop" /><span>${t("temps.humidity")}</span>
         </button>
-        <span class="seg" role="group" aria-label=${t("temps.range")}>
-          ${RANGES.map(
-            ([value, label]) => html`<button type="button" aria-pressed=${String(hours === value)} onClick=${() => pickHours(value)}>${t(label)}</button>`,
-          )}
-        </span>
+        <${WindowPicker} win=${win} />
       </div>
     <//>
     ${fold[0] &&
@@ -147,37 +281,39 @@ function Temperatures({ home }) {
           >
             <i style=${`--c:${item.color}`}></i>
             <span class="legend-name">${item.name}</span>
-            <span class="legend-value">${degrees(item.temperature)}</span>
-            ${humidity && html`<span class="legend-sub">${item.humidity != null ? `${num(item.humidity)} %` : "–"}</span>`}
+            <span class="legend-value">${current ? degrees(item.temperature) : ""}</span>
+            ${humidity && current && html`<span class="legend-sub">${item.humidity != null ? `${num(item.humidity)} %` : "–"}</span>`}
           </button>`,
         )}
-        ${heaters.length > 0 &&
+        ${first &&
         html`<button
           type="button"
           class="legend-item heat"
           aria-pressed=${String(heat)}
-          title=${t(heaters[0].method === "measured" ? "heat.hint_measured" : "heat.hint")}
+          title=${t(noteKey(first.method))}
           onClick=${flipHeat}
         >
           <i></i>
           <span class="legend-name">${t("heat.band")}</span>
-          <span class="legend-value">${heating ? `${num(heating * 100)} %` : t("heat.resting")}</span>
+          <span class="legend-value">${heatValue}</span>
         </button>`}
       </div>
       <${TimeChart}
         label=${t("temps.title")}
-        hours=${hours}
+        start=${win.start}
+        end=${win.end}
         height=${240}
         bands=${heat ? heatBands(heaters) : []}
         series=${visible.map((item) => ({ ...item, points: temperatures[item.temperatureSource], live: item.temperature }))}
       />
-      ${heat && heaters.length > 0 && html`<p class="chart-note"><i></i>${t(heaters[0].method === "measured" ? "heat.note_measured" : "heat.note")}</p>`}
+      ${first && html`<${HeatNote} method=${first.method} tado=${tado} onLinked=${onLinked} />`}
       ${humidity &&
       html`<div class="chart-title">${t("temps.humidity")}</div>
         ${damp.length
           ? html`<${TimeChart}
               label=${t("temps.humidity")}
-              hours=${hours}
+              start=${win.start}
+              end=${win.end}
               height=${160}
               unit="%"
               digits=${0}
@@ -189,20 +325,20 @@ function Temperatures({ home }) {
 }
 
 /** One unit: off or unreachable ones start folded, and each keeps how it was last left on this device. */
-function Unit({ climate, room, color, heaters }) {
+function Unit({ climate, room, color, win, heating, onLinked }) {
   const fold = useFold(`climate.unit.${climate.id}`, !["off", "down"].includes(climateTone(climate.state)));
-  const bands = heatBands(heaters, climate.id);
+  const bands = heatBands(heating.heaters, climate.id);
   const reading = climateReading(climate.state, room);
   const subtitle = [climate.areaName || room.name, reading].filter(Boolean).join(" · ");
   return html`<${Thermostat} item=${climate} title=${climate.name} subtitle=${subtitle} fold=${fold}>
-    ${room.temperatureSource && html`<${LineChart} id=${room.temperatureSource} title=${t("room.last24")} color=${color} live=${room.temperature} bands=${bands} />`}
-    ${bands.length > 0 && html`<p class="chart-note"><i></i>${t(bands[0].method === "measured" ? "heat.note_measured" : "heat.note")}</p>`}
+    ${room.temperatureSource &&
+    html`<${LineChart} id=${room.temperatureSource} title=${win.label} color=${color} live=${room.temperature} bands=${bands} start=${win.start} end=${win.end} />`}
+    ${bands.length > 0 && html`<${HeatNote} method=${bands[0].method} tado=${heating.tado} onLinked=${onLinked} />`}
   <//>`;
 }
 
-function Units({ home }) {
+function Units({ home, win, heating, onLinked }) {
   const fold = useFold("climate.devices");
-  const heaters = useHeating(24, fold[0]);
   const cards = home.rooms.flatMap((room) => room.climates.map((climate) => ({ climate, room })));
   if (cards.length === 0) return html`<div class="card empty">${t("climate.none")}</div>`;
   const colors = Object.fromEntries(climateSeries(home).map((item) => [item.key, item.color]));
@@ -211,17 +347,22 @@ function Units({ home }) {
     ${fold[0] &&
     html`<div class="climate-grid">
       ${cards.map(
-        ({ climate, room }) => html`<${Unit} key=${climate.id} climate=${climate} room=${room} color=${colors[room.id || "other"]} heaters=${heaters} />`,
+        ({ climate, room }) =>
+          html`<${Unit} key=${climate.id} climate=${climate} room=${room} color=${colors[room.id || "other"]} win=${win} heating=${heating} onLinked=${onLinked} />`,
       )}
     </div>`}
   </section>`;
 }
 
 export function ClimateView({ home, onOpenRoom }) {
+  const win = useWindow();
+  const [version, setVersion] = useState(0);
+  const heating = useHeating(win.start, win.end, true, version);
+  const onLinked = () => setVersion((value) => value + 1);
   return html`
     ${store.floorplan?.plan && html`<${HouseView} home=${home} onOpenRoom=${onOpenRoom} compact />`}
-    <${Temperatures} home=${home} />
-    <${Units} home=${home} />
+    <${Temperatures} home=${home} win=${win} heating=${heating} onLinked=${onLinked} />
+    <${Units} home=${home} win=${win} heating=${heating} onLinked=${onLinked} />
     <${ClimatePlan} />
   `;
 }

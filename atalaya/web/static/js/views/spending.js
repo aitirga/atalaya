@@ -244,7 +244,7 @@ function Heating({ figures }) {
         />
       </div>`,
     )}
-    <p class="spend-note">${t(figures.heating[0].method === "measured" ? "spend.heat_note_measured" : "spend.heat_note")}</p>
+    <p class="spend-note">${t({ tado: "spend.heat_note_tado", measured: "spend.heat_note_measured" }[figures.heating[0].method] || "spend.heat_note")}</p>
   </section>`;
 }
 

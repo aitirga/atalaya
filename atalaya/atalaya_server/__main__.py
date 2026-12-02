@@ -48,6 +48,7 @@ from .mcp import MCPServer, load_token
 from .router import Jev, Router
 from .routing import TransitRouter
 from .shopping import Shopping, demo_shopping
+from .tado import Tado
 from .tls import certificate
 from .tools import Settings, Toolbox
 from .viewer import read_people_devices
@@ -153,6 +154,9 @@ def main() -> None:
     # The floor plan of the house, for the 3D view: the owner's, so here and not in the repository.
     casa_dir = data / "casa"
     casa_dir.mkdir(exist_ok=True)
+    # The link to the owner's tado account (tado.py): its token and the heating it reported.
+    tado_dir = data / "tado"
+    tado_dir.mkdir(exist_ok=True)
     _make_readable(
         data / "mcp_token",
         tls_dir,
@@ -161,6 +165,8 @@ def main() -> None:
         *shopping_dir.iterdir(),
         casa_dir,
         *casa_dir.iterdir(),
+        tado_dir,
+        *tado_dir.iterdir(),
     )
     drop_privileges()
 
@@ -220,7 +226,8 @@ def main() -> None:
     if typesafe_key:
         jev_model = str(options.get("jev_model") or os.environ.get("ATALAYA_JEV_MODEL") or "jev-latest")
         assistant.router = Router(Jev(typesafe_key, jev_model), toolbox)
-    assistant_routes.setup(app, toolbox, assistant, MCPServer(toolbox, mcp_token))
+    tado = None if hub.mode == "demo" else Tado(tado_dir)
+    assistant_routes.setup(app, toolbox, assistant, MCPServer(toolbox, mcp_token), tado)
     notify = [str(name) for name in options.get("shopping_notify") or []]
     notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)

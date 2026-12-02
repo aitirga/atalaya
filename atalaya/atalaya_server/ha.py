@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from collections import Counter
 from collections.abc import Callable
@@ -18,6 +19,8 @@ COMMAND_TIMEOUT = 30
 SPEECH_TIMEOUT = 60  # a long message from a cloud voice
 ANNOUNCE_EVENT = "atalaya_announce"
 HISTORY_CACHE_SECONDS = 60
+PAST_HISTORY_CACHE_SECONDS = 3600
+MAX_HISTORY_CACHE = 400
 # Domains whose chart follows an attribute rather than the state.
 _HISTORY_ATTRIBUTE = {"climate": "current_temperature", "weather": "temperature"}
 _REGISTRY_EVENTS = (
@@ -41,7 +44,7 @@ class HAHub(Hub):
         self._registry_reload: asyncio.Task[None] | None = None
         self._entry_entities: Counter[str] = Counter()
         self._entry_devices: Counter[str] = Counter()
-        self._history_cache: dict[tuple[str, int], tuple[float, list[list[float]]]] = {}
+        self._history_cache: dict[tuple[str, int, int | None], tuple[float, list[list[float]]]] = {}
         # Home Assistant's REST API, for what its WebSocket API does not offer (saving automations).
         self.rest_url: str | None = None
 
@@ -291,24 +294,28 @@ class HAHub(Hub):
     ) -> None:
         await self._command("call_service", domain=domain, service=service, target=target, service_data=data)
 
-    async def history(self, entity_ids: list[str], hours: int) -> dict[str, list[list[float]]]:
+    async def history(self, entity_ids: list[str], start: float, end: float) -> dict[str, list[list[float]]]:
         now = time.time()
+        end = min(end, now)
+        past = end < now - 300  # a window that is over does not change: it is kept for longer
+        key_end = int(end // 60) if past else None
         result: dict[str, list[list[float]]] = {}
         missing: list[str] = []
         for entity_id in entity_ids:
-            cached = self._history_cache.get((entity_id, hours))
-            if cached and now - cached[0] < HISTORY_CACHE_SECONDS:
+            cached = self._history_cache.get((entity_id, int(start // 60), key_end))
+            if cached and now - cached[0] < (PAST_HISTORY_CACHE_SECONDS if past else HISTORY_CACHE_SECONDS):
                 result[entity_id] = cached[1]
             else:
                 missing.append(entity_id)
         if not missing:
             return result
+        if len(self._history_cache) > MAX_HISTORY_CACHE:
+            self._history_cache.clear()
 
-        end = datetime.now(UTC)
-        start = end - timedelta(hours=hours)
+        hours = max(1, math.ceil((end - start) / 3600))
         window = {
-            "start_time": start.isoformat(),
-            "end_time": end.isoformat(),
+            "start_time": datetime.fromtimestamp(start, UTC).isoformat(),
+            "end_time": datetime.fromtimestamp(end, UTC).isoformat(),
             "significant_changes_only": False,
         }
         plain = [e for e in missing if _domain(e) not in _HISTORY_ATTRIBUTE]
@@ -345,8 +352,8 @@ class HAHub(Hub):
                     continue
                 value = (row.get("a") or {}).get(attribute) if attribute else row.get("s")
                 changes.append((float(when), _number(value)))
-            series = resample(changes, start.timestamp(), end.timestamp(), buckets_for(hours))
-            self._history_cache[(entity_id, hours)] = (now, series)
+            series = resample(changes, start, end, buckets_for(hours))
+            self._history_cache[(entity_id, int(start // 60), key_end)] = (now, series)
             result[entity_id] = series
         return result
 
@@ -425,13 +432,12 @@ class HAHub(Hub):
         return result
 
     async def climate_history(
-        self, entity_id: str, hours: float
+        self, entity_id: str, start: float, end: float
     ) -> list[tuple[float, str, float | None, float | None, str | None]]:
-        end = datetime.now(UTC)
         raw = await self._command(
             "history/history_during_period",
-            start_time=(end - timedelta(hours=hours)).isoformat(),
-            end_time=end.isoformat(),
+            start_time=datetime.fromtimestamp(start, UTC).isoformat(),
+            end_time=datetime.fromtimestamp(min(end, time.time()), UTC).isoformat(),
             entity_ids=[entity_id],
             minimal_response=False,
             no_attributes=False,

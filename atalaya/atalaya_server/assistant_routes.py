@@ -8,6 +8,7 @@ open in the same browser cannot spend the owner's OpenAI key or switch things.
 from __future__ import annotations
 
 import json
+import time
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -17,7 +18,9 @@ from .ai import Assistant, AssistantError, BudgetError
 from .automation import ConfigError
 from .hub import HubError, log
 from .mcp import MCPServer
+from .policy import PolicyError, time_window
 from .spending import Spending
+from .tado import Tado, TadoError
 from .tools import VOICE, Context, Toolbox, ToolError, save_draft
 from .viewer import Viewer, normalize_address
 
@@ -25,14 +28,17 @@ ASSISTANT = web.AppKey("assistant", Assistant)
 TOOLBOX = web.AppKey("toolbox", Toolbox)
 MCP_SERVER = web.AppKey("mcp", MCPServer)
 SPENDING = web.AppKey("spending", Spending)
+TADO = web.AppKey("tado", Tado)
 MAX_BODY = 192 * 1024
 
 
-def setup(app: web.Application, toolbox: Toolbox, assistant: Assistant, mcp: MCPServer) -> None:
+def setup(
+    app: web.Application, toolbox: Toolbox, assistant: Assistant, mcp: MCPServer, tado: Tado | None = None
+) -> None:
     app[TOOLBOX] = toolbox
     app[ASSISTANT] = assistant
     app[MCP_SERVER] = mcp
-    app[SPENDING] = Spending(toolbox)
+    app[SPENDING] = Spending(toolbox, tado)
     app.router.add_route("*", "/mcp", mcp.handle)
     app.router.add_post("/api/ai/chat", _chat)
     app.router.add_post("/api/ai/voice", _voice)
@@ -42,9 +48,22 @@ def setup(app: web.Application, toolbox: Toolbox, assistant: Assistant, mcp: MCP
     app.router.add_get("/api/appliances/energy", _energy)
     app.router.add_get("/api/spending", _spending)
     app.router.add_get("/api/heating", _heating)
+    if tado is not None:
+        app[TADO] = tado
+        tado.zone_from = toolbox.time_zone
+        app.router.add_get("/api/tado", _tado)
+        app.router.add_post("/api/tado/link", _tado_link)
+        app.router.add_delete("/api/tado", _tado_unlink)
+
+        async def start(_app: web.Application) -> None:
+            tado.start()
+
+        app.on_startup.append(start)
 
     async def close(_app: web.Application) -> None:
         await assistant.close()
+        if tado is not None:
+            await tado.close()
 
     app.on_cleanup.append(close)
 
@@ -199,17 +218,53 @@ async def _spending(request: web.Request) -> web.Response:
 
 
 async def _heating(request: web.Request) -> web.Response:
-    """When each heater worked and how hard, over the last hours, for the climate charts."""
+    """When each heater worked and how hard, from `start` to `end` (a day or a week), for the climate charts."""
     _same_origin(request)
+    now = time.time()
     try:
-        hours = max(1, min(168, int(request.query.get("hours", "24"))))
-    except ValueError:
-        hours = 24
+        start, end = time_window(float(request.query["start"]), float(request.query["end"]), now)
+    except (KeyError, ValueError, PolicyError):
+        start, end = now - 86400, now
+    spending = request.app[SPENDING]
     try:
-        heaters = await request.app[SPENDING].heating(hours)
+        heaters = await spending.heating(start, end)
     except HubError as error:
         return _fail(str(error))
-    return web.json_response({"ok": True, "heaters": heaters})
+    tado = spending.tado.describe() if spending.tado is not None else None
+    return web.json_response({"ok": True, "heaters": heaters, "tado": tado})
+
+
+async def _owner(request: web.Request) -> Tado:
+    _same_origin(request)
+    viewer = await _viewer(request)
+    if not viewer.everyone:
+        raise web.HTTPForbidden(text="only the owner of the house links tado")
+    return request.app[TADO]
+
+
+async def _tado(request: web.Request) -> web.Response:
+    """Whether the owner's tado account is linked, and the sign-in under way."""
+    _same_origin(request)
+    return web.json_response({"ok": True, **request.app[TADO].describe()}, headers={"Cache-Control": "no-store"})
+
+
+async def _tado_link(request: web.Request) -> web.Response:
+    """Start the sign-in on tado's page: the answer has its link and the code to check there."""
+    tado = await _owner(request)
+    try:
+        answer = await tado.link()
+    except (TadoError, OSError, TimeoutError, ValueError, KeyError) as error:
+        return _fail(f"tado: {error}", 502)
+    log.info("%s started linking tado", normalize_address(request.remote) or "unknown")
+    return web.json_response({"ok": True, **answer}, headers={"Cache-Control": "no-store"})
+
+
+async def _tado_unlink(request: web.Request) -> web.Response:
+    tado = await _owner(request)
+    tado.unlink()
+    request.app[SPENDING].forget()
+    log.info("%s unlinked tado", normalize_address(request.remote) or "unknown")
+    return web.json_response({"ok": True, **tado.describe()})
 
 
 async def _mcp_details(request: web.Request) -> web.Response:

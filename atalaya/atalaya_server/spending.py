@@ -13,12 +13,12 @@ what can be read or worked out, device by device:
 - **Appliances.** The oven, hob, dishwasher, washer and TV (appliances.py) are
   measured when they meter themselves and estimated otherwise: the time they ran
   times an average power. While one runs, that power is what it draws now.
-- **Heating.** A boiler's thermostat (a climate that only heats) says neither
-  whether the boiler is on nor how hard. It is worked out from what the
-  thermostat wants: nothing while the room is at its set point, flat out once it
-  is HEAT_BAND degrees below it, and in proportion in between, as a thermostat's
-  controller does. Its gas is not metered, so the heating counts in hours, not
-  money.
+- **Heating.** In three strengths, as tado's app shows it (low, medium, high).
+  With the owner's tado account linked (tado.py), it is what tado says. Otherwise
+  a thermostat that reports hvac_action is believed, and one that does not (a
+  tado X over Matter) is worked out from what it wants: nothing while the room is
+  at its set point, high once it is HEAT_BAND degrees below it, and low or medium
+  in between. Its gas is not metered, so the heating counts in hours, not money.
 
 The page does the sums (today so far, the month, what is to come) and keeps them
 going live from the power sensors between two reports.
@@ -33,11 +33,12 @@ from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
 from .appliances import Appliance, is_running, status
+from .tado import HIGH, LOW, MEDIUM, Tado, match_rooms, merge
 
 log = logging.getLogger("atalaya")
 
 MAX_KW = 10.0  # no single device in a home draws more: a counter that rises faster is wrong
-HEAT_BAND = 1.0  # °C below the set point at which a boiler is taken to run flat out
+HEAT_BAND = 1.0  # °C below the set point at which a boiler is taken to run flat out (high)
 REPORT_CACHE_SECONDS = 300
 ENERGY_UNITS = {"kWh": 1.0, "Wh": 0.001, "MWh": 1000.0}
 POWER_UNITS = {"W": 1.0, "kW": 1000.0}
@@ -59,12 +60,18 @@ def heaters(states: dict[str, dict[str, Any]]) -> list[str]:
 
 
 def heating_level(state: str, current: float | None, target: float | None, action: str | None = None) -> float:
-    """How hard a heater works, 0 to 1: on or off when it says so (hvac_action), else worked out from its set point."""
+    """How hard a heater works: 0, or low, medium or high (0.33, 0.67, 1).
+
+    On or off when it says so (hvac_action), else worked out from how far below its set point the room is.
+    """
     if action is not None:
-        return 1.0 if action == "heating" else 0.0
+        return HIGH if action == "heating" else 0.0
     if state not in ("heat", "auto") or current is None or target is None:
         return 0.0
-    return max(0.0, min(1.0, (target - current) / HEAT_BAND))
+    short = (target - current) / HEAT_BAND
+    if short <= 0:
+        return 0.0
+    return LOW if short < 0.3 else MEDIUM if short < 0.7 else HIGH
 
 
 def heating_segments(rows: list[Row], start: float, end: float) -> list[list[float]]:
@@ -211,8 +218,9 @@ def window(now: datetime) -> tuple[list[date], list[float]]:
 class Spending:
     """Builds the report of /api/spending, cached for a few minutes."""
 
-    def __init__(self, toolbox: Any) -> None:
+    def __init__(self, toolbox: Any, tado: Tado | None = None) -> None:
         self.toolbox = toolbox
+        self.tado = tado
         self._cache: tuple[float, dict[str, Any]] | None = None
 
     async def report(self, now: datetime | None = None) -> dict[str, Any]:
@@ -268,19 +276,9 @@ class Spending:
             )
 
         heating = []
-        for entity_id in heaters(hub.states):
-            rows = await hub.climate_history(entity_id, (now.timestamp() - bounds[0]) / 3600 + 0.01)
-            segments = heating_segments(rows, bounds[0], bounds[-1])
-            on, full = heating_hours(segments, bounds)
-            heating.append(
-                {
-                    "entity": entity_id,
-                    "name": (hub.states[entity_id].get("a") or {}).get("friendly_name") or entity_id,
-                    "method": _method(rows),
-                    "hours_on": on,
-                    "hours_full": full,
-                }
-            )
+        for heater in await self.heating(bounds[0], bounds[-1]):
+            on, full = heating_hours(heater.pop("segments"), bounds)
+            heating.append({**heater, "hours_on": on, "hours_full": full})
 
         result = {
             "generated_at": now.timestamp(),
@@ -292,6 +290,10 @@ class Spending:
         }
         self._cache = (time.time(), result)
         return result
+
+    def forget(self) -> None:
+        """Drop the cached report, so the next one is made anew (the heating's source changed)."""
+        self._cache = None
 
     def _refreshed(self, report: dict[str, Any]) -> dict[str, Any]:
         """A cached report with what the appliances draw now brought up to date (it changes every minute)."""
@@ -306,20 +308,53 @@ class Spending:
             consumers.append(consumer)
         return {**report, "consumers": consumers}
 
-    async def heating(self, hours: int) -> list[dict[str, Any]]:
-        """Each heater's work over the last hours, as segments for the charts."""
+    def rooms(self) -> dict[str, str]:
+        """Which tado room each heater is, when the owner's tado account is linked."""
+        if self.tado is None or not self.tado.linked or not self.tado.rooms:
+            return {}
         hub = self.toolbox.hub
-        end = time.time()
-        start = end - hours * 3600
+        labels = {}
+        for entity_id in heaters(hub.states):
+            info = hub.entities.get(entity_id) or {}
+            name = (hub.states[entity_id].get("a") or {}).get("friendly_name")
+            labels[entity_id] = [str(x) for x in (info.get("area"), info.get("device"), name) if x]
+        return match_rooms(labels, self.tado.rooms)
+
+    async def heating(self, start: float, end: float) -> list[dict[str, Any]]:
+        """Each heater's work over [start, end] (end no later than now), as segments [[from, to, level]].
+
+        A day tado has a report of is tado's; the others are worked out from the thermostat.
+        """
+        hub = self.toolbox.hub
+        end = min(end, time.time())
+        zone: tzinfo = self.toolbox.time_zone()
+        rooms = self.rooms()
         found = []
         for entity_id in heaters(hub.states):
-            rows = await hub.climate_history(entity_id, hours)
+            rows = await hub.climate_history(entity_id, start, end)
+            estimated = heating_segments(rows, start, end)
+            method = _method(rows)
+            room = rooms.get(entity_id)
+            if room is not None and self.tado is not None:
+                segments: list[list[float]] = []
+                day = datetime.fromtimestamp(start, zone).date()
+                told = False
+                while (since := datetime(day.year, day.month, day.day, tzinfo=zone).timestamp()) < end:
+                    until = (datetime(day.year, day.month, day.day, tzinfo=zone) + timedelta(days=1)).timestamp()
+                    lo, hi = max(since, start), min(until, end)
+                    reported = await self.tado.day(room, day)
+                    source = estimated if reported is None else reported
+                    told = told or reported is not None
+                    segments += [[max(a, lo), min(b, hi), level] for a, b, level in source if b > lo and a < hi]
+                    day += timedelta(days=1)
+                estimated = merge(segments)
+                method = "tado" if told else method
             found.append(
                 {
                     "entity": entity_id,
                     "name": (hub.states[entity_id].get("a") or {}).get("friendly_name") or entity_id,
-                    "method": _method(rows),
-                    "segments": heating_segments(rows, start, end),
+                    "method": method,
+                    "segments": estimated,
                 }
             )
         return found

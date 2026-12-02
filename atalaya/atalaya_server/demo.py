@@ -913,13 +913,13 @@ class DemoHub(Hub):
         return changes
 
     async def climate_history(
-        self, entity_id: str, hours: float
+        self, entity_id: str, start: float, end: float
     ) -> list[tuple[float, str, float | None, float | None, str | None]]:
         state = self.states.get(entity_id)
         if not state:
             return []
-        end = time.time()
-        when = end - hours * 3600
+        end = min(end, time.time())
+        when = start - start % 900
         rows: list[tuple[float, str, float | None, float | None, str | None]] = []
         while when < end:
             hour = datetime.fromtimestamp(when).hour + datetime.fromtimestamp(when).minute / 60
@@ -982,9 +982,9 @@ class DemoHub(Hub):
     async def notify_services(self) -> list[str]:
         return ["notify.mobile_app_telefono_de_ana", "notify.mobile_app_telefono_de_leo", "notify.notify"]
 
-    async def history(self, entity_ids: list[str], hours: int) -> dict[str, list[list[float]]]:
-        end = time.time()
-        start = end - hours * 3600
+    async def history(self, entity_ids: list[str], start: float, end: float) -> dict[str, list[list[float]]]:
+        end = min(end, time.time())
+        hours = max(1, math.ceil((end - start) / 3600))
         result: dict[str, list[list[float]]] = {}
         for entity_id in entity_ids:
             state = self.states.get(entity_id)
@@ -1005,7 +1005,8 @@ class DemoHub(Hub):
                 wobble = math.sin(when / 2400 + seed) * 0.15 * (3 if humidity else 1)
                 changes.append((when, round(base + daily * swing + wobble, 1)))
                 when += 600 + (seed % 7) * 60
-            changes.append((end - 60, base))
+            if end > time.time() - 300:
+                changes.append((end - 60, base))
             result[entity_id] = resample(changes, start, end, buckets_for(hours))
         return result
 

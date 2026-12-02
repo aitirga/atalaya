@@ -246,19 +246,21 @@ async def test_service_calls_are_forwarded_and_errors_surface(connected):
 
 async def test_history_skips_non_numeric_states(connected):
     hub, _ = connected
-    series = (await hub.history(["sensor.t"], 24))["sensor.t"]
+    series = (await hub.history(["sensor.t"], time.time() - 86400, time.time()))["sensor.t"]
     assert all(20.0 <= value <= 22.0 for _, value in series)  # a slot where it changed holds a weighted mix
     assert series[0][1] == 20.0 and series[-1][1] == 22.0
     assert abs(series[-1][0] - time.time()) < 5  # the line reaches now
     half = 24 * 3600 / 96 / 2
     unavailable = [when for when, _ in series if time.time() - 5300 <= when - half and when + half <= time.time() - 60]
     assert unavailable == [], "no values for a slot the sensor spent unavailable"
-    assert await hub.history(["sensor.t"], 24) == {"sensor.t": series}  # served from the cache
+    assert await hub.history(["sensor.t"], time.time() - 86400, time.time()) == {
+        "sensor.t": series
+    }  # served from the cache
 
 
 async def test_climate_history_follows_the_room_temperature(connected):
     hub, _ = connected
-    series = (await hub.history(["climate.c"], 24))["climate.c"]
+    series = (await hub.history(["climate.c"], time.time() - 86400, time.time()))["climate.c"]
     assert series[0][1] == 19.5 and series[-1][1] == 20.5
     assert all(19.5 <= value <= 20.5 for _, value in series)
 

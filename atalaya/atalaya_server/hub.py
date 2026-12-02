@@ -165,7 +165,8 @@ class Hub:
     async def _volume_step(self, entity_id: str, service: str) -> None:
         await self._call_service("media_player", service, {"entity_id": [entity_id]}, {})
 
-    async def history(self, entity_ids: list[str], hours: int) -> dict[str, list[list[float]]]:
+    async def history(self, entity_ids: list[str], start: float, end: float) -> dict[str, list[list[float]]]:
+        """Each entity's readings over [start, end] (end no later than now), resampled: [[when, value]]."""
         raise NotImplementedError
 
     async def integrations(self) -> dict[str, Any]:
@@ -179,9 +180,9 @@ class Hub:
         raise NotImplementedError
 
     async def climate_history(
-        self, entity_id: str, hours: float
+        self, entity_id: str, start: float, end: float
     ) -> list[tuple[float, str, float | None, float | None, str | None]]:
-        """A climate's (when, state, temperature, set point, hvac_action) over the last hours, the first being then."""
+        """A climate's (when, state, temperature, set point, hvac_action) over [start, end], the first being then."""
         raise NotImplementedError
 
     async def get_config(self, kind: str, entity_id: str) -> dict[str, Any]:

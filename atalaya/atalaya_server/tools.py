@@ -365,8 +365,10 @@ async def _get_states(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
 
 
 async def _history(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
-    entity_ids, hours = validate_history({"entity_ids": args.get("entity_ids"), "hours": int(args.get("hours") or 24)})
-    return {"series": await box.hub.history(entity_ids, hours), "format": "[unix time, average value]"}
+    entity_ids, start, end = validate_history(
+        {"entity_ids": args.get("entity_ids"), "hours": int(args.get("hours") or 24)}
+    )
+    return {"series": await box.hub.history(entity_ids, start, end), "format": "[unix time, average value]"}
 
 
 def _whole_house(box: Toolbox, domain: str, viewer: Viewer) -> list[str]:

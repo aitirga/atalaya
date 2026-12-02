@@ -58,19 +58,28 @@ def test_refuses_everything_else(fields):
 
 
 def test_history_is_for_sensors_and_bounded():
-    assert validate_history({"entity_ids": ["sensor.t"], "hours": 24}) == (["sensor.t"], 24)
+    now = 1_800_000_000.0
+    assert validate_history({"entity_ids": ["sensor.t"], "hours": 24}, now) == (["sensor.t"], now - 86400, now)
+    # A day: the end is cut at now, so today's chart reaches the present and no further.
+    day = {"entity_ids": ["sensor.t"], "start": now - 3600, "end": now - 3600 + 86400}
+    assert validate_history(day, now) == (["sensor.t"], now - 3600, now)
     for bad in (
         {"entity_ids": ["person.ana"]},
         {"entity_ids": []},
         {"entity_ids": ["sensor.t"], "hours": 9999},
         {"entity_ids": ["sensor.t"], "hours": True},
+        {"entity_ids": ["sensor.t"], "start": now - 86400},  # no end
+        {"entity_ids": ["sensor.t"], "start": now - 30 * 86400, "end": now},  # more than a week
+        {"entity_ids": ["sensor.t"], "start": now - 900 * 86400, "end": now - 899 * 86400},  # too long ago
+        {"entity_ids": ["sensor.t"], "start": now + 3600, "end": now + 7200},  # the future
     ):
         with pytest.raises(PolicyError):
-            validate_history(bad)
+            validate_history(bad, now)
 
 
 def test_history_covers_climate_and_weather_but_not_lights():
-    assert validate_history({"entity_ids": ["climate.aire", "weather.casa"]}) == (["climate.aire", "weather.casa"], 24)
+    ids, start, end = validate_history({"entity_ids": ["climate.aire", "weather.casa"]})
+    assert ids == ["climate.aire", "weather.casa"] and end - start == 86400
     with pytest.raises(PolicyError):
         validate_history({"entity_ids": ["light.sofa"]})
 

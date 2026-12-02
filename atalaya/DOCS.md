@@ -144,13 +144,30 @@ reacts to it on its own.
 
 ## Heating and spending
 
-A thermostat that only heats (a boiler's, such as a tado° X over Matter) shows
-on the climate charts (all the rooms, and its own) as grey bars behind the
-lines, side by side, darker the harder it worked. When the thermostat reports
-`hvac_action`, that is what they show. A tado° X over Matter does not, so
-Atalaya works it out from what the thermostat wants: nothing while the room is
-at its set point, flat out once it is a degree below, and in proportion in
-between.
+The climate charts show a whole day, today by default, from midnight to
+midnight with the lines up to now; the arrows step to the days before, and
+**Week** shows a week from Monday the same way. A thermostat that only heats (a
+boiler's, such as a tado° X) shows on them (all the rooms, and its own) as
+grey bars behind the lines, side by side, in three strengths as tado's app has
+them: low, medium and high, each darker.
+
+Where that comes from, best first:
+
+1. **tado°.** Over Matter a tado° X says nothing about its heating, but tado's
+   cloud does. Under the climate chart, **Link tado°** opens tado's sign-in
+   page with a code to confirm there (only the owner of the house can link or
+   unlink it). Atalaya keeps only tado's refresh token, in its data folder, and
+   from then on takes each day's report (when each room called for heat, and
+   how hard) and keeps the past ones for good. tado allows 100 requests a day
+   without its Auto-Assist subscription: Atalaya reads how many are left in
+   each answer and spreads them over the day, keeping 20 for other apps, so
+   today's bars are some 20 minutes behind (5 with Auto-Assist). A heater is
+   matched to its tado room by name, or as the only one with the only one. If
+   tado gives no day reports for the home, Atalaya samples each room's heating
+   power instead.
+2. **`hvac_action`**, when the thermostat reports it.
+3. **Worked out** from what the thermostat wants: nothing while the room is at
+   its set point, high once it is a degree below, and low or medium in between.
 
 The **Spending** tab adds up what can be read or worked out device by device,
 since there is no meter of the whole house: devices with their own energy
@@ -159,8 +176,8 @@ the appliances above, measured or estimated. It shows the power drawn now and
 by whom (live, from the power sensors), today and this month so far with what
 they will come to at the pace of the last 7 days, last month and how this one
 compares at the same point, the last 30 days, each device's share this month
-against last month, and the hours the heating ran (gas is not metered, so the
-heating counts in hours, not money). Everything is at `energy_price` per kWh.
+against last month, and the hours the heating ran, from tado when it is linked
+(gas is not metered, so the heating counts in hours, not money). Everything is at `energy_price` per kWh.
 
 Every section on the climate page (temperatures, units, schedule) and on the
 home page (rooms, robot, appliances) folds from its title. Each unit also folds

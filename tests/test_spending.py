@@ -40,8 +40,9 @@ def test_only_a_climate_that_just_heats_is_a_heater():
     [
         ("heat", 21.0, 21.0, None, 0.0),  # at its set point: the boiler rests
         ("heat", 21.5, 21.0, None, 0.0),
-        ("heat", 20.5, 21.0, None, 0.5),  # half a degree short: half its power
-        ("heat", 18.0, 21.0, None, 1.0),  # far below: flat out
+        ("heat", 20.9, 21.0, None, 0.33),  # just short of it: low
+        ("heat", 20.5, 21.0, None, 0.67),  # half a degree short: medium
+        ("heat", 18.0, 21.0, None, 1.0),  # far below: high
         ("off", 15.0, 21.0, None, 0.0),
         ("heat", None, 21.0, None, 0.0),
         ("heat", 21.0, 21.0, "heating", 1.0),  # a thermostat that says so is believed
@@ -61,9 +62,9 @@ def test_the_heating_is_a_run_of_segments_without_the_idle_ones():
         (2400.0, "heat", 20.8, 21.0, None),
     ]
     segments = heating_segments(rows, 300.0, 3000.0)
-    assert segments == [[300.0, 1200.0, 1.0], [1200.0, 1800.0, 0.4], [2400.0, 3000.0, 0.2]]
+    assert segments == [[300.0, 1200.0, 1.0], [1200.0, 1800.0, 0.67], [2400.0, 3000.0, 0.33]]
     on, full = heating_hours(segments, [0.0, 1800.0, 3600.0])
-    assert on == [0.42, 0.17] and full == [0.32, 0.03]
+    assert on == [0.42, 0.17] and full == [0.36, 0.06]
 
 
 def test_a_device_is_one_meter_with_its_power_and_its_lifetime_counter():
