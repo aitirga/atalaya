@@ -40,6 +40,9 @@ def booster(hub, tmp_path):
 async def settled(booster):
     while booster._tasks:
         await asyncio.gather(*booster._tasks)
+        # A finished task leaves the set in a callback, one turn of the loop later, and gathering
+        # finished tasks does not wait: without this turn the loop spins on them for ever.
+        await asyncio.sleep(0)
 
 
 def state(hub, entity_id):

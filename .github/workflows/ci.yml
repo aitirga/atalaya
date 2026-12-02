@@ -17,6 +17,8 @@ jobs:
   checks:
     name: Lint and tests
     runs-on: ubuntu-latest
+    # They take about a minute: a test that hangs must not hold a release for hours.
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
