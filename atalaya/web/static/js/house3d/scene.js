@@ -300,7 +300,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     const glow = new T.Sprite(glowMaterial);
     glow.scale.setScalar(kind === "ceiling" ? 1.4 : 0.9);
     group.add(glow);
-    const light = new T.PointLight("#ffffff", 0, kind === "ceiling" ? 6.5 : 4.5, 1.4);
+    const light = new T.PointLight("#ffffff", 0, kind === "ceiling" ? 10 : 7.5, 1.4);
     light.position.y = kind === "ceiling" || kind === "pendant" ? -0.25 : 0.05;
     group.add(light);
     const poolMaterial = keep(new T.MeshBasicMaterial({ map: poolTexture, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
@@ -410,8 +410,19 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   Object.assign(sun.shadow.camera, { left: -shade, right: shade, top: shade, bottom: -shade, near: 0.5, far: span * 4 });
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
-  scene.add(hemisphere, sun, sun.target);
+  // The moon: from overhead, so it fills the floors of the rooms when the sun is gone.
+  const moon = new T.DirectionalLight("#bdd1ff", 0);
+  moon.position.set(-0.22, 1, 0.3).multiplyScalar(span);
+  scene.add(hemisphere, sun, sun.target, moon);
   const sky = { daylight: 1, target: 1 };
+  // How much light there is before any lamp is on: the sky by night and by day, the moon and
+  // the sun; and how much a lamp gives. The dark theme's surfaces soak up most of the light, so
+  // it needs far more of each for a room to read.
+  const BASE = {
+    light: { night: 1, day: 1.57, moon: 0.5, sun: 1, lamp: 1.3 },
+    dark: { night: 2.2, day: 2.3, moon: 5.5, sun: 2.4, lamp: 3.2 },
+  };
+  let base = BASE.light;
 
   // ---- labels ----------------------------------------------------------------------------------
   const labels = new Map(); // area -> { el, position }
@@ -486,6 +497,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     mats.furniture.color.set(palette.furniture);
     mats.ground.color.set(palette.ground);
     mats.door.color.set(palette.door);
+    base = BASE[isDark ? "dark" : "light"];
     for (const floor of floors) {
       floor.userData.base.set(palette.floors[floor.userData.kind] || palette.floors.wood);
       floor.material.color.copy(floor.userData.base);
@@ -613,10 +625,13 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     sky.daylight = approach(sky.daylight, sky.target, 2, dt);
     if (Math.abs(sky.daylight - sky.target) > 0.002) busy = true;
     const day = sky.daylight;
-    hemisphere.intensity = 0.62 + 0.95 * day;
-    hemisphere.color.setRGB(0.42 + 0.45 * day, 0.5 + 0.41 * day, 0.78 + 0.22 * day);
-    hemisphere.groundColor.setRGB(0.16 + 0.75 * day, 0.16 + 0.7 * day, 0.24 + 0.54 * day);
-    sun.intensity = approach(sun.intensity, sky.sunTarget || 0, 2, dt);
+    hemisphere.intensity = base.night + (base.day - base.night) * day;
+    hemisphere.color.setRGB(0.56 + 0.31 * day, 0.63 + 0.28 * day, 0.86 + 0.14 * day);
+    hemisphere.groundColor.setRGB(0.3 + 0.61 * day, 0.31 + 0.55 * day, 0.42 + 0.36 * day);
+    moon.intensity = base.moon * (1 - day) ** 2;
+    const sunTarget = (sky.sunTarget || 0) * base.sun;
+    sun.intensity = approach(sun.intensity, sunTarget, 2, dt);
+    if (Math.abs(sun.intensity - sunTarget) > 0.002) busy = true;
 
     for (const lamp of lamps) {
       lamp.level = approach(lamp.level, lamp.target, 7, dt);
@@ -626,7 +641,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
       // The night makes a lamp count for more; by day it only warms its corner.
       const presence = 0.55 + 0.45 * (1 - day);
       lamp.light.color.copy(lamp.color);
-      lamp.light.intensity = level * (lamp.spec.kind === "ceiling" ? 9 : 5.5) * presence;
+      lamp.light.intensity = level * (lamp.spec.kind === "ceiling" ? 9 : 5.5) * presence * base.lamp;
       lamp.glow.material.color.copy(lamp.color);
       lamp.glow.material.opacity = level * 0.95;
       lamp.pool.material.color.copy(lamp.color);
