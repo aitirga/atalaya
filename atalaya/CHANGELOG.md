@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.12
+
+- Push de calor o frío por habitación: cada aire (y la caldera en el salón) va al máximo durante una hora según la estación y luego vuelve a como estaba. La habitación en push se anima con brasas o con nieve.
+
 ## 0.8.11
 
 - La lectura del contador por foto es más fiable: la IA ve la foto a resolución completa, copia los dígitos tal cual y avisa si no cuadran con la lectura anterior. La gráfica de temperaturas ya no se sale al girar el móvil, va con lecturas cada 5 minutos (30 en la semana), y el salón sigue al sensor real en vez de a la media de 7 días. Con Auto-Assist, tado° se consulta cada minuto.
