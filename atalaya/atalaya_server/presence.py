@@ -34,6 +34,13 @@ home zone, never finer than the fix is accurate: a fix a couple of kilometres
 wide (a phone located by its cell tower) is given in whole kilometres, and one
 wider than its own distance gives none.
 
+**A phone under a new address.** Phones make up their Wi-Fi address, and some
+make up a new one now and then (after a power cut, a reset of the network, every
+few days). The router then lists it as a new device under the same name. A
+device with a made-up address and the name of somebody's phone is that phone,
+unless the name is one that many phones share ("iPhone", "android-…") or two
+people's phones share it.
+
 The number of people at home is the people found at home plus the phones on the
 Wi-Fi that belong to nobody Home Assistant knows (visitors). A device is a phone
 when its name says so, or when it uses a private (random) address, as phones do,
@@ -102,6 +109,10 @@ NOT_PHONE_NAME = re.compile(
     r"tasmota|lifx|hue|tuya|slzb|homeassistant|camera|cam[-_]|vacuum|robot|dreame|roborock|bosch|lg[-_]|"
     r"samsung[-_]?(tv|fridge)|thermo|plug|bulb|light|sensor|hub|bridge",
     re.IGNORECASE,
+)
+# Names that many phones share, or none at all (an address): they tell no phone from another.
+SHARED_NAME = re.compile(
+    r"(iphone|android|androiddhcp|phone|smartphone|galaxy|mobile|movil|móvil)[0-9a-f]*|[0-9a-f]{12}"
 )
 
 
@@ -217,6 +228,32 @@ def is_phone(mac: str, name: str | None) -> bool:
     if NOT_PHONE_NAME.search(name):
         return False
     return is_private_mac(mac)  # unnamed, or a generic name like android-dhcp-11
+
+
+def name_key(name: str | None) -> str | None:
+    """A device's name as it is compared with another's; None when the name could be any phone's."""
+    key = re.sub(r"[\W_]+", "", (name or "").replace("’", "'").lower())
+    return None if not key or SHARED_NAME.fullmatch(key) else key
+
+
+def readdressed_phones(owned: Mapping[str, set[str]], on_wifi: set[str], names: Mapping[str, str]) -> dict[str, str]:
+    """The phones on the Wi-Fi under a new made-up address, as {new address: its owner}.
+
+    A device nobody owns, with a private address and the name of exactly one person's device.
+    """
+    people_by_name: dict[str, set[str]] = {}
+    for person, macs in owned.items():
+        for mac in macs:
+            key = name_key(names.get(mac))
+            if key:
+                people_by_name.setdefault(key, set()).add(person)
+    theirs = set().union(*owned.values()) if owned else set()
+    found: dict[str, str] = {}
+    for mac in on_wifi - theirs:
+        people = people_by_name.get(name_key(names.get(mac)) or "")
+        if people and len(people) == 1 and is_private_mac(mac):
+            found[mac] = next(iter(people))
+    return found
 
 
 def distance_m(a: Mapping[str, Any], b: Mapping[str, Any]) -> float | None:
@@ -421,6 +458,7 @@ class Presence:
         self._want_route: dict[str, dict[str, float]] = {}  # person on their way -> where they are
         self._points: dict[str, dict[str, float]] = {}  # person -> their newest point
         self.visitor_names: list[str] = []  # for the log: what was taken for visitors' phones
+        self.readdressed: dict[str, str] = {}  # for the log: phones found under a new address
 
     def compute(self, now: float | None = None) -> dict[str, Any]:
         now = time.time() if now is None else now
@@ -437,6 +475,21 @@ class Presence:
                 mac = normalize_mac(((states.get(tracker) or {}).get("a") or {}).get("mac"))
                 if mac:
                     owned.setdefault(person_id, set()).add(mac)
+        on_wifi = set(present)
+        names: dict[str, str] = dict(self._lan_names())
+        for entity_id, state in states.items():
+            attributes = state.get("a") or {}
+            mac = normalize_mac(attributes.get("mac"))
+            if entity_id.startswith("device_tracker.") and mac:
+                names.setdefault(mac, attributes.get("host_name") or attributes.get("friendly_name") or "")
+                if state.get("s") == "home" and attributes.get("source_type") in ROUTER_SOURCES:
+                    on_wifi.add(mac)
+        readdressed = readdressed_phones(owned, on_wifi, names)
+        for mac, person_id in readdressed.items():
+            owned[person_id].add(mac)
+            if self.readdressed.get(mac) != person_id:
+                log.info("%s is %s's phone under a new address (%s)", names.get(mac), person_id, mac)
+        self.readdressed = readdressed
 
         for person_id in [p for p, fix in self.browser_fixes.items() if now - fix["at"] > BROWSER_KEEP]:
             del self.browser_fixes[person_id]
@@ -452,15 +505,6 @@ class Presence:
                     reading["eta_minutes"] = self._arrival(person_id, track[-1][1], reading["eta_minutes"], now)
             people[person_id] = reading
         theirs = set().union(*owned.values()) if owned else set()
-        on_wifi = set(present)
-        names: dict[str, str] = dict(self._lan_names())
-        for entity_id, state in states.items():
-            attributes = state.get("a") or {}
-            mac = normalize_mac(attributes.get("mac"))
-            if entity_id.startswith("device_tracker.") and mac:
-                names.setdefault(mac, attributes.get("host_name") or attributes.get("friendly_name") or "")
-                if state.get("s") == "home" and attributes.get("source_type") in ROUTER_SOURCES:
-                    on_wifi.add(mac)
         visitors = sorted(mac for mac in on_wifi - theirs if is_phone(mac, names.get(mac)))
         self.visitor_names = [names.get(mac) or mac[:8] + "…" for mac in visitors]
         at_home = sum(1 for reading in people.values() if reading["where"] == "home")

@@ -101,6 +101,64 @@ def test_the_household_counts_people_and_visitors_but_not_their_own_devices():
     assert presence.compute(NOW)["household"] == {"people": 2, "visitors": 1, "total": 3}
 
 
+def test_a_phone_under_a_new_address_is_still_its_owners():
+    # Gerard's Redmi made up a new address after a power cut: the router lists it as a new
+    # device with the same name, which only the sweep sees (its tracker is disabled).
+    data = states()
+    data["person.gerard"] = {"s": "not_home", "a": {"device_trackers": ["device_tracker.redmi"]}}
+    data["device_tracker.redmi"] = {
+        "s": "not_home",
+        "a": {"source_type": "router", "mac": "ea:ea:f5:00:75:da", "host_name": "Redmi-Note-13-Pro-5G"},
+    }
+    lan = {"ea:ea:f5:00:75:da": "Redmi-Note-13-Pro-5G", "4e:e9:4a:87:9c:17": "Redmi-Note-13-Pro-5G"}
+    sweep = Sweep()
+    sweep.seen = {"4e:e9:4a:87:9c:17": time.monotonic()}
+    presence = Presence(lambda: data, dict, lambda: lan, set, lambda _m: None, sweep=sweep)
+    now = presence.compute(NOW)
+    assert now["people"]["person.gerard"]["where"] == "home" and now["people"]["person.gerard"]["via"] == "wifi"
+    assert now["household"] == {"people": 2, "visitors": 0, "total": 2}
+
+
+@pytest.mark.parametrize(
+    ("name", "mac"),
+    [
+        ("iPhone", "4e:e9:4a:87:9c:17"),  # a name every iPhone has: a visitor's, maybe
+        ("Redmi-Note-13-Pro-5G", "4c:e9:4a:87:9c:17"),  # a real (factory) address: another device
+        ("Redmi-Note-13-Pro", "4e:e9:4a:87:9c:17"),  # another name
+    ],
+)
+def test_a_phone_is_not_taken_for_somebodys_by_a_shared_name_or_a_real_address(name, mac):
+    data = states(wifi="not_home")
+    data["person.aitor"]["s"] = "not_home"
+    data["device_tracker.iphone"]["a"]["host_name"] = "iPhone"
+    data["person.gerard"] = {"s": "not_home", "a": {"device_trackers": ["device_tracker.redmi"]}}
+    data["device_tracker.redmi"] = {
+        "s": "not_home",
+        "a": {"source_type": "router", "mac": "ea:ea:f5:00:75:da", "host_name": "Redmi-Note-13-Pro-5G"},
+    }
+    sweep = Sweep()
+    sweep.seen = {mac: time.monotonic()}
+    presence = Presence(lambda: data, dict, lambda: {mac: name}, set, lambda _m: None, sweep=sweep)
+    people = presence.compute(NOW)["people"]
+    assert people["person.aitor"]["where"] == "away" and people["person.gerard"]["where"] == "away"
+
+
+def test_two_peoples_phones_with_one_name_are_told_apart_by_nobody():
+    data = states(wifi="not_home")
+    data["person.aitor"]["s"] = "not_home"
+    data["device_tracker.iphone"]["a"]["host_name"] = "Pixel-8"
+    data["person.gerard"] = {"s": "not_home", "a": {"device_trackers": ["device_tracker.pixel"]}}
+    data["device_tracker.pixel"] = {
+        "s": "not_home",
+        "a": {"source_type": "router", "mac": "ea:ea:f5:00:75:da", "host_name": "Pixel-8"},
+    }
+    sweep = Sweep()
+    sweep.seen = {"4e:e9:4a:87:9c:17": time.monotonic()}
+    presence = Presence(lambda: data, dict, lambda: {"4e:e9:4a:87:9c:17": "Pixel-8"}, set, lambda _m: None, sweep=sweep)
+    people = presence.compute(NOW)["people"]
+    assert people["person.aitor"]["where"] == "away" and people["person.gerard"]["where"] == "away"
+
+
 async def test_the_owners_phone_is_asked_for_a_fix_when_it_is_old_and_off_the_wifi():
     asked: list[str] = []
 

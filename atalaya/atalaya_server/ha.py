@@ -195,8 +195,9 @@ class HAHub(Hub):
         self._entry_devices = Counter(entry for d in devices for entry in d.get("config_entries") or [])
         self._entry_entities = Counter(e["config_entry_id"] for e in entities if e.get("config_entry_id"))
         # Every device the router has ever seen, disabled trackers included: its MAC is the unique id.
+        # The router names the device (its own name on the network), not the tracker.
         self.lan_names = {
-            mac: str(entity.get("name") or entity.get("original_name") or entity["entity_id"].split(".", 1)[1])
+            mac: _lan_name(entity, by_device.get(entity.get("device_id") or "", {}))
             for entity in entities
             if entity["entity_id"].startswith("device_tracker.") and (mac := normalize_mac(entity.get("unique_id")))
         }
@@ -536,3 +537,14 @@ def _number(value: Any) -> float | None:
     except (TypeError, ValueError):
         return None
     return number if number == number and abs(number) != float("inf") else None
+
+
+def _lan_name(entity: dict[str, Any], device: dict[str, Any]) -> str:
+    """What a router's tracker is called: as renamed in Home Assistant, else the device's name on the network."""
+    return str(
+        entity.get("name")
+        or device.get("name_by_user")
+        or device.get("name")
+        or entity.get("original_name")
+        or entity["entity_id"].split(".", 1)[1]
+    )
