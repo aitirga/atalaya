@@ -16,6 +16,7 @@ from aiohttp import web
 
 from .ai import Assistant, AssistantError, BudgetError
 from .automation import ConfigError
+from .creations import KINDS, CreationError
 from .gas import Gas, GasError
 from .hub import HubError, log
 from .mcp import MCPServer
@@ -53,6 +54,12 @@ def setup(
     app.router.add_post("/api/ai/voice", _voice)
     app.router.add_post("/api/ai/tool", _tool)
     app.router.add_post("/api/ai/save", _save)
+    app.router.add_put("/api/ai/creations/{kind}/{id}", _creation_assign)
+    app.router.add_delete("/api/ai/creations/{kind}/{id}", _creation_delete)
+    hub = toolbox.hub
+    toolbox.creations.on_change = lambda: hub.broadcast(
+        {"type": "creations", "creations": toolbox.creations.describe(hub.states)}
+    )
     app.router.add_get("/api/ai/mcp", _mcp_details)
     app.router.add_get("/api/appliances/energy", _energy)
     app.router.add_get("/api/spending", _spending)
@@ -94,6 +101,7 @@ def snapshot_extras(app: web.Application, viewer: Viewer) -> dict[str, Any]:
         "shopping": app[TOOLBOX].shopping.describe(),
         "announce": app[TOOLBOX].announcer.describe(),
         "boosts": app[TOOLBOX].booster.describe(),
+        "creations": app[TOOLBOX].creations.describe(app[TOOLBOX].hub.states),
     }
 
 
@@ -197,13 +205,60 @@ async def _tool(request: web.Request) -> web.Response:
 async def _save(request: web.Request) -> web.Response:
     """The Save button on a draft: checked again from scratch, then written to Home Assistant."""
     body = await _body(request)
+    viewer = await _viewer(request)
     try:
         result = await save_draft(
-            request.app[TOOLBOX], str(body.get("kind") or ""), body.get("config"), normalize_address(request.remote)
+            request.app[TOOLBOX],
+            str(body.get("kind") or ""),
+            body.get("config"),
+            normalize_address(request.remote),
+            viewer.person,
         )
     except (ConfigError, HubError, ToolError) as error:
         return _fail(str(error))
     return web.json_response({"ok": True, **result})
+
+
+def _creation(request: web.Request) -> tuple[str, str]:
+    kind, object_id = request.match_info["kind"], request.match_info["id"]
+    if kind not in KINDS:
+        raise web.HTTPNotFound(text="automation or script")
+    return kind, object_id
+
+
+async def _creation_assign(request: web.Request) -> web.Response:
+    """Whose an automation or script of the assistant's is: {"person": "person.ana"}, or null for nobody."""
+    body = await _body(request)
+    kind, object_id = _creation(request)
+    toolbox = request.app[TOOLBOX]
+    person = body.get("person")
+    if person is not None and not (
+        isinstance(person, str) and person.startswith("person.") and person in toolbox.hub.states
+    ):
+        return _fail("there is no such person in this house")
+    try:
+        item = toolbox.creations.assign(kind, object_id, person)
+    except CreationError as error:
+        return _fail(str(error), 404)
+    log.info("%s gave the %s %r to %s", normalize_address(request.remote), kind, item.get("alias"), person or "nobody")
+    return web.json_response({"ok": True, "item": item})
+
+
+async def _creation_delete(request: web.Request) -> web.Response:
+    """Delete from Home Assistant an automation or script the assistant wrote; nothing else can go this way."""
+    _same_origin(request)
+    kind, object_id = _creation(request)
+    toolbox = request.app[TOOLBOX]
+    try:
+        item = toolbox.creations.need(kind, object_id)
+        await toolbox.hub.delete_config(kind, object_id)
+        toolbox.creations.forget(kind, object_id)
+    except CreationError as error:
+        return _fail(str(error), 404)
+    except HubError as error:
+        return _fail(str(error), 502)
+    log.info("%s deleted the %s %r (%s)", normalize_address(request.remote), kind, item.get("alias"), object_id)
+    return web.json_response({"ok": True})
 
 
 async def _energy(request: web.Request) -> web.Response:

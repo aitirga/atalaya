@@ -9,11 +9,11 @@ const VOICE_MAX_MS = 15 * 60_000;
 
 const url = (path) => new URL(path, document.baseURI); // relative: works behind a proxy path too
 
-async function post(path, body) {
+async function post(path, body, method = "POST") {
   const response = await fetch(url(path), {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(body),
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   let payload = null;
   try {
@@ -61,6 +61,12 @@ export async function chat({ messages, mode, lang, onEvent, signal }) {
 }
 
 export const saveDraft = (draft) => post("api/ai/save", { kind: draft.kind, config: draft.config });
+
+const creationPath = (item) => `api/ai/creations/${item.kind}/${encodeURIComponent(item.id)}`;
+/** Give an automation or script the assistant wrote to a person (their entity id), or to nobody (null). */
+export const assignCreation = (item, person) => post(creationPath(item), { person }, "PUT");
+/** Delete it from Home Assistant. Only what the assistant wrote can go this way. */
+export const deleteCreation = (item) => post(creationPath(item), undefined, "DELETE");
 export const runTool = (name, args) => post("api/ai/tool", { name, arguments: args }).catch((error) => ({ ok: false, error: error.message }));
 
 /** Whether this page may use the microphone: browsers only lend it to HTTPS pages and localhost. */

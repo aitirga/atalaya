@@ -266,6 +266,14 @@ dashboard can (no locks, no alarm panels), and a generated automation is checked
 against the same list before it is saved. Per device and per day limits keep a
 stray loop from spending the key.
 
+**What it wrote stays apart.** Each automation or script saved from a draft (or
+by an MCP client) is noted as the assistant's, with the person whose device
+saved it. Settings › Routines shows them in a group of their own, "Made with
+AI", with the owner on each row. Tap one to hand it to somebody else in the
+house (or to nobody) or to delete it, which removes it from Home Assistant too.
+Only these can be deleted from Atalaya; what was written in Home Assistant is
+not listed there and stays.
+
 **Everyday orders skip the model.** With `typesafe_api_key` set, the chat first
 asks TypeSafe's Jev, a classifier that answers in about 0.2 s, what the message
 is: lights on or off, blinds up or down, or a scene, and in which room (or the

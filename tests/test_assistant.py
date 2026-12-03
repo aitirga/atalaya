@@ -7,6 +7,7 @@ from atalaya_server.ai import Assistant, AssistantError
 from atalaya_server.app import create_app
 from atalaya_server.appliances import ApplianceError, control, find_appliances, program_label, running_hours, status
 from atalaya_server.automation import ConfigError, to_yaml, validate_automation, validate_script
+from atalaya_server.creations import CreationError, Creations
 from atalaya_server.demo import DemoHub
 from atalaya_server.mcp import MCPServer, load_token
 from atalaya_server.policy import PolicyError, check_scope, validate_call
@@ -429,3 +430,64 @@ async def test_voice_needs_an_offer(aiohttp_client, hub):
     response = await client.post("/api/ai/voice", json={"lang": "es"}, headers=origin(client))
     assert response.status == 502 and "offer" in (await response.json())["error"]
     assert assistant.sent == []
+
+
+# ---- what the assistant wrote: whose it is, and deleting it ------------------------
+
+
+async def test_a_saved_draft_belongs_to_whoever_saved_it_and_can_be_given_and_deleted(aiohttp_client, hub):
+    client = await make_client(aiohttp_client, hub)
+    creations = client.app[assistant_routes.TOOLBOX].creations
+    saved = await client.post(
+        "/api/ai/save", json={"kind": "automation", "config": automation()}, headers=origin(client)
+    )
+    object_id = (await saved.json())["object_id"]
+    assert [(item["kind"], item["id"], item["person"]) for item in creations.items] == [
+        ("automation", object_id, "person.ana")
+    ]
+    listed = creations.describe(hub.states)
+    assert [person["name"] for person in listed["people"]] == ["Ana", "Leo"]
+
+    path = f"/api/ai/creations/automation/{object_id}"
+    given = await client.put(path, json={"person": "person.leo"}, headers=origin(client))
+    assert (await given.json())["item"]["person"] == "person.leo"
+    assert (await client.put(path, json={"person": "person.nobody"}, headers=origin(client))).status == 400
+    assert (await client.put(path, json={"person": None}, headers=origin(client))).status == 200
+    assert creations.items[0]["person"] is None
+
+    # Saving it again keeps its day, and gives it to whoever saves it only because it was nobody's.
+    again = {"kind": "automation", "config": automation(id=object_id)}
+    await client.post("/api/ai/save", json=again, headers=origin(client))
+    assert len(creations.items) == 1 and creations.items[0]["person"] == "person.ana"
+
+    assert (await client.delete(path)).status == 403  # another site
+    assert "automation.lavadora_al_salir" in hub.states
+    assert (await client.delete(path, headers=origin(client))).status == 200
+    assert "automation.lavadora_al_salir" not in hub.states and creations.items == []
+
+
+async def test_only_what_the_assistant_wrote_can_be_deleted(aiohttp_client, hub):
+    client = await make_client(aiohttp_client, hub)
+    gone = await client.delete("/api/ai/creations/automation/clima_controlador", headers=origin(client))
+    assert gone.status == 404 and "automation.clima_controlador" in hub.states
+    assert (await client.delete("/api/ai/creations/light/salon", headers=origin(client))).status == 404
+    given = await client.put(
+        "/api/ai/creations/script/buenas_noches", json={"person": "person.ana"}, headers=origin(client)
+    )
+    assert given.status == 404
+
+
+def test_creations_are_kept_and_forget_what_home_assistant_no_longer_has(tmp_path):
+    path = tmp_path / "creations.json"
+    creations = Creations(path)
+    creations.record("automation", "1", "Luz", "Enciende la luz", "person.ana", now=1000)
+    creations.record("script", "siesta", "Siesta", "Baja la persiana", None, now=1000)
+    assert [item["id"] for item in Creations(path).items] == ["1", "siesta"]
+
+    states = {"automation.luz": {"s": "on", "a": {"id": "1"}}, "light.salon": {"s": "on", "a": {}}}
+    creations.prune(states, now=1000 + 60)  # just saved: Home Assistant may not show it yet
+    assert len(creations.items) == 2
+    creations.prune(states, now=1000 + 2 * 3600)
+    assert [item["id"] for item in Creations(path).items] == ["1"]
+    with pytest.raises(CreationError):
+        creations.forget("script", "siesta")

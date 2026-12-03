@@ -197,6 +197,10 @@ class Hub:
         """Create or replace an automation or a script; Home Assistant reloads it."""
         raise NotImplementedError
 
+    async def delete_config(self, kind: str, object_id: str) -> None:
+        """Remove an automation or a script from Home Assistant; one that is already gone is no error."""
+        raise NotImplementedError
+
     async def notify_services(self) -> list[str]:
         """The notify services there are (notify.mobile_app_<phone>...), for automations to send messages."""
         return []

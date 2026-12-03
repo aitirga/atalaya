@@ -21,6 +21,7 @@ from . import appliances as appliance_mod
 from .announce import MAX_MESSAGE, AnnounceError, Announcer
 from .automation import ConfigError, to_yaml, validate_automation, validate_script
 from .boost import Booster, BoostError
+from .creations import Creations
 from .hub import Hub, HubError, log
 from .policy import AREA_TARGET_DOMAINS, PolicyError, check_scope, validate_call, validate_history
 from .shopping import CATEGORIES, Shopping, ShoppingError
@@ -149,6 +150,7 @@ class Toolbox:
         self.shopping = Shopping(None)  # __main__ gives it a file (or the demo list)
         self.announcer = Announcer(hub)
         self.booster = Booster(hub)  # __main__ gives it a file
+        self.creations = Creations(None)  # what the assistant wrote and whose it is; __main__ gives it a file
         self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 
     # -- the list ------------------------------------------------------------
@@ -567,8 +569,11 @@ async def _propose_script(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> 
     }
 
 
-async def save_draft(box: Toolbox, kind: str, config: Any, actor: str) -> dict[str, Any]:
-    """Validate again and save; used by the MCP tools and by the page's Save button."""
+async def save_draft(box: Toolbox, kind: str, config: Any, actor: str, person: str | None = None) -> dict[str, Any]:
+    """Validate again and save; used by the MCP tools and by the page's Save button.
+
+    What is saved is noted as the assistant's, and as ``person``'s (creations.py).
+    """
     known = await _known(box)
     if kind == "automation":
         checked, warnings = validate_automation(config, known)
@@ -578,16 +583,19 @@ async def save_draft(box: Toolbox, kind: str, config: Any, actor: str) -> dict[s
     else:
         raise ConfigError("kind is automation or script")
     await box.hub.save_config(kind, object_id, checked)
-    log.info("%s saved the %s %r (%s)", actor, kind, checked["alias"], object_id)
+    log.info("%s saved the %s %r (%s) for %s", actor, kind, checked["alias"], object_id, person or "nobody")
+    if box.hub.connected:
+        box.creations.prune(box.hub.states)
+    box.creations.record(kind, object_id, checked["alias"], checked["description"], person)
     return {"saved": True, "kind": kind, "object_id": object_id, "alias": checked["alias"], "warnings": warnings}
 
 
 async def _save_automation(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
-    return await save_draft(box, "automation", args.get("config"), ctx.actor)
+    return await save_draft(box, "automation", args.get("config"), ctx.actor, ctx.viewer.person)
 
 
 async def _save_script(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
-    return await save_draft(box, "script", args.get("config"), ctx.actor)
+    return await save_draft(box, "script", args.get("config"), ctx.actor, ctx.viewer.person)
 
 
 def _shopping_view(box: Toolbox) -> dict[str, Any]:

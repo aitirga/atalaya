@@ -9,6 +9,7 @@ import time
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from .creations import demo_creations
 from .demo_robot import SLUG as ROBOT_SLUG
 from .demo_robot import DemoRobot
 from .hub import Hub, HubError, buckets_for, notification, resample
@@ -438,6 +439,9 @@ class DemoHub(Hub):
         for slug, name, hours_ago in _AUTOMATIONS:
             triggered = (datetime.now(UTC) - timedelta(hours=hours_ago)).isoformat()
             self._put(f"automation.{slug}", "on", name, last_triggered=triggered, mode="single")
+        for made in demo_creations().items:  # the two the assistant "wrote" (creations.py)
+            triggered = (datetime.now(UTC) - timedelta(hours=5)).isoformat()
+            self._put(f"automation.{made['id']}", "on", made["alias"], id=made["id"], last_triggered=triggered)
         self._put(
             "update.home_assistant_operating_system",
             "on",
@@ -970,6 +974,13 @@ class DemoHub(Hub):
         if kind == "automation":
             attributes.update(last_triggered=None, mode=config.get("mode", "single"))
         self.set_state(entity_id, {"s": "on" if kind == "automation" else "off", "a": attributes, "lc": _now()})
+
+    async def delete_config(self, kind: str, object_id: str) -> None:
+        for entity_id, state in list(self.states.items()):
+            if entity_id.startswith(f"{kind}.") and object_id in (state["a"].get("id"), entity_id.split(".", 1)[1]):
+                self._configs.pop(entity_id, None)
+                self.entities.pop(entity_id, None)
+                self.set_state(entity_id, None)
 
     async def save_speech(self, content_id: str, folder: str, stem: str) -> str:
         media = f"{folder}/{stem}.mp3"

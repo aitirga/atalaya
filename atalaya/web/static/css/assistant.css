@@ -338,3 +338,26 @@
 .announce-input .send { background: var(--accent); color: var(--on-accent); }
 .announce-sounds .chip { height: 36px; padding: 0 14px; }
 .announce-foot { display: flex; align-items: center; gap: 8px; }
+
+/* ---- what the assistant wrote: a group of its own in Automations (views/automations.js) ---- */
+
+.rows.made { border-color: var(--ai-line); background-image: radial-gradient(120% 90% at 100% 0%, var(--ai-soft), transparent 70%); }
+.rows.made .rows-title { display: flex; align-items: center; gap: 7px; color: var(--ai); }
+.rows.made .rows-title .icon { width: 15px; height: 15px; }
+.rows.made .row:not(.dim) .row-icon { background: var(--ai-soft); color: var(--ai); }
+.row-main { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.row-main:focus-visible { outline: 2px solid var(--ai); outline-offset: 4px; border-radius: 12px; }
+.who { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-weight: 600; vertical-align: bottom; }
+.who i { display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: linear-gradient(135deg, var(--ai), var(--ai-2)); color: #fff; font: 700 9.5px/1 var(--display); font-style: normal; }
+.who.nobody { color: var(--text-3); font-weight: inherit; }
+
+.made-kind { display: inline-flex; align-items: center; gap: 6px; }
+.made-kind .icon { width: 15px; height: 15px; color: var(--ai); }
+.made-about { color: var(--text-2); }
+.made-label { margin: 10px 0 0; color: var(--text-3); font-size: 12.5px; font-weight: 640; letter-spacing: 0.05em; text-transform: uppercase; }
+.made-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px 14px; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.made-foot .hint { flex: 1 1 220px; min-width: 0; }
+.btn.danger { flex: none; color: var(--bad); box-shadow: none; }
+.btn.danger .icon { color: var(--bad); }
+.btn.danger.arming { border-color: transparent; background: var(--bad); color: #fff; }
+.btn.danger.arming .icon { color: #fff; }

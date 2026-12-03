@@ -483,6 +483,23 @@ class HAHub(Hub):
         except aiohttp.ClientError as error:
             raise HubError(f"could not reach Home Assistant: {error}") from None
 
+    async def delete_config(self, kind: str, object_id: str) -> None:
+        if not self.rest_url:
+            raise HubError("deleting automations needs Home Assistant's REST API, which is not configured")
+        url = f"{self.rest_url}/config/{kind}/config/{object_id}"
+        headers = {"Authorization": f"Bearer {self._token}"}
+        timeout = aiohttp.ClientTimeout(total=COMMAND_TIMEOUT)
+        try:
+            async with (
+                aiohttp.ClientSession(timeout=timeout) as http,
+                http.delete(url, headers=headers) as response,
+            ):
+                if response.status >= 400 and response.status != 404:  # 404: somebody deleted it already
+                    detail = (await response.text())[:300]
+                    raise HubError(f"Home Assistant did not delete the {kind} ({response.status}): {detail}")
+        except aiohttp.ClientError as error:
+            raise HubError(f"could not reach Home Assistant: {error}") from None
+
     async def write_state(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
         if not self.rest_url:
             raise HubError("writing entities needs Home Assistant's REST API, which is not configured")

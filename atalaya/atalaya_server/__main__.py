@@ -41,6 +41,7 @@ from . import announce, assistant_routes, boost, floorplan, shopping_routes
 from .ai import Assistant
 from .app import create_app
 from .boost import Booster
+from .creations import Creations, demo_creations
 from .demo import DemoHub
 from .floorplan import FloorPlan, demo_plan
 from .gas import Gas, demo_gas
@@ -165,6 +166,9 @@ def main() -> None:
     # The rooms whose climate is pushed for an hour (boost.py), so a restart still undoes them.
     boost_dir = data / "boost"
     boost_dir.mkdir(exist_ok=True)
+    # What the assistant wrote and whose each thing is (creations.py).
+    assistant_dir = data / "assistant"
+    assistant_dir.mkdir(exist_ok=True)
     _make_readable(
         data / "mcp_token",
         tls_dir,
@@ -179,6 +183,8 @@ def main() -> None:
         *gas_dir.iterdir(),
         boost_dir,
         *boost_dir.iterdir(),
+        assistant_dir,
+        *assistant_dir.iterdir(),
     )
     drop_privileges()
 
@@ -225,6 +231,7 @@ def main() -> None:
             settings.power_kw[str(entry["appliance"])] = float(entry["kw"])
     toolbox = Toolbox(hub, settings)
     toolbox.shopping = demo_shopping() if hub.mode == "demo" else Shopping(shopping_dir / "list.json")
+    toolbox.creations = demo_creations() if hub.mode == "demo" else Creations(assistant_dir / "creations.json")
     assistant = Assistant(
         toolbox,
         str(options.get("openai_api_key") or os.environ.get("OPENAI_API_KEY") or ""),
