@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.19
+
+- Los avisos suenan seguidos: el ding-dong, la voz y la grabación se unen en un solo audio antes de emitirlo, sin el silencio largo que había entre el sonido y el mensaje. La grabación se sube en cuanto terminas de grabar, así que al pulsar Emitir sale antes.
+
 ## 0.8.18
 
 - Nuevo Interfono: graba un mensaje con el micrófono (hasta 60 s, lo escuchas antes de enviarlo) o escríbelo con frases rápidas, elige las estancias en tarjetas, el sonido de entrada y el volumen. Mantener pulsado Casa abre ahora el Interfono, la TV y la persiana del salón (el horno sale del menú).
