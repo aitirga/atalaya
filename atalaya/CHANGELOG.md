@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.21
+
+- El radar de presencia enseña a la gente en cuanto abres el mapa (antes tardaba hasta un minuto) y una persona quieta ya no parpadea.
+
 ## 0.8.20
 
 - Nuevo radar de presencia: con un sensor Aqara FP400 en Zigbee2MQTT, el panel de su estancia muestra en vivo dónde está cada persona. En Configurar pintas sobre una cuadrícula de 50 cm las zonas (Sofá, Mesa…) y las áreas a ignorar, de interferencia y de puertas; se guardan en el propio sensor y cada zona aparece en Home Assistant como un sensor de ocupación con su nombre, listo para automatizaciones. El seguimiento solo se enciende mientras alguien mira el mapa.
