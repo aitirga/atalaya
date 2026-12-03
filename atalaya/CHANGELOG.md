@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.22
+
+- El mapa del radar cabe en el móvil (se salía por la derecha y escondía a quien estaba en ese lado) y enseña solo la parte de la sala que se usa, así que se ve más grande.
+
 ## 0.8.21
 
 - El radar de presencia enseña a la gente en cuanto abres el mapa (antes tardaba hasta un minuto) y una persona quieta ya no parpadea.
