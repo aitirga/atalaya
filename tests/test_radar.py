@@ -4,7 +4,17 @@ import json
 import pytest
 from atalaya_server.app import create_app
 from atalaya_server.demo import DemoHub
-from atalaya_server.radar import EMPTY_MASK, RADARS, RadarError, Radars, _demo_mask, create, mask_cells, setup
+from atalaya_server.radar import (
+    EMPTY_MASK,
+    RADARS,
+    SUBSCRIBE,
+    RadarError,
+    Radars,
+    _demo_mask,
+    create,
+    mask_cells,
+    setup,
+)
 from test_app import WEB, connect, request
 
 IEEE = "0x54ef44100185cdeb"
@@ -123,6 +133,7 @@ async def test_tracking_is_on_only_while_someone_watches(monkeypatch):
     radars = radars_with(published)
     clock = [1000.0]
     monkeypatch.setattr("atalaya_server.radar.time.time", lambda: clock[0])
+    monkeypatch.setattr("atalaya_server.radar.SUBSCRIBE_DELAY_SECONDS", 0)
     options = "zigbee2mqtt/bridge/request/device/options"
     task = asyncio.create_task(radars.run())
     await asyncio.sleep(0.01)
@@ -134,17 +145,19 @@ async def test_tracking_is_on_only_while_someone_watches(monkeypatch):
     clock[0] += 10
     radars.watch(IEEE)
     await asyncio.sleep(0.01)
-    assert published[-1] == (options, {"id": "presencia_salon", "options": {"tracking": True}})
+    assert published[-2] == (options, {"id": "presencia_salon", "options": {"tracking": True}})
+    # Positions are asked for at once, not at Zigbee2MQTT's next poll a minute later.
+    assert published[-1] == ("zigbee2mqtt/presencia_salon/set", SUBSCRIBE)
     # Setting an option makes Zigbee2MQTT publish its device list again, without the options: no new write.
     for _ in range(5):
         radars.feed("zigbee2mqtt/bridge/devices", json.dumps(DEVICES))
         await asyncio.sleep(0.01)
-    assert len(published) == 3
+    assert len(published) == 4
     clock[0] += 120
     radars._wake.set()
     await asyncio.sleep(0.01)
     assert published[-1] == (options, {"id": "presencia_salon", "options": {"tracking": False}})
-    assert len(published) == 4
+    assert len(published) == 5
     task.cancel()
 
 

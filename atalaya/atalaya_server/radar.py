@@ -48,9 +48,18 @@ MASKS = {"edge": "edge_mask_hex", "interference": "interference_mask_hex", "entr
 # A browser renews its watch every WATCH_RENEW seconds; tracking stays on WATCH_SECONDS after the last one.
 WATCH_SECONDS = 75
 WATCH_RENEW = 30
-# Positions older than this are not drawn: the sensor stopped sending (nobody there, or tracking off).
-TARGETS_FRESH_SECONDS = 6
+# Positions older than this are not drawn. The sensor sends a frame when someone moves or the
+# number of people changes (an empty list when the room empties), so a still person can go
+# several seconds without one; only a silence this long means tracking stopped.
+TARGETS_FRESH_SECONDS = 30
+# Zigbee2MQTT asks the sensor for positions once a minute while tracking is on; Atalaya asks at
+# once, this long after turning it on (the option must be in place for the positions to publish).
+SUBSCRIBE_DELAY_SECONDS = 1.5
 OPTION_GAP_SECONDS = 5
+# Zigbee2MQTT's generic command: the sensor sends positions for the next 3 minutes.
+SUBSCRIBE = {
+    "command": {"cluster": "aqaraFp400Location", "command": "subscribeLocationData", "payload": {"timeout": 180}}
+}
 
 _HEX = re.compile(r"^[0-9a-fA-F]{80}$")
 _ZONE_ENDPOINT = re.compile(r"^zone_id_(\d+)$")
@@ -382,6 +391,11 @@ class Radars:
                         )
                         radar.tracking = wanted
                         log.info("Tracking on %s %s", radar.name, "on" if wanted else "off")
+                        if wanted:
+                            await asyncio.sleep(SUBSCRIBE_DELAY_SECONDS)
+                            await self.publish(f"{self.base}/{radar.name}/set", SUBSCRIBE)
+                        else:
+                            radar.targets = []
                     except Exception as error:  # noqa: BLE001 - tried again on the next round
                         log.warning("Could not set tracking on %s: %s", radar.name, error)
             self._wake.clear()
