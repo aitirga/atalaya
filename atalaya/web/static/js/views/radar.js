@@ -19,8 +19,9 @@ const DEPTH = ROWS * CELL;
 const MAX_ZONES = 8;
 const MASK_KINDS = ["edge", "interference", "entry_exit"];
 const SHOWN_ROWS = 12; // 6 m: the map shows at least this deep, more when something is further
-// Whether the sensor counts its columns from its right instead (checked against a target's zone).
-const COLUMNS_FROM_RIGHT = false;
+// The sensor numbers its columns from the right of the map (the side of positive x): checked on
+// 2026-12-03 with two half-room zones, where people at x = -2 m were in the zone of columns 8-15.
+const COLUMNS_FROM_RIGHT = true;
 
 // ---- the grid's bits ------------------------------------------------------------------
 
@@ -207,7 +208,7 @@ function RadarMap({ radar, layers, active, onPaint, compact = false }) {
         html`<g
           key=${target.id}
           class=${`target${target.zone ? " in-zone" : ""}`}
-          style=${{ transform: `translate(${COLUMNS_FROM_RIGHT ? -target.x : target.x}px, ${DEPTH - target.y}px)`, color: target.zone ? zoneColor(target.zone) : "var(--accent)" }}
+          style=${{ transform: `translate(${target.x}px, ${DEPTH - target.y}px)`, color: target.zone ? zoneColor(target.zone) : "var(--accent)" }}
         >
           <circle r=${compact ? 60 : 46} class="halo"></circle>
           <circle r=${compact ? 34 : 24} class="dot"></circle>
@@ -231,9 +232,9 @@ function summary(radar) {
   return where.length ? `${who} · ${where.join(", ")}` : who;
 }
 
-/** The radar in a room's panel: a small live map that opens the whole one. */
+/** The radar in a room's panel: its zones, lit when someone is in them; it opens the live map.
+ * It does not ask for positions itself: tracking costs radio time, so only the whole map asks. */
 export function RadarCard({ radar, onOpen }) {
-  useWatch(radar.id);
   return html`<button type="button" class="radar-card" onClick=${() => onOpen(radar.id)}>
     <${RadarMap} radar=${radar} layers=${layersOf(radar)} compact />
     <span class="radar-card-text">
@@ -391,7 +392,12 @@ export function RadarSheet({ radarId, onClose }) {
       ? html`<${Editor} radar=${radar} onDone=${() => setEditing(false)} />`
       : html`
           <div class="radar-frame"><${RadarMap} radar=${radar} layers=${layersOf(radar)} /></div>
-          <p class="radar-facts">${facts.join(" · ")}${!radar.tracking && html` · <span class="muted">${t("radar.waking")}</span>`}</p>
+          <p class="radar-facts">
+            ${facts.join(" · ")}
+            ${radar.paused_until
+              ? html` · <span class="muted">${t("radar.paused", { min: Math.max(1, Math.ceil((radar.paused_until * 1000 - Date.now()) / 60000)) })}</span>`
+              : !radar.tracking && html` · <span class="muted">${t("radar.waking")}</span>`}
+          </p>
           <div class="group-title"><span>${t("radar.zones")}</span></div>
           ${radar.zones.length
             ? html`<div class="rows card-ish">${radar.zones.map((zone) => html`<${ZoneRow} key=${zone.id} zone=${zone} />`)}</div>`

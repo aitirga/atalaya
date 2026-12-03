@@ -56,6 +56,10 @@ TARGETS_FRESH_SECONDS = 30
 # once, this long after turning it on (the option must be in place for the positions to publish).
 SUBSCRIBE_DELAY_SECONDS = 1.5
 OPTION_GAP_SECONDS = 5
+# When Zigbee2MQTT drops while tracking is on, tracking stays off this long. The coordinator in
+# this house resets its link under heavy traffic (2026-12-03: every minute while positions flowed),
+# and a Zigbee2MQTT that restarts every minute never runs the polls that keep the zones reporting.
+PAUSE_SECONDS = 600
 # Zigbee2MQTT's generic command: the sensor sends positions for the next 3 minutes.
 SUBSCRIBE = {
     "command": {"cluster": "aqaraFp400Location", "command": "subscribeLocationData", "payload": {"timeout": 180}}
@@ -128,6 +132,7 @@ class Radars:
         self.watched: dict[str, float] = {}  # IEEE -> when a browser last asked to watch it
         self.demo: DemoRadar | None = None  # the invented sensor of the demo house
         self._ask_state: set[str] = set()  # radars whose state Zigbee2MQTT has not sent yet (it is not retained)
+        self.paused_until = 0.0  # no tracking before this (see PAUSE_SECONDS)
         self._wake = asyncio.Event()
         self._load()
 
@@ -135,13 +140,16 @@ class Radars:
 
     @property
     def topics(self) -> list[str]:
-        """What to subscribe to: the device list, and every device's state (one level, not bridge/...)."""
-        return [f"{self.base}/bridge/devices", f"{self.base}/+"]
+        """What to subscribe to: the device list, whether Zigbee2MQTT runs, and every device's state."""
+        return [f"{self.base}/bridge/devices", f"{self.base}/bridge/state", f"{self.base}/+"]
 
     def feed(self, topic: str, payload: str) -> None:
         """A message from Zigbee2MQTT."""
         if topic == f"{self.base}/bridge/devices":
             self._devices(payload)
+            return
+        if topic == f"{self.base}/bridge/state":
+            self._bridge(payload)
             return
         name = topic.removeprefix(f"{self.base}/")
         radar = next((radar for radar in self.radars.values() if radar.name == name), None)
@@ -252,6 +260,7 @@ class Radars:
             "targets": radar.targets if fresh else [],
             "targets_at": radar.targets_at or None,
             "tracking": bool(radar.tracking),
+            "paused_until": self.paused_until if self.paused_until > time.time() else None,
             "zones": sorted(zones, key=lambda zone: zone["id"]),
             "masks": {key: str(state.get(prop) or EMPTY_MASK).lower() for key, prop in MASKS.items()},
             "install": {
@@ -275,12 +284,33 @@ class Radars:
             raise RadarError("no such radar")
         return radar
 
+    def _bridge(self, payload: str) -> None:
+        """Zigbee2MQTT went offline or came back."""
+        try:
+            state = json.loads(payload)
+        except ValueError:
+            state = payload
+        online = (state.get("state") if isinstance(state, dict) else state) == "online"
+        if online:
+            # A restarted Zigbee2MQTT keeps the option it had, which may not be what Atalaya last asked for.
+            for radar in self.radars.values():
+                radar.tracking = None
+                radar.tracking_sent = 0.0
+            self._wake.set()
+            return
+        if any(radar.tracking for radar in self.radars.values()):
+            self.paused_until = time.time() + PAUSE_SECONDS
+            log.warning("Zigbee2MQTT went offline while tracking: no tracking for %d min", PAUSE_SECONDS // 60)
+        for radar in self.radars.values():
+            radar.targets = []
+            self.broadcast({"type": "radar", "radar": self.describe_one(radar)})
+
     def watch(self, ieee: Any) -> dict[str, Any]:
         """A browser is showing this radar live: keep its positions coming."""
         radar = self._radar(ieee)
         self.watched[radar.ieee] = time.time()
         self._wake.set()
-        return {"renew": WATCH_RENEW}
+        return {"renew": WATCH_RENEW, "paused_until": self.paused_until if self.paused_until > time.time() else None}
 
     async def set_zone(self, ieee: Any, zone_id: Any, mask: Any, name: Any = None, enabled: Any = True) -> None:
         """Create or change a zone on the sensor; an empty mask removes it."""
@@ -380,7 +410,7 @@ class Radars:
                     with contextlib.suppress(Exception):
                         await self.publish(f"{self.base}/{radar.name}/get", {"native_zones": ""})
             for radar in list(self.radars.values()):
-                wanted = now - self.watched.get(radar.ieee, 0) < WATCH_SECONDS
+                wanted = now - self.watched.get(radar.ieee, 0) < WATCH_SECONDS and now >= self.paused_until
                 # Each change rewrites Zigbee2MQTT's configuration: never more than one every few seconds.
                 if wanted != radar.tracking and now - radar.tracking_sent >= OPTION_GAP_SECONDS:
                     radar.tracking_sent = now
@@ -447,7 +477,8 @@ class DemoRadar:
             "side_installation": "wall",
             "installation_height": 2000,
             "installation_status": "normal",
-            "native_zones": [{"zone_id": 1, "mask_hex": _demo_mask(range(5, 8), range(3, 9)), "enabled": True}],
+            # Columns count from the right of the map: 8-10 sit just left of the sensor, where the sofa is.
+            "native_zones": [{"zone_id": 1, "mask_hex": _demo_mask(range(8, 11), range(3, 9)), "enabled": True}],
             **{f"zone_id_{endpoint}": endpoint - 2 for endpoint in range(3, 11)},
             **{f"occupancy_{endpoint}": False for endpoint in range(3, 11)},
             **{prop: EMPTY_MASK for prop in MASKS.values()},

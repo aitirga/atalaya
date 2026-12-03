@@ -6,6 +6,7 @@ from atalaya_server.app import create_app
 from atalaya_server.demo import DemoHub
 from atalaya_server.radar import (
     EMPTY_MASK,
+    PAUSE_SECONDS,
     RADARS,
     SUBSCRIBE,
     RadarError,
@@ -179,3 +180,30 @@ async def test_the_demo_radar_answers_over_the_socket(aiohttp_client):
     assert [(zone["id"], zone["name"]) for zone in zones] == [(1, "Sofá"), (2, "Puerta")]
     answer = await request(ws, id=3, type="radar", action="zone", radar=radar_id, zone=0, mask=mask)
     assert not answer["ok"]
+
+
+async def test_a_zigbee2mqtt_drop_while_tracking_pauses_it(monkeypatch):
+    published = []
+    radars = radars_with(published)
+    clock = [1000.0]
+    monkeypatch.setattr("atalaya_server.radar.time.time", lambda: clock[0])
+    monkeypatch.setattr("atalaya_server.radar.SUBSCRIBE_DELAY_SECONDS", 0)
+    options = "zigbee2mqtt/bridge/request/device/options"
+    radars.watch(IEEE)
+    task = asyncio.create_task(radars.run())
+    await asyncio.sleep(0.01)
+    assert published[-1] == ("zigbee2mqtt/presencia_salon/set", SUBSCRIBE)
+    # The coordinator drops the link: Zigbee2MQTT stops, then comes back with tracking still on.
+    radars.feed("zigbee2mqtt/bridge/state", json.dumps({"state": "offline"}))
+    assert radars.describe()[0]["paused_until"] == 1000 + PAUSE_SECONDS
+    clock[0] += 10
+    radars.feed("zigbee2mqtt/bridge/state", json.dumps({"state": "online"}))
+    radars.watch(IEEE)  # the page still shows the map
+    await asyncio.sleep(0.01)
+    assert published[-1] == (options, {"id": "presencia_salon", "options": {"tracking": False}})
+    # Once the pause is over, watching turns it on again.
+    clock[0] += PAUSE_SECONDS
+    radars.watch(IEEE)
+    await asyncio.sleep(0.01)
+    assert published[-2] == (options, {"id": "presencia_salon", "options": {"tracking": True}})
+    task.cancel()
