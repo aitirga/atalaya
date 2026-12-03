@@ -116,8 +116,12 @@ async def test_spending_takes_the_heating_from_tado_for_the_days_it_has(tmp_path
     tado.refresh_token, tado.home_id, tado.rooms = "r", 7, {"1": "Salón"}
     tado.day_report = False  # yesterday, when the window starts before midnight, is not asked for
     now = time.time()
-    told = [[now - 3 * 3600, now - 2 * 3600, MEDIUM]]
-    tado.today["1"] = (now, datetime.fromtimestamp(now, toolbox.time_zone()).date().isoformat(), told)
+    # An hour of heating earlier today; in the small hours, squeezed in after midnight (yesterday is not asked for).
+    today = datetime.fromtimestamp(now, toolbox.time_zone())
+    midnight = today.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
+    start = max(now - 3 * 3600, midnight)
+    told = [[start, max(now - 2 * 3600, (start + now) / 2), MEDIUM]]
+    tado.today["1"] = (now, today.date().isoformat(), told)
     spending = Spending(toolbox, tado)
     [heater] = await spending.heating(now - 4 * 3600, now)
     assert heater["method"] == "tado" and heater["segments"] == told
