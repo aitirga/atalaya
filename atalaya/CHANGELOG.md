@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.23
+
+- Las zonas del radar se dibujan donde el sensor las aplica (antes salían en espejo, izquierda por derecha). El seguimiento en vivo solo se enciende con el mapa completo abierto y se pausa 10 minutos si Zigbee se reinicia, para no saturar la red; las zonas funcionan siempre.
+
 ## 0.8.22
 
 - El mapa del radar cabe en el móvil (se salía por la derecha y escondía a quien estaba en ese lado) y enseña solo la parte de la sala que se usa, así que se ve más grande.
