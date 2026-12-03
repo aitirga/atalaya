@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.18
+
+- Nuevo Interfono: graba un mensaje con el micrófono (hasta 60 s, lo escuchas antes de enviarlo) o escríbelo con frases rápidas, elige las estancias en tarjetas, el sonido de entrada y el volumen. Mantener pulsado Casa abre ahora el Interfono, la TV y la persiana del salón (el horno sale del menú).
+
 ## 0.8.17
 
 - Las automatizaciones y scripts que crea el asistente tienen su propio grupo en Rutinas, «Hechas con IA», cada una con la persona que la guardó. Al tocar una puedes pasársela a otra persona de la casa o borrarla (también de Home Assistant).
