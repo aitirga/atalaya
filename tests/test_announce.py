@@ -1,8 +1,9 @@
 import asyncio
+import shutil
 import struct
 
 import pytest
-from atalaya_server import announce, assistant_routes
+from atalaya_server import announce, assistant_routes, audio
 from atalaya_server.ai import Assistant
 from atalaya_server.announce import AnnounceError, Announcer
 from atalaya_server.app import create_app
@@ -244,3 +245,64 @@ async def test_only_the_last_recordings_are_kept(hub, announcer):
     assert sorted(hub.saved_audio) == sorted(f"{VOICE}{name}" for name in names[-announce.KEEP_RECORDINGS :])
     with pytest.raises(AnnounceError, match="no longer kept"):
         await announcer.plan(["salon"], recording=names[0])
+
+
+@pytest.fixture
+def joining(hub, announcer, tmp_path, monkeypatch):
+    """The sounds in a media folder of their own, speech from Home Assistant, and a joiner that records what it joined."""
+    (tmp_path / "avisos").mkdir()
+    for name in ("aviso", "timbre", "alarma", "lavadora"):
+        (tmp_path / "avisos" / f"{name}.mp3").write_bytes(f"<{name}>".encode())
+    announcer.media_dir = tmp_path
+    joined = []
+
+    async def fetch_media(content_id):
+        return f"<{content_id}>".encode()
+
+    async def join_audio(parts):
+        joined.append(parts)
+        return b"|".join(parts)
+
+    monkeypatch.setattr(hub, "fetch_media", fetch_media)
+    monkeypatch.setattr(audio, "join_audio", join_audio)
+    return joined
+
+
+async def test_the_parts_of_an_announcement_play_as_one_file(hub, announcer, joining):
+    kept = await announcer.keep_recording(wav(0.5))
+    plan = await announcer.plan(["salon", "estudio"], "Bajad", "aviso", 0.5, kept["recording"])
+    for _ in range(2):
+        announcer.start(plan, "test")
+        await finished(announcer)
+    [parts] = joining  # joined once, played twice
+    assert parts == [b"<aviso>", f"<{TTS}Bajad>".encode(), wav(0.5)]
+    [clip] = [media for media in hub.saved_audio if "/mensaje-" in media]
+    assert hub.saved_audio[clip] == b"|".join(parts)
+    assert hub.played == [("media_player.homepod_salon", clip), ("media_player.homepod_estudio", clip)] * 2
+
+
+async def test_parts_that_cannot_be_joined_play_one_after_another(hub, announcer, joining, monkeypatch):
+    async def broken(_parts):
+        raise audio.AudioError("ffmpeg is not installed")
+
+    monkeypatch.setattr(audio, "join_audio", broken)
+    announcer.start(await announcer.plan(["estudio"], "Hola", "timbre"), "test")
+    await finished(announcer)
+    sound, words = [media for _, media in hub.played]
+    assert sound == f"{SOUNDS}timbre.mp3" and said(hub, words) == f"{TTS}Hola"
+
+
+async def test_one_part_alone_is_not_joined(hub, announcer, joining):
+    announcer.start(await announcer.plan(["estudio"], None, "alarma"), "test")
+    await finished(announcer)
+    assert joining == [] and hub.played == [("media_player.homepod_estudio", f"{SOUNDS}alarma.mp3")]
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+async def test_ffmpeg_joins_the_parts_with_a_pause_between_them():
+    joined = await audio.join_audio([wav(0.5, rate=44100), wav(1.0)])
+    seconds = announce.wav_seconds(joined)
+    expected = 0.5 + audio.GAP_SECONDS + 1.0 + audio.LEAD_SECONDS
+    assert abs(seconds - expected) < 0.05 and struct.unpack_from("<I", joined, 24)[0] == audio.RATE
+    with pytest.raises(audio.AudioError, match="could not join"):
+        await audio.join_audio([b"not audio at all"])

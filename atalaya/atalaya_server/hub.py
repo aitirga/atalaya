@@ -235,6 +235,10 @@ class Hub:
         """
         raise HubError("this backend cannot keep speech in a file")
 
+    async def fetch_media(self, content_id: str) -> bytes:
+        """What a media source id plays (a text-to-speech one waits for the speech to be made)."""
+        raise HubError("this backend cannot fetch media")
+
     async def save_audio(self, audio: bytes, folder: str, name: str, content_type: str) -> str:
         """Keep an audio file (a recorded message) in a local media folder and return its media id."""
         raise HubError("this backend cannot keep audio files")

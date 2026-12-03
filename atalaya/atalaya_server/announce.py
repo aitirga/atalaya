@@ -21,6 +21,14 @@ not what browsers record to) and answers with its name; the announcement then na
 it as `recording` and plays it after the sound and the words. Only the last few
 recordings are kept.
 
+An announcement of more than one part plays as one file: the sound, the speech and
+the recording are joined (audio.py) into /media/avisos/voz/mensaje-<hash>.wav, made
+before any speaker starts and reused when the same announcement comes again. Each
+play_media on an AirPlay speaker sets up a session of its own, so parts played one
+after another had seconds of silence between them. The sounds are read from the
+media folder itself (mapped into the app at /media) or else fetched from Home
+Assistant. When the parts cannot be joined they play one after another, as before.
+
 The page posts to /api/announce (same origin, like the shopping list); the chat,
 the voice assistant and MCP clients use the `announce` tool; Home Assistant's
 automations and scripts fire the event `atalaya_announce` with the same fields
@@ -31,19 +39,22 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import os
 import struct
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
 
 from aiohttp import web
 
+from . import audio
 from .hub import Hub, HubError, log
 
-SOUNDS_FOLDER = "media-source://media_source/local/avisos"
+LOCAL_MEDIA = "media-source://media_source/local/"
+SOUNDS_FOLDER = f"{LOCAL_MEDIA}avisos"
 SPEECH_FOLDER = f"{SOUNDS_FOLDER}/voz"
 SOUND_SUFFIXES = (".mp3", ".m4a", ".aac", ".wav", ".ogg", ".flac")
 SOUNDS_FRESH_SECONDS = 300
@@ -55,6 +66,8 @@ RECORDING_PREFIX = "grabacion-"
 MAX_RECORDING_BYTES = 4 * 1024 * 1024
 MAX_RECORDING_SECONDS = 61
 KEEP_RECORDINGS = 5
+CLIP_PREFIX = "mensaje-"
+KEEP_CLIPS = 12
 WHOLE_HOUSE = frozenset({"all", "todas", "todo", "toda_la_casa", "casa", "home", "house", "everywhere"})
 
 
@@ -81,7 +94,11 @@ class Announcer:
         self._sounds_at = 0.0
         self._said: dict[str, str] = {}  # speech already kept in a file: its name -> media id
         self._recordings: OrderedDict[str, str] = OrderedDict()  # recorded messages, oldest first: name -> media id
-        self._swept = False  # recordings left by an earlier run are deleted with the first new one
+        self._recorded: dict[str, bytes] = {}  # media id -> the recording itself, to join it without fetching it
+        self._clips: OrderedDict[str, str] = OrderedDict()  # joined announcements, oldest first: name -> media id
+        self._sounds_audio: dict[str, bytes] = {}  # media id -> a sound's file
+        self._swept: set[str] = set()  # the prefixes whose files left by an earlier run are deleted
+        self.media_dir = Path(os.environ.get("ATALAYA_MEDIA_DIR", "/media"))
         hub.on_announce = self.from_event
 
     # -- what there is --------------------------------------------------------
@@ -150,26 +167,30 @@ class Announcer:
         except HubError as error:
             raise AnnounceError(f"could not keep the recording in /media/avisos/voz: {error}") from None
         self._recordings[name] = media
-        await self._forget_old_recordings()
+        self._recorded[media] = audio
+        for old in await self._forget(self._recordings, RECORDING_PREFIX, KEEP_RECORDINGS):
+            self._recorded.pop(old, None)
         log.info("a recorded message of %.1f s kept as %s", seconds, name)
         return {"recording": name, "seconds": round(seconds, 1)}
 
-    async def _forget_old_recordings(self) -> None:
+    async def _forget(self, files: OrderedDict[str, str], prefix: str, keep: int) -> list[str]:
+        """Delete the oldest of these files beyond `keep` (and, the first time, those an earlier run left)."""
         old = []
-        while len(self._recordings) > KEEP_RECORDINGS:
-            old.append(self._recordings.popitem(last=False)[1])
-        if not self._swept:
-            self._swept = True
-            kept = set(self._recordings.values())
+        while len(files) > keep:
+            old.append(files.popitem(last=False)[1])
+        if prefix not in self._swept:
+            self._swept.add(prefix)
+            kept = set(files.values())
             for child in await self.hub.browse_media(SPEECH_FOLDER):
                 title = str(child.get("title") or "")
-                if title.startswith(RECORDING_PREFIX) and child.get("id") and child["id"] not in kept:
+                if title.startswith(prefix) and child.get("id") and child["id"] not in kept:
                     old.append(str(child["id"]))
         for media in old:
             try:
                 await self.hub.remove_media(media)
             except HubError as error:
-                log.warning("could not delete the old recording %s: %s", media, error)
+                log.warning("could not delete the old file %s: %s", media, error)
+        return old
 
     async def plan(
         self, rooms: Any, message: Any = None, sound: Any = None, volume: Any = None, recording: Any = None
@@ -270,8 +291,58 @@ class Announcer:
 
     async def play(self, plan: Plan) -> None:
         async with self._turn:
-            speech = await self._speech_file(plan.message) if plan.message else None
-            await asyncio.gather(*(self._on(speaker, plan, speech) for speaker in plan.speakers.values()))
+            parts = [part for part in (plan.sound, plan.message and self._speech(plan.message), plan.recording) if part]
+            clip = await self._clip(parts) if len(parts) > 1 else None
+            if clip:
+                contents = [clip]
+            else:
+                speech = await self._speech_file(plan.message) if plan.message else None
+                contents = [content for content in (plan.sound, speech, plan.recording) if content]
+            await asyncio.gather(*(self._on(speaker, plan.volume, contents) for speaker in plan.speakers.values()))
+
+    async def _clip(self, parts: list[str]) -> str | None:
+        """The parts joined into one file, made once per announcement; None when they cannot be joined."""
+        key = hashlib.sha256("\n".join(parts).encode()).hexdigest()[:20]
+        name = f"{CLIP_PREFIX}{key}.wav"
+        if name in self._clips:
+            self._clips.move_to_end(name)
+            return self._clips[name]
+        try:
+            kept = {
+                str(child.get("title")): str(child["id"])
+                for child in await self.hub.browse_media(SPEECH_FOLDER)
+                if not child.get("folder") and child.get("id")
+            }
+            media = kept.get(name)
+            if media is None:
+                started = time.monotonic()
+                files = await asyncio.gather(*(self._audio(part) for part in parts))
+                joined = await audio.join_audio(list(files))
+                media = await self.hub.save_audio(joined, SPEECH_FOLDER, name, "audio/wav")
+                log.info("announcement joined into %s in %.1f s", name, time.monotonic() - started)
+        except (HubError, audio.AudioError, OSError) as error:
+            log.warning("could not join the announcement into one file, playing its parts one by one: %s", error)
+            return None
+        self._clips[name] = media
+        await self._forget(self._clips, CLIP_PREFIX, KEEP_CLIPS)
+        return media
+
+    async def _audio(self, content: str) -> bytes:
+        """What a media id plays: a recording kept here, a sound from the media folder, else Home Assistant's."""
+        if content in self._recorded:
+            return self._recorded[content]
+        if content in self._sounds_audio:
+            return self._sounds_audio[content]
+        if content.startswith(LOCAL_MEDIA):
+            local = (self.media_dir / content.removeprefix(LOCAL_MEDIA)).resolve()
+            if local.is_relative_to(self.media_dir.resolve()) and local.is_file():
+                data = await asyncio.to_thread(local.read_bytes)
+            else:
+                data = await self.hub.fetch_media(content)
+            if content.startswith(f"{SOUNDS_FOLDER}/") and not content.startswith(f"{SPEECH_FOLDER}/"):
+                self._sounds_audio[content] = data
+            return data
+        return await self.hub.fetch_media(content)
 
     async def _speech_file(self, message: str) -> str:
         """The words as a file in the media folder, made once per voice and text; the live speech if that fails."""
@@ -300,16 +371,16 @@ class Announcer:
             content += f"&language={quote(str(language), safe='')}"  # it would read in English
         return content
 
-    async def _on(self, speaker: str, plan: Plan, speech: str | None) -> None:
+    async def _on(self, speaker: str, volume: float, contents: list[str]) -> None:
         before = (self.hub.states.get(speaker) or {}).get("a", {}).get("volume_level")
         target = {"entity_id": [speaker]}
         try:
-            await self.hub.call_service("media_player", "volume_set", target, {"volume_level": plan.volume})
-            # Each play_media returns when the speaker has played it, so the words follow the sound.
-            for content in (plan.sound, speech, plan.recording):
-                if content:
-                    media = {"media_content_id": content, "media_content_type": "music"}
-                    await self.hub.call_service("media_player", "play_media", target, media)
+            await self.hub.call_service("media_player", "volume_set", target, {"volume_level": volume})
+            # Each play_media returns when the speaker has played it, so the parts (when they
+            # could not be joined) play in order.
+            for content in contents:
+                media = {"media_content_id": content, "media_content_type": "music"}
+                await self.hub.call_service("media_player", "play_media", target, media)
         except HubError as error:
             log.warning("announcement on %s failed: %s", speaker, error)
         finally:

@@ -539,20 +539,34 @@ class HAHub(Hub):
             raise HubError("keeping speech in a file needs Home Assistant's REST API, which is not configured")
         resolved = await self._command("media_source/resolve_media", media_content_id=content_id)
         address = str((resolved or {}).get("url") or "")
-        if not address.startswith("/api/"):
-            raise HubError(f"unexpected address for the speech: {address!r}")
         suffix = address.split("?", 1)[0].rsplit(".", 1)[-1].lower()
         name = f"{stem}.{suffix if suffix.isalnum() and len(suffix) <= 4 else 'mp3'}"
-        headers = {"Authorization": f"Bearer {self._token}"}
         try:
             async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=SPEECH_TIMEOUT)) as http:
-                async with http.get(self.rest_url + address.removeprefix("/api"), headers=headers) as response:
-                    if response.status >= 400:
-                        raise HubError(f"Home Assistant could not say it ({response.status})")
-                    audio = await response.read()
+                audio = await self._download(http, address)
                 return await self._upload(http, audio, folder, name, resolved.get("mime_type") or "audio/mpeg")
         except aiohttp.ClientError as error:
             raise HubError(f"could not reach Home Assistant: {error}") from None
+
+    async def fetch_media(self, content_id: str) -> bytes:
+        if not self.rest_url:
+            raise HubError("fetching media needs Home Assistant's REST API, which is not configured")
+        resolved = await self._command("media_source/resolve_media", media_content_id=content_id)
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=SPEECH_TIMEOUT)) as http:
+                return await self._download(http, str((resolved or {}).get("url") or ""))
+        except aiohttp.ClientError as error:
+            raise HubError(f"could not reach Home Assistant: {error}") from None
+
+    async def _download(self, http: aiohttp.ClientSession, address: str) -> bytes:
+        """A file Home Assistant serves under its API (speech is /api/tts_proxy/...)."""
+        if not address.startswith("/api/"):
+            raise HubError(f"Home Assistant serves {address!r} outside its API, where it cannot be fetched")
+        headers = {"Authorization": f"Bearer {self._token}"}
+        async with http.get(self.rest_url + address.removeprefix("/api"), headers=headers) as response:
+            if response.status >= 400:
+                raise HubError(f"Home Assistant could not give {address.split('?', 1)[0]} ({response.status})")
+            return await response.read()
 
     async def save_audio(self, audio: bytes, folder: str, name: str, content_type: str) -> str:
         if not self.rest_url:

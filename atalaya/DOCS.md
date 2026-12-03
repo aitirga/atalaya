@@ -375,7 +375,19 @@ at both ends cut and the voice brought up to a good level) and kept in
 `/media/avisos/voz` as `grabacion-<date>-<time>-<hash>.wav`; it plays after the
 sound and the words. WAV, because the AirPlay player behind HomePods decodes
 MP3, WAV, FLAC and Ogg but not what browsers record to. Only the last five
-recordings are kept; older ones are deleted.
+recordings are kept; older ones are deleted. The page sends the recording as
+soon as it is finished, while you listen to it, so pressing Play does not wait
+for it.
+
+An announcement with more than one part (a sound and words, a sound and a
+recording...) plays as **one file**: Atalaya joins the parts with ffmpeg, with a
+short pause between them, into `/media/avisos/voz/mensaje-<hash>.wav` before any
+speaker starts, and reuses it when the same announcement comes again (the last
+twelve are kept). AirPlay speakers set up a session for every file they play,
+which takes seconds, so parts played one after another had long silences
+between them. The app reads the sounds straight from the media folder (it maps
+`/media`, read-only). If the parts cannot be joined, they play one after
+another as before.
 
 ## The house in 3D
 

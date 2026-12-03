@@ -59,6 +59,13 @@ async function post(path, body, type = "application/json") {
   return payload;
 }
 
+/** Keep a take where the speakers can play it: a promise of its name, retried when it is sent if it failed. */
+function upload(blob) {
+  const kept = post("api/announce/recording", blob, "audio/wav").then((answer) => answer.recording);
+  kept.catch(() => {}); // seen when it is sent
+  return kept;
+}
+
 // -- recording ---------------------------------------------------------------------
 
 /**
@@ -69,7 +76,7 @@ function useTake() {
   const [state, setState] = useState("idle");
   const [levels, setLevels] = useState([]);
   const [elapsed, setElapsed] = useState(0);
-  const [take, setTake] = useState(null); // { blob, seconds, peaks, url, uploaded? }
+  const [take, setTake] = useState(null); // { blob, seconds, peaks, url, upload }
   const session = useRef(null);
   const timer = useRef(null);
   const latestTake = useRef(null);
@@ -91,7 +98,8 @@ function useTake() {
       return;
     }
     navigator.vibrate?.(8);
-    setTake({ ...done, url: URL.createObjectURL(done.blob) });
+    // On its way to Home Assistant while it is listened to, so sending it does not wait for it.
+    setTake({ ...done, url: URL.createObjectURL(done.blob), upload: upload(done.blob) });
     setState("done");
   };
   const start = async () => {
@@ -130,7 +138,7 @@ function useTake() {
     },
     [],
   );
-  return { state, levels, elapsed, take, setTake, start, stop, discard };
+  return { state, levels, elapsed, take, start, stop, discard };
 }
 
 /** A take to listen to before sending it: play, its waveform filling as it plays, its length. */
@@ -287,8 +295,12 @@ export function Intercom({ areas, onSent }) {
     try {
       let recording = null;
       if (take) {
-        recording = take.uploaded || (await post("api/announce/recording", take.blob, "audio/wav")).recording;
-        mic.setTake({ ...take, uploaded: recording }); // sent again elsewhere, it is not uploaded again
+        try {
+          recording = await take.upload;
+        } catch {
+          take.upload = upload(take.blob); // a second chance (the same take may be sent again elsewhere)
+          recording = await take.upload;
+        }
       }
       const done = await post("api/announce", JSON.stringify({ rooms: chosen, message: text || null, sound, volume, recording }));
       navigator.vibrate?.(14);

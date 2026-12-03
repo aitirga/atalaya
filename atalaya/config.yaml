@@ -22,9 +22,11 @@ webui: "http://[HOST]:[PORT:8099]/"
 homeassistant_api: true
 
 # Reads /ssl/fullchain.pem and privkey.pem (when there are any) to serve HTTPS on
-# https_port: browsers only lend the microphone to a secure page.
+# https_port: browsers only lend the microphone to a secure page. Reads the sounds
+# of /media/avisos to join them with the words of an announcement (announce.py).
 map:
   - ssl
+  - media
 
 options:
   language: auto
