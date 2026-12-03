@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.17
+
+- Las automatizaciones y scripts que crea el asistente tienen su propio grupo en Rutinas, «Hechas con IA», cada una con la persona que la guardó. Al tocar una puedes pasársela a otra persona de la casa o borrarla (también de Home Assistant).
+
 ## 0.8.16
 
 - Mantener pulsado Casa es ahora un solo gesto: el menú crece desde la pestaña, deslizas el dedo hasta la TV o el horno y al soltar se abre.
