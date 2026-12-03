@@ -4,20 +4,23 @@
   .panel.radar-sheet { width: min(540px, calc(100vw - 32px)); }
 }
 
+/* One column as wide as the panel: a zone's long entity id must not widen it. */
+.radar-sheet .panel-body { grid-template-columns: minmax(0, 1fr); }
+
 .radar-frame {
   padding: 10px;
   border-radius: var(--r-l);
   background: radial-gradient(120% 80% at 50% 100%, var(--accent-soft), transparent 70%), var(--surface-2);
 }
 
-.radar-map { display: block; width: 100%; max-height: min(62vh, 620px); user-select: none; -webkit-user-select: none; }
+.radar-map { display: block; overflow: hidden; width: 100%; max-height: min(62vh, 620px); user-select: none; -webkit-user-select: none; }
 .radar-map.editing { cursor: crosshair; touch-action: none; }
 .radar-map .floor { fill: var(--surface-solid); opacity: 0.55; }
 .radar-map .fan { fill: url(#radar-sweep); }
 .radar-map .gridlines line { stroke: var(--line); stroke-width: 1.5; }
 .radar-map .gridlines line.metre { stroke: var(--surface-3); stroke-width: 2; }
 .radar-map.editing .gridlines line { stroke: var(--surface-3); }
-.radar-map .metre-label { fill: var(--text-3); font-size: 26px; font-family: var(--font); }
+.radar-map .metre-label { fill: var(--text-3); font-size: 24px; font-family: var(--font); text-anchor: end; }
 
 .radar-map .zone rect { fill: currentColor; fill-opacity: 0.2; stroke: currentColor; stroke-opacity: 0.4; stroke-width: 2; }
 .radar-map .zone.occupied rect { fill-opacity: 0.42; animation: radar-glow 2.4s ease-in-out infinite; }

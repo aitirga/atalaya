@@ -18,6 +18,7 @@ const WIDTH = COLUMNS * CELL;
 const DEPTH = ROWS * CELL;
 const MAX_ZONES = 8;
 const MASK_KINDS = ["edge", "interference", "entry_exit"];
+const SHOWN_ROWS = 12; // 6 m: the map shows at least this deep, more when something is further
 // Whether the sensor counts its columns from its right instead (checked against a target's zone).
 const COLUMNS_FROM_RIGHT = false;
 
@@ -142,11 +143,19 @@ function RadarMap({ radar, layers, active, onPaint, compact = false }) {
   const occupied = new Set(radar.zones.filter((zone) => zone.occupied).map((zone) => `z${zone.id}`));
   const names = Object.fromEntries(radar.zones.map((zone) => [`z${zone.id}`, zone.name]));
   const pad = compact ? 10 : 40;
+  // Only as deep as the room is used (zones, areas, people), at least SHOWN_ROWS; all of it while painting.
+  const used = Math.max(
+    -1,
+    ...Object.values(layers).flatMap((cells) => [...cells].map((cell) => Math.floor(cell / COLUMNS))),
+    ...radar.targets.map((target) => Math.floor(target.y / CELL)),
+  );
+  const rows = editing ? ROWS : Math.min(ROWS, Math.max(SHOWN_ROWS, used + 3));
+  const from = DEPTH - rows * CELL;
 
   return html`<svg
     ref=${svg}
     class=${`radar-map${editing ? " editing" : ""}${compact ? " compact" : ""}`}
-    viewBox=${`${-WIDTH / 2 - pad} ${-pad} ${WIDTH + 2 * pad} ${DEPTH + 2 * pad}`}
+    viewBox=${`${-WIDTH / 2 - pad} ${from - pad} ${WIDTH + 2 * pad} ${rows * CELL + 2 * pad}`}
     role="img"
     aria-label=${t("radar.map", { n: radar.targets.length })}
     onPointerDown=${onDown}
@@ -164,15 +173,15 @@ function RadarMap({ radar, layers, active, onPaint, compact = false }) {
         <stop offset="1" stop-color="var(--accent)" stop-opacity="0"></stop>
       </radialGradient>
     </defs>
-    <rect class="floor" x=${-WIDTH / 2} y="0" width=${WIDTH} height=${DEPTH} rx="18"></rect>
-    <path class="fan" d=${`M0 ${DEPTH} L${-WIDTH / 2} ${DEPTH - WIDTH / 2 / Math.tan(Math.PI / 3)} L${-WIDTH / 2} 0 L${WIDTH / 2} 0 L${WIDTH / 2} ${DEPTH - WIDTH / 2 / Math.tan(Math.PI / 3)} Z`}></path>
+    <rect class="floor" x=${-WIDTH / 2} y=${from} width=${WIDTH} height=${rows * CELL} rx="18"></rect>
+    <path class="fan" d=${`M0 ${DEPTH} L${-WIDTH / 2} ${DEPTH - WIDTH / 2 / Math.tan(Math.PI / 3)} L${-WIDTH / 2} ${from} L${WIDTH / 2} ${from} L${WIDTH / 2} ${DEPTH - WIDTH / 2 / Math.tan(Math.PI / 3)} Z`}></path>
     ${!compact &&
     html`<g class="gridlines">
-      ${Array.from({ length: COLUMNS - 1 }, (_, i) => html`<line x1=${-WIDTH / 2 + (i + 1) * CELL} y1="0" x2=${-WIDTH / 2 + (i + 1) * CELL} y2=${DEPTH}></line>`)}
-      ${Array.from({ length: ROWS - 1 }, (_, i) => html`<line x1=${-WIDTH / 2} y1=${(i + 1) * CELL} x2=${WIDTH / 2} y2=${(i + 1) * CELL} class=${(i + 1) % 2 ? "" : "metre"}></line>`)}
+      ${Array.from({ length: COLUMNS - 1 }, (_, i) => html`<line x1=${-WIDTH / 2 + (i + 1) * CELL} y1=${from} x2=${-WIDTH / 2 + (i + 1) * CELL} y2=${DEPTH}></line>`)}
+      ${Array.from({ length: rows - 1 }, (_, i) => html`<line x1=${-WIDTH / 2} y1=${DEPTH - (i + 1) * CELL} x2=${WIDTH / 2} y2=${DEPTH - (i + 1) * CELL} class=${(i + 1) % 2 ? "" : "metre"}></line>`)}
     </g>`}
     ${!compact &&
-    [2, 4, 6, 8].map((m) => html`<text class="metre-label" x=${WIDTH / 2 + 8} y=${DEPTH - m * 100 + 8}>${m} m</text>`)}
+    [2, 4, 6, 8].filter((m) => m * 100 <= rows * CELL - 40).map((m) => html`<text class="metre-label" x=${WIDTH / 2 - 10} y=${DEPTH - m * 100 - 8}>${m} m</text>`)}
     ${MASK_KINDS.map(
       (kind) =>
         layers[kind] &&
