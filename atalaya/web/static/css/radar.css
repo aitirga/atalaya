@@ -1,0 +1,116 @@
+/* The presence radar (views/radar.js): a live map of the room and its zones, and a painter for them. */
+
+@media (min-width: 761px) {
+  .panel.radar-sheet { width: min(540px, calc(100vw - 32px)); }
+}
+
+.radar-frame {
+  padding: 10px;
+  border-radius: var(--r-l);
+  background: radial-gradient(120% 80% at 50% 100%, var(--accent-soft), transparent 70%), var(--surface-2);
+}
+
+.radar-map { display: block; width: 100%; max-height: min(62vh, 620px); user-select: none; -webkit-user-select: none; }
+.radar-map.editing { cursor: crosshair; touch-action: none; }
+.radar-map .floor { fill: var(--surface-solid); opacity: 0.55; }
+.radar-map .fan { fill: url(#radar-sweep); }
+.radar-map .gridlines line { stroke: var(--line); stroke-width: 1.5; }
+.radar-map .gridlines line.metre { stroke: var(--surface-3); stroke-width: 2; }
+.radar-map.editing .gridlines line { stroke: var(--surface-3); }
+.radar-map .metre-label { fill: var(--text-3); font-size: 26px; font-family: var(--font); }
+
+.radar-map .zone rect { fill: currentColor; fill-opacity: 0.2; stroke: currentColor; stroke-opacity: 0.4; stroke-width: 2; }
+.radar-map .zone.occupied rect { fill-opacity: 0.42; animation: radar-glow 2.4s ease-in-out infinite; }
+.radar-map .zone.dim { opacity: 0.35; }
+.radar-map .zone.active rect { fill-opacity: 0.38; stroke-opacity: 0.9; }
+.radar-map .zone-label {
+  fill: var(--text);
+  font: 600 30px var(--display);
+  text-anchor: middle;
+  paint-order: stroke;
+  stroke: var(--surface-solid);
+  stroke-width: 8px;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+.radar-map .mask rect { stroke: currentColor; stroke-opacity: 0.25; stroke-width: 1.5; }
+.radar-map .mask.active rect { stroke-opacity: 0.7; }
+
+.radar-map .sensor circle { fill: var(--accent); fill-opacity: 0.18; }
+.radar-map .sensor .core { fill: var(--accent); fill-opacity: 1; }
+
+.radar-map .target { transition: transform 0.95s linear; }
+.radar-map .target .halo { fill: currentColor; opacity: 0.18; animation: radar-breathe 2s ease-in-out infinite; transform-box: fill-box; transform-origin: center; }
+.radar-map .target .dot { fill: currentColor; stroke: var(--surface-solid); stroke-width: 6; }
+
+@keyframes radar-breathe { 50% { transform: scale(1.35); opacity: 0.08; } }
+@keyframes radar-glow { 50% { fill-opacity: 0.28; } }
+
+/* In a room's panel */
+.radar-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  padding: 10px 14px 10px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-m);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  text-align: left;
+}
+.radar-card .radar-map { width: 86px; flex: none; border-radius: 12px; background: var(--surface-2); }
+.radar-card-text { display: flex; flex: 1; flex-direction: column; gap: 3px; min-width: 0; }
+.radar-card-text strong { font: 650 17px var(--display); }
+.radar-card-text span { color: var(--text-2); font-size: 13.5px; }
+.radar-card > .icon { width: 18px; height: 18px; color: var(--text-3); }
+
+/* The whole radar */
+.radar-facts { margin: 10px 4px 0; color: var(--text-2); font-size: 13.5px; }
+.radar-empty { margin: 4px; color: var(--text-2); font-size: 14px; line-height: 1.45; }
+.radar-zone { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 12px; border-radius: 14px; }
+.radar-zone .swatch { width: 14px; height: 14px; flex: none; border-radius: 5px; opacity: 0.85; }
+.radar-zone .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.radar-zone strong { font-weight: 620; }
+.radar-zone code { overflow: hidden; color: var(--text-3); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.radar-state { color: var(--text-3); font-size: 13.5px; font-weight: 560; }
+.radar-zone.occupied { background: var(--surface-solid); }
+.radar-zone.occupied .radar-state { color: var(--ok); }
+
+/* Configure mode */
+.radar-tools { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+.radar-layers { display: flex; flex-wrap: wrap; gap: 6px; }
+.radar-layers .chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 34px;
+  padding: 0 12px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 560;
+}
+.radar-layers .chip .swatch { width: 12px; height: 12px; border-radius: 4px; background: var(--chip); }
+.radar-layers .chip.mask .swatch { background: repeating-linear-gradient(45deg, var(--chip) 0 3px, transparent 3px 6px); }
+.radar-layers .chip[aria-checked="true"] { border-color: var(--chip); background: var(--surface-solid); box-shadow: 0 0 0 3px color-mix(in srgb, var(--chip) 22%, transparent); }
+.radar-layers .chip.add { color: var(--accent); }
+.radar-layers .chip.add .icon { width: 15px; height: 15px; }
+.radar-name { display: flex; gap: 8px; }
+.radar-name input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface-solid);
+  color: var(--text);
+  font: inherit;
+}
+.radar-hint { margin: 0 4px; color: var(--text-2); font-size: 13px; line-height: 1.45; }
+.radar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
+.radar-actions .grow { flex: 1; }

@@ -23,6 +23,8 @@ import "./strings-spending.js";
 import { SpendingView } from "./views/spending.js";
 import { CoverSheet, INTERCOM, QuickMenu, quickActions, useHomeLongPress } from "./views/quick-actions.js";
 import { IntercomSheet } from "./views/announce.js";
+import "./strings-radar.js";
+import { RadarSheet } from "./views/radar.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button.
 const TABS = [
@@ -116,6 +118,8 @@ function App() {
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [intercom, setIntercom] = useState(false); // the intercom opened from the Casa shortcut
   const [coverId, setCoverId] = useState(null); // a blind opened from the Casa shortcut
+  const [radarId, setRadarId] = useState(null); // a presence radar opened from its room
+  const closeRadar = useCallback(() => setRadarId(null), []);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
 
   useEffect(() => {
@@ -141,8 +145,8 @@ function App() {
 
   // The page behind an open room stays where it is.
   useEffect(() => {
-    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen || intercom || coverId ? "hidden" : "";
-  }, [!!room, inbox, !!applianceId, assistantOpen, intercom, !!coverId]);
+    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen || intercom || coverId || radarId ? "hidden" : "";
+  }, [!!room, inbox, !!applianceId, assistantOpen, intercom, !!coverId, !!radarId]);
   const unread = store.notifications.length;
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
   const tabs = TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0);
@@ -225,7 +229,12 @@ function App() {
         setRoomId(null);
         setApplianceId(id);
       }}
+      onOpenRadar=${(id) => {
+        setRoomId(null);
+        setRadarId(id);
+      }}
     />`}
+    ${radarId && html`<${RadarSheet} radarId=${radarId} onClose=${closeRadar} />`}
     ${inbox && html`<${NotificationsPanel} items=${store.notifications} onClose=${closeInbox} />`}
     ${applianceId && html`<${AppliancePanel} applianceId=${applianceId} onClose=${closeAppliance} />`}
     ${assistantOpen && html`<${AssistantPanel} onClose=${closeAssistant} />`}

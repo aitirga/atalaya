@@ -15,6 +15,7 @@ import { geo, optedIn, outside, shareLocation } from "../location.js";
 import { ShoppingGlance } from "./shopping.js";
 import { Intercom, IntercomSheet, speakerAreas } from "./announce.js";
 import { BoostButton, BoostFx, boostOf } from "./boost.js";
+import { RadarCard, radarsIn } from "./radar.js";
 
 const LOW_BATTERY = 20;
 const NOTICES_SHOWN = 3;
@@ -284,7 +285,7 @@ function WideTile({ room, onOpen, onOpenAppliance }) {
 }
 
 /** Everything in one room. Floats over the page instead of pushing it around. */
-export function RoomPanel({ room, onClose, onOpenAppliance }) {
+export function RoomPanel({ room, onClose, onOpenAppliance, onOpenRadar }) {
   // A device's own settings show up as switches, a dozen at a time: they stay folded unless they are all there is.
   const [unfolded, setUnfolded] = useState(room.lights.length + room.climates.length + room.covers.length === 0);
   const name = room.name || t("room.other");
@@ -293,6 +294,7 @@ export function RoomPanel({ room, onClose, onOpenAppliance }) {
   const glow = glowOf(lit);
   const areas = room.parts ? room.parts.map((part) => part.id) : room.id ? [room.id] : [];
   const heard = areas.length ? speakerAreas(areas) : [];
+  const radars = areas.length ? radarsIn(areas) : [];
   const reading = [room.temperature != null && degrees(room.temperature), room.humidity != null && `${num(room.humidity)} %`].filter(Boolean).join(" · ");
   const group = (title, items, Control, extra) =>
     items.length > 0 &&
@@ -307,6 +309,9 @@ export function RoomPanel({ room, onClose, onOpenAppliance }) {
     className=${glow ? "lit" : ""}
     glow=${glow}
   >
+    ${radars.length > 0 &&
+    html`<div class="group-title"><span>${t("radar.title")}</span></div>
+      ${radars.map((radar) => html`<${RadarCard} key=${radar.id} radar=${radar} onOpen=${onOpenRadar} />`)}`}
     ${group(
       lightsText(lit.length),
       room.lights,

@@ -22,6 +22,7 @@ from .floorplan import FLOORPLAN
 from .hub import Hub, HubError, log
 from .policy import PolicyError, check_scope, validate_call, validate_dismiss, validate_history, validate_location
 from .presence import distance_m
+from .radar import RADARS, RadarError
 from .vacuums import LAST_RUN_DAYS, find_vacuums, last_run, map_camera
 from .viewer import Viewer, normalize_address
 
@@ -160,6 +161,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             "vacuums": [robot.describe() for robot in find_vacuums(hub.entities, hub.states)],
             "floorplan": request.app[FLOORPLAN].describe() if FLOORPLAN in request.app else None,
             "boosts": request.app[BOOSTER].describe() if BOOSTER in request.app else {},
+            "radars": request.app[RADARS].describe() if RADARS in request.app else [],
             **snapshot_extras(request.app, viewer),
         }
 
@@ -190,7 +192,11 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
     try:
         async for message in ws:
             if message.type is WSMsgType.TEXT:
-                await ws.send_json(await _answer(hub, message.data, request.remote, viewer, request.app.get(BOOSTER)))
+                await ws.send_json(
+                    await _answer(
+                        hub, message.data, request.remote, viewer, request.app.get(BOOSTER), request.app.get(RADARS)
+                    )
+                )
     except ConnectionError:
         pass
     finally:
@@ -241,7 +247,12 @@ async def _vacuum_last(request: web.Request) -> web.Response:
 
 
 async def _answer(
-    hub: Hub, raw: str, remote: str | None, viewer: Viewer | None = None, booster: Booster | None = None
+    hub: Hub,
+    raw: str,
+    remote: str | None,
+    viewer: Viewer | None = None,
+    booster: Booster | None = None,
+    radars: Any = None,
 ) -> dict[str, Any]:
     try:
         request = json.loads(raw)
@@ -292,8 +303,13 @@ async def _answer(
                 result = await booster.stop(request.get("rooms"), remote or "unknown")
             else:
                 result = await booster.start(request.get("rooms"), request.get("mode"), remote or "unknown")
+        elif kind == "radar" and radars is not None:
+            # A presence radar: watch it live, or change its zones (radar.py).
+            result = await radars.handle(request)
+            if request.get("action") != "watch":
+                log.info("%s changed radar %s: %s", remote or "unknown", request.get("radar"), request.get("action"))
         else:
             raise PolicyError("unknown request")
-    except (PolicyError, HubError, BoostError) as error:
+    except (PolicyError, HubError, BoostError, RadarError) as error:
         return {"type": "result", "id": ident, "ok": False, "error": str(error)}
     return {"type": "result", "id": ident, "ok": True, "data": result}

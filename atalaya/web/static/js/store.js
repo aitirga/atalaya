@@ -40,6 +40,7 @@ export const store = {
   vacuums: [], // robot vacuums, the same way (see vacuums.py)
   announce: { rooms: [], sounds: [], speaks: false }, // rooms with a speaker, sounds and voice (see announce.py)
   creations: { items: [], people: [] }, // what the assistant wrote and whose it is (see creations.py)
+  radars: [], // presence radars: where people are and the zones (see radar.py)
   boosts: {}, // climate units at full power for an hour: { entity_id: { mode, until, started } } (see boost.py)
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
@@ -170,6 +171,7 @@ function receive(message) {
       store.floorplan = message.floorplan || null;
       store.announce = message.announce || { rooms: [], sounds: [], speaks: false };
       store.boosts = message.boosts || {};
+      store.radars = message.radars || [];
       store.creations = message.creations || { items: [], people: [] };
       document.documentElement.lang = effectiveLang();
       break;
@@ -192,6 +194,15 @@ function receive(message) {
     case "boosts":
       store.boosts = message.boosts || {};
       break;
+    case "radars":
+      store.radars = message.radars || [];
+      break;
+    case "radar": {
+      const index = store.radars.findIndex((radar) => radar.id === message.radar.id);
+      if (index >= 0) store.radars[index] = message.radar;
+      else store.radars.push(message.radar);
+      break;
+    }
     case "creations":
       store.creations = message.creations || { items: [], people: [] };
       break;

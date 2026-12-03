@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 import time
 from collections import Counter
@@ -164,6 +165,7 @@ class HAHub(Hub):
         self.sees_everyone = await self._owner_people()
         await self._subscribe_weather()
         await self._subscribe_notifications()
+        await self._subscribe_mqtt()
         self.connected = True
         self.broadcast_snapshot()
 
@@ -267,6 +269,20 @@ class HAHub(Hub):
             await self._subscribe(on_forecast, "weather/subscribe_forecast", entity_id=entity_id, forecast_type="daily")
         except HubError as error:
             log.info("no daily forecast for %s: %s", entity_id, error)
+
+    async def _subscribe_mqtt(self) -> None:
+        """Follow the MQTT topics the radars need; a Home Assistant without MQTT simply has none."""
+
+        def on_message(event: dict[str, Any]) -> None:
+            if self.on_mqtt is not None and isinstance(event.get("topic"), str):
+                self.on_mqtt(event["topic"], str(event.get("payload") or ""))
+
+        for topic in self.mqtt_topics:
+            try:
+                await self._subscribe(on_message, "mqtt/subscribe", topic=topic)
+            except HubError as error:
+                log.info("Not following MQTT %s: %s", topic, error)
+                return
 
     async def _subscribe_notifications(self) -> None:
         self.notifications = {}
@@ -499,6 +515,13 @@ class HAHub(Hub):
                     raise HubError(f"Home Assistant did not delete the {kind} ({response.status}): {detail}")
         except aiohttp.ClientError as error:
             raise HubError(f"could not reach Home Assistant: {error}") from None
+
+    async def mqtt_publish(self, topic: str, payload: dict[str, Any]) -> None:
+        message = {"topic": topic, "payload": json.dumps(payload)}
+        await self._command("call_service", domain="mqtt", service="publish", service_data=message)
+
+    async def rename_entity(self, entity_id: str, name: str) -> None:
+        await self._command("config/entity_registry/update", entity_id=entity_id, name=name)
 
     async def write_state(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
         if not self.rest_url:

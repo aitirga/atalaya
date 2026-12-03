@@ -139,6 +139,9 @@ class Hub:
         self._flush_handle: asyncio.TimerHandle | None = None
         # Called with the data of each "atalaya_announce" event fired in Home Assistant (see announce.py).
         self.on_announce: Callable[[dict[str, Any]], None] | None = None
+        # MQTT topics to follow through Home Assistant, and who gets their messages (topic, payload): radar.py.
+        self.mqtt_topics: list[str] = []
+        self.on_mqtt: Callable[[str, str], None] | None = None
         # A lambda, not self.states.get: the states are replaced when Home Assistant reconnects.
         self._volume = Stepper(lambda entity_id: self.states.get(entity_id), self._volume_step)
 
@@ -200,6 +203,14 @@ class Hub:
     async def delete_config(self, kind: str, object_id: str) -> None:
         """Remove an automation or a script from Home Assistant; one that is already gone is no error."""
         raise NotImplementedError
+
+    async def mqtt_publish(self, topic: str, payload: dict[str, Any]) -> None:
+        """Publish a JSON message through Home Assistant's MQTT connection (Zigbee2MQTT: radar.py)."""
+        raise HubError("this backend has no MQTT")
+
+    async def rename_entity(self, entity_id: str, name: str) -> None:
+        """Give an entity a name of its own in Home Assistant (a radar zone's occupancy: radar.py)."""
+        raise HubError("this backend cannot rename entities")
 
     async def notify_services(self) -> list[str]:
         """The notify services there are (notify.mobile_app_<phone>...), for automations to send messages."""

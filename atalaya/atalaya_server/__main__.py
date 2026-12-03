@@ -37,7 +37,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import announce, assistant_routes, boost, floorplan, shopping_routes
+from . import announce, assistant_routes, boost, floorplan, radar, shopping_routes
 from .ai import Assistant
 from .app import create_app
 from .boost import Booster
@@ -169,6 +169,9 @@ def main() -> None:
     # What the assistant wrote and whose each thing is (creations.py).
     assistant_dir = data / "assistant"
     assistant_dir.mkdir(exist_ok=True)
+    # The names of the presence radars' zones (radar.py); the zones themselves live on the sensors.
+    radar_dir = data / "radar"
+    radar_dir.mkdir(exist_ok=True)
     _make_readable(
         data / "mcp_token",
         tls_dir,
@@ -185,6 +188,8 @@ def main() -> None:
         *boost_dir.iterdir(),
         assistant_dir,
         *assistant_dir.iterdir(),
+        radar_dir,
+        *radar_dir.iterdir(),
     )
     drop_privileges()
 
@@ -255,6 +260,7 @@ def main() -> None:
     if hub.mode != "demo":
         toolbox.booster = Booster(hub, boost_dir / "boosts.json")
     boost.setup(app, toolbox.booster)
+    radar.setup(app, radar.create(hub, radar_dir / "zones.json"))
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))
