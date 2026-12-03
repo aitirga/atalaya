@@ -141,6 +141,7 @@ class DemoHub(Hub):
         self._configs: dict[str, dict[str, Any]] = {}
         self.played: list[tuple[str, str]] = []  # (speaker, media) of every announcement, for the tests
         self.saved_speech: dict[str, str] = {}  # media id -> the speech it holds
+        self.saved_audio: dict[str, bytes] = {}  # media id -> a recorded message
         self.robot = DemoRobot(self._put, self._update, self.states)
         self._build()
 
@@ -987,9 +988,19 @@ class DemoHub(Hub):
         self.saved_speech[media] = content_id
         return media
 
+    async def save_audio(self, audio: bytes, folder: str, name: str, content_type: str) -> str:
+        media = f"{folder}/{name}"
+        self.saved_audio[media] = audio
+        return media
+
+    async def remove_media(self, content_id: str) -> None:
+        self.saved_audio.pop(content_id, None)
+        self.saved_speech.pop(content_id, None)
+
     async def browse_media(self, content_id: str) -> list[dict[str, Any]]:
         if content_id.rstrip("/") == "media-source://media_source/local/avisos/voz":
-            return [{"id": media, "title": media.rsplit("/", 1)[1], "folder": False} for media in self.saved_speech]
+            kept = [*self.saved_speech, *self.saved_audio]
+            return [{"id": media, "title": media.rsplit("/", 1)[1], "folder": False} for media in kept]
         if content_id.rstrip("/") != "media-source://media_source/local/avisos":
             return []
         folder = [{"id": f"{content_id.rstrip('/')}/voz", "title": "voz", "folder": True}]

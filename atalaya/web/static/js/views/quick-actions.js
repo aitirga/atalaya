@@ -1,21 +1,30 @@
-// Holding Casa in the navigation opens shortcuts to what is reached for most: the living-room TV
-// and the oven. It is one gesture: hold, the menu grows out of the tab, slide the finger onto a
-// shortcut and lift it to open that sheet over Casa, as tapping it in its room would. Lifting
+// Holding Casa in the navigation opens shortcuts to what is reached for most: the intercom, the
+// living-room TV and the living-room blind. It is one gesture: hold, the menu grows out of the tab, slide the finger onto a
+// shortcut and lift it to open that sheet over Casa (the blind's on a sheet of its own). Lifting
 // without having moved leaves the menu open to be tapped; a right click opens it like that too.
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { addStrings, t } from "../i18n.js";
+import { store } from "../store.js";
+import { Sheet } from "../sheet.js";
+import { CoverControl } from "../ui.js";
+
+export const INTERCOM = "intercom"; // the shortcut that opens the intercom, not an appliance
 
 addStrings("es", {
   "quick.title": "Accesos rápidos",
+  "quick.intercom": "Interfono",
+  "quick.intercom_place": "Altavoces de casa",
   "quick.tv": "TV",
-  "quick.oven": "Horno",
+  "quick.blind": "Persiana",
 });
 addStrings("en", {
   "quick.title": "Shortcuts",
+  "quick.intercom": "Intercom",
+  "quick.intercom_place": "The house's speakers",
   "quick.tv": "TV",
-  "quick.oven": "Oven",
+  "quick.blind": "Blind",
 });
 
 const HOLD_MS = 380;
@@ -26,15 +35,18 @@ const LIVING = /sala|sal[oó]n|estar|living/i;
 
 const roomOf = (home, appliance) => home.rooms.find((room) => room.appliances.some((item) => item.id === appliance.id));
 
-/** The shortcuts this house has: the living-room TV (else the first TV) and the first oven. */
+/** The shortcuts this house has: the intercom (when there are speakers), and the living-room TV and blind (else the first of each). */
 export function quickActions(home, appliances) {
   if (!home) return [];
   const tvs = appliances.filter((item) => item.kind === "tv");
   const tv = tvs.find((item) => LIVING.test(roomOf(home, item)?.name || "")) || tvs[0];
-  const oven = appliances.find((item) => item.kind === "oven");
+  const covers = home.rooms.flatMap((room) => room.covers.map((cover) => ({ cover, room })));
+  const blind = covers.find(({ room }) => LIVING.test(room.name || "")) || covers[0];
+  const speakers = store.announce.rooms.length > 0;
   return [
+    speakers && { id: INTERCOM, label: t("quick.intercom"), icon: "speaker", place: t("quick.intercom_place") },
     tv && { id: tv.id, label: t("quick.tv"), icon: "tv", place: roomOf(home, tv)?.name },
-    oven && { id: oven.id, label: t("quick.oven"), icon: "oven", place: roomOf(home, oven)?.name },
+    blind && { id: blind.cover.id, label: t("quick.blind"), icon: "blinds", place: blind.room.name },
   ].filter(Boolean);
 }
 
@@ -210,4 +222,17 @@ export function QuickMenu({ actions, anchor, active, held, onPick, onClose }) {
         </button>`,
       )}
     </div>`;
+}
+
+/** A blind on a sheet of its own, from its shortcut: the same control as in its room. */
+export function CoverSheet({ home, coverId, onClose }) {
+  const room = home?.rooms.find((candidate) => candidate.covers.some((cover) => cover.id === coverId));
+  const cover = room?.covers.find((item) => item.id === coverId);
+  useEffect(() => {
+    if (home && !cover) onClose(); // gone from Home Assistant
+  }, [!!cover]);
+  if (!cover) return null;
+  return html`<${Sheet} label=${cover.name} title=${t("quick.blind")} subtitle=${room.name} onClose=${onClose}>
+    <${CoverControl} item=${cover} roomName=${room.name} />
+  <//>`;
 }

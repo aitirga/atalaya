@@ -21,7 +21,8 @@ import { RobotView } from "./views/robot.js";
 import "./strings-house.js";
 import "./strings-spending.js";
 import { SpendingView } from "./views/spending.js";
-import { QuickMenu, quickActions, useHomeLongPress } from "./views/quick-actions.js";
+import { CoverSheet, INTERCOM, QuickMenu, quickActions, useHomeLongPress } from "./views/quick-actions.js";
+import { IntercomSheet } from "./views/announce.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button.
 const TABS = [
@@ -113,6 +114,8 @@ function App() {
   const [applianceId, setApplianceId] = useState(null);
   const closeAppliance = useCallback(() => setApplianceId(null), []);
   const [assistantOpen, setAssistantOpen] = useState(false);
+  const [intercom, setIntercom] = useState(false); // the intercom opened from the Casa shortcut
+  const [coverId, setCoverId] = useState(null); // a blind opened from the Casa shortcut
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
 
   useEffect(() => {
@@ -138,8 +141,8 @@ function App() {
 
   // The page behind an open room stays where it is.
   useEffect(() => {
-    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen ? "hidden" : "";
-  }, [!!room, inbox, !!applianceId, assistantOpen]);
+    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen || intercom || coverId ? "hidden" : "";
+  }, [!!room, inbox, !!applianceId, assistantOpen, intercom, !!coverId]);
   const unread = store.notifications.length;
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
   const tabs = TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0);
@@ -151,13 +154,17 @@ function App() {
   quickOpen.current = quick !== null;
   const shortcuts = quickActions(home, store.appliances || []);
   const closeQuick = useCallback(() => setQuick(null), []);
+  const closeIntercom = useCallback(() => setIntercom(false), []);
   const pickQuick = useCallback((id) => {
     setQuick(null);
     setRoomId(null);
     setInbox(false);
     if (location.hash.replace(/^#\/?/, "") !== "") location.hash = "#/";
-    setApplianceId(id);
+    setIntercom(id === INTERCOM);
+    setCoverId(id.startsWith("cover.") ? id : null);
+    setApplianceId(id === INTERCOM || id.startsWith("cover.") ? null : id);
   }, []);
+  const closeCover = useCallback(() => setCoverId(null), []);
   useHomeLongPress(navRef, loaded && shortcuts.length > 0, {
     isOpen: () => quickOpen.current,
     onOpen: ({ bar, tab, held }) => setQuick({ anchor: { bar, tab }, held, active: null }),
@@ -222,6 +229,8 @@ function App() {
     ${inbox && html`<${NotificationsPanel} items=${store.notifications} onClose=${closeInbox} />`}
     ${applianceId && html`<${AppliancePanel} applianceId=${applianceId} onClose=${closeAppliance} />`}
     ${assistantOpen && html`<${AssistantPanel} onClose=${closeAssistant} />`}
+    ${intercom && html`<${IntercomSheet} onClose=${closeIntercom} />`}
+    ${coverId && html`<${CoverSheet} home=${home} coverId=${coverId} onClose=${closeCover} />`}
     ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick.anchor} active=${quick.active} held=${quick.held} onPick=${pickQuick} onClose=${closeQuick} />`}
     ${store.toast && html`<div class="toast" role="alert">${store.toast}</div>`}
   `;

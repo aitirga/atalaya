@@ -1,4 +1,5 @@
 import asyncio
+import struct
 
 import pytest
 from atalaya_server import announce, assistant_routes
@@ -15,6 +16,14 @@ from test_assistant import TOKEN, WEB, origin
 TTS = "media-source://tts/tts.demo_voz?message="
 SOUNDS = "media-source://media_source/local/avisos/"
 VOICE = f"{SOUNDS}voz/"
+
+
+def wav(seconds=1.0, rate=24000):
+    """A quiet mono 16-bit WAV file of this length, as the page records them."""
+    data = b"\x00\x00" * int(seconds * rate)
+    header = b"RIFF" + struct.pack("<I", 36 + len(data)) + b"WAVEfmt "
+    header += struct.pack("<IHHIIHH", 16, 1, 1, rate, rate * 2, 2, 16) + b"data" + struct.pack("<I", len(data))
+    return header + data
 
 
 def said(hub, media):
@@ -84,6 +93,7 @@ async def test_each_speaker_plays_the_sound_then_the_words_and_gets_its_volume_b
         "speakers": ["media_player.homepod_salon", "media_player.homepod_estudio"],
         "sound": "aviso",
         "spoken": True,
+        "recorded": False,
         "volume": 0.6,
     }
     await finished(announcer)
@@ -185,3 +195,52 @@ async def test_mcp_clients_see_the_announce_tools(client):
     listed = {tool["name"]: tool for tool in tools["result"]["tools"]}
     assert listed["announce"]["annotations"]["readOnlyHint"] is False
     assert listed["announce_options"]["annotations"]["readOnlyHint"] is True
+
+
+async def test_a_recorded_message_plays_after_the_sound(client, hub):
+    kept = await client.post(
+        "/api/announce/recording", data=wav(2.5), headers={**origin(client), "Content-Type": "audio/wav"}
+    )
+    assert kept.status == 200
+    recording = await kept.json()
+    assert recording["seconds"] == 2.5 and recording["recording"].startswith("grabacion-")
+    answer = await client.post(
+        "/api/announce",
+        json={"rooms": ["salon"], "sound": "aviso", "recording": recording["recording"]},
+        headers=origin(client),
+    )
+    assert answer.status == 200 and (await answer.json())["recorded"] is True
+    await finished(client.announcer)
+    assert hub.played == [
+        ("media_player.homepod_salon", f"{SOUNDS}aviso.mp3"),
+        ("media_player.homepod_salon", f"{VOICE}{recording['recording']}"),
+    ]
+    gone = await client.post(
+        "/api/announce", json={"rooms": ["salon"], "recording": "grabacion-x.wav"}, headers=origin(client)
+    )
+    assert gone.status == 400 and "record it again" in (await gone.json())["error"]
+
+
+async def test_only_wav_recordings_from_the_page_are_kept(client, hub):
+    headers = {**origin(client), "Content-Type": "audio/wav"}
+    not_wav = await client.post("/api/announce/recording", data=b"OggS" + b"\x00" * 60, headers=headers)
+    assert not_wav.status == 400 and "not a WAV" in (await not_wav.json())["error"]
+    too_long = await client.post("/api/announce/recording", data=wav(62, rate=8000), headers=headers)
+    assert too_long.status == 400 and "longer than 60 seconds" in (await too_long.json())["error"]
+    webm = await client.post(
+        "/api/announce/recording", data=wav(), headers={**origin(client), "Content-Type": "audio/webm"}
+    )
+    assert webm.status == 415
+    elsewhere = await client.post(
+        "/api/announce/recording", data=wav(), headers={"Origin": "https://evil.example", "Content-Type": "audio/wav"}
+    )
+    assert elsewhere.status == 403
+    assert hub.saved_audio == {}
+
+
+async def test_only_the_last_recordings_are_kept(hub, announcer):
+    hub.saved_audio[f"{VOICE}grabacion-left-by-an-earlier-run.wav"] = b""
+    names = [(await announcer.keep_recording(wav(0.1 + i / 100)))["recording"] for i in range(7)]
+    assert sorted(hub.saved_audio) == sorted(f"{VOICE}{name}" for name in names[-announce.KEEP_RECORDINGS :])
+    with pytest.raises(AnnounceError, match="no longer kept"):
+        await announcer.plan(["salon"], recording=names[0])

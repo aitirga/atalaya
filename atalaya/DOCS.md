@@ -337,10 +337,14 @@ a media player that is in an area, can play media and is not a TV: HomePods
 (through Home Assistant's Apple TV integration), Sonos, Google speakers... One
 speaker per area is used, so the second half of a stereo pair is left alone.
 
-- **The page**: the **Announce** button next to the scenes opens a sheet to
-  choose the rooms (or the whole house), write the message, pick a sound and a
-  volume. Every room with a speaker also has an **Announcement** section at the
-  end of its panel, for that room only.
+- **The page, the intercom**: the **Intercom** button next to the scenes, or
+  holding **Casa** in the bottom bar, opens a sheet to choose the rooms (or the
+  whole house), then either **record** the message with the microphone (up to
+  60 seconds; listen to it before sending) or **type** it (with a few quick
+  phrases), pick the sound before it and a volume. Every room with a speaker
+  also has an **Intercom** section at the end of its panel, for that room only.
+  Browsers only lend the microphone to HTTPS pages: open Atalaya on its HTTPS
+  port (`https_port`) to record.
 - **The assistant**: "dile al estudio que la cena está lista".
 - **MCP clients**: `announce_options` lists the rooms, sounds and voice;
   `announce` plays.
@@ -365,6 +369,13 @@ it: HomePods and other AirPlay speakers cannot start on speech that a cloud voic
 is still generating. Delete that folder's files whenever you like. Each speaker
 plays at the volume asked and then goes back to the volume it had, when Home
 Assistant knows it. Announcements wait for each other; the rooms play together.
+
+A recorded message is sent by the page as a WAV file (mono, 24 kHz, the silence
+at both ends cut and the voice brought up to a good level) and kept in
+`/media/avisos/voz` as `grabacion-<date>-<time>-<hash>.wav`; it plays after the
+sound and the words. WAV, because the AirPlay player behind HomePods decodes
+MP3, WAV, FLAC and Ogg but not what browsers record to. Only the last five
+recordings are kept; older ones are deleted.
 
 ## The house in 3D
 

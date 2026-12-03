@@ -550,17 +550,38 @@ class HAHub(Hub):
                     if response.status >= 400:
                         raise HubError(f"Home Assistant could not say it ({response.status})")
                     audio = await response.read()
-                form = aiohttp.FormData()
-                form.add_field("media_content_id", folder)
-                form.add_field("file", audio, filename=name, content_type=resolved.get("mime_type") or "audio/mpeg")
-                upload = f"{self.rest_url}/media_source/local_source/upload"
-                async with http.post(upload, data=form, headers=headers) as response:
-                    if response.status >= 400:
-                        raise HubError(f"could not keep the speech in {folder} ({response.status})")
-                    saved = await response.json()
+                return await self._upload(http, audio, folder, name, resolved.get("mime_type") or "audio/mpeg")
         except aiohttp.ClientError as error:
             raise HubError(f"could not reach Home Assistant: {error}") from None
+
+    async def save_audio(self, audio: bytes, folder: str, name: str, content_type: str) -> str:
+        if not self.rest_url:
+            raise HubError("keeping audio in a file needs Home Assistant's REST API, which is not configured")
+        try:
+            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=SPEECH_TIMEOUT)) as http:
+                return await self._upload(http, audio, folder, name, content_type)
+        except aiohttp.ClientError as error:
+            raise HubError(f"could not reach Home Assistant: {error}") from None
+
+    async def _upload(self, http: aiohttp.ClientSession, audio: bytes, folder: str, name: str, kind: str) -> str:
+        """Put a file in a local media folder (which must exist) and return its media id."""
+        form = aiohttp.FormData()
+        form.add_field("media_content_id", folder)
+        form.add_field("file", audio, filename=name, content_type=kind)
+        upload = f"{self.rest_url}/media_source/local_source/upload"
+        headers = {"Authorization": f"Bearer {self._token}"}
+        async with http.post(upload, data=form, headers=headers) as response:
+            if response.status >= 400:
+                raise HubError(f"could not keep {name} in {folder} ({response.status})")
+            saved = await response.json()
         return str(saved["media_content_id"])
+
+    async def remove_media(self, content_id: str) -> None:
+        try:
+            await self._command("media_source/local_source/remove", media_content_id=content_id)
+        except HubError as error:
+            if "not_found" not in str(error) and "not found" not in str(error).lower():
+                raise
 
     async def browse_media(self, content_id: str) -> list[dict[str, Any]]:
         try:

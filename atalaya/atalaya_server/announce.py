@@ -14,6 +14,13 @@ plays the sound, then the words, and goes back to the volume it had when Home
 Assistant knows it. The rooms play at the same time, and an announcement waits for
 the one before it to end.
 
+A message can also be recorded on the page (the intercom): the browser sends it as a
+WAV file to /api/announce/recording, which keeps it in /media/avisos/voz as
+grabacion-<when>.wav (WAV, because AirPlay speakers decode MP3, WAV, FLAC and Ogg,
+not what browsers record to) and answers with its name; the announcement then names
+it as `recording` and plays it after the sound and the words. Only the last few
+recordings are kept.
+
 The page posts to /api/announce (same origin, like the shopping list); the chat,
 the voice assistant and MCP clients use the `announce` tool; Home Assistant's
 automations and scripts fire the event `atalaya_announce` with the same fields
@@ -24,7 +31,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import struct
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 from typing import Any
@@ -42,6 +51,10 @@ MAX_MESSAGE = 300
 MIN_VOLUME, MAX_VOLUME, DEFAULT_VOLUME = 0.1, 1.0, 0.5
 PLAY_MEDIA = 512  # MediaPlayerEntityFeature.PLAY_MEDIA
 BASIC_VOICES = frozenset({"google_translate"})  # robotic: used only when there is nothing better
+RECORDING_PREFIX = "grabacion-"
+MAX_RECORDING_BYTES = 4 * 1024 * 1024
+MAX_RECORDING_SECONDS = 61
+KEEP_RECORDINGS = 5
 WHOLE_HOUSE = frozenset({"all", "todas", "todo", "toda_la_casa", "casa", "home", "house", "everywhere"})
 
 
@@ -56,6 +69,7 @@ class Plan:
     sound_name: str | None
     message: str | None
     volume: float
+    recording: str | None = None  # media content id of a recorded message
 
 
 class Announcer:
@@ -66,6 +80,8 @@ class Announcer:
         self._sounds: dict[str, str] = {}
         self._sounds_at = 0.0
         self._said: dict[str, str] = {}  # speech already kept in a file: its name -> media id
+        self._recordings: OrderedDict[str, str] = OrderedDict()  # recorded messages, oldest first: name -> media id
+        self._swept = False  # recordings left by an earlier run are deleted with the first new one
         hub.on_announce = self.from_event
 
     # -- what there is --------------------------------------------------------
@@ -123,7 +139,41 @@ class Announcer:
 
     # -- an announcement ------------------------------------------------------
 
-    async def plan(self, rooms: Any, message: Any = None, sound: Any = None, volume: Any = None) -> Plan:
+    async def keep_recording(self, audio: bytes) -> dict[str, Any]:
+        """Keep a recorded message (a WAV file) where the speakers can play it: its name and length."""
+        seconds = wav_seconds(audio)
+        if seconds > MAX_RECORDING_SECONDS:
+            raise AnnounceError(f"the recording is longer than {MAX_RECORDING_SECONDS - 1} seconds")
+        name = f"{RECORDING_PREFIX}{time.strftime('%Y%m%d-%H%M%S')}-{hashlib.sha256(audio).hexdigest()[:8]}.wav"
+        try:
+            media = await self.hub.save_audio(audio, SPEECH_FOLDER, name, "audio/wav")
+        except HubError as error:
+            raise AnnounceError(f"could not keep the recording in /media/avisos/voz: {error}") from None
+        self._recordings[name] = media
+        await self._forget_old_recordings()
+        log.info("a recorded message of %.1f s kept as %s", seconds, name)
+        return {"recording": name, "seconds": round(seconds, 1)}
+
+    async def _forget_old_recordings(self) -> None:
+        old = []
+        while len(self._recordings) > KEEP_RECORDINGS:
+            old.append(self._recordings.popitem(last=False)[1])
+        if not self._swept:
+            self._swept = True
+            kept = set(self._recordings.values())
+            for child in await self.hub.browse_media(SPEECH_FOLDER):
+                title = str(child.get("title") or "")
+                if title.startswith(RECORDING_PREFIX) and child.get("id") and child["id"] not in kept:
+                    old.append(str(child["id"]))
+        for media in old:
+            try:
+                await self.hub.remove_media(media)
+            except HubError as error:
+                log.warning("could not delete the old recording %s: %s", media, error)
+
+    async def plan(
+        self, rooms: Any, message: Any = None, sound: Any = None, volume: Any = None, recording: Any = None
+    ) -> Plan:
         """Check what was asked and turn it into what each speaker will do."""
         speakers = self.speakers()
         if not speakers:
@@ -163,7 +213,12 @@ class Announcer:
                 known = ", ".join(sounds) or "none (put audio files in /media/avisos)"
                 raise AnnounceError(f"no sound {name!r}; the sounds are: {known}")
             sound_id = sounds[name]
-        if not text and not sound_id:
+        recorded = None
+        if recording not in (None, ""):
+            if not isinstance(recording, str) or recording not in self._recordings:
+                raise AnnounceError("that recording is no longer kept: record it again")
+            recorded = self._recordings[recording]
+        if not text and not sound_id and not recorded:
             raise AnnounceError("say something or choose a sound")
 
         try:
@@ -171,7 +226,7 @@ class Announcer:
         except (TypeError, ValueError):
             raise AnnounceError("volume is a number from 0.1 to 1") from None
         level = round(min(MAX_VOLUME, max(MIN_VOLUME, level)), 2)
-        return Plan(chosen, sound_id, name if sound_id else None, text or None, level)
+        return Plan(chosen, sound_id, name if sound_id else None, text or None, level, recorded)
 
     def start(self, plan: Plan, actor: str) -> dict[str, Any]:
         """Play it in the background (after any announcement still playing) and say where it goes."""
@@ -180,12 +235,20 @@ class Announcer:
         task.add_done_callback(self._running.discard)
         rooms = [self.area_name(area) for area in plan.speakers]
         spoken = len(plan.message or "")
-        log.info("%s announces in %s: sound=%s, %d characters", actor, ", ".join(rooms), plan.sound_name, spoken)
+        log.info(
+            "%s announces in %s: sound=%s, %d characters, recording=%s",
+            actor,
+            ", ".join(rooms),
+            plan.sound_name,
+            spoken,
+            plan.recording is not None,
+        )
         return {
             "rooms": rooms,
             "speakers": list(plan.speakers.values()),
             "sound": plan.sound_name,
             "spoken": plan.message is not None,
+            "recorded": plan.recording is not None,
             "volume": plan.volume,
         }
 
@@ -243,7 +306,7 @@ class Announcer:
         try:
             await self.hub.call_service("media_player", "volume_set", target, {"volume_level": plan.volume})
             # Each play_media returns when the speaker has played it, so the words follow the sound.
-            for content in (plan.sound, speech):
+            for content in (plan.sound, speech, plan.recording):
                 if content:
                     media = {"media_content_id": content, "media_content_type": "music"}
                     await self.hub.call_service("media_player", "play_media", target, media)
@@ -257,6 +320,24 @@ class Announcer:
                     log.warning("could not put the volume of %s back: %s", speaker, error)
 
 
+def wav_seconds(audio: bytes) -> float:
+    """How long a WAV file plays, after checking it is one (PCM or float, any rate)."""
+    if len(audio) < 44 or audio[:4] != b"RIFF" or audio[8:12] != b"WAVE":
+        raise AnnounceError("the recording is not a WAV file")
+    offset, byte_rate, data = 12, 0, 0
+    while offset + 8 <= len(audio):
+        kind, size = audio[offset : offset + 4], struct.unpack_from("<I", audio, offset + 4)[0]
+        if kind == b"fmt " and size >= 16:
+            byte_rate = struct.unpack_from("<I", audio, offset + 16)[0]
+        elif kind == b"data":
+            data = min(size, len(audio) - offset - 8)
+            break
+        offset += 8 + size + (size & 1)
+    if not byte_rate or not data:
+        raise AnnounceError("the recording is not a WAV file")
+    return data / byte_rate
+
+
 # -- the page -------------------------------------------------------------------
 
 ANNOUNCER = web.AppKey("announcer", Announcer)
@@ -266,6 +347,7 @@ def setup(app: web.Application, announcer: Announcer) -> None:
     app[ANNOUNCER] = announcer
     app.router.add_get("/api/announce", _options)
     app.router.add_post("/api/announce", _announce)
+    app.router.add_post("/api/announce/recording", _recording)
 
 
 async def _options(request: web.Request) -> web.Response:
@@ -283,7 +365,30 @@ async def _announce(request: web.Request) -> web.Response:
     body = await _body(request)
     announcer = request.app[ANNOUNCER]
     try:
-        plan = await announcer.plan(body.get("rooms"), body.get("message"), body.get("sound"), body.get("volume"))
+        plan = await announcer.plan(
+            body.get("rooms"), body.get("message"), body.get("sound"), body.get("volume"), body.get("recording")
+        )
     except AnnounceError as error:
         return web.json_response({"error": str(error)}, status=400)
     return web.json_response(announcer.start(plan, request.remote or "unknown"))
+
+
+async def _recording(request: web.Request) -> web.Response:
+    """A message recorded on the page, as a WAV file in the body."""
+    from .assistant_routes import _same_origin  # noqa: PLC0415 - avoids an import cycle
+
+    _same_origin(request)
+    if request.content_type not in ("audio/wav", "audio/x-wav", "audio/wave"):
+        return web.json_response({"error": "send the recording as audio/wav"}, status=415)
+    if request.content_length is not None and request.content_length > MAX_RECORDING_BYTES:
+        raise web.HTTPRequestEntityTooLarge(max_size=MAX_RECORDING_BYTES, actual_size=request.content_length)
+    audio = bytearray()
+    while chunk := await request.content.read(64 * 1024):
+        audio += chunk
+        if len(audio) > MAX_RECORDING_BYTES:
+            raise web.HTTPRequestEntityTooLarge(max_size=MAX_RECORDING_BYTES, actual_size=len(audio))
+    try:
+        kept = await request.app[ANNOUNCER].keep_recording(bytes(audio))
+    except AnnounceError as error:
+        return web.json_response({"error": str(error)}, status=400)
+    return web.json_response(kept)

@@ -13,7 +13,7 @@ import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
 import { geo, optedIn, outside, shareLocation } from "../location.js";
 import { ShoppingGlance } from "./shopping.js";
-import { AnnounceComposer, AnnounceSheet, speakerAreas } from "./announce.js";
+import { Intercom, IntercomSheet, speakerAreas } from "./announce.js";
 import { BoostButton, BoostFx, boostOf } from "./boost.js";
 
 const LOW_BATTERY = 20;
@@ -334,7 +334,7 @@ export function RoomPanel({ room, onClose, onOpenAppliance }) {
       ${unfolded && room.switches.map((item) => html`<${SwitchControl} key=${item.id} item=${item} roomName=${item.areaName || room.name} />`)}`}
     ${heard.length > 0 &&
     html`<div class="group-title"><span>${t("announce.room")}</span></div>
-      <${AnnounceComposer} areas=${heard} />`}
+      <${Intercom} areas=${heard} />`}
   <//>`;
 }
 
@@ -386,6 +386,6 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
       ${robotFold[0] && store.vacuums.map((robot) => html`<${RobotStrip} key=${robot.id} robot=${robot} />`)}
     </section>`}
     <${AppliancesSection} rooms=${home.rooms} onOpen=${onOpenAppliance} />
-    ${announcing && html`<${AnnounceSheet} onClose=${() => setAnnouncing(false)} />`}
+    ${announcing && html`<${IntercomSheet} onClose=${() => setAnnouncing(false)} />`}
   `;
 }

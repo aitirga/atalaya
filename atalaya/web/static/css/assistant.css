@@ -331,13 +331,185 @@
 @keyframes dot { 0%, 80%, 100% { opacity: 0.25; transform: translateY(0); } 40% { opacity: 1; transform: translateY(-3px); } }
 @keyframes ring { 0% { box-shadow: 0 0 0 0 var(--ai-line); } 100% { box-shadow: 0 0 0 16px transparent; } }
 
-/* ---- announcements on the speakers ------------------------------------------- */
+/* ---- the intercom: announcements on the speakers (views/announce.js) ---------- */
 
-.announce { display: grid; gap: 14px; }
-.announce-input input:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
-.announce-input .send { background: var(--accent); color: var(--on-accent); }
-.announce-sounds .chip { height: 36px; padding: 0 14px; }
-.announce-foot { display: flex; align-items: center; gap: 8px; }
+.ic { display: grid; gap: 18px; padding-bottom: 4px; }
+.ic-block { display: grid; gap: 10px; min-width: 0; }
+.ic-label { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; padding: 0 2px; color: var(--text-2); font-size: 13px; font-weight: 620; letter-spacing: 0.01em; }
+.ic-label small { color: var(--accent); font-size: 12.5px; font-weight: 600; }
+
+/* where: a tile per room, lit when chosen */
+.ic-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.ic-room {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 58px;
+  padding: 9px 18px 9px 9px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  font-weight: 580;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.2s, border-color 0.2s, box-shadow 0.25s, transform 0.12s;
+}
+.ic-room:active { transform: scale(0.97); }
+.ic-room-icon { display: grid; place-items: center; width: 38px; height: 38px; flex: none; border-radius: 12px; background: var(--surface-3); color: var(--text-2); transition: background 0.2s, color 0.2s; }
+.ic-room-icon .icon { width: 20px; height: 20px; }
+.ic-room-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14.5px; }
+.ic-check { position: absolute; top: 7px; right: 7px; display: grid; place-items: center; width: 18px; height: 18px; flex: none; border-radius: 50%; background: var(--accent); color: var(--on-accent); opacity: 0; transform: scale(0.4); transition: opacity 0.16s, transform 0.22s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.ic-check .icon { width: 12px; height: 12px; stroke-width: 3; }
+.ic-room.all .ic-check { top: 50%; right: 14px; margin-top: -9px; }
+.ic-room[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  box-shadow: 0 10px 26px -14px var(--accent), inset 0 0 0 1px color-mix(in srgb, var(--accent) 20%, transparent);
+}
+.ic-room[aria-pressed="true"] .ic-room-icon { background: linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #7dd3fc)); color: var(--on-accent); }
+.ic-room[aria-pressed="true"] .ic-check { opacity: 1; transform: none; }
+.ic-room.all { grid-column: 1 / -1; min-height: 52px; }
+
+/* message: talk or type */
+.ic-modes { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 4px; border-radius: 999px; background: var(--surface-2); }
+.ic-modes-pill { position: absolute; top: 4px; bottom: 4px; left: 4px; width: calc(50% - 4px); border-radius: 999px; background: var(--surface-solid); box-shadow: 0 1px 3px rgb(0 0 0 / 0.14); transform: translateX(calc(var(--at, 0) * 100%)); transition: transform 0.3s cubic-bezier(0.3, 1.25, 0.5, 1); }
+.ic-modes button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; border: 0; border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-weight: 600; font-size: 14.5px; cursor: pointer; transition: color 0.2s; }
+.ic-modes button[aria-selected="true"] { color: var(--text); }
+.ic-modes button:disabled { cursor: default; }
+.ic-modes .icon { width: 17px; height: 17px; }
+
+.ic-stage {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 18px 16px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: radial-gradient(120% 100% at 50% 0%, var(--accent-soft), transparent 70%), var(--surface-2);
+  transition: background 0.3s;
+}
+.ic-stage.is-rec { background: radial-gradient(120% 100% at 50% 0%, color-mix(in srgb, var(--bad) 16%, transparent), transparent 70%), var(--surface-2); }
+.ic-stage.done { padding: 12px; justify-items: stretch; }
+.ic-live { display: flex; align-items: center; justify-content: center; gap: 3px; width: 100%; height: 44px; }
+.ic-live i { width: 4px; height: calc(var(--h) * 100%); min-height: 4px; border-radius: 4px; background: var(--text-3); opacity: 0.35; transition: height 0.09s linear, background 0.2s, opacity 0.2s; }
+.ic-stage.is-rec .ic-live i { background: var(--bad); opacity: 0.9; }
+.ic-rec {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 76px;
+  height: 76px;
+  border: 0;
+  border-radius: 50%;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 80%, #7dd3fc), var(--accent));
+  color: var(--on-accent);
+  box-shadow: 0 14px 30px -12px var(--accent);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.14s, background 0.25s, box-shadow 0.25s;
+}
+.ic-rec:active:not(:disabled) { transform: scale(0.93); }
+.ic-rec:disabled { opacity: 0.6; }
+.ic-rec .icon { width: 30px; height: 30px; }
+.ic-rec.on { background: linear-gradient(150deg, #ff6b5e, var(--bad)); box-shadow: 0 14px 30px -12px var(--bad); }
+.ic-rec.on .icon { width: 24px; height: 24px; fill: currentColor; }
+.ic-rec-ring { position: absolute; inset: 0; border-radius: 50%; pointer-events: none; }
+.ic-rec.on .ic-rec-ring { animation: ic-ring 1.4s ease-out infinite; }
+.ic-stage-text { display: grid; justify-items: center; gap: 2px; text-align: center; }
+.ic-stage-text strong { font: 620 16px var(--display); }
+.ic-stage-text small { color: var(--text-2); font-size: 12.5px; }
+.ic-clock { display: inline-flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; font-size: 22px !important; letter-spacing: -0.01em; }
+.ic-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--bad); animation: pulse 1s ease-in-out infinite; }
+
+.ic-take { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ic-play { display: grid; place-items: center; width: 48px; height: 48px; flex: none; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); cursor: pointer; box-shadow: 0 8px 20px -10px var(--accent); transition: transform 0.12s; }
+.ic-play:active { transform: scale(0.92); }
+.ic-play .icon { width: 20px; height: 20px; fill: currentColor; }
+.ic-wave { display: flex; flex: 1; align-items: center; gap: 2px; min-width: 0; height: 40px; overflow: hidden; }
+.ic-wave i { flex: 1; min-width: 2px; max-width: 5px; height: calc(var(--h) * 100%); min-height: 3px; border-radius: 3px; background: var(--text-3); opacity: 0.4; transition: background 0.12s, opacity 0.12s; }
+.ic-wave i.on { background: var(--accent); opacity: 1; }
+.ic-time { flex: none; min-width: 34px; color: var(--text-2); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.ic-take-tools { display: flex; gap: 4px; flex: none; }
+.ic-tool { display: grid; place-items: center; width: 38px; height: 38px; border: 0; border-radius: 12px; background: var(--surface-3); color: var(--text-2); cursor: pointer; transition: transform 0.12s, color 0.15s; }
+.ic-tool:hover { color: var(--text); }
+.ic-tool:active { transform: scale(0.92); }
+.ic-tool .icon { width: 18px; height: 18px; }
+
+.ic-write { display: grid; gap: 10px; min-width: 0; }
+.ic-text { position: relative; }
+.ic-text textarea {
+  display: block;
+  width: 100%;
+  min-height: 96px;
+  padding: 14px 16px 26px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--surface-solid);
+  color: var(--text);
+  font: 500 16px/1.4 var(--font);
+  resize: vertical;
+  outline: none;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.ic-text textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.ic-count { position: absolute; right: 12px; bottom: 8px; color: var(--text-3); font-size: 11.5px; font-weight: 560; font-variant-numeric: tabular-nums; pointer-events: none; }
+.ic-count.near { color: var(--warn); }
+
+/* a row of chips that scrolls sideways instead of wrapping */
+.ic-scroll { display: flex; gap: 7px; margin: 0 -2px; padding: 2px; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent); }
+.ic-scroll::-webkit-scrollbar { display: none; }
+.ic-scroll .chip { flex: none; white-space: nowrap; }
+.ic-scroll .chip:last-child { margin-right: 20px; }
+.ic-scroll .chip .icon { width: 14px; height: 14px; opacity: 0.7; }
+
+.ic-volume { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.ic-volume button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 44px; border: 1px solid transparent; border-radius: var(--r-s); background: var(--surface-2); color: var(--text-2); font: inherit; font-weight: 600; font-size: 14px; cursor: pointer; transition: background 0.18s, color 0.18s, border-color 0.18s, transform 0.12s; }
+.ic-volume button:active { transform: scale(0.97); }
+.ic-volume button[aria-pressed="true"] { border-color: color-mix(in srgb, var(--accent) 40%, transparent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--text); }
+.ic-vol-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+.ic-vol-bars i { width: 4px; border-radius: 2px; background: currentColor; opacity: 0.25; }
+.ic-vol-bars i:nth-child(1) { height: 5px; }
+.ic-vol-bars i:nth-child(2) { height: 9px; }
+.ic-vol-bars i:nth-child(3) { height: 14px; }
+.ic-vol-bars i.on { opacity: 1; }
+.ic-volume button[aria-pressed="true"] .ic-vol-bars { color: var(--accent); }
+
+.ic-send {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+  height: 54px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 82%, #7dd3fc), var(--accent));
+  color: var(--on-accent);
+  font: 640 16px var(--display);
+  cursor: pointer;
+  box-shadow: 0 16px 34px -14px var(--accent);
+  transition: transform 0.12s, opacity 0.2s, background 0.3s, box-shadow 0.3s;
+}
+.ic-send span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ic-send .icon { width: 21px; height: 21px; flex: none; }
+.ic-send:active:not(:disabled) { transform: scale(0.98); }
+.ic-send:disabled { opacity: 0.4; box-shadow: none; cursor: default; }
+.ic-send.sent { background: var(--ok); box-shadow: 0 16px 34px -14px var(--ok); }
+.ic-send.sent .icon { animation: ic-pop 0.35s cubic-bezier(0.3, 1.6, 0.5, 1); }
+
+.quick-icon.speaker { background: linear-gradient(140deg, #0e8f7e, #2fc4a3); }
+
+@keyframes ic-ring { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 55%, transparent); } 100% { box-shadow: 0 0 0 18px transparent; } }
+@keyframes ic-pop { from { transform: scale(0.3); } }
+@media (prefers-reduced-motion: reduce) {
+  .ic-rec.on .ic-rec-ring, .ic-dot { animation: none; }
+  .ic-modes-pill { transition: none; }
+}
 
 /* ---- what the assistant wrote: a group of its own in Automations (views/automations.js) ---- */
 
