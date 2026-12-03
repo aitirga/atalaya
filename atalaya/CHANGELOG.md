@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.20
+
+- Nuevo radar de presencia: con un sensor Aqara FP400 en Zigbee2MQTT, el panel de su estancia muestra en vivo dónde está cada persona. En Configurar pintas sobre una cuadrícula de 50 cm las zonas (Sofá, Mesa…) y las áreas a ignorar, de interferencia y de puertas; se guardan en el propio sensor y cada zona aparece en Home Assistant como un sensor de ocupación con su nombre, listo para automatizaciones. El seguimiento solo se enciende mientras alguien mira el mapa.
+
 ## 0.8.19
 
 - Los avisos suenan seguidos: el ding-dong, la voz y la grabación se unen en un solo audio antes de emitirlo, sin el silencio largo que había entre el sonido y el mensaje. La grabación se sube en cuanto terminas de grabar, así que al pulsar Emitir sale antes.
