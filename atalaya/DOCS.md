@@ -12,7 +12,7 @@ under "No area"; hidden entities are not shown.
 
 ## Access
 
-Atalaya has no login. Anyone who can reach port 8099 can see the house and
+At home Atalaya has no login. Anyone who can reach port 8099 can see the house and
 control lights, switches, climate, covers, scripts, scenes and automations.
 Locks and alarm panels are never controllable from it.
 
@@ -22,6 +22,57 @@ any device on your tailnet: `http://homeassistant:8099` with MagicDNS.
 Atalaya only answers to IP addresses, `.local`, `.lan`, `.home.arpa` and
 `.ts.net` names and single-word host names. To reach it by another name, add the
 name to `allowed_hosts`.
+
+### From outside
+
+Set `public_host` to a name that points at your home (a router's DDNS name such
+as `casa.asuscomm.com`) and Atalaya also answers the internet at
+`https://<that name>`, on two ports of its own that the router must forward to
+the machine Home Assistant runs on:
+
+| Router (outside) | This machine | What for |
+| --- | --- | --- |
+| TCP 443 | `public_port` (8444) | the page, over HTTPS |
+| TCP 80 | `public_http_port` (8098) | Let's Encrypt's checks; anything else is sent to HTTPS |
+
+Nothing else needs forwarding, and ports 8099 and 8443 must not be: they are the
+ones without a login.
+
+**The certificate** comes from Let's Encrypt by itself a minute after the two
+ports are forwarded, lasts 90 days and is renewed a month before it ends; until
+it arrives the page answers with a self-signed one. Setting `public_host`
+accepts Let's Encrypt's subscriber agreement. Certificates are logged publicly,
+so the name will be known to anybody who looks: what protects the house is the
+door, not the name.
+
+**The door.** On the public port Atalaya only answers to devices somebody let
+in, once each:
+
+1. Open `https://<public_host>` on the new device and tap *Ask to come in*. It
+   shows a six-digit code, good for ten minutes.
+2. On a device that is already inside (at home, or let in before) open
+   Settings → *Access from outside*, type the code and, if you want, say whose
+   the device is. That decides what it sees of where people are, as under
+   People: a device that is nobody's sees no one.
+3. The new device comes in by itself. It keeps a key (a cookie only that
+   browser holds; the server keeps a hash of it) that is renewed as it is used,
+   so it is never asked again unless it stays away for 400 days or its key is
+   taken back in the same Settings section.
+
+Only somebody the house recognises can let a device in or take a key back (see
+People): a guest on the Wi-Fi cannot, and somebody who does not see everyone can
+only say a device is their own. A device without a key gets the page with the
+code and nothing else: no file of the app, no state of the house. Requests that
+change something must come from Atalaya's own page, so Siri's shortcut and MCP
+clients keep working at home and on the tailnet only. Whether a request comes
+from outside is decided by the port it arrived on, never by what it says about
+itself. There is no password to guess, only a 256-bit key, and an address that
+knocks too often is turned away for a minute.
+
+At home the same `https://<public_host>` address works too if your router
+loops its own public address back (ASUS routers do), which gives phones one
+address that works everywhere, with a certificate they trust: that is what lets
+the page be installed and opened without a connection (see Shopping list).
 
 ## People
 
@@ -323,6 +374,15 @@ the cart; tap the name to change the quantity or the aisle (the aisle you pick
 is remembered for that product from then on). Ticked items wait in "In the cart"
 for half a day.
 
+**Without a connection.** In the supermarket's basement the list still opens
+and can be ticked, changed and added to: the page keeps itself and the last list
+on the device, shows what is still to be sent ("2 changes to send home") and
+sends it when the house can be reached again, each change once and with the time
+it was really made. A line typed without a connection shows as typed and is
+sorted into items when it arrives. This needs a page the browser trusts:
+`https://<public_host>` (see Access, From outside) or the tailnet's HTTPS name,
+not `http://homeassistant.local:8099` nor the self-signed port 8443.
+
 Every tick is a purchase. Once a product has been bought three times, Atalaya
 knows how often it runs out and suggests it again under "Usually needed" when it
 is about due; a product's sheet also lets you set the period by hand. Set
@@ -553,6 +613,11 @@ data. Whoever holds it can save automations, so keep it like a password.
   out, on working days (`08:30`) and at weekends and on holidays (`10:30`).
 - `robot_notify`: notify services told when the robot went out without mopping
   or could not go out, for example `mobile_app_my_phone`; empty tells nobody.
+- `public_host` (empty by default): a name that reaches your home from the
+  internet. Atalaya answers there over HTTPS, only to devices you let in. See
+  Access, From outside.
+- `public_port` (8444), `public_http_port` (8098): where the router forwards
+  its ports 443 and 80.
 - `energy_price`: euros per kWh for the estimates (0.15).
 - `appliance_power`: average kW while running, per kind (`oven`, `hob`,
   `dishwasher`, `washer`, `tv`) or per appliance id (`lavavajillas`).

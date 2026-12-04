@@ -105,9 +105,15 @@ checked in [`policy.py`](atalaya/atalaya_server/policy.py):
 - **history** of sensors, for the charts.
 - **integrations**, read-only.
 
-There is no login: the home network and the tailnet are the boundary. Every
-service call is logged with the address of the device that made it (see the
-app's Log tab).
+There is no login at home: the home network and the tailnet are the boundary.
+Every service call is logged with the address of the device that made it (see
+the app's Log tab).
+
+The internet is another matter. With the `public_host` option Atalaya answers
+at that name over HTTPS (a Let's Encrypt certificate it gets and renews itself)
+on a port of its own, and there only to devices somebody of the house let in,
+once each, by typing the code the new device shows. See "From outside" in the
+app's Documentation tab.
 
 Where people are is the one thing not everybody gets. A device is recognised as
 its owner's (by the phones Home Assistant follows, or the `people_devices`

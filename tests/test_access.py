@@ -1,0 +1,366 @@
+"""The door to the internet: the public port answers only to devices somebody of the house let in."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import aiohttp
+import pytest
+from aiohttp import web
+from atalaya_server import access as door
+from atalaya_server.access import COOKIE, Access, AccessError, clean_host, device_name
+from atalaya_server.app import create_app
+from atalaya_server.demo import DemoHub
+
+WEB = Path(__file__).resolve().parent.parent / "atalaya" / "web"
+NAME = "casa.example.com"
+IPHONE = "Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) AppleWebKit/605.1.15 Version/26.0 Mobile Safari/604.1"
+
+
+class House:
+    """One app listening twice, as at home: the page's own port, and the one the router forwards the internet to."""
+
+    def __init__(self, session: aiohttp.ClientSession, access: Access, hub: DemoHub, home: int, public: int) -> None:
+        self.session, self.access, self.hub = session, access, hub
+        self.home_url, self.public_url = f"http://127.0.0.1:{home}", f"http://127.0.0.1:{public}"
+        self.home_origin = f"http://127.0.0.1:{home}"
+
+    def outside(self, method: str, path: str, cookie: str = "", origin: str | None = f"https://{NAME}", **kwargs):
+        headers = {"Host": NAME, "User-Agent": IPHONE, **kwargs.pop("headers", {})}
+        if origin:
+            headers["Origin"] = origin
+        if cookie:
+            headers["Cookie"] = f"{COOKIE}={cookie}"
+        return self.session.request(method, self.public_url + path, headers=headers, allow_redirects=False, **kwargs)
+
+    def home(self, method: str, path: str, **kwargs):
+        headers = {"Origin": self.home_origin, **kwargs.pop("headers", {})}
+        return self.session.request(method, self.home_url + path, headers=headers, **kwargs)
+
+    async def let_in(self, person: str | None = None) -> str:
+        """The whole way in: ask outside, type the code at home, come for the key. Returns the cookie."""
+        async with self.outside("POST", "/api/access/request") as response:
+            asked = await response.json()
+        async with self.home("POST", "/api/access/approve", json={"code": asked["code"], "person": person}) as response:
+            assert response.status == 200, await response.text()
+        async with self.outside("POST", "/api/access/wait", json={"request": asked["request"]}) as response:
+            assert (await response.json())["state"] == "approved"
+            return response.cookies[COOKIE].value
+
+
+@pytest.fixture
+async def house(tmp_path):
+    hub = DemoHub()
+    access = Access(hub, tmp_path / "devices.json", NAME, 0)
+    app = create_app(hub, static_dir=WEB, access=access)
+
+    async def change(_request: web.Request) -> web.Response:  # stands for any request that changes the house
+        return web.json_response({"ok": True})
+
+    app.router.add_post("/api/change", change)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    sites = [web.TCPSite(runner, "127.0.0.1", 0), web.TCPSite(runner, "127.0.0.1", 0)]
+    for site in sites:
+        await site.start()
+    home, public = (site._server.sockets[0].getsockname()[1] for site in sites)
+    access.port = public
+    async with aiohttp.ClientSession(cookie_jar=aiohttp.DummyCookieJar()) as session:
+        yield House(session, access, hub, home, public)
+    await runner.cleanup()
+
+
+async def test_outside_without_a_key_only_the_gate_answers(house):
+    async with house.outside("GET", "/") as response:
+        assert response.status == 401
+        assert "/static/gate/gate.js" in await response.text()
+        assert "max-age" in response.headers["Strict-Transport-Security"]
+        assert response.headers["Cache-Control"] == "no-store"
+    for path in ("/api/health", "/api/change", "/static/js/main.js", "/sw.js", "/api/access", "/mcp", "/api/ws"):
+        async with house.outside("GET", path) as response:
+            assert response.status == 401, path
+            assert "Atalaya" not in (await response.text()) or path == "/sw.js", path
+    for path in ("/static/gate/gate.js", "/static/gate/gate.css", "/static/icon.svg"):
+        async with house.outside("GET", path) as response:
+            assert response.status == 200, path
+    async with house.outside("GET", "/static/gate/../js/main.js") as response:
+        assert response.status in (401, 403, 404)
+
+
+async def test_outside_answers_only_to_the_public_name(house):
+    for host in ("127.0.0.1", "homeassistant.local", "evil.example.com"):
+        async with house.outside("GET", "/", headers={"Host": host}) as response:
+            assert response.status == 403, host
+
+
+async def test_at_home_nothing_changes(house):
+    async with house.home("GET", "/") as response:
+        assert response.status == 200
+        assert "static/js/main.js" in await response.text()
+        assert "Strict-Transport-Security" not in response.headers
+    async with house.home("GET", "/api/health") as response:
+        assert response.status == 200
+    # The public name is not a way round the port: at home it is one more unknown name.
+    async with house.home("GET", "/", headers={"Host": NAME}) as response:
+        assert response.status == 403
+    # And the door's own requests are for outside only.
+    async with house.home("POST", "/api/access/request") as response:
+        assert response.status == 404
+
+
+async def test_a_device_is_let_in_with_the_code_it_shows(house):
+    async with house.outside("POST", "/api/access/request") as response:
+        asked = await response.json()
+    assert len(asked["code"]) == 6 and asked["code"].isdigit()
+    async with house.outside("POST", "/api/access/wait", json={"request": asked["request"]}) as response:
+        assert (await response.json())["state"] == "waiting"
+        assert COOKIE not in response.cookies
+
+    async with house.home(
+        "POST", "/api/access/approve", json={"code": "000000" if asked["code"] != "000000" else "1"}
+    ) as r:
+        assert r.status == 404
+    async with house.home("POST", "/api/access/approve", json={"code": asked["code"]}) as response:
+        assert (await response.json())["device"]["name"] == "iPhone · Safari"
+
+    async with house.outside("POST", "/api/access/wait", json={"request": asked["request"]}) as response:
+        assert (await response.json())["state"] == "approved"
+        morsel = response.cookies[COOKIE]
+    assert morsel["secure"] and morsel["httponly"] and morsel["path"] == "/" and morsel["samesite"] == "Lax"
+    assert not morsel["domain"]
+    cookie = morsel.value
+    # The key is handed over once.
+    async with house.outside("POST", "/api/access/wait", json={"request": asked["request"]}) as response:
+        assert (await response.json())["state"] == "gone"
+
+    async with house.outside("GET", "/", cookie=cookie) as response:
+        assert response.status == 200
+        assert "static/js/main.js" in await response.text()
+    async with house.outside("GET", "/api/health", cookie=cookie) as response:
+        assert response.status == 200
+    async with house.outside("GET", "/sw.js", cookie=cookie) as response:
+        assert response.status == 200
+    # Only a hash of the key is kept.
+    stored = house.access.path.read_text()
+    assert cookie.partition(".")[2] not in stored
+    assert json.loads(stored)["devices"][0]["name"] == "iPhone · Safari"
+
+
+async def test_a_wrong_or_stolen_part_of_a_key_opens_nothing(house):
+    cookie = await house.let_in()
+    ident, _, key = cookie.partition(".")
+    for forged in (f"{ident}.{key[:-1]}x", f"{ident}.", f"0000000000000000.{key}", key, ""):
+        async with house.outside("GET", "/api/health", cookie=forged) as response:
+            assert response.status == 401, forged
+
+
+async def test_the_socket_opens_with_a_key_and_sees_what_its_person_may(house):
+    nobody = await house.let_in()
+    owner = await house.let_in("person.ana")
+    async with house.session.ws_connect(
+        house.public_url + "/api/ws",
+        headers={"Host": NAME, "Origin": f"https://{NAME}", "Cookie": f"{COOKIE}={nobody}"},
+    ) as ws:
+        viewer = (await ws.receive_json())["viewer"]
+        assert viewer["person"] is None and viewer["everyone"] is False
+    async with house.session.ws_connect(
+        house.public_url + "/api/ws", headers={"Host": NAME, "Origin": f"https://{NAME}", "Cookie": f"{COOKIE}={owner}"}
+    ) as ws:
+        viewer = (await ws.receive_json())["viewer"]
+        assert viewer["person"] == "person.ana" and viewer["everyone"] is True
+    with pytest.raises(aiohttp.WSServerHandshakeError):
+        await house.session.ws_connect(
+            house.public_url + "/api/ws", headers={"Host": NAME, "Origin": f"https://{NAME}"}
+        )
+
+
+async def test_only_our_own_page_changes_things_from_outside(house):
+    cookie = await house.let_in()
+    for origin in ("https://evil.example.com", None):  # another website; Siri or a script, which send none
+        async with house.outside("POST", "/api/change", cookie=cookie, origin=origin) as response:
+            assert response.status == 403, origin
+    async with house.outside("POST", "/api/change", cookie=cookie) as response:
+        assert response.status == 200
+    async with house.outside("POST", "/api/access/request", origin="https://evil.example.com") as response:
+        assert response.status == 403
+
+
+async def test_taking_a_key_back_closes_the_door_and_the_open_socket(house):
+    cookie = await house.let_in()
+    async with house.outside("GET", "/api/access", cookie=cookie) as response:
+        listed = await response.json()
+        assert listed["allowed"] is False  # it is nobody's: it sees no list and hands out no keys
+    async with house.home("GET", "/api/access") as response:
+        listed = await response.json()
+        assert listed["host"] == NAME and listed["allowed"] is True and "person.ana" in listed["people"]
+        (device,) = listed["devices"]
+    async with house.session.ws_connect(
+        house.public_url + "/api/ws",
+        headers={"Host": NAME, "Origin": f"https://{NAME}", "Cookie": f"{COOKIE}={cookie}"},
+    ) as ws:
+        await ws.receive_json()
+        async with house.home("POST", "/api/access/revoke", json={"id": device["id"]}) as response:
+            assert response.status == 200
+        closed = await ws.receive(timeout=2)
+        assert closed.type in (aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSING, aiohttp.WSMsgType.CLOSED)
+    async with house.outside("GET", "/api/health", cookie=cookie) as response:
+        assert response.status == 401
+    async with house.home("POST", "/api/access/revoke", json={"id": device["id"]}) as response:
+        assert response.status == 404
+
+
+async def test_a_guest_on_the_wifi_hands_out_no_keys(house):
+    house.hub.unrecognised_person = None  # as in a real house: a device nobody recognises
+    async with house.outside("POST", "/api/access/request") as response:
+        asked = await response.json()
+    async with house.home("POST", "/api/access/approve", json={"code": asked["code"]}) as response:
+        assert response.status == 403
+    async with house.home("GET", "/api/access") as response:
+        listed = await response.json()
+        assert listed["allowed"] is False and "devices" not in listed
+    async with house.home("POST", "/api/access/revoke", json={"id": "x"}) as response:
+        assert response.status == 403
+    # Nor does another website through a browser at home.
+    house.hub.unrecognised_person = "person.ana"
+    async with house.home(
+        "POST", "/api/access/approve", json={"code": asked["code"]}, headers={"Origin": "http://evil.example.com"}
+    ) as r:
+        assert r.status == 403
+
+
+async def test_somebody_who_does_not_see_everyone_gives_only_their_own_presence(house):
+    house.hub.unrecognised_person = "person.leo"
+    assert "person.leo" in house.hub.states and "person.leo" not in house.hub.sees_everyone
+    async with house.outside("POST", "/api/access/request") as response:
+        asked = await response.json()
+    async with house.home(
+        "POST", "/api/access/approve", json={"code": asked["code"], "person": "person.ana"}
+    ) as response:
+        assert response.status == 403
+    async with house.home("POST", "/api/access/approve", json={"code": asked["code"], "person": "leo"}) as response:
+        assert (await response.json())["device"]["person"] == "person.leo"
+
+
+async def test_too_many_knocks_from_one_address_are_turned_away(house, monkeypatch):
+    monkeypatch.setattr(door, "KNOCKS", (5, 60))
+    statuses = []
+    for _ in range(7):
+        async with house.outside("GET", "/") as response:
+            statuses.append(response.status)
+    assert statuses == [401] * 5 + [429] * 2
+    # A device with a key is not counted.
+    monkeypatch.setattr(door, "KNOCKS", (500, 60))
+    cookie = await house.let_in()
+    monkeypatch.setattr(door, "KNOCKS", (0, 60))
+    async with house.outside("GET", "/api/health", cookie=cookie) as response:
+        assert response.status == 200
+
+
+# ---- the door on its own, with a clock -------------------------------------------------------------
+
+
+class Clock:
+    def __init__(self) -> None:
+        self.now = 1_800_000_000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+@pytest.fixture
+def clock():
+    return Clock()
+
+
+@pytest.fixture
+def gate(tmp_path, clock):
+    return Access(DemoHub(), tmp_path / "devices.json", NAME, 8444, clock)
+
+
+def test_codes_expire_and_are_asked_for_sparingly(gate, clock):
+    first = gate.ask("203.0.113.7", IPHONE)
+    clock.now += door.PENDING_SECONDS - 1
+    assert gate.collect(first.request) == ("waiting", "")
+    clock.now += 2
+    assert gate.collect(first.request) == ("gone", "")
+    with pytest.raises(AccessError):
+        gate.approve(first.code, None, "home")
+
+    for _ in range(door.REQUESTS[0]):  # the first one is ten minutes old by now
+        gate.ask("203.0.113.7", IPHONE)
+    with pytest.raises(AccessError):
+        gate.ask("203.0.113.7", IPHONE)
+    gate.ask("203.0.113.8", IPHONE)  # another address still may
+
+
+def test_the_internet_cannot_crowd_out_a_request_made_at_home(gate):
+    mine = gate.ask("192.168.50.20", IPHONE)
+    for number in range(door.MAX_PENDING + 10):
+        gate.ask(f"93.184.216.{number}", "")
+    assert gate.collect(mine.request) == ("waiting", "")
+    assert len(gate.pending) == door.MAX_PENDING + 1
+    assert len({pending.code for pending in gate.pending.values()}) == len(gate.pending)
+
+
+def test_a_key_nobody_came_for_is_thrown_away(gate, clock):
+    pending = gate.ask("203.0.113.7", IPHONE)
+    device = gate.approve(f" {pending.code[:3]} {pending.code[3:]} ", "person.ana", "home")
+    assert device.id in gate.devices
+    with pytest.raises(AccessError):
+        gate.approve(pending.code, None, "home")  # a code lets one device in, once
+    clock.now += door.COLLECT_SECONDS + 1
+    assert gate.collect(pending.request) == ("gone", "")
+    assert gate.devices == {}
+
+
+def test_devices_are_remembered_and_forgotten_after_a_long_absence(gate, clock, tmp_path):
+    pending = gate.ask("203.0.113.7", IPHONE)
+    device = gate.approve(pending.code, "person.ana", "home")
+    assert gate.collect(pending.request)[0] == "approved"
+    again = Access(DemoHub(), tmp_path / "devices.json", NAME, 8444, clock)
+    assert again.devices[device.id].person == "person.ana"
+    clock.now += door.KEY_DAYS * 86400 + 1
+    assert again.describe()["devices"] == []
+    assert json.loads((tmp_path / "devices.json").read_text())["devices"] == []
+
+
+async def test_a_device_that_keeps_coming_never_asks_again(house, monkeypatch):
+    now = [1_800_000_000.0]
+    monkeypatch.setattr(house.access, "clock", lambda: now[0])
+    cookie = await house.let_in()
+    async with house.outside("GET", "/api/health", cookie=cookie) as response:
+        assert COOKIE not in response.cookies  # it has just been given
+    # Opened every few months for years: each visit after a week renews the cookie for 400 days more.
+    for _ in range(12):
+        now[0] += 100 * 86400
+        async with house.outside("GET", "/api/health", cookie=cookie) as response:
+            assert response.status == 200
+            assert response.cookies[COOKIE].value == cookie
+            assert int(response.cookies[COOKIE]["max-age"]) == door.KEY_DAYS * 86400
+    assert len(house.access.describe()["devices"]) == 1
+
+
+def test_names():
+    assert device_name(IPHONE) == "iPhone · Safari"
+    assert (
+        device_name("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0 Safari/537.36")
+        == "Mac · Chrome"
+    )
+    assert (
+        device_name("Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/140.0 Safari/537.36 Edg/140.0")
+        == "Windows · Edge"
+    )
+    assert device_name(None) == "?"
+    assert clean_host(" Casa.Asuscomm.com. ") == "casa.asuscomm.com"
+    for bad in (
+        "",
+        "casa",
+        "192.168.1.2",
+        "https://casa.asuscomm.com",
+        "casa.asuscomm.com/x",
+        "a b.com",
+        "-a.com",
+        "casa.com:443",
+    ):
+        assert clean_host(bad) == "", bad

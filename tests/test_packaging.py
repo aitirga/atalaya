@@ -52,6 +52,9 @@ def test_the_manifest_is_installable():
             "robot_time",
             "robot_time_free",
             "robot_notify",
+            "public_host",
+            "public_port",
+            "public_http_port",
         }
     )
     assert manifest["schema"]["openai_api_key"].startswith("password"), "the key must not show in the UI"

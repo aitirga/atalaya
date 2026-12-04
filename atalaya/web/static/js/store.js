@@ -137,6 +137,23 @@ function socketUrl() {
 const LATE_MS = 3500;
 let lateTimer = null;
 
+/**
+ * The socket would not open. From outside the home that may be the door: this device's key was
+ * taken back (or never given), and then the page to show is the one that asks to be let in.
+ */
+let knocking = false;
+async function knock() {
+  if (knocking) return;
+  knocking = true;
+  try {
+    const response = await fetch(new URL("api/health", document.baseURI), { cache: "no-store" });
+    if (response.status === 401) location.reload();
+  } catch {
+    // no connection: nothing to learn
+  }
+  knocking = false;
+}
+
 export function connect() {
   if (store.mode === null && lateTimer === null) {
     lateTimer = setTimeout(() => {
@@ -151,6 +168,7 @@ export function connect() {
   socket.onmessage = (event) => receive(JSON.parse(event.data));
   socket.onclose = () => {
     socket = null;
+    if (store.link !== "open") knock();
     store.link = "closed";
     for (const { reject } of waiting.values()) reject(new Error("disconnected"));
     waiting.clear();

@@ -1,0 +1,126 @@
+/* The page a device sees before it is let in from outside. On its own: it loads nothing of the app. */
+
+:root {
+  color-scheme: light dark;
+  --bg: #eef2f9;
+  --bg-a: #d6e4ff;
+  --bg-b: #ffeadb;
+  --surface: rgb(255 255 255 / 0.8);
+  --border: rgb(255 255 255 / 0.95);
+  --text: #121a2c;
+  --text-2: #4a566f;
+  --text-3: #6b7690;
+  --accent: #2563eb;
+  --on-accent: #ffffff;
+  --digit: rgb(20 35 80 / 0.06);
+  --shadow: 0 1px 2px rgb(20 30 60 / 0.04), 0 30px 60px -30px rgb(20 30 60 / 0.35);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #090d18;
+    --bg-a: #13244f;
+    --bg-b: #2a1736;
+    --surface: rgb(255 255 255 / 0.06);
+    --border: rgb(255 255 255 / 0.09);
+    --text: #f1f4fb;
+    --text-2: #aab4ca;
+    --text-3: #8089a1;
+    --accent: #7aa5ff;
+    --on-accent: #08122b;
+    --digit: rgb(255 255 255 / 0.08);
+    --shadow: inset 0 1px 0 rgb(255 255 255 / 0.05), 0 30px 60px -26px rgb(0 0 0 / 0.8);
+  }
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; margin: 0; }
+
+body {
+  display: grid;
+  place-items: center;
+  padding: max(20px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
+  background:
+    radial-gradient(90% 60% at 0% 0%, var(--bg-a), transparent 70%),
+    radial-gradient(80% 60% at 100% 0%, var(--bg-b), transparent 70%),
+    var(--bg);
+  color: var(--text);
+  font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.gate {
+  display: grid;
+  justify-items: center;
+  gap: 14px;
+  width: min(100%, 420px);
+  padding: 36px 26px 28px;
+  border: 1px solid var(--border);
+  border-radius: 30px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  backdrop-filter: blur(24px) saturate(1.4);
+  -webkit-backdrop-filter: blur(24px) saturate(1.4);
+  text-align: center;
+}
+
+.logo { width: 64px; height: 64px; border-radius: 19px; box-shadow: 0 14px 30px -12px rgb(22 72 196 / 0.6); }
+
+h1 { margin: 4px 0 0; font: 680 28px ui-rounded, "SF Pro Rounded", system-ui, sans-serif; letter-spacing: -0.02em; }
+
+p { margin: 0; color: var(--text-2); text-wrap: balance; }
+
+.code { display: flex; gap: 8px; margin: 10px 0 2px; }
+.code[hidden], [hidden] { display: none; }
+.code span {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 60px;
+  border-radius: 14px;
+  background: var(--digit);
+  font: 680 30px ui-rounded, "SF Pro Rounded", ui-monospace, monospace;
+  font-variant-numeric: tabular-nums;
+}
+.code span:nth-child(3) { margin-right: 10px; }
+
+.hint { font-size: 14.5px; }
+
+button {
+  height: 52px;
+  margin-top: 8px;
+  padding: 0 28px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--on-accent);
+  font: 620 16.5px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  cursor: pointer;
+  transition: transform 0.12s, opacity 0.18s;
+}
+button:active { transform: scale(0.97); }
+button:disabled { opacity: 0.5; cursor: default; }
+button:focus-visible { outline: 3px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 3px; }
+
+.note { min-height: 1.45em; color: var(--text-3); font-size: 14px; }
+.note.wait::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse { 50% { opacity: 0.25; transform: scale(0.7); } }
+
+@media (max-width: 380px) {
+  .code span { width: 40px; height: 54px; font-size: 26px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note.wait::before { animation: none; }
+}

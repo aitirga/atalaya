@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
+from .access import ACCESS
 from .ai import Assistant, AssistantError, BudgetError
 from .automation import ConfigError
 from .creations import KINDS, CreationError
@@ -136,6 +137,9 @@ async def _body(request: web.Request) -> dict[str, Any]:
 
 
 async def _viewer(request: web.Request) -> Viewer:
+    access = request.app.get(ACCESS)
+    if access is not None:  # from outside, whose the device was said to be when it was let in
+        return await access.viewer(request)
     return await request.app[TOOLBOX].hub.identify(normalize_address(request.remote))
 
 

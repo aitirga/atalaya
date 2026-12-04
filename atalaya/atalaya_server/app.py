@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 
 from . import __version__
+from . import access as door
+from .access import ACCESS, DEVICE, Access
 from .assistant_routes import snapshot_extras
 from .boost import BOOSTER, Booster, BoostError
 from .export import Exporter
@@ -97,18 +99,26 @@ def create_app(
     extra_hosts: Collection[str] = (),
     language: str | None = None,
     room_groups: Collection[str] = (),
+    access: Access | None = None,
 ) -> web.Application:
-    """Build the app. `extra_hosts` are further names it may be reached by."""
+    """Build the app. `extra_hosts` are further names it may be reached by; `access` opens it to the internet."""
 
     @web.middleware
     async def guard(request: web.Request, handler: Any) -> web.StreamResponse:
         hostname = urlsplit(f"//{request.host}").hostname or ""
-        if not is_private_name(hostname, extra_hosts):
+        outside = access is not None and access.outside(request)
+        if outside:
+            # From the internet: only the public name, and only devices that were let in (access.py).
+            response = await door.outside(access, request, handler, hostname, static_dir / "gate.html")
+        elif not is_private_name(hostname, extra_hosts):
             raise web.HTTPForbidden(
                 text=f"Atalaya does not answer to {hostname!r}. Add it to the app's allowed_hosts option to use it."
             )
-        response = await handler(request)
+        else:
+            response = await handler(request)
         if not response.prepared:
+            if outside:
+                response.headers["Strict-Transport-Security"] = door.HSTS
             response.headers.setdefault("Cache-Control", "no-cache")
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Referrer-Policy"] = "no-referrer"
@@ -139,6 +149,7 @@ def create_app(
     app.router.add_get("/api/vacuum/map/{entity_id}", _vacuum_map)
     app.router.add_get("/api/vacuum/last/{entity_id}", _vacuum_last)
     app.router.add_static("/static", static_dir / "static")
+    door.setup(app, access)
     app.cleanup_ctx.append(_run_hub)
     return app
 
@@ -175,6 +186,11 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
     ws = web.WebSocketResponse(heartbeat=25, max_msg_size=MAX_BROWSER_MESSAGE)
     await ws.prepare(request)
     address = normalize_address(request.remote)
+    # From outside, a device is whose it was said to be when it was let in; at home, whose the house recognises.
+    access, device = request.app.get(ACCESS), request.get(DEVICE)
+
+    async def identify() -> Viewer:
+        return await access.viewer(request) if access is not None else await hub.identify(address)
 
     def extras() -> dict[str, Any]:
         return {
@@ -190,8 +206,10 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
         }
 
     queue = hub.attach()
-    viewer = await hub.identify(address)
+    viewer = await identify()
     identified_at = time.monotonic()
+    if access is not None and device is not None:
+        access.watch(device, ws)  # so taking its key back closes this socket too
     await ws.send_json({**hub.snapshot(viewer), **extras()})
 
     async def pump() -> None:
@@ -204,7 +222,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             stale = viewer.person is None and time.monotonic() - identified_at > IDENTIFY_RETRY_SECONDS
             if message.get("type") == "snapshot" or stale:
                 # The people and their devices may have changed: recognise the visitor again.
-                before, viewer, identified_at = viewer, await hub.identify(address), time.monotonic()
+                before, viewer, identified_at = viewer, await identify(), time.monotonic()
                 if message.get("type") == "snapshot" or viewer != before:
                     await ws.send_json({**hub.snapshot(viewer), **extras()})
                     continue
@@ -226,6 +244,8 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
     finally:
         hub.detach(queue)
         sender.cancel()
+        if access is not None and device is not None:
+            access.unwatch(device, ws)
     return ws
 
 

@@ -16,6 +16,11 @@ Inside Home Assistant it also serves HTTPS on ``https_port`` (8443), because a
 browser only lends its microphone to a secure page: with the certificate in
 /ssl when there is one, or a self-signed one made on first start.
 
+With ``public_host`` (or ``ATALAYA_PUBLIC_HOST``) it also answers the internet
+at that name, on ports of their own that the router forwards to: HTTPS on
+``public_port`` with a certificate from Let's Encrypt, only for devices that
+were let in (access.py, acme.py).
+
 ``ATALAYA_PEOPLE_DEVICES`` ties devices to people outside Home Assistant, as
 ``person=device`` pairs separated by commas (see viewer.py).
 
@@ -38,6 +43,8 @@ from typing import Any
 from aiohttp import web
 
 from . import announce, assistant_routes, boost, floorplan, radar, robot_keeper, shopping_routes, zigbee
+from .access import Access, clean_host
+from .acme import DIRECTORY, PublicCertificate, challenge_app
 from .ai import Assistant
 from .app import create_app
 from .boost import Booster
@@ -117,13 +124,32 @@ def _make_readable(*paths: Path) -> None:
             os.chown(path, UNPRIVILEGED, UNPRIVILEGED)
 
 
-async def serve(app: web.Application, hosts: list[str], port: int, https_port: int, tls: ssl.SSLContext | None) -> None:
+async def serve(
+    app: web.Application,
+    hosts: list[str],
+    port: int,
+    https_port: int,
+    tls: ssl.SSLContext | None,
+    public: tuple[PublicCertificate, int, int] | None = None,
+) -> None:
     runner = web.AppRunner(app, access_log=None)
     await runner.setup()
     for host in hosts:
         await web.TCPSite(runner, host, port).start()
         if tls is not None and https_port:
             await web.TCPSite(runner, host, https_port, ssl_context=tls).start()
+    renewal = None
+    if public is not None:
+        # The internet's way in: its own ports on every interface, whatever the page itself listens on.
+        certificate, public_port, public_http_port = public
+        context = certificate.prepare()
+        if context is not None:
+            plain = web.AppRunner(challenge_app(certificate), access_log=None)
+            await plain.setup()
+            for host in every_interface():
+                await web.TCPSite(runner, host, public_port, ssl_context=context).start()
+                await web.TCPSite(plain, host, public_http_port).start()
+            renewal = asyncio.create_task(certificate.run())
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for signum in (signal.SIGINT, signal.SIGTERM):
@@ -131,6 +157,8 @@ async def serve(app: web.Application, hosts: list[str], port: int, https_port: i
     try:
         await stop.wait()
     finally:
+        if renewal is not None:
+            renewal.cancel()
         await runner.cleanup()
 
 
@@ -178,6 +206,9 @@ def main() -> None:
     # What the robot's keeper did today and the rooms it learnt (robot_keeper.py).
     robot_dir = data / "robot"
     robot_dir.mkdir(exist_ok=True)
+    # The devices let in from the internet and the public name's certificate (access.py, acme.py).
+    access_dir = data / "access"
+    access_dir.mkdir(exist_ok=True)
     _make_readable(
         data / "mcp_token",
         tls_dir,
@@ -200,6 +231,8 @@ def main() -> None:
         *zigbee_dir.iterdir(),
         robot_dir,
         *robot_dir.iterdir(),
+        access_dir,
+        *access_dir.iterdir(),
     )
     drop_privileges()
 
@@ -231,12 +264,29 @@ def main() -> None:
     room_groups += [entry for entry in os.environ.get("ATALAYA_ROOM_GROUPS", "").split(";") if entry.strip()]
     if not room_groups and hub.mode == "demo":
         room_groups = ["Salón + Cocina"]  # the demo shows what a wide block looks like
+    # Published on the internet: a name, and the ports the router forwards 443 and 80 to.
+    asked_host = str(options.get("public_host") or os.environ.get("ATALAYA_PUBLIC_HOST") or "").strip()
+    public_host = clean_host(asked_host)
+    public_port = int(options.get("public_port") or os.environ.get("ATALAYA_PUBLIC_PORT") or 8444)
+    public_http_port = int(options.get("public_http_port") or os.environ.get("ATALAYA_PUBLIC_HTTP_PORT") or 8098)
+    access = None
+    public = None
+    if asked_host and not public_host:
+        log.warning("public_host %r is not a host name (like casa.asuscomm.com): not published", asked_host)
+    elif public_host and hub.mode == "demo" and not _truthy("ATALAYA_PUBLIC_DEMO"):
+        log.warning("the demo house is not published")
+    elif public_host:
+        access = Access(hub, access_dir / "devices.json", public_host, public_port)
+        directory = os.environ.get("ATALAYA_ACME_DIRECTORY") or DIRECTORY
+        access.certificate = PublicCertificate(access_dir, public_host, directory)
+        public = (access.certificate, public_port, public_http_port)
     app = create_app(
         hub,
         static_dir=STATIC_DIR,
         extra_hosts=extra_hosts,
         language=language if language in LANGUAGES else None,
         room_groups=room_groups,
+        access=access,
     )
     settings = Settings(
         price_per_kwh=float(options.get("energy_price") or os.environ.get("ATALAYA_ENERGY_PRICE") or 0.15)
@@ -297,16 +347,17 @@ def main() -> None:
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))
     log.info(
-        "Atalaya (%s) on %s, port %d%s; assistant %s; MCP at /mcp; shopping list at /api/shopping/siri",
+        "Atalaya (%s) on %s, port %d%s%s; assistant %s; MCP at /mcp; shopping list at /api/shopping/siri",
         hub.mode,
         " and ".join(hosts),
         port,
         f" and HTTPS {https_port}" if tls else "",
+        f"; https://{public_host} from outside (ports {public_port} and {public_http_port})" if public else "",
         (f"on ({assistant.model}, voice {assistant.voice_model}" + (", Jev first" if assistant.router else "") + ")")
         if assistant.enabled
         else "off (no OpenAI key)",
     )
-    asyncio.run(serve(app, hosts, port, https_port, tls))
+    asyncio.run(serve(app, hosts, port, https_port, tls, public))
 
 
 if __name__ == "__main__":

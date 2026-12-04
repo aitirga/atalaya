@@ -3,6 +3,7 @@
 import { html } from "../../vendor/preact-htm.js";
 import { num, t } from "../i18n.js";
 import { SectionHead } from "../ui.js";
+import { AccessSettings } from "./access-settings.js";
 import { AssistantSettings } from "./assistant-settings.js";
 import { FloorplanSettings } from "./floorplan-settings.js";
 
@@ -41,6 +42,8 @@ export function SystemView({ home, store }) {
         )}
       </div>
     </section>
+
+    <${AccessSettings} home=${home} />
 
     <${AssistantSettings} store=${store} />
 

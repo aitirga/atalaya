@@ -6,7 +6,7 @@ ENV PYTHONUNBUFFERED=1 \
 
 WORKDIR /app
 COPY requirements.txt .
-# openssl makes the self-signed certificate for HTTPS; tzdata gives the energy days their time zone;
+# openssl makes the self-signed certificate for HTTPS and asks Let's Encrypt for the public one; tzdata gives the energy days their time zone;
 # iproute2 is the full `ip` (busybox's lacks -o), for the sweep of the home network (presence.py);
 # ffmpeg joins the parts of an announcement into one file (audio.py).
 RUN apk add --no-cache openssl tzdata iproute2 ffmpeg \
@@ -17,5 +17,5 @@ COPY atalaya_server ./atalaya_server
 COPY web ./web
 
 # Starts as root only to read /data/options.json, then drops to nobody (see __main__.py).
-EXPOSE 8099 8443
+EXPOSE 8099 8443 8444 8098
 CMD ["python", "-m", "atalaya_server"]

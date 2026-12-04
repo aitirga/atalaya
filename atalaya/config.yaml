@@ -10,7 +10,8 @@ startup: application
 boot: auto
 
 # A page of its own on port 8099, not a panel inside Home Assistant. It has no
-# login: anyone who can reach the port (home network, tailnet) can use it.
+# login: anyone who can reach the port (home network, tailnet) can use it. The
+# internet only reaches it with public_host, on other ports and with a key.
 # On the host's network so that it answers over IPv6 as well as IPv4 (phones and
 # Macs try IPv6 first for homeassistant.local, and Home Assistant only publishes
 # app ports over IPv4) and directly on the Tailscale interface.
@@ -53,6 +54,9 @@ options:
   robot_time: "08:30"
   robot_time_free: "10:30"
   robot_notify: []
+  public_host: ""
+  public_port: 8444
+  public_http_port: 8098
 schema:
   language: list(auto|es|en)
   allowed_hosts:
@@ -109,3 +113,9 @@ schema:
   # Phones told when the robot went out without mopping or could not go out (notify services).
   robot_notify:
     - str
+  # Open Atalaya on the internet at this name (a DDNS name such as casa.asuscomm.com), only to the
+  # devices you let in. The router must forward its port 443 to public_port and its port 80 to
+  # public_http_port on this machine; the certificate comes from Let's Encrypt. Empty: closed.
+  public_host: str?
+  public_port: int(1024,65535)?
+  public_http_port: int(1024,65535)?
