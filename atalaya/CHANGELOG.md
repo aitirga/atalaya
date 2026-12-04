@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.0
+
+- La lista de la compra funciona sin conexión: se abre, se marca y se apunta sin red, y los cambios se envían solos al volver. Acceso desde fuera de casa con HTTPS (opción public_host): certificado de Let's Encrypt automático y entrada solo para los dispositivos que dejes pasar una vez con un código.
+
 ## 0.8.26
 
 - Guardián del robot: lo saca cada día a su hora (08:30 laborables, 10:30 fines de semana y festivos), solo a aspirar si no tiene agua, reanuda las pausas y avisa en la pestaña Robot. Los avisos de Zigbee dicen la hora de la casa.
