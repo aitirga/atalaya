@@ -1,5 +1,7 @@
 import asyncio
 import json
+import re
+from zoneinfo import ZoneInfo
 
 import pytest
 from aiohttp import web
@@ -271,6 +273,18 @@ async def test_a_stuck_radio_on_a_clean_channel_is_reset():
     assert house.guard.incidents[-1]["result"] == "restart"
     await house.pass_time(3 * SILENCE_SECONDS)
     assert len(house.told) == 2
+
+
+async def test_the_time_it_tells_is_the_houses():
+    # The app's container runs on UTC: "since 10:27" would be an hour off in Madrid.
+    told = []
+    for zone in ("UTC", "Europe/Madrid"):
+        house = House()
+        house.guard.zone = lambda zone=zone: ZoneInfo(zone)
+        house.stuck = True
+        await house.pass_time(SILENCE_SECONDS + 60)
+        told.append(re.search(r"\b(\d\d):(\d\d)\b", house.told[0]).groups())
+    assert (int(told[1][0]) - int(told[0][0])) % 24 == 1 and told[1][1] == told[0][1]
 
 
 LAST_RESORT = MOVE_AFTER_SECONDS + 2 * 3600  # long enough for the guard to give up on the radio and move

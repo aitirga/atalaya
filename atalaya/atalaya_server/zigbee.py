@@ -29,8 +29,10 @@ import re
 import time
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
+from datetime import datetime, tzinfo
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
@@ -361,6 +363,7 @@ class Guard:
         *,
         scan: Callable[[str, int], Awaitable[dict[int, list[int]]]] = scan_energy,
         entities: Callable[[], Iterable[str]] = tuple,
+        zone: Callable[[], tzinfo] = lambda: ZoneInfo("UTC"),
         path: Path | None = None,
         language: str = "es",
         addon: str = ADDON,
@@ -373,6 +376,7 @@ class Guard:
         self.notify = notify
         self.scan = scan
         self.entities = entities
+        self.zone = zone  # the house's, for the times it tells: the app's container runs on UTC
         self.path = path
         self.texts = TEXTS.get(language, TEXTS["en"])
         self.addon = addon
@@ -564,7 +568,7 @@ class Guard:
             self.deaf_since = silent_since
         log.warning("Zigbee: no device heard for %d s on channel %s", self.clock() - silent_since, old)
         if first:
-            since = time.strftime("%H:%M", time.localtime(silent_since))
+            since = datetime.fromtimestamp(silent_since, self.zone()).strftime("%H:%M")
             await self._tell(texts["silent_title"], texts["silent"].format(since=since))
 
         # 1. Measure, with Zigbee2MQTT out of the way.
@@ -701,6 +705,7 @@ def create(hub: Any, path: Path | None, *, notify: list[str], language: str | No
         hub.call_service,
         tell,
         entities=lambda: hub.states.keys(),
+        zone=lambda: ZoneInfo(hub.home.get("time_zone") or "UTC"),
         path=path,
         language=language or str(hub.home.get("language") or "es"),
     )
