@@ -47,6 +47,8 @@ options:
   typesafe_api_key: ""
   jev_model: jev-latest
   shopping_notify: []
+  zigbee_guard: false
+  zigbee_notify: []
 schema:
   language: list(auto|es|en)
   allowed_hosts:
@@ -87,4 +89,10 @@ schema:
   jev_model: str?
   # Phones told once a day what probably runs out (notify services: mobile_app_my_phone).
   shopping_notify:
+    - str
+  # Watch the Zigbee network through Zigbee2MQTT: when its coordinator stops hearing every device,
+  # restart its radio and, if its channel measures as jammed, move the network to a quiet one.
+  zigbee_guard: bool?
+  # Phones told what the guard finds and does (notify services); empty leaves a notification in Home Assistant.
+  zigbee_notify:
     - str

@@ -37,7 +37,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import announce, assistant_routes, boost, floorplan, radar, shopping_routes
+from . import announce, assistant_routes, boost, floorplan, radar, shopping_routes, zigbee
 from .ai import Assistant
 from .app import create_app
 from .boost import Booster
@@ -172,6 +172,9 @@ def main() -> None:
     # The names of the presence radars' zones (radar.py); the zones themselves live on the sensors.
     radar_dir = data / "radar"
     radar_dir.mkdir(exist_ok=True)
+    # What the Zigbee guard did and measured (zigbee.py).
+    zigbee_dir = data / "zigbee"
+    zigbee_dir.mkdir(exist_ok=True)
     _make_readable(
         data / "mcp_token",
         tls_dir,
@@ -190,6 +193,8 @@ def main() -> None:
         *assistant_dir.iterdir(),
         radar_dir,
         *radar_dir.iterdir(),
+        zigbee_dir,
+        *zigbee_dir.iterdir(),
     )
     drop_privileges()
 
@@ -261,6 +266,15 @@ def main() -> None:
         toolbox.booster = Booster(hub, boost_dir / "boosts.json")
     boost.setup(app, toolbox.booster)
     radar.setup(app, radar.create(hub, radar_dir / "zones.json"))
+    # After the radars, which listen to the same MQTT messages: the guard adds itself next to them.
+    guard = None
+    if hub.mode != "demo" and (bool(options.get("zigbee_guard")) or _truthy("ATALAYA_ZIGBEE_GUARD")):
+        zigbee_notify = [str(name) for name in options.get("zigbee_notify") or []]
+        zigbee_notify += [n.strip() for n in os.environ.get("ATALAYA_ZIGBEE_NOTIFY", "").split(",") if n.strip()]
+        guard = zigbee.create(
+            hub, zigbee_dir / "guard.json", notify=zigbee_notify, language=language if language in LANGUAGES else None
+        )
+    zigbee.setup(app, guard)
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))

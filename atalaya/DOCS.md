@@ -429,6 +429,41 @@ the app), never in Atalaya's repository. It is JSON:
 - `bearing`: the compass direction the top of the grid points to (0 when north
   is up), so the sun comes in through the right windows.
 
+## Zigbee guard
+
+For a Zigbee network run by Zigbee2MQTT. Now and then a coordinator goes deaf:
+Zigbee2MQTT stays online and still sends, but nothing any device says arrives,
+so wall switches and sensors stop working while every restart changes nothing.
+The usual cause is something transmitting all the time on the network's channel
+right next to the coordinator (a TV, a router, a set-top box).
+
+With `zigbee_guard` on, Atalaya listens to Zigbee2MQTT's messages. After three
+minutes without a single one, it asks the mains-powered devices; if none
+answers, it:
+
+1. stops Zigbee2MQTT for under a minute and asks the coordinator how much
+   energy it hears on each channel;
+2. if the network's channel is busy all the time and another one is clearly
+   quiet, moves the network there (first choice: 15, 20 or 25) and checks that
+   devices answer again. Mains-powered devices follow at once; battery devices
+   may take a few minutes;
+3. otherwise restarts the coordinator's radio (the "Zigbee restart" button of
+   an SMLIGHT coordinator, when Home Assistant has it) and Zigbee2MQTT, which
+   cures a stuck radio.
+
+It moves only on a measurement that shows the channel jammed, at most twice a
+day, and never back on its own. When the channel is not the problem it says so
+and leaves the network alone. Each step is sent to the phones in
+`zigbee_notify`, and `/api/zigbee` shows what the guard sees and its last
+incidents with the energy measured.
+
+Measuring needs a Z-Stack coordinator reached over the network (`tcp://...` in
+Zigbee2MQTT, like an SLZB-06 on Ethernet) and the Zigbee2MQTT app of the
+official repository. With another coordinator the guard still restarts the
+radio and tells you, but does not change the channel. A jammed channel is a
+sign that the coordinator sits too close to other electronics: moving it a
+metre or two away is the lasting fix.
+
 ## MCP server
 
 Atalaya is also an MCP server at `/mcp`, so Claude Code or any MCP client can use
@@ -466,6 +501,11 @@ data. Whoever holds it can save automations, so keep it like a password.
   (`gpt-6-luna`).
 - `shopping_notify`: notify services told once a day what probably runs out,
   for example `mobile_app_my_phone`; empty sends nothing.
+- `zigbee_guard` (off by default): watch the Zigbee network and repair a
+  coordinator that hears nobody, changing channel when its own is jammed. See
+  Zigbee guard.
+- `zigbee_notify`: notify services told what the guard finds and does, for
+  example `mobile_app_my_phone`; empty leaves a notification in Home Assistant.
 - `energy_price`: euros per kWh for the estimates (0.15).
 - `appliance_power`: average kW while running, per kind (`oven`, `hob`,
   `dishwasher`, `washer`, `tv`) or per appliance id (`lavavajillas`).

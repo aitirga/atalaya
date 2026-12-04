@@ -46,6 +46,8 @@ def test_the_manifest_is_installable():
             "jev_model",
             "quick_model",
             "shopping_notify",
+            "zigbee_guard",
+            "zigbee_notify",
         }
     )
     assert manifest["schema"]["openai_api_key"].startswith("password"), "the key must not show in the UI"
