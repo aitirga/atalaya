@@ -125,6 +125,16 @@ function lastClean(now, history) {
   return now.area != null && now.minutes != null && now.area > 0 ? t("robot.last", { area: num(now.area), min: num(now.minutes) }) : null;
 }
 
+/** "Sale a las 10:30": while today's clean is still to come and the keeper will see to it. */
+function keeperDue(robot, now, history) {
+  const due = store.robotKeeper[robot.id]?.due;
+  if (now.busy || !due || due * 1000 <= Date.now()) return null;
+  // Already cleaned today (its own timetable, or somebody): the keeper will find nothing to do.
+  const last = history?.last;
+  if (last && last.minutes >= 10 && new Date(last.end * 1000).toDateString() === new Date().toDateString()) return null;
+  return t("robot.keeper_due", { time: clock(due) });
+}
+
 function subline(robot, now, history) {
   const parts = [];
   if (now.room) parts.push(t("robot.cleaning_in", { room: now.room }));
@@ -132,6 +142,7 @@ function subline(robot, now, history) {
   else if (now.detail && !["charging", "charging_completed", "idle", "paused", "returning"].includes(now.detail)) parts.push(translated("robot.state", now.detail));
   if (now.busy && now.queued.size > 1) parts.push(t("robot.rooms_of", { done: now.done.size, n: now.queued.size }));
   parts.push(lastClean(now, history));
+  parts.push(keeperDue(robot, now, history));
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -362,6 +373,25 @@ function CareCard({ robot }) {
   </section>`;
 }
 
+// ---- what needs somebody ---------------------------------------------------------------
+
+const NOTICE_ICON = { no_water: "drop", low_water: "drop", dirty_tank: "drop", offline: "wifi", stuck: "pause" };
+
+/** The keeper's notices (robot_keeper.py): the same ones the Robot tab counts. */
+function Notices({ robot }) {
+  const notices = store.robotKeeper[robot.id]?.notices || [];
+  if (!notices.length) return null;
+  return html`<section class="robot-notices">
+    ${notices.map((notice) => {
+      const hint = notice.kind === "error" ? translated("robot.error", notice.detail) : t(`robot.notice.${notice.kind}.${notice.dry ? "dry" : "hint"}`);
+      return html`<div key=${notice.kind} class=${`robot-notice ${notice.kind}`} role="status">
+        <span class="robot-notice-icon"><${Icon} name=${NOTICE_ICON[notice.kind] || "alert"} /></span>
+        <span class="robot-notice-text"><b>${t(`robot.notice.${notice.kind}`)}</b><small>${hint}</small></span>
+      </div>`;
+    })}
+  </section>`;
+}
+
 // ---- the page, and its card on Home ----------------------------------------------------
 
 export function RobotView() {
@@ -371,6 +401,7 @@ export function RobotView() {
     const now = robotNow(robot);
     return html`<div class="robot-page" key=${robot.id}>
       <${Hero} robot=${robot} now=${now} />
+      <${Notices} robot=${robot} />
       <div class="robot-grid">
         <div class="robot-col">
           <${RoomsCard} robot=${robot} now=${now} />

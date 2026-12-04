@@ -23,6 +23,7 @@ from .hub import Hub, HubError, log
 from .policy import PolicyError, check_scope, validate_call, validate_dismiss, validate_history, validate_location
 from .presence import distance_m
 from .radar import RADARS, RadarError
+from .robot_keeper import KEEPER
 from .vacuums import LAST_RUN_DAYS, find_vacuums, last_run, map_camera
 from .viewer import Viewer, normalize_address
 
@@ -162,6 +163,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             "floorplan": request.app[FLOORPLAN].describe() if FLOORPLAN in request.app else None,
             "boosts": request.app[BOOSTER].describe() if BOOSTER in request.app else {},
             "radars": request.app[RADARS].describe() if RADARS in request.app else [],
+            "robot_keeper": request.app[KEEPER].describe() if request.app.get(KEEPER) else {},
             **snapshot_extras(request.app, viewer),
         }
 

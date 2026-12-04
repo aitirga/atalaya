@@ -149,6 +149,8 @@ function App() {
   }, [!!room, inbox, !!applianceId, assistantOpen, intercom, !!coverId, !!radarId]);
   const unread = store.notifications.length;
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
+  // What the robots need from somebody: no water, an error, a clean that did not start (robot_keeper.py).
+  const robotNeeds = Object.values(store.robotKeeper).reduce((sum, keeper) => sum + (keeper.notices?.length || 0), 0);
   const tabs = TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0);
   const navRef = useGlassNav(route, tabs.length);
   // Holding Casa: where the bar and the tab were, whether that finger is still down, and the
@@ -205,6 +207,7 @@ function App() {
           <${Icon} name=${icon} class="icon lg-tab__icon" />
           <span class="lg-tab__label"><span>${t(label)}</span></span>
           ${path === "compra" && toBuy > 0 && html`<span class="nav-badge">${toBuy > 99 ? "99+" : toBuy}</span>`}
+          ${path === "robot" && robotNeeds > 0 && html`<span class="nav-badge warn" aria-label=${t("robot.needs", { n: robotNeeds })}>${robotNeeds > 9 ? "9+" : robotNeeds}</span>`}
         </a>`,
       )}
     </nav>

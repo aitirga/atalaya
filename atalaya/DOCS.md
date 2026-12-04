@@ -467,6 +467,44 @@ radio and tells you, but does not change the channel. A jammed channel is a
 sign that the coordinator sits too close to other electronics: moving it a
 metre or two away is the lasting fix.
 
+## Robot keeper
+
+A robot vacuum's own timetable fails without a word: a task left paused keeps
+the next day's from starting, and an empty water tank pauses the robot a few
+seconds after it leaves. With `robot_keeper` on, Atalaya looks at each robot
+every half minute and makes sure it cleans every day:
+
+- **It goes out.** At `robot_time` on working days and at `robot_time_free` at
+  weekends and on holidays, a robot that has not cleaned yet today is sent out,
+  to the rooms its own timetable cleans (the whole house when it has none). It
+  tries three times, ten minutes apart, waits for a low battery, and gives the
+  day up at 21:00.
+- **Holidays** come from Home Assistant's Workday integration when the house
+  has it (its sensor off is a free day); without it only weekends are free.
+- **No water.** When the robot complains about its water (no clean water, the
+  dirty tank full or missing), that task is stopped and it goes out to sweep
+  only, to the rooms that were left. The mopping comes back by itself once the
+  tank has been filled.
+- **Paused half way.** After half an hour paused in the middle of a clean it is
+  told to go on, twice; after that, or after three hours paused, it is sent
+  home so the next clean can start. An error gets its warning cleared and one
+  more go.
+- **Quiet hours.** Nothing is touched during the robot's do-not-disturb hours,
+  nor between 22:00 and 08:00.
+
+A robot that keeps a timetable of its own in its app is left to it: when that
+one starts later than the keeper's time, the keeper waits twenty minutes past
+it before stepping in, so the house is not cleaned twice. To have the keeper's
+times and the holidays rule alone, delete the timetable in the robot's app
+after the keeper has run once (it remembers the rooms).
+
+What needs somebody is a notice: no or little water, the dirty tank, an error,
+a robot that does not answer or did not go out. The Robot page shows them, the
+Robot tab counts them, and the phones in `robot_notify` are told once a day.
+`/api/robot/keeper` shows what the keeper sees and remembers. The water rules
+need the Dreame Vacuum integration (also MOVA); any other robot is still sent
+out and resumed.
+
 ## MCP server
 
 Atalaya is also an MCP server at `/mcp`, so Claude Code or any MCP client can use
@@ -509,6 +547,12 @@ data. Whoever holds it can save automations, so keep it like a password.
   Zigbee guard.
 - `zigbee_notify`: notify services told what the guard finds and does, for
   example `mobile_app_my_phone`; empty leaves a notification in Home Assistant.
+- `robot_keeper` (off by default): make sure the robot vacuum cleans every
+  day. See Robot keeper.
+- `robot_time`, `robot_time_free`: when a robot that has not cleaned is sent
+  out, on working days (`08:30`) and at weekends and on holidays (`10:30`).
+- `robot_notify`: notify services told when the robot went out without mopping
+  or could not go out, for example `mobile_app_my_phone`; empty tells nobody.
 - `energy_price`: euros per kWh for the estimates (0.15).
 - `appliance_power`: average kW while running, per kind (`oven`, `hob`,
   `dishwasher`, `washer`, `tv`) or per appliance id (`lavavajillas`).

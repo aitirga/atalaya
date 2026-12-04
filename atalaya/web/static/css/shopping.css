@@ -43,6 +43,8 @@
 /* On the list's own page the count is already in sight. */
 .nav .lg-tab[aria-current="page"] .nav-badge { opacity: 0; transform: scale(0.5); }
 .nav-badge { transition: opacity 200ms ease, transform var(--lg-dur) var(--lg-spring); }
+/* The Robot tab's: something needs somebody (robot_keeper.py). */
+.nav-badge.warn { background: #e2552b; }
 
 /* ---- the header: title, progress and the quick add --------------------------- */
 

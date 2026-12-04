@@ -41,6 +41,7 @@ export const store = {
   announce: { rooms: [], sounds: [], speaks: false }, // rooms with a speaker, sounds and voice (see announce.py)
   creations: { items: [], people: [] }, // what the assistant wrote and whose it is (see creations.py)
   radars: [], // presence radars: where people are and the zones (see radar.py)
+  robotKeeper: {}, // by robot: when today's clean is due and what needs somebody (see robot_keeper.py)
   boosts: {}, // climate units at full power for an hour: { entity_id: { mode, until, started } } (see boost.py)
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
@@ -172,6 +173,7 @@ function receive(message) {
       store.announce = message.announce || { rooms: [], sounds: [], speaks: false };
       store.boosts = message.boosts || {};
       store.radars = message.radars || [];
+      store.robotKeeper = message.robot_keeper || {};
       store.creations = message.creations || { items: [], people: [] };
       document.documentElement.lang = effectiveLang();
       break;
@@ -196,6 +198,9 @@ function receive(message) {
       break;
     case "radars":
       store.radars = message.radars || [];
+      break;
+    case "robot_keeper":
+      store.robotKeeper = message.robot_keeper || {};
       break;
     case "radar": {
       const index = store.radars.findIndex((radar) => radar.id === message.radar.id);

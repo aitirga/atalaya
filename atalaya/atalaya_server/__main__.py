@@ -37,7 +37,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import announce, assistant_routes, boost, floorplan, radar, shopping_routes, zigbee
+from . import announce, assistant_routes, boost, floorplan, radar, robot_keeper, shopping_routes, zigbee
 from .ai import Assistant
 from .app import create_app
 from .boost import Booster
@@ -175,6 +175,9 @@ def main() -> None:
     # What the Zigbee guard did and measured (zigbee.py).
     zigbee_dir = data / "zigbee"
     zigbee_dir.mkdir(exist_ok=True)
+    # What the robot's keeper did today and the rooms it learnt (robot_keeper.py).
+    robot_dir = data / "robot"
+    robot_dir.mkdir(exist_ok=True)
     _make_readable(
         data / "mcp_token",
         tls_dir,
@@ -195,6 +198,8 @@ def main() -> None:
         *radar_dir.iterdir(),
         zigbee_dir,
         *zigbee_dir.iterdir(),
+        robot_dir,
+        *robot_dir.iterdir(),
     )
     drop_privileges()
 
@@ -275,6 +280,19 @@ def main() -> None:
             hub, zigbee_dir / "guard.json", notify=zigbee_notify, language=language if language in LANGUAGES else None
         )
     zigbee.setup(app, guard)
+    keeper = None
+    if hub.mode != "demo" and (bool(options.get("robot_keeper")) or _truthy("ATALAYA_ROBOT_KEEPER")):
+        robot_notify = [str(name) for name in options.get("robot_notify") or []]
+        robot_notify += [n.strip() for n in os.environ.get("ATALAYA_ROBOT_NOTIFY", "").split(",") if n.strip()]
+        keeper = robot_keeper.create(
+            hub,
+            robot_dir / "keeper.json",
+            notify=robot_notify,
+            language=language if language in LANGUAGES else None,
+            work_time=str(options.get("robot_time") or os.environ.get("ATALAYA_ROBOT_TIME") or ""),
+            free_time=str(options.get("robot_time_free") or os.environ.get("ATALAYA_ROBOT_TIME_FREE") or ""),
+        )
+    robot_keeper.setup(app, keeper)
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))

@@ -49,6 +49,10 @@ options:
   shopping_notify: []
   zigbee_guard: false
   zigbee_notify: []
+  robot_keeper: false
+  robot_time: "08:30"
+  robot_time_free: "10:30"
+  robot_notify: []
 schema:
   language: list(auto|es|en)
   allowed_hosts:
@@ -95,4 +99,13 @@ schema:
   zigbee_guard: bool?
   # Phones told what the guard finds and does (notify services); empty leaves a notification in Home Assistant.
   zigbee_notify:
+    - str
+  # Make sure the robot vacuum cleans every day: send it out when it has not left by its time
+  # (robot_time on working days, robot_time_free at weekends and on holidays), without mopping
+  # when it has no water, and get it going again when it stops half way.
+  robot_keeper: bool?
+  robot_time: str?
+  robot_time_free: str?
+  # Phones told when the robot went out without mopping or could not go out (notify services).
+  robot_notify:
     - str
