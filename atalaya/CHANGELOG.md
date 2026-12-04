@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.25
+
+- El vigilante de Zigbee solo cambia la red de canal como último recurso: primero reinicia la radio y espera; solo si el canal sigue saturado 3 horas y tres reinicios no han servido pasa la red a otro canal, y como mucho una vez al día. Un cambio de canal puede dejar atrás a un dispositivo de pila, que hay que volver a emparejar.
+
 ## 0.8.24
 
 - Nuevo vigilante de Zigbee (opción zigbee_guard): si el coordinador deja de oír a todos los dispositivos, Atalaya mide desde él la energía de cada canal; si el canal de la red está ocupado todo el tiempo y hay otro limpio, pasa la red a ese canal y comprueba que los dispositivos vuelven; si no, reinicia la radio del coordinador. Avisa de cada paso a los móviles de zigbee_notify y /api/zigbee enseña lo que ve.
