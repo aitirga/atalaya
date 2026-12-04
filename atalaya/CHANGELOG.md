@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.26
+
+- Guardián del robot: lo saca cada día a su hora (08:30 laborables, 10:30 fines de semana y festivos), solo a aspirar si no tiene agua, reanuda las pausas y avisa en la pestaña Robot. Los avisos de Zigbee dicen la hora de la casa.
+
 ## 0.8.25
 
 - El vigilante de Zigbee solo cambia la red de canal como último recurso: primero reinicia la radio y espera; solo si el canal sigue saturado 3 horas y tres reinicios no han servido pasa la red a otro canal, y como mucho una vez al día. Un cambio de canal puede dejar atrás a un dispositivo de pila, que hay que volver a emparejar.
