@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.24
+
+- Nuevo vigilante de Zigbee (opción zigbee_guard): si el coordinador deja de oír a todos los dispositivos, Atalaya mide desde él la energía de cada canal; si el canal de la red está ocupado todo el tiempo y hay otro limpio, pasa la red a ese canal y comprueba que los dispositivos vuelven; si no, reinicia la radio del coordinador. Avisa de cada paso a los móviles de zigbee_notify y /api/zigbee enseña lo que ve.
+
 ## 0.8.23
 
 - Las zonas del radar se dibujan donde el sensor las aplica (antes salían en espejo, izquierda por derecha). El seguimiento en vivo solo se enciende con el mapa completo abierto y se pausa 10 minutos si Zigbee se reinicia, para no saturar la red; las zonas funcionan siempre.
