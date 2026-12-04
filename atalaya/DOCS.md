@@ -443,16 +443,19 @@ answers, it:
 
 1. stops Zigbee2MQTT for under a minute and asks the coordinator how much
    energy it hears on each channel;
-2. if the network's channel is busy all the time and another one is clearly
-   quiet, moves the network there (first choice: 15, 20 or 25) and checks that
-   devices answer again. Mains-powered devices follow at once; battery devices
-   may take a few minutes;
-3. otherwise restarts the coordinator's radio (the "Zigbee restart" button of
-   an SMLIGHT coordinator, when Home Assistant has it) and Zigbee2MQTT, which
-   cures a stuck radio.
+2. restarts the coordinator's radio (the "Zigbee restart" button of an
+   SMLIGHT coordinator, when Home Assistant has it) and Zigbee2MQTT, which
+   cures a stuck radio, and tries again later, each time after a longer rest;
+3. only as a last resort, when the network's channel has been busy all the
+   time for three hours and three radio restarts did not help, moves the
+   network to a clearly quieter channel (first choice: 15, 20 or 25) and checks
+   that devices answer again. Mains-powered devices follow at once; a battery
+   device may sleep through the announcement and stay behind until you pair it
+   again (hold its button until it blinks).
 
-It moves only on a measurement that shows the channel jammed, at most twice a
-day, and never back on its own. When the channel is not the problem it says so
+It moves only on a measurement that shows the channel jammed, at most once a
+day, and never back on its own. A jam that clears by itself, the usual case,
+never moves the network. When the channel is not the problem it says so
 and leaves the network alone. Each step is sent to the phones in
 `zigbee_notify`, and `/api/zigbee` shows what the guard sees and its last
 incidents with the energy measured.

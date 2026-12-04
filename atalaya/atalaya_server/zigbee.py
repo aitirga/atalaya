@@ -10,9 +10,10 @@ without a single message, and once the mains-powered devices do not answer when 
 
 1. stops Zigbee2MQTT for under a minute and asks the coordinator itself how much energy it hears on
    each channel (only a Z-Stack coordinator reached over the network can be asked);
-2. if the network's channel is busy all the time and another is clearly quiet, moves the network there
-   and checks that devices are heard again;
-3. otherwise restarts the coordinator's radio and Zigbee2MQTT, which cures a stuck radio.
+2. restarts the coordinator's radio and Zigbee2MQTT, which cures a stuck radio;
+3. only as a last resort, when the network's channel has stayed busy all the time for hours through
+   several radio resets and another is clearly quiet, moves the network there and checks that devices
+   are heard again.
 
 It never moves on a guess: without a measurement that shows the channel jammed it only tells the owner.
 Every step is told to the phones in `zigbee_notify` (or left as a notification in Home Assistant).
@@ -47,7 +48,13 @@ HEAR_SECONDS = 120  # for a device to be heard after a restart: Zigbee2MQTT asks
 MOVED_HEAR_SECONDS = 300  # ... and after a move, which the devices follow a little later
 REST_SECONDS = 1800  # after an incident nothing fixed: wait this, then twice this, up to REST_MAX_SECONDS
 REST_MAX_SECONDS = 6 * 3600
-MOVES_PER_DAY = 2
+# Moving is the last resort: battery devices may miss the announcement and stay behind on the old channel
+# until someone pairs them again by hand (an Aqara E1 blind did on 2026-12-04). So the network moves only
+# when the coordinator has been deaf for MOVE_AFTER_SECONDS on a jammed channel and MOVE_AFTER_TRIES
+# radio resets did not help; a jam that clears by itself (the usual case) never moves it.
+MOVE_AFTER_SECONDS = 3 * 3600
+MOVE_AFTER_TRIES = 3
+MOVES_PER_DAY = 1
 HISTORY = 30  # incidents kept
 
 CHANNELS = tuple(range(11, 27))
@@ -252,8 +259,14 @@ TEXTS = {
         "moved_title": "✅ Zigbee cambiado de canal",
         "moved": (
             "El canal {old} estaba ocupado todo el tiempo junto al coordinador (energía {old_level}/255) y el "
-            "{new} está limpio ({new_level}/255). He pasado la red al canal {new} y los dispositivos ya responden. "
-            "Los de pila pueden tardar unos minutos en volver."
+            "{new} está limpio ({new_level}/255), y tras {hours} h sin oír a nadie y varios reinicios de la radio "
+            "he pasado la red al canal {new}. Los dispositivos ya responden; los de pila pueden tardar unos minutos. "
+            "Si alguno no vuelve, mantén su botón hasta que parpadee para emparejarlo de nuevo."
+        ),
+        "jammed": (
+            "El canal {old} está ocupado todo el tiempo junto al coordinador (energía {old_level}/255) y reiniciar "
+            "la radio no ha bastado. Lo sigo intentando: solo pasaré la red al canal {new} como último recurso, si "
+            "sigue así más de {hours} h, porque los dispositivos de pila pueden no seguir el cambio."
         ),
         "moved_deaf_title": "🚨 Zigbee sigue sin responder",
         "moved_deaf": (
@@ -271,7 +284,7 @@ TEXTS = {
         ),
         "limit": (
             "El canal {old} está ocupado (energía {old_level}/255) y el {new} limpio, pero ya he cambiado de canal "
-            "{moves} veces en 24 h. No lo muevo más: hay algo junto al coordinador que hay que apartar."
+            "en las últimas 24 h. No lo muevo más: hay algo junto al coordinador que hay que apartar."
         ),
         "blind": "Ningún dispositivo responde y no he podido medir los canales desde el coordinador ({why}).",
         "refused": "El canal {old} está ocupado (energía {old_level}/255) pero Zigbee2MQTT no ha cambiado al {new}.",
@@ -284,8 +297,14 @@ TEXTS = {
         "moved_title": "✅ Zigbee moved to another channel",
         "moved": (
             "Channel {old} was busy all the time next to the coordinator (energy {old_level}/255) and {new} is "
-            "quiet ({new_level}/255). The network is now on channel {new} and devices answer again. "
-            "Battery devices may take a few minutes to return."
+            "quiet ({new_level}/255), and after {hours} h hearing nobody and several radio restarts the network "
+            "is now on channel {new}. Devices answer again; battery devices may take a few minutes. "
+            "If one does not return, hold its button until it blinks to pair it again."
+        ),
+        "jammed": (
+            "Channel {old} is busy all the time next to the coordinator (energy {old_level}/255) and restarting "
+            "the radio did not help. Still trying: the network moves to channel {new} only as a last resort, if "
+            "this lasts over {hours} h, because battery devices may not follow the change."
         ),
         "moved_deaf_title": "🚨 Zigbee still does not answer",
         "moved_deaf": (
@@ -303,7 +322,7 @@ TEXTS = {
         ),
         "limit": (
             "Channel {old} is busy (energy {old_level}/255) and {new} is quiet, but the channel already changed "
-            "{moves} times in 24 h. Not moving again: something next to the coordinator has to go."
+            "in the last 24 h. Not moving again: something next to the coordinator has to go."
         ),
         "blind": "No device answers and the channels could not be measured from the coordinator ({why}).",
         "refused": "Channel {old} is busy (energy {old_level}/255) but Zigbee2MQTT did not change to {new}.",
@@ -368,6 +387,8 @@ class Guard:
         self.coordinator: tuple[str, int] | None = None  # where to measure, when it can be done
         self.rest_until = 0.0
         self.unsolved = 0  # incidents in a row that nothing fixed
+        self.deaf_since: float | None = None  # when the current run of unsolved incidents began
+        self.jam_tries = 0  # radio resets in that run that did not help on a jammed channel
         self.working = False
         self.incidents: list[dict[str, Any]] = []
         self._load()
@@ -466,10 +487,10 @@ class Guard:
         silent_since = max(self.heard_at, self.online_at)
         if now - silent_since < SILENCE_SECONDS:
             if self.unsolved and self.heard_at > self.online_at:
-                self.unsolved = 0
+                self._healed()
             return
         if await self._answers(probes):
-            self.unsolved = 0
+            self._healed()
             return
         self.working = True
         try:
@@ -477,6 +498,12 @@ class Guard:
         finally:
             self.working = False
             self._save()
+
+    def _healed(self) -> None:
+        """Devices are heard again: whatever comes next starts from scratch, far from a channel change."""
+        self.unsolved = 0
+        self.deaf_since = None
+        self.jam_tries = 0
 
     async def _answers(self, probes: list[Device]) -> bool:
         asked = self.clock()
@@ -533,6 +560,8 @@ class Guard:
         incident: dict[str, Any] = {"at": round(self.clock()), "channel": old, "result": "silent"}
         self.incidents = [*self.incidents, incident][-HISTORY:]
         first = self.unsolved == 0
+        if first or self.deaf_since is None:
+            self.deaf_since = silent_since
         log.warning("Zigbee: no device heard for %d s on channel %s", self.clock() - silent_since, old)
         if first:
             since = time.strftime("%H:%M", time.localtime(silent_since))
@@ -544,16 +573,25 @@ class Guard:
             incident["energy"] = {str(channel): load.describe() for channel, load in sorted(measured.items())}
         here = measured.get(old) if old is not None else None
         new = choose(old, measured) if old is not None else None
-        words: dict[str, Any] = {"old": old, "old_level": here.median if here else "?", "why": why or "?"}
+        words: dict[str, Any] = {
+            "old": old,
+            "old_level": here.median if here else "?",
+            "why": why or "?",
+            "hours": MOVE_AFTER_SECONDS // 3600,
+        }
         failure = "blind" if here is None else "stuck" if here.jammed else "clean"
         if new is not None:
             words |= {"new": new, "new_level": measured[new].median}
             day_ago = self.clock() - 86400
-            words["moves"] = sum(1 for past in self.incidents if past.get("moved_to") and past["at"] > day_ago)
-            if words["moves"] >= MOVES_PER_DAY:
+            moves = sum(1 for past in self.incidents if past.get("moved_to") and past["at"] > day_ago)
+            deaf_for = self.clock() - (self.deaf_since or silent_since)
+            if moves >= MOVES_PER_DAY:
                 failure = "limit"
+            elif self.jam_tries < MOVE_AFTER_TRIES or deaf_for < MOVE_AFTER_SECONDS:
+                failure = "jammed"  # not yet: reset the radio and wait, the jam usually clears by itself
             else:
-                # 2. Move. The devices hear the announcement on the old channel and follow.
+                # 3. The last resort: move. The devices hear the announcement on the old channel and follow,
+                # except battery devices that sleep through it.
                 log.warning("Zigbee: channel %s is jammed, moving to %s", old, new)
                 options = {"options": {"advanced": {"channel": new}}}
                 await self.publish(f"{self.base}/bridge/request/options", options)
@@ -563,7 +601,7 @@ class Guard:
                     failure = "refused"
                 elif heard:
                     incident |= {"result": "moved", "moved_to": new}
-                    self.unsolved = 0
+                    self._healed()
                     await self._tell(texts["moved_title"], texts["moved"].format(**words))
                     return
                 else:
@@ -572,8 +610,8 @@ class Guard:
                     await self._give_up(True, texts["moved_deaf_title"], texts["moved_deaf"].format(**words))
                     return
 
-        # 3. The channel is not to blame, or cannot be changed: reset the radio's chip (when Home Assistant
-        # has the button for it) and Zigbee2MQTT, which cures a stuck radio.
+        # 2. Reset the radio's chip (when Home Assistant has the button for it) and Zigbee2MQTT, which cures
+        # a stuck radio and, on a jammed channel, is what is tried before moving.
         button = next((entity for entity in sorted(self.entities()) if RADIO_BUTTON.match(entity)), None)
         if button:
             with contextlib.suppress(Exception):
@@ -581,11 +619,14 @@ class Guard:
             await self.sleep(RADIO_BOOT_SECONDS)
         if await self._heard_after(await self._start("restart", self.clock()), HEAR_SECONDS):
             incident["result"] = "restart"
-            self.unsolved = 0
+            self._healed()
             await self._tell(texts["back_title"], texts["back"])
             return
+        if here is not None and here.jammed:
+            self.jam_tries += 1
         incident["result"] = failure
-        await self._give_up(first, texts["clean_title"], texts[failure].format(**words))
+        # A move that Zigbee2MQTT did not make is news whenever it happens: it was the last resort.
+        await self._give_up(first or failure == "refused", texts["clean_title"], texts[failure].format(**words))
 
     async def _measure(self) -> tuple[dict[int, Load], str]:
         """The load of each channel as the coordinator hears it, and why not when it cannot be measured."""

@@ -5,7 +5,10 @@ import pytest
 from aiohttp import web
 from atalaya_server.zigbee import (
     ADDON,
+    MOVE_AFTER_SECONDS,
+    MOVE_AFTER_TRIES,
     MOVES_PER_DAY,
+    REST_MAX_SECONDS,
     REST_SECONDS,
     SILENCE_SECONDS,
     Guard,
@@ -270,20 +273,52 @@ async def test_a_stuck_radio_on_a_clean_channel_is_reset():
     assert len(house.told) == 2
 
 
-async def test_a_jammed_channel_is_measured_and_the_network_moved(tmp_path):
+LAST_RESORT = MOVE_AFTER_SECONDS + 2 * 3600  # long enough for the guard to give up on the radio and move
+
+
+def moved(house):
+    return any(topic.endswith("/bridge/request/options") for topic, _ in house.published)
+
+
+async def test_a_jammed_channel_is_left_only_as_a_last_resort(tmp_path):
     house = House(tmp_path)
     house.jammed = {15, 25}
     await house.pass_time(SILENCE_SECONDS + 60)
-    assert house.calls == ["hassio.addon_stop", "hassio.addon_start", "hassio.addon_restart"], "no reset needed"
+    assert house.calls == ["hassio.addon_stop", "hassio.addon_start", "button.press", "hassio.addon_restart"]
+    assert not moved(house) and house.channel == 15, "first the radio, not the channel"
+    assert (
+        house.guard.incidents[-1]["result"] == "jammed" and house.guard.incidents[-1]["energy"]["15"]["median"] == 190
+    )
+    assert "último recurso" in house.told[-1] and f"más de {MOVE_AFTER_SECONDS // 3600} h" in house.told[-1]
+    await house.pass_time(MOVE_AFTER_SECONDS - 3600)
+    assert not moved(house) and len(house.told) == 2, "still trying, in silence"
+    await house.pass_time(2 * 3600)
+    assert house.calls.count("button.press") == MOVE_AFTER_TRIES, "a few radio resets before moving"
     assert (f"{BASE}/bridge/request/options", {"options": {"advanced": {"channel": 20}}}) in house.published
     assert house.channel == 20 and house.guard.channel == 20
     assert "canal 15 estaba ocupado" in house.told[-1] and "canal 20" in house.told[-1] and "190/255" in house.told[-1]
+    assert "emparejarlo de nuevo" in house.told[-1]
     saved = json.loads((tmp_path / "guard.json").read_text())["incidents"][-1]
-    assert saved["result"] == "moved" and saved["moved_to"] == 20 and saved["energy"]["15"]["median"] == 190
+    assert saved["result"] == "moved" and saved["moved_to"] == 20
     again = Guard(house.publish, house.call, house.tell, path=tmp_path / "guard.json")
     assert again.incidents[-1]["moved_to"] == 20
+    restarts = house.calls.count("hassio.addon_restart")
     await house.pass_time(3 * SILENCE_SECONDS)
-    assert house.calls.count("hassio.addon_restart") == 1, "healthy again: nothing more"
+    assert house.calls.count("hassio.addon_restart") == restarts, "healthy again: nothing more"
+    assert house.guard.jam_tries == 0 and house.guard.deaf_since is None
+
+
+async def test_a_jam_that_clears_by_itself_never_moves_the_network():
+    house = House()
+    house.jammed = {15}
+    await house.pass_time(MOVE_AFTER_SECONDS / 2)
+    assert house.guard.jam_tries >= 1
+    house.jammed = set()  # the jam goes, as the ones of 2026-11-30 and 2026-12-02 did
+    await house.pass_time(REST_MAX_SECONDS)
+    assert house.guard.unsolved == 0 and house.guard.jam_tries == 0
+    house.jammed = {15}  # and comes back: the count starts again
+    await house.pass_time(MOVE_AFTER_SECONDS / 2)
+    assert not moved(house) and house.channel == 15
 
 
 async def test_what_zigbee2mqtt_repeats_on_start_is_not_a_device_speaking():
@@ -328,18 +363,18 @@ async def test_a_move_after_which_nobody_is_heard_is_not_undone():
     house = House()
     house.jammed = {15}
     house.plugged = False
-    await house.pass_time(SILENCE_SECONDS + 60)
+    await house.pass_time(LAST_RESORT)
     assert house.channel == 20 and "sigo sin oír" in house.told[-1]
     assert house.guard.incidents[-1]["result"] == "moved_deaf"
     assert house.guard.rest_until > house.now
 
 
-async def test_the_channel_does_not_change_more_than_twice_a_day(tmp_path):
+async def test_the_channel_does_not_change_more_than_once_a_day(tmp_path):
     house = House(tmp_path)
     house.guard.incidents = [{"at": house.now - 3600 * (n + 1), "moved_to": 25} for n in range(MOVES_PER_DAY)]
     house.jammed = {15}
     await house.pass_time(SILENCE_SECONDS + 60)
-    assert house.channel == 15 and "2 veces en 24 h" in house.told[-1]
+    assert house.channel == 15 and "en las últimas 24 h" in house.told[-1]
     assert house.guard.incidents[-1]["result"] == "limit"
 
 
@@ -396,7 +431,7 @@ async def test_zigbee2mqtt_is_started_again_when_it_does_not_come_back():
         await call(domain, service, target, data)
 
     house.guard.call_service = flaky
-    await house.pass_time(SILENCE_SECONDS + 60)
+    await house.pass_time(LAST_RESORT)
     assert failed and house.running and house.channel == 20
 
 
@@ -410,7 +445,7 @@ async def test_a_change_that_zigbee2mqtt_does_not_make_is_told():
             await publish(topic, payload)
 
     house.guard.publish = ignored
-    await house.pass_time(SILENCE_SECONDS + 60)
+    await house.pass_time(LAST_RESORT)
     assert house.channel == 15 and "no ha cambiado al 20" in house.told[-1]
     assert house.guard.incidents[-1]["result"] == "refused" and "moved_to" not in house.guard.incidents[-1]
 
