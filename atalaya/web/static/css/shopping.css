@@ -139,6 +139,31 @@
   animation: rise-in 0.2s ease-out;
 }
 .shop-add.ai .shop-said { color: var(--ai); }
+
+/* Without a connection, or with changes still to send home (outbox.js). */
+.shop-sync {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--market-ink) 10%, transparent);
+  color: var(--market-ink);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.shop-sync .icon { width: 14px; height: 14px; }
+.shop-sync.offline { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.shop-name small.shop-unsent { color: var(--warn); }
+
+/* The whole page without a connection: only the list, under a line that says so. */
+.offline-note { display: flex; align-items: center; gap: 14px; padding: 14px 18px; margin-bottom: 18px; border-radius: var(--r-l); background: color-mix(in srgb, var(--warn) 12%, var(--surface)); border: 1px solid color-mix(in srgb, var(--warn) 30%, transparent); }
+.offline-note > .icon { flex: none; width: 24px; height: 24px; color: var(--warn); }
+.offline-note div { display: grid; gap: 2px; min-width: 0; flex: 1; }
+.offline-note b { font: 650 16px/1.2 var(--display); }
+.offline-note small { font-size: 13.5px; line-height: 1.35; color: var(--text-2); }
+
 .shop-hero:has(.shop-said) { padding-bottom: 36px; }
 
 /* ---- what usually runs out ----------------------------------------------------- */

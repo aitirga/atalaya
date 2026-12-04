@@ -69,6 +69,11 @@ MAX_QUANTITY = 24
 MAX_TEXT = 500
 MAX_HISTORY = 24
 MAX_KNOWN = 600
+# Changes a page made without a connection arrive later, and twice when the answer to the first
+# try was lost on the way: the last ones are remembered by the id the page gave them.
+MAX_OPS = 300
+# A change made offline carries when it was made; older than this, or from the future, it counts as now.
+MAX_LATE_DAYS = 7
 DAY = 86400.0
 # Ticked items stay in the cart this long, then leave the list (their purchase is already recorded).
 CART_HOURS = 12
@@ -303,6 +308,7 @@ class Shopping:
         self.history: dict[str, list[float]] = {}  # key -> purchase times
         self.known: dict[str, dict[str, Any]] = {}  # key -> name, category, emoji, fixed (set by a person)
         self.staples: dict[str, dict[str, Any]] = {}  # key -> every (days), snooze (until), told (when)
+        self.ops: dict[str, list[str]] = {}  # a page's change -> the items it added (see MAX_OPS)
         self._load()
 
     # -- storage ---------------------------------------------------------------
@@ -321,11 +327,19 @@ class Shopping:
         self.history = {k: [float(t) for t in v] for k, v in (data.get("history") or {}).items()}
         self.known = dict(data.get("known") or {})
         self.staples = dict(data.get("staples") or {})
+        ops = data.get("ops") if isinstance(data.get("ops"), dict) else {}
+        self.ops = {str(op): [str(i) for i in ids] for op, ids in ops.items() if isinstance(ids, list)}
 
     def _save(self) -> None:
         if self.path is None:
             return
-        data = {"items": self.items, "history": self.history, "known": self.known, "staples": self.staples}
+        data = {
+            "items": self.items,
+            "history": self.history,
+            "known": self.known,
+            "staples": self.staples,
+            "ops": self.ops,
+        }
         temporary = self.path.with_suffix(".tmp")
         try:
             temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1))
@@ -342,7 +356,22 @@ class Shopping:
 
     def describe(self) -> dict[str, Any]:
         self._purge()
-        return {"items": list(self.items), "suggestions": self.suggestions(), "categories": list(CATEGORIES)}
+        return {
+            "items": list(self.items),
+            "suggestions": self.suggestions(),
+            "categories": list(CATEGORIES),
+            # The page drops from its queue what is already here, and learns the ids of what it added.
+            "applied": dict(self.ops),
+        }
+
+    def note(self, op_id: str | None, ids: list[str] | None = None) -> None:
+        """Remember that a page's change was done, before telling the pages about it."""
+        if not op_id:
+            return
+        self.ops.pop(op_id, None)
+        self.ops[op_id] = list(ids or [])
+        for old in list(self.ops)[:-MAX_OPS]:
+            del self.ops[old]
 
     def pending(self) -> list[dict[str, Any]]:
         return [item for item in self.items if not item.get("done")]
@@ -472,7 +501,9 @@ class Shopping:
             "emoji": emoji or EMOJI[category],
         }
 
-    def add(self, entries: list[dict[str, Any]], source: str, by: str | None = None) -> list[dict[str, Any]]:
+    def add(
+        self, entries: list[dict[str, Any]], source: str, by: str | None = None, op_id: str | None = None
+    ) -> list[dict[str, Any]]:
         """Put items on the list; one already there gets the new quantity instead of a twin."""
         source = source if source in SOURCES else "page"
         now = self.clock()
@@ -496,15 +527,19 @@ class Shopping:
             if prefs:
                 prefs.pop("snooze", None)
             added.append(item)
-        if added:
+        self.note(op_id, [item["id"] for item in added])
+        if added or op_id:
             self._changed()
         return added
 
-    def set_done(self, item_id: str, done: bool) -> dict[str, Any]:
+    def set_done(self, item_id: str, done: bool, at: float | None = None) -> dict[str, Any]:
+        """Tick or untick. `at` is when it was ticked, for a tick that arrives late (made offline)."""
         item = self._find(item_id)
         if bool(item.get("done")) == done:
             return item
         now = self.clock()
+        if at is not None and now - MAX_LATE_DAYS * DAY <= at <= now:
+            now = at
         history = self.history.setdefault(item["key"], [])
         if done:
             item["done"], item["done_at"] = True, now
@@ -625,7 +660,9 @@ class Shopping:
             return {"action": "read", "items": [], "via": "rules"}
         return {"action": "add", "items": split_text(text), "via": "rules"}
 
-    async def handle_text(self, text: str, source: str, lang: str = "es", by: str | None = None) -> dict[str, Any]:
+    async def handle_text(
+        self, text: str, source: str, lang: str = "es", by: str | None = None, op_id: str | None = None
+    ) -> dict[str, Any]:
         """Interpret and do it; `speech` is the answer for a voice to read out."""
         lang = "es" if lang.startswith("es") else "en"
         result = await self.interpret(text, lang)
@@ -634,7 +671,7 @@ class Shopping:
         if action == "read":
             return {"action": "read", "items": self.pending(), "speech": self.summary(lang), "via": result["via"]}
         if action == "add":
-            done = self.add(entries, source, by)
+            done = self.add(entries, source, by, op_id)
             names = [_lower(item["name"]) for item in done]
             speech = (
                 (f"Apuntado: {_join(names, lang)}." if lang == "es" else f"Added {_join(names, lang)}.")

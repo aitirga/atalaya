@@ -387,6 +387,7 @@ button:disabled { cursor: default; opacity: 0.45; }
   animation: rise 0.22s ease-out;
 }
 
+.nav[hidden] { display: none; }
 .loading { display: grid; place-items: center; gap: 14px; min-height: 50dvh; color: var(--text-2); }
 .loading .logo { width: 56px; height: 56px; border-radius: 17px; animation: pulse 1.4s ease-in-out infinite; }
 .loading .logo .icon { width: 30px; height: 30px; }

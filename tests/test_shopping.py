@@ -268,6 +268,50 @@ async def test_the_page_changes_the_list_and_every_page_hears_it(client):
     await ws.close()
 
 
+async def test_a_change_sent_twice_is_done_once_and_the_pages_learn_its_items(client):
+    # A page without coverage sends its changes later, and again when the first answer was lost.
+    ws = await client.ws_connect("/api/ws", headers=origin(client))
+    await ws.receive_json()
+    body = {"op": "add", "text": "pan y leche", "op_id": "op-1"}
+    first = await (await client.post("/api/shopping", json=body, headers=origin(client))).json()
+    ids = [item["id"] for item in first["items"]]
+    pushed = await ws.receive_json(timeout=2)
+    assert pushed["shopping"]["applied"] == {"op-1": ids}, "the page drops it from its queue and learns the ids"
+    again = await (await client.post("/api/shopping", json=body, headers=origin(client))).json()
+    assert again == {"ok": True, "repeated": True, "ids": ids}
+    assert len(client.app[shopping_routes.SHOPPING].items) == 2
+
+    tick = {"op": "done", "id": ids[0], "done": True, "op_id": "op-2"}
+    assert (await (await client.post("/api/shopping", json=tick, headers=origin(client))).json())["item"]["done"]
+    pushed = await ws.receive_json(timeout=2)
+    assert "op-2" in pushed["shopping"]["applied"] and pushed["shopping"]["items"][0]["done"] is True
+    assert (await (await client.post("/api/shopping", json=tick, headers=origin(client))).json())["repeated"] is True
+    await ws.close()
+
+
+def test_a_tick_that_arrives_late_counts_when_it_was_made(shopping, clock):
+    (milk,) = shopping.add([{"name": "leche"}], "page")
+    bought = clock.now - 3 * 3600  # ticked in the supermarket, sent three hours later
+    shopping.set_done(milk["id"], True, bought)
+    assert shopping.items[0]["done_at"] == bought and shopping.history["leche"] == [bought]
+    (bread,) = shopping.add([{"name": "pan"}], "page")
+    shopping.set_done(bread["id"], True, clock.now + 5000)  # a phone with a wrong clock
+    assert shopping.items[1]["done_at"] == clock.now
+    (eggs,) = shopping.add([{"name": "huevos"}], "page")
+    shopping.set_done(eggs["id"], True, clock.now - 30 * 86400)  # too old to believe
+    assert shopping.items[2]["done_at"] == clock.now
+
+
+def test_the_changes_remembered_survive_a_restart_and_have_a_limit(shopping, tmp_path, clock):
+    shopping.add([{"name": "pan"}], "page", op_id="first")
+    for number in range(400):
+        shopping.note(f"op-{number}")
+    shopping.add([{"name": "leche"}], "page", op_id="last")
+    again = Shopping(tmp_path / "list.json", clock=clock)
+    assert "last" in again.ops and "first" not in again.ops and len(again.ops) == 300
+    assert again.describe()["applied"]["last"] == [again.items[1]["id"]]
+
+
 def test_the_siri_shortcut_posts_what_was_said(tmp_path):
     import sys
     from pathlib import Path

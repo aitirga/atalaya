@@ -26,6 +26,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run ruff format --check .
       - run: uv run pytest -q
+      # The page's own logic (the shopping list's offline queue), with the Node the runner brings.
+      - run: node --test tests/js/*.test.mjs
 
   image:
     name: App image (${{ matrix.arch }})

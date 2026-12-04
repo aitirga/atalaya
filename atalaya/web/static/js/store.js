@@ -1,6 +1,7 @@
 // One shared copy of the home, kept current over a WebSocket to the Atalaya server.
 
 import { useEffect, useState } from "../vendor/preact-htm.js";
+import { hasBase, setBase, view } from "./outbox.js";
 
 export function readPref(key) {
   try {
@@ -35,7 +36,9 @@ export const store = {
   presence: { people: {}, household: null }, // where each visible person is, and how many are home (presence.py)
   assistant: { enabled: false }, // the AI chat and voice (see assistant.js)
   appliances: [], // oven, dishwasher, washer, TV... and which entity plays which role
-  shopping: { items: [], suggestions: [], categories: [] }, // the shopping list (see shopping.js)
+  shopping: view(), // the shopping list, with what this device still has to send on top (see shopping.js, outbox.js)
+  shoppingKept: hasBase(), // whether this device has a list from before, to show without a connection
+  late: false, // the server is taking its time to answer the first time
   floorplan: null, // the plan of the house for the 3D model: { plan, custom } (see floorplan.py)
   vacuums: [], // robot vacuums, the same way (see vacuums.py)
   announce: { rooms: [], sounds: [], speaks: false }, // rooms with a speaker, sounds and voice (see announce.py)
@@ -129,7 +132,18 @@ function socketUrl() {
   return url;
 }
 
+// Without coverage a connection can take half a minute to fail: after this long the page stops
+// waiting and shows what it keeps (the shopping list).
+const LATE_MS = 3500;
+let lateTimer = null;
+
 export function connect() {
+  if (store.mode === null && lateTimer === null) {
+    lateTimer = setTimeout(() => {
+      store.late = store.mode === null;
+      changed();
+    }, LATE_MS);
+  }
   socket = new WebSocket(socketUrl());
   socket.onopen = () => {
     retry = 1000;
@@ -150,6 +164,7 @@ function receive(message) {
   switch (message.type) {
     case "snapshot":
       store.link = "open";
+      store.late = false;
       store.connected = message.connected;
       store.mode = message.mode;
       store.home = message.home || {};
@@ -167,7 +182,11 @@ function receive(message) {
       if (message.app_version) store.appVersion = message.app_version;
       store.assistant = message.assistant || { enabled: false };
       store.appliances = message.appliances || [];
-      if (message.shopping) store.shopping = message.shopping;
+      if (message.shopping) {
+        store.shopping = setBase(message.shopping);
+        store.shoppingKept = true;
+      }
+      dispatchEvent(new Event("atalaya:online")); // whoever queued changes can send them now
       store.vacuums = message.vacuums || [];
       store.floorplan = message.floorplan || null;
       store.announce = message.announce || { rooms: [], sounds: [], speaks: false };
@@ -191,7 +210,8 @@ function receive(message) {
       store.presence = { people: message.people || {}, household: message.household || null };
       break;
     case "shopping":
-      store.shopping = message.shopping;
+      store.shopping = setBase(message.shopping);
+      store.shoppingKept = true;
       break;
     case "boosts":
       store.boosts = message.boosts || {};

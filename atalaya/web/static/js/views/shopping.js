@@ -19,6 +19,7 @@ import {
   siriEndpoint,
   snooze,
   stapleInfo,
+  unsent,
   update,
 } from "../shopping.js";
 import { Sheet } from "../sheet.js";
@@ -114,6 +115,10 @@ function QuickAdd({ onAdded }) {
     setBusy(false);
     if (!answer) return;
     setText("");
+    if (answer.queued) {
+      tell(t("shop.kept")); // no connection: it is on the list here, and goes to the house later
+      return;
+    }
     const names = (answer.items || []).map((item) => item.name);
     onAdded(answer.items || []);
     tell(answer.speech || t("shop.added", { names: names.join(", ") }));
@@ -196,10 +201,12 @@ function ItemRow({ item, ticking, fresh, onTick, onOpen }) {
       <${Icon} name="check" />
     </button>
     <button type="button" class="shop-row-main" aria-label=${t("shop.edit", { name: item.name })} onClick=${() => onOpen(item.id)}>
-      <span class="shop-emoji" aria-hidden="true">${item.emoji}</span>
+      <span class="shop-emoji" aria-hidden="true">${item.emoji || "🛒"}</span>
       <span class="shop-name">
         <b>${item.name}</b>
-        ${source && html`<small><${Icon} name=${source} />${t(`shop.source.${item.source}`)}</small>`}
+        ${item.local
+          ? html`<small class="shop-unsent"><${Icon} name="clock" />${t("shop.unsent")}</small>`
+          : source && html`<small><${Icon} name=${source} />${t(`shop.source.${item.source}`)}</small>`}
       </span>
       ${item.quantity && html`<span class="shop-qty">${item.quantity}</span>`}
     </button>
@@ -344,6 +351,15 @@ function ItemSheet({ item, onClose }) {
   <//>`;
 }
 
+/** Without a connection, or with changes still to send: said once, quietly, under the list's header. */
+function Unsent() {
+  const waiting = unsent();
+  const offline = store.link !== "open";
+  if (!waiting && !offline) return null;
+  const text = waiting ? t(waiting === 1 ? "shop.unsent_one" : "shop.unsent_n", { n: waiting }) : t("shop.offline");
+  return html`<p class=${`shop-sync${offline ? " offline" : ""}`} role="status"><${Icon} name=${offline ? "wifi" : "clock"} /><span>${text}</span></p>`;
+}
+
 export function ShoppingView() {
   const [ticking, setTicking] = useState(() => new Set());
   const [fresh, setFresh] = useState(() => new Set());
@@ -380,6 +396,7 @@ export function ShoppingView() {
         <div class="grow">
           <h1>${t("shop.title")}</h1>
           <p>${countText(todo.length)}${cart.length > 0 && html` · <span>${t("shop.in_cart", { n: cart.length })}</span>`}</p>
+          <${Unsent} />
         </div>
         <${Progress} done=${cart.length} total=${todo.length + cart.length} />
       </div>

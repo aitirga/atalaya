@@ -21,12 +21,13 @@ dev:
 demo:
     cd atalaya && ATALAYA_DEMO=1 uv run python -m atalaya_server
 
-# Lint, check formatting and run the tests
+# Lint, check formatting and run the tests (Python's, and the page's with Node)
 [group('Checks')]
 check:
     uv run ruff check .
     uv run ruff format --check .
     uv run pytest -q
+    node --test tests/js/*.test.mjs
 
 # Format the Python code
 [group('Checks')]

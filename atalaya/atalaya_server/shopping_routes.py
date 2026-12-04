@@ -93,27 +93,23 @@ async def _change(request: web.Request) -> web.Response:
     shopping = request.app[SHOPPING]
     address = normalize_address(request.remote)
     op = body.get("op")
+    # A change the page queued (maybe offline) carries an id and when it was made. One that arrives
+    # twice, because the answer to the first try was lost, is done once.
+    op_id = str(body["op_id"])[:80] if isinstance(body.get("op_id"), str) and body["op_id"] else None
+    at = float(body["at"]) if isinstance(body.get("at"), (int, float)) and not isinstance(body["at"], bool) else None
+    if op_id and op_id in shopping.ops:
+        return web.json_response({"ok": True, "repeated": True, "ids": shopping.ops[op_id]})
     try:
         if op == "add":
             _take_budget(request, address)
-            result = await shopping.handle_text(
-                str(body.get("text") or ""), "page", _lang_of(request.app, request.app[TOOLBOX].hub, request), address
-            )
+            lang = _lang_of(request.app, request.app[TOOLBOX].hub, request)
+            result = await shopping.handle_text(str(body.get("text") or ""), "page", lang, address, op_id)
         elif op == "add_item":
             entry = body.get("item") if isinstance(body.get("item"), dict) else {}
-            result = {"items": shopping.add([entry], str(body.get("source") or "page"), address)}
-        elif op == "done":
-            result = {"item": shopping.set_done(str(body.get("id")), bool(body.get("done")))}
-        elif op == "remove":
-            result = {"item": shopping.remove(str(body.get("id")))}
-        elif op == "update":
-            changes = {k: body[k] for k in ("name", "quantity", "category", "emoji") if k in body}
-            result = {"item": shopping.update(str(body.get("id")), changes)}
-        elif op == "clear_done":
-            result = {"cleared": shopping.clear_done()}
-        elif op == "snooze":
-            shopping.snooze(str(body.get("key") or ""))
-            result = {}
+            result = {"items": shopping.add([entry], str(body.get("source") or "page"), address, op_id)}
+        elif op in ("done", "remove", "update", "clear_done", "snooze"):
+            shopping.note(op_id)  # before the change, so the pages hear of both at once
+            result = _apply(shopping, op, body, at)
         elif op == "staple":
             every = body.get("every")
             shopping.set_staple(str(body.get("key") or ""), float(every) if every else None)
@@ -129,6 +125,21 @@ async def _change(request: web.Request) -> web.Response:
     if op != "staple_info":
         log.info("%s shopping %s", address, op)
     return web.json_response({"ok": True, **result})
+
+
+def _apply(shopping: Shopping, op: str, body: dict[str, Any], at: float | None) -> dict[str, Any]:
+    """The changes to what is already on the list, which a page may send late."""
+    if op == "done":
+        return {"item": shopping.set_done(str(body.get("id")), bool(body.get("done")), at)}
+    if op == "remove":
+        return {"item": shopping.remove(str(body.get("id")))}
+    if op == "update":
+        changes = {k: body[k] for k in ("name", "quantity", "category", "emoji") if k in body}
+        return {"item": shopping.update(str(body.get("id")), changes)}
+    if op == "clear_done":
+        return {"cleared": shopping.clear_done()}
+    shopping.snooze(str(body.get("key") or ""))
+    return {}
 
 
 def _siri_guard(request: web.Request) -> None:

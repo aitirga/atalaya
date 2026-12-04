@@ -139,6 +139,9 @@ function App() {
   }, [store.home.name]);
 
   const loaded = store.mode !== null;
+  // No answer from home (no coverage, or the page opened from what this device keeps): the shopping
+  // list still works, from the last one this device saw (outbox.js).
+  const offline = !loaded && store.shoppingKept && (store.link === "closed" || store.late);
   const home = loaded ? buildHome(store) : null;
   const room = roomId && home ? home.rooms.find((candidate) => (candidate.id || "other") === roomId) : null;
   const inSettings = SETTINGS.some(([path]) => path === route);
@@ -200,7 +203,7 @@ function App() {
         <${Icon} name="settings" />
       </a>
     </header>
-    <nav class="nav lg lg-tabbar lg-tabbar--inline" aria-label="Atalaya" ref=${navRef}>
+    <nav class="nav lg lg-tabbar lg-tabbar--inline" aria-label="Atalaya" ref=${navRef} hidden=${offline}>
       <span class="lg-indicator" aria-hidden="true"></span>
       ${tabs.map(
         ([path, label, icon]) => html`<a class="lg-tab" href=${`#/${path}`} title=${t(label)} aria-current=${route === path ? "page" : null}>
@@ -213,7 +216,14 @@ function App() {
     </nav>
     <main class="page">
       ${loaded && store.link === "open" && !store.connected && html`<div class="banner"><${Icon} name="alert" /><span>${t("status.ha_down")}</span></div>`}
-      ${!loaded && html`<div class="loading"><span class="logo"><${Icon} name="tower" /></span><span>${t("loading")}</span></div>`}
+      ${!loaded && !offline && html`<div class="loading"><span class="logo"><${Icon} name="tower" /></span><span>${t("loading")}</span></div>`}
+      ${offline &&
+      html`<div class="offline-note" role="status">
+          <${Icon} name="wifi" />
+          <div><b>${t("offline.title")}</b><small>${t("offline.sub")}</small></div>
+          <button type="button" class="btn small" onClick=${() => location.reload()}>${t("offline.retry")}</button>
+        </div>
+        <${ShoppingView} />`}
       ${loaded && inSettings && html`<${SettingsHead} route=${route} />`}
       ${loaded && route === "" && html`<${HomeView} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${setApplianceId} />`}
       ${loaded && route === "climate" && html`<${ClimateView} home=${home} onOpenRoom=${setRoomId} />`}
@@ -254,6 +264,20 @@ for (const gesture of ["gesturestart", "gesturechange", "gestureend"]) {
   document.addEventListener(gesture, (event) => event.preventDefault(), { passive: false });
 }
 document.addEventListener("dblclick", (event) => typing(event.target) || event.preventDefault(), { passive: false });
+
+// The page's files kept on the device, so it opens without a connection (sw.js). Browsers only allow
+// it on a secure address with a certificate they trust: the public one, not the home network's.
+if ("serviceWorker" in navigator) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("./sw.js").catch(() => {});
+  // A new version took over while this page was loading the old files: load again, once.
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!had || reloaded) return;
+    reloaded = true;
+    location.reload();
+  });
+}
 
 applyTheme();
 connect();

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import ipaddress
 import json
 import time
@@ -65,6 +66,20 @@ def is_private_name(hostname: str, extra_hosts: Collection[str] = ()) -> bool:
     return True
 
 
+def page_files(static_dir: Path) -> tuple[str, list[str]]:
+    """The page's files as its service worker keeps them, and a name for this exact set of them.
+
+    The name changes when any file does, which is what makes a browser fetch them again (sw.js).
+    """
+    files = (static_dir / "static").rglob("*")
+    paths = sorted(path for path in files if path.is_file() and not path.name.startswith("."))
+    digest = hashlib.sha256(__version__.encode())
+    for path in [static_dir / "index.html", static_dir / "sw.js", *paths]:
+        stat = path.stat()
+        digest.update(f"{path.relative_to(static_dir).as_posix()}:{stat.st_size}:{stat.st_mtime_ns};".encode())
+    return digest.hexdigest()[:16], ["./", *(path.relative_to(static_dir).as_posix() for path in paths)]
+
+
 def parse_room_groups(entries: Collection[str]) -> list[list[str]]:
     """ "Living room + Kitchen" → ["Living room", "Kitchen"]: areas, by name or id, shown as one block."""
     groups = []
@@ -103,6 +118,12 @@ def create_app(
     async def index(_request: web.Request) -> web.FileResponse:
         return web.FileResponse(static_dir / "index.html")
 
+    async def service_worker(_request: web.Request) -> web.Response:
+        build, files = page_files(static_dir)
+        script = (static_dir / "sw.js").read_text().replace("__BUILD__", build).replace("__FILES__", json.dumps(files))
+        # Served from the root so it may look after the whole page; never kept by the browser.
+        return web.Response(text=script, content_type="text/javascript", headers={"Cache-Control": "no-cache"})
+
     async def health(_request: web.Request) -> web.Response:
         return web.json_response({"ok": True, "version": __version__, "mode": hub.mode, "connected": hub.connected})
 
@@ -112,6 +133,7 @@ def create_app(
     app[_ROOM_GROUPS] = parse_room_groups(room_groups)
     app[_LAST_RUNS] = {}
     app.router.add_get("/", index)
+    app.router.add_get("/sw.js", service_worker)
     app.router.add_get("/api/health", health)
     app.router.add_get("/api/ws", _websocket)
     app.router.add_get("/api/vacuum/map/{entity_id}", _vacuum_map)
