@@ -205,8 +205,9 @@ const isThermostat = (climate) => {
 
 /**
  * The room's temperature and humidity, and what to chart them from.
- * Preference: a heating thermostat, then a sensor of its own, then an air conditioner's reading
- * (they sit high on the wall and read warm). The chart follows the same choice, through the
+ * Preference: an average of several of the room's sensors (a Home Assistant helper that combines
+ * them lists their ids), then a heating thermostat, then a sensor of its own, then an air
+ * conditioner's reading (they sit high on the wall and read warm). The chart follows the same choice, through the
  * device's own sensor when it has one, since sensors keep the longest history.
  */
 function readings(room) {
@@ -220,12 +221,17 @@ function readings(room) {
   const conditioners = new Set(measuring.filter((item) => !isThermostat(item) && item.device).map((item) => item.device));
   const sensorOf = (climate) => (climate.device ? temperatures.find((sensor) => sensor.device === climate.device) : null);
 
+  const combined = (list) => list.find((sensor) => Array.isArray(sensor.state.a.entity_id) && sensor.state.a.entity_id.length > 1);
+  const average = combined(temperatures);
   const thermostat = measuring.find(isThermostat);
   const ownSensor = temperatures.find((sensor) => !sensor.device || !conditioners.has(sensor.device));
   const conditioner = measuring.find((item) => !isThermostat(item));
   let temperature = null;
   let temperatureSource = null;
-  if (thermostat) {
+  if (average) {
+    temperature = numeric(average.state.s);
+    temperatureSource = average.id;
+  } else if (thermostat) {
     temperature = thermostat.state.a.current_temperature;
     temperatureSource = sensorOf(thermostat)?.id || thermostat.id;
   } else if (ownSensor) {
@@ -240,6 +246,7 @@ function readings(room) {
   }
 
   const humiditySensor =
+    combined(humidities) ||
     humidities.find((sensor) => !sensor.device || !conditioners.has(sensor.device)) || humidities[0] || null;
   const climateHumidity = measuring.find((item) => item.state.a.current_humidity != null);
   return {
