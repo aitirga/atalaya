@@ -186,3 +186,52 @@ def test_importing_the_same_spreadsheet_again_keeps_the_names_given_here():
     assert counts["new"] == 1
     assert sorted(m["name"] for m in split.members.values()) == ["Aitor", "Gerard"]
     assert len(split.members) == len(before["members"])
+
+
+def test_expenses_without_a_category_get_one_afterwards(tmp_path):
+    import asyncio
+
+    split, (ana, leo, _) = group(tmp_path)
+    asked = []
+
+    async def model(instructions, text, schema):
+        asked.append(text.splitlines())
+        return {"items": [{"n": 0, "emoji": "🛒"}, {"n": 1, "emoji": "not an emoji"}]}
+
+    split.ai = model
+    split.put_transaction(
+        None, expense(ana, "40", [(ana, "1")], purpose="Mercadona", category="🛒"), now=NOW
+    )  # a person's
+    mine = split.put_transaction(None, expense(ana, "12", [(leo, "1")], purpose="mercadona"), now=NOW)["id"]
+    lidl = split.put_transaction(None, expense(ana, "30", [(leo, "1")], purpose="Lidl"), now=NOW)["id"]
+    lidl2 = split.put_transaction(None, expense(leo, "8", [(ana, "1")], purpose="LIDL"), now=NOW)["id"]
+    odd = split.put_transaction(None, expense(ana, "5", [(leo, "1")], purpose="Cosas raras"), now=NOW)["id"]
+    blank = split.put_transaction(None, expense(ana, "5", [(leo, "1")], purpose=""), now=NOW)["id"]
+    transfer = split.put_transaction(None, {**expense(leo, "5", [(ana, "1")]), "type": "transfer"}, now=NOW)["id"]
+
+    assert asyncio.run(split.categorize()) == 5
+    assert asked == [["0\tLidl", "1\tCosas raras"]]  # one line per description; "mercadona" was known
+    tx = split.transactions
+    assert tx[mine]["category"] == "🛒" and tx[mine]["categoryAuto"]
+    assert tx[lidl]["category"] == tx[lidl2]["category"] == "🛒"
+    assert tx[odd]["category"] == "📦" and tx[blank]["category"] == "📦"
+    assert tx[transfer]["category"] == ""
+    assert asyncio.run(split.categorize()) == 0  # nothing left, no more calls
+    assert len(asked) == 1
+    assert "categoryAuto" not in split.export_settleup()["transactions"][mine]
+    assert Split(tmp_path / "split.json").transactions[lidl]["category"] == "🛒"  # kept
+
+
+def test_a_category_chosen_while_the_model_thinks_is_kept():
+    import asyncio
+
+    split, (ana, leo, _) = group()
+    tx_id = split.put_transaction(None, expense(ana, "9", [(leo, "1")], purpose="Pizza"), now=NOW)["id"]
+
+    async def model(instructions, text, schema):
+        split.put_transaction(tx_id, {**split.transactions[tx_id], "category": "🎉"}, now=NOW)
+        return {"items": [{"n": 0, "emoji": "🍽️"}]}
+
+    split.ai = model
+    asyncio.run(split.categorize())
+    assert split.transactions[tx_id]["category"] == "🎉" and "categoryAuto" not in split.transactions[tx_id]

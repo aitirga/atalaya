@@ -13,7 +13,8 @@ import { effectiveLang, refresh, store, toast } from "../store.js";
 import { Sheet } from "../sheet.js";
 import { SectionHead } from "../ui.js";
 
-const CATEGORIES = ["🛒", "🏠", "💡", "🔥", "💧", "📶", "🍽️", "🧽", "🚗", "🎉", "💊", "📦"];
+// The same as the server's AUTO_CATEGORIES (split.py), which the AI chooses from.
+const CATEGORIES = ["🛒", "🍽️", "🏠", "💡", "🔥", "💧", "📶", "📺", "🧽", "🛠️", "🚗", "✈️", "🎉", "🎁", "💊", "👕", "🐾", "📦"];
 const SYMBOLS = { EUR: "€", USD: "$", GBP: "£", CHF: "CHF", CZK: "Kč" };
 const MONTHS_SHOWN = 3;
 // What the import takes. iOS Files greys out whatever `accept` does not name, so a CSV is named by its
@@ -34,6 +35,23 @@ addStrings("es", {
   "split.month_sub": "{n} gastos · {last} el mes pasado",
   "split.month_sub_one": "1 gasto · {last} el mes pasado",
   "split.balances": "Saldos",
+  "split.kicker": "Cuentas entre vosotros",
+  "split.owes": "{from} le debe a {to}",
+  "split.owes_you": "{who} te debe",
+  "split.you_owe": "Le debes a {who}",
+  "split.even_title": "Estáis en paz",
+  "split.even_pill": "En paz",
+  "split.more_debts": "y {n} pagos más, abajo",
+  "split.more_debt": "y 1 pago más, abajo",
+  "split.settle_amount": "Saldar {money}",
+  "split.stat_month": "Este mes",
+  "split.stat_total": "En total",
+  "split.stat_total_sub": "{n} gastos desde {since}",
+  "split.stat_avg": "Al mes",
+  "split.stat_avg_sub": "de media en {n} meses",
+  "split.ai_picking": "La IA está eligiendo el icono",
+  "split.ai_picked": "Icono elegido por la IA",
+  "split.ai_hint": "Si no eliges ninguna, la IA la pone sola al guardar.",
   "split.even": "en paz",
   "split.add": "Añadir gasto",
   "split.settle": "Para saldar",
@@ -112,6 +130,23 @@ addStrings("en", {
   "split.month_sub": "{n} expenses · {last} last month",
   "split.month_sub_one": "1 expense · {last} last month",
   "split.balances": "Balances",
+  "split.kicker": "Between you",
+  "split.owes": "{from} owes {to}",
+  "split.owes_you": "{who} owes you",
+  "split.you_owe": "You owe {who}",
+  "split.even_title": "You are all square",
+  "split.even_pill": "Square",
+  "split.more_debts": "and {n} more payments, below",
+  "split.more_debt": "and 1 more payment, below",
+  "split.settle_amount": "Settle {money}",
+  "split.stat_month": "This month",
+  "split.stat_total": "In total",
+  "split.stat_total_sub": "{n} expenses since {since}",
+  "split.stat_avg": "A month",
+  "split.stat_avg_sub": "on average over {n} months",
+  "split.ai_picking": "The AI is choosing the icon",
+  "split.ai_picked": "Icon chosen by the AI",
+  "split.ai_hint": "If you choose none, the AI picks one after saving.",
   "split.even": "settled",
   "split.add": "Add expense",
   "split.settle": "To settle",
@@ -261,48 +296,109 @@ const localDay = (ms) => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 
-function Avatar({ member, small }) {
+function Avatar({ member, small, big }) {
   const hue = [...member.id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 3600, 7) % 360;
-  return html`<span class=${`split-avatar${small ? " small" : ""}`} style=${`--hue:${hue}`} title=${member.name}>${initials(member.name)}</span>`;
+  return html`<span class=${`split-avatar${small ? " small" : ""}${big ? " big" : ""}`} style=${`--hue:${hue}`} title=${member.name}>${initials(member.name)}</span>`;
 }
 
 // -- the panel ------------------------------------------------------------------------------------
 
-function Hero({ split, money, onAdd }) {
+/** All the expenses, this month's and last month's, in the group's currency. */
+function totals(split) {
   const now = Date.now();
   const thisMonth = monthKey(now);
   const last = new Date(now);
   last.setDate(1);
   last.setMonth(last.getMonth() - 1);
   const lastMonth = monthKey(last.getTime());
-  const spent = (key) =>
-    split.transactions
-      .filter((tx) => tx.type === "expense" && monthKey(tx.dateTime) === key)
-      .reduce((sum, tx) => sum + amountOf(tx) * inGroup(tx, split.currency), 0);
-  const count = split.transactions.filter((tx) => tx.type === "expense" && monthKey(tx.dateTime) === thisMonth).length;
-  const active = split.members.filter((member) => member.active || Math.abs(Number(member.balance)) >= 0.01);
-  const top = Math.max(...active.map((member) => Math.abs(Number(member.balance))), 0.01);
+  const out = { month: 0, monthCount: 0, last: 0, total: 0, count: 0, first: null };
+  for (const tx of split.transactions) {
+    if (tx.type !== "expense") continue;
+    const value = amountOf(tx) * inGroup(tx, split.currency);
+    const key = monthKey(tx.dateTime);
+    out.total += value;
+    out.count += 1;
+    if (out.first == null || tx.dateTime < out.first) out.first = tx.dateTime;
+    if (key === thisMonth) {
+      out.month += value;
+      out.monthCount += 1;
+    } else if (key === lastMonth) out.last += value;
+  }
+  const start = out.first != null ? new Date(out.first) : new Date(now);
+  const today = new Date(now);
+  out.months = Math.max(1, (today.getFullYear() - start.getFullYear()) * 12 + today.getMonth() - start.getMonth() + 1);
+  return out;
+}
+
+/**
+ * The hero says one thing big: who owes whom, and how much. The two people face each other and the
+ * money flows along the line between them, towards whoever is owed. What was spent comes after, small.
+ */
+function Hero({ split, money, onAdd, onSettle }) {
+  const byId = Object.fromEntries(split.members.map((member) => [member.id, member]));
   const me = meIn(split);
-  return html`<section class="split-hero">
-    <div class="split-hero-main">
-      <span class="split-hero-label"><${Icon} name="users" />${t("split.month_spent")}</span>
-      <span class="split-hero-value">${money(spent(thisMonth))}</span>
-      <span class="split-hero-sub">${t(count === 1 ? "split.month_sub_one" : "split.month_sub", { n: count, last: money(spent(lastMonth)) })}</span>
-      <button type="button" class="split-hero-add" onClick=${onAdd}><${Icon} name="plus" /><span>${t("split.add")}</span></button>
+  const debts = [...split.debts].sort((a, b) => Number(b.amount) - Number(a.amount));
+  const debt = debts[0];
+  const sum = totals(split);
+  const people = split.members.filter((member) => member.active);
+  const from = debt ? byId[debt.from] || { id: debt.from, name: "?" } : people[0];
+  const to = debt ? byId[debt.to] || { id: debt.to, name: "?" } : people[1];
+  const title = !debt
+    ? t("split.even_title")
+    : me?.id === debt.to
+      ? t("split.owes_you", { who: from.name })
+      : me?.id === debt.from
+        ? t("split.you_owe", { who: to.name })
+        : t("split.owes", { from: from.name, to: to.name });
+  const since = sum.first != null ? new Date(sum.first).toLocaleDateString(effectiveLang(), { month: "short", year: "numeric" }) : "";
+  const person = (member, side) =>
+    member &&
+    html`<div class=${`owe-person ${side}`}>
+      <${Avatar} member=${member} big />
+      <b>${member.name}${me?.id === member.id && html`<small> · ${t("split.you")}</small>`}</b>
+      <small>${Math.abs(Number(member.balance)) < 0.01 ? t("split.even") : `${Number(member.balance) > 0 ? "+" : "−"}${money(Math.abs(Number(member.balance)))}`}</small>
+    </div>`;
+  return html`<section class=${`split-hero${debt ? "" : " even"}`}>
+    <div class="owe-top">
+      <span class="owe-kicker"><${Icon} name="users" />${t("split.kicker")}</span>
+      ${debts.length > 1 && html`<span class="owe-more">${t(debts.length === 2 ? "split.more_debt" : "split.more_debts", { n: debts.length - 1 })}</span>`}
     </div>
-    <div class="split-balances" aria-label=${t("split.balances")}>
-      ${active.map((member) => {
-        const value = Number(member.balance);
-        const width = (Math.abs(value) / top) * 50;
-        return html`<div class=${`split-balance${me?.id === member.id ? " me" : ""}`} key=${member.id}>
-          <span class="split-balance-name">${member.name}${me?.id === member.id && html`<small> · ${t("split.you")}</small>`}</span>
-          <span class="split-balance-bar">
-            ${Math.abs(value) >= 0.01 &&
-            html`<i class=${value > 0 ? "plus" : "minus"} style=${`width:${Math.max(width, 2).toFixed(1)}%;${value > 0 ? "left:50%" : `right:50%`}`}></i>`}
-          </span>
-          <b>${Math.abs(value) < 0.01 ? t("split.even") : `${value > 0 ? "+" : "−"}${money(Math.abs(value))}`}</b>
-        </div>`;
-      })}
+    <h2 class="owe-title">${title}</h2>
+    ${debt && html`<span class="owe-amount-top" key=${debt.amount}>${money(Number(debt.amount))}</span>`}
+    ${from &&
+    to &&
+    html`<div class="owe-flow">
+      ${person(from, "from")}
+      <div class="owe-track" aria-hidden="true">
+        <i class="owe-line"></i>
+        <span class="owe-amount" key=${debt ? debt.amount : "even"}>${debt ? money(Number(debt.amount)) : html`<${Icon} name="check" />${t("split.even_pill")}`}</span>
+        ${debt && html`<i class="owe-arrow"><${Icon} name="chevron" /></i>`}
+      </div>
+      ${person(to, "to")}
+    </div>`}
+    <div class="owe-actions">
+      ${debt &&
+      html`<button type="button" class="owe-btn primary" onClick=${() => onSettle(debt)}>
+        <${Icon} name="check" /><span>${t("split.settle_amount", { money: money(Number(debt.amount)) })}</span>
+      </button>`}
+      <button type="button" class="owe-btn" onClick=${onAdd}><${Icon} name="plus" /><span>${t("split.add")}</span></button>
+    </div>
+    <div class="owe-stats">
+      <div>
+        <small>${t("split.stat_month")}</small>
+        <b>${money(sum.month)}</b>
+        <span>${t(sum.monthCount === 1 ? "split.month_sub_one" : "split.month_sub", { n: sum.monthCount, last: money(sum.last) })}</span>
+      </div>
+      <div>
+        <small>${t("split.stat_total")}</small>
+        <b>${money(sum.total)}</b>
+        <span>${since ? t("split.stat_total_sub", { n: num(sum.count), since }) : "–"}</span>
+      </div>
+      <div>
+        <small>${t("split.stat_avg")}</small>
+        <b>${money(sum.total / sum.months)}</b>
+        <span>${t("split.stat_avg_sub", { n: num(sum.months) })}</span>
+      </div>
     </div>
   </section>`;
 }
@@ -406,7 +502,7 @@ function Movements({ split, money, onOpen }) {
               : `${t("split.paid_by", { who: payers })} · ${everyone ? t("split.for_all") : t("split.for_some", { who: forIds.map(name).join(", ") })}`;
           const when = new Date(tx.dateTime).toLocaleDateString(effectiveLang(), { day: "numeric", month: "short" });
           return html`<button type="button" class=${`row split-tx${tx.type === "transfer" ? " transfer" : ""}`} key=${tx.id} onClick=${() => onOpen(tx)}>
-            <span class="row-icon split-cat">${tx.type === "transfer" ? html`<${Icon} name="repeat" />` : tx.category || "🧾"}</span>
+            <${CategoryIcon} tx=${tx} ai=${split.ai} />
             <span class="row-text">
               <b>${tx.type === "transfer" ? line : tx.purpose || t("split.kind_expense")}</b>
               <small>${tx.type === "transfer" ? when : `${when} · ${line}`}</small>
@@ -421,6 +517,22 @@ function Movements({ split, money, onOpen }) {
     })}
     ${hidden > 0 && html`<button type="button" class="btn small split-older" onClick=${() => setAll(true)}>${t("split.older", { n: hidden })}</button>`}
   </section>`;
+}
+
+/** "🍲 Food" (Settle Up's category with its name) as "🍲". */
+const emojiOf = (category) => (category || "").split(" ")[0];
+
+/** A movement's icon: its category, the AI's (marked with a spark, and popping in when it arrives), or the
+ *  AI still choosing it. */
+function CategoryIcon({ tx, ai }) {
+  if (tx.type === "transfer") return html`<span class="row-icon split-cat"><${Icon} name="repeat" /></span>`;
+  if (!tx.category && ai) {
+    return html`<span class="row-icon split-cat picking" title=${t("split.ai_picking")} aria-label=${t("split.ai_picking")}><${Icon} name="sparkles" /></span>`;
+  }
+  const auto = !!tx.categoryAuto;
+  return html`<span class=${`row-icon split-cat${auto ? " auto" : ""}`} key=${tx.category} title=${auto ? t("split.ai_picked") : null}>
+    ${emojiOf(tx.category) || "🧾"}${auto && html`<i class="split-ai"><${Icon} name="sparkles" /></i>`}
+  </span>`;
 }
 
 /** What a transaction did to this device's person: + they are owed, − they owe. Rounded like the server. */
@@ -671,7 +783,10 @@ function TxSheet({ split, tx, preset, onClose }) {
           <input type="text" maxlength="200" placeholder=${t("split.purpose_ph")} value=${draft.purpose} onInput=${(event) => set({ purpose: event.currentTarget.value })} />
         </label>
         <div class="split-field">
-          <span>${t("split.category")}</span>
+          <span class="split-field-head">
+            ${t("split.category")}
+            ${split.ai && !draft.category && html`<small class="split-ai-hint"><${Icon} name="sparkles" />${t("split.ai_hint")}</small>`}
+          </span>
           <div class="split-emoji">
             ${CATEGORIES.map(
               (emoji) => html`<button type="button" key=${emoji} aria-pressed=${String(draft.category === emoji)} onClick=${() => set({ category: draft.category === emoji ? "" : emoji })}>
@@ -740,10 +855,10 @@ export function SplitPanel({ energy }) {
   if (!split) return html`<div class="card empty">${error ? t("split.error", { error }) : t("split.loading")}</div>`;
   const money = moneyIn(split.currency);
   const close = () => setSheet(null);
+  const settle = (debt) => setSheet({ preset: { type: "transfer", from: debt.from, to: debt.to, amount: Number(debt.amount) } });
   return html`
-    ${split.members.length > 0 && html`<${Hero} split=${split} money=${money} onAdd=${() => setSheet({})} />`}
-    ${split.members.length > 1 &&
-    html`<${Debts} split=${split} money=${money} onSettle=${(debt) => setSheet({ preset: { type: "transfer", from: debt.from, to: debt.to, amount: Number(debt.amount) } })} />`}
+    ${split.members.length > 0 && html`<${Hero} split=${split} money=${money} onAdd=${() => setSheet({})} onSettle=${settle} />`}
+    ${split.debts.length > 1 && html`<${Debts} split=${split} money=${money} onSettle=${settle} />`}
     <${EnergyBills} split=${split} energy=${energy} money=${money} onShare=${(bill) => setSheet({ preset: bill })} />
     ${split.members.length > 0 && html`<${Movements} split=${split} money=${money} onOpen=${(tx) => setSheet({ tx })} />`}
     <${Members} split=${split} />

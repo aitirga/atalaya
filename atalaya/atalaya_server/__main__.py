@@ -323,7 +323,7 @@ def main() -> None:
     notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)
     announce.setup(app, toolbox.announcer)
-    split_routes.setup(app, demo_split() if hub.mode == "demo" else Split(split_dir / "split.json"), hub)
+    split_routes.setup(app, demo_split() if hub.mode == "demo" else Split(split_dir / "split.json"), hub, assistant)
     if hub.mode != "demo":
         toolbox.booster = Booster(hub, boost_dir / "boosts.json")
     boost.setup(app, toolbox.booster)

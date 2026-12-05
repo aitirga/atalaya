@@ -26,6 +26,7 @@ debtor), as Settle Up does with ``minimizeDebts``.
 
 from __future__ import annotations
 
+import asyncio
 import calendar
 import csv
 import hashlib
@@ -37,7 +38,7 @@ import re
 import secrets
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
@@ -54,6 +55,59 @@ MAX_TEXT = 200
 TYPES = ("expense", "transfer")
 ORIGINS = ("electricity", "gas")
 DEFAULT_GROUP = {"name": "Casa", "convertedToCurrency": "EUR", "minimizeDebts": True}
+
+
+# The categories the AI chooses from (Settle Up's are emoji too), and what each covers, for the model.
+AUTO_CATEGORIES = {
+    "🛒": "supermarket, groceries, food shopping (Mercadona, Lidl, Hipercor, market, butcher, bakery)",
+    "🍽️": "restaurant, bar, café, takeaway, delivery, dinner or lunch out",
+    "🏠": "rent, mortgage, community fees, home insurance, furniture, things for the house",
+    "💡": "electricity bill",
+    "🔥": "gas bill, butane",
+    "💧": "water bill",
+    "📶": "internet, phone, mobile",
+    "📺": "subscriptions: streaming, apps, software, smart-home services",
+    "🧽": "cleaning products, cleaner, laundry, household supplies",
+    "🛠️": "repairs, DIY, tools, plumber, electrician, smart-home devices and gadgets",
+    "🚗": "car, fuel, parking, tolls, taxi, public transport",
+    "✈️": "travel, flights, hotels, trips",
+    "🎉": "leisure, outings, bowling, cinema, concerts, parties, games",
+    "🎁": "gifts, presents, birthdays",
+    "💊": "health, pharmacy, doctor",
+    "👕": "clothes, shoes",
+    "🐾": "pets",
+    "📦": "anything else, or when it is unclear",
+}
+AUTO_BATCH = 100  # different descriptions in one call to the model
+AUTO_DEBOUNCE = 1.5  # s: a few expenses saved in a row go in one call
+AUTO_RETRY = 600.0  # s: after the model fails, before the backlog is tried again on its own
+_AUTO_PROMPT = (
+    "You sort a household's shared expenses into categories. Each line of the input is a number, a tab "
+    "and what the expense was for, as the people wrote it (Spanish, Catalan or English, often a shop's "
+    "name). Answer every number with the one emoji whose category fits best:\n"
+    + "\n".join(f"{emoji} {what}" for emoji, what in AUTO_CATEGORIES.items())
+)
+_AUTO_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "items": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "n": {"type": "integer"},
+                    "emoji": {"type": "string", "enum": list(AUTO_CATEGORIES)},
+                },
+                "required": ["n", "emoji"],
+                "additionalProperties": False,
+            },
+        }
+    },
+    "required": ["items"],
+    "additionalProperties": False,
+}
+StructuredCall = Callable[[str, str, dict[str, Any]], Awaitable[Any]]
+OWN_FIELDS = ("origin", "categoryAuto")  # Atalaya's, left out of the Settle Up export
 
 
 class SplitError(ValueError):
@@ -113,6 +167,8 @@ class Split:
     transactions: dict[str, dict[str, Any]] = field(default_factory=dict)
     categories: dict[str, str] = field(default_factory=dict)  # Settle Up's groupCategories: emoji → name
     on_change: Callable[[], None] | None = None
+    ai: StructuredCall | None = None  # the cheap model, to give expenses without a category one (categorize)
+    _wake: asyncio.Event | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.path is None or not self.path.exists():
@@ -294,6 +350,8 @@ class Split:
         tx_id = tx_id or _id()
         self.transactions[tx_id] = tx
         self._save()
+        if tx["type"] == "expense" and not tx["category"]:
+            self.wake()
         return {"id": tx_id, **tx}
 
     def remove_transaction(self, tx_id: str) -> None:
@@ -361,7 +419,85 @@ class Split:
             ),
             "debts": self.debts(),
             "categories": self.categories,
+            "ai": self.ai is not None,
         }
+
+    # -- the categories the AI gives, after the expense is kept ----------------------------------------
+
+    def wake(self) -> None:
+        """Expenses without a category are waiting: the categorizer gets to them in a moment."""
+        if self._wake is not None:
+            self._wake.set()
+
+    def uncategorized(self) -> dict[str, list[str]]:
+        """Expenses without a category, by what they were for (folded): {description: [tx ids]}."""
+        waiting: dict[str, list[str]] = {}
+        for tx_id, tx in self.transactions.items():
+            if tx["type"] == "expense" and not tx.get("category"):
+                waiting.setdefault(_folded(tx.get("purpose") or ""), []).append(tx_id)
+        return waiting
+
+    def _set_auto(self, tx_ids: list[str], emoji: str) -> int:
+        done = 0
+        for tx_id in tx_ids:
+            tx = self.transactions.get(tx_id)
+            if tx is not None and not tx.get("category"):  # a person may have chosen one meanwhile
+                tx["category"] = emoji
+                tx["categoryAuto"] = True
+                done += 1
+        return done
+
+    async def categorize(self) -> int:
+        """Give a category to one batch of expenses that have none; how many got one (0: nothing left).
+
+        What a person already chose for the same description is used first, and needs no model;
+        an expense with no description is "📦". The rest go to the model, one line per description.
+        """
+        waiting = self.uncategorized()
+        if not waiting:
+            return 0
+        # A person's choice for a description wins; the AI's own earlier one saves asking again.
+        known: dict[str, str] = {}
+        guessed: dict[str, str] = {}
+        for tx in self.transactions.values():
+            if tx.get("category") and tx["type"] == "expense":
+                into = guessed if tx.get("categoryAuto") else known
+                into.setdefault(_folded(tx.get("purpose") or ""), _first_emoji(tx["category"]))
+        known = {**guessed, **known}
+        done = 0
+        for purpose in list(waiting):
+            emoji = "📦" if not purpose else known.get(purpose)
+            if emoji:
+                done += self._set_auto(waiting.pop(purpose), emoji)
+        if waiting and self.ai is not None:
+            batch = list(waiting)[:AUTO_BATCH]
+            originals = {p: self.transactions[waiting[p][0]].get("purpose", "")[:80] for p in batch}
+            text = "\n".join(f"{n}\t{originals[p]}" for n, p in enumerate(batch))
+            answer = await self.ai(_AUTO_PROMPT, text, _AUTO_SCHEMA)
+            chosen = {item.get("n"): item.get("emoji") for item in (answer or {}).get("items") or []}
+            for n, purpose in enumerate(batch):
+                emoji = chosen.get(n)
+                done += self._set_auto(waiting[purpose], emoji if emoji in AUTO_CATEGORIES else "📦")
+        if done:
+            self._save()
+            log.info("split: %d expenses got a category on their own", done)
+        return done
+
+    async def categorize_forever(self) -> None:
+        """Run while the app does: whenever expenses without a category appear, and once at the start."""
+        self._wake = asyncio.Event()
+        self._wake.set()
+        while True:
+            await self._wake.wait()
+            await asyncio.sleep(AUTO_DEBOUNCE)
+            self._wake.clear()
+            try:
+                while await self.categorize():
+                    await asyncio.sleep(0)
+            except Exception as error:  # noqa: BLE001 - the model or the network: try again later
+                log.warning("split: the categories could not be chosen (%s)", error)
+                await asyncio.sleep(AUTO_RETRY)
+                self._wake.set()
 
     # -- Settle Up and spreadsheets ------------------------------------------------------------------
 
@@ -373,7 +509,9 @@ class Split:
             "exportedAt": int(time.time() * 1000),
             "group": self.group,
             "members": self.members,
-            "transactions": {i: {k: v for k, v in tx.items() if k != "origin"} for i, tx in self.transactions.items()},
+            "transactions": {
+                i: {k: v for k, v in tx.items() if k not in OWN_FIELDS} for i, tx in self.transactions.items()
+            },
             "groupCategories": self.categories,
             "debts": self.debts(),
         }
@@ -424,6 +562,7 @@ class Split:
             self.members, self.transactions, self.group, self.categories = before
             raise
         self._save()
+        self.wake()
         return {"members": len(members), "transactions": len(transactions), "new": added}
 
     def export_csv(self) -> str:
@@ -621,6 +760,11 @@ def _folded(text: str) -> str:
     return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
 
 
+def _first_emoji(text: str) -> str:
+    """ "🍲 Food" (Settle Up's own category with its name) as "🍲"."""
+    return (text or "").split(" ")[0]
+
+
 def _names(text: str, delimiter: str) -> list[str]:
     """People in one cell: "Ana;Leo", or "Ana, Leo" when the columns are not split by commas."""
     separators = r"[;|]" if delimiter == "," else r"[;|,]"
@@ -706,6 +850,7 @@ def demo_split(now: float | None = None) -> Split:
     expense("d3", 12, "Internet", "📶", "35", "eva")
     expense("d4", 5, "Compra semanal", "🛒", "92.15", "ana")
     expense("d6", 1, "Cena de cumpleaños", "🍽️", "64.80", "eva")
+    expense("d7", 0, "Ferretería: tacos y una broca", "", "18.40", "leo")  # the AI gives it a category
     split.transactions["d5"] = {
         "type": "transfer",
         "purpose": "",

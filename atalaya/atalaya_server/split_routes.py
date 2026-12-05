@@ -6,6 +6,8 @@ Every change is pushed to every open page over the WebSocket.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import json
 import time
 from collections.abc import Callable
@@ -13,6 +15,7 @@ from typing import Any
 
 from aiohttp import web
 
+from .ai import Assistant
 from .assistant_routes import _body, _fail, _same_origin
 from .hub import Hub
 from .split import Split, SplitError
@@ -21,9 +24,21 @@ SPLIT = web.AppKey("split", Split)
 MAX_IMPORT = 1024 * 1024  # aiohttp's own limit; a Settle Up group of years of bills is a few hundred kB
 
 
-def setup(app: web.Application, split: Split, hub: Hub) -> None:
+def setup(app: web.Application, split: Split, hub: Hub, assistant: Assistant | None = None) -> None:
     app[SPLIT] = split
     split.on_change = lambda: hub.broadcast({"type": "split", "split": split.describe()})
+    if assistant is not None and assistant.enabled:
+        split.ai = assistant.structured
+
+    # Expenses kept without a category get one a moment later, from the cheap model (split.categorize).
+    async def categorizer(_app: web.Application):
+        task = asyncio.create_task(split.categorize_forever())
+        yield
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    app.cleanup_ctx.append(categorizer)
     app.router.add_get("/api/split", _get)
     app.router.add_put("/api/split", _group)
     app.router.add_post("/api/split/members", _member)
