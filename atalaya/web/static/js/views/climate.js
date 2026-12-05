@@ -10,7 +10,7 @@ import { isDown } from "../model.js";
 import { effectiveLang, store } from "../store.js";
 import { useTadoLink } from "../tado-link.js";
 import { SectionHead, Thermostat, climateReading, climateTone, useFold } from "../ui.js";
-import { ClimatePlan } from "./climate-plan.js";
+import { ClimatePlan, HELPERS, climatePlan } from "./climate-plan.js";
 import "../strings-house.js";
 import { HouseView } from "./house.js";
 
@@ -92,6 +92,20 @@ function readSet(key) {
 /** The legend's line sample for a sensor behind an average: its dash, in the room's colour. */
 const DashSample = ({ dash }) =>
   html`<svg class="legend-dash" viewBox="0 0 24 6" aria-hidden="true"><line x1="2" y1="3" x2="22" y2="3" style=${`stroke-dasharray:${dash}`} /></svg>`;
+
+/** The lowest and highest reading of a series in the window, or null. */
+function rangeOf(points, start, end) {
+  const inside = (points || []).filter(([when]) => when >= start && when < end).map(([, value]) => value);
+  return inside.length > 1 ? { low: Math.min(...inside), high: Math.max(...inside) } : null;
+}
+
+/** The comfort the house aims at in this season, drawn as a soft band on the temperatures. */
+function comfortTarget() {
+  const plan = climatePlan(store.states);
+  const key = plan?.season === "winter" ? HELPERS.comfort : plan?.season === "summer" ? HELPERS.summer : null;
+  const value = key ? Number(store.states[key]?.s) : NaN;
+  return Number.isFinite(value) ? { value, margin: 0.5, label: t("temps.comfort", { t: degrees(value, 0) }) } : null;
+}
 
 /** The heaters as grey bars for a chart, named for its legend and tooltip. */
 function heatBands(heaters, only) {
@@ -272,9 +286,10 @@ function Temperatures({ home, win, heating, onLinked }) {
     html`<div class="card temps">
       <div class="legend" role="group" aria-label=${t("temps.legend")}>
         ${all.map((item) => {
+          const range = item.key === "outdoor" ? null : rangeOf(temperatures[item.temperatureSource], win.start, win.end);
           const button = html`<button
             type="button"
-            class=${`legend-item${item.dashed ? " dashed" : ""}`}
+            class=${`legend-item${item.dashed ? " dashed" : ""}${range ? " ranged" : ""}`}
             aria-pressed=${String(!hidden.has(item.key))}
             title=${t("temps.toggle", { name: item.name })}
             onClick=${() => flip(item.key)}
@@ -287,6 +302,10 @@ function Temperatures({ home, win, heating, onLinked }) {
               ${[item.parts.length ? t("temps.average") : "", humidity && current ? (item.humidity != null ? `${num(item.humidity)} %` : "–") : ""]
                 .filter(Boolean)
                 .join(" · ")}
+            </span>`}
+            ${range &&
+            html`<span class="legend-range" title=${t("temps.range_of", { name: item.name })}>
+              <span>↓ ${degrees(range.low, 1)}</span><span>↑ ${degrees(range.high, 1)}</span>
             </span>`}
           </button>`;
           if (!item.parts.length) return button;
@@ -329,6 +348,7 @@ function Temperatures({ home, win, heating, onLinked }) {
         end=${win.end}
         height=${240}
         bands=${heat ? heatBands(heaters) : []}
+        target=${comfortTarget()}
         series=${lines.map((item) => ({ ...item, points: temperatures[item.temperatureSource], live: item.temperature }))}
       />
       ${first && html`<${HeatNote} method=${first.method} tado=${tado} onLinked=${onLinked} />`}

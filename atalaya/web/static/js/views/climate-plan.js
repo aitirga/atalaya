@@ -27,6 +27,8 @@ export const HELPERS = {
   nightMode: "input_boolean.clima_modo_noche",
   holidays: "input_boolean.casa_modo_vacaciones",
   boiler: "climate.calefaccion",
+  house: "sensor.temperatura_sala_de_estar", // the living room's reading the controller works with
+  eta: "sensor.clima_hora_prevista_de_confort", // when the boiler should reach its set point
 };
 export const EARLY = 30; // the night ends half an hour before waking up, so the house is warm by then
 const SUMMER_MARGIN = 1; // the living room's air cools once it is this far above the set point
@@ -58,6 +60,7 @@ addStrings("es", {
   "plan.paused": "En pausa por un cambio a mano",
   "plan.paused_until": "pausa hasta las {time}",
   "plan.boiler": "caldera a {target} · casa a {now}",
+  "plan.eta": "a {target} hacia las {time}",
   "plan.next": "A las {time}: {what}",
   "plan.tomorrow": "mañana a las {time}: {what}",
   "plan.bar": "Las próximas horas, desde hace {n} h",
@@ -91,6 +94,7 @@ addStrings("en", {
   "plan.paused": "Paused after a change by hand",
   "plan.paused_until": "paused until {time}",
   "plan.boiler": "boiler at {target} · house at {now}",
+  "plan.eta": "{target} by about {time}",
   "plan.next": "At {time}: {what}",
   "plan.tomorrow": "tomorrow at {time}: {what}",
   "plan.bar": "The coming hours, from {n} h ago",
@@ -115,6 +119,20 @@ const numberOf = (state) => (state && !isDown(state) && state.s !== "" ? Number(
 /** Whole degrees as "21°", halves as "17,5°". */
 export const deg = (value) => degrees(value, value != null && Number.isInteger(Number(value)) ? 0 : 1);
 export const isWeekend = (date) => date.getDay() === 0 || date.getDay() === 6;
+
+/** The living room's reading the controller uses (an average of its sensors), else the thermostat's own. */
+function houseNow(states, boiler) {
+  const value = numberOf(states[HELPERS.house]);
+  return Number.isFinite(value) ? value : boiler.a.current_temperature;
+}
+
+/** "19:40" when the boiler should reach its set point at the pace it has learnt, if that is still to come. */
+function etaOf(states, now) {
+  const state = states[HELPERS.eta];
+  const when = state && !isDown(state) ? new Date(state.s) : null;
+  if (!when || Number.isNaN(when.getTime()) || when <= now) return null;
+  return clockOf(when.getHours() * 60 + when.getMinutes());
+}
 
 function seasonOf(mode, boiler, now) {
   if (mode === "Manual") return "manual";
@@ -220,7 +238,7 @@ export function climatePlan(states, now = new Date(), everyone = false) {
     pause,
     current,
     next,
-    boiler: boiler && !isDown(boiler) ? { target: boiler.a.temperature, now: boiler.a.current_temperature, on: boiler.s !== "off" } : null,
+    boiler: boiler && !isDown(boiler) ? { target: boiler.a.temperature, now: houseNow(states, boiler), on: boiler.s !== "off", eta: etaOf(states, now) } : null,
     facts:
       season === "winter"
         ? [set.away != null && t("plan.facts.away", { t: deg(set.away) }), t("plan.facts.turbo")].filter(Boolean)
@@ -320,6 +338,9 @@ export function ClimatePlan() {
           ${plan.pause && html`<span class="tag warn"><${Icon} name="clock" />${t("plan.paused_until", { time: plan.pause.until })}</span>`}
           ${plan.boiler?.on &&
           html`<small>${t("plan.boiler", { target: deg(plan.boiler.target), now: degrees(plan.boiler.now, 1) })}</small>`}
+          ${plan.boiler?.on &&
+          plan.boiler.eta &&
+          html`<span class="tag plan-eta"><${Icon} name="clock" />${t("plan.eta", { target: deg(plan.boiler.target), time: plan.boiler.eta })}</span>`}
         </div>
       </div>
 

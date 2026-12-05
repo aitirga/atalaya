@@ -1079,6 +1079,9 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .chart svg { position: absolute; top: 0; left: 0; display: block; overflow: visible; touch-action: pan-y; }
 .chart .grid { stroke: var(--line); stroke-width: 1; }
 .chart .axis { fill: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .target rect { fill: var(--ok); opacity: 0.08; }
+.chart .target line { stroke: var(--ok); stroke-width: 1.25; stroke-dasharray: 2 4; opacity: 0.7; }
+.chart .target-label { fill: var(--ok); font-size: 10.5px; font-weight: 650; paint-order: stroke; stroke: var(--surface-solid); stroke-width: 3px; stroke-linejoin: round; }
 .chart .line { fill: none; stroke-width: 2.25; stroke-linejoin: round; stroke-linecap: round; }
 .chart .line.dashed { stroke-dasharray: 5 5; stroke-width: 1.75; }
 .chart .line.part { stroke-width: 1.6; opacity: 0.85; }
@@ -1285,6 +1288,9 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .legend-name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 560; font-size: 14px; }
 .legend-value { grid-area: value; font: 350 24px/1 var(--display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
 .legend-sub { grid-area: sub; align-self: end; color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.legend-item.ranged { grid-template-areas: "dot name name" "value value sub" "range range range"; }
+.legend-range { grid-area: range; display: flex; gap: 10px; color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.legend-range span { display: inline-flex; align-items: center; gap: 2px; }
 .legend-item[aria-pressed="false"] { opacity: 0.42; background: transparent; border-color: var(--line); }
 /* A room whose reading is an average: the average on top, under it each sensor it is made of. */
 .legend-group {

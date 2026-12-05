@@ -237,7 +237,7 @@ const MARGIN = { top: 12, right: 14, bottom: 26, left: 40 };
  * A chart of one or more series over [start, end] (unix seconds): a whole day, say, drawn up to now.
  * series: [{ key, name, color, points, dashed, live }], where live is the reading right now.
  */
-export function TimeChart({ series, bands = [], start, end, height = 200, unit = "°", digits = 1, area = false, label = "" }) {
+export function TimeChart({ series, bands = [], target = null, start, end, height = 200, unit = "°", digits = 1, area = false, label = "" }) {
   const box = useRef(null);
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState(null);
@@ -266,6 +266,9 @@ export function TimeChart({ series, bands = [], start, end, height = 200, unit =
   let body = null;
   if (drawn.length && width > 80) {
     const values = drawn.flatMap((item) => item.points.map(([, value]) => value));
+    // The comfort target joins the scale only when the lines come near it, so it never squashes them.
+    const aim = target && values.some((value) => Math.abs(value - target.value) < 4) ? target : null;
+    if (aim) values.push(aim.value - (aim.margin || 0), aim.value + (aim.margin || 0));
     let low = Math.min(...values);
     let high = Math.max(...values);
     const pad = Math.max((high - low) * 0.1, unit === "%" ? 2 : 0.4);
@@ -361,6 +364,11 @@ export function TimeChart({ series, bands = [], start, end, height = 200, unit =
             <text class="axis" x=${MARGIN.left - 8} y=${y(tick) + 4} text-anchor="end">${num(tick, step < 1 ? 1 : 0)}${unit}</text>
           </g>`,
         )}
+        ${aim &&
+        html`<g class="target" aria-hidden="true">
+          <rect x=${MARGIN.left} width=${plotW} y=${y(aim.value + (aim.margin || 0))} height=${Math.max(1, y(aim.value - (aim.margin || 0)) - y(aim.value + (aim.margin || 0)))} />
+          <line x1=${MARGIN.left} x2=${MARGIN.left + plotW} y1=${y(aim.value)} y2=${y(aim.value)} />
+        </g>`}
         ${today && html`<line class="now-line" x1=${x(now)} x2=${x(now)} y1=${MARGIN.top} y2=${base} />`}
         ${timeTicks(start, end, width).map(([when, text]) => html`<text class="axis" x=${x(when)} y=${height - 6} text-anchor="middle">${text}</text>`)}
         <defs>
@@ -395,6 +403,8 @@ export function TimeChart({ series, bands = [], start, end, height = 200, unit =
           return html`<circle class="now" cx=${px} cy=${py} r=${line.dash ? 2.5 : 3.5} style=${`fill:${line.color}`} />`;
         })}
         </g>
+        ${aim &&
+        html`<text class="target-label" aria-hidden="true" x=${MARGIN.left + 6} y=${y(aim.value + (aim.margin || 0)) - 5}>${aim.label}</text>`}
         ${hover != null &&
         html`<g>
           <line class="cross" x1=${hover} x2=${hover} y1=${MARGIN.top} y2=${base} />
