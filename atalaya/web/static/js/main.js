@@ -13,6 +13,7 @@ import { SystemView } from "./views/system.js";
 import "./strings-assistant.js";
 import "./strings-shopping.js";
 import { ShoppingView } from "./views/shopping.js";
+import { CompraView } from "./views/compra.js";
 import "./strings-robot.js";
 import "./strings-announce.js";
 import { AppliancePanel } from "./views/appliances.js";
@@ -42,6 +43,13 @@ const SETTINGS = [
 const ROUTES = [...TABS, ...SETTINGS].map(([path]) => path);
 
 const MOVED = { maqueta: "climate" }; // the model has its own place no more: it heads Clima
+// Whole addresses that moved: the shared expenses were a panel of Gasto before they went to Compra.
+const MOVED_PANELS = { "gasto/compartidos": "#/compra/gastos" };
+const followMoved = () => {
+  const target = MOVED_PANELS[location.hash.replace(/^#\/?/, "")];
+  if (target) location.replace(target);
+};
+followMoved();
 
 // A tab may have panels after it (#/gasto/compartidos, panels.js): the route is the first part.
 const currentRoute = () => {
@@ -125,6 +133,7 @@ function App() {
 
   useEffect(() => {
     const onHash = () => {
+      followMoved();
       setRoute(currentRoute());
       setRoomId(null);
       setInbox(false);
@@ -230,7 +239,7 @@ function App() {
       ${loaded && route === "climate" && html`<${ClimateView} home=${home} onOpenRoom=${setRoomId} />`}
       ${loaded && route === "gasto" && html`<${SpendingView} home=${home} />`}
       ${loaded && route === "automations" && html`<${AutomationsView} home=${home} />`}
-      ${loaded && route === "compra" && html`<${ShoppingView} />`}
+      ${loaded && route === "compra" && html`<${CompraView} />`}
       ${loaded && route === "robot" && html`<${RobotView} />`}
       ${loaded && route === "integrations" && html`<${IntegrationsView} store=${store} />`}
       ${loaded && route === "system" && html`<${SystemView} home=${home} store=${store} />`}

@@ -4,6 +4,9 @@ import { addStrings } from "./i18n.js";
 
 addStrings("es", {
   "tab.shopping": "Compra",
+  "shop.panel": "Lista",
+  "shop.panel_hint": "{n} por comprar",
+  "shop.panel_none": "Nada pendiente",
   "shop.title": "La compra",
   "shop.count.none": "Nada pendiente",
   "shop.count.one": "1 cosa",
@@ -94,6 +97,9 @@ addStrings("es", {
 
 addStrings("en", {
   "tab.shopping": "Shopping",
+  "shop.panel": "List",
+  "shop.panel_hint": "{n} to buy",
+  "shop.panel_none": "Nothing left",
   "shop.title": "Shopping",
   "shop.count.none": "Nothing to get",
   "shop.count.one": "1 thing",

@@ -4,8 +4,6 @@ import { addStrings } from "./i18n.js";
 
 addStrings("es", {
   "tab.spending": "Gasto",
-  "spend.panel": "Energía",
-  "spend.panel_hint": "{power} · {money} hoy",
   "spend.loading": "Sumando lo que gasta la casa…",
   "spend.error": "No se ha podido calcular el gasto: {error}",
   "spend.none": "Home Assistant no tiene ningún aparato que mida o deje estimar lo que gasta.",
@@ -77,8 +75,6 @@ addStrings("es", {
 
 addStrings("en", {
   "tab.spending": "Spending",
-  "spend.panel": "Energy",
-  "spend.panel_hint": "{power} · {money} today",
   "spend.loading": "Adding up what the house uses…",
   "spend.error": "Could not work out the spending: {error}",
   "spend.none": "Home Assistant has no device that measures or lets estimate what it uses.",

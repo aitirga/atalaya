@@ -12,6 +12,7 @@ import { addStrings, num, t } from "../i18n.js";
 import { effectiveLang, refresh, store, toast } from "../store.js";
 import { Sheet } from "../sheet.js";
 import { SectionHead } from "../ui.js";
+import { useEnergyBills } from "./spending.js";
 
 // The same as the server's AUTO_CATEGORIES (split.py), which the AI chooses from.
 const CATEGORIES = ["🛒", "🍽️", "🏠", "💡", "🔥", "💧", "📶", "📺", "🧽", "🛠️", "🚗", "✈️", "🎉", "🎁", "💊", "👕", "🐾", "📦"];
@@ -22,7 +23,7 @@ const MONTHS_SHOWN = 3;
 const IMPORT_TYPES = ".json,.csv,.txt,application/json,text/csv,text/comma-separated-values,application/csv,text/plain";
 
 addStrings("es", {
-  "split.panel": "Compartidos",
+  "split.panel": "Gastos",
   "split.loading": "Cargando los gastos compartidos…",
   "split.error": "Gastos compartidos: {error}",
   "split.hint_owed": "Te deben {money}",
@@ -117,7 +118,7 @@ addStrings("es", {
   "split.complex": "Este movimiento tiene un reparto de Settle Up que aquí no se edita: puedes cambiar el concepto, la categoría y la fecha.",
 });
 addStrings("en", {
-  "split.panel": "Shared",
+  "split.panel": "Expenses",
   "split.loading": "Loading the shared expenses…",
   "split.error": "Shared expenses: {error}",
   "split.hint_owed": "You are owed {money}",
@@ -848,9 +849,10 @@ function TxSheet({ split, tx, preset, onClose }) {
   <//>`;
 }
 
-/** The panel. `energy` is { power, gas }: last month's cost of each, from the energy panel's report. */
-export function SplitPanel({ energy }) {
+/** The panel, in Compra. The energy bills are last month's cost of each, from Gasto's report. */
+export function SplitPanel() {
   const { split, error } = useSplit();
+  const energy = useEnergyBills();
   const [sheet, setSheet] = useState(null); // { tx } or { preset }
   if (!split) return html`<div class="card empty">${error ? t("split.error", { error }) : t("split.loading")}</div>`;
   const money = moneyIn(split.currency);
