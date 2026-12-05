@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.14
+
+- Gastos: gráficos del año (por mes contra el año anterior, por categoría y por quién pagó), buscador de movimientos, y los iconos los pone solo la IA.
+
 ## 0.9.13
 
 - Presencia: solo cuentan los móviles; un portátil que se queda en casa ya no mantiene a su dueño en casa.
