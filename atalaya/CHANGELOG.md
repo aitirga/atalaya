@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.9
+
+- Gastos compartidos: al volver a importar el mismo CSV, los miembros conservan el nombre que se les dio en Atalaya en vez de recuperar el del archivo.
+
 ## 0.9.8
 
 - Gastos compartidos: el botón de importar acepta también archivos CSV (antes solo JSON, y en Archivos de iOS salían grises). Reconoce las columnas por su nombre en inglés o español, con comas o punto y coma, y no duplica nada al importar el mismo archivo dos veces.
