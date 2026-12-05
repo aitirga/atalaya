@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.12
+
+- Presencia: quien el router vio salir después de su última ubicación cuenta como fuera, aunque la app del móvil no haya podido avisar.
+
 ## 0.9.11
 
 - Los gastos compartidos pasan a Compra, junto a la lista, con el conmutador arriba (Lista · Gastos). Gasto vuelve a ser solo la energía; los gastos siguen ofreciendo repartir la luz y el gas del mes pasado.
