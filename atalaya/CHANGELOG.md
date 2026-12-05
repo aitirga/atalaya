@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.5
+
+- En Clima, la sala de estar muestra la media y, agrupados debajo, el Tado y el termómetro del comedor, cada uno con su línea y activable
+
 ## 0.9.4
 
 - La sala de estar muestra de verdad la media entre el Tado y el termómetro del comedor
