@@ -123,14 +123,26 @@ async def _export_csv(request: web.Request) -> web.Response:
 
 
 async def _import(request: web.Request) -> web.Response:
-    """Take a Settle Up group exported from here, or read from Settle Up's database."""
+    """Take a Settle Up group (its JSON, from here or its database) or a spreadsheet of transactions (CSV).
+
+    ?tz= is the browser's offset from UTC in minutes, for a spreadsheet's dates without a zone.
+    """
     _same_origin(request)
     if request.content_length is not None and request.content_length > MAX_IMPORT:
         raise web.HTTPRequestEntityTooLarge(max_size=MAX_IMPORT, actual_size=request.content_length)
+    text = (await request.text()).lstrip("\ufeff")
+    if not text.strip():
+        return _fail("that file is empty")
+    if text.lstrip().startswith(("{", "[")):
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return _fail("that file is not valid JSON")
+        if not isinstance(data, dict):
+            return _fail("that file is not a Settle Up group")
+        return await _guarded(request, lambda split: split.import_settleup(data))
     try:
-        data = json.loads(await request.text())
+        offset = int(request.query.get("tz", "0"))
     except ValueError:
-        return _fail("that file is not JSON")
-    if not isinstance(data, dict):
-        return _fail("that file is not a Settle Up group")
-    return await _guarded(request, lambda split: split.import_settleup(data))
+        offset = 0
+    return await _guarded(request, lambda split: split.import_csv(text, offset))

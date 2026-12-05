@@ -16,6 +16,9 @@ import { SectionHead } from "../ui.js";
 const CATEGORIES = ["🛒", "🏠", "💡", "🔥", "💧", "📶", "🍽️", "🧽", "🚗", "🎉", "💊", "📦"];
 const SYMBOLS = { EUR: "€", USD: "$", GBP: "£", CHF: "CHF", CZK: "Kč" };
 const MONTHS_SHOWN = 3;
+// What the import takes. iOS Files greys out whatever `accept` does not name, so a CSV is named by its
+// extension and by every type it may arrive as (Numbers and Excel save it as one or another).
+const IMPORT_TYPES = ".json,.csv,.txt,application/json,text/csv,text/comma-separated-values,application/csv,text/plain";
 
 addStrings("es", {
   "split.panel": "Compartidos",
@@ -66,9 +69,9 @@ addStrings("es", {
   "split.data": "Datos y Settle Up",
   "split.export_json": "Exportar para Settle Up",
   "split.export_csv": "Exportar hoja de cálculo",
-  "split.import": "Importar de Settle Up",
+  "split.import": "Importar (Settle Up o CSV)",
   "split.data_note":
-    "La exportación sigue el formato de datos de Settle Up (miembros, movimientos y deudas con sus mismos campos), y se vuelve a importar aquí sin duplicar nada. La hoja de cálculo tiene una fila por movimiento y una columna por persona que suma su saldo.",
+    "La exportación sigue el formato de datos de Settle Up (miembros, movimientos y deudas con sus mismos campos), y se vuelve a importar aquí sin duplicar nada. La hoja de cálculo tiene una fila por movimiento y una columna por persona que suma su saldo. Se importa un JSON de Settle Up o cualquier CSV con columnas de importe, quién pagó y para quién (y, si las tiene, fecha, concepto, categoría, moneda y reparto); importar el mismo archivo dos veces no duplica nada.",
   "split.imported": "Importados {n} movimientos ({fresh} nuevos)",
   "split.sheet_new": "Nuevo gasto",
   "split.sheet_edit": "Gasto",
@@ -144,9 +147,9 @@ addStrings("en", {
   "split.data": "Data and Settle Up",
   "split.export_json": "Export for Settle Up",
   "split.export_csv": "Export spreadsheet",
-  "split.import": "Import from Settle Up",
+  "split.import": "Import (Settle Up or CSV)",
   "split.data_note":
-    "The export follows Settle Up's data format (members, transactions and debts with its own fields), and imports back here without duplicating anything. The spreadsheet has a row per transaction and a column per person that adds up to their balance.",
+    "The export follows Settle Up's data format (members, transactions and debts with its own fields), and imports back here without duplicating anything. The spreadsheet has a row per transaction and a column per person that adds up to their balance. You can import a Settle Up JSON or any CSV with columns for the amount, who paid and for whom (and, if it has them, date, description, category, currency and split); importing the same file twice adds nothing.",
   "split.imported": "Imported {n} transactions ({fresh} new)",
   "split.sheet_new": "New expense",
   "split.sheet_edit": "Expense",
@@ -503,7 +506,7 @@ function DataTools() {
     event.currentTarget.value = "";
     if (!file) return;
     try {
-      const answer = await send("api/split/import", "POST", await file.text(), true);
+      const answer = await send(`api/split/import?tz=${-new Date().getTimezoneOffset()}`, "POST", await file.text(), true);
       toast(t("split.imported", { n: answer.result.transactions, fresh: answer.result.new }));
     } catch (error) {
       toast(t("split.error", { error: error.message }));
@@ -516,7 +519,7 @@ function DataTools() {
       <a class="btn small" href="api/split/export.csv" download><${Icon} name="grid" /><span>${t("split.export_csv")}</span></a>
       <label class="btn small">
         <${Icon} name="input" /><span>${t("split.import")}</span>
-        <input type="file" accept="application/json,.json" hidden onChange=${onImport} />
+        <input type="file" accept=${IMPORT_TYPES} hidden onChange=${onImport} />
       </label>
     </div>
     <p class="spend-note">${t("split.data_note")}</p>

@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+from datetime import UTC, datetime
 from decimal import Decimal
 
 import pytest
@@ -133,3 +134,42 @@ def test_the_csv_has_a_column_per_member_that_sums_to_the_balance():
     assert rows[0][-len(names) :] == names
     for column, member in enumerate(split.members, start=len(rows[0]) - len(names)):
         assert sum(Decimal(row[column]) for row in rows[1:]) == split.balances()[member]
+
+
+def test_the_spreadsheet_export_imports_back_without_duplicates():
+    split = demo_split(NOW)
+    other = Split(None)
+    counts = other.import_csv(split.export_csv(), 60, now=NOW)
+    assert counts["new"] == len(split.transactions)
+    by_name = lambda s: {s.members[m]["name"]: v for m, v in s.balances().items()}  # noqa: E731
+    assert by_name(other) == by_name(split)
+    assert other.import_csv(split.export_csv(), 60, now=NOW)["new"] == 0
+
+
+def test_a_spanish_spreadsheet_with_semicolons_and_its_own_columns():
+    split, (ana, leo, eva) = group()
+    text = (
+        "Fecha;Concepto;Categoría;Importe;Moneda;Pagado por;Para quién;Reparto;Tipo\n"
+        "30/11/2026;Luz;💡;61,30 €;EUR;Ana;Ana,Leo,Eva;;gasto\n"
+        "01/12/2026 20:15;Cena;🍽️;50;EUR;leo;Ana|Leo;30|20;\n"
+        "02/12/2026;;;20;EUR;Eva;Ana;;Transferencia\n"
+    )
+    counts = split.import_csv(text, 60, now=NOW)
+    assert counts["new"] == 3 and len(split.members) == 3  # "leo" is Leo
+    txs = sorted(split.transactions.values(), key=lambda tx: tx["dateTime"])
+    assert txs[0]["items"][0]["amount"] == "61.3" and txs[0]["category"] == "💡"
+    assert [p["weight"] for p in txs[1]["items"][0]["forWhom"]] == ["30", "20"]
+    assert txs[2]["type"] == "transfer"
+    # 30/11 at midnight in UTC+1 is 23:00 the day before in UTC
+    assert txs[0]["dateTime"] == datetime(2026, 11, 29, 23, 0, tzinfo=UTC).timestamp() * 1000
+    assert txs[0]["timezone"] == "+01:00"
+    assert split.balances()[eva] == Decimal("-20.43") + Decimal("20")
+
+
+def test_a_spreadsheet_without_the_columns_it_needs_says_what_it_found():
+    split, _ = group()
+    with pytest.raises(SplitError, match="found: Fecha, Algo"):
+        split.import_csv("Fecha,Algo\n2026-11-30,1\n", now=NOW)
+    with pytest.raises(SplitError, match="row 2"):
+        split.import_csv("Amount,Who paid,For whom,Date\n10,Ana,Leo,mañana\n", now=NOW)
+    assert not split.transactions

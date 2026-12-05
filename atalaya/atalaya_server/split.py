@@ -26,15 +26,20 @@ debtor), as Settle Up does with ``minimizeDebts``.
 
 from __future__ import annotations
 
+import calendar
 import csv
+import hashlib
 import io
 import json
 import logging
 import os
+import re
 import secrets
 import time
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
@@ -438,10 +443,11 @@ class Split:
                 "Who paid",
                 "For whom",
                 "Split",
+                "Id",
                 *[names[i] for i in order],
             ]
         )
-        for tx in sorted(self.transactions.values(), key=lambda tx: tx["dateTime"]):
+        for tx_id, tx in sorted(self.transactions.items(), key=lambda pair: pair[1]["dateTime"]):
             when = time.strftime("%Y-%m-%d %H:%M", time.gmtime(tx["dateTime"] / 1000 + _offset(tx.get("timezone"))))
             total = sum(Decimal(item["amount"]) for item in tx["items"])
             for_whom = [p for item in tx["items"] for p in item["forWhom"]]
@@ -457,10 +463,199 @@ class Split:
                     ";".join(names.get(p["memberId"], p["memberId"]) for p in tx["whoPaid"]),
                     ";".join(names.get(p["memberId"], p["memberId"]) for p in for_whom),
                     ";".join(p["weight"] for p in for_whom),
+                    tx_id,
                     *[_plain(effects.get(i, Decimal(0)).quantize(CENT)) for i in order],
                 ]
             )
         return out.getvalue()
+
+    def import_csv(self, text: str, utc_offset_minutes: int = 0, now: float | None = None) -> dict[str, int]:
+        """Take a spreadsheet of transactions: this one's own export, or Settle Up's, or one written by hand.
+
+        The columns are found by their names, in English or Spanish (CSV_COLUMNS); a row needs an amount,
+        who paid and for whom. Names become members (matched to the ones there are, ignoring case). With
+        no split the amount is shared equally; a split is one weight or amount per person, as Settle Up
+        writes it. Dates without a zone are the browser's (utc_offset_minutes). A row's id is its Id
+        column, or made from its content, so importing the same file twice adds nothing.
+        """
+        now = time.time() if now is None else now
+        text = text.lstrip("\ufeff")
+        try:
+            dialect = csv.Sniffer().sniff(text[:4096], delimiters=",;\t")
+        except csv.Error:
+            dialect = csv.excel
+        rows = [row for row in csv.reader(io.StringIO(text), dialect) if any(cell.strip() for cell in row)]
+        if not rows:
+            raise SplitError("the spreadsheet is empty")
+        header = [_folded(cell) for cell in rows[0]]
+        column = {}
+        for key, names in CSV_COLUMNS.items():
+            for i, name in enumerate(header):
+                if name in names and key not in column:
+                    column[key] = i
+        missing = [key for key in ("amount", "who_paid", "for_whom") if key not in column]
+        if missing:
+            raise SplitError(
+                f"columns not recognised (found: {', '.join(rows[0])}); it needs an amount, who paid and for whom"
+            )
+        zone = _zone(utc_offset_minutes)
+        names = {m["name"].casefold(): i for i, m in self.members.items()}
+        members = {i: dict(m) for i, m in self.members.items()}
+
+        def member(name: str) -> str:
+            key = name.strip().casefold()
+            if key not in names:
+                new_id = "csv-" + hashlib.sha256(key.encode()).hexdigest()[:10]
+                names[key] = new_id
+                members[new_id] = {"name": name.strip()[:60], "active": True, "defaultWeight": "1"}
+            return names[key]
+
+        def cell(row: list[str], key: str) -> str:
+            i = column.get(key)
+            return row[i].strip() if i is not None and i < len(row) else ""
+
+        transactions = {}
+        for number, row in enumerate(rows[1:], start=2):
+            where = f"row {number}"
+            payers = _names(cell(row, "who_paid"), dialect.delimiter)
+            for_whom = _names(cell(row, "for_whom"), dialect.delimiter)
+            if not cell(row, "amount") and not payers:
+                continue  # a total or a note at the end
+            if not payers or not for_whom:
+                raise SplitError(f"{where}: it needs who paid and for whom")
+            try:
+                amount = _decimal(_number(cell(row, "amount")), "the amount")
+            except SplitError as error:
+                raise SplitError(f"{where}: {error}") from None
+            split = [part for part in re.split(r"[;|]", cell(row, "split")) if part.strip()]
+            if split and len(split) != len(for_whom):
+                raise SplitError(f"{where}: {len(for_whom)} people but {len(split)} parts in the split")
+            weights = [_number(part) for part in split] if split else ["1"] * len(for_whom)
+            kind = "transfer" if _folded(cell(row, "type")) in TRANSFER_WORDS else "expense"
+            currency = (cell(row, "currency") or self.currency).upper()[:3]
+            rates = {}
+            if currency != self.currency and cell(row, "rate"):
+                rates[self.currency] = _number(cell(row, "rate"))
+            when = _parse_date(cell(row, "date"), zone, where) if cell(row, "date") else int(now * 1000)
+            tx = {
+                "type": kind,
+                "purpose": cell(row, "purpose"),
+                "category": cell(row, "category")[:16],
+                "currencyCode": currency,
+                "dateTime": when,
+                "timezone": zone,
+                "whoPaid": [{"memberId": member(name), "weight": "1"} for name in payers],
+                "items": [
+                    {
+                        "amount": str(amount),
+                        "forWhom": [
+                            {"memberId": member(n), "weight": w} for n, w in zip(for_whom, weights, strict=True)
+                        ],
+                    }
+                ],
+                "exchangeRates": rates,
+                "fixedExchangeRate": bool(rates),
+            }
+            digest = hashlib.sha256(json.dumps(tx, sort_keys=True).encode()).hexdigest()[:12]
+            tx_id = cell(row, "id") or f"csv-{digest}"
+            transactions[tx_id] = tx
+        if not transactions:
+            raise SplitError("the spreadsheet has no transactions")
+        return self.import_settleup({"members": members, "transactions": transactions}, now=now)
+
+
+# Column names a spreadsheet may use, folded (lower case, no accents or punctuation).
+CSV_COLUMNS = {
+    "date": {
+        "date",
+        "date time",
+        "date and time",
+        "datetime",
+        "time",
+        "when",
+        "fecha",
+        "fecha y hora",
+        "fecha hora",
+        "cuando",
+    },
+    "type": {"type", "tipo", "kind"},
+    "purpose": {"purpose", "description", "what for", "title", "note", "notes"}
+    | {"concepto", "descripcion", "titulo", "motivo", "nota"},
+    "category": {"category", "categoria"},
+    "amount": {"amount", "importe", "cantidad", "total", "cost", "coste", "precio", "price", "monto"},
+    "currency": {"currency", "currency code", "moneda", "divisa"},
+    "who_paid": {"who paid", "paid by", "payer", "payers", "quien pago", "pagado por", "pago", "pagador"},
+    "for_whom": {"for whom", "for", "beneficiaries", "participants"}
+    | {"para quien", "para", "beneficiarios", "participantes"},
+    "split": {"split", "split amounts", "split weights", "weights", "shares"}
+    | {"reparto", "importes", "pesos", "partes"},
+    "rate": {"exchange rate", "rate", "tipo de cambio", "cambio"},
+    "id": {"id", "transaction id", "txid"},
+}
+TRANSFER_WORDS = {"transfer", "payment", "settlement", "settle up", "reimbursement"} | {
+    "transferencia",
+    "pago",
+    "reembolso",
+}
+DATE_FORMATS = (
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%Y-%m-%dT%H:%M:%S",
+    "%Y-%m-%dT%H:%M",
+    "%Y-%m-%d",
+    "%d/%m/%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M",
+    "%d/%m/%Y",
+    "%d/%m/%y",
+    "%d.%m.%Y %H:%M",
+    "%d.%m.%Y",
+    "%d-%m-%Y %H:%M",
+    "%d-%m-%Y",
+)
+
+
+def _folded(text: str) -> str:
+    plain = unicodedata.normalize("NFKD", str(text)).encode("ascii", "ignore").decode().lower()
+    return " ".join(re.sub(r"[^a-z0-9]+", " ", plain).split())
+
+
+def _names(text: str, delimiter: str) -> list[str]:
+    """People in one cell: "Ana;Leo", or "Ana, Leo" when the columns are not split by commas."""
+    separators = r"[;|]" if delimiter == "," else r"[;|,]"
+    return [name.strip() for name in re.split(separators, text) if name.strip()]
+
+
+def _number(text: str) -> str:
+    """ "1.234,56 €", "1,234.56" or "-12,5" as "1234.56", "-12.5"."""
+    cleaned = re.sub(r"[^\d,.\-]", "", text)
+    if "," in cleaned and "." in cleaned:
+        decimal = "," if cleaned.rfind(",") > cleaned.rfind(".") else "."
+        cleaned = cleaned.replace("." if decimal == "," else ",", "").replace(",", ".")
+    elif cleaned.count(",") == 1:
+        cleaned = cleaned.replace(",", ".")
+    elif cleaned.count(".") > 1 or cleaned.count(",") > 1:
+        cleaned = cleaned.replace(",", "").replace(".", "")
+    return cleaned or text
+
+
+def _zone(utc_offset_minutes: int) -> str:
+    minutes = max(-14 * 60, min(14 * 60, int(utc_offset_minutes)))
+    sign = "-" if minutes < 0 else "+"
+    return f"{sign}{abs(minutes) // 60:02d}:{abs(minutes) % 60:02d}"
+
+
+def _parse_date(text: str, zone: str, where: str) -> int:
+    """Milliseconds, from a date in one of DATE_FORMATS (day before month) or epoch ms/s."""
+    if re.fullmatch(r"\d{10}(\d{3})?", text):
+        return int(text) * (1 if len(text) == 13 else 1000)
+    trimmed = re.sub(r"(\.\d+)?(Z|[+-]\d\d:?\d\d)$", "", text.strip())
+    for pattern in DATE_FORMATS:
+        try:
+            parsed = datetime.strptime(trimmed, pattern)
+        except ValueError:
+            continue
+        return int((calendar.timegm(parsed.timetuple()) - _offset(zone)) * 1000)
+    raise SplitError(f"{where}: the date {text!r} is not one I can read (2026-11-30 or 30/11/2026)")
 
 
 def _offset(zone: Any) -> int:
