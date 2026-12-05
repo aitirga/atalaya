@@ -1,7 +1,8 @@
-// Holding Casa in the navigation opens shortcuts to what is reached for most: the intercom, the
-// living-room TV and the living-room blind. It is one gesture: hold, the menu grows out of the tab, slide the finger onto a
-// shortcut and lift it to open that sheet over Casa (the blind's on a sheet of its own). Lifting
-// without having moved leaves the menu open to be tapped; a right click opens it like that too.
+// Holding a tab in the navigation opens shortcuts. Casa's are what is reached for most: the intercom,
+// the living-room TV and the living-room blind, each opening its sheet over Casa (the blind's on a sheet
+// of its own). Compra's go straight to its two panels, the list and the expenses. It is one gesture:
+// hold, the menu grows out of the tab, slide the finger onto a shortcut and lift it. Lifting without
+// having moved leaves the menu open to be tapped; a right click opens it like that too.
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
@@ -11,6 +12,7 @@ import { Sheet } from "../sheet.js";
 import { CoverControl } from "../ui.js";
 
 export const INTERCOM = "intercom"; // the shortcut that opens the intercom, not an appliance
+export const GO = "go:"; // a shortcut that is a place in the app: "go:compra/gastos" opens #/compra/gastos
 
 addStrings("es", {
   "quick.title": "Accesos rápidos",
@@ -66,9 +68,18 @@ function shortcutAt(x, y) {
   return hit?.dataset.id ?? null;
 }
 
+/** Compra's shortcuts: its list and its expenses, with what each panel's switch says of them. */
+export function compraActions(hints) {
+  return [
+    { id: `${GO}compra`, label: t("shop.panel"), icon: "cart", place: hints.list },
+    { id: `${GO}compra/gastos`, label: t("split.panel"), icon: "users", place: hints.split },
+  ];
+}
+
 /**
- * The hold on Casa and what follows it, as one gesture. `handlers` are `onOpen({ bar, tab, held })`
- * (the rectangles of the bar and of the tab; `held` says a finger is still down), `onHover(id)`,
+ * The hold on a tab and what follows it, as one gesture. `held` is the routes whose tab holds a menu
+ * ("" for Casa, "compra"). `handlers` are `onOpen({ route, bar, tab, held })` (the tab's route, the
+ * rectangles of the bar and of the tab; `held` says a finger is still down), `onHover(id)`,
  * `onRelease()` (the finger left without choosing: the menu stays to be tapped), `onPick(id)` and
  * `onClose()`; `isOpen()` tells whether the menu is showing.
  *
@@ -76,17 +87,18 @@ function shortcutAt(x, y) {
  * release. So this listens on the window, before the bar: it keeps the small movements of a hold
  * from it, and once the menu is open the rest of the gesture is the menu's alone.
  */
-export function useHomeLongPress(navRef, enabled, handlers) {
-  const latest = useRef({ enabled, handlers });
-  latest.current = { enabled, handlers };
+export function useTabLongPress(navRef, held, handlers) {
+  const latest = useRef({ held, handlers });
+  latest.current = { held, handlers };
   useEffect(() => {
     const nav = navRef.current;
     if (!nav) return undefined;
     let press = null; // down on Casa, waiting to become a hold
     let gesture = null; // the menu is open and the finger that opened it is still down
-    const homeTab = (target) => {
+    const routeOf = (tab) => (tab.getAttribute("href") || "").replace(/^#\/?/, "");
+    const holdingTab = (target) => {
       const tab = target instanceof Element ? target.closest(".lg-tab") : null;
-      return tab?.getAttribute("href") === "#/" ? tab : null;
+      return tab && latest.current.held.includes(routeOf(tab)) ? tab : null;
     };
     const call = (name, ...args) => latest.current.handlers[name]?.(...args);
     const cancelPress = () => {
@@ -100,12 +112,12 @@ export function useHomeLongPress(navRef, enabled, handlers) {
     const releaseBar = (pointerId) => nav.dispatchEvent(new PointerEvent("pointercancel", { pointerId, bubbles: true, isPrimary: true }));
     const open = (tab, held) => {
       navigator.vibrate?.(12);
-      call("onOpen", { bar: nav.getBoundingClientRect(), tab: tab.getBoundingClientRect(), held });
+      call("onOpen", { route: routeOf(tab), bar: nav.getBoundingClientRect(), tab: tab.getBoundingClientRect(), held });
     };
     const onDown = (event) => {
       cancelPress();
-      const tab = homeTab(event.target);
-      if (gesture || event.button !== 0 || !event.isPrimary || !tab || !latest.current.enabled || call("isOpen")) return;
+      const tab = holdingTab(event.target);
+      if (gesture || event.button !== 0 || !event.isPrimary || !tab || call("isOpen")) return;
       tab.classList.add("is-holding");
       const id = event.pointerId;
       press = { id, x: event.clientX, y: event.clientY, tab };
@@ -144,15 +156,11 @@ export function useHomeLongPress(navRef, enabled, handlers) {
       else call("onRelease");
     };
     const onContext = (event) => {
-      const tab = homeTab(event.target);
+      const tab = holdingTab(event.target);
       if (!tab) return;
       cancelPress();
-      // A long press on Android also asks for the browser's menu: ours is already open.
-      if (gesture || call("isOpen")) event.preventDefault();
-      else if (latest.current.enabled) {
-        event.preventDefault();
-        open(tab, false);
-      }
+      event.preventDefault(); // a long press on Android also asks for the browser's menu
+      if (!gesture && !call("isOpen")) open(tab, false);
     };
     const capture = { capture: true };
     nav.addEventListener("pointerdown", onDown);
@@ -172,7 +180,7 @@ export function useHomeLongPress(navRef, enabled, handlers) {
 }
 
 /**
- * The menu grows out of the Casa tab: above the bar on a phone, below it on a desk. While the
+ * The menu grows out of the tab held: above the bar on a phone, below it on a desk. While the
  * finger that opened it is down (`held`) it only shows where the finger is (`active`); after that
  * its shortcuts are plain buttons.
  */
@@ -196,7 +204,7 @@ export function QuickMenu({ actions, anchor, active, held, onPick, onClose }) {
   const { bar, tab } = anchor;
   const below = bar.top < innerHeight / 2;
   const place = below ? { top: `${bar.bottom + 10}px` } : { bottom: `${innerHeight - bar.top + 10}px` };
-  const left = Math.max(12, Math.min(bar.left, innerWidth - WIDTH - 12));
+  const left = Math.max(12, Math.min(Math.max(bar.left, tab.left + tab.width / 2 - WIDTH / 2), innerWidth - WIDTH - 12));
   const origin = Math.max(24, Math.min(tab.left + tab.width / 2 - left, WIDTH - 24));
   return html`<div class="quick-backdrop" onClick=${() => armed && onClose()}></div>
     <div

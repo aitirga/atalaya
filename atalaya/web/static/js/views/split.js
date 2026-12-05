@@ -275,18 +275,21 @@ async function send(path, method, body, raw = false) {
   return answer;
 }
 
+/** Loads the group once, unless it is already here; then the WebSocket keeps it live (store.js). */
+export function loadSplit() {
+  if (store.split) return Promise.resolve(store.split);
+  return getJson("api/split").then((answer) => {
+    store.split = answer;
+    refresh();
+    return answer;
+  });
+}
+
 /** The group, loaded once and kept live over the WebSocket (store.js). */
 export function useSplit() {
   const [error, setError] = useState(null);
   useEffect(() => {
-    if (store.split) return;
-    getJson("api/split").then(
-      (answer) => {
-        store.split = answer;
-        refresh();
-      },
-      (failure) => setError(String(failure.message || failure)),
-    );
+    loadSplit().catch((failure) => setError(String(failure.message || failure)));
   }, []);
   return { split: store.split, error };
 }

@@ -22,7 +22,8 @@ import { RobotView } from "./views/robot.js";
 import "./strings-house.js";
 import "./strings-spending.js";
 import { SpendingView } from "./views/spending.js";
-import { CoverSheet, INTERCOM, QuickMenu, quickActions, useHomeLongPress } from "./views/quick-actions.js";
+import { CoverSheet, GO, INTERCOM, QuickMenu, compraActions, quickActions, useTabLongPress } from "./views/quick-actions.js";
+import { loadSplit, splitHint } from "./views/split.js";
 import { IntercomSheet } from "./views/announce.js";
 import "./strings-radar.js";
 import { RadarSheet } from "./views/radar.js";
@@ -166,16 +167,24 @@ function App() {
   const robotNeeds = Object.values(store.robotKeeper).reduce((sum, keeper) => sum + (keeper.notices?.length || 0), 0);
   const tabs = TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0);
   const navRef = useGlassNav(route, tabs.length);
-  // Holding Casa: where the bar and the tab were, whether that finger is still down, and the
-  // shortcut it is over.
+  // Holding Casa or Compra: which, where the bar and the tab were, whether that finger is still down,
+  // and the shortcut it is over.
   const [quick, setQuick] = useState(null);
   const quickOpen = useRef(false);
   quickOpen.current = quick !== null;
-  const shortcuts = quickActions(home, store.appliances || []);
+  const homeShortcuts = quickActions(home, store.appliances || []);
+  const shortcuts =
+    quick?.route === "compra"
+      ? compraActions({ list: toBuy ? t("shop.panel_hint", { n: toBuy }) : t("shop.panel_none"), split: splitHint(store.split) })
+      : homeShortcuts;
   const closeQuick = useCallback(() => setQuick(null), []);
   const closeIntercom = useCallback(() => setIntercom(false), []);
   const pickQuick = useCallback((id) => {
     setQuick(null);
+    if (id.startsWith(GO)) {
+      location.hash = `#/${id.slice(GO.length)}`;
+      return;
+    }
     setRoomId(null);
     setInbox(false);
     if (location.hash.replace(/^#\/?/, "") !== "") location.hash = "#/";
@@ -184,9 +193,12 @@ function App() {
     setApplianceId(id === INTERCOM || id.startsWith("cover.") ? null : id);
   }, []);
   const closeCover = useCallback(() => setCoverId(null), []);
-  useHomeLongPress(navRef, loaded && shortcuts.length > 0, {
+  useTabLongPress(navRef, loaded ? [...(homeShortcuts.length ? [""] : []), "compra"] : [], {
     isOpen: () => quickOpen.current,
-    onOpen: ({ bar, tab, held }) => setQuick({ anchor: { bar, tab }, held, active: null }),
+    onOpen: ({ route, bar, tab, held }) => {
+      if (route === "compra") loadSplit().catch(() => {}); // so Gastos can say who owes whom
+      setQuick({ route, anchor: { bar, tab }, held, active: null });
+    },
     onHover: (id) => setQuick((menu) => menu && { ...menu, active: id }),
     onRelease: () => setQuick((menu) => menu && { ...menu, held: false, active: null }),
     onPick: pickQuick,
