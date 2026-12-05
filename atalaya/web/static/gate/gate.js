@@ -1,5 +1,6 @@
 // The page a device sees when it arrives from outside without a key: it asks to be let in, shows
 // the code somebody at home has to type in Settings, and waits for the answer (access.py).
+// A device that arrives with an invitation (the link somebody inside made for it) comes in with a tap.
 
 const TEXT = {
   es: {
@@ -12,6 +13,9 @@ const TEXT = {
     busy: "Demasiadas peticiones. Prueba dentro de unos minutos.",
     offline: "No hay conexión con la casa.",
     done: "¡Dentro!",
+    invited: "Te han invitado a entrar en la casa con este dispositivo.",
+    enter: "Entrar",
+    spent: "La invitación ya se ha usado o ha caducado. Pide otra, o pide acceso con un código.",
   },
   en: {
     lead: "This device cannot come into the house from outside yet.",
@@ -23,6 +27,9 @@ const TEXT = {
     busy: "Too many requests. Try again in a few minutes.",
     offline: "The house cannot be reached.",
     done: "You are in!",
+    invited: "You have been invited to come into the house with this device.",
+    enter: "Come in",
+    spent: "The invitation has been used or has expired. Ask for another, or ask to come in with a code.",
   },
 };
 
@@ -31,10 +38,13 @@ const text = TEXT[(navigator.language || "es").toLowerCase().startsWith("es") ? 
 const $ = (id) => document.getElementById(id);
 const [lead, code, hint, ask, note] = ["lead", "code", "hint", "ask", "note"].map($);
 
+// The invitation travels after the #, which the browser never sends: it is used only on a tap.
+let invite = /^#entrar=([\w-]{16,200})$/.exec(location.hash)?.[1] || null;
+
 document.documentElement.lang = text === TEXT.es ? "es" : "en";
-lead.textContent = text.lead;
+lead.textContent = invite ? text.invited : text.lead;
 hint.textContent = text.hint;
-ask.textContent = text.ask;
+ask.textContent = invite ? text.enter : text.ask;
 
 let timer = null;
 
@@ -84,9 +94,40 @@ async function wait(request) {
   else stop(answer.status === 429 ? text.busy : text.gone);
 }
 
+async function enter() {
+  let answer;
+  try {
+    answer = await post("/api/access/join", { invite });
+  } catch {
+    ask.disabled = false;
+    say(text.offline);
+    return;
+  }
+  if (answer.payload.ok) {
+    say(text.done);
+    location.replace("/");
+    return;
+  }
+  ask.disabled = false;
+  if (answer.status === 429) {
+    say(text.busy);
+    return;
+  }
+  // It is good once: from here this device asks as any other does.
+  invite = null;
+  history.replaceState(null, "", "/");
+  lead.textContent = text.lead;
+  ask.textContent = text.ask;
+  say(text.spent);
+}
+
 ask.addEventListener("click", async () => {
   ask.disabled = true;
   say("");
+  if (invite) {
+    await enter();
+    return;
+  }
   let answer;
   try {
     answer = await post("/api/access/request");

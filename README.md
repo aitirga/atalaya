@@ -112,7 +112,9 @@ the app's Log tab).
 The internet is another matter. With the `public_host` option Atalaya answers
 at that name over HTTPS (a Let's Encrypt certificate it gets and renews itself)
 on a port of its own, and there only to devices somebody of the house let in,
-once each, by typing the code the new device shows. See "From outside" in the
+once each, by typing the code the new device shows or by sending it an
+invitation link; each device can be renamed, paused or removed in Settings. See
+"From outside" in the
 app's Documentation tab.
 
 Where people are is the one thing not everybody gets. A device is recognised as

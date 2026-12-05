@@ -59,9 +59,23 @@ in, once each:
    so it is never asked again unless it stays away for 400 days or its key is
    taken back in the same Settings section.
 
-Only somebody the house recognises can let a device in or take a key back (see
-People): a guest on the Wi-Fi cannot, and somebody who does not see everyone can
-only say a device is their own. A device without a key gets the page with the
+**Inviting a device.** The other way round, *Invite* in the same section makes
+a link for somebody else's phone: send it, they open it and tap *Come in*, and
+that device has its key without anybody typing a code. The link is good for one
+device and for fifteen minutes, and it carries the invitation after the `#`, so
+a chat that previews it learns nothing; treat it like a key all the same and
+send it only to who you want inside.
+
+**Managing the devices.** The section lists every device with a key, with a
+green dot on the ones connected right now. Tap one to rename it, to say whose
+it is (which changes at once what it sees), to pause it (the door stays shut for
+it, and it comes back in as it was when you switch it on again, without asking
+anew) or to take its key away for good. The device in your hand cannot pause
+itself, only give its key up.
+
+Only somebody the house recognises can let a device in, invite one, change it or
+take a key back (see People): a guest on the Wi-Fi cannot, and somebody who does
+not see everyone can only say a device is their own. A device without a key gets the page with the
 code and nothing else: no file of the app, no state of the house. Requests that
 change something must come from Atalaya's own page, so Siri's shortcut and MCP
 clients keep working at home and on the tailnet only. Whether a request comes

@@ -1403,7 +1403,54 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .access-code:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .access-whose { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .access .rows { margin: 0 -6px; }
-.access .row .round { width: 38px; height: 38px; color: var(--text-2); }
+.access-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.access-head h3 { margin: 0; }
+.access-head h3 small { margin-left: 6px; color: var(--ok); font-size: 12.5px; font-weight: 600; }
+.access-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.access-row > .icon { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+.access-row .row-icon { position: relative; }
+.access-row .tag .icon { width: 13px; height: 13px; }
+.access-live {
+  position: absolute;
+  right: -3px;
+  bottom: -3px;
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--surface-solid, var(--panel));
+  border-radius: 50%;
+  background: var(--ok);
+}
+.access-sheet .panel-body { display: grid; align-content: start; gap: 10px; }
+.access-sheet-title { display: inline-flex; align-items: center; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.access-field { display: grid; gap: 5px; color: var(--text-3); font-size: 12.5px; font-weight: 600; }
+.access-field input, .access-link {
+  width: 100%;
+  min-width: 0;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 16px;
+  font-weight: 500;
+}
+.access-field input:focus, .access-link:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+.access-link { font-size: 14px; text-overflow: ellipsis; }
+.access-sheet .access-whose .chip-toggle:disabled { opacity: 0.75; cursor: default; }
+.access-hint { font-size: 13.5px; }
+.access-switch { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 6px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); }
+.access-switch > span { display: grid; min-width: 0; }
+.access-switch b { font-weight: 580; }
+.access-switch small { color: var(--text-3); font-size: 12.5px; }
+.access-facts { display: grid; gap: 2px; margin: 4px 0 0; padding: 0 4px; }
+.access-facts > div { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; font-size: 13.5px; }
+.access-facts dt { color: var(--text-3); }
+.access-facts dd { margin: 0; color: var(--text-2); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; text-align: right; }
+.access-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.access-make { justify-self: start; }
+.access-remove { justify-self: start; margin-top: 8px; border-color: transparent; background: color-mix(in srgb, var(--bad) 9%, transparent); box-shadow: none; color: var(--bad); }
+.access-remove .icon { color: var(--bad); }
 
 /* ---- routines, settings: lists and tables ------------------------------- */
 

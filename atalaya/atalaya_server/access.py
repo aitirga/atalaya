@@ -6,7 +6,10 @@ answers on a port of its own, and on that port only to devices the household has
 let in. A device that arrives without a key shows a code; somebody the house
 recognises types that code in Settings on a device already inside, and the new
 device receives its key: a cookie only that browser holds, of which the server
-keeps a hash.
+keeps a hash. The other way round, somebody inside makes an invitation: a link
+that lets in the first device that opens it and taps the button, once, within a
+quarter of an hour. Keys can be renamed, given to a person, paused and taken
+back from the same Settings section.
 
 What tells an outside visitor from one at home is the port the connection
 arrived on (the router forwards the internet to the public port and nothing
@@ -42,16 +45,20 @@ PENDING_SECONDS = 600
 COLLECT_SECONDS = 120  # after the code is typed, how long the new device has to come for its key
 MAX_PENDING = 20  # per kind of address (home, internet), so the internet cannot crowd out a request made at home
 MAX_DEVICES = 60
+MAX_NAME = 40
+INVITE_SECONDS = 900
+MAX_INVITES = 8
 SEEN_EVERY_SECONDS = 3600  # how often a device's last visit is written down
 HSTS = "max-age=15552000"
 
 # Per address: requests for a code, and everything a device without a key may ask.
 REQUESTS = (6, 600)
+JOINS = (10, 600)
 KNOCKS = (240, 60)
 
 # What a device without a key may fetch: the page that asks to be let in, and nothing of the house.
 OPEN_FILES = ("/static/gate/", "/static/icon.svg", "/static/icons/")
-OPEN_CALLS = ("/api/access/request", "/api/access/wait")
+OPEN_CALLS = ("/api/access/request", "/api/access/wait", "/api/access/join")
 
 
 _HOST = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -102,9 +109,18 @@ class Device:
     person: str | None = None  # whose it is, for what it may see of where people are
     address: str = ""  # where it last came from
     renewed: float = 0.0  # when its cookie was last sent, to send it again before the browser drops it
+    paused: bool = False  # it keeps its key, but the door stays shut for it until somebody opens it again
 
     def describe(self) -> dict[str, Any]:
-        return {"id": self.id, "name": self.name, "person": self.person, "created": self.created, "seen": self.seen}
+        return {
+            "id": self.id,
+            "name": self.name,
+            "person": self.person,
+            "created": self.created,
+            "seen": self.seen,
+            "address": self.address,
+            "paused": self.paused,
+        }
 
 
 @dataclass
@@ -118,6 +134,16 @@ class Pending:
     created: float
     cookie: str = ""  # its key, from the moment it is let in until it collects it
     device: str = ""
+
+
+@dataclass
+class Invite:
+    """A way in handed out from inside: whoever opens its link first, once, gets a key."""
+
+    token: str
+    person: str | None
+    created: float
+    by: str
 
 
 @dataclass
@@ -142,6 +168,10 @@ class AccessError(Exception):
     """Something asked of the door that cannot be done; the message is for the page."""
 
 
+class TooMany(AccessError):
+    """Asked too often from one address: later, the same thing may be done."""
+
+
 class Access:
     """The door to the internet: who has a key, and who is waiting for one."""
 
@@ -153,6 +183,7 @@ class Access:
         self.clock = clock
         self.devices: dict[str, Device] = {}
         self.pending: dict[str, Pending] = {}
+        self.invites: dict[str, Invite] = {}
         self.limiter = Limiter()
         self.sockets: dict[str, set[web.WebSocketResponse]] = {}
         self.certificate: Any = None  # what tells the state of the HTTPS certificate (acme.py)
@@ -203,7 +234,7 @@ class Access:
         """The device a request's cookie belongs to."""
         ident, _, key = request.cookies.get(COOKIE, "").partition(".")
         device = self.devices.get(ident)
-        if device is None or not key or not hmac.compare_digest(device.key, _hash(key)):
+        if device is None or not key or not hmac.compare_digest(device.key, _hash(key)) or device.paused:
             return None
         now = self.clock()
         device.seen, device.address = now, normalize_address(request.remote)
@@ -280,16 +311,48 @@ class Access:
         pending = next((p for p in self.pending.values() if p.code == digits and not p.cookie), None)
         if pending is None:
             raise AccessError("no device is showing that code")
+        device, cookie = self._admit(pending.name, person, pending.address)
+        # From now the wait is for the device to come for its key.
+        pending.cookie, pending.device, pending.created = cookie, device.id, self.clock()
+        log.info("%s let in %s from %s%s", by, device.name, device.address, f" as {person}" if person else "")
+        return device
+
+    def _admit(self, name: str, person: str | None, address: str) -> tuple[Device, str]:
+        """A new device and its cookie."""
         if len(self.devices) >= MAX_DEVICES:
             raise AccessError("too many devices; remove one first")
         now, key = self.clock(), secrets.token_urlsafe(32)
-        device = Device(secrets.token_hex(8), pending.name, _hash(key), now, now, person, pending.address, now)
+        device = Device(secrets.token_hex(8), name, _hash(key), now, now, person, address, now)
         self.devices[device.id] = device
-        # From now the wait is for the device to come for its key.
-        pending.cookie, pending.device, pending.created = f"{device.id}.{key}", device.id, now
         self._save()
-        log.info("%s let in %s from %s%s", by, device.name, device.address, f" as {person}" if person else "")
-        return device
+        return device, f"{device.id}.{key}"
+
+    def invite(self, person: str | None, by: str) -> Invite:
+        """Somebody inside wants to let a device in without waiting for its code: a link for it."""
+        now = self.clock()
+        self.invites = {t: i for t, i in self.invites.items() if now - i.created < INVITE_SECONDS}
+        while len(self.invites) >= MAX_INVITES:
+            del self.invites[min(self.invites, key=lambda token: self.invites[token].created)]
+        invite = Invite(secrets.token_urlsafe(24), person, now, by)
+        self.invites[invite.token] = invite
+        return invite
+
+    def join(self, token: str, address: str, user_agent: str | None) -> str:
+        """A device opens an invitation: its cookie, if the invitation is still good. It is good once."""
+        now = self.clock()
+        if not self.limiter.allow("join", address, *JOINS, now):
+            raise TooMany("too many requests; wait a few minutes")
+        invite = self.invites.get(str(token or ""))
+        if invite is None or now - invite.created >= INVITE_SECONDS:
+            self.invites.pop(str(token or ""), None)
+            raise AccessError("this invitation is no longer good")
+        if len(self.devices) >= MAX_DEVICES:
+            raise AccessError("too many devices; remove one first")  # the invitation stays good meanwhile
+        del self.invites[invite.token]
+        device, cookie = self._admit(device_name(user_agent), invite.person, address)
+        who = f" as {invite.person}" if invite.person else ""
+        log.info("%s came in from %s with an invitation by %s%s", device.name, address, invite.by, who)
+        return cookie
 
     def collect(self, request: str) -> tuple[str, str]:
         """What a waiting device finds: ("waiting" | "gone", ""), or ("approved", its cookie) once and only once."""
@@ -311,15 +374,38 @@ class Access:
             self._save()
         return device
 
+    async def _shut(self, ident: str) -> None:
+        for socket in list(self.sockets.pop(ident, ())):
+            with contextlib.suppress(ConnectionError, RuntimeError):
+                await socket.close(code=4401, message=b"key taken back")
+
     async def revoke(self, ident: str, by: str) -> bool:
         device = self._forget(ident)
         if device is None:
             return False
         log.info("%s took back the key of %s", by, device.name)
-        for socket in list(self.sockets.pop(ident, ())):
-            with contextlib.suppress(ConnectionError, RuntimeError):
-                await socket.close(code=4401, message=b"key taken back")
+        await self._shut(ident)
         return True
+
+    async def change(self, ident: str, changes: dict[str, Any], by: str) -> Device | None:
+        """Rename a device, say whose it is, or shut the door for it for a while (`paused`)."""
+        device = self.devices.get(ident)
+        if device is None:
+            return None
+        if "name" in changes:
+            name = " ".join(str(changes["name"] or "").split())[:MAX_NAME]
+            if not name:
+                raise AccessError("a device needs a name")
+            device.name = name
+        if "person" in changes:
+            device.person = changes["person"]
+        if "paused" in changes:
+            device.paused = bool(changes["paused"])
+            log.info("%s %s the key of %s", by, "paused" if device.paused else "gave back", device.name)
+        self._save()
+        if device.paused or "person" in changes:
+            await self._shut(ident)  # what it may see has changed: its page connects again, or finds the door shut
+        return device
 
     def forget_unused(self) -> None:
         """Devices that have not come for as long as their cookie lasts no longer hold one."""
@@ -340,7 +426,10 @@ class Access:
             "enabled": True,
             "host": self.host,
             "certificate": self.certificate.describe() if self.certificate is not None else None,
-            "devices": [{**device.describe(), "current": device is current} for device in devices],
+            "devices": [
+                {**device.describe(), "current": device is current, "online": bool(self.sockets.get(device.id))}
+                for device in devices
+            ],
         }
 
 
@@ -445,13 +534,63 @@ async def _approve(request: web.Request) -> web.Response:
     access: Access = request.app[ACCESS]
     viewer = await _household(request)
     body = await _json(request)
-    person = person_id(body.get("person")) if body.get("person") else None
-    if person is not None and person not in access.people(viewer):
-        raise web.HTTPForbidden(text="that person's presence is not yours to give")
+    person = _person(access, viewer, body.get("person"))
     try:
         device = access.approve(str(body.get("code") or ""), person, normalize_address(request.remote))
     except AccessError as error:
         return web.json_response({"ok": False, "error": str(error)}, status=404)
+    return web.json_response({"ok": True, "device": device.describe()})
+
+
+def _person(access: Access, viewer: Viewer, value: Any) -> str | None:
+    """Whose a device is said to be: nobody's, or somebody whose presence the one asking may give."""
+    if not value:
+        return None
+    person = person_id(value)
+    if person is None or person not in access.people(viewer):
+        raise web.HTTPForbidden(text="that person's presence is not yours to give")
+    return person
+
+
+async def _invite(request: web.Request) -> web.Response:
+    access: Access = request.app[ACCESS]
+    viewer = await _household(request)
+    person = _person(access, viewer, (await _json(request)).get("person"))
+    invite = access.invite(person, normalize_address(request.remote))
+    # The invitation travels after the #, which browsers keep to themselves: a chat that previews
+    # the link asks for the page and learns nothing, and the page uses it only when its button is tapped.
+    return web.json_response(
+        {"ok": True, "url": f"https://{access.host}/#entrar={invite.token}", "seconds": INVITE_SECONDS}
+    )
+
+
+async def _join(request: web.Request) -> web.Response:
+    access: Access = request.app[ACCESS]
+    if not access.outside(request):
+        raise web.HTTPNotFound()
+    token = (await _json(request)).get("invite")
+    try:
+        cookie = access.join(str(token or ""), normalize_address(request.remote), request.headers.get("User-Agent"))
+    except AccessError as error:
+        return web.json_response({"ok": False, "error": str(error)}, status=429 if isinstance(error, TooMany) else 410)
+    response = web.json_response({"ok": True})
+    _cookie(response, cookie)
+    return response
+
+
+async def _change(request: web.Request) -> web.Response:
+    access: Access = request.app[ACCESS]
+    viewer = await _household(request)
+    body = await _json(request)
+    changes: dict[str, Any] = {key: body[key] for key in ("name", "paused") if key in body}
+    if "person" in body:
+        changes["person"] = _person(access, viewer, body["person"])
+    try:
+        device = await access.change(str(body.get("id") or ""), changes, normalize_address(request.remote))
+    except AccessError as error:
+        return web.json_response({"ok": False, "error": str(error)}, status=400)
+    if device is None:
+        return web.json_response({"ok": False, "error": "no such device"}, status=404)
     return web.json_response({"ok": True, "device": device.describe()})
 
 
@@ -472,3 +611,6 @@ def setup(app: web.Application, access: Access | None) -> None:
     app.router.add_post("/api/access/wait", _wait)
     app.router.add_post("/api/access/approve", _approve)
     app.router.add_post("/api/access/revoke", _revoke)
+    app.router.add_post("/api/access/invite", _invite)
+    app.router.add_post("/api/access/join", _join)
+    app.router.add_post("/api/access/device", _change)
