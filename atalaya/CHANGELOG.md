@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.10
+
+- Gastos compartidos: la cabecera muestra en grande quién le debe a quién (las dos personas y el dinero fluyendo hacia quien cobra, con el botón de saldar) y debajo, en pequeño, lo gastado este mes, en total y de media. Los gastos sin categoría reciben su icono con IA justo después de guardarse, sin esperar, incluido el histórico importado.
+
 ## 0.9.9
 
 - Gastos compartidos: al volver a importar el mismo CSV, los miembros conservan el nombre que se les dio en Atalaya en vez de recuperar el del archivo.
