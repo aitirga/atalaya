@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.13
+
+- Presencia: solo cuentan los móviles; un portátil que se queda en casa ya no mantiene a su dueño en casa.
+
 ## 0.9.12
 
 - Presencia: quien el router vio salir después de su última ubicación cuenta como fuera, aunque la app del móvil no haya podido avisar.
