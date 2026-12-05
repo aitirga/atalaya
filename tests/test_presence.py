@@ -116,6 +116,20 @@ def test_the_household_counts_people_and_visitors_but_not_their_own_devices():
     assert presence.compute(NOW)["household"] == {"people": 2, "visitors": 1, "total": 3}
 
 
+def test_a_laptop_left_at_home_does_not_keep_its_owner_home():
+    # The MacBook is listed as Aitor's (to know who looks at Atalaya) and stays on the Wi-Fi.
+    data = states(wifi="not_home")
+    data["person.aitor"]["s"] = "not_home"
+    sweep = Sweep()
+    sweep.seen = {"ae:2b:ef:63:55:4e": time.monotonic()}
+    devices = {"ae:2b:ef:63:55:4e": "person.aitor"}
+    names = {"ae:2b:ef:63:55:4e": "macbookpro"}
+    presence = Presence(lambda: data, lambda: devices, lambda: names, set, lambda _m: None, sweep=sweep)
+    now = presence.compute(NOW)
+    assert now["people"]["person.aitor"]["where"] == "away"
+    assert now["household"] == {"people": 0, "visitors": 0, "total": 0}
+
+
 def test_a_phone_under_a_new_address_is_still_its_owners():
     # Gerard's Redmi made up a new address after a power cut: the router lists it as a new
     # device with the same name, which only the sweep sees (its tracker is disabled).

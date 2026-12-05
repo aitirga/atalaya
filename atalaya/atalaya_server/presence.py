@@ -35,6 +35,9 @@ home zone, never finer than the fix is accurate: a fix a couple of kilometres
 wide (a phone located by its cell tower) is given in whole kilometres, and one
 wider than its own distance gives none.
 
+Only phones count: a person's laptop, tablet or watch (listed so Atalaya knows
+who is looking at it) stays at home when they go out.
+
 **A phone under a new address.** Phones make up their Wi-Fi address, and some
 make up a new one now and then (after a power cut, a reset of the network, every
 few days). The router then lists it as a new device under the same name. A
@@ -506,7 +509,9 @@ class Presence:
         people = {}
         for person_id in [p for p in states if p.startswith("person.")]:
             browser_fix = self.browser_fixes.get(person_id)
-            reading = read_person(person_id, states, owned.get(person_id, set()), present, now, browser_fix)
+            # Only a phone goes where its owner goes: a laptop left at home says nothing about them.
+            phones = {mac for mac in owned.get(person_id, set()) if is_phone(mac, names.get(mac))}
+            reading = read_person(person_id, states, phones, present, now, browser_fix)
             reading.update(trend=None, eta_minutes=None, trip_km=None)
             if reading["where"] != "home":
                 track = self._track(person_id, states, now, browser_fix)
