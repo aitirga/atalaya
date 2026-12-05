@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2
+
+- Publicación más rápida (sin cambios en la app respecto a 0.9.1)
+
 ## 0.9.1
 
 - Gestionar los dispositivos con acceso desde fuera (renombrar, asignar a una persona, pausar, quitar, ver cuáles están conectados) e invitarlos con un enlace de un solo uso válido 15 minutos.
