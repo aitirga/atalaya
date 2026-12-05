@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.6
+
+- Clima: franja de confort en la gráfica, mínima y máxima de cada estancia, y hora prevista para llegar a la consigna; la casa se mide con la media del salón
+
 ## 0.9.5
 
 - En Clima, la sala de estar muestra la media y, agrupados debajo, el Tado y el termómetro del comedor, cada uno con su línea y activable
