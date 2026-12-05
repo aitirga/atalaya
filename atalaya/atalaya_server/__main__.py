@@ -42,7 +42,7 @@ from typing import Any
 
 from aiohttp import web
 
-from . import announce, assistant_routes, boost, floorplan, radar, robot_keeper, shopping_routes, zigbee
+from . import announce, assistant_routes, boost, floorplan, radar, robot_keeper, shopping_routes, split_routes, zigbee
 from .access import Access, clean_host
 from .acme import DIRECTORY, PublicCertificate, challenge_app
 from .ai import Assistant
@@ -58,6 +58,7 @@ from .mcp import MCPServer, load_token
 from .router import Jev, Router
 from .routing import TransitRouter
 from .shopping import Shopping, demo_shopping
+from .split import Split, demo_split
 from .tado import Tado
 from .tls import certificate
 from .tools import Settings, Toolbox
@@ -191,6 +192,9 @@ def main() -> None:
     # The gas meter's readings (gas.py), typed or read from photos.
     gas_dir = data / "gas"
     gas_dir.mkdir(exist_ok=True)
+    # The household's shared expenses, in Settle Up's shape (split.py).
+    split_dir = data / "split"
+    split_dir.mkdir(exist_ok=True)
     # The rooms whose climate is pushed for an hour (boost.py), so a restart still undoes them.
     boost_dir = data / "boost"
     boost_dir.mkdir(exist_ok=True)
@@ -221,6 +225,8 @@ def main() -> None:
         *tado_dir.iterdir(),
         gas_dir,
         *gas_dir.iterdir(),
+        split_dir,
+        *split_dir.iterdir(),
         boost_dir,
         *boost_dir.iterdir(),
         assistant_dir,
@@ -317,6 +323,7 @@ def main() -> None:
     notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)
     announce.setup(app, toolbox.announcer)
+    split_routes.setup(app, demo_split() if hub.mode == "demo" else Split(split_dir / "split.json"), hub)
     if hub.mode != "demo":
         toolbox.booster = Booster(hub, boost_dir / "boosts.json")
     boost.setup(app, toolbox.booster)

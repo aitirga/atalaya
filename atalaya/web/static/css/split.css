@@ -1,0 +1,186 @@
+/* Gastos compartidos (views/split.js): a green hero with the balances, who pays whom, the energy bills
+   to share, the months of activity, and the sheet that adds or changes an expense. */
+
+/* The hero: what the house spent this month together, and each person's balance as a bar from the middle. */
+.split-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 24px 30px;
+  align-items: center;
+  padding: 28px 30px;
+  border-radius: var(--r-xl);
+  color: #fff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
+  background: linear-gradient(140deg, #0b4d44 0%, #128067 52%, #3bbf8f 100%);
+  box-shadow: 0 34px 64px -34px rgb(16 110 84 / 0.7);
+}
+.split-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 380px;
+  height: 380px;
+  top: -170px;
+  left: -90px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(200 255 225 / 0.36), rgb(200 255 225 / 0) 66%);
+}
+.split-hero-main { display: grid; gap: 4px; justify-items: start; min-width: 0; }
+.split-hero-label { display: inline-flex; align-items: center; gap: 7px; font-size: 14.5px; font-weight: 560; opacity: 0.9; }
+.split-hero-label .icon { width: 17px; height: 17px; }
+.split-hero-value { font: 300 60px/1 var(--display); letter-spacing: -0.045em; font-variant-numeric: tabular-nums; }
+.split-hero-sub { font-size: 14px; opacity: 0.9; }
+.split-hero-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  margin-top: 12px;
+  padding: 0 16px 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.94);
+  color: #0b4d44;
+  font-size: 14px;
+  font-weight: 650;
+  text-shadow: none;
+  box-shadow: 0 10px 22px -12px rgb(0 0 0 / 0.5);
+  transition: transform 0.25s cubic-bezier(0.34, 1.36, 0.64, 1);
+}
+.split-hero-add:active { transform: scale(0.95); }
+.split-hero-add .icon { width: 17px; height: 17px; stroke-width: 2.2; }
+
+.split-balances { display: grid; gap: 10px; min-width: 0; }
+.split-balance { display: grid; grid-template-columns: minmax(0, 7.5em) minmax(0, 1fr) 6.2em; align-items: center; gap: 10px; font-size: 13.5px; }
+.split-balance-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; opacity: 0.92; }
+.split-balance-name small { opacity: 0.75; }
+.split-balance.me .split-balance-name { font-weight: 650; opacity: 1; }
+.split-balance-bar { position: relative; height: 8px; border-radius: 4px; background: rgb(255 255 255 / 0.16); }
+.split-balance-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 1.5px; margin-left: -0.75px; border-radius: 1px; background: rgb(255 255 255 / 0.5); }
+.split-balance-bar i { position: absolute; top: 0; bottom: 0; border-radius: 4px; }
+.split-balance-bar i.plus { background: rgb(255 255 255 / 0.94); }
+.split-balance-bar i.minus { background: #ffcf9e; }
+.split-balance b { justify-self: end; font-weight: 620; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Avatars: initials on a hue of their own. */
+.split-avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: hsl(var(--hue) 62% 88%);
+  color: hsl(var(--hue) 55% 28%);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.split-avatar.small { width: 26px; height: 26px; font-size: 10.5px; }
+:root[data-theme="dark"] .split-avatar { background: hsl(var(--hue) 35% 28%); color: hsl(var(--hue) 70% 86%); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .split-avatar { background: hsl(var(--hue) 35% 28%); color: hsl(var(--hue) 70% 86%); }
+}
+
+/* Who pays whom: a card per transfer. */
+.split-debts { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; }
+.split-debt { display: flex; align-items: center; gap: 14px; padding: 14px 16px; }
+.split-debt-who { display: inline-flex; align-items: center; gap: 2px; flex: none; }
+.split-debt-arrow { display: grid; place-items: center; width: 18px; color: var(--text-3); }
+.split-debt-arrow .icon { width: 15px; height: 15px; }
+.split-debt-text { display: grid; flex: 1; min-width: 0; line-height: 1.3; }
+.split-debt-text span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); font-size: 13.5px; }
+.split-debt-text b { color: var(--text); font-weight: 600; }
+.split-debt-text strong { font: 500 22px/1.15 var(--display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.split-even { display: flex; align-items: center; gap: 10px; padding: 16px 18px; color: var(--text-2); }
+.split-even .icon { width: 20px; height: 20px; color: var(--ok); }
+
+/* Categories are emoji, as in Settle Up. */
+.split-cat { font-size: 19px; line-height: 1; background: var(--surface-2); }
+.split-cat.electricity { background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.split-cat.gas { background: color-mix(in srgb, var(--heat) 15%, transparent); }
+.split-energy .tag { display: inline-flex; align-items: center; gap: 4px; }
+.split-energy .tag .icon { width: 13px; height: 13px; }
+
+/* Activity: a card a month, a row a transaction. */
+.split-month-head { display: flex; justify-content: space-between; gap: 12px; }
+.split-month-head span:last-child { font-variant-numeric: tabular-nums; letter-spacing: 0; text-transform: none; }
+.split-tx { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.split-tx.transfer .split-cat { background: var(--accent-soft); color: var(--accent); }
+.split-tx-end { display: grid; justify-items: end; flex: none; }
+.split-tx-end b { font-weight: 620; font-variant-numeric: tabular-nums; }
+.split-tx.transfer .split-tx-end b { color: var(--text-2); font-weight: 520; }
+.split-tx-end small { font-size: 12px; font-variant-numeric: tabular-nums; }
+.split-tx-end small.plus { color: var(--ok); }
+.split-tx-end small.minus { color: var(--heat); }
+.split-older { justify-self: center; }
+
+/* Who shares: chips, a field to add one, and Home Assistant's people one tap away. */
+.split-members { display: grid; gap: 14px; padding: 16px 18px; }
+.split-members-empty { margin: 0; color: var(--text-2); font-size: 14px; }
+.split-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.split-chip { display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 6px 0 6px; border-radius: 999px; background: var(--surface-2); font-size: 14px; font-weight: 560; }
+.split-chip > span:not(.split-avatar) { padding-right: 2px; }
+.split-chip.off { opacity: 0.55; }
+.split-chip-x { display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: transparent; color: var(--text-3); }
+.split-chip-x:hover { background: var(--surface-3); color: var(--text); }
+.split-chip-x .icon { width: 14px; height: 14px; }
+.split-chip.add { gap: 6px; padding: 0 14px 0 10px; border: 1px dashed var(--line); background: transparent; color: var(--text-2); cursor: pointer; }
+.split-chip.add .icon { width: 15px; height: 15px; }
+.split-chip.add:hover { border-color: var(--ok); color: var(--ok); }
+.split-member-add { display: flex; gap: 8px; }
+.split-member-add input { flex: 1; min-width: 0; height: 38px; padding: 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid); font-size: 15px; }
+.split-member-add input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+
+/* Data: Settle Up's export, the spreadsheet and the import. */
+.split-data { color: var(--text-2); font-size: 13.5px; }
+.split-data summary { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; padding: 0 4px; font-weight: 600; list-style: none; }
+.split-data summary::-webkit-details-marker { display: none; }
+.split-data summary .icon { width: 16px; height: 16px; }
+.split-data-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 8px; }
+.split-data-actions .btn { cursor: pointer; }
+.split-data-actions a.btn:hover { text-decoration: none; }
+
+/* The sheet. */
+.split-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.split-form > * { min-width: 0; }
+.split-kind { justify-self: stretch; display: grid; grid-template-columns: 1fr 1fr; width: 100%; box-sizing: border-box; }
+.split-kind button { justify-content: center; }
+.split-amount { display: grid; gap: 6px; color: var(--text-2); font-size: 13px; font-weight: 560; }
+.split-amount-input { display: flex; align-items: baseline; gap: 8px; padding: 6px 16px; border: 1px solid var(--line); border-radius: 18px; background: var(--surface-solid); }
+.split-amount-input:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.split-amount-input input { flex: 1; width: 100%; min-width: 0; height: 52px; border: 0; background: transparent; color: var(--text); font: 300 40px var(--display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; outline: none; }
+.split-amount-input em { color: var(--text-3); font: 400 22px var(--display); font-style: normal; }
+.split-field { display: grid; gap: 8px; color: var(--text-2); font-size: 13px; font-weight: 560; }
+.split-field-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.seg.small { padding: 3px; }
+.seg.small button { height: 26px; padding: 0 10px; font-size: 12.5px; }
+.split-emoji { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.split-emoji button { height: 44px; border: 1px solid transparent; border-radius: 14px; background: var(--surface-2); font-size: 21px; line-height: 1; transition: transform 0.2s cubic-bezier(0.34, 1.36, 0.64, 1); }
+.split-emoji button[aria-pressed="true"] { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); transform: scale(1.06); }
+.split-pick { display: flex; flex-wrap: wrap; gap: 8px; }
+.split-pick-one { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 7px; border: 1px solid transparent; border-radius: 999px; background: var(--surface-2); color: var(--text); font-size: 14px; font-weight: 560; }
+.split-pick-one[aria-pressed="true"] { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
+.split-for { display: grid; gap: 4px; padding: 4px; border-radius: 18px; background: var(--surface-2); }
+.split-for-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 8px 0 4px; border-radius: 14px; }
+.split-for-row.on { background: var(--surface-solid); }
+.split-for-who { display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; height: 44px; padding: 0 6px; border: 0; background: none; color: var(--text); font-size: 14.5px; font-weight: 560; text-align: left; }
+.split-for-row:not(.on) .split-for-who { color: var(--text-3); }
+.split-check { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border: 1.5px solid var(--line); border-radius: 7px; color: transparent; transition: background 0.18s, border-color 0.18s; }
+.split-check .icon { width: 14px; height: 14px; stroke-width: 2.6; }
+.split-for-row.on .split-check { border-color: var(--ok); background: var(--ok); color: #fff; }
+.split-for-share { color: var(--text-2); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+.split-for-row input { width: 6.5em; height: 36px; padding: 0 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-solid); font-size: 15px; text-align: right; font-variant-numeric: tabular-nums; }
+.split-for-row input:disabled { opacity: 0.4; }
+.split-gap { color: var(--heat); font-size: 12.5px; }
+.split-form-actions { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
+
+@media (max-width: 760px) {
+  .split-hero { grid-template-columns: minmax(0, 1fr); padding: 24px 22px; }
+  .split-hero-value { font-size: 50px; }
+  .split-balance { grid-template-columns: minmax(0, 6em) minmax(0, 1fr) 5.8em; }
+  .split-debts { grid-template-columns: minmax(0, 1fr); }
+}

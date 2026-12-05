@@ -9,8 +9,10 @@ import { getJson } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { num, t } from "../i18n.js";
 import { effectiveLang, store, useStore } from "../store.js";
+import { PanelBody, PanelSwitch, usePanel } from "../panels.js";
 import { Kpi, SectionHead } from "../ui.js";
-import { GasSection } from "./gas.js";
+import { GasSection, gasFigures } from "./gas.js";
+import { SplitPanel, splitHint } from "./split.js";
 
 const REPORT_MS = 60_000;
 const TICK_MS = 5_000;
@@ -250,17 +252,44 @@ function Heating({ figures }) {
   </section>`;
 }
 
+// Gasto in two panels: what the house spends in energy, and what the people in it share (split.js).
+const PANELS = [
+  { id: "", title: "spend.panel", icon: "bolt", tone: "heat" },
+  { id: "compartidos", title: "split.panel", icon: "users", tone: "ok" },
+];
+
 export function SpendingView() {
   const { report, error, reload } = useReport();
-  useStore(); // the power sensors re-render this page as they change
+  const { split } = useStore(); // the power sensors re-render this page as they change, and the shared expenses
   useTick(TICK_MS);
+  const panel = usePanel(PANELS);
+  const currency = report?.currency || "€";
+  const money = (value) => (value == null ? "–" : `${num(value, value >= 100 ? 0 : 2)} ${currency}`);
+  const f = report?.consumers.length ? spendingFigures(report, Date.now(), watts) : null;
+  // What the shared expenses can take from here: last month's electricity and gas, as measured.
+  const gas = report ? gasFigures(report, Date.now()) : null;
+  const energy = f || gas?.known ? { power: f?.lastMonth != null ? f.lastMonth * f.price : null, gas: gas?.known ? gas.lastMonthCost : null } : null;
+  const hints = {
+    "": f ? t("spend.panel_hint", { power: power(f.liveW), money: money(f.today * f.price) }) : "",
+    compartidos: splitHint(split),
+  };
+  const panels = PANELS.map((item) => ({ ...item, title: t(item.title), hint: hints[item.id] }));
+  return html`
+    <${PanelSwitch} route="gasto" panels=${panels} current=${panel.id} label=${t("tab.spending")} />
+    <${PanelBody} id=${panel.id} step=${panel.step}>
+      ${panel.id === "compartidos"
+        ? html`<${SplitPanel} energy=${energy} />`
+        : html`<${EnergyPanel} report=${report} error=${error} reload=${reload} f=${f} money=${money} />`}
+    <//>
+  `;
+}
+
+function EnergyPanel({ report, error, reload, f, money }) {
   if (!report) {
     return html`<div class="card empty">${error ? t("spend.error", { error }) : t("spend.loading")}</div>`;
   }
-  if (!report.consumers.length) return html`<div class="card empty">${t("spend.none")}</div>`;
+  if (!f) return html`<div class="card empty">${t("spend.none")}</div>`;
   const currency = report.currency || "€";
-  const money = (value) => (value == null ? "–" : `${num(value, value >= 100 ? 0 : 2)} ${currency}`);
-  const f = spendingFigures(report, Date.now(), watts);
   const vsLast = f.lastSoFar != null ? change(f.month, f.lastSoFar) : null;
   return html`
     <${Now} figures=${f} money=${money} />

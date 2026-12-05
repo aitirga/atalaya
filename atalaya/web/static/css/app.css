@@ -1560,6 +1560,65 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
 
+/* A tab in panels (panels.js): a wide pill of glass at the top, a segment per panel with its icon, its
+   name and one live figure. The indicator is the navigation's own liquid one, and slides, stretches
+   and drags the same way. On a phone it stays at the top while the page scrolls under it. */
+.panel-switch {
+  --lg-tabbar-h: 66px;
+  --lg-tabbar-pad: 5px;
+  --lg-radius: 20px;
+  justify-self: center;
+  width: min(100%, 600px);
+  border-radius: 25px;
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+}
+.panel-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  min-width: 0;
+  padding: 0 14px;
+  color: var(--text-2);
+}
+.panel-tab:hover { text-decoration: none; color: var(--text); }
+.panel-tab[aria-current="page"], .panel-tab[aria-current="page"]:hover { color: var(--text); }
+.panel-tab-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  transition: background 0.3s var(--lg-ease-out), color 0.3s var(--lg-ease-out), transform 0.4s var(--lg-spring);
+}
+.panel-tab-icon .icon { width: 19px; height: 19px; stroke-width: 1.9; }
+.panel-tab[aria-current="page"] .panel-tab-icon { --tone: var(--accent); background: var(--tone); color: #fff; box-shadow: 0 6px 14px -6px var(--tone); transform: scale(1.04); }
+.panel-tab.tone-heat[aria-current="page"] .panel-tab-icon { --tone: var(--heat); }
+.panel-tab.tone-ok[aria-current="page"] .panel-tab-icon { --tone: var(--ok); }
+.panel-tab-text { display: grid; min-width: 0; text-align: left; line-height: 1.2; }
+.panel-tab-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 640 15px var(--font); letter-spacing: -0.005em; }
+.panel-tab-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.panel-tab[aria-current="page"] .panel-tab-text small { color: var(--text-2); }
+
+.panel-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; animation: panel-in 0.42s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.panel-body > * { min-width: 0; }
+.panel-body.from-right { --panel-from: 28px; }
+.panel-body.from-left { --panel-from: -28px; }
+@keyframes panel-in {
+  from { opacity: 0; transform: translateX(var(--panel-from, 0)) translateY(var(--panel-rise, 6px)); }
+}
+.panel-body.from-right, .panel-body.from-left { --panel-rise: 0px; }
+
+@media (max-width: 760px) {
+  .panel-switch { --lg-tabbar-h: 60px; position: sticky; z-index: 20; top: calc(8px + env(safe-area-inset-top)); width: 100%; }
+  .panel-tab { gap: 9px; padding: 0 10px; justify-content: flex-start; }
+  .panel-tab-icon { width: 32px; height: 32px; border-radius: 11px; }
+}
+
 /* ---- small screens ------------------------------------------------------ */
 
 @media (max-width: 760px) {

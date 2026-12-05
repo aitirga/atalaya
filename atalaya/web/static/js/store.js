@@ -45,6 +45,7 @@ export const store = {
   creations: { items: [], people: [] }, // what the assistant wrote and whose it is (see creations.py)
   radars: [], // presence radars: where people are and the zones (see radar.py)
   robotKeeper: {}, // by robot: when today's clean is due and what needs somebody (see robot_keeper.py)
+  split: null, // the shared expenses, once the Gastos page asked for them (see split.py); kept live here
   boosts: {}, // climate units at full power for an hour: { entity_id: { mode, until, started } } (see boost.py)
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
@@ -230,6 +231,9 @@ function receive(message) {
     case "shopping":
       store.shopping = setBase(message.shopping);
       store.shoppingKept = true;
+      break;
+    case "split":
+      if (store.split) store.split = message.split;
       break;
     case "boosts":
       store.boosts = message.boosts || {};

@@ -43,8 +43,9 @@ const ROUTES = [...TABS, ...SETTINGS].map(([path]) => path);
 
 const MOVED = { maqueta: "climate" }; // the model has its own place no more: it heads Clima
 
+// A tab may have panels after it (#/gasto/compartidos, panels.js): the route is the first part.
 const currentRoute = () => {
-  const asked = location.hash.replace(/^#\/?/, "");
+  const asked = location.hash.replace(/^#\/?/, "").split("/")[0];
   const route = MOVED[asked] ?? asked;
   return ROUTES.includes(route) ? route : "";
 };
