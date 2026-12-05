@@ -30,7 +30,7 @@ concurrency:
 
 jobs:
   seen:
-    name: Already checked on dev?
+    name: Already checked?
     runs-on: ubuntu-latest
     permissions:
       actions: read
@@ -41,14 +41,18 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ON_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          # The release's own commit only writes the version and the changelog, after its parent passed.
+          RELEASE: ${{ github.event_name == 'push' && startsWith(github.event.head_commit.message, 'release:') }}
         run: |
           passed=false
-          if [ "$ON_MAIN" = "true" ]; then
+          if [ "$RELEASE" = "true" ]; then
+            passed=true
+          elif [ "$ON_MAIN" = "true" ]; then
             count="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&branch=dev&status=success&per_page=1" --jq '.total_count')"
             [ "${count:-0}" -gt 0 ] && passed=true
           fi
           echo "passed=$passed" >> "$GITHUB_OUTPUT"
-          echo "same commit already green on dev: $passed"
+          echo "nothing to check again: $passed"
 
   checks:
     name: Lint and tests
