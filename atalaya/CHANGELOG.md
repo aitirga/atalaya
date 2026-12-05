@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.3
+
+- La sala de estar muestra la media entre el Tado y el termómetro del comedor; el dormitorio y el estudio, sus termómetros nuevos
+
 ## 0.9.2
 
 - Publicación más rápida (sin cambios en la app respecto a 0.9.1)
