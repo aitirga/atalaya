@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.11
+
+- Los gastos compartidos pasan a Compra, junto a la lista, con el conmutador arriba (Lista · Gastos). Gasto vuelve a ser solo la energía; los gastos siguen ofreciendo repartir la luz y el gas del mes pasado.
+
 ## 0.9.10
 
 - Gastos compartidos: la cabecera muestra en grande quién le debe a quién (las dos personas y el dinero fluyendo hacia quien cobra, con el botón de saldar) y debajo, en pequeño, lo gastado este mes, en total y de media. Los gastos sin categoría reciben su icono con IA justo después de guardarse, sin esperar, incluido el histórico importado.
