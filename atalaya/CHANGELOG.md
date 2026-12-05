@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4
+
+- La sala de estar muestra de verdad la media entre el Tado y el termómetro del comedor
+
 ## 0.9.3
 
 - La sala de estar muestra la media entre el Tado y el termómetro del comedor; el dormitorio y el estudio, sus termómetros nuevos
