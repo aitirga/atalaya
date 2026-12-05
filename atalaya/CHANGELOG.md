@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.7
+
+- Gasto se divide en dos paneles con un conmutador de cristal arriba: Energía y Compartidos. Compartidos reparte los gastos de casa (quién pagó qué para quién, saldos y los menos pagos para saldar), ofrece repartir la luz y el gas del mes pasado, y exporta e importa en el formato de Settle Up o como hoja de cálculo.
+
 ## 0.9.6
 
 - Clima: franja de confort en la gráfica, mínima y máxima de cada estancia, y hora prevista para llegar a la consigna; la casa se mide con la media del salón
