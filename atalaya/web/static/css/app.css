@@ -1151,6 +1151,8 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .plan-dev.changed { --c: var(--warn); }
 .plan-dev.off { --c: var(--text-3); }
 .plan-dev span { padding: 1px 5px; border-radius: 6px; background: var(--surface-solid); }
+/* What is set now, from now on: solid where the past is hatched, fading towards when it may end. */
+.plan-dev.live { background: linear-gradient(90deg, color-mix(in srgb, var(--c) 34%, var(--surface-solid)) 60%, color-mix(in srgb, var(--c) 14%, var(--surface-solid))); box-shadow: inset 0 0 0 1.5px var(--c), inset -6px 0 8px -6px var(--surface-solid); }
 .plan-past { display: grid; gap: 6px; margin-top: -6px; }
 .plan-past ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .plan-past li { display: flex; align-items: center; gap: 8px; font-size: 13.5px; color: var(--text-2); }

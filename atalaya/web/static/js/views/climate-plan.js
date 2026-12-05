@@ -30,6 +30,13 @@ export const HELPERS = {
   house: "sensor.temperatura_sala_de_estar", // the living room's reading the controller works with
   eta: "sensor.clima_hora_prevista_de_confort", // when the boiler should reach its set point
 };
+// Who is home, as the controller reads it: Atalaya's reading (export.py), somebody on the way within the
+// lead, and Home Assistant's people only when Atalaya does not say.
+const PRESENCE = {
+  home: "binary_sensor.atalaya_alguien_en_casa",
+  arrival: "sensor.atalaya_llegada",
+  lead: "input_number.clima_antelacion_llegada",
+};
 export const EARLY = 30; // the night ends half an hour before waking up, so the house is warm by then
 const SUMMER_MARGIN = 1; // the living room's air cools once it is this far above the set point
 const WINTER_MONTHS = new Set([10, 11, 0, 1, 2]); // November to March
@@ -52,6 +59,9 @@ addStrings("es", {
   "plan.day": "Día",
   "plan.night": "Noche",
   "plan.away": "Nadie en casa",
+  "plan.live": "Ahora puesto: {what}, hasta las {time} o hasta que llegue alguien",
+  "plan.live_night": "Ahora puesto: {what}, hasta las {time}",
+  "plan.past_row_now": "{from}–ahora",
   "plan.cool_from": "frío desde {t}",
   "plan.no_heat": "sin calefacción",
   "plan.idle": "apagado",
@@ -86,6 +96,9 @@ addStrings("en", {
   "plan.day": "Day",
   "plan.night": "Night",
   "plan.away": "Nobody home",
+  "plan.live": "Set now: {what}, until {time} or until somebody comes",
+  "plan.live_night": "Set now: {what}, until {time}",
+  "plan.past_row_now": "{from}–now",
   "plan.cool_from": "cooling from {t}",
   "plan.no_heat": "no heating",
   "plan.idle": "off",
@@ -207,16 +220,36 @@ export function climatePlan(states, now = new Date(), everyone = false) {
       ? { from: minute - start, to: Math.min(DAY, minute - start + pauseLeft), until: clockOf(minute + pauseLeft) }
       : null;
 
-  // Somebody home? Only a device that may see everyone knows; otherwise the plan does not guess.
-  const people = everyone ? Object.entries(states).filter(([id]) => id.startsWith("person.")) : [];
-  const nobodyHome = people.length > 0 && people.every(([, state]) => state.s !== "home");
+  // Somebody home? As the controller decides it, for a device that may see everyone. Another one reads it
+  // off the boiler: at the away set point (and not the night's), the house is empty.
   const nightNow = isOn(get("nightMode"));
+  let nobodyHome = false;
+  if (everyone) {
+    const atalaya = states[PRESENCE.home];
+    const arriving = numberOf(states[PRESENCE.arrival]);
+    const coming = arriving != null && arriving <= (numberOf(states[PRESENCE.lead]) ?? 30);
+    if (atalaya && !isDown(atalaya)) nobodyHome = atalaya.s !== "on" && !coming;
+    else {
+      const people = Object.entries(states).filter(([id]) => id.startsWith("person."));
+      nobodyHome = people.length > 0 && people.every(([, state]) => state.s !== "home") && !coming;
+    }
+  } else if (boiler && !isDown(boiler) && boiler.s !== "off") {
+    nobodyHome = near(boiler.a.temperature, set.away) && !near(set.away, set.comfort);
+  }
 
   let current;
   if (fixed) current = segments[0];
   else if (season === "winter" && nobodyHome && !nightNow) current = { tone: "night", label: t("plan.away"), value: deg(set.away) };
   else if (season === "winter") current = what(nightNow ? "night" : "day");
   else current = segments.find((segment) => minute - start >= segment.from && minute - start < segment.to) || segments[0];
+
+  // What is set now, on the bar from now on, when it is not what the schedule says: until the schedule's
+  // next turn (or until somebody comes home, when it is because nobody is).
+  const scheduled = segments.find((segment) => minute - start >= segment.from && minute - start < segment.to);
+  const live =
+    !fixed && !pause && scheduled && current.value !== scheduled.value
+      ? { from: minute - start, to: scheduled.to, kind: current.label === t("plan.away") ? "away" : "changed", label: current.label, value: current.value, until: clockOf(start + scheduled.to) }
+      : null;
 
   const later = fixed ? null : turns.find((turn) => turn.at > minute);
   const next = later ? { tomorrow: later.at >= DAY, at: clockOf(later.at), ...what(later.part) } : null;
@@ -237,6 +270,7 @@ export function climatePlan(states, now = new Date(), everyone = false) {
     now: minute - start,
     pause,
     current,
+    live,
     next,
     boiler: boiler && !isDown(boiler) ? { target: boiler.a.temperature, now: houseNow(states, boiler), on: boiler.s !== "off", eta: etaOf(states, now) } : null,
     facts:
@@ -351,6 +385,14 @@ export function ClimatePlan() {
               ${segment.to - segment.from >= 150 && html`<span>${segment.value}</span>`}
             </div>`,
           )}
+          ${plan.live &&
+          html`<div
+            class=${`plan-dev live ${plan.live.kind}`}
+            style=${`left:${at(plan.live.from)};width:${at(plan.live.to - plan.live.from)}`}
+            title=${t(plan.live.kind === "away" ? "plan.live" : "plan.live_night", { what: `${plan.live.label.toLowerCase()}, ${plan.live.value}`, time: plan.live.until })}
+          >
+            ${plan.live.to - plan.live.from >= 70 && html`<span>${plan.live.value}</span>`}
+          </div>`}
           ${plan.pause && html`<div class="plan-pause" style=${`left:${at(plan.pause.from)};width:${at(plan.pause.to - plan.pause.from)}`} title=${t("plan.paused")}></div>`}
           ${onBar.map(
             (item) => html`<div
@@ -376,7 +418,12 @@ export function ClimatePlan() {
           ${past.map(
             (item) => html`<li class=${item.kind}>
               <i></i>
-              <b>${t("plan.past_row", { from: clockOf(minutesSince(plan, item.from)), to: clockOf(minutesSince(plan, item.to)) })}</b>
+              <b>
+                ${t(Date.now() / 1000 - item.to < 15 * 60 ? "plan.past_row_now" : "plan.past_row", {
+                  from: clockOf(minutesSince(plan, item.from)),
+                  to: clockOf(minutesSince(plan, item.to)),
+                })}
+              </b>
               <span>${DEPARTURE[item.kind](item)}</span>
             </li>`,
           )}
