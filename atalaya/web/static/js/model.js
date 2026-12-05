@@ -247,8 +247,16 @@ function readings(room) {
     temperatureSource = temperatures[0].id;
   }
 
+  // What an average is made of, for a chart that can show each sensor beside it.
+  const partsOf = (sensor, list) =>
+    (sensor?.state.a.entity_id || [])
+      .map((id) => list.find((item) => item.id === id))
+      .filter(Boolean)
+      .map((item) => ({ id: item.id, name: item.device || item.name, value: numeric(item.state.s), device: item.device }));
+  const averageHumidity = combined(humidities);
+
   const humiditySensor =
-    combined(humidities) ||
+    averageHumidity ||
     humidities.find((sensor) => !sensor.device || !conditioners.has(sensor.device)) || humidities[0] || null;
   const climateHumidity = measuring.find((item) => item.state.a.current_humidity != null);
   return {
@@ -256,6 +264,8 @@ function readings(room) {
     temperatureSource,
     humidity: humiditySensor ? numeric(humiditySensor.state.s) : (climateHumidity?.state.a.current_humidity ?? null),
     humiditySource: humiditySensor?.id || null,
+    temperatureParts: average ? partsOf(average, temperatures) : [],
+    humidityParts: averageHumidity ? partsOf(averageHumidity, humidities) : [],
   };
 }
 

@@ -379,11 +379,20 @@ export function TimeChart({ series, bands = [], start, end, height = 200, unit =
               d=${`${single.paths[i]}L${piece[piece.length - 1][0].toFixed(1)} ${base}L${piece[0][0].toFixed(1)} ${base}Z`}
             />`,
         )}
-        ${lines.map((line) => line.paths.map((d) => html`<path class=${`line${line.dashed ? " dashed" : ""}`} d=${d} style=${`stroke:${line.color}`} />`))}
+        ${lines.map((line) =>
+          line.paths.map(
+            (d) =>
+              html`<path
+                class=${`line${line.dashed ? " dashed" : ""}${line.dash ? " part" : ""}`}
+                d=${d}
+                style=${`stroke:${line.color}${line.dash ? `;stroke-dasharray:${line.dash}` : ""}`}
+              />`,
+          ),
+        )}
         ${lines.map((line) => {
           const last = line.pieces[line.pieces.length - 1];
           const [px, py] = last[last.length - 1];
-          return html`<circle class="now" cx=${px} cy=${py} r="3.5" style=${`fill:${line.color}`} />`;
+          return html`<circle class="now" cx=${px} cy=${py} r=${line.dash ? 2.5 : 3.5} style=${`fill:${line.color}`} />`;
         })}
         </g>
         ${hover != null &&

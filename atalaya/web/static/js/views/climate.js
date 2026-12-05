@@ -18,6 +18,8 @@ import { HouseView } from "./house.js";
 const SERIES = 8;
 const colorOf = (index) => `var(--series-${(index % SERIES) + 1})`;
 const OUTDOOR_COLOR = "var(--text-3)";
+// The sensors behind a room's average share its colour, each with its own dash.
+const DASHES = ["6 4", "1.5 4", "10 4 2 4"];
 const SPANS = ["day", "week"];
 
 function readPref(key, fallback) {
@@ -48,6 +50,19 @@ export function climateSeries(home) {
       temperatureSource: room.temperatureSource,
       humidity: room.humidity,
       humiditySource: room.humiditySource,
+      parts: (room.temperatureParts || []).map((part, i) => {
+        const damp = (room.humidityParts || []).find((item) => item.device && item.device === part.device);
+        return {
+          key: `${room.id || "other"}:${part.id}`,
+          name: part.name,
+          color: colorOf(index),
+          dash: DASHES[i % DASHES.length],
+          temperature: part.value,
+          temperatureSource: part.id,
+          humidity: damp?.value ?? null,
+          humiditySource: damp?.id || null,
+        };
+      }),
     }));
   const weather = home.weather && !isDown(home.weather) ? home.weather : null;
   const outdoor = home.forecast?.entity_id
@@ -60,10 +75,23 @@ export function climateSeries(home) {
         temperatureSource: home.forecast.entity_id,
         humidity: weather?.a.humidity ?? null,
         humiditySource: null,
+        parts: [],
       }
     : null;
   return outdoor ? [...rooms, outdoor] : rooms;
 }
+
+function readSet(key) {
+  try {
+    return new Set(JSON.parse(readPref(key, "[]")));
+  } catch {
+    return new Set();
+  }
+}
+
+/** The legend's line sample for a sensor behind an average: its dash, in the room's colour. */
+const DashSample = ({ dash }) =>
+  html`<svg class="legend-dash" viewBox="0 0 24 6" aria-hidden="true"><line x1="2" y1="3" x2="22" y2="3" style=${`stroke-dasharray:${dash}`} /></svg>`;
 
 /** The heaters as grey bars for a chart, named for its legend and tooltip. */
 function heatBands(heaters, only) {
@@ -181,12 +209,19 @@ function Temperatures({ home, win, heating, onLinked }) {
   const [humidity, setHumidity] = useState(() => readPref("temps.humidity", "0") === "1");
   const [heat, setHeat] = useState(() => readPref("temps.heat", "1") === "1");
   const [hidden, setHidden] = useState(() => new Set());
+  // The sensors behind an average are drawn too; whichever ones get hidden stay hidden on this device.
+  const [hiddenParts, setHiddenParts] = useState(() => readSet("temps.parts.hidden"));
   const fold = useFold("climate.temps");
   const all = climateSeries(home);
-  const temperatureIds = useMemo(() => all.map((item) => item.temperatureSource), [all.map((item) => item.temperatureSource).join()]);
+  // Each line on the chart: a room (or its average), and under it any of its sensors picked in the legend.
+  const lines = all.flatMap((item) => [
+    ...item.parts.filter((part) => !hiddenParts.has(part.key)).map((part) => ({ ...part, name: `${part.name} · ${item.name}` })),
+    ...(hidden.has(item.key) ? [] : [item.parts.length ? { ...item, name: `${item.name} · ${t("temps.average")}` } : item]),
+  ]);
+  const temperatureIds = useMemo(() => lines.map((item) => item.temperatureSource), [lines.map((item) => item.temperatureSource).join()]);
   const humidityIds = useMemo(
-    () => (humidity ? all.map((item) => item.humiditySource).filter(Boolean) : []),
-    [humidity, all.map((item) => item.humiditySource).join()],
+    () => (humidity ? lines.map((item) => item.humiditySource).filter(Boolean) : []),
+    [humidity, lines.map((item) => item.humiditySource).join()],
   );
   // A folded chart asks Home Assistant for no history.
   const temperatures = useHistories(fold[0] ? temperatureIds : [], win.start, win.end);
@@ -203,19 +238,26 @@ function Temperatures({ home, win, heating, onLinked }) {
   const level = first ? levelAt(first.segments, now) : 0;
   const heatValue = current ? (level ? t(strengthName(level)) : t("heat.resting")) : t("heat.hours", { h: num(heatingHours(first?.segments), 1) });
 
-  const visible = all.filter((item) => !hidden.has(item.key));
   const flip = (key) =>
     setHidden((existing) => {
       const next = new Set(existing);
       if (next.has(key)) next.delete(key);
-      else if (all.length - next.size > 1) next.add(key);
+      else if (lines.length > 1) next.add(key);
+      return next;
+    });
+  const flipPart = (key) =>
+    setHiddenParts((existing) => {
+      const next = new Set(existing);
+      if (next.has(key)) next.delete(key);
+      else if (lines.length > 1) next.add(key);
+      writePref("temps.parts.hidden", JSON.stringify([...next]));
       return next;
     });
   const flipHumidity = () => {
     setHumidity(!humidity);
     writePref("temps.humidity", humidity ? "0" : "1");
   };
-  const damp = visible.filter((item) => item.humiditySource);
+  const damp = lines.filter((item) => item.humiditySource);
 
   return html`<section>
     <${SectionHead} title=${t("temps.title")} fold=${fold}>
@@ -229,8 +271,8 @@ function Temperatures({ home, win, heating, onLinked }) {
     ${fold[0] &&
     html`<div class="card temps">
       <div class="legend" role="group" aria-label=${t("temps.legend")}>
-        ${all.map(
-          (item) => html`<button
+        ${all.map((item) => {
+          const button = html`<button
             type="button"
             class=${`legend-item${item.dashed ? " dashed" : ""}`}
             aria-pressed=${String(!hidden.has(item.key))}
@@ -240,9 +282,34 @@ function Temperatures({ home, win, heating, onLinked }) {
             <i style=${`--c:${item.color}`}></i>
             <span class="legend-name">${item.name}</span>
             <span class="legend-value">${current ? degrees(item.temperature) : ""}</span>
-            ${humidity && current && html`<span class="legend-sub">${item.humidity != null ? `${num(item.humidity)} %` : "–"}</span>`}
-          </button>`,
-        )}
+            ${(item.parts.length || (humidity && current)) &&
+            html`<span class="legend-sub">
+              ${[item.parts.length ? t("temps.average") : "", humidity && current ? (item.humidity != null ? `${num(item.humidity)} %` : "–") : ""]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>`}
+          </button>`;
+          if (!item.parts.length) return button;
+          return html`<div class="legend-group" style=${`--c:${item.color}`}>
+            ${button}
+            <div class="legend-parts" role="group" aria-label=${t("temps.parts", { name: item.name })}>
+              ${item.parts.map(
+                (part) => html`<button
+                  type="button"
+                  class="legend-part"
+                  aria-pressed=${String(!hiddenParts.has(part.key))}
+                  title=${t("temps.toggle", { name: part.name })}
+                  onClick=${() => flipPart(part.key)}
+                >
+                  <${DashSample} dash=${part.dash} />
+                  <span class="legend-part-name">${part.name}</span>
+                  <b>${current ? degrees(part.temperature) : ""}</b>
+                  ${humidity && current && html`<small>${part.humidity != null ? `${num(part.humidity)} %` : "–"}</small>`}
+                </button>`,
+              )}
+            </div>
+          </div>`;
+        })}
         ${first &&
         html`<button
           type="button"
@@ -262,7 +329,7 @@ function Temperatures({ home, win, heating, onLinked }) {
         end=${win.end}
         height=${240}
         bands=${heat ? heatBands(heaters) : []}
-        series=${visible.map((item) => ({ ...item, points: temperatures[item.temperatureSource], live: item.temperature }))}
+        series=${lines.map((item) => ({ ...item, points: temperatures[item.temperatureSource], live: item.temperature }))}
       />
       ${first && html`<${HeatNote} method=${first.method} tado=${tado} onLinked=${onLinked} />`}
       ${humidity &&
