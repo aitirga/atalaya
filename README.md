@@ -183,19 +183,31 @@ without internet access.
 ## Changing it and releasing
 
 Home Assistant offers an update when the `version` in `atalaya/config.yaml` on
-`main` goes up, and builds the new image itself. Everything else you push to
-`main` is ignored by installed copies, so `main` is safe to work on.
+`main` goes up, and builds the new image itself. Everything else you push is
+ignored by installed copies. Day-to-day work goes on `dev`; `main` is what was
+last shipped plus anything on its way.
 
 ```bash
 just demo                              # try the change locally
-git commit -am "feat: ..." && git push # CI lints, tests and builds the image for amd64 and arm64
-just release 0.2.0 "What changed"      # checks again on GitHub, then bumps the version, tags and publishes
+git commit -am "feat: ..." && git push # on dev: CI lints and tests (about 20 s)
+just ship 0.2.0 "What changed"         # checks, pushes dev and main, releases and installs at home
 ```
 
-`just release` starts the **Release** workflow. It reruns the checks and both
-image builds first, and only if they pass does it write the new version and the
-changelog entry to `main`, tag `v0.2.0` and create the GitHub release. A release
-that would not build never reaches your Home Assistant.
+`just ship` runs `just check`, pushes the commit to `dev` and `main` in one
+push, starts the **Release** workflow and, once it has published, runs
+`just deploy`. The release does not repeat the checks: it waits for the CI run
+on that very commit (whichever of `dev` or `main` passes first) and only runs
+lint and tests itself when there is none. A commit that already passed on `dev`
+is not checked again on `main`. Only when it passes does the release write the
+new version and the changelog entry to `main`, tag `v0.2.0` and create the
+GitHub release; `dev` then follows `main` so the next ship is a fast-forward.
+
+The app image is built in CI only when what goes into it changed since the last
+release (`atalaya/Dockerfile`, `atalaya/requirements.txt`): the code is covered
+by the tests, and Home Assistant builds the image on the device anyway. arm64
+is built too but never holds anything up (it is emulated, and slow). Run the
+**CI** workflow by hand with *images* ticked to build them regardless.
+`just release 0.2.0 "..."` alone publishes what is already on `main`.
 
 After that the update arrives one of three ways:
 

@@ -1,10 +1,25 @@
 name: CI
 
+# Lint and tests on every push to dev or main and on pull requests: about twenty
+# seconds. The app image is built only when what goes into it changed since the
+# last release (the Dockerfile or the Python dependencies): the code itself is
+# covered by the tests, and building the image for every change only made the
+# wait longer. A release does not run this again: it waits for this run on its
+# commit (release.yml). And a commit that already passed on dev is not checked
+# again when it reaches main.
+
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
+  # The release runs it itself only when it found no CI run to rely on.
   workflow_call:
+  workflow_dispatch:
+    inputs:
+      images:
+        description: Build the app images even if nothing that goes into them changed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,14 +29,39 @@ concurrency:
   cancel-in-progress: ${{ github.workflow == 'CI' }}
 
 jobs:
+  seen:
+    name: Already checked on dev?
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      passed: ${{ steps.dev.outputs.passed }}
+    steps:
+      - id: dev
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ON_MAIN: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+        run: |
+          passed=false
+          if [ "$ON_MAIN" = "true" ]; then
+            count="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${GITHUB_SHA}&branch=dev&status=success&per_page=1" --jq '.total_count')"
+            [ "${count:-0}" -gt 0 ] && passed=true
+          fi
+          echo "passed=$passed" >> "$GITHUB_OUTPUT"
+          echo "same commit already green on dev: $passed"
+
   checks:
     name: Lint and tests
+    needs: seen
+    if: needs.seen.outputs.passed != 'true'
     runs-on: ubuntu-latest
-    # They take about a minute: a test that hangs must not hold a release for hours.
+    # They take well under a minute: a test that hangs must not hold a release for hours.
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          enable-cache: true
       - run: uv sync --locked
       - run: uv run ruff check .
       - run: uv run ruff format --check .
@@ -29,9 +69,40 @@ jobs:
       # The page's own logic (the shopping list's offline queue), with the Node the runner brings.
       - run: node --test tests/js/*.test.mjs
 
+  changes:
+    name: What changed
+    needs: seen
+    if: needs.seen.outputs.passed != 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.diff.outputs.image }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          FORCED: ${{ inputs.images || false }}
+          BASE: ${{ github.event.pull_request.base.sha || '' }}
+        run: |
+          # Against the last release, so that several pushes that each touch a little of
+          # the image still build it before the next release; a pull request, against its base.
+          since="${BASE:-$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)}"
+          if [ "$FORCED" = "true" ] || [ -z "$since" ] \
+            || ! git diff --quiet "$since" HEAD -- atalaya/Dockerfile atalaya/requirements.txt atalaya/.dockerignore; then
+            echo "image=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "image=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "since ${since:-the beginning}: $(tail -1 "$GITHUB_OUTPUT")"
+
   image:
     name: App image (${{ matrix.arch }})
+    needs: changes
+    if: needs.changes.outputs.image == 'true'
     runs-on: ubuntu-latest
+    # arm64 is emulated and slow; the house runs amd64, so arm64 reports but never holds anything up.
+    continue-on-error: ${{ matrix.arch == 'arm64' }}
     strategy:
       fail-fast: false
       matrix:
@@ -48,6 +119,8 @@ jobs:
           platforms: linux/${{ matrix.arch }}
           load: true
           tags: atalaya:ci
+          cache-from: type=gha,scope=${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.arch }}
       - name: Start it and ask for its health
         run: |
           docker run -d --name atalaya --platform linux/${{ matrix.arch }} \

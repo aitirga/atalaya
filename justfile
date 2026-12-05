@@ -55,17 +55,53 @@ image arch="amd64":
 image-run: image
     $(command -v docker || command -v podman) run --rm -p 127.0.0.1:8099:8099 -e ATALAYA_DEMO=1 -e ATALAYA_HOST=0.0.0.0 atalaya:dev
 
-# Publish a version: GitHub runs the checks, then writes the version on main (just release 0.2.0 "What changed")
+# Publish what is on main: GitHub waits for CI on that commit, then writes the version (just release 0.2.0 "What changed")
 [group('Release')]
 release version notes:
-    @test -z "$(git status --porcelain)" || { echo "Commit or stash your changes first." >&2; exit 1; }
-    @git fetch -q origin main
-    @test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || { echo "Push main first: the release is made from what is on GitHub." >&2; exit 1; }
+    #!/usr/bin/env bash
+    set -euo pipefail
+    test -z "$(git status --porcelain)" || { echo "Commit or stash your changes first." >&2; exit 1; }
+    git fetch -q origin main
+    test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)" || { echo "Push main first: the release is made from what is on GitHub." >&2; exit 1; }
+    since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
     gh workflow run release.yml -f version={{quote(version)}} -f notes={{quote(notes)}}
-    @sleep 6
-    gh run watch "$(gh run list --workflow release.yml --limit 1 --json databaseId --jq '.[0].databaseId')" --exit-status --interval 10
-    git pull -q --ff-only
-    @echo "Released {{version}}. Home Assistant will offer the update; 'just deploy' installs it now."
+    run=""
+    for _ in $(seq 1 30); do
+        run="$(gh run list --workflow release.yml --event workflow_dispatch --limit 1 --json databaseId,createdAt \
+            --jq ".[] | select(.createdAt >= \"$since\") | .databaseId")"
+        [ -n "$run" ] && break
+        sleep 2
+    done
+    [ -n "$run" ] || { echo "The release run did not start; see 'just runs'." >&2; exit 1; }
+    gh run watch "$run" --exit-status --interval 3 > /dev/null || { gh run view "$run" --log-failed | tail -40; exit 1; }
+    git pull -q --ff-only origin main
+    echo "Released {{version}}. Home Assistant will offer the update; 'just deploy' installs it now."
+
+# Check, push to dev and main, release and install at home, in one go (just ship 0.2.0 "What changed")
+[group('Release')]
+ship version notes:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    branch="$(git branch --show-current)"
+    [ "$branch" = dev ] || [ "$branch" = main ] || { echo "Ship from dev or main (this is $branch)." >&2; exit 1; }
+    test -z "$(git status --porcelain)" || { echo "Commit or stash your changes first." >&2; exit 1; }
+    git fetch -q origin
+    git merge-base --is-ancestor origin/main HEAD || { echo "main has commits this branch lacks: git merge --ff-only origin/main, or rebase." >&2; exit 1; }
+    just check > /dev/null || { just check; exit 1; }
+    started=$SECONDS
+    # One push for both: CI starts on each, and the release takes whichever passes first.
+    git push -q --atomic origin HEAD:refs/heads/dev HEAD:refs/heads/main
+    just release {{quote(version)}} {{quote(notes)}}
+    # The release commit lives on main: dev follows it, so the next ship is a fast-forward again.
+    git merge -q --ff-only origin/main
+    git push -q origin HEAD:refs/heads/dev HEAD:refs/heads/main
+    other=$([ "$branch" = dev ] && echo main || echo dev)
+    if git show-ref -q "refs/heads/$other" && git merge-base --is-ancestor "$other" HEAD; then
+        git branch -f "$other" HEAD 2>/dev/null || true  # left alone if it is checked out in another worktree
+    fi
+    echo "On GitHub in $((SECONDS - started)) s; installing at home..."
+    just deploy
+    echo "Shipped {{version}} in $((SECONDS - started)) s."
 
 # Make the Home Assistant in .env fetch and install the newest release now (same network, admin HA_TOKEN)
 [group('Release')]
