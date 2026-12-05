@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.16
+
+- Manteniendo pulsada la pestaña Compra se abre un menú para ir directo a la Lista o a los Gastos.
+
 ## 0.9.15
 
 - Clima: «Ahora» y la barra del programa muestran lo que está puesto de verdad (p. ej. nadie en casa · 16°), con la presencia de Atalaya.
