@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+
+- Gestionar los dispositivos con acceso desde fuera (renombrar, asignar a una persona, pausar, quitar, ver cuáles están conectados) e invitarlos con un enlace de un solo uso válido 15 minutos.
+
 ## 0.9.0
 
 - La lista de la compra funciona sin conexión: se abre, se marca y se apunta sin red, y los cambios se envían solos al volver. Acceso desde fuera de casa con HTTPS (opción public_host): certificado de Let's Encrypt automático y entrada solo para los dispositivos que dejes pasar una vez con un código.
