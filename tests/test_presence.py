@@ -59,6 +59,21 @@ def test_without_wifi_or_a_fresh_fix_home_assistant_has_the_word():
     assert reading["where"] == "away" and reading["via"] == "ha" and reading["fix_minutes"] == 360
 
 
+def test_a_phone_the_router_saw_leave_after_its_last_fix_is_away():
+    # The app last spoke at home ten hours ago; the router saw the phone go three hours ago.
+    data = states(wifi="not_home", fix="home", fix_age=10 * 3600, fix_lat=40.4168)
+    data["device_tracker.iphone"]["lc"] = stamp(3 * 3600)
+    reading = read_person("person.aitor", data, set(), set(), NOW)
+    assert reading["where"] == "away" and reading["via"] == "left"
+
+
+def test_a_phone_that_left_before_its_last_fix_keeps_home_assistants_word():
+    data = states(wifi="not_home", fix="home", fix_age=10 * 3600, fix_lat=40.4168)
+    data["device_tracker.iphone"]["lc"] = stamp(12 * 3600)
+    reading = read_person("person.aitor", data, set(), set(), NOW)
+    assert reading["where"] == "home" and reading["via"] == "ha"
+
+
 def test_the_sweep_finds_a_phone_the_router_tracker_lost():
     reading = read_person("person.aitor", states(wifi="not_home"), {"ba:f9:76:9d:66:8d"}, {"ba:f9:76:9d:66:8d"}, NOW)
     assert reading["where"] == "home" and reading["via"] == "wifi"

@@ -17,8 +17,9 @@ for hours while they sit on the sofa. Here each person is read from two sources:
   every half hour.
 
 Wi-Fi at home wins: a phone on the home network is at home whatever its last fix
-says. Without it, the freshest fresh fix decides; without either, Home
-Assistant's word.
+says. Without it, the freshest fresh fix decides. Without either, a phone the
+router saw leave after its last fix is away (its app may not reach Home Assistant
+from outside, and so never says it left); otherwise, Home Assistant's word.
 
 **Coming home.** Each person's distance from home is followed over time, from
 every fix that arrives (the app's and the browser's). When it shrinks by more than
@@ -334,6 +335,13 @@ def read_person(
     )
     fix = freshest_fix(trackers, states, now, browser_fix)
     fresh = fix is not None and fix[3] <= FRESH_FIX
+    # The router saw their phone leave after their last fix: a fix from before says nothing about now.
+    left_since = [
+        age
+        for _, state in trackers
+        if (state.get("a") or {}).get("source_type") in ROUTER_SOURCES and state.get("s") == "not_home"
+        if (age := _seconds_since(state.get("lc"), now)) is not None and (fix is None or age < fix[3])
+    ]
     home_zone = (states.get("zone.home") or {}).get("a") or {}
 
     reading: dict[str, Any] = {"where": None, "zone": None, "via": "ha", "fix_minutes": None, "km": None}
@@ -346,6 +354,8 @@ def read_person(
         reading.update(where="home", via="wifi+gps" if fresh and fix[0] == "home" else "wifi")
     elif fresh:
         reading.update(where=_where(fix[0]), zone=_zone(fix[0]), via=fix[4])
+    elif left_since and _where(person.get("s")) == "home":
+        reading.update(where="away", via="left")
     else:
         reading.update(where=_where(person.get("s")), zone=_zone(person.get("s")))
     if reading["where"] == "home":
