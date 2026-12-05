@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.8
+
+- Gastos compartidos: el botón de importar acepta también archivos CSV (antes solo JSON, y en Archivos de iOS salían grises). Reconoce las columnas por su nombre en inglés o español, con comas o punto y coma, y no duplica nada al importar el mismo archivo dos veces.
+
 ## 0.9.7
 
 - Gasto se divide en dos paneles con un conmutador de cristal arriba: Energía y Compartidos. Compartidos reparte los gastos de casa (quién pagó qué para quién, saldos y los menos pagos para saldar), ofrece repartir la luz y el gas del mes pasado, y exporta e importa en el formato de Settle Up o como hoja de cálculo.
