@@ -11,6 +11,8 @@ const ROBOTS = new Set(["dreame_vacuum"]);
 // Helpers that work a reading out of another (a 7-day mean, a filter): the room's temperature is the reading itself.
 const DERIVED = new Set(["statistics", "min_max", "filter", "derivative", "trend", "integration", "utility_meter"]);
 const OUTDOOR = /out(door|side)|exterior/i;
+// A helper that averages several sensors lists their ids: it stands for the whole room, unlike other derived sensors.
+const isAverage = (state) => Array.isArray(state.a.entity_id) && state.a.entity_id.length > 1;
 const COLOR_MODES = ["hs", "rgb", "xy", "rgbw", "rgbww"];
 // Things you operate. When one of these stops answering it is worth a warning; a phone sensor is not.
 const OPERATED = new Set(["light", "climate", "cover", "fan", "switch", "lock", "vacuum", "water_heater", "humidifier"]);
@@ -92,7 +94,7 @@ export function buildHome(store) {
         } else if (
           !item.category &&
           !APPLIANCES.has(entry?.platform) &&
-          !DERIVED.has(entry?.platform) &&
+          (!DERIVED.has(entry?.platform) || isAverage(state)) &&
           (deviceClass === "temperature" || deviceClass === "humidity")
         ) {
           room.sensors.push(item);
@@ -221,7 +223,7 @@ function readings(room) {
   const conditioners = new Set(measuring.filter((item) => !isThermostat(item) && item.device).map((item) => item.device));
   const sensorOf = (climate) => (climate.device ? temperatures.find((sensor) => sensor.device === climate.device) : null);
 
-  const combined = (list) => list.find((sensor) => Array.isArray(sensor.state.a.entity_id) && sensor.state.a.entity_id.length > 1);
+  const combined = (list) => list.find((sensor) => isAverage(sensor.state));
   const average = combined(temperatures);
   const thermostat = measuring.find(isThermostat);
   const ownSensor = temperatures.find((sensor) => !sensor.device || !conditioners.has(sensor.device));
