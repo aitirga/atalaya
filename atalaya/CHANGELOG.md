@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.15
+
+- Clima: «Ahora» y la barra del programa muestran lo que está puesto de verdad (p. ej. nadie en casa · 16°), con la presencia de Atalaya.
+
 ## 0.9.14
 
 - Gastos: gráficos del año (por mes contra el año anterior, por categoría y por quién pagó), buscador de movimientos, y los iconos los pone solo la IA.
