@@ -505,9 +505,11 @@ class Split:
         def member(name: str) -> str:
             key = name.strip().casefold()
             if key not in names:
+                # The id comes from the name in the file, so the same file finds the same member again,
+                # and keeps the name they were given here since ("Aitor Iraola" renamed "Aitor").
                 new_id = "csv-" + hashlib.sha256(key.encode()).hexdigest()[:10]
                 names[key] = new_id
-                members[new_id] = {"name": name.strip()[:60], "active": True, "defaultWeight": "1"}
+                members.setdefault(new_id, {"name": name.strip()[:60], "active": True, "defaultWeight": "1"})
             return names[key]
 
         def cell(row: list[str], key: str) -> str:

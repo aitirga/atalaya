@@ -173,3 +173,16 @@ def test_a_spreadsheet_without_the_columns_it_needs_says_what_it_found():
     with pytest.raises(SplitError, match="row 2"):
         split.import_csv("Amount,Who paid,For whom,Date\n10,Ana,Leo,mañana\n", now=NOW)
     assert not split.transactions
+
+
+def test_importing_the_same_spreadsheet_again_keeps_the_names_given_here():
+    split = Split(None)
+    text = "Amount,Who paid,For whom\n10,Aitor Iraola,Aitor Iraola;Gerard Castellà\n"
+    split.import_csv(text, now=NOW)
+    for member_id, member in list(split.members.items()):
+        split.put_member(member_id, {"name": member["name"].split()[0]})
+    before = split.describe()
+    counts = split.import_csv(text + "6,Gerard Castellà,Aitor Iraola\n", now=NOW)
+    assert counts["new"] == 1
+    assert sorted(m["name"] for m in split.members.values()) == ["Aitor", "Gerard"]
+    assert len(split.members) == len(before["members"])
