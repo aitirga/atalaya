@@ -209,9 +209,12 @@
 .split-field-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .seg.small { padding: 3px; }
 .seg.small button { height: 26px; padding: 0 10px; font-size: 12.5px; }
-.split-emoji { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
-.split-emoji button { height: 44px; border: 1px solid transparent; border-radius: 14px; background: var(--surface-2); font-size: 21px; line-height: 1; transition: transform 0.2s cubic-bezier(0.34, 1.36, 0.64, 1); }
-.split-emoji button[aria-pressed="true"] { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); transform: scale(1.06); }
+/* What it was for, with the icon the AI gave it (or its spark, until it does). */
+.split-purpose { position: relative; display: block; }
+.gas-field .split-purpose input { width: 100%; box-sizing: border-box; padding-left: 52px; }
+.split-purpose-icon { position: absolute; left: 7px; top: 50%; display: grid; place-items: center; width: 34px; height: 34px; margin-top: -17px; border-radius: 11px; background: var(--surface-2); font-size: 18px; line-height: 1; }
+.split-purpose-icon.ai { background: var(--accent-soft); color: var(--accent); }
+.split-purpose-icon .icon { width: 16px; height: 16px; }
 .split-pick { display: flex; flex-wrap: wrap; gap: 8px; }
 .split-pick-one { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px 0 7px; border: 1px solid transparent; border-radius: 999px; background: var(--surface-2); color: var(--text); font-size: 14px; font-weight: 560; }
 .split-pick-one[aria-pressed="true"] { border-color: var(--ok); background: color-mix(in srgb, var(--ok) 14%, transparent); }
@@ -266,3 +269,93 @@
 @keyframes ai-think { 50% { transform: scale(0.8) rotate(12deg); opacity: 0.55; } }
 .split-ai-hint { display: inline-flex; align-items: center; gap: 5px; color: var(--text-3); font-size: 12px; font-weight: 500; }
 .split-ai-hint .icon { width: 13px; height: 13px; color: var(--accent); }
+
+/* The year: a row of years to pick (each a small bar of its total), the total against the year before,
+   a bar a month with the year before as a faint mark, what it went on and who paid. Months and
+   categories are buttons: they filter the movements below. */
+.split-year { display: grid; gap: 16px; padding: 16px 18px 18px; }
+.split-years { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: none; }
+.split-years::-webkit-scrollbar { display: none; }
+.split-years-one { display: grid; grid-template-rows: 30px auto; justify-items: center; align-items: end; gap: 4px; flex: none; min-width: 52px; padding: 6px 8px 5px; border: 0; border-radius: 12px; background: transparent; color: var(--text-3); font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
+.split-years-one i { display: block; width: 18px; min-height: 3px; border-radius: 4px 4px 2px 2px; background: var(--line); transition: background 0.2s; }
+.split-years-one:hover { color: var(--text-2); }
+.split-years-one[aria-selected="true"] { background: var(--surface-2); color: var(--text); }
+.split-years-one[aria-selected="true"] i { background: var(--ok); }
+.split-year-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.split-year-head b { font: 300 38px/1.05 var(--display); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
+.split-year-vs { font-size: 13.5px; font-weight: 600; }
+.split-year-vs.up { color: var(--heat); }
+.split-year-vs.down { color: var(--ok); }
+
+.split-year-bars { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 6px; }
+.split-year-bar { display: grid; grid-template-rows: 150px auto; gap: 6px; padding: 0; border: 0; background: none; color: var(--text-3); cursor: pointer; }
+.split-year-bar:disabled { cursor: default; }
+.split-year-plot { position: relative; display: block; border-radius: 8px; background: linear-gradient(to top, var(--surface-2), transparent 70%); }
+.split-year-plot i { position: absolute; left: 0; right: 0; bottom: 0; min-height: 2px; border-radius: 7px 7px 3px 3px; background: linear-gradient(to top, #138067, #31b088); opacity: 0.78; transition: opacity 0.2s, height 0.45s cubic-bezier(0.34, 1.2, 0.64, 1); }
+.split-year-plot s { position: absolute; left: 14%; right: 14%; height: 0; margin-bottom: -1.5px; border-top: 3px solid color-mix(in srgb, var(--text-3) 55%, transparent); border-radius: 2px; }
+.split-year-plot em { position: absolute; left: 50%; z-index: 1; margin-bottom: 6px; padding: 3px 8px; border-radius: 999px; background: var(--text); color: var(--bg, #fff); font-size: 11.5px; font-style: normal; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; transform: translateX(-50%); box-shadow: 0 6px 14px -8px rgb(0 0 0 / 0.5); }
+.split-year-bar:first-child .split-year-plot em { left: 0; transform: none; }
+.split-year-bar:last-child .split-year-plot em { left: auto; right: 0; transform: none; }
+.split-year-bar small { font-size: 11.5px; font-weight: 600; text-transform: uppercase; }
+.split-year-bar:hover .split-year-plot i, .split-year-bar.now .split-year-plot i, .split-year-bar.on .split-year-plot i { opacity: 1; }
+.split-year-bar.now small { color: var(--text); }
+.split-year-bar.on small { color: var(--ok); }
+.split-year-bar.on .split-year-plot { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--ok) 45%, transparent); }
+.split-year-bar.future .split-year-plot { background: repeating-linear-gradient(to top, var(--surface-2) 0 2px, transparent 2px 9px); opacity: 0.6; }
+.split-year-legend { display: flex; gap: 16px; margin-top: -6px; color: var(--text-3); font-size: 12px; font-weight: 560; }
+.split-year-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.split-year-legend i { display: inline-block; width: 12px; height: 8px; border-radius: 3px; background: linear-gradient(to top, #138067, #31b088); }
+.split-year-legend i.before { height: 0; border-top: 3px solid color-mix(in srgb, var(--text-3) 55%, transparent); background: none; }
+
+.split-year-split { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 18px 28px; padding-top: 14px; border-top: 1px solid var(--line); }
+.split-year-split h4 { margin: 0 0 6px; color: var(--text-3); font-size: 12px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
+.split-year-cats { display: grid; align-content: start; gap: 2px; }
+.split-year-cat { display: grid; grid-template-columns: 32px minmax(0, 9em) minmax(0, 1fr) 5.8em 3em; align-items: center; gap: 10px; min-height: 40px; padding: 0 8px 0 4px; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.split-year-cat:hover { background: var(--surface-2); }
+.split-year-cat.on { background: color-mix(in srgb, var(--ok) 12%, transparent); }
+.split-year-cat.rest { cursor: default; color: var(--text-2); }
+.split-year-cat.rest:hover { background: none; }
+.split-year-cat-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 10px; background: var(--surface-2); font-size: 17px; line-height: 1; }
+.split-year-cat-icon .icon { width: 15px; height: 15px; color: var(--accent); }
+.split-year-cat-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 560; }
+.split-year-cat-bar { display: block; height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.split-year-cat-bar i { display: block; height: 100%; border-radius: 4px; background: linear-gradient(90deg, #138067, #31b088); }
+.split-year-cat.rest .split-year-cat-bar i { background: var(--text-3); opacity: 0.5; }
+.split-year-cat b { font-weight: 620; font-size: 14px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.split-year-cat small { color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
+.split-year-who { display: grid; align-content: start; gap: 12px; }
+.split-year-stack { display: flex; gap: 3px; height: 14px; border-radius: 7px; overflow: hidden; }
+.split-year-stack i { display: block; min-width: 4px; background: hsl(var(--hue) 55% 55%); }
+.split-year-payers { display: grid; gap: 10px; }
+.split-year-payers > span { display: flex; align-items: center; gap: 10px; }
+.split-year-payers > span > span { display: grid; line-height: 1.25; }
+.split-year-payers b { font-size: 14px; font-weight: 600; }
+.split-year-payers small { color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+
+/* The search, and the month or category picked above as chips that take it off. */
+.split-search { display: grid; gap: 10px; }
+.split-search-box { position: relative; display: flex; align-items: center; height: 46px; padding: 0 6px 0 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface-solid); }
+.split-search-box:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+.split-search-box > .icon { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+.split-search-box input { flex: 1; min-width: 0; height: 100%; padding: 0 10px; border: 0; background: transparent; color: var(--text); font-size: 15.5px; outline: none; -webkit-appearance: none; appearance: none; }
+.split-search-box input::-webkit-search-cancel-button { display: none; }
+.split-search-x { display: grid; place-items: center; flex: none; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text-2); }
+.split-search-x .icon { width: 14px; height: 14px; }
+.split-filters { display: flex; flex-wrap: wrap; gap: 8px; }
+.split-filter { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 10px 0 12px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--text); font-size: 13.5px; font-weight: 600; cursor: pointer; }
+.split-filter:first-letter { text-transform: uppercase; }
+.split-filter .icon { width: 14px; height: 14px; color: var(--text-2); }
+.split-filter > .icon:last-child { width: 12px; height: 12px; }
+
+@media (max-width: 760px) {
+  .split-year { padding: 14px 14px 16px; }
+  .split-year-head b { font-size: 32px; }
+  .split-year-bars { gap: 3px; }
+  .split-year-bar { grid-template-rows: 120px auto; }
+  .split-year-plot i { border-radius: 5px 5px 2px 2px; }
+  .split-year-split { grid-template-columns: minmax(0, 1fr); }
+  .split-year-cat { grid-template-columns: 30px minmax(0, 1fr) auto; }
+  .split-year-cat small { display: none; }
+  .split-year-cat-bar { grid-column: 2 / -1; grid-row: 2; margin: -6px 0 6px; height: 6px; }
+  .split-year-cat-icon { grid-row: span 2; align-self: start; margin-top: 4px; }
+}

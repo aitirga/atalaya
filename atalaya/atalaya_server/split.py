@@ -33,6 +33,7 @@ import hashlib
 import io
 import json
 import logging
+import math
 import os
 import re
 import secrets
@@ -347,6 +348,13 @@ class Split:
         if tx_id is None and len(self.transactions) >= MAX_TRANSACTIONS:
             raise SplitError("too many transactions")
         tx = self._check(values, now)
+        before = self.transactions.get(tx_id) if tx_id is not None else None
+        if before is not None and tx["type"] == "expense" and tx["category"] == before.get("category"):
+            # The icon is the AI's to choose: a new description gets a new one; the same keeps its mark.
+            if _folded(tx["purpose"]) != _folded(before.get("purpose") or ""):
+                tx["category"] = ""
+            elif before.get("categoryAuto"):
+                tx["categoryAuto"] = True
         tx_id = tx_id or _id()
         self.transactions[tx_id] = tx
         self._save()
@@ -851,6 +859,36 @@ def demo_split(now: float | None = None) -> Split:
     expense("d4", 5, "Compra semanal", "🛒", "92.15", "ana")
     expense("d6", 1, "Cena de cumpleaños", "🍽️", "64.80", "eva")
     expense("d7", 0, "Ferretería: tacos y una broca", "", "18.40", "leo")  # the AI gives it a category
+    # A year and a half before that, for the year's charts: the same bills every month, a little
+    # dearer in winter, and now and then a dinner, a trip or a repair. Paid in turns.
+    people = list(split.members)
+    extras = [
+        ("Cena en el japonés", "🍽️", 58),
+        ("Escapada a la playa", "✈️", 240),
+        ("Fontanero", "🛠️", 95),
+        ("Productos de limpieza", "🧽", 24),
+        ("Regalo para Marta", "🎁", 45),
+        ("Cine y palomitas", "🎉", 33),
+    ]
+    for month in range(1, 19):
+        days = 31 + month * 30
+        winter = 1 + 0.35 * max(0.0, math.cos((month + 1) * math.pi / 6))
+        payer = people[month % 3]
+        expense(f"h{month}a", days, "Alquiler", "🏠", "1350", people[(month + 1) % 3])
+        expense(f"h{month}b", days - 6, "Luz", "💡", f"{48 * winter:.2f}", payer)
+        expense(f"h{month}c", days - 9, "Gas", "🔥", f"{22 * winter * winter:.2f}", people[(month + 2) % 3])
+        expense(f"h{month}d", days - 12, "Internet", "📶", "35", "eva")
+        for week in range(3):
+            expense(
+                f"h{month}e{week}",
+                days - 3 - week * 9,
+                "Compra semanal",
+                "🛒",
+                f"{78 + (month * 7 + week * 13) % 31}.{month % 9}0",
+                people[(month + week) % 3],
+            )
+        name, emoji, amount = extras[month % len(extras)]
+        expense(f"h{month}f", days - 15, name, emoji, str(amount + month % 4 * 5), payer)
     split.transactions["d5"] = {
         "type": "transfer",
         "purpose": "",

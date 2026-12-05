@@ -235,3 +235,27 @@ def test_a_category_chosen_while_the_model_thinks_is_kept():
     split.ai = model
     asyncio.run(split.categorize())
     assert split.transactions[tx_id]["category"] == "🎉" and "categoryAuto" not in split.transactions[tx_id]
+
+
+def test_editing_an_expense_keeps_the_ais_icon_unless_what_it_was_for_changes():
+    import asyncio
+
+    split, (ana, leo, _) = group()
+    tx_id = split.put_transaction(None, expense(ana, "9", [(leo, "1")], purpose="Pizza"), now=NOW)["id"]
+
+    async def model(instructions, text, schema):
+        return {"items": [{"n": 0, "emoji": "🍽️"}]}
+
+    split.ai = model
+    asyncio.run(split.categorize())
+    # The page sends the icon back as it got it: a new amount or date keeps it, and its mark.
+    split.put_transaction(
+        tx_id,
+        {**split.transactions[tx_id], "items": [{"amount": "11", "forWhom": [{"memberId": leo, "weight": "1"}]}]},
+        now=NOW,
+    )
+    assert split.transactions[tx_id]["category"] == "🍽️" and split.transactions[tx_id]["categoryAuto"]
+    # A new description is the AI's to read again.
+    split.put_transaction(tx_id, {**split.transactions[tx_id], "purpose": "Ferretería"}, now=NOW)
+    assert split.transactions[tx_id]["category"] == ""
+    assert split.uncategorized() == {"ferreteria": [tx_id]}

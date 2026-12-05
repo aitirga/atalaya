@@ -1,11 +1,12 @@
-// Gastos compartidos: who paid what for whom in the house, who owes whom, and the energy bills to share.
+// Gastos compartidos: who paid what for whom in the house, who owes whom, the energy bills to share, the
+// year in charts and a search over every movement. The icons are the AI's (split.py): nobody picks them.
 //
 // The data is Settle Up's (split.py): amounts and weights are strings, dates are milliseconds, a custom
 // split is weights equal to the amounts. It goes out as Settle Up's JSON or as a spreadsheet, and comes
 // back in from either export. The energy panel's months (spending.js, gas.js) are offered here as bills
 // to share, once each.
 
-import { html, useEffect, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useMemo, useState } from "../../vendor/preact-htm.js";
 import { getJson } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { addStrings, num, t } from "../i18n.js";
@@ -14,8 +15,24 @@ import { Sheet } from "../sheet.js";
 import { SectionHead } from "../ui.js";
 import { useEnergyBills } from "./spending.js";
 
-// The same as the server's AUTO_CATEGORIES (split.py), which the AI chooses from.
-const CATEGORIES = ["🛒", "🍽️", "🏠", "💡", "🔥", "💧", "📶", "📺", "🧽", "🛠️", "🚗", "✈️", "🎉", "🎁", "💊", "👕", "🐾", "📦"];
+// The names of the server's AUTO_CATEGORIES (split.py), which the AI chooses from; keyed without U+FE0F,
+// which Settle Up's emoji sometimes lack.
+const CATEGORY_NAMES = {
+  es: {
+    "🛒": "Supermercado", "🍽": "Restaurantes", "🏠": "Casa", "💡": "Luz", "🔥": "Gas", "💧": "Agua",
+    "📶": "Internet y móvil", "📺": "Suscripciones", "🧽": "Limpieza", "🛠": "Reparaciones y bricolaje",
+    "🚗": "Transporte", "✈": "Viajes", "🎉": "Ocio", "🎁": "Regalos", "💊": "Salud", "👕": "Ropa",
+    "🐾": "Mascotas", "📦": "Otros",
+  },
+  en: {
+    "🛒": "Groceries", "🍽": "Eating out", "🏠": "Home", "💡": "Electricity", "🔥": "Gas", "💧": "Water",
+    "📶": "Internet and phone", "📺": "Subscriptions", "🧽": "Cleaning", "🛠": "Repairs and DIY",
+    "🚗": "Transport", "✈": "Travel", "🎉": "Leisure", "🎁": "Gifts", "💊": "Health", "👕": "Clothes",
+    "🐾": "Pets", "📦": "Other",
+  },
+};
+const TOP_CATEGORIES = 6; // the year's biggest; the rest go together
+const SEARCH_PAGE = 80; // matches shown at first, and each "show more"
 const SYMBOLS = { EUR: "€", USD: "$", GBP: "£", CHF: "CHF", CZK: "Kč" };
 const MONTHS_SHOWN = 3;
 // What the import takes. iOS Files greys out whatever `accept` does not name, so a CSV is named by its
@@ -52,7 +69,23 @@ addStrings("es", {
   "split.stat_avg_sub": "de media en {n} meses",
   "split.ai_picking": "La IA está eligiendo el icono",
   "split.ai_picked": "Icono elegido por la IA",
-  "split.ai_hint": "Si no eliges ninguna, la IA la pone sola al guardar.",
+  "split.ai_auto": "La IA elige el icono al guardar",
+  "split.ai_repick": "Con el concepto nuevo, la IA elegirá otro icono",
+  "split.year": "El año",
+  "split.year_sub": "{n} gastos · {avg} al mes",
+  "split.year_sub_one": "1 gasto",
+  "split.year_vs": "{pct} % que en {year}",
+  "split.year_vs_now": "{pct} % que {year} a estas alturas",
+  "split.year_cats": "En qué",
+  "split.year_who": "Quién pagó",
+  "split.year_rest": "Lo demás",
+  "split.year_pending": "Sin icono aún",
+  "split.year_month": "{month}: {money}",
+  "split.search_ph": "Buscar por concepto, importe, persona o categoría",
+  "split.search_none": "Nada coincide.",
+  "split.search_count": "{n} · {money}",
+  "split.search_more": "Ver más ({n})",
+  "split.filter_off": "Quitar el filtro",
   "split.even": "en paz",
   "split.add": "Añadir gasto",
   "split.settle": "Para saldar",
@@ -100,7 +133,6 @@ addStrings("es", {
   "split.amount": "Importe",
   "split.purpose": "Concepto",
   "split.purpose_ph": "Compra, alquiler, luz…",
-  "split.category": "Categoría",
   "split.who_paid": "Pagó",
   "split.from": "De",
   "split.to": "A",
@@ -115,7 +147,7 @@ addStrings("es", {
   "split.delete": "Borrar",
   "split.delete_sure": "¿Borrar? Toca otra vez",
   "split.saved": "Guardado",
-  "split.complex": "Este movimiento tiene un reparto de Settle Up que aquí no se edita: puedes cambiar el concepto, la categoría y la fecha.",
+  "split.complex": "Este movimiento tiene un reparto de Settle Up que aquí no se edita: puedes cambiar el concepto y la fecha.",
 });
 addStrings("en", {
   "split.panel": "Expenses",
@@ -147,7 +179,23 @@ addStrings("en", {
   "split.stat_avg_sub": "on average over {n} months",
   "split.ai_picking": "The AI is choosing the icon",
   "split.ai_picked": "Icon chosen by the AI",
-  "split.ai_hint": "If you choose none, the AI picks one after saving.",
+  "split.ai_auto": "The AI picks the icon after saving",
+  "split.ai_repick": "With the new description, the AI picks a new icon",
+  "split.year": "The year",
+  "split.year_sub": "{n} expenses · {avg} a month",
+  "split.year_sub_one": "1 expense",
+  "split.year_vs": "{pct}% vs {year}",
+  "split.year_vs_now": "{pct}% vs {year} by this time",
+  "split.year_cats": "On what",
+  "split.year_who": "Who paid",
+  "split.year_rest": "Everything else",
+  "split.year_pending": "No icon yet",
+  "split.year_month": "{month}: {money}",
+  "split.search_ph": "Search by description, amount, person or category",
+  "split.search_none": "Nothing matches.",
+  "split.search_count": "{n} · {money}",
+  "split.search_more": "Show more ({n})",
+  "split.filter_off": "Clear the filter",
   "split.even": "settled",
   "split.add": "Add expense",
   "split.settle": "To settle",
@@ -195,7 +243,6 @@ addStrings("en", {
   "split.amount": "Amount",
   "split.purpose": "What for",
   "split.purpose_ph": "Groceries, rent, electricity…",
-  "split.category": "Category",
   "split.who_paid": "Paid by",
   "split.from": "From",
   "split.to": "To",
@@ -210,7 +257,7 @@ addStrings("en", {
   "split.delete": "Delete",
   "split.delete_sure": "Delete? Tap again",
   "split.saved": "Saved",
-  "split.complex": "This transaction has a Settle Up split that cannot be edited here: you can change what it was for, its category and date.",
+  "split.complex": "This transaction has a Settle Up split that cannot be edited here: you can change what it was for and its date.",
 });
 
 // -- the data -------------------------------------------------------------------------------------
@@ -297,8 +344,10 @@ const localDay = (ms) => {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
 };
 
+const hueOf = (member) => [...member.id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 3600, 7) % 360;
+
 function Avatar({ member, small, big }) {
-  const hue = [...member.id].reduce((sum, c) => (sum * 31 + c.charCodeAt(0)) % 3600, 7) % 360;
+  const hue = hueOf(member);
   return html`<span class=${`split-avatar${small ? " small" : ""}${big ? " big" : ""}`} style=${`--hue:${hue}`} title=${member.name}>${initials(member.name)}</span>`;
 }
 
@@ -471,52 +520,306 @@ function EnergyBills({ split, energy, money, onShare }) {
   </section>`;
 }
 
-function Movements({ split, money, onOpen }) {
+/** Text as it is searched: lower case, without accents. */
+const fold = (text) =>
+  String(text || "")
+    .normalize("NFD")
+    .replace(/[̀-ͯ]/g, "")
+    .toLowerCase();
+/** A category's emoji as the names know it ("🍽️ Food" and "🍽" are both "🍽"); "" while the AI chooses. */
+const categoryKey = (category) => emojiOf(category).replace(/️/g, "");
+const categoryName = (key) => CATEGORY_NAMES[effectiveLang()]?.[key] ?? CATEGORY_NAMES.en[key] ?? "";
+const NO_FILTER = { text: "", year: null, month: null, category: null };
+
+/** Every year's expenses in the group's currency: by month, by category and by who paid. Newest first. */
+function yearly(split) {
+  const years = new Map();
+  for (const tx of split.transactions) {
+    if (tx.type !== "expense") continue;
+    const value = amountOf(tx) * inGroup(tx, split.currency);
+    const date = new Date(tx.dateTime);
+    let year = years.get(date.getFullYear());
+    if (!year) {
+      year = { year: date.getFullYear(), total: 0, count: 0, months: Array(12).fill(0), categories: new Map(), paid: new Map() };
+      years.set(year.year, year);
+    }
+    year.total += value;
+    year.count += 1;
+    year.months[date.getMonth()] += value;
+    const key = categoryKey(tx.category);
+    year.categories.set(key, (year.categories.get(key) || 0) + value);
+    const weights = tx.whoPaid.reduce((sum, p) => sum + Number(p.weight), 0) || 1;
+    for (const p of tx.whoPaid) year.paid.set(p.memberId, (year.paid.get(p.memberId) || 0) + (value * Number(p.weight)) / weights);
+  }
+  return [...years.values()].sort((a, b) => b.year - a.year);
+}
+
+const sumOf = (values) => values.reduce((sum, value) => sum + value, 0);
+
+/**
+ * The year at a glance: its total against the year before by the same time, a bar a month (the year
+ * before as a faint mark), what it went on and who paid it. A month or a category tapped filters the
+ * movements below; the years are a row of small bars to pick from.
+ */
+function Year({ split, money, filter, onFilter }) {
+  const years = useMemo(() => yearly(split), [split]);
+  const [picked, setPicked] = useState(null);
+  if (!years.length) return null;
+  const now = new Date();
+  const year = years.find((y) => y.year === picked) || years.find((y) => y.year === now.getFullYear()) || years[0];
+  const before = years.find((y) => y.year === year.year - 1);
+  const current = year.year === now.getFullYear();
+  const last = current ? now.getMonth() : 11; // the months that have been, of this year
+  const first = Math.max(0, year.months.findIndex((value) => value !== 0));
+  const avg = sumOf(year.months.slice(first, last + 1)) / Math.max(1, last - first + 1);
+  const sameTime = before ? sumOf(before.months.slice(0, last + 1)) : 0;
+  const change = sameTime > 0 ? Math.round((sumOf(year.months.slice(0, last + 1)) / sameTime - 1) * 100) : null;
+  const top = Math.max(...year.months, ...(before?.months || []), 0.01);
+  const peak = Math.max(...years.map((y) => y.total), 0.01);
+  const monthLabel = (m, style) => new Date(year.year, m, 15).toLocaleDateString(effectiveLang(), { month: style });
+  const chosen = filter.year === year.year;
+
+  const ranked = [...year.categories.entries()].sort((a, b) => b[1] - a[1]);
+  const shownCats = ranked.length > TOP_CATEGORIES + 1 ? ranked.slice(0, TOP_CATEGORIES) : ranked;
+  const rest = sumOf(ranked.slice(shownCats.length).map(([, value]) => value));
+  const catTop = Math.max(...shownCats.map(([, value]) => value), rest, 0.01);
+  const byId = Object.fromEntries(split.members.map((member) => [member.id, member]));
+  const payers = [...year.paid.entries()].filter(([, value]) => Math.abs(value) >= 0.005).sort((a, b) => b[1] - a[1]);
+  const paidTotal = sumOf(payers.map(([, value]) => Math.max(0, value))) || 1;
+
+  const pickYear = (value) => {
+    setPicked(value);
+    if (filter.year != null && filter.year !== value) onFilter({ ...filter, year: null, month: null, category: null });
+  };
+  const pickMonth = (m) =>
+    onFilter(chosen && filter.month === m ? { ...filter, year: filter.category ? year.year : null, month: null } : { ...filter, year: year.year, month: m });
+  const pickCategory = (key) =>
+    onFilter(chosen && filter.category === key ? { ...filter, category: null, year: filter.month != null ? year.year : null } : { ...filter, year: year.year, category: key });
+
+  return html`<section>
+    <${SectionHead} title=${t("split.year")} count=${t(year.count === 1 ? "split.year_sub_one" : "split.year_sub", { n: num(year.count), avg: money(avg) })} />
+    <div class="card split-year">
+      ${years.length > 1 &&
+      html`<div class="split-years" role="tablist">
+        ${[...years].reverse().map(
+          (y) => html`<button type="button" role="tab" key=${y.year} class="split-years-one" aria-selected=${String(y.year === year.year)} onClick=${() => pickYear(y.year)} title=${money(y.total)}>
+            <i style=${`height:${Math.max(6, (y.total / peak) * 100).toFixed(1)}%`}></i>
+            <span>${y.year}</span>
+          </button>`,
+        )}
+      </div>`}
+      <div class="split-year-head">
+        <b>${money(year.total)}</b>
+        ${change != null &&
+        html`<span class=${`split-year-vs ${change > 0 ? "up" : "down"}`}>
+          ${t(current ? "split.year_vs_now" : "split.year_vs", { pct: `${change > 0 ? "+" : change < 0 ? "−" : "±"}${num(Math.abs(change))}`, year: year.year - 1 })}
+        </span>`}
+      </div>
+      <div class="split-year-bars" role="img" aria-label=${t("split.year")}>
+        ${year.months.map((value, m) => {
+          const future = current && m > now.getMonth();
+          const on = chosen && filter.month === m;
+          const label = t("split.year_month", { month: monthLabel(m, "long"), money: money(value) });
+          return html`<button
+            type="button"
+            key=${m}
+            class=${`split-year-bar${future ? " future" : ""}${on ? " on" : ""}${current && m === now.getMonth() ? " now" : ""}`}
+            title=${label}
+            aria-label=${label}
+            aria-pressed=${String(on)}
+            disabled=${future}
+            onClick=${() => pickMonth(m)}
+          >
+            <span class="split-year-plot">
+              <i style=${`height:${((Math.max(0, value) / top) * 100).toFixed(1)}%`}></i>
+              ${before && before.months[m] > 0 && html`<s style=${`bottom:${((before.months[m] / top) * 100).toFixed(1)}%`}></s>`}
+              ${on && html`<em style=${`bottom:${((Math.max(0, value) / top) * 100).toFixed(1)}%`}>${money(value)}</em>`}
+            </span>
+            <small>${monthLabel(m, "narrow")}</small>
+          </button>`;
+        })}
+      </div>
+      ${before &&
+      html`<div class="split-year-legend">
+        <span><i class="now"></i>${year.year}</span>
+        <span><i class="before"></i>${year.year - 1}</span>
+      </div>`}
+      <div class="split-year-split">
+        <div class="split-year-cats">
+          <h4>${t("split.year_cats")}</h4>
+          ${shownCats.map(([key, value]) => {
+            const on = chosen && filter.category === key;
+            return html`<button type="button" key=${key || "pending"} class=${`split-year-cat${on ? " on" : ""}`} aria-pressed=${String(on)} onClick=${() => pickCategory(key)}>
+              <span class="split-year-cat-icon">${key || html`<${Icon} name="sparkles" />`}</span>
+              <span class="split-year-cat-name">${key ? categoryName(key) || key : t("split.year_pending")}</span>
+              <span class="split-year-cat-bar"><i style=${`width:${((Math.max(0, value) / catTop) * 100).toFixed(1)}%`}></i></span>
+              <b>${money(value)}</b>
+              <small>${num(year.total ? (value / year.total) * 100 : 0)} %</small>
+            </button>`;
+          })}
+          ${rest > 0 &&
+          html`<div class="split-year-cat rest">
+            <span class="split-year-cat-icon">…</span>
+            <span class="split-year-cat-name">${t("split.year_rest")}</span>
+            <span class="split-year-cat-bar"><i style=${`width:${((rest / catTop) * 100).toFixed(1)}%`}></i></span>
+            <b>${money(rest)}</b>
+            <small>${num(year.total ? (rest / year.total) * 100 : 0)} %</small>
+          </div>`}
+        </div>
+        ${payers.length > 1 &&
+        html`<div class="split-year-who">
+          <h4>${t("split.year_who")}</h4>
+          <div class="split-year-stack">
+            ${payers.map(([id, value]) => html`<i key=${id} style=${`--hue:${hueOf(byId[id] || { id })};flex:${Math.max(0, value) / paidTotal}`}></i>`)}
+          </div>
+          <div class="split-year-payers">
+            ${payers.map(([id, value]) => {
+              const member = byId[id] || { id, name: "?" };
+              return html`<span key=${id}>
+                <${Avatar} member=${member} small />
+                <span><b>${member.name}</b><small>${money(value)} · ${num((Math.max(0, value) / paidTotal) * 100)} %</small></span>
+              </span>`;
+            })}
+          </div>
+        </div>`}
+      </div>
+    </div>
+  </section>`;
+}
+
+/** What a movement is found by: what it was for, its category, the people, the amount and the date. */
+function searchText(tx, split, name) {
+  const total = amountOf(tx);
+  // Who paid it, and whom it was for unless it was for everybody (a name would find nearly all of them).
+  const forIds = new Set(tx.items.flatMap((item) => item.forWhom.filter((p) => Number(p.weight) > 0).map((p) => p.memberId)));
+  const everyone = split.members.filter((member) => member.active).every((member) => forIds.has(member.id));
+  const people = [...tx.whoPaid.map((p) => p.memberId), ...(everyone ? [] : forIds)].map(name);
+  const date = new Date(tx.dateTime);
+  return fold(
+    [
+      tx.purpose,
+      tx.category,
+      categoryName(categoryKey(tx.category)),
+      ...people,
+      num(total, 2),
+      total.toFixed(2),
+      total.toFixed(2).replace(".", ","),
+      date.toLocaleDateString(effectiveLang(), { day: "numeric", month: "long", year: "numeric" }),
+    ].join(" "),
+  );
+}
+
+function TxRow({ tx, split, money, name, me, activeIds, onOpen }) {
+  const total = amountOf(tx);
+  const payers = tx.whoPaid.map((p) => name(p.memberId)).join(", ");
+  const forIds = [...new Set(tx.items.flatMap((item) => item.forWhom.filter((p) => Number(p.weight) > 0).map((p) => p.memberId)))];
+  const everyone = activeIds.length > 1 && activeIds.every((id) => forIds.includes(id)) && forIds.length === activeIds.length;
+  const line =
+    tx.type === "transfer"
+      ? t("split.transfer", { from: payers, to: forIds.map(name).join(", ") })
+      : `${t("split.paid_by", { who: payers })} · ${everyone ? t("split.for_all") : t("split.for_some", { who: forIds.map(name).join(", ") })}`;
+  const when = new Date(tx.dateTime).toLocaleDateString(effectiveLang(), { day: "numeric", month: "short" });
+  return html`<button type="button" class=${`row split-tx${tx.type === "transfer" ? " transfer" : ""}`} onClick=${() => onOpen(tx)}>
+    <${CategoryIcon} tx=${tx} ai=${split.ai} />
+    <span class="row-text">
+      <b>${tx.type === "transfer" ? line : tx.purpose || t("split.kind_expense")}</b>
+      <small>${tx.type === "transfer" ? when : `${when} · ${line}`}</small>
+    </span>
+    <span class="split-tx-end">
+      <b>${money(total * inGroup(tx, split.currency))}</b>
+      ${me && tx.type !== "transfer" && html`<${MyEffect} tx=${tx} me=${me} money=${money} currency=${split.currency} />`}
+    </span>
+  </button>`;
+}
+
+/**
+ * The movements, a card a month. The search finds any of them by what it was for, its category, the
+ * people, the amount or the date (every word has to match), within the month or category picked in the
+ * year's charts; the filters show as chips that take them off.
+ */
+function Movements({ split, money, filter, onFilter, onOpen }) {
   const [all, setAll] = useState(false);
+  const [limit, setLimit] = useState(SEARCH_PAGE);
   const byId = Object.fromEntries(split.members.map((member) => [member.id, member]));
   const name = (id) => byId[id]?.name || "?";
   const me = meIn(split);
   const activeIds = split.members.filter((member) => member.active).map((member) => member.id);
+  const texts = useMemo(() => new Map(split.transactions.map((tx) => [tx.id, searchText(tx, split, name)])), [split, effectiveLang()]);
+  const words = fold(filter.text).split(/\s+/).filter(Boolean);
+  const searching = words.length > 0 || filter.year != null || filter.category != null;
+  useEffect(() => setLimit(SEARCH_PAGE), [filter.text, filter.year, filter.month, filter.category]);
+
+  const found = !searching
+    ? split.transactions
+    : split.transactions.filter((tx) => {
+        const date = new Date(tx.dateTime);
+        if (filter.year != null && date.getFullYear() !== filter.year) return false;
+        if (filter.month != null && date.getMonth() !== filter.month) return false;
+        if (filter.category != null && (tx.type !== "expense" || categoryKey(tx.category) !== filter.category)) return false;
+        const text = texts.get(tx.id) || "";
+        return words.every((word) => text.includes(word));
+      });
+  const listed = searching ? found.slice(0, limit) : found;
   const months = [];
-  for (const tx of split.transactions) {
+  for (const tx of listed) {
     const key = monthKey(tx.dateTime);
     if (months[months.length - 1]?.key !== key) months.push({ key, items: [] });
     months[months.length - 1].items.push(tx);
   }
-  const shown = all ? months : months.slice(0, MONTHS_SHOWN);
-  const hidden = months.slice(shown.length).reduce((sum, month) => sum + month.items.length, 0);
+  const shown = searching || all ? months : months.slice(0, MONTHS_SHOWN);
+  const hidden = searching ? found.length - listed.length : months.slice(shown.length).reduce((sum, month) => sum + month.items.length, 0);
+  const expensesOf = (items) => items.filter((tx) => tx.type === "expense").reduce((sum, tx) => sum + amountOf(tx) * inGroup(tx, split.currency), 0);
+  const period =
+    filter.year == null
+      ? null
+      : filter.month == null
+        ? String(filter.year)
+        : new Date(filter.year, filter.month, 15).toLocaleDateString(effectiveLang(), { month: "long", year: "numeric" });
+
   return html`<section>
-    <${SectionHead} title=${t("split.movements")} count=${split.transactions.length || null} />
+    <${SectionHead}
+      title=${t("split.movements")}
+      count=${searching ? t("split.search_count", { n: num(found.length), money: money(expensesOf(found)) }) : split.transactions.length || null}
+    />
     ${!split.transactions.length && html`<div class="card empty">${t("split.movements_none")}</div>`}
-    ${shown.map((month) => {
-      const total = month.items.filter((tx) => tx.type === "expense").reduce((sum, tx) => sum + amountOf(tx) * inGroup(tx, split.currency), 0);
-      return html`<div class="card rows split-month" key=${month.key}>
-        <div class="rows-title split-month-head"><span>${monthName(month.key, true)}</span><span>${money(total)}</span></div>
-        ${month.items.map((tx) => {
-          const total = amountOf(tx);
-          const payers = tx.whoPaid.map((p) => name(p.memberId)).join(", ");
-          const forIds = [...new Set(tx.items.flatMap((item) => item.forWhom.filter((p) => Number(p.weight) > 0).map((p) => p.memberId)))];
-          const everyone = activeIds.length > 1 && activeIds.every((id) => forIds.includes(id)) && forIds.length === activeIds.length;
-          const line =
-            tx.type === "transfer"
-              ? t("split.transfer", { from: payers, to: forIds.map(name).join(", ") })
-              : `${t("split.paid_by", { who: payers })} · ${everyone ? t("split.for_all") : t("split.for_some", { who: forIds.map(name).join(", ") })}`;
-          const when = new Date(tx.dateTime).toLocaleDateString(effectiveLang(), { day: "numeric", month: "short" });
-          return html`<button type="button" class=${`row split-tx${tx.type === "transfer" ? " transfer" : ""}`} key=${tx.id} onClick=${() => onOpen(tx)}>
-            <${CategoryIcon} tx=${tx} ai=${split.ai} />
-            <span class="row-text">
-              <b>${tx.type === "transfer" ? line : tx.purpose || t("split.kind_expense")}</b>
-              <small>${tx.type === "transfer" ? when : `${when} · ${line}`}</small>
-            </span>
-            <span class="split-tx-end">
-              <b>${money(total * inGroup(tx, split.currency))}</b>
-              ${me && tx.type !== "transfer" && html`<${MyEffect} tx=${tx} me=${me} money=${money} currency=${split.currency} />`}
-            </span>
-          </button>`;
-        })}
-      </div>`;
-    })}
-    ${hidden > 0 && html`<button type="button" class="btn small split-older" onClick=${() => setAll(true)}>${t("split.older", { n: hidden })}</button>`}
+    ${split.transactions.length > 0 &&
+    html`<div class="split-search">
+      <label class="split-search-box">
+        <${Icon} name="search" />
+        <input
+          type="search"
+          enterkeyhint="search"
+          autocomplete="off"
+          placeholder=${t("split.search_ph")}
+          aria-label=${t("split.search_ph")}
+          value=${filter.text}
+          onInput=${(event) => onFilter({ ...filter, text: event.currentTarget.value })}
+        />
+        ${filter.text && html`<button type="button" class="split-search-x" aria-label=${t("split.filter_off")} onClick=${() => onFilter({ ...filter, text: "" })}><${Icon} name="x" /></button>`}
+      </label>
+      ${(period || filter.category != null) &&
+      html`<div class="split-filters">
+        ${period &&
+        html`<button type="button" class="split-filter" title=${t("split.filter_off")} onClick=${() => onFilter({ ...filter, year: filter.category != null ? filter.year : null, month: null })}>
+          <${Icon} name="clock" /><span>${period}</span><${Icon} name="x" />
+        </button>`}
+        ${filter.category != null &&
+        html`<button type="button" class="split-filter" title=${t("split.filter_off")} onClick=${() => onFilter({ ...filter, category: null, year: filter.month != null ? filter.year : null })}>
+          <span>${filter.category || html`<${Icon} name="sparkles" />`}</span><span>${filter.category ? categoryName(filter.category) || filter.category : t("split.year_pending")}</span><${Icon} name="x" />
+        </button>`}
+      </div>`}
+    </div>`}
+    ${searching && !found.length && html`<div class="card empty">${t("split.search_none")}</div>`}
+    ${shown.map(
+      (month) => html`<div class="card rows split-month" key=${month.key}>
+        <div class="rows-title split-month-head"><span>${monthName(month.key, true)}</span><span>${money(expensesOf(month.items))}</span></div>
+        ${month.items.map((tx) => html`<${TxRow} key=${tx.id} tx=${tx} split=${split} money=${money} name=${name} me=${me} activeIds=${activeIds} onOpen=${onOpen} />`)}
+      </div>`,
+    )}
+    ${hidden > 0 &&
+    html`<button type="button" class="btn small split-older" onClick=${() => (searching ? setLimit(limit + SEARCH_PAGE * 2) : setAll(true))}>
+      ${t(searching ? "split.search_more" : "split.older", { n: num(hidden) })}
+    </button>`}
   </section>`;
 }
 
@@ -695,6 +998,9 @@ function TxSheet({ split, tx, preset, onClose }) {
   const typed = draft.chosen.reduce((sum, id) => sum + (parseAmount(draft.amounts[id] || "0") || 0), 0);
   const gap = Number.isFinite(total) ? Math.round((total - typed) * 100) / 100 : 0;
   const transfer = draft.type === "transfer";
+  // The icon shown by what it was for: the one it has, until the description changes (then the AI's again).
+  const repick = !!tx && fold(draft.purpose.trim()) !== fold(tx.purpose || "");
+  const icon = !repick && draft.category ? emojiOf(draft.category) : null;
   const valid =
     Number.isFinite(total) &&
     total !== 0 &&
@@ -716,7 +1022,9 @@ function TxSheet({ split, tx, preset, onClose }) {
       ...(tx || { currencyCode: split.currency, exchangeRates: {}, fixedExchangeRate: false, timezone: offset() }),
       type: draft.type,
       purpose: transfer ? "" : draft.purpose.trim(),
-      category: transfer ? "" : draft.category,
+      // The icon is the AI's: an edit sends it back as it was (the server has it chosen again for a new
+      // description); a new expense has none, but for an energy bill's.
+      category: transfer ? "" : tx ? tx.category : draft.category,
       dateTime: when,
       ...(editable ? { whoPaid: [{ memberId: draft.payer, weight: "1" }], items: [{ amount: plain(total), forWhom }] } : {}),
       ...(draft.origin ? { origin: draft.origin } : {}),
@@ -780,22 +1088,13 @@ function TxSheet({ split, tx, preset, onClose }) {
       ${!editable && html`<p class="gas-message">${t("split.complex")}</p>`}
       ${!transfer &&
       html`<label class="gas-field">
-          <span>${t("split.purpose")}</span>
+        <span>${t("split.purpose")}</span>
+        <span class="split-purpose">
+          <span class=${`split-purpose-icon${icon ? "" : " ai"}`} aria-hidden="true">${icon || html`<${Icon} name="sparkles" />`}</span>
           <input type="text" maxlength="200" placeholder=${t("split.purpose_ph")} value=${draft.purpose} onInput=${(event) => set({ purpose: event.currentTarget.value })} />
-        </label>
-        <div class="split-field">
-          <span class="split-field-head">
-            ${t("split.category")}
-            ${split.ai && !draft.category && html`<small class="split-ai-hint"><${Icon} name="sparkles" />${t("split.ai_hint")}</small>`}
-          </span>
-          <div class="split-emoji">
-            ${CATEGORIES.map(
-              (emoji) => html`<button type="button" key=${emoji} aria-pressed=${String(draft.category === emoji)} onClick=${() => set({ category: draft.category === emoji ? "" : emoji })}>
-                ${emoji}
-              </button>`,
-            )}
-          </div>
-        </div>`}
+        </span>
+        ${split.ai && !icon && html`<small class="split-ai-hint"><${Icon} name="sparkles" />${t(repick ? "split.ai_repick" : "split.ai_auto")}</small>`}
+      </label>`}
       ${editable && pick(transfer ? t("split.from") : t("split.who_paid"), draft.payer, (id) => set({ payer: id }))}
       ${editable && transfer && pick(t("split.to"), draft.to, (id) => set({ to: id }))}
       ${editable &&
@@ -854,6 +1153,7 @@ export function SplitPanel() {
   const { split, error } = useSplit();
   const energy = useEnergyBills();
   const [sheet, setSheet] = useState(null); // { tx } or { preset }
+  const [filter, setFilter] = useState(NO_FILTER); // the search, and the month or category picked in the charts
   if (!split) return html`<div class="card empty">${error ? t("split.error", { error }) : t("split.loading")}</div>`;
   const money = moneyIn(split.currency);
   const close = () => setSheet(null);
@@ -862,7 +1162,8 @@ export function SplitPanel() {
     ${split.members.length > 0 && html`<${Hero} split=${split} money=${money} onAdd=${() => setSheet({})} onSettle=${settle} />`}
     ${split.debts.length > 1 && html`<${Debts} split=${split} money=${money} onSettle=${settle} />`}
     <${EnergyBills} split=${split} energy=${energy} money=${money} onShare=${(bill) => setSheet({ preset: bill })} />
-    ${split.members.length > 0 && html`<${Movements} split=${split} money=${money} onOpen=${(tx) => setSheet({ tx })} />`}
+    ${split.members.length > 0 && html`<${Year} split=${split} money=${money} filter=${filter} onFilter=${setFilter} />`}
+    ${split.members.length > 0 && html`<${Movements} split=${split} money=${money} filter=${filter} onFilter=${setFilter} onOpen=${(tx) => setSheet({ tx })} />`}
     <${Members} split=${split} />
     <${DataTools} />
     ${sheet && html`<${TxSheet} split=${split} tx=${sheet.tx} preset=${sheet.preset} onClose=${close} />`}
