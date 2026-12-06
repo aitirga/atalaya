@@ -779,7 +779,7 @@ function Movements({ split, money, filter, onFilter, onOpen }) {
         ? String(filter.year)
         : new Date(filter.year, filter.month, 15).toLocaleDateString(effectiveLang(), { month: "long", year: "numeric" });
 
-  return html`<section>
+  return html`<section id="split-movements">
     <${SectionHead}
       title=${t("split.movements")}
       count=${searching ? t("split.search_count", { n: num(found.length), money: money(expensesOf(found)) }) : split.transactions.length || null}
@@ -1160,13 +1160,21 @@ export function SplitPanel() {
   if (!split) return html`<div class="card empty">${error ? t("split.error", { error }) : t("split.loading")}</div>`;
   const money = moneyIn(split.currency);
   const close = () => setSheet(null);
+  // The movements sit above the charts: picking a month or a category there brings the filtered list into view.
+  const filterFromCharts = (next) => {
+    setFilter(next);
+    requestAnimationFrame(() => {
+      const list = document.getElementById("split-movements");
+      if (list && list.getBoundingClientRect().top < 84) list.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
   const settle = (debt) => setSheet({ preset: { type: "transfer", from: debt.from, to: debt.to, amount: Number(debt.amount) } });
   return html`
     ${split.members.length > 0 && html`<${Hero} split=${split} money=${money} onAdd=${() => setSheet({})} onSettle=${settle} />`}
     ${split.debts.length > 1 && html`<${Debts} split=${split} money=${money} onSettle=${settle} />`}
     <${EnergyBills} split=${split} energy=${energy} money=${money} onShare=${(bill) => setSheet({ preset: bill })} />
-    ${split.members.length > 0 && html`<${Year} split=${split} money=${money} filter=${filter} onFilter=${setFilter} />`}
     ${split.members.length > 0 && html`<${Movements} split=${split} money=${money} filter=${filter} onFilter=${setFilter} onOpen=${(tx) => setSheet({ tx })} />`}
+    ${split.members.length > 0 && html`<${Year} split=${split} money=${money} filter=${filter} onFilter=${filterFromCharts} />`}
     <${Members} split=${split} />
     <${DataTools} />
     ${sheet && html`<${TxSheet} split=${split} tx=${sheet.tx} preset=${sheet.preset} onClose=${close} />`}

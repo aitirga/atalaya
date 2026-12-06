@@ -359,3 +359,7 @@
   .split-year-cat-bar { grid-column: 2 / -1; grid-row: 2; margin: -6px 0 6px; height: 6px; }
   .split-year-cat-icon { grid-row: span 2; align-self: start; margin-top: 4px; }
 }
+
+#split-movements {
+  scroll-margin-top: calc(84px + env(safe-area-inset-top)); /* below the sticky Lista/Gastos switch */
+}
