@@ -51,7 +51,7 @@ def _number(value: Any) -> float | None:
 class Show:
     id: str
     app: str | None
-    name: str  # the series, or the film's title
+    name: str  # the series; or, when the app does not say it, the last title seen in that app
     episode_title: str | None = None
     season: int | None = None
     episode: int | None = None
@@ -65,6 +65,7 @@ class Show:
     art_version: str | None = None
     tv: str | None = None  # the TV it was watched on
     episodes: int = 1  # how many different episodes were seen
+    series: bool = True  # False: the app only names what plays (Crunchyroll), so one card per app
 
     def link(self) -> str | None:
         """A link the Apple TV opens straight on this episode, when the app allows one."""
@@ -77,6 +78,7 @@ class Show:
             "id": self.id,
             "app": self.app,
             "name": self.name,
+            "series": self.series,
             "episode_title": self.episode_title,
             "season": self.season,
             "episode": self.episode,
@@ -89,8 +91,9 @@ class Show:
         }
 
 
-def show_key(app: str | None, name: str) -> str:
-    return f"{_slug(app or 'tv')}--{_slug(name)}"
+def show_key(app: str | None, name: str | None) -> str:
+    """One per series and app; one per app for apps that do not name the series («crunchyroll--»)."""
+    return f"{_slug(app or 'tv')}--{_slug(name) if name else ''}"
 
 
 def playing_now(state: dict[str, Any] | None) -> dict[str, Any] | None:
@@ -105,6 +108,8 @@ def playing_now(state: dict[str, Any] | None) -> dict[str, Any] | None:
         return None
     season, episode = _number(attributes.get("media_season")), _number(attributes.get("media_episode"))
     return {
+        "key": show_key(attributes.get("app_name"), series and name),
+        "series": bool(series),
         "app": attributes.get("app_name"),
         "app_id": attributes.get("app_id"),
         "name": name,
@@ -144,7 +149,14 @@ class Watching:
         if wanted in self.shows:
             return self.shows[wanted]
         folded = wanted.casefold().strip()
-        return next((s for s in self.recent(MAX_SHOWS) if folded and folded in s.name.casefold()), None)
+        return next(
+            (
+                s
+                for s in self.recent(MAX_SHOWS)
+                if folded and (folded in s.name.casefold() or folded == (s.app or "").casefold())
+            ),
+            None,
+        )
 
     def forget(self, show_id: str) -> bool:
         show = self.shows.pop(show_id, None)
@@ -194,7 +206,7 @@ class Watching:
             if playing is None:
                 self._since.pop(streamer, None)
                 continue
-            key = show_key(playing["app"], playing["name"])
+            key = playing["key"]
             started = self._since.get(streamer)
             if started is None or started[0] != key:
                 self._since[streamer] = (key, now)
@@ -210,17 +222,15 @@ class Watching:
 
     async def _record(self, key: str, playing: dict[str, Any], tv: Appliance, streamer: str, now: float) -> bool:
         show = self.shows.get(key)
-        new_episode = show is None or (playing["season"], playing["episode"], playing["episode_title"]) != (
-            show.season,
-            show.episode,
-            show.episode_title,
-        )
+        seen = (playing["name"], playing["season"], playing["episode"], playing["episode_title"])
+        new_episode = show is None or seen != (show.name, show.season, show.episode, show.episode_title)
         if show is None:
-            show = Show(id=key, app=playing["app"], name=playing["name"], first_seen=now)
+            show = Show(id=key, app=playing["app"], name=playing["name"], first_seen=now, series=playing["series"])
             self.shows[key] = show
             log.info("watching: %s on %s", playing["name"], playing["app"] or "the Apple TV")
         elif new_episode:
             show.episodes += 1
+        show.name = playing["name"]
         show.app_id = playing["app_id"] or show.app_id
         show.episode_title = playing["episode_title"]
         show.season, show.episode = playing["season"], playing["episode"]

@@ -127,7 +127,7 @@ async def test_the_page_gets_the_list_resumes_and_forgets(aiohttp_client, hub):
     await watching.tick(0)
     await watching.tick(WATCH_SECONDS)
     hub.states[BOX]["s"] = "off"
-    show_id = show_key("Netflix", "Arcane")
+    show_id = show_key("Netflix", None)  # Netflix here names no series: one card for the app
 
     ws = await client.ws_connect("/api/ws", headers=origin(client))
     snapshot = await ws.receive_json()
@@ -147,3 +147,19 @@ async def test_the_page_gets_the_list_resumes_and_forgets(aiohttp_client, hub):
     assert gone.status == 404
     refused = await client.delete("/api/tv/watched/nope", headers={"Origin": "https://evil.example"})
     assert refused.status == 403
+
+
+async def test_an_app_that_only_names_the_episode_keeps_one_card(hub, tmp_path):
+    # Crunchyroll tells the Apple TV the episode's title and nothing else: no series, no numbers.
+    watching = watching_for(hub, tmp_path)
+    play(hub, app_name="Crunchyroll", media_title="The Hero of the Village", media_content_id="EPISODE-910891")
+    await watching.tick(0)
+    await watching.tick(WATCH_SECONDS)
+    play(hub, app_name="Crunchyroll", media_title="A Journey's End", media_content_id="EPISODE-910892")
+    await watching.tick(100)
+    await watching.tick(100 + WATCH_SECONDS)
+    assert list(watching.shows) == [show_key("Crunchyroll", None)]
+    show = watching.shows[show_key("Crunchyroll", None)]
+    assert (show.name, show.series, show.episodes) == ("A Journey's End", False, 2)
+    assert show.describe()["series"] is False and show.describe()["resumes"] == "app"
+    assert watching.find("crunchyroll") is show
