@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.30
+
+- Tele: al pedir «algo parecido a…», la búsqueda ya no propone esa misma serie.
+
 ## 0.9.29
 
 - Tele: la búsqueda reconoce también las series que el catálogo guarda con otro nombre (muchos animes), así salen con su ficha y su nota.
