@@ -192,6 +192,10 @@ class Hub:
         """A climate's (when, state, temperature, set point, hvac_action) over [start, end], the first being then."""
         raise NotImplementedError
 
+    async def ask(self, type_: str, **fields: Any) -> Any:
+        """A read-only question to Home Assistant's WebSocket API (checkup.py: repairs, traces, the Supervisor)."""
+        raise HubError("not connected to Home Assistant")
+
     async def get_config(self, kind: str, entity_id: str) -> dict[str, Any]:
         """The stored configuration of an automation or a script ("automation" or "script")."""
         raise NotImplementedError

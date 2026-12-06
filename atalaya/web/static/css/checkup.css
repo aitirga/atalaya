@@ -1,0 +1,172 @@
+/* The home's checkup (views/checkup.js) and the Sistema page around it (views/system.js). */
+
+/* A level's colour: what the ring, the dots and the glow of the card take. */
+.lvl-ok, .lvl-info { --lvl: var(--ok); }
+.lvl-warn { --lvl: var(--warn); }
+.lvl-bad { --lvl: var(--bad); }
+.lvl-none { --lvl: var(--text-3); }
+
+.sys { display: grid; gap: 26px; }
+.sys > .two-col { margin: 0; }
+
+/* -- the card at the top of Sistema ------------------------------------------------------- */
+
+.checkup-card {
+  position: relative;
+  display: grid;
+  gap: 18px;
+  padding: 22px 24px;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--lvl) 28%, var(--border));
+}
+.checkup-card::before {
+  content: "";
+  position: absolute;
+  inset: -40% -10% auto auto;
+  width: 360px;
+  height: 360px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--lvl) 22%, transparent), transparent);
+  pointer-events: none;
+}
+.checkup-top { position: relative; display: flex; align-items: center; gap: 20px; }
+.checkup-words { display: grid; gap: 4px; min-width: 0; }
+.checkup-words h2 { margin: 0; font-family: var(--display); font-size: 25px; font-weight: 640; letter-spacing: -0.01em; }
+.checkup-words p { margin: 0; color: var(--text-2); }
+.checkup-words small { color: var(--text-3); font-size: 13px; }
+
+.checkup-ring { position: relative; flex: none; display: grid; place-items: center; width: 92px; height: 92px; }
+.checkup-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+.checkup-ring circle { fill: none; stroke-width: 8; stroke-linecap: round; }
+.checkup-ring .track { stroke: var(--surface-2); }
+.checkup-ring .fill { stroke: var(--lvl); transition: stroke-dasharray 0.6s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.checkup-ring.busy svg { animation: checkup-turn 1.4s linear infinite; }
+.checkup-score { font-family: var(--display); font-size: 32px; font-weight: 300; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; color: var(--text); }
+@keyframes checkup-turn { to { transform: rotate(270deg); } }
+
+.checkup-areas { position: relative; display: flex; flex-wrap: wrap; gap: 8px; }
+.checkup-area {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 560;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.checkup-area .icon { width: 16px; height: 16px; color: var(--text-3); }
+.checkup-area i { width: 8px; height: 8px; border-radius: 50%; background: var(--lvl); }
+.checkup-area.lvl-warn, .checkup-area.lvl-bad { background: color-mix(in srgb, var(--lvl) 13%, transparent); color: var(--text); }
+.checkup-area.lvl-warn .icon, .checkup-area.lvl-bad .icon { color: var(--lvl); }
+.checkup-area:active { transform: scale(0.96); }
+
+.checkup-buttons { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.checkup-run { background: var(--accent); border-color: transparent; color: var(--on-accent); }
+.checkup-run .icon { color: var(--on-accent); }
+.checkup-run:disabled { opacity: 0.7; }
+.checkup-buttons .btn.small .icon { color: var(--text-3); }
+
+/* -- the button in the top bar, only when something needs a look --------------------------- */
+
+.checkup-bar { position: relative; color: var(--lvl); }
+.checkup-bar .dot { position: absolute; top: 7px; right: 7px; width: 9px; height: 9px; border-radius: 50%; background: var(--lvl); box-shadow: 0 0 0 2px var(--surface-solid); }
+
+/* -- the sheet ------------------------------------------------------------------------------ */
+
+.checkup-sheet .sheet-body, .checkup-sheet .panel-body { display: grid; gap: 14px; }
+.checkup-summary { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 4px 2px 6px; }
+.checkup-summary .checkup-ring { width: 76px; height: 76px; }
+.checkup-summary .checkup-score { font-size: 26px; }
+.checkup-summary .checkup-words { flex: 1; min-width: 180px; }
+.checkup-summary .checkup-words h2 { font-size: 21px; }
+.checkup-summary .btn .icon.spin { animation: checkup-spin 1s linear infinite; }
+.checkup-error { color: var(--bad) !important; }
+@keyframes checkup-spin { to { transform: rotate(360deg); } }
+
+.checkup-block {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-m);
+  background: var(--surface);
+}
+.checkup-block.lvl-warn, .checkup-block.lvl-bad { border-color: color-mix(in srgb, var(--lvl) 30%, var(--border)); }
+.checkup-block-head { display: flex; align-items: center; gap: 12px; }
+.checkup-block-head .row-icon { background: color-mix(in srgb, var(--lvl) 14%, transparent); color: var(--lvl); }
+.checkup-block-head .tag .icon { width: 13px; height: 13px; }
+
+.checkup-finding { display: grid; gap: 6px; padding: 10px 12px; border-radius: var(--r-s); background: var(--surface-2); }
+.checkup-finding-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.checkup-finding-head b { font-weight: 620; }
+.checkup-finding > p { margin: 0; color: var(--text-2); font-size: 13.5px; }
+.checkup-finding .tag:not(.warn):not(.bad) { background: var(--surface-3, var(--surface-2)); color: var(--text-2); }
+
+.checkup-items { display: grid; gap: 2px; margin: 4px 0 0; padding: 0; list-style: none; }
+.checkup-item { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 4px 0; }
+.checkup-item + .checkup-item { border-top: 1px solid var(--line); }
+.checkup-item-text { display: grid; flex: 1; min-width: 0; }
+.checkup-item-text b { font-weight: 560; font-size: 14.5px; overflow-wrap: anywhere; }
+.checkup-item-text small { color: var(--text-3); font-size: 12.5px; overflow-wrap: anywhere; }
+.checkup-ignore { flex: none; background: transparent !important; color: var(--text-3); }
+.checkup-ignore .icon { color: var(--text-3) !important; }
+.checkup-more { justify-self: start; }
+
+/* What the AI makes of it: violet, as everything that comes from the AI. */
+.checkup-ai { display: grid; gap: 10px; }
+.checkup-ai-button { justify-self: start; background: var(--ai-soft) !important; color: var(--ai); }
+.checkup-ai-button .icon { color: var(--ai) !important; }
+.checkup-ai-card {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border-radius: var(--r-m);
+  background: var(--ai-soft);
+  border: 1px solid color-mix(in srgb, var(--ai) 25%, transparent);
+}
+.checkup-ai-title { display: flex; align-items: center; gap: 8px; color: var(--ai); font-weight: 650; }
+.checkup-ai-title .icon { width: 17px; height: 17px; }
+.checkup-ai-card p { margin: 0; }
+.checkup-ai-card ol { display: grid; gap: 8px; margin: 0; padding-left: 20px; }
+.checkup-ai-card li { padding-left: 2px; }
+.checkup-ai-card li b { display: block; font-weight: 620; }
+.checkup-ai-card li span { color: var(--text-2); font-size: 13.5px; }
+
+.checkup-ignored { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 4px 4px 8px; color: var(--text-3); font-size: 13.5px; }
+
+/* -- Sistema around it -------------------------------------------------------------------- */
+
+.sys-prefs .row { min-height: 60px; }
+.sys-prefs .row .seg { flex: none; }
+.sys-prefs .row .seg button { min-height: 34px; padding: 0 14px; }
+
+.sys-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.sys-tile { display: grid; gap: 2px; align-content: start; padding: 14px 16px; min-width: 0; }
+.sys-tile-icon { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 6px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }
+.sys-tile-icon .icon { width: 17px; height: 17px; }
+.sys-tile small { color: var(--text-3); font-size: 12.5px; }
+.sys-tile b { font-family: var(--display); font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+
+.sys-wide .two-col { margin-top: 4px; }
+
+@media (max-width: 760px) {
+  .checkup-card { padding: 18px; gap: 16px; }
+  .checkup-top { gap: 14px; }
+  .checkup-ring { width: 76px; height: 76px; }
+  .checkup-score { font-size: 26px; }
+  .checkup-words h2 { font-size: 21px; }
+  .checkup-areas { flex-wrap: nowrap; overflow-x: auto; margin: 0 -18px; padding: 0 18px; scrollbar-width: none; }
+  .checkup-areas::-webkit-scrollbar { display: none; }
+  .checkup-area { flex: none; }
+  .checkup-ignore span { display: none; }
+  .sys-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sys-prefs .row { flex-wrap: wrap; }
+}

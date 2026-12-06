@@ -9,7 +9,7 @@ const VOICE_MAX_MS = 15 * 60_000;
 
 const url = (path) => new URL(path, document.baseURI); // relative: works behind a proxy path too
 
-async function post(path, body, method = "POST") {
+export async function post(path, body, method = "POST") {
   const response = await fetch(url(path), {
     method,
     headers: { "Content-Type": "application/json" },

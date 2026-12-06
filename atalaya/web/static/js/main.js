@@ -3,7 +3,7 @@ import { Icon } from "./icons.js";
 import { t } from "./i18n.js";
 import { buildHome } from "./model.js";
 import { startLocation } from "./location.js";
-import { applyTheme, connect, effectiveLang, isDark, setLang, toggleTheme, useStore } from "./store.js";
+import { applyTheme, connect, useStore } from "./store.js";
 import { AutomationsView } from "./views/automations.js";
 import { ClimateView } from "./views/climate.js";
 import { HomeView, RoomPanel } from "./views/home.js";
@@ -27,6 +27,8 @@ import { loadSplit, splitHint } from "./views/split.js";
 import { IntercomSheet } from "./views/announce.js";
 import "./strings-radar.js";
 import { RadarSheet } from "./views/radar.js";
+import "./strings-checkup.js";
+import { CheckupButton, CheckupSheet, useCheckup, useCheckupWatch } from "./views/checkup.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button.
 const TABS = [
@@ -72,18 +74,10 @@ function Status({ store }) {
 }
 
 function SettingsHead({ route }) {
-  const lang = effectiveLang();
   return html`<div class="settings-head">
     <nav class="seg">
       ${SETTINGS.map(([path, label]) => html`<a href=${`#/${path}`} aria-current=${route === path ? "page" : null}>${t(label)}</a>`)}
     </nav>
-    <span class="grow"></span>
-    <button type="button" class="btn small" title=${t("lang.toggle")} onClick=${() => setLang(lang === "es" ? "en" : "es")}>
-      <${Icon} name="globe" /><span>${lang === "es" ? "Español" : "English"}</span>
-    </button>
-    <button type="button" class="btn small" title=${t("theme.toggle")} onClick=${toggleTheme}>
-      <${Icon} name=${isDark() ? "moon" : "sun"} /><span>${t(isDark() ? "theme.dark" : "theme.light")}</span>
-    </button>
   </div>`;
 }
 
@@ -131,6 +125,7 @@ function App() {
   const [radarId, setRadarId] = useState(null); // a presence radar opened from its room
   const closeRadar = useCallback(() => setRadarId(null), []);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+  const checkup = useCheckup();
 
   useEffect(() => {
     const onHash = () => {
@@ -156,11 +151,12 @@ function App() {
   const home = loaded ? buildHome(store) : null;
   const room = roomId && home ? home.rooms.find((candidate) => (candidate.id || "other") === roomId) : null;
   const inSettings = SETTINGS.some(([path]) => path === route);
+  useCheckupWatch(loaded); // so the top bar can say when something needs a look
 
   // The page behind an open room stays where it is.
   useEffect(() => {
-    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen || intercom || coverId || radarId ? "hidden" : "";
-  }, [!!room, inbox, !!applianceId, assistantOpen, intercom, !!coverId, !!radarId]);
+    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen || intercom || coverId || radarId || checkup.open ? "hidden" : "";
+  }, [!!room, inbox, !!applianceId, assistantOpen, intercom, !!coverId, !!radarId, checkup.open]);
   const unread = store.notifications.length;
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
   // What the robots need from somebody: no water, an error, a clean that did not start (robot_keeper.py).
@@ -211,6 +207,7 @@ function App() {
       <span class="spacer"></span>
       ${store.mode === "demo" && html`<span class="tag accent" title=${t("status.demo")}>Demo</span>`}
       <${Status} store=${store} />
+      <${CheckupButton} />
       <${AssistantButton} onOpen=${() => setAssistantOpen(true)} />
       <button
         type="button"
@@ -275,6 +272,7 @@ function App() {
     ${assistantOpen && html`<${AssistantPanel} onClose=${closeAssistant} />`}
     ${intercom && html`<${IntercomSheet} onClose=${closeIntercom} />`}
     ${coverId && html`<${CoverSheet} home=${home} coverId=${coverId} onClose=${closeCover} />`}
+    <${CheckupSheet} />
     ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick.anchor} active=${quick.active} held=${quick.held} onPick=${pickQuick} onClose=${closeQuick} />`}
     ${store.toast && html`<div class="toast" role="alert">${store.toast}</div>`}
   `;

@@ -42,7 +42,19 @@ from typing import Any
 
 from aiohttp import web
 
-from . import announce, assistant_routes, boost, floorplan, radar, robot_keeper, shopping_routes, split_routes, zigbee
+from . import (
+    __version__,
+    announce,
+    assistant_routes,
+    boost,
+    checkup,
+    floorplan,
+    radar,
+    robot_keeper,
+    shopping_routes,
+    split_routes,
+    zigbee,
+)
 from .access import Access, clean_host
 from .acme import DIRECTORY, PublicCertificate, challenge_app
 from .ai import Assistant
@@ -210,6 +222,9 @@ def main() -> None:
     # What the robot's keeper did today and the rooms it learnt (robot_keeper.py).
     robot_dir = data / "robot"
     robot_dir.mkdir(exist_ok=True)
+    # What the owner silenced in the home's checkup (checkup.py).
+    checkup_dir = data / "checkup"
+    checkup_dir.mkdir(exist_ok=True)
     # The devices let in from the internet and the public name's certificate (access.py, acme.py).
     access_dir = data / "access"
     access_dir.mkdir(exist_ok=True)
@@ -237,6 +252,8 @@ def main() -> None:
         *zigbee_dir.iterdir(),
         robot_dir,
         *robot_dir.iterdir(),
+        checkup_dir,
+        *checkup_dir.iterdir(),
         access_dir,
         *access_dir.iterdir(),
     )
@@ -350,6 +367,20 @@ def main() -> None:
             free_time=str(options.get("robot_time_free") or os.environ.get("ATALAYA_ROBOT_TIME_FREE") or ""),
         )
     robot_keeper.setup(app, keeper)
+
+    def checkup_extras() -> dict[str, object]:
+        """What Atalaya's own guards see, for the checkup: the Zigbee network and the robots."""
+        robots = None
+        if keeper is not None:
+            names = {robot.id: robot.name for robot in keeper._robots()}  # noqa: SLF001
+            robots = {robot: {**info, "name": names.get(robot, robot)} for robot, info in keeper.describe().items()}
+        return {
+            "zigbee": {"enabled": guard is not None, **(guard.describe() if guard else {})},
+            "robots": robots,
+            "atalaya": __version__,
+        }
+
+    checkup.setup(app, checkup.Checkup(hub, checkup_dir / "ignored.json", checkup_extras), assistant)
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))

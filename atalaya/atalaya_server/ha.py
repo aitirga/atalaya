@@ -478,6 +478,9 @@ class HAHub(Hub):
             )
         return rows
 
+    async def ask(self, type_: str, **fields: Any) -> Any:
+        return await self._command(type_, **fields)
+
     async def get_config(self, kind: str, entity_id: str) -> dict[str, Any]:
         answer = await self._command(f"{kind}/config", entity_id=entity_id)
         return (answer or {}).get("config") or {}
