@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.20
+
+- Gasto: facturas de luz y gas (escritas o leídas por la IA desde el PDF o una foto) que fijan los precios con impuestos y término fijo, toda la casa en la luz, y gráficos del gas día a día, el mes sumando hacia su previsión, las facturas mes a mes y el precio del kWh.
+
 ## 0.9.19
 
 - Revisión de la casa: también el disco, las apps paradas y los avisos del Supervisor (la app puede leer, sin cambiar nada, los informes del Supervisor).
