@@ -159,8 +159,12 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   home.add(ground);
 
   const floors = [];
-  for (const room of plan.rooms || []) {
+  // Each floor reaches half a cell past its room to run under the walls, so two rooms with no wall between them
+  // (an open kitchen, a living room that opens onto the hall) overlap in the same plane and the GPU flickers
+  // between them, the more when one glows. A depth offset per room settles which one is drawn, without moving any.
+  for (const [index, room] of (plan.rooms || []).entries()) {
     const material = floorMat(room.floor || "wood").clone();
+    Object.assign(material, { polygonOffset: true, polygonOffsetFactor: 0, polygonOffsetUnits: -2 * (index + 1) });
     keep(material);
     const geometry = keep(new T.BoxGeometry((room.w + 1) * cell, 0.06, (room.d + 1) * cell));
     const mesh = new T.Mesh(geometry, material);
