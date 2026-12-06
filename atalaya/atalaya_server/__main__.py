@@ -77,6 +77,7 @@ from .split import Split, demo_split
 from .tado import Tado
 from .tls import certificate
 from .tools import Settings, Toolbox
+from .tv import Sleep
 from .viewer import read_people_devices
 from .watching import Watching, demo_watching
 
@@ -352,6 +353,8 @@ def main() -> None:
         toolbox.guide = Guide(Catalog(tv_dir), assistant)
         toolbox.watching.identify = toolbox.guide.identify
         toolbox.watching.locate = toolbox.guide.locate
+        toolbox.sleep = Sleep(hub, toolbox.appliances, tv_dir)
+    toolbox.watching.news = toolbox.guide.news
     typesafe_key = str(options.get("typesafe_api_key") or os.environ.get("TYPESAFE_API_KEY") or "").strip()
     if typesafe_key:
         jev_model = str(options.get("jev_model") or os.environ.get("ATALAYA_JEV_MODEL") or "jev-latest")

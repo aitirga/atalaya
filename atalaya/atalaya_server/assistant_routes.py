@@ -76,7 +76,15 @@ def setup(
     app.router.add_post("/api/tv/{id}/start", _tv_start)
     app.router.add_post("/api/tv/{id}/text", _tv_text)
     app.router.add_get("/api/tv/poster/{title}", _tv_poster)
-    toolbox.watching.on_change = lambda: hub.broadcast({"type": "watched", "watched": toolbox.watching.describe()})
+    app.router.add_post("/api/tv/{id}/episodes", _tv_episodes)
+    app.router.add_post("/api/tv/{id}/seek", _tv_seek)
+    app.router.add_post("/api/tv/{id}/sleep", _tv_sleep)
+    app.router.add_post("/api/tv/wanted", _tv_want)
+    app.router.add_delete("/api/tv/wanted/{key}", _tv_unwant)
+    toolbox.watching.on_change = lambda: hub.broadcast(
+        {"type": "watched", "watched": toolbox.watching.describe(), "wanted": toolbox.watching.describe_wanted()}
+    )
+    toolbox.sleep.on_change = lambda: hub.broadcast({"type": "tv_sleep", "tv_sleep": toolbox.sleep.describe()})
     app.router.add_get("/api/spending", _spending)
     app.router.add_get("/api/heating", _heating)
     if gas is not None:
@@ -101,11 +109,13 @@ def setup(
     async def watch(_app: web.Application) -> None:
         if hub.mode != "demo":  # the demo's list is invented, and its Apple TV only pretends
             toolbox.watching.start()
+        toolbox.sleep.start()  # what was pending before a restart
 
     app.on_startup.append(watch)
 
     async def close(_app: web.Application) -> None:
         await toolbox.watching.stop()
+        await toolbox.sleep.stop()
         await toolbox.guide.close()
         await assistant.close()
         if tado is not None:
@@ -126,6 +136,8 @@ def snapshot_extras(app: web.Application, viewer: Viewer) -> dict[str, Any]:
         "boosts": app[TOOLBOX].booster.describe(),
         "creations": app[TOOLBOX].creations.describe(app[TOOLBOX].hub.states),
         "watched": app[TOOLBOX].watching.describe(),
+        "wanted": app[TOOLBOX].watching.describe_wanted(),
+        "tv_sleep": app[TOOLBOX].sleep.describe(),
     }
 
 
@@ -456,6 +468,68 @@ async def _tv_poster(request: web.Request) -> web.Response:
         raise web.HTTPNotFound(text="no poster")
     body, kind = found
     return web.Response(body=body, content_type=kind, headers={"Cache-Control": "private, max-age=604800"})
+
+
+async def _tv_episodes(request: web.Request) -> web.Response:
+    """The episodes of one season of a series ({catalog, season}), for its card."""
+    body = await _body(request)
+    catalog_id, season = body.get("catalog"), body.get("season")
+    if not isinstance(catalog_id, int) or not isinstance(season, int):
+        return _fail("say which series and season")
+    try:
+        episodes = await request.app[TOOLBOX].guide.season(catalog_id, season)
+    except CatalogError as error:
+        return _fail(str(error), 502)
+    return web.json_response({"ok": True, "episodes": episodes[:400]})
+
+
+async def _tv_seek(request: web.Request) -> web.Response:
+    """Jump to {position} seconds of what the Apple TV plays."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        result = await tv.seek(toolbox.hub, item, body.get("position"), normalize_address(request.remote))
+    except tv.TvError as error:
+        return _fail(str(error))
+    except HubError as error:
+        return _fail(str(error), 502)
+    return web.json_response(result)
+
+
+async def _tv_sleep(request: web.Request) -> web.Response:
+    """Turn the TV off later: {minutes}, or {after: "episode"}; {cancel: true} drops what was pending."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    actor = normalize_address(request.remote)
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        if body.get("cancel"):
+            toolbox.sleep.cancel(item.id)
+        elif body.get("after") == "episode":
+            toolbox.sleep.set(item, after_episode=True, actor=actor)
+        else:
+            toolbox.sleep.set(item, minutes=body.get("minutes"), actor=actor)
+    except tv.TvError as error:
+        return _fail(str(error))
+    return web.json_response({"ok": True, "tv_sleep": toolbox.sleep.describe()})
+
+
+async def _tv_want(request: web.Request) -> web.Response:
+    """Save a title to «Mi lista» ({title, name, catalog, year, kind, app}, as a result or a card has them)."""
+    body = await _body(request)
+    saved = request.app[TOOLBOX].watching.want(body)
+    if saved is None:
+        return _fail("say which title")
+    return web.json_response({"ok": True, "saved": saved})
+
+
+async def _tv_unwant(request: web.Request) -> web.Response:
+    """Take a title off «Mi lista»."""
+    _same_origin(request)
+    if not request.app[TOOLBOX].watching.unwant(request.match_info["key"]):
+        return _fail("not in the list", 404)
+    return web.json_response({"ok": True})
 
 
 async def _tv_watched_art(request: web.Request) -> web.FileResponse:

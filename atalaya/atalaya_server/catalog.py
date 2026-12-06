@@ -22,6 +22,7 @@ import time
 import unicodedata
 from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field, fields
+from datetime import datetime
 from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
@@ -73,6 +74,55 @@ def same_series(asked: str | None, name: str | None) -> float:
     if a and b and a != b and f" {a} " in f" {b} ":
         return max(0.9, alike(asked, name))
     return alike(asked, name)
+
+
+def _aired(episode: dict[str, Any]) -> float | None:
+    """When an episode first aired, or will: TVmaze's `airstamp`, else noon of its `airdate`."""
+    day = episode.get("airdate")
+    for value in (episode.get("airstamp"), f"{day}T12:00:00+00:00" if day else None):
+        try:
+            return datetime.fromisoformat(str(value)).timestamp()
+        except (TypeError, ValueError):
+            continue
+    return None
+
+
+def where(
+    episodes: list[dict[str, Any]], season: int | None, episode: int | None, since: float, now: float
+) -> dict[str, Any] | None:
+    """Where somebody is in a series, having watched `season`·`episode` last at `since`:
+
+    {seen, total, left, fresh, next}: how many of the episodes already out they are at, how many are out
+    after it, how many of those came out since they last watched, and the one that follows (out or not).
+    None when the catalog does not have that episode."""
+    numbered = [item for item in episodes if item.get("number") is not None and item.get("season")]
+    at = next((i for i, item in enumerate(numbered) if (item["season"], item["number"]) == (season, episode)), None)
+    if at is None:
+        return None
+    after = [item for item in numbered[at + 1 :] if _out(item, now)]
+    return {
+        "seen": at + 1,
+        "total": max(at + 1, sum(1 for item in numbered if _out(item, now))),
+        "left": len(after),
+        "fresh": sum(1 for item in after if item["aired"] > since),
+        "next": upcoming(numbered[at + 1], now) if at + 1 < len(numbered) else None,
+    }
+
+
+def _out(episode: dict[str, Any], now: float) -> bool:
+    return episode.get("aired") is not None and episode["aired"] <= now
+
+
+def upcoming(episode: dict[str, Any], now: float) -> dict[str, Any]:
+    """An episode as the page shows it: whether it is out yet, and when."""
+    aired = episode.get("aired")
+    return {
+        "season": episode.get("season"),
+        "number": episode.get("number"),
+        "name": episode.get("name") or None,
+        "aired": aired,
+        "out": _out(episode, now),
+    }
 
 
 def _year(date: Any) -> int | None:
@@ -253,7 +303,8 @@ class Catalog:
         return title
 
     async def episodes(self, title_id: int) -> list[dict[str, Any]]:
-        """Every episode of a series: {season, number, name}."""
+        """Every episode of a series, in order: {season, number, name, aired}; `aired` is when it first aired
+        (or will), in seconds, and a special has no number."""
         cached = self._episodes.get(title_id)
         if cached and time.time() - cached[0] < EPISODES_SECONDS:
             return cached[1]
@@ -263,7 +314,12 @@ class Catalog:
             log.info("catalog: %s", error)
             return cached[1] if cached else []
         episodes = [
-            {"season": item.get("season"), "number": item.get("number"), "name": str(item.get("name") or "")}
+            {
+                "season": item.get("season"),
+                "number": item.get("number"),
+                "name": str(item.get("name") or ""),
+                "aired": _aired(item),
+            }
             for item in raw
             if isinstance(item, dict)
         ]
@@ -428,7 +484,27 @@ _DEMO = (
     (8, "The Bear", 2022, None, ["Drama", "Comedy"], "Disney+", "tt14452776", 8.5, 290000, 34),
 )
 _DEMO_SUMMARY = "An invented summary for the demo house: what the series is about, in two calm sentences."
-_DEMO_EPISODES = {2: [(1, 17, "Well Then, Take Care"), (1, 18, "First-Class Mage Exam"), (1, 19, "Well-Laid Plans")]}
+_DEMO_NAMES = {(2, 1, 17): "Well Then, Take Care", (2, 1, 18): "First-Class Mage Exam", (2, 1, 19): "Well-Laid Plans"}
+_DAY = 86400.0
+# Each demo series' seasons: how many episodes, and how many days ago its latest one aired (one a week before
+# it; a negative number is a season still to come). The rest have two old seasons of eight.
+_DEMO_SEASONS = {
+    1: ((9, 900.0), (10, -32.0)),  # the fifth of its second season aired three days ago, the sixth is to come
+    2: ((28, 600.0),),
+    3: ((9, 1400.0), (9, 380.0)),
+    4: ((12, 1100.0), (12, -27.0)),  # its eighth aired yesterday: a new episode for whoever left it at the seventh
+    5: ((8, 500.0),),
+}
+
+
+def demo_episodes(title_id: int, now: float) -> list[dict[str, Any]]:
+    episodes = []
+    for season, (count, days_ago) in enumerate(_DEMO_SEASONS.get(title_id, ((8, 900.0), (8, 500.0))), start=1):
+        for number in range(1, count + 1):
+            name = _DEMO_NAMES.get((title_id, season, number), f"Episode {number}")
+            aired = now - (days_ago + 7 * (count - number)) * _DAY
+            episodes.append({"season": season, "number": number, "name": name, "aired": aired})
+    return episodes
 
 
 class DemoCatalog(Catalog):
@@ -465,10 +541,7 @@ class DemoCatalog(Catalog):
         return self.titles.get(title_id)
 
     async def episodes(self, title_id: int) -> list[dict[str, Any]]:
-        named = _DEMO_EPISODES.get(title_id)
-        if named:
-            return [{"season": season, "number": number, "name": name} for season, number, name in named]
-        return [{"season": s, "number": n, "name": f"Episode {n}"} for s in (1, 2) for n in range(1, 9)]
+        return demo_episodes(title_id, time.time())
 
     async def rated(self, imdb_ids: list[str]) -> dict[str, tuple[float, int]]:
         return {i: self.ratings[i][:2] for i in imdb_ids if i in self.ratings}

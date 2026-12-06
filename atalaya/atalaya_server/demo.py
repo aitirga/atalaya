@@ -906,6 +906,9 @@ class DemoHub(Hub):
             self.played.append((entity_id, str(data.get("media_content_id"))))
         elif service in ("media_play", "media_pause", "media_play_pause", "media_stop"):
             self._update(entity_id, "paused" if current["s"] == "playing" or service == "media_pause" else "playing")
+        elif service == "media_seek":
+            position = float(data.get("seek_position") or 0)
+            self._update(entity_id, None, media_position=position, media_position_updated_at=_now())
 
     def _call_remote(self, entity_id: str, service: str, data: dict[str, Any]) -> None:
         if service in ("turn_on", "turn_off"):

@@ -158,6 +158,8 @@ class Toolbox:
         self.watching = Watching(hub, self.appliances, None)  # what is watched on the TV; __main__ gives it a folder
         # What to watch and the facts of a series; __main__ gives it the model and a folder (the demo invents them).
         self.guide = DemoGuide(DemoCatalog()) if hub.mode == "demo" else Guide(Catalog(None))
+        self.watching.news = self.guide.news
+        self.sleep = tv_mod.Sleep(hub, self.appliances)  # the TV's sleep timer; __main__ gives it a folder
         self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 
     # -- the list ------------------------------------------------------------
@@ -515,11 +517,55 @@ async def _tv_watched(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
         show.pop("art", None)
         show.pop("poster", None)
         show["last_seen"] = datetime.fromtimestamp(show["last_seen"], box.time_zone()).isoformat(timespec="minutes")
+    saved = [
+        {key: item.get(key) for key in ("key", "title", "year", "kind", "app")}
+        for item in box.watching.describe_wanted()
+    ]
     return {
         "shows": shows,
+        "my_list": saved,
         "note": "Newest first. Netflix and most apps only say the title, not the season or episode; "
-        "'resumes' says whether tv_resume_show opens the episode itself or just the app.",
+        "'resumes' says whether tv_resume_show opens the episode itself or just the app. For a series the "
+        "catalog knows: 'left' is how many episodes are out after theirs, 'fresh' how many of those came out "
+        "since they last watched, 'next' the episode that follows and 'finished' whether they saw theirs to the "
+        "end. my_list is what they saved to watch one day (tv_my_list changes it).",
     }
+
+
+async def _tv_my_list(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    name = str(args.get("name") or "").strip()
+    if not name:
+        raise ToolError("say which title")
+    if args.get("action") == "remove":
+        folded = name.casefold()
+        saved = next(
+            (item for item in box.watching.describe_wanted() if folded in (item["title"].casefold(), item["key"])),
+            None,
+        ) or next((item for item in box.watching.describe_wanted() if folded in item["title"].casefold()), None)
+        if saved is None or not box.watching.unwant(saved["key"]):
+            raise ToolError(f"{name!r} is not in their list")
+        return {"ok": True, "removed": saved["title"]}
+    title = await box.guide.resolve(name)  # None: it is saved by its name alone
+    if title is not None and any(show.catalog == title.id for show in box.watching.recent(40)):
+        raise ToolError(f"they are already watching {title.name}: it is in tv_watched")
+    saved = box.watching.want(
+        {"title": name, "name": title.name if title else name, "catalog": title.id if title else None}
+        | ({"year": title.year} if title else {})
+    )
+    return {"ok": True, "saved": saved["title"], "known": title is not None}
+
+
+async def _tv_sleep_timer(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    item = box.appliance(str(args.get("appliance") or ""))
+    when = args.get("when")
+    try:
+        if when == "cancel":
+            return {"ok": True, "cancelled": box.sleep.cancel(item.id)}
+        if when == "episode":
+            return {"ok": True, **box.sleep.set(item, after_episode=True, actor=ctx.actor)}
+        return {"ok": True, **box.sleep.set(item, minutes=args.get("minutes"), actor=ctx.actor)}
+    except tv_mod.TvError as error:
+        raise ToolError(str(error)) from None
 
 
 async def _tv_show_info(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
@@ -875,6 +921,37 @@ _TOOLS: list[Tool] = [
             ["appliance", "show"],
         ),
         _tv_resume_show,
+        writes=True,
+    ),
+    Tool(
+        "tv_my_list",
+        "Add a series or film to the household's list of things to watch one day («Mi lista» in the TV's "
+        "library), or take it off. Use it for 'apúntame X para verla', 'quita X de la lista'. What is in it is "
+        "my_list in tv_watched.",
+        _object(
+            {
+                "action": {"type": "string", "enum": ["add", "remove"]},
+                "name": {"type": "string", "description": "the title, original or as known in Spain"},
+            },
+            ["action", "name"],
+        ),
+        _tv_my_list,
+        writes=True,
+    ),
+    Tool(
+        "tv_sleep_timer",
+        "Turn the TV off later: in some minutes, or when the episode playing on its Apple TV ends (it is paused "
+        "there and everything is turned off). Use it for 'apaga la tele en media hora', 'apágala cuando acabe "
+        "el capítulo'. 'cancel' drops a pending one.",
+        _object(
+            {
+                "appliance": {"type": "string", "description": "the TV's id from list_appliances"},
+                "when": {"type": "string", "enum": ["minutes", "episode", "cancel"]},
+                "minutes": {"type": ["integer", "null"], "description": "for when=minutes: 1 to 360"},
+            },
+            ["appliance", "when", "minutes"],
+        ),
+        _tv_sleep_timer,
         writes=True,
     ),
     Tool(

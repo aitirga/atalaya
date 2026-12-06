@@ -1,19 +1,21 @@
 // The TV and the Apple TV on it, as one block. On a room's block, a strip: what is on (with its
 // cover), the inputs, the apps in one tap (which also turn everything on), the volume and the
-// series to go on with. In the TV's sheet, what is on and three tabs: «Biblioteca» (the series
-// watched and the apps), «Mando» (the Apple TV's remote and the TV's own controls) and «Buscar»
+// series to go on with. In the TV's sheet, what is on (drag its bar to move through the episode)
+// and three tabs: «Biblioteca» (the series watched, the ones saved for later and the apps),
+// «Mando» (the Apple TV's remote, the TV's own controls and turning it off later) and «Buscar»
 // (a title or a wish, answered by the assistant with each series' card: tv-guide.js).
+// What plays is shown as the series it belongs to once the server has worked it out (watching.py).
 // The server joins the Apple TV to its TV (appliances.py) and drives the steps (tv.py).
 
-import { html, useEffect, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { call, store, toast } from "../store.js";
 import { Bar } from "../ui.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
-import { Finder, ShowInfo, askInfo, takeInfo, useFinder, useLongPress } from "./tv-guide.js";
-import { Remote } from "./tv-remote.js";
+import { Finder, ShowInfo, askInfo, showLine, takeInfo, useFinder, useLongPress } from "./tv-guide.js";
+import { Remote, SleepTimer } from "./tv-remote.js";
 
 export { streamerApps };
 
@@ -149,7 +151,33 @@ export function tvNow(appliance) {
           picture: b.picture || null,
         }
       : null;
+  if (playing) placed(playing);
   return { on, media, box: b, hasBox: !!box, boxInput, onBox, playing };
+}
+
+/**
+ * What plays, as the series the server placed it under: an app that only names the episode
+ * (Crunchyroll) still shows its series, season, episode and poster. The episode is the one last
+ * watched, or the one that follows it, which is told apart by its title.
+ */
+function placed(playing) {
+  const name = playing.series || playing.title;
+  if (!name) return;
+  const same = (show) => !show.app || !playing.app || show.app === playing.app;
+  const watched = store.watched || [];
+  const show =
+    watched.find((item) => same(item) && item.name === name) ||
+    watched.find((item) => same(item) && item.series !== false && item.episode_title && item.episode_title === playing.title) ||
+    watched.find((item) => same(item) && item.series !== false && item.next?.name && item.next.name === playing.title);
+  if (!show) return;
+  playing.show = show;
+  playing.poster = show.poster || show.art || null;
+  if (playing.series || show.series === false) return;
+  const episode = show.episode_title === playing.title ? { season: show.season, number: show.episode } : show.next?.name === playing.title ? show.next : null;
+  if (!episode) return;
+  playing.series = show.name;
+  playing.season = episode.season;
+  playing.episode = episode.number;
 }
 
 const isPlaying = (playing) => playing?.state === "playing";
@@ -205,9 +233,10 @@ function headline(appliance, now) {
 /** The cover of what plays, or the app's mark when there is none (or it fails to load). */
 function Art({ playing, size = "" }) {
   const [broken, setBroken] = useState(null);
-  const src = playing?.picture ? `api/tv/art/${playing.entity}?v=${encodeURIComponent(playing.picture)}` : null;
+  // The app's own picture of what plays; else the poster of the series it was placed under.
+  const src = playing?.picture ? `api/tv/art/${playing.entity}?v=${encodeURIComponent(playing.picture)}` : playing?.poster || null;
   if (!src || broken === src) return html`<${AppMark} app=${playing?.app || "TV"} size=${size} />`;
-  return html`<img class=${`tv-art ${size}`} src=${src} alt="" loading="lazy" onError=${() => setBroken(src)} />`;
+  return html`<img class=${`tv-art ${size}${playing.picture ? "" : " poster"}`} src=${src} alt="" loading="lazy" onError=${() => setBroken(src)} />`;
 }
 
 function Progress({ playing, now, times = false }) {
@@ -217,6 +246,62 @@ function Progress({ playing, now, times = false }) {
   return html`<div class=${`tv-progress${times ? " with-times" : ""}`}>
     <span class="track"><i style=${{ width: `${pct}%` }}></i></span>
     ${times && html`<span class="times"><span>${clock(at)}</span><span>−${clock(playing.duration - at)}</span></span>`}
+  </div>`;
+}
+
+/**
+ * The sheet's progress bar: drag it (or tap a point) to move through what plays. Where it was
+ * dropped is shown until the Apple TV reports its new position.
+ */
+function Scrubber({ appliance, playing, now }) {
+  const track = useRef(null);
+  const [drag, setDrag] = useState(null); // seconds, while a finger is on the bar
+  const [sent, setSent] = useState(null); // { to, at, report }: what was asked, until a new report comes
+  const reported = position(playing, now);
+  if (reported == null || !playing.duration) return null;
+  const waiting = sent && sent.report === playing.updatedAt && now - sent.at < 6000;
+  const at = drag ?? (waiting ? Math.min(playing.duration, sent.to + (isPlaying(playing) ? Math.max(0, now - sent.at) / 1000 : 0)) : reported);
+  const pct = Math.min(100, (at / playing.duration) * 100);
+  const point = (event) => {
+    const box = track.current.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * playing.duration;
+  };
+  const drop = (event) => {
+    if (drag == null) return;
+    const to = Math.round(point(event));
+    setDrag(null);
+    setSent({ to, at: Date.now(), report: playing.updatedAt });
+    navigator.vibrate?.(8);
+    post(`api/tv/${encodeURIComponent(appliance.id)}/seek`, { position: to }).catch((error) => {
+      setSent(null);
+      toast(error.message);
+    });
+  };
+  return html`<div class=${`tv-progress with-times scrub${drag != null ? " dragging" : ""}`}>
+    <span
+      class="tv-scrub"
+      ref=${track}
+      role="slider"
+      aria-label=${t("tv.seek")}
+      aria-valuemin="0"
+      aria-valuemax=${Math.round(playing.duration)}
+      aria-valuenow=${Math.round(at)}
+      aria-valuetext=${clock(at)}
+      onPointerDown=${(event) => {
+        if (event.button) return;
+        event.stopPropagation(); // not a hold on the card around it
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        setDrag(point(event));
+      }}
+      onPointerMove=${(event) => drag != null && setDrag(point(event))}
+      onPointerUp=${drop}
+      onPointerCancel=${() => setDrag(null)}
+      onClick=${stop}
+    >
+      <span class="track"><i style=${{ width: `${pct}%` }}></i></span>
+      <span class="thumb" style=${{ left: `${pct}%` }}></span>
+    </span>
+    <span class="times"><span>${clock(at)}</span><span>−${clock(playing.duration - at)}</span></span>
   </div>`;
 }
 
@@ -265,35 +350,42 @@ function AppTiles({ appliance, now, launcher, big = false }) {
 
 // ---- «Seguir viendo» ---------------------------------------------------------------------
 
-/** "T1 · E18", or the app when the app does not say the episode. */
-function showLine(show) {
-  const parts = [];
-  if (show.season != null) parts.push(t("tv.season", { n: show.season }));
-  if (show.episode != null) parts.push(t("tv.episode", { n: show.episode }));
-  return parts.length ? parts.join(" · ") : appLabel(show.app) || "";
-}
-
 /** One series watched before: a tap puts it back on, a hold (or a right click) shows its card. */
-function ShowCard({ show, playing, opening, big, onResume, onInfo }) {
+function ShowCard({ show, playing, opening, onResume, onInfo }) {
   const hold = useLongPress(onInfo ? () => onInfo(show) : null);
   const brand = brandOf(show.app)?.key || "plain";
-  // The sheet's grid is of posters, the strip's row of stills: each prefers the picture of its own shape,
-  // and one of the other shape is shown whole over a blurred copy of itself.
-  const cover = big ? show.poster || show.art : show.art || show.poster;
-  const whole = !!cover && cover === (big ? show.art : show.poster) && !!(big ? !show.poster : !show.art);
-  const pct = show.position != null && show.duration ? Math.min(100, (show.position / show.duration) * 100) : null;
+  const cover = show.poster || show.art;
+  const pct = show.position != null && show.duration && !show.finished ? Math.min(100, (show.position / show.duration) * 100) : null;
   const label = t(show.resumes === "episode" ? "tv.resume_episode" : "tv.resume_app", { name: show.name, app: appLabel(show.app) || "" });
   return html`<div class=${`tv-show${playing ? " now" : ""}${opening === show.id ? " opening" : ""}`} role="listitem" ...${hold}>
     <button type="button" class="tv-show-open" title=${label} aria-label=${label} disabled=${!!opening && opening !== show.id} onClick=${() => onResume(show)}>
-      <span class=${`tv-show-art ${brand}${whole ? " whole" : ""}`}>
-        ${whole && html`<img class="tv-show-blur" src=${cover} alt="" loading="lazy" draggable=${false} />`}
+      <span class=${`tv-show-art ${brand}`}>
         ${cover ? html`<img src=${cover} alt="" loading="lazy" draggable=${false} />` : html`<span class="tv-show-initials" aria-hidden="true">${show.name}</span>`}
         <span class="tv-show-app"><${AppMark} app=${show.app || "TV"} size="xs" /></span>
-        ${playing ? html`<span class="tv-show-badge">${t("tv.now")}</span>` : html`<span class="tv-show-play" aria-hidden="true"><${Icon} name="play" /></span>`}
+        ${playing
+          ? html`<span class="tv-show-badge">${t("tv.now")}</span>`
+          : show.fresh > 0
+            ? html`<span class="tv-show-badge fresh">${t("tv.show.fresh")}</span>`
+            : html`<span class="tv-show-play" aria-hidden="true"><${Icon} name="play" /></span>`}
         ${pct != null && html`<span class="tv-show-progress"><i style=${{ width: `${pct}%` }}></i></span>`}
       </span>
       ${cover && html`<b>${show.name}</b>`}
       <small>${showLine(show)}</small>
+    </button>
+  </div>`;
+}
+
+/** One title of «Mi lista»: its poster and name; a tap shows its card, where it is started or taken off. */
+function WantedCard({ item, onInfo }) {
+  const brand = brandOf(item.app)?.key || "plain";
+  return html`<div class="tv-show wanted" role="listitem">
+    <button type="button" class="tv-show-open" title=${t("tv.info", { name: item.title })} onClick=${() => onInfo(item)}>
+      <span class=${`tv-show-art ${brand}`}>
+        ${item.poster ? html`<img src=${item.poster} alt="" loading="lazy" draggable=${false} />` : html`<span class="tv-show-initials" aria-hidden="true">${item.title}</span>`}
+        ${item.app && html`<span class="tv-show-app"><${AppMark} app=${item.app} size="xs" /></span>`}
+      </span>
+      ${item.poster && html`<b>${item.title}</b>`}
+      <small>${[item.kind === "film" ? t("tv.info.film") : null, item.year].filter(Boolean).join(" · ")}</small>
     </button>
   </div>`;
 }
@@ -303,8 +395,7 @@ function ContinueRow({ appliance, now, big = false, onInfo, onResumed }) {
   const [opening, setOpening] = useState(null);
   const shows = (store.watched || []).filter((show) => !show.tv || show.tv === appliance.id).slice(0, big ? 12 : 8);
   if (!shows.length) return null;
-  const playingName = now.onBox && hasMedia(now.playing) ? now.playing.series || now.playing.title : null;
-  const playingNow = (show) => !!playingName && (show.name === playingName || show.episode_title === playingName);
+  const playingNow = (show) => now.onBox && hasMedia(now.playing) && now.playing.show?.id === show.id;
   const resume = async (show) => {
     if (opening) return;
     setOpening(show.id);
@@ -321,7 +412,7 @@ function ContinueRow({ appliance, now, big = false, onInfo, onResumed }) {
     ${!big && html`<small class="tv-row-title">${t("tv.continue")}</small>`}
     <div class="tv-shows" role="list">
       ${shows.map(
-        (show) => html`<${ShowCard} key=${show.id} show=${show} playing=${playingNow(show)} opening=${opening} big=${big} onResume=${resume} onInfo=${onInfo} />`,
+        (show) => html`<${ShowCard} key=${show.id} show=${show} playing=${playingNow(show)} opening=${opening} onResume=${resume} onInfo=${onInfo} />`,
       )}
     </div>
     ${big && html`<small class="hint tv-library-hint">${t("tv.library.hint")}</small>`}
@@ -437,7 +528,7 @@ function TvHero({ appliance, now, launcher, onInfo }) {
       </button>
       <${PlayPause} appliance=${appliance} now=${now} big />
     </div>
-    ${showing && html`<${Progress} playing=${playing} now=${tick} times />`}
+    ${showing && html`<${Scrubber} appliance=${appliance} playing=${playing} now=${tick} />`}
   </div>`;
 }
 
@@ -481,12 +572,12 @@ export function TvControls({ appliance, energy }) {
   };
   const playingInfo = () => {
     const playing = now.playing;
-    const name = playing.series || playing.title;
-    const watched = (store.watched || []).find((item) => item.name === name || item.episode_title === name);
-    setInfo(watched && watched.series !== false ? { show: watched } : { name, app: playing.app });
+    const watched = playing.show;
+    setInfo(watched && watched.series !== false ? { show: watched } : { name: playing.series || playing.title, app: playing.app });
   };
   const card = info && html`<${ShowInfo} key=${info.result?.key || info.show?.id || info.name} appliance=${appliance} target=${info} canSearch=${hasSearchApp(now.box.source_list)} onBack=${() => setInfo(null)} onStarted=${toRemote} />`;
   const watched = (store.watched || []).some((item) => !item.tv || item.tv === appliance.id);
+  const wanted = store.wanted || [];
   return html`<${TvHero} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${playingInfo} />
     ${now.hasBox &&
     html`<div class="seg tv-tabs" role="tablist">
@@ -504,6 +595,12 @@ export function TvControls({ appliance, energy }) {
           ? html`<div class="group-title"><span>${t("tv.continue")}</span></div>
               <${ContinueRow} appliance=${appliance} now=${now} big onInfo=${(item) => setInfo({ show: item })} onResumed=${toRemote} />`
           : html`<p class="hint">${t("tv.library.empty")}</p>`}
+        <div class="group-title"><span>${t("tv.list")}</span>${wanted.length > 0 && html`<small>${wanted.length}</small>`}</div>
+        ${wanted.length > 0
+          ? html`<div class="tv-continue big"><div class="tv-shows" role="list">
+              ${wanted.map((item) => html`<${WantedCard} key=${item.key} item=${item} onInfo=${(picked) => setInfo({ result: picked })} />`)}
+            </div></div>`
+          : html`<button type="button" class="tv-list-empty" onClick=${() => show("find")}><${Icon} name="plus" /><span>${t("tv.list.empty")}</span></button>`}
         <div class="group-title"><span>${t("tv.watch")}</span></div>
         <${AppTiles} appliance=${appliance} now=${now} launcher=${launcher} big />
         <${MoreApps} now=${now} launcher=${launcher} />`}
@@ -528,8 +625,9 @@ export function TvControls({ appliance, energy }) {
         <${SourceChips} entity=${entity} media=${now.media} boxInput=${now.boxInput} />`}
       ${now.on &&
       html`<div class="appliance-actions">
-        <button type="button" class="btn" onClick=${() => call("media_player", "turn_off", entity)}><${Icon} name="power" />${t("tv.off")}</button>
-      </div>`}
+          <button type="button" class="btn" onClick=${() => call("media_player", "turn_off", entity)}><${Icon} name="power" />${t("tv.off")}</button>
+        </div>
+        <${SleepTimer} appliance=${appliance} episode=${connected && hasMedia(now.playing)} />`}
       ${energy}
     </section>`}`;
 }

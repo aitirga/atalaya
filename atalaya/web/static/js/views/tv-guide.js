@@ -1,6 +1,8 @@
 // The TV block's «Buscar» tab and the card of a series: ask for a title or a wish, get a few
-// titles with their poster, IMDb score and the app to open, and start one. The server asks
-// the assistant's model and public catalogs (guide.py); the page only shows what comes back.
+// titles with their poster, IMDb score and the app to open, and start one or save it to
+// «Mi lista». A card also says how far they are in the series, which episode comes next and
+// lists each season's. The server asks the assistant's model and public catalogs (guide.py);
+// the page only shows what comes back.
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
@@ -85,17 +87,68 @@ function Poster({ src, name, size = "" }) {
   </span>`;
 }
 
+// ---- episodes ---------------------------------------------------------------------------
+
+/** "T1 · E10". */
+export const episodeAt = (season, episode) =>
+  [season != null ? t("tv.season", { n: season }) : null, episode != null ? t("tv.episode", { n: episode }) : null].filter(Boolean).join(" · ");
+
+/** Whether an episode ({ aired }, in seconds) is out by now. */
+export const isOut = (episode) => episode?.aired != null && episode.aired * 1000 <= Date.now();
+
+/** "12 dic", with the year when it is not this one. */
+export function shortDay(seconds) {
+  const day = new Date(seconds * 1000);
+  const sameYear = day.getFullYear() === new Date().getFullYear();
+  return day.toLocaleDateString(effectiveLang(), { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+}
+
+/** What a watched series' card says under its name: the episode it is at, or the one that follows a finished one. */
+export function showLine(show) {
+  const next = show.next;
+  if (show.finished && next) {
+    const where = episodeAt(next.season, next.number);
+    if (isOut(next)) return t("tv.show.next", { where });
+    if (next.aired) return t("tv.show.next_on", { where, day: shortDay(next.aired) });
+  }
+  if (show.finished && show.left === 0 && !next) return t("tv.show.done");
+  return episodeAt(show.season, show.episode) || appLabel(show.app) || "";
+}
+
 const years = (item) => (item.year ? (item.ended && item.ended !== item.year ? `${item.year}–${item.ended}` : String(item.year)) : "");
 
 // ---- the search ------------------------------------------------------------------------
+
+// What was searched lately on this device: a convenience, so the page works the same without it.
+const RECENT_KEY = "atalaya.tv.searches";
+const RECENT_MAX = 5;
+function recentSearches() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
+    return Array.isArray(kept) ? kept.filter((text) => typeof text === "string").slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+function keepSearch(text) {
+  const kept = [text, ...recentSearches().filter((old) => old.toLowerCase() !== text.toLowerCase())].slice(0, RECENT_MAX);
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(kept));
+  } catch {
+    // private window: nothing is kept
+  }
+  return kept;
+}
 
 /** The search of one TV: what was asked, what came back. Kept by the sheet, so changing tab loses nothing. */
 export function useFinder(appliance) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
   const [found, setFound] = useState(null); // { asked, by, results }
+  const [recent, setRecent] = useState(recentSearches);
   const latest = useRef(0);
-  const run = async (asked) => {
+  // `remember` is false for the ideas offered under the box: they are always there.
+  const run = async (asked, remember = true) => {
     const text = (asked ?? query).trim();
     if (!text) return;
     setQuery(text);
@@ -103,7 +156,9 @@ export function useFinder(appliance) {
     const mine = ++latest.current;
     try {
       const answer = await post(`api/tv/${encodeURIComponent(appliance.id)}/find`, { query: text, lang: effectiveLang() });
-      if (mine === latest.current) setFound({ asked: text, by: answer.by, results: answer.results || [] });
+      if (mine !== latest.current) return;
+      setFound({ asked: text, by: answer.by, results: answer.results || [] });
+      if (remember && answer.results?.length) setRecent(keepSearch(text));
     } catch (error) {
       if (mine === latest.current) toast(error.message);
     } finally {
@@ -116,7 +171,7 @@ export function useFinder(appliance) {
     setFound(null);
     setBusy(false);
   };
-  return { query, setQuery, busy, found, run, clear };
+  return { query, setQuery, busy, found, recent, run, clear };
 }
 
 function Result({ item, onPick }) {
@@ -130,6 +185,7 @@ function Result({ item, onPick }) {
         <${Imdb} imdb=${item.imdb} />
         ${item.app && html`<span class="tv-result-app"><${AppMark} app=${item.app} size="xs" />${appLabel(item.app)}</span>`}
         ${item.watched && html`<span class="tag accent">${t("tv.find.watching")}</span>`}
+        ${!item.watched && (store.wanted || []).some((saved) => saved.key === item.key) && html`<span class="tag">${t("tv.list.in")}</span>`}
       </span>
       ${item.reason && html`<small class="tv-result-reason">${item.reason}</small>`}
     </span>
@@ -140,7 +196,7 @@ function Result({ item, onPick }) {
 /** The search box, a few ideas to start from, and what came back. */
 export function Finder({ finder, onPick }) {
   const smart = !!store.assistant?.enabled;
-  const { query, setQuery, busy, found, run, clear } = finder;
+  const { query, setQuery, busy, found, recent, run, clear } = finder;
   const last = (store.watched || []).find((show) => show.series !== false);
   const ideas = smart
     ? [t("tv.find.idea.recommend"), t("tv.find.idea.short"), last ? t("tv.find.idea.like", { name: last.name }) : null, t("tv.find.idea.new")].filter(Boolean)
@@ -172,7 +228,13 @@ export function Finder({ finder, onPick }) {
         <${Icon} name="search" />
       </button>
     </form>
-    ${!found && !busy && ideas.length > 0 && html`<div class="chips tv-ideas">${ideas.map((idea) => html`<button type="button" class="chip" onClick=${() => run(idea)}>${idea}</button>`)}</div>`}
+    ${!found && !busy && ideas.length > 0 && html`<div class="chips tv-ideas">${ideas.map((idea) => html`<button type="button" class="chip" onClick=${() => run(idea, false)}>${idea}</button>`)}</div>`}
+    ${!found &&
+    !busy &&
+    recent.length > 0 &&
+    html`<div class="chips tv-recent" aria-label=${t("tv.find.recent")}>
+      ${recent.map((text) => html`<button type="button" class="chip quiet" title=${text} onClick=${() => run(text)}><${Icon} name="clock" /><span>${text}</span></button>`)}
+    </div>`}
     ${!found && !busy && html`<p class="hint tv-find-hint">${t(smart ? "tv.find.hint" : "tv.find.hint_plain")}</p>`}
     ${busy &&
     html`<div class="tv-results waiting" aria-busy="true" aria-label=${t(smart ? "tv.find.thinking" : "tv.find.busy")}>
@@ -191,6 +253,80 @@ export function Finder({ finder, onPick }) {
 
 // ---- one series' card ----------------------------------------------------------------------
 
+/** How far they are in a series watched here, and the episode that follows (or when it comes). */
+function Progress({ progress }) {
+  const next = progress.next;
+  const pct = progress.total ? Math.min(100, (progress.seen / progress.total) * 100) : 0;
+  return html`<div class="tv-info-progress">
+    <span class="track"><i style=${{ width: `${pct}%` }}></i></span>
+    <small>
+      <span>${t("tv.info.at", { seen: progress.seen, total: progress.total })}</span>
+      <span>${progress.left > 0 ? t(progress.left === 1 ? "tv.info.left_one" : "tv.info.left", { n: progress.left }) : t("tv.info.up_to_date")}</span>
+    </small>
+    ${progress.fresh > 0 && html`<span class="tag accent">${t(progress.fresh === 1 ? "tv.info.fresh_one" : "tv.info.fresh", { n: progress.fresh })}</span>`}
+    ${next && html`<${Upcoming} episode=${next} label=${t(isOut(next) ? "tv.info.next" : "tv.info.coming")} />`}
+  </div>`;
+}
+
+/** "Siguiente · T1 · E11 · A Powerful Mage", or the day an episode still to come airs. */
+function Upcoming({ episode, label }) {
+  const parts = [episodeAt(episode.season, episode.number), isOut(episode) ? episode.name : episode.aired ? shortDay(episode.aired) : episode.name].filter(Boolean);
+  return html`<p class="tv-info-next"><${Icon} name=${isOut(episode) ? "play" : "clock"} /><span><b>${label}</b> ${parts.join(" · ")}</span></p>`;
+}
+
+/** A series' episodes, one season at a time, asked for when the list is opened. */
+function Episodes({ appliance, info, watched }) {
+  const seasons = info.season_list || [];
+  const [open, setOpen] = useState(false);
+  const [season, setSeason] = useState(() => (seasons.some((item) => item.season === watched?.season) ? watched.season : seasons[0]?.season));
+  const [lists, setLists] = useState({}); // season -> its episodes, or "failed"
+  useEffect(() => {
+    if (!open || season == null || lists[season]) return undefined;
+    let alive = true;
+    post(`api/tv/${encodeURIComponent(appliance.id)}/episodes`, { catalog: info.catalog, season })
+      .then((answer) => alive && setLists((kept) => ({ ...kept, [season]: answer.episodes || [] })))
+      .catch(() => alive && setLists((kept) => ({ ...kept, [season]: "failed" })));
+    return () => {
+      alive = false;
+    };
+  }, [open, season]);
+  if (!seasons.length) return null;
+  const list = lists[season];
+  const mark = (episode) => {
+    if (watched?.season == null || watched.episode == null) return "";
+    const before = episode.season < watched.season || (episode.season === watched.season && episode.number < watched.episode);
+    if (before) return "seen";
+    return episode.season === watched.season && episode.number === watched.episode ? (watched.finished ? "seen" : "now") : "";
+  };
+  return html`<div class="tv-episodes">
+    <button type="button" class="chip quiet" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}>
+      <${Icon} name="layers" />${t("tv.info.episodes", { n: info.episodes })}<${Icon} name=${open ? "up" : "down"} />
+    </button>
+    ${open &&
+    seasons.length > 1 &&
+    html`<div class="chips tv-seasons">
+      ${seasons.map((item) => html`<button type="button" class="chip small" aria-pressed=${String(item.season === season)} onClick=${() => setSeason(item.season)}>${t("tv.info.season_n", { n: item.season })}</button>`)}
+    </div>`}
+    ${open && !list && html`<small class="tv-find-status"><${Icon} name="search" />${t("tv.info.loading_episodes")}</small>`}
+    ${open && list === "failed" && html`<small class="hint">${t("tv.info.no_episodes")}</small>`}
+    ${open &&
+    Array.isArray(list) &&
+    html`<ol class="tv-episode-list">
+      ${list.map(
+        (episode) => html`<li class=${`${mark(episode)}${isOut(episode) ? "" : " to-come"}`}>
+          <span class="n">${episode.number}</span>
+          <span class="name">${episode.name || t("tv.episode", { n: episode.number })}</span>
+          ${mark(episode) === "seen"
+            ? html`<${Icon} name="check" />`
+            : mark(episode) === "now"
+              ? html`<span class="tag accent">${t("tv.info.here")}</span>`
+              : episode.aired && html`<small>${shortDay(episode.aired)}</small>`}
+        </li>`,
+      )}
+    </ol>`}
+  </div>`;
+}
+
 /**
  * The card of a series: `target` is what the person pointed at, one of
  * { result } (a search result), { show } (a card of «Seguir viendo») or { name, app } (what plays).
@@ -200,6 +336,7 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
   const [info, setInfo] = useState(seed);
   const [loading, setLoading] = useState(seed ? !!seed.catalog : target.show?.series !== false);
   const [starting, setStarting] = useState(null);
+  const [saving, setSaving] = useState(false);
   const id = encodeURIComponent(appliance.id);
 
   useEffect(() => {
@@ -240,6 +377,21 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
     post(`api/tv/watched/${encodeURIComponent(watched.id)}`, undefined, "DELETE")
       .then(onBack)
       .catch((error) => toast(error.message));
+  // «Mi lista»: a title not started yet can be saved for another day, and taken off again.
+  const listKey = info?.catalog ? `c${info.catalog}` : seed?.key;
+  const saved = (store.wanted || []).find((item) => item.key === listKey);
+  const keep = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      if (saved) await post(`api/tv/wanted/${encodeURIComponent(saved.key)}`, undefined, "DELETE");
+      else await post("api/tv/wanted", { title: shown.title, name: info?.name || shown.title, catalog: info?.catalog || null, year: shown.year || null, kind: shown.kind || "series", app: shown.app || null });
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
   const facts = [
     shown.kind === "film" ? t("tv.info.film") : null,
     years(shown),
@@ -263,6 +415,8 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
       </div>
     </div>
     ${shown.reason && html`<p class="tv-info-reason"><${Icon} name="sparkles" /><span>${shown.reason}</span></p>`}
+    ${watched && info?.progress && html`<${Progress} progress=${info.progress} />`}
+    ${!(watched && info?.progress?.next) && info?.upcoming && html`<${Upcoming} episode=${info.upcoming} label=${t("tv.info.coming")} />`}
     ${shown.synopsis && html`<p class="tv-info-synopsis">${shown.synopsis}</p>`}
     ${!loading && !info && target.show?.series !== false && html`<p class="hint">${t("tv.info.none")}</p>`}
     <div class="tv-info-actions">
@@ -281,6 +435,13 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
       </button>`}
     </div>
     ${shown.app && shown.app_source === "ai" && !watched && html`<small class="hint">${t("tv.info.guess", { app: appLabel(shown.app) })}</small>`}
+    ${!watched &&
+    (listKey || shown.title) &&
+    !loading &&
+    html`<button type="button" class=${`chip tv-info-keep${saved ? " on" : ""}`} aria-pressed=${String(!!saved)} disabled=${saving} onClick=${keep}>
+      <${Icon} name=${saved ? "check" : "plus"} />${t(saved ? "tv.list.saved" : "tv.list.save")}
+    </button>`}
+    ${info?.catalog && html`<${Episodes} appliance=${appliance} info=${info} watched=${watched} />`}
     ${watched &&
     html`<button type="button" class="chip quiet tv-info-forget" onClick=${forget}><${Icon} name="x" />${t("tv.info.forget")}</button>`}
     ${info?.catalog && html`<small class="tv-credits">${t("tv.info.credits")}</small>`}

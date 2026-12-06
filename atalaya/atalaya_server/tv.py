@@ -13,12 +13,20 @@ browser never sends Home Assistant a free-form command.
 Text goes to whatever text field the Apple TV has on screen (hub.type_text). That
 is also how a series nobody has watched yet is started: the Apple TV's own Search
 app is opened and the title typed in it, which finds it in every app at once.
+
+Sleep turns a TV off later: after some minutes, or when the episode on its Apple
+TV ends (its title changes, or the Apple TV goes back to a menu). Then what plays
+is paused, so the series stays where it was left, and the TV and the Apple TV are
+turned off. What is pending is kept in a file: a restart does not forget it.
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
 import time
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from .appliances import Appliance
@@ -47,6 +55,10 @@ SEARCH_SETTLE_SECONDS = 2.5  # the Search app takes a moment to show its text fi
 TYPE_TRIES = 4
 TYPE_RETRY_SECONDS = 1.0
 MAX_TEXT = 120
+MAX_SLEEP_MINUTES = 360
+SLEEP_POLL_SECONDS = 5.0
+EPISODE_MAX_SECONDS = 4 * 3600.0  # an episode that never ends (left paused): the TV goes off all the same
+BOX_PLAYING = frozenset({"playing", "paused", "buffering"})
 TV_ON_STATES = frozenset({"on", "playing", "paused", "idle", "buffering"})
 BOX_ASLEEP = frozenset({"off", "standby", "unavailable", "unknown"})
 TV_WAKE_SECONDS = 25.0
@@ -192,3 +204,154 @@ async def search_on_box(hub: Hub, tv: Appliance, text: str, actor: str = "") -> 
             continue
     log.info("%s searched %r on %s%s", actor or "someone", text, tv.name, "" if typed else " (not typed)")
     return {"ok": True, **woke, "app": app, "typed": typed, "text": text}
+
+
+async def seek(hub: Hub, tv: Appliance, position: Any, actor: str = "") -> dict[str, Any]:
+    """Jump to a point (in seconds) of what the Apple TV plays."""
+    streamer = tv.roles.get("streamer")
+    state = hub.states.get(streamer or "") or {}
+    try:
+        duration = float(state.get("a", {}).get("media_duration"))
+        position = float(position)
+    except (TypeError, ValueError):
+        raise TvError("nothing is playing that can be moved through") from None
+    if not streamer or state.get("s") not in BOX_PLAYING:
+        raise TvError("nothing is playing that can be moved through")
+    position = round(max(0.0, min(position, duration - 2.0)), 1)
+    await hub.call_service("media_player", "media_seek", {"entity_id": [streamer]}, {"seek_position": position})
+    log.debug("%s moved %s to %s s", actor or "someone", tv.name, position)
+    return {"ok": True, "position": position}
+
+
+class Sleep:
+    """Turns TVs off later: after some minutes, or when the episode on the Apple TV ends."""
+
+    def __init__(self, hub: Hub, appliances: Callable[[], list[Appliance]], folder: Path | None = None) -> None:
+        self.hub = hub
+        self.appliances = appliances
+        self.folder = folder
+        # TV id -> {"set": when it was asked, "until": when to turn off, or None, "title": the episode to wait for}
+        self.timers: dict[str, dict[str, Any]] = {}
+        self.on_change: Callable[[], None] | None = None
+        self._task: asyncio.Task[None] | None = None
+        self._load()
+
+    def describe(self) -> dict[str, dict[str, Any]]:
+        """What the page shows: {tv id: {until}} or {tv id: {after: "episode"}}."""
+        return {
+            tv_id: {"until": timer["until"], "after": None if timer.get("until") else "episode"}
+            for tv_id, timer in self.timers.items()
+        }
+
+    def set(
+        self, tv: Appliance, *, minutes: Any = None, after_episode: bool = False, actor: str = ""
+    ) -> dict[str, Any]:
+        now = time.time()
+        if after_episode:
+            state = self.hub.states.get(tv.roles.get("streamer") or "") or {}
+            title = state.get("a", {}).get("media_title")
+            if state.get("s") not in BOX_PLAYING or not title:
+                raise TvError("nothing is playing on the Apple TV")
+            timer = {"set": now, "until": None, "title": str(title)}
+        else:
+            try:
+                minutes = float(minutes)
+            except (TypeError, ValueError):
+                raise TvError("say in how many minutes") from None
+            if not 1 <= minutes <= MAX_SLEEP_MINUTES:
+                raise TvError(f"between 1 and {MAX_SLEEP_MINUTES} minutes")
+            timer = {"set": now, "until": now + minutes * 60, "title": None}
+        self.timers[tv.id] = timer
+        log.info("%s set %s to turn off %s", actor or "someone", tv.name, _when(timer))
+        self._changed()
+        self.start()
+        return self.describe()[tv.id]
+
+    def cancel(self, tv_id: str) -> bool:
+        if self.timers.pop(tv_id, None) is None:
+            return False
+        self._changed()
+        return True
+
+    def start(self) -> None:
+        """Watch the clock while something is pending (called at startup too, for what the file kept)."""
+        if self.timers and (self._task is None or self._task.done()):
+            try:
+                self._task = asyncio.get_running_loop().create_task(self._run())
+            except RuntimeError:  # no loop yet: startup calls again
+                self._task = None
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            self._task.cancel()
+            self._task = None
+
+    async def _run(self) -> None:
+        while self.timers:
+            try:
+                await self.tick()
+            except Exception as error:  # one bad state must not leave the TV on all night
+                log.warning("tv sleep: %s", error)
+            await asyncio.sleep(SLEEP_POLL_SECONDS)
+
+    async def tick(self, now: float | None = None) -> None:
+        now = time.time() if now is None else now
+        tvs = {item.id: item for item in self.appliances() if item.kind == "tv"}
+        for tv_id, timer in list(self.timers.items()):
+            tv = tvs.get(tv_id)
+            if tv is None or (self.hub.states.get(tv.roles["media"]) or {}).get("s") not in TV_ON_STATES:
+                self.cancel(tv_id)  # somebody turned it off already
+            elif self._due(tv, timer, now):
+                self.timers.pop(tv_id, None)
+                self._changed()
+                await self._turn_off(tv)
+
+    def _due(self, tv: Appliance, timer: dict[str, Any], now: float) -> bool:
+        if timer.get("until"):
+            return now >= timer["until"]
+        state = self.hub.states.get(tv.roles.get("streamer") or "") or {}
+        title = state.get("a", {}).get("media_title")
+        ended = state.get("s") not in BOX_PLAYING or (title is not None and str(title) != timer.get("title"))
+        return ended or now - timer["set"] >= EPISODE_MAX_SECONDS
+
+    async def _turn_off(self, tv: Appliance) -> None:
+        streamer = tv.roles.get("streamer")
+        try:
+            if streamer and (self.hub.states.get(streamer) or {}).get("s") == "playing":
+                # The next episode may have started by itself: it stays at its beginning.
+                await self.hub.call_service("media_player", "media_pause", {"entity_id": [streamer]}, {})
+            await self.hub.call_service("media_player", "turn_off", {"entity_id": [tv.roles["media"]]}, {})
+            if streamer:
+                await self.hub.call_service("media_player", "turn_off", {"entity_id": [streamer]}, {})
+        except HubError as error:
+            log.warning("tv sleep: could not turn %s off: %s", tv.name, error)
+            return
+        log.info("tv sleep: turned %s off", tv.name)
+
+    def _changed(self) -> None:
+        self._save()
+        if self.on_change is not None:
+            self.on_change()
+
+    def _load(self) -> None:
+        path = self.folder / "sleep.json" if self.folder else None
+        if path is None or not path.exists():
+            return
+        try:
+            self.timers = {str(tv_id): dict(timer) for tv_id, timer in json.loads(path.read_text()).items()}
+        except (OSError, ValueError, TypeError, AttributeError) as error:
+            log.warning("could not read the TV's sleep timers in %s: %s", path, error)
+
+    def _save(self) -> None:
+        if self.folder is None:
+            return
+        try:
+            (self.folder / "sleep.json").write_text(json.dumps(self.timers))
+        except OSError as error:
+            log.warning("could not keep the TV's sleep timers: %s", error)
+
+
+def _when(timer: dict[str, Any]) -> str:
+    if timer.get("until"):
+        return f"in {round((timer['until'] - timer['set']) / 60)} min"
+    return f"when {timer.get('title')!r} ends"

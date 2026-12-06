@@ -1,12 +1,12 @@
 // The TV block's «Mando» tab: the Apple TV's remote (a round pad whose arrows repeat while
-// held, back, home, play/pause and the open apps), a field that types on the Apple TV, and
-// the computer's own keys while the tab is open.
+// held, back, home, play/pause and the open apps), a field that types on the Apple TV, the
+// computer's own keys while the tab is open, and turning the TV off later (tv.py's Sleep).
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { toast } from "../store.js";
+import { store, toast } from "../store.js";
 
 const REPEAT_AFTER_MS = 420;
 const REPEAT_EVERY_MS = 170;
@@ -120,4 +120,52 @@ export function Remote({ appliance }) {
     </div>
     <${TypeField} appliance=${appliance} />
     <small class="hint tv-keys-hint">${t("tv.remote.keys")}</small>`;
+}
+
+const SLEEP_MINUTES = [30, 60, 90];
+
+/** "27 min", "1 h", "1 h 05". */
+function remaining(until, now) {
+  const minutes = Math.max(1, Math.ceil((until * 1000 - now) / 60000));
+  if (minutes < 60) return t("tv.sleep.min", { n: minutes });
+  const hours = Math.floor(minutes / 60);
+  return minutes % 60 ? t("tv.sleep.hours", { h: hours, m: String(minutes % 60).padStart(2, "0") }) : t("tv.sleep.hour", { h: hours });
+}
+
+/** Turn the TV off later: in a while, or when the episode ends. One at a time; what is pending can be dropped. */
+export function SleepTimer({ appliance, episode }) {
+  const timer = store.tvSleep?.[appliance.id] || null;
+  const [now, setNow] = useState(Date.now());
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!timer?.until) return undefined;
+    setNow(Date.now());
+    const every = setInterval(() => setNow(Date.now()), 15000);
+    return () => clearInterval(every);
+  }, [timer?.until]);
+  const ask = (body) => {
+    if (busy) return;
+    setBusy(true);
+    navigator.vibrate?.(8);
+    post(`api/tv/${encodeURIComponent(appliance.id)}/sleep`, body)
+      .then((answer) => {
+        store.tvSleep = answer.tv_sleep || {};
+      })
+      .catch((error) => toast(error.message))
+      .finally(() => setBusy(false));
+  };
+  if (timer) {
+    return html`<div class="tv-sleep on" role="status">
+      <${Icon} name="moon" />
+      <span>${timer.until ? t("tv.sleep.in", { time: remaining(timer.until, now) }) : t("tv.sleep.after_episode")}</span>
+      <button type="button" class="chip small" disabled=${busy} onClick=${() => ask({ cancel: true })}><${Icon} name="x" />${t("tv.sleep.cancel")}</button>
+    </div>`;
+  }
+  return html`<div class="tv-sleep">
+    <small><${Icon} name="moon" />${t("tv.sleep")}</small>
+    <div class="chips">
+      ${SLEEP_MINUTES.map((minutes) => html`<button type="button" class="chip" disabled=${busy} onClick=${() => ask({ minutes })}>${remaining(Date.now() / 1000 + minutes * 60, Date.now())}</button>`)}
+      ${episode && html`<button type="button" class="chip" disabled=${busy} onClick=${() => ask({ after: "episode" })}>${t("tv.sleep.episode")}</button>`}
+    </div>
+  </div>`;
 }

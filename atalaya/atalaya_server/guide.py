@@ -7,7 +7,8 @@ Three small jobs, all behind the TV block's search box and its info cards:
   apps it should be in Spain; every series is then looked up in the catalog
   (catalog.py) for its poster, its genres and its IMDb score. Without an OpenAI
   key the words are searched as a title, which still finds a series by name.
-* info: one series, for its card: the facts, the seasons, a summary in Spanish.
+* info: one series, for its card: the facts, the seasons, a summary in Spanish,
+  and for one watched here how far they are and which episode comes next.
 * identify: Crunchyroll tells the Apple TV an episode's title and nothing else.
   The series is the one that has an episode with that title: first among the
   series already seen in that app, then among the ones the model proposes after
@@ -22,9 +23,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import time
+from collections import Counter
 from typing import Any
 
-from .catalog import Catalog, Title, alike, fold
+from .catalog import Catalog, Title, alike, fold, upcoming, where
 from .hub import log
 
 MAX_QUERY = 200
@@ -267,7 +270,10 @@ class Guide:
         )
         before = _watched(watched, title, name or "")
         app, source = _app_for(before, None, title, apps)
-        seasons = {episode["season"] for episode in episodes if episode.get("season")}
+        now = time.time()
+        numbered = [episode for episode in episodes if episode.get("season") and episode.get("number") is not None]
+        seasons = Counter(episode["season"] for episode in numbered)
+        to_come = next((e for e in numbered if e.get("aired") is not None and e["aired"] > now), None)
         return {
             **self.catalog.describe(title, ratings.get(title.imdb or "")),
             "key": f"c{title.id}",
@@ -275,11 +281,27 @@ class Guide:
             "kind": "series",
             "synopsis": synopsis,
             "seasons": len(seasons) or None,
-            "episodes": len(episodes) or None,
+            "episodes": len(numbered) or None,
+            "season_list": [{"season": season, "episodes": count} for season, count in sorted(seasons.items())],
+            # Where they are in it (when it was watched here and the app says the episode), and what is to come.
+            "progress": where(episodes, before.season, before.episode, before.last_seen, now) if before else None,
+            "upcoming": upcoming(to_come, now) if to_come else None,
             "app": app,
             "app_source": source,
             "watched": before.id if before else None,
         }
+
+    async def season(self, catalog_id: int, season: int) -> list[dict[str, Any]]:
+        """The episodes of one season, in order: {season, number, name, aired, out}."""
+        now = time.time()
+        episodes = await self.catalog.episodes(catalog_id)
+        return [upcoming(e, now) for e in episodes if e.get("season") == season and e.get("number") is not None]
+
+    async def news(
+        self, catalog_id: int, season: int | None, episode: int | None, since: float
+    ) -> dict[str, Any] | None:
+        """Where a household is in a series it watches (catalog.where): what is left and what is new."""
+        return where(await self.catalog.episodes(catalog_id), season, episode, since, time.time())
 
     async def _summary(self, title: Title, lang: str | None) -> str | None:
         code = "es" if (lang or "es").startswith("es") else "en"
