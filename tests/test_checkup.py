@@ -207,7 +207,7 @@ class FakeHub(Hub):
 
     async def ask(self, type_, **fields):
         self.asked.append(fields.get("endpoint") or type_)
-        if type_ == "supervisor/api" and fields["endpoint"] == "/addons":
+        if type_ == "supervisor/api" and fields["endpoint"] == "/supervisor/info":
             return {"addons": [{"slug": "samba", "name": "Samba", "state": "stopped"}]}
         if type_ == "supervisor/api" and fields["endpoint"] == "/addons/samba/info":
             return {"slug": "samba", "boot": "auto"}
@@ -231,3 +231,30 @@ async def test_the_checkup_asks_the_supervisor_about_stopped_apps_and_keeps_what
     assert Checkup(hub, path, dict).ignored == {"addon_stopped:samba"}
     report = checkup.forgive_all()
     assert "addon_stopped" in findings(report)
+
+
+async def test_inside_the_app_the_supervisor_is_read_over_http_with_the_apps_token():
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+    from atalaya_server.checkup import from_inside
+
+    seen = []
+
+    async def info(request):
+        seen.append((request.path, request.headers.get("Authorization")))
+        if request.path == "/resolution/info":
+            return web.json_response({"result": "error", "message": "forbidden"}, status=403)
+        return web.json_response({"result": "ok", "data": {"addons": []}})
+
+    app = web.Application()
+    app.router.add_get("/{tail:.*}", info)
+    async with TestServer(app) as server:
+        read = from_inside("secret", str(server.make_url("")).rstrip("/"))
+        assert await read("/supervisor/info") == {"addons": []}
+        try:
+            await read("/resolution/info")
+        except Exception as error:  # noqa: BLE001
+            assert "forbidden" in str(error)
+        else:
+            raise AssertionError("a refusal must raise")
+    assert seen[0] == ("/supervisor/info", "Bearer secret")

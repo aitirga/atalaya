@@ -368,6 +368,9 @@ def main() -> None:
         )
     robot_keeper.setup(app, keeper)
 
+    # Inside Home Assistant the app reads the Supervisor itself; outside, an administrator's token does.
+    supervisor_reader = checkup.from_inside(supervisor_token) if supervisor_token else None
+
     def checkup_extras() -> dict[str, object]:
         """What Atalaya's own guards see, for the checkup: the Zigbee network and the robots."""
         robots = None
@@ -378,6 +381,7 @@ def main() -> None:
             "zigbee": {"enabled": guard is not None, **(guard.describe() if guard else {})},
             "robots": robots,
             "atalaya": __version__,
+            "supervisor": supervisor_reader,
         }
 
     checkup.setup(app, checkup.Checkup(hub, checkup_dir / "ignored.json", checkup_extras), assistant)

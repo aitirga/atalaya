@@ -22,12 +22,13 @@ import asyncio
 import json
 import re
 import time
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import aiohttp
 from aiohttp import web
 
 from .ai import AssistantError, BudgetError
@@ -518,18 +519,56 @@ def evaluate(sources: Sources, ignored: Iterable[str] = ()) -> dict[str, Any]:
 async def _try(label: str, work: Any) -> Any:
     try:
         return await work
-    except (HubError, NotImplementedError, OSError, TimeoutError, KeyError, TypeError, ValueError) as error:
+    except (
+        HubError,
+        aiohttp.ClientError,
+        NotImplementedError,
+        OSError,
+        TimeoutError,
+        KeyError,
+        TypeError,
+        ValueError,
+    ) as error:
         log.info("Checkup could not ask for %s: %s", label, error)
         return None
 
 
-async def _supervisor(hub: Hub) -> tuple[dict[str, Any] | None, list[dict[str, Any]] | None, dict[str, Any] | None]:
-    async def ask(endpoint: str) -> Any:
+Reader = Callable[[str], Awaitable[Any]]  # a Supervisor endpoint's data, read
+
+
+def through_core(hub: Hub) -> Reader:
+    """The Supervisor through Home Assistant's WebSocket: only with an administrator's token (outside the app)."""
+
+    async def read(endpoint: str) -> Any:
         return await hub.ask("supervisor/api", endpoint=endpoint, method="get")
 
-    host, listed, resolution = await asyncio.gather(
-        _try("host", ask("/host/info")), _try("apps", ask("/addons")), _try("resolution", ask("/resolution/info"))
+    return read
+
+
+def from_inside(token: str, base: str = "http://supervisor") -> Reader:
+    """The Supervisor straight from inside the app (hassio_api, default role: only its /info endpoints)."""
+
+    async def read(endpoint: str) -> Any:
+        timeout = aiohttp.ClientTimeout(total=15)
+        headers = {"Authorization": f"Bearer {token}"}
+        async with aiohttp.ClientSession(timeout=timeout) as http, http.get(base + endpoint, headers=headers) as answer:
+            body = await answer.json(content_type=None)
+            if answer.status != 200 or not isinstance(body, dict) or body.get("result") != "ok":
+                message = body.get("message") if isinstance(body, dict) else None
+                raise HubError(f"Supervisor {endpoint}: {message or answer.status}")
+            return body.get("data")
+
+    return read
+
+
+async def _supervisor(ask: Reader) -> tuple[dict[str, Any] | None, list[dict[str, Any]] | None, dict[str, Any] | None]:
+    # /supervisor/info lists the apps with their state, and the default role may read it.
+    host, info, resolution = await asyncio.gather(
+        _try("host", ask("/host/info")),
+        _try("apps", ask("/supervisor/info")),
+        _try("resolution", ask("/resolution/info")),
     )
+    listed = info if isinstance(info, dict) else None
     addons = None
     if isinstance(listed, dict):
         addons = [dict(a) for a in listed.get("addons") or [] if isinstance(a, dict)]
@@ -544,7 +583,12 @@ async def _supervisor(hub: Hub) -> tuple[dict[str, Any] | None, list[dict[str, A
 
 
 async def gather(
-    hub: Hub, *, zigbee: dict[str, Any] | None, robots: dict[str, dict[str, Any]] | None, atalaya: str
+    hub: Hub,
+    *,
+    zigbee: dict[str, Any] | None,
+    robots: dict[str, dict[str, Any]] | None,
+    atalaya: str,
+    supervisor: Reader | None = None,
 ) -> Sources:
     sources = Sources(
         connected=hub.connected,
@@ -583,7 +627,7 @@ async def gather(
         _try("repairs", repairs()),
         _try("automations", configs()),
         _try("traces", traces()),
-        _supervisor(hub),
+        _supervisor(supervisor or through_core(hub)),
     )
     return sources
 

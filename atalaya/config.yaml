@@ -21,6 +21,9 @@ webui: "http://[HOST]:[PORT:8099]/"
 # Lets the server reach Home Assistant Core through the Supervisor. The browser
 # never receives this access: see atalaya_server/policy.py for what it may ask.
 homeassistant_api: true
+# Lets the checkup (checkup.py) read the Supervisor's own reports with the default role, which
+# only reads: /supervisor/info, /host/info, /resolution/info and each app's /info. Nothing else.
+hassio_api: true
 
 # Reads /ssl/fullchain.pem and privkey.pem (when there are any) to serve HTTPS on
 # https_port: browsers only lend the microphone to a secure page. Reads the sounds
