@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.22
+
+- Clima: la temperatura de fuera ya no sale por defecto en la gráfica de temperaturas; se ve con un clic en «Fuera» de la leyenda.
+
 ## 0.9.21
 
 - Alexa y la lista de la compra: lo que apuntas con «Alexa, añade … a la lista de la compra» pasa a la lista de Atalaya (y se quita de la de Amazon), y Atalaya publica su lista en Home Assistant (sensor.atalaya_lista_compra) para que Alexa la lea con «activa leer la compra».
