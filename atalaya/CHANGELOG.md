@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.19
+
+- Revisión de la casa: también el disco, las apps paradas y los avisos del Supervisor (la app puede leer, sin cambiar nada, los informes del Supervisor).
+
 ## 0.9.18
 
 - Revisión de la casa: un botón en Sistema comprueba Home Assistant, el servidor, la red Zigbee, los dispositivos, las pilas y las automatizaciones, puntúa la casa y explica qué hacer (con IA si hay clave). Sistema reordenado: idioma y tema, la instalación de un vistazo y los detalles técnicos plegados.
