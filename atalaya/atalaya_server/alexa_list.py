@@ -8,11 +8,16 @@ from Amazon's list, so Amazon's stays empty and nothing is added twice.
 
 Nothing to set up: every Alexa shopping list Home Assistant knows is followed. The entity's state is the
 number of items still to buy, so Home Assistant is only asked for the items when there are some.
+
+And the other way: as Amazon's list is always empty, Alexa could not say what is on the list. Atalaya writes
+the house's list into Home Assistant as `sensor.atalaya_lista_compra` (state: how many, `productos`: which), and
+a Home Assistant script («Leer la compra», exposed to Alexa) reads it out on the Echo.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 from collections.abc import Callable
 from typing import Any
 
@@ -90,3 +95,53 @@ class AlexaInbox:
         added = self.shopping.add(entries, "alexa", "Alexa")
         log.info("from Alexa's list: %s", ", ".join(item["name"] for item in added))
         return added
+
+
+# -- the other way: the house's list, readable by Home Assistant (and Alexa, through a script) ------------
+
+LIST_ENTITY = "sensor.atalaya_lista_compra"
+REWRITE_EVERY = 10 * 60.0  # written entities live until Home Assistant restarts (see export.py)
+
+
+def list_state(shopping: Shopping) -> tuple[str, dict[str, Any]]:
+    """`sensor.atalaya_lista_compra`: how many things are still to buy, and which (`productos`, as said aloud)."""
+    pending = shopping.pending()
+    spoken = [f"{item['name']} ({item['quantity']})" if item.get("quantity") else str(item["name"]) for item in pending]
+    return str(len(pending)), {
+        "friendly_name": "Atalaya · lista de la compra",
+        "icon": "mdi:cart-outline",
+        "productos": spoken,
+    }
+
+
+class ListMirror:
+    """Keeps `sensor.atalaya_lista_compra` up to date: on every change, and every few minutes anyway."""
+
+    def __init__(self, hub: Hub, shopping: Shopping) -> None:
+        self.hub = hub
+        self.shopping = shopping
+        self.changed = asyncio.Event()
+        self.changed.set()  # written once at start
+        self._warned = False
+
+    def poke(self) -> None:
+        self.changed.set()
+
+    async def run(self) -> None:
+        while True:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.changed.wait(), REWRITE_EVERY)
+            self.changed.clear()
+            await self.write()
+
+    async def write(self) -> bool:
+        state, attributes = list_state(self.shopping)
+        try:
+            await self.hub.write_state(LIST_ENTITY, state, attributes)
+        except HubError as error:
+            if not self._warned:  # once: a house without the REST API would say it every ten minutes
+                log.warning("could not write %s: %s", LIST_ENTITY, error)
+                self._warned = True
+            return False
+        self._warned = False
+        return True

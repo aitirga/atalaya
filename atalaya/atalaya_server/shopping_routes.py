@@ -21,7 +21,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from .ai import Assistant, BudgetError
-from .alexa_list import AlexaInbox
+from .alexa_list import AlexaInbox, ListMirror
 from .assistant_routes import ASSISTANT, TOOLBOX, _body, _fail
 from .hub import Hub, HubError, log
 from .shopping import Shopping, ShoppingError
@@ -45,7 +45,14 @@ def setup(
     hub = toolbox.hub
     app[SHOPPING] = shopping
     app[_SPEECH_LANG] = language or ""
-    shopping.on_change = lambda: hub.broadcast({"type": "shopping", "shopping": shopping.describe()})
+    # The list is also written into Home Assistant (sensor.atalaya_lista_compra), so Alexa can read it out.
+    mirror = ListMirror(hub, shopping)
+
+    def changed() -> None:
+        hub.broadcast({"type": "shopping", "shopping": shopping.describe()})
+        mirror.poke()
+
+    shopping.on_change = changed
     if assistant.enabled:
         shopping.ai = assistant.structured
 
@@ -57,11 +64,13 @@ def setup(
     inbox = AlexaInbox(hub, shopping, lambda: _lang_of(app, hub, None))
 
     async def alexa(_app: web.Application):
-        task = asyncio.create_task(inbox.run())
+        tasks = [asyncio.create_task(inbox.run()), asyncio.create_task(mirror.run())]
         yield
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
 
     app.cleanup_ctx.append(alexa)
 

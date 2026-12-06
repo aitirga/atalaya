@@ -78,3 +78,28 @@ async def test_if_removing_fails_the_item_is_not_added_twice(shopping):
     hub.fail_remove = False
     await inbox.sweep()  # the next sweep finds it again
     assert [i["name"].lower() for i in shopping.pending()] == ["leche"] and hub.items == []
+
+
+async def test_the_house_list_is_written_for_home_assistant_to_read(shopping):
+    from atalaya_server.alexa_list import LIST_ENTITY, ListMirror, list_state
+
+    shopping.add([{"name": "leche", "quantity": "2 litros"}, {"name": "pan"}], "page")
+    state, attributes = list_state(shopping)
+    assert state == "2" and attributes["productos"] == ["Leche (2 litros)", "Pan"]
+
+    written = []
+
+    class Writer(FakeHub):
+        async def write_state(self, entity_id, state, attributes):
+            written.append((entity_id, state, attributes["productos"]))
+
+    mirror = ListMirror(Writer([]), shopping)
+    assert await mirror.write() and written == [(LIST_ENTITY, "2", ["Leche (2 litros)", "Pan"])]
+
+
+async def test_a_house_without_the_rest_api_warns_once(shopping, caplog):
+    from atalaya_server.alexa_list import ListMirror
+
+    mirror = ListMirror(Hub(), shopping)  # the base hub cannot write entities
+    assert not await mirror.write() and not await mirror.write()
+    assert sum("could not write" in r.message for r in caplog.records) == 1
