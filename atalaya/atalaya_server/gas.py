@@ -46,7 +46,8 @@ class Gas:
     factor: float = FACTOR
     price_per_kwh: float = PRICE_PER_KWH
     fixed_per_day: float = 0.0
-    priced: bool = False  # whether the owner set the price (else tado's tariff, when there is one, may)
+    priced: bool = False  # whether the owner or a bill set the price (else tado's tariff, when there is one, may)
+    price_source: str = "default"  # where the price came from: default, tado, bill or manual
 
     def __post_init__(self) -> None:
         if self.path is None or not self.path.exists():
@@ -64,6 +65,7 @@ class Gas:
         self.price_per_kwh = float(data.get("price_per_kwh") or PRICE_PER_KWH)
         self.fixed_per_day = float(data.get("fixed_per_day") or 0.0)
         self.priced = bool(data.get("priced"))
+        self.price_source = str(data.get("price_source") or ("manual" if self.priced else "default"))
 
     def _save(self) -> None:
         if self.path is None:
@@ -74,6 +76,7 @@ class Gas:
             "price_per_kwh": self.price_per_kwh,
             "fixed_per_day": self.fixed_per_day,
             "priced": self.priced,
+            "price_source": self.price_source,
         }
         temporary = self.path.with_suffix(".tmp")
         try:
@@ -130,12 +133,32 @@ class Gas:
             setattr(self, key, value)
             if key == "price_per_kwh":
                 self.priced = True
+                self.price_source = "manual"
+        self._save()
+
+    def from_bill(self, price_per_kwh: float, fixed_per_day: float, factor: float | None = None) -> None:
+        """The latest gas bill's prices, taxes included (bills.py): they beat tado's tariff and the defaults."""
+        changed = (
+            abs(self.price_per_kwh - price_per_kwh) > 1e-6
+            or abs(self.fixed_per_day - fixed_per_day) > 1e-6
+            or (factor is not None and abs(self.factor - factor) > 1e-6)
+            or self.price_source != "bill"
+        )
+        if not changed or not 0 < price_per_kwh < 2:
+            return
+        self.price_per_kwh = round(price_per_kwh, 5)
+        self.fixed_per_day = round(max(0.0, min(20.0, fixed_per_day)), 4)
+        if factor is not None and 5 <= factor <= 20:
+            self.factor = factor
+        self.priced = True
+        self.price_source = "bill"
         self._save()
 
     def tariff(self, price_per_kwh: float) -> None:
         """tado's tariff, when the owner has not set a price of their own."""
         if not self.priced and 0 < price_per_kwh < 2 and abs(price_per_kwh - self.price_per_kwh) > 1e-6:
             self.price_per_kwh = price_per_kwh
+            self.price_source = "tado"
             self._save()
 
     def describe(self) -> dict[str, Any]:
@@ -145,6 +168,7 @@ class Gas:
             "price_per_kwh": self.price_per_kwh,
             "fixed_per_day": self.fixed_per_day,
             "priced": self.priced,
+            "price_source": self.price_source,
         }
 
     # -- the estimate ----------------------------------------------------------------------

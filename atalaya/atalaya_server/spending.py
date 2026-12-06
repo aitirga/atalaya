@@ -239,6 +239,7 @@ class Spending:
         self.toolbox = toolbox
         self.tado = tado
         self.gas = gas
+        self.bills: Any = None  # the bills (bills.py): the latest electricity bill sets the price
         self._cache: tuple[float, dict[str, Any]] | None = None
 
     async def report(self, now: datetime | None = None) -> dict[str, Any]:
@@ -300,10 +301,15 @@ class Spending:
             heating.append({**heater, "hours_on": on, "hours_full": full})
         gas, tado_energy = await self._gas(days, bounds, heating)
 
+        # The latest electricity bill knows the price better than the app's option: taxes and all.
+        terms = self.bills.terms("power") if self.bills is not None else None
+        price = terms["price"] if terms and terms.get("price") else settings.price_per_kwh
         result = {
             "generated_at": now.timestamp(),
             "days": [d.isoformat() for d in days],
-            "price_per_kwh": settings.price_per_kwh,
+            "price_per_kwh": price,
+            "price_source": "bill" if terms and terms.get("price") else "option",
+            "power_terms": terms,
             "currency": settings.currency,
             "consumers": consumers,
             "heating": heating,

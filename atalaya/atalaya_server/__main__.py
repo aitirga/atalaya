@@ -46,6 +46,7 @@ from . import (
     __version__,
     announce,
     assistant_routes,
+    bills,
     boost,
     checkup,
     floorplan,
@@ -201,6 +202,9 @@ def main() -> None:
     # The link to the owner's tado account (tado.py): its token and the heating it reported.
     tado_dir = data / "tado"
     tado_dir.mkdir(exist_ok=True)
+    # The electricity and gas bills (bills.py), typed or read from their PDFs.
+    bills_dir = data / "bills"
+    bills_dir.mkdir(exist_ok=True)
     # The gas meter's readings (gas.py), typed or read from photos.
     gas_dir = data / "gas"
     gas_dir.mkdir(exist_ok=True)
@@ -254,6 +258,8 @@ def main() -> None:
         *robot_dir.iterdir(),
         checkup_dir,
         *checkup_dir.iterdir(),
+        bills_dir,
+        *bills_dir.iterdir(),
         access_dir,
         *access_dir.iterdir(),
     )
@@ -336,6 +342,14 @@ def main() -> None:
     tado = None if hub.mode == "demo" else Tado(tado_dir)
     gas = demo_gas() if hub.mode == "demo" else Gas(gas_dir / "gas.json")
     assistant_routes.setup(app, toolbox, assistant, MCPServer(toolbox, mcp_token), tado, gas)
+    bills.setup(
+        app,
+        bills.demo_bills() if hub.mode == "demo" else bills.Bills(bills_dir / "bills.json"),
+        gas=gas,
+        spending=app[assistant_routes.SPENDING],
+        assistant=assistant,
+        zone=toolbox.time_zone,
+    )
     notify = [str(name) for name in options.get("shopping_notify") or []]
     notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)

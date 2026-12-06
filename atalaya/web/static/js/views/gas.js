@@ -7,6 +7,7 @@ import { addStrings, ago, num, t } from "../i18n.js";
 import { effectiveLang, toast } from "../store.js";
 import { Sheet } from "../sheet.js";
 import { Kpi, SectionHead } from "../ui.js";
+import { DayBars, MonthRun } from "./energy-charts.js";
 
 const PACE_DAYS = 7;
 const PHOTO_SIDE = 3072; // px: the register is a small part of the photo, and the model reads it at this size
@@ -26,10 +27,11 @@ addStrings("es", {
   "gas.readings": "Lecturas",
   "gas.reading_row": "{m3} m³",
   "gas.photo_tag": "foto",
+  "gas.bill_tag": "de la factura",
   "gas.remove": "Quitar lectura",
   "gas.tado": "tado° estima este mes {what}",
   "gas.tado_last": "y el pasado {what}",
-  "gas.note": "Entre dos lecturas, el gas se reparte por días según cuánto calentó la calefacción; después de la última, al mismo ritmo ({rate} kWh por hora a plena potencia). 1 m³ = {factor} kWh, a {price} €/kWh{fixed}.",
+  "gas.note": "Entre dos lecturas, el gas se reparte por días según cuánto calentó la calefacción; después de la última, al mismo ritmo ({rate} kWh por hora a plena potencia). 1 m³ = {factor} kWh, a {price} €/kWh{fixed}",
   "gas.note_fixed": " más {fixed} € al día de término fijo",
   "gas.settings": "Precio y conversión",
   "gas.factor": "kWh por m³ (en tu factura)",
@@ -48,6 +50,15 @@ addStrings("es", {
   "gas.read_none": "No se ha podido leer: {note}",
   "gas.keep": "Guardar lectura",
   "gas.error": "Gas: {error}",
+  "gas.chart_days": "Gas día a día",
+  "gas.chart_days_hint": "{avg} al día",
+  "gas.chart_month_hint": "previsto {money}",
+  "gas.chart_month": "El mes, sumando",
+  "gas.heat_hours": "{h} h de caldera a tope",
+  "gas.price_bill": "de tu última factura, con impuestos",
+  "gas.price_tado": "la tarifa de tado°",
+  "gas.price_manual": "puesto a mano",
+  "gas.price_default": "un precio orientativo: añade una factura de gas para usar el tuyo",
 });
 addStrings("en", {
   "gas.title": "Gas",
@@ -64,10 +75,11 @@ addStrings("en", {
   "gas.readings": "Readings",
   "gas.reading_row": "{m3} m³",
   "gas.photo_tag": "photo",
+  "gas.bill_tag": "from the bill",
   "gas.remove": "Remove reading",
   "gas.tado": "tado° expects {what} this month",
   "gas.tado_last": "and {what} last month",
-  "gas.note": "Between two readings the gas is shared out by how hard the heating worked each day; after the last one, at the same rate ({rate} kWh per hour at full power). 1 m³ = {factor} kWh, at {price} €/kWh{fixed}.",
+  "gas.note": "Between two readings the gas is shared out by how hard the heating worked each day; after the last one, at the same rate ({rate} kWh per hour at full power). 1 m³ = {factor} kWh, at {price} €/kWh{fixed}",
   "gas.note_fixed": " plus {fixed} € a day of standing charge",
   "gas.settings": "Price and conversion",
   "gas.factor": "kWh per m³ (on your bill)",
@@ -86,9 +98,20 @@ addStrings("en", {
   "gas.read_none": "It could not be read: {note}",
   "gas.keep": "Save reading",
   "gas.error": "Gas: {error}",
+  "gas.chart_days": "Gas day by day",
+  "gas.chart_days_hint": "{avg} a day",
+  "gas.chart_month_hint": "{money} expected",
+  "gas.chart_month": "The month, adding up",
+  "gas.heat_hours": "{h} h of boiler at full power",
+  "gas.price_bill": "from your latest bill, taxes included",
+  "gas.price_tado": "tado°'s tariff",
+  "gas.price_manual": "set by hand",
+  "gas.price_default": "a rough price: add a gas bill to use yours",
 });
 
 const sum = (values) => values.reduce((total, value) => total + value, 0);
+/** Running totals: 1, 2, 3 becomes 1, 3, 6. */
+export const running = (values) => values.reduce((out, value) => [...out, (out[out.length - 1] || 0) + value], []);
 const monthOf = (iso) => iso.slice(0, 7);
 const m3Text = (value) => num(value, value < 100 ? 1 : 0);
 
@@ -133,10 +156,18 @@ export function gasFigures(report, nowMs) {
     lastMeasured: lastIdx.length > 0 && lastIdx.every((i) => gas.measured?.[i]),
     lastMonthCost: lastMonth != null ? lastMonth * price + fixed * lastIdx.length : null,
     m3: (value) => value / gas.factor,
+    // For the charts: the days, and the money of each with its share of the fixed charge.
+    days,
+    kwh,
+    pace,
+    todayForecast,
+    daysInMonth,
+    run: running(monthIdx.map((i) => (i === n - 1 ? today * price + fixed * (1 - hoursLeft / 24) : kwh[i] * price + fixed))),
+    lastRun: running(lastIdx.map((i) => kwh[i] * price + fixed)),
   };
 }
 
-async function shrink(file) {
+export async function shrink(file) {
   // A phone's photo is several MB and may be HEIC: a JPEG of 3072 px keeps every digit and uploads in a moment.
   try {
     const bitmap = await createImageBitmap(file);
@@ -285,6 +316,47 @@ function tadoLine(energy, money) {
   return parts.filter(Boolean).join(" ");
 }
 
+const BAR_DAYS = 30;
+
+/** The gas day by day (with the heating's hours over it), and the month adding up to its forecast. */
+function GasCharts({ report, figures, money }) {
+  const n = figures.days.length;
+  const from = Math.max(0, n - BAR_DAYS);
+  const heat = figures.days.map((_, i) => sum((report.heating || []).map((heater) => heater.hours_full?.[i] || 0)));
+  const days = figures.days.slice(from).map((day, i) => ({ day, value: figures.kwh[from + i], measured: !!figures.gas.measured?.[from + i] }));
+  const kwhText = (value) => `${num(value, value < 10 ? 1 : 0)} kWh · ${money(value * figures.price)}`;
+  return html`<div class="ec-pair">
+    <section>
+      <${SectionHead} title=${t("gas.chart_days")} count=${t("gas.chart_days_hint", { avg: kwhText(figures.pace) })} />
+      <div class="card ec-card">
+      <${DayBars}
+        days=${days}
+        forecast=${figures.todayForecast}
+        format=${(value) => `${num(value, value < 10 ? 1 : 0)} kWh`}
+        line=${heat.some((v) => v > 0) ? heat.slice(from) : null}
+        lineLabel=${(hours) => t("gas.heat_hours", { h: num(hours, 1) })}
+        label=${t("gas.chart_days")}
+        tone="gas"
+      />
+      </div>
+    </section>
+    <section>
+      <${SectionHead} title=${t("gas.chart_month")} count=${t("gas.chart_month_hint", { money: money(figures.monthForecastCost) })} />
+      <div class="card ec-card">
+      <${MonthRun}
+        actual=${figures.run}
+        last=${figures.lastRun}
+        forecast=${figures.monthForecastCost}
+        daysInMonth=${figures.daysInMonth}
+        money=${money}
+        label=${t("gas.chart_month")}
+        tone="gas"
+      />
+      </div>
+    </section>
+  </div>`;
+}
+
 const mark = (text, measured) => (measured ? text : t("gas.estimated", { text }));
 
 export function GasSection({ report, money, onChange }) {
@@ -319,6 +391,7 @@ export function GasSection({ report, money, onChange }) {
           />`}
         </div>`
       : html`<div class="card empty gas-empty">${last ? t("gas.one", { m3: num(last.m3, 3), when: ago(new Date(last.at * 1000).toISOString()) }) : t("gas.empty")}</div>`}
+    ${figures.known && html`<${GasCharts} report=${report} figures=${figures} money=${money} />`}
     ${tado && html`<p class="spend-note">${tado}</p>`}
     ${gas.readings.length > 0 &&
     html`<div class="card rows gas-readings">
@@ -327,10 +400,10 @@ export function GasSection({ report, money, onChange }) {
         .slice(0, 5)
         .map(
           (item) => html`<div class="row" key=${item.id}>
-            <span class="row-icon"><${Icon} name=${item.source === "photo" ? "camera" : "pen"} /></span>
+            <span class="row-icon"><${Icon} name=${{ photo: "camera", bill: "receipt" }[item.source] || "pen"} /></span>
             <span class="row-text">
               <b>${t("gas.reading_row", { m3: num(item.m3, 3) })}</b>
-              <small>${new Date(item.at * 1000).toLocaleString(effectiveLang(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${item.source === "photo" ? ` · ${t("gas.photo_tag")}` : ""}</small>
+              <small>${new Date(item.at * 1000).toLocaleString(effectiveLang(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}${item.source === "photo" ? ` · ${t("gas.photo_tag")}` : item.source === "bill" ? ` · ${t("gas.bill_tag")}` : ""}</small>
             </span>
             <button type="button" class="round" aria-label=${t("gas.remove")} title=${t("gas.remove")} onClick=${() => remove(item.id)}><${Icon} name="x" /></button>
           </div>`,
@@ -344,6 +417,7 @@ export function GasSection({ report, money, onChange }) {
         price: num(gas.price_per_kwh, 3),
         fixed: gas.fixed_per_day ? t("gas.note_fixed", { fixed: num(gas.fixed_per_day, 2) }) : "",
       })}
+      ${" "}(${t(`gas.price_${gas.price_source || "default"}`)}).
     </p>`}
     <${Settings} gas=${gas} onSaved=${onChange} />
     ${adding && html`<${ReadingSheet} onClose=${() => setAdding(false)} onSaved=${onChange} />`}

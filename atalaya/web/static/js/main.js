@@ -21,6 +21,7 @@ import { AssistantButton, AssistantPanel } from "./views/assistant.js";
 import { RobotView } from "./views/robot.js";
 import "./strings-house.js";
 import "./strings-spending.js";
+import "./strings-energy.js";
 import { SpendingView } from "./views/spending.js";
 import { CoverSheet, GO, INTERCOM, QuickMenu, compraActions, quickActions, useTabLongPress } from "./views/quick-actions.js";
 import { loadSplit, splitHint } from "./views/split.js";

@@ -1,0 +1,184 @@
+/* Gasto's charts (views/energy-charts.js), the whole house against the bill, and the bills (views/bills.js).
+   Electricity is orange (--heat), as the rest of Gasto; gas is blue, as its flame. */
+
+:root { --power: var(--heat); --gas: #2f74e0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --gas: #6fa6ff; } }
+:root[data-theme="dark"] { --gas: #6fa6ff; }
+
+/* Two charts side by side on a desk, one under the other on a phone. */
+.ec-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
+.ec-pair > section { min-width: 0; }
+.ec-pair .spend-days { min-height: 0; }
+.ec-card { padding: 16px 18px 14px; }
+
+.ec { display: grid; gap: 8px; }
+.ec-readout { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 22px; font-size: 13.5px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.ec-readout b { color: var(--text); font-weight: 620; }
+
+.ec-plot { position: relative; height: 170px; margin-left: 46px; touch-action: pan-y; }
+.ec-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.ec-plot path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke-linejoin: round; }
+
+.ec-grid { position: absolute; inset: 0; pointer-events: none; }
+.ec-grid span { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--line); }
+.ec-grid em { position: absolute; right: calc(100% + 8px); top: -8px; color: var(--text-3); font-size: 11px; font-style: normal; white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+.ec-axis { display: flex; justify-content: space-between; margin-left: 46px; color: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+
+.ec-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-3); font-size: 12px; }
+.ec-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.ec-legend i { width: 14px; height: 10px; border-radius: 3px; background: var(--power); }
+.ec-legend i.gas { background: var(--gas); }
+.ec-legend i.pale { opacity: 0.4; }
+.ec-legend i.line { height: 3px; border-radius: 2px; background: var(--tone, var(--power)); }
+.ec-legend i.dash { height: 0; border-top: 2px dashed var(--tone, var(--power)); background: none; border-radius: 0; }
+.ec-legend i.last { height: 3px; border-radius: 2px; background: var(--text-3); opacity: 0.6; }
+.ec-legend i.heat-line { height: 0; border-top: 2px solid var(--text-2); background: none; border-radius: 0; }
+
+/* The month adding up. */
+.ec-run { --tone: var(--power); }
+.ec-run.gas { --tone: var(--gas); }
+.ec-days.tone-gas { --tone: var(--gas); }
+.ec-days.tone-power { --tone: var(--power); }
+.ec-line { stroke: var(--tone); stroke-width: 2.6; }
+.ec-fill { fill: color-mix(in srgb, var(--tone) 14%, transparent) !important; stroke: none; }
+.ec-ahead { stroke: var(--tone); stroke-width: 2; stroke-dasharray: 5 5; opacity: 0.85; }
+.ec-last { stroke: var(--text-3); stroke-width: 1.6; opacity: 0.55; }
+.ec-cursor { stroke: var(--text-3); stroke-width: 1; stroke-dasharray: 2 3; }
+.ec-dot { position: absolute; width: 10px; height: 10px; margin: 0 0 -5px -5px; border-radius: 50%; background: var(--tone); box-shadow: 0 0 0 3px var(--surface-solid); pointer-events: none; }
+.ec-dot.ahead { background: var(--surface-solid); box-shadow: inset 0 0 0 2px var(--tone); }
+
+/* Bars: months stacked, or days. */
+.ec-plot.bars { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; align-items: end; padding-bottom: 0; }
+.ec-bar {
+  position: relative;
+  display: grid;
+  align-items: end;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.ec-bar .stack { grid-area: 1 / 1; display: flex; flex-direction: column; justify-content: flex-end; min-height: 2px; overflow: hidden; border-radius: 6px 6px 2px 2px; opacity: 0.8; transition: opacity 0.15s; }
+.ec-bar .stack i { display: block; flex: 1; min-height: 2px; background: var(--power); }
+.ec-bar .stack i.gas { background: var(--gas); }
+.ec-bar .stack i + i { border-top: 2px solid var(--surface-solid); }
+.ec-bar.partial .stack { opacity: 0.42; }
+.ec-bar.on .stack { opacity: 1; }
+.ec-bar.forecast .stack { opacity: 0.32; outline: 1.5px dashed var(--text-3); outline-offset: -1.5px; }
+.ec-bar.forecast.on .stack { opacity: 0.55; }
+.ec-bar .ahead { grid-area: 1 / 1; border: 1.5px dashed color-mix(in srgb, var(--gas) 70%, transparent); border-radius: 6px 6px 2px 2px; }
+.ec-bar small { position: absolute; bottom: -18px; left: 50%; transform: translateX(-50%); color: var(--text-3); font-size: 10.5px; white-space: nowrap; text-transform: capitalize; }
+.ec-bar.on small { color: var(--text); font-weight: 650; }
+.ec-months .ec-plot, .ec-days .ec-plot { margin-bottom: 20px; }
+.ec-days .ec-plot.bars { gap: 3px; }
+.ec-overlay { pointer-events: none; }
+.ec-heat { stroke: var(--text-2); stroke-width: 1.8; opacity: 0.75; }
+
+/* Prices, bill after bill. */
+.ec-step { stroke-width: 2.6; }
+.ec-step.luz { stroke: var(--power); }
+.ec-step.gas { stroke: var(--gas); }
+.ec-price { display: inline-flex; align-items: baseline; gap: 5px; }
+.ec-price i { width: 10px; height: 10px; border-radius: 50%; background: var(--power); align-self: center; }
+.ec-price.gas i { background: var(--gas); }
+.ec-price small { color: var(--text-3); }
+
+/* The whole house against the bill. */
+.spend-house { display: grid; gap: 10px; padding: 16px 18px; }
+.spend-house-text { display: grid; gap: 3px; }
+.spend-house-text b { font-weight: 620; }
+.spend-house-text small { color: var(--text-2); font-size: 13px; }
+.spend-house-bar { display: flex; height: 12px; overflow: hidden; border-radius: 999px; background: var(--surface-2); }
+.spend-house-bar i.measured { background: var(--power); }
+.spend-house-bar i.rest { flex: 1; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--power) 30%, transparent) 0 4px, color-mix(in srgb, var(--power) 14%, transparent) 4px 8px); }
+.spend-house-legend { display: flex; gap: 14px; color: var(--text-3); font-size: 12px; }
+.spend-house-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.spend-house-legend i { width: 12px; height: 10px; border-radius: 3px; }
+.spend-house-legend i.measured { background: var(--power); }
+.spend-house-legend i.rest { background: color-mix(in srgb, var(--power) 30%, transparent); }
+
+/* Facturas: this month's forecast, and the button that adds one. */
+.bills-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 26px 28px;
+  border-radius: var(--r-xl);
+  color: #fff;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.14);
+  background: linear-gradient(140deg, #0f5e46 0%, #178a64 52%, #4cbf8a 100%);
+  box-shadow: 0 34px 64px -34px rgb(20 110 80 / 0.7);
+}
+.bills-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 360px;
+  height: 360px;
+  top: -170px;
+  left: -90px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgb(210 255 230 / 0.36), rgb(210 255 230 / 0) 66%);
+}
+.bills-hero-main { display: grid; gap: 4px; }
+.bills-hero-label { display: inline-flex; align-items: center; gap: 7px; font-size: 14px; font-weight: 600; opacity: 0.92; }
+.bills-hero-label .icon { width: 17px; height: 17px; }
+.bills-hero-value { font-family: var(--display); font-size: 58px; font-weight: 250; letter-spacing: -0.03em; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.bills-hero-sub { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.bills-hero-sub span { display: inline-flex; align-items: center; gap: 5px; }
+.bills-hero-sub .icon { width: 15px; height: 15px; opacity: 0.9; }
+.bills-hero-sub .muted { color: inherit; opacity: 0.8; }
+.bills-add { background: rgb(255 255 255 / 0.95); color: #0f5e46; border-color: transparent; text-shadow: none; }
+.bills-add .icon { color: #0f5e46; }
+
+.bills-empty { display: grid; justify-items: center; gap: 10px; padding: 30px 24px; text-align: center; }
+.bills-empty-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+.bills-empty-icon .icon { width: 26px; height: 26px; }
+.bills-empty p { max-width: 520px; margin: 0; color: var(--text-2); }
+
+.bill-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.bill-row .row-icon.luz { background: color-mix(in srgb, var(--power) 14%, transparent); color: var(--power); }
+.bill-row .row-icon.gas { background: color-mix(in srgb, var(--gas) 14%, transparent); color: var(--gas); }
+.bills-more { width: 100%; justify-content: center; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
+.bill-total { display: grid; justify-items: end; gap: 1px; font-variant-numeric: tabular-nums; }
+.bill-total b { font-weight: 620; }
+.bill-total small { color: var(--text-3); font-size: 12px; }
+
+/* The bill's sheet. */
+.bill-form { display: grid; gap: 14px; }
+.bill-read { justify-content: center; background: var(--ai-soft, rgb(109 76 255 / 0.1)); color: var(--ai, #6d4cff); border-color: transparent; cursor: pointer; }
+.bill-read .icon { color: var(--ai, #6d4cff); }
+.bill-read.busy { opacity: 0.7; }
+.bill-message { margin: 0; padding: 10px 12px; border-radius: var(--r-s); font-size: 13.5px; }
+.bill-message.ai { background: var(--ai-soft, rgb(109 76 255 / 0.1)); color: var(--text); }
+.bill-message.warn { background: color-mix(in srgb, var(--warn) 13%, transparent); color: var(--text); }
+.bill-kind { justify-self: start; }
+.bill-kind button { display: inline-flex; align-items: center; gap: 6px; }
+.bill-kind .icon { width: 15px; height: 15px; }
+.bill-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.bill-grid .wide { grid-column: 1 / -1; }
+.bill-grid .gas-field.main input { font-weight: 600; }
+.bill-more { justify-self: start; }
+.bill-preview { margin: 0; padding: 10px 12px; border-radius: var(--r-s); background: var(--surface-2); color: var(--text-2); font-size: 13.5px; }
+.bill-actions { display: flex; align-items: center; gap: 10px; }
+.bill-actions .grow { flex: 1; }
+
+@media (max-width: 760px) {
+  .ec-pair { grid-template-columns: minmax(0, 1fr); }
+  .ec-card { padding: 14px 14px 12px; }
+  .ec-plot { height: 150px; margin-left: 40px; }
+  .ec-axis { margin-left: 40px; }
+  .ec-plot.bars { gap: 3px; }
+  .ec-days .ec-plot.bars { gap: 1.5px; }
+  .bills-hero { padding: 22px 20px; }
+  .bills-hero-value { font-size: 46px; }
+  .bills-add { width: 100%; justify-content: center; }
+}

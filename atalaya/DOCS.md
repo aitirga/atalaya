@@ -275,6 +275,23 @@ a fixed charge a day if you give it. When tado is linked and its Energy IQ has
 an estimate of the month's gas, Spending shows it too. Only the owner removes
 readings or changes the price.
 
+**Bills.** Spending has three panels: Power, Gas and Bills. Under Bills you
+add the house's electricity and gas bills, typed or read by the assistant's
+model from the PDF or a photo (you check the figures before saving; reading
+needs `openai_api_key`). A bill gives what no sensor in the house does: what
+the whole house used and what it cost. The latest bill of each kind sets the
+prices Atalaya uses: the price of one more kWh with its taxes, and the fixed
+charge a day (power contracted, the meter, the gas standing charge). For gas it
+also sets the m³-to-kWh factor and adds the meter readings the bill prints. A
+price you set by hand stays after a restart, but a newer bill replaces it. For
+electricity, the
+kWh a day on the bill minus what Atalaya measured in the same days is the part
+of the house with no meter (fridge, lights, router…). It is added every day, so
+Power shows the whole house and the bill it is heading for. The Bills panel
+shows this month's expected bill, the bills month by month (spread over
+calendar months by their days), what a kWh cost bill after bill, and the list.
+Only the owner adds, changes or removes bills.
+
 The climate schedule marks, for today, where the boiler left it: nobody home
 (the away set point), a change by hand, or the heating off.
 
