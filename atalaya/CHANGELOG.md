@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.28
+
+- Gastos: el botón de añadir está en la cabecera de la hoja, visible sin bajar; los iconos que elige la IA se ven sin la chispa
+
 ## 0.9.27
 
 - Tele: la hoja tiene tres pestañas, Biblioteca, Mando y Buscar. Buscar encuentra y recomienda series con IA y enseña su ficha (nota de IMDb, temporadas, sinopsis); la ficha se abre también manteniendo pulsada una serie. El mando repite las flechas al mantenerlas, salta 10 s, abre las apps abiertas y escribe en el Apple TV. Las series de Crunchyroll se reconocen por su episodio.
