@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.29
+
+- Tele: la búsqueda reconoce también las series que el catálogo guarda con otro nombre (muchos animes), así salen con su ficha y su nota.
+
 ## 0.9.28
 
 - Gastos: el botón de añadir está en la cabecera de la hoja, visible sin bajar; los iconos que elige la IA se ven sin la chispa
