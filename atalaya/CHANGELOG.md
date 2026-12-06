@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.26
+
+- Seguir viendo: una sola tarjeta por app cuando la app no dice la serie (Crunchyroll)
+
 ## 0.9.25
 
 - Bloque de la tele: «Seguir viendo» con las series que se ven en el Apple TV (un toque las retoma) y encendido desde apagado que despierta el Apple TV antes de abrir la app
