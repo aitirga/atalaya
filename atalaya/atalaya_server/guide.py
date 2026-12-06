@@ -51,9 +51,10 @@ _CHANNEL_APPS = {
 _FIND = """You help a household in Spain choose what to watch on their Apple TV.
 They write a title, part of one, or a wish ("something short and funny", "like Severance", "an anime for tonight").
 Answer with up to {limit} titles, the best match first. They mostly watch series: answer with series, and with a
-film only when they ask for films or name one. When they name a title, it goes first and the rest are close to
-it. When they ask for a recommendation, use what they watched lately as their taste, and do not offer what they
-are already watching unless they ask for it. Prefer what streams in Spain on the apps they have.
+film only when they ask for films or name one. When they look for a title by its name, it goes first and the
+rest are close to it. When they ask for something like a title ("like Severance"), that title is not part of the
+answer. When they ask for a recommendation, use what they watched lately as their taste, and do not offer what
+they are already watching unless they ask for it. Prefer what streams in Spain on the apps they have.
 
 For each one:
 - title: as it is known in Spain. original_title: the original or English title, as IMDb has it.
