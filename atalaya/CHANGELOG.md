@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.23
+
+- Maqueta 3D: arreglado el parpadeo del suelo donde el salón se junta con la cocina, el pasillo y el comedor.
+
 ## 0.9.22
 
 - Clima: la temperatura de fuera ya no sale por defecto en la gráfica de temperaturas; se ve con un clic en «Fuera» de la leyenda.
