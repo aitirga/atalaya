@@ -222,7 +222,8 @@ function HeatNote({ method, tado, onLinked }) {
 function Temperatures({ home, win, heating, onLinked }) {
   const [humidity, setHumidity] = useState(() => readPref("temps.humidity", "0") === "1");
   const [heat, setHeat] = useState(() => readPref("temps.heat", "1") === "1");
-  const [hidden, setHidden] = useState(() => new Set());
+  // Outside starts hidden: the rooms are what this chart is for, and the weather is a click away in the legend.
+  const [hidden, setHidden] = useState(() => new Set(["outdoor"]));
   // The sensors behind an average are drawn too; whichever ones get hidden stay hidden on this device.
   const [hiddenParts, setHiddenParts] = useState(() => readSet("temps.parts.hidden"));
   const fold = useFold("climate.temps");
