@@ -231,6 +231,9 @@
 .split-for-row input:disabled { opacity: 0.4; }
 .split-gap { color: var(--heat); font-size: 12.5px; }
 .split-form-actions { display: flex; align-items: center; gap: 10px; padding-top: 4px; }
+.split-submit.btn.small { height: 40px; padding: 0 16px; border-color: transparent; background: var(--accent); color: var(--on-accent); font-size: 14.5px; }
+.split-submit.btn.small .icon { color: var(--on-accent); }
+.split-submit:disabled { opacity: 0.45; }
 
 @media (max-width: 760px) {
   .split-hero { gap: 14px; padding: 20px 18px 18px; }
@@ -257,13 +260,10 @@
   .split-debt-text strong { font-size: 19px; }
 }
 
-/* Icons the AI chose: a small spark on the corner, and a pop when one arrives. While it is choosing, the
-   spark itself glows in the bubble. */
+/* Icons the AI chose pop in when they arrive. While it is choosing, a spark glows in the bubble. */
 .split-cat { position: relative; }
 .split-cat.auto { animation: cat-pop 0.5s cubic-bezier(0.34, 1.36, 0.64, 1); }
 @keyframes cat-pop { from { transform: scale(0.6); opacity: 0; } }
-.split-ai { position: absolute; right: -4px; bottom: -4px; display: grid; place-items: center; width: 17px; height: 17px; border-radius: 50%; background: var(--surface-solid); color: var(--accent); box-shadow: 0 1px 3px rgb(0 0 0 / 0.18); }
-.split-ai .icon { width: 11px; height: 11px; stroke-width: 2.2; }
 .split-cat.picking { color: var(--accent); background: var(--accent-soft); }
 .split-cat.picking .icon { width: 18px; height: 18px; animation: ai-think 1.4s ease-in-out infinite; }
 @keyframes ai-think { 50% { transform: scale(0.8) rotate(12deg); opacity: 0.55; } }

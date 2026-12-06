@@ -68,7 +68,6 @@ addStrings("es", {
   "split.stat_avg": "Al mes",
   "split.stat_avg_sub": "de media en {n} meses",
   "split.ai_picking": "La IA está eligiendo el icono",
-  "split.ai_picked": "Icono elegido por la IA",
   "split.ai_auto": "La IA elige el icono al guardar",
   "split.ai_repick": "Con el concepto nuevo, la IA elegirá otro icono",
   "split.year": "El año",
@@ -144,6 +143,7 @@ addStrings("es", {
   "split.over": "Sobran {money}",
   "split.date": "Fecha",
   "split.save": "Guardar",
+  "split.save_new": "Añadir",
   "split.delete": "Borrar",
   "split.delete_sure": "¿Borrar? Toca otra vez",
   "split.saved": "Guardado",
@@ -178,7 +178,6 @@ addStrings("en", {
   "split.stat_avg": "A month",
   "split.stat_avg_sub": "on average over {n} months",
   "split.ai_picking": "The AI is choosing the icon",
-  "split.ai_picked": "Icon chosen by the AI",
   "split.ai_auto": "The AI picks the icon after saving",
   "split.ai_repick": "With the new description, the AI picks a new icon",
   "split.year": "The year",
@@ -254,6 +253,7 @@ addStrings("en", {
   "split.over": "{money} too much",
   "split.date": "Date",
   "split.save": "Save",
+  "split.save_new": "Add",
   "split.delete": "Delete",
   "split.delete_sure": "Delete? Tap again",
   "split.saved": "Saved",
@@ -829,17 +829,14 @@ function Movements({ split, money, filter, onFilter, onOpen }) {
 /** "🍲 Food" (Settle Up's category with its name) as "🍲". */
 const emojiOf = (category) => (category || "").split(" ")[0];
 
-/** A movement's icon: its category, the AI's (marked with a spark, and popping in when it arrives), or the
- *  AI still choosing it. */
+/** A movement's icon: its category (the AI's pops in when it arrives), or the AI still choosing it. */
 function CategoryIcon({ tx, ai }) {
   if (tx.type === "transfer") return html`<span class="row-icon split-cat"><${Icon} name="repeat" /></span>`;
   if (!tx.category && ai) {
     return html`<span class="row-icon split-cat picking" title=${t("split.ai_picking")} aria-label=${t("split.ai_picking")}><${Icon} name="sparkles" /></span>`;
   }
   const auto = !!tx.categoryAuto;
-  return html`<span class=${`row-icon split-cat${auto ? " auto" : ""}`} key=${tx.category} title=${auto ? t("split.ai_picked") : null}>
-    ${emojiOf(tx.category) || "🧾"}${auto && html`<i class="split-ai"><${Icon} name="sparkles" /></i>`}
-  </span>`;
+  return html`<span class=${`row-icon split-cat${auto ? " auto" : ""}`} key=${tx.category}>${emojiOf(tx.category) || "🧾"}</span>`;
 }
 
 /** What a transaction did to this device's person: + they are owed, − they owe. Rounded like the server. */
@@ -1066,8 +1063,12 @@ function TxSheet({ split, tx, preset, onClose }) {
   </div>`;
 
   const title = transfer ? t("split.sheet_transfer") : tx ? t("split.sheet_edit") : t("split.sheet_new");
-  return html`<${Sheet} label=${title} title=${title} onClose=${onClose} className="split-sheet">
-    <form class="split-form" onSubmit=${save}>
+  // The send button sits in the header: a phone opens the sheet half way, and the form's end is below that.
+  const submit = html`<button type="submit" form="split-form" class="btn small primary split-submit" disabled=${busy || !valid}>
+    <${Icon} name=${tx ? "check" : "plus"} /><span>${tx ? t("split.save") : t("split.save_new")}</span>
+  </button>`;
+  return html`<${Sheet} label=${title} title=${title} onClose=${onClose} className="split-sheet" actions=${submit}>
+    <form id="split-form" class="split-form" onSubmit=${save}>
       ${editable &&
       html`<div class="seg split-kind" role="group">
         <button type="button" aria-pressed=${String(!transfer)} onClick=${() => set({ type: "expense" })}>${t("split.kind_expense")}</button>
@@ -1142,11 +1143,10 @@ function TxSheet({ split, tx, preset, onClose }) {
         <span>${t("split.date")}</span>
         <input type="date" value=${draft.day} onInput=${(event) => set({ day: event.currentTarget.value })} />
       </label>
-      <div class="split-form-actions">
-        ${tx && html`<button type="button" class=${`btn danger${sure ? " arming" : ""}`} onClick=${remove}><${Icon} name="trash" /><span>${sure ? t("split.delete_sure") : t("split.delete")}</span></button>`}
-        <span class="grow"></span>
-        <button type="submit" class="btn primary" disabled=${busy || !valid}>${t("split.save")}</button>
-      </div>
+      ${tx &&
+      html`<div class="split-form-actions">
+        <button type="button" class=${`btn danger${sure ? " arming" : ""}`} onClick=${remove}><${Icon} name="trash" /><span>${sure ? t("split.delete_sure") : t("split.delete")}</span></button>
+      </div>`}
     </form>
   <//>`;
 }
