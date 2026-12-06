@@ -27,6 +27,7 @@ from .hub import Hub, HubError, log
 from .policy import AREA_TARGET_DOMAINS, PolicyError, check_scope, validate_call, validate_history
 from .shopping import CATEGORIES, Shopping, ShoppingError
 from .viewer import Viewer
+from .watching import Watching
 
 # Who is asking: the MCP client (with the token), the chat, the voice assistant.
 MCP, CHAT, VOICE = "mcp", "chat", "voice"
@@ -152,6 +153,7 @@ class Toolbox:
         self.announcer = Announcer(hub)
         self.booster = Booster(hub)  # __main__ gives it a file
         self.creations = Creations(None)  # what the assistant wrote and whose it is; __main__ gives it a file
+        self.watching = Watching(hub, self.appliances, None)  # what is watched on the TV; __main__ gives it a folder
         self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 
     # -- the list ------------------------------------------------------------
@@ -502,6 +504,32 @@ async def _tv_open_app(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
         raise ToolError(str(error)) from None
 
 
+async def _tv_watched(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    limit = max(1, min(40, int(args.get("limit") or 12)))
+    shows = box.watching.describe(limit)
+    for show in shows:
+        show.pop("art", None)
+        show["last_seen"] = datetime.fromtimestamp(show["last_seen"], box.time_zone()).isoformat(timespec="minutes")
+    return {
+        "shows": shows,
+        "note": "Newest first. Netflix and most apps only say the title, not the season or episode; "
+        "'resumes' says whether tv_resume_show opens the episode itself or just the app.",
+    }
+
+
+async def _tv_resume_show(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    item = box.appliance(str(args.get("appliance") or ""))
+    show = box.watching.find(str(args.get("show") or ""))
+    if show is None:
+        names = ", ".join(s.name for s in box.watching.recent()) or "nothing yet"
+        raise ToolError(f"no show like that was watched; the latest are: {names}")
+    try:
+        result = await tv_mod.open_link(box.hub, item, show.link() or "", show.app, ctx.actor)
+    except tv_mod.TvError as error:
+        raise ToolError(str(error)) from None
+    return {**result, "show": show.name, "season": show.season, "episode": show.episode}
+
+
 async def _appliance_energy(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
     days = max(1, min(10, int(args.get("days") or 7)))
     wanted = args.get("appliance")
@@ -792,6 +820,27 @@ _TOOLS: list[Tool] = [
             ["appliance", "app"],
         ),
         _tv_open_app,
+        writes=True,
+    ),
+    Tool(
+        "tv_watched",
+        "The series and films watched lately on the TV's Apple TV, newest first: app, name, season, episode, "
+        "where it was left and when. Use it for 'what were we watching', 'which episode are we on'.",
+        _object({"limit": {"type": ["integer", "null"]}}, ["limit"]),
+        _tv_watched,
+    ),
+    Tool(
+        "tv_resume_show",
+        "Put a show from tv_watched back on the TV: turns everything on and opens the episode itself when its "
+        "app allows (the Apple TV app), else its app (Netflix, Crunchyroll...) on its home.",
+        _object(
+            {
+                "appliance": {"type": "string", "description": "the TV's id from list_appliances"},
+                "show": {"type": "string", "description": "the show's id or (part of) its name"},
+            },
+            ["appliance", "show"],
+        ),
+        _tv_resume_show,
         writes=True,
     ),
     Tool(

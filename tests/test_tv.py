@@ -17,6 +17,8 @@ OWNER = Viewer(address="127.0.0.1", person="person.ana", everyone=True)
 def hub(monkeypatch):
     monkeypatch.setattr(tv, "TV_WAKE_SECONDS", 0.5)
     monkeypatch.setattr(tv, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(tv, "BOX_WAKE_SECONDS", 0.3)
+    monkeypatch.setattr(tv, "BOX_SETTLE_SECONDS", 0.0)
     return DemoHub()
 
 
@@ -64,14 +66,31 @@ def test_an_apple_tv_is_never_the_room_speaker(hub):
     assert Announcer(hub).speakers()["salon"] == "media_player.homepod_salon"
 
 
-async def test_opening_an_app_wakes_everything_and_puts_the_input(hub):
+def record_calls(hub, monkeypatch):
+    calls = []
+    real = hub.call_service
+
+    async def call_service(domain, service, target, data):
+        calls.append((domain, service, target["entity_id"][0], data))
+        await real(domain, service, target, data)
+
+    monkeypatch.setattr(hub, "call_service", call_service)
+    return calls
+
+
+async def test_opening_an_app_from_a_dark_room_wakes_the_box_then_launches(hub, monkeypatch):
     item = the_tv(hub)
+    hub.states["media_player.apple_tv_salon"]["s"] = "off"  # asleep, like the TV
     assert hub.states["media_player.tv_salon"]["s"] == "off"
-    result = await tv.open_app(hub, item, "Netflix")
-    assert result == {"ok": True, "tv_on": True, "input": "Apple OTT", "app": "Netflix"}
+    calls = record_calls(hub, monkeypatch)
+    result = await tv.open_app(hub, item, "Crunchyroll")
+    assert result == {"ok": True, "tv_on": True, "box_awake": True, "input": "Apple OTT", "app": "Crunchyroll"}
+    # The media player's turn_on wakes an Apple TV; the remote's only connects Home Assistant to it.
+    assert calls[0] == ("media_player", "turn_on", "media_player.apple_tv_salon", {})
+    assert ("remote", "turn_on", "remote.apple_tv_salon", {}) not in calls
+    assert calls[-1] == ("media_player", "select_source", "media_player.apple_tv_salon", {"source": "Crunchyroll"})
     assert hub.states["media_player.tv_salon"]["a"]["source"] == "Apple OTT"
-    assert hub.states["media_player.apple_tv_salon"]["a"]["app_name"] == "Netflix"
-    assert hub.states["remote.apple_tv_salon"]["s"] == "on"
+    assert hub.states["media_player.apple_tv_salon"]["a"]["app_name"] == "Crunchyroll"
 
 
 async def test_only_the_apple_tv_apps_and_the_known_keys(hub):

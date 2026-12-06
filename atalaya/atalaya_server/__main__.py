@@ -76,6 +76,7 @@ from .tado import Tado
 from .tls import certificate
 from .tools import Settings, Toolbox
 from .viewer import read_people_devices
+from .watching import Watching, demo_watching
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "web"
 APP_OPTIONS = Path("/data/options.json")
@@ -217,6 +218,9 @@ def main() -> None:
     # What the assistant wrote and whose each thing is (creations.py).
     assistant_dir = data / "assistant"
     assistant_dir.mkdir(exist_ok=True)
+    # What is watched on the TV's Apple TV and the covers (watching.py).
+    tv_dir = data / "tv"
+    tv_dir.mkdir(exist_ok=True)
     # The names of the presence radars' zones (radar.py); the zones themselves live on the sensors.
     radar_dir = data / "radar"
     radar_dir.mkdir(exist_ok=True)
@@ -250,6 +254,8 @@ def main() -> None:
         *boost_dir.iterdir(),
         assistant_dir,
         *assistant_dir.iterdir(),
+        tv_dir,
+        *tv_dir.iterdir(),
         radar_dir,
         *radar_dir.iterdir(),
         zigbee_dir,
@@ -326,6 +332,9 @@ def main() -> None:
     toolbox = Toolbox(hub, settings)
     toolbox.shopping = demo_shopping() if hub.mode == "demo" else Shopping(shopping_dir / "list.json")
     toolbox.creations = demo_creations() if hub.mode == "demo" else Creations(assistant_dir / "creations.json")
+    toolbox.watching = (
+        demo_watching(hub, toolbox.appliances) if hub.mode == "demo" else Watching(hub, toolbox.appliances, tv_dir)
+    )
     assistant = Assistant(
         toolbox,
         str(options.get("openai_api_key") or os.environ.get("OPENAI_API_KEY") or ""),

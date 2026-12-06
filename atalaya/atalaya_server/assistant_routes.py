@@ -67,6 +67,10 @@ def setup(
     app.router.add_post("/api/tv/{id}/app", _tv_app)
     app.router.add_post("/api/tv/{id}/key", _tv_key)
     app.router.add_get("/api/tv/art/{entity_id}", _tv_art)
+    app.router.add_post("/api/tv/{id}/resume", _tv_resume)
+    app.router.add_get("/api/tv/watched/{show}/art", _tv_watched_art)
+    app.router.add_delete("/api/tv/watched/{show}", _tv_watched_forget)
+    toolbox.watching.on_change = lambda: hub.broadcast({"type": "watched", "watched": toolbox.watching.describe()})
     app.router.add_get("/api/spending", _spending)
     app.router.add_get("/api/heating", _heating)
     if gas is not None:
@@ -88,7 +92,14 @@ def setup(
 
         app.on_startup.append(start)
 
+    async def watch(_app: web.Application) -> None:
+        if hub.mode != "demo":  # the demo's list is invented, and its Apple TV only pretends
+            toolbox.watching.start()
+
+    app.on_startup.append(watch)
+
     async def close(_app: web.Application) -> None:
+        await toolbox.watching.stop()
         await assistant.close()
         if tado is not None:
             await tado.close()
@@ -107,6 +118,7 @@ def snapshot_extras(app: web.Application, viewer: Viewer) -> dict[str, Any]:
         "announce": app[TOOLBOX].announcer.describe(),
         "boosts": app[TOOLBOX].booster.describe(),
         "creations": app[TOOLBOX].creations.describe(app[TOOLBOX].hub.states),
+        "watched": app[TOOLBOX].watching.describe(),
     }
 
 
@@ -314,6 +326,41 @@ async def _tv_key(request: web.Request) -> web.Response:
     except HubError as error:
         return _fail(str(error), 502)
     return web.json_response(result)
+
+
+async def _tv_resume(request: web.Request) -> web.Response:
+    """Put a show watched before on the TV ({show}: its id in the list): the episode when the app allows it."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    show = toolbox.watching.shows.get(str(body.get("show") or ""))
+    if show is None:
+        return _fail("no such show", 404)
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        result = await tv.open_link(toolbox.hub, item, show.link() or "", show.app, normalize_address(request.remote))
+    except tv.TvError as error:
+        return _fail(str(error))
+    except HubError as error:
+        return _fail(str(error), 502)
+    return web.json_response({**result, "show": show.id})
+
+
+async def _tv_watched_art(request: web.Request) -> web.FileResponse:
+    """The cover kept for a show watched before (Home Assistant only has the one playing now)."""
+    _same_origin(request)
+    found = request.app[TOOLBOX].watching.art_file(request.match_info["show"])
+    if found is None:
+        raise web.HTTPNotFound(text="no cover")
+    path, kind = found
+    return web.FileResponse(path, headers={"Content-Type": kind, "Cache-Control": "private, max-age=86400"})
+
+
+async def _tv_watched_forget(request: web.Request) -> web.Response:
+    """Take a show off the «Seguir viendo» row."""
+    _same_origin(request)
+    if not request.app[TOOLBOX].watching.forget(request.match_info["show"]):
+        return _fail("no such show", 404)
+    return web.json_response({"ok": True})
 
 
 async def _tv_art(request: web.Request) -> web.Response:

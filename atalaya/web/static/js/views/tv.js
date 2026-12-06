@@ -289,6 +289,62 @@ function AppTiles({ appliance, now, launcher, big = false }) {
   </div>`;
 }
 
+// ---- «Seguir viendo» ---------------------------------------------------------------------
+
+/** "T1 · E18", or the app when the app does not say the episode. */
+function showLine(show) {
+  const parts = [];
+  if (show.season != null) parts.push(t("tv.season", { n: show.season }));
+  if (show.episode != null) parts.push(t("tv.episode", { n: show.episode }));
+  return parts.length ? parts.join(" · ") : appLabel(show.app) || "";
+}
+
+/** The series watched lately on this TV, each with its cover: one tap puts it back on. */
+function ContinueRow({ appliance, now, big = false }) {
+  const [opening, setOpening] = useState(null);
+  const shows = (store.watched || []).filter((show) => !show.tv || show.tv === appliance.id).slice(0, big ? 12 : 8);
+  if (!shows.length) return null;
+  const playingName = now.onBox && hasMedia(now.playing) ? now.playing.series || now.playing.title : null;
+  const resume = async (show) => {
+    if (opening) return;
+    setOpening(show.id);
+    try {
+      await post(`api/tv/${encodeURIComponent(appliance.id)}/resume`, { show: show.id });
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      setOpening(null);
+    }
+  };
+  const forget = (show) => post(`api/tv/watched/${encodeURIComponent(show.id)}`, undefined, "DELETE").catch((error) => toast(error.message));
+  return html`<div class=${`tv-continue${big ? " big" : ""}`} onClick=${stop}>
+    ${!big && html`<small class="tv-row-title">${t("tv.continue")}</small>`}
+    <div class="tv-shows" role="list">
+      ${shows.map((show) => {
+        const brand = brandOf(show.app)?.key || "plain";
+        const pct = show.position != null && show.duration ? Math.min(100, (show.position / show.duration) * 100) : null;
+        const label = t(show.resumes === "episode" ? "tv.resume_episode" : "tv.resume_app", { name: show.name, app: appLabel(show.app) || "" });
+        return html`<div class=${`tv-show${show.name === playingName ? " now" : ""}${opening === show.id ? " opening" : ""}`} role="listitem" key=${show.id}>
+          <button type="button" class="tv-show-open" title=${label} aria-label=${label} disabled=${!!opening && opening !== show.id} onClick=${() => resume(show)}>
+            <span class=${`tv-show-art ${brand}`}>
+              ${show.art ? html`<img src=${show.art} alt="" loading="lazy" />` : html`<span class="tv-show-initials" aria-hidden="true">${show.name}</span>`}
+              <span class="tv-show-app"><${AppMark} app=${show.app || "TV"} size="xs" /></span>
+              ${show.name === playingName ? html`<span class="tv-show-badge">${t("tv.now")}</span>` : html`<span class="tv-show-play" aria-hidden="true"><${Icon} name="play" /></span>`}
+              ${pct != null && html`<span class="tv-show-progress"><i style=${{ width: `${pct}%` }}></i></span>`}
+            </span>
+            ${show.art && html`<b>${show.name}</b>`}
+            <small>${showLine(show)}</small>
+          </button>
+          ${big &&
+          html`<button type="button" class="tv-show-forget" aria-label=${t("tv.forget", { name: show.name })} title=${t("tv.forget", { name: show.name })} onClick=${() => forget(show)}>
+            <${Icon} name="x" />
+          </button>`}
+        </div>`;
+      })}
+    </div>
+  </div>`;
+}
+
 function PlayPause({ appliance, now, big = false }) {
   if (!now.playing || !hasMedia(now.playing)) return null;
   const playing = isPlaying(now.playing);
@@ -347,6 +403,7 @@ export function TvStrip({ appliance, onOpen }) {
     ${now.on && now.media.source_list?.length > 0 && html`<div class="tv-sources"><${SourceChips} entity=${entity} media=${now.media} boxInput=${now.boxInput} compact /></div>`}
     ${now.on && html`<${TvVolume} entity=${entity} media=${now.media} />`}
     ${now.hasBox && html`<${AppTiles} appliance=${appliance} now=${now} launcher=${launcher} />`}
+    ${now.hasBox && html`<${ContinueRow} appliance=${appliance} now=${now} />`}
   </div>`;
 }
 
@@ -444,7 +501,11 @@ export function TvControls({ appliance }) {
   const now = tvNow(appliance);
   const launcher = useLauncher(appliance);
   const entity = appliance.roles.media;
+  const watched = (store.watched || []).some((show) => !show.tv || show.tv === appliance.id);
   return html`<${TvHero} appliance=${appliance} now=${now} launcher=${launcher} />
+    ${now.hasBox && watched &&
+    html`<div class="group-title"><span>${t("tv.continue")}</span></div>
+      <${ContinueRow} appliance=${appliance} now=${now} big />`}
     ${now.hasBox &&
     html`<div class="group-title"><span>${t("tv.watch")}</span></div>
       <${AppTiles} appliance=${appliance} now=${now} launcher=${launcher} big />

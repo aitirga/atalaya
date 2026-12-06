@@ -43,6 +43,7 @@ export const store = {
   vacuums: [], // robot vacuums, the same way (see vacuums.py)
   announce: { rooms: [], sounds: [], speaks: false }, // rooms with a speaker, sounds and voice (see announce.py)
   creations: { items: [], people: [] }, // what the assistant wrote and whose it is (see creations.py)
+  watched: [], // the series watched lately on the TV's Apple TV, newest first (see watching.py)
   radars: [], // presence radars: where people are and the zones (see radar.py)
   robotKeeper: {}, // by robot: when today's clean is due and what needs somebody (see robot_keeper.py)
   split: null, // the shared expenses, once the Gastos page asked for them (see split.py); kept live here
@@ -213,6 +214,7 @@ function receive(message) {
       store.radars = message.radars || [];
       store.robotKeeper = message.robot_keeper || {};
       store.creations = message.creations || { items: [], people: [] };
+      store.watched = message.watched || [];
       document.documentElement.lang = effectiveLang();
       break;
     case "states":
@@ -252,6 +254,9 @@ function receive(message) {
     }
     case "creations":
       store.creations = message.creations || { items: [], people: [] };
+      break;
+    case "watched":
+      store.watched = message.watched || [];
       break;
     case "floorplan":
       store.floorplan = message.floorplan || null;
