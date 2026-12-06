@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.25
+
+- Bloque de la tele: «Seguir viendo» con las series que se ven en el Apple TV (un toque las retoma) y encendido desde apagado que despierta el Apple TV antes de abrir la app
+
 ## 0.9.24
 
 - La tele y el Apple TV en un solo bloque: lo que se ve con su carátula y capítulo, Netflix, Disney+, Prime Video, TV y Crunchyroll de un toque (enciende todo y pone la entrada), mando y controles de reproducción. Los avisos del salón ya no van al Apple TV.
