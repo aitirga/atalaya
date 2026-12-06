@@ -21,6 +21,7 @@ from urllib.parse import urlsplit
 from aiohttp import web
 
 from .ai import Assistant, BudgetError
+from .alexa_list import AlexaInbox
 from .assistant_routes import ASSISTANT, TOOLBOX, _body, _fail
 from .hub import Hub, HubError, log
 from .shopping import Shopping, ShoppingError
@@ -51,6 +52,18 @@ def setup(
     app.router.add_post("/api/shopping", _change)
     app.router.add_get("/api/shopping/siri", _siri)
     app.router.add_post("/api/shopping/siri", _siri)
+
+    # «Alexa, añade … a la lista de la compra»: Amazon's list is emptied into this one (alexa_list.py).
+    inbox = AlexaInbox(hub, shopping, lambda: _lang_of(app, hub, None))
+
+    async def alexa(_app: web.Application):
+        task = asyncio.create_task(inbox.run())
+        yield
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    app.cleanup_ctx.append(alexa)
 
     services = [name.removeprefix("notify.") for name in notify or [] if name.strip()]
     if services:

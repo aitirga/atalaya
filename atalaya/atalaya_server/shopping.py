@@ -1,7 +1,7 @@
 """The shopping list, kept by Atalaya itself and fed from everywhere.
 
 Items arrive from the page, the assistant (chat and voice), MCP clients and
-Siri, through a shortcut that posts what was said to /api/shopping/siri. Free
+Siri, through a shortcut that posts what was said to /api/shopping/siri, and Alexa (alexa_list.py). Free
 text ("dos litros de leche, pan y algo de fruta") becomes items with a name, a
 quantity, an aisle and an emoji: with a cheap model when there is an OpenAI key
 (`quick_model`, gpt-6-luna by default), with a keyword table otherwise. Whatever
@@ -61,7 +61,7 @@ EMOJI = {
     "personal_care": "🧴",
     "other": "🛒",
 }
-SOURCES = frozenset({"page", "siri", "chat", "voice", "mcp", "suggestion"})
+SOURCES = frozenset({"page", "siri", "alexa", "chat", "voice", "mcp", "suggestion"})
 
 MAX_ITEMS = 200
 MAX_NAME = 60

@@ -1,0 +1,80 @@
+import pytest
+from atalaya_server.alexa_list import AlexaInbox, alexa_lists
+from atalaya_server.hub import Hub, HubError
+from atalaya_server.shopping import Shopping
+
+LIST = "todo.cuenta_shopping_list"
+
+
+class FakeHub(Hub):
+    """Home Assistant with one Alexa account whose shopping list holds `items`."""
+
+    def __init__(self, items):
+        super().__init__()
+        self.entities = {
+            LIST: {"platform": "alexa_devices"},
+            "todo.cuenta_to_do_list": {"platform": "alexa_devices"},
+            "todo.shopping_list": {"platform": "shopping_list"},
+        }
+        self.items = list(items)
+        self.removed = []
+        self.fail_remove = False
+        self._count()
+
+    def _count(self):
+        self.states = {LIST: {"s": str(len(self.items))}, "todo.cuenta_to_do_list": {"s": "3"}}
+
+    async def ask(self, type_, **fields):
+        assert (type_, fields["service"], fields["return_response"]) == ("call_service", "get_items", True)
+        return {"response": {fields["target"]["entity_id"]: {"items": [dict(i) for i in self.items]}}}
+
+    async def _call_service(self, domain, service, target, data):
+        assert (domain, service, target) == ("todo", "remove_item", {"entity_id": [LIST]})
+        if self.fail_remove:
+            raise HubError("Home Assistant is not connected")
+        self.removed.append(data["item"])
+        self.items = [i for i in self.items if i["uid"] != data["item"]]
+        self._count()
+
+
+def item(uid, summary, status="needs_action"):
+    return {"uid": uid, "summary": summary, "status": status}
+
+
+@pytest.fixture
+def shopping(tmp_path):
+    return Shopping(tmp_path / "shopping.json")
+
+
+def test_only_the_shopping_lists_of_alexa_accounts_are_followed():
+    assert alexa_lists(FakeHub([]).entities) == [LIST]
+
+
+async def test_what_is_said_to_alexa_moves_to_the_house_list(shopping):
+    hub = FakeHub([item("a1", "leche"), item("a2", "2 barras de pan"), item("a3", "ya comprado", "completed")])
+    added = await AlexaInbox(hub, shopping, lambda: "es").sweep()
+    names = sorted(i["name"].lower() for i in shopping.pending())
+    assert names == ["leche", "pan"] and {i["source"] for i in added} == {"alexa"}
+    assert next(i for i in shopping.pending() if i["name"].lower() == "pan")["quantity"]
+    assert hub.removed == ["a1", "a2"]  # Amazon's list is left empty; a completed item is not touched
+
+
+async def test_an_empty_alexa_list_asks_home_assistant_nothing(shopping):
+    hub = FakeHub([])
+
+    async def no_questions(*_args, **_kwargs):
+        raise AssertionError("asked for the items of an empty list")
+
+    hub.ask = no_questions
+    assert await AlexaInbox(hub, shopping, lambda: "es").sweep() == []
+
+
+async def test_if_removing_fails_the_item_is_not_added_twice(shopping):
+    hub = FakeHub([item("a1", "leche")])
+    hub.fail_remove = True
+    inbox = AlexaInbox(hub, shopping, lambda: "es")
+    with pytest.raises(HubError):
+        await inbox.sweep()
+    hub.fail_remove = False
+    await inbox.sweep()  # the next sweep finds it again
+    assert [i["name"].lower() for i in shopping.pending()] == ["leche"] and hub.items == []

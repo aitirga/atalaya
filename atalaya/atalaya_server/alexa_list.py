@@ -1,0 +1,92 @@
+"""What is said to Alexa ends up on Atalaya's shopping list.
+
+"Alexa, añade leche a la lista de la compra" puts the item on Amazon's own list, which Home Assistant's
+Alexa Devices integration shows as a todo entity (todo.<account>_shopping_list). Atalaya keeps the house's
+list itself (shopping.py), so it empties Amazon's into it: every item gets the same reading as one said to
+Siri (quantity, aisle, a product seen before), lands on the list as added by Alexa, and is then removed
+from Amazon's list, so Amazon's stays empty and nothing is added twice.
+
+Nothing to set up: every Alexa shopping list Home Assistant knows is followed. The entity's state is the
+number of items still to buy, so Home Assistant is only asked for the items when there are some.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+from typing import Any
+
+from .hub import Hub, HubError, log
+from .shopping import Shopping, ShoppingError
+
+POLL_SECONDS = 15.0
+_EMPTY = {"0", "", "unknown", "unavailable", "None"}
+
+
+def alexa_lists(entities: dict[str, dict[str, Any]]) -> list[str]:
+    """The shopping lists of the Amazon accounts in Home Assistant (not their to-do lists)."""
+    return sorted(
+        entity_id
+        for entity_id, info in entities.items()
+        if entity_id.startswith("todo.")
+        and entity_id.endswith("_shopping_list")
+        and info.get("platform") == "alexa_devices"
+    )
+
+
+class AlexaInbox:
+    def __init__(self, hub: Hub, shopping: Shopping, lang: Callable[[], str]) -> None:
+        self.hub = hub
+        self.shopping = shopping
+        self.lang = lang
+
+    async def run(self) -> None:
+        while True:
+            try:
+                await self.sweep()
+            except (HubError, ShoppingError) as error:
+                log.warning("could not bring Alexa's shopping list over: %s", error)
+            except Exception:  # noqa: BLE001 - the loop must outlive one bad answer
+                log.exception("Alexa's shopping list failed")
+            await asyncio.sleep(POLL_SECONDS)
+
+    async def sweep(self) -> list[dict[str, Any]]:
+        """Move whatever is on Alexa's lists to the house's list; returns the items added."""
+        added: list[dict[str, Any]] = []
+        for entity_id in alexa_lists(self.hub.entities):
+            if str((self.hub.states.get(entity_id) or {}).get("s")) in _EMPTY:
+                continue
+            for item in await self._items(entity_id):
+                text = str(item.get("summary") or "").strip()
+                if text:
+                    added += await self._add(text)
+                # Only once it is on the house's list: if this fails, the next sweep finds it again and
+                # adding it twice just keeps one (same product, same row).
+                await self.hub.call_service(
+                    "todo", "remove_item", {"entity_id": [entity_id]}, {"item": item.get("uid") or text}
+                )
+        return added
+
+    async def _items(self, entity_id: str) -> list[dict[str, Any]]:
+        answer = await self.hub.ask(
+            "call_service",
+            domain="todo",
+            service="get_items",
+            target={"entity_id": entity_id},
+            service_data={"status": ["needs_action"]},
+            return_response=True,
+        )
+        response = (answer or {}).get("response") or {}
+        items = (response.get(entity_id) or {}).get("items") or []
+        return [i for i in items if isinstance(i, dict) and i.get("status", "needs_action") == "needs_action"]
+
+    async def _add(self, text: str) -> list[dict[str, Any]]:
+        try:
+            reading = await self.shopping.interpret(text, self.lang())
+        except ShoppingError:
+            reading = {"action": "add", "items": []}
+        # Alexa only puts things on a list: whatever the reading thinks the words ask for, they are items.
+        entries = reading["items"] if reading.get("action") == "add" and reading.get("items") else [{"name": text}]
+        added = self.shopping.add(entries, "alexa", "Alexa")
+        log.info("from Alexa's list: %s", ", ".join(item["name"] for item in added))
+        return added

@@ -30,7 +30,7 @@ import { SectionHead } from "../ui.js";
 const TICK_MS = 900; // a ticked item lingers in its aisle before it moves to the cart
 const FRESH_MS = 2600;
 const RHYTHMS = [3, 7, 14, 30];
-const SOURCE_ICON = { siri: "wave", chat: "sparkles", voice: "sparkles", mcp: "bolt", suggestion: "repeat" };
+const SOURCE_ICON = { siri: "wave", alexa: "wave", chat: "sparkles", voice: "sparkles", mcp: "bolt", suggestion: "repeat" };
 
 const countText = (n) => (n === 0 ? t("shop.count.none") : n === 1 ? t("shop.count.one") : t("shop.count.many", { n }));
 const whenAdded = (item) => (item.added ? ago(new Date(item.added * 1000).toISOString()) : null);
