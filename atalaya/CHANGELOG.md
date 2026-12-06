@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.21
+
+- Alexa y la lista de la compra: lo que apuntas con «Alexa, añade … a la lista de la compra» pasa a la lista de Atalaya (y se quita de la de Amazon), y Atalaya publica su lista en Home Assistant (sensor.atalaya_lista_compra) para que Alexa la lea con «activa leer la compra».
+
 ## 0.9.20
 
 - Gasto: facturas de luz y gas (escritas o leídas por la IA desde el PDF o una foto) que fijan los precios con impuestos y término fijo, toda la casa en la luz, y gráficos del gas día a día, el mes sumando hacia su previsión, las facturas mes a mes y el precio del kWh.
