@@ -117,6 +117,21 @@ def test_names_are_compared_without_accents_or_case():
     assert channel_app("NTV", APPS) is None
 
 
+async def test_a_series_filed_under_another_name_is_found_by_the_names_tvmaze_keeps(tmp_path):
+    web = Web()
+    grimgar = show(10763, "Hai to Gensou no Grimgar", 2016, "Tokyo MX", "tt5291230", web=False)
+    stranger = show(7, "Quite Another Thing", 2016)
+    web.pages[f"{TVMAZE}/search/shows?q=Grimgar%20of%20Fantasy%20and%20Ash"] = [{"show": grimgar}]
+    web.pages[f"{TVMAZE}/shows/10763/akas"] = [{"name": "Grimgar of Fantasy and Ash", "country": None}]
+    web.pages[f"{TVMAZE}/search/shows?q=Fantasy"] = [{"show": stranger}]
+    web.pages[f"{TVMAZE}/shows/7/akas"] = [{"name": "Algo muy distinto", "country": None}]
+    catalog = Catalog(tmp_path, web)
+    assert (await catalog.best("Grimgar of Fantasy and Ash", 2016)).id == 10763
+    assert (await catalog.best("Grimgar of Fantasy and Ash")).id == 10763
+    assert web.asked.count(f"{TVMAZE}/shows/10763/akas") == 1  # asked once, then remembered
+    assert await catalog.best("Fantasy", 2016) is None  # its other names say nothing of the kind
+
+
 async def test_the_catalog_picks_by_year_reads_imdb_once_and_keeps_posters(tmp_path):
     web = Web()
     catalog = Catalog(tmp_path, web)

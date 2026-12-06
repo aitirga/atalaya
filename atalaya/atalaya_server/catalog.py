@@ -43,6 +43,8 @@ MAX_TITLES = 600
 SAME_NAME = 0.82  # how alike two names must be to be the same series («Separación» is not «Separation Anxiety»)
 SAME_NAME_THAT_YEAR = 0.5  # less when the year agrees too
 SAME_EPISODE = 0.86
+# How many of a search's first results are asked for their other names when none is named as asked.
+AKA_TRIES = 2
 POSTER_TYPES = {".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp", ".svg": "image/svg+xml"}
 
 Fetch = Callable[[str], Awaitable[bytes]]
@@ -154,6 +156,7 @@ class Catalog:
         self.ratings: dict[str, tuple[float, int, float]] = {}  # imdb id -> score, votes, when read
         self.texts: dict[str, str] = {}  # "<id>:<lang>" -> the summary in that language
         self._episodes: dict[int, tuple[float, list[dict[str, Any]]]] = {}
+        self._other_names: dict[int, list[str]] = {}
         self._ratings_lock = asyncio.Lock()
         self._load()
 
@@ -202,7 +205,8 @@ class Catalog:
 
     async def best(self, name: str, year: int | None = None) -> Title | None:
         """The series this name means: the first result of that year; else the one named exactly so; else
-        the first, in TVmaze's order, named like it («Frieren» is its first result, not «Frieden»)."""
+        the first, in TVmaze's order, named like it («Frieren» is its first result, not «Frieden»); else
+        one of the first that TVmaze also knows by this name."""
         try:
             titles = await self.search(name)
         except CatalogError as error:
@@ -214,7 +218,26 @@ class Catalog:
                 if near and same_series(name, title.name) >= SAME_NAME_THAT_YEAR:
                     return title
         exact = next((title for title in titles if alike(name, title.name) == 1.0), None)
-        return exact or next((title for title in titles if same_series(name, title.name) >= SAME_NAME), None)
+        named = exact or next((title for title in titles if same_series(name, title.name) >= SAME_NAME), None)
+        if named:
+            return named
+        # TVmaze files an anime under its Japanese name and finds it by the others it keeps.
+        for title in titles[:AKA_TRIES]:
+            if any(same_series(name, aka) >= SAME_NAME for aka in await self._akas(title.id)):
+                return title
+        return None
+
+    async def _akas(self, title_id: int) -> list[str]:
+        """The other names TVmaze keeps for a series."""
+        if title_id not in self._other_names:
+            try:
+                found = await self._json(f"/shows/{int(title_id)}/akas")
+            except CatalogError as error:
+                log.info("catalog: %s", error)
+                return []
+            names = [item.get("name") for item in found if isinstance(item, dict)]
+            self._other_names[title_id] = [str(name) for name in names if name]
+        return self._other_names[title_id]
 
     async def title(self, title_id: int) -> Title | None:
         known = self.titles.get(title_id)
