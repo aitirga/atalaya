@@ -339,7 +339,7 @@ export function AppliancePanel({ applianceId, onClose }) {
       ${now.progress != null && html`<div class="progress large" style=${{ "--p": `${Math.min(100, now.progress)}%` }}><i></i></div>`}
     </div>`}
     ${appliance.kind === "oven" && html`<${OvenTemperature} appliance=${appliance} now=${now} />`}
-    ${appliance.kind === "tv" && html`<${TvControls} appliance=${appliance} />`}
+    ${appliance.kind === "tv" && html`<${TvControls} appliance=${appliance} energy=${energyOf(appliance, energy)} />`}
     ${appliance.kind === "thermomix" && html`<${ThermomixControls} appliance=${appliance} />`}
     ${appliance.kind === "hob" && html`<p class="hint">${t("hob.readonly")}</p>`}
     ${!["tv", "thermomix", "hob"].includes(appliance.kind) && html`<${ProgramControls} key=${now.program} appliance=${appliance} now=${now} />`}
@@ -349,8 +349,12 @@ export function AppliancePanel({ applianceId, onClose }) {
     html`<button type="button" class="btn quiet power-row" onClick=${() => call("switch", value(roles.power) === "on" ? "turn_off" : "turn_on", roles.power)}>
       <${Icon} name="power" />${t(value(roles.power) === "on" ? "appliance.power_off" : "appliance.power_on")}
     </button>`}
-    ${appliance.kind !== "thermomix" &&
-    html`<div class="group-title"><span>${t("energy.title")}</span></div>
-      ${energy[appliance.id] ? html`<${EnergyBlock} report=${energy[appliance.id]} />` : html`<p class="hint">${t("energy.loading")}</p>`}`}
+    ${!["thermomix", "tv"].includes(appliance.kind) && energyOf(appliance, energy)}
   </${Sheet}>`;
+}
+
+/** An appliance's consumption in its sheet: the TV shows it only under «Mando», the rest at the end. */
+function energyOf(appliance, energy) {
+  return html`<div class="group-title"><span>${t("energy.title")}</span></div>
+    ${energy[appliance.id] ? html`<${EnergyBlock} report=${energy[appliance.id]} />` : html`<p class="hint">${t("energy.loading")}</p>`}`;
 }

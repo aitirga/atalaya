@@ -462,7 +462,7 @@ function MoreApps({ now, launcher }) {
 const PANES = ["library", "remote", "find"];
 
 /** Everything the TV and its Apple TV can do, in the TV's sheet: what is on, and three tabs. */
-export function TvControls({ appliance }) {
+export function TvControls({ appliance, energy }) {
   const now = tvNow(appliance);
   const entity = appliance.roles.media;
   const connected = now.on && now.onBox && !!appliance.roles.streamer_remote;
@@ -530,6 +530,7 @@ export function TvControls({ appliance }) {
       html`<div class="appliance-actions">
         <button type="button" class="btn" onClick=${() => call("media_player", "turn_off", entity)}><${Icon} name="power" />${t("tv.off")}</button>
       </div>`}
+      ${energy}
     </section>`}`;
 }
 

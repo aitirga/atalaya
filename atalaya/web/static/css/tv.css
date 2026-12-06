@@ -86,7 +86,7 @@
 .tv-apps.big .tv-app[aria-pressed="true"] .tv-mark { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--accent); }
 .tv-apps.big .tv-mark { width: 100%; max-width: 64px; height: auto; aspect-ratio: 1; border-radius: 18px; font-size: 22px; box-shadow: 0 10px 22px -14px rgb(0 0 0 / 0.6); }
 .tv-apps.big .tv-mark.prime { font-size: 16px; }
-.tv-more { margin-top: 10px; }
+.tv-more { margin-top: 4px; }
 
 @keyframes tv-opening {
   50% { transform: scale(0.86); opacity: 0.7; }
@@ -167,12 +167,14 @@
 
 /* ---- the sheet: the three tabs ------------------------------------------------------------- */
 
-.seg.tv-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 4px; }
+.seg.tv-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 8px 0 6px; }
 .seg.tv-tabs button { justify-content: center; gap: 7px; height: 38px; padding: 0 8px; }
 .seg.tv-tabs .icon { width: 16px; height: 16px; flex: none; }
 .seg.tv-tabs button[aria-pressed="true"] .icon { color: var(--accent); }
 .seg.tv-tabs button:last-child[aria-pressed="true"] .icon { color: var(--ai); }
-.tv-pane { display: grid; grid-auto-rows: max-content; gap: 10px; min-width: 0; animation: rise-in 0.22s ease-out; }
+.tv-pane { display: grid; grid-auto-rows: max-content; gap: 12px; min-width: 0; animation: rise-in 0.22s ease-out; }
+.tv-pane > .group-title { min-height: 26px; margin-top: 14px; }
+.tv-pane > .appliance-actions { margin-top: 4px; }
 .tv-pane > .group-title:first-child { margin-top: 0; }
 .tv-pane .hint { color: var(--text-2); font-size: 13px; line-height: 1.45; }
 .tv-hero .btn.primary, .tv-info .btn.primary { background: var(--accent); border-color: transparent; color: var(--on-accent); }
@@ -301,7 +303,7 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
 /* ---- «Seguir viendo» ---------------------------------------------------------------------- */
 
 .tv-strip > .tv-continue { grid-column: 1 / -1; }
-.tv-continue { display: grid; gap: 6px; min-width: 0; }
+.tv-continue { display: grid; gap: 8px; min-width: 0; }
 .tv-row-title { color: var(--text-2); font-size: 12px; font-weight: 600; letter-spacing: 0.01em; }
 .tv-shows { display: flex; gap: 10px; min-width: 0; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 0 6px; scrollbar-width: none; padding: 6px 6px 2px; margin: -6px -6px -2px; }
 .tv-shows::-webkit-scrollbar { display: none; }
@@ -350,7 +352,7 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
   .tv-show-play { opacity: 1; transform: none; }
 }
 
-.tv-sheet-volume { margin-top: 16px; }
+.tv-sheet-volume { margin-top: 4px; }
 .tv-sheet-volume .round { width: 48px; height: 48px; }
 .tv-sheet-volume .bar.tv-volume { height: 52px; border-radius: 16px; }
 
@@ -367,7 +369,19 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
   .tv-strip:not(.on) { grid-template-areas: "head" "apps"; }
   .tv-strip:not(.with-box) { grid-template-areas: "head" "sources" "volume"; }
   .tv-strip:not(.on):not(.with-box) { grid-template-areas: "head"; }
+  .tv-strip { gap: 14px; padding: 14px; border-radius: 22px; }
+  .tv-strip > .tv-continue { margin-top: 2px; }
+  .tv-volume-group { gap: 10px; }
   .tv-volume-group .round { width: 44px; height: 44px; }
+  /* The pad and its side keys fit side by side down to a 320 px screen. */
+  .tv-remote { gap: 8px; padding: 4px 0; }
+  .pad { grid-template-columns: repeat(3, 58px); grid-template-rows: repeat(3, 58px); }
+  .pad-key { width: 52px; height: 52px; }
+  .pad-key.ok { width: 64px; height: 64px; }
+  .pad-side { gap: 12px; }
+  .pad-side .pad-key { width: 50px; height: 50px; }
+  .tv-remote-more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tv-remote-more .chip { justify-content: center; min-width: 0; gap: 6px; padding: 0 10px; font-size: 13.5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
   /* On a phone the strip's apps are just their squares, so all five fit in a row. */
   .tv-strip .tv-apps { justify-content: space-between; }
   .tv-strip .tv-app { width: 52px; height: 52px; padding: 0; justify-content: center; border-radius: 16px; background: none; }
