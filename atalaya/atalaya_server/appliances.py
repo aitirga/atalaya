@@ -124,9 +124,11 @@ class Appliance:
     roles: dict[str, str] = field(default_factory=dict)
     energy_sensor: str | None = None
     entities: list[str] = field(default_factory=list)
+    # A TV with a streaming box on one of its inputs (see attach_streamers): the input's name on the TV.
+    streamer_input: str | None = None
 
     def describe(self) -> dict[str, Any]:
-        return {
+        described = {
             "id": self.id,
             "name": self.name,
             "kind": self.kind,
@@ -135,6 +137,9 @@ class Appliance:
             "roles": self.roles,
             "energy_sensor": self.energy_sensor,
         }
+        if self.streamer_input:
+            described["streamer_input"] = self.streamer_input
+        return described
 
 
 def _slug(text: str) -> str:
@@ -205,7 +210,80 @@ def find_appliances(entities: dict[str, dict[str, Any]], states: dict[str, dict[
         found.append(appliance)
     order = list(AVERAGE_KW)
     found.sort(key=lambda item: (order.index(item.kind) if item.kind in order else len(order), item.name.lower()))
+    attach_streamers(found, entities, states)
     return found
+
+
+# ---- the box on the TV ---------------------------------------------------------------------
+
+# Home Assistant's apple_tv integration also brings the HomePods: only an Apple TV plays on a TV.
+_STREAMER_MODEL = re.compile(r"apple\s*tv", re.I)
+# The TV's input the box is on, as webOS names it: an Apple TV over HDMI-CEC reads «Apple OTT»
+# (com.webos.app.hdmi2 here). «Apple TV» on its own is LG's app of Apple TV+, not the box.
+_STREAMER_INPUTS = (
+    re.compile(r"^apple\s*ott$", re.I),
+    re.compile(r"hdmi.*apple|apple.*hdmi", re.I),
+    re.compile(r"^apple\s*tv\s*(4k|hd)?$", re.I),
+)
+
+
+def is_streamer(entry: dict[str, Any]) -> bool:
+    """An Apple TV (a box that plays on a TV), not a HomePod, from its entity registry entry."""
+    return entry.get("platform") == "apple_tv" and bool(_STREAMER_MODEL.search(str(entry.get("model") or "")))
+
+
+def attach_streamers(found: list[Appliance], entities: dict[str, dict[str, Any]], states: dict[str, Any]) -> None:
+    """Join each Apple TV to the TV of its room (or the only TV), so both are one block.
+
+    The TV gets the roles `streamer` (the Apple TV's media player: apps, what is on) and
+    `streamer_remote` (its remote: wake it, press keys), and the input it is on.
+    """
+    tvs = [item for item in found if item.kind == "tv" and "media" in item.roles]
+    for entity_id, entry in sorted(entities.items()):
+        if not entity_id.startswith("media_player.") or entity_id not in states or not is_streamer(entry):
+            continue
+        free = [tv for tv in tvs if "streamer" not in tv.roles]
+        tv = next((item for item in free if item.area and item.area == entry.get("area")), None)
+        if tv is None and len(tvs) == 1 and free:
+            tv = free[0]
+        if tv is None:
+            continue
+        tv.roles["streamer"] = entity_id
+        remote = next(
+            (
+                other
+                for other, info in sorted(entities.items())
+                if other.startswith("remote.")
+                and info.get("platform") == "apple_tv"
+                and info.get("device") == entry.get("device")
+                and other in states
+            ),
+            None,
+        )
+        if remote:
+            tv.roles["streamer_remote"] = remote
+        sources = [str(s) for s in (states[tv.roles["media"]]["a"].get("source_list") or [])]
+        tv.streamer_input = next((s for pattern in _STREAMER_INPUTS for s in sources if pattern.search(s)), None)
+
+
+def now_playing(states: dict[str, dict[str, Any]], entity_id: str | None) -> dict[str, Any] | None:
+    """What a media player shows: the app, and the series, season and episode when the app says them."""
+    state = states.get(entity_id or "")
+    if not state or state["s"] in ("off", "standby", "unavailable", "unknown"):
+        return None
+    attributes = state["a"]
+    playing = {
+        "state": state["s"],
+        "app": attributes.get("app_name"),
+        "title": attributes.get("media_title"),
+        "series": attributes.get("media_series_title"),
+        "season": attributes.get("media_season"),
+        "episode": attributes.get("media_episode"),
+        "artist": attributes.get("media_artist"),
+        "duration_s": attributes.get("media_duration"),
+        "position_s": attributes.get("media_position"),
+    }
+    return {key: value for key, value in playing.items() if value not in (None, "")}
 
 
 def normalize_state(value: Any) -> str:
@@ -305,6 +383,15 @@ def status(appliance: Appliance, states: dict[str, dict[str, Any]], now: datetim
             volume=attributes.get("volume_level"),
             title=attributes.get("media_title"),
         )
+        if "streamer" in roles:
+            on_box = bool(appliance.streamer_input) and attributes.get("source") == appliance.streamer_input
+            result.update(
+                streamer=roles["streamer"],
+                streamer_input=appliance.streamer_input,
+                streamer_on_screen=on_box,
+                streamer_apps=states.get(roles["streamer"], {}).get("a", {}).get("source_list"),
+                streamer_playing=now_playing(states, roles["streamer"]),
+            )
     if appliance.kind == "thermomix":
         result["shopping_items"] = _float(_value(states, roles.get("shopping")))
     return result
@@ -340,6 +427,11 @@ def capabilities(appliance: Appliance) -> list[str]:
         notes.append("hobs are read-only for safety: they cannot be switched on remotely")
     if appliance.kind == "tv":
         notes.append("power, volume, mute, play/pause and input source")
+        if "streamer" in roles:
+            notes.append(
+                "an Apple TV on the TV: open one of its apps (streamer_apps) with tv_open_app, which also turns "
+                "the TV on and puts the Apple TV's input"
+            )
     if appliance.kind == "thermomix":
         notes.append("Cookidoo has no live machine state: shopping list only (add items)")
     return notes

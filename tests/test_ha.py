@@ -203,6 +203,7 @@ async def test_loads_the_home(connected):
         "area": "salon",
         "name": "Sofá",
         "device": "Lámpara",
+        "model": None,
         "hidden": False,
         "category": None,
         "platform": "lifx",

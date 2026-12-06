@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
+from . import tv
 from .access import ACCESS
 from .ai import Assistant, AssistantError, BudgetError
 from .automation import ConfigError
@@ -63,6 +64,9 @@ def setup(
     )
     app.router.add_get("/api/ai/mcp", _mcp_details)
     app.router.add_get("/api/appliances/energy", _energy)
+    app.router.add_post("/api/tv/{id}/app", _tv_app)
+    app.router.add_post("/api/tv/{id}/key", _tv_key)
+    app.router.add_get("/api/tv/art/{entity_id}", _tv_art)
     app.router.add_get("/api/spending", _spending)
     app.router.add_get("/api/heating", _heating)
     if gas is not None:
@@ -281,6 +285,50 @@ async def _energy(request: web.Request) -> web.Response:
         except (ToolError, HubError) as error:
             results.append({"appliance": item.id, "error": str(error)})
     return web.json_response({"ok": True, "energy": results})
+
+
+async def _tv_app(request: web.Request) -> web.Response:
+    """Open an Apple TV app on a TV ({app}), or just the Apple TV ({app: null}), turning both on (tv.py)."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    app = body.get("app")
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        result = await tv.open_app(toolbox.hub, item, str(app) if app else None, normalize_address(request.remote))
+    except tv.TvError as error:
+        return _fail(str(error))
+    except HubError as error:
+        return _fail(str(error), 502)
+    return web.json_response(result)
+
+
+async def _tv_key(request: web.Request) -> web.Response:
+    """One key of the Apple TV's remote ({key}: up, select, menu, home...)."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        result = await tv.press(toolbox.hub, item, str(body.get("key") or ""), normalize_address(request.remote))
+    except tv.TvError as error:
+        return _fail(str(error))
+    except HubError as error:
+        return _fail(str(error), 502)
+    return web.json_response(result)
+
+
+async def _tv_art(request: web.Request) -> web.Response:
+    """The cover art a TV or its Apple TV shows, fetched from Home Assistant so the page never holds its token."""
+    _same_origin(request)
+    toolbox = request.app[TOOLBOX]
+    entity_id = request.match_info["entity_id"]
+    if entity_id not in tv.art_entities(toolbox.appliances()):
+        raise web.HTTPNotFound(text="no such player")
+    try:
+        body, kind = await toolbox.hub.media_image(entity_id)
+    except HubError:
+        raise web.HTTPNotFound(text="no cover art") from None
+    # The page asks with ?v=<which picture>, so one answer can be kept for a while.
+    return web.Response(body=body, content_type=kind, headers={"Cache-Control": "private, max-age=3600"})
 
 
 async def _spending(request: web.Request) -> web.Response:

@@ -51,6 +51,7 @@ from urllib.parse import quote
 from aiohttp import web
 
 from . import audio
+from .appliances import is_streamer
 from .hub import Hub, HubError, log
 
 LOCAL_MEDIA = "media-source://media_source/local/"
@@ -113,6 +114,8 @@ class Announcer:
             attributes = self.hub.states[entity_id]["a"]
             area = entry.get("area")
             if not area or entry.get("hidden") or attributes.get("device_class") == "tv":
+                continue
+            if is_streamer(entry):  # an Apple TV speaks through the TV, which may well be off
                 continue
             if not int(attributes.get("supported_features") or 0) & PLAY_MEDIA:
                 continue

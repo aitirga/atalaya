@@ -18,6 +18,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import appliances as appliance_mod
+from . import tv as tv_mod
 from .announce import MAX_MESSAGE, AnnounceError, Announcer
 from .automation import ConfigError, to_yaml, validate_automation, validate_script
 from .boost import Booster, BoostError
@@ -484,6 +485,23 @@ async def _control_appliance(box: Toolbox, ctx: Context, args: dict[str, Any]) -
     )
 
 
+async def _tv_open_app(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    item = box.appliance(str(args.get("appliance") or ""))
+    wanted = str(args.get("app") or "").strip()
+    app = None
+    if wanted:
+        known = tv_mod.apps(box.hub, item)
+        app = next((name for name in known if name.casefold() == wanted.casefold()), None) or next(
+            (name for name in known if wanted.casefold() in name.casefold()), None
+        )
+        if app is None:
+            raise ToolError(f"the Apple TV has no app {wanted!r}; it has: {', '.join(known)}")
+    try:
+        return await tv_mod.open_app(box.hub, item, app, ctx.actor)
+    except tv_mod.TvError as error:
+        raise ToolError(str(error)) from None
+
+
 async def _appliance_energy(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
     days = max(1, min(10, int(args.get("days") or 7)))
     wanted = args.get("appliance")
@@ -759,6 +777,21 @@ _TOOLS: list[Tool] = [
             ["appliance", "action", "program", "value"],
         ),
         _control_appliance,
+        writes=True,
+    ),
+    Tool(
+        "tv_open_app",
+        "Put something on the TV through its Apple TV: wakes the Apple TV, turns the TV on, puts the Apple TV's "
+        "input and opens the app (Netflix, Disney+, Prime Video, TV, Crunchyroll... as streamer_apps lists them). "
+        "Without an app it just shows the Apple TV. What is playing is streamer_playing in list_appliances.",
+        _object(
+            {
+                "appliance": {"type": "string", "description": "the TV's id from list_appliances"},
+                "app": {"type": ["string", "null"], "description": "an app name from streamer_apps, or null"},
+            },
+            ["appliance", "app"],
+        ),
+        _tv_open_app,
         writes=True,
     ),
     Tool(

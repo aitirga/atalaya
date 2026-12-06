@@ -215,6 +215,7 @@ class HAHub(Hub):
                 "area": entity.get("area_id") or device.get("area_id"),
                 "name": entity.get("name") or entity.get("original_name"),
                 "device": device.get("name_by_user") or device.get("name"),
+                "model": device.get("model"),
                 "hidden": bool(entity.get("hidden_by")),
                 "category": entity.get("entity_category"),
                 "platform": entity.get("platform"),
@@ -543,9 +544,15 @@ class HAHub(Hub):
             raise HubError(f"could not reach Home Assistant: {error}") from None
 
     async def camera_image(self, entity_id: str) -> tuple[bytes, str]:
+        return await self._picture("camera_proxy", entity_id)
+
+    async def media_image(self, entity_id: str) -> tuple[bytes, str]:
+        return await self._picture("media_player_proxy", entity_id)
+
+    async def _picture(self, proxy: str, entity_id: str) -> tuple[bytes, str]:
         if not self.rest_url:
-            raise HubError("cameras need Home Assistant's REST API, which is not configured")
-        url = f"{self.rest_url}/camera_proxy/{entity_id}"
+            raise HubError("pictures need Home Assistant's REST API, which is not configured")
+        url = f"{self.rest_url}/{proxy}/{entity_id}"
         headers = {"Authorization": f"Bearer {self._token}"}
         timeout = aiohttp.ClientTimeout(total=COMMAND_TIMEOUT)
         try:

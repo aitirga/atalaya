@@ -121,6 +121,25 @@ def _now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+# The apps on the demo Apple TV, as Home Assistant lists them (alphabetical, like the real one).
+DEMO_TV_APPS = ["App Store", "Crunchyroll", "Disney+", "Music", "Netflix", "Prime Video", "TV", "YouTube"]
+
+
+def _poster(title: str) -> bytes:
+    """An invented cover for the demo's series: a dusk gradient and the title."""
+    safe = "".join(c for c in title if c.isalnum() or c in " -·")[:28]
+    return (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600">'
+        '<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">'
+        '<stop offset="0" stop-color="#0f2a44"/><stop offset=".55" stop-color="#3b5b8c"/>'
+        '<stop offset="1" stop-color="#d9a066"/></linearGradient></defs>'
+        '<rect width="600" height="600" fill="url(#g)"/>'
+        '<circle cx="430" cy="190" r="90" fill="#f4d7a1" opacity=".55"/>'
+        f'<text x="40" y="540" font-family="Georgia, serif" font-size="64" fill="#fff">{safe}</text>'
+        "</svg>"
+    ).encode()
+
+
 def _sun_now() -> tuple[str, float]:
     """Where the demo sun is: a plain sine over the local day, highest at half past one."""
     local = time.localtime()
@@ -140,6 +159,7 @@ class DemoHub(Hub):
         self._light_memory: dict[str, dict[str, Any]] = {}
         self._configs: dict[str, dict[str, Any]] = {}
         self.played: list[tuple[str, str]] = []  # (speaker, media) of every announcement, for the tests
+        self.pressed: list[tuple[str, str]] = []  # (remote, key) of every key sent to the Apple TV, for the tests
         self.saved_speech: dict[str, str] = {}  # media id -> the speech it holds
         self.saved_audio: dict[str, bytes] = {}  # media id -> a recorded message
         self.robot = DemoRobot(self._put, self._update, self.states)
@@ -151,10 +171,12 @@ class DemoHub(Hub):
         category = attributes.pop("_category", None)
         platform = attributes.pop("_platform", "demo")
         device = attributes.pop("_device", name)
+        model = attributes.pop("_model", None)
         self.entities[entity_id] = {
             "area": area,
             "name": name,
             "device": device,
+            "model": model,
             "hidden": False,
             "category": category,
             "platform": platform,
@@ -639,13 +661,37 @@ class DemoHub(Hub):
             "off",
             "TV Salón",
             device_class="tv",
-            source_list=["Live TV", "Netflix", "YouTube", "HDMI 1", "Apple TV"],
+            # «Apple OTT» is the HDMI input an Apple TV is on; «Apple TV» is LG's own app of Apple TV+.
+            source_list=["Live TV", "Netflix", "YouTube", "HDMI 1", "Apple OTT", "Apple TV", "PS5 Game Console"],
             volume_level=0.18,
             is_volume_muted=False,
             # Like an LG on a soundbar: the volume goes up and down by steps, it cannot be set.
             supported_features=24505,
             sound_output="external_arc",
         )
+        # The Apple TV on the TV (the apple_tv integration, like the HomePods, but a model that plays on a screen).
+        apple_tv = ("Apple TV Salón", "apple_tv", "salon")
+        put(
+            *apple_tv,
+            "media_player.apple_tv_salon",
+            "paused",
+            "Apple TV",
+            source_list=DEMO_TV_APPS,
+            app_name="TV",
+            app_id="com.apple.TVWatchList",
+            media_content_type="tvshow",
+            media_title="Hacia la luz",
+            media_series_title="Separación",
+            media_season=2,
+            media_episode=5,
+            media_duration=3120,
+            media_position=1415,
+            media_position_updated_at=_now(),
+            supported_features=450487,
+            _model="Apple TV 4K (gen 2)",
+        )
+        self.states["media_player.apple_tv_salon"]["a"]["picture"] = "demo-separacion"
+        put(*apple_tv, "remote.apple_tv_salon", "on", "Apple TV", _model="Apple TV 4K (gen 2)")
 
         thermomix = ("Cookidoo", "cookidoo", "cocina")
         put(*thermomix, "todo.cookidoo_shopping_list", "4", "Lista de la compra")
@@ -837,6 +883,10 @@ class DemoHub(Hub):
         current = self.states[entity_id]
         if service in ("turn_on", "turn_off"):
             self._update(entity_id, "on" if service == "turn_on" else "off")
+        elif service == "select_source" and self.entities[entity_id]["platform"] == "apple_tv":
+            # Opening an app on the Apple TV: it shows the app's home, nothing playing yet.
+            attributes = {k: v for k, v in current["a"].items() if not k.startswith("media_") and k != "picture"}
+            self.set_state(entity_id, {"s": "idle", "a": {**attributes, "app_name": data.get("source")}, "lc": _now()})
         elif service == "select_source":
             self._update(entity_id, "on", source=data.get("source"))
         elif service == "volume_set":
@@ -855,11 +905,25 @@ class DemoHub(Hub):
         elif service in ("media_play", "media_pause", "media_play_pause", "media_stop"):
             self._update(entity_id, "paused" if current["s"] == "playing" or service == "media_pause" else "playing")
 
+    def _call_remote(self, entity_id: str, service: str, data: dict[str, Any]) -> None:
+        if service in ("turn_on", "turn_off"):
+            self._update(entity_id, "on" if service == "turn_on" else "off")
+        elif service == "send_command":
+            self.pressed.append((entity_id, str(data.get("command"))))
+
     def _call_vacuum(self, _entity_id: str, service: str, data: dict[str, Any]) -> None:
         self.robot.call("vacuum", service, data)
 
     def _call_dreame_vacuum(self, _entity_id: str, service: str, data: dict[str, Any]) -> None:
         self.robot.call("dreame_vacuum", service, data)
+
+    async def media_image(self, entity_id: str) -> tuple[bytes, str]:
+        attributes = (self.states.get(entity_id) or {}).get("a") or {}
+        if not attributes.get("picture"):
+            raise HubError("no cover art")
+        return _poster(
+            str(attributes.get("media_series_title") or attributes.get("media_title") or "")
+        ), "image/svg+xml"
 
     async def camera_image(self, entity_id: str) -> tuple[bytes, str]:
         if entity_id != f"camera.{ROBOT_SLUG}_map":

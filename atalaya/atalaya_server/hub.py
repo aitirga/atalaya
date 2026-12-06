@@ -8,9 +8,11 @@ to the connected browsers. `HAHub` fills it from a real Home Assistant and
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 from collections.abc import Callable
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from .presence import Presence, presence_for, visible_presence
 from .viewer import PRESENCE_DOMAINS, Neighbours, Viewer, needs_mac, person_of
@@ -33,9 +35,21 @@ def slim_state(state: dict[str, Any]) -> dict[str, Any]:
         "a": {k: v for k, v in attributes.items() if k not in _DROPPED_ATTRIBUTES},
         "lc": state.get("last_changed"),
     }
-    if str(state.get("entity_id") or "").startswith("device_tracker."):
+    entity_id = str(state.get("entity_id") or "")
+    if entity_id.startswith("device_tracker."):
         slim["lu"] = state.get("last_updated")  # a new location changes the attributes, not the state
+    if entity_id.startswith("media_player.") and (picture := attributes.get("entity_picture")):
+        slim["a"]["picture"] = picture_version(str(picture))
     return slim
+
+
+def picture_version(address: str) -> str:
+    """Which cover art a player shows, without its access token: the page fetches it through /api/tv/art."""
+    parts = urlsplit(address)
+    cache = parse_qs(parts.query).get("cache")
+    if cache:
+        return cache[0][:40]
+    return hashlib.sha256(parts._replace(query="").geturl().encode()).hexdigest()[:16]
 
 
 def buckets_for(hours: int) -> int:
@@ -237,6 +251,10 @@ class Hub:
     async def camera_image(self, entity_id: str) -> tuple[bytes, str]:
         """A camera's current picture and its content type (a robot's map)."""
         raise HubError("this backend has no cameras")
+
+    async def media_image(self, entity_id: str) -> tuple[bytes, str]:
+        """The cover art a media player shows now (a series on the Apple TV) and its content type."""
+        raise HubError("this backend has no cover art")
 
     async def browse_media(self, content_id: str) -> list[dict[str, Any]]:
         """What a media source folder holds: [{id, title, folder}], empty when it does not exist."""

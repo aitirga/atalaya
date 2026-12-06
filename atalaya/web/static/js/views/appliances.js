@@ -7,7 +7,10 @@ import { Icon } from "../icons.js";
 import { num, t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
 import { call, effectiveLang, store } from "../store.js";
-import { Bar, SectionHead, useFold } from "../ui.js";
+import { SectionHead, useFold } from "../ui.js";
+import { TvControls, TvStrip, tvSummary } from "./tv.js";
+
+export { TvStrip };
 
 const ENERGY_REFRESH_MS = 5 * 60_000;
 const HC_RUNNING = new Set(["run"]);
@@ -94,10 +97,7 @@ function duration(minutes) {
 }
 
 function summary(appliance, now) {
-  if (appliance.kind === "tv") {
-    const media = attributes(appliance.roles.media);
-    return now.running ? media.media_title || media.source || t("appliance.state.on") : t("appliance.state.off");
-  }
+  if (appliance.kind === "tv") return tvSummary(appliance);
   if (appliance.kind === "thermomix") {
     const items = Number(value(appliance.roles.shopping) || 0);
     return t(items === 1 ? "thermomix.one" : "thermomix.items", { n: items });
@@ -107,114 +107,6 @@ function summary(appliance, now) {
   if (now.running && now.remaining != null) parts.push(t("appliance.left", { time: duration(now.remaining) }));
   else if (!now.running && !now.off && now.program && appliance.kind !== "hob") parts.push(programLabel(now.program));
   return parts.filter(Boolean).join(" · ");
-}
-
-// ---- the TV's inputs ------------------------------------------------------------------
-
-// What is plugged into the TV (or its tuner), as webOS names it; everything else is an app.
-const DEVICE_SOURCE = /hdmi|apple tv$|^apple tv\b(?!\+)|ps\d|playstation|xbox|nintendo|switch|shield|\bpc\b|game console|chromecast|fire ?tv|blu-?ray|av\d?\b|live tv|tdt|antena|tuner|soundbar/i;
-
-/** { devices, apps }: the inputs worth a button, and the rest. */
-export function tvSources(list = []) {
-  const devices = list.filter((source) => DEVICE_SOURCE.test(source));
-  return { devices, apps: list.filter((source) => !devices.includes(source)) };
-}
-
-/** "PS5 Game Console" reads "PS5". */
-export const sourceLabel = (source) => source.replace(/\s*game console$/i, "").replace(/^live tv$/i, t("tv.live"));
-
-const SOURCE_ICON = (source) => (/apple tv|shield|chromecast|fire/i.test(source) ? "tv" : /ps\d|playstation|xbox|nintendo|switch|game/i.test(source) ? "gamepad" : /pc\b/i.test(source) ? "monitor" : /live tv|tdt|antena|tuner/i.test(source) ? "antenna" : "input");
-
-function SourceChips({ entity, media, compact = false }) {
-  const [apps, setApps] = useState(false);
-  const { devices, apps: rest } = tvSources(media.source_list);
-  const pick = (source) => call("media_player", "select_source", entity, { source });
-  const chip = (source) => html`<button
-    type="button"
-    class=${`chip${compact ? " small" : ""}`}
-    aria-pressed=${String(source === media.source)}
-    onClick=${(event) => {
-      event.stopPropagation();
-      pick(source);
-    }}
-  >
-    <${Icon} name=${SOURCE_ICON(source)} />${sourceLabel(source)}
-  </button>`;
-  return html`<div class="chips">
-      ${devices.map(chip)}
-      ${!compact &&
-      rest.length > 0 &&
-      html`<button type="button" class="chip quiet" aria-expanded=${String(apps)} onClick=${() => setApps(!apps)}>
-        <${Icon} name="grid" />${t("tv.apps", { n: rest.length })}
-      </button>`}
-    </div>
-    ${!compact && apps && html`<div class="chips apps">${rest.map(chip)}</div>`}`;
-}
-
-// MediaPlayerEntityFeature bits.
-const VOLUME_MUTE = 8;
-const VOLUME_SET = 4;
-const VOLUME_STEP = 1024;
-
-/**
- * The TV's volume, 0 to 100 %: drag or tap the bar, and the mute button beside it. The
- * bar stays where it was left while the TV gets there (by steps on a soundbar, see volume.py).
- */
-function TvVolume({ entity, media }) {
-  const features = media.supported_features ?? VOLUME_SET | VOLUME_MUTE;
-  if (media.volume_level == null || !(features & (VOLUME_SET | VOLUME_STEP))) return null;
-  const muted = !!media.is_volume_muted;
-  const mute = t(muted ? "tv.unmute" : "tv.mute");
-  return html`<div class="tv-volume-group">
-    ${features & VOLUME_MUTE
-      ? html`<button
-          type="button"
-          class=${`round tv-mute${muted ? " on" : ""}`}
-          aria-pressed=${String(muted)}
-          aria-label=${mute}
-          title=${mute}
-          onClick=${() => call("media_player", "volume_mute", entity, { is_volume_muted: !muted })}
-        >
-          <${Icon} name=${muted ? "mute" : "volume"} />
-        </button>`
-      : null}
-    <${Bar}
-      className=${`tv-volume${muted ? " muted" : ""}`}
-      value=${Math.round(media.volume_level * 100)}
-      min=${0}
-      max=${100}
-      name=${t("tv.volume")}
-      label=${t("tv.volume")}
-      idle=${muted ? t("tv.muted") : null}
-      onCommit=${(level) => call("media_player", "volume_set", entity, { volume_level: level / 100 })}
-    />
-  </div>`;
-}
-
-/** The TV on a room's block: on/off, what is on, the inputs and the volume, without opening anything. */
-export function TvStrip({ appliance, onOpen }) {
-  const now = applianceNow(appliance);
-  const entity = appliance.roles.media;
-  const media = attributes(entity);
-  const stop = (event) => event.stopPropagation();
-  return html`<div class=${`tv-strip${now.running ? " on" : ""}`} onClick=${stop}>
-    <button type="button" class="tv-name" onClick=${() => onOpen(appliance.id)}>
-      <span class="appliance-icon"><${Icon} name="tv" /></span>
-      <span class="tv-text"><b>${appliance.name}</b><small>${now.running ? (media.source ? sourceLabel(media.source) : summary(appliance, now)) : t("appliance.state.off")}</small></span>
-    </button>
-    ${now.running && media.source_list?.length > 0 && html`<div class="tv-sources"><${SourceChips} entity=${entity} media=${media} compact /></div>`}
-    ${now.running && html`<${TvVolume} entity=${entity} media=${media} />`}
-    <button
-      type="button"
-      class="power"
-      aria-pressed=${String(now.running)}
-      aria-label=${t(now.running ? "tv.off" : "tv.on")}
-      title=${t(now.running ? "tv.off" : "tv.on")}
-      onClick=${() => call("media_player", now.running ? "turn_off" : "turn_on", entity)}
-    >
-      <${Icon} name="power" />
-    </button>
-  </div>`;
 }
 
 /** A room's appliance at a glance: its icon, its name and what it is doing; opens its sheet. */
@@ -409,23 +301,6 @@ function OvenTemperature({ appliance, now }) {
   </div>`;
 }
 
-function TvControls({ appliance, now }) {
-  const entity = appliance.roles.media;
-  const media = attributes(entity);
-  return html`<div class="appliance-actions">
-      <button type="button" class=${`btn${now.running ? "" : " primary"}`} onClick=${() => call("media_player", now.running ? "turn_off" : "turn_on", entity)}>
-        <${Icon} name="power" />${t(now.running ? "tv.off" : "tv.on")}
-      </button>
-      ${now.running &&
-      html`<button type="button" class="btn" aria-label=${t("tv.play_pause")} onClick=${() => call("media_player", "media_play_pause", entity)}><${Icon} name="play" /></button>`}
-    </div>
-    ${now.running && html`<div class="tv-sheet-volume"><${TvVolume} entity=${entity} media=${media} /></div>`}
-    ${now.running &&
-    media.source_list?.length > 0 &&
-    html`<div class="group-title"><span>${t("tv.source")}</span></div>
-      <${SourceChips} entity=${entity} media=${media} />`}`;
-}
-
 function ThermomixControls({ appliance }) {
   const [item, setItem] = useState("");
   const list = appliance.roles.shopping;
@@ -464,7 +339,7 @@ export function AppliancePanel({ applianceId, onClose }) {
       ${now.progress != null && html`<div class="progress large" style=${{ "--p": `${Math.min(100, now.progress)}%` }}><i></i></div>`}
     </div>`}
     ${appliance.kind === "oven" && html`<${OvenTemperature} appliance=${appliance} now=${now} />`}
-    ${appliance.kind === "tv" && html`<${TvControls} appliance=${appliance} now=${now} />`}
+    ${appliance.kind === "tv" && html`<${TvControls} appliance=${appliance} />`}
     ${appliance.kind === "thermomix" && html`<${ThermomixControls} appliance=${appliance} />`}
     ${appliance.kind === "hob" && html`<p class="hint">${t("hob.readonly")}</p>`}
     ${!["tv", "thermomix", "hob"].includes(appliance.kind) && html`<${ProgramControls} key=${now.program} appliance=${appliance} now=${now} />`}
