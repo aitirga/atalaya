@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.24
+
+- La tele y el Apple TV en un solo bloque: lo que se ve con su carátula y capítulo, Netflix, Disney+, Prime Video, TV y Crunchyroll de un toque (enciende todo y pone la entrada), mando y controles de reproducción. Los avisos del salón ya no van al Apple TV.
+
 ## 0.9.23
 
 - Maqueta 3D: arreglado el parpadeo del suelo donde el salón se junta con la cocina, el pasillo y el comedor.
