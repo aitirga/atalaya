@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.17
+
+- Gastos: los últimos movimientos van primero y los gráficos después; tocar un mes o una categoría sube a la lista filtrada.
+
 ## 0.9.16
 
 - Manteniendo pulsada la pestaña Compra se abre un menú para ir directo a la Lista o a los Gastos.
