@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.32
+
+- Tele: lo que suena se muestra con su serie y carátula aunque la app solo diga el episodio. Biblioteca con «Mi lista» para guardar series, aviso de episodio nuevo y cuál sigue. La ficha enseña por dónde vais, cuántos quedan, el próximo episodio y la lista por temporada. La barra de progreso se arrastra para moverse por el episodio. Apagado programado: en 30 min, 1 h, 1 h 30 o al acabar el episodio.
+
 ## 0.9.31
 
 - Tele: más aire entre la tarjeta, las pestañas y lo de cada pestaña en el móvil; el mando cabe sin solaparse en pantallas estrechas; el consumo sale solo bajo «Mando»
