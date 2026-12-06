@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.31
+
+- Tele: más aire entre la tarjeta, las pestañas y lo de cada pestaña en el móvil; el mando cabe sin solaparse en pantallas estrechas; el consumo sale solo bajo «Mando»
+
 ## 0.9.30
 
 - Tele: al pedir «algo parecido a…», la búsqueda ya no propone esa misma serie.
