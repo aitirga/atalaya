@@ -183,6 +183,10 @@ class Hub:
     ) -> None:
         raise NotImplementedError
 
+    async def type_text(self, entity_id: str, text: str) -> None:
+        """Put `text` in the text field an Apple TV has on screen (its search box); "" empties it."""
+        raise HubError("typing on the Apple TV needs Home Assistant")
+
     async def _volume_step(self, entity_id: str, service: str) -> None:
         await self._call_service("media_player", service, {"entity_id": [entity_id]}, {})
 

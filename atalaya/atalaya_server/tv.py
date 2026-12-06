@@ -9,6 +9,10 @@ order and waiting for the TV, so the page and the assistant ask for one thing.
 
 Keys go to the Apple TV's remote (remote.send_command), from a short list: the
 browser never sends Home Assistant a free-form command.
+
+Text goes to whatever text field the Apple TV has on screen (hub.type_text). That
+is also how a series nobody has watched yet is started: the Apple TV's own Search
+app is opened and the title typed in it, which finds it in every app at once.
 """
 
 from __future__ import annotations
@@ -18,7 +22,7 @@ import time
 from typing import Any
 
 from .appliances import Appliance
-from .hub import Hub, log
+from .hub import Hub, HubError, log
 
 # What the Apple TV's remote understands (pyatv), and what the page's remote offers.
 KEYS = frozenset(
@@ -35,8 +39,14 @@ KEYS = frozenset(
         "skip_forward",
         "next",
         "previous",
+        "home_hold",  # the app switcher
     }
 )
+SEARCH_APPS = ("search", "buscar")  # tvOS's Search app, as an English or a Spanish Apple TV lists it
+SEARCH_SETTLE_SECONDS = 2.5  # the Search app takes a moment to show its text field
+TYPE_TRIES = 4
+TYPE_RETRY_SECONDS = 1.0
+MAX_TEXT = 120
 TV_ON_STATES = frozenset({"on", "playing", "paused", "idle", "buffering"})
 BOX_ASLEEP = frozenset({"off", "standby", "unavailable", "unknown"})
 TV_WAKE_SECONDS = 25.0
@@ -144,3 +154,41 @@ async def press(hub: Hub, tv: Appliance, key: str, actor: str = "") -> dict[str,
     await hub.call_service("remote", "send_command", {"entity_id": [remote]}, {"command": key})
     log.debug("%s pressed %s on %s", actor or "someone", key, tv.name)
     return {"ok": True}
+
+
+async def type_text(hub: Hub, tv: Appliance, text: str, actor: str = "") -> dict[str, Any]:
+    """Write in the text field the Apple TV has on screen (its search box, a password...); "" empties it."""
+    streamer = tv.roles.get("streamer")
+    if not streamer:
+        raise TvError(f"{tv.name} has no Apple TV")
+    try:
+        await hub.type_text(streamer, str(text)[:MAX_TEXT])
+    except HubError:
+        raise TvError("the Apple TV has no text field on screen") from None
+    log.debug("%s typed on %s", actor or "someone", tv.name)
+    return {"ok": True}
+
+
+def search_app(hub: Hub, tv: Appliance) -> str | None:
+    return next((app for app in apps(hub, tv) if app.casefold().strip() in SEARCH_APPS), None)
+
+
+async def search_on_box(hub: Hub, tv: Appliance, text: str, actor: str = "") -> dict[str, Any]:
+    """Turn everything on, open the Apple TV's Search and type `text` in it: the title shows in every app."""
+    app = search_app(hub, tv)
+    if app is None:
+        raise TvError("the Apple TV has no Search app")
+    woke = await wake(hub, tv)
+    streamer = tv.roles["streamer"]
+    await hub.call_service("media_player", "select_source", {"entity_id": [streamer]}, {"source": app})
+    typed = False
+    for _try in range(TYPE_TRIES):
+        await asyncio.sleep(SEARCH_SETTLE_SECONDS if _try == 0 else TYPE_RETRY_SECONDS)
+        try:
+            await hub.type_text(streamer, str(text)[:MAX_TEXT])
+            typed = True
+            break
+        except HubError:
+            continue
+    log.info("%s searched %r on %s%s", actor or "someone", text, tv.name, "" if typed else " (not typed)")
+    return {"ok": True, **woke, "app": app, "typed": typed, "text": text}

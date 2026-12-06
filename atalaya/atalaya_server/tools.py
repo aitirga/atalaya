@@ -22,7 +22,9 @@ from . import tv as tv_mod
 from .announce import MAX_MESSAGE, AnnounceError, Announcer
 from .automation import ConfigError, to_yaml, validate_automation, validate_script
 from .boost import Booster, BoostError
+from .catalog import Catalog, CatalogError, DemoCatalog
 from .creations import Creations
+from .guide import DemoGuide, Guide
 from .hub import Hub, HubError, log
 from .policy import AREA_TARGET_DOMAINS, PolicyError, check_scope, validate_call, validate_history
 from .shopping import CATEGORIES, Shopping, ShoppingError
@@ -154,6 +156,8 @@ class Toolbox:
         self.booster = Booster(hub)  # __main__ gives it a file
         self.creations = Creations(None)  # what the assistant wrote and whose it is; __main__ gives it a file
         self.watching = Watching(hub, self.appliances, None)  # what is watched on the TV; __main__ gives it a folder
+        # What to watch and the facts of a series; __main__ gives it the model and a folder (the demo invents them).
+        self.guide = DemoGuide(DemoCatalog()) if hub.mode == "demo" else Guide(Catalog(None))
         self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 
     # -- the list ------------------------------------------------------------
@@ -509,12 +513,42 @@ async def _tv_watched(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
     shows = box.watching.describe(limit)
     for show in shows:
         show.pop("art", None)
+        show.pop("poster", None)
         show["last_seen"] = datetime.fromtimestamp(show["last_seen"], box.time_zone()).isoformat(timespec="minutes")
     return {
         "shows": shows,
         "note": "Newest first. Netflix and most apps only say the title, not the season or episode; "
         "'resumes' says whether tv_resume_show opens the episode itself or just the app.",
     }
+
+
+async def _tv_show_info(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    name = str(args.get("name") or "").strip()
+    tvs = [item for item in box.appliances() if item.kind == "tv"]
+    apps = tv_mod.apps(box.hub, tvs[0]) if tvs else []
+    try:
+        info = await box.guide.info(name=name, apps=apps, watched=box.watching.recent(40), lang=None)
+    except CatalogError as error:
+        raise ToolError(str(error)) from None
+    if info is None:
+        raise ToolError(f"no series called {name!r} was found; try its original title")
+    info.pop("poster", None)
+    info["note"] = (
+        "imdb.rating is IMDb's score out of 10. app is where to open it on the Apple TV; app_source says how that "
+        "is known: 'watched' (seen here), 'channel' (first aired there) or 'ai' (a guess)."
+    )
+    return info
+
+
+async def _tv_search_on_tv(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    item = box.appliance(str(args.get("appliance") or ""))
+    text = str(args.get("text") or "").strip()
+    if not text:
+        raise ToolError("say what to search")
+    try:
+        return await tv_mod.search_on_box(box.hub, item, text, ctx.actor)
+    except tv_mod.TvError as error:
+        raise ToolError(str(error)) from None
 
 
 async def _tv_resume_show(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
@@ -841,6 +875,31 @@ _TOOLS: list[Tool] = [
             ["appliance", "show"],
         ),
         _tv_resume_show,
+        writes=True,
+    ),
+    Tool(
+        "tv_show_info",
+        "Facts about a series from public catalogs (TVmaze, IMDb): year, genres, seasons, IMDb score and votes, a "
+        "summary, and the Apple TV app where it should be. Use it before recommending or comparing series, and for "
+        "'is it any good', 'how many seasons'. You choose what to recommend; this brings the facts.",
+        _object(
+            {"name": {"type": "string", "description": "the series' title, original or as known in Spain"}}, ["name"]
+        ),
+        _tv_show_info,
+    ),
+    Tool(
+        "tv_search_on_tv",
+        "Start a series nobody has watched here yet: turns everything on, opens the Apple TV's own Search and types "
+        "the title, so it shows in whichever app has it and the person only has to pick it. For something already "
+        "in tv_watched use tv_resume_show.",
+        _object(
+            {
+                "appliance": {"type": "string", "description": "the TV's id from list_appliances"},
+                "text": {"type": "string", "description": "the title to search"},
+            },
+            ["appliance", "text"],
+        ),
+        _tv_search_on_tv,
         writes=True,
     ),
     Tool(

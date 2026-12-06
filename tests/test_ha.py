@@ -207,6 +207,7 @@ async def test_loads_the_home(connected):
         "hidden": False,
         "category": None,
         "platform": "lifx",
+        "entry": "e1",
     }
     assert hub.entities["sensor.rssi"]["hidden"] is True
     assert "light.gone" not in hub.entities

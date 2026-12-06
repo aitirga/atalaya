@@ -7,6 +7,14 @@ left, when. Home Assistant only serves the cover of what plays now, so a copy is
 kept next to the list. The list lives in watched.json, the newest first, and is
 what the TV block's «Seguir viendo» row and the assistant read.
 
+Some apps (Crunchyroll) only say the episode's title. The guide (guide.py) then
+looks for the series that has an episode with that title; once found, the show is
+kept by its series like any other, with its season, episode and poster. Until
+then, and when nothing is found, such an app has one card: the last thing seen.
+
+Where an episode was left is the last position the Apple TV reported plus the
+time played since: it only reports on play, pause and seek.
+
 Opening a show again (tv.open_link) uses the best link its app allows: an
 Apple TV app episode by its canonical id (umc.cmc...); any other app just opens.
 """
@@ -18,8 +26,9 @@ import json
 import re
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, fields
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +39,9 @@ POLL_SECONDS = 5.0
 WATCH_SECONDS = 30.0  # playing this long counts as watching, not zapping
 SAVE_SECONDS = 60.0  # how often the position of what plays is written down
 MAX_SHOWS = 40
+MAX_IDENTIFIED = 300
+IDENTIFY_PER_DAY = 40  # how many episode titles a day may be looked up (each may ask the model once)
+IDENTIFY_AGAIN_SECONDS = 86400.0  # a title nobody could place is tried again the next day
 MAX_ART_BYTES = 2 * 1024 * 1024
 ART_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
 _APPLE_TV_APP = "com.apple.TVWatchList"
@@ -66,6 +78,7 @@ class Show:
     tv: str | None = None  # the TV it was watched on
     episodes: int = 1  # how many different episodes were seen
     series: bool = True  # False: the app only names what plays (Crunchyroll), so one card per app
+    catalog: int | None = None  # the series in the catalog (catalog.py), once known: its poster and facts
 
     def link(self) -> str | None:
         """A link the Apple TV opens straight on this episode, when the app allows one."""
@@ -87,6 +100,8 @@ class Show:
             "last_seen": self.last_seen,
             "tv": self.tv,
             "art": f"api/tv/watched/{self.id}/art?v={self.art_version}" if self.art else None,
+            "catalog": self.catalog,
+            "poster": f"api/tv/poster/{self.catalog}" if self.catalog else None,
             "resumes": "episode" if self.link() else "app",
         }
 
@@ -96,7 +111,20 @@ def show_key(app: str | None, name: str | None) -> str:
     return f"{_slug(app or 'tv')}--{_slug(name) if name else ''}"
 
 
-def playing_now(state: dict[str, Any] | None) -> dict[str, Any] | None:
+def _position(attributes: dict[str, Any], now: float) -> float | None:
+    """Where it is now: what the Apple TV last reported, plus the time played since."""
+    position, duration = _number(attributes.get("media_position")), _number(attributes.get("media_duration"))
+    if position is None:
+        return None
+    try:
+        reported = datetime.fromisoformat(str(attributes.get("media_position_updated_at"))).timestamp()
+        position += max(0.0, now - reported)
+    except (TypeError, ValueError):
+        pass
+    return round(min(position, duration) if duration else position, 1)
+
+
+def playing_now(state: dict[str, Any] | None, now: float | None = None) -> dict[str, Any] | None:
     """What an Apple TV plays, when it plays something with a name; None otherwise."""
     if not state or state.get("s") != "playing":
         return None
@@ -117,7 +145,7 @@ def playing_now(state: dict[str, Any] | None) -> dict[str, Any] | None:
         "season": int(season) if season is not None else None,
         "episode": int(episode) if episode is not None else None,
         "content_id": attributes.get("media_content_id"),
-        "position": _number(attributes.get("media_position")),
+        "position": _position(attributes, time.time() if now is None else now),
         "duration": _number(attributes.get("media_duration")),
         "picture": attributes.get("picture"),
     }
@@ -132,6 +160,15 @@ class Watching:
         self.folder = folder
         self.shows: dict[str, Show] = {}
         self.on_change: Callable[[], None] | None = None
+        # Which series an episode's title belongs to (guide.identify): (app, title, catalog ids seen in that app).
+        self.identify: Callable[[str | None, str, list[int]], Awaitable[dict[str, Any] | None]] | None = None
+        # Which series of the catalog a name on screen is (guide.locate), for its poster in the library.
+        self.locate: Callable[[str], Awaitable[int | None]] | None = None
+        self._located: dict[str, float] = {}  # show id -> when its series was last looked for
+        self._identified: dict[str, dict[str, Any]] = {}  # "app|title" -> {series, catalog, season, episode, at}
+        self._identifying: set[str] = set()
+        self._tasks: set[asyncio.Task[None]] = set()
+        self._asked: tuple[str, int] = ("", 0)  # the day and how many titles were looked up on it
         self._since: dict[str, tuple[str, float]] = {}  # streamer -> (show key, playing since)
         self._saved_at = 0.0
         self._task: asyncio.Task[None] | None = None
@@ -183,9 +220,10 @@ class Watching:
             self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
-        if self._task is not None:
-            self._task.cancel()
-            self._task = None
+        for task in (self._task, *self._tasks):
+            if task is not None:
+                task.cancel()
+        self._task = None
 
     async def _run(self) -> None:
         while True:
@@ -202,18 +240,22 @@ class Watching:
             streamer = tv.roles.get("streamer")
             if not streamer:
                 continue
-            playing = playing_now(self.hub.states.get(streamer))
+            playing = playing_now(self.hub.states.get(streamer), now)
             if playing is None:
                 self._since.pop(streamer, None)
                 continue
-            key = playing["key"]
+            said = playing["key"]  # what the app says; the series may be worked out below
             started = self._since.get(streamer)
-            if started is None or started[0] != key:
-                self._since[streamer] = (key, now)
+            if started is None or started[0] != said:
+                self._since[streamer] = (said, now)
                 continue
             if now - started[1] < WATCH_SECONDS:
                 continue
-            changed |= await self._record(key, playing, tv, streamer, now)
+            if not playing["series"]:
+                playing = self._placed(playing, now)
+                if playing is None:
+                    continue  # its series is being looked up: a moment, rather than a card that changes its name
+            changed |= await self._record(playing["key"], playing, tv, streamer, now)
         if changed:
             self._changed()
         if changed or (self._since and now - self._saved_at >= SAVE_SECONDS):
@@ -235,6 +277,9 @@ class Watching:
         show.episode_title = playing["episode_title"]
         show.season, show.episode = playing["season"], playing["episode"]
         show.content_id = playing["content_id"] or show.content_id
+        show.catalog = playing.get("catalog") or show.catalog
+        if show.series and show.catalog is None:
+            self._look_for(show, now)
         show.position, show.duration = playing["position"], playing["duration"]
         show.tv = tv.id
         moved = now - show.last_seen > SAVE_SECONDS
@@ -244,6 +289,96 @@ class Watching:
             new_episode = True
         self._trim()
         return new_episode or moved
+
+    # -- which series an episode belongs to -----------------------------------------
+
+    def _placed(self, playing: dict[str, Any], now: float) -> dict[str, Any] | None:
+        """What plays with its series, when the episode's title has been placed; else as the app says it.
+
+        None while the title is being looked up."""
+        title = playing["name"]
+        mark = f"{playing['app'] or ''}|{title}"
+        known = self._identified.get(mark)
+        if known and known.get("series"):
+            return {
+                **playing,
+                "key": show_key(playing["app"], known["series"]),
+                "series": True,
+                "name": known["series"],
+                "episode_title": title,
+                "season": known.get("season"),
+                "episode": known.get("episode"),
+                "catalog": known.get("catalog"),
+            }
+        if mark in self._identifying:
+            return None
+        tried = known is not None and now - known.get("at", 0) < IDENTIFY_AGAIN_SECONDS
+        if self.identify is not None and not tried and self._may_ask(now):
+            self._identifying.add(mark)
+            task = asyncio.create_task(self._identify(mark, playing["app"], title, now))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
+            return None
+        return playing
+
+    def _may_ask(self, now: float) -> bool:
+        day = time.strftime("%Y-%m-%d", time.localtime(now))
+        asked = self._asked[1] if self._asked[0] == day else 0
+        if asked >= IDENTIFY_PER_DAY:
+            return False
+        self._asked = (day, asked + 1)
+        return True
+
+    async def _identify(self, mark: str, app: str | None, title: str, now: float) -> None:
+        seen_there = [show.catalog for show in self.recent(MAX_SHOWS) if show.app == app and show.catalog]
+        try:
+            found = await self.identify(app, title, seen_there) if self.identify else None
+        except Exception as error:  # a source that fails must not stop the watching
+            log.warning("watching: could not place %r: %s", title, error)
+            found = None
+        finally:
+            self._identifying.discard(mark)
+        self._identified[mark] = {**(found or {}), "at": now}
+        for old in sorted(self._identified, key=lambda m: self._identified[m]["at"])[:-MAX_IDENTIFIED]:
+            self._identified.pop(old, None)
+        if found:
+            log.info("watching: %r is %s S%sE%s", title, found["series"], found.get("season"), found.get("episode"))
+            card = self.shows.get(show_key(app, None))
+            if card is not None and card.name == title:  # the app's card showed this episode: its series takes over
+                self.shows.pop(card.id, None)
+                if card.art and self.folder:
+                    (self.folder / card.art).unlink(missing_ok=True)
+                self._changed()
+        self._save()
+
+    def _look_for(self, show: Show, now: float) -> None:
+        """Ask once a day, in the background, which series of the catalog this show is."""
+        if self.locate is None or now - self._located.get(show.id, -IDENTIFY_AGAIN_SECONDS) < IDENTIFY_AGAIN_SECONDS:
+            return
+        if not self._may_ask(now):
+            return
+        self._located[show.id] = now
+
+        async def look() -> None:
+            try:
+                found = await self.locate(show.name) if self.locate else None
+            except Exception as error:  # a source that fails must not stop the watching
+                log.warning("watching: could not look %r up: %s", show.name, error)
+                return
+            if found is not None:
+                self.place(show.id, found)
+
+        task = asyncio.create_task(look())
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def place(self, show_id: str, catalog_id: int) -> None:
+        """Remember which series of the catalog a show is (its info card found it)."""
+        show = self.shows.get(show_id)
+        if show is not None and show.series and show.catalog != catalog_id:
+            show.catalog = catalog_id
+            self._save()
+            self._changed()
 
     async def _keep_art(self, show: Show, streamer: str, version: str) -> None:
         if self.folder is None:
@@ -284,6 +419,7 @@ class Watching:
             data = json.loads(path.read_text())
             known = {f.name for f in fields(Show)}
             self.shows = {item["id"]: Show(**{k: v for k, v in item.items() if k in known}) for item in data["shows"]}
+            self._identified = {str(mark): dict(found) for mark, found in (data.get("identified") or {}).items()}
         except (OSError, ValueError, KeyError, TypeError) as error:
             log.warning("could not read what was watched in %s: %s", path, error)
 
@@ -293,7 +429,8 @@ class Watching:
         path = self.folder / "watched.json"
         temporary = path.with_suffix(".tmp")
         try:
-            temporary.write_text(json.dumps({"shows": [asdict(show) for show in self.recent(MAX_SHOWS)]}))
+            shows = [asdict(show) for show in self.recent(MAX_SHOWS)]
+            temporary.write_text(json.dumps({"shows": shows, "identified": self._identified}))
             temporary.replace(path)
         except OSError as error:
             log.warning("could not keep what was watched in %s: %s", path, error)
@@ -303,12 +440,12 @@ def demo_watching(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Watchi
     """The demo house's list: a few series in different apps, with no file behind them."""
     watching = Watching(hub, appliances, None)
     now = time.time()
-    for hours, app, name, season, episode, title, position, duration in (
-        (2, "TV", "Separación", 2, 5, "Hacia la luz", 1415, 3120),
-        (26, "Crunchyroll", "Frieren", 1, 18, "Un primer examen de mago de primera clase", 610, 1440),
-        (50, "Netflix", "Arcane", 2, 3, None, None, None),
-        (75, "Disney+", "Andor", 2, 7, "Ya no está", 2600, 2900),
-        (120, "Prime Video", "Fallout", 1, 4, "La Gran Cancillería", 900, 3600),
+    for hours, app, name, season, episode, title, position, duration, catalog in (
+        (2, "TV", "Separación", 2, 5, "Hacia la luz", 1415, 3120, 1),
+        (26, "Crunchyroll", "Frieren", 1, 18, "Un primer examen de mago de primera clase", 610, 1440, 2),
+        (50, "Netflix", "Arcane", 2, 3, None, None, None, 3),
+        (75, "Disney+", "Andor", 2, 7, "Ya no está", 2600, 2900, 4),
+        (120, "Prime Video", "Fallout", 1, 4, "La Gran Cancillería", 900, 3600, 5),
     ):
         key = show_key(app, name)
         watching.shows[key] = Show(
@@ -323,5 +460,6 @@ def demo_watching(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Watchi
             first_seen=now - hours * 3600 - 86400,
             last_seen=now - hours * 3600,
             tv="tv_salon",
+            catalog=catalog,
         )
     return watching

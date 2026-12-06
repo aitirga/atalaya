@@ -122,7 +122,7 @@ def _now() -> str:
 
 
 # The apps on the demo Apple TV, as Home Assistant lists them (alphabetical, like the real one).
-DEMO_TV_APPS = ["App Store", "Crunchyroll", "Disney+", "Music", "Netflix", "Prime Video", "TV", "YouTube"]
+DEMO_TV_APPS = ["App Store", "Crunchyroll", "Disney+", "Music", "Netflix", "Prime Video", "Search", "TV", "YouTube"]
 
 
 def _poster(title: str) -> bytes:
@@ -159,6 +159,7 @@ class DemoHub(Hub):
         self._light_memory: dict[str, dict[str, Any]] = {}
         self._configs: dict[str, dict[str, Any]] = {}
         self.played: list[tuple[str, str]] = []  # (speaker, media) of every announcement, for the tests
+        self.typed: list[tuple[str, str]] = []  # (Apple TV, text) of everything typed on it, for the tests
         self.pressed: list[tuple[str, str]] = []  # (remote, key) of every key sent to the Apple TV, for the tests
         self.saved_speech: dict[str, str] = {}  # media id -> the speech it holds
         self.saved_audio: dict[str, bytes] = {}  # media id -> a recorded message
@@ -180,6 +181,7 @@ class DemoHub(Hub):
             "hidden": False,
             "category": category,
             "platform": platform,
+            "entry": None,
         }
         self.states[entity_id] = {"s": state, "a": {"friendly_name": name, **attributes}, "lc": _now()}
 
@@ -916,6 +918,12 @@ class DemoHub(Hub):
 
     def _call_dreame_vacuum(self, _entity_id: str, service: str, data: dict[str, Any]) -> None:
         self.robot.call("dreame_vacuum", service, data)
+
+    async def type_text(self, entity_id: str, text: str) -> None:
+        # Like the real one: there is a text field only on the Apple TV's search screen.
+        if (self.states.get(entity_id) or {}).get("a", {}).get("app_name") != "Search":
+            raise HubError("the Apple TV has no text field on screen")
+        self.typed.append((entity_id, text))
 
     async def media_image(self, entity_id: str) -> tuple[bytes, str]:
         attributes = (self.states.get(entity_id) or {}).get("a") or {}

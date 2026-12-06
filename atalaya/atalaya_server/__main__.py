@@ -61,10 +61,12 @@ from .acme import DIRECTORY, PublicCertificate, challenge_app
 from .ai import Assistant
 from .app import create_app
 from .boost import Booster
+from .catalog import Catalog
 from .creations import Creations, demo_creations
 from .demo import DemoHub
 from .floorplan import FloorPlan, demo_plan
 from .gas import Gas, demo_gas
+from .guide import Guide
 from .ha import HAHub
 from .hub import Hub, log
 from .mcp import MCPServer, load_token
@@ -221,6 +223,7 @@ def main() -> None:
     # What is watched on the TV's Apple TV and the covers (watching.py).
     tv_dir = data / "tv"
     tv_dir.mkdir(exist_ok=True)
+    (tv_dir / "posters").mkdir(exist_ok=True)  # and the posters of the series looked up (catalog.py)
     # The names of the presence radars' zones (radar.py); the zones themselves live on the sensors.
     radar_dir = data / "radar"
     radar_dir.mkdir(exist_ok=True)
@@ -344,6 +347,11 @@ def main() -> None:
         quick_model=str(options.get("quick_model") or os.environ.get("ATALAYA_QUICK_MODEL") or "") or None,
     )
     assistant.https_port = https_port if tls else 0
+    # What to watch: the model recommends, public catalogs bring the facts (guide.py).
+    if hub.mode != "demo":
+        toolbox.guide = Guide(Catalog(tv_dir), assistant)
+        toolbox.watching.identify = toolbox.guide.identify
+        toolbox.watching.locate = toolbox.guide.locate
     typesafe_key = str(options.get("typesafe_api_key") or os.environ.get("TYPESAFE_API_KEY") or "").strip()
     if typesafe_key:
         jev_model = str(options.get("jev_model") or os.environ.get("ATALAYA_JEV_MODEL") or "jev-latest")

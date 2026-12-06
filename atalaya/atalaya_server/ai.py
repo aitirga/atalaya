@@ -376,20 +376,32 @@ class Assistant:
 
     # -- quick -----------------------------------------------------------------
 
-    async def structured(self, instructions: str, text: str, schema: dict[str, Any]) -> Any:
+    async def structured(
+        self,
+        instructions: str,
+        text: str,
+        schema: dict[str, Any],
+        *,
+        model: str | None = None,
+        effort: str = "none",
+        web: bool = False,
+    ) -> Any:
         """One JSON answer from the cheap model, shaped by `schema`. No reasoning: these are small jobs.
 
+        A job that needs knowledge or taste (what to watch, guide.py) names the main `model` and an `effort`;
+        one that needs a fact the model may not hold lets it search the `web`.
         The caller counts it against the budget (kind "quick"), per device.
         """
         response = await self._post(
             "/responses",
             {
-                "model": self.quick_model,
+                "model": model or self.quick_model,
                 "instructions": instructions,
                 "input": text[:MAX_MESSAGE_CHARS],
                 "store": False,
-                "reasoning": {"effort": "none"},
+                "reasoning": {"effort": effort},
                 "text": {"format": {"type": "json_schema", "name": "answer", "schema": schema, "strict": True}},
+                **({"tools": [{"type": "web_search"}]} if web else {}),
             },
         )
         raw = "".join(

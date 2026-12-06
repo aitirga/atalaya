@@ -18,6 +18,7 @@ from . import tv
 from .access import ACCESS
 from .ai import Assistant, AssistantError, BudgetError
 from .automation import ConfigError
+from .catalog import CatalogError
 from .creations import KINDS, CreationError
 from .gas import Gas, GasError
 from .hub import HubError, log
@@ -70,6 +71,11 @@ def setup(
     app.router.add_post("/api/tv/{id}/resume", _tv_resume)
     app.router.add_get("/api/tv/watched/{show}/art", _tv_watched_art)
     app.router.add_delete("/api/tv/watched/{show}", _tv_watched_forget)
+    app.router.add_post("/api/tv/{id}/find", _tv_find)
+    app.router.add_post("/api/tv/{id}/info", _tv_info)
+    app.router.add_post("/api/tv/{id}/start", _tv_start)
+    app.router.add_post("/api/tv/{id}/text", _tv_text)
+    app.router.add_get("/api/tv/poster/{title}", _tv_poster)
     toolbox.watching.on_change = lambda: hub.broadcast({"type": "watched", "watched": toolbox.watching.describe()})
     app.router.add_get("/api/spending", _spending)
     app.router.add_get("/api/heating", _heating)
@@ -100,6 +106,7 @@ def setup(
 
     async def close(_app: web.Application) -> None:
         await toolbox.watching.stop()
+        await toolbox.guide.close()
         await assistant.close()
         if tado is not None:
             await tado.close()
@@ -343,6 +350,112 @@ async def _tv_resume(request: web.Request) -> web.Response:
     except HubError as error:
         return _fail(str(error), 502)
     return web.json_response({**result, "show": show.id})
+
+
+async def _tv_find(request: web.Request) -> web.Response:
+    """What to watch ({query}: a title or a wish): a few titles with their facts and where to open them (guide.py)."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    guide = toolbox.guide
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        if guide.smart:  # the model is asked, on the owner's key
+            request.app[ASSISTANT].budget.take("quick", normalize_address(request.remote))
+        found = await guide.find(
+            str(body.get("query") or ""),
+            apps=tv.apps(toolbox.hub, item),
+            watched=toolbox.watching.recent(40),
+            lang=str(body.get("lang") or "") or None,
+        )
+    except tv.TvError as error:
+        return _fail(str(error))
+    except BudgetError as error:
+        return _fail(str(error), 429)
+    except CatalogError as error:
+        return _fail(str(error), 502)
+    return web.json_response({"ok": True, **found}, headers={"Cache-Control": "no-store"})
+
+
+async def _tv_info(request: web.Request) -> web.Response:
+    """One series' card ({show}: its id in «Seguir viendo»; or {catalog}; or {name}): {info} or {info: null}."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    guide = toolbox.guide
+    show = toolbox.watching.shows.get(str(body.get("show") or ""))
+    name = str(body.get("name") or "").strip()[:200] or (show.name if show and show.series else "")
+    catalog_id = body.get("catalog") if isinstance(body.get("catalog"), int) else (show.catalog if show else None)
+    if not name and not catalog_id:
+        return web.json_response({"ok": True, "info": None})
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        if guide.smart:
+            request.app[ASSISTANT].budget.take("quick", normalize_address(request.remote))
+        info = await guide.info(
+            name=name or None,
+            catalog_id=catalog_id,
+            apps=tv.apps(toolbox.hub, item),
+            watched=toolbox.watching.recent(40),
+            lang=str(body.get("lang") or "") or None,
+        )
+    except tv.TvError as error:
+        return _fail(str(error))
+    except BudgetError as error:
+        return _fail(str(error), 429)
+    except CatalogError as error:
+        return _fail(str(error), 502)
+    if info and show is not None:
+        toolbox.watching.place(show.id, info["catalog"])  # its poster, from now on
+    return web.json_response({"ok": True, "info": info})
+
+
+async def _tv_start(request: web.Request) -> web.Response:
+    """Put a title on the TV: {show} resumes one watched before; {mode: "app", app} opens its app;
+    {mode: "search", name} opens the Apple TV's Search and types the title."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    actor = normalize_address(request.remote)
+    show = toolbox.watching.shows.get(str(body.get("show") or ""))
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        if show is not None:
+            result = await tv.open_link(toolbox.hub, item, show.link() or "", show.app, actor)
+        elif body.get("mode") == "search":
+            name = str(body.get("name") or "").strip()
+            if not name:
+                return _fail("say what to search")
+            result = await tv.search_on_box(toolbox.hub, item, name, actor)
+        else:
+            result = await tv.open_app(toolbox.hub, item, str(body.get("app") or "") or None, actor)
+    except tv.TvError as error:
+        return _fail(str(error))
+    except HubError as error:
+        return _fail(str(error), 502)
+    return web.json_response(result)
+
+
+async def _tv_text(request: web.Request) -> web.Response:
+    """Write {text} in the text field the Apple TV has on screen ("" empties it)."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        result = await tv.type_text(toolbox.hub, item, str(body.get("text") or ""), normalize_address(request.remote))
+    except tv.TvError as error:
+        return _fail(str(error))
+    return web.json_response(result)
+
+
+async def _tv_poster(request: web.Request) -> web.Response:
+    """A series' poster, fetched by the server and kept, so the page loads nothing from outside."""
+    _same_origin(request)
+    try:
+        found = await request.app[TOOLBOX].guide.catalog.poster(int(request.match_info["title"]))
+    except ValueError:
+        found = None
+    if found is None:
+        raise web.HTTPNotFound(text="no poster")
+    body, kind = found
+    return web.Response(body=body, content_type=kind, headers={"Cache-Control": "private, max-age=604800"})
 
 
 async def _tv_watched_art(request: web.Request) -> web.FileResponse:

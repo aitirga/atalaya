@@ -219,6 +219,7 @@ class HAHub(Hub):
                 "hidden": bool(entity.get("hidden_by")),
                 "category": entity.get("entity_category"),
                 "platform": entity.get("platform"),
+                "entry": entity.get("config_entry_id"),
             }
         self.entities = registry
 
@@ -310,6 +311,18 @@ class HAHub(Hub):
         self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]
     ) -> None:
         await self._command("call_service", domain=domain, service=service, target=target, service_data=data)
+
+    async def type_text(self, entity_id: str, text: str) -> None:
+        # apple_tv's keyboard services take the integration's entry, not an entity. They fail
+        # when no text field has the focus on the Apple TV.
+        entry = (self.entities.get(entity_id) or {}).get("entry")
+        if not entry or (self.entities.get(entity_id) or {}).get("platform") != "apple_tv":
+            raise HubError("not an Apple TV")
+        data: dict[str, Any] = {"config_entry_id": entry}
+        if text:
+            data["text"] = text
+        service = "set_keyboard_text" if text else "clear_keyboard_text"
+        await self._command("call_service", domain="apple_tv", service=service, service_data=data)
 
     async def history(self, entity_ids: list[str], start: float, end: float) -> dict[str, list[list[float]]]:
         now = time.time()
