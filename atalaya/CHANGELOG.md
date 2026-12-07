@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.45
+
+- Tele y Apple TV más robustos: un toque cada vez, entrada guardada, encendido por HDMI, app comprobada y avisos claros cuando el Apple TV no da imagen.
+
 ## 0.9.44
 
 - Netflix con todo apagado: si el Apple TV despierta sin dar imagen, se pulsa inicio en su mando y se vuelve a poner su entrada; si sigue sin imagen, se avisa.
