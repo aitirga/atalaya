@@ -522,6 +522,24 @@ between them. The app reads the sounds straight from the media folder (it maps
 `/media`, read-only). If the parts cannot be joined, they play one after
 another as before.
 
+### Spoken notices
+
+Atalaya says out loud, where somebody is, that the washer is about to end: «La
+lavadora acaba en 5 minutos» a few minutes before, and «La lavadora ha
+terminado» once it has. It speaks only in the rooms where a **presence sensor**
+sees somebody (a binary sensor of class occupancy or presence in an area, the
+mmWave kind such as an Aqara FP300/FP400 or FP2; motion sensors do not count),
+through that room's speaker as above, or its **Alexa** (the `…_speak` notify
+entity of Alexa Devices) when the room has no other. A new presence sensor in
+another room is used as soon as it has an area.
+
+With nobody seen anywhere a notice waits: the one before the end until the end,
+the one at the end for three hours, and it is said when somebody comes into a
+room with a speaker («La lavadora terminó hace 20 minutos»). A wash stopped half
+way is not an end. Nothing is said between 23:00 and 08:00. `/api/voice-notices`
+shows what it watches, who it sees and what it said last. Off with
+`voice_notices: false`.
+
 ## The house in 3D
 
 The top of Casa's **Clima** panel shows the house as a cut-away 3D model: its lamps
@@ -715,6 +733,9 @@ data. Whoever holds it can save automations, so keep it like a password.
   out, on working days (`08:30`) and at weekends and on holidays (`10:30`).
 - `robot_notify`: notify services told when the robot went out without mopping
   or could not go out, for example `mobile_app_my_phone`; empty tells nobody.
+- `voice_notices` (on by default): say out loud, where a presence sensor sees
+  somebody, that the washer is about to end and that it has ended. See
+  Announcements, Spoken notices.
 - `public_host` (empty by default): a name that reaches your home from the
   internet. Atalaya answers there over HTTPS, only to devices you let in. See
   Access, From outside.

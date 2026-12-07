@@ -58,6 +58,7 @@ options:
   robot_time: "08:30"
   robot_time_free: "10:30"
   robot_notify: []
+  voice_notices: true
   public_host: ""
   public_port: 8444
   public_http_port: 8098
@@ -120,6 +121,9 @@ schema:
   # Phones told when the robot went out without mopping or could not go out (notify services).
   robot_notify:
     - str
+  # Say out loud, where a presence sensor sees somebody, that the washer is about to end and that it
+  # has ended (through the room's HomePod or other speaker, or its Alexa). Nothing at night.
+  voice_notices: bool?
   # Open Atalaya on the internet at this name (a DDNS name such as casa.asuscomm.com), only to the
   # devices you let in. The router must forward its port 443 to public_port and its port 80 to
   # public_http_port on this machine; the certificate comes from Let's Encrypt. Empty: closed.

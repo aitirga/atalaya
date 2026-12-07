@@ -54,6 +54,7 @@ from . import (
     robot_keeper,
     shopping_routes,
     split_routes,
+    voice_notices,
     zigbee,
 )
 from .access import Access, clean_host
@@ -97,6 +98,10 @@ def _falsy(name: str) -> bool:
 
 def _truthy(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _falsy(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in {"0", "false", "no", "off"}
 
 
 def read_options(path: Path = APP_OPTIONS) -> dict[str, Any]:
@@ -234,6 +239,9 @@ def main() -> None:
     # What the robot's keeper did today and the rooms it learnt (robot_keeper.py).
     robot_dir = data / "robot"
     robot_dir.mkdir(exist_ok=True)
+    # The washes under way and the spoken notices still waiting for somebody (voice_notices.py).
+    voice_dir = data / "voice"
+    voice_dir.mkdir(exist_ok=True)
     # What the owner silenced in the home's checkup (checkup.py).
     checkup_dir = data / "checkup"
     checkup_dir.mkdir(exist_ok=True)
@@ -266,6 +274,8 @@ def main() -> None:
         *zigbee_dir.iterdir(),
         robot_dir,
         *robot_dir.iterdir(),
+        voice_dir,
+        *voice_dir.iterdir(),
         checkup_dir,
         *checkup_dir.iterdir(),
         bills_dir,
@@ -410,6 +420,15 @@ def main() -> None:
             free_time=str(options.get("robot_time_free") or os.environ.get("ATALAYA_ROBOT_TIME_FREE") or ""),
         )
     robot_keeper.setup(app, keeper)
+    notices = None
+    if hub.mode != "demo" and options.get("voice_notices", not _falsy("ATALAYA_VOICE_NOTICES")):
+        notices = voice_notices.create(
+            hub,
+            toolbox.announcer,
+            voice_dir / "notices.json",
+            language=language if language in LANGUAGES else None,
+        )
+    voice_notices.setup(app, notices)
 
     # Inside Home Assistant the app reads the Supervisor itself; outside, an administrator's token does.
     supervisor_reader = checkup.from_inside(supervisor_token) if supervisor_token else None
