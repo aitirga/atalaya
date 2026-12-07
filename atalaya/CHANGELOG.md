@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.52
+
+- Lo que se dice a Alexa sobre la tele y no es una orden simple pasa por el asistente de Atalaya, que lo hace y contesta en el Echo.
+
 ## 0.9.51
 
 - Siguiente capítulo desde Atalaya y Alexa; «Alexa, pausa / sigue / siguiente capítulo» manda en lo que suena en la habitación; modo cine con sofá al 20 %, luz en pausa, chip para quitarlo y vuelta a la luz base al acabar.
