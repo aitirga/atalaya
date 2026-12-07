@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.33
+
+- Al tocar una serie arranca sola: Disney+ por el enlace del episodio y Crunchyroll abriendo la serie y pulsando continuar. Las búsquedas recientes muestran sus resultados al instante y «Buscar más» amplía la lista.
+
 ## 0.9.32
 
 - Tele: lo que suena se muestra con su serie y carátula aunque la app solo diga el episodio. Biblioteca con «Mi lista» para guardar series, aviso de episodio nuevo y cuál sigue. La ficha enseña por dónde vais, cuántos quedan, el próximo episodio y la lista por temporada. La barra de progreso se arrastra para moverse por el episodio. Apagado programado: en 30 min, 1 h, 1 h 30 o al acabar el episodio.
