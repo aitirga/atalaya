@@ -108,9 +108,7 @@ class Settings:
     power_kw: dict[str, float] = field(default_factory=dict)
 
     def kw_for(self, appliance: appliance_mod.Appliance) -> float:
-        return self.power_kw.get(
-            appliance.id, self.power_kw.get(appliance.kind, appliance_mod.AVERAGE_KW.get(appliance.kind, 0.5))
-        )
+        return self.power_kw.get(appliance.id, self.power_kw.get(appliance.kind, appliance_mod.typical_kw(appliance)))
 
 
 @dataclass
@@ -278,7 +276,9 @@ class Toolbox:
         hours_back = (now.timestamp() - bounds[0]) / 3600 + 0.01
         kw = self.settings.kw_for(appliance)
         method = "estimated"
-        source = appliance.energy_sensor or appliance.roles.get("status") or appliance.roles.get("media")
+        roles = appliance.roles
+        source = appliance.energy_sensor or roles.get("status") or roles.get("media") or roles.get("progress")
+        running = appliance_mod.progressing if source == roles.get("progress") else None
         if source is None:
             raise ToolError(f"{appliance.name} reports nothing to estimate its energy from")
         changes = (await self.hub.state_changes([source], hours_back)).get(source, [])
@@ -287,7 +287,7 @@ class Toolbox:
             kwh = _meter_deltas(changes, bounds, self.hub.states[source]["a"].get("unit_of_measurement"))
             hours = [None] * days
         else:
-            hours = appliance_mod.running_hours(appliance, changes, bounds[0], bounds[-1], bounds)
+            hours = appliance_mod.running_hours(appliance, changes, bounds[0], bounds[-1], bounds, running)
             kwh = [round(h * kw, 3) for h in hours]
         price = self.settings.price_per_kwh
         result = {

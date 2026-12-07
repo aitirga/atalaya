@@ -282,6 +282,18 @@ compares at the same point, the last 30 days, each device's share this month
 against last month, and the hours the heating ran, from tado when it is linked
 (gas is not metered, so the heating counts in hours, not money). Everything is at `energy_price` per kWh.
 
+A smart plug whose kWh counter never rises (some Zigbee plugs only report
+their power) is counted from its power sensor instead: the recorder's mean of
+each hour, times the hour ("from its power"). The **lights** and the **small
+devices** (Apple TV, HomePods, Echos, the robot) do not meter themselves, so
+they are approximate: each model's power from the maker's sheet, each light's
+brightness looked at every minute (Home Assistant's history keeps only on and
+off), and the little a Wi-Fi bulb or a speaker draws while off. What Atalaya
+did not see, before it started or while it was down, comes from the on and off
+history at a typical brightness. Each shows as one row (Lights, Small devices)
+that opens to its members, and everything they add is taken off the bill's
+"not measured" part.
+
 **Gas.** No sensor reads the gas meter, so under Spending you add its readings:
 typed, or from a photo the assistant's model reads (you check the number before
 it is kept; it needs `openai_api_key`). Between two readings the gas is shared
@@ -362,7 +374,8 @@ episodes** for all of them.
 
 None of these appliances reports its electricity use. Atalaya estimates it from
 the time each one spent running (Home Assistant's history, 10 days by default)
-times an average power for its kind, at `energy_price` per kWh: today, the last
+times an average power for its kind (a TV's from the size in its model: a 77" OLED
+about 155 W; a dishwasher that gives no state, from its program's progress), at `energy_price` per kWh: today, the last
 7 days and a month at that pace. A real energy sensor on the device replaces the
 estimate. Adjust the power with `appliance_power` if you know better (an
 appliance's own energy label, or a smart plug's reading).

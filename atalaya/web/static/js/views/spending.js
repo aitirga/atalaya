@@ -71,6 +71,32 @@ const change = (now, before) => (before > 0.05 ? Math.round(((now - before) / be
 const dayOf = (iso) => Number(iso.slice(8, 10));
 const monthOf = (iso) => iso.slice(0, 7);
 
+/**
+ * The lights and the small devices (consumers with a group) as one row each, with their members inside:
+ * the sum of `keys`, the members largest first by the first key.
+ */
+function grouped(items, keys) {
+  const rows = [];
+  const groups = {};
+  for (const item of items) {
+    if (!item.group) {
+      rows.push(item);
+      continue;
+    }
+    let row = groups[item.group];
+    if (!row) {
+      row = { id: `group:${item.group}`, name: t(`spend.group.${item.group}`), method: item.method, group: item.group, members: [] };
+      for (const key of keys) row[key] = 0;
+      groups[item.group] = row;
+      rows.push(row);
+    }
+    row.members.push(item);
+    for (const key of keys) row[key] = item[key] == null && row[key] == null ? null : (row[key] || 0) + (item[key] || 0);
+  }
+  for (const row of Object.values(groups)) row.members.sort((a, b) => b[keys[0]] - a[keys[0]]);
+  return rows;
+}
+
 /** Everything the page shows, from a report and the power drawn right now. */
 export function spendingFigures(report, nowMs, wattsOf) {
   const { days, consumers, price_per_kwh: price } = report;
@@ -81,9 +107,11 @@ export function spendingFigures(report, nowMs, wattsOf) {
   // Now: what the meters read, and the running appliances at their usual power.
   const drawing = consumers
     .map((item) => ({ ...item, w: item.power_entity ? wattsOf(item.power_entity) : item.running_kw ? item.running_kw * 1000 : null }))
-    .filter((item) => item.w != null && item.w >= 1)
-    .sort((a, b) => b.w - a.w);
+    .filter((item) => item.w != null && item.w > 0);
   const liveW = sum(drawing.map((item) => item.w));
+  const drawingRows = grouped(drawing, ["w"])
+    .filter((item) => item.w >= 1)
+    .sort((a, b) => b.w - a.w);
 
   const totals = days.map((_, i) => sum(consumers.map((item) => item.kwh[i] || 0)));
   // Today goes on at the power drawn now since the report was made.
@@ -117,13 +145,16 @@ export function spendingFigures(report, nowMs, wattsOf) {
   let peak = null;
   for (let i = 0; i < n - 1; i += 1) if (!peak || totals[i] > peak.kwh) peak = { day: days[i], kwh: totals[i] };
 
-  const who = consumers
-    .map((item) => {
-      const used = sum(monthIdx.map((i) => item.kwh[i] || 0));
-      return { ...item, month: used, last: lastIdx.length ? sum(lastIdx.map((i) => item.kwh[i] || 0)) : null };
-    })
-    .filter((item) => item.month > 0.005 || (item.last || 0) > 0.005)
-    .sort((a, b) => b.month - a.month || (b.last || 0) - (a.last || 0));
+  const used = (item) => item.month > 0.005 || (item.last || 0) > 0.005;
+  const who = grouped(
+    consumers
+      .map((item) => {
+        const month = sum(monthIdx.map((i) => item.kwh[i] || 0));
+        return { ...item, month, last: lastIdx.length ? sum(lastIdx.map((i) => item.kwh[i] || 0)) : null };
+      })
+      .filter(used),
+    ["month", "last"],
+  ).sort((a, b) => b.month - a.month || (b.last || 0) - (a.last || 0));
 
   const heating = (report.heating || []).map((heater) => ({
     ...heater,
@@ -138,7 +169,7 @@ export function spendingFigures(report, nowMs, wattsOf) {
   return {
     price,
     liveW,
-    drawing,
+    drawing: drawingRows,
     perHour: (liveW / 1000) * price,
     today,
     todayForecast,
@@ -257,26 +288,47 @@ function Days({ figures, money }) {
 
 const signed = (value) => `${value > 0 ? "+" : value < 0 ? "−" : "±"}${Math.abs(value)}`;
 
+function WhoRow({ item, top, figures, money, open, onToggle, member }) {
+  const name = html`<span>${item.name}</span>
+    <small class=${`method ${item.method}`}
+      >${item.members ? t("spend.group.count", { n: item.members.length, method: t(`spend.method.${item.method}`) }) : t(`spend.method.${item.method}`)}</small
+    >`;
+  return html`<div class=${`spend-row${member ? " member" : ""}${item.members ? " group" : ""}`}>
+    ${item.members
+      ? html`<button type="button" class="spend-row-name" aria-expanded=${open} onClick=${onToggle}>
+          ${name}<${Icon} name="chevron" />
+        </button>`
+      : html`<div class="spend-row-name">${name}</div>`}
+    <div class="spend-row-bar">
+      <i style=${`width:${((item.month / top) * 100).toFixed(1)}%`}></i>
+      ${item.last != null && html`<em style=${`left:${((item.last / top) * 100).toFixed(1)}%`} title=${t("spend.last_month_mark")}></em>`}
+    </div>
+    <div class="spend-row-value"><b>${money(item.month * figures.price)}</b><small>${kwh(item.month)} kWh</small></div>
+  </div>`;
+}
+
 function Who({ figures, money }) {
+  const [open, setOpen] = useState({});
   if (!figures.who.length) return null;
   const top = Math.max(...figures.who.map((item) => Math.max(item.month, item.last || 0)), 0.01);
   return html`<section>
     <${SectionHead} title=${t("spend.who")} count=${t("spend.who_hint")} />
     <div class="card spend-who">
       ${figures.who.map(
-        (item) => html`<div class="spend-row">
-          <div class="spend-row-name">
-            <span>${item.name}</span>
-            <small class=${`method ${item.method}`}>${t(`spend.method.${item.method}`)}</small>
-          </div>
-          <div class="spend-row-bar">
-            <i style=${`width:${((item.month / top) * 100).toFixed(1)}%`}></i>
-            ${item.last != null && html`<em style=${`left:${((item.last / top) * 100).toFixed(1)}%`} title=${t("spend.last_month_mark")}></em>`}
-          </div>
-          <div class="spend-row-value"><b>${money(item.month * figures.price)}</b><small>${kwh(item.month)} kWh</small></div>
-        </div>`,
+        (item) => html`<${WhoRow}
+            item=${item}
+            top=${top}
+            figures=${figures}
+            money=${money}
+            open=${!!open[item.id]}
+            onToggle=${() => setOpen({ ...open, [item.id]: !open[item.id] })}
+          />
+          ${item.members &&
+          open[item.id] &&
+          item.members.map((member) => html`<${WhoRow} item=${member} top=${top} figures=${figures} money=${money} member />`)}`,
       )}
     </div>
+    ${figures.who.some((item) => item.method === "approx") && html`<p class="spend-note">${t("spend.approx_note")}</p>`}
   </section>`;
 }
 

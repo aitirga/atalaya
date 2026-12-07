@@ -206,6 +206,13 @@ class Hub:
         """Every (timestamp, state) of these entities over the last hours, the first one being the state then."""
         raise NotImplementedError
 
+    async def statistics(
+        self, entity_ids: list[str], start: float, end: float, period: str = "hour"
+    ) -> dict[str, list[tuple[float, float, float]]]:
+        """The recorder's mean of each power sensor in W per period ("hour" or "5minute") over [start, end):
+        [(from, to, mean)]. Nothing when there is no recorder to ask."""
+        return {}
+
     async def climate_history(
         self, entity_id: str, start: float, end: float
     ) -> list[tuple[float, str, float | None, float | None, str | None]]:

@@ -52,6 +52,7 @@ from . import (
     boost,
     checkup,
     cinema,
+    estimates,
     floorplan,
     pc,
     radar,
@@ -251,6 +252,9 @@ def main() -> None:
     # Whether the cinema mode of each TV is on, so a restart does not put it on again (cinema.py).
     cinema_dir = data / "cinema"
     cinema_dir.mkdir(exist_ok=True)
+    # What the lights and small devices used each day, looked at each minute (estimates.py).
+    estimates_dir = data / "estimates"
+    estimates_dir.mkdir(exist_ok=True)
     # What the owner silenced in the home's checkup (checkup.py).
     checkup_dir = data / "checkup"
     checkup_dir.mkdir(exist_ok=True)
@@ -285,6 +289,9 @@ def main() -> None:
         *robot_dir.iterdir(),
         voice_dir,
         cinema_dir,
+        *cinema_dir.iterdir(),
+        estimates_dir,
+        *estimates_dir.iterdir(),
         *voice_dir.iterdir(),
         checkup_dir,
         *checkup_dir.iterdir(),
@@ -385,6 +392,10 @@ def main() -> None:
     tado = None if hub.mode == "demo" else Tado(tado_dir)
     gas = demo_gas() if hub.mode == "demo" else Gas(gas_dir / "gas.json")
     assistant_routes.setup(app, toolbox, assistant, MCPServer(toolbox, mcp_token), tado, gas)
+    spending = app[assistant_routes.SPENDING]
+    if hub.mode != "demo":
+        spending.estimates = estimates.Estimates(hub, spending.devices, toolbox.time_zone, estimates_dir / "days.json")
+    estimates.setup(app, spending.estimates)
     bills.setup(
         app,
         bills.demo_bills() if hub.mode == "demo" else bills.Bills(bills_dir / "bills.json"),

@@ -467,6 +467,31 @@ class HAHub(Hub):
             result[entity_id] = changes
         return result
 
+    async def statistics(
+        self, entity_ids: list[str], start: float, end: float, period: str = "hour"
+    ) -> dict[str, list[tuple[float, float, float]]]:
+        if not entity_ids or end <= start:
+            return {}
+        raw = await self._command(
+            "recorder/statistics_during_period",
+            start_time=datetime.fromtimestamp(start, UTC).isoformat(),
+            end_time=datetime.fromtimestamp(end, UTC).isoformat(),
+            statistic_ids=entity_ids,
+            period=period,
+            types=["mean"],
+            units={"power": "W"},
+        )
+        result: dict[str, list[tuple[float, float, float]]] = {}
+        for entity_id, rows in (raw or {}).items():
+            found = []
+            for row in rows or []:
+                try:
+                    found.append((float(row["start"]) / 1000, float(row["end"]) / 1000, float(row["mean"])))
+                except (KeyError, TypeError, ValueError):
+                    continue
+            result[entity_id] = found
+        return result
+
     async def climate_history(
         self, entity_id: str, start: float, end: float
     ) -> list[tuple[float, str, float | None, float | None, str | None]]:

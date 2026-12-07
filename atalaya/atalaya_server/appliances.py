@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -37,6 +38,27 @@ AVERAGE_KW: dict[str, float] = {
     "thermomix": 0.5,
     "appliance": 0.5,
 }
+
+TV_W_PER_SQUARE_INCH = 0.026  # what a TV draws watching, by its diagonal squared: 55" ~80 W, 77" ~155 W
+_INCHES = re.compile(r"(?:^|[A-Z])(\d{2})(?=[A-Z])")
+
+
+def typical_kw(appliance: Appliance) -> float:
+    """Its average power while running: a TV's from the size its model gives (OLED77... is 77"), else its kind's."""
+    if appliance.kind == "tv" and appliance.model:
+        match = _INCHES.search(appliance.model.upper())
+        if match and 24 <= int(match.group(1)) <= 100:
+            return round(TV_W_PER_SQUARE_INCH * int(match.group(1)) ** 2 / 1000, 3)
+    return AVERAGE_KW.get(appliance.kind, AVERAGE_KW["appliance"])
+
+
+def progressing(value: Any) -> bool:
+    """Whether a program's progress (0-100) says it is under way: the only sign some dishwashers give."""
+    try:
+        return 0 < float(value) < 100
+    except (TypeError, ValueError):
+        return False
+
 
 _KIND_BY_NAME: list[tuple[str, re.Pattern[str]]] = [
     ("dishwasher", re.compile(r"lavavajillas|dishwasher|sp[uü]lmaschine", re.I)),
@@ -129,6 +151,7 @@ class Appliance:
     entities: list[str] = field(default_factory=list)
     # A TV with a streaming box on one of its inputs (see attach_streamers): the input's name on the TV.
     streamer_input: str | None = None
+    model: str | None = None
 
     def describe(self) -> dict[str, Any]:
         described = {
@@ -188,7 +211,13 @@ def find_appliances(entities: dict[str, dict[str, Any]], states: dict[str, dict[
         taken.add(slug)
         areas = [entities[e].get("area") for e in entity_ids if entities[e].get("area")]
         appliance = Appliance(
-            id=slug, name=device, kind=kind, platform=platform, area=areas[0] if areas else None, entities=entity_ids
+            id=slug,
+            name=device,
+            kind=kind,
+            platform=platform,
+            area=areas[0] if areas else None,
+            entities=entity_ids,
+            model=next((entities[e]["model"] for e in entity_ids if entities[e].get("model")), None),
         )
         for role, (domain, suffixes) in _ROLES.items():
             for suffix in suffixes:
@@ -551,16 +580,21 @@ def control(
 
 
 def running_hours(
-    appliance: Appliance, changes: list[tuple[float, str]], start: float, end: float, buckets: list[float]
+    appliance: Appliance,
+    changes: list[tuple[float, str]],
+    start: float,
+    end: float,
+    buckets: list[float],
+    running: Callable[[str], bool] | None = None,
 ) -> list[float]:
     """Hours spent running inside each window [buckets[i], buckets[i+1]), from a state history.
 
     `changes` are (timestamp, state) in time order; the first one holds the
-    state at `start`.
+    state at `start`. `running` tells a running state from the others (by default, is_running).
     """
     hours = [0.0] * (len(buckets) - 1)
     for index, (when, value) in enumerate(changes):
-        if not is_running(appliance, value):
+        if not (running(value) if running is not None else is_running(appliance, value)):
             continue
         since = max(when, start)
         until = min(changes[index + 1][0] if index + 1 < len(changes) else end, end)

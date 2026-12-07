@@ -9,10 +9,14 @@ what can be read or worked out, device by device:
   MAX_KW could fill it is wrong: both are skipped rather than counted. One that
   falls to a thousandth changed its unit (an integration that gave Wh as kWh
   until it was fixed), so nothing before that counts. Its power sensor, when it has one, is what it
-  draws now. A utility meter is a copy of another sensor and is left out.
+  draws now. A utility meter is a copy of another sensor and is left out. A counter that never
+  rises (some Zigbee plugs only report their power) gives way to its power sensor: the recorder's
+  mean of each hour, and of each five minutes of the hour under way, times the time.
 - **Appliances.** The oven, hob, dishwasher, washer and TV (appliances.py) are
   measured when they meter themselves and estimated otherwise: the time they ran
-  times an average power. While one runs, that power is what it draws now.
+  times an average power (a TV's from its size). While one runs, that power is what it draws now.
+- **Lights and small devices.** The bulbs, speakers, streaming box and robot are
+  approximate, from what they did and the makers' figures (estimates.py).
 - **Heating.** In three strengths, as tado's app shows it (low, medium, high).
   With the owner's tado account linked (tado.py), it is what tado says. Otherwise
   a thermostat that reports hvac_action is believed, and one that does not (a
@@ -32,7 +36,8 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
-from .appliances import Appliance, is_running, status
+from .appliances import Appliance, is_running, progressing, status
+from .estimates import Device, Estimates, draw_now, find_devices, history_kwh
 from .gas import Gas
 from .tado import HIGH, LOW, MEDIUM, Tado, match_rooms, merge
 
@@ -128,7 +133,10 @@ def _method(rows: list[Row]) -> str:
 
 
 def _running(appliance: Appliance, states: dict[str, dict[str, Any]]) -> bool:
-    return is_running(appliance, status(appliance, states).get("state") or "")
+    now = status(appliance, states)
+    if "status" not in appliance.roles and "media" not in appliance.roles and "progress" in appliance.roles:
+        return progressing(now.get("progress_pct"))
+    return is_running(appliance, now.get("state") or "")
 
 
 # -- meters -------------------------------------------------------------------------
@@ -220,6 +228,29 @@ def meter_deltas(changes: list[tuple[float, str]], bounds: list[float], unit: st
     return totals
 
 
+def power_kwh(rows: list[tuple[float, float, float]], bounds: list[float]) -> list[float]:
+    """kWh per window [bounds[i], bounds[i+1]) from the mean W of each period [(from, to, mean)]."""
+    totals = [0.0] * (len(bounds) - 1)
+    for since, until, mean in rows:
+        if mean <= 0:
+            continue
+        for i in range(len(totals)):
+            if bounds[i] <= since < bounds[i + 1]:
+                totals[i] += mean * (until - since) / 3_600_000
+                break
+    return totals
+
+
+async def power_history(hub: Any, entity_ids: list[str], start: float, now: float) -> dict[str, list[tuple]]:
+    """The recorder's mean power of each hour since `start`, then of each five minutes of the hour under way."""
+    if not entity_ids:
+        return {}
+    hour = now - now % 3600
+    hours = await hub.statistics(entity_ids, start, hour, "hour")
+    minutes = await hub.statistics(entity_ids, hour, now, "5minute")
+    return {e: [*(hours.get(e) or []), *(minutes.get(e) or [])] for e in entity_ids}
+
+
 # -- the report ---------------------------------------------------------------------
 
 
@@ -240,6 +271,8 @@ class Spending:
         self.tado = tado
         self.gas = gas
         self.bills: Any = None  # the bills (bills.py): the latest electricity bill sets the price
+        self.estimates: Estimates | None = None  # what the lights and small devices used, looked at each minute
+        self._devices: dict[str, Device] = {}
         self._cache: tuple[float, dict[str, Any]] | None = None
 
     async def report(self, now: datetime | None = None) -> dict[str, Any]:
@@ -257,17 +290,26 @@ class Spending:
         energy_ids = [m.energy for m in meters if m.energy]
         hours_back = (now.timestamp() - bounds[0]) / 3600 + 0.01
         history = await hub.state_changes(energy_ids, hours_back) if energy_ids else {}
+        try:
+            powers = await power_history(hub, [m.power for m in meters if m.power], bounds[0], bounds[-1])
+        except Exception as error:  # noqa: BLE001 - without the recorder's means a counter is all there is
+            log.warning("no power statistics: %s", error)
+            powers = {}
         for meter in meters:
             kwh = [0.0] * len(days)
+            method = "measured" if meter.energy else "live"
             if meter.energy:
                 kwh = meter_deltas(history.get(meter.energy) or [], bounds, _unit(hub.states, meter.energy))
+            from_power = power_kwh(powers.get(meter.power or "") or [], bounds)
+            if sum(kwh) < 0.001 and sum(from_power) > 0:
+                kwh, method = from_power, "power"
             consumers.append(
                 {
                     "id": meter.id,
                     "name": meter.name,
                     "area": meter.area,
                     "kind": "meter",
-                    "method": "measured" if meter.energy else "live",
+                    "method": method,
                     "power_entity": meter.power,
                     "running_kw": None,
                     "kwh": [round(v, 3) for v in kwh],
@@ -291,6 +333,32 @@ class Spending:
                     "power_entity": None,
                     "running_kw": settings.kw_for(appliance) if running and report["method"] != "measured" else 0.0,
                     "kwh": [day["kwh"] for day in report["days"]],
+                }
+            )
+
+        devices = self.devices()
+        self._devices = {device.id: device for device in devices}
+        spans = self.estimates.spans if self.estimates is not None else []
+        try:
+            changes = await hub.state_changes([d.id for d in devices], hours_back) if devices else {}
+        except Exception as error:  # noqa: BLE001 - then only what was looked at counts
+            log.warning("no history of the lights and devices: %s", error)
+            changes = {}
+        for device in devices:
+            kwh = history_kwh(device, changes.get(device.id) or [], bounds, spans)
+            if self.estimates is not None:
+                kwh = [a + b for a, b in zip(kwh, self.estimates.kwh(device.id, days), strict=True)]
+            consumers.append(
+                {
+                    "id": device.id,
+                    "name": device.name,
+                    "area": device.area,
+                    "kind": "light" if device.group == "lights" else "device",
+                    "group": device.group,
+                    "method": "approx",
+                    "power_entity": None,
+                    "running_kw": round(draw_now(device, hub.states) / 1000, 4),
+                    "kwh": [round(v, 3) for v in kwh],
                 }
             )
 
@@ -339,6 +407,13 @@ class Spending:
         kwh, measured, rate = self.gas.per_day(bounds, work)
         return {**self.gas.describe(), "kwh": kwh, "measured": measured, "rate": rate}, tado_energy
 
+    def devices(self) -> list[Device]:
+        """The lights and small devices to work out, leaving out the appliances and what meters itself."""
+        hub = self.toolbox.hub
+        appliances = {e for a in self.toolbox.appliances() for e in a.entities}
+        metered = {m.name for m in find_meters(hub.entities, hub.states, appliances)}
+        return find_devices(hub.entities, appliances, metered)
+
     def forget(self) -> None:
         """Drop the cached report, so the next one is made anew (the heating's source changed)."""
         self._cache = None
@@ -350,9 +425,12 @@ class Spending:
         consumers = []
         for consumer in report["consumers"]:
             appliance = appliances.get(consumer["id"])
+            device = self._devices.get(consumer["id"])
             if appliance is not None and consumer["method"] == "estimated":
                 running = _running(appliance, hub.states)
                 consumer = {**consumer, "running_kw": self.toolbox.settings.kw_for(appliance) if running else 0.0}
+            elif device is not None:
+                consumer = {**consumer, "running_kw": round(draw_now(device, hub.states) / 1000, 4)}
             consumers.append(consumer)
         return {**report, "consumers": consumers}
 
