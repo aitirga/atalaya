@@ -538,6 +538,34 @@ is still generating. Delete that folder's files whenever you like. Each speaker
 plays at the volume asked and then goes back to the volume it had, when Home
 Assistant knows it. Announcements wait for each other; the rooms play together.
 
+### Alexa
+
+Alexa reaches the house only through Home Assistant (Home Assistant Cloud's skill turns scripts
+into scenes, «Alexa, activa seguir viendo»), and a scene carries no words. So what Atalaya can do
+by voice is asked with the event `atalaya_alexa`, one Home Assistant script per action, and
+Atalaya answers aloud on the Echo that was asked, in one or two short sentences (what fails is
+said too):
+
+```yaml
+- event: atalaya_alexa
+  event_data:
+    accion: tele_dormir                  # see below
+    echo: notify.echo_dot_dormitorio_speak  # the Echo that answers; the living room's when missing
+    minutos: 30                          # only for tele_dormir
+```
+
+| `accion` | What it does |
+|---|---|
+| `seguir_viendo` | Puts the last show of «Seguir viendo» on the TV, as its card does |
+| `tele_dormir` | The TV's sleep timer, in `minutos` (1 to 360) |
+| `tele_dormir_cancelar` | Drops the sleep timer |
+| `revisar_casa` | Runs the home's checkup and says what is wrong, the worst first |
+| `gasto` | This month's electricity and gas so far, and where they are heading |
+| `mi_lista` | Reads «Mi lista», the newest first |
+| `que_hay_nuevo` | The followed series with a new episode |
+| `esports` | The first League of Legends stream live, on the PC of the TV |
+| `pc_volver` | The PC's TV back as it was |
+
 A recorded message is sent by the page as a WAV file (mono, 24 kHz, the silence
 at both ends cut and the voice brought up to a good level) and kept in
 `/media/avisos/voz` as `grabacion-<date>-<time>-<hash>.wav`; it plays after the

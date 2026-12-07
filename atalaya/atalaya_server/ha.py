@@ -19,6 +19,7 @@ from .viewer import normalize_mac
 COMMAND_TIMEOUT = 30
 SPEECH_TIMEOUT = 60  # a long message from a cloud voice
 ANNOUNCE_EVENT = "atalaya_announce"
+ALEXA_EVENT = "atalaya_alexa"
 HISTORY_CACHE_SECONDS = 60
 PAST_HISTORY_CACHE_SECONDS = 3600
 MAX_HISTORY_CACHE = 400
@@ -158,6 +159,7 @@ class HAHub(Hub):
         }
         await self._subscribe(self._on_state_changed, "subscribe_events", event_type="state_changed")
         await self._subscribe(self._on_announce_event, "subscribe_events", event_type=ANNOUNCE_EVENT)
+        await self._subscribe(self._on_alexa_event, "subscribe_events", event_type=ALEXA_EVENT)
         for event_type in _REGISTRY_EVENTS:
             await self._subscribe(self._on_registry_updated, "subscribe_events", event_type=event_type)
         await self._load_registries()
@@ -232,6 +234,10 @@ class HAHub(Hub):
     def _on_announce_event(self, event: dict[str, Any]) -> None:
         if self.on_announce is not None:
             self.on_announce(event.get("data") or {})
+
+    def _on_alexa_event(self, event: dict[str, Any]) -> None:
+        if self.on_alexa is not None:
+            self.on_alexa(event.get("data") or {})
 
     def _on_registry_updated(self, _event: dict[str, Any]) -> None:
         if self._registry_reload is None or self._registry_reload.done():

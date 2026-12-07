@@ -153,6 +153,8 @@ class Hub:
         self._flush_handle: asyncio.TimerHandle | None = None
         # Called with the data of each "atalaya_announce" event fired in Home Assistant (see announce.py).
         self.on_announce: Callable[[dict[str, Any]], None] | None = None
+        # Called with the data of each "atalaya_alexa" event: what Alexa asks of Atalaya (see alexa_bridge.py).
+        self.on_alexa: Callable[[dict[str, Any]], None] | None = None
         # MQTT topics to follow through Home Assistant, and who gets their messages (topic, payload): radar.py.
         self.mqtt_topics: list[str] = []
         self.on_mqtt: Callable[[str, str], None] | None = None

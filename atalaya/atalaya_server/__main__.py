@@ -44,6 +44,7 @@ from aiohttp import web
 
 from . import (
     __version__,
+    alexa_bridge,
     announce,
     assistant_routes,
     bills,
@@ -434,16 +435,14 @@ def main() -> None:
         )
     voice_notices.setup(app, notices)
     # A Windows PC on the TV, driven from Casa › PC (pc.py, and its agent in pc_agent/).
-    pc.setup(
-        app,
-        *pc.create(
-            hub,
-            toolbox,
-            pc_dir,
-            client_id=str(options.get("twitch_client_id") or os.environ.get("TWITCH_CLIENT_ID") or ""),
-            client_secret=str(options.get("twitch_client_secret") or os.environ.get("TWITCH_CLIENT_SECRET") or ""),
-        ),
+    pcs, esports = pc.create(
+        hub,
+        toolbox,
+        pc_dir,
+        client_id=str(options.get("twitch_client_id") or os.environ.get("TWITCH_CLIENT_ID") or ""),
+        client_secret=str(options.get("twitch_client_secret") or os.environ.get("TWITCH_CLIENT_SECRET") or ""),
     )
+    pc.setup(app, pcs, esports)
 
     # Inside Home Assistant the app reads the Supervisor itself; outside, an administrator's token does.
     supervisor_reader = checkup.from_inside(supervisor_token) if supervisor_token else None
@@ -461,7 +460,17 @@ def main() -> None:
             "supervisor": supervisor_reader,
         }
 
-    checkup.setup(app, checkup.Checkup(hub, checkup_dir / "ignored.json", checkup_extras), assistant)
+    house_checkup = checkup.Checkup(hub, checkup_dir / "ignored.json", checkup_extras)
+    checkup.setup(app, house_checkup, assistant)
+    # What Alexa asks through Home Assistant (the event atalaya_alexa), answered aloud on the Echo.
+    alexa_bridge.Bridge(
+        hub,
+        toolbox,
+        checkup=house_checkup,
+        spending=app[assistant_routes.SPENDING],
+        pcs=pcs,
+        esports=esports,
+    )
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))
