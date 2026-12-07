@@ -643,8 +643,16 @@ first, then the TV, then any other player. It understands «pausa», «sigue» o
 «continúa», «siguiente» and «anterior», «siguiente capítulo» and «capítulo
 anterior», «adelanta 30 segundos», «retrocede un minuto», «sube el volumen» and
 «baja el volumen» (on the TV the box is on). Nothing is said back: the TV shows
-it. `/api/alexa-remote` shows the Echos and what was done. Off with
-`alexa_remote: false`.
+it.
+
+What it does not understand goes to Atalaya's assistant (the page's chat, with
+its tools, on the `openai_api_key`), when it is about the TV or what plays:
+Alexa filed it as playing, or it names the TV, a series, an episode, an app
+(«quita esto y pon el siguiente», «¿cuánto le queda al capítulo?»). The answer
+is said on that Echo, in one or two sentences. Everything else said to Alexa
+(the weather, timers, music) stays Alexa's, and what the Echo itself says is
+never taken as somebody speaking. `/api/alexa-remote` shows the Echos and what
+was done. Off with `alexa_remote: false`.
 
 The next episode, from the TV's sheet (a button near the end of an episode), by
 voice or by the Alexa actions below, is reached in steps, each tried when the

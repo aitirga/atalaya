@@ -72,10 +72,10 @@ def remote_for(house: House) -> AlexaRemote:
     return AlexaRemote(house, lambda: find_appliances(house.entities, house.states), clock=lambda: NOW)
 
 
-def say(house: House, remote: AlexaRemote, words: str, kind: str = "Control de Reproducción") -> None:
+def say(house: House, remote: AlexaRemote, words: str, kind: str = "Control de Reproducción", ago: float = 3) -> None:
     asyncio.run(remote.check())  # what was there before
     house.states["event.echo_voice_event"] = {
-        "s": iso(NOW - 3),
+        "s": iso(NOW - ago),
         "a": {"voice_command": kind, "voice_reply": words},
     }
     asyncio.run(remote.check())
@@ -138,3 +138,45 @@ def test_what_plays_is_said_with_its_time_left():
         "a": {"app_name": "Crunchyroll", "media_title": "A Real Hero", "media_duration": 1470},
     }
     assert on_now_text(state, None, 270) == "En Crunchyroll está A Real Hero. Quedan 20 minutos."
+
+
+class Assistant:
+    enabled = True
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+        class Budget:
+            def take(self, kind: str, address: str) -> None:
+                pass
+
+        self.budget = Budget()
+
+    async def chat(self, messages, *, mode, viewer, actor, lang):
+        self.asked.append(messages[-1]["content"])
+        yield {"type": "reply", "text": "Pongo el siguiente."}
+
+
+def with_assistant(house: House) -> tuple[AlexaRemote, Assistant]:
+    house.entities["notify.echo_speak"] = {"area": "living_room", "device": "Echo", "platform": "alexa_devices"}
+    house.states["notify.echo_speak"] = {"s": "unknown", "a": {}}
+    remote = remote_for(house)
+    remote.assistant = Assistant()
+    return remote, remote.assistant
+
+
+def test_words_about_the_tv_that_are_not_a_command_go_to_the_assistant_and_its_answer_is_said():
+    house = House()
+    remote, assistant = with_assistant(house)
+    say(house, remote, "quita esto y pon el capítulo que viene", kind="Control de Reproducción")
+    assert assistant.asked and assistant.asked[0].endswith("quita esto y pon el capítulo que viene")
+    assert house.calls == [("notify", "send_message", ["notify.echo_speak"], {"message": "Pongo el siguiente."})]
+
+
+def test_the_rest_of_what_is_said_to_alexa_and_what_the_echo_says_stay_out():
+    house = House()
+    remote, assistant = with_assistant(house)
+    say(house, remote, "¿Qué tiempo hace mañana?", kind="Información")
+    say(house, remote, "Pongo el capítulo siguiente de la serie.", kind="", ago=2)  # the Echo speaking
+    assert assistant.asked == []
+    assert house.calls == []

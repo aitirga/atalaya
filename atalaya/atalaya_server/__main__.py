@@ -485,7 +485,7 @@ def main() -> None:
     # «Alexa, pausa» said to an Echo, done on what plays in its room (the Echo's voice events).
     remote = None
     if hub.mode != "demo" and options.get("alexa_remote", not _falsy("ATALAYA_ALEXA_REMOTE")):
-        remote = alexa_remote.create(hub, toolbox.watching)
+        remote = alexa_remote.create(hub, toolbox.watching, assistant)
     alexa_remote.setup(app, remote)
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 

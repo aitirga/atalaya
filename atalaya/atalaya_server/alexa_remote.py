@@ -12,6 +12,13 @@ plays in the Echo's room: the Apple TV first, then the TV, then any other (a Hom
 «siguiente» or «anterior» too when what plays is a series on the Apple TV. Volume goes to the TV
 the box is on. «sigue» resumes what is paused. Nothing is said back: the TV shows it. An episode
 Atalaya changed a moment ago (an Alexa scene with the same words) is not changed twice.
+
+What it does not understand goes to Atalaya's assistant (ai.py, the same as the page's chat, with
+its tools), when it is about the TV or what plays: Alexa filed it as playing («Control de
+Reproducción») or it names the TV, a series, an episode, an app... («quita esto y pon el siguiente»,
+«¿cuánto le queda al capítulo?»). Its answer is said on that Echo. Everything else said to Alexa
+(the weather, timers, music) stays Alexa's. What the Echo itself says (Atalaya's answers, the
+notices) comes back as a voice event with no kind, and is never taken as somebody speaking.
 """
 
 from __future__ import annotations
@@ -29,6 +36,7 @@ from aiohttp import web
 from . import tv as tv_mod
 from .appliances import Appliance, find_appliances
 from .hub import HubError, log
+from .viewer import Viewer
 
 CHECK_SECONDS = 1.0
 FRESH_SECONDS = 90.0  # an older event (a reconnect, a restart) is not acted on
@@ -37,6 +45,13 @@ ALEXA = frozenset({"alexa_devices", "alexa_media"})
 PLAYING = frozenset({"playing", "buffering"})
 SKIP_SECONDS = 30
 VOLUME_STEPS = 3  # «sube el volumen» on a TV that takes steps of 1 %
+PLAYING_KIND = re.compile(r"reproduc|playback|v[ií]deo|tele", re.I)  # Alexa's kinds of request about playing
+ABOUT_TV = re.compile(
+    r"\b(?:tele|television|tv|apple tv|serie|series|capitulo|capitulos|episodio|episodios|temporada|pelicula|peli|"
+    r"crunchyroll|netflix|disney|prime video|hbo|max|youtube|twitch|movistar|modo cine|atalaya|subtitulos|"
+    r"lo que (?:estoy|estamos) viendo)\b"
+)
+ASK_COOLDOWN_SECONDS = 5.0  # one question to the assistant at a time per Echo
 OTHER_KINDS = re.compile(r"hogar|smart ?home|escena|scene|rutina|routine|lista|list|temporizador|timer|alarm", re.I)
 
 _TARGET = r"(?: (?:la |el )?(?:tele|television|apple tv|serie|pelicula|video|capitulo|episodio))?"
@@ -98,6 +113,7 @@ class AlexaRemote:
         self.clock = clock
         self._seen: dict[str, str] = {}  # voice event entity -> its state last looked at
         self.done: list[dict[str, Any]] = []  # the last few commands, for /api/alexa-remote
+        self._asked: dict[str, float] = {}  # voice event -> when its Echo last asked the assistant
 
     # -- the house ---------------------------------------------------------------------------------
 
@@ -183,8 +199,13 @@ class AlexaRemote:
         if when is None or now - when > FRESH_SECONDS:
             return None
         said = attributes.get("voice_reply")
+        kind = str(attributes.get("voice_command") or "")
+        if not kind.strip() or OTHER_KINDS.search(kind):
+            return None  # the Echo saying something (no kind), or a scene, a list, a timer: not for here
         found = command_of(said)
-        if found is None or OTHER_KINDS.search(str(attributes.get("voice_command") or "")):
+        if found is None:
+            if PLAYING_KIND.search(kind) or ABOUT_TV.search(fold(said)):
+                return await self.ask(event_id, str(said or ""), attributes, now)
             return None
         command, seconds = found
         echo = self.echo_player(event_id)
@@ -207,6 +228,79 @@ class AlexaRemote:
         self.done = [*self.done, record][-10:]
         log.info("Alexa's %r done on %s: %s %s", said, player, command, how or "")
         return record
+
+    async def ask(self, event_id: str, said: str, attributes: dict[str, Any], now: float) -> dict[str, Any] | None:
+        """Words about the TV that are not a plain command: to the assistant, its answer said on the Echo."""
+        assistant = getattr(self, "assistant", None)
+        if assistant is None or not getattr(assistant, "enabled", False) or not fold(said):
+            return None
+        if now - self._asked.get(event_id, 0.0) < ASK_COOLDOWN_SECONDS:
+            return None
+        self._asked[event_id] = now
+        speaker = self.echo_voice(event_id)
+        area = (self.hub.entities.get(event_id) or {}).get("area")
+        room = next((a.get("name") for a in getattr(self.hub, "areas", []) if a.get("id") == area), area)
+        person = self.person_named(attributes.get("person_first_name"))
+        question = (
+            f"[Dicho a Alexa en el Echo de {room or 'casa'}; Alexa no lo ha hecho. Hazlo con tus herramientas si "
+            "es una orden, y contesta en una o dos frases cortas para decir en voz alta, sin listas ni enlaces.] "
+            f"{said}"
+        )
+        reply = ""
+        try:
+            assistant.budget.take("chat", "alexa")
+            async for event in assistant.chat(
+                [{"role": "user", "content": question}],
+                mode="chat",
+                viewer=Viewer(address="alexa", person=person),
+                actor="Alexa",
+                lang="es",
+            ):
+                if event.get("type") == "reply":
+                    reply = str(event.get("text") or "")
+        except Exception as error:  # noqa: BLE001 - said, rather than left in silence
+            log.warning("Alexa's %r: the assistant failed: %s", said, error)
+            reply = "No he podido hacerlo: el asistente de Atalaya no responde."
+        if reply and speaker:
+            try:
+                await self.hub.call_service("notify", "send_message", {"entity_id": [speaker]}, {"message": reply})
+            except Exception as error:  # noqa: BLE001
+                log.warning("could not say on %s: %s", speaker, error)
+        record = {"at": now, "said": said, "command": "assistant", "player": speaker, "how": reply}
+        self.done = [*self.done, record][-10:]
+        log.info("Alexa's %r went to the assistant: %s", said, reply)
+        return record
+
+    def echo_voice(self, event_id: str) -> str | None:
+        """The notify entity that speaks on the Echo that has this voice event."""
+        device = (self.hub.entities.get(event_id) or {}).get("device")
+        return next(
+            (
+                entity_id
+                for entity_id, entry in sorted(self.hub.entities.items())
+                if entity_id.startswith("notify.")
+                and entity_id.endswith("_speak")
+                and entry.get("platform") in ALEXA
+                and device
+                and entry.get("device") == device
+            ),
+            None,
+        )
+
+    def person_named(self, first_name: Any) -> str | None:
+        """The person entity of whom Alexa recognised by voice (its first name), when there is one."""
+        wanted = fold(first_name)
+        if not wanted:
+            return None
+        return next(
+            (
+                entity_id
+                for entity_id, state in sorted(self.hub.states.items())
+                if entity_id.startswith("person.")
+                and fold((state.get("a") or {}).get("friendly_name")).split(" ")[:1] == [wanted]
+            ),
+            None,
+        )
 
     async def do(self, command: str, seconds: int | None, player: str) -> str | None:
         hub, target = self.hub, {"entity_id": [player]}
@@ -275,9 +369,10 @@ class AlexaRemote:
 REMOTE: web.AppKey[AlexaRemote | None] = web.AppKey("alexa_remote")
 
 
-def create(hub: Any, watching: Any = None) -> AlexaRemote:
+def create(hub: Any, watching: Any = None, assistant: Any = None) -> AlexaRemote:
     remote = AlexaRemote(hub, lambda: find_appliances(hub.entities, hub.states))
     remote.watching = watching  # type: ignore[attr-defined]
+    remote.assistant = assistant  # type: ignore[attr-defined]
     return remote
 
 

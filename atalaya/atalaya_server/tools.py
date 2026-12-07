@@ -607,6 +607,14 @@ async def _tv_show_info(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> An
     return info
 
 
+async def _tv_episode(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    item = box.appliance(str(args.get("appliance") or ""))
+    try:
+        return await box.watching.change_episode(item, str(args.get("to") or ""), ctx.actor)
+    except tv_mod.TvError as error:
+        raise ToolError(str(error)) from None
+
+
 async def _tv_search_on_tv(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
     item = box.appliance(str(args.get("appliance") or ""))
     text = str(args.get("text") or "").strip()
@@ -986,6 +994,20 @@ _TOOLS: list[Tool] = [
             {"name": {"type": "string", "description": "the series' title, original or as known in Spain"}}, ["name"]
         ),
         _tv_show_info,
+    ),
+    Tool(
+        "tv_episode",
+        "Put the next or the previous episode of what the TV's Apple TV plays now ('pon el siguiente capítulo', "
+        "'vuelve al anterior'). Answers whether it changed: some apps do not let go back.",
+        _object(
+            {
+                "appliance": {"type": "string", "description": "the TV's id from list_appliances"},
+                "to": {"type": "string", "enum": ["next", "previous"]},
+            },
+            ["appliance", "to"],
+        ),
+        _tv_episode,
+        writes=True,
     ),
     Tool(
         "tv_search_on_tv",
