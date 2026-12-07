@@ -76,6 +76,8 @@ INPUT_WAIT_SECONDS = 5.0  # how long the TV may take to show the input it was as
 INPUT_TRIES = 2  # a TV that just booted may open its home screen over the input it was given
 LATE_TV_SECONDS = 300.0  # a TV that did not wake: if it is switched on meanwhile, the input is still put
 INPUT_HISTORY_HOURS = 240.0
+SHOWN_WAIT_SECONDS = 5.0  # how long the TV may take to see the Apple TV on its input («Apple OTT»)
+NUDGE_TRIES = 2  # presses of «home» that wake an Apple TV woken over the network but giving no picture
 HDMI_APP = re.compile(r"^com\.webos\.app\.hdmi\d+$")  # webOS's app of an HDMI input
 POLL_SECONDS = 0.4
 START_SETTLE_SECONDS = 4.0  # a title's page takes this long to be there after its link
@@ -203,6 +205,39 @@ async def _put_input(hub: Hub, tv: Appliance, learning: asyncio.Task[str | None]
     return app_id or label
 
 
+def _shown(_state: Any, attributes: dict[str, Any]) -> bool:
+    """The TV sees the Apple TV giving picture on its input: webOS names the input after it («Apple OTT»).
+
+    With nothing on it, the same input is just «HDMI 2»: the Apple TV is not up, whatever Home Assistant says.
+    """
+    return is_streamer_input(attributes.get("source"))
+
+
+async def _show_box(hub: Hub, tv: Appliance) -> bool:
+    """Make sure the Apple TV gives picture on the TV, not only that the TV is on its input.
+
+    An Apple TV asleep for a while and woken over the network (pyatv) says it is on, but may give no
+    picture until a key of its remote is pressed, as a real remote does: «home» is pressed and the
+    input put again.
+    """
+    media, remote = tv.roles["media"], tv.roles.get("streamer_remote")
+    if await _wait(hub, media, _shown, SHOWN_WAIT_SECONDS):
+        return True
+    for attempt in range(1, NUDGE_TRIES + 1):
+        if not remote:
+            break
+        source = ((hub.states.get(media) or {}).get("a") or {}).get("source")
+        log.info("%s: no picture from the Apple TV (the TV shows %r): pressing home (%d)", tv.name, source, attempt)
+        await hub.call_service("remote", "send_command", {"entity_id": [remote]}, {"command": "home"})
+        if await _wait(hub, media, _shown, SHOWN_WAIT_SECONDS):
+            return True
+        await _put_input(hub, tv)
+        if await _wait(hub, media, _shown, SHOWN_WAIT_SECONDS):
+            return True
+    log.warning("%s: the Apple TV gives no picture on the TV", tv.name)
+    return False
+
+
 async def _finish_late(hub: Hub, tv: Appliance, then: Callable[[], Any] | None) -> None:
     """A TV that did not wake (an LG cleaning its panel after being switched off ignores Wake-on-LAN):
     when it is switched on by hand within a few minutes, its input is put and what was asked opened."""
@@ -211,6 +246,7 @@ async def _finish_late(hub: Hub, tv: Appliance, then: Callable[[], Any] | None) 
         if not await _wait(hub, media, lambda state, _a: state in TV_ON_STATES, LATE_TV_SECONDS):
             return
         await _put_input(hub, tv)
+        await _show_box(hub, tv)
         if then is not None:
             await then()
         log.info("%s came on late: put the Apple TV's input", tv.name)
@@ -247,16 +283,24 @@ async def wake(hub: Hub, tv: Appliance, then: Callable[[], Any] | None = None) -
         _wait(hub, streamer, lambda state, _a: state not in BOX_ASLEEP, BOX_WAKE_SECONDS),
         _tv_wakes(hub, media),
     )
-    wanted = None
+    log.info(
+        "%s: Apple TV %s, TV %s (%s)",
+        tv.name,
+        "awake" if box_awake else "asleep",
+        "on" if tv_on else "off",
+        ((hub.states.get(media) or {}).get("a") or {}).get("source"),
+    )
+    wanted, shown = None, False
     if tv_on:
         wanted = await _put_input(hub, tv, learning)
+        shown = await _show_box(hub, tv)
     else:
         log.warning("%s did not switch on: waiting for it to put the Apple TV's input", tv.name)
         task = _late[tv.id] = asyncio.create_task(_finish_late(hub, tv, then))
         task.add_done_callback(lambda done: _late.pop(tv.id, None) if _late.get(tv.id) is done else None)
     if not box_was_awake:
         await asyncio.sleep(BOX_SETTLE_SECONDS)
-    return {"tv_on": tv_on, "box_awake": box_awake, "input": wanted or tv.streamer_input}
+    return {"tv_on": tv_on, "box_awake": box_awake, "box_shown": shown, "input": wanted or tv.streamer_input}
 
 
 async def open_app(hub: Hub, tv: Appliance, app: str | None, actor: str = "") -> dict[str, Any]:

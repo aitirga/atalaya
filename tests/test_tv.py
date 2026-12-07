@@ -25,6 +25,7 @@ def hub(monkeypatch):
     monkeypatch.setattr(tv, "INPUT_SETTLE_SECONDS", 0.05)
     monkeypatch.setattr(tv, "INPUT_WAIT_SECONDS", 0.2)
     monkeypatch.setattr(tv, "LATE_TV_SECONDS", 2.0)
+    monkeypatch.setattr(tv, "SHOWN_WAIT_SECONDS", 0.15)
     monkeypatch.setattr(tv, "_inputs", {})
     monkeypatch.setattr(tv, "_late", {})
     return DemoHub()
@@ -92,7 +93,14 @@ async def test_opening_an_app_from_a_dark_room_wakes_the_box_then_launches(hub, 
     assert hub.states["media_player.tv_salon"]["s"] == "off"
     calls = record_calls(hub, monkeypatch)
     result = await tv.open_app(hub, item, "Crunchyroll")
-    assert result == {"ok": True, "tv_on": True, "box_awake": True, "input": "Apple OTT", "app": "Crunchyroll"}
+    assert result == {
+        "ok": True,
+        "tv_on": True,
+        "box_awake": True,
+        "box_shown": True,
+        "input": "Apple OTT",
+        "app": "Crunchyroll",
+    }
     # The media player's turn_on wakes an Apple TV; the remote's only connects Home Assistant to it.
     assert calls[0] == ("media_player", "turn_on", "media_player.apple_tv_salon", {})
     assert ("remote", "turn_on", "remote.apple_tv_salon", {}) not in calls
@@ -167,6 +175,49 @@ async def test_without_knowing_the_input_lg_apple_tv_app_is_never_opened(hub, mo
         d == "media_player" and s == "select_source" and e == "media_player.tv_salon" for d, s, e, _ in calls
     )
     assert hub.states["media_player.apple_tv_salon"]["a"]["app_name"] == "Netflix"
+
+
+async def test_an_apple_tv_awake_without_picture_is_woken_with_its_home_key(hub, monkeypatch):
+    # Like the house at 14:09: after a long sleep the Apple TV says it is on, the TV goes to HDMI 2,
+    # but the input stays «HDMI 2» (no picture) until a key of its remote is pressed.
+    dark_living_room(hub)
+    tv._inputs["media_player.tv_salon"] = "com.webos.app.hdmi2"
+    pressed = []
+    real_remote, real_webos = hub._call_remote, hub._call_webostv
+
+    def remote(entity_id, service, data):
+        pressed.append(data.get("command"))
+        real_remote(entity_id, service, data)
+        if data.get("command") == "home":
+            hub._update("media_player.tv_salon", "on", source="Apple OTT", app_id="com.webos.app.hdmi2")
+
+    def webos(entity_id, service, data):
+        real_webos(entity_id, service, data)
+        if not pressed:
+            hub._update(entity_id, "on", source="HDMI 2")  # the input, but nothing on it yet
+
+    monkeypatch.setattr(hub, "_call_remote", remote)
+    monkeypatch.setattr(hub, "_call_webostv", webos)
+    calls = record_calls(hub, monkeypatch)
+    result = await tv.open_app(hub, the_tv(hub), "Netflix")
+    assert result["box_shown"] and pressed == ["home"]
+    assert calls[-1] == ("media_player", "select_source", "media_player.apple_tv_salon", {"source": "Netflix"})
+    assert hub.states["media_player.tv_salon"]["a"]["source"] == "Apple OTT"
+
+
+async def test_an_apple_tv_that_never_gives_picture_is_said(hub, monkeypatch):
+    dark_living_room(hub)
+    tv._inputs["media_player.tv_salon"] = "com.webos.app.hdmi2"
+    real_webos = hub._call_webostv
+
+    def webos(entity_id, service, data):
+        real_webos(entity_id, service, data)
+        hub._update(entity_id, "on", source="HDMI 2")
+
+    monkeypatch.setattr(hub, "_call_webostv", webos)
+    result = await tv.open_app(hub, the_tv(hub), "Netflix")
+    assert result["tv_on"] and result["box_shown"] is False
+    assert hub.pressed == [("remote.apple_tv_salon", "home")] * tv.NUDGE_TRIES
 
 
 async def test_a_lost_wake_on_lan_is_sent_again(hub, monkeypatch):

@@ -514,6 +514,8 @@ async def _tv_open_app(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
             "the TV did not switch on (an LG ignores the network for a while after being switched off): "
             "ask them to switch it on with its own remote; the Apple TV's input and the app follow by themselves"
         )
+    elif result.get("box_shown") is False:
+        result["note"] = "the TV is on but the Apple TV gives no picture: ask them to press a button on its remote"
     return result
 
 
