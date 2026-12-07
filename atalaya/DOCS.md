@@ -603,6 +603,20 @@ way is not an end. Nothing is said between 23:00 and 08:00. `/api/voice-notices`
 shows what it watches, who it sees and what it said last. Off with
 `voice_notices: false`.
 
+### Cinema mode
+
+When the TV shows something (its Apple TV plays, or the TV plays or is on
+another input) and the presence radar sees somebody in its «Sofá» zone, both for
+20 seconds, the sofa's light goes down to 10 % and every other light of the TV's
+room, the kitchen and the gallery goes off, in 3 seconds. The terrace, the
+bedroom and the study are left alone. It only dims and turns off, so by day,
+with the lights off, nothing changes. It happens once each time: lights turned
+up again by hand stay. It ends when the TV is off for a minute or the sofa is
+empty for 10 minutes, and then it may start again; a restart of Atalaya does not
+start it again. Home Assistant's living-room light automation takes these as a
+person's orders and keeps them while somebody is there. `/api/cinema` shows
+what it sees. Off with `cinema_mode: false`.
+
 ## The house in 3D
 
 The top of Casa's **Clima** panel shows the house as a cut-away 3D model: its lamps
@@ -799,6 +813,9 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `voice_notices` (on by default): say out loud, where a presence sensor sees
   somebody, that the washer is about to end and that it has ended. See
   Announcements, Spoken notices.
+- `cinema_mode` (on by default): something on the TV and somebody on the sofa
+  dims the sofa's light and turns the room's others off. See Announcements,
+  Cinema mode.
 - `public_host` (empty by default): a name that reaches your home from the
   internet. Atalaya answers there over HTTPS, only to devices you let in. See
   Access, From outside.

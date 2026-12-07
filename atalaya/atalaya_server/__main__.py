@@ -50,6 +50,7 @@ from . import (
     bills,
     boost,
     checkup,
+    cinema,
     floorplan,
     pc,
     radar,
@@ -246,6 +247,9 @@ def main() -> None:
     # The washes under way and the spoken notices still waiting for somebody (voice_notices.py).
     voice_dir = data / "voice"
     voice_dir.mkdir(exist_ok=True)
+    # Whether the cinema mode of each TV is on, so a restart does not put it on again (cinema.py).
+    cinema_dir = data / "cinema"
+    cinema_dir.mkdir(exist_ok=True)
     # What the owner silenced in the home's checkup (checkup.py).
     checkup_dir = data / "checkup"
     checkup_dir.mkdir(exist_ok=True)
@@ -279,6 +283,7 @@ def main() -> None:
         robot_dir,
         *robot_dir.iterdir(),
         voice_dir,
+        cinema_dir,
         *voice_dir.iterdir(),
         checkup_dir,
         *checkup_dir.iterdir(),
@@ -434,6 +439,11 @@ def main() -> None:
             language=language if language in LANGUAGES else None,
         )
     voice_notices.setup(app, notices)
+    # Something on the TV and somebody on the sofa: the sofa's light low, the room's others off (cinema.py).
+    cinema_mode = None
+    if hub.mode != "demo" and options.get("cinema_mode", not _falsy("ATALAYA_CINEMA_MODE")):
+        cinema_mode = cinema.create(hub, cinema_dir / "state.json")
+    cinema.setup(app, cinema_mode)
     # A Windows PC on the TV, driven from Casa › PC (pc.py, and its agent in pc_agent/).
     pcs, esports = pc.create(
         hub,

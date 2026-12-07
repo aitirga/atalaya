@@ -54,6 +54,7 @@ def test_the_manifest_is_installable():
             "robot_time_free",
             "robot_notify",
             "voice_notices",
+            "cinema_mode",
             "public_host",
             "public_port",
             "public_http_port",
