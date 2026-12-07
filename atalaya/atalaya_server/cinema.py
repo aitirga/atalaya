@@ -326,6 +326,14 @@ class Cinema:
             self._changed()
         return self.state()
 
+    def release_holds(self) -> list[str]:
+        """The TVs whose mode was undone by hand may start it by themselves again (automatic mode)."""
+        released = sorted(self.held)
+        if released:
+            self.held.clear()
+            self._changed()
+        return released
+
     def state(self) -> dict[str, Any]:
         """What the page shows: the TVs in cinema mode (and those held off by hand)."""
         return {

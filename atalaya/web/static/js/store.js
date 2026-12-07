@@ -111,10 +111,24 @@ export function isDark() {
 }
 
 export function toggleTheme() {
-  store.theme = isDark() ? "light" : "dark";
+  setTheme(isDark() ? "light" : "dark");
+}
+
+/** "light", "dark", or "auto" (null): follow the device, day and night. */
+export function setTheme(theme) {
+  store.theme = theme === "light" || theme === "dark" ? theme : null;
   writePref("theme", store.theme);
   applyTheme();
   changed();
+}
+
+// Following the device: the CSS changes by itself, but what is drawn with isDark() (the 3D house) is drawn again.
+try {
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (!store.theme) changed();
+  });
+} catch {
+  /* an old browser without it keeps the theme it started with */
 }
 
 let toastTimer;

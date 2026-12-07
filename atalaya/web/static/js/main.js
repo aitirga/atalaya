@@ -26,6 +26,7 @@ import { loadSplit, splitHint } from "./views/split.js";
 import "./strings-radar.js";
 import { RadarSheet } from "./views/radar.js";
 import "./strings-checkup.js";
+import "./strings-autopilot.js";
 import "./strings-zigbee.js";
 import { ZigbeeBanner } from "./views/zigbee.js";
 import { CheckupButton, CheckupSheet, useCheckup, useCheckupWatch } from "./views/checkup.js";

@@ -48,6 +48,7 @@ from . import (
     alexa_remote,
     announce,
     assistant_routes,
+    autopilot,
     bills,
     boost,
     checkup,
@@ -460,6 +461,8 @@ def main() -> None:
     if hub.mode != "demo" and options.get("cinema_mode", not _falsy("ATALAYA_CINEMA_MODE")):
         cinema_mode = cinema.create(hub, cinema_dir / "state.json")
     cinema.setup(app, cinema_mode)
+    # What somebody took over by hand (climate pause, lights, blind, pushes), and the button that gives it back.
+    autopilot.setup(app, autopilot.create(hub, booster=toolbox.booster, cinema=cinema_mode))
     # A Windows PC on the TV, driven from Casa › PC (pc.py, and its agent in pc_agent/).
     pcs, esports = pc.create(
         hub,

@@ -36,8 +36,9 @@ def slim_state(state: dict[str, Any]) -> dict[str, Any]:
         "lc": state.get("last_changed"),
     }
     entity_id = str(state.get("entity_id") or "")
-    if entity_id.startswith("device_tracker."):
-        slim["lu"] = state.get("last_updated")  # a new location changes the attributes, not the state
+    if entity_id.startswith(("device_tracker.", "cover.")):
+        # a new location, or a blind moved to another position, changes the attributes, not the state
+        slim["lu"] = state.get("last_updated")
     if entity_id.startswith("media_player.") and (picture := attributes.get("entity_picture")):
         slim["a"]["picture"] = picture_version(str(picture))
     return slim

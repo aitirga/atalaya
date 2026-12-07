@@ -4,10 +4,11 @@
 import { html } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { ago, num, t } from "../i18n.js";
-import { effectiveLang, isDark, setLang, toggleTheme } from "../store.js";
+import { effectiveLang, isDark, setLang, setTheme } from "../store.js";
 import { SectionHead, useFold } from "../ui.js";
 import { AccessSettings } from "./access-settings.js";
 import { AssistantSettings } from "./assistant-settings.js";
+import { AutopilotCard } from "./autopilot.js";
 import { CheckupCard, useCheckup } from "./checkup.js";
 import { FloorplanSettings } from "./floorplan-settings.js";
 import { ZigbeeSettings } from "./zigbee.js";
@@ -50,12 +51,12 @@ function ThisDevice({ home, store }) {
       </div>
       <div class="row">
         <span class="row-icon"><${Icon} name=${isDark() ? "moon" : "sun"} /></span>
-        <span class="row-text"><b>${t("sys.theme")}</b></span>
+        <span class="row-text"><b>${t("sys.theme")}</b>${!store.theme && html`<small>${t("theme.auto.now", { theme: t(isDark() ? "theme.dark" : "theme.light").toLowerCase() })}</small>`}</span>
         <${Choice}
           label=${t("sys.theme")}
-          value=${isDark() ? "dark" : "light"}
-          onPick=${toggleTheme}
-          options=${[["light", t("theme.light")], ["dark", t("theme.dark")]]}
+          value=${store.theme || "auto"}
+          onPick=${setTheme}
+          options=${[["auto", t("theme.auto")], ["light", t("theme.light")], ["dark", t("theme.dark")]]}
         />
       </div>
       <div class="row">
@@ -118,6 +119,7 @@ export function SystemView({ home, store }) {
   const batteries = [...home.batteries].sort((a, b) => a.level - b.level);
   return html`<div class="sys">
     <${CheckupCard} />
+    <${AutopilotCard} />
     <div class="two-col">
       <${ThisDevice} home=${home} store=${store} />
       <${Installation} home=${home} store=${store} />
