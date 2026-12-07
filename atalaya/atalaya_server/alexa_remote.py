@@ -39,6 +39,7 @@ from .hub import HubError, log
 from .viewer import Viewer
 
 CHECK_SECONDS = 1.0
+STARTUP_FRESH_SECONDS = 30.0  # said this recently when Atalaya starts (a restart under the words): done
 FRESH_SECONDS = 90.0  # an older event (a reconnect, a restart) is not acted on
 ECHO_BUSY_SECONDS = 20.0  # the Echo played, or stopped playing, this recently: the command was its own
 ALEXA = frozenset({"alexa_devices", "alexa_media"})
@@ -188,8 +189,9 @@ class AlexaRemote:
             if self._seen.get(event_id) == stamp:
                 continue
             self._seen[event_id] = stamp
-            if first:
-                continue  # what was there when Atalaya started is old
+            when = _when(stamp)
+            if first and (when is None or self.clock() - when > STARTUP_FRESH_SECONDS):
+                continue  # what was there when Atalaya started is old (said just before a restart: still done)
             await self.heard(event_id, state)
 
     async def heard(self, event_id: str, state: dict[str, Any]) -> dict[str, Any] | None:

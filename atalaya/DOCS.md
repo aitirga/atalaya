@@ -612,15 +612,16 @@ shows what it watches, who it sees and what it said last. Off with
 When the TV shows something (its Apple TV plays, or the TV plays or is on
 another input) and the presence radar sees somebody in its «Sofá» zone, both for
 20 seconds, the sofa's light goes down to 20 % and every other light of the TV's
-room, the kitchen and the gallery goes off, in 3 seconds. The terrace, the
+room, the kitchen and the gallery goes off, in 2 seconds. The terrace, the
 bedroom and the study are left alone. It only dims and turns off, so by day,
 with the lights off, nothing changes. It happens once each time: lights turned
 up again by hand stay. Paused for 8 seconds, the sofa's light comes up to 40 %,
 and down again with the play.
 
-It ends when the TV is off for a minute, when what was watched ends (nothing
-plays nor is paused for two minutes) or when the sofa is empty for 10 minutes;
-then it may start again, and a restart of Atalaya does not start it again. At
+It ends when the TV is off or what was watched is stopped (nothing plays nor is
+paused for 10 seconds), or when the sofa is empty for 10 minutes; then it starts
+again only after 20 more seconds of watching on the sofa, and a restart of
+Atalaya does not start it again. At
 the end the lights go back to the house's base: those Home Assistant's
 light-follows-people automation leads (it is found by its variables `luces` and
 `memoria`) are handed back to it, which takes Atalaya's orders out of its memory

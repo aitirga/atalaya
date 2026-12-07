@@ -10,7 +10,7 @@ It only dims and turns off: a light that is off stays off, so watching by day ch
 happens once each time the mode starts: lights turned up again by hand stay as they are. Paused for
 a moment, the sofa's light comes up a little (to get up, to talk) and goes down again with the
 play. It ends when the TV goes off or the sofa is empty for a while, and then it may start again.
-It ends too when what was watched ends (nothing plays nor is paused for two minutes). Then the
+It ends too when what was watched is stopped (nothing plays nor is paused for 10 seconds). Then the
 lights go back to the house's base: those that Home Assistant's light-follows-people automation
 leads are handed back to it (Atalaya's orders are taken out of its memory, and it is run: its usual
 brightness for the hour, or off with nobody there), and the others, with somebody still in the
@@ -48,9 +48,9 @@ SOFA_PERCENT = 20  # the sofa's light in the mode (well below the 35-75 % of the
 PAUSE_PERCENT = 40  # the sofa's light while what plays is paused: enough to get up
 PAUSE_SECONDS = 8.0  # paused this long (not a quick pause and play)
 NEAR_PERCENT = 4  # a light within this of what the mode left is still as it left it (not changed by hand)
-TRANSITION = 3
-TV_OFF_SECONDS = 60.0  # the TV off this long ends the mode (a restart of the TV does not)
-ENDED_SECONDS = 120.0  # nothing playing nor paused this long, the TV on: what was watched has ended
+TRANSITION = 2
+TV_OFF_SECONDS = 10.0  # the TV off this long ends the mode
+ENDED_SECONDS = 10.0  # nothing playing nor paused this long (stopped, back to the menu): it has ended
 FOLLOWER_SECONDS = 3600.0  # how long the automation that follows people with the light is remembered
 SOFA_EMPTY_SECONDS = 600.0  # the sofa empty this long ends it (a trip to the kitchen does not)
 NEARBY_AREAS = ("kitchen", "galeria")  # lit together with the TV's room: their lights go off too
@@ -205,6 +205,9 @@ class Cinema:
                         why = "the TV is off" if tv_off else "nobody on the sofa" if empty else "what played ended"
                         log.info("cinema mode of %s ends: %s", tv.name, why)
                         await self.end(tv, restore=self.room_occupied(tv.area))
+                        # Starting again takes watching and sitting for a while from now, not from before.
+                        for since in (self._watching, self._sofa):
+                            since.pop(tv.id, None)
                     continue
                 if tv.id in self.active:
                     await self._follow_pause(tv, now)
@@ -423,6 +426,16 @@ async def find_follower(hub: Any) -> tuple[str, str, dict[str, str]] | None:
     return None
 
 
+_triggers: set[asyncio.Task[None]] = set()
+
+
+async def _trigger(hub: Any, automation: str) -> None:
+    try:
+        await hub.call_service("automation", "trigger", {"entity_id": [automation]}, {})
+    except Exception as error:  # noqa: BLE001 - it runs all the same; only the answer is late
+        log.debug("cinema mode: %s answered late: %s", automation, error)
+
+
 def follower_handback(hub: Any) -> Callable[[list[str]], Awaitable[list[str]]]:
     """Gives lights back to the automation that follows people: Atalaya's orders out of its memory (it
     keeps a person's orders 2 h), and the automation run, so it puts its usual brightness."""
@@ -447,7 +460,10 @@ def follower_handback(hub: Any) -> Callable[[list[str]], Awaitable[list[str]]]:
                 kept["m"] = orders
                 value = json.dumps(kept, separators=(",", ":"), ensure_ascii=False)
                 await hub.call_service("input_text", "set_value", {"entity_id": [memory]}, {"value": value})
-        await hub.call_service("automation", "trigger", {"entity_id": [automation]}, {})
+        # Not waited for: Home Assistant answers a trigger when the run ends, and this one waits for people.
+        task = asyncio.create_task(_trigger(hub, automation))
+        _triggers.add(task)
+        task.add_done_callback(_triggers.discard)
         return sorted(keys.values())
 
     return handback

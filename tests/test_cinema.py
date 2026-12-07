@@ -80,8 +80,8 @@ def test_watching_on_the_sofa_dims_the_sofa_and_turns_the_room_off_but_not_the_t
     c = cinema(house, clock)
     settle(c, clock, STEADY_SECONDS + 10)
     assert house.calls == [
-        ("turn_on", ["light.salon_sofa"], {"brightness_pct": 20, "transition": 3}),
-        ("turn_off", ["light.galeria", "light.salon_mesa"], {"transition": 3}),
+        ("turn_on", ["light.salon_sofa"], {"brightness_pct": 20, "transition": 2}),
+        ("turn_off", ["light.galeria", "light.salon_mesa"], {"transition": 2}),
     ]
     settle(c, clock, 120)  # once: lights turned up again by hand stay
     assert len(house.calls) == 2
@@ -117,7 +117,7 @@ def test_it_starts_again_after_the_tv_was_off_but_not_after_a_restart(tmp_path):
     settle(c, clock, 120)
     house.states["media_player.tele"]["s"] = "on"
     settle(c, clock, 60)
-    assert sum(call[2] == {"brightness_pct": 20, "transition": 3} for call in house.calls) == 2
+    assert sum(call[2] == {"brightness_pct": 20, "transition": 2} for call in house.calls) == 2
 
 
 def test_a_pause_brings_the_sofa_up_and_the_play_down_again():
@@ -127,10 +127,10 @@ def test_a_pause_brings_the_sofa_up_and_the_play_down_again():
     house.calls.clear()
     house.states["media_player.apple_tv"]["s"] = "paused"
     settle(c, clock, PAUSE_SECONDS + 10)
-    assert house.calls == [("turn_on", ["light.salon_sofa"], {"brightness_pct": 40, "transition": 3})]
+    assert house.calls == [("turn_on", ["light.salon_sofa"], {"brightness_pct": 40, "transition": 2})]
     house.states["media_player.apple_tv"]["s"] = "playing"
     settle(c, clock, 10)
-    assert house.calls[-1] == ("turn_on", ["light.salon_sofa"], {"brightness_pct": 20, "transition": 3})
+    assert house.calls[-1] == ("turn_on", ["light.salon_sofa"], {"brightness_pct": 20, "transition": 2})
 
 
 def test_when_what_played_ends_the_lights_go_back_to_the_base():
@@ -148,7 +148,7 @@ def test_when_what_played_ends_the_lights_go_back_to_the_base():
     house.states["media_player.apple_tv"]["s"] = "idle"  # back to the menu
     settle(c, clock, ENDED_SECONDS + 10)
     assert handed == [["light.galeria", "light.salon_cocina", "light.salon_mesa", "light.salon_sofa"]]
-    assert house.calls == [("turn_on", ["light.galeria"], {"brightness": 200, "transition": 3})]
+    assert house.calls == [("turn_on", ["light.galeria"], {"brightness": 200, "transition": 2})]
     assert not c.active
 
 
@@ -161,3 +161,16 @@ def test_undone_from_the_page_it_waits_for_the_tv_off():
     house.calls.clear()
     settle(c, clock, 120)
     assert house.calls == []
+
+
+def test_stopping_what_plays_ends_it_at_once_and_it_waits_again_before_starting():
+    house, clock = House(), [1000.0]
+    c = cinema(house, clock)
+    settle(c, clock, STEADY_SECONDS + 10)
+    house.states["media_player.apple_tv"]["s"] = "idle"
+    settle(c, clock, 15)
+    assert not c.active
+    house.calls.clear()
+    house.states["media_player.apple_tv"]["s"] = "playing"  # a second of something
+    settle(c, clock, 10)
+    assert not c.active and house.calls == []
