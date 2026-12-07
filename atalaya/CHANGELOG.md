@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.43
+
+- Netflix con todo apagado: enciende la tele, pone la entrada del Apple TV y abre la app; si la tele no responde lo dice y termina al encenderla con su mando. Nuevo icono de Mando.
+
 ## 0.9.42
 
 - La casa avisa en voz alta, donde un sensor de presencia ve a alguien, de que la lavadora va a acabar y de que ha acabado (HomePod de la habitación, o su Alexa).
