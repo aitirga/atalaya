@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.50
+
+- Modo cine: con algo en la tele y alguien en el sofá, la luz del sofá baja al 10 % y se apagan las demás del salón, la cocina y la galería (la terraza no se toca).
+
 ## 0.9.49
 
 - Alexa: seguir viendo, temporizador de la tele, revisión de la casa, gasto del mes, Mi lista, episodios nuevos y esports, contestados en el Echo al que se habla (evento atalaya_alexa)
