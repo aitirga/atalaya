@@ -17,8 +17,8 @@ time played since: it only reports on play, pause and seek.
 
 Opening a show again (tv.open_link) starts its episode by itself where its app
 allows it (direct.py): Disney+ and the Apple TV app by the episode's id, and
-Crunchyroll and Netflix by the id of the title's page, which is looked up once
-per title (refer) and kept. Any other app just opens.
+Crunchyroll by the id of the series' page, which is looked up once per series
+(refer) and kept. Any other app just opens (Netflix cannot be told: direct.py).
 
 Disney+ names the series as the title and puts the episode in the artist
 ("S1:E8 Part Eight: ..."): that is read as a series too.
@@ -627,8 +627,9 @@ class Watching:
             self._identified = {str(mark): dict(found) for mark, found in (data.get("identified") or {}).items()}
             self.wanted = {str(key): dict(saved) for key, saved in (data.get("wanted") or {}).items()}
             refs = {str(key): dict(found) for key, found in (data.get("refs") or {}).items()}
-            # Before Netflix they were Crunchyroll's alone, kept by the name.
-            self.refs = {key if "|" in key else f"crunchyroll|{key}": found for key, found in refs.items()}
+            # 0.9.33 kept Crunchyroll's by the name alone; 0.9.34 also kept Netflix's, which led nowhere.
+            refs = {key if "|" in key else f"crunchyroll|{key}": found for key, found in refs.items()}
+            self.refs = {key: found for key, found in refs.items() if key.split("|")[0] in direct.KINDS}
         except (OSError, ValueError, KeyError, TypeError) as error:
             log.warning("could not read what was watched in %s: %s", path, error)
 

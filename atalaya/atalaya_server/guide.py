@@ -133,11 +133,7 @@ https://www.crunchyroll.com/series/<ID>/<name>, where <ID> is nine capital lette
 answer with that address exactly as you found it. An empty string when you cannot find it: never build or guess
 one."""
 
-_NETFLIX = """Find the page of this series or film on Netflix: its address is https://www.netflix.com/title/<number>
-(a country may come before, as in netflix.com/es/title/<number>). Search the web and answer with that address
-exactly as you found it. An empty string when you cannot find it: never build or guess one."""
-
-_PAGES = {"crunchyroll": _CRUNCHYROLL, "netflix": _NETFLIX}
+_PAGES = {"crunchyroll": _CRUNCHYROLL}
 
 _ADDRESS_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -375,7 +371,7 @@ class Guide:
         return None
 
     async def page_of(self, kind: str, name: str) -> str | None:
-        """The id of a title's page in an app ("crunchyroll", "netflix"), which the app opens (direct.py)."""
+        """The id of a title's page in an app ("crunchyroll"), which the app opens (direct.py)."""
         if not self.smart or not name.strip() or kind not in _PAGES:
             return None
         text = json.dumps({"title": name}, ensure_ascii=False)

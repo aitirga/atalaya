@@ -15,15 +15,15 @@ What is written here was tried on a real Apple TV (December 2026):
   pressed there: the button in focus may be a purchase.
 - Prime Video was not tried: it just opens.
 
-Netflix is done the way of Crunchyroll, on what others report and NOT yet tried
-on that Apple TV: since its app of September 2025 a link to an episode
-(/watch/<id>) no longer plays, but the page of a title (netflix.com/title/<id>)
-is said to still open, with «play» or «resume» in focus. Its id is looked up
-like Crunchyroll's. A Netflix that starts cold may first ask who is watching:
-the «select» then chooses the profile in focus, and the next one plays.
+Netflix cannot be told: tried on that Apple TV on 2026-12-07, with its app as it
+is since September 2025. It takes the links (netflix.com/title/<id>, /watch/<id>,
+nflx://...) and opens, but stays on its home whatever they say. And a «select»
+there plays the title Netflix features, not the one asked for: no key is ever
+pressed blind in Netflix. It reports nothing of what plays, either: no title, no
+length. So it just opens.
 
-The apps started from the page of a title are a `kind` here ("crunchyroll",
-"netflix"): what the page's id is kept under, next to the title's name.
+The apps started from the page of a title are a `kind` here (KINDS; only
+"crunchyroll" today): what the page's id is kept under, next to the title's name.
 """
 
 from __future__ import annotations
@@ -37,18 +37,13 @@ from .catalog import fold
 APPLE_TV = "com.apple.TVWatchList"
 DISNEY = "com.disney.disneyplus"
 CRUNCHYROLL = "com.crunchyroll.iphone"
-NETFLIX = "com.netflix.Netflix"
+KINDS = ("crunchyroll",)
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 _CRUNCHYROLL_ID = re.compile(r"[A-Z0-9]{9}")
 _CRUNCHYROLL_PAGE = re.compile(
     r"crunchyroll\.com/(?:[a-z]{2}(?:-[a-z0-9]{2,3})?/)?series/([A-Z0-9]{9})(?:/([a-z0-9-]+))?"
 )
-
-
-_NETFLIX_ID = re.compile(r"\d{6,10}")
-# The model has answered /es/Title/<id> for a page that is /es/title/<id>: the case is not looked at.
-_NETFLIX_PAGE = re.compile(r"netflix\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?title/(\d{6,10})(?!\d)", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -65,12 +60,9 @@ def kind_of(app: str | None, app_id: str | None = None, series: bool = True) -> 
     """The kind of an app that is started from the page of a title; None for the others.
 
     Crunchyroll only for a series: a card that is just an episode's title has no page to look for.
-    Netflix for whatever it names, a film too.
     """
     if app_id == CRUNCHYROLL or fold(app) == "crunchyroll":
         return "crunchyroll" if series else None
-    if app_id == NETFLIX or fold(app) == "netflix":
-        return "netflix"
     return None
 
 
@@ -78,17 +70,12 @@ def page_way(kind: str | None, ref: str | None) -> Way | None:
     """The title with this page id in an app of this kind, started with «select»."""
     if kind == "crunchyroll" and ref and _CRUNCHYROLL_ID.fullmatch(ref):
         return Way(f"crunchyroll://series/{ref}", press=True)
-    if kind == "netflix" and ref and _NETFLIX_ID.fullmatch(ref):
-        return Way(f"https://www.netflix.com/title/{ref}", press=True)
     return None
 
 
 def page_ref(kind: str, address: Any, name: str) -> str | None:
     """The id in the address of a title's page, as a model that searched the web gave it."""
-    if kind == "crunchyroll":
-        return crunchyroll_ref(address, name)
-    found = _NETFLIX_PAGE.search(str(address or "")) if kind == "netflix" else None
-    return found[1] if found else None
+    return crunchyroll_ref(address, name) if kind == "crunchyroll" else None
 
 
 def crunchyroll_ref(address: Any, name: str) -> str | None:
@@ -110,7 +97,7 @@ def crunchyroll_ref(address: Any, name: str) -> str | None:
 def way(show: Any, ref: str | None = None) -> Way | None:
     """How a show watched before is put back on by itself; None when its app can only be opened.
 
-    `ref` is what was looked up for it: the id of its page, for Crunchyroll and Netflix.
+    `ref` is what was looked up for it: the id of its page, for Crunchyroll.
     """
     content = str(show.content_id or "")
     if show.app_id == DISNEY and _UUID.fullmatch(content):

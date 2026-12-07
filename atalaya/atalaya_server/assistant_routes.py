@@ -433,7 +433,7 @@ async def _tv_info(request: web.Request) -> web.Response:
 
 async def _tv_start(request: web.Request) -> web.Response:
     """Put a title on the TV: {show} resumes one watched before; {mode: "app", app, name, kind} opens its
-    app, on the title and playing where the app can be told (Crunchyroll, Netflix); {mode: "search", name}
+    app, on the title and playing where the app can be told (Crunchyroll); {mode: "search", name}
     opens the Apple TV's Search and types the title."""
     body = await _body(request)
     toolbox = request.app[TOOLBOX]
