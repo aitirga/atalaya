@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.48
+
+- PC de la tele en Casa › PC: directos de LoL, ajedrez y StarCraft II, mando, volver como estaba y agente de Windows que se instala con una línea
+
 ## 0.9.47
 
 - Tele y Apple TV: no avisa de que una app no se ha abierto cuando el Apple TV simplemente no lo confirma.
