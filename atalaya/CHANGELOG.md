@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.51
+
+- Siguiente capítulo desde Atalaya y Alexa; «Alexa, pausa / sigue / siguiente capítulo» manda en lo que suena en la habitación; modo cine con sofá al 20 %, luz en pausa, chip para quitarlo y vuelta a la luz base al acabar.
+
 ## 0.9.50
 
 - Modo cine: con algo en la tele y alguien en el sofá, la luz del sofá baja al 10 % y se apagan las demás del salón, la cocina y la galería (la terraza no se toca).
