@@ -1,11 +1,14 @@
 // Life's glances: what is going on in the house right now, one strip each, and only while it is worth
-// a look. The robot while it cleans or needs somebody, the TV while it is on, the series with a new
-// episode, and the shopping list. Each leads to its place in Casa (or Compra), where all of it is.
+// a look. The robot while it cleans or needs somebody, an appliance while it runs, the TV while it is
+// on, the lights or the heating left on with nobody at home, the series with a new episode once the
+// day's work is done, and the shopping list while it has something. Each leads to its place in Casa
+// (or Compra), where all of it is; nothing here shows when it would only say that all is quiet.
 
 import { html } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { store } from "../store.js";
+import { call, store } from "../store.js";
+import { applianceNow, applianceSummary } from "./appliances.js";
 import "../strings-casa.js";
 import { freshShows, openTv, tvsOf } from "./casa.js";
 import { RobotStrip, robotNow } from "./robot.js";
@@ -16,12 +19,56 @@ import { appLabel } from "./tv-brands.js";
 /** The cover of what plays: the app's own picture, else the series' poster (as tv.js draws it). */
 const artOf = (playing) => (playing?.picture ? `api/tv/art/${playing.entity}?v=${encodeURIComponent(playing.picture)}` : playing?.poster || null);
 
-function Strip({ tone, icon, art, title, sub, label, onClick }) {
-  return html`<button type="button" class=${`now-strip ${tone}`} aria-label=${label} title=${label} onClick=${onClick}>
-    <span class="now-strip-icon">${art ? html`<img src=${art} alt="" loading="lazy" />` : html`<${Icon} name=${icon} />`}</span>
-    <span class="now-strip-text"><b>${title}</b><small>${sub}</small></span>
-    <${Icon} name="chevron" />
-  </button>`;
+function Strip({ tone, icon, art, title, sub, label, onClick, progress = null, action = null }) {
+  return html`<div class=${`now-strip ${tone}`}>
+    <button type="button" class="now-strip-main" aria-label=${label} title=${label} onClick=${onClick}>
+      <span class="now-strip-icon">${art ? html`<img src=${art} alt="" loading="lazy" />` : html`<${Icon} name=${icon} />`}</span>
+      <span class="now-strip-text"><b>${title}</b><small>${sub}</small></span>
+      ${progress != null && html`<span class="now-strip-bar" style=${{ "--p": `${Math.min(100, progress)}%` }}><i></i></span>`}
+      ${!action && html`<${Icon} name="chevron" />`}
+    </button>
+    ${action}
+  </div>`;
+}
+
+/** Evenings and weekends are when a new episode is news; the rest of the time the TV tab keeps its dot. */
+const tvTime = (date) => date.getHours() >= 17 || date.getHours() < 3 || date.getDay() === 0 || date.getDay() === 6;
+
+/** Washer, dishwasher, oven…: while they run or pause, with their program and what is left. */
+function ApplianceGlance({ appliance, onOpen }) {
+  const now = applianceNow(appliance);
+  return html`<${Strip}
+    tone="appliance"
+    icon=${appliance.kind}
+    title=${appliance.name}
+    sub=${applianceSummary(appliance, now)}
+    progress=${now.running ? now.progress : null}
+    label=${appliance.name}
+    onClick=${() => onOpen(appliance.id)}
+  />`;
+}
+
+/** Lights or heating left on with nobody at home: one tap turns the lights off; the heating leads to Casa. */
+function AwayGlance({ home }) {
+  const lights = home.lightsOn;
+  const climates = home.climatesActive;
+  if (!lights.length && !climates.length) return null;
+  const parts = [
+    lights.length ? (lights.length === 1 ? t("life.away.light") : t("life.away.lights", { n: lights.length })) : null,
+    climates.length ? t("life.away.climate", { n: climates.length }) : null,
+  ].filter(Boolean);
+  return html`<${Strip}
+    tone="away"
+    icon="walk"
+    title=${t("life.away.title")}
+    sub=${parts.join(" · ")}
+    label=${t("life.away.open")}
+    onClick=${() => (location.hash = "#/casa")}
+    action=${lights.length > 0 &&
+    html`<button type="button" class="btn small now-strip-act" onClick=${() => call("light", "turn_off", lights.map((light) => light.id))}>
+      <${Icon} name="power" />${t("life.away.off")}
+    </button>`}
+  />`;
 }
 
 /** "Netflix · T2 · E5", and whether it is paused. */
@@ -67,18 +114,33 @@ function FreshGlance({ shows }) {
   />`;
 }
 
-export function NowGlances() {
+/** Nobody at home, as far as Atalaya can tell: the count of people (owners see it), else nobody known at home. */
+export function nobodyHome(home) {
+  if (home.household) return home.household.total === 0;
+  const people = [home.me, ...home.others].filter(Boolean);
+  return people.length > 0 && people.every((person) => person.state.s === "not_home");
+}
+
+export function NowGlances({ home, now, onOpenAppliance }) {
   const robots = (store.vacuums || []).filter((robot) => {
-    const now = robotNow(robot);
-    return now.busy || now.phase === "error" || (store.robotKeeper[robot.id]?.notices?.length || 0) > 0;
+    const state = robotNow(robot);
+    return state.busy || state.phase === "error" || (store.robotKeeper[robot.id]?.notices?.length || 0) > 0;
+  });
+  const busy = (store.appliances || []).filter((item) => {
+    if (item.kind === "tv") return false;
+    const state = applianceNow(item);
+    return state.running || state.paused;
   });
   const tvs = tvsOf().filter((tv) => tvNow(tv).on);
-  const fresh = tvsOf().length ? freshShows() : [];
+  const fresh = tvsOf().length && !tvs.length && tvTime(now) ? freshShows() : [];
+  const away = nobodyHome(home);
   // The list keeps a row of its own, wide enough for its emojis; the others share theirs.
   return html`<div class="life-glances">
-    ${(robots.length > 0 || tvs.length > 0 || fresh.length > 0) &&
+    ${(robots.length > 0 || busy.length > 0 || tvs.length > 0 || fresh.length > 0 || away) &&
     html`<div class="life-now">
+      ${away && html`<${AwayGlance} home=${home} />`}
       ${robots.map((robot) => html`<${RobotStrip} key=${robot.id} robot=${robot} />`)}
+      ${busy.map((item) => html`<${ApplianceGlance} key=${item.id} appliance=${item} onOpen=${onOpenAppliance} />`)}
       ${tvs.map((tv) => html`<${TvGlance} key=${tv.id} tv=${tv} />`)}
       ${fresh.length > 0 && html`<${FreshGlance} shows=${fresh} />`}
     </div>`}

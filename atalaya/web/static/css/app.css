@@ -266,10 +266,12 @@ button:disabled { cursor: default; opacity: 0.45; }
 .quick-item:active { transform: scale(0.97); }
 .quick-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; color: #fff; flex: none; }
 .quick-icon.tv { background: linear-gradient(140deg, #1648c4, #3f8cf2); }
-.quick-icon.blinds { background: linear-gradient(140deg, #d97706, #fbbf24); }
 .quick-icon.cart { background: linear-gradient(140deg, #0e7490, #22b8cf); }
 .quick-icon.users { background: linear-gradient(140deg, #0f6650, #31b088); }
 .quick-icon .icon { width: 20px; height: 20px; }
+.quick-icon { position: relative; }
+.quick-icon.clima { background: linear-gradient(140deg, #c2410c, #fb923c); }
+.quick-icon.robot { background: linear-gradient(140deg, #0f6650, #31b088); }
 .quick-text { display: grid; flex: 1; min-width: 0; }
 .quick-text strong { font-weight: 640; }
 .quick-text small { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -602,7 +604,7 @@ section { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 }
 .hero {
   grid-template-columns: minmax(0, 1fr) auto;
-  grid-template-areas: "hello hello" "temps forecast" "glance glance";
+  grid-template-areas: "hello hello" "temps temps" "glance glance";
   align-items: end;
 }
 .hero-hello { grid-area: hello; min-width: 0; }
@@ -1614,13 +1616,13 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   .panel-switch { --lg-tabbar-h: 60px; position: sticky; z-index: 20; top: calc(8px + env(safe-area-inset-top)); width: 100%; }
   .panel-tab { gap: 9px; padding: 0 10px; justify-content: flex-start; }
   .panel-tab-icon { width: 32px; height: 32px; border-radius: 11px; }
-  /* Four side by side on a phone: the icon over its name, without the figure. */
-  .panel-switch.many { --lg-tabbar-h: 64px; width: 100%; }
-  .panel-switch.many .panel-tab { flex-direction: column; justify-content: center; gap: 4px; padding: 0 4px; }
-  .panel-switch.many .panel-tab-icon { width: 30px; height: 30px; border-radius: 10px; }
-  .panel-switch.many .panel-tab-icon .icon { width: 17px; height: 17px; }
-  .panel-switch.many .panel-tab-text { text-align: center; max-width: 100%; }
-  .panel-switch.many .panel-tab-text b { font-size: 12.5px; font-weight: 620; }
+  /* Four on a phone: the same icon with its name beside it as with two or three, a little smaller and
+     without the figure, each segment as wide as its name (TV needs less than Interfono). */
+  .panel-switch.many { --lg-tabbar-h: 54px; width: 100%; grid-auto-columns: auto; }
+  .panel-switch.many .panel-tab { min-width: 0; gap: 5px; padding: 0 5px; justify-content: center; }
+  .panel-switch.many .panel-tab-icon { width: 26px; height: 26px; border-radius: 9px; }
+  .panel-switch.many .panel-tab-icon .icon { width: 16px; height: 16px; }
+  .panel-switch.many .panel-tab-text b { font-size: 13px; font-weight: 620; }
   .panel-switch.many .panel-tab-text small { display: none; }
 }
 
@@ -1634,7 +1636,7 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   .status .txt { display: none; }
   .hide-s { display: none; }
 
-  .hero { gap: 18px; padding: 22px 18px 18px; border-radius: 26px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "hello" "temps" "glance" "forecast"; }
+  .hero { gap: 18px; padding: 22px 18px 18px; border-radius: 26px; grid-template-columns: minmax(0, 1fr); grid-template-areas: "hello" "temps" "glance"; }
   .hero h1 { font-size: 30px; }
   .hero-date { font-size: 13.5px; }
   .hero-temps { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 10px; }

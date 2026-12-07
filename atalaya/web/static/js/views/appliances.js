@@ -96,7 +96,8 @@ function duration(minutes) {
   return t("appliance.hours", { h: hours, m: String(minutes % 60).padStart(2, "0") });
 }
 
-function summary(appliance, now) {
+/** What an appliance is doing, in a line: its state, its program, the time left. */
+export function applianceSummary(appliance, now = applianceNow(appliance)) {
   if (appliance.kind === "tv") return tvSummary(appliance);
   if (appliance.kind === "thermomix") {
     const items = Number(value(appliance.roles.shopping) || 0);
@@ -115,13 +116,13 @@ export function ApplianceChip({ appliance, onOpen }) {
   return html`<button
     type="button"
     class=${`app-chip ${appliance.kind}${now.running ? " running" : ""}`}
-    title=${`${appliance.name}: ${summary(appliance, now)}`}
+    title=${`${appliance.name}: ${applianceSummary(appliance, now)}`}
     onClick=${(event) => {
       event.stopPropagation();
       onOpen(appliance.id);
     }}
   >
-    <${Icon} name=${appliance.kind} /><span class="ellipsis"><b>${appliance.name}</b> ${summary(appliance, now)}</span>
+    <${Icon} name=${appliance.kind} /><span class="ellipsis"><b>${appliance.name}</b> ${applianceSummary(appliance, now)}</span>
   </button>`;
 }
 
@@ -130,7 +131,7 @@ export function ApplianceRow({ appliance, onOpen }) {
   const now = applianceNow(appliance);
   return html`<button type="button" class=${`row app-row ${appliance.kind}${now.running ? " running" : ""}`} onClick=${() => onOpen(appliance.id)}>
     <span class="row-icon"><${Icon} name=${appliance.kind} /></span>
-    <span class="row-text"><b>${appliance.name}</b><small>${summary(appliance, now)}</small></span>
+    <span class="row-text"><b>${appliance.name}</b><small>${applianceSummary(appliance, now)}</small></span>
     <${Icon} name="chevron" />
   </button>`;
 }
@@ -205,7 +206,7 @@ function ApplianceCell({ appliance, energy, onOpen }) {
       ${today != null && today >= 0.05 && html`<span class="app-cell-kwh">${kwh(today)} kWh</span>`}
     </span>
     <b>${appliance.name}</b>
-    <small>${summary(appliance, now)}</small>
+    <small>${applianceSummary(appliance, now)}</small>
     ${now.running && now.progress != null && html`<span class="progress" style=${{ "--p": `${Math.min(100, now.progress)}%` }}><i></i></span>`}
   </button>`;
 }
@@ -330,7 +331,7 @@ export function AppliancePanel({ applianceId, onClose }) {
     className=${`appliance-sheet ${appliance.kind}${now.running ? " running" : ""}`}
     onClose=${onClose}
     title=${appliance.name}
-    subtitle=${summary(appliance, now)}
+    subtitle=${applianceSummary(appliance, now)}
   >
     ${(timeLeft || now.progress != null) &&
     now.running &&

@@ -3,24 +3,24 @@
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon, conditionIcon } from "../icons.js";
-import { ago, degrees, greeting, longDate, num, t, timeOfDay, weekday } from "../i18n.js";
+import { ago, degrees, greeting, longDate, num, t, timeOfDay } from "../i18n.js";
 import { effectiveLang } from "../store.js";
 import { glowOf, isDown, isOn, shortName } from "../model.js";
 import { call, store } from "../store.js";
-import { ApplianceChip, ApplianceRow, AppliancesSection, TvStrip } from "./appliances.js";
-import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone, useFold } from "../ui.js";
+import { ApplianceChip, ApplianceRow, TvStrip } from "./appliances.js";
+import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone } from "../ui.js";
 import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
 import { geo, optedIn, outside, shareLocation } from "../location.js";
 import { NowGlances } from "./life.js";
-import { Intercom, IntercomSheet, speakerAreas } from "./announce.js";
+import { Intercom, speakerAreas } from "./announce.js";
 import { BoostButton, BoostFx, boostOf } from "./boost.js";
 import { RadarCard, radarsIn } from "./radar.js";
 
 const LOW_BATTERY = 20;
 const NOTICES_SHOWN = 3;
-const SCENES_SHOWN = 8;
-const FORECAST_DAYS = 5;
+const SCENES_SHOWN = 4;
+const EVENING = 18; // from this hour on, the forecast that matters is tomorrow's
 const TWILIGHT_DEGREES = 6;
 const OVERCAST = new Set(["cloudy", "rainy", "pouring", "fog", "snowy", "snowy-rainy", "hail", "lightning", "lightning-rainy", "exceptional"]);
 const CLIMATE_ICON = { heat: "flame", cool: "snowflake", auto: "auto" };
@@ -119,11 +119,56 @@ function Household({ home }) {
   </span>`;
 }
 
+/** The day whose forecast is worth a line: today until the evening, then tomorrow. */
+function dayAhead(daily, now) {
+  const tomorrow = now.getHours() >= EVENING;
+  const wanted = new Date(now.getFullYear(), now.getMonth(), now.getDate() + (tomorrow ? 1 : 0)).toDateString();
+  const day = daily.find((item) => new Date(item.datetime).toDateString() === wanted);
+  return day ? { day, tomorrow } : null;
+}
+
+// Scenes are named by people, so their moment is read from their names: «Buenas noches» at night,
+// «Cena» or «Cine» in the evening, «Buenos días» in the morning. Those of the moment go first.
+const MOMENTS = [
+  { from: 5, to: 12, words: /ma[nñ]ana|despert|buenos d[ií]as|desayun|morning|wake|breakfast/i },
+  { from: 12, to: 16, words: /comida|comer|siesta|lunch|nap/i },
+  { from: 18, to: 24, words: /cena|cine|peli|tele|relax|sof[aá]|lectura|dinner|movie|tv|reading/i },
+  { from: 21, to: 29, words: /noche|dormir|night|sleep|bed/i },
+];
+
+/** How much a scene belongs to this moment: 1 when its name says it does, 0 otherwise. */
+function momentOf(item, now) {
+  const hour = now.getHours() < 5 ? now.getHours() + 24 : now.getHours();
+  return MOMENTS.some((moment) => hour >= moment.from && hour < moment.to && moment.words.test(item.name)) ? 1 : 0;
+}
+
+/** The few scenes worth a button now: those of the moment first, then the rest as Home Assistant lists them. */
+export function scenesNow(runnables, now) {
+  return runnables
+    .filter((item) => !isInternal(item))
+    .map((item, index) => ({ item, index, score: momentOf(item, now) }))
+    .sort((a, b) => b.score - a.score || a.index - b.index)
+    .slice(0, SCENES_SHOWN)
+    .map(({ item }) => item);
+}
+
+/** A room is busy when a light is on, its climate runs or it is being boosted. */
+const busyRoom = (room) =>
+  room.lights.some((light) => isOn(light.state)) || room.climates.some((climate) => !["off", "down"].includes(climateTone(climate.state))) || !!boostOf(room.climates);
+
+/** A quiet room, small: its name and temperature, a tap opens it. */
+function RoomChip({ room, onOpen }) {
+  const name = room.name || t("room.other");
+  return html`<button type="button" class="room-chip" aria-label=${t("room.details", { name })} onClick=${onOpen}>
+    <span class="ellipsis">${name}</span>
+    ${room.temperature != null && html`<small>${degrees(room.temperature)}</small>`}
+  </button>`;
+}
+
 function Hero({ home }) {
   const now = useNow();
   const weather = home.weather && !isDown(home.weather) ? home.weather : null;
-  const days = (home.forecast?.daily || []).slice(0, FORECAST_DAYS);
-  const lights = home.lightsOn.length;
+  const ahead = dayAhead(home.forecast?.daily || [], now);
   return html`<header class=${`hero sky-${skyOf(home, now)}`}>
     <div class="hero-hello">
       <div class="hero-date">${longDate(now)} · ${timeOfDay(now)}</div>
@@ -145,22 +190,14 @@ function Hero({ home }) {
         <span class="temp-label"><${Icon} name=${conditionIcon(weather.s)} />${t("hero.outdoor")}</span>
         <span class="temp-big">${degrees(weather.a.temperature)}</span>
         <span class="temp-sub">${t(`weather.${weather.s}`)}</span>
+        ${ahead &&
+        html`<span class="temp-ahead" title=${t(`weather.${ahead.day.condition}`)}>
+          <${Icon} name=${conditionIcon(ahead.day.condition)} />${t(ahead.tomorrow ? "life.tomorrow" : "life.today")}
+          <b>${degrees(ahead.day.high, 0)}</b><span>${degrees(ahead.day.low, 0)}</span>
+        </span>`}
       </div>`}
     </div>
-    ${days.length > 0 &&
-    html`<div class="forecast">
-      ${days.map(
-        (day) => html`<div class="day" title=${t(`weather.${day.condition}`)}>
-          <span class="dname">${weekday(day.datetime)}</span>
-          <${Icon} name=${conditionIcon(day.condition)} />
-          <span><span class="hi">${degrees(day.high, 0)}</span><span class="lo">${degrees(day.low, 0)}</span></span>
-        </div>`,
-      )}
-    </div>`}
     <div class="glance">
-      ${home.lights.length > 0 &&
-      html`<span class="pill"><${Icon} name="bulb" />${lights === 0 ? t("tile.lights.off") : lights === 1 ? t("tile.lights.one") : t("tile.lights.many", { n: lights })}</span>`}
-      ${home.climatesActive.length > 0 && html`<span class="pill"><${Icon} name="thermo" />${t("glance.climate", { n: home.climatesActive.length })}</span>`}
       <${Household} home=${home} />
       ${home.me && html`<${Presence} person=${home.me} mine />`}
       ${home.others
@@ -176,8 +213,8 @@ function setLights(lights, on) {
 
 const lightsText = (count) => (count === 0 ? t("tile.lights.off") : count === 1 ? t("tile.lights.one") : t("tile.lights.many", { n: count }));
 
-function RoomTile({ room, onOpen, onOpenAppliance }) {
-  if (room.wide) return html`<${WideTile} room=${room} onOpen=${onOpen} onOpenAppliance=${onOpenAppliance} />`;
+function RoomTile({ room, onOpen, onOpenAppliance, compact = false }) {
+  if (room.wide && !compact) return html`<${WideTile} room=${room} onOpen=${onOpen} onOpenAppliance=${onOpenAppliance} />`;
   const name = room.name || t("room.other");
   const usable = room.lights.filter((light) => !isDown(light.state));
   const lit = room.lights.filter((light) => isOn(light.state));
@@ -220,7 +257,8 @@ function RoomTile({ room, onOpen, onOpenAppliance }) {
         ${silent > 0 && html`<span class="tag warn" title=${t("tile.silent", { n: silent })}><${Icon} name="alert" />${silent}</span>`}
       </div>
     </div>
-    ${room.appliances.length > 0 &&
+    ${!compact &&
+    room.appliances.length > 0 &&
     html`<div class="tile-apps">
       ${room.appliances.map((appliance) => html`<${ApplianceChip} key=${appliance.id} appliance=${appliance} onOpen=${onOpenAppliance} />`)}
     </div>`}
@@ -343,12 +381,18 @@ export function RoomPanel({ room, onClose, onOpenAppliance, onOpenRadar }) {
   <//>`;
 }
 
+/**
+ * Life: the house as a summary of the moment. The sky and who is home, what needs somebody, what runs
+ * now (NowGlances, life.js), the scenes of this time of day, and the rooms in use as tiles (rooms that are
+ * one space too, without their lights one by one); the quiet ones wait as small chips. The rest lives in Casa.
+ */
 export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications, onOpenAppliance }) {
+  const now = useNow(60000);
   const issues = attention(home);
-  const scenes = home.runnables.filter((item) => !isInternal(item)).slice(0, SCENES_SHOWN);
-  const roomsFold = useFold("home.rooms");
-  const [announcing, setAnnouncing] = useState(false);
-  const speakers = store.announce.rooms.length > 0;
+  const scenes = scenesNow(home.runnables, now);
+  const busy = home.rooms.filter(busyRoom);
+  const quiet = home.rooms.filter((room) => !busyRoom(room));
+  const lit = home.lightsOn.length;
   return html`
     <${Hero} home=${home} />
     <${NotificationStack} items=${notifications} onOpen=${onOpenNotifications} />
@@ -357,7 +401,8 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
       ${issues.slice(0, NOTICES_SHOWN).map((issue) => html`<span class="notice"><${Icon} name=${issue.icon} /><span>${issue.text}</span></span>`)}
       ${issues.length > NOTICES_SHOWN && html`<a class="notice" href="#/system">${t("attention.more", { n: issues.length - NOTICES_SHOWN })}</a>`}
     </div>`}
-    ${(scenes.length > 0 || home.lights.length > 0 || speakers) &&
+    <${NowGlances} home=${home} now=${now} onOpenAppliance=${onOpenAppliance} />
+    ${(scenes.length > 0 || lit > 0) &&
     html`<section>
       <div class="scenes">
         ${scenes.map(
@@ -368,23 +413,20 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
             onRun=${() => call(item.id.split(".")[0], "turn_on", item.id)}
           />`,
         )}
-        ${speakers &&
-        html`<button type="button" class="btn" onClick=${() => setAnnouncing(true)}><${Icon} name="speaker" /><span>${t("announce.button")}</span></button>`}
-        ${home.lights.length > 0 &&
-        html`<${RunButton} quiet icon="power" label=${t("home.all_off")} disabled=${home.lightsOn.length === 0} onRun=${() => setLights(home.lightsOn, false)} />`}
+        ${lit > 0 && html`<${RunButton} quiet icon="power" label=${t("home.all_off")} onRun=${() => setLights(home.lightsOn, false)} />`}
       </div>
     </section>`}
-    <${NowGlances} />
-    <section>
-      <${SectionHead} title=${t("home.rooms")} fold=${roomsFold} />
-      ${roomsFold[0] &&
-      (home.rooms.length === 0
-        ? html`<div class="card empty">${t("home.no_rooms")}</div>`
-        : html`<div class="rooms">
-            ${home.rooms.map((room) => html`<${RoomTile} key=${room.id || "other"} room=${room} onOpen=${() => onOpenRoom(room.id || "other")} onOpenAppliance=${onOpenAppliance} />`)}
-          </div>`)}
-    </section>
-    <${AppliancesSection} rooms=${home.rooms} onOpen=${onOpenAppliance} />
-    ${announcing && html`<${IntercomSheet} onClose=${() => setAnnouncing(false)} />`}
+    ${home.rooms.length > 0 &&
+    html`<section class="life-rooms">
+      <${SectionHead} title=${busy.length ? t("life.rooms.busy") : t("home.rooms")} count=${lit > 0 ? lightsText(lit) : null} />
+      ${busy.length > 0 &&
+      html`<div class="rooms">
+        ${busy.map((room) => html`<${RoomTile} key=${room.id || "other"} compact room=${room} onOpen=${() => onOpenRoom(room.id || "other")} onOpenAppliance=${onOpenAppliance} />`)}
+      </div>`}
+      ${quiet.length > 0 &&
+      html`<div class="room-chips">
+        ${quiet.map((room) => html`<${RoomChip} key=${room.id || "other"} room=${room} onOpen=${() => onOpenRoom(room.id || "other")} />`)}
+      </div>`}
+    </section>`}
   `;
 }

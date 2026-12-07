@@ -55,20 +55,29 @@
 .now-strip {
   display: flex;
   align-items: center;
-  gap: 12px;
-  width: 100%;
+  gap: 10px;
   min-width: 0;
-  padding: 12px 16px 12px 14px;
+  padding-right: 12px;
   border: 1px solid var(--border);
   border-radius: var(--r-l);
   background: var(--surface);
   box-shadow: var(--shadow);
+}
+.now-strip-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  padding: 12px 4px 12px 14px;
+  border: 0;
+  background: none;
   color: var(--text);
   font: inherit;
   text-align: left;
   transition: transform 0.15s;
 }
-.now-strip:active { transform: scale(0.99); }
+.now-strip-main:active { transform: scale(0.99); }
 .now-strip-icon {
   display: grid;
   place-items: center;
@@ -81,10 +90,15 @@
   color: var(--accent);
 }
 .now-strip-icon img { width: 100%; height: 100%; object-fit: cover; }
+.now-strip-icon .icon { width: 22px; height: 22px; }
 .now-strip-text { display: grid; flex: 1; min-width: 0; }
 .now-strip-text b { font-weight: 640; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .now-strip-text small { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.now-strip > .icon:last-child { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+.now-strip-main > .icon:last-child { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+.now-strip-act { flex: none; }
+/* How far a program has gone, as the robot's strip shows it. */
+.now-strip-bar { flex: 0 1 56px; height: 6px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.now-strip-bar i { display: block; width: var(--p); height: 100%; border-radius: inherit; background: var(--accent); }
 
 /* The TV glows the blue and violet of its hero while something plays. */
 .now-strip.tv { background: linear-gradient(100deg, color-mix(in srgb, #5b6cff 16%, var(--surface)), var(--surface) 70%); }
@@ -92,6 +106,38 @@
 .now-strip.tv.live .now-strip-icon { box-shadow: 0 8px 18px -8px #3b5bdb; }
 .now-strip.fresh { background: linear-gradient(100deg, color-mix(in srgb, var(--ok) 15%, var(--surface)), var(--surface) 70%); }
 .now-strip.fresh .now-strip-icon { background: var(--ok); color: #fff; }
+.now-strip.appliance .now-strip-icon { background: linear-gradient(140deg, #0e7490, #22b8cf); color: #fff; }
+/* Somebody should know: lights or heating on with the house empty. */
+.now-strip.away { background: linear-gradient(100deg, color-mix(in srgb, #e2552b 13%, var(--surface)), var(--surface) 70%); }
+.now-strip.away .now-strip-icon { background: #e2552b; color: #fff; }
+
+/* ---- Life: the hero's day ahead and the quiet rooms ------------------------------------------ */
+
+.temp-ahead { display: inline-flex; align-items: center; gap: 5px; margin-top: 4px; font-size: 13px; font-weight: 520; opacity: 0.85; white-space: nowrap; }
+.temp-ahead .icon { width: 15px; height: 15px; }
+.temp-ahead b { font-weight: 650; margin-left: 2px; }
+.temp-ahead span { opacity: 0.7; }
+
+.life-rooms { display: grid; gap: 14px; }
+/* A room with one light on is as tall as its few lines, not as its neighbour. */
+.life-rooms .rooms { align-items: start; }
+.room-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.room-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  max-width: 100%;
+  min-height: 42px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font: 600 14.5px var(--font);
+}
+.room-chip small { color: var(--text-3); font-size: 13px; font-weight: 560; font-variant-numeric: tabular-nums; }
+.room-chip:active { transform: scale(0.98); }
 
 /* ---- small screens ------------------------------------------------------------------------- */
 

@@ -1,56 +1,22 @@
-// Holding a tab in the navigation opens shortcuts. Life's are what is reached for most: the intercom,
-// the living-room TV and the living-room blind, each opening its sheet over Life (the blind's on a sheet
-// of its own). Compra's go straight to its two panels, the list and the expenses. It is one gesture:
+// Holding a tab in the navigation opens shortcuts to its panels: Casa's go straight to Clima, TV, Robot
+// and Interfono, Compra's to the list and the expenses, each with what its panel's switch says of it
+// (a figure, the robot's state, what is on the TV) and its badge. It is one gesture:
 // hold, the menu grows out of the tab, slide the finger onto a shortcut and lift it. Lifting without
 // having moved leaves the menu open to be tapped; a right click opens it like that too.
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { addStrings, t } from "../i18n.js";
-import { store } from "../store.js";
-import { Sheet } from "../sheet.js";
-import { CoverControl } from "../ui.js";
 
-export const INTERCOM = "intercom"; // the shortcut that opens the intercom, not an appliance
 export const GO = "go:"; // a shortcut that is a place in the app: "go:compra/gastos" opens #/compra/gastos
 
-addStrings("es", {
-  "quick.title": "Accesos rápidos",
-  "quick.intercom": "Interfono",
-  "quick.intercom_place": "Altavoces de casa",
-  "quick.tv": "TV",
-  "quick.blind": "Persiana",
-});
-addStrings("en", {
-  "quick.title": "Shortcuts",
-  "quick.intercom": "Intercom",
-  "quick.intercom_place": "The house's speakers",
-  "quick.tv": "TV",
-  "quick.blind": "Blind",
-});
+addStrings("es", { "quick.title": "Accesos rápidos" });
+addStrings("en", { "quick.title": "Shortcuts" });
 
 const HOLD_MS = 380;
 const SLOP_PX = 10;
 const REACH_PX = 14; // how far outside the menu a finger still counts as on it
 const WIDTH = 240;
-const LIVING = /sala|sal[oó]n|estar|living/i;
-
-const roomOf = (home, appliance) => home.rooms.find((room) => room.appliances.some((item) => item.id === appliance.id));
-
-/** The shortcuts this house has: the intercom (when there are speakers), and the living-room TV and blind (else the first of each). */
-export function quickActions(home, appliances) {
-  if (!home) return [];
-  const tvs = appliances.filter((item) => item.kind === "tv");
-  const tv = tvs.find((item) => LIVING.test(roomOf(home, item)?.name || "")) || tvs[0];
-  const covers = home.rooms.flatMap((room) => room.covers.map((cover) => ({ cover, room })));
-  const blind = covers.find(({ room }) => LIVING.test(room.name || "")) || covers[0];
-  const speakers = store.announce.rooms.length > 0;
-  return [
-    speakers && { id: INTERCOM, label: t("quick.intercom"), icon: "speaker", place: t("quick.intercom_place") },
-    tv && { id: tv.id, label: t("quick.tv"), icon: "tv", place: roomOf(home, tv)?.name },
-    blind && { id: blind.cover.id, label: t("quick.blind"), icon: "blinds", place: blind.room.name },
-  ].filter(Boolean);
-}
 
 /** The shortcut under a point, with some reach around the menu so a thumb need not be exact. */
 function shortcutAt(x, y) {
@@ -68,6 +34,19 @@ function shortcutAt(x, y) {
   return hit?.dataset.id ?? null;
 }
 
+/** Casa's shortcuts: its panels as its switch shows them (casa.js casaPanels), the badge included. */
+export function casaActions(panels) {
+  // `kind` colours the icon; "thermo" is the thermostat card's class already, so Clima's is "clima".
+  return panels.map((panel) => ({
+    id: `${GO}casa${panel.id ? `/${panel.id}` : ""}`,
+    label: panel.title,
+    icon: panel.icon,
+    kind: panel.icon === "thermo" ? "clima" : panel.icon,
+    place: panel.hint,
+    badge: panel.badge,
+  }));
+}
+
 /** Compra's shortcuts: its list and its expenses, with what each panel's switch says of them. */
 export function compraActions(hints) {
   return [
@@ -78,7 +57,7 @@ export function compraActions(hints) {
 
 /**
  * The hold on a tab and what follows it, as one gesture. `held` is the routes whose tab holds a menu
- * ("" for Life, "compra"). `handlers` are `onOpen({ route, bar, tab, held })` (the tab's route, the
+ * ("casa", "compra"). `handlers` are `onOpen({ route, bar, tab, held })` (the tab's route, the
  * rectangles of the bar and of the tab; `held` says a finger is still down), `onHover(id)`,
  * `onRelease()` (the finger left without choosing: the menu stays to be tapped), `onPick(id)` and
  * `onClose()`; `isOpen()` tells whether the menu is showing.
@@ -224,23 +203,14 @@ export function QuickMenu({ actions, anchor, active, held, onPick, onClose }) {
           style=${{ "--i": below ? i : actions.length - 1 - i }}
           onClick=${() => armed && onPick(action.id)}
         >
-          <span class=${`quick-icon ${action.icon}`}><${Icon} name=${action.icon} /></span>
+          <span class=${`quick-icon ${action.kind || action.icon}`}>
+            <${Icon} name=${action.icon} />
+            ${action.badge &&
+            html`<span class=${`panel-badge${action.badge.tone ? ` ${action.badge.tone}` : ""}`} aria-label=${action.badge.label}>${action.badge.text || ""}</span>`}
+          </span>
           <span class="quick-text"><strong>${action.label}</strong>${action.place && html`<small>${action.place}</small>`}</span>
           <${Icon} name="chevron" class="icon quick-go" />
         </button>`,
       )}
     </div>`;
-}
-
-/** A blind on a sheet of its own, from its shortcut: the same control as in its room. */
-export function CoverSheet({ home, coverId, onClose }) {
-  const room = home?.rooms.find((candidate) => candidate.covers.some((cover) => cover.id === coverId));
-  const cover = room?.covers.find((item) => item.id === coverId);
-  useEffect(() => {
-    if (home && !cover) onClose(); // gone from Home Assistant
-  }, [!!cover]);
-  if (!cover) return null;
-  return html`<${Sheet} label=${cover.name} title=${t("quick.blind")} subtitle=${room.name} onClose=${onClose}>
-    <${CoverControl} item=${cover} roomName=${room.name} />
-  <//>`;
 }

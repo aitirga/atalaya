@@ -21,15 +21,14 @@ import "./strings-house.js";
 import "./strings-spending.js";
 import "./strings-energy.js";
 import { SpendingView } from "./views/spending.js";
-import { CoverSheet, GO, INTERCOM, QuickMenu, compraActions, quickActions, useTabLongPress } from "./views/quick-actions.js";
+import { GO, QuickMenu, casaActions, compraActions, useTabLongPress } from "./views/quick-actions.js";
 import { loadSplit, splitHint } from "./views/split.js";
-import { IntercomSheet } from "./views/announce.js";
 import "./strings-radar.js";
 import { RadarSheet } from "./views/radar.js";
 import "./strings-checkup.js";
 import { CheckupButton, CheckupSheet, useCheckup, useCheckupWatch } from "./views/checkup.js";
 import "./strings-casa.js";
-import { CasaView, freshShows, openTv, robotNeeds as robotNeedsNow } from "./views/casa.js";
+import { CasaView, casaPanels, freshShows, openTv, robotNeeds as robotNeedsNow } from "./views/casa.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button. Life is
 // the summary of what goes on; Casa holds the house's own things in panels (Clima, TV, Robot, Interfono).
@@ -127,8 +126,6 @@ function App() {
     else setApplianceId(id);
   }, []);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [intercom, setIntercom] = useState(false); // the intercom opened from the Life shortcut
-  const [coverId, setCoverId] = useState(null); // a blind opened from the Life shortcut
   const [radarId, setRadarId] = useState(null); // a presence radar opened from its room
   const closeRadar = useCallback(() => setRadarId(null), []);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
@@ -162,41 +159,30 @@ function App() {
 
   // The page behind an open room stays where it is.
   useEffect(() => {
-    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen || intercom || coverId || radarId || checkup.open ? "hidden" : "";
-  }, [!!room, inbox, !!applianceId, assistantOpen, intercom, !!coverId, !!radarId, checkup.open]);
+    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen || radarId || checkup.open ? "hidden" : "";
+  }, [!!room, inbox, !!applianceId, assistantOpen, !!radarId, checkup.open]);
   const unread = store.notifications.length;
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
   // Casa's tab says what its panels would: the robot needs somebody, or a series has a new episode.
   const robotNeeds = loaded ? robotNeedsNow() : 0;
   const fresh = loaded && robotNeeds === 0 && store.appliances.some((item) => item.kind === "tv") && freshShows().length > 0;
   const navRef = useGlassNav(route, TABS.length);
-  // Holding Life or Compra: which, where the bar and the tab were, whether that finger is still down,
-  // and the shortcut it is over.
+  // Holding Casa or Compra: which, where the bar and the tab were, whether that finger is still down,
+  // and the shortcut it is over. Each lists its tab's panels.
   const [quick, setQuick] = useState(null);
   const quickOpen = useRef(false);
   quickOpen.current = quick !== null;
-  const homeShortcuts = quickActions(home, store.appliances || []);
-  const shortcuts =
-    quick?.route === "compra"
+  const shortcuts = !quick
+    ? []
+    : quick.route === "compra"
       ? compraActions({ list: toBuy ? t("shop.panel_hint", { n: toBuy }) : t("shop.panel_none"), split: splitHint(store.split) })
-      : homeShortcuts;
+      : casaActions(casaPanels(home));
   const closeQuick = useCallback(() => setQuick(null), []);
-  const closeIntercom = useCallback(() => setIntercom(false), []);
   const pickQuick = useCallback((id) => {
     setQuick(null);
-    if (id.startsWith(GO)) {
-      location.hash = `#/${id.slice(GO.length)}`;
-      return;
-    }
-    setRoomId(null);
-    setInbox(false);
-    if (location.hash.replace(/^#\/?/, "") !== "") location.hash = "#/";
-    setIntercom(id === INTERCOM);
-    setCoverId(id.startsWith("cover.") ? id : null);
-    setApplianceId(id === INTERCOM || id.startsWith("cover.") ? null : id);
+    if (id.startsWith(GO)) location.hash = `#/${id.slice(GO.length)}`;
   }, []);
-  const closeCover = useCallback(() => setCoverId(null), []);
-  useTabLongPress(navRef, loaded ? [...(homeShortcuts.length ? [""] : []), "compra"] : [], {
+  useTabLongPress(navRef, loaded ? ["casa", "compra"] : [], {
     isOpen: () => quickOpen.current,
     onOpen: ({ route, bar, tab, held }) => {
       if (route === "compra") loadSplit().catch(() => {}); // so Gastos can say who owes whom
@@ -277,8 +263,6 @@ function App() {
     ${inbox && html`<${NotificationsPanel} items=${store.notifications} onClose=${closeInbox} />`}
     ${applianceId && html`<${AppliancePanel} applianceId=${applianceId} onClose=${closeAppliance} />`}
     ${assistantOpen && html`<${AssistantPanel} onClose=${closeAssistant} />`}
-    ${intercom && html`<${IntercomSheet} onClose=${closeIntercom} />`}
-    ${coverId && html`<${CoverSheet} home=${home} coverId=${coverId} onClose=${closeCover} />`}
     <${CheckupSheet} />
     ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick.anchor} active=${quick.active} held=${quick.held} onPick=${pickQuick} onClose=${closeQuick} />`}
     ${store.toast && html`<div class="toast" role="alert">${store.toast}</div>`}

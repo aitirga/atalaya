@@ -10,13 +10,19 @@ address on port 8099. There is nothing to set up: it shows the areas defined in
 Home Assistant and the devices assigned to them. A device with no area appears
 under "No area"; hidden entities are not shown.
 
-The bottom bar has four tabs. **Life** is the summary: the sky, notifications,
-scenes, what is going on right now (the robot while it cleans or needs
-somebody, the TV while it is on, a series with a new episode, the shopping
-list) and the rooms. **Casa** holds the house's own things in panels chosen at
-the top: **Clima** (the 3D model, temperatures, units and schedule), **TV**,
-**Robot** and **Interfono**, each only when the house has one. Then **Compra**
-and **Gasto**. Old addresses (`#/climate`, `#/robot`) open their panel in Casa.
+The bottom bar has four tabs. **Life** is the summary of the moment: the sky
+with today's forecast (tomorrow's from 18:00) and who is home, notifications,
+what is going on right now (the robot while it cleans or needs somebody, an
+appliance while it runs, the TV while it is on, lights or heating left on with
+nobody home, a series with a new episode in the evening and at weekends, the
+shopping list while it has something), the few scenes of this time of day
+(their names say when: «Buenas noches» at night, «Cena» in the evening) and the
+rooms in use as tiles, the quiet ones as small chips. **Casa** holds the house's
+own things in panels chosen at the top: **Clima** (the 3D model, temperatures,
+units and schedule), **TV**, **Robot** and **Interfono**, each only when the
+house has one; holding **Casa** in the bottom bar lists them to jump to one.
+Then **Compra** and **Gasto**. Old addresses (`#/climate`, `#/robot`) open
+their panel in Casa.
 
 ## Access
 
@@ -305,8 +311,8 @@ The climate schedule marks, for today, where the boiler left it: nobody home
 
 tado is unlinked from **Settings → Integrations**.
 
-Every section on Casa's Clima panel (temperatures, units, schedule) and on
-Life (rooms, appliances) folds from its title. Each unit also folds
+Every section on Casa's Clima panel (temperatures, units, schedule) folds from
+its title. Each unit also folds
 into one row that keeps the target buttons; units that are off start folded.
 What is folded is remembered on each device.
 
@@ -453,9 +459,8 @@ a media player that is in an area, can play media and is not a TV: HomePods
 (through Home Assistant's Apple TV integration), Sonos, Google speakers... One
 speaker per area is used, so the second half of a stereo pair is left alone.
 
-- **The page, the intercom**: Casa's **Interfono** panel, the **Intercom**
-  button next to the scenes on Life, or holding **Life** in the bottom bar (a
-  sheet) let you choose the rooms (or the whole house), then either **record** the message with the microphone (up to
+- **The page, the intercom**: Casa's **Interfono** panel (also from holding
+  **Casa** in the bottom bar) and each room's sheet let you choose the rooms (or the whole house), then either **record** the message with the microphone (up to
   60 seconds; listen to it before sending) or **type** it (with a few quick
   phrases), pick the sound before it and a volume. Every room with a speaker
   also has an **Intercom** section at the end of its panel, for that room only.

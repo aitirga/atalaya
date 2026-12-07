@@ -19,6 +19,15 @@ addStrings("es", {
   "life.fresh.one": "Episodio nuevo de {name}",
   "life.fresh.many": "{n} series con episodios nuevos",
   "life.fresh.sub": "Ya puedes verlo en la tele",
+  "life.today": "Hoy",
+  "life.tomorrow": "Mañana",
+  "life.rooms.busy": "En uso ahora",
+  "life.away.title": "No hay nadie en casa",
+  "life.away.light": "1 luz encendida",
+  "life.away.lights": "{n} luces encendidas",
+  "life.away.climate": "clima en marcha · {n}",
+  "life.away.off": "Apagar",
+  "life.away.open": "Ver la casa",
 });
 
 addStrings("en", {
@@ -38,4 +47,13 @@ addStrings("en", {
   "life.fresh.one": "New episode of {name}",
   "life.fresh.many": "{n} series with new episodes",
   "life.fresh.sub": "Ready to watch on the TV",
+  "life.today": "Today",
+  "life.tomorrow": "Tomorrow",
+  "life.rooms.busy": "In use now",
+  "life.away.title": "Nobody is home",
+  "life.away.light": "1 light on",
+  "life.away.lights": "{n} lights on",
+  "life.away.climate": "climate running · {n}",
+  "life.away.off": "Turn off",
+  "life.away.open": "See the house",
 });

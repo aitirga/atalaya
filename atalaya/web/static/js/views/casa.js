@@ -93,16 +93,17 @@ function climateHint(home) {
   return running ? `${deg} · ${t("casa.hint.running", { n: running })}` : t("casa.hint.inside", { deg });
 }
 
-export function CasaView({ home, onOpenRoom }) {
+/**
+ * The panels this house has, each with its live figure and its badge: the switch at the top of Casa
+ * draws them, and holding Casa in the navigation lists them (quick-actions.js).
+ */
+export function casaPanels(home) {
   const tvs = tvsOf();
   const robots = store.vacuums || [];
   const speakers = store.announce.rooms.length;
   const has = { "": true, tv: tvs.length > 0, robot: robots.length > 0, interfono: speakers > 0 };
-  const shown = PANELS.filter((item) => has[item.id]);
-  const panel = usePanel(shown);
-  const id = shown.some((item) => item.id === panel.id) ? panel.id : "";
   const needs = robotNeeds();
-  const fresh = freshShows().length;
+  const fresh = tvs.length ? freshShows().length : 0;
   const tvOn = tvs.find((item) => tvNow(item).on);
   const hints = {
     "": climateHint(home),
@@ -114,7 +115,14 @@ export function CasaView({ home, onOpenRoom }) {
     tv: fresh > 0 ? { tone: "ok", label: t("casa.fresh") } : null,
     robot: needs > 0 ? { text: count(needs), tone: "warn", label: t("robot.needs", { n: needs }) } : null,
   };
-  const panels = shown.map((item) => ({ ...item, title: t(item.title), hint: hints[item.id], badge: badges[item.id] }));
+  return PANELS.filter((item) => has[item.id]).map((item) => ({ ...item, title: t(item.title), hint: hints[item.id], badge: badges[item.id] }));
+}
+
+export function CasaView({ home, onOpenRoom }) {
+  const tvs = tvsOf();
+  const panels = casaPanels(home);
+  const panel = usePanel(panels);
+  const id = panels.some((item) => item.id === panel.id) ? panel.id : "";
   const body =
     id === "tv"
       ? html`<${TvPanel} tvs=${tvs} />`
