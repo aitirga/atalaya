@@ -53,6 +53,7 @@ options:
   shopping_notify: []
   zigbee_guard: false
   zigbee_notify: []
+  zigbee_power_switch: ""
   robot_keeper: false
   robot_time: "08:30"
   robot_time_free: "10:30"
@@ -107,6 +108,9 @@ schema:
   # Phones told what the guard finds and does (notify services); empty leaves a notification in Home Assistant.
   zigbee_notify:
     - str
+  # A plug (Wi-Fi or wired, never a Zigbee one) the coordinator hangs from, for example switch.coordinator_plug:
+  # when the coordinator leaves the network the guard switches it off and on.
+  zigbee_power_switch: str?
   # Make sure the robot vacuum cleans every day: send it out when it has not left by its time
   # (robot_time on working days, robot_time_free at weekends and on holidays), without mopping
   # when it has no water, and get it going again when it stops half way.

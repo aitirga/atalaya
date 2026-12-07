@@ -387,7 +387,14 @@ def main() -> None:
         zigbee_notify = [str(name) for name in options.get("zigbee_notify") or []]
         zigbee_notify += [n.strip() for n in os.environ.get("ATALAYA_ZIGBEE_NOTIFY", "").split(",") if n.strip()]
         guard = zigbee.create(
-            hub, zigbee_dir / "guard.json", notify=zigbee_notify, language=language if language in LANGUAGES else None
+            hub,
+            zigbee_dir / "guard.json",
+            notify=zigbee_notify,
+            language=language if language in LANGUAGES else None,
+            power_switch=str(
+                options.get("zigbee_power_switch") or os.environ.get("ATALAYA_ZIGBEE_POWER_SWITCH") or ""
+            ).strip()
+            or None,
         )
     zigbee.setup(app, guard)
     keeper = None

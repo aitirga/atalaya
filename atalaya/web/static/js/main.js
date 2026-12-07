@@ -26,6 +26,8 @@ import { loadSplit, splitHint } from "./views/split.js";
 import "./strings-radar.js";
 import { RadarSheet } from "./views/radar.js";
 import "./strings-checkup.js";
+import "./strings-zigbee.js";
+import { ZigbeeBanner } from "./views/zigbee.js";
 import { CheckupButton, CheckupSheet, useCheckup, useCheckupWatch } from "./views/checkup.js";
 import "./strings-casa.js";
 import { CasaView, casaPanels, freshShows, openTv, robotNeeds as robotNeedsNow } from "./views/casa.js";
@@ -229,6 +231,7 @@ function App() {
     </nav>
     <main class="page">
       ${loaded && store.link === "open" && !store.connected && html`<div class="banner"><${Icon} name="alert" /><span>${t("status.ha_down")}</span></div>`}
+      ${loaded && store.connected && html`<${ZigbeeBanner} store=${store} />`}
       ${!loaded && !offline && html`<div class="loading"><span class="logo"><${Icon} name="tower" /></span><span>${t("loading")}</span></div>`}
       ${offline &&
       html`<div class="offline-note" role="status">

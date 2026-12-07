@@ -16,7 +16,17 @@ without a single message, and once the mains-powered devices do not answer when 
    are heard again.
 
 It never moves on a guess: without a measurement that shows the channel jammed it only tells the owner.
-Every step is told to the phones in `zigbee_notify` (or left as a notification in Home Assistant).
+
+A different fault looks the same from Zigbee2MQTT: the coordinator leaves the network (it lost power, its
+cable or its own firmware hung), so Zigbee2MQTT cannot even start. Restarting it then is useless, so when
+Zigbee2MQTT is offline the guard looks for the coordinator on its port instead, and while it is gone:
+
+* restarts it through its own "Core restart" button, when Home Assistant still reaches it;
+* switches it off and on through the plug it hangs from (`zigbee_power_switch`), a few times a day at most;
+* otherwise tells the owner to check its power and cable, and starts Zigbee2MQTT as soon as it answers again.
+
+Every step is told to the phones in `zigbee_notify` (or left as a notification in Home Assistant), and what
+the guard is doing is broadcast to the page, which shows it in Settings.
 """
 
 from __future__ import annotations
@@ -59,6 +69,16 @@ MOVE_AFTER_TRIES = 3
 MOVES_PER_DAY = 1
 HISTORY = 30  # incidents kept
 
+# A coordinator that left the network: Zigbee2MQTT cannot start without it.
+OFFLINE_SECONDS = 90  # Zigbee2MQTT offline this long: is its coordinator still there?
+LOOK_SECONDS = 60  # how often to look for a coordinator that is gone
+REACH_SECONDS = 5  # for the coordinator's port to take a connection
+CORE_BOOT_SECONDS = 45  # for a coordinator to be back on the network after its own restart
+POWER_OFF_SECONDS = 15
+POWER_BOOT_SECONDS = 120  # for a coordinator switched on again to join the network
+POWER_GAP_SECONDS = 1800  # between two power cycles
+POWER_CYCLES_PER_DAY = 3
+
 CHANNELS = tuple(range(11, 27))
 PREFERRED = (15, 20, 25)  # between the usual Wi-Fi channels 1, 6 and 11, and known to every device
 AVOIDED = (26,)  # weak or missing on many devices
@@ -67,10 +87,30 @@ JAM_LEVEL = 128  # of 255: a channel whose quietest quarter of samples is above 
 BETTER_BY = 60  # how much lower the new channel's median must be
 
 RADIO_BUTTON = re.compile(r"^button\..*zigbee_restart$")  # SMLIGHT's "Zigbee restart": resets the radio chip
+CORE_BUTTON = re.compile(r"^button\..*core_restart$")  # SMLIGHT's "Core restart": reboots the whole coordinator
 
 
 class ZnpError(Exception):
     """The coordinator did not answer as a Z-Stack coordinator with a running network does."""
+
+
+class Unreachable(ZnpError):
+    """Nothing answers on the coordinator's port: it is not on the network."""
+
+
+async def reachable(host: str, port: int, seconds: float = REACH_SECONDS) -> bool:
+    """Whether the coordinator's port takes a connection, which is closed at once.
+
+    Only while Zigbee2MQTT does not hold that port: a network coordinator serves one client at a time.
+    """
+    try:
+        _reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), seconds)
+    except (TimeoutError, OSError):
+        return False
+    writer.close()
+    with contextlib.suppress(Exception):
+        await asyncio.wait_for(writer.wait_closed(), 2)
+    return True
 
 
 # -- asking the coordinator ---------------------------------------------------------
@@ -175,7 +215,7 @@ async def scan_energy(
     try:
         reader, writer = await asyncio.wait_for(asyncio.open_connection(host, port), 10)
     except (TimeoutError, OSError) as error:
-        raise ZnpError(f"could not connect to the coordinator at {host}:{port}: {error}") from None
+        raise Unreachable(f"could not connect to the coordinator at {host}:{port}: {error!r}") from None
     znp = Znp(reader, writer)
     samples: dict[int, list[int]] = {channel: [] for channel in channels}
     mask = sum(1 << channel for channel in samples)
@@ -290,6 +330,28 @@ TEXTS = {
         ),
         "blind": "Ningún dispositivo responde y no he podido medir los canales desde el coordinador ({why}).",
         "refused": "El canal {old} está ocupado (energía {old_level}/255) pero Zigbee2MQTT no ha cambiado al {new}.",
+        "lost_title": "🔌 Coordinador Zigbee desconectado",
+        "lost": (
+            "El coordinador Zigbee ({address}) no está en la red desde las {since}, así que Zigbee2MQTT no puede "
+            "arrancar y ningún dispositivo Zigbee funciona. {plan}"
+        ),
+        "plan_core": "Lo reinicio.",
+        "plan_power": "Lo apago y lo enciendo con {switch}.",
+        "plan_hands": (
+            "Comprueba que tiene corriente y que su cable de red está bien, o desenchúfalo y vuelve a enchufarlo. "
+            "En cuanto responda arranco Zigbee2MQTT."
+        ),
+        "power_failed": (
+            "He apagado y encendido el coordinador con {switch} y sigue sin aparecer en la red. Comprueba su cable "
+            "de red; en cuanto responda arranco Zigbee2MQTT."
+        ),
+        "returned": "El coordinador vuelve a estar en la red tras {minutes} min y Zigbee2MQTT ha arrancado de nuevo.",
+        "returned_core": "He reiniciado el coordinador, vuelve a responder y Zigbee2MQTT ha arrancado de nuevo.",
+        "returned_power": (
+            "He apagado y encendido el coordinador con {switch}, vuelve a estar en la red y Zigbee2MQTT ha "
+            "arrancado de nuevo."
+        ),
+        "no_start": "El coordinador vuelve a responder pero Zigbee2MQTT no arranca: mira su registro.",
     },
     "en": {
         "silent_title": "⚠️ Zigbee is silent",
@@ -328,6 +390,28 @@ TEXTS = {
         ),
         "blind": "No device answers and the channels could not be measured from the coordinator ({why}).",
         "refused": "Channel {old} is busy (energy {old_level}/255) but Zigbee2MQTT did not change to {new}.",
+        "lost_title": "🔌 Zigbee coordinator disconnected",
+        "lost": (
+            "The Zigbee coordinator ({address}) has been off the network since {since}, so Zigbee2MQTT cannot "
+            "start and no Zigbee device works. {plan}"
+        ),
+        "plan_core": "Restarting it.",
+        "plan_power": "Switching it off and on with {switch}.",
+        "plan_hands": (
+            "Check that it has power and that its network cable is fine, or unplug it and plug it in again. "
+            "Zigbee2MQTT starts as soon as it answers."
+        ),
+        "power_failed": (
+            "The coordinator was switched off and on with {switch} and is still not on the network. Check its "
+            "network cable; Zigbee2MQTT starts as soon as it answers."
+        ),
+        "returned": "The coordinator is back on the network after {minutes} min and Zigbee2MQTT started again.",
+        "returned_core": "The coordinator was restarted, answers again and Zigbee2MQTT started again.",
+        "returned_power": (
+            "The coordinator was switched off and on with {switch}, is back on the network and Zigbee2MQTT "
+            "started again."
+        ),
+        "no_start": "The coordinator answers again but Zigbee2MQTT does not start: look at its log.",
     },
 }
 
@@ -353,7 +437,7 @@ def _gettable(exposes: Any) -> str | None:
 
 
 class Guard:
-    """Watches Zigbee2MQTT's messages and repairs a network whose coordinator hears nobody."""
+    """Watches Zigbee2MQTT's messages and repairs a network whose coordinator hears nobody or is gone."""
 
     def __init__(
         self,
@@ -363,6 +447,10 @@ class Guard:
         *,
         scan: Callable[[str, int], Awaitable[dict[int, list[int]]]] = scan_energy,
         entities: Callable[[], Iterable[str]] = tuple,
+        state: Callable[[str], str | None] = lambda _entity: None,
+        reach: Callable[[str, int], Awaitable[bool]] = reachable,
+        power_switch: str | None = None,
+        changed: Callable[[dict[str, Any]], None] = lambda _described: None,
         zone: Callable[[], tzinfo] = lambda: ZoneInfo("UTC"),
         path: Path | None = None,
         language: str = "es",
@@ -376,6 +464,10 @@ class Guard:
         self.notify = notify
         self.scan = scan
         self.entities = entities
+        self.state = state  # an entity's state in Home Assistant, None when it has none
+        self.reach = reach
+        self.power_switch = power_switch or None  # the plug the coordinator hangs from (never a Zigbee one)
+        self.changed = changed  # told what describe() says whenever that changes
         self.zone = zone  # the house's, for the times it tells: the app's container runs on UTC
         self.path = path
         self.texts = TEXTS.get(language, TEXTS["en"])
@@ -393,9 +485,27 @@ class Guard:
         self.unsolved = 0  # incidents in a row that nothing fixed
         self.deaf_since: float | None = None  # when the current run of unsolved incidents began
         self.jam_tries = 0  # radio resets in that run that did not help on a jammed channel
-        self.working = False
+        self.offline_at = clock()  # when Zigbee2MQTT went offline; starting counts, to give it time
+        self.lost_since: float | None = None  # when the coordinator left the network, while it is gone
+        self.look_at = 0.0  # when to look for it next
+        self.power_cycles: list[float] = []  # when it was switched off and on
+        self.step: str | None = None  # what the guard is doing now
         self.incidents: list[dict[str, Any]] = []
         self._load()
+
+    @property
+    def working(self) -> bool:
+        return self.step is not None
+
+    def _doing(self, step: str | None) -> None:
+        self.step = step
+        self._changed()
+
+    def _changed(self) -> None:
+        try:
+            self.changed(self.describe())
+        except Exception:  # noqa: BLE001 - the page is told what it can be told
+            log.exception("Zigbee: could not tell the page")
 
     # -- what MQTT says ---------------------------------------------------------
 
@@ -414,7 +524,11 @@ class Guard:
             online = (message.get("state") if isinstance(message, dict) else message) == "online"
             if online:
                 self.online_at = self.clock()
-            self.online = online
+            elif self.online:
+                self.offline_at = self.clock()
+            if online != self.online:
+                self.online = online
+                self._changed()
         elif name == "bridge/info" and isinstance(message, dict):
             self._info(message)
         elif name == "bridge/devices" and isinstance(message, list):
@@ -458,14 +572,31 @@ class Guard:
 
     # -- watching ---------------------------------------------------------------
 
+    def condition(self) -> str:
+        """In a word: ok, working (on a repair: see step), lost (the coordinator is gone), offline
+        (Zigbee2MQTT is, for some other reason) or trouble (a repair that did not work, to be tried again)."""
+        if self.working:
+            return "working"
+        if self.lost_since is not None:
+            return "lost"
+        if not self.online:
+            return "offline"
+        return "trouble" if self.unsolved else "ok"
+
     def describe(self) -> dict[str, Any]:
         now = self.clock()
         return {
+            "condition": self.condition(),
+            "step": self.step,
             "online": self.online,
             "channel": self.channel,
             "can_measure": self.coordinator is not None,
+            "address": ":".join(map(str, self.coordinator)) if self.coordinator else None,
+            "lost_since": round(self.lost_since) if self.lost_since is not None else None,
+            "power_switch": self.power_switch,
             "devices": len(self.devices),
             "routers": sum(1 for device in self.devices.values() if device.probe),
+            "heard_at": round(self.heard_at),
             "silence": round(now - max(self.heard_at, self.online_at)),
             "resting": max(0, round(self.rest_until - now)),
             "working": self.working,
@@ -482,26 +613,43 @@ class Guard:
                 self.rest_until = self.clock() + REST_SECONDS
 
     async def check(self) -> None:
-        """One look: act when Zigbee2MQTT is online, nobody has spoken for a while and nobody answers."""
+        """One look: when Zigbee2MQTT is offline, whether its coordinator is still on the network; when it is
+        online, act once nobody has spoken for a while and nobody answers."""
         now = self.clock()
+        if not self.online:
+            if self.coordinator is not None and now >= self.look_at and now - self.offline_at >= OFFLINE_SECONDS:
+                self.look_at = now + LOOK_SECONDS
+                await self._work(lambda: self._offline(self.coordinator or ("", 0)))
+            return
+        if self.lost_since is not None:  # Zigbee2MQTT came back with it, on its own or by somebody's hand
+            await self._returned("returned")
         probes = [device for device in self.devices.values() if device.probe]
         # Without a mains-powered device to ask, silence proves nothing: battery devices sleep for hours.
-        if not self.online or not probes or now < self.rest_until:
+        if not probes or now < self.rest_until:
             return
         silent_since = max(self.heard_at, self.online_at)
         if now - silent_since < SILENCE_SECONDS:
             if self.unsolved and self.heard_at > self.online_at:
                 self._healed()
+                self._changed()
             return
-        if await self._answers(probes):
+        self._doing("asking")
+        try:
+            answered = await self._answers(probes)
+        finally:
+            self._doing(None)
+        if answered:
             self._healed()
             return
-        self.working = True
+        await self._work(lambda: self._recover(silent_since))
+
+    async def _work(self, job: Callable[[], Awaitable[None]]) -> None:
         try:
-            await self._recover(silent_since)
+            await job()
         finally:
-            self.working = False
+            self.step = None
             self._save()
+            self._changed()
 
     def _healed(self) -> None:
         """Devices are heard again: whatever comes next starts from scratch, far from a channel change."""
@@ -546,11 +694,11 @@ class Guard:
         except Exception as error:  # noqa: BLE001 - what matters is whether Zigbee2MQTT comes back
             log.warning("Zigbee2MQTT %s: %s", action, error)
 
-    async def _start(self, action: str, since: float) -> float:
+    async def _start(self, action: str, since: float, *, wait: bool = True) -> float:
         """Start or restart Zigbee2MQTT and wait for it, insisting once: it must not stay stopped.
         Returns the moment from which a device counts as heard."""
         await self._addon(action)
-        if not await self._online_after(since):
+        if wait and not await self._online_after(since):
             log.warning("Zigbee2MQTT did not come back; starting it again")
             await self._addon("start")
             await self._online_after(since)
@@ -568,11 +716,14 @@ class Guard:
             self.deaf_since = silent_since
         log.warning("Zigbee: no device heard for %d s on channel %s", self.clock() - silent_since, old)
         if first:
-            since = datetime.fromtimestamp(silent_since, self.zone()).strftime("%H:%M")
-            await self._tell(texts["silent_title"], texts["silent"].format(since=since))
+            await self._tell(texts["silent_title"], texts["silent"].format(since=self._since(silent_since)))
 
         # 1. Measure, with Zigbee2MQTT out of the way.
-        measured, why = await self._measure()
+        measured, why, gone = await self._measure()
+        if gone:
+            # Not deaf: gone. Restarting Zigbee2MQTT is useless until it is back; look after it while it is offline.
+            await self._lose(incident, silent_since)
+            return
         if measured:
             incident["energy"] = {str(channel): load.describe() for channel, load in sorted(measured.items())}
         here = measured.get(old) if old is not None else None
@@ -597,6 +748,7 @@ class Guard:
                 # 3. The last resort: move. The devices hear the announcement on the old channel and follow,
                 # except battery devices that sleep through it.
                 log.warning("Zigbee: channel %s is jammed, moving to %s", old, new)
+                self._doing("moving")
                 options = {"options": {"advanced": {"channel": new}}}
                 await self.publish(f"{self.base}/bridge/request/options", options)
                 await self.sleep(3)
@@ -616,7 +768,8 @@ class Guard:
 
         # 2. Reset the radio's chip (when Home Assistant has the button for it) and Zigbee2MQTT, which cures
         # a stuck radio and, on a jammed channel, is what is tried before moving.
-        button = next((entity for entity in sorted(self.entities()) if RADIO_BUTTON.match(entity)), None)
+        self._doing("restarting")
+        button = self._button(RADIO_BUTTON)
         if button:
             with contextlib.suppress(Exception):
                 await self.call_service("button", "press", {"entity_id": [button]}, {})
@@ -632,28 +785,146 @@ class Guard:
         # A move that Zigbee2MQTT did not make is news whenever it happens: it was the last resort.
         await self._give_up(first or failure == "refused", texts["clean_title"], texts[failure].format(**words))
 
-    async def _measure(self) -> tuple[dict[int, Load], str]:
-        """The load of each channel as the coordinator hears it, and why not when it cannot be measured."""
+    async def _measure(self) -> tuple[dict[int, Load], str, bool]:
+        """The load of each channel as the coordinator hears it, why not when it cannot be measured, and
+        whether that is because the coordinator is not on the network."""
         if self.coordinator is None:
-            return {}, "coordinator not reachable over the network, or not Z-Stack"
+            return {}, "coordinator not reachable over the network, or not Z-Stack", False
+        self._doing("measuring")
         stopped = self.clock()
         await self._addon("stop")
         await self.sleep(5)
-        why = ""
+        why, gone = "", False
         samples: dict[int, list[int]] = {}
         try:
             samples = await self.scan(*self.coordinator)
         except Exception as error:  # noqa: BLE001 - Zigbee2MQTT must start again whatever happened
-            why = str(error)
+            why, gone = str(error), isinstance(error, Unreachable)
             log.warning("Zigbee: could not measure the channels: %s", error)
         finally:
-            await self._start("start", stopped)
-        return loads(samples), why
+            # Started again in any case, but without waiting for what cannot happen without the coordinator.
+            await self._start("start", stopped, wait=not gone)
+        return loads(samples), why, gone
+
+    def _button(self, pattern: re.Pattern[str], *, working: bool = False) -> str | None:
+        """The first entity matching `pattern`; with `working`, only one Home Assistant can reach now."""
+        for entity in sorted(self.entities()):
+            if pattern.match(entity) and (not working or self.state(entity) not in (None, "unavailable")):
+                return entity
+        return None
+
+    # -- a coordinator off the network ------------------------------------------
+
+    def _since(self, moment: float) -> str:
+        return datetime.fromtimestamp(moment, self.zone()).strftime("%H:%M")
+
+    async def _lose(self, incident: dict[str, Any] | None, since: float) -> None:
+        """The coordinator is not on the network: say so once, with what will be done about it."""
+        if self.lost_since is not None:
+            return
+        self.lost_since = since
+        host, port = self.coordinator or ("?", 0)
+        if incident is None:
+            incident = {"at": round(self.clock()), "channel": self.channel}
+            self.incidents = [*self.incidents, incident][-HISTORY:]
+        incident |= {"result": "unreachable", "address": f"{host}:{port}"}
+        log.warning("Zigbee: the coordinator at %s:%s is not on the network", host, port)
+        texts = self.texts
+        plans = []
+        if self._button(CORE_BUTTON, working=True):
+            plans.append(texts["plan_core"])
+        if self.power_switch:
+            plans.append(texts["plan_power"].format(switch=self.power_switch))
+        plans.append(texts["plan_hands"])
+        await self._tell(
+            texts["lost_title"], texts["lost"].format(address=host, since=self._since(since), plan=" ".join(plans))
+        )
+
+    async def _offline(self, coordinator: tuple[str, int]) -> None:
+        """Zigbee2MQTT is offline: when its coordinator left the network, get it back and start Zigbee2MQTT."""
+        if await self.reach(*coordinator):
+            if self.lost_since is not None:
+                await self._restart_after("returned")
+            return  # stopped by hand, or failing for another reason: not the guard's business
+        await self._lose(None, self.offline_at)
+        # 1. Its own restart, once, when Home Assistant still reaches it: its web page answers, not its Zigbee port.
+        core = self._button(CORE_BUTTON, working=True)
+        latest = next((past for past in reversed(self.incidents) if past.get("result") == "unreachable"), {})
+        if core and not latest.get("core_restarted"):
+            self._doing("core_restart")
+            latest["core_restarted"] = True
+            with contextlib.suppress(Exception):
+                await self.call_service("button", "press", {"entity_id": [core]}, {})
+            if await self._reached_within(coordinator, CORE_BOOT_SECONDS):
+                await self._restart_after("returned_core")
+                return
+        # 2. Off and on, through the plug it hangs from: what somebody at home would do.
+        if self.power_switch and self._may_cycle():
+            self._doing("power_cycle")
+            self.power_cycles = [*self.power_cycles, self.clock()][-10:]
+            latest["power_cycles"] = latest.get("power_cycles", 0) + 1
+            target = {"entity_id": [self.power_switch]}
+            try:
+                await self.call_service("homeassistant", "turn_off", target, {})
+                await self.sleep(POWER_OFF_SECONDS)
+            finally:
+                with contextlib.suppress(Exception):
+                    await self.call_service("homeassistant", "turn_on", target, {})
+            if await self._reached_within(coordinator, POWER_BOOT_SECONDS):
+                await self._restart_after("returned_power")
+                return
+            if latest["power_cycles"] == 1:
+                await self._tell(self.texts["lost_title"], self.texts["power_failed"].format(switch=self.power_switch))
+
+    def _may_cycle(self) -> bool:
+        now = self.clock()
+        recent = [moment for moment in self.power_cycles if moment > now - 86400]
+        return len(recent) < POWER_CYCLES_PER_DAY and (not recent or now - recent[-1] >= POWER_GAP_SECONDS)
+
+    async def _reached_within(self, coordinator: tuple[str, int], seconds: float) -> bool:
+        waited = 0.0
+        while waited < seconds:
+            await self.sleep(5)
+            waited += 5
+            if await self.reach(*coordinator):
+                return True
+        return False
+
+    async def _restart_after(self, how: str) -> None:
+        """The coordinator is back: start Zigbee2MQTT, which may have given up on it."""
+        self._doing("starting")
+        await self._start("start", self.clock())
+        if self.online:
+            await self._returned(how)
+            return
+        latest = next((past for past in reversed(self.incidents) if past.get("result") == "unreachable"), {})
+        if not latest.get("no_start"):
+            latest["no_start"] = True
+            await self._tell(self.texts["lost_title"], self.texts["no_start"])
+        self.look_at = self.clock() + REST_SECONDS
+
+    async def _returned(self, how: str) -> None:
+        """The coordinator and Zigbee2MQTT are back: close the incident and say so."""
+        lost_since, self.lost_since = self.lost_since, None
+        minutes = round((self.clock() - (lost_since or self.clock())) / 60)
+        latest = next((past for past in reversed(self.incidents) if past.get("result") == "unreachable"), None)
+        if latest is not None:
+            latest |= {"result": how, "back_after": minutes * 60}
+        self._healed()
+        self.rest_until = 0.0
+        self.heard_at = max(self.heard_at, self.clock())  # give the devices time to be heard again
+        log.warning("Zigbee: the coordinator is back after %d min", minutes)
+        self._save()
+        self._changed()
+        await self._tell(
+            self.texts["back_title"], self.texts[how].format(minutes=minutes, switch=self.power_switch or "")
+        )
 
     async def _give_up(self, tell: bool, title: str, message: str) -> None:
         """Nothing fixed it: say so once, and look again later, each time after a longer rest."""
         self.rest_until = self.clock() + min(REST_SECONDS * 2**self.unsolved, REST_MAX_SECONDS)
         self.unsolved += 1
+        self._changed()
         log.warning("Zigbee: %s", message)
         if tell:
             await self._tell(title, message)
@@ -674,14 +945,21 @@ class Guard:
         except (OSError, ValueError) as error:
             log.warning("Could not read %s: %s", self.path, error)
             return
-        if isinstance(raw, dict) and isinstance(raw.get("incidents"), list):
+        if not isinstance(raw, dict):
+            return
+        if isinstance(raw.get("incidents"), list):
             self.incidents = [entry for entry in raw["incidents"] if isinstance(entry, dict) and "at" in entry]
+        if isinstance(raw.get("lost_since"), int | float):
+            self.lost_since = float(raw["lost_since"])
+        if isinstance(raw.get("power_cycles"), list):
+            self.power_cycles = [float(moment) for moment in raw["power_cycles"] if isinstance(moment, int | float)]
 
     def _save(self) -> None:
         if self.path is None:
             return
         temporary = self.path.with_suffix(".tmp")
-        temporary.write_text(json.dumps({"incidents": self.incidents}, ensure_ascii=False, indent=1))
+        memory = {"incidents": self.incidents, "lost_since": self.lost_since, "power_cycles": self.power_cycles}
+        temporary.write_text(json.dumps(memory, ensure_ascii=False, indent=1))
         temporary.replace(self.path)
 
 
@@ -690,7 +968,9 @@ class Guard:
 GUARD: web.AppKey[Guard | None] = web.AppKey("zigbee_guard")
 
 
-def create(hub: Any, path: Path | None, *, notify: list[str], language: str | None = None) -> Guard:
+def create(
+    hub: Any, path: Path | None, *, notify: list[str], language: str | None = None, power_switch: str | None = None
+) -> Guard:
     """The guard of this house, fed by the hub's MQTT next to whoever already listens to it."""
 
     async def tell(title: str, message: str) -> None:
@@ -705,6 +985,9 @@ def create(hub: Any, path: Path | None, *, notify: list[str], language: str | No
         hub.call_service,
         tell,
         entities=lambda: hub.states.keys(),
+        state=lambda entity: (hub.states.get(entity) or {}).get("s"),
+        power_switch=power_switch,
+        changed=lambda described: hub.broadcast({"type": "zigbee", "zigbee": described}),
         zone=lambda: ZoneInfo(hub.home.get("time_zone") or "UTC"),
         path=path,
         language=language or str(hub.home.get("language") or "es"),

@@ -50,6 +50,7 @@ export const store = {
   tvSleep: {}, // TV id -> { until } or { after: "episode" }: when it turns itself off (tv.py)
   radars: [], // presence radars: where people are and the zones (see radar.py)
   robotKeeper: {}, // by robot: when today's clean is due and what needs somebody (see robot_keeper.py)
+  zigbee: null, // what the Zigbee guard sees and is doing, when it is on (see zigbee.py)
   split: null, // the shared expenses, once the Gastos page asked for them (see split.py); kept live here
   boosts: {}, // climate units at full power for an hour: { entity_id: { mode, until, started } } (see boost.py)
   appVersion: null,
@@ -217,6 +218,7 @@ function receive(message) {
       store.boosts = message.boosts || {};
       store.radars = message.radars || [];
       store.robotKeeper = message.robot_keeper || {};
+      store.zigbee = message.zigbee || null;
       store.creations = message.creations || { items: [], people: [] };
       store.watched = message.watched || [];
       store.wanted = message.wanted || [];
@@ -253,6 +255,9 @@ function receive(message) {
       break;
     case "robot_keeper":
       store.robotKeeper = message.robot_keeper || {};
+      break;
+    case "zigbee":
+      store.zigbee = message.zigbee || null;
       break;
     case "radar": {
       const index = store.radars.findIndex((radar) => radar.id === message.radar.id);

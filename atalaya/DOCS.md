@@ -596,6 +596,29 @@ radio and tells you, but does not change the channel. A jammed channel is a
 sign that the coordinator sits too close to other electronics: moving it a
 metre or two away is the lasting fix.
 
+A network coordinator can also drop off the network altogether: it loses
+power, its cable comes loose or its firmware hangs. Zigbee2MQTT then cannot
+start, and restarting it changes nothing. When Zigbee2MQTT has been offline for
+a minute and a half, the guard checks whether anything answers on the
+coordinator's port. If nothing does, it tells you once and then:
+
+1. restarts the coordinator with its own "Core restart" button, when Home
+   Assistant can still reach it (its web page answers but its Zigbee port
+   does not);
+2. switches it off and on through the plug in `zigbee_power_switch`, when
+   there is one: at most three times a day, half an hour apart;
+3. keeps checking every minute, and starts Zigbee2MQTT as soon as the
+   coordinator answers. The Supervisor stops restarting an app that keeps
+   failing, so without this Zigbee2MQTT would stay stopped.
+
+If Zigbee2MQTT was stopped by hand while the coordinator still answers, the
+guard leaves it stopped.
+
+In **Settings**, the Zigbee section shows what the guard sees (the channel and
+how many devices), what it is doing at that moment, and its last incidents.
+While it is repairing something, or the coordinator is gone, a banner at the top
+of every page says so.
+
 ## Robot keeper
 
 A robot vacuum's own timetable fails without a word: a task left paused keeps
@@ -676,6 +699,10 @@ data. Whoever holds it can save automations, so keep it like a password.
   Zigbee guard.
 - `zigbee_notify`: notify services told what the guard finds and does, for
   example `mobile_app_my_phone`; empty leaves a notification in Home Assistant.
+- `zigbee_power_switch` (empty by default): the plug the coordinator is plugged
+  into, for example `switch.coordinator_plug`. The guard switches it off and on
+  when the coordinator drops off the network. Use a Wi-Fi or wired plug, never
+  a Zigbee one: a Zigbee plug cannot be reached without the coordinator.
 - `robot_keeper` (off by default): make sure the robot vacuum cleans every
   day. See Robot keeper.
 - `robot_time`, `robot_time_free`: when a robot that has not cleaned is sent

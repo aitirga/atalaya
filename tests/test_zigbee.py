@@ -7,19 +7,24 @@ import pytest
 from aiohttp import web
 from atalaya_server.zigbee import (
     ADDON,
+    LOOK_SECONDS,
     MOVE_AFTER_SECONDS,
     MOVE_AFTER_TRIES,
     MOVES_PER_DAY,
+    OFFLINE_SECONDS,
+    POWER_CYCLES_PER_DAY,
     REST_MAX_SECONDS,
     REST_SECONDS,
     SILENCE_SECONDS,
     Guard,
     Load,
+    Unreachable,
     ZnpError,
     _energies,
     choose,
     create,
     loads,
+    reachable,
     scan_energy,
     setup,
     znp_frame,
@@ -47,7 +52,7 @@ def info(channel, port="tcp://192.168.50.12:6638"):
 class House:
     """A Zigbee2MQTT with a coordinator that hears its devices or not, on a clock the test moves."""
 
-    def __init__(self, tmp_path=None, devices=(PLUG, BUTTON), port="tcp://192.168.50.12:6638"):
+    def __init__(self, tmp_path=None, devices=(PLUG, BUTTON), port="tcp://192.168.50.12:6638", power_switch=None):
         self.now = 1_000_000.0
         self.channel = 15
         self.jammed = set()  # channels on which the coordinator hears nobody
@@ -59,12 +64,22 @@ class House:
         self.port = port
         self.running = True
         self.pending_channel = None
+        self.on_network = True  # the coordinator, on its port
+        self.reached = 0
+        self.ha_reaches = False  # Home Assistant still reaches the coordinator's web page (its buttons work)
+        self.core_cures = False  # its own restart brings it back
+        self.power_cures = False  # switching it off and on does
+        self.pages = []  # what the page was told
         self.guard = Guard(
             self.publish,
             self.call,
             self.tell,
             scan=self.scan,
             entities=lambda: ["light.salon", "button.slzb_06u_zigbee_restart", "button.slzb_06u_core_restart"],
+            state=lambda entity: "unknown" if self.ha_reaches else "unavailable",
+            reach=self.reach,
+            power_switch=power_switch,
+            changed=self.pages.append,
             path=tmp_path / "guard.json" if tmp_path else None,
             clock=lambda: self.now,
             sleep=self.sleep,
@@ -79,7 +94,13 @@ class House:
 
     @property
     def hears(self):
-        return self.running and self.plugged and not self.stuck and self.channel not in self.jammed
+        return self.running and self.on_network and self.plugged and not self.stuck and self.channel not in self.jammed
+
+    async def reach(self, host, port):
+        assert (host, port) == ("192.168.50.12", 6638)
+        assert not self.running, "Zigbee2MQTT holds the coordinator's port"
+        self.reached += 1
+        return self.on_network
 
     async def sleep(self, seconds):
         self.now += seconds
@@ -97,15 +118,26 @@ class House:
 
     async def call(self, domain, service, target, data):
         self.calls.append(f"{domain}.{service}")
-        if (domain, service) == ("button", "press"):
+        if (domain, service) == ("button", "press") and target == {"entity_id": ["button.slzb_06u_core_restart"]}:
+            assert self.ha_reaches, "pressed while Home Assistant cannot reach it"
+            self.on_network = self.on_network or self.core_cures
+        elif (domain, service) == ("button", "press"):
             assert target == {"entity_id": ["button.slzb_06u_zigbee_restart"]}
             self.stuck = False
+        if domain == "homeassistant":
+            assert target == {"entity_id": [self.guard.power_switch]}
+            if service == "turn_on":
+                self.on_network = self.on_network or self.power_cures
         if domain == "hassio":
             assert data == {"addon": ADDON}
             if service in ("addon_stop", "addon_restart"):
                 self.running = False
                 self.feed("bridge/state", {"state": "offline"})
-            if service in ("addon_start", "addon_restart"):
+            if service in ("addon_start", "addon_restart") and not self.on_network:
+                self.now += 5  # it starts, cannot reach the coordinator and exits
+                self.running = False
+                self.feed("bridge/state", {"state": "offline"})
+            elif service in ("addon_start", "addon_restart"):
                 self.now += 10
                 self.running = True
                 if self.pending_channel:
@@ -121,6 +153,8 @@ class House:
         assert (host, port) == ("192.168.50.12", 6638)
         assert not self.running, "Zigbee2MQTT holds the coordinator's port"
         self.scans += 1
+        if not self.on_network:
+            raise Unreachable(f"could not connect to the coordinator at {host}:{port}: OSError(113)")
         if self.scan_error:
             raise self.scan_error
         return {c: [190] * 8 if c in self.jammed else [20, 30, 40, 90] * 2 for c in range(11, 27)}
@@ -416,9 +450,10 @@ async def test_nothing_is_done_without_mains_devices_or_with_zigbee2mqtt_down():
     assert house.calls == [] and house.published == []
     house = House()
     house.plugged = False
+    house.running = False
     house.feed("bridge/state", {"state": "offline"})
     await house.pass_time(4 * SILENCE_SECONDS)
-    assert house.calls == [] and house.published == []
+    assert house.calls == [] and house.published == [] and house.reached > 0, "its coordinator is there"
 
 
 async def test_nothing_is_done_when_the_devices_cannot_be_asked():
@@ -484,8 +519,9 @@ async def test_a_failure_of_the_guard_does_not_stop_it():
 class Hub:
     def __init__(self):
         self.mqtt_topics = [f"{BASE}/bridge/devices", f"{BASE}/+"]
-        self.heard, self.calls = [], []
+        self.heard, self.calls, self.sent = [], [], []
         self.on_mqtt = lambda topic, payload: self.heard.append(topic)
+        self.broadcast = self.sent.append
         self.states = {"button.slzb_06u_zigbee_restart": {}}
         self.home = {"language": "en"}
 
@@ -502,6 +538,9 @@ async def test_the_guard_listens_next_to_the_radars_and_tells_the_phones():
     assert hub.mqtt_topics == [f"{BASE}/bridge/devices", f"{BASE}/+", f"{BASE}/bridge/info", f"{BASE}/bridge/state"]
     hub.on_mqtt(f"{BASE}/bridge/info", json.dumps(info(20)))
     assert hub.heard == [f"{BASE}/bridge/info"] and guard.channel == 20 and guard.coordinator == ("192.168.50.12", 6638)
+    hub.on_mqtt(f"{BASE}/bridge/state", json.dumps({"state": "online"}))
+    assert hub.sent[-1]["type"] == "zigbee" and hub.sent[-1]["zigbee"]["condition"] == "ok", "the page is told"
+    assert hub.sent[-1]["zigbee"]["address"] == "192.168.50.12:6638"
     assert guard.texts["back"].startswith("After")
     await guard.notify("Title", "Message")
     assert [(domain, service) for domain, service, _ in hub.calls] == [
@@ -527,3 +566,137 @@ async def test_the_page_can_ask_what_the_guard_sees(aiohttp_client):
     setup(app, None)
     client = await aiohttp_client(app)
     assert await (await client.get("/api/zigbee")).json() == {"enabled": False}
+
+
+# -- a coordinator off the network ------------------------------------------------
+
+
+def lost(house):
+    """The coordinator drops off the network, as the SLZB-06U did on 2026-12-07: Zigbee2MQTT stays online a
+    while, deaf, and then exits."""
+    house.on_network = False
+    house.calls.clear()
+
+
+async def test_a_coordinator_off_the_network_is_told_and_zigbee2mqtt_started_when_it_is_back(tmp_path):
+    house = House(tmp_path)
+    lost(house)
+    await house.pass_time(SILENCE_SECONDS + 60)
+    assert house.calls == ["hassio.addon_stop", "hassio.addon_start"], "no radio reset nor restarts: useless"
+    assert "Compruebo el coordinador" in house.told[0]
+    assert "no está en la red desde las" in house.told[1] and "192.168.50.12" in house.told[1]
+    assert "Comprueba que tiene corriente" in house.told[1] and "Lo apago" not in house.told[1]
+    assert house.guard.incidents[-1]["result"] == "unreachable" and house.guard.condition() == "lost"
+    assert house.pages[-1]["condition"] == "lost" and house.pages[-1]["lost_since"] is not None
+    assert json.loads((tmp_path / "guard.json").read_text())["lost_since"] == house.guard.lost_since
+
+    await house.pass_time(3600)
+    assert house.calls == ["hassio.addon_stop", "hassio.addon_start"], "only looking, while it is gone"
+    assert house.reached >= 3600 // LOOK_SECONDS - 2 and len(house.told) == 2, "told once"
+
+    house.on_network = True  # somebody plugged it in again
+    await house.pass_time(LOOK_SECONDS + 40)
+    assert house.calls[-1] == "hassio.addon_start" and house.running
+    assert "vuelve a estar en la red tras 6" in house.told[-1], "about an hour"
+    assert house.guard.incidents[-1]["result"] == "returned" and house.guard.incidents[-1]["back_after"] > 3600
+    assert house.guard.lost_since is None and house.guard.condition() == "ok" and house.pages[-1]["condition"] == "ok"
+    told = len(house.told)
+    await house.pass_time(3 * SILENCE_SECONDS)
+    assert len(house.told) == told and house.calls[-1] == "hassio.addon_start", "healthy again: nothing more"
+
+
+async def test_zigbee2mqtt_that_exits_on_its_own_is_noticed_too():
+    house = House()
+    lost(house)
+    house.running = False
+    house.feed("bridge/state", {"state": "offline"})
+    await house.pass_time(OFFLINE_SECONDS - 20)
+    assert house.reached == 0, "it may be restarting"
+    await house.pass_time(40)
+    assert house.reached == 1 and "no está en la red" in house.told[-1]
+    assert house.guard.incidents[-1]["result"] == "unreachable" and house.calls == []
+
+
+async def test_a_coordinator_home_assistant_still_reaches_is_restarted_once():
+    house = House()
+    lost(house)
+    house.ha_reaches, house.core_cures = True, True
+    await house.pass_time(SILENCE_SECONDS + 60)
+    assert "Lo reinicio." in house.told[1]
+    await house.pass_time(OFFLINE_SECONDS + LOOK_SECONDS)
+    assert "button.press" in house.calls and house.running
+    assert "He reiniciado el coordinador" in house.told[-1]
+    assert house.guard.incidents[-1]["result"] == "returned_core"
+
+    house = House()
+    lost(house)
+    house.ha_reaches = True  # its restart does not help
+    await house.pass_time(SILENCE_SECONDS + 3600)
+    assert house.calls.count("button.press") == 1 and house.guard.condition() == "lost"
+
+
+async def test_a_coordinator_is_switched_off_and_on_through_its_plug():
+    house = House(power_switch="switch.enchufe_coordinador")
+    lost(house)
+    house.power_cures = True
+    await house.pass_time(SILENCE_SECONDS + 60)
+    assert "Lo apago y lo enciendo con switch.enchufe_coordinador." in house.told[1]
+    await house.pass_time(OFFLINE_SECONDS + LOOK_SECONDS)
+    assert house.calls[2:] == ["homeassistant.turn_off", "homeassistant.turn_on", "hassio.addon_start"]
+    assert house.running and "He apagado y encendido el coordinador" in house.told[-1]
+    assert house.guard.incidents[-1]["result"] == "returned_power" and house.guard.incidents[-1]["power_cycles"] == 1
+
+
+async def test_a_plug_that_does_not_help_is_not_switched_all_day(tmp_path):
+    house = House(tmp_path, power_switch="switch.enchufe_coordinador")
+    lost(house)
+    await house.pass_time(SILENCE_SECONDS + 86400 - 3600)
+    assert house.calls.count("homeassistant.turn_off") == POWER_CYCLES_PER_DAY
+    assert house.calls.count("homeassistant.turn_on") == POWER_CYCLES_PER_DAY
+    assert sum("sigue sin aparecer en la red" in told for told in house.told) == 1, "told once"
+    again = Guard(house.publish, house.call, house.tell, path=tmp_path / "guard.json")
+    assert len(again.power_cycles) == POWER_CYCLES_PER_DAY and again.lost_since == house.guard.lost_since
+
+
+async def test_zigbee2mqtt_stopped_by_hand_is_left_stopped():
+    house = House()
+    await house.call("hassio", "addon_stop", {}, {"addon": ADDON})
+    await house.pass_time(3600)
+    assert house.calls == ["hassio.addon_stop"] and house.told == [] and house.guard.condition() == "offline"
+
+
+async def test_a_coordinator_that_comes_back_with_zigbee2mqtt_on_its_own_is_told(tmp_path):
+    house = House(tmp_path)
+    lost(house)
+    await house.pass_time(SILENCE_SECONDS + 60)
+    # Atalaya restarts meanwhile; then the coordinator is back and Zigbee2MQTT's own watchdog starts it.
+    house.guard = Guard(house.publish, house.call, house.tell, reach=house.reach, path=tmp_path / "guard.json")
+    house.feed("bridge/devices", [PLUG, BUTTON])  # what the broker keeps for whoever subscribes
+    house.feed("bridge/info", info(house.channel))
+    house.feed("bridge/state", {"state": "offline"})
+    assert house.guard.condition() == "lost", "remembered"
+    house.on_network = True
+    await house.call("hassio", "addon_start", {}, {"addon": ADDON})
+    await house.pass_time(40)
+    assert house.guard.lost_since is None and "vuelve a estar en la red" in house.told[-1]
+
+
+async def test_the_page_is_told_what_the_guard_is_doing():
+    house = House()
+    house.stuck = True
+    await house.pass_time(SILENCE_SECONDS + 60)
+    steps = [page["step"] for page in house.pages]
+    assert [step for i, step in enumerate(steps) if step and step != steps[i - 1]] == [
+        "asking",
+        "measuring",
+        "restarting",
+    ]
+    assert house.pages[-1]["condition"] == "ok" and not house.pages[-1]["working"]
+
+
+async def test_a_coordinators_port_is_reachable_or_not():
+    server = await asyncio.start_server(lambda _reader, writer: writer.close(), "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    async with server:
+        assert await reachable("127.0.0.1", port)
+    assert not await reachable("127.0.0.1", port, 1)

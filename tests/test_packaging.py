@@ -48,6 +48,7 @@ def test_the_manifest_is_installable():
             "shopping_notify",
             "zigbee_guard",
             "zigbee_notify",
+            "zigbee_power_switch",
             "robot_keeper",
             "robot_time",
             "robot_time_free",

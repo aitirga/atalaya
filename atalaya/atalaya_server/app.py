@@ -29,6 +29,7 @@ from .radar import RADARS, RadarError
 from .robot_keeper import KEEPER
 from .vacuums import LAST_RUN_DAYS, find_vacuums, last_run, map_camera
 from .viewer import Viewer, normalize_address
+from .zigbee import GUARD
 
 HUB = web.AppKey("hub", Hub)
 _LANGUAGE = web.AppKey("language", str)
@@ -202,6 +203,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             "boosts": request.app[BOOSTER].describe() if BOOSTER in request.app else {},
             "radars": request.app[RADARS].describe() if RADARS in request.app else [],
             "robot_keeper": request.app[KEEPER].describe() if request.app.get(KEEPER) else {},
+            "zigbee": request.app[GUARD].describe() if request.app.get(GUARD) else None,
             **snapshot_extras(request.app, viewer),
         }
 

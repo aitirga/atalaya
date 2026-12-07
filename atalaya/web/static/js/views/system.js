@@ -10,6 +10,7 @@ import { AccessSettings } from "./access-settings.js";
 import { AssistantSettings } from "./assistant-settings.js";
 import { CheckupCard, useCheckup } from "./checkup.js";
 import { FloorplanSettings } from "./floorplan-settings.js";
+import { ZigbeeSettings } from "./zigbee.js";
 
 const LOW_BATTERY = 20;
 
@@ -120,6 +121,8 @@ export function SystemView({ home, store }) {
     <div class="two-col">
       <${ThisDevice} home=${home} store=${store} />
       <${Installation} home=${home} store=${store} />
+
+      <${ZigbeeSettings} store=${store} />
 
       <${AccessSettings} home=${home} />
 

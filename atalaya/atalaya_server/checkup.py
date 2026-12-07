@@ -315,7 +315,9 @@ def _zigbee(sources: Sources) -> list[Finding]:
     if not guard or not guard.get("enabled"):
         return []
     found: list[Finding] = []
-    if not guard.get("online"):
+    if guard.get("condition") == "lost":  # not Zigbee2MQTT's fault: its coordinator is off the network
+        found.append(Finding("zigbee", "coordinator_lost", "bad", [{"id": guard.get("address") or "coordinator"}]))
+    elif not guard.get("online"):
         found.append(Finding("zigbee", "z2m_offline", "bad", [{"id": "bridge"}]))
     elif (guard.get("silence") or 0) >= ZIGBEE_SILENT_SECONDS:
         found.append(Finding("zigbee", "zigbee_silent", "bad", [{"id": "silence", "n": guard["silence"]}]))

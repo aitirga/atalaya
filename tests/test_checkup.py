@@ -110,6 +110,15 @@ def test_low_batteries_of_the_house_count_but_not_the_phones():
     assert found["battery_low"]["level"] == "warn"
 
 
+def test_a_coordinator_off_the_network_is_named_rather_than_zigbee2mqtt():
+    guard = {"enabled": True, "online": False, "channel": 20, "devices": 11, "silence": 900, "incidents": []}
+    found = findings(evaluate(house(zigbee=guard)))
+    assert found["z2m_offline"]["level"] == "bad" and "coordinator_lost" not in found
+    found = findings(evaluate(house(zigbee=guard | {"condition": "lost", "address": "192.168.50.12:6638"})))
+    assert found["coordinator_lost"]["level"] == "bad" and "z2m_offline" not in found
+    assert found["coordinator_lost"]["items"][0]["id"] == "192.168.50.12:6638"
+
+
 def test_a_zigbee_thermometer_that_has_not_changed_for_half_a_day_has_stopped():
     sources = house()
     sources.states["sensor.termometro_temperature"]["lc"] = iso(13 * 3600)
