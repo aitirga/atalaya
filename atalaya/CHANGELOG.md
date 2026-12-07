@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.35
+
+- Netflix vuelve a abrirse sin pulsar nada: sus enlaces no llevan al título y el «select» reproducía otra cosa.
+
 ## 0.9.34
 
 - Netflix arranca solo como Crunchyroll: abre la página del título y pulsa reproducir (pendiente de probar en la tele).
