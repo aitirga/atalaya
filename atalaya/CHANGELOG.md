@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.60
+
+- La entrada «PlayStation» de la tele cuenta como la PS5 en el bloque de la tele
+
 ## 0.9.59
 
 - Gasto: el enchufe del bloque de la tele repartido entre sus aparatos (tele, consolas, Apple TV, Shield y «Otros», base aprendida del enchufe) sin contar dos veces, el interruptor del enchufe siempre encendido, el basal estimado de la casa (nevera, red, servidor) y «Ajustar estimaciones». Life: la tarjeta de una habitación que se apaga se queda un momento y se desvanece, sin saltos. Alexa: «para la reproducción» y similares son pausa y no van al asistente, el asistente no toca los Echo, frases repetidas una sola vez. Sistema: «Volver al modo automático» y el tema Auto.
