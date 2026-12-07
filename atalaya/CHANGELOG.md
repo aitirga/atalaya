@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.37
+
+- Mantener pulsada Casa lleva a sus pestañas (Clima, TV, Robot, Interfono) con su resumen; Life ya no tiene accesos rápidos. La barra de Casa pone en el móvil el icono con el nombre al lado. Life es más breve y según el momento: previsión de hoy o de mañana, lo que pasa ahora (robot, aparatos, tele, luces o clima sin nadie en casa, episodios nuevos por la tarde), las escenas de cada hora y solo las estancias en uso.
+
 ## 0.9.36
 
 - Clima pasa a ser Casa, con pestañas de Clima, TV, Robot e Interfono; la antigua Casa es Life, un resumen con lo que pasa ahora (robot, tele, episodios nuevos). Tele: Mi lista recuerda quién guardó cada serie y se filtra por persona; en la ficha se puede seguir una serie y un punto verde avisa de cada capítulo nuevo; Seguir viendo se edita para quitar series o vaciarla.
