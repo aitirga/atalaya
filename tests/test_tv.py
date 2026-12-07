@@ -221,7 +221,7 @@ async def test_an_apple_tv_that_never_gives_picture_is_said(hub, monkeypatch):
     monkeypatch.setattr(hub, "_call_webostv", webos)
     result = await tv.open_app(hub, the_tv(hub), "Netflix")
     assert result["tv_on"] and result["box_shown"] is False
-    assert hub.pressed == [("remote.apple_tv_salon", "home")] * tv.NUDGE_TRIES
+    assert hub.pressed == [("remote.apple_tv_salon", "home")] * 2  # before and after connecting again
 
 
 async def test_a_lost_wake_on_lan_is_sent_again(hub, monkeypatch):
@@ -426,3 +426,51 @@ def test_the_input_learnt_is_kept_across_a_restart(hub, monkeypatch, tmp_path):
     monkeypatch.setattr(tv, "_inputs", {})
     hub.states["media_player.tv_salon"]["a"].update(source="Apple TV", app_id="com.apple.appletv")
     assert tv.learn(hub, the_tv(hub)) is None
+
+
+async def test_the_apple_tv_waking_named_apple_tv_on_its_input_counts_as_shown(hub, monkeypatch):
+    # For a few seconds while it wakes, webOS names the Apple TV's input «Apple TV» (its HDMI-CEC
+    # name): on com.webos.app.hdmi2 that is the box, not LG's app of Apple TV+.
+    dark_living_room(hub)
+    tv._inputs["media_player.tv_salon"] = "com.webos.app.hdmi2"
+    real_webos = hub._call_webostv
+
+    def webos(entity_id, service, data):
+        real_webos(entity_id, service, data)
+        hub._update(entity_id, "on", source="Apple TV")
+
+    monkeypatch.setattr(hub, "_call_webostv", webos)
+    result = await tv.open_app(hub, the_tv(hub), "Netflix")
+    assert result["box_shown"] and result["app_open"] and hub.pressed == []
+    shown = tv._shown_on(the_tv(hub))
+    assert not shown("on", {"source": "Apple TV", "app_id": "com.apple.appletv"})  # LG's own app
+    assert not shown("on", {"source": "HDMI 2", "app_id": "com.webos.app.hdmi2"})  # nothing on it
+
+
+async def test_a_stale_connection_to_the_apple_tv_is_made_again(hub, monkeypatch):
+    # As in the house this afternoon: Home Assistant took every order and the Apple TV did nothing
+    # until Home Assistant connected to it again.
+    dark_living_room(hub)
+    tv._inputs["media_player.tv_salon"] = "com.webos.app.hdmi2"
+    fresh = []
+    real_remote, real_webos = hub._call_remote, hub._call_webostv
+
+    def remote(entity_id, service, data):
+        real_remote(entity_id, service, data)
+        if service == "turn_on":
+            fresh.append(True)
+
+    def webos(entity_id, service, data):
+        real_webos(entity_id, service, data)
+        if not fresh:
+            hub._update(entity_id, "on", source="HDMI 2")
+
+    monkeypatch.setattr(hub, "_call_remote", remote)
+    monkeypatch.setattr(hub, "_call_webostv", webos)
+    calls = record_calls(hub, monkeypatch)
+    result = await tv.open_app(hub, the_tv(hub), "Netflix")
+    assert result["box_shown"] and result["app_open"]
+    assert ("remote", "turn_off", "remote.apple_tv_salon", {}) in calls
+    assert calls.index(("remote", "turn_off", "remote.apple_tv_salon", {})) < calls.index(
+        ("remote", "turn_on", "remote.apple_tv_salon", {})
+    )

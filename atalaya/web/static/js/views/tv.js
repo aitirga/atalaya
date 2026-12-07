@@ -901,7 +901,7 @@ export function TvControls({ appliance, energy }) {
       ${now.hasBox &&
       !connected &&
       html`<div class="tv-remote-off">
-        <span class="appliance-icon"><${Icon} name="gamepad" /></span>
+        <span class="appliance-icon"><${Icon} name="remote" /></span>
         <small>${t(now.on ? "tv.remote.other_input" : "tv.remote.off")}</small>
         <button type="button" class="btn small" onClick=${() => launcher[1](null)}><${Icon} name="tv" />${t(launcher[0] === "box" ? "tv.opening_box" : "tv.remote.connect")}</button>
       </div>`}

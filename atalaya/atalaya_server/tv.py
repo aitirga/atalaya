@@ -77,8 +77,7 @@ INPUT_WAIT_SECONDS = 5.0  # how long the TV may take to show the input it was as
 INPUT_TRIES = 2  # a TV that just booted may open its home screen over the input it was given
 LATE_TV_SECONDS = 300.0  # a TV that did not wake: if it is switched on meanwhile, the input is still put
 INPUT_HISTORY_HOURS = 240.0
-SHOWN_WAIT_SECONDS = 5.0  # how long the TV may take to see the Apple TV on its input («Apple OTT»)
-NUDGE_TRIES = 1  # presses of «home» that wake an Apple TV woken over the network but giving no picture
+SHOWN_WAIT_SECONDS = 8.0  # how long the TV may take to see the Apple TV on its input («Apple OTT»)
 APP_WAIT_SECONDS = 8.0  # how long the Apple TV may take to say it opened the app asked for
 APP_TRIES = 2
 HDMI_APP = re.compile(r"^com\.webos\.app\.hdmi\d+$")  # webOS's app of an HDMI input
@@ -225,8 +224,12 @@ async def _tv_wakes(hub: Hub, media: str, remote: str | None = None) -> bool:
             await hub.call_service("remote", "send_command", {"entity_id": [remote]}, {"command": "home"})
 
 
-async def _put_input(hub: Hub, tv: Appliance, learning: asyncio.Task[str | None] | None = None) -> str | None:
-    """Put the TV on the Apple TV's input, by its webOS app when known, else by its name; check it took."""
+async def _put_input(
+    hub: Hub, tv: Appliance, learning: asyncio.Task[str | None] | None = None, *, again: bool = False
+) -> str | None:
+    """Put the TV on the Apple TV's input, by its webOS app when known, else by its name; check it took.
+
+    `again`: asked even when the TV is on it already, so that it looks at what comes in once more."""
     media = tv.roles["media"]
     app_id = learn(hub, tv) or await (learning or _learn_from_history(hub, tv))
     label = tv.streamer_input
@@ -234,7 +237,7 @@ async def _put_input(hub: Hub, tv: Appliance, learning: asyncio.Task[str | None]
     def there(_state: Any, attributes: dict[str, Any]) -> bool:
         return bool(app_id and attributes.get("app_id") == app_id) or is_streamer_input(attributes.get("source"))
 
-    if await _wait(hub, media, there, INPUT_SETTLE_SECONDS):
+    if not again and await _wait(hub, media, there, INPUT_SETTLE_SECONDS):
         return app_id or label
     for _ in range(INPUT_TRIES):
         listed = ((hub.states.get(media) or {}).get("a") or {}).get("source_list") or []
@@ -253,36 +256,59 @@ async def _put_input(hub: Hub, tv: Appliance, learning: asyncio.Task[str | None]
     return app_id or label
 
 
-def _shown(_state: Any, attributes: dict[str, Any]) -> bool:
-    """The TV sees the Apple TV giving picture on its input: webOS names the input after it («Apple OTT»).
+_PLAIN_INPUT = re.compile(r"^\s*hdmi\s*\d*\s*$", re.I)  # an input named only by its port: nothing on it
 
-    With nothing on it, the same input is just «HDMI 2»: the Apple TV is not up, whatever Home Assistant says.
+
+def _shown_on(tv: Appliance):
+    """Whether the TV sees the Apple TV giving picture on its input.
+
+    webOS names an input after the device that gives picture on it, over HDMI-CEC: «Apple OTT», or
+    «Apple TV» for a few seconds while it wakes (on the input, not LG's app of the same name). With
+    nothing on it, the same input is just «HDMI 2»: the Apple TV is not up, whatever Home Assistant says.
     """
-    return is_streamer_input(attributes.get("source"))
+    media = tv.roles["media"]
+
+    def shown(_state: Any, attributes: dict[str, Any]) -> bool:
+        source = str(attributes.get("source") or "")
+        if is_streamer_input(source):
+            return True
+        known = _inputs.get(media)
+        return bool(known and attributes.get("app_id") == known and source and not _PLAIN_INPUT.match(source))
+
+    return shown
 
 
 async def _show_box(hub: Hub, tv: Appliance) -> bool:
     """Make sure the Apple TV gives picture on the TV, not only that the TV is on its input.
 
-    An Apple TV asleep for a while and woken over the network (pyatv) says it is on, but may give no
-    picture until a key of its remote is pressed, as a real remote does: «home» is pressed and the
-    input put again.
+    An Apple TV woken over the network (pyatv) may say it is on and give no picture: after a while
+    asleep it can take a key of its remote, as a real remote does, and Home Assistant's connection to
+    it can go stale (orders taken, nothing done) until it connects again. So: wait, then «home» and
+    the input again, then a new connection and a new wake, waiting a while after each.
     """
-    media, remote = tv.roles["media"], tv.roles.get("streamer_remote")
-    if await _wait(hub, media, _shown, SHOWN_WAIT_SECONDS):
+    media, streamer, remote = tv.roles["media"], tv.roles["streamer"], tv.roles.get("streamer_remote")
+    shown = _shown_on(tv)
+    if await _wait(hub, media, shown, SHOWN_WAIT_SECONDS):
         return True
-    for attempt in range(1, NUDGE_TRIES + 1):
-        if not remote:
-            break
-        source = ((hub.states.get(media) or {}).get("a") or {}).get("source")
-        log.info("%s: no picture from the Apple TV (the TV shows %r): pressing home (%d)", tv.name, source, attempt)
+
+    def what() -> Any:
+        return ((hub.states.get(media) or {}).get("a") or {}).get("source")
+
+    if remote:
+        log.info("%s: no picture from the Apple TV (the TV shows %r): pressing home", tv.name, what())
         await hub.call_service("remote", "send_command", {"entity_id": [remote]}, {"command": "home"})
-        if await _wait(hub, media, _shown, SHOWN_WAIT_SECONDS):
+        if await _wait(hub, media, shown, SHOWN_WAIT_SECONDS):
             return True
-        await _put_input(hub, tv)
-        if await _wait(hub, media, _shown, SHOWN_WAIT_SECONDS):
-            return True
-    log.warning("%s: the Apple TV gives no picture on the TV", tv.name)
+        log.info("%s: still no picture (%r): connecting to the Apple TV again", tv.name, what())
+        await hub.call_service("remote", "turn_off", {"entity_id": [remote]}, {})
+        await hub.call_service("remote", "turn_on", {"entity_id": [remote]}, {})
+        await _wait(hub, streamer, lambda state, _a: state not in BOX_ASLEEP, BOX_WAKE_SECONDS)
+        await hub.call_service("media_player", "turn_on", {"entity_id": [streamer]}, {})
+        await hub.call_service("remote", "send_command", {"entity_id": [remote]}, {"command": "home"})
+    await _put_input(hub, tv, again=True)
+    if await _wait(hub, media, shown, SHOWN_WAIT_SECONDS):
+        return True
+    log.warning("%s: the Apple TV gives no picture on the TV (it shows %r)", tv.name, what())
     return False
 
 
