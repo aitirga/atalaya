@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.46
+
+- Tele y Apple TV: reconoce el Apple TV aunque la tele lo llame «Apple TV», reconecta si no da imagen y nuevo icono de mando de consola.
+
 ## 0.9.45
 
 - Tele y Apple TV más robustos: un toque cada vez, entrada guardada, encendido por HDMI, app comprobada y avisos claros cuando el Apple TV no da imagen.
