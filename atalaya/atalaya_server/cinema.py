@@ -455,11 +455,21 @@ def follower_handback(hub: Any) -> Callable[[list[str]], Awaitable[list[str]]]:
         except ValueError:
             kept = None
         if isinstance(kept, dict) and isinstance(kept.get("m"), dict):
-            orders = {key: value for key, value in kept["m"].items() if key not in keys}
-            if orders != kept["m"]:
-                kept["m"] = orders
-                value = json.dumps(kept, separators=(",", ":"), ensure_ascii=False)
-                await hub.call_service("input_text", "set_value", {"entity_id": [memory]}, {"value": value})
+            # Its memory: `m` the orders of people it keeps, `a` the lights it leads at the level it gave, `t`
+            # when it last gave orders. A light on that it does not lead counts as somebody's order, and so
+            # does one changed after `t`: they are written as its own, at their level now, as of now.
+            led_now = dict(kept.get("a") or {}) if isinstance(kept.get("a"), dict) else {}
+            for key, light in keys.items():
+                state = hub.states.get(light) or {}
+                if state.get("s") == "on":
+                    led_now[key] = round(float((state.get("a") or {}).get("brightness") or 255) / 2.55)
+                else:
+                    led_now.pop(key, None)
+            kept["m"] = {key: value for key, value in kept["m"].items() if key not in keys}
+            kept["a"] = led_now
+            kept["t"], kept["f"] = round(time.time(), 2), 0
+            value = json.dumps(kept, separators=(",", ":"), ensure_ascii=False)
+            await hub.call_service("input_text", "set_value", {"entity_id": [memory]}, {"value": value})
         # Not waited for: Home Assistant answers a trigger when the run ends, and this one waits for people.
         task = asyncio.create_task(_trigger(hub, automation))
         _triggers.add(task)

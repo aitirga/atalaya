@@ -174,3 +174,40 @@ def test_stopping_what_plays_ends_it_at_once_and_it_waits_again_before_starting(
     house.states["media_player.apple_tv"]["s"] = "playing"  # a second of something
     settle(c, clock, 10)
     assert not c.active and house.calls == []
+
+
+def test_the_lights_are_handed_back_to_the_automation_as_its_own():
+    import json as json_
+
+    from atalaya_server import cinema as cinema_mod
+
+    house = House()
+    house.states["automation.luz"] = {"s": "on", "a": {}}
+    house.states["input_text.memoria"] = {
+        "s": json_.dumps({"a": {}, "m": {"sofa": 1796678322, "mesa": 1796679104}, "t": 1, "f": 4}),
+        "a": {},
+    }
+    house.states["light.salon_sofa"]["a"]["brightness"] = 51
+
+    async def get_config(kind, entity_id):
+        if entity_id == "automation.luz":
+            return {
+                "variables": {
+                    "memoria": "input_text.memoria",
+                    "luces": {"sofa": "light.salon_sofa", "mesa": "light.salon_mesa"},
+                }
+            }
+        return {}
+
+    house.get_config = get_config
+
+    async def run():
+        handed = await cinema_mod.follower_handback(house)(["light.salon_sofa", "light.salon_mesa", "light.galeria"])
+        await asyncio.sleep(0)
+        return handed
+
+    assert asyncio.run(run()) == ["light.salon_mesa", "light.salon_sofa"]
+    written = next(call for call in house.calls if call[0] == "set_value")[2]["value"]
+    memory = json_.loads(written)
+    assert memory["m"] == {} and memory["a"] == {"sofa": 20, "mesa": 100} and memory["f"] == 0
+    assert ("trigger", ["automation.luz"], {}) in house.calls
