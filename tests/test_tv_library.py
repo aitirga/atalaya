@@ -11,7 +11,7 @@ from atalaya_server.demo import DemoHub
 from atalaya_server.guide import Guide
 from atalaya_server.tools import CHAT, Context, Toolbox, ToolError
 from atalaya_server.viewer import Viewer
-from atalaya_server.watching import WATCH_SECONDS, Watching, demo_watching, show_key
+from atalaya_server.watching import WATCH_SECONDS, Show, Watching, demo_watching, show_key
 from test_assistant import make_client, origin
 from test_guide import FRIEREN, Web, play
 
@@ -212,7 +212,8 @@ async def test_the_page_moves_through_an_episode_saves_to_the_list_and_sets_the_
     assert card["info"]["season_list"] == [{"season": 1, "episodes": 12}, {"season": 2, "episodes": 12}]
     assert (card["info"]["upcoming"]["season"], card["info"]["upcoming"]["number"]) == (2, 9)
     silo = await (await client.post("/api/tv/tv_salon/info", json={"catalog": 6, "lang": "es"}, headers=headers)).json()
-    assert silo["info"]["progress"] is None and silo["info"]["upcoming"] is None
+    assert silo["info"]["progress"] is None  # not started here
+    assert (silo["info"]["upcoming"]["season"], silo["info"]["upcoming"]["number"]) == (2, 2)  # its next, to come
 
     saved = await client.post("/api/tv/wanted", json={"title": "The Bear", "catalog": 8, "year": 2022}, headers=headers)
     assert (await saved.json())["saved"]["key"] == "c8"
@@ -264,3 +265,109 @@ async def test_the_assistant_keeps_the_list_and_sets_the_sleep_timer(hub):
     )
     assert cancelled == {"ok": True, "cancelled": True}
     await toolbox.sleep.stop()
+
+
+# ---- who saved it, followed series and emptying «Seguir viendo» ---------------------------------
+
+
+async def test_my_list_remembers_who_saved_each_title(aiohttp_client, hub):
+    watching = Watching(hub, lambda: [], None)
+    watching.want({"title": "Silo", "catalog": 6}, 10, by="person.leo")
+    watching.want({"title": "Dark", "catalog": 7}, 20)  # from before, or a device nobody is known by
+    told = {item["key"]: item for item in watching.describe_wanted()}
+    assert (told["c6"]["by"], told["c6"]["by_name"]) == ("person.leo", "Leo")  # the person's name in HA
+    assert (told["c7"]["by"], told["c7"]["by_name"]) == (None, None)
+    hub.states.pop("person.leo")
+    assert watching.describe_wanted()[1]["by_name"] == "leo"  # a person gone: their id still says who
+
+    client = await make_client(aiohttp_client, hub)  # this device is Ana's (the demo's unrecognised person)
+    saved = await client.post("/api/tv/wanted", json={"title": "The Bear", "catalog": 8}, headers=origin(client))
+    assert (await saved.json())["saved"]["by"] == "person.ana"
+    toolbox = client.server.app[assistant_routes.TOOLBOX]
+    listed = await toolbox.run("tv_watched", {"limit": None}, Context(hub, OWNER, CHAT, "127.0.0.1"))
+    assert listed["my_list"][0]["saved_by"] == "Ana"
+
+
+async def test_a_followed_series_lights_up_with_a_new_episode_until_it_is_seen(hub, tmp_path):
+    watching = Watching(hub, lambda: find_appliances(hub.entities, hub.states), tmp_path)
+    out = {"latest": {"season": 2, "episode": 1, "name": "Ep 1", "aired": NOW - 3 * DAY}, "next": None}
+
+    async def latest(catalog_id):
+        return out
+
+    watching.latest = latest
+    changed = []
+    watching.on_change = lambda: changed.append(1)
+    assert watching.track({"title": "Silo"}) is None and watching.track({"catalog": True, "title": "x"}) is None
+    followed = watching.track({"catalog": 6, "title": "Silo", "app": "TV"}, NOW, by="person.leo")
+    assert followed["seen"] == NOW and changed
+    await asyncio.gather(*watching._tasks)  # its newest episode, looked up at once
+    (told,) = watching.describe_tracked()
+    assert told["latest"]["episode"] == 1 and told["fresh"] is False  # out before it was followed: not news
+    assert (told["key"], told["poster"], told["by_name"]) == ("c6", "api/tv/poster/6", "Leo")
+
+    # A few hours later the catalog has a new one.
+    out = {"latest": {"season": 2, "episode": 2, "name": "Ep 2", "aired": NOW + DAY}, "next": None}
+    watching._news_checked = 0.0
+    await watching.tick(NOW + 2 * DAY)
+    await asyncio.gather(*watching._tasks)
+    assert watching.describe_tracked()[0]["fresh"] is True
+    assert Watching(hub, lambda: [], tmp_path).describe_tracked()[0]["fresh"] is True  # kept after a restart
+    assert watching.seen(6) and watching.describe_tracked()[0]["fresh"] is False  # its card was opened
+    assert not watching.seen(6) and not watching.seen(99)
+
+    # Another one comes out, and they watch it: that settles it too.
+    out = {"latest": {"season": 2, "episode": 3, "name": "Ep 3", "aired": NOW + 8 * DAY}, "next": None}
+    watching._check(watching.tracked["c6"], NOW + 9 * DAY)
+    await asyncio.gather(*watching._tasks)
+    assert watching.describe_tracked()[0]["fresh"] is True
+    play(hub, app_name="TV", media_series_title="Silo", media_title="Ep 3", media_season=2, media_episode=3)
+    watching.shows[show_key("TV", "Silo")] = Show(id=show_key("TV", "Silo"), app="TV", name="Silo", catalog=6)
+    await watching.tick(NOW + 9 * DAY)
+    await watching.tick(NOW + 9 * DAY + WATCH_SECONDS)
+    assert watching.describe_tracked()[0]["fresh"] is False
+
+    following = watching.track({"catalog": 6, "title": "Silo"}, NOW + 10 * DAY, by="person.ana")
+    assert following["by"] == "person.ana" and following["added"] == NOW  # following again keeps what it knew
+    assert watching.untrack("c6") and not watching.untrack("c6") and watching.describe_tracked() == []
+
+
+async def test_the_page_follows_a_series_and_its_card_settles_it(aiohttp_client, hub):
+    client = await make_client(aiohttp_client, hub)
+    headers = origin(client)
+    toolbox = client.server.app[assistant_routes.TOOLBOX]
+    toolbox.watching.tracked = demo_watching(hub, lambda: []).tracked
+    extras = assistant_routes.snapshot_extras(client.server.app, OWNER)
+    assert [(item["title"], item["fresh"]) for item in extras["tracked"]][0] == ("Silo", True)  # the new one first
+
+    await client.post("/api/tv/tv_salon/info", json={"catalog": 6, "lang": "es"}, headers=headers)
+    assert not any(item["fresh"] for item in toolbox.watching.describe_tracked())
+
+    followed = await client.post("/api/tv/tracked", json={"catalog": 4, "title": "Andor"}, headers=headers)
+    assert (await followed.json())["tracked"]["by"] == "person.ana"
+    await asyncio.gather(*toolbox.watching._tasks)
+    andor = next(item for item in toolbox.watching.describe_tracked() if item["key"] == "c4")
+    assert andor["latest"]["episode"] == 8 and andor["next"]["episode"] == 9 and not andor["fresh"]
+    assert (await client.post("/api/tv/tracked", json={"title": "Andor"}, headers=headers)).status == 400
+    assert (await client.delete("/api/tv/tracked/c4", headers=headers)).status == 200
+    assert (await client.delete("/api/tv/tracked/c4", headers=headers)).status == 404
+    refused = await client.delete("/api/tv/tracked/c6", headers={"Origin": "https://evil.example"})
+    assert refused.status == 403
+
+
+async def test_seguir_viendo_is_emptied_by_tv(aiohttp_client, hub, tmp_path):
+    client = await make_client(aiohttp_client, hub)
+    watching = client.server.app[assistant_routes.TOOLBOX].watching
+    watching.folder = tmp_path
+    watching.shows = demo_watching(hub, lambda: []).shows
+    (tmp_path / "cover.jpg").write_bytes(b"jpeg")
+    first = next(iter(watching.shows.values()))
+    first.art = "cover.jpg"
+    watching.shows["elsewhere"] = Show(id="elsewhere", app="TV", name="Otra", tv="tv_dormitorio")
+
+    emptied = await client.delete("/api/tv/watched?tv=tv_salon", headers=origin(client))
+    assert (await emptied.json()) == {"ok": True, "removed": 5}
+    assert list(watching.shows) == ["elsewhere"] and not (tmp_path / "cover.jpg").exists()
+    assert watching.clear() == 1 and watching.clear() == 0
+    refused = await client.delete("/api/tv/watched", headers={"Origin": "https://evil.example"})
+    assert refused.status == 403

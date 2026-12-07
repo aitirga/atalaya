@@ -327,6 +327,21 @@ when there are several; the last one chosen is remembered):
 Starting remotely needs **remote start** enabled on the appliance itself (and
 the door closed), which Bosch and LG require after every load.
 
+With an Apple TV joined to the TV, the TV's sheet has a **Library**:
+
+- **Continue watching**: what was watched on the Apple TV. **Edit** puts an ×
+  on each card, and **Clear** (tapped twice) empties the row for that TV. A
+  show taken off while it plays stays off until something else plays or the
+  Apple TV stops.
+- **My list**: titles saved to watch one day, each with who saved it (the
+  person Atalaya recognises the device as). Chips above it show everyone's or
+  one person's; each device remembers its choice.
+- **Following**: on a series' card, **Tell me about new episodes** follows it.
+  Every few hours the catalog (TVmaze) is asked for its newest episode; a green
+  dot marks the series, and the Library tab, when one came out since it was
+  followed or its card was last opened. Opening the card, or watching that
+  episode, clears the dot.
+
 None of these appliances reports its electricity use. Atalaya estimates it from
 the time each one spent running (Home Assistant's history, 10 days by default)
 times an average power for its kind, at `energy_price` per kWh: today, the last

@@ -27,7 +27,7 @@ import time
 from collections import Counter
 from typing import Any
 
-from .catalog import Catalog, Title, alike, fold, upcoming, where
+from .catalog import Catalog, Title, alike, fold, newest, upcoming, where
 from .direct import page_ref
 from .hub import log
 
@@ -35,6 +35,7 @@ MAX_QUERY = 200
 MAX_RESULTS = 6
 MAX_SKIP = 40  # how many titles already shown a «more» may name
 SAME_SHOW = 0.9
+TRACK_EPISODES_SECONDS = 2 * 3600.0  # a followed series' episodes are asked for again sooner than the rest
 
 # Where a series first aired (TVmaze's channel), as the Apple TV names that app.
 _CHANNEL_APPS = {
@@ -331,6 +332,11 @@ class Guide:
     ) -> dict[str, Any] | None:
         """Where a household is in a series it watches (catalog.where): what is left and what is new."""
         return where(await self.catalog.episodes(catalog_id), season, episode, since, time.time())
+
+    async def latest(self, catalog_id: int) -> dict[str, Any] | None:
+        """A followed series' newest episode out and the next to come (catalog.newest); None when unknown."""
+        episodes = await self.catalog.episodes(catalog_id, max_age=TRACK_EPISODES_SECONDS)
+        return newest(episodes, time.time()) if episodes else None
 
     async def _summary(self, title: Title, lang: str | None) -> str | None:
         code = "es" if (lang or "es").startswith("es") else "en"

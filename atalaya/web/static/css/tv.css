@@ -469,3 +469,45 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
   .tv-pane, .tv-info { animation: none; }
   .tv-find-status .icon, .tv-result.ghost .tv-poster, .tv-result.ghost i { animation: none; }
 }
+
+/* ---- who saved it, followed series and editing «Seguir viendo» ------------------------------ */
+
+/* The green dot of a followed series with a new episode: on a poster, on the «Biblioteca» tab, in the card. */
+.tv-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--surface-solid, #fff), 0 0 10px color-mix(in srgb, var(--ok) 70%, transparent); }
+.tv-show-art .tv-dot { position: absolute; right: 7px; top: 7px; width: 13px; height: 13px; box-shadow: 0 0 0 2.5px rgb(255 255 255 / 0.95), 0 2px 8px rgb(0 0 0 / 0.4); }
+.seg.tv-tabs button { position: relative; }
+.tv-dot.tab { width: 8px; height: 8px; margin-left: -3px; align-self: flex-start; margin-top: 9px; box-shadow: none; }
+.tv-new { color: var(--ok) !important; font-weight: 650; }
+.tv-info-new { display: flex; align-items: center; gap: 10px; margin: 0; padding: 11px 13px; border-radius: var(--r-s); background: color-mix(in srgb, var(--ok) 12%, transparent); font-size: 14px; line-height: 1.4; }
+.tv-info-new b { color: var(--ok); }
+
+/* Who saved a title: their initial in their own colour, on the poster and in the filter. */
+.tv-avatar { display: inline-grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: var(--who); color: #fff; font-size: 11px; font-weight: 750; line-height: 1; }
+.tv-show-art .tv-avatar { position: absolute; right: 6px; bottom: 6px; width: 22px; height: 22px; box-shadow: 0 0 0 2px rgb(255 255 255 / 0.9), 0 2px 6px rgb(0 0 0 / 0.35); }
+.chips.tv-whose { margin: 0 0 12px; }
+.chips.tv-whose .chip { gap: 7px; }
+.chips.tv-whose .chip .tv-avatar { margin-left: -5px; }
+.chips.tv-whose .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+
+/* Following a series, in its card. */
+.chips.tv-info-lists { display: flex; flex-wrap: wrap; gap: 8px; }
+.tv-info-track .icon { color: var(--ok); }
+.tv-info-track.on { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
+
+/* Editing «Seguir viendo»: an × on each card, «Vaciar» asks once more before it empties the row. */
+.group-title.tv-group { gap: 8px; }
+.tv-group-actions { display: flex; gap: 6px; margin-left: auto; }
+.tv-group-actions .chip.small { height: 30px; padding: 0 11px; font-size: 12.5px; }
+.tv-group-actions .chip.on { background: var(--accent-soft); color: var(--accent); }
+.tv-clear.sure { background: var(--bad); color: #fff; }
+.tv-clear.sure .icon { color: #fff; }
+.tv-show.editing .tv-show-open { cursor: default; }
+.tv-show.editing .tv-show-art { animation: tv-editing 0.24s ease-out; }
+.tv-show.editing .tv-show-open:hover .tv-show-art { transform: none; }
+.tv-show-remove { position: absolute; right: -6px; top: -6px; z-index: 1; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--text) 82%, transparent); color: var(--bg); box-shadow: 0 0 0 2px var(--bg), 0 4px 10px rgb(0 0 0 / 0.3); cursor: pointer; animation: rise-in 0.18s ease-out; }
+.tv-show-remove .icon { width: 15px; height: 15px; }
+.tv-show-remove:active { transform: scale(0.92); }
+@keyframes tv-editing { from { transform: scale(0.96); } to { transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .tv-show.editing .tv-show-art, .tv-show-remove { animation: none; }
+}

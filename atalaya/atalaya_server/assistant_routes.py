@@ -71,6 +71,7 @@ def setup(
     app.router.add_post("/api/tv/{id}/resume", _tv_resume)
     app.router.add_get("/api/tv/watched/{show}/art", _tv_watched_art)
     app.router.add_delete("/api/tv/watched/{show}", _tv_watched_forget)
+    app.router.add_delete("/api/tv/watched", _tv_watched_clear)
     app.router.add_post("/api/tv/{id}/find", _tv_find)
     app.router.add_post("/api/tv/{id}/info", _tv_info)
     app.router.add_post("/api/tv/{id}/start", _tv_start)
@@ -81,8 +82,15 @@ def setup(
     app.router.add_post("/api/tv/{id}/sleep", _tv_sleep)
     app.router.add_post("/api/tv/wanted", _tv_want)
     app.router.add_delete("/api/tv/wanted/{key}", _tv_unwant)
+    app.router.add_post("/api/tv/tracked", _tv_track)
+    app.router.add_delete("/api/tv/tracked/{key}", _tv_untrack)
     toolbox.watching.on_change = lambda: hub.broadcast(
-        {"type": "watched", "watched": toolbox.watching.describe(), "wanted": toolbox.watching.describe_wanted()}
+        {
+            "type": "watched",
+            "watched": toolbox.watching.describe(),
+            "wanted": toolbox.watching.describe_wanted(),
+            "tracked": toolbox.watching.describe_tracked(),
+        }
     )
     toolbox.sleep.on_change = lambda: hub.broadcast({"type": "tv_sleep", "tv_sleep": toolbox.sleep.describe()})
     app.router.add_get("/api/spending", _spending)
@@ -137,6 +145,7 @@ def snapshot_extras(app: web.Application, viewer: Viewer) -> dict[str, Any]:
         "creations": app[TOOLBOX].creations.describe(app[TOOLBOX].hub.states),
         "watched": app[TOOLBOX].watching.describe(),
         "wanted": app[TOOLBOX].watching.describe_wanted(),
+        "tracked": app[TOOLBOX].watching.describe_tracked(),
         "tv_sleep": app[TOOLBOX].sleep.describe(),
     }
 
@@ -428,6 +437,8 @@ async def _tv_info(request: web.Request) -> web.Response:
         return _fail(str(error), 502)
     if info and show is not None:
         toolbox.watching.place(show.id, info["catalog"])  # its poster, from now on
+    if info:
+        toolbox.watching.seen(info["catalog"])  # a followed series' card was opened: its new episode is seen
     return web.json_response({"ok": True, "info": info})
 
 
@@ -536,7 +547,7 @@ async def _tv_sleep(request: web.Request) -> web.Response:
 async def _tv_want(request: web.Request) -> web.Response:
     """Save a title to «Mi lista» ({title, name, catalog, year, kind, app}, as a result or a card has them)."""
     body = await _body(request)
-    saved = request.app[TOOLBOX].watching.want(body)
+    saved = request.app[TOOLBOX].watching.want(body, by=(await _viewer(request)).person)
     if saved is None:
         return _fail("say which title")
     return web.json_response({"ok": True, "saved": saved})
@@ -547,6 +558,23 @@ async def _tv_unwant(request: web.Request) -> web.Response:
     _same_origin(request)
     if not request.app[TOOLBOX].watching.unwant(request.match_info["key"]):
         return _fail("not in the list", 404)
+    return web.json_response({"ok": True})
+
+
+async def _tv_track(request: web.Request) -> web.Response:
+    """Follow a series of the catalog ({catalog, title, app}): its new episodes light it up."""
+    body = await _body(request)
+    followed = request.app[TOOLBOX].watching.track(body, by=(await _viewer(request)).person)
+    if followed is None:
+        return _fail("say which series of the catalog")
+    return web.json_response({"ok": True, "tracked": followed})
+
+
+async def _tv_untrack(request: web.Request) -> web.Response:
+    """Stop following a series."""
+    _same_origin(request)
+    if not request.app[TOOLBOX].watching.untrack(request.match_info["key"]):
+        return _fail("not followed", 404)
     return web.json_response({"ok": True})
 
 
@@ -566,6 +594,13 @@ async def _tv_watched_forget(request: web.Request) -> web.Response:
     if not request.app[TOOLBOX].watching.forget(request.match_info["show"]):
         return _fail("no such show", 404)
     return web.json_response({"ok": True})
+
+
+async def _tv_watched_clear(request: web.Request) -> web.Response:
+    """Empty the «Seguir viendo» row: of one TV (?tv=<its id>), or of all of them."""
+    _same_origin(request)
+    gone = request.app[TOOLBOX].watching.clear(request.query.get("tv") or None)
+    return web.json_response({"ok": True, "removed": gone})
 
 
 async def _tv_art(request: web.Request) -> web.Response:

@@ -115,6 +115,16 @@ export function showLine(show) {
   return episodeAt(show.season, show.episode) || appLabel(show.app) || "";
 }
 
+// ---- followed series -------------------------------------------------------------------------
+
+/** The followed series that is this one (by its id in the catalog), if it is followed. */
+export const trackedOf = (catalog) => (catalog ? (store.tracked || []).find((item) => item.catalog === catalog) : null) || null;
+
+/** The green dot of a followed series with an episode out since it was last looked at. */
+export function FreshDot({ className = "" }) {
+  return html`<span class=${`tv-dot ${className}`} role="img" aria-label=${t("tv.tracked.new")} title=${t("tv.tracked.new")}></span>`;
+}
+
 const years = (item) => (item.year ? (item.ended && item.ended !== item.year ? `${item.year}–${item.ended}` : String(item.year)) : "");
 
 // ---- the search ------------------------------------------------------------------------
@@ -391,6 +401,12 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
   const [loading, setLoading] = useState(seed ? !!seed.catalog : target.show?.series !== false);
   const [starting, setStarting] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [following, setFollowing] = useState(false);
+  // The episode that was news when the card opened: opening it settles it (the server does), so it is kept here.
+  const [news] = useState(() => {
+    const followed = trackedOf(seed?.catalog || target.show?.catalog);
+    return followed?.fresh ? followed.latest : null;
+  });
   const id = encodeURIComponent(appliance.id);
 
   useEffect(() => {
@@ -446,6 +462,25 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
       setSaving(false);
     }
   };
+  // Following a series: a green dot on it wherever it shows when a new episode comes out (watching.py).
+  const followed = trackedOf(info?.catalog);
+  // A series that ended has nothing more to tell about (one followed already can still be let go).
+  const canFollow = !!info?.catalog && shown.kind !== "film" && (shown.status !== "Ended" || !!followed);
+  const follow = async () => {
+    if (following) return;
+    setFollowing(true);
+    try {
+      if (followed) await post(`api/tv/tracked/${encodeURIComponent(followed.key)}`, undefined, "DELETE");
+      else {
+        await post("api/tv/tracked", { catalog: info.catalog, title: shown.title, app: shown.app || null });
+        toast(t("tv.track.on"));
+      }
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      setFollowing(false);
+    }
+  };
   const facts = [
     shown.kind === "film" ? t("tv.info.film") : null,
     years(shown),
@@ -470,6 +505,8 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
         ${loading && html`<small class="tv-find-status"><${Icon} name="search" />${t("tv.info.loading")}</small>`}
       </div>
     </div>
+    ${news &&
+    html`<p class="tv-info-new"><${FreshDot} /><span><b>${t("tv.tracked.new")}</b> ${[episodeAt(news.season, news.episode), news.name].filter(Boolean).join(" · ")}</span></p>`}
     ${shown.reason && html`<p class="tv-info-reason"><${Icon} name="sparkles" /><span>${shown.reason}</span></p>`}
     ${watched && info?.progress && html`<${Progress} progress=${info.progress} />`}
     ${!(watched && info?.progress?.next) && info?.upcoming && html`<${Upcoming} episode=${info.upcoming} label=${t("tv.info.coming")} />`}
@@ -491,12 +528,26 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
       </button>`}
     </div>
     ${shown.app && shown.app_source === "ai" && !watched && html`<small class="hint">${t("tv.info.guess", { app: appLabel(shown.app) })}</small>`}
-    ${!watched &&
-    (listKey || shown.title) &&
-    !loading &&
-    html`<button type="button" class=${`chip tv-info-keep${saved ? " on" : ""}`} aria-pressed=${String(!!saved)} disabled=${saving} onClick=${keep}>
-      <${Icon} name=${saved ? "check" : "plus"} />${t(saved ? "tv.list.saved" : "tv.list.save")}
-    </button>`}
+    ${!loading &&
+    ((!watched && (listKey || shown.title)) || canFollow) &&
+    html`<div class="chips tv-info-lists">
+      ${!watched &&
+      (listKey || shown.title) &&
+      html`<button type="button" class=${`chip tv-info-keep${saved ? " on" : ""}`} aria-pressed=${String(!!saved)} disabled=${saving} onClick=${keep}>
+        <${Icon} name=${saved ? "check" : "plus"} />${t(saved ? "tv.list.saved" : "tv.list.save")}
+      </button>`}
+      ${canFollow &&
+      html`<button
+        type="button"
+        class=${`chip tv-info-track${followed ? " on" : ""}`}
+        aria-pressed=${String(!!followed)}
+        title=${followed ? t("tv.track.off_label") : t("tv.track")}
+        disabled=${following}
+        onClick=${follow}
+      >
+        <${Icon} name="bell" />${followed ? t("tv.tracked") : t("tv.track")}
+      </button>`}
+    </div>`}
     ${info?.catalog && html`<${Episodes} appliance=${appliance} info=${info} watched=${watched} />`}
     ${watched &&
     html`<button type="button" class="chip quiet tv-info-forget" onClick=${forget}><${Icon} name="x" />${t("tv.info.forget")}</button>`}
