@@ -109,6 +109,27 @@ def where(
     }
 
 
+def newest(episodes: list[dict[str, Any]], now: float) -> dict[str, Any]:
+    """What a followed series has out: {latest, next}, its newest episode out and the first still to come,
+    each {season, episode, name, aired}, or None."""
+    numbered = [item for item in episodes if item.get("number") is not None and item.get("season")]
+    out = [item for item in numbered if _out(item, now)]
+    to_come = [item for item in numbered if item.get("aired") is not None and item["aired"] > now]
+
+    def told(item: dict[str, Any] | None) -> dict[str, Any] | None:
+        if item is None:
+            return None
+        return {
+            "season": item["season"],
+            "episode": item["number"],
+            "name": item.get("name") or None,
+            "aired": item["aired"],
+        }
+
+    latest = max(out, key=lambda item: (item["aired"], item["season"], item["number"]), default=None)
+    return {"latest": told(latest), "next": told(min(to_come, key=lambda item: item["aired"], default=None))}
+
+
 def _out(episode: dict[str, Any], now: float) -> bool:
     return episode.get("aired") is not None and episode["aired"] <= now
 
@@ -302,11 +323,11 @@ class Catalog:
         self._save()
         return title
 
-    async def episodes(self, title_id: int) -> list[dict[str, Any]]:
+    async def episodes(self, title_id: int, max_age: float = EPISODES_SECONDS) -> list[dict[str, Any]]:
         """Every episode of a series, in order: {season, number, name, aired}; `aired` is when it first aired
-        (or will), in seconds, and a special has no number."""
+        (or will), in seconds, and a special has no number. `max_age`: how old a copy kept may be."""
         cached = self._episodes.get(title_id)
-        if cached and time.time() - cached[0] < EPISODES_SECONDS:
+        if cached and time.time() - cached[0] < max_age:
             return cached[1]
         try:
             raw = await self._json(f"/shows/{int(title_id)}/episodes")
@@ -494,6 +515,7 @@ _DEMO_SEASONS = {
     3: ((9, 1400.0), (9, 380.0)),
     4: ((12, 1100.0), (12, -27.0)),  # its eighth aired yesterday: a new episode for whoever left it at the seventh
     5: ((8, 500.0),),
+    6: ((10, 700.0), (10, -60.0)),  # its second season started three days ago: news for whoever follows it
 }
 
 
@@ -540,7 +562,7 @@ class DemoCatalog(Catalog):
     async def title(self, title_id: int) -> Title | None:
         return self.titles.get(title_id)
 
-    async def episodes(self, title_id: int) -> list[dict[str, Any]]:
+    async def episodes(self, title_id: int, max_age: float = EPISODES_SECONDS) -> list[dict[str, Any]]:
         return demo_episodes(title_id, time.time())
 
     async def rated(self, imdb_ids: list[str]) -> dict[str, tuple[float, int]]:

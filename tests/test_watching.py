@@ -163,3 +163,41 @@ async def test_an_app_that_only_names_the_episode_keeps_one_card(hub, tmp_path):
     assert (show.name, show.series, show.episodes) == ("A Journey's End", False, 2)
     assert show.describe()["series"] is False and show.describe()["resumes"] == "app"
     assert watching.find("crunchyroll") is show
+
+
+async def test_a_show_taken_off_while_it_plays_stays_off_until_something_else_plays(hub, tmp_path):
+    watching = watching_for(hub, tmp_path)
+    play(hub, app_name="TV", media_series_title="Separación", media_title="Hacia la luz", media_season=2)
+    await watching.tick(0)
+    await watching.tick(WATCH_SECONDS)
+    key = show_key("TV", "Separación")
+    assert watching.forget(key)
+    await watching.tick(WATCH_SECONDS + 5)
+    hub.states[BOX]["a"].update(media_title="El otro", media_episode=6)  # the next episode, by itself
+    await watching.tick(100)
+    await watching.tick(100 + WATCH_SECONDS)
+    hub.states[BOX]["s"] = "paused"  # a pause is not the end of it
+    await watching.tick(200)
+    hub.states[BOX]["s"] = "playing"
+    await watching.tick(300)
+    await watching.tick(300 + WATCH_SECONDS)
+    assert key not in watching.shows
+
+    hub.states[BOX]["s"] = "idle"  # it stopped: watching it again counts again
+    await watching.tick(400)
+    hub.states[BOX]["s"] = "playing"
+    await watching.tick(500)
+    await watching.tick(500 + WATCH_SECONDS)
+    assert key in watching.shows
+
+    assert watching.clear("tv_salon") == 1 and watching.shows == {}  # emptied while it plays: the same
+    await watching.tick(600)
+    await watching.tick(600 + WATCH_SECONDS)
+    assert watching.shows == {}
+    play(hub, app_name="Netflix", media_series_title="Arcane", media_title="Uno")  # something else
+    await watching.tick(700)
+    await watching.tick(700 + WATCH_SECONDS)
+    play(hub, app_name="TV", media_series_title="Separación", media_title="Hacia la luz", media_season=2)
+    await watching.tick(800)
+    await watching.tick(800 + WATCH_SECONDS)
+    assert set(watching.shows) == {show_key("Netflix", "Arcane"), key}

@@ -6,15 +6,17 @@
 // (a title or a wish, answered by the assistant with each series' card: tv-guide.js).
 // What plays is shown as the series it belongs to once the server has worked it out (watching.py).
 // The server joins the Apple TV to its TV (appliances.py) and drives the steps (tv.py).
+// «Mi lista» says who saved each title and can show one person's; a followed series wears a
+// green dot while it has an episode nobody has looked at yet; «Seguir viendo» can be edited.
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { call, store, toast } from "../store.js";
+import { call, readPref, refresh, store, toast, writePref } from "../store.js";
 import { Bar } from "../ui.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
-import { Finder, ShowInfo, askInfo, showLine, takeInfo, useFinder, useLongPress } from "./tv-guide.js";
+import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, shortDay, showLine, takeInfo, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
 import { Remote, SleepTimer } from "./tv-remote.js";
 
 export { streamerApps };
@@ -355,29 +357,64 @@ function AppTiles({ appliance, now, launcher, big = false }) {
 
 // ---- «Seguir viendo» ---------------------------------------------------------------------
 
-/** One series watched before: a tap puts it back on, a hold (or a right click) shows its card. */
-function ShowCard({ show, playing, opening, onResume, onInfo }) {
-  const hold = useLongPress(onInfo ? () => onInfo(show) : null);
+/**
+ * One series watched before: a tap puts it back on, a hold (or a right click) shows its card.
+ * While «Seguir viendo» is being edited, a tap does nothing and its × takes it off.
+ */
+function ShowCard({ show, playing, opening, onResume, onInfo, editing = false, onRemove }) {
+  const hold = useLongPress(onInfo && !editing ? () => onInfo(show) : null);
   const brand = brandOf(show.app)?.key || "plain";
   const cover = show.poster || show.art;
   const pct = show.position != null && show.duration && !show.finished ? Math.min(100, (show.position / show.duration) * 100) : null;
   const label = t(show.resumes === "episode" ? "tv.resume_episode" : "tv.resume_app", { name: show.name, app: appLabel(show.app) || "" });
-  return html`<div class=${`tv-show${playing ? " now" : ""}${opening === show.id ? " opening" : ""}`} role="listitem" ...${hold}>
-    <button type="button" class="tv-show-open" title=${label} aria-label=${label} disabled=${!!opening && opening !== show.id} onClick=${() => onResume(show)}>
+  const news = trackedOf(show.catalog)?.fresh;
+  return html`<div class=${`tv-show${playing ? " now" : ""}${opening === show.id ? " opening" : ""}${editing ? " editing" : ""}`} role="listitem" ...${hold}>
+    <button
+      type="button"
+      class="tv-show-open"
+      title=${editing ? null : label}
+      aria-label=${label}
+      tabindex=${editing ? -1 : undefined}
+      disabled=${!editing && !!opening && opening !== show.id}
+      onClick=${() => !editing && onResume(show)}
+    >
       <span class=${`tv-show-art ${brand}`}>
         ${cover ? html`<img src=${cover} alt="" loading="lazy" draggable=${false} />` : html`<span class="tv-show-initials" aria-hidden="true">${show.name}</span>`}
         <span class="tv-show-app"><${AppMark} app=${show.app || "TV"} size="xs" /></span>
-        ${playing
-          ? html`<span class="tv-show-badge">${t("tv.now")}</span>`
-          : show.fresh > 0
-            ? html`<span class="tv-show-badge fresh">${t("tv.show.fresh")}</span>`
-            : html`<span class="tv-show-play" aria-hidden="true"><${Icon} name="play" /></span>`}
+        ${editing
+          ? null
+          : playing
+            ? html`<span class="tv-show-badge">${t("tv.now")}</span>`
+            : news
+              ? html`<${FreshDot} />`
+              : show.fresh > 0
+                ? html`<span class="tv-show-badge fresh">${t("tv.show.fresh")}</span>`
+                : html`<span class="tv-show-play" aria-hidden="true"><${Icon} name="play" /></span>`}
         ${pct != null && html`<span class="tv-show-progress"><i style=${{ width: `${pct}%` }}></i></span>`}
       </span>
       ${cover && html`<b>${show.name}</b>`}
       <small>${showLine(show)}</small>
     </button>
+    ${editing &&
+    html`<button type="button" class="tv-show-remove" aria-label=${t("tv.edit.remove", { name: show.name })} title=${t("tv.edit.remove", { name: show.name })} onClick=${() => onRemove(show)}>
+      <${Icon} name="x" />
+    </button>`}
   </div>`;
+}
+
+// A colour for each person, from their id, so the same person always looks the same.
+const PERSON_COLOURS = ["#3b82c4", "#d9774a", "#2f9e78", "#c4508e", "#b8902a", "#4f9bb0"];
+function personColour(id = "") {
+  let sum = 0;
+  for (const char of id) sum = (sum * 31 + char.charCodeAt(0)) >>> 0;
+  return PERSON_COLOURS[sum % PERSON_COLOURS.length];
+}
+
+/** Who saved or followed something: their initial in their colour. */
+function Avatar({ id, name, label }) {
+  if (!id) return null;
+  const shown = name || id.replace(/^person\./, "");
+  return html`<span class="tv-avatar" style=${{ "--who": personColour(id) }} title=${label || shown} aria-label=${label || shown}>${shown.slice(0, 1).toUpperCase()}</span>`;
 }
 
 /** One title of «Mi lista»: its poster and name; a tap shows its card, where it is started or taken off. */
@@ -388,6 +425,8 @@ function WantedCard({ item, onInfo }) {
       <span class=${`tv-show-art ${brand}`}>
         ${item.poster ? html`<img src=${item.poster} alt="" loading="lazy" draggable=${false} />` : html`<span class="tv-show-initials" aria-hidden="true">${item.title}</span>`}
         ${item.app && html`<span class="tv-show-app"><${AppMark} app=${item.app} size="xs" /></span>`}
+        ${trackedOf(item.catalog)?.fresh && html`<${FreshDot} />`}
+        <${Avatar} id=${item.by} name=${item.by_name} label=${item.by ? t("tv.list.by", { name: item.by_name }) : null} />
       </span>
       ${item.poster && html`<b>${item.title}</b>`}
       <small>${[item.kind === "film" ? t("tv.info.film") : null, item.year].filter(Boolean).join(" · ")}</small>
@@ -395,8 +434,37 @@ function WantedCard({ item, onInfo }) {
   </div>`;
 }
 
+const RECENT_EPISODE_S = 60 * 86400; // an older newest episode is said without its day
+
+/** A series followed and not in the other rows: a tap shows its card. */
+function TrackedCard({ item, onInfo }) {
+  const brand = brandOf(item.app)?.key || "plain";
+  const latest = item.latest;
+  const line = item.fresh
+    ? t("tv.tracked.new")
+    : item.next?.aired
+      ? t("tv.tracked.next", { day: shortDay(item.next.aired) })
+      : latest?.aired && Date.now() / 1000 - latest.aired < RECENT_EPISODE_S
+        ? t("tv.tracked.latest", { where: episodeAt(latest.season, latest.episode), day: shortDay(latest.aired) })
+        : latest
+          ? episodeAt(latest.season, latest.episode)
+          : "";
+  return html`<div class="tv-show wanted" role="listitem">
+    <button type="button" class="tv-show-open" title=${t("tv.info", { name: item.title })} onClick=${() => onInfo(item)}>
+      <span class=${`tv-show-art ${brand}`}>
+        <img src=${item.poster} alt="" loading="lazy" draggable=${false} />
+        ${item.app && html`<span class="tv-show-app"><${AppMark} app=${item.app} size="xs" /></span>`}
+        ${item.fresh && html`<${FreshDot} />`}
+        <${Avatar} id=${item.by} name=${item.by_name} label=${item.by ? t("tv.tracked.by", { name: item.by_name }) : null} />
+      </span>
+      <b>${item.title}</b>
+      <small class=${item.fresh ? "tv-new" : ""}>${line}</small>
+    </button>
+  </div>`;
+}
+
 /** The series watched lately on this TV, each with its cover: a row on the strip, a grid in the sheet. */
-function ContinueRow({ appliance, now, big = false, onInfo, onResumed }) {
+function ContinueRow({ appliance, now, big = false, onInfo, onResumed, editing = false, onRemove }) {
   const [opening, setOpening] = useState(null);
   const shows = (store.watched || []).filter((show) => !show.tv || show.tv === appliance.id).slice(0, big ? 12 : 8);
   if (!shows.length) return null;
@@ -417,10 +485,19 @@ function ContinueRow({ appliance, now, big = false, onInfo, onResumed }) {
     ${!big && html`<small class="tv-row-title">${t("tv.continue")}</small>`}
     <div class="tv-shows" role="list">
       ${shows.map(
-        (show) => html`<${ShowCard} key=${show.id} show=${show} playing=${playingNow(show)} opening=${opening} onResume=${resume} onInfo=${onInfo} />`,
+        (show) => html`<${ShowCard}
+          key=${show.id}
+          show=${show}
+          playing=${playingNow(show)}
+          opening=${opening}
+          onResume=${resume}
+          onInfo=${onInfo}
+          editing=${editing}
+          onRemove=${onRemove}
+        />`,
       )}
     </div>
-    ${big && html`<small class="hint tv-library-hint">${t("tv.library.hint")}</small>`}
+    ${big && !editing && html`<small class="hint tv-library-hint">${t("tv.library.hint")}</small>`}
   </div>`;
 }
 
@@ -556,6 +633,115 @@ function MoreApps({ now, launcher }) {
 }
 
 const PANES = ["library", "remote", "find"];
+const WHOSE_KEY = "tv.list.by"; // whose «Mi lista» this device shows: a person's id, or nothing for everyone's
+const SURE_MS = 4000;
+
+/** «Vaciar»: a first tap asks, a second within a few seconds empties «Seguir viendo» of this TV. */
+function ClearButton({ appliance, onCleared }) {
+  const [sure, setSure] = useState(false);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (!sure) return undefined;
+    const timer = setTimeout(() => setSure(false), SURE_MS);
+    return () => clearTimeout(timer);
+  }, [sure]);
+  const clear = async () => {
+    if (!sure) return setSure(true);
+    setBusy(true);
+    try {
+      await post(`api/tv/watched?tv=${encodeURIComponent(appliance.id)}`, undefined, "DELETE");
+      toast(t("tv.edit.cleared"));
+      onCleared();
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      setBusy(false);
+      setSure(false);
+    }
+    return undefined;
+  };
+  return html`<button type="button" class=${`chip small tv-clear${sure ? " sure" : ""}`} disabled=${busy} onClick=${clear}>
+    <${Icon} name="trash" />${t(sure ? "tv.edit.clear_sure" : "tv.edit.clear")}
+  </button>`;
+}
+
+/** «Mi lista»: everyone's, or one person's (the choice is kept on this device). */
+function WantedList({ onInfo, onFind }) {
+  const [whose, setWhose] = useState(() => readPref(WHOSE_KEY));
+  const wanted = store.wanted || [];
+  const people = [...new Map(wanted.filter((item) => item.by).map((item) => [item.by, item.by_name || item.by])).entries()];
+  // A filter is worth showing when the list is not all one person's.
+  const filter = people.length > 1 || (people.length === 1 && wanted.some((item) => !item.by));
+  const chosen = filter && people.some(([id]) => id === whose) ? whose : null;
+  const shown = chosen ? wanted.filter((item) => item.by === chosen) : wanted;
+  const pick = (id) => {
+    setWhose(id);
+    writePref(WHOSE_KEY, id);
+  };
+  return html`<div class="group-title"><span>${t("tv.list")}</span>${wanted.length > 0 && html`<small>${shown.length}</small>`}</div>
+    ${filter &&
+    html`<div class="chips tv-whose" role="group" aria-label=${t("tv.list.people")}>
+      <button type="button" class="chip small" aria-pressed=${String(!chosen)} onClick=${() => pick(null)}><${Icon} name="users" />${t("tv.list.all")}</button>
+      ${people.map(
+        ([id, name]) => html`<button type="button" class="chip small" aria-pressed=${String(chosen === id)} onClick=${() => pick(id)}>
+          <${Avatar} id=${id} name=${name} />${name}
+        </button>`,
+      )}
+    </div>`}
+    ${wanted.length > 0
+      ? html`<div class="tv-continue big"><div class="tv-shows" role="list">
+          ${shown.map((item) => html`<${WantedCard} key=${item.key} item=${item} onInfo=${onInfo} />`)}
+        </div></div>`
+      : html`<button type="button" class="tv-list-empty" onClick=${onFind}><${Icon} name="plus" /><span>${t("tv.list.empty")}</span></button>`}`;
+}
+
+/** The «Biblioteca» tab: «Seguir viendo» (which can be edited), «Mi lista», the series followed and the apps. */
+function Library({ appliance, now, launcher, onInfo, onResumed, onFind }) {
+  const [editing, setEditing] = useState(false);
+  const mine = (store.watched || []).filter((item) => !item.tv || item.tv === appliance.id);
+  const wanted = store.wanted || [];
+  // The followed series not already on a card above: the others wear their dot there.
+  const followed = (store.tracked || []).filter(
+    (item) => !mine.some((show) => show.catalog === item.catalog) && !wanted.some((saved) => saved.catalog === item.catalog),
+  );
+  useEffect(() => {
+    if (editing && !mine.length) setEditing(false);
+  }, [editing, mine.length]);
+  // Off at once; when the server says no, it comes back.
+  const remove = async (show) => {
+    const before = store.watched;
+    store.watched = before.filter((item) => item.id !== show.id);
+    refresh();
+    try {
+      await post(`api/tv/watched/${encodeURIComponent(show.id)}`, undefined, "DELETE");
+    } catch (error) {
+      store.watched = before;
+      refresh();
+      toast(error.message);
+    }
+  };
+  return html`${mine.length > 0
+      ? html`<div class="group-title tv-group">
+            <span>${t("tv.continue")}</span>
+            <span class="tv-group-actions">
+              ${editing && html`<${ClearButton} appliance=${appliance} onCleared=${() => setEditing(false)} />`}
+              <button type="button" class=${`chip small${editing ? " on" : " quiet"}`} aria-pressed=${String(editing)} onClick=${() => setEditing(!editing)}>
+                ${editing ? html`<${Icon} name="check" />${t("tv.edit.done")}` : html`<${Icon} name="pen" />${t("tv.edit")}`}
+              </button>
+            </span>
+          </div>
+          <${ContinueRow} appliance=${appliance} now=${now} big onInfo=${(item) => onInfo({ show: item })} onResumed=${onResumed} editing=${editing} onRemove=${remove} />`
+      : html`<p class="hint">${t("tv.library.empty")}</p>`}
+    <${WantedList} onInfo=${(picked) => onInfo({ result: picked })} onFind=${onFind} />
+    ${followed.length > 0 &&
+    html`<div class="group-title"><span>${t("tv.tracked")}</span></div>
+      <div class="tv-continue big"><div class="tv-shows" role="list">
+        ${followed.map((item) => html`<${TrackedCard} key=${item.key} item=${item} onInfo=${(picked) => onInfo({ result: { ...picked, kind: "series" } })} />`)}
+      </div></div>`}
+    <div class="group-title"><span>${t("tv.watch")}</span></div>
+    <${AppTiles} appliance=${appliance} now=${now} launcher=${launcher} big />
+    <${MoreApps} now=${now} launcher=${launcher} />`;
+}
 
 /** Everything the TV and its Apple TV can do, in the TV's sheet: what is on, and three tabs. */
 export function TvControls({ appliance, energy }) {
@@ -581,34 +767,21 @@ export function TvControls({ appliance, energy }) {
     setInfo(watched && watched.series !== false ? { show: watched } : { name: playing.series || playing.title, app: playing.app });
   };
   const card = info && html`<${ShowInfo} key=${info.result?.key || info.show?.id || info.name} appliance=${appliance} target=${info} canSearch=${hasSearchApp(now.box.source_list)} onBack=${() => setInfo(null)} onStarted=${toRemote} />`;
-  const watched = (store.watched || []).some((item) => !item.tv || item.tv === appliance.id);
-  const wanted = store.wanted || [];
+  const news = (store.tracked || []).some((item) => item.fresh);
   return html`<${TvHero} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${playingInfo} />
     ${now.hasBox &&
     html`<div class="seg tv-tabs" role="tablist">
       ${PANES.map(
         (name) => html`<button type="button" role="tab" aria-selected=${String(pane === name)} aria-pressed=${String(pane === name)} onClick=${() => show(name)}>
           <${Icon} name=${{ library: "grid", remote: "gamepad", find: "sparkles" }[name]} />${t(`tv.pane.${name}`)}
+          ${name === "library" && news && html`<${FreshDot} className="tab" />`}
         </button>`,
       )}
     </div>`}
     ${now.hasBox &&
     pane === "library" &&
     html`<section class="tv-pane" role="tabpanel">
-      ${card ||
-      html`${watched
-          ? html`<div class="group-title"><span>${t("tv.continue")}</span></div>
-              <${ContinueRow} appliance=${appliance} now=${now} big onInfo=${(item) => setInfo({ show: item })} onResumed=${toRemote} />`
-          : html`<p class="hint">${t("tv.library.empty")}</p>`}
-        <div class="group-title"><span>${t("tv.list")}</span>${wanted.length > 0 && html`<small>${wanted.length}</small>`}</div>
-        ${wanted.length > 0
-          ? html`<div class="tv-continue big"><div class="tv-shows" role="list">
-              ${wanted.map((item) => html`<${WantedCard} key=${item.key} item=${item} onInfo=${(picked) => setInfo({ result: picked })} />`)}
-            </div></div>`
-          : html`<button type="button" class="tv-list-empty" onClick=${() => show("find")}><${Icon} name="plus" /><span>${t("tv.list.empty")}</span></button>`}
-        <div class="group-title"><span>${t("tv.watch")}</span></div>
-        <${AppTiles} appliance=${appliance} now=${now} launcher=${launcher} big />
-        <${MoreApps} now=${now} launcher=${launcher} />`}
+      ${card || html`<${Library} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${setInfo} onResumed=${toRemote} onFind=${() => show("find")} />`}
     </section>`}
     ${now.hasBox &&
     pane === "find" &&

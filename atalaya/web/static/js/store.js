@@ -44,7 +44,8 @@ export const store = {
   announce: { rooms: [], sounds: [], speaks: false }, // rooms with a speaker, sounds and voice (see announce.py)
   creations: { items: [], people: [] }, // what the assistant wrote and whose it is (see creations.py)
   watched: [], // the series watched lately on the TV's Apple TV, newest first (see watching.py)
-  wanted: [], // «Mi lista»: the series saved to watch one day, newest first
+  wanted: [], // «Mi lista»: the series saved to watch one day, newest first, with who saved each ({ by, by_name })
+  tracked: [], // the series followed for new episodes: { key, catalog, title, poster, app, by, by_name, fresh, latest, next }
   tvSleep: {}, // TV id -> { until } or { after: "episode" }: when it turns itself off (tv.py)
   radars: [], // presence radars: where people are and the zones (see radar.py)
   robotKeeper: {}, // by robot: when today's clean is due and what needs somebody (see robot_keeper.py)
@@ -218,6 +219,7 @@ function receive(message) {
       store.creations = message.creations || { items: [], people: [] };
       store.watched = message.watched || [];
       store.wanted = message.wanted || [];
+      store.tracked = message.tracked || [];
       store.tvSleep = message.tv_sleep || {};
       document.documentElement.lang = effectiveLang();
       break;
@@ -262,6 +264,7 @@ function receive(message) {
     case "watched":
       store.watched = message.watched || [];
       store.wanted = message.wanted || [];
+      store.tracked = message.tracked || [];
       break;
     case "tv_sleep":
       store.tvSleep = message.tv_sleep || {};

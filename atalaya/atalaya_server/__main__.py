@@ -356,6 +356,7 @@ def main() -> None:
         toolbox.watching.refer = toolbox.guide.crunchyroll_series
         toolbox.sleep = Sleep(hub, toolbox.appliances, tv_dir)
     toolbox.watching.news = toolbox.guide.news
+    toolbox.watching.latest = toolbox.guide.latest
     typesafe_key = str(options.get("typesafe_api_key") or os.environ.get("TYPESAFE_API_KEY") or "").strip()
     if typesafe_key:
         jev_model = str(options.get("jev_model") or os.environ.get("ATALAYA_JEV_MODEL") or "jev-latest")

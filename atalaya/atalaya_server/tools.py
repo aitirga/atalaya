@@ -159,6 +159,7 @@ class Toolbox:
         # What to watch and the facts of a series; __main__ gives it the model and a folder (the demo invents them).
         self.guide = DemoGuide(DemoCatalog()) if hub.mode == "demo" else Guide(Catalog(None))
         self.watching.news = self.guide.news
+        self.watching.latest = self.guide.latest
         self.sleep = tv_mod.Sleep(hub, self.appliances)  # the TV's sleep timer; __main__ gives it a folder
         self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 
@@ -518,21 +519,32 @@ async def _tv_watched(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
         show.pop("poster", None)
         show["last_seen"] = datetime.fromtimestamp(show["last_seen"], box.time_zone()).isoformat(timespec="minutes")
     saved = [
-        {key: item.get(key) for key in ("key", "title", "year", "kind", "app")}
+        {**{key: item.get(key) for key in ("key", "title", "year", "kind", "app")}, "saved_by": item.get("by_name")}
         for item in box.watching.describe_wanted()
     ]
+    followed = [
+        {key: item.get(key) for key in ("title", "app", "fresh", "latest", "next")} | {"followed_by": item["by_name"]}
+        for item in box.watching.describe_tracked()
+    ]
+    for item in followed:
+        for episode in (item["latest"], item["next"]):
+            if episode and episode.get("aired"):
+                episode["aired"] = datetime.fromtimestamp(episode["aired"], box.time_zone()).date().isoformat()
     return {
         "shows": shows,
         "my_list": saved,
+        "followed": followed,
         "note": "Newest first. Netflix and most apps only say the title, not the season or episode; "
         "'resumes' says whether tv_resume_show opens the episode itself or just the app. For a series the "
         "catalog knows: 'left' is how many episodes are out after theirs, 'fresh' how many of those came out "
         "since they last watched, 'next' the episode that follows and 'finished' whether they saw theirs to the "
-        "end. my_list is what they saved to watch one day (tv_my_list changes it).",
+        "end. my_list is what they saved to watch one day (tv_my_list changes it), and who saved each. "
+        "followed are the series they follow from the TV's page for new episodes: 'latest' is the newest out, "
+        "'fresh' whether it came out since they last looked, 'next' the one to come.",
     }
 
 
-async def _tv_my_list(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+async def _tv_my_list(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
     name = str(args.get("name") or "").strip()
     if not name:
         raise ToolError("say which title")
@@ -550,7 +562,8 @@ async def _tv_my_list(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
         raise ToolError(f"they are already watching {title.name}: it is in tv_watched")
     saved = box.watching.want(
         {"title": name, "name": title.name if title else name, "catalog": title.id if title else None}
-        | ({"year": title.year} if title else {})
+        | ({"year": title.year} if title else {}),
+        by=ctx.viewer.person,
     )
     return {"ok": True, "saved": saved["title"], "known": title is not None}
 
