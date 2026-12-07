@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.57
+
+- Acceso: Personas y dispositivos (agrupar los dispositivos por persona, renombrarlas y añadirlas)
+
 ## 0.9.56
 
 - Gasto: los enchufes que solo dan potencia cuentan su consumo, y las luces y los aparatos pequeños (Apple TV, HomePods, Echos, robot) se aproximan y salen agrupados. La tele se estima por su tamaño y el lavavajillas por su progreso.
