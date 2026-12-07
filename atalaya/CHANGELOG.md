@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.56
+
+- Gasto: los enchufes que solo dan potencia cuentan su consumo, y las luces y los aparatos pequeños (Apple TV, HomePods, Echos, robot) se aproximan y salen agrupados. La tele se estima por su tamaño y el lavavajillas por su progreso.
+
 ## 0.9.55
 
 - Modo cine: al terminar, el salón vuelve de verdad a la luz de siempre.
