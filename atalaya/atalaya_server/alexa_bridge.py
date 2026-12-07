@@ -370,6 +370,8 @@ class Bridge:
         if tv_mod.episode_changed_recently(item):
             return "Ya está puesto."
         result = await self.toolbox.watching.change_episode(item, direction, "Alexa")
+        if result.get("how") == "already":
+            return "Ya está puesto."
         if result.get("how") == "page":
             return "Abro la serie en el siguiente capítulo."
         if not result.get("changed"):

@@ -6,12 +6,19 @@ import asyncio
 from datetime import UTC, datetime
 from typing import Any
 
+import pytest
 from atalaya_server import tv as tv_mod
 from atalaya_server.alexa_bridge import on_now_text
 from atalaya_server.alexa_remote import AlexaRemote, command_of
 from atalaya_server.appliances import find_appliances
 
 NOW = 1_800_000_000.0
+
+
+@pytest.fixture(autouse=True)
+def fresh_episodes():
+    tv_mod._episode_changed.clear()
+    tv_mod._episode_changing.clear()
 
 
 def iso(seconds: float) -> str:

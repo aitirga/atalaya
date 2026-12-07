@@ -90,3 +90,15 @@ def test_a_previous_that_only_restarts_puts_the_episode_back_where_it_was():
     result = asyncio.run(tv_mod.change_episode(house, tv_of(house), "previous"))
     assert result["changed"] is False
     assert house.calls == ["media_previous_track", "media_previous_track", "media_seek"]
+
+
+def test_a_second_next_while_the_first_is_at_it_skips_nothing_more():
+    house = House("media_seek")
+    tv = tv_of(house)
+
+    async def both():
+        return await asyncio.gather(tv_mod.change_episode(house, tv, "next"), tv_mod.change_episode(house, tv, "next"))
+
+    first, second = asyncio.run(both())
+    assert first["how"] == "credits" and second["how"] == "already"
+    assert house.calls.count("media_seek") == 1

@@ -574,6 +574,7 @@ async def seek(hub: Hub, tv: Appliance, position: Any, actor: str = "") -> dict[
 # -- the next or the previous episode -----------------------------------------------------------------
 
 _episode_changed: dict[str, float] = {}  # TV id -> when Atalaya last moved it to another episode
+_episode_changing: set[str] = set()  # TV ids being moved to another episode right now
 
 
 def episode_changed_recently(tv: Appliance, now: float | None = None) -> bool:
@@ -725,14 +726,27 @@ async def change_episode(
         raise TvError(f"unknown direction {direction!r}")
     if (hub.states.get(streamer) or {}).get("s") not in BOX_PLAYING:
         raise TvError("nothing is playing on the Apple TV")
-    how = await (_next_episode if direction == "next" else _previous_episode)(hub, tv)
-    if how is None and direction == "next" and fallback is not None:
-        await fallback()
-        how = "page"
+    if tv.id in _episode_changing or episode_changed_recently(tv):
+        # The same «next» asked twice (the page's button, then Alexa while it was still at it): one.
+        log.info("%s asked for the %s episode on %s: already done", actor or "someone", direction, tv.name)
+        return {"ok": True, "changed": True, "how": "already"}
+    _episode_changing.add(tv.id)
+    try:
+        how = await _steps(hub, tv, direction, fallback)
+    finally:
+        _episode_changing.discard(tv.id)
     if how:
         _episode_changed[tv.id] = time.time()
     log.info("%s put the %s episode on %s: %s", actor or "someone", direction, tv.name, how or "it did not change")
     return {"ok": True, "changed": how is not None, "how": how}
+
+
+async def _steps(hub: Hub, tv: Appliance, direction: str, fallback: Callable[[], Awaitable[Any]] | None) -> str | None:
+    how = await (_next_episode if direction == "next" else _previous_episode)(hub, tv)
+    if how is None and direction == "next" and fallback is not None:
+        await fallback()
+        how = "page"
+    return how
 
 
 class Sleep:
