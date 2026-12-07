@@ -170,3 +170,57 @@
   .sys-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sys-prefs .row { flex-wrap: wrap; }
 }
+
+/* -- automatic mode (views/autopilot.js): what is held by hand, and the button that gives it back ---- */
+
+.autopilot {
+  position: relative;
+  display: grid;
+  gap: 16px;
+  padding: 20px 22px;
+  overflow: hidden;
+  border-color: color-mix(in srgb, var(--lvl) 26%, var(--border));
+}
+.autopilot::before {
+  content: "";
+  position: absolute;
+  inset: -50% auto auto -12%;
+  width: 300px;
+  height: 300px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--lvl) 18%, transparent), transparent);
+  pointer-events: none;
+}
+.autopilot-top { position: relative; display: flex; align-items: center; gap: 16px; }
+.autopilot-badge {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 17px;
+  background: color-mix(in srgb, var(--lvl) 16%, transparent);
+  color: var(--lvl);
+}
+.autopilot-badge .icon { width: 26px; height: 26px; }
+.autopilot-words { display: grid; gap: 3px; min-width: 0; }
+.autopilot-words h2 { margin: 0; font-family: var(--display); font-size: 22px; font-weight: 640; letter-spacing: -0.01em; }
+.autopilot-words p { margin: 0; color: var(--text-2); }
+.autopilot-words small { color: var(--text-3); font-size: 13px; }
+
+.autopilot-items { position: relative; display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.autopilot-items li { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 6px 4px; }
+.autopilot-items li + li { border-top: 1px solid var(--line); }
+.autopilot-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); }
+.autopilot-icon .icon { width: 18px; height: 18px; }
+.autopilot-text { display: grid; gap: 1px; min-width: 0; }
+.autopilot-text b { font-weight: 600; overflow-wrap: anywhere; }
+.autopilot-text small { color: var(--text-3); font-size: 13px; }
+
+.autopilot-buttons { position: relative; display: flex; }
+.autopilot-go { width: 100%; justify-content: center; min-height: 50px; background: var(--accent); border-color: transparent; color: var(--on-accent); font-weight: 640; }
+.autopilot-go .icon { color: var(--on-accent); }
+.autopilot-go:disabled { opacity: 0.7; }
+@media (min-width: 720px) {
+  .autopilot-go { width: auto; padding: 0 22px; }
+}

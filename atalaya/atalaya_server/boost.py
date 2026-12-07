@@ -233,6 +233,14 @@ class Booster:
         await self._finish(units)
         return {"stopped": units}
 
+    async def stop_all(self, actor: str = "unknown") -> list[str]:
+        """End every push now (automatic mode)."""
+        units = sorted(self.boosts)
+        if units:
+            log.info("%s stopped every push: %s", actor, ", ".join(units))
+            await self._finish(units)
+        return units
+
     # -- the hour ------------------------------------------------------------
 
     async def run(self) -> None:
