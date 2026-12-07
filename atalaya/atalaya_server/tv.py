@@ -78,7 +78,7 @@ INPUT_TRIES = 2  # a TV that just booted may open its home screen over the input
 LATE_TV_SECONDS = 300.0  # a TV that did not wake: if it is switched on meanwhile, the input is still put
 INPUT_HISTORY_HOURS = 240.0
 SHOWN_WAIT_SECONDS = 8.0  # how long the TV may take to see the Apple TV on its input («Apple OTT»)
-APP_WAIT_SECONDS = 8.0  # how long the Apple TV may take to say it opened the app asked for
+APP_WAIT_SECONDS = 4.0  # how long the Apple TV may take to say it opened the app asked for
 APP_TRIES = 2
 HDMI_APP = re.compile(r"^com\.webos\.app\.hdmi\d+$")  # webOS's app of an HDMI input
 POLL_SECONDS = 0.4
@@ -388,8 +388,13 @@ def _same_app(one: Any, other: Any) -> bool:
     return " ".join(str(one or "").split()).casefold() == " ".join(str(other or "").split()).casefold()
 
 
-async def _launch(hub: Hub, tv: Appliance, app: str) -> bool:
-    """Open an app on the Apple TV and wait for it to say so; asked again once if it does not."""
+async def _launch(hub: Hub, tv: Appliance, app: str) -> bool | None:
+    """Open an app on the Apple TV: True when it says so, None when it does not say (asked again once).
+
+    The Apple TV reports the app that plays, not the one on screen: an app opened to its menu while
+    another keeps a paused episode (Disney+ overnight) leaves app_name on the other. So silence is
+    not failure, and nothing is said about it; an order Home Assistant refuses raises as ever.
+    """
     streamer = tv.roles["streamer"]
 
     def opened(state: Any, attributes: dict[str, Any]) -> bool:
@@ -400,9 +405,8 @@ async def _launch(hub: Hub, tv: Appliance, app: str) -> bool:
         if await _wait(hub, streamer, opened, APP_WAIT_SECONDS):
             return True
         shows = ((hub.states.get(streamer) or {}).get("a") or {}).get("app_name")
-        log.info("%s: %s did not open (try %d; the Apple TV shows %r)", tv.name, app, attempt, shows)
-    log.warning("%s: the Apple TV did not open %s", tv.name, app)
-    return False
+        log.info("%s: the Apple TV does not say it opened %s (try %d; it says %r)", tv.name, app, attempt, shows)
+    return None
 
 
 @_one_at_a_time

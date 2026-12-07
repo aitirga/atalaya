@@ -18,7 +18,6 @@ import { AppMark, appLabel } from "./tv-brands.js";
 export function sayIfTvAsleep(done, app) {
   if (done?.tv_on === false) toast(t("tv.asleep", { what: app ? appLabel(app) : t("tv.asleep_box") }));
   else if (done?.box_shown === false) toast(t("tv.no_picture"));
-  else if (done?.app_open === false && app) toast(t("tv.app_failed", { app: appLabel(app) }));
 }
 
 const LONG_PRESS_MS = 480;

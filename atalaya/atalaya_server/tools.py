@@ -516,8 +516,6 @@ async def _tv_open_app(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
         )
     elif result.get("box_shown") is False:
         result["note"] = "the TV is on but the Apple TV gives no picture: ask them to press a button on its remote"
-    elif result.get("app_open") is False:
-        result["note"] = "the Apple TV did not open the app: say so; they can try again or use its remote"
     return result
 
 

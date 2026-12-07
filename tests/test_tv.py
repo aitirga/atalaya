@@ -349,7 +349,7 @@ async def test_two_taps_in_a_row_wake_everything_once(hub, monkeypatch):
     assert hub.states["media_player.apple_tv_salon"]["a"]["app_name"] == "YouTube"  # the last tap wins
 
 
-async def test_an_app_that_does_not_open_is_asked_again_then_said(hub, monkeypatch):
+async def test_an_app_that_does_not_say_it_opened_is_asked_again_and_not_called_a_failure(hub, monkeypatch):
     item = the_tv(hub)
     real = hub._call_media_player
     ignored = []
@@ -369,7 +369,8 @@ async def test_an_app_that_does_not_open_is_asked_again_then_said(hub, monkeypat
             real(entity_id, service, data)
 
     monkeypatch.setattr(hub, "_call_media_player", deaf)
-    assert (await tv.open_app(hub, item, "YouTube"))["app_open"] is False
+    # Silent (another app keeps a paused episode): unknown, never a failure shown to anybody.
+    assert (await tv.open_app(hub, item, "YouTube"))["app_open"] is None
 
 
 async def test_a_tv_deaf_to_the_network_is_switched_on_by_the_apple_tv(hub, monkeypatch):
