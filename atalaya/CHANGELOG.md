@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.36
+
+- Clima pasa a ser Casa, con pestañas de Clima, TV, Robot e Interfono; la antigua Casa es Life, un resumen con lo que pasa ahora (robot, tele, episodios nuevos). Tele: Mi lista recuerda quién guardó cada serie y se filtra por persona; en la ficha se puede seguir una serie y un punto verde avisa de cada capítulo nuevo; Seguir viendo se edita para quitar series o vaciarla.
+
 ## 0.9.35
 
 - Netflix vuelve a abrirse sin pulsar nada: sus enlaces no llevan al título y el «select» reproducía otra cosa.
