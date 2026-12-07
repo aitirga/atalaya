@@ -78,7 +78,7 @@ from .split import Split, demo_split
 from .tado import Tado
 from .tls import certificate
 from .tools import Settings, Toolbox
-from .tv import Sleep
+from .tv import Sleep, keep_inputs
 from .viewer import read_people_devices
 from .watching import Watching, demo_watching
 
@@ -365,6 +365,7 @@ def main() -> None:
         toolbox.watching.locate = toolbox.guide.locate
         toolbox.watching.refer = toolbox.guide.page_of
         toolbox.sleep = Sleep(hub, toolbox.appliances, tv_dir)
+        keep_inputs(tv_dir / "inputs.json")  # which input of each TV its Apple TV is on (tv.py)
     toolbox.watching.news = toolbox.guide.news
     toolbox.watching.latest = toolbox.guide.latest
     typesafe_key = str(options.get("typesafe_api_key") or os.environ.get("TYPESAFE_API_KEY") or "").strip()

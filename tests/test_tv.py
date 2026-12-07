@@ -26,6 +26,9 @@ def hub(monkeypatch):
     monkeypatch.setattr(tv, "INPUT_WAIT_SECONDS", 0.2)
     monkeypatch.setattr(tv, "LATE_TV_SECONDS", 2.0)
     monkeypatch.setattr(tv, "SHOWN_WAIT_SECONDS", 0.15)
+    monkeypatch.setattr(tv, "APP_WAIT_SECONDS", 0.15)
+    monkeypatch.setattr(tv, "_locks", {})
+    monkeypatch.setattr(tv, "_inputs_file", None)
     monkeypatch.setattr(tv, "_inputs", {})
     monkeypatch.setattr(tv, "_late", {})
     return DemoHub()
@@ -100,6 +103,7 @@ async def test_opening_an_app_from_a_dark_room_wakes_the_box_then_launches(hub, 
         "box_shown": True,
         "input": "Apple OTT",
         "app": "Crunchyroll",
+        "app_open": True,
     }
     # The media player's turn_on wakes an Apple TV; the remote's only connects Home Assistant to it.
     assert calls[0] == ("media_player", "turn_on", "media_player.apple_tv_salon", {})
@@ -332,3 +336,93 @@ async def test_the_page_drives_the_tv_and_gets_the_cover(aiohttp_client, hub):
     # Only the TV's players: not a HomePod, not any entity the page names.
     other = await client.get("/api/tv/art/media_player.homepod_salon", headers=origin(client))
     assert other.status == 404
+
+
+async def test_two_taps_in_a_row_wake_everything_once(hub, monkeypatch):
+    dark_living_room(hub)
+    tv._inputs["media_player.tv_salon"] = "com.webos.app.hdmi2"
+    calls = record_calls(hub, monkeypatch)
+    item = the_tv(hub)
+    first, second = await asyncio.gather(tv.open_app(hub, item, "Netflix"), tv.open_app(hub, item, "YouTube"))
+    assert first["app_open"] and second["app_open"]
+    assert calls.count(("media_player", "turn_on", "media_player.tv_salon", {})) == 1
+    assert hub.states["media_player.apple_tv_salon"]["a"]["app_name"] == "YouTube"  # the last tap wins
+
+
+async def test_an_app_that_does_not_open_is_asked_again_then_said(hub, monkeypatch):
+    item = the_tv(hub)
+    real = hub._call_media_player
+    ignored = []
+
+    def deaf_once(entity_id, service, data):
+        if entity_id == "media_player.apple_tv_salon" and service == "select_source" and not ignored:
+            ignored.append(data)
+            return
+        real(entity_id, service, data)
+
+    monkeypatch.setattr(hub, "_call_media_player", deaf_once)
+    assert (await tv.open_app(hub, item, "Netflix"))["app_open"] is True
+    assert len(ignored) == 1
+
+    def deaf(entity_id, service, data):
+        if not (entity_id == "media_player.apple_tv_salon" and service == "select_source"):
+            real(entity_id, service, data)
+
+    monkeypatch.setattr(hub, "_call_media_player", deaf)
+    assert (await tv.open_app(hub, item, "YouTube"))["app_open"] is False
+
+
+async def test_a_tv_deaf_to_the_network_is_switched_on_by_the_apple_tv(hub, monkeypatch):
+    # Wake-on-LAN does nothing; «home» on a fully awake Apple TV switches the TV on over HDMI-CEC.
+    dark_living_room(hub)
+    tv._inputs["media_player.tv_salon"] = "com.webos.app.hdmi2"
+    real_player, real_remote = hub._call_media_player, hub._call_remote
+
+    def deaf_tv(entity_id, service, data):
+        if not (entity_id == "media_player.tv_salon" and service == "turn_on"):
+            real_player(entity_id, service, data)
+
+    def remote(entity_id, service, data):
+        real_remote(entity_id, service, data)
+        if data.get("command") == "home":
+            hub._update("media_player.tv_salon", "on", source="Apple OTT", app_id="com.webos.app.hdmi2")
+
+    monkeypatch.setattr(hub, "_call_media_player", deaf_tv)
+    monkeypatch.setattr(hub, "_call_remote", remote)
+    result = await tv.open_app(hub, the_tv(hub), "Netflix")
+    assert result["tv_on"] and result["box_shown"] and result["app_open"]
+    assert ("remote.apple_tv_salon", "home") in hub.pressed
+
+
+async def test_an_apple_tv_that_does_not_answer_is_reconnected_and_woken_again(hub, monkeypatch):
+    dark_living_room(hub)
+    tv._inputs["media_player.tv_salon"] = "com.webos.app.hdmi2"
+    real = hub._call_media_player
+    ignored = []
+
+    def lost_once(entity_id, service, data):
+        if entity_id == "media_player.apple_tv_salon" and service == "turn_on" and not ignored:
+            ignored.append(True)
+            return
+        real(entity_id, service, data)
+
+    monkeypatch.setattr(hub, "_call_media_player", lost_once)
+    calls = record_calls(hub, monkeypatch)
+    result = await tv.open_app(hub, the_tv(hub), "Netflix")
+    assert result["box_awake"] and result["app_open"]
+    assert ("remote", "turn_on", "remote.apple_tv_salon", {}) in calls
+    assert calls.count(("media_player", "turn_on", "media_player.apple_tv_salon", {})) == 2
+
+
+def test_the_input_learnt_is_kept_across_a_restart(hub, monkeypatch, tmp_path):
+    path = tmp_path / "inputs.json"
+    tv.keep_inputs(path)
+    hub.states["media_player.tv_salon"]["a"].update(source="Apple OTT", app_id="com.webos.app.hdmi2")
+    assert tv.learn(hub, the_tv(hub)) == "com.webos.app.hdmi2"
+    monkeypatch.setattr(tv, "_inputs", {})  # a restart
+    tv.keep_inputs(path)
+    assert tv._inputs == {"media_player.tv_salon": "com.webos.app.hdmi2"}
+    # LG's Apple TV+ app is never learnt as the box's input.
+    monkeypatch.setattr(tv, "_inputs", {})
+    hub.states["media_player.tv_salon"]["a"].update(source="Apple TV", app_id="com.apple.appletv")
+    assert tv.learn(hub, the_tv(hub)) is None

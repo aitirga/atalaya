@@ -56,6 +56,7 @@ from pathlib import Path
 from typing import Any
 
 from . import direct
+from . import tv as tv_mod
 from .appliances import Appliance
 from .catalog import demo_episodes, fold, newest, where
 from .hub import Hub, HubError, log
@@ -596,6 +597,7 @@ class Watching:
             streamer = tv.roles.get("streamer")
             if not streamer:
                 continue
+            tv_mod.learn(self.hub, tv)  # the Apple TV's input, while the TV shows it
             playing = playing_now(self.hub.states.get(streamer), now)
             if playing is None:
                 self._since.pop(streamer, None)
