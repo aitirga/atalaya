@@ -33,8 +33,10 @@ export function usePanel(panels) {
 }
 
 /**
- * panels: [{ id, title, icon, hint, tone }]; id "" is the tab's own address. `hint` is the live figure
- * under the name; `tone` colours the icon when the panel is on (heat, ok, accent…).
+ * panels: [{ id, title, icon, hint, tone, badge }]; id "" is the tab's own address. `hint` is the live
+ * figure under the name; `tone` colours the icon when the panel is on (heat, ok, accent…). `badge`
+ * ({ text, tone, label }) sits on the icon's corner: a count, or a dot when it has no text.
+ * Four panels or more stack each icon over its name on a phone, so they still fit side by side.
  */
 export function PanelSwitch({ route, panels, current, label }) {
   const nav = useRef(null);
@@ -58,7 +60,7 @@ export function PanelSwitch({ route, panels, current, label }) {
     };
   }, []);
   useEffect(() => tabs.current?.refresh(), [current, panels.length]);
-  return html`<nav class="lg lg-tabbar panel-switch" aria-label=${label} ref=${nav} style=${`--panels:${panels.length}`}>
+  return html`<nav class=${`lg lg-tabbar panel-switch${panels.length >= 4 ? " many" : ""}`} aria-label=${label} ref=${nav} style=${`--panels:${panels.length}`}>
     <span class="lg-indicator" aria-hidden="true"></span>
     ${panels.map(
       (panel) => html`<a
@@ -67,7 +69,11 @@ export function PanelSwitch({ route, panels, current, label }) {
         aria-current=${panel.id === current ? "page" : null}
         key=${panel.id}
       >
-        <span class="panel-tab-icon"><${Icon} name=${panel.icon} /></span>
+        <span class="panel-tab-icon">
+          <${Icon} name=${panel.icon} />
+          ${panel.badge &&
+          html`<span class=${`panel-badge${panel.badge.tone ? ` ${panel.badge.tone}` : ""}`} role="status" aria-label=${panel.badge.label}>${panel.badge.text || ""}</span>`}
+        </span>
         <span class="panel-tab-text">
           <b>${panel.title}</b>
           <small>${panel.hint || " "}</small>

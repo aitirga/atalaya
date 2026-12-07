@@ -5,7 +5,6 @@ import { buildHome } from "./model.js";
 import { startLocation } from "./location.js";
 import { applyTheme, connect, useStore } from "./store.js";
 import { AutomationsView } from "./views/automations.js";
-import { ClimateView } from "./views/climate.js";
 import { HomeView, RoomPanel } from "./views/home.js";
 import { IntegrationsView } from "./views/integrations.js";
 import { NotificationsPanel } from "./views/notifications.js";
@@ -18,7 +17,6 @@ import "./strings-robot.js";
 import "./strings-announce.js";
 import { AppliancePanel } from "./views/appliances.js";
 import { AssistantButton, AssistantPanel } from "./views/assistant.js";
-import { RobotView } from "./views/robot.js";
 import "./strings-house.js";
 import "./strings-spending.js";
 import "./strings-energy.js";
@@ -30,13 +28,15 @@ import "./strings-radar.js";
 import { RadarSheet } from "./views/radar.js";
 import "./strings-checkup.js";
 import { CheckupButton, CheckupSheet, useCheckup, useCheckupWatch } from "./views/checkup.js";
+import "./strings-casa.js";
+import { CasaView, freshShows, openTv, robotNeeds as robotNeedsNow } from "./views/casa.js";
 
-// What you use every day is in the navigation; the rest sits behind the settings button.
+// What you use every day is in the navigation; the rest sits behind the settings button. Life is
+// the summary of what goes on; Casa holds the house's own things in panels (Clima, TV, Robot, Interfono).
 const TABS = [
-  ["", "tab.home", "home"],
-  ["climate", "tab.climate", "thermo"], // the 3D model of the house opens it, when there is a floor plan
+  ["", "tab.life", "life"],
+  ["casa", "tab.home", "home"], // the 3D model of the house heads its Clima panel, when there is a floor plan
   ["compra", "tab.shopping", "cart"],
-  ["robot", "tab.robot", "robot"], // only when there is one
   ["gasto", "tab.spending", "bolt"],
 ];
 const SETTINGS = [
@@ -46,19 +46,20 @@ const SETTINGS = [
 ];
 const ROUTES = [...TABS, ...SETTINGS].map(([path]) => path);
 
-const MOVED = { maqueta: "climate" }; // the model has its own place no more: it heads Clima
+// Tabs that became a panel of another: the model headed Clima, and Clima and Robot are now panels of Casa.
+const MOVED = { maqueta: "#/casa", climate: "#/casa", robot: "#/casa/robot" };
 // Whole addresses that moved: the shared expenses were a panel of Gasto before they went to Compra.
 const MOVED_PANELS = { "gasto/compartidos": "#/compra/gastos" };
 const followMoved = () => {
-  const target = MOVED_PANELS[location.hash.replace(/^#\/?/, "")];
+  const asked = location.hash.replace(/^#\/?/, "");
+  const target = MOVED_PANELS[asked] ?? MOVED[asked.split("/")[0]];
   if (target) location.replace(target);
 };
 followMoved();
 
 // A tab may have panels after it (#/gasto/compartidos, panels.js): the route is the first part.
 const currentRoute = () => {
-  const asked = location.hash.replace(/^#\/?/, "").split("/")[0];
-  const route = MOVED[asked] ?? asked;
+  const route = location.hash.replace(/^#\/?/, "").split("/")[0];
   return ROUTES.includes(route) ? route : "";
 };
 
@@ -120,9 +121,14 @@ function App() {
   const openInbox = useCallback(() => setInbox(true), []);
   const [applianceId, setApplianceId] = useState(null);
   const closeAppliance = useCallback(() => setApplianceId(null), []);
+  // A TV opens on Casa's TV panel, where it has the whole page; the rest on their sheet.
+  const openAppliance = useCallback((id) => {
+    if (store.appliances.some((item) => item.id === id && item.kind === "tv")) openTv(id);
+    else setApplianceId(id);
+  }, []);
   const [assistantOpen, setAssistantOpen] = useState(false);
-  const [intercom, setIntercom] = useState(false); // the intercom opened from the Casa shortcut
-  const [coverId, setCoverId] = useState(null); // a blind opened from the Casa shortcut
+  const [intercom, setIntercom] = useState(false); // the intercom opened from the Life shortcut
+  const [coverId, setCoverId] = useState(null); // a blind opened from the Life shortcut
   const [radarId, setRadarId] = useState(null); // a presence radar opened from its room
   const closeRadar = useCallback(() => setRadarId(null), []);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
@@ -160,11 +166,11 @@ function App() {
   }, [!!room, inbox, !!applianceId, assistantOpen, intercom, !!coverId, !!radarId, checkup.open]);
   const unread = store.notifications.length;
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
-  // What the robots need from somebody: no water, an error, a clean that did not start (robot_keeper.py).
-  const robotNeeds = Object.values(store.robotKeeper).reduce((sum, keeper) => sum + (keeper.notices?.length || 0), 0);
-  const tabs = TABS.filter(([path]) => path !== "robot" || store.vacuums.length > 0);
-  const navRef = useGlassNav(route, tabs.length);
-  // Holding Casa or Compra: which, where the bar and the tab were, whether that finger is still down,
+  // Casa's tab says what its panels would: the robot needs somebody, or a series has a new episode.
+  const robotNeeds = loaded ? robotNeedsNow() : 0;
+  const fresh = loaded && robotNeeds === 0 && store.appliances.some((item) => item.kind === "tv") && freshShows().length > 0;
+  const navRef = useGlassNav(route, TABS.length);
+  // Holding Life or Compra: which, where the bar and the tab were, whether that finger is still down,
   // and the shortcut it is over.
   const [quick, setQuick] = useState(null);
   const quickOpen = useRef(false);
@@ -225,12 +231,13 @@ function App() {
     </header>
     <nav class="nav lg lg-tabbar lg-tabbar--inline" aria-label="Atalaya" ref=${navRef} hidden=${offline}>
       <span class="lg-indicator" aria-hidden="true"></span>
-      ${tabs.map(
+      ${TABS.map(
         ([path, label, icon]) => html`<a class="lg-tab" href=${`#/${path}`} title=${t(label)} aria-current=${route === path ? "page" : null}>
           <${Icon} name=${icon} class="icon lg-tab__icon" />
           <span class="lg-tab__label"><span>${t(label)}</span></span>
           ${path === "compra" && toBuy > 0 && html`<span class="nav-badge">${toBuy > 99 ? "99+" : toBuy}</span>`}
-          ${path === "robot" && robotNeeds > 0 && html`<span class="nav-badge warn" aria-label=${t("robot.needs", { n: robotNeeds })}>${robotNeeds > 9 ? "9+" : robotNeeds}</span>`}
+          ${path === "casa" && robotNeeds > 0 && html`<span class="nav-badge warn" aria-label=${t("robot.needs", { n: robotNeeds })}>${robotNeeds > 9 ? "9+" : robotNeeds}</span>`}
+          ${path === "casa" && fresh && html`<span class="nav-badge dot" aria-label=${t("casa.fresh")}></span>`}
         </a>`,
       )}
     </nav>
@@ -245,12 +252,11 @@ function App() {
         </div>
         <${ShoppingView} />`}
       ${loaded && inSettings && html`<${SettingsHead} route=${route} />`}
-      ${loaded && route === "" && html`<${HomeView} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${setApplianceId} />`}
-      ${loaded && route === "climate" && html`<${ClimateView} home=${home} onOpenRoom=${setRoomId} />`}
+      ${loaded && route === "" && html`<${HomeView} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${openAppliance} />`}
+      ${loaded && route === "casa" && html`<${CasaView} home=${home} onOpenRoom=${setRoomId} />`}
       ${loaded && route === "gasto" && html`<${SpendingView} home=${home} />`}
       ${loaded && route === "automations" && html`<${AutomationsView} home=${home} />`}
       ${loaded && route === "compra" && html`<${CompraView} />`}
-      ${loaded && route === "robot" && html`<${RobotView} />`}
       ${loaded && route === "integrations" && html`<${IntegrationsView} store=${store} />`}
       ${loaded && route === "system" && html`<${SystemView} home=${home} store=${store} />`}
     </main>
@@ -260,7 +266,7 @@ function App() {
       onClose=${closeRoom}
       onOpenAppliance=${(id) => {
         setRoomId(null);
-        setApplianceId(id);
+        openAppliance(id);
       }}
       onOpenRadar=${(id) => {
         setRoomId(null);

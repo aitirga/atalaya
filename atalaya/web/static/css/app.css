@@ -1565,7 +1565,29 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   color: var(--text-2);
   transition: background 0.3s var(--lg-ease-out), color 0.3s var(--lg-ease-out), transform 0.4s var(--lg-spring);
 }
+.panel-tab-icon { position: relative; }
 .panel-tab-icon .icon { width: 19px; height: 19px; stroke-width: 1.9; }
+/* A count (or a dot) on the icon's corner: the robot needs somebody, a new episode is out. */
+.panel-badge {
+  position: absolute;
+  top: -5px;
+  right: -7px;
+  display: grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 0 0 2px var(--surface-solid);
+}
+.panel-badge:empty { top: -3px; right: -3px; min-width: 10px; width: 10px; height: 10px; padding: 0; }
+.panel-badge.warn { background: #e2552b; }
+.panel-badge.ok { background: var(--ok); }
 .panel-tab[aria-current="page"] .panel-tab-icon { --tone: var(--accent); background: var(--tone); color: #fff; box-shadow: 0 6px 14px -6px var(--tone); transform: scale(1.04); }
 .panel-tab.tone-heat[aria-current="page"] .panel-tab-icon { --tone: var(--heat); }
 .panel-tab.tone-ok[aria-current="page"] .panel-tab-icon { --tone: var(--ok); }
@@ -1574,6 +1596,8 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .panel-tab-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 12px; font-variant-numeric: tabular-nums; }
 .panel-tab[aria-current="page"] .panel-tab-text small { color: var(--text-2); }
 
+/* Not a sheet's body, which shares the name: the page's own width, with nothing to scroll inside it. */
+.page > .panel-body { padding: 0; overflow: visible; }
 .panel-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; animation: panel-in 0.42s cubic-bezier(0.2, 0.85, 0.25, 1); }
 .panel-body > * { min-width: 0; }
 .panel-body.from-right { --panel-from: 28px; }
@@ -1583,10 +1607,21 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 }
 .panel-body.from-right, .panel-body.from-left { --panel-rise: 0px; }
 
+/* Four panels or more: a wider pill on a big screen. */
+.panel-switch.many { width: min(100%, 760px); }
+
 @media (max-width: 760px) {
   .panel-switch { --lg-tabbar-h: 60px; position: sticky; z-index: 20; top: calc(8px + env(safe-area-inset-top)); width: 100%; }
   .panel-tab { gap: 9px; padding: 0 10px; justify-content: flex-start; }
   .panel-tab-icon { width: 32px; height: 32px; border-radius: 11px; }
+  /* Four side by side on a phone: the icon over its name, without the figure. */
+  .panel-switch.many { --lg-tabbar-h: 64px; width: 100%; }
+  .panel-switch.many .panel-tab { flex-direction: column; justify-content: center; gap: 4px; padding: 0 4px; }
+  .panel-switch.many .panel-tab-icon { width: 30px; height: 30px; border-radius: 10px; }
+  .panel-switch.many .panel-tab-icon .icon { width: 17px; height: 17px; }
+  .panel-switch.many .panel-tab-text { text-align: center; max-width: 100%; }
+  .panel-switch.many .panel-tab-text b { font-size: 12.5px; font-weight: 620; }
+  .panel-switch.many .panel-tab-text small { display: none; }
 }
 
 /* ---- small screens ------------------------------------------------------ */

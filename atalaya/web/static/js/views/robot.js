@@ -377,7 +377,7 @@ function CareCard({ robot }) {
 
 const NOTICE_ICON = { no_water: "drop", low_water: "drop", dirty_tank: "drop", offline: "wifi", stuck: "pause" };
 
-/** The keeper's notices (robot_keeper.py): the same ones the Robot tab counts. */
+/** The keeper's notices (robot_keeper.py): the same ones Casa's tab and its Robot panel count. */
 function Notices({ robot }) {
   const notices = store.robotKeeper[robot.id]?.notices || [];
   if (!notices.length) return null;
@@ -392,7 +392,7 @@ function Notices({ robot }) {
   </section>`;
 }
 
-// ---- the page, and its card on Home ----------------------------------------------------
+// ---- the page (Casa › Robot), and its strip on Life ------------------------------------
 
 export function RobotView() {
   const robots = store.vacuums || [];
@@ -416,19 +416,22 @@ export function RobotView() {
   })}`;
 }
 
-/** The robot on Home: what it is doing, a progress line while it cleans, one button; opens its page. */
-export function RobotStrip({ robot }) {
-  const now = robotNow(robot);
+/**
+ * The robot on Life, while it is worth a look: what it is doing (or the first thing it needs from
+ * somebody), a progress line while it cleans, one button; opens its panel in Casa.
+ */
+export function RobotStrip({ robot, now = robotNow(robot) }) {
+  const notice = store.robotKeeper[robot.id]?.notices?.[0];
   const [service, icon, label] =
     now.phase === "cleaning" || now.phase === "returning"
       ? ["pause", "pause", t("robot.pause")]
       : now.phase === "paused"
         ? ["start", "play", t("robot.resume")]
         : ["start", "play", t("robot.clean_all")];
-  return html`<div class=${`robot-strip ${now.phase}`}>
-    <a class="robot-strip-main" href="#/robot">
-      <span class="robot-strip-icon"><${Icon} name="robot" /></span>
-      <span class="robot-strip-text"><b>${robot.name}</b><small>${robotSummary(robot, now)}</small></span>
+  return html`<div class=${`robot-strip ${now.phase}${notice ? " needs" : ""}`}>
+    <a class="robot-strip-main" href="#/casa/robot">
+      <span class="robot-strip-icon"><${Icon} name=${notice ? NOTICE_ICON[notice.kind] || "alert" : "robot"} /></span>
+      <span class="robot-strip-text"><b>${robot.name}</b><small>${notice ? t(`robot.notice.${notice.kind}`) : robotSummary(robot, now)}</small></span>
       ${now.busy && now.progress != null && html`<span class="robot-strip-bar" style=${{ "--p": `${Math.min(100, now.progress)}%` }}><i></i></span>`}
     </a>
     ${now.phase !== "off" &&

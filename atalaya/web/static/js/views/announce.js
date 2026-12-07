@@ -1,6 +1,6 @@
 // The intercom: say something on the house's speakers, recorded or written, after a sound,
-// in the rooms chosen (see announce.py). The same composer is the home page's sheet, the
-// shortcut behind holding Casa, and a section of each room's panel (its rooms fixed).
+// in the rooms chosen (see announce.py). The same composer is Casa's Interfono panel, Life's
+// sheet, the shortcut behind holding Life, and a section of each room's panel (its rooms fixed).
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
@@ -388,9 +388,20 @@ export function Intercom({ areas, onSent }) {
   </form>`;
 }
 
-/** The intercom on its own sheet (the home page's button and the Casa shortcut): rooms chosen there. */
+/** The intercom on its own sheet (Life's button and its shortcut): rooms chosen there. */
 export function IntercomSheet({ onClose }) {
   return html`<${Sheet} label=${t("intercom.title")} title=${t("intercom.title")} subtitle=${t("intercom.subtitle")} className="ic-sheet" onClose=${onClose}>
     <${Intercom} />
   <//>`;
+}
+
+/** The intercom as a page (Casa › Interfono): the same composer, on a card with the sheet's title. */
+export function IntercomPage() {
+  return html`<section class="card ic-page">
+    <header class="ic-page-head">
+      <span class="ic-page-icon"><${Icon} name="speaker" /></span>
+      <span><h2>${t("intercom.title")}</h2><small>${t("intercom.subtitle")}</small></span>
+    </header>
+    <${Intercom} />
+  </section>`;
 }

@@ -1,4 +1,5 @@
-// The house at a glance: the sky outside, a few scenes, and one tile per room.
+// Life: the house at a glance. The sky outside, a few scenes, what is going on right now (the robot,
+// the TV, a new episode, the list), and one tile per room. The deep stuff lives in Casa (casa.js).
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon, conditionIcon } from "../icons.js";
@@ -7,12 +8,11 @@ import { effectiveLang } from "../store.js";
 import { glowOf, isDown, isOn, shortName } from "../model.js";
 import { call, store } from "../store.js";
 import { ApplianceChip, ApplianceRow, AppliancesSection, TvStrip } from "./appliances.js";
-import { RobotStrip } from "./robot.js";
 import { ClimateControl, CoverControl, LightControl, PowerButton, RunButton, SectionHead, SwitchControl, Toggle, climateTone, useFold } from "../ui.js";
 import { Sheet } from "../sheet.js";
 import { NotificationStack } from "./notifications.js";
 import { geo, optedIn, outside, shareLocation } from "../location.js";
-import { ShoppingGlance } from "./shopping.js";
+import { NowGlances } from "./life.js";
 import { Intercom, IntercomSheet, speakerAreas } from "./announce.js";
 import { BoostButton, BoostFx, boostOf } from "./boost.js";
 import { RadarCard, radarsIn } from "./radar.js";
@@ -131,7 +131,7 @@ function Hero({ home }) {
     </div>
     <div class="hero-temps">
       ${home.indoorAverage != null &&
-      html`<a class="temp-block" href="#/climate" aria-label=${t("hero.indoor.open")}>
+      html`<a class="temp-block" href="#/casa" aria-label=${t("hero.indoor.open")}>
         <span class="temp-label"><${Icon} name="home" />${t("hero.indoor")}</span>
         <span class="temp-big">${degrees(home.indoorAverage)}</span>
         <span class="temp-sub">
@@ -347,7 +347,6 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
   const issues = attention(home);
   const scenes = home.runnables.filter((item) => !isInternal(item)).slice(0, SCENES_SHOWN);
   const roomsFold = useFold("home.rooms");
-  const robotFold = useFold("home.robot");
   const [announcing, setAnnouncing] = useState(false);
   const speakers = store.announce.rooms.length > 0;
   return html`
@@ -375,7 +374,7 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
         html`<${RunButton} quiet icon="power" label=${t("home.all_off")} disabled=${home.lightsOn.length === 0} onRun=${() => setLights(home.lightsOn, false)} />`}
       </div>
     </section>`}
-    <${ShoppingGlance} />
+    <${NowGlances} />
     <section>
       <${SectionHead} title=${t("home.rooms")} fold=${roomsFold} />
       ${roomsFold[0] &&
@@ -385,11 +384,6 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
             ${home.rooms.map((room) => html`<${RoomTile} key=${room.id || "other"} room=${room} onOpen=${() => onOpenRoom(room.id || "other")} onOpenAppliance=${onOpenAppliance} />`)}
           </div>`)}
     </section>
-    ${store.vacuums.length > 0 &&
-    html`<section>
-      <${SectionHead} title=${t("robot.section")} fold=${robotFold} />
-      ${robotFold[0] && store.vacuums.map((robot) => html`<${RobotStrip} key=${robot.id} robot=${robot} />`)}
-    </section>`}
     <${AppliancesSection} rooms=${home.rooms} onOpen=${onOpenAppliance} />
     ${announcing && html`<${IntercomSheet} onClose=${() => setAnnouncing(false)} />`}
   `;

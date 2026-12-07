@@ -1,0 +1,103 @@
+/* Casa's panels that were sheets before (views/casa.js), Life's glances (views/life.js) and the
+   marks on Casa's tab. The TV and the intercom were drawn for a sheet about 480px wide: on the page
+   they keep a column of about that measure, on a card like the sheet's, centred on a wide screen. */
+
+/* ---- the marks on Casa's tab ------------------------------------------------------------- */
+
+/* A new episode: a green dot instead of a count. */
+.nav-badge.dot { top: 8px; left: calc(50% + 6px); min-width: 10px; width: 10px; height: 10px; padding: 0; background: var(--ok); }
+
+/* ---- the TV panel ------------------------------------------------------------------------ */
+
+.casa-tv { display: grid; gap: 14px; justify-self: center; width: min(100%, 720px); grid-template-columns: minmax(0, 1fr); }
+.casa-tv-body { display: grid; grid-auto-rows: max-content; gap: 10px; padding: 18px; min-width: 0; }
+.casa-head { display: grid; gap: 2px; padding: 0 4px; }
+.casa-head h2 { font: 650 22px var(--display); letter-spacing: -0.015em; }
+.casa-head small { color: var(--text-2); font-size: 14px; }
+.casa-tv-pick { justify-content: flex-start; }
+.casa-tv-pick .chip { height: 40px; padding: 0 16px; font-size: 14.5px; }
+/* A wider column than the sheet's: the library takes a fourth poster per row. */
+@media (min-width: 640px) {
+  .casa-tv .tv-continue.big .tv-shows { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+.casa-empty { display: grid; justify-items: center; gap: 10px; }
+.casa-empty .icon { width: 30px; height: 30px; color: var(--text-3); }
+
+/* ---- the intercom panel ------------------------------------------------------------------ */
+
+.ic-page { display: grid; gap: 18px; justify-self: center; width: min(100%, 640px); padding: 20px; }
+.ic-page-head { display: flex; align-items: center; gap: 14px; }
+.ic-page-head h2 { font: 650 22px var(--display); letter-spacing: -0.015em; }
+.ic-page-head small { display: block; color: var(--text-2); font-size: 14px; line-height: 1.35; }
+.ic-page-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: linear-gradient(140deg, #2563eb, #5b8cff);
+  color: #fff;
+  box-shadow: 0 10px 22px -10px rgb(37 99 235 / 0.8);
+}
+.ic-page-icon .icon { width: 24px; height: 24px; }
+
+/* ---- Life: what is going on now ----------------------------------------------------------- */
+
+/* The glances side by side on a wide screen, one under the other on a phone. */
+.life-glances { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
+.life-glances:empty { display: none; }
+.life-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 12px; }
+/* The robot's progress gives way to its name in a strip a third of the page wide. */
+.life-now .robot-strip-bar { flex-basis: 72px; }
+
+.now-strip {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 16px 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  transition: transform 0.15s;
+}
+.now-strip:active { transform: scale(0.99); }
+.now-strip-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+.now-strip-icon img { width: 100%; height: 100%; object-fit: cover; }
+.now-strip-text { display: grid; flex: 1; min-width: 0; }
+.now-strip-text b { font-weight: 640; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-strip-text small { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.now-strip > .icon:last-child { flex: none; width: 18px; height: 18px; color: var(--text-3); }
+
+/* The TV glows the blue and violet of its hero while something plays. */
+.now-strip.tv { background: linear-gradient(100deg, color-mix(in srgb, #5b6cff 16%, var(--surface)), var(--surface) 70%); }
+.now-strip.tv .now-strip-icon { background: #3b5bdb; color: #fff; }
+.now-strip.tv.live .now-strip-icon { box-shadow: 0 8px 18px -8px #3b5bdb; }
+.now-strip.fresh { background: linear-gradient(100deg, color-mix(in srgb, var(--ok) 15%, var(--surface)), var(--surface) 70%); }
+.now-strip.fresh .now-strip-icon { background: var(--ok); color: #fff; }
+
+/* ---- small screens ------------------------------------------------------------------------- */
+
+/* On a phone the page is already as narrow as the sheet: the TV goes without its card, the
+   intercom keeps it with less padding. */
+@media (max-width: 760px) {
+  .casa-tv-body { padding: 0; border: 0; background: none; box-shadow: none; }
+  .ic-page { padding: 16px; }
+}

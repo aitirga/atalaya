@@ -3,9 +3,7 @@
 import { addStrings } from "./i18n.js";
 
 addStrings("es", {
-  "tab.robot": "Robot",
   "robot.none": "No hay ningún robot aspirador en Home Assistant.",
-  "robot.section": "Robot aspirador",
   "robot.phase.cleaning": "Limpiando",
   "robot.phase.paused": "En pausa",
   "robot.phase.returning": "Volviendo a la base",
@@ -145,9 +143,7 @@ addStrings("es", {
 });
 
 addStrings("en", {
-  "tab.robot": "Robot",
   "robot.none": "Home Assistant has no robot vacuum.",
-  "robot.section": "Robot vacuum",
   "robot.phase.cleaning": "Cleaning",
   "robot.phase.paused": "Paused",
   "robot.phase.returning": "Going home",

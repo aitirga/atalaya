@@ -279,6 +279,9 @@
 .robot-strip-text small { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .robot-strip-bar { flex: 0 1 160px; height: 6px; margin-left: auto; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
 .robot-strip-bar i { display: block; width: var(--p); height: 100%; border-radius: inherit; background: #14998f; transition: width 0.6s; }
+/* It needs somebody (robot_keeper.py): the keeper's notice in place of what it is doing. */
+.robot-strip.needs { background: linear-gradient(100deg, color-mix(in srgb, #e2552b 14%, var(--surface)), var(--surface) 70%); }
+.robot-strip.needs .robot-strip-icon { background: #e2552b; color: #fff; }
 .robot-strip .power[aria-pressed="true"] { background: #14998f; color: #fff; box-shadow: 0 8px 20px -8px #14998f; }
 
 /* ---- small screens ---------------------------------------------------------------------- */

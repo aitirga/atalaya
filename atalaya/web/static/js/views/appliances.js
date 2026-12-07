@@ -353,6 +353,11 @@ export function AppliancePanel({ applianceId, onClose }) {
   </${Sheet}>`;
 }
 
+/** An appliance's consumption on its own, for a page that shows it outside the sheet (Casa's TV). */
+export function ApplianceEnergy({ appliance }) {
+  return energyOf(appliance, useEnergy());
+}
+
 /** An appliance's consumption in its sheet: the TV shows it only under «Mando», the rest at the end. */
 function energyOf(appliance, energy) {
   return html`<div class="group-title"><span>${t("energy.title")}</span></div>

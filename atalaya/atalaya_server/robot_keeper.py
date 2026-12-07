@@ -14,7 +14,7 @@ knows until the floor says so. The keeper looks at each robot every half minute 
 - never during the robot's own do-not-disturb hours, nor late in the evening.
 
 What needs a person (water, an error, a robot that does not answer or did not leave) is
-a notice: the page shows them and counts them on the Robot tab, and the phones in
+a notice: the page shows them and counts them on the Casa tab, and the phones in
 `notify` are told. A robot that keeps its own timetable is left to it: the keeper waits
 for that one to have had its chance, so the house is not cleaned twice.
 """
@@ -659,7 +659,7 @@ class Keeper:
             await self._tell(robot, watch, "offline", self.texts["offline"])
 
     def notices(self, robot: Vacuum, watch: Watch, now: datetime) -> list[dict[str, Any]]:
-        """What needs somebody, most pressing first: each one counts on the Robot tab."""
+        """What needs somebody, most pressing first: each one counts on the Casa tab."""
         found: list[dict[str, Any]] = []
         if watch.offline_since:
             if self.clock() - watch.offline_since >= OFFLINE_SECONDS:

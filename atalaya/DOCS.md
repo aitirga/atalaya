@@ -10,6 +10,14 @@ address on port 8099. There is nothing to set up: it shows the areas defined in
 Home Assistant and the devices assigned to them. A device with no area appears
 under "No area"; hidden entities are not shown.
 
+The bottom bar has four tabs. **Life** is the summary: the sky, notifications,
+scenes, what is going on right now (the robot while it cleans or needs
+somebody, the TV while it is on, a series with a new episode, the shopping
+list) and the rooms. **Casa** holds the house's own things in panels chosen at
+the top: **Clima** (the 3D model, temperatures, units and schedule), **TV**,
+**Robot** and **Interfono**, each only when the house has one. Then **Compra**
+and **Gasto**. Old addresses (`#/climate`, `#/robot`) open their panel in Casa.
+
 ## Access
 
 At home Atalaya has no login. Anyone who can reach port 8099 can see the house and
@@ -297,15 +305,17 @@ The climate schedule marks, for today, where the boiler left it: nobody home
 
 tado is unlinked from **Settings → Integrations**.
 
-Every section on the climate page (temperatures, units, schedule) and on the
-home page (rooms, robot, appliances) folds from its title. Each unit also folds
+Every section on Casa's Clima panel (temperatures, units, schedule) and on
+Life (rooms, appliances) folds from its title. Each unit also folds
 into one row that keeps the target buttons; units that are off start folded.
 What is folded is remembered on each device.
 
 ## Appliances
 
 When Home Assistant has the integrations for them, Atalaya shows a tile per
-appliance under the rooms, and a sheet with its controls and what it costs:
+appliance under the rooms, and a sheet with its controls and what it costs. A
+TV opens on Casa's **TV** panel instead, the whole page for it (a chip per TV
+when there are several; the last one chosen is remembered):
 
 | Appliance | Integration | What you get |
 | --- | --- | --- |
@@ -428,9 +438,9 @@ a media player that is in an area, can play media and is not a TV: HomePods
 (through Home Assistant's Apple TV integration), Sonos, Google speakers... One
 speaker per area is used, so the second half of a stereo pair is left alone.
 
-- **The page, the intercom**: the **Intercom** button next to the scenes, or
-  holding **Casa** in the bottom bar, opens a sheet to choose the rooms (or the
-  whole house), then either **record** the message with the microphone (up to
+- **The page, the intercom**: Casa's **Interfono** panel, the **Intercom**
+  button next to the scenes on Life, or holding **Life** in the bottom bar (a
+  sheet) let you choose the rooms (or the whole house), then either **record** the message with the microphone (up to
   60 seconds; listen to it before sending) or **type** it (with a few quick
   phrases), pick the sound before it and a volume. Every room with a speaker
   also has an **Intercom** section at the end of its panel, for that room only.
@@ -482,7 +492,7 @@ another as before.
 
 ## The house in 3D
 
-The top of the **Climate** tab shows the house as a cut-away 3D model: its lamps
+The top of Casa's **Clima** panel shows the house as a cut-away 3D model: its lamps
 light their rooms in their real colour and brightness, the air conditioners blow
 warm or cool air while they run, the TV glows, blinds come down as far as they
 are, the robot moves while it cleans, and a room with a presence sensor on
@@ -490,7 +500,7 @@ glows softly. The sun lights it from where it really is (Home Assistant's
 `sun.sun`), and at night only the lamps do. Each room shows its temperature;
 tap it, or its floor, to open its panel. Drag to turn, pinch to zoom.
 
-The tab appears once there is a floor plan. Paste it in **Settings › System ›
+The model appears once there is a floor plan. Paste it in **Settings › System ›
 Floor plan**: it is kept in the app's data (and in Home Assistant's backups of
 the app), never in Atalaya's repository. It is JSON:
 
@@ -590,8 +600,8 @@ times and the holidays rule alone, delete the timetable in the robot's app
 after the keeper has run once (it remembers the rooms).
 
 What needs somebody is a notice: no or little water, the dirty tank, an error,
-a robot that does not answer or did not go out. The Robot page shows them, the
-Robot tab counts them, and the phones in `robot_notify` are told once a day.
+a robot that does not answer or did not go out. Casa's Robot panel shows them,
+the Casa tab and the Robot panel count them, Life shows the first one, and the phones in `robot_notify` are told once a day.
 `/api/robot/keeper` shows what the keeper sees and remembers. The water rules
 need the Dreame Vacuum integration (also MOVA); any other robot is still sent
 out and resumed.

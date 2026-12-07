@@ -1,5 +1,5 @@
-// Holding a tab in the navigation opens shortcuts. Casa's are what is reached for most: the intercom,
-// the living-room TV and the living-room blind, each opening its sheet over Casa (the blind's on a sheet
+// Holding a tab in the navigation opens shortcuts. Life's are what is reached for most: the intercom,
+// the living-room TV and the living-room blind, each opening its sheet over Life (the blind's on a sheet
 // of its own). Compra's go straight to its two panels, the list and the expenses. It is one gesture:
 // hold, the menu grows out of the tab, slide the finger onto a shortcut and lift it. Lifting without
 // having moved leaves the menu open to be tapped; a right click opens it like that too.
@@ -78,7 +78,7 @@ export function compraActions(hints) {
 
 /**
  * The hold on a tab and what follows it, as one gesture. `held` is the routes whose tab holds a menu
- * ("" for Casa, "compra"). `handlers` are `onOpen({ route, bar, tab, held })` (the tab's route, the
+ * ("" for Life, "compra"). `handlers` are `onOpen({ route, bar, tab, held })` (the tab's route, the
  * rectangles of the bar and of the tab; `held` says a finger is still down), `onHover(id)`,
  * `onRelease()` (the finger left without choosing: the menu stays to be tapped), `onPick(id)` and
  * `onClose()`; `isOpen()` tells whether the menu is showing.
@@ -93,7 +93,7 @@ export function useTabLongPress(navRef, held, handlers) {
   useEffect(() => {
     const nav = navRef.current;
     if (!nav) return undefined;
-    let press = null; // down on Casa, waiting to become a hold
+    let press = null; // down on a tab that holds a menu, waiting to become a hold
     let gesture = null; // the menu is open and the finger that opened it is still down
     const routeOf = (tab) => (tab.getAttribute("href") || "").replace(/^#\/?/, "");
     const holdingTab = (target) => {
