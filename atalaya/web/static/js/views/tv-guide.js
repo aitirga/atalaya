@@ -486,7 +486,7 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
       </button>`}
       ${shown.app &&
       !watched &&
-      html`<button type="button" class="btn" disabled=${!!starting} onClick=${() => start({ mode: "app", app: shown.app, name: shown.kind === "film" ? "" : searchName }, "app")}>
+      html`<button type="button" class="btn" disabled=${!!starting} onClick=${() => start({ mode: "app", app: shown.app, name: searchName, kind: shown.kind || "series" }, "app")}>
         <${AppMark} app=${shown.app} size="xs" /><span>${t(starting === "app" ? "tv.opening_box" : startsAlone ? "tv.info.play_in" : "tv.info.open", { app: appLabel(shown.app) })}</span>
       </button>`}
     </div>

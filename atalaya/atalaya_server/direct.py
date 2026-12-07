@@ -10,10 +10,20 @@ What is written here was tried on a real Apple TV (December 2026):
   ("EPISODE-910897") lead nowhere. It does open a series by the id of its page
   (crunchyroll://series/GG5H5XQX4), with what to continue in focus: one «select»
   starts the episode the household is on. The id is the one in the address of
-  the series on crunchyroll.com, looked up once (guide.crunchyroll_series).
+  the series on crunchyroll.com, looked up once (guide.page_of).
 - The Apple TV app opens an episode's page by its canonical id. No key is
   pressed there: the button in focus may be a purchase.
-- Netflix refuses links on tvOS and Prime Video was not tried: they just open.
+- Prime Video was not tried: it just opens.
+
+Netflix cannot be told: tried on that Apple TV on 2026-12-07, with its app as it
+is since September 2025. It takes the links (netflix.com/title/<id>, /watch/<id>,
+nflx://...) and opens, but stays on its home whatever they say. And a «select»
+there plays the title Netflix features, not the one asked for: no key is ever
+pressed blind in Netflix. It reports nothing of what plays, either: no title, no
+length. So it just opens.
+
+The apps started from the page of a title are a `kind` here (KINDS; only
+"crunchyroll" today): what the page's id is kept under, next to the title's name.
 """
 
 from __future__ import annotations
@@ -27,6 +37,7 @@ from .catalog import fold
 APPLE_TV = "com.apple.TVWatchList"
 DISNEY = "com.disney.disneyplus"
 CRUNCHYROLL = "com.crunchyroll.iphone"
+KINDS = ("crunchyroll",)
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE)
 _CRUNCHYROLL_ID = re.compile(r"[A-Z0-9]{9}")
@@ -45,15 +56,26 @@ def slug(text: str) -> str:
     return fold(text).replace(" ", "-")[:60] or "show"
 
 
-def is_crunchyroll(app: str | None, app_id: str | None = None) -> bool:
-    return app_id == CRUNCHYROLL or fold(app) == "crunchyroll"
+def kind_of(app: str | None, app_id: str | None = None, series: bool = True) -> str | None:
+    """The kind of an app that is started from the page of a title; None for the others.
+
+    Crunchyroll only for a series: a card that is just an episode's title has no page to look for.
+    """
+    if app_id == CRUNCHYROLL or fold(app) == "crunchyroll":
+        return "crunchyroll" if series else None
+    return None
 
 
-def crunchyroll_way(ref: str | None) -> Way | None:
-    """The series with this page id, started with one «select»."""
-    if ref and _CRUNCHYROLL_ID.fullmatch(ref):
+def page_way(kind: str | None, ref: str | None) -> Way | None:
+    """The title with this page id in an app of this kind, started with «select»."""
+    if kind == "crunchyroll" and ref and _CRUNCHYROLL_ID.fullmatch(ref):
         return Way(f"crunchyroll://series/{ref}", press=True)
     return None
+
+
+def page_ref(kind: str, address: Any, name: str) -> str | None:
+    """The id in the address of a title's page, as a model that searched the web gave it."""
+    return crunchyroll_ref(address, name) if kind == "crunchyroll" else None
 
 
 def crunchyroll_ref(address: Any, name: str) -> str | None:
@@ -75,13 +97,11 @@ def crunchyroll_ref(address: Any, name: str) -> str | None:
 def way(show: Any, ref: str | None = None) -> Way | None:
     """How a show watched before is put back on by itself; None when its app can only be opened.
 
-    `ref` is what was looked up for it: the id of its series' page, for Crunchyroll.
+    `ref` is what was looked up for it: the id of its page, for Crunchyroll.
     """
     content = str(show.content_id or "")
     if show.app_id == DISNEY and _UUID.fullmatch(content):
         return Way(f"https://www.disneyplus.com/play/{content.lower()}")
     if show.app_id == APPLE_TV and content.startswith("umc.cmc."):
         return Way(f"https://tv.apple.com/es/episode/{slug(show.episode_title or show.name)}/{content}")
-    if is_crunchyroll(show.app, show.app_id) and show.series:
-        return crunchyroll_way(ref)
-    return None
+    return page_way(kind_of(show.app, show.app_id, show.series), ref)

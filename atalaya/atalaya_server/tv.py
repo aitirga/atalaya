@@ -196,8 +196,9 @@ async def start(hub: Hub, tv: Appliance, app: str | None = None) -> bool:
     def plays(state: Any, attributes: dict[str, Any]) -> bool:
         return state == "playing" and (not app or attributes.get("app_name") == app)
 
-    if await _wait(hub, streamer, plays, START_SETTLE_SECONDS):
-        return True  # the link played by itself
+    # A title's page never plays by itself: the first «select» is pressed whatever the Apple TV says
+    # meanwhile (a trailer under the page's buttons, what was on before).
+    await asyncio.sleep(START_SETTLE_SECONDS)
     for _ in range(START_TRIES):
         try:
             await hub.call_service("remote", "send_command", {"entity_id": [remote]}, {"command": "select"})

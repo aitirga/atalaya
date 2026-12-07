@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.35
+
+- Netflix vuelve a abrirse sin pulsar nada: sus enlaces no llevan al título y el «select» reproducía otra cosa.
+
+## 0.9.34
+
+- Netflix arranca solo como Crunchyroll: abre la página del título y pulsa reproducir (pendiente de probar en la tele).
+
 ## 0.9.33
 
 - Al tocar una serie arranca sola: Disney+ por el enlace del episodio y Crunchyroll abriendo la serie y pulsando continuar. Las búsquedas recientes muestran sus resultados al instante y «Buscar más» amplía la lista.
