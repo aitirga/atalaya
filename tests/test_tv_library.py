@@ -371,3 +371,25 @@ async def test_seguir_viendo_is_emptied_by_tv(aiohttp_client, hub, tmp_path):
     assert watching.clear() == 1 and watching.clear() == 0
     refused = await client.delete("/api/tv/watched", headers={"Origin": "https://evil.example"})
     assert refused.status == 403
+
+
+async def test_a_title_of_my_list_can_be_given_to_somebody_else_or_put_first(aiohttp_client, hub):
+    client = await make_client(aiohttp_client, hub)
+    toolbox = client.server.app[assistant_routes.TOOLBOX]
+    watching = toolbox.watching
+    watching.want({"title": "Silo", "catalog": 6}, 10)
+    watching.want({"title": "Dark", "catalog": 7}, 20, by="person.ana")
+    assert [person["name"] for person in watching.people()] == ["Ana", "Leo"]
+
+    given = await client.patch("/api/tv/wanted/c6", json={"by": "person.leo"}, headers=origin(client))
+    assert (await given.json())["saved"]["by"] == "person.leo"
+    assert watching.describe_wanted()[1]["by_name"] == "Leo"
+    first = await client.patch("/api/tv/wanted/c6", json={"top": True}, headers=origin(client))
+    assert first.status == 200 and [item["key"] for item in watching.describe_wanted()] == ["c6", "c7"]
+    assert watching.wanted["c6"]["by"] == "person.leo"  # putting it first leaves whose it is
+
+    nobody = await client.patch("/api/tv/wanted/c7", json={"by": None}, headers=origin(client))
+    assert (await nobody.json())["saved"]["by"] is None
+    assert (await client.patch("/api/tv/wanted/c7", json={"by": "person.nadie"}, headers=origin(client))).status == 400
+    assert (await client.patch("/api/tv/wanted/c99", json={"top": True}, headers=origin(client))).status == 404
+    assert (await client.patch("/api/tv/wanted/c6", json={"top": True})).status == 403  # not from our page

@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .presence import Presence, presence_for, visible_presence
-from .viewer import PRESENCE_DOMAINS, Neighbours, Viewer, needs_mac, person_of
+from .viewer import PRESENCE_DOMAINS, Neighbours, Viewer, needs_mac, normalize_mac, person_of
 from .volume import Stepper, steps_only
 
 log = logging.getLogger("atalaya")
@@ -308,7 +308,11 @@ class Hub:
         """Recognise the visitor at this address by the device they hold."""
         person = person_of(self.states, self.people_devices, [address])
         if person is None and needs_mac(address):
-            person = person_of(self.states, self.people_devices, [await self._neighbours.mac_of(address)])
+            mac = normalize_mac(await self._neighbours.mac_of(address))
+            # A phone that made up a new Wi-Fi address is still its owner's: presence.py has worked out whose.
+            person = person_of(self.states, self.people_devices, [mac])
+            if person is None and mac:
+                person = self.presence.readdressed.get(mac)
         person = person or self.unrecognised_person
         if person is not None and person not in self.states:
             person = None

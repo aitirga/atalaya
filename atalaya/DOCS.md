@@ -333,15 +333,23 @@ when there are several; the last one chosen is remembered):
 Starting remotely needs **remote start** enabled on the appliance itself (and
 the door closed), which Bosch and LG require after every load.
 
-With an Apple TV joined to the TV, the TV's sheet has a **Library**:
+With an Apple TV joined to the TV, the TV's sheet (and Casa's TV panel) has a
+**Library**. A tap on a card shows its card (the ficha), where it starts; the
+▶ on a poster's corner goes on watching at once. Holding a card (or **Choose**
+by a row's title) starts choosing in that row: tap the others to add them, then
+**Remove** them, put them **To the top** of My list, give them to somebody
+(**Aitor's**, **Gerard's**: the household's people), or **Tell me of new
+episodes** for all of them.
 
-- **Continue watching**: what was watched on the Apple TV. **Edit** puts an ×
-  on each card, and **Clear** (tapped twice) empties the row for that TV. A
-  show taken off while it plays stays off until something else plays or the
-  Apple TV stops.
-- **My list**: titles saved to watch one day, each with who saved it (the
-  person Atalaya recognises the device as). Chips above it show everyone's or
-  one person's; each device remembers its choice.
+- **Continue watching**: what was watched on the Apple TV. A show taken off
+  while it plays stays off until something else plays or the Apple TV stops.
+- **My list**: titles saved to watch one day, each with who saved it: the
+  person Atalaya recognises the device as, by its address in Home Assistant's
+  trackers, a `people_devices` entry, the device let in from outside, or a
+  phone that made up a new Wi-Fi address and was worked out as its owner's.
+  A title saved from an unknown device has nobody, and can be given to
+  somebody afterwards. Chips above it show everyone's or one person's; each
+  device remembers its choice.
 - **Following**: on a series' card, **Tell me about new episodes** follows it.
   Every few hours the catalog (TVmaze) is asked for its newest episode; a green
   dot marks the series, and the Library tab, when one came out since it was

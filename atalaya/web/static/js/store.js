@@ -45,6 +45,7 @@ export const store = {
   creations: { items: [], people: [] }, // what the assistant wrote and whose it is (see creations.py)
   watched: [], // the series watched lately on the TV's Apple TV, newest first (see watching.py)
   wanted: [], // «Mi lista»: the series saved to watch one day, newest first, with who saved each ({ by, by_name })
+  tvPeople: [], // the household by name ({ id, name }), whom a title of «Mi lista» can be given to
   tracked: [], // the series followed for new episodes: { key, catalog, title, poster, app, by, by_name, fresh, latest, next }
   tvSleep: {}, // TV id -> { until } or { after: "episode" }: when it turns itself off (tv.py)
   radars: [], // presence radars: where people are and the zones (see radar.py)
@@ -220,6 +221,7 @@ function receive(message) {
       store.watched = message.watched || [];
       store.wanted = message.wanted || [];
       store.tracked = message.tracked || [];
+      store.tvPeople = message.tv_people || [];
       store.tvSleep = message.tv_sleep || {};
       document.documentElement.lang = effectiveLang();
       break;

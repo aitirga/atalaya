@@ -389,9 +389,13 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
 .tv-show-app { position: absolute; left: 6px; top: 6px; display: flex; }
 .tv-show-app .tv-mark { box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
 .tv-show-app .tv-mark.prime { width: auto; padding: 0 5px; font-size: 9px; }
-.tv-show-play { position: absolute; right: 6px; bottom: 8px; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: rgb(255 255 255 / 0.92); color: #111; opacity: 0; transform: scale(0.85); transition: opacity 0.15s, transform 0.15s; }
-.tv-show-play .icon { width: 14px; height: 14px; margin-left: 2px; }
-.tv-show-open:hover .tv-show-play, .tv-show-open:focus-visible .tv-show-play { opacity: 1; transform: none; }
+/* ▶ goes on watching at once, from the poster's lower corner: a button of its own beside the card's
+   (a tap anywhere else shows the ficha). The poster is 2:3, so its foot is 150% of the card's width
+   down, and a margin in % counts the width. */
+.tv-show-play { position: absolute; right: 6px; top: 0; margin-top: calc(150% - 40px); display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: rgb(255 255 255 / 0.94); color: #111; box-shadow: 0 4px 12px rgb(0 0 0 / 0.3); cursor: pointer; opacity: 0; transform: scale(0.85); transition: opacity 0.15s, transform 0.15s; }
+.tv-show-play .icon { width: 15px; height: 15px; margin-left: 2px; }
+.tv-show-play:active { transform: scale(0.9); }
+.tv-show:hover .tv-show-play, .tv-show-play:focus-visible { opacity: 1; transform: none; }
 .tv-show-badge { position: absolute; right: 5px; top: 5px; padding: 2px 7px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 10px; font-weight: 700; box-shadow: 0 2px 6px rgb(0 0 0 / 0.35); }
 .tv-show-badge.fresh { background: #19b37d; color: #fff; }
 /* «Mi lista»: saved, not started. */
@@ -494,20 +498,40 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
 .tv-info-track .icon { color: var(--ok); }
 .tv-info-track.on { background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
 
-/* Editing «Seguir viendo»: an × on each card, «Vaciar» asks once more before it empties the row. */
+/* Choosing: holding a card starts it; the cards of that row wear a tick, the chosen ones a filled one,
+   and a bar of glass floats at the foot of the page with what can be done with them. */
 .group-title.tv-group { gap: 8px; }
 .tv-group-actions { display: flex; gap: 6px; margin-left: auto; }
 .tv-group-actions .chip.small { height: 30px; padding: 0 11px; font-size: 12.5px; }
-.tv-group-actions .chip.on { background: var(--accent-soft); color: var(--accent); }
-.tv-clear.sure { background: var(--bad); color: #fff; }
-.tv-clear.sure .icon { color: #fff; }
-.tv-show.editing .tv-show-open { cursor: default; }
-.tv-show.editing .tv-show-art { animation: tv-editing 0.24s ease-out; }
-.tv-show.editing .tv-show-open:hover .tv-show-art { transform: none; }
-.tv-show-remove { position: absolute; right: -6px; top: -6px; z-index: 1; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: color-mix(in srgb, var(--text) 82%, transparent); color: var(--bg); box-shadow: 0 0 0 2px var(--bg), 0 4px 10px rgb(0 0 0 / 0.3); cursor: pointer; animation: rise-in 0.18s ease-out; }
-.tv-show-remove .icon { width: 15px; height: 15px; }
-.tv-show-remove:active { transform: scale(0.92); }
+.tv-show.picking .tv-show-open { cursor: default; }
+.tv-show.picking .tv-show-art { animation: tv-editing 0.24s ease-out; }
+.tv-show.picking .tv-show-open:hover .tv-show-art { transform: none; }
+.tv-show.picking:not(.picked) .tv-show-art img, .tv-show.picking:not(.picked) .tv-show-art .tv-show-initials { opacity: 0.72; }
+.tv-show.picked .tv-show-art { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4.5px var(--accent); transform: scale(0.95); }
+.tv-pick { position: absolute; right: 6px; top: 6px; z-index: 1; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: rgb(0 0 0 / 0.28); color: transparent; box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.92); transition: background 0.15s, color 0.15s; }
+.tv-pick.on { background: var(--accent); color: #fff; box-shadow: 0 0 0 2px #fff, 0 3px 10px rgb(0 0 0 / 0.3); }
+.tv-pick .icon { width: 15px; height: 15px; stroke-width: 2.6; }
+.tv-library { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; }
+
+.tv-pickbar {
+  position: sticky;
+  bottom: calc(92px + env(safe-area-inset-bottom));
+  z-index: 30;
+  display: grid;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-radius: 22px;
+  animation: rise-in 0.2s ease-out;
+}
+.tv-pickbar-head { display: flex; align-items: center; gap: 8px; }
+.tv-pickbar-head b { font-weight: 650; }
+.tv-pickbar-head .iconbtn { width: 34px; height: 34px; }
+.tv-pickbar-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tv-pickbar-actions .chip { flex: none; max-width: 100%; }
+.tv-pickbar-actions .chip[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
+.tv-pick-drop:not(:disabled) { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.tv-pickbar .chip .tv-avatar { margin-left: -4px; }
 @keyframes tv-editing { from { transform: scale(0.96); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) {
-  .tv-show.editing .tv-show-art, .tv-show-remove { animation: none; }
+  .tv-show.picking .tv-show-art, .tv-pickbar { animation: none; }
 }

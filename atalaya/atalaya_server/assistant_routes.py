@@ -82,6 +82,7 @@ def setup(
     app.router.add_post("/api/tv/{id}/sleep", _tv_sleep)
     app.router.add_post("/api/tv/wanted", _tv_want)
     app.router.add_delete("/api/tv/wanted/{key}", _tv_unwant)
+    app.router.add_patch("/api/tv/wanted/{key}", _tv_rearrange)
     app.router.add_post("/api/tv/tracked", _tv_track)
     app.router.add_delete("/api/tv/tracked/{key}", _tv_untrack)
     toolbox.watching.on_change = lambda: hub.broadcast(
@@ -146,6 +147,7 @@ def snapshot_extras(app: web.Application, viewer: Viewer) -> dict[str, Any]:
         "watched": app[TOOLBOX].watching.describe(),
         "wanted": app[TOOLBOX].watching.describe_wanted(),
         "tracked": app[TOOLBOX].watching.describe_tracked(),
+        "tv_people": app[TOOLBOX].watching.people(),
         "tv_sleep": app[TOOLBOX].sleep.describe(),
     }
 
@@ -559,6 +561,23 @@ async def _tv_unwant(request: web.Request) -> web.Response:
     if not request.app[TOOLBOX].watching.unwant(request.match_info["key"]):
         return _fail("not in the list", 404)
     return web.json_response({"ok": True})
+
+
+async def _tv_rearrange(request: web.Request) -> web.Response:
+    """Give a title of «Mi lista» to somebody ({by: "person.x" or null}) or put it first ({top: true})."""
+    body = await _body(request)
+    give = "by" in body
+    by = body.get("by")
+    if give and by is not None and not isinstance(by, str):
+        return _fail("by is a person")
+    try:
+        key = request.match_info["key"]
+        item = request.app[TOOLBOX].watching.rearrange(key, by=by, give=give, top=body.get("top") is True)
+    except ValueError as error:
+        return _fail(str(error))
+    if item is None:
+        return _fail("not in the list", 404)
+    return web.json_response({"ok": True, "saved": item})
 
 
 async def _tv_track(request: web.Request) -> web.Response:

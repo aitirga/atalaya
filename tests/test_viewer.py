@@ -169,3 +169,18 @@ async def test_a_visitor_is_recognised_again_when_the_home_is_reloaded(aiohttp_c
     assert again["type"] == "snapshot" and again["viewer"]["person"] == "person.ana"
     assert people(again) == ["person.ana", "person.leo"]
     assert again["app_version"]
+
+
+async def test_a_phone_under_a_new_wifi_address_is_still_its_owner():
+    # Phones make up their Wi-Fi address; presence.py ties the new one to its owner, and so does the page.
+    hub = DemoHub()
+    hub.unrecognised_person = None
+
+    async def mac_of(address):
+        return "4E:E9:4A:87:9C:17" if address == "192.168.50.77" else None
+
+    hub._neighbours.mac_of = mac_of
+    assert (await hub.identify("192.168.50.77")).person is None
+    hub.presence.readdressed = {"4e:e9:4a:87:9c:17": "person.leo"}
+    assert (await hub.identify("192.168.50.77")).person == "person.leo"
+    assert (await hub.identify("192.168.50.78")).person is None

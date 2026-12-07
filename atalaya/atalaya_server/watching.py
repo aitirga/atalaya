@@ -370,6 +370,29 @@ class Watching:
         self._changed()
         return self.wanted[key]
 
+    def people(self) -> list[dict[str, str]]:
+        """The household, by name only (never where they are): whom a title of «Mi lista» can be given to."""
+        ids = [entity_id for entity_id in self.hub.states if entity_id.startswith("person.")]
+        people = [{"id": entity_id, "name": self.person_name(entity_id) or entity_id} for entity_id in ids]
+        return sorted(people, key=lambda person: person["name"].casefold())
+
+    def rearrange(
+        self, key: str, *, by: str | None = None, give: bool = False, top: bool = False, now: float | None = None
+    ) -> dict[str, Any] | None:
+        """Give a title of «Mi lista» to somebody (`give`: to `by`, a person or nobody), or put it first (`top`)."""
+        item = self.wanted.get(key)
+        if item is None:
+            return None
+        if give:
+            if by is not None and not (by.startswith("person.") and by in self.hub.states):
+                raise ValueError("no such person")
+            item["by"] = by
+        if top:
+            item["added"] = time.time() if now is None else now  # the list is the newest first
+        self._save()
+        self._changed()
+        return item
+
     def unwant(self, key: str) -> bool:
         if self.wanted.pop(key, None) is None:
             return False
