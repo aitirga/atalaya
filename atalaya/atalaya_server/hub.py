@@ -148,6 +148,9 @@ class Hub:
             ask_location=self._ask_location,
         )
         self.notifications: dict[str, dict[str, Any]] = {}
+        # Switches that are always on (a plug that is only there to measure: plug_blocks.py): hidden, and
+        # never turned off or toggled, whoever asks.
+        self.always_on: set[str] = set()
         self._clients: set[asyncio.Queue[dict[str, Any]]] = set()
         self._pending: dict[str, dict[str, Any] | None] = {}
         self._flush_handle: asyncio.TimerHandle | None = None
@@ -168,7 +171,9 @@ class Hub:
 
     async def call_service(self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]) -> None:
         """Call a Home Assistant service. A volume level for a TV that only takes steps is
-        reached step by step in the background (see volume.py)."""
+        reached step by step in the background (see volume.py). An always-on switch is never
+        turned off: it is left out of the call, and a call only for it is refused."""
+        target = self._spare_always_on(domain, service, target)
         if domain == "media_player" and service == "volume_set" and isinstance(data.get("volume_level"), (int, float)):
             stepped = [e for e in target.get("entity_id", []) if steps_only(self.states.get(e))]
             for entity_id in stepped:
@@ -184,6 +189,54 @@ class Hub:
         self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]
     ) -> None:
         raise NotImplementedError
+
+    def _spare_always_on(self, domain: str, service: str, target: dict[str, list[str]]) -> dict[str, list[str]]:
+        if not self.always_on or service not in ("turn_off", "toggle") or domain not in ("switch", "homeassistant"):
+            return target
+        kept = [e for e in target.get("entity_id", []) if e not in self.always_on]
+        areas = target.get("area_id", [])
+        guarded = {(self.entities.get(e) or {}).get("area") for e in self.always_on}
+        # A room with an always-on switch in it: its other things, one by one.
+        if any(area in guarded for area in areas):
+            domains = (
+                ("switch",) if domain == "switch" else ("switch", "light", "fan", "cover", "climate", "media_player")
+            )
+            for entity_id, info in self.entities.items():
+                if (
+                    info.get("area") in areas
+                    and entity_id.split(".", 1)[0] in domains
+                    and entity_id not in self.always_on
+                    and entity_id not in kept
+                ):
+                    kept.append(entity_id)
+            areas = [area for area in areas if area not in guarded]
+        spared = {key: ids for key, ids in {**target, "entity_id": kept, "area_id": areas}.items() if ids}
+        if not spared:
+            names = ", ".join(sorted(e for e in target.get("entity_id", []) if e in self.always_on)) or "that room"
+            raise HubError(f"{names} is always on: it measures what is plugged in, it is not turned off")
+        return spared
+
+    def keep_on(self, entity_ids: set[str]) -> None:
+        """These switches are always on from now: hidden from the pages and spared from turning off."""
+        if entity_ids == self.always_on:
+            return
+        self.always_on = set(entity_ids)
+        changed = False
+        for entity_id, info in self.entities.items():
+            hidden = info.get("hidden_by_registry", info.get("hidden", False))
+            should = bool(hidden) or entity_id in self.always_on
+            if info.get("hidden") != should:
+                info.setdefault("hidden_by_registry", hidden)
+                info["hidden"] = should
+                changed = True
+        if changed and self.connected:
+            self.broadcast_snapshot()
+
+    async def attribute_changes(
+        self, entity_id: str, attribute: str, start: float, end: float
+    ) -> list[tuple[float, str, Any]]:
+        """Every (when, state, attribute) of an entity over [start, end], the first being then. Empty when unknown."""
+        return []
 
     async def type_text(self, entity_id: str, text: str) -> None:
         """Put `text` in the text field an Apple TV has on screen (its search box); "" empties it."""

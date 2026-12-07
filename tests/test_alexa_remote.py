@@ -41,6 +41,32 @@ def test_only_words_that_are_a_playing_command_count():
     assert command_of("pon la lista de la compra") is None
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Para la reproducción.",
+        "para",
+        "Alexa, para",
+        "Pausa la reproducción",
+        "detén la reproducción",
+        "stop",
+        "para la música",
+        "para esto",
+        "para eso",
+        "quita la música",
+        "deja de sonar",
+        "pausar la música",
+    ],
+)
+def test_stopping_the_playing_itself_is_a_pause(words):
+    assert command_of(words) == ("pause", None)
+
+
+@pytest.mark.parametrize("words", ["sigue la reproducción", "reanuda la música", "continúa la reproducción"])
+def test_going_on_with_the_playing_is_play(words):
+    assert command_of(words) == ("play", None)
+
+
 class House:
     def __init__(self) -> None:
         self.connected = True
@@ -187,3 +213,66 @@ def test_the_rest_of_what_is_said_to_alexa_and_what_the_echo_says_stay_out():
     say(house, remote, "Pongo el capítulo siguiente de la serie.", kind="", ago=2)  # the Echo speaking
     assert assistant.asked == []
     assert house.calls == []
+
+
+def test_para_la_reproduccion_with_the_echo_playing_is_alexas_own_and_nothing_is_said():
+    """2026-12-07 23:16: «Alexa, para» to stop the Echo went to the assistant, which stopped the Echo and the TV."""
+    house = House()
+    remote, assistant = with_assistant(house)
+    house.states["media_player.echo"] = {"s": "playing", "a": {}, "lc": iso(NOW - 300)}
+    say(house, remote, "Para la reproducción.")
+    assert assistant.asked == []
+    assert house.calls == []
+
+
+def test_para_la_reproduccion_with_nothing_playing_does_nothing():
+    house = House()
+    remote, assistant = with_assistant(house)
+    house.states["media_player.apple_tv"]["s"] = "idle"
+    house.states["media_player.tele"]["s"] = "off"
+    say(house, remote, "Para la reproducción.")
+    assert assistant.asked == []
+    assert house.calls == []
+
+
+def test_a_playing_command_it_does_not_know_stays_alexas():
+    house = House()
+    remote, assistant = with_assistant(house)
+    say(house, remote, "baja un poco esto")
+    say(house, remote, "Para la reproducción en todas partes", ago=1)
+    assert assistant.asked == []
+    assert house.calls == []
+
+
+def test_the_same_words_from_the_same_echo_twice_are_one_utterance():
+    house = House()
+    remote = remote_for(house)
+    say(house, remote, "Pausa.", ago=10)
+    say(house, remote, "Pausa.", ago=2)  # Alexa's second report, 8 s later
+    assert house.calls == [("media_player", "media_pause", ["media_player.apple_tv"], {})]
+
+
+def test_the_same_question_twice_is_answered_once():
+    house = House()
+    remote, assistant = with_assistant(house)
+    say(house, remote, "¿Cuánto le queda al capítulo?", ago=12)
+    say(house, remote, "¿Cuánto le queda al capítulo?", ago=4)
+    assert len(assistant.asked) == 1
+
+
+def test_the_assistant_for_alexa_never_touches_an_echos_player():
+    from atalaya_server.policy import PolicyError
+    from atalaya_server.tools import without_alexa_players
+
+    house = House()
+
+    class Box:
+        hub = house
+
+    target = {"entity_id": ["media_player.echo", "media_player.tele"]}
+    assert without_alexa_players(Box(), target) == {"entity_id": ["media_player.tele"]}
+    assert without_alexa_players(Box(), {"area_id": ["living_room"]}) == {
+        "entity_id": ["media_player.apple_tv", "media_player.tele"]
+    }
+    with pytest.raises(PolicyError):
+        without_alexa_players(Box(), {"entity_id": ["media_player.echo"]})

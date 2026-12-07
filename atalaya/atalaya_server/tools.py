@@ -441,6 +441,36 @@ def expand_target(box: Toolbox, domain: Any, args: dict[str, Any], viewer: Viewe
     return target
 
 
+ALEXA_ACTOR = "Alexa"  # what was said to an Echo (alexa_remote.py)
+ALEXA_PLATFORMS = frozenset({"alexa_devices", "alexa_media"})
+
+
+def without_alexa_players(box: Toolbox, target: dict[str, list[str]]) -> dict[str, list[str]]:
+    """Alexa plays and stops its own sound: what is said to an Echo never touches an Echo's player.
+
+    2026-12-07: «Alexa, para» reached the assistant, which stopped the Echo itself (and once the TV).
+    A room becomes its players that are not Alexa's; with none left, nothing is done.
+    """
+    entities = box.hub.entities
+
+    def alexa(entity_id: str) -> bool:
+        return (entities.get(entity_id) or {}).get("platform") in ALEXA_PLATFORMS
+
+    kept = [entity_id for entity_id in target.get("entity_id", []) if not alexa(entity_id)]
+    for area in target.get("area_id", []):
+        kept += [
+            entity_id
+            for entity_id, entry in sorted(entities.items())
+            if entity_id.startswith("media_player.")
+            and entry.get("area") == area
+            and not alexa(entity_id)
+            and entity_id not in kept
+        ]
+    if not kept:
+        raise PolicyError("Alexa handles the Echo's own playback; there is no other player to do it on")
+    return {"entity_id": kept}
+
+
 async def _call_service(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
     target = expand_target(box, args.get("domain"), args, ctx.viewer)
     request = {
@@ -450,6 +480,8 @@ async def _call_service(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any
         "data": args.get("data") or {},
     }
     domain, service, checked, data = validate_call(request)
+    if ctx.actor == ALEXA_ACTOR and domain == "media_player":
+        checked = without_alexa_players(box, checked)
     check_scope(domain, checked, box.hub.entities)
     await box.hub.call_service(domain, service, checked, data)
     log.info("%s (%s) called %s.%s on %s", ctx.actor, ctx.audience, domain, service, checked)

@@ -74,7 +74,8 @@ export function buildHome(store) {
 
     switch (domain) {
       case "light":
-        room.lights.push(item);
+        // A light group (one made for Alexa, say) is its lights again: it would count twice, in a room of its own.
+        if (!Array.isArray(state.a.entity_id)) room.lights.push(item);
         break;
       case "climate":
         room.climates.push(item);

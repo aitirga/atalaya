@@ -294,6 +294,31 @@ history at a typical brightness. Each shows as one row (Lights, Small devices)
 that opens to its members, and everything they add is taken off the bill's
 "not measured" part.
 
+**Devices behind one plug.** A plug that measures a whole power strip (the TV's,
+say: TV, consoles, Apple TV, a Shield, the network gear) is the truth for all of
+them. Atalaya finds it by its device's name (tele, TV) and shows it as one
+measured row, «Bloque de la tele», that opens to its devices: each an
+**estimate** from its state (the TV on or off; a console when the TV's input is
+the console's, «PS5 Game Console»; the Apple TV playing, paused or asleep),
+scaled so the estimates never add up to more than the plug measured, and the
+rest under **Others (network, chargers…)**. What is always on behind the plug
+is learnt from the plug itself: the 20th percentile of its 5-minute means over
+the last 3 days with the TV off, less what the devices draw asleep. The TV and
+the Apple TV are no longer rows of their own (their old estimates count inside
+the block before the plug existed), so nothing counts twice. The plug's switch
+is kept on: Atalaya hides it and never turns it off, whoever asks (the page,
+the assistant, a whole room). **Adjust estimates**, under «Quién gasta», edits
+each device's W on and in standby, removes one or adds one (with an entity it
+follows its state; without one it always counts its standby W). Kept in the
+data folder (`estimates/blocks.json`); only the owner of the house changes it.
+
+**Estimated base.** What is always plugged in and nothing measures is a group
+of its own, part of the totals: the fridge (~36 W, 0.8–1 kWh a day), the
+network (an ASUS RT-AX86U router ~12 W, the Zigbee coordinator and tado's
+bridge ~1 W), and the home server (a Beelink mini PC, ~9 W). Speakers are
+not in it: they already count under Small devices. A line under 1.4 W (~1 kWh
+a month) is left out. Its lines and W are edited in the same place.
+
 **Gas.** No sensor reads the gas meter, so under Spending you add its readings:
 typed, or from a photo the assistant's model reads (you check the number before
 it is kept; it needs `openai_api_key`). Between two readings the gas is shared
@@ -687,11 +712,18 @@ anterior», «adelanta 30 segundos», «retrocede un minuto», «sube el volumen
 «baja el volumen» (on the TV the box is on). Nothing is said back: the TV shows
 it.
 
+«Para», «para la reproducción», «para esto» or «quita la música» are a pause
+too: with the Echo playing (or stopped a moment ago) it was Alexa's own sound,
+and nothing is done or said.
+
 What it does not understand goes to Atalaya's assistant (the page's chat, with
-its tools, on the `openai_api_key`), when it is about the TV or what plays:
-Alexa filed it as playing, or it names the TV, a series, an episode, an app
-(«quita esto y pon el siguiente», «¿cuánto le queda al capítulo?»). The answer
-is said on that Echo, in one or two sentences. Everything else said to Alexa
+its tools, on the `openai_api_key`) only when it names the TV, a series, an
+episode, an app («quita esto y pon el capítulo que viene», «¿cuánto le queda al
+capítulo?»). A playing command it does not know stays Alexa's: in doubt,
+silence. The assistant never touches an Echo's own player from there. The same
+words from the same Echo within 15 seconds are one utterance (Alexa reports
+some twice), done or answered once. The answer is said on that Echo, in one or
+two sentences. Everything else said to Alexa
 (the weather, timers, music) stays Alexa's, and what the Echo itself says is
 never taken as somebody speaking. `/api/alexa-remote` shows the Echos and what
 was done. Off with `alexa_remote: false`.

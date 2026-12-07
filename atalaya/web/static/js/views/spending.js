@@ -14,6 +14,7 @@ import { PanelBody, PanelSwitch, usePanel } from "../panels.js";
 import { BillsPanel, useBills } from "./bills.js";
 import { MonthRun } from "./energy-charts.js";
 import { GasSection, gasFigures, running } from "./gas.js";
+import { EstimatesEditor } from "./spending-estimates.js";
 
 const REPORT_MS = 60_000;
 const TICK_MS = 5_000;
@@ -150,7 +151,18 @@ export function spendingFigures(report, nowMs, wattsOf) {
     consumers
       .map((item) => {
         const month = sum(monthIdx.map((i) => item.kwh[i] || 0));
-        return { ...item, month, last: lastIdx.length ? sum(lastIdx.map((i) => item.kwh[i] || 0)) : null };
+        const row = { ...item, month, last: lastIdx.length ? sum(lastIdx.map((i) => item.kwh[i] || 0)) : null };
+        // A plug block (spending.py): measured, its devices inside as estimates, and «Otros» the rest.
+        if (item.parts)
+          row.members = item.parts
+            .map((part) => ({
+              ...part,
+              name: part.name || t("spend.part.others"),
+              month: sum(monthIdx.map((i) => part.kwh[i] || 0)),
+              last: lastIdx.length ? sum(lastIdx.map((i) => part.kwh[i] || 0)) : null,
+            }))
+            .sort((a, b) => b.month - a.month || (b.running_w || 0) - (a.running_w || 0));
+        return row;
       })
       .filter(used),
     ["month", "last"],
@@ -288,11 +300,17 @@ function Days({ figures, money }) {
 
 const signed = (value) => `${value > 0 ? "+" : value < 0 ? "−" : "±"}${Math.abs(value)}`;
 
+function whoSub(item) {
+  const method = t(`spend.method.${item.method}`);
+  if (item.kind === "block") return t("spend.block.sub", { n: item.members.length - 1 });
+  if (item.members) return t("spend.group.count", { n: item.members.length, method });
+  if (item.running_w != null) return t("spend.part.now", { method, w: power(item.running_w) });
+  return method;
+}
+
 function WhoRow({ item, top, figures, money, open, onToggle, member }) {
   const name = html`<span>${item.name}</span>
-    <small class=${`method ${item.method}`}
-      >${item.members ? t("spend.group.count", { n: item.members.length, method: t(`spend.method.${item.method}`) }) : t(`spend.method.${item.method}`)}</small
-    >`;
+    <small class=${`method ${item.kind === "block" ? "measured" : item.method}`}>${whoSub(item)}</small>`;
   return html`<div class=${`spend-row${member ? " member" : ""}${item.members ? " group" : ""}`}>
     ${item.members
       ? html`<button type="button" class="spend-row-name" aria-expanded=${open} onClick=${onToggle}>
@@ -307,7 +325,9 @@ function WhoRow({ item, top, figures, money, open, onToggle, member }) {
   </div>`;
 }
 
-function Who({ figures, money }) {
+const basalMin = 1.4; // plug_blocks.BASAL_MIN_W: a line below it (~1 kWh a month) is not counted
+
+function Who({ figures, money, onSaved }) {
   const [open, setOpen] = useState({});
   if (!figures.who.length) return null;
   const top = Math.max(...figures.who.map((item) => Math.max(item.month, item.last || 0)), 0.01);
@@ -329,6 +349,11 @@ function Who({ figures, money }) {
       )}
     </div>
     ${figures.who.some((item) => item.method === "approx") && html`<p class="spend-note">${t("spend.approx_note")}</p>`}
+    ${figures.who
+      .filter((item) => item.kind === "block")
+      .map((item) => html`<p class="spend-note">${t("spend.block_note", { name: item.name, w: power(item.base_w || 0) })}</p>`)}
+    ${figures.who.some((item) => item.group === "basal") && html`<p class="spend-note">${t("spend.basal_note", { min: num(basalMin, 1) })}</p>`}
+    <${EstimatesEditor} onSaved=${onSaved} />
   </section>`;
 }
 
@@ -407,7 +432,7 @@ export function SpendingView() {
         ? html`<div class="card empty">${error ? t("spend.error", { error }) : t("spend.loading")}</div>`
         : panel.id === "gas"
           ? html`<${GasSection} report=${report} money=${money} onChange=${reload} />${f && html`<${Heating} figures=${f} />`}`
-          : html`<${PowerPanel} report=${report} f=${f} house=${house} money=${money} />`;
+          : html`<${PowerPanel} report=${report} f=${f} house=${house} money=${money} onSaved=${reload} />`;
   return html`
     <${PanelSwitch} route="gasto" panels=${panels} current=${panel.id} label=${t("tab.spending")} />
     <${PanelBody} id=${panel.id} step=${panel.step}>${body}<//>
@@ -429,7 +454,7 @@ function Coverage({ house, money }) {
   </div>`;
 }
 
-function PowerPanel({ report, f, house, money }) {
+function PowerPanel({ report, f, house, money, onSaved }) {
   if (!f) return html`<div class="card empty">${t("spend.none")}</div>`;
   const currency = report.currency || "€";
   const vsLast = house ? (house.lastSoFar != null ? change(house.month, house.lastSoFar) : null) : f.lastSoFar != null ? change(f.month, f.lastSoFar) : null;
@@ -479,7 +504,7 @@ function PowerPanel({ report, f, house, money }) {
       </section>
       <${Days} figures=${f} money=${money} />
     </div>
-    <${Who} figures=${f} money=${money} />
+    <${Who} figures=${f} money=${money} onSaved=${onSaved} />
     <p class="spend-note">
       ${house
         ? t("spend.note_bill", { price: num(house.price, 3), fixed: num(house.fixed, 2), currency })

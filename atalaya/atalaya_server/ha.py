@@ -223,6 +223,8 @@ class HAHub(Hub):
                 "platform": entity.get("platform"),
                 "entry": entity.get("config_entry_id"),
             }
+            if entity["entity_id"] in self.always_on:  # a plug's switch kept on (Hub.keep_on): hidden too
+                registry[entity["entity_id"]].update(hidden=True, hidden_by_registry=bool(entity.get("hidden_by")))
         self.entities = registry
 
     def _on_state_changed(self, event: dict[str, Any]) -> None:
@@ -491,6 +493,31 @@ class HAHub(Hub):
                     continue
             result[entity_id] = found
         return result
+
+    async def attribute_changes(
+        self, entity_id: str, attribute: str, start: float, end: float
+    ) -> list[tuple[float, str, Any]]:
+        raw = await self._command(
+            "history/history_during_period",
+            start_time=datetime.fromtimestamp(start, UTC).isoformat(),
+            end_time=datetime.fromtimestamp(min(end, time.time()), UTC).isoformat(),
+            entity_ids=[entity_id],
+            minimal_response=False,
+            no_attributes=False,
+            significant_changes_only=False,
+        )
+        rows: list[tuple[float, str, Any]] = []
+        attributes: dict[str, Any] = {}
+        for row in (raw or {}).get(entity_id) or []:
+            when = row.get("lu") or row.get("lc")
+            if when is None:
+                continue
+            attributes = row.get("a") or attributes  # a row whose attributes did not change may leave them out
+            value = attributes.get(attribute)
+            if rows and rows[-1][1] == str(row.get("s")) and rows[-1][2] == value:
+                continue
+            rows.append((float(when), str(row.get("s")), value))
+        return rows
 
     async def climate_history(
         self, entity_id: str, start: float, end: float

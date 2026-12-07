@@ -23,6 +23,7 @@ from .creations import KINDS, CreationError
 from .gas import Gas, GasError
 from .hub import HubError, log
 from .mcp import MCPServer
+from .plug_blocks import BASAL_MIN_W, parse_basal, parse_block
 from .policy import PolicyError, time_window
 from .spending import Spending
 from .tado import Tado, TadoError
@@ -97,6 +98,8 @@ def setup(
     )
     toolbox.sleep.on_change = lambda: hub.broadcast({"type": "tv_sleep", "tv_sleep": toolbox.sleep.describe()})
     app.router.add_get("/api/spending", _spending)
+    app.router.add_get("/api/spending/estimates", _spending_estimates)
+    app.router.add_put("/api/spending/estimates", _spending_estimates_save)
     app.router.add_get("/api/heating", _heating)
     if gas is not None:
         app[GAS] = gas
@@ -678,6 +681,37 @@ async def _spending(request: web.Request) -> web.Response:
     except HubError as error:
         return _fail(str(error))
     return web.json_response({"ok": True, **report})
+
+
+def _estimates_answer(spending: Spending) -> dict[str, Any]:
+    blocks = spending.protect()
+    return {
+        "ok": True,
+        "blocks": [block.describe() for block in blocks],
+        "basal": [line.describe() for line in spending.blocks.basal],
+        "basal_min_w": BASAL_MIN_W,
+    }
+
+
+async def _spending_estimates(request: web.Request) -> web.Response:
+    """The devices behind each plug and the house's base (plug_blocks.py)."""
+    _same_origin(request)
+    return web.json_response(_estimates_answer(request.app[SPENDING]))
+
+
+async def _spending_estimates_save(request: web.Request) -> web.Response:
+    """Change the devices behind the plugs and the house's base: {"blocks": [...], "basal": [...]}, either or both."""
+    body = await _body(request)
+    await _owner_only(request)
+    spending = request.app[SPENDING]
+    try:
+        blocks = [parse_block(raw) for raw in body["blocks"]] if "blocks" in body else None
+        basal = parse_basal(body["basal"]) if "basal" in body else None
+    except (ValueError, TypeError) as error:
+        return _fail(str(error))
+    spending.blocks.save(blocks, basal)
+    spending.forget()
+    return web.json_response(_estimates_answer(spending))
 
 
 async def _heating(request: web.Request) -> web.Response:

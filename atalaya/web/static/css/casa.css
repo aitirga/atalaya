@@ -209,6 +209,20 @@
 /* A room with one light on is as tall as its few lines, not as its neighbour. */
 .life-rooms .rooms { align-items: start; }
 .room-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+/* A room that has just gone quiet keeps its tile a moment and fades (QUIET_GRACE_MS in home.js), then joins the chips:
+   nothing moves under the finger. The chips arrive softly. */
+.life-rooms .tile.leaving { animation: tile-leave 1.6s ease-in both; pointer-events: none; }
+.life-rooms .tile.leaving .tile-hit, .life-rooms .tile.leaving .power { pointer-events: none; }
+@keyframes tile-leave {
+  0%, 55% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: scale(0.97); }
+}
+.room-chip { animation: chip-in 0.28s ease-out; }
+@keyframes chip-in { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .life-rooms .tile.leaving { animation: none; opacity: 0.6; }
+  .room-chip { animation: none; }
+}
 .room-chip {
   display: inline-flex;
   align-items: baseline;

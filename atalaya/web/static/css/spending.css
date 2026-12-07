@@ -140,3 +140,27 @@ button.spend-row-name[aria-expanded="true"] svg { transform: rotate(90deg); }
 .gas-message { margin: 0; color: var(--text-2); font-size: 13.5px; }
 .gas-settings { margin-top: 8px; color: var(--text-2); font-size: 13px; }
 .gas-settings summary { cursor: pointer; width: max-content; font-weight: 600; }
+
+/* Gasto's estimates, editable (views/spending-estimates.js): the devices behind a plug and the house's base. */
+.gas-settings.est { margin-top: 12px; }
+.est-form { display: grid; gap: 14px; margin-top: 10px; }
+.est-group { display: grid; gap: 6px; margin: 0; padding: 12px 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.est-group legend { padding: 0 6px; font-weight: 620; color: var(--text); }
+.est-row { display: grid; grid-template-columns: minmax(0, 1fr) 5.5em 5.5em 36px; align-items: end; gap: 8px; min-height: 40px; }
+.est-row.basal { grid-template-columns: minmax(0, 1fr) 6em 36px; }
+.est-row.add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 5.5em 5.5em auto; padding-top: 6px; border-top: 1px dashed var(--line); }
+.est-group .est-row.add:only-of-type { grid-template-columns: auto; border-top: 0; padding-top: 0; }
+.est-name { align-self: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-size: 14px; font-weight: 560; }
+.est-w { display: grid; gap: 2px; }
+.est-w span { font-size: 11px; color: var(--text-3); }
+.est-w input, .est-text { width: 100%; box-sizing: border-box; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-solid); color: var(--text); font: 500 14px var(--font); font-variant-numeric: tabular-nums; }
+.est-w input:focus, .est-text:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.est-remove { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 10px; background: none; color: var(--text-3); cursor: pointer; }
+.est-remove:hover { background: var(--surface-2); color: var(--bad); }
+.est-remove .icon { width: 16px; height: 16px; }
+.est-hint { margin: 0; color: var(--text-3); font-size: 12px; }
+.est-form > .btn { justify-self: start; }
+@media (max-width: 640px) {
+  .est-row.add { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .est-row.add .btn { grid-column: 1 / -1; justify-self: start; }
+}

@@ -1,7 +1,7 @@
 // Life: the house at a glance. The sky outside, a few scenes, what is going on right now (the robot,
 // the TV, a new episode, the list), and one tile per room. The deep stuff lives in Casa (casa.js).
 
-import { html, useEffect, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon, conditionIcon } from "../icons.js";
 import { ago, degrees, greeting, longDate, num, t, timeOfDay } from "../i18n.js";
 import { effectiveLang } from "../store.js";
@@ -156,6 +156,36 @@ export function scenesNow(runnables, now) {
 const busyRoom = (room) =>
   room.lights.some((light) => isOn(light.state)) || room.climates.some((climate) => !["off", "down"].includes(climateTone(climate.state))) || !!boostOf(room.climates);
 
+/** How long a room that has just gone quiet keeps its tile (fading at the end), so the page does not jump under the finger. */
+export const QUIET_GRACE_MS = 1600;
+
+/**
+ * The rooms that were busy a moment ago and are not now, kept for QUIET_GRACE_MS: {id: when it went quiet}.
+ * The Life view keeps their tiles where they were and only then moves them to the chips.
+ */
+export function lingering(left, before, busyIds, now) {
+  const busy = new Set(busyIds);
+  for (const id of before) if (!busy.has(id) && !left.has(id)) left.set(id, now);
+  for (const id of [...left.keys()]) if (busy.has(id) || now - left.get(id) >= QUIET_GRACE_MS) left.delete(id);
+  return left;
+}
+
+function useLingering(busyIds) {
+  const left = useRef(new Map());
+  const before = useRef(busyIds);
+  const [, setTick] = useState(0);
+  const now = Date.now();
+  lingering(left.current, before.current, busyIds, now);
+  before.current = busyIds;
+  const wait = Math.min(...[...left.current.values()].map((since) => since + QUIET_GRACE_MS - now));
+  useEffect(() => {
+    if (!Number.isFinite(wait)) return undefined;
+    const timer = setTimeout(() => setTick((n) => n + 1), Math.max(0, wait) + 20);
+    return () => clearTimeout(timer);
+  });
+  return left.current;
+}
+
 /** A quiet room, small: its name and temperature, a tap opens it. */
 function RoomChip({ room, onOpen }) {
   const name = room.name || t("room.other");
@@ -213,7 +243,7 @@ function setLights(lights, on) {
 
 const lightsText = (count) => (count === 0 ? t("tile.lights.off") : count === 1 ? t("tile.lights.one") : t("tile.lights.many", { n: count }));
 
-function RoomTile({ room, onOpen, onOpenAppliance, compact = false }) {
+function RoomTile({ room, onOpen, onOpenAppliance, compact = false, leaving = false }) {
   if (room.wide && !compact) return html`<${WideTile} room=${room} onOpen=${onOpen} onOpenAppliance=${onOpenAppliance} />`;
   const name = room.name || t("room.other");
   const usable = room.lights.filter((light) => !isDown(light.state));
@@ -222,7 +252,10 @@ function RoomTile({ room, onOpen, onOpenAppliance, compact = false }) {
   const positions = room.covers.map((cover) => cover.state.a.current_position).filter((value) => value != null);
   const silent = [...room.lights, ...room.climates, ...room.covers].filter((item) => item.state.s === "unavailable").length;
   const boost = boostOf(room.climates);
-  return html`<article class=${`tile${glow ? " lit" : ""}${boost ? ` boosted ${boost.mode}` : ""}`} style=${glow ? `--glow:${glow.join(" ")}` : ""}>
+  return html`<article
+    class=${`tile${glow ? " lit" : ""}${boost ? ` boosted ${boost.mode}` : ""}${leaving ? " leaving" : ""}`}
+    style=${glow ? `--glow:${glow.join(" ")}` : ""}
+  >
     ${boost && html`<${BoostFx} mode=${boost.mode} />`}
     <button type="button" class="tile-hit" aria-label=${t("room.details", { name })} onClick=${onOpen}></button>
     <div class="tile-head">
@@ -390,8 +423,11 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
   const now = useNow(60000);
   const issues = attention(home);
   const scenes = scenesNow(home.runnables, now);
-  const busy = home.rooms.filter(busyRoom);
-  const quiet = home.rooms.filter((room) => !busyRoom(room));
+  const roomId = (room) => room.id || "other";
+  // A room that has just gone quiet keeps its tile a moment (useLingering), then waits with the chips.
+  const left = useLingering(home.rooms.filter(busyRoom).map(roomId));
+  const busy = home.rooms.filter((room) => busyRoom(room) || left.has(roomId(room)));
+  const quiet = home.rooms.filter((room) => !busyRoom(room) && !left.has(roomId(room)));
   const lit = home.lightsOn.length;
   return html`
     <${Hero} home=${home} />
@@ -402,7 +438,7 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
       ${issues.length > NOTICES_SHOWN && html`<a class="notice" href="#/system">${t("attention.more", { n: issues.length - NOTICES_SHOWN })}</a>`}
     </div>`}
     <${NowGlances} home=${home} now=${now} onOpenAppliance=${onOpenAppliance} />
-    ${(scenes.length > 0 || lit > 0) &&
+    ${(scenes.length > 0 || lit > 0 || left.size > 0) &&
     html`<section>
       <div class="scenes">
         ${scenes.map(
@@ -413,7 +449,8 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
             onRun=${() => call(item.id.split(".")[0], "turn_on", item.id)}
           />`,
         )}
-        ${lit > 0 && html`<${RunButton} quiet icon="power" label=${t("home.all_off")} onRun=${() => setLights(home.lightsOn, false)} />`}
+        ${(lit > 0 || left.size > 0) &&
+        html`<${RunButton} quiet icon="power" label=${t("home.all_off")} disabled=${lit === 0} onRun=${() => setLights(home.lightsOn, false)} />`}
       </div>
     </section>`}
     ${home.rooms.length > 0 &&
@@ -421,7 +458,16 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
       <${SectionHead} title=${busy.length ? t("life.rooms.busy") : t("home.rooms")} count=${lit > 0 ? lightsText(lit) : null} />
       ${busy.length > 0 &&
       html`<div class="rooms">
-        ${busy.map((room) => html`<${RoomTile} key=${room.id || "other"} compact room=${room} onOpen=${() => onOpenRoom(room.id || "other")} onOpenAppliance=${onOpenAppliance} />`)}
+        ${busy.map(
+          (room) => html`<${RoomTile}
+            key=${roomId(room)}
+            compact
+            leaving=${left.has(roomId(room))}
+            room=${room}
+            onOpen=${() => onOpenRoom(roomId(room))}
+            onOpenAppliance=${onOpenAppliance}
+          />`,
+        )}
       </div>`}
       ${quiet.length > 0 &&
       html`<div class="room-chips">

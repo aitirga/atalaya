@@ -55,6 +55,7 @@ from . import (
     estimates,
     floorplan,
     pc,
+    plug_blocks,
     radar,
     robot_keeper,
     shopping_routes,
@@ -395,6 +396,9 @@ def main() -> None:
     spending = app[assistant_routes.SPENDING]
     if hub.mode != "demo":
         spending.estimates = estimates.Estimates(hub, spending.devices, toolbox.time_zone, estimates_dir / "days.json")
+        # The devices behind the plugs and the house's base (plug_blocks.py).
+        spending.blocks = plug_blocks.Blocks(estimates_dir / "blocks.json")
+    plug_blocks.setup(app, spending.protect)
     estimates.setup(app, spending.estimates)
     bills.setup(
         app,

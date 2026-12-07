@@ -13,10 +13,16 @@ plays in the Echo's room: the Apple TV first, then the TV, then any other (a Hom
 the box is on. «sigue» resumes what is paused. Nothing is said back: the TV shows it. An episode
 Atalaya changed a moment ago (an Alexa scene with the same words) is not changed twice.
 
+«para», «para la reproducción», «para esto», «quita la música» are a pause like «pausa»: with the
+Echo playing (or stopped a moment ago) it was Alexa's own sound and nothing is done or said.
+
 What it does not understand goes to Atalaya's assistant (ai.py, the same as the page's chat, with
-its tools), when it is about the TV or what plays: Alexa filed it as playing («Control de
-Reproducción») or it names the TV, a series, an episode, an app... («quita esto y pon el siguiente»,
-«¿cuánto le queda al capítulo?»). Its answer is said on that Echo. Everything else said to Alexa
+its tools) only when the words name the TV, a series, an episode, an app... («quita esto y pon el
+capítulo que viene», «¿cuánto le queda al capítulo?»). A playing command it does not know stays
+Alexa's, whatever kind Alexa filed it as: in doubt, silence (2026-12-07: «para la reproducción» went
+to the assistant, which stopped the Echo and the TV). There, the Echos' own players are never
+touched (tools.without_alexa_players). Its answer is said on that Echo. The same words from the same
+Echo within SAME_SECONDS are one utterance (Alexa reports some twice). Everything else said to Alexa
 (the weather, timers, music) stays Alexa's. What the Echo itself says (Atalaya's answers, the
 notices) comes back as a voice event with no kind, and is never taken as somebody speaking.
 """
@@ -46,16 +52,22 @@ ALEXA = frozenset({"alexa_devices", "alexa_media"})
 PLAYING = frozenset({"playing", "buffering"})
 SKIP_SECONDS = 30
 VOLUME_STEPS = 3  # «sube el volumen» on a TV that takes steps of 1 %
-PLAYING_KIND = re.compile(r"reproduc|playback|v[ií]deo|tele", re.I)  # Alexa's kinds of request about playing
 ABOUT_TV = re.compile(
     r"\b(?:tele|television|tv|apple tv|serie|series|capitulo|capitulos|episodio|episodios|temporada|pelicula|peli|"
     r"crunchyroll|netflix|disney|prime video|hbo|max|youtube|twitch|movistar|modo cine|atalaya|subtitulos|"
     r"lo que (?:estoy|estamos) viendo)\b"
 )
 ASK_COOLDOWN_SECONDS = 5.0  # one question to the assistant at a time per Echo
+SAME_SECONDS = 15.0  # the same words from the same Echo this soon are one utterance heard twice (2026-12-07: 8 s apart)
 OTHER_KINDS = re.compile(r"hogar|smart ?home|escena|scene|rutina|routine|lista|list|temporizador|timer|alarm", re.I)
 
-_TARGET = r"(?: (?:la |el )?(?:tele|television|apple tv|serie|pelicula|video|capitulo|episodio))?"
+# What a playing command can name: the TV and what it plays, or only «the playing» («para la reproducción», «para
+# esto»), which Alexa files as «Control de Reproducción» when the Echo itself plays (2026-12-07).
+_TARGET = (
+    r"(?: (?:la |el |lo |los |las )?(?:tele|television|apple tv|serie|pelicula|video|capitulo|episodio|reproduccion|"
+    r"musica|cancion|audio|sonido|esto|eso|todo))?"
+)
+_STOP_WHAT = r"(?:la )?(?:musica|reproduccion|cancion|esto|eso)"
 _AMOUNT = r"(?: (?P<n>\d+|un|una|medio) (?P<unit>segundos?|minutos?))?"
 COMMANDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("next_episode", re.compile(r"(?:pon |reproduce |ve al? )?(?:el )?(?:siguiente|proximo) (?:capitulo|episodio)")),
@@ -63,7 +75,8 @@ COMMANDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("previous_episode", re.compile(r"(?:pon |reproduce |vuelve al? )?(?:el )?(?:capitulo|episodio) anterior")),
     ("previous_episode", re.compile(r"(?:el )?anterior (?:capitulo|episodio)|previous episode")),
     ("pause", re.compile(r"(?:pon (?:la )?)?pausa" + _TARGET + r"|pausa(?:r|lo|la)?" + _TARGET)),
-    ("pause", re.compile(r"(?:para|paralo|parala|detente|detenlo|stop|pause)" + _TARGET)),
+    ("pause", re.compile(r"(?:para|parar|paralo|parala|detente|deten|detener|detenlo|detenla|stop|pause)" + _TARGET)),
+    ("pause", re.compile(r"(?:quita|apaga|corta) " + _STOP_WHAT + r"|(?:para|deja) de (?:sonar|reproducir|tocar)")),
     ("play", re.compile(r"(?:continua|continuar|sigue|reanuda|reanudar|play|resume|dale|quita la pausa)" + _TARGET)),
     ("play", re.compile(r"(?:sigue|continua) (?:viendo|reproduciendo)")),
     ("next", re.compile(r"siguiente|salta|next|skip")),
@@ -115,6 +128,7 @@ class AlexaRemote:
         self._seen: dict[str, str] = {}  # voice event entity -> its state last looked at
         self.done: list[dict[str, Any]] = []  # the last few commands, for /api/alexa-remote
         self._asked: dict[str, float] = {}  # voice event -> when its Echo last asked the assistant
+        self._heard: dict[str, tuple[str, str, float]] = {}  # voice event -> (words, kind, when) last heard
 
     # -- the house ---------------------------------------------------------------------------------
 
@@ -204,9 +218,16 @@ class AlexaRemote:
         kind = str(attributes.get("voice_command") or "")
         if not kind.strip() or OTHER_KINDS.search(kind):
             return None  # the Echo saying something (no kind), or a scene, a list, a timer: not for here
+        words = fold(said)
+        heard_before = self._heard.get(event_id)
+        self._heard[event_id] = (words, fold(kind), when)
+        if heard_before and heard_before[:2] == (words, fold(kind)) and when - heard_before[2] < SAME_SECONDS:
+            log.info("Alexa's %r again from the same Echo: one utterance, done once", said)
+            return None
         found = command_of(said)
         if found is None:
-            if PLAYING_KIND.search(kind) or ABOUT_TV.search(fold(said)):
+            # Only free words about the TV may go to the assistant; a playing command it does not know stays Alexa's.
+            if ABOUT_TV.search(words):
                 return await self.ask(event_id, str(said or ""), attributes, now)
             return None
         command, seconds = found

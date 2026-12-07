@@ -17,6 +17,11 @@ what can be read or worked out, device by device:
   times an average power (a TV's from its size). While one runs, that power is what it draws now.
 - **Lights and small devices.** The bulbs, speakers, streaming box and robot are
   approximate, from what they did and the makers' figures (estimates.py).
+- **Plugs with devices behind them.** A plug that feeds a TV corner is measured, and
+  shared out among what is behind it (plug_blocks.py): the block replaces those
+  devices, so they are not counted twice.
+- **The base of the house.** The fridge, the router, the home server: always on and
+  not measured, a mean W each (plug_blocks.BASAL_DEFAULT, editable), as «Basal estimado».
 - **Heating.** In three strengths, as tado's app shows it (low, medium, high).
   With the owner's tado account linked (tado.py), it is what tado says. Otherwise
   a thermostat that reports hvac_action is believed, and one that does not (a
@@ -39,6 +44,7 @@ from typing import Any
 from .appliances import Appliance, is_running, progressing, status
 from .estimates import Device, Estimates, draw_now, find_devices, history_kwh
 from .gas import Gas
+from .plug_blocks import BASE_DAYS, OTHERS, Block, Blocks, draws_now, learn_base, on_spans, shared_kwh, split, timeline
 from .tado import HIGH, LOW, MEDIUM, Tado, match_rooms, merge
 
 log = logging.getLogger("atalaya")
@@ -274,6 +280,9 @@ class Spending:
         self.estimates: Estimates | None = None  # what the lights and small devices used, looked at each minute
         self._devices: dict[str, Device] = {}
         self._cache: tuple[float, dict[str, Any]] | None = None
+        self.blocks = Blocks()  # the plugs with devices behind them and the house's base (plug_blocks.py)
+        self._bases: dict[str, float | None] = {}  # what each block's «otros» starts from
+        self._live_blocks: dict[str, Block] = {}
 
     async def report(self, now: datetime | None = None) -> dict[str, Any]:
         if now is None and self._cache and time.time() - self._cache[0] < REPORT_CACHE_SECONDS:
@@ -362,6 +371,12 @@ class Spending:
                 }
             )
 
+        try:
+            consumers = await self._apply_blocks(consumers, appliances, bounds, powers, hours_back, now.timestamp())
+        except Exception as error:  # noqa: BLE001 - then the plug and its devices go as they are
+            log.warning("could not share out the plug blocks: %s", error)
+        consumers += self._basal(bounds)
+
         heating = []
         for heater in await self.heating(bounds[0], bounds[-1]):
             heater.pop("targets", None)
@@ -386,6 +401,141 @@ class Spending:
         }
         self._cache = (time.time(), result)
         return result
+
+    def protect(self) -> list[Block]:
+        """The blocks now, with their plugs' switches kept on (hidden, never turned off)."""
+        hub = self.toolbox.hub
+        blocks = self.blocks.current(hub, list(self.toolbox.appliances()))
+        hub.keep_on({block.switch for block in blocks if block.switch})
+        return blocks
+
+    async def _apply_blocks(
+        self,
+        consumers: list[dict[str, Any]],
+        appliances: list[Appliance],
+        bounds: list[float],
+        powers: dict[str, list[tuple]],
+        hours_back: float,
+        now: float,
+    ) -> list[dict[str, Any]]:
+        """Each plug block as one measured row with its devices inside, in place of the plug and those devices."""
+        hub = self.toolbox.hub
+        blocks = self.protect()
+        self._live_blocks = {}
+        owner = {a.id: set(a.entities) for a in appliances}
+        for block in blocks:
+            meter = next((c for c in consumers if c.get("power_entity") == block.power), None)
+            if meter is None:
+                continue
+            rows = powers.get(block.power) or []
+            start = min((row[0] for row in rows), default=now)
+            entities = sorted({m.entity for m in block.members if m.entity})
+            # The devices' own rows: folded in, and counted inside the block for the time before the plug.
+            own: dict[str, dict[str, Any]] = {}
+            for member in block.members:
+                if member.kind == "input" or not member.entity:
+                    continue
+                for consumer in consumers:
+                    if consumer is not meter and (
+                        consumer["id"] == member.entity or member.entity in owner.get(consumer["id"], ())
+                    ):
+                        own[member.id] = consumer
+            back = max(BASE_DAYS * 24, min(hours_back, (now - start) / 3600 + 0.1))
+            changes = await hub.state_changes(entities, back) if entities else {}
+            sources: dict[str, list[tuple[float, str, Any]]] = {}
+            for member in block.members:
+                if member.kind == "input" and member.entity and member.entity not in sources:
+                    sources[member.entity] = await hub.attribute_changes(
+                        member.entity, "source", now - back * 3600, now
+                    )
+            timelines = {
+                m.id: timeline(m, changes.get(m.entity or "") or [], sources.get(m.entity or "") or [], bounds[0])
+                for m in block.members
+            }
+            tv = next((m.entity for m in block.members if m.kind == "tv"), None)
+            recent = await hub.statistics([block.power], now - BASE_DAYS * 86400, now, "5minute")
+            base = learn_base(block, recent.get(block.power) or [], on_spans(changes.get(tv or "") or [], now))
+            self._bases[block.id] = base
+            self._live_blocks[block.id] = block
+            shared = shared_kwh(block, rows, timelines, base, bounds)
+            before = [
+                min(1.0, max(0.0, (start - bounds[i]) / (bounds[i + 1] - bounds[i])))
+                if bounds[i + 1] > bounds[i]
+                else 0.0
+                for i in range(len(bounds) - 1)
+            ]
+            parts = []
+            earlier = [0.0] * (len(bounds) - 1)
+            live = self._shared_now(block)
+            for member in block.members:
+                old = own.get(member.id)
+                kwh = list(shared[member.id])
+                if old is not None:
+                    for i, share in enumerate(before):
+                        extra = (old["kwh"][i] or 0.0) * share
+                        kwh[i] += extra
+                        earlier[i] += extra
+                parts.append(
+                    {
+                        "id": member.id,
+                        "name": member.name,
+                        "method": "estimated",
+                        "running_w": live.get(member.id),
+                        "kwh": [round(v, 3) for v in kwh],
+                    }
+                )
+            parts.append(
+                {
+                    "id": OTHERS,
+                    "name": "",
+                    "method": "remainder",
+                    "running_w": live.get(OTHERS),
+                    "kwh": [round(v, 3) for v in shared[OTHERS]],
+                }
+            )
+            meter.update(
+                {
+                    "id": block.id,
+                    "name": block.name,
+                    "kind": "block",
+                    "base_w": base,
+                    "parts": parts,
+                    "kwh": [round(m + e, 3) for m, e in zip(meter["kwh"], earlier, strict=True)],
+                }
+            )
+            folded = {id(c) for c in own.values()}
+            consumers = [c for c in consumers if id(c) not in folded]
+        return consumers
+
+    def _shared_now(self, block: Block) -> dict[str, float]:
+        """What each device of a block draws now: the plug's reading shared out."""
+        hub = self.toolbox.hub
+        measured = watts(hub.states, block.power)
+        if measured is None:
+            return {}
+        return {
+            k: round(v, 1) for k, v in split(measured, draws_now(block, hub.states), self._bases.get(block.id)).items()
+        }
+
+    def _basal(self, bounds: list[float]) -> list[dict[str, Any]]:
+        """The house's base: each line its W the whole time, as estimates in the «basal» group."""
+        found = []
+        for line in self.blocks.counted_basal():
+            kwh = [line.watts * (bounds[i + 1] - bounds[i]) / 3_600_000 for i in range(len(bounds) - 1)]
+            found.append(
+                {
+                    "id": f"basal:{line.id}",
+                    "name": line.name,
+                    "area": None,
+                    "kind": "basal",
+                    "group": "basal",
+                    "method": "estimated",
+                    "power_entity": None,
+                    "running_kw": round(line.watts / 1000, 4),
+                    "kwh": [round(v, 3) for v in kwh],
+                }
+            )
+        return found
 
     async def _gas(
         self, days: list[date], bounds: list[float], heating: list[dict[str, Any]]
@@ -424,6 +574,15 @@ class Spending:
         appliances = {a.id: a for a in self.toolbox.appliances()}
         consumers = []
         for consumer in report["consumers"]:
+            block = self._live_blocks.get(consumer["id"]) if consumer.get("kind") == "block" else None
+            if block is not None:
+                live = self._shared_now(block)
+                consumer = {
+                    **consumer,
+                    "parts": [{**part, "running_w": live.get(part["id"])} for part in consumer["parts"]],
+                }
+                consumers.append(consumer)
+                continue
             appliance = appliances.get(consumer["id"])
             device = self._devices.get(consumer["id"])
             if appliance is not None and consumer["method"] == "estimated":
