@@ -62,6 +62,9 @@ KNOCKS = (240, 60)
 # What a device without a key may fetch: the page that asks to be let in, and nothing of the house.
 OPEN_FILES = ("/static/gate/", "/static/icon.svg", "/static/icons/")
 OPEN_CALLS = ("/api/access/request", "/api/access/wait", "/api/access/join")
+# Calls that are not a device's: they carry a secret of their own and are judged where they are answered
+# (the house's Alexa skill, alexa_skill.py).
+OWN_KEY_CALLS = ("/api/alexa-skill",)
 
 
 _HOST = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -457,6 +460,8 @@ async def outside(access: Access, request: web.Request, handler: Any, hostname: 
     """Answer a request that arrived on the public port: only to a device with a key, or about getting one."""
     if hostname != access.host:
         raise web.HTTPForbidden(text="Atalaya does not answer to that name here.")
+    if request.method == "POST" and request.path in OWN_KEY_CALLS:
+        return await handler(request)
     if request.method not in ("GET", "HEAD") and not same_origin(request):
         # A key travels with whatever the browser sends here; only our own page may make it change things.
         raise web.HTTPForbidden(text="cross-origin request refused")

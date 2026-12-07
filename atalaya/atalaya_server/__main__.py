@@ -46,6 +46,7 @@ from . import (
     __version__,
     alexa_bridge,
     alexa_remote,
+    alexa_skill,
     announce,
     assistant_routes,
     autopilot,
@@ -505,6 +506,11 @@ def main() -> None:
     if hub.mode != "demo" and options.get("alexa_remote", not _falsy("ATALAYA_ALEXA_REMOTE")):
         remote = alexa_remote.create(hub, toolbox.watching, assistant)
     alexa_remote.setup(app, remote)
+    # «Alexa, dile a Atalaya que…»: the house's own skill hands the words over (it needs the public name).
+    skill = None
+    if hub.mode != "demo" and access is not None:
+        skill = alexa_skill.Skill(hub, assistant, access_dir / "alexa_skill.json")
+    alexa_skill.setup(app, skill, access)
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))

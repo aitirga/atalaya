@@ -731,6 +731,26 @@ two sentences. Everything else said to Alexa
 never taken as somebody speaking. `/api/alexa-remote` shows the Echos and what
 was done. Off with `alexa_remote: false`.
 
+### «Alexa, dile a Atalaya que…»
+
+Free words («pon Frieren por donde íbamos», «cuánto llevamos gastado este mes»)
+only reach the house through a skill of its own: Alexa's smart home never hands
+over what was said, and Amazon's history does not show it. With `public_host`
+set, Atalaya answers such a skill at `POST /api/alexa-skill`: it is the one
+call from the internet that is not a device let in, and it is judged by a secret
+of its own (and then by the skill's id, the first one seen with the secret).
+
+To set it up, once: in the Alexa developer console, with the Echos' Amazon
+account, create a custom, Alexa-hosted (Python) skill in Spanish (ES) called
+Atalaya. `GET /api/alexa-skill` at home gives the two things to paste: `model`
+in Build › JSON Editor (then Build), and `code` as `lambda_function.py` in Code
+(then Deploy). It needs no publishing: it answers on that account's Echos.
+
+Then «Alexa, dile a Atalaya que ponga el siguiente capítulo», «Alexa, pregunta a
+Atalaya cuánto llevamos gastado», or «Alexa, abre Atalaya» and the order. The
+words go to the assistant, as in the page's chat. Alexa waits 8 seconds: a
+longer answer is «Voy», and the rest is said on that Echo when it is ready.
+
 The next episode, from the TV's sheet (a button near the end of an episode), by
 voice or by the Alexa actions below, is reached in steps, each tried when the
 one before did nothing: the Apple TV's «next», a jump to the credits (the app
