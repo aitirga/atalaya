@@ -565,6 +565,10 @@ said too):
 | `que_hay_nuevo` | The followed series with a new episode |
 | `esports` | The first League of Legends stream live, on the PC of the TV |
 | `pc_volver` | The PC's TV back as it was |
+| `siguiente_capitulo` | The next episode of what the Apple TV plays |
+| `capitulo_anterior` | The previous episode |
+| `pausa` / `reanudar` | Pauses or resumes the Apple TV |
+| `que_ponen` | Says what is on, the episode and the time left |
 
 A recorded message is sent by the page as a WAV file (mono, 24 kHz, the silence
 at both ends cut and the voice brought up to a good level) and kept in
@@ -607,15 +611,48 @@ shows what it watches, who it sees and what it said last. Off with
 
 When the TV shows something (its Apple TV plays, or the TV plays or is on
 another input) and the presence radar sees somebody in its «Sofá» zone, both for
-20 seconds, the sofa's light goes down to 10 % and every other light of the TV's
+20 seconds, the sofa's light goes down to 20 % and every other light of the TV's
 room, the kitchen and the gallery goes off, in 3 seconds. The terrace, the
 bedroom and the study are left alone. It only dims and turns off, so by day,
 with the lights off, nothing changes. It happens once each time: lights turned
-up again by hand stay. It ends when the TV is off for a minute or the sofa is
-empty for 10 minutes, and then it may start again; a restart of Atalaya does not
-start it again. Home Assistant's living-room light automation takes these as a
-person's orders and keeps them while somebody is there. `/api/cinema` shows
-what it sees. Off with `cinema_mode: false`.
+up again by hand stay. Paused for 8 seconds, the sofa's light comes up to 40 %,
+and down again with the play.
+
+It ends when the TV is off for a minute, when what was watched ends (nothing
+plays nor is paused for two minutes) or when the sofa is empty for 10 minutes;
+then it may start again, and a restart of Atalaya does not start it again. At
+the end the lights go back to the house's base: those Home Assistant's
+light-follows-people automation leads (it is found by its variables `luces` and
+`memoria`) are handed back to it, which takes Atalaya's orders out of its memory
+and runs it, so it puts its usual brightness for the hour (or off, with nobody
+there); the others, with somebody still in the room, come back as they were.
+
+The TV's block shows «Modo cine» while it is on: a tap undoes it (and it waits
+for the TV off or the sofa empty before it starts by itself again); in the TV's
+sheet the same chip puts it on by hand. `/api/cinema` shows what it sees. Off
+with `cinema_mode: false`.
+
+### Alexa and what plays
+
+Alexa takes «pausa», «sigue», «siguiente» for the Echo's own music: with the
+Echo silent and the Apple TV playing, nothing happened. Home Assistant's Alexa
+Devices integration reports what is said to each Echo (its voice event), and
+Atalaya reads it: when the words are only a playing command and the Echo itself
+was not playing, it does it on what plays in the Echo's room, the Apple TV
+first, then the TV, then any other player. It understands «pausa», «sigue» or
+«continúa», «siguiente» and «anterior», «siguiente capítulo» and «capítulo
+anterior», «adelanta 30 segundos», «retrocede un minuto», «sube el volumen» and
+«baja el volumen» (on the TV the box is on). Nothing is said back: the TV shows
+it. `/api/alexa-remote` shows the Echos and what was done. Off with
+`alexa_remote: false`.
+
+The next episode, from the TV's sheet (a button near the end of an episode), by
+voice or by the Alexa actions below, is reached in steps, each tried when the
+one before did nothing: the Apple TV's «next», a jump to the credits (the app
+then plays the next one), «select» on the credits' «next episode», and for
+Crunchyroll its series' page with «continue». The previous one is the Apple
+TV's «previous», twice if the first only went back to the start; when the app
+does not go back, the episode is put back where it was.
 
 ## The house in 3D
 
@@ -816,6 +853,9 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `cinema_mode` (on by default): something on the TV and somebody on the sofa
   dims the sofa's light and turns the room's others off. See Announcements,
   Cinema mode.
+- `alexa_remote` (on by default): «Alexa, pausa», «siguiente capítulo»… said to
+  an Echo that is not playing itself, done on what plays in its room. See
+  Announcements, Alexa and what plays.
 - `public_host` (empty by default): a name that reaches your home from the
   internet. Atalaya answers there over HTTPS, only to devices you let in. See
   Access, From outside.

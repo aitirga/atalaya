@@ -547,6 +547,76 @@ function PlayPause({ appliance, now, big = false }) {
   </button>`;
 }
 
+// Near the end of an episode (the credits, or the last minutes) the next one is a tap away.
+const NEAR_END_SECONDS = 240;
+const NEAR_END_SHARE = 0.85;
+
+/** Whether what plays is an episode of a series close to its end. */
+function nearEnd(playing, tick) {
+  if (!playing?.duration || !(playing.series || playing.show?.series)) return false;
+  const at = position(playing, tick);
+  return at != null && (playing.duration - at <= NEAR_END_SECONDS || at / playing.duration >= NEAR_END_SHARE);
+}
+
+/** «T1 · E6 · Its name»: the episode that follows, when the list knows it. */
+function nextLine(playing) {
+  const next = playing.show?.next;
+  if (!next || playing.show.episode !== playing.episode || playing.show.season !== playing.season) return "";
+  return [t("tv.season", { n: next.season }), t("tv.episode", { n: next.number }), next.name].filter((part) => part != null && part !== "").join(" · ");
+}
+
+/** The next episode, now: the button that shows near the end of one. */
+function NextEpisode({ appliance, now, tick, compact = false }) {
+  const [busy, setBusy] = useState(false);
+  if (!now.onBox || !hasMedia(now.playing) || !nearEnd(now.playing, tick)) return null;
+  const line = nextLine(now.playing);
+  const go = async (event) => {
+    event.stopPropagation();
+    if (busy) return;
+    setBusy(true);
+    try {
+      const result = await post(`api/tv/${encodeURIComponent(appliance.id)}/episode`, { to: "next" });
+      if (!result.changed && result.how !== "page") toast(t("tv.next_episode.failed"));
+    } catch (error) {
+      toast(error.message || String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (compact) {
+    return html`<button type="button" class=${`round tv-next${busy ? " busy" : ""}`} aria-label=${t("tv.next_episode")} title=${line ? `${t("tv.next_episode")} · ${line}` : t("tv.next_episode")} onClick=${go}>
+      <${Icon} name="forward" />
+    </button>`;
+  }
+  return html`<button type="button" class=${`btn primary tv-next-episode${busy ? " busy" : ""}`} disabled=${busy} onClick=${go}>
+    <${Icon} name="forward" />
+    <span>${busy ? t("tv.next_episode.going") : t("tv.next_episode")}${line ? html`<small>${line}</small>` : ""}</span>
+  </button>`;
+}
+
+/** The cinema mode (cinema.py): on, it can be undone (the lights back); off, put on by hand. */
+function CinemaChip({ appliance, now, quietWhenOff = false }) {
+  const [busy, setBusy] = useState(false);
+  if (!store.cinema || !now.on) return null;
+  const on = !!store.cinema.active?.[appliance.id];
+  if (!on && quietWhenOff) return null;
+  const toggle = async (event) => {
+    event.stopPropagation();
+    if (busy) return;
+    setBusy(true);
+    try {
+      store.cinema = await post("api/cinema", { tv: appliance.id, on: !on });
+    } catch (error) {
+      toast(error.message || String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return html`<button type="button" class=${`tv-cinema${on ? " on" : ""}${busy ? " busy" : ""}`} title=${t(on ? "tv.cinema.undo" : "tv.cinema.start")} onClick=${toggle}>
+    <${Icon} name="sofa" /><span>${t("tv.cinema")}</span>${on && html`<${Icon} name="x" />`}
+  </button>`;
+}
+
 function PowerButton({ appliance, now }) {
   return html`<button
     type="button"
@@ -582,6 +652,8 @@ export function TvStrip({ appliance, onOpen }) {
           ${showing && html`<${Progress} playing=${now.playing} now=${tick} />`}
         </span>
       </button>
+      <${CinemaChip} appliance=${appliance} now=${now} quietWhenOff />
+      <${NextEpisode} appliance=${appliance} now=${now} tick=${tick} compact />
       <${PlayPause} appliance=${appliance} now=${now} />
       <${PowerButton} appliance=${appliance} now=${now} />
     </div>
@@ -640,6 +712,8 @@ function TvHero({ appliance, now, launcher, onInfo }) {
       <${PlayPause} appliance=${appliance} now=${now} big />
     </div>
     ${showing && html`<${Scrubber} appliance=${appliance} playing=${playing} now=${tick} />`}
+    <${NextEpisode} appliance=${appliance} now=${now} tick=${tick} />
+    <div class="tv-hero-foot"><${CinemaChip} appliance=${appliance} now=${now} /></div>
   </div>`;
 }
 

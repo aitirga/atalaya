@@ -45,6 +45,7 @@ from aiohttp import web
 from . import (
     __version__,
     alexa_bridge,
+    alexa_remote,
     announce,
     assistant_routes,
     bills,
@@ -481,6 +482,11 @@ def main() -> None:
         pcs=pcs,
         esports=esports,
     )
+    # «Alexa, pausa» said to an Echo, done on what plays in its room (the Echo's voice events).
+    remote = None
+    if hub.mode != "demo" and options.get("alexa_remote", not _falsy("ATALAYA_ALEXA_REMOTE")):
+        remote = alexa_remote.create(hub, toolbox.watching)
+    alexa_remote.setup(app, remote)
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))

@@ -312,6 +312,28 @@ class Watching:
             self._changed()
         return found
 
+    def playing_on(self, streamer: str) -> Show | None:
+        """The show the Apple TV plays now, as it was counted in the list (when it was)."""
+        show = self.shows.get(self._recorded.get(streamer, ""))
+        app = ((self.hub.states.get(streamer) or {}).get("a") or {}).get("app_name")
+        return show if show and (not app or not show.app or show.app == app) else None
+
+    async def change_episode(self, tv: Appliance, direction: str, actor: str = "") -> dict[str, Any]:
+        """The next or the previous episode of what the TV's Apple TV plays (tv.change_episode). For the next,
+        an app started from the series' page (Crunchyroll) is opened there as the last way: after the
+        credits, its «continue» is the next episode."""
+        show = self.playing_on(tv.roles.get("streamer") or "")
+        fallback = None
+        if direction == "next" and show and direct.kind_of(show.app, show.app_id, show.series):
+
+            async def fallback() -> None:
+                way = await self.way_for(show)
+                if way and way.press:
+                    await tv_mod.open_link(self.hub, tv, way.link, show.app, actor, press=True)
+
+        result = await tv_mod.change_episode(self.hub, tv, direction, actor, fallback=fallback)
+        return {**result, "show": show.id if show else None}
+
     def find(self, wanted: str) -> Show | None:
         if wanted in self.shows:
             return self.shows[wanted]

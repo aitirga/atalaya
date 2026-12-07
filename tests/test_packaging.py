@@ -55,6 +55,7 @@ def test_the_manifest_is_installable():
             "robot_notify",
             "voice_notices",
             "cinema_mode",
+            "alexa_remote",
             "public_host",
             "public_port",
             "public_http_port",

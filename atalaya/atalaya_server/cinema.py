@@ -7,8 +7,16 @@ of the areas next to it that light it (the open kitchen, the gallery), is turned
 the bedroom and the study are left alone.
 
 It only dims and turns off: a light that is off stays off, so watching by day changes nothing. It
-happens once each time the mode starts: lights turned up again by hand stay as they are. It ends
-when the TV goes off or the sofa is empty for a while, and then it may start again.
+happens once each time the mode starts: lights turned up again by hand stay as they are. Paused for
+a moment, the sofa's light comes up a little (to get up, to talk) and goes down again with the
+play. It ends when the TV goes off or the sofa is empty for a while, and then it may start again.
+It ends too when what was watched ends (nothing plays nor is paused for two minutes). Then the
+lights go back to the house's base: those that Home Assistant's light-follows-people automation
+leads are handed back to it (Atalaya's orders are taken out of its memory, and it is run: its usual
+brightness for the hour, or off with nobody there), and the others, with somebody still in the
+room, come back as they were before (those nobody touched meanwhile). From the page it can be undone
+(the lights back) or put on by hand (POST /api/cinema {tv, on}); undone, it waits for the TV off
+or the sofa empty before it starts by itself again.
 
 Home Assistant's «Salón · luz que sigue a las personas» takes Atalaya's orders as a person's: it
 keeps these lights as left while somebody is in their zone, and its own cinema mode still lights the
@@ -23,21 +31,27 @@ import logging
 import re
 import time
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
 from aiohttp import web
 
 from .appliances import Appliance, find_appliances
+from .assistant_routes import _body
 
 log = logging.getLogger("atalaya")
 
 CHECK_SECONDS = 5.0
 STEADY_SECONDS = 20.0  # watching and sitting this long: not a zap, not somebody walking past
-SOFA_PERCENT = 10  # the sofa's light in the mode («bastante» lower than the 35-75 % of the room's lights)
+SOFA_PERCENT = 20  # the sofa's light in the mode (well below the 35-75 % of the room's lights)
+PAUSE_PERCENT = 40  # the sofa's light while what plays is paused: enough to get up
+PAUSE_SECONDS = 8.0  # paused this long (not a quick pause and play)
+NEAR_PERCENT = 4  # a light within this of what the mode left is still as it left it (not changed by hand)
 TRANSITION = 3
 TV_OFF_SECONDS = 60.0  # the TV off this long ends the mode (a restart of the TV does not)
+ENDED_SECONDS = 120.0  # nothing playing nor paused this long, the TV on: what was watched has ended
+FOLLOWER_SECONDS = 3600.0  # how long the automation that follows people with the light is remembered
 SOFA_EMPTY_SECONDS = 600.0  # the sofa empty this long ends it (a trip to the kitchen does not)
 NEARBY_AREAS = ("kitchen", "galeria")  # lit together with the TV's room: their lights go off too
 TV_ON = frozenset({"on", "playing", "paused", "idle", "buffering"})
@@ -89,12 +103,21 @@ class Cinema:
         self.nearby = nearby
         self.path = path
         self.clock = clock
-        self.active: dict[str, float] = {}  # TV id -> when its cinema mode started
+        # TV id -> {since, sofa, before: {light: brightness 0-255 before the mode}, paused}
+        self.active: dict[str, dict[str, Any]] = {}
+        self.held: set[str] = (
+            set()
+        )  # TVs whose mode was undone by hand: not again until the TV is off or the sofa empty
         self.last: dict[str, Any] | None = None  # what was done the last time
+        self.on_change: Callable[[], None] | None = None
+        # Gives lights back to the automation that leads them, and says which it took (see create()).
+        self.handback: Callable[[list[str]], Awaitable[list[str]]] | None = None
         self._watching: dict[str, float] = {}  # TV id -> watching since
         self._sofa: dict[str, float] = {}  # TV id -> somebody on its sofa since
         self._sofa_seen: dict[str, float] = {}  # TV id -> somebody last seen on its sofa
         self._tv_on: dict[str, float] = {}  # TV id -> the TV last seen on
+        self._paused: dict[str, float] = {}  # TV id -> its box paused since
+        self._busy: dict[str, float] = {}  # TV id -> something last seen playing or paused on it
         self._load()
 
     # -- the house -------------------------------------------------------------------------------
@@ -128,6 +151,22 @@ class Cinema:
 
     # -- the check --------------------------------------------------------------------------------
 
+    def room_occupied(self, area: str) -> bool:
+        entities, states = self.hub.entities, self.hub.states
+        return any(
+            (states.get(entity_id) or {}).get("s") == "on"
+            for entity_id, entry in entities.items()
+            if entity_id.startswith("binary_sensor.")
+            and entry.get("area") == area
+            and ((states.get(entity_id) or {}).get("a") or {}).get("device_class") in OCCUPANCY
+        )
+
+    def _percent(self, light: str | None) -> int | None:
+        state = self.hub.states.get(light or "") or {}
+        if state.get("s") != "on":
+            return None
+        return round(float((state.get("a") or {}).get("brightness") or 255) / 2.55)
+
     async def check(self) -> None:
         if not getattr(self.hub, "connected", True):
             return
@@ -141,24 +180,34 @@ class Cinema:
                 continue
             seeing = watching(tv, states)
             sitting = any((states.get(s) or {}).get("s") == "on" for s in sensors)
+            paused = (states.get(tv.roles.get("streamer") or "") or {}).get("s") == "paused"
+            if seeing or paused:
+                self._busy[tv.id] = now
             if (states.get(tv.roles["media"]) or {}).get("s") in TV_ON:
                 self._tv_on[tv.id] = now
             if sitting:
                 self._sofa_seen[tv.id] = now
-            for since, now_true in ((self._watching, seeing), (self._sofa, sitting)):
+            for since, now_true in ((self._watching, seeing), (self._sofa, sitting), (self._paused, paused)):
                 if now_true:
                     since.setdefault(tv.id, now)
                 else:
                     since.pop(tv.id, None)
-            if tv.id in self.active:
+            if tv.id in self.active or tv.id in self.held:
                 self._tv_on.setdefault(tv.id, now)  # after a restart: counted from now
                 self._sofa_seen.setdefault(tv.id, now)
-                tv_off = now - self._tv_on.get(tv.id, now) >= TV_OFF_SECONDS
-                empty = now - self._sofa_seen.get(tv.id, now) >= SOFA_EMPTY_SECONDS
-                if tv_off or empty:
-                    del self.active[tv.id]
-                    self._save()
-                    log.info("cinema mode of %s ends: %s", tv.name, "the TV is off" if tv_off else "nobody on the sofa")
+                self._busy.setdefault(tv.id, now)
+                tv_off = now - self._tv_on[tv.id] >= TV_OFF_SECONDS
+                empty = now - self._sofa_seen[tv.id] >= SOFA_EMPTY_SECONDS
+                ended = now - self._busy[tv.id] >= ENDED_SECONDS
+                if tv_off or empty or (ended and tv.id in self.active):
+                    self.held.discard(tv.id)
+                    if tv.id in self.active:
+                        why = "the TV is off" if tv_off else "nobody on the sofa" if empty else "what played ended"
+                        log.info("cinema mode of %s ends: %s", tv.name, why)
+                        await self.end(tv, restore=self.room_occupied(tv.area))
+                    continue
+                if tv.id in self.active:
+                    await self._follow_pause(tv, now)
                 continue
             since_watching, since_sitting = self._watching.get(tv.id), self._sofa.get(tv.id)
             if since_watching is None or since_sitting is None:
@@ -166,23 +215,49 @@ class Cinema:
             if now - since_watching >= STEADY_SECONDS and now - since_sitting >= STEADY_SECONDS:
                 await self.start(tv, now)
 
-    async def start(self, tv: Appliance, now: float) -> dict[str, Any]:
+    async def _follow_pause(self, tv: Appliance, now: float) -> None:
+        """Paused a moment: the sofa's light up a little; playing again: down again. Only a light still
+        as the mode left it (one changed by hand is somebody's)."""
+        mode = self.active[tv.id]
+        sofa = mode.get("sofa")
+        at = self._percent(sofa)
+        if at is None:
+            return
+        since = self._paused.get(tv.id)
+        if not mode.get("paused") and since is not None and now - since >= PAUSE_SECONDS:
+            if abs(at - SOFA_PERCENT) <= NEAR_PERCENT:
+                await self._call("turn_on", [sofa], {"brightness_pct": PAUSE_PERCENT, "transition": TRANSITION})
+            mode["paused"] = True
+            self._changed()
+        elif mode.get("paused") and since is None:
+            if abs(at - PAUSE_PERCENT) <= NEAR_PERCENT and watching(tv, self.hub.states):
+                await self._call("turn_on", [sofa], {"brightness_pct": SOFA_PERCENT, "transition": TRANSITION})
+            mode["paused"] = False
+            self._changed()
+
+    async def start(self, tv: Appliance, now: float | None = None) -> dict[str, Any]:
         """The sofa's light low and the others off, now."""
-        self.active[tv.id] = now
-        self._save()
+        now = self.clock() if now is None else now
+        self.held.discard(tv.id)
         states = self.hub.states
         sofa, others = self.lights(tv.area or "")
+        before: dict[str, int] = {}
         dimmed, turned_off = None, []
         if sofa and (states.get(sofa) or {}).get("s") == "on":
-            brightness = ((states[sofa].get("a") or {}).get("brightness")) or 255
-            if round(float(brightness) / 2.55) > SOFA_PERCENT + 1:
+            brightness = int(((states[sofa].get("a") or {}).get("brightness")) or 255)
+            if round(brightness / 2.55) > SOFA_PERCENT + 1:
+                before[sofa] = brightness
                 await self._call("turn_on", [sofa], {"brightness_pct": SOFA_PERCENT, "transition": TRANSITION})
                 dimmed = sofa
         lit = [light for light in others if (states.get(light) or {}).get("s") == "on"]
+        for light in lit:
+            before[light] = int(((states[light].get("a") or {}).get("brightness")) or 255)
         if lit:
             await self._call("turn_off", lit, {"transition": TRANSITION})
             turned_off = lit
+        self.active[tv.id] = {"since": now, "sofa": sofa, "before": before, "paused": False}
         self.last = {"tv": tv.id, "at": now, "dimmed": dimmed, "off": turned_off}
+        self._changed()
         log.info(
             "cinema mode on %s: sofa %s, off %s",
             tv.name,
@@ -190,6 +265,77 @@ class Cinema:
             ", ".join(turned_off) or "nothing",
         )
         return self.last
+
+    async def end(self, tv: Appliance, *, restore: bool) -> list[str]:
+        """The mode over: the lights back to the house's base. Those an automation leads go back to it;
+        with `restore` (somebody still in the room), the others as they were, if nobody touched them."""
+        mode = self.active.pop(tv.id, None) or {}
+        before = mode.get("before") or {}
+        handed: list[str] = []
+        sofa, others = self.lights(tv.area or "")
+        room = sorted({*before, *others, *([sofa] if sofa else [])})
+        if self.handback is not None:
+            try:
+                # All the room's lights it leads, not only those the mode touched: the base is the whole room's.
+                handed = await self.handback(room)
+            except Exception as error:  # noqa: BLE001 - then they come back as they were
+                log.warning("cinema mode could not hand the lights back: %s", error)
+        restored: list[str] = []
+        if restore:
+            for light, brightness in before.items():
+                if light in handed:
+                    continue
+                at = self._percent(light)
+                if light == mode.get("sofa"):
+                    left_alone = at is not None and min(abs(at - SOFA_PERCENT), abs(at - PAUSE_PERCENT)) <= NEAR_PERCENT
+                else:
+                    left_alone = at is None
+                if left_alone:
+                    await self._call("turn_on", [light], {"brightness": int(brightness), "transition": TRANSITION})
+                    restored.append(light)
+        if handed or restored:
+            log.info(
+                "cinema mode of %s over: %s",
+                tv.name,
+                "; ".join(
+                    part
+                    for part in (
+                        f"back to their automation: {', '.join(handed)}" if handed else "",
+                        f"back as they were: {', '.join(restored)}" if restored else "",
+                    )
+                    if part
+                ),
+            )
+        self._changed()
+        return handed + restored
+
+    async def set(self, tv_id: str, on: bool) -> dict[str, Any]:
+        """From the page: on puts the mode on now; off undoes it (the lights back) and holds it off."""
+        tv = next((item for item in self.appliances() if item.id == tv_id and item.kind == "tv"), None)
+        if tv is None:
+            raise ValueError("no such TV")
+        if on:
+            await self.start(tv)
+        else:
+            if tv.id in self.active:
+                await self.end(tv, restore=True)
+            self.held.add(tv.id)
+            self._changed()
+        return self.state()
+
+    def state(self) -> dict[str, Any]:
+        """What the page shows: the TVs in cinema mode (and those held off by hand)."""
+        return {
+            "active": {
+                tv: {"since": mode.get("since"), "paused": bool(mode.get("paused"))} for tv, mode in self.active.items()
+            },
+            "held": sorted(self.held),
+        }
+
+    def _changed(self) -> None:
+        self._save()
+        if self.on_change is not None:
+            self.on_change()
 
     async def _call(self, service: str, lights: list[str], data: dict[str, Any]) -> None:
         try:
@@ -222,7 +368,8 @@ class Cinema:
                     "sitting": any((states.get(s) or {}).get("s") == "on" for s in sensors),
                     "sofa_light": sofa,
                     "lights_off": others,
-                    "active_since": self.active.get(tv.id),
+                    "active": self.active.get(tv.id),
+                    "held": tv.id in self.held,
                 }
             )
         return {"rooms": rooms, "last": self.last}
@@ -234,16 +381,22 @@ class Cinema:
             return
         try:
             kept = json.loads(self.path.read_text())
-            self.active = {str(k): float(v) for k, v in (kept.get("active") or {}).items()}
+            active = kept.get("active") or {}
+            # Before 0.9.51 only when it started was kept.
+            self.active = {
+                str(tv): mode if isinstance(mode, dict) else {"since": float(mode), "before": {}}
+                for tv, mode in active.items()
+            }
+            self.held = set(kept.get("held") or [])
             self.last = kept.get("last")
-        except (OSError, ValueError, AttributeError) as error:
+        except (OSError, ValueError, AttributeError, TypeError) as error:
             log.warning("cinema mode: could not read %s: %s", self.path, error)
 
     def _save(self) -> None:
         if self.path is None:
             return
         temporary = self.path.with_suffix(".tmp")
-        temporary.write_text(json.dumps({"active": self.active, "last": self.last}))
+        temporary.write_text(json.dumps({"active": self.active, "held": sorted(self.held), "last": self.last}))
         temporary.replace(self.path)
 
 
@@ -252,8 +405,59 @@ class Cinema:
 CINEMA: web.AppKey[Cinema | None] = web.AppKey("cinema")
 
 
+async def find_follower(hub: Any) -> tuple[str, str, dict[str, str]] | None:
+    """The automation that leads lights after people («Salón · luz que sigue a las personas»): its id, the
+    input_text it keeps its memory in, and its lights by key (its variables `memoria` and `luces`)."""
+    for entity_id in sorted(hub.states):
+        if not entity_id.startswith("automation."):
+            continue
+        try:
+            config = await hub.get_config("automation", entity_id)
+        except Exception as error:  # noqa: BLE001 - one that cannot be read is not it
+            log.debug("cinema mode: could not read %s: %s", entity_id, error)
+            continue
+        variables = config.get("variables") or {}
+        memory, lights = variables.get("memoria"), variables.get("luces")
+        if isinstance(lights, dict) and isinstance(memory, str) and memory.startswith("input_text."):
+            return entity_id, memory, {str(k): str(v) for k, v in lights.items()}
+    return None
+
+
+def follower_handback(hub: Any) -> Callable[[list[str]], Awaitable[list[str]]]:
+    """Gives lights back to the automation that follows people: Atalaya's orders out of its memory (it
+    keeps a person's orders 2 h), and the automation run, so it puts its usual brightness."""
+    found: list[Any] = [None, 0.0]  # (automation, memory, lights), when it was looked for
+
+    async def handback(lights: list[str]) -> list[str]:
+        if time.time() - found[1] >= FOLLOWER_SECONDS:
+            found[0], found[1] = await find_follower(hub), time.time()
+        if found[0] is None:
+            return []
+        automation, memory, led = found[0]
+        keys = {key: light for key, light in led.items() if light in lights}
+        if not keys:
+            return []
+        try:
+            kept = json.loads(str((hub.states.get(memory) or {}).get("s") or ""))
+        except ValueError:
+            kept = None
+        if isinstance(kept, dict) and isinstance(kept.get("m"), dict):
+            orders = {key: value for key, value in kept["m"].items() if key not in keys}
+            if orders != kept["m"]:
+                kept["m"] = orders
+                value = json.dumps(kept, separators=(",", ":"), ensure_ascii=False)
+                await hub.call_service("input_text", "set_value", {"entity_id": [memory]}, {"value": value})
+        await hub.call_service("automation", "trigger", {"entity_id": [automation]}, {})
+        return sorted(keys.values())
+
+    return handback
+
+
 def create(hub: Any, path: Path | None, nearby: tuple[str, ...] = NEARBY_AREAS) -> Cinema:
-    return Cinema(hub, lambda: find_appliances(hub.entities, hub.states), nearby=nearby, path=path)
+    cinema = Cinema(hub, lambda: find_appliances(hub.entities, hub.states), nearby=nearby, path=path)
+    cinema.on_change = lambda: hub.broadcast({"type": "cinema", "cinema": cinema.state()})
+    cinema.handback = follower_handback(hub)
+    return cinema
 
 
 def setup(app: web.Application, cinema: Cinema | None) -> None:
@@ -266,6 +470,15 @@ def setup(app: web.Application, cinema: Cinema | None) -> None:
             return web.json_response({"enabled": False})
         return web.json_response({"enabled": True, **cinema.describe()})
 
+    async def change(request: web.Request) -> web.Response:
+        if cinema is None:
+            return web.json_response({"error": "the cinema mode is off"}, status=404)
+        body = await _body(request)
+        try:
+            return web.json_response(await cinema.set(str(body.get("tv") or ""), bool(body.get("on"))))
+        except (ValueError, AttributeError) as error:
+            return web.json_response({"error": str(error)}, status=400)
+
     async def start(_app: web.Application) -> None:
         if cinema is not None:
             tasks.append(asyncio.create_task(cinema.run()))
@@ -275,5 +488,6 @@ def setup(app: web.Application, cinema: Cinema | None) -> None:
             task.cancel()
 
     app.router.add_get("/api/cinema", describe)
+    app.router.add_post("/api/cinema", change)
     app.on_startup.append(start)
     app.on_cleanup.append(stop)

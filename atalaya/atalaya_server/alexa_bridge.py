@@ -104,6 +104,33 @@ def resumed_text(show: Any, plays: str | None) -> str:
     return f"Pongo {name}."
 
 
+def on_now_text(state: dict[str, Any], show: Any, at: float | None) -> str:
+    """What plays, said: the app, the series and episode (as the list placed it), and the time left."""
+    attributes = state.get("a") or {}
+    app = attributes.get("app_name") or "el Apple TV"
+    title = attributes.get("media_title")
+    series = attributes.get("media_series_title") or (show.name if show and show.series else None)
+    season = attributes.get("media_season") or (show.season if show and show.episode_title == title else None)
+    episode = attributes.get("media_episode") or (show.episode if show and show.episode_title == title else None)
+    if series:
+        what = series
+        if season and episode:
+            what += f", temporada {int(season)}, episodio {int(episode)}"
+        if title and title != series:
+            what += f": {title}"
+    else:
+        what = title or "algo sin título"
+    paused = " (en pausa)" if state.get("s") == "paused" else ""
+    text = f"En {app} está {what}{paused}."
+    try:
+        left = (float(attributes.get("media_duration")) - (at or 0.0)) / 60
+    except (TypeError, ValueError):
+        left = None
+    if left is not None and left >= 1:
+        text += f" Quedan {round(left)} minutos." if round(left) != 1 else " Queda un minuto."
+    return text
+
+
 def wanted_text(wanted: list[dict[str, Any]]) -> str:
     titles = [str(item.get("title") or item.get("name") or "") for item in wanted]
     titles = [t for t in titles if t]
@@ -246,6 +273,11 @@ class Bridge:
             "que_hay_nuevo": self.news,
             "esports": self.esports_on,
             "pc_volver": self.pc_back,
+            "siguiente_capitulo": self.next_episode,
+            "capitulo_anterior": self.previous_episode,
+            "pausa": self.pause,
+            "reanudar": self.play,
+            "que_ponen": self.on_now,
         }
         hub.on_alexa = self.from_event
 
@@ -323,6 +355,57 @@ class Bridge:
         if self.toolbox.sleep.cancel(self._tv().id):
             return "Quito el temporizador: la tele se queda encendida."
         return "La tele no tenía temporizador."
+
+    def _box(self) -> tuple[Any, str]:
+        item = self._tv()
+        streamer = item.roles.get("streamer")
+        if not streamer:
+            raise Unable("La tele no tiene un Apple TV.")
+        return item, streamer
+
+    async def _episode(self, direction: str) -> str:
+        item, streamer = self._box()
+        if (self.hub.states.get(streamer) or {}).get("s") not in tv_mod.BOX_PLAYING:
+            raise Unable("No hay nada puesto en el Apple TV.")
+        if tv_mod.episode_changed_recently(item):
+            return "Ya está puesto."
+        result = await self.toolbox.watching.change_episode(item, direction, "Alexa")
+        if result.get("how") == "page":
+            return "Abro la serie en el siguiente capítulo."
+        if not result.get("changed"):
+            raise Unable(
+                "La app no ha pasado al siguiente capítulo."
+                if direction == "next"
+                else "La app no deja volver al capítulo anterior; lo dejo donde estaba."
+            )
+        return "Pongo el siguiente capítulo." if direction == "next" else "Pongo el capítulo anterior."
+
+    async def next_episode(self, _data: dict[str, Any]) -> str:
+        return await self._episode("next")
+
+    async def previous_episode(self, _data: dict[str, Any]) -> str:
+        return await self._episode("previous")
+
+    async def pause(self, _data: dict[str, Any]) -> str:
+        _item, streamer = self._box()
+        if (self.hub.states.get(streamer) or {}).get("s") != "playing":
+            raise Unable("No hay nada reproduciéndose en el Apple TV.")
+        await self.hub.call_service("media_player", "media_pause", {"entity_id": [streamer]}, {})
+        return "En pausa."
+
+    async def play(self, _data: dict[str, Any]) -> str:
+        _item, streamer = self._box()
+        if (self.hub.states.get(streamer) or {}).get("s") != "paused":
+            raise Unable("No hay nada en pausa en el Apple TV.")
+        await self.hub.call_service("media_player", "media_play", {"entity_id": [streamer]}, {})
+        return "Sigo."
+
+    async def on_now(self, _data: dict[str, Any]) -> str:
+        item, streamer = self._box()
+        state = self.hub.states.get(streamer) or {}
+        if state.get("s") not in tv_mod.BOX_PLAYING:
+            raise Unable("No hay nada puesto en la tele.")
+        return on_now_text(state, self.toolbox.watching.playing_on(streamer), tv_mod._position_now(state))  # noqa: SLF001
 
     async def wanted(self, _data: dict[str, Any]) -> str:
         return wanted_text(self.toolbox.watching.describe_wanted())

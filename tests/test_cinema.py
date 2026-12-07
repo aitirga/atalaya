@@ -6,7 +6,7 @@ import asyncio
 from typing import Any
 
 from atalaya_server.appliances import find_appliances
-from atalaya_server.cinema import STEADY_SECONDS, Cinema
+from atalaya_server.cinema import ENDED_SECONDS, PAUSE_SECONDS, STEADY_SECONDS, Cinema
 
 
 class House:
@@ -54,6 +54,14 @@ class House:
 
     async def call_service(self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]) -> None:
         self.calls.append((service, target["entity_id"], data))
+        for light in target["entity_id"]:  # the lights do as they are told
+            if not light.startswith("light."):
+                continue
+            if service == "turn_off":
+                self.states[light] = {"s": "off", "a": {"friendly_name": self.states[light]["a"]["friendly_name"]}}
+            else:
+                level = data.get("brightness") or round(data.get("brightness_pct", 100) * 2.55)
+                self.states[light] = {"s": "on", "a": {**self.states[light]["a"], "brightness": level}}
 
 
 def cinema(house: House, clock: list[float], path=None) -> Cinema:
@@ -72,7 +80,7 @@ def test_watching_on_the_sofa_dims_the_sofa_and_turns_the_room_off_but_not_the_t
     c = cinema(house, clock)
     settle(c, clock, STEADY_SECONDS + 10)
     assert house.calls == [
-        ("turn_on", ["light.salon_sofa"], {"brightness_pct": 10, "transition": 3}),
+        ("turn_on", ["light.salon_sofa"], {"brightness_pct": 20, "transition": 3}),
         ("turn_off", ["light.galeria", "light.salon_mesa"], {"transition": 3}),
     ]
     settle(c, clock, 120)  # once: lights turned up again by hand stay
@@ -109,4 +117,47 @@ def test_it_starts_again_after_the_tv_was_off_but_not_after_a_restart(tmp_path):
     settle(c, clock, 120)
     house.states["media_player.tele"]["s"] = "on"
     settle(c, clock, 60)
-    assert len(house.calls) == 4
+    assert sum(call[2] == {"brightness_pct": 20, "transition": 3} for call in house.calls) == 2
+
+
+def test_a_pause_brings_the_sofa_up_and_the_play_down_again():
+    house, clock = House(), [1000.0]
+    c = cinema(house, clock)
+    settle(c, clock, STEADY_SECONDS + 10)
+    house.calls.clear()
+    house.states["media_player.apple_tv"]["s"] = "paused"
+    settle(c, clock, PAUSE_SECONDS + 10)
+    assert house.calls == [("turn_on", ["light.salon_sofa"], {"brightness_pct": 40, "transition": 3})]
+    house.states["media_player.apple_tv"]["s"] = "playing"
+    settle(c, clock, 10)
+    assert house.calls[-1] == ("turn_on", ["light.salon_sofa"], {"brightness_pct": 20, "transition": 3})
+
+
+def test_when_what_played_ends_the_lights_go_back_to_the_base():
+    house, clock = House(), [1000.0]
+    c = cinema(house, clock)
+    handed: list[list[str]] = []
+
+    async def handback(lights: list[str]) -> list[str]:
+        handed.append(sorted(lights))
+        return [light for light in lights if light.startswith("light.salon")]  # the automation leads these
+
+    c.handback = handback
+    settle(c, clock, STEADY_SECONDS + 10)
+    house.calls.clear()
+    house.states["media_player.apple_tv"]["s"] = "idle"  # back to the menu
+    settle(c, clock, ENDED_SECONDS + 10)
+    assert handed == [["light.galeria", "light.salon_cocina", "light.salon_mesa", "light.salon_sofa"]]
+    assert house.calls == [("turn_on", ["light.galeria"], {"brightness": 200, "transition": 3})]
+    assert not c.active
+
+
+def test_undone_from_the_page_it_waits_for_the_tv_off():
+    house, clock = House(), [1000.0]
+    c = cinema(house, clock)
+    settle(c, clock, STEADY_SECONDS + 10)
+    asyncio.run(c.set("tele", False))
+    assert house.states["light.salon_sofa"]["a"]["brightness"] == 255  # back as it was
+    house.calls.clear()
+    settle(c, clock, 120)
+    assert house.calls == []

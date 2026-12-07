@@ -32,7 +32,8 @@ import functools
 import json
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +86,11 @@ POLL_SECONDS = 0.4
 START_SETTLE_SECONDS = 4.0  # a title's page takes this long to be there after its link
 START_WAIT_SECONDS = 8.0  # how long after a «select» the Apple TV may take to say it plays
 START_TRIES = 3  # a cold app may first ask who is watching
+EPISODE_WAIT_SECONDS = 6.0  # how long an app may take to show another episode after «next» or «previous»
+CREDITS_WAIT_SECONDS = 15.0  # at the credits an app counts down to the next episode before it starts it
+CREDITS_LEFT_SECONDS = 3.0  # where «next» jumps to when the app does not take it: this close to the end
+RESTARTED_SECONDS = 10.0  # «previous» that put the episode back to its start, not on the one before
+CHANGED_RECENTLY_SECONDS = 30.0  # an episode changed this recently (by Atalaya): a second ask is the same one
 
 
 class TvError(ValueError):
@@ -563,6 +569,170 @@ async def seek(hub: Hub, tv: Appliance, position: Any, actor: str = "") -> dict[
     await hub.call_service("media_player", "media_seek", {"entity_id": [streamer]}, {"seek_position": position})
     log.debug("%s moved %s to %s s", actor or "someone", tv.name, position)
     return {"ok": True, "position": position}
+
+
+# -- the next or the previous episode -----------------------------------------------------------------
+
+_episode_changed: dict[str, float] = {}  # TV id -> when Atalaya last moved it to another episode
+
+
+def episode_changed_recently(tv: Appliance, now: float | None = None) -> bool:
+    """Whether Atalaya moved this TV to another episode a moment ago: two ways of asking for one
+    «next» (an Alexa scene and the words heard by the Echo) must not skip two."""
+    when = _episode_changed.get(tv.id)
+    return when is not None and (time.time() if now is None else now) - when < CHANGED_RECENTLY_SECONDS
+
+
+_PLAYS = ("app_name", "media_content_id", "media_title", "media_series_title", "media_season", "media_episode")
+
+
+def _what_plays(hub: Hub, streamer: str) -> tuple[Any, ...]:
+    attributes = (hub.states.get(streamer) or {}).get("a") or {}
+    return tuple(attributes.get(key) for key in _PLAYS)
+
+
+def _elsewhere(hub: Hub, streamer: str, before: tuple[Any, ...], *, restart_counts: bool = False):
+    """Done once the Apple TV plays something else than `before` in the same app: another id, title or
+    length. Some apps (Prime Video) only name the series: with `restart_counts`, starting again from
+    the beginning counts too (after «next», never something it would do on the same episode)."""
+    was = _position_now(hub.states.get(streamer))
+    long_before = _duration(hub.states.get(streamer))
+
+    def done(state: Any, _attributes: dict[str, Any]) -> bool:
+        if state not in ("playing", "buffering"):
+            return False
+        now = _what_plays(hub, streamer)
+        if now[0] != before[0]:
+            return False
+        if any(now[1:]) and now[1:] != before[1:]:
+            return True
+        length = _duration(hub.states.get(streamer))
+        if length and long_before and abs(length - long_before) > 1:
+            return True
+        at = _position_now(hub.states.get(streamer))
+        return restart_counts and at is not None and was is not None and at < RESTARTED_SECONDS * 2 < was - 60
+
+    return done
+
+
+def _duration(state: dict[str, Any] | None) -> float | None:
+    try:
+        return float(((state or {}).get("a") or {}).get("media_duration")) or None
+    except (TypeError, ValueError):
+        return None
+
+
+async def _media(hub: Hub, streamer: str, service: str, data: dict[str, Any] | None = None) -> bool:
+    try:
+        await hub.call_service("media_player", service, {"entity_id": [streamer]}, data or {})
+    except HubError as error:
+        log.info("%s on %s failed: %s", service, streamer, error)
+        return False
+    return True
+
+
+@_one_at_a_time
+async def _next_episode(hub: Hub, tv: Appliance) -> str | None:
+    """The steps that reach the next episode, each one tried when the one before did nothing.
+
+    1. The Apple TV's «next» (apps that keep a queue of episodes take it).
+    2. A jump to the credits: every app then counts down to the next episode and plays it.
+    3. «select» on what the credits show in focus, the next episode, when the app waits for it.
+    Returns how it got there, or None.
+    """
+    streamer = tv.roles["streamer"]
+    before = _what_plays(hub, streamer)
+    elsewhere = _elsewhere(hub, streamer, before, restart_counts=True)
+    if await _media(hub, streamer, "media_next_track") and await _wait(hub, streamer, elsewhere, EPISODE_WAIT_SECONDS):
+        return "next"
+    state = hub.states.get(streamer) or {}
+    duration = _duration(state) or 0.0
+    if duration > CREDITS_LEFT_SECONDS * 2 and state.get("s") in BOX_PLAYING:
+        if state.get("s") == "paused":
+            await _media(hub, streamer, "media_play")
+        await _media(hub, streamer, "media_seek", {"seek_position": round(duration - CREDITS_LEFT_SECONDS, 1)})
+        if await _wait(hub, streamer, elsewhere, CREDITS_WAIT_SECONDS):
+            return "credits"
+    remote = tv.roles.get("streamer_remote")
+    # «select» only on the credits' screen: on the episode still playing it would pause it.
+    if remote and (hub.states.get(streamer) or {}).get("s") != "playing":
+        try:
+            await hub.call_service("remote", "send_command", {"entity_id": [remote]}, {"command": "select"})
+        except HubError as error:
+            log.info("%s: could not press select: %s", tv.name, error)
+        else:
+            if await _wait(hub, streamer, elsewhere, START_WAIT_SECONDS):
+                return "select"
+    return None
+
+
+@_one_at_a_time
+async def _previous_episode(hub: Hub, tv: Appliance) -> str | None:
+    """The Apple TV's «previous»: apps put the episode back to its start first, so a second one goes to
+    the episode before. When neither reaches it, the episode is put back where it was."""
+    streamer = tv.roles["streamer"]
+    before = _what_plays(hub, streamer)
+    elsewhere = _elsewhere(hub, streamer, before)
+    was = _position_now(hub.states.get(streamer))
+    for attempt in range(2):
+        if not await _media(hub, streamer, "media_previous_track"):
+            break
+        if await _wait(hub, streamer, elsewhere, EPISODE_WAIT_SECONDS):
+            return "previous"
+        at = _position_now(hub.states.get(streamer))
+        restarted = at is not None and at < RESTARTED_SECONDS and (was or 0) > RESTARTED_SECONDS * 2
+        if attempt or not restarted:
+            break
+    if was is not None and (at := _position_now(hub.states.get(streamer))) is not None and abs(at - was) > 5:
+        await _media(hub, streamer, "media_seek", {"seek_position": round(was, 1)})
+    return None
+
+
+def _position_now(state: dict[str, Any] | None) -> float | None:
+    """Where the Apple TV is now: what it last reported plus the time played since."""
+    attributes = (state or {}).get("a") or {}
+    try:
+        position = float(attributes.get("media_position"))
+    except (TypeError, ValueError):
+        return None
+    if (state or {}).get("s") == "playing":
+        try:
+            reported = datetime.fromisoformat(str(attributes.get("media_position_updated_at"))).timestamp()
+            position += max(0.0, time.time() - reported)
+        except (TypeError, ValueError):
+            pass
+    return position
+
+
+async def change_episode(
+    hub: Hub,
+    tv: Appliance,
+    direction: str,
+    actor: str = "",
+    *,
+    fallback: Callable[[], Awaitable[Any]] | None = None,
+) -> dict[str, Any]:
+    """Put the next (`direction` "next") or the previous ("previous") episode of what the Apple TV plays.
+
+    `fallback`, for «next» when no step reached it: what the series' card would do (Crunchyroll's
+    page with «continue» in focus, which after the credits is the next episode).
+    Returns {ok, changed, how}.
+    """
+    streamer = tv.roles.get("streamer")
+    if not streamer:
+        raise TvError(f"{tv.name} has no Apple TV")
+    if direction not in ("next", "previous"):
+        raise TvError(f"unknown direction {direction!r}")
+    if (hub.states.get(streamer) or {}).get("s") not in BOX_PLAYING:
+        raise TvError("nothing is playing on the Apple TV")
+    how = await (_next_episode if direction == "next" else _previous_episode)(hub, tv)
+    if how is None and direction == "next" and fallback is not None:
+        await fallback()
+        how = "page"
+    if how:
+        _episode_changed[tv.id] = time.time()
+    log.info("%s put the %s episode on %s: %s", actor or "someone", direction, tv.name, how or "it did not change")
+    return {"ok": True, "changed": how is not None, "how": how}
 
 
 class Sleep:

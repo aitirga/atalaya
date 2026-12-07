@@ -60,6 +60,7 @@ options:
   robot_notify: []
   voice_notices: true
   cinema_mode: true
+  alexa_remote: true
   public_host: ""
   public_port: 8444
   public_http_port: 8098
@@ -130,6 +131,9 @@ schema:
   # Something on the TV and somebody in the radar's «Sofá» zone: the sofa's light low and the other lights
   # of the room, the kitchen and the gallery off (only dims and turns off; the terrace is left alone).
   cinema_mode: bool?
+  # «Alexa, pausa / sigue / siguiente capítulo / sube el volumen» said to an Echo that is not playing
+  # itself: done on what plays in its room (the Apple TV first), from the Echo's voice events.
+  alexa_remote: bool?
   # Open Atalaya on the internet at this name (a DDNS name such as casa.asuscomm.com), only to the
   # devices you let in. The router must forward its port 443 to public_port and its port 80 to
   # public_http_port on this machine; the certificate comes from Let's Encrypt. Empty: closed.

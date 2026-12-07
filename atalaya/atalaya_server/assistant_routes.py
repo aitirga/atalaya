@@ -79,6 +79,7 @@ def setup(
     app.router.add_get("/api/tv/poster/{title}", _tv_poster)
     app.router.add_post("/api/tv/{id}/episodes", _tv_episodes)
     app.router.add_post("/api/tv/{id}/seek", _tv_seek)
+    app.router.add_post("/api/tv/{id}/episode", _tv_episode)
     app.router.add_post("/api/tv/{id}/sleep", _tv_sleep)
     app.router.add_post("/api/tv/wanted", _tv_want)
     app.router.add_delete("/api/tv/wanted/{key}", _tv_unwant)
@@ -521,6 +522,21 @@ async def _tv_seek(request: web.Request) -> web.Response:
     try:
         item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
         result = await tv.seek(toolbox.hub, item, body.get("position"), normalize_address(request.remote))
+    except tv.TvError as error:
+        return _fail(str(error))
+    except HubError as error:
+        return _fail(str(error), 502)
+    return web.json_response(result)
+
+
+async def _tv_episode(request: web.Request) -> web.Response:
+    """The next ({to: "next"}) or the previous ({to: "previous"}) episode of what the Apple TV plays."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        actor = normalize_address(request.remote)
+        result = await toolbox.watching.change_episode(item, str(body.get("to") or ""), actor)
     except tv.TvError as error:
         return _fail(str(error))
     except HubError as error:
