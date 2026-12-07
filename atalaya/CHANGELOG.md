@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.47
+
+- Tele y Apple TV: no avisa de que una app no se ha abierto cuando el Apple TV simplemente no lo confirma.
+
 ## 0.9.46
 
 - Tele y Apple TV: reconoce el Apple TV aunque la tele lo llame «Apple TV», reconecta si no da imagen y nuevo icono de mando de consola.
