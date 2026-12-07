@@ -347,6 +347,14 @@ async def _tv_key(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
+async def _put_on(toolbox: Any, item: Any, show: Any, actor: str) -> dict[str, Any]:
+    """A show watched before, started by itself where its app allows it (direct.py), else its app opened."""
+    way = await toolbox.watching.way_for(show)
+    return await tv.open_link(
+        toolbox.hub, item, way.link if way else "", show.app, actor, press=bool(way and way.press)
+    )
+
+
 async def _tv_resume(request: web.Request) -> web.Response:
     """Put a show watched before on the TV ({show}: its id in the list): the episode when the app allows it."""
     body = await _body(request)
@@ -356,7 +364,7 @@ async def _tv_resume(request: web.Request) -> web.Response:
         return _fail("no such show", 404)
     try:
         item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
-        result = await tv.open_link(toolbox.hub, item, show.link() or "", show.app, normalize_address(request.remote))
+        result = await _put_on(toolbox, item, show, normalize_address(request.remote))
     except tv.TvError as error:
         return _fail(str(error))
     except HubError as error:
@@ -365,10 +373,12 @@ async def _tv_resume(request: web.Request) -> web.Response:
 
 
 async def _tv_find(request: web.Request) -> web.Response:
-    """What to watch ({query}: a title or a wish): a few titles with their facts and where to open them (guide.py)."""
+    """What to watch ({query}: a title or a wish): a few titles with their facts and where to open them
+    (guide.py). {skip: [titles]} asks for more: others than those already shown."""
     body = await _body(request)
     toolbox = request.app[TOOLBOX]
     guide = toolbox.guide
+    skip = body.get("skip")
     try:
         item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
         if guide.smart:  # the model is asked, on the owner's key
@@ -378,6 +388,7 @@ async def _tv_find(request: web.Request) -> web.Response:
             apps=tv.apps(toolbox.hub, item),
             watched=toolbox.watching.recent(40),
             lang=str(body.get("lang") or "") or None,
+            skip=[str(name) for name in skip if isinstance(name, str)] if isinstance(skip, list) else None,
         )
     except tv.TvError as error:
         return _fail(str(error))
@@ -421,8 +432,9 @@ async def _tv_info(request: web.Request) -> web.Response:
 
 
 async def _tv_start(request: web.Request) -> web.Response:
-    """Put a title on the TV: {show} resumes one watched before; {mode: "app", app} opens its app;
-    {mode: "search", name} opens the Apple TV's Search and types the title."""
+    """Put a title on the TV: {show} resumes one watched before; {mode: "app", app, name} opens its app, on
+    the title and playing where the app can be told (Crunchyroll); {mode: "search", name} opens the Apple
+    TV's Search and types the title."""
     body = await _body(request)
     toolbox = request.app[TOOLBOX]
     actor = normalize_address(request.remote)
@@ -430,14 +442,19 @@ async def _tv_start(request: web.Request) -> web.Response:
     try:
         item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
         if show is not None:
-            result = await tv.open_link(toolbox.hub, item, show.link() or "", show.app, actor)
+            result = await _put_on(toolbox, item, show, actor)
         elif body.get("mode") == "search":
             name = str(body.get("name") or "").strip()
             if not name:
                 return _fail("say what to search")
             result = await tv.search_on_box(toolbox.hub, item, name, actor)
         else:
-            result = await tv.open_app(toolbox.hub, item, str(body.get("app") or "") or None, actor)
+            app = str(body.get("app") or "") or None
+            way = await toolbox.watching.way_named(app, str(body.get("name") or "").strip()[: tv.MAX_TEXT])
+            if way is not None and app in tv.apps(toolbox.hub, item):
+                result = await tv.open_link(toolbox.hub, item, way.link, app, actor, press=way.press)
+            else:
+                result = await tv.open_app(toolbox.hub, item, app, actor)
     except tv.TvError as error:
         return _fail(str(error))
     except HubError as error:

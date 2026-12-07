@@ -385,3 +385,37 @@ async def test_the_assistant_reads_a_series_card_and_searches_on_the_tv(hub):
         await toolbox.run("tv_show_info", {"name": "No existe"}, context)
     searched = await toolbox.run("tv_search_on_tv", {"appliance": "tv_salon", "text": "Dark"}, context)
     assert searched["typed"] and hub.typed == [(BOX, "Dark")]
+
+
+async def test_more_is_asked_for_with_what_was_already_shown(tmp_path):
+    model = Model(
+        {
+            "titles": [
+                pick("Separación", "Severance", 2022, "TV"),  # the model repeats one: it is left out
+                pick("The Office", "The Office", 2005, "Netflix"),
+            ]
+        }
+    )
+    guide = Guide(Catalog(tmp_path, Web()), model)
+    found = await guide.find(
+        "algo de oficinas", apps=APPS, watched=[], lang="es", skip=["Separación", "Severance", " "]
+    )
+    assert json.loads(model.asked[0]["text"])["already_shown"] == ["Separación", "Severance"]
+    assert [result["title"] for result in found["results"]] == ["The Office"]
+    plain = await Guide(Catalog(tmp_path, Web())).find(
+        "Severance", apps=APPS, watched=[], lang="es", skip=["severance"]
+    )
+    assert plain == {"by": "catalog", "results": []}
+
+
+async def test_the_page_asks_for_more_titles(aiohttp_client):
+    from atalaya_server.demo import DemoHub
+    from test_assistant import make_client, origin
+
+    client = await make_client(aiohttp_client, DemoHub())
+    first = await (await client.post("/api/tv/tv_salon/find", json={"query": "algo"}, headers=origin(client))).json()
+    shown = [result["title"] for result in first["results"]]
+    assert len(shown) > 2
+    asked = {"query": "algo", "skip": shown[:2]}
+    more = await (await client.post("/api/tv/tv_salon/find", json=asked, headers=origin(client))).json()
+    assert [result["title"] for result in more["results"]] == shown[2:]

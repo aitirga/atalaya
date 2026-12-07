@@ -151,7 +151,12 @@ export function tvNow(appliance) {
           picture: b.picture || null,
         }
       : null;
-  if (playing) placed(playing);
+  if (playing) {
+    // Disney+ names the series as the title and its episode in the artist: "S1:E8 Part Eight: ...".
+    const told = !playing.series && playing.title ? /^S(\d+)\s*:\s*E(\d+)\s+(.+)$/i.exec((playing.artist || "").trim()) : null;
+    if (told) Object.assign(playing, { series: playing.title, title: told[3], season: Number(told[1]), episode: Number(told[2]), artist: null });
+    placed(playing);
+  }
   return { on, media, box: b, hasBox: !!box, boxInput, onBox, playing };
 }
 

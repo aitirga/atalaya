@@ -604,7 +604,9 @@ async def _tv_resume_show(box: Toolbox, ctx: Context, args: dict[str, Any]) -> A
         names = ", ".join(s.name for s in box.watching.recent()) or "nothing yet"
         raise ToolError(f"no show like that was watched; the latest are: {names}")
     try:
-        result = await tv_mod.open_link(box.hub, item, show.link() or "", show.app, ctx.actor)
+        way = await box.watching.way_for(show)
+        link, press = (way.link, way.press) if way else ("", False)
+        result = await tv_mod.open_link(box.hub, item, link, show.app, ctx.actor, press=press)
     except tv_mod.TvError as error:
         raise ToolError(str(error)) from None
     return {**result, "show": show.name, "season": show.season, "episode": show.episode}

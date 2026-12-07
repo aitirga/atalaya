@@ -282,6 +282,8 @@
 .tv-result.ghost i:nth-child(1) { width: 55%; height: 15px; }
 .tv-result.ghost i:nth-child(2) { width: 35%; }
 .tv-result.ghost i:nth-child(3) { width: 85%; margin-top: 6px; }
+.tv-results-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; padding-top: 2px; }
+.tv-results-more:empty { display: none; }
 .tv-credits { padding: 4px; color: var(--text-3, var(--text-2)); font-size: 11.5px; text-align: center; }
 
 /* A series' poster, two by three; its name when there is none. */

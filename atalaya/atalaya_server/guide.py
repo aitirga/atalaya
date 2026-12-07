@@ -28,10 +28,12 @@ from collections import Counter
 from typing import Any
 
 from .catalog import Catalog, Title, alike, fold, upcoming, where
+from .direct import crunchyroll_ref
 from .hub import log
 
 MAX_QUERY = 200
 MAX_RESULTS = 6
+MAX_SKIP = 40  # how many titles already shown a «more» may name
 SAME_SHOW = 0.9
 
 # Where a series first aired (TVmaze's channel), as the Apple TV names that app.
@@ -58,6 +60,7 @@ film only when they ask for films or name one. When they look for a title by its
 rest are close to it. When they ask for something like a title ("like Severance"), that title is not part of the
 answer. When they ask for a recommendation, use what they watched lately as their taste, and do not offer what
 they are already watching unless they ask for it. Prefer what streams in Spain on the apps they have.
+When already_shown is given they asked for more: answer with other titles, none of those.
 
 For each one:
 - title: as it is known in Spain. original_title: the original or English title, as IMDb has it.
@@ -125,6 +128,19 @@ _EPISODE_SCHEMA: dict[str, Any] = {
 }
 
 
+_CRUNCHYROLL = """Find the page of this anime series on Crunchyroll: its address is
+https://www.crunchyroll.com/series/<ID>/<name>, where <ID> is nine capital letters and digits. Search the web and
+answer with that address exactly as you found it. An empty string when you cannot find it: never build or guess
+one."""
+
+_ADDRESS_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"address": {"type": "string"}},
+    "required": ["address"],
+    "additionalProperties": False,
+}
+
+
 def _language(lang: str | None) -> str:
     return "Spanish (Spain)" if (lang or "es").startswith("es") else "English"
 
@@ -167,27 +183,38 @@ class Guide:
 
     # -- find --------------------------------------------------------------------
 
-    async def find(self, query: str, *, apps: list[str], watched: list[Any], lang: str | None) -> dict[str, Any]:
-        """Titles for what was asked: {"by": "ai" | "catalog", "results": [...]}."""
+    async def find(
+        self, query: str, *, apps: list[str], watched: list[Any], lang: str | None, skip: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Titles for what was asked: {"by": "ai" | "catalog", "results": [...]}.
+
+        `skip`: the titles already shown for it, when more are asked for: the answer has others."""
         query = " ".join(query.split())[:MAX_QUERY]
         if not query:
             return {"by": "catalog", "results": []}
+        skip = [str(name)[:120] for name in (skip or []) if str(name).strip()][:MAX_SKIP]
+        shown = {fold(name) for name in skip}
         picks: list[dict[str, Any]] | None = None
         if self.smart:
             hints = [{"name": show.name, "app": show.app, "season": show.season} for show in watched[:12]]
-            text = json.dumps({"asked": query, "their_apps": apps, "watched_lately": hints}, ensure_ascii=False)
+            asked = {"asked": query, "their_apps": apps, "watched_lately": hints}
+            text = json.dumps({**asked, **({"already_shown": skip} if skip else {})}, ensure_ascii=False)
             instructions = _FIND.format(limit=MAX_RESULTS, language=_language(lang))
             try:
                 answer = await self._ask(instructions, text, _FIND_SCHEMA, deep=True)
-                picks = [pick for pick in answer.get("titles") or [] if isinstance(pick, dict)][:MAX_RESULTS]
+                picks = [pick for pick in answer.get("titles") or [] if isinstance(pick, dict)]
+                picks = [p for p in picks if not {fold(p.get("title")), fold(p.get("original_title"))} & shown]
+                picks = picks[:MAX_RESULTS]
             except RuntimeError as error:  # the model is out of reach: the words are still a title to look up
                 log.warning("guide: %s", error)
         if picks is None:
-            titles = await self.catalog.search(query, MAX_RESULTS)
+            titles = await self.catalog.search(query, MAX_RESULTS + len(skip))
+            titles = [title for title in titles if fold(title.name) not in shown][:MAX_RESULTS]
             results = await self._results([{"title": t.name, "kind": "series"} for t in titles], titles, apps, watched)
             return {"by": "catalog", "results": results}
         found = await asyncio.gather(*(self._lookup(pick) for pick in picks))
-        return {"by": "ai", "results": await self._results(picks, list(found), apps, watched)}
+        results = await self._results(picks, list(found), apps, watched)
+        return {"by": "ai", "results": [r for r in results if fold(r.get("name")) not in shown]}
 
     async def _lookup(self, pick: dict[str, Any]) -> Title | None:
         if pick.get("kind") != "series":
@@ -341,6 +368,15 @@ class Guide:
                 return hit
         return None
 
+    async def crunchyroll_series(self, name: str) -> str | None:
+        """The id of a series' page on Crunchyroll, which its app opens (direct.py); None when not found."""
+        if not self.smart or not name.strip():
+            return None
+        answer = await self._ask(
+            _CRUNCHYROLL, json.dumps({"series": name}, ensure_ascii=False), _ADDRESS_SCHEMA, web=True
+        )
+        return crunchyroll_ref(answer.get("address"), name)
+
     async def _episode_of(self, title_id: int, episode_title: str) -> dict[str, Any] | None:
         episode = await self.catalog.episode_named(title_id, episode_title)
         title = await self.catalog.title(title_id) if episode else None
@@ -386,16 +422,22 @@ _DEMO_SYNOPSIS = (
 class DemoGuide(Guide):
     """The demo house answers like the model would, from its handful of invented series."""
 
-    async def find(self, query: str, *, apps: list[str], watched: list[Any], lang: str | None) -> dict[str, Any]:
-        titles = await self.catalog.search(query)
+    async def find(
+        self, query: str, *, apps: list[str], watched: list[Any], lang: str | None, skip: list[str] | None = None
+    ) -> dict[str, Any]:
+        shown = {fold(name) for name in skip or []}
+        titles = [title for title in await self.catalog.search(query) if fold(title.name) not in shown]
         if titles:
             picks = [{"title": t.name, "kind": "series", "reason": None, "synopsis": _DEMO_SYNOPSIS} for t in titles]
             return {"by": "ai", "results": await self._results(picks, list(titles), apps, watched)}
+        chosen = [pick for pick in _DEMO_PICKS if fold(pick[1]) not in shown]
+        if shown and len(chosen) == len(_DEMO_PICKS):  # more of a title's search: the demo has no others
+            chosen = []
         picks = [
             {"title": name, "kind": "series", "app": app, "reason": reason, "synopsis": _DEMO_SYNOPSIS}
-            for _id, name, app, reason in _DEMO_PICKS
+            for _id, name, app, reason in chosen
         ]
-        found = [self.catalog.titles.get(title_id) for title_id, *_rest in _DEMO_PICKS]
+        found = [self.catalog.titles.get(title_id) for title_id, *_rest in chosen]
         return {"by": "ai", "results": await self._results(picks, found, apps, watched)}
 
     async def _summary(self, title: Title, lang: str | None) -> str | None:

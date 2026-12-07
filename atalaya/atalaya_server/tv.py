@@ -14,6 +14,11 @@ Text goes to whatever text field the Apple TV has on screen (hub.type_text). Tha
 is also how a series nobody has watched yet is started: the Apple TV's own Search
 app is opened and the title typed in it, which finds it in every app at once.
 
+A link may land on a title's page instead of playing (Crunchyroll's series): then
+«select» is pressed on what the app has in focus, its «continue», until the Apple
+TV says that app plays (start). The keys are spaced so that one that did start the
+episode is seen before the next, which would pause it.
+
 Sleep turns a TV off later: after some minutes, or when the episode on its Apple
 TV ends (its title changes, or the Apple TV goes back to a menu). Then what plays
 is paused, so the series stays where it was left, and the TV and the Apple TV are
@@ -65,6 +70,9 @@ TV_WAKE_SECONDS = 25.0
 BOX_WAKE_SECONDS = 12.0
 BOX_SETTLE_SECONDS = 2.0
 POLL_SECONDS = 0.4
+START_SETTLE_SECONDS = 4.0  # a title's page takes this long to be there after its link
+START_WAIT_SECONDS = 8.0  # how long after a «select» the Apple TV may take to say it plays
+START_TRIES = 3  # a cold app may first ask who is watching
 
 
 class TvError(ValueError):
@@ -143,17 +151,63 @@ async def open_app(hub: Hub, tv: Appliance, app: str | None, actor: str = "") ->
     return {"ok": True, **woke, "app": app}
 
 
-async def open_link(hub: Hub, tv: Appliance, link: str, app: str | None = None, actor: str = "") -> dict[str, Any]:
-    """Open a link on the Apple TV (a series on tv.apple.com, an episode on disneyplus.com...), else its app."""
+_starting: dict[str, asyncio.Task[bool]] = {}  # TV id -> the keys being pressed to start what was opened
+
+
+async def open_link(
+    hub: Hub, tv: Appliance, link: str, app: str | None = None, actor: str = "", *, press: bool = False
+) -> dict[str, Any]:
+    """Open a link on the Apple TV (an episode on disneyplus.com, a series in Crunchyroll...), else its app.
+
+    `press`: the link lands on a page whose button in focus starts the episode; it is pressed, in
+    the background, until the app plays. A link the Apple TV refuses falls back to opening the app.
+    """
     woke = await wake(hub, tv)
     streamer = tv.roles["streamer"]
+    if (pending := _starting.pop(tv.id, None)) is not None:
+        pending.cancel()  # a tap on something else: the keys of the one before stop
+    opened = None
     if link:
-        data = {"media_content_type": "url", "media_content_id": link}
-        await hub.call_service("media_player", "play_media", {"entity_id": [streamer]}, data)
-    elif app and app in apps(hub, tv):
+        if press and (hub.states.get(streamer) or {}).get("s") == "playing":
+            # So that «playing» afterwards means the link did it.
+            await hub.call_service("media_player", "media_pause", {"entity_id": [streamer]}, {})
+        try:
+            data = {"media_content_type": "url", "media_content_id": link}
+            await hub.call_service("media_player", "play_media", {"entity_id": [streamer]}, data)
+            opened = link
+        except HubError as error:
+            log.warning("%s would not open %s: %s", tv.name, link, error)
+    if opened is None and app and app in apps(hub, tv):
         await hub.call_service("media_player", "select_source", {"entity_id": [streamer]}, {"source": app})
-    log.info("%s opened %s on %s", actor or "someone", link or app or "the Apple TV", tv.name)
-    return {"ok": True, **woke, "link": link or None, "app": app}
+    if opened and press:
+        task = _starting[tv.id] = asyncio.create_task(start(hub, tv, app))
+        task.add_done_callback(lambda done: _starting.pop(tv.id, None) if _starting.get(tv.id) is done else None)
+    log.info("%s opened %s on %s", actor or "someone", opened or app or "the Apple TV", tv.name)
+    plays = "episode" if opened else "app" if app else None
+    return {"ok": True, **woke, "link": opened, "app": app, "plays": plays, "pressing": bool(opened and press)}
+
+
+async def start(hub: Hub, tv: Appliance, app: str | None = None) -> bool:
+    """Press «select» on the page a link opened until the Apple TV plays (in `app`); True when it does."""
+    streamer, remote = tv.roles["streamer"], tv.roles.get("streamer_remote")
+    if not remote:
+        return False
+
+    def plays(state: Any, attributes: dict[str, Any]) -> bool:
+        return state == "playing" and (not app or attributes.get("app_name") == app)
+
+    if await _wait(hub, streamer, plays, START_SETTLE_SECONDS):
+        return True  # the link played by itself
+    for _ in range(START_TRIES):
+        try:
+            await hub.call_service("remote", "send_command", {"entity_id": [remote]}, {"command": "select"})
+        except HubError as error:
+            log.warning("%s: could not press select: %s", tv.name, error)
+            return False
+        if await _wait(hub, streamer, plays, START_WAIT_SECONDS):
+            return True
+    log.warning("%s: what was opened did not start playing", tv.name)
+    return False
 
 
 async def press(hub: Hub, tv: Appliance, key: str, actor: str = "") -> dict[str, Any]:

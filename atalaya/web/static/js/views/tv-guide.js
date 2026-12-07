@@ -119,23 +119,31 @@ const years = (item) => (item.year ? (item.ended && item.ended !== item.year ? `
 
 // ---- the search ------------------------------------------------------------------------
 
-// What was searched lately on this device: a convenience, so the page works the same without it.
+// What was searched lately on this device, with what came back: a tap on one shows it again at once,
+// without asking the model twice. A convenience, so the page works the same without it.
 const RECENT_KEY = "atalaya.tv.searches";
-const RECENT_MAX = 5;
+const RECENT_MAX = 6;
+const MORE_MAX = 36; // how long a list «Buscar más» may grow
 function recentSearches() {
   try {
     const kept = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
-    return Array.isArray(kept) ? kept.filter((text) => typeof text === "string").slice(0, RECENT_MAX) : [];
+    if (!Array.isArray(kept)) return [];
+    return kept
+      .map((item) => (typeof item === "string" ? { text: item } : item)) // before results were kept
+      .filter((item) => item && typeof item.text === "string" && item.text)
+      .map((item) => ({ text: item.text, by: item.by || null, results: Array.isArray(item.results) ? item.results : null, done: !!item.done }))
+      .slice(0, RECENT_MAX);
   } catch {
     return [];
   }
 }
-function keepSearch(text) {
-  const kept = [text, ...recentSearches().filter((old) => old.toLowerCase() !== text.toLowerCase())].slice(0, RECENT_MAX);
+function keepSearch(found) {
+  const entry = { text: found.asked, by: found.by, results: found.results, done: !!found.done };
+  const kept = [entry, ...recentSearches().filter((old) => old.text.toLowerCase() !== entry.text.toLowerCase())].slice(0, RECENT_MAX);
   try {
     localStorage.setItem(RECENT_KEY, JSON.stringify(kept));
   } catch {
-    // private window: nothing is kept
+    // private window, or no room: nothing is kept
   }
   return kept;
 }
@@ -144,25 +152,62 @@ function keepSearch(text) {
 export function useFinder(appliance) {
   const [query, setQuery] = useState("");
   const [busy, setBusy] = useState(false);
-  const [found, setFound] = useState(null); // { asked, by, results }
+  const [found, setFound] = useState(null); // { asked, by, results, kept, remember, done }
   const [recent, setRecent] = useState(recentSearches);
+  const [adding, setAdding] = useState(false);
   const latest = useRef(0);
+  const find = (text, skip) => post(`api/tv/${encodeURIComponent(appliance.id)}/find`, { query: text, lang: effectiveLang(), ...(skip ? { skip } : {}) });
   // `remember` is false for the ideas offered under the box: they are always there.
   const run = async (asked, remember = true) => {
     const text = (asked ?? query).trim();
     if (!text) return;
     setQuery(text);
     setBusy(true);
+    setAdding(false);
     const mine = ++latest.current;
     try {
-      const answer = await post(`api/tv/${encodeURIComponent(appliance.id)}/find`, { query: text, lang: effectiveLang() });
+      const answer = await find(text);
       if (mine !== latest.current) return;
-      setFound({ asked: text, by: answer.by, results: answer.results || [] });
-      if (remember && answer.results?.length) setRecent(keepSearch(text));
+      const next = { asked: text, by: answer.by, results: answer.results || [], remember };
+      setFound(next);
+      if (remember && next.results.length) setRecent(keepSearch(next));
     } catch (error) {
       if (mine === latest.current) toast(error.message);
     } finally {
       if (mine === latest.current) setBusy(false);
+    }
+  };
+  // A recent search shows what it found then; searching it again is one tap away.
+  const reopen = (entry) => {
+    if (!entry.results?.length) return run(entry.text);
+    latest.current += 1;
+    setBusy(false);
+    setAdding(false);
+    setQuery(entry.text);
+    setFound({ asked: entry.text, by: entry.by, results: entry.results, done: entry.done, kept: true, remember: true });
+    setRecent(keepSearch({ asked: entry.text, by: entry.by, results: entry.results, done: entry.done })); // it goes first
+    return undefined;
+  };
+  // «Buscar más»: other titles for the same words, added under the ones already there.
+  const more = async () => {
+    if (!found || busy || adding) return;
+    setAdding(true);
+    const mine = ++latest.current;
+    try {
+      const shown = [...new Set(found.results.flatMap((item) => [item.title, item.name]).filter(Boolean))];
+      const answer = await find(found.asked, shown);
+      if (mine !== latest.current) return;
+      const keys = new Set(found.results.map((item) => item.key));
+      const fresh = (answer.results || []).filter((item) => !keys.has(item.key));
+      const results = [...found.results, ...fresh];
+      const next = { ...found, results, done: fresh.length === 0 || results.length >= MORE_MAX };
+      setFound(next);
+      if (!fresh.length) toast(t("tv.find.no_more"));
+      if (found.remember) setRecent(keepSearch(next));
+    } catch (error) {
+      if (mine === latest.current) toast(error.message);
+    } finally {
+      if (mine === latest.current) setAdding(false);
     }
   };
   const clear = () => {
@@ -170,8 +215,9 @@ export function useFinder(appliance) {
     setQuery("");
     setFound(null);
     setBusy(false);
+    setAdding(false);
   };
-  return { query, setQuery, busy, found, recent, run, clear };
+  return { query, setQuery, busy, adding, found, recent, run, reopen, more, clear };
 }
 
 function Result({ item, onPick }) {
@@ -196,7 +242,7 @@ function Result({ item, onPick }) {
 /** The search box, a few ideas to start from, and what came back. */
 export function Finder({ finder, onPick }) {
   const smart = !!store.assistant?.enabled;
-  const { query, setQuery, busy, found, recent, run, clear } = finder;
+  const { query, setQuery, busy, adding, found, recent, run, reopen, more, clear } = finder;
   const last = (store.watched || []).find((show) => show.series !== false);
   const ideas = smart
     ? [t("tv.find.idea.recommend"), t("tv.find.idea.short"), last ? t("tv.find.idea.like", { name: last.name }) : null, t("tv.find.idea.new")].filter(Boolean)
@@ -233,7 +279,7 @@ export function Finder({ finder, onPick }) {
     !busy &&
     recent.length > 0 &&
     html`<div class="chips tv-recent" aria-label=${t("tv.find.recent")}>
-      ${recent.map((text) => html`<button type="button" class="chip quiet" title=${text} onClick=${() => run(text)}><${Icon} name="clock" /><span>${text}</span></button>`)}
+      ${recent.map((entry) => html`<button type="button" class="chip quiet" title=${entry.text} onClick=${() => reopen(entry)}><${Icon} name="clock" /><span>${entry.text}</span></button>`)}
     </div>`}
     ${!found && !busy && html`<p class="hint tv-find-hint">${t(smart ? "tv.find.hint" : "tv.find.hint_plain")}</p>`}
     ${busy &&
@@ -247,6 +293,14 @@ export function Finder({ finder, onPick }) {
     found.results.length > 0 &&
     html`<div class="tv-results">
       ${found.results.map((item) => html`<${Result} key=${item.key} item=${item} onPick=${onPick} />`)}
+      ${adding && [0, 1].map(() => html`<div class="tv-result ghost"><span class="tv-poster"></span><span class="tv-result-text"><i></i><i></i><i></i></span></div>`)}
+      <div class="tv-results-more">
+        ${!found.done &&
+        html`<button type="button" class="btn small" disabled=${adding} onClick=${more}>
+          <${Icon} name=${smart ? "sparkles" : "search"} /><span>${t(adding ? "tv.find.more_busy" : "tv.find.more")}</span>
+        </button>`}
+        ${found.kept && !adding && html`<button type="button" class="chip quiet" onClick=${() => run(found.asked)}><${Icon} name="refresh" />${t("tv.find.again")}</button>`}
+      </div>
       <small class="tv-credits">${t(found.by === "ai" ? "tv.find.by_ai" : "tv.info.credits")}</small>
     </div>`}`;
 }
@@ -401,6 +455,8 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
   ].filter(Boolean);
   const left = watched && [watched.season != null ? t("tv.season", { n: watched.season }) : null, watched.episode != null ? t("tv.episode", { n: watched.episode }) : null].filter(Boolean).join(" · ");
   const searchName = info?.name || shown.title;
+  // Crunchyroll can be told which series to start; the other apps just open (the server knows: direct.py).
+  const startsAlone = shown.kind !== "film" && /^crunchyroll$/i.test(shown.app || "");
   return html`<div class="tv-info">
     <button type="button" class="chip quiet tv-info-back" onClick=${onBack}><${Icon} name="left" />${t("tv.info.back")}</button>
     <div class="tv-info-head">
@@ -430,8 +486,8 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
       </button>`}
       ${shown.app &&
       !watched &&
-      html`<button type="button" class="btn" disabled=${!!starting} onClick=${() => start({ mode: "app", app: shown.app }, "app")}>
-        <${AppMark} app=${shown.app} size="xs" /><span>${t("tv.info.open", { app: appLabel(shown.app) })}</span>
+      html`<button type="button" class="btn" disabled=${!!starting} onClick=${() => start({ mode: "app", app: shown.app, name: shown.kind === "film" ? "" : searchName }, "app")}>
+        <${AppMark} app=${shown.app} size="xs" /><span>${t(starting === "app" ? "tv.opening_box" : startsAlone ? "tv.info.play_in" : "tv.info.open", { app: appLabel(shown.app) })}</span>
       </button>`}
     </div>
     ${shown.app && shown.app_source === "ai" && !watched && html`<small class="hint">${t("tv.info.guess", { app: appLabel(shown.app) })}</small>`}

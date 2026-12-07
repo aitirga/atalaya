@@ -15,8 +15,13 @@ then, and when nothing is found, such an app has one card: the last thing seen.
 Where an episode was left is the last position the Apple TV reported plus the
 time played since: it only reports on play, pause and seek.
 
-Opening a show again (tv.open_link) uses the best link its app allows: an
-Apple TV app episode by its canonical id (umc.cmc...); any other app just opens.
+Opening a show again (tv.open_link) starts its episode by itself where its app
+allows it (direct.py): Disney+ and the Apple TV app by the episode's id, and
+Crunchyroll by the id of the series' page, which is looked up once per series
+(refer) and kept. Any other app just opens.
+
+Disney+ names the series as the title and puts the episode in the artist
+("S1:E8 Part Eight: ..."): that is read as a series too.
 
 A series the catalog knows also says where the household is in it (guide.news):
 how many episodes are out after theirs, whether one came out since they last
@@ -39,6 +44,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from . import direct
 from .appliances import Appliance
 from .catalog import demo_episodes, fold, where
 from .hub import Hub, HubError, log
@@ -57,7 +63,9 @@ FINISHED = 0.92  # this far into an episode, the credits: it counts as seen
 MAX_WANTED = 60
 MAX_ART_BYTES = 2 * 1024 * 1024
 ART_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp"}
-_APPLE_TV_APP = "com.apple.TVWatchList"
+REFER_SECONDS = 30.0  # how long a tap waits for the id of a series' page
+REFER_AGAIN_SECONDS = 600.0  # a lookup that failed (not one that found nothing) is tried again this soon
+_SEASON_EPISODE = re.compile(r"S(\d+)\s*:\s*E(\d+)\s+(.+)", re.IGNORECASE)  # Disney+: "S1:E8 Part Eight: ..."
 
 
 def _slug(text: str) -> str:
@@ -96,10 +104,9 @@ class Show:
     news_at: float = 0.0
 
     def link(self) -> str | None:
-        """A link the Apple TV opens straight on this episode, when the app allows one."""
-        if self.app_id == _APPLE_TV_APP and self.content_id and self.content_id.startswith("umc.cmc."):
-            return f"https://tv.apple.com/es/episode/{_slug(self.episode_title or self.name)}/{self.content_id}"
-        return None
+        """A link the Apple TV opens straight on this episode, when the app takes one by what it reports."""
+        found = direct.way(self)
+        return found.link if found else None
 
     def finished(self) -> bool:
         """The episode was watched to its credits: what follows is the next one."""
@@ -155,10 +162,14 @@ def playing_now(state: dict[str, Any] | None, now: float | None = None) -> dict[
     attributes = state.get("a") or {}
     series = attributes.get("media_series_title")
     title = attributes.get("media_title")
+    season, episode = _number(attributes.get("media_season")), _number(attributes.get("media_episode"))
+    told = None if series else _SEASON_EPISODE.fullmatch(str(attributes.get("media_artist") or "").strip())
+    if told and title:  # Disney+: the title is the series, the artist its episode
+        series, title = title, told[3]
+        season, episode = float(told[1]), float(told[2])
     name = str(series or title or "").strip()
     if not name or str(attributes.get("media_content_type") or "") == "music":
         return None
-    season, episode = _number(attributes.get("media_season")), _number(attributes.get("media_episode"))
     return {
         "key": show_key(attributes.get("app_name"), series and name),
         "series": bool(series),
@@ -192,6 +203,10 @@ class Watching:
         # Where they are in a series (guide.news): (catalog id, season, episode, last watched).
         self.news: Callable[[int, int | None, int | None, float], Awaitable[dict[str, Any] | None]] | None = None
         self._news_checked = 0.0
+        # The id of a series' page in its app (guide.crunchyroll_series), to start it by itself: name -> id.
+        self.refer: Callable[[str], Awaitable[str | None]] | None = None
+        self.refs: dict[str, dict[str, Any]] = {}  # folded name -> {ref, at}; ref None: looked up, not found
+        self._referring: dict[str, asyncio.Task[str | None]] = {}
         self.wanted: dict[
             str, dict[str, Any]
         ] = {}  # «Mi lista»: key -> {key, title, name, catalog, year, kind, app, added}
@@ -210,7 +225,68 @@ class Watching:
         return sorted(self.shows.values(), key=lambda show: show.last_seen, reverse=True)[:limit]
 
     def describe(self, limit: int = 12) -> list[dict[str, Any]]:
-        return [show.describe() for show in self.recent(limit)]
+        return [{**show.describe(), "resumes": self.resumes(show)} for show in self.recent(limit)]
+
+    # -- starting one by itself (direct.py) -------------------------------------
+
+    def _ref(self, name: str) -> str | None:
+        return (self.refs.get(fold(name)) or {}).get("ref")
+
+    def way(self, show: Show) -> direct.Way | None:
+        """How this show starts by itself with what is known now; None when its app can only be opened."""
+        return direct.way(show, self._ref(show.name))
+
+    def resumes(self, show: Show) -> str:
+        """What a tap does: "episode" starts its episode by itself, "app" only opens its app."""
+        if self.way(show):
+            return "episode"
+        waiting = direct.is_crunchyroll(show.app, show.app_id) and show.series and self.refer is not None
+        return "episode" if waiting and self._may_refer(show.name, time.time()) else "app"
+
+    def _may_refer(self, name: str, now: float) -> bool:
+        known = self.refs.get(fold(name))
+        return known is None or (not known.get("ref") and now - known.get("at", 0) >= IDENTIFY_AGAIN_SECONDS)
+
+    async def way_for(self, show: Show, now: float | None = None) -> direct.Way | None:
+        """way(), looking up first what the show's app needs and is not known yet."""
+        if direct.is_crunchyroll(show.app, show.app_id) and show.series:
+            return direct.crunchyroll_way(await self.ref_for(show.name, now))
+        return self.way(show)
+
+    async def way_named(self, app: str | None, name: str, now: float | None = None) -> direct.Way | None:
+        """How a series nobody has watched yet starts in `app`, when that app can be told."""
+        if name and direct.is_crunchyroll(app):
+            return direct.crunchyroll_way(await self.ref_for(name, now))
+        return None
+
+    async def ref_for(self, name: str, now: float | None = None) -> str | None:
+        """The id of the page of a series, asked for once (and again the next day when nobody found it)."""
+        now = time.time() if now is None else now
+        key = fold(name)
+        if not key or self.refer is None or not self._may_refer(name, now):
+            return self._ref(name)
+        task = self._referring.get(key)
+        if task is None:
+            task = self._referring[key] = asyncio.create_task(self._look_up(key, name, now))
+            task.add_done_callback(lambda _done: self._referring.pop(key, None))
+        try:
+            return await asyncio.wait_for(asyncio.shield(task), REFER_SECONDS)
+        except TimeoutError:
+            return None  # it goes on in the background: the next tap has it
+
+    async def _look_up(self, key: str, name: str, now: float) -> str | None:
+        try:
+            found = await self.refer(name) if self.refer else None
+        except Exception as error:  # a source that fails must not stop a show from opening
+            log.warning("watching: could not find the page of %r: %s", name, error)
+            self.refs[key] = {"ref": None, "at": now - IDENTIFY_AGAIN_SECONDS + REFER_AGAIN_SECONDS}
+            return None
+        self.refs[key] = {"ref": found, "at": now}
+        log.info("watching: the page of %r is %s", name, found or "not found")
+        self._save()
+        if found:
+            self._changed()
+        return found
 
     def find(self, wanted: str) -> Show | None:
         if wanted in self.shows:
@@ -297,7 +373,7 @@ class Watching:
             self._task = asyncio.create_task(self._run())
 
     async def stop(self) -> None:
-        for task in (self._task, *self._tasks):
+        for task in (self._task, *self._tasks, *self._referring.values()):
             if task is not None:
                 task.cancel()
         self._task = None
@@ -353,6 +429,8 @@ class Watching:
             show.catalog = playing.get("catalog")
             self.shows[key] = show
             self._started(show)
+            if show.series:
+                self._drop_card(playing["app"], playing["name"])
             log.info("watching: %s on %s", playing["name"], playing["app"] or "the Apple TV")
         elif new_episode:
             show.episodes += 1
@@ -364,6 +442,9 @@ class Watching:
         show.catalog = playing.get("catalog") or show.catalog
         if show.series and show.catalog is None:
             self._look_for(show, now)
+        crunchyroll = show.series and direct.is_crunchyroll(show.app, show.app_id) and self.refer is not None
+        if crunchyroll and self._may_refer(show.name, now) and fold(show.name) not in self._referring:
+            self._background(self.ref_for(show.name, now))  # ready by the time somebody taps it
         show.position, show.duration = playing["position"], playing["duration"]
         show.tv = tv.id
         moved = now - show.last_seen > SAVE_SECONDS
@@ -430,13 +511,24 @@ class Watching:
             self._identified.pop(old, None)
         if found:
             log.info("watching: %r is %s S%sE%s", title, found["series"], found.get("season"), found.get("episode"))
-            card = self.shows.get(show_key(app, None))
-            if card is not None and card.name == title:  # the app's card showed this episode: its series takes over
-                self.shows.pop(card.id, None)
-                if card.art and self.folder:
-                    (self.folder / card.art).unlink(missing_ok=True)
+            if self._drop_card(app, title):  # the app's card showed this episode: its series takes over
                 self._changed()
         self._save()
+
+    def _drop_card(self, app: str | None, name: str) -> bool:
+        """Forget the one card of an app that does not name its series, when it showed `name`."""
+        card = self.shows.get(show_key(app, None))
+        if card is None or card.name != name:
+            return False
+        self.shows.pop(card.id, None)
+        if card.art and self.folder:
+            (self.folder / card.art).unlink(missing_ok=True)
+        return True
+
+    def _background(self, work: Awaitable[Any]) -> None:
+        task = asyncio.ensure_future(work)
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
 
     def _look_for(self, show: Show, now: float) -> None:
         """Ask once a day, in the background, which series of the catalog this show is."""
@@ -532,6 +624,7 @@ class Watching:
             self.shows = {item["id"]: Show(**{k: v for k, v in item.items() if k in known}) for item in data["shows"]}
             self._identified = {str(mark): dict(found) for mark, found in (data.get("identified") or {}).items()}
             self.wanted = {str(key): dict(saved) for key, saved in (data.get("wanted") or {}).items()}
+            self.refs = {str(key): dict(found) for key, found in (data.get("refs") or {}).items()}
         except (OSError, ValueError, KeyError, TypeError) as error:
             log.warning("could not read what was watched in %s: %s", path, error)
 
@@ -542,7 +635,7 @@ class Watching:
         temporary = path.with_suffix(".tmp")
         try:
             shows = [asdict(show) for show in self.recent(MAX_SHOWS)]
-            saved = {"shows": shows, "identified": self._identified, "wanted": self.wanted}
+            saved = {"shows": shows, "identified": self._identified, "wanted": self.wanted, "refs": self.refs}
             temporary.write_text(json.dumps(saved))
             temporary.replace(path)
         except OSError as error:
