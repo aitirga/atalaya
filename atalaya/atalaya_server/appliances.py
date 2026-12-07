@@ -75,6 +75,7 @@ _LG_IDLE = frozenset(
         "standby",
         "pause",
         "reservation",
+        "reserved",
         "error",
         "off",
         "unknown",
@@ -90,7 +91,9 @@ _ROLES: dict[str, tuple[str, tuple[str, ...]]] = {
     "active_program": ("select", ("_active_program",)),
     "operation": ("select", ("_operation",)),
     "finish": ("sensor", ("_program_finish_time", "_finish_time")),
+    # LG ThinQ calls its finish time "remaining time": a timestamp, not minutes (status() reads both).
     "remaining": ("sensor", ("_remaining_time", "_remain_time")),
+    "total": ("sensor", ("_total_time",)),  # how long the whole cycle takes (LG ThinQ), for its progress
     "progress": ("sensor", ("_program_progress", "_progress")),
     "temperature": ("sensor", ("_current_oven_cavity_temperature", "_cavity_temperature", "_temperature")),
     "setpoint": ("number", ("_setpoint_temperature", "_target_temperature")),
@@ -333,24 +336,14 @@ def status(appliance: Appliance, states: dict[str, dict[str, Any]], now: datetim
     state = normalize_state(raw) or ("off" if power == "off" else "on" if power == "on" else "")
     source = roles.get("status") or roles.get("media")
     if not state and source in states and states[source]["s"] == "unavailable":
-        state = "offline"  # switched off at the wall, or off the Wi-Fi: the cloud cannot reach it
+        # Switched off at the wall, or off the Wi-Fi: the cloud cannot reach it. An LG washer leaves
+        # the cloud whenever it is switched off, so for it that is simply off.
+        state = "power_off" if appliance.platform == "lg_thinq" else "offline"
     program = _value(states, roles.get("active_program")) or _value(states, roles.get("program"))
-    remaining_min: float | None = None
-    finish = _value(states, roles.get("finish"))
-    if finish:
-        try:
-            end = datetime.fromisoformat(str(finish))
-            remaining_min = max(0.0, (end - (now or datetime.now(end.tzinfo))).total_seconds() / 60)
-        except ValueError:
-            pass
-    remaining = _value(states, roles.get("remaining"))
-    if remaining_min is None and remaining is not None:
-        try:
-            unit = states[roles["remaining"]]["a"].get("unit_of_measurement") or "min"
-            remaining_min = float(remaining) * {"h": 60, "s": 1 / 60}.get(unit, 1)
-        except (TypeError, ValueError):
-            pass
+    remaining_min = remaining_minutes(states, roles, now)
     progress = _value(states, roles.get("progress"))
+    if progress is None and remaining_min is not None and is_running(appliance, state):
+        progress = progress_from(_float(_value(states, roles.get("total"))), remaining_min)
     result: dict[str, Any] = {
         "id": appliance.id,
         "name": appliance.name,
@@ -395,6 +388,46 @@ def status(appliance: Appliance, states: dict[str, dict[str, Any]], now: datetim
     if appliance.kind == "thermomix":
         result["shopping_items"] = _float(_value(states, roles.get("shopping")))
     return result
+
+
+def _minutes_until(text: Any, now: datetime | None) -> float | None:
+    """Minutes from now to a time written as ISO, None when it is not one."""
+    try:
+        end = datetime.fromisoformat(str(text))
+    except ValueError:
+        return None
+    if end.tzinfo is None:
+        end = end.astimezone()  # a time without its zone is the house's
+    return max(0.0, (end - (now or datetime.now(end.tzinfo))).total_seconds() / 60)
+
+
+def remaining_minutes(
+    states: dict[str, dict[str, Any]], roles: dict[str, str], now: datetime | None = None
+) -> float | None:
+    """The minutes left: from the finish time, or from the time left, which LG ThinQ gives as the finish time too."""
+    finish = _value(states, roles.get("finish"))
+    if finish:
+        left = _minutes_until(finish, now)
+        if left is not None:
+            return left
+    remaining = _value(states, roles.get("remaining"))
+    if remaining is None:
+        return None
+    left = _minutes_until(remaining, now)
+    if left is not None:
+        return left
+    try:
+        unit = states[roles["remaining"]]["a"].get("unit_of_measurement") or "min"
+        return float(remaining) * {"h": 60, "s": 1 / 60}.get(unit, 1)
+    except (TypeError, ValueError):
+        return None
+
+
+def progress_from(total_min: float | None, remaining_min: float) -> float | None:
+    """How far along a cycle is, in percent, from how long it takes and how long is left."""
+    if not total_min or total_min <= 0:
+        return None
+    return round(max(0.0, min(100.0, (total_min - remaining_min) / total_min * 100)), 1)
 
 
 def _float(value: Any) -> float | None:

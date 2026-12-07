@@ -13,6 +13,7 @@ import "../strings-casa.js";
 import { IntercomPage } from "./announce.js";
 import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } from "./appliances.js";
 import { ClimateView } from "./climate.js";
+import { casaActions } from "./quick-actions.js";
 import { RobotView, robotNow, robotSummary } from "./robot.js";
 import { TvControls, tvNow, tvSummary } from "./tv.js";
 
@@ -34,6 +35,12 @@ const othersOf = () => (store.appliances || []).filter((appliance) => appliance.
 
 /** What the robots need from somebody: no water, an error, a clean that did not start (robot_keeper.py). */
 export const robotNeeds = () => Object.values(store.robotKeeper || {}).reduce((sum, keeper) => sum + (keeper.notices?.length || 0), 0);
+
+/** The first thing a robot needs from somebody, in a few words («Sin agua limpia»), or null. */
+const robotNotice = (robot) => {
+  const notice = robot && store.robotKeeper?.[robot.id]?.notices?.[0];
+  return notice ? t(`robot.notice.${notice.kind}`) : null;
+};
 
 const showName = (show) => show?.name || show?.title || show?.series || null;
 
@@ -143,7 +150,7 @@ export function devicePages() {
       id: "aparatos/robot",
       title: robots.length === 1 ? robots[0].name : t("casa.robot"),
       icon: "robot",
-      hint: robotSummary(robots[0]),
+      hint: robotNotice(robots[0]) || robotSummary(robots[0]),
       badge: needs > 0 ? { text: count(needs), tone: "warn", label: t("robot.needs", { n: needs }) } : null,
     },
     speakers > 0 && {
@@ -182,6 +189,7 @@ function DevicesHub({ home, onOpenAppliance }) {
       place: placeOf.get(appliance.id),
       glow: now.running ? (["oven", "hob"].includes(appliance.kind) ? GLOW.heat : GLOW.run) : null,
       progress: now.running ? now.progress : null,
+      off: now.off && appliance.kind !== "thermomix", // the Thermomix is its list here, never "off"
       onOpen: () => onOpenAppliance(appliance.id),
     };
   });
@@ -219,8 +227,10 @@ export function CasaView({ home, onOpenRoom, onOpenAppliance }) {
         : html`<${ClimateView} home=${home} onOpenRoom=${onOpenRoom} />`;
   // A house with nothing but its climate needs no switch.
   if (panels.length === 1) return body;
+  // Holding Aparatos goes straight to the robot or the intercom, from any of Casa's panels.
+  const holds = { aparatos: casaActions(devicePages()) };
   return html`
-    <${PanelSwitch} route="casa" panels=${panels} current=${id} label=${t("tab.home")} />
+    <${PanelSwitch} route="casa" panels=${panels} current=${id} label=${t("tab.home")} holds=${holds} />
     <${PanelBody} id=${id} step=${panel.step}>${body}<//>
   `;
 }

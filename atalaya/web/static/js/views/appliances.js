@@ -4,7 +4,7 @@
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson } from "../assistant.js";
 import { Icon } from "../icons.js";
-import { num, t } from "../i18n.js";
+import { clock, num, t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
 import { call, effectiveLang, store } from "../store.js";
 import { SectionHead, useFold } from "../ui.js";
@@ -14,8 +14,11 @@ export { TvStrip };
 
 const ENERGY_REFRESH_MS = 5 * 60_000;
 const HC_RUNNING = new Set(["run"]);
-const LG_IDLE = new Set(["power_off", "initial", "end", "sleep", "standby", "pause", "reservation", "error", "off", "unknown", "unavailable", ""]);
+const LG_IDLE = new Set(["power_off", "initial", "end", "sleep", "standby", "pause", "reservation", "reserved", "error", "off", "unknown", "unavailable", ""]);
 const TV_ON = new Set(["on", "playing", "paused", "idle", "buffering"]);
+const OFF = new Set(["off", "inactive", "power_off", "offline", "sleep", "standby"]);
+// An LG washer's phases, in the order a wash goes through them; drying only on a washer-dryer.
+const WASH_STEP = { detecting: "wash", running: "wash", steam_softening: "wash", refreshing: "wash", rinsing: "rinse", rinse_hold: "rinse", spinning: "spin", drying: "dry", cool_down: "dry", end: "done" };
 
 const value = (entityId) => {
   const state = entityId && store.states[entityId];
@@ -45,36 +48,57 @@ export function programLabel(program) {
   return known !== `program.${text}` ? known : text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+/** When a time written as ISO is, in epoch ms; null when the text is not one (a number of minutes). */
+function instant(text) {
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(String(text))) return null;
+  const at = Date.parse(text);
+  return Number.isNaN(at) ? null : at;
+}
+
+/**
+ * When it finishes, in epoch ms: from its finish time, or from its time left, which LG ThinQ gives as
+ * the finish time too (a timestamp, not minutes).
+ */
+function finishOf(roles) {
+  const finish = instant(value(roles.finish));
+  if (finish != null) return finish;
+  const left = value(roles.remaining);
+  if (left == null) return null;
+  const at = instant(left);
+  if (at != null) return at;
+  const per = { h: 60, s: 1 / 60 }[attributes(roles.remaining).unit_of_measurement] ?? 1; // minutes by default
+  const minutes = Number(left) * per;
+  return Number.isFinite(minutes) ? Date.now() + minutes * 60000 : null;
+}
+
 /** What one appliance is doing, from its entities' states. */
 export function applianceNow(appliance) {
   const roles = appliance.roles;
   const power = value(roles.power);
   const source = roles.status || roles.media;
   const unreachable = !!source && store.states[source]?.s === "unavailable";
-  const state =
-    normalize(value(roles.status) || value(roles.media)) || (power === "off" ? "off" : power === "on" ? "on" : unreachable ? "offline" : "");
+  // An LG washer leaves the cloud when it is switched off: for it that is simply off.
+  const gone = unreachable ? (appliance.platform === "lg_thinq" ? "power_off" : "offline") : "";
+  const state = normalize(value(roles.status) || value(roles.media)) || gone || (power === "off" ? "off" : power === "on" ? "on" : "");
   const running = appliance.kind === "tv" ? TV_ON.has(state) : appliance.platform === "lg_thinq" ? !LG_IDLE.has(state) : HC_RUNNING.has(state);
-  let remaining = null;
-  const finish = value(roles.finish);
-  if (finish) {
-    const end = Date.parse(finish);
-    if (!Number.isNaN(end)) remaining = Math.max(0, Math.round((end - Date.now()) / 60000));
-  }
-  if (remaining == null && value(roles.remaining) != null) {
-    const unit = attributes(roles.remaining).unit_of_measurement || "min";
-    remaining = Math.round(Number(value(roles.remaining)) * (unit === "h" ? 60 : unit === "s" ? 1 / 60 : 1));
-  }
+  const finishAt = finishOf(roles);
+  const remaining = finishAt != null ? Math.max(0, Math.round((finishAt - Date.now()) / 60000)) : null;
   const program = value(roles.active_program) || value(roles.program);
   const programs = attributes(roles.program).options || attributes(roles.active_program).options || [];
+  let progress = value(roles.progress) != null ? Number(value(roles.progress)) : null;
+  const total = Number(value(roles.total));
+  if (progress == null && running && remaining != null && total > 0) progress = Math.max(0, Math.min(100, ((total - remaining) / total) * 100));
   return {
     state,
     running,
     paused: state === "pause",
-    off: !state || ["off", "inactive", "power_off", "offline"].includes(state),
+    off: !state || OFF.has(state),
     program,
     programs,
     remaining,
-    progress: value(roles.progress) != null ? Number(value(roles.progress)) : null,
+    finishAt: running ? finishAt : null,
+    step: appliance.kind === "washer" ? WASH_STEP[state] || null : null,
+    progress: Number.isFinite(progress) ? progress : null,
     door: value(roles.door),
     remoteStart: value(roles.remote_start),
     temperature: value(roles.temperature) != null ? Number(value(roles.temperature)) : null,
@@ -90,7 +114,7 @@ function stateText(appliance, now) {
 }
 
 function duration(minutes) {
-  if (minutes == null) return null;
+  if (minutes == null || !Number.isFinite(minutes)) return null;
   if (minutes < 60) return t("appliance.minutes", { n: minutes });
   const hours = Math.floor(minutes / 60);
   return t("appliance.hours", { h: hours, m: String(minutes % 60).padStart(2, "0") });
@@ -319,13 +343,44 @@ function ThermomixControls({ appliance }) {
     </form>`;
 }
 
+/** The wash's phases as a row of steps, the one under way lit: Lavado · Aclarado · Centrifugado. */
+function WashSteps({ step }) {
+  const steps = step === "dry" ? ["wash", "rinse", "spin", "dry"] : ["wash", "rinse", "spin"];
+  const at = step === "done" ? steps.length : steps.indexOf(step);
+  if (at < 0) return null;
+  return html`<ol class="wash-steps" aria-label=${t("appliance.steps")}>
+    ${steps.map(
+      (item, i) => html`<li key=${item} class=${i < at ? "done" : i === at ? "now" : ""} aria-current=${i === at ? "step" : null}>
+        <i></i><span>${t(`appliance.step.${item}`)}</span>
+      </li>`,
+    )}
+  </ol>`;
+}
+
+/** While it runs: the time left, big, when it finishes, how far along it is and, for a washer, its phase. */
+function RunningHero({ appliance, now }) {
+  const timeLeft = duration(now.remaining);
+  if (!timeLeft && now.progress == null && !now.step) return null;
+  const ends = now.finishAt != null && now.remaining > 0 ? t("appliance.ends", { time: clock(now.finishAt / 1000) }) : null;
+  return html`<div class="appliance-hero">
+    <div class="appliance-hero-top">
+      <div>
+        <span class="big">${timeLeft || stateText(appliance, now)}</span>
+        <small>${[timeLeft && t("appliance.remaining"), ends].filter(Boolean).join(" · ")}</small>
+      </div>
+      ${timeLeft && html`<span class="tag accent appliance-phase">${stateText(appliance, now)}</span>`}
+    </div>
+    ${now.progress != null && html`<div class="progress large" role="progressbar" aria-valuenow=${Math.round(now.progress)} aria-valuemin="0" aria-valuemax="100" style=${{ "--p": `${Math.min(100, now.progress)}%` }}><i></i></div>`}
+    ${now.step && html`<${WashSteps} step=${now.step} />`}
+  </div>`;
+}
+
 export function AppliancePanel({ applianceId, onClose }) {
   const energy = useEnergy();
   const appliance = store.appliances.find((item) => item.id === applianceId);
   if (!appliance) return null;
   const now = applianceNow(appliance);
   const roles = appliance.roles;
-  const timeLeft = now.running && now.remaining != null ? duration(now.remaining) : null;
   return html`<${Sheet}
     label=${appliance.name}
     className=${`appliance-sheet ${appliance.kind}${now.running ? " running" : ""}`}
@@ -333,12 +388,8 @@ export function AppliancePanel({ applianceId, onClose }) {
     title=${appliance.name}
     subtitle=${applianceSummary(appliance, now)}
   >
-    ${(timeLeft || now.progress != null) &&
-    now.running &&
-    html`<div class="appliance-hero">
-      ${timeLeft && html`<div><span class="big">${timeLeft}</span><small>${t("appliance.remaining")}</small></div>`}
-      ${now.progress != null && html`<div class="progress large" style=${{ "--p": `${Math.min(100, now.progress)}%` }}><i></i></div>`}
-    </div>`}
+    ${now.running && html`<${RunningHero} appliance=${appliance} now=${now} />`}
+    ${now.off && appliance.kind === "washer" && html`<div class="appliance-hero off"><${Icon} name="power" /><span>${stateText(appliance, now)}</span></div>`}
     ${appliance.kind === "oven" && html`<${OvenTemperature} appliance=${appliance} now=${now} />`}
     ${appliance.kind === "tv" && html`<${TvControls} appliance=${appliance} energy=${energyOf(appliance, energy)} />`}
     ${appliance.kind === "thermomix" && html`<${ThermomixControls} appliance=${appliance} />`}

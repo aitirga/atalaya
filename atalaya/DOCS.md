@@ -23,7 +23,8 @@ units and schedule), **TV** and **Aparatos**, each only when the house has
 one. **Aparatos** is a hub of tiles: **Robot** and **Interfono** open their page
 under it (`#/casa/aparatos/robot`), with a button back to the hub, and the oven,
 the washer and every other appliance open their sheet. Holding **Casa** in the
-bottom bar lists the panels and those two pages to jump to one. Then **Compra**
+bottom bar lists the panels and those two pages to jump to one, and so does
+holding **Aparatos** in Casa's own switch. Then **Compra**
 and **Gasto**. Old addresses (`#/climate`, `#/robot`, `#/casa/robot`,
 `#/casa/interfono`) open their place in Casa.
 
@@ -329,7 +330,7 @@ when there are several; the last one chosen is remembered):
 | Appliance | Integration | What you get |
 | --- | --- | --- |
 | Bosch oven, hob, dishwasher | Home Connect | state, program, time left, door; start a program, pause, stop, oven temperature. The hob is read-only. |
-| LG washer | LG ThinQ | state, time left; start and stop the course chosen on the machine (ThinQ cannot choose the course remotely) |
+| LG washer | LG ThinQ | state, time left and when it ends, how far along and which phase (wash, rinse, spin); start and stop the course chosen on the machine (ThinQ cannot choose the course remotely). Off the cloud reads as off. |
 | LG TV | LG webOS TV | power, volume slider (0–100 %, reached step by step on a soundbar), mute, input, play/pause |
 | Thermomix | Cookidoo | the shopping list (the machine itself reports nothing) |
 
@@ -639,7 +640,9 @@ every half minute and makes sure it cleans every day:
 - **No water.** When the robot complains about its water (no clean water, the
   dirty tank full or missing), that task is stopped and it goes out to sweep
   only, to the rooms that were left. The mopping comes back by itself once the
-  tank has been filled.
+  tank has been filled. The robot keeps saying "no water left" until somebody
+  clears it: a clean tank taken out and put back after that warning means it
+  was filled, so the warning is forgotten and cleared on the robot too.
 - **Paused half way.** After half an hour paused in the middle of a clean it is
   told to go on, twice; after that, or after three hours paused, it is sent
   home so the next clean can start. An error gets its warning cleared and one

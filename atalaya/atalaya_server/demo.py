@@ -612,11 +612,13 @@ class DemoHub(Hub):
 
         washer = ("Lavadora", "lg_thinq", "lavadero")
         put(*washer, "sensor.lavadora_current_status", "power_off", "Estado", device_class="enum")
+        # As LG ThinQ gives them: the time left is the time it finishes; the total, minutes.
+        put(*washer, "sensor.lavadora_remaining_time", "unknown", "Tiempo restante", device_class="timestamp")
         put(
             *washer,
-            "sensor.lavadora_remaining_time",
-            "0",
-            "Tiempo restante",
+            "sensor.lavadora_total_time",
+            "unknown",
+            "Tiempo total",
             device_class="duration",
             unit_of_measurement="min",
         )
@@ -858,7 +860,9 @@ class DemoHub(Hub):
                 "sensor.lavadora_current_status",
                 "running" if running else "power_off" if option == "power_off" else "end",
             )
-            self._update("sensor.lavadora_remaining_time", "75" if running else "0")
+            finish = (datetime.now(UTC) + timedelta(minutes=59)).isoformat(timespec="seconds")
+            self._update("sensor.lavadora_remaining_time", finish if running else "unknown")
+            self._update("sensor.lavadora_total_time", "59" if running else "unknown")
         else:
             self._update(entity_id, option)
 

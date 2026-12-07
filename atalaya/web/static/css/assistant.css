@@ -280,6 +280,22 @@
 .appliance-hero { display: grid; gap: 14px; padding: 18px; border-radius: var(--r-l); background: var(--surface-2); }
 .appliance-hero .big, .oven-temp .big, .energy-figures .big { font: 300 44px/1 var(--display); letter-spacing: -0.035em; font-variant-numeric: tabular-nums; }
 .appliance-hero small, .oven-temp small, .energy-figures small { display: block; margin-top: 4px; color: var(--text-2); font-size: 13px; font-weight: 520; }
+.appliance-hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.appliance-phase { flex: none; margin-top: 6px; }
+.appliance-hero.off { display: flex; align-items: center; gap: 10px; color: var(--text-2); font-weight: 560; }
+.appliance-hero.off .icon { width: 20px; height: 20px; }
+
+/* An LG wash's phases: a dot and a line each, the one under way pulsing. */
+.wash-steps { display: flex; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.wash-steps li { display: grid; flex: 1; gap: 7px; min-width: 0; color: var(--text-3); font-size: 12.5px; font-weight: 580; }
+.wash-steps li i { display: block; height: 4px; border-radius: 999px; background: var(--surface-3); }
+.wash-steps li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wash-steps li.done { color: var(--text-2); }
+.wash-steps li.done i { background: var(--accent); }
+.wash-steps li.now { color: var(--text); }
+.wash-steps li.now i { background: var(--accent); animation: wash-now 1.6s ease-in-out infinite; }
+@keyframes wash-now { 50% { opacity: 0.45; } }
+@media (prefers-reduced-motion: reduce) { .wash-steps li.now i { animation: none; } }
 
 .oven-temp { display: flex; align-items: center; justify-content: center; gap: 24px; padding: 14px; border-radius: var(--r-l); background: var(--surface-2); text-align: center; }
 .oven-temp .round { width: 50px; height: 50px; background: var(--surface-3); }

@@ -1,4 +1,5 @@
 import json
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -78,6 +79,54 @@ def test_appliances_are_found_by_integration_and_kind(hub):
     assert oven.roles["temperature"] == "sensor.horno_current_oven_cavity_temperature"
     now = status(oven, hub.states)
     assert now["running"] and now["program_label"] == "Hot air" and 0 < now["remaining_minutes"] <= 26
+
+
+def lg_washer(states_now: dict[str, str], attributes: dict[str, dict] | None = None):
+    """An LG ThinQ washer as Home Assistant gives it: its time left is the time it finishes."""
+    entities = {
+        "sensor.lavadora_current_status": {"platform": "lg_thinq", "device": "Lavadora", "area": "galeria"},
+        "sensor.lavadora_remaining_time": {"platform": "lg_thinq", "device": "Lavadora", "area": "galeria"},
+        "sensor.lavadora_total_time": {"platform": "lg_thinq", "device": "Lavadora", "area": "galeria"},
+        "switch.lavadora_power": {"platform": "lg_thinq", "device": "Lavadora", "area": "galeria"},
+    }
+    attributes = {
+        "sensor.lavadora_remaining_time": {"device_class": "timestamp"},
+        "sensor.lavadora_total_time": {"device_class": "duration", "unit_of_measurement": "min"},
+        **(attributes or {}),
+    }
+    states = {entity: {"s": state, "a": attributes.get(entity, {})} for entity, state in states_now.items()}
+    (washer,) = find_appliances(entities, states)
+    return washer, states
+
+
+def test_an_lg_washer_s_time_left_is_the_time_it_finishes():
+    washer, states = lg_washer(
+        {
+            "sensor.lavadora_current_status": "rinsing",
+            "sensor.lavadora_remaining_time": "2026-12-07T13:21:31+00:00",
+            "sensor.lavadora_total_time": "59",
+            "switch.lavadora_power": "off",  # LG says off all through the wash
+        }
+    )
+    assert washer.roles["total"] == "sensor.lavadora_total_time"
+    now = status(washer, states, datetime.fromisoformat("2026-12-07T12:51:31+00:00"))
+    assert now["running"] and now["state"] == "rinsing"
+    assert now["remaining_minutes"] == 30
+    assert now["progress_pct"] == pytest.approx(49.2, abs=0.1)
+
+
+def test_an_lg_washer_out_of_the_cloud_is_off():
+    washer, states = lg_washer(
+        {
+            "sensor.lavadora_current_status": "unavailable",
+            "sensor.lavadora_remaining_time": "unavailable",
+            "sensor.lavadora_total_time": "unavailable",
+            "switch.lavadora_power": "unavailable",
+        }
+    )
+    now = status(washer, states)
+    assert now["state"] == "power_off" and not now["running"]
+    assert now["remaining_minutes"] is None and now["progress_pct"] is None
 
 
 def test_program_labels_read_like_words():

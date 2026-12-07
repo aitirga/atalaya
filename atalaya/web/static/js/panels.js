@@ -7,6 +7,7 @@
 
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { Icon } from "./icons.js";
+import { GO, QuickMenu, useTabLongPress } from "./views/quick-actions.js";
 
 /** The panel the address asks for, or the first. */
 export function panelOf(panels) {
@@ -37,10 +38,30 @@ export function usePanel(panels) {
  * figure under the name; `tone` colours the icon when the panel is on (heat, ok, accent…). `badge`
  * ({ text, tone, label }) sits on the icon's corner: a count, or a dot when it has no text.
  * Four panels or more stack each icon over its name on a phone, so they still fit side by side.
+ *
+ * `holds` ({ [panel id]: shortcuts }) gives a panel a menu on a long press, as the navigation's tabs
+ * have (quick-actions.js): Casa's Aparatos goes straight to the robot and the intercom.
  */
-export function PanelSwitch({ route, panels, current, label }) {
+export function PanelSwitch({ route, panels, current, label, holds = null }) {
   const nav = useRef(null);
   const tabs = useRef(null);
+  const [quick, setQuick] = useState(null);
+  const quickOpen = useRef(false);
+  quickOpen.current = quick !== null;
+  const routeOf = (id) => `${route}${id ? `/${id}` : ""}`;
+  const held = Object.keys(holds || {}).filter((id) => holds[id]?.length > 0);
+  const pick = (id) => {
+    setQuick(null);
+    if (id.startsWith(GO)) location.hash = `#/${id.slice(GO.length)}`;
+  };
+  useTabLongPress(nav, held.map(routeOf), {
+    isOpen: () => quickOpen.current,
+    onOpen: ({ route: at, bar, tab, held: down }) => setQuick({ id: held.find((id) => routeOf(id) === at), anchor: { bar, tab }, held: down, active: null }),
+    onHover: (id) => setQuick((menu) => menu && { ...menu, active: id }),
+    onRelease: () => setQuick((menu) => menu && { ...menu, held: false, active: null }),
+    onPick: pick,
+    onClose: () => setQuick(null),
+  });
   useEffect(() => {
     const glass = window.LiquidGlass;
     if (!glass || !nav.current) return undefined;
@@ -80,7 +101,10 @@ export function PanelSwitch({ route, panels, current, label }) {
         </span>
       </a>`,
     )}
-  </nav>`;
+  </nav>
+  ${quick &&
+  holds?.[quick.id]?.length > 0 &&
+  html`<${QuickMenu} actions=${holds[quick.id]} anchor=${quick.anchor} active=${quick.active} held=${quick.held} onPick=${pick} onClose=${() => setQuick(null)} />`}`;
 }
 
 /** What a panel shows, sliding in from the side it was chosen on. */
@@ -131,8 +155,8 @@ export function SubpanelBack({ base, label }) {
 /**
  * The hub: a grid of big tiles, each with its icon, its name and how it is. tiles: [{ id, title, icon,
  * hint, place, kind, glow, badge, onOpen }]. `kind` colours the icon; `glow` (an "r g b" string) lights
- * the tile while the thing is busy; `badge` ({ text, tone, label }) sits on the icon's corner; `place`
- * is a quiet caption (the room).
+ * the tile while the thing is busy; `off` greys its icon; `badge` ({ text, tone, label }) sits on the
+ * icon's corner; `place` is a quiet caption (the room).
  */
 export function PanelHub({ tiles, label }) {
   return html`<div class="hub" role="list" aria-label=${label}>
@@ -141,7 +165,7 @@ export function PanelHub({ tiles, label }) {
         type="button"
         role="listitem"
         key=${tile.id}
-        class=${`hub-tile${tile.kind ? ` ${tile.kind}` : ""}${tile.glow ? " lit" : ""}`}
+        class=${`hub-tile${tile.kind ? ` ${tile.kind}` : ""}${tile.glow ? " lit" : ""}${tile.off ? " off" : ""}`}
         style=${tile.glow ? `--glow:${tile.glow}` : ""}
         onClick=${tile.onOpen}
       >

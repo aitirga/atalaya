@@ -220,6 +220,7 @@ class Watch:
     last_resume: float = 0.0
     stuck: bool = False  # the last run was sent home half way
     offline_since: float = 0.0
+    stale_warning: str = ""  # when the water warning it was told to forget was raised (its last change)
 
 
 def _watch(raw: Any) -> Watch:
@@ -246,6 +247,7 @@ def _watch(raw: Any) -> Watch:
     watch.resumes = int(raw.get("resumes") or 0)
     watch.last_resume = float(raw.get("last_resume") or 0)
     watch.stuck = bool(raw.get("stuck"))
+    watch.stale_warning = str(raw.get("stale_warning") or "")
     return watch
 
 
@@ -316,7 +318,7 @@ class Keeper:
         error = self._error(robot) or ""
         if WET_ERROR.search(error):
             found.add("dirty_tank" if "dirty" in error else "no_water")
-        warning = self._state(f"sensor.{robot.id}_low_water_warning") or ""
+        warning = "" if self._stale_warning(robot) else self._state(self._warning(robot)) or ""
         if "no_water" in warning or "not_installed" in warning:
             found.add("no_water")
         elif "low" in warning:
@@ -334,6 +336,37 @@ class Keeper:
         if "no_water" in found:
             found.discard("low_water")
         return found
+
+    @staticmethod
+    def _warning(robot: Vacuum) -> str:
+        return f"sensor.{robot.id}_low_water_warning"
+
+    def _stale_warning(self, robot: Vacuum) -> str | None:
+        """When its water warning was raised, if the clean tank was put back in place since.
+
+        The robot keeps "no water left" until somebody clears it, filled tank or not; a tank taken
+        out and put back after the warning is the person who filled it. None when the warning holds.
+        """
+        warning = self.states().get(self._warning(robot)) or {}
+        raised = _timestamp(warning.get("lc"))
+        if raised is None or warning.get("s") in SILENT or not re.search(r"water|install", str(warning.get("s"))):
+            return None
+        for entity_id in robot.station:
+            if not entity_id.endswith("_clean_water_tank_status"):
+                continue
+            tank = self.states().get(entity_id) or {}
+            touched = _timestamp(tank.get("lc"))
+            if tank.get("s") == "installed" and touched is not None and touched > raised:
+                return str(warning.get("lc"))
+        return None
+
+    async def _forget_stale_warning(self, robot: Vacuum, watch: Watch) -> None:
+        """Clear a water warning the refilled tank made stale, once, so the robot itself forgets it too."""
+        raised = self._stale_warning(robot)
+        if raised and raised != watch.stale_warning:
+            watch.stale_warning = raised
+            log.info("Robot keeper: %s's tank was filled after it warned about water: clearing the warning", robot.name)
+            await self._clear_warning(robot)
 
     @staticmethod
     def _blocked(problems: set[str]) -> bool:
@@ -412,6 +445,7 @@ class Keeper:
             # At home with nothing pending: the run is over.
             watch.rescued = watch.cleared = False
             watch.resumes = 0
+            await self._forget_stale_warning(robot, watch)
             await self._refilled(robot, watch, now)
 
         quiet = is_quiet(quiet_hours(attributes.get("dnd")), now.time())

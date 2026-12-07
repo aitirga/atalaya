@@ -435,6 +435,38 @@ def test_a_mode_somebody_chose_meanwhile_is_theirs():
     assert keeper.watches["robot"].restore == ""
 
 
+def test_a_warning_from_before_the_tank_was_filled_is_forgotten():
+    # As on 2026-12-07: it finished at 09:07, said "no water left" at 09:10, and kept saying it
+    # after the tank was filled at 10:55, until somebody cleared it.
+    home = Home("2026-12-04 08:30")
+    keeper = home.keeper()
+    run(keeper.check())
+    home.go("2026-12-04 09:07")
+    home.finish()
+    home.go("2026-12-04 09:10")
+    home.put(WARNING, "no_water_left")
+    run(keeper.check())
+    assert notices(keeper) == ["no_water"]
+    pressed = home.services().count("button.press")
+    home.go("2026-12-04 10:55")
+    home.put(CLEAN_TANK, "not_installed")
+    run(keeper.check())
+    assert notices(keeper) == ["no_water"]  # out to be filled
+    home.go("2026-12-04 10:56")
+    home.put(CLEAN_TANK, "installed")
+    run(keeper.check())
+    assert notices(keeper) == []
+    assert home.services().count("button.press") == pressed + 1  # the robot is told to forget it too
+    run(keeper.check())
+    assert home.services().count("button.press") == pressed + 1  # once
+    # A tank that runs dry again warns again.
+    home.go("2026-12-04 12:00")
+    home.put(WARNING, "no_warning")
+    home.put(WARNING, "no_water_left")
+    run(keeper.check())
+    assert notices(keeper) == ["no_water"]
+
+
 def test_low_water_is_a_notice_and_nothing_else():
     home = Home("2026-12-04 08:30")
     home.put(CLEAN_TANK, "low_water")
