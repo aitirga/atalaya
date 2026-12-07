@@ -222,12 +222,18 @@ def find_appliances(entities: dict[str, dict[str, Any]], states: dict[str, dict[
 # Home Assistant's apple_tv integration also brings the HomePods: only an Apple TV plays on a TV.
 _STREAMER_MODEL = re.compile(r"apple\s*tv", re.I)
 # The TV's input the box is on, as webOS names it: an Apple TV over HDMI-CEC reads «Apple OTT»
-# (com.webos.app.hdmi2 here). «Apple TV» on its own is LG's app of Apple TV+, not the box.
+# (com.webos.app.hdmi2 here), but only while it is the TV's input: otherwise the list says «HDMI 2».
+# «Apple TV» on its own is LG's app of Apple TV+, not the box: it never counts as the box's input.
 _STREAMER_INPUTS = (
     re.compile(r"^apple\s*ott$", re.I),
     re.compile(r"hdmi.*apple|apple.*hdmi", re.I),
-    re.compile(r"^apple\s*tv\s*(4k|hd)?$", re.I),
+    re.compile(r"^apple\s*tv\s*(4k|hd)$", re.I),
 )
+
+
+def is_streamer_input(source: Any) -> bool:
+    """Whether a TV's source is the HDMI input of an Apple TV (not LG's Apple TV+ app)."""
+    return isinstance(source, str) and any(pattern.search(source) for pattern in _STREAMER_INPUTS)
 
 
 def is_streamer(entry: dict[str, Any]) -> bool:

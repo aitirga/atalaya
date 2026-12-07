@@ -123,6 +123,15 @@ def _now() -> str:
 
 # The apps on the demo Apple TV, as Home Assistant lists them (alphabetical, like the real one).
 DEMO_TV_APPS = ["App Store", "Crunchyroll", "Disney+", "Music", "Netflix", "Prime Video", "Search", "TV", "YouTube"]
+# The demo TV's inputs and their webOS apps. A real LG lists the Apple TV's input as «Apple OTT» only
+# while it shows it («HDMI 2» otherwise); com.webos.app.hdmi2 opens it either way.
+_DEMO_TV_INPUTS = {
+    "HDMI 1": "com.webos.app.hdmi1",
+    "Apple OTT": "com.webos.app.hdmi2",
+    "HDMI 2": "com.webos.app.hdmi2",
+    "PS5 Game Console": "com.webos.app.hdmi3",
+    "Live TV": "com.webos.app.livetv",
+}
 
 
 def _poster(title: str) -> bytes:
@@ -894,7 +903,10 @@ class DemoHub(Hub):
             attributes = {k: v for k, v in current["a"].items() if not k.startswith("media_") and k != "picture"}
             self.set_state(entity_id, {"s": "idle", "a": {**attributes, "app_name": data.get("source")}, "lc": _now()})
         elif service == "select_source":
-            self._update(entity_id, "on", source=data.get("source"))
+            source = data.get("source")
+            if source not in (current["a"].get("source_list") or []):
+                raise HubError(f"Source {source} not found in the sources list for {entity_id}")
+            self._update(entity_id, "on", source=source, app_id=_DEMO_TV_INPUTS.get(source, "com.webos.app.other"))
         elif service == "volume_set":
             self._update(entity_id, None, volume_level=float(data.get("volume_level", 0.2)))
         elif service in ("volume_up", "volume_down"):
@@ -913,6 +925,18 @@ class DemoHub(Hub):
         elif service == "media_seek":
             position = float(data.get("seek_position") or 0)
             self._update(entity_id, None, media_position=position, media_position_updated_at=_now())
+
+    def _call_webostv(self, entity_id: str, service: str, data: dict[str, Any]) -> None:
+        # Like an LG: an input opens by its webOS app even when the list names it otherwise.
+        payload = data.get("payload") or {}
+        if (
+            service == "command"
+            and data.get("command") == "system.launcher/launch"
+            and self.states[entity_id]["s"] == "on"
+        ):
+            app_id = str(payload.get("id") or "")
+            source = next((name for name, known in _DEMO_TV_INPUTS.items() if known == app_id), None)
+            self._update(entity_id, "on", source=source, app_id=app_id)
 
     def _call_remote(self, entity_id: str, service: str, data: dict[str, Any]) -> None:
         if service in ("turn_on", "turn_off"):

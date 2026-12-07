@@ -506,9 +506,15 @@ async def _tv_open_app(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
         if app is None:
             raise ToolError(f"the Apple TV has no app {wanted!r}; it has: {', '.join(known)}")
     try:
-        return await tv_mod.open_app(box.hub, item, app, ctx.actor)
+        result = await tv_mod.open_app(box.hub, item, app, ctx.actor)
     except tv_mod.TvError as error:
         raise ToolError(str(error)) from None
+    if result.get("tv_on") is False:
+        result["note"] = (
+            "the TV did not switch on (an LG ignores the network for a while after being switched off): "
+            "ask them to switch it on with its own remote; the Apple TV's input and the app follow by themselves"
+        )
+    return result
 
 
 async def _tv_watched(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:

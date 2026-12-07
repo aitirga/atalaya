@@ -16,7 +16,7 @@ import { t } from "../i18n.js";
 import { call, readPref, refresh, store, toast, writePref } from "../store.js";
 import { Bar } from "../ui.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
-import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, shortDay, showLine, takeInfo, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
+import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, sayIfTvAsleep, shortDay, showLine, takeInfo, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
 import { Remote, SleepTimer } from "./tv-remote.js";
 
 export { streamerApps };
@@ -321,7 +321,7 @@ function useLauncher(appliance, onOpened) {
     if (opening) return;
     setOpening(app || "box");
     try {
-      await post(`api/tv/${encodeURIComponent(appliance.id)}/app`, { app: app || null });
+      sayIfTvAsleep(await post(`api/tv/${encodeURIComponent(appliance.id)}/app`, { app: app || null }), app);
       onOpened?.(app);
     } catch (error) {
       toast(error.message);
@@ -504,7 +504,7 @@ function ContinueRow({ appliance, now, big = false, onInfo, onResumed, pickFor =
     if (opening) return;
     setOpening(show.id);
     try {
-      await post(`api/tv/${encodeURIComponent(appliance.id)}/resume`, { show: show.id });
+      sayIfTvAsleep(await post(`api/tv/${encodeURIComponent(appliance.id)}/resume`, { show: show.id }), show.app);
       onResumed?.(show);
     } catch (error) {
       toast(error.message);
@@ -882,7 +882,7 @@ export function TvControls({ appliance, energy }) {
     html`<div class="seg tv-tabs" role="tablist">
       ${PANES.map(
         (name) => html`<button type="button" role="tab" aria-selected=${String(pane === name)} aria-pressed=${String(pane === name)} onClick=${() => show(name)}>
-          <${Icon} name=${{ library: "grid", remote: "gamepad", find: "sparkles" }[name]} />${t(`tv.pane.${name}`)}
+          <${Icon} name=${{ library: "grid", remote: "remote", find: "sparkles" }[name]} />${t(`tv.pane.${name}`)}
           ${name === "library" && news && html`<${FreshDot} className="tab" />`}
         </button>`,
       )}

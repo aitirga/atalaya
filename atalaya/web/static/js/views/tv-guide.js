@@ -11,6 +11,14 @@ import { t } from "../i18n.js";
 import { effectiveLang, store, toast } from "../store.js";
 import { AppMark, appLabel } from "./tv-brands.js";
 
+/**
+ * Say so when the TV did not switch on (an LG cleaning its panel after being switched off ignores
+ * Wake-on-LAN): the server puts the Apple TV's input as soon as it is switched on by hand.
+ */
+export function sayIfTvAsleep(done, app) {
+  if (done?.tv_on === false) toast(t("tv.asleep", { what: app ? appLabel(app) : t("tv.asleep_box") }));
+}
+
 const LONG_PRESS_MS = 480;
 const MOVED_PX = 9;
 
@@ -435,7 +443,8 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
     setStarting(what);
     try {
       const done = await post(`api/tv/${id}/start`, body);
-      if (body.mode === "search") toast(t(done.typed ? "tv.info.searched" : "tv.info.search_untyped", { name: body.name }));
+      sayIfTvAsleep(done, body.app);
+      if (done.tv_on !== false && body.mode === "search") toast(t(done.typed ? "tv.info.searched" : "tv.info.search_untyped", { name: body.name }));
       onStarted();
     } catch (error) {
       toast(error.message);
