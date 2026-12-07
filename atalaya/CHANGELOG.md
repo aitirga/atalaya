@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.54
+
+- Modo cine: termina a los 10 s de quitar lo que se ve o apagar la tele y vuelve a la luz base; no se reactiva al instante; transición más corta.
+
 ## 0.9.53
 
 - Pedir el siguiente capítulo desde Atalaya y Alexa a la vez ya no salta dos.
