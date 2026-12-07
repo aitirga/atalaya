@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.44
+
+- Netflix con todo apagado: si el Apple TV despierta sin dar imagen, se pulsa inicio en su mando y se vuelve a poner su entrada; si sigue sin imagen, se avisa.
+
 ## 0.9.43
 
 - Netflix con todo apagado: enciende la tele, pone la entrada del Apple TV y abre la app; si la tele no responde lo dice y termina al encenderla con su mando. Nuevo icono de Mando.
