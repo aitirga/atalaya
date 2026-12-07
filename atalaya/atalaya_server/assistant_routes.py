@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import tv
+from . import oven, tv
 from .access import ACCESS
 from .ai import Assistant, AssistantError, BudgetError
 from .automation import ConfigError
@@ -81,6 +81,7 @@ def setup(
     app.router.add_post("/api/tv/{id}/seek", _tv_seek)
     app.router.add_post("/api/tv/{id}/episode", _tv_episode)
     app.router.add_post("/api/tv/{id}/sleep", _tv_sleep)
+    app.router.add_post("/api/oven/{id}", _oven)
     app.router.add_post("/api/tv/wanted", _tv_want)
     app.router.add_delete("/api/tv/wanted/{key}", _tv_unwant)
     app.router.add_patch("/api/tv/wanted/{key}", _tv_rearrange)
@@ -560,6 +561,22 @@ async def _tv_sleep(request: web.Request) -> web.Response:
     except tv.TvError as error:
         return _fail(str(error))
     return web.json_response({"ok": True, "tv_sleep": toolbox.sleep.describe()})
+
+
+async def _oven(request: web.Request) -> web.Response:
+    """Run the oven through the house's scripts: {action, program, temperature, minutes, start_in, fast_preheat}."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    try:
+        item = oven.oven_of(toolbox.appliances(), request.match_info["id"])
+        result = await oven.act(
+            toolbox.hub, item, str(body.get("action") or ""), body, normalize_address(request.remote)
+        )
+    except oven.OvenError as error:
+        return _fail(str(error))
+    except HubError as error:
+        return _fail(str(error), 502)
+    return web.json_response({**result, "oven": oven.describe(item, toolbox.hub.states)})
 
 
 async def _tv_want(request: web.Request) -> web.Response:

@@ -34,7 +34,9 @@ MAX_REQUEST = 256 * 1024
 INSTRUCTIONS = (
     "Atalaya is a home dashboard over Home Assistant. Start with home_overview, which lists the areas, what is in "
     "them and the appliances. Use call_service to switch things and control_appliance for the oven, dishwasher, "
-    "washer and TV. Announcements out loud in some rooms (a sound, words or both): announce_options, then announce. "
+    "washer and TV (oven_status and oven_control for the oven when the house has its scripts: duration, more time, "
+    "delayed start, kitchen timer). Announcements out loud in some rooms (a sound, words or both): "
+    "announce_options, then announce. "
     "The family's shopping list: shopping_list, shopping_add, shopping_update. Automations and "
     "scripts: draft them with propose_automation/propose_script to show the person, "
     "and save them with save_automation/save_script once they agree. Locks and alarm panels are not available."

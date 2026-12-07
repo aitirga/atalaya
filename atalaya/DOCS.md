@@ -380,6 +380,34 @@ about 155 W; a dishwasher that gives no state, from its program's progress), at 
 estimate. Adjust the power with `appliance_power` if you know better (an
 appliance's own energy label, or a smart plug's reading).
 
+### The oven, all of it
+
+Home Connect's own service takes more than a dashboard's plain call can carry
+(how long a program lasts, a delayed start, a device id), so a house that wants
+the whole oven keeps one Home Assistant script per action and Atalaya runs
+those: `script.horno_encender` (fields `programa`, `temperatura`, `minutos`,
+`empezar_en`, `precalentar_rapido`), `script.horno_temperatura`
+(`temperatura`), `script.horno_mas_tiempo` (`minutos`), `script.horno_pausar`,
+`script.horno_reanudar`, `script.horno_parar`, `script.horno_apagar` and
+`script.horno_temporizador` (`minutos`, 0 clears it). The same scripts serve
+Alexa's scenes, so the oven behaves the same however it is asked.
+
+With them the oven's sheet changes. Off or idle, it asks for a program (the
+main six, the rest under **More…**), the temperature, how long it cooks
+(**No end**, or a time after which it switches itself off), when it starts and
+fast preheating, and starts it in one tap. While it cooks: the time left and
+when it ends, the program and its total, the temperature with − and + (a run of
+taps sends one change), **+5 / +10 / +15 min** (or, for a program with no end,
+when to switch off), **Pause** or **Carry on**, and **Stop** and **Switch the
+oven off**, each asking for a second tap. The **Kitchen timer** rings on the
+oven and stops nothing; its countdown shows while it runs.
+
+The assistant has the same: `oven_status` and `oven_control` («pon el horno a
+200 media hora», «dale 10 minutos más», «apaga el horno»). On a Bosch
+HRG7361B1 a running program's duration is its total since it started, which is
+why more time is added by the script, on top of that total. Without the
+scripts the oven keeps the plain controls above.
+
 ## PC on the TV
 
 A Windows PC plugged into the TV shows up on Casa's **PC** panel: the esports

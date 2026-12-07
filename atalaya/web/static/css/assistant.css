@@ -300,6 +300,18 @@
 .oven-temp { display: flex; align-items: center; justify-content: center; gap: 24px; padding: 14px; border-radius: var(--r-l); background: var(--surface-2); text-align: center; }
 .oven-temp .round { width: 50px; height: 50px; background: var(--surface-3); }
 
+/* The oven run through the house's scripts (views/oven.js). */
+.oven-controls { display: grid; gap: 14px; }
+.oven-row { display: grid; gap: 2px; }
+.oven-program { display: flex; align-items: center; gap: 8px; margin: 0; font-weight: 600; }
+.oven-program .icon { width: 18px; height: 18px; color: var(--heat); }
+.oven-go { justify-content: center; min-height: 54px; font-size: 16px; }
+.oven-go:disabled { opacity: 0.45; box-shadow: none; }
+.chip.quiet { background: none; border-color: var(--surface-3); }
+.chip:disabled { opacity: 0.5; }
+.oven-timer-on { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-radius: var(--r-l); background: var(--surface-2); }
+.oven-timer-on .big { font: 300 38px/1 var(--display); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   height: 40px;

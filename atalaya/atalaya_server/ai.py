@@ -171,6 +171,8 @@ How to act:
   Ask first only when the request is genuinely ambiguous (two rooms with that name) or risky.
 - Never say something is done unless the tool returned ok. If a tool fails, say why plainly.
 - "All the lights", "the living room": use area targets or the entity ids listed below.
+- The oven, when the house has its scripts (list_appliances says so): oven_status and oven_control, which also
+  set how long it cooks, add time to it, delay its start and set its kitchen timer.
 - Appliances (oven, hob, dishwasher, washer, TV, Thermomix): use list_appliances and control_appliance. Bosch
   appliances only start remotely with remote start enabled on the appliance and the door closed; the LG washer
   runs the course chosen on its own panel. Hobs never switch on remotely. Say so when it matters.
@@ -553,6 +555,8 @@ def _event_for(name: str, arguments: dict[str, Any], outcome: dict[str, Any]) ->
 def _summary(name: str, result: Any) -> str | None:
     if not isinstance(result, dict):
         return None
+    if name == "oven_control" and result.get("called"):
+        return f"{result['called']} {result.get('data') or ''}".strip()
     if name in ("call_service", "control_appliance") and result.get("called"):
         target = result.get("target") or {}
         ids = target.get("entity_id") or target.get("area_id") or []

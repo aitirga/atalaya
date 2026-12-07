@@ -120,8 +120,10 @@ _ROLES: dict[str, tuple[str, tuple[str, ...]]] = {
     "temperature": ("sensor", ("_current_oven_cavity_temperature", "_cavity_temperature", "_temperature")),
     "setpoint": ("number", ("_setpoint_temperature", "_target_temperature")),
     "duration": ("number", ("_duration",)),
+    "alarm": ("number", ("_alarm_clock",)),  # an oven's kitchen timer, in seconds
     "power": ("switch", ("_power",)),
     "door": ("binary_sensor", ("_door",)),
+    "door_state": ("sensor", ("_door",)),  # Home Connect's door as closed / open / locked
     "remote_start": ("binary_sensor", ("_remote_start", "_remote_start_allowance", "_remote_control_start_allowed")),
     "remote_control": ("binary_sensor", ("_remote_control",)),
     "stop": ("button", ("_stop_program", "_stop")),

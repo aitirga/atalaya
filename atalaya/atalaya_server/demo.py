@@ -13,6 +13,7 @@ from .creations import demo_creations
 from .demo_robot import SLUG as ROBOT_SLUG
 from .demo_robot import DemoRobot
 from .hub import Hub, HubError, buckets_for, notification, resample
+from .oven import PROGRAMS as OVEN_PROGRAMS
 
 _SUPPORTED_COLOR = ["color_temp", "hs"]
 
@@ -587,6 +588,21 @@ class DemoHub(Hub):
         put(*oven, "binary_sensor.horno_remote_start", "on", "Arranque remoto")
         put(*oven, "button.horno_stop_program", "unknown", "Detener programa")
         put(*oven, "button.horno_pause_program", "unknown", "Pausar programa")
+        put(*oven, "button.horno_resume_program", "unknown", "Reanudar programa")
+        put(*oven, "number.horno_duration", "2700", "Duración", unit_of_measurement="s")
+        put(*oven, "number.horno_alarm_clock", "0", "Avisador", unit_of_measurement="s", device_class="duration")
+        # The house's oven scripts (atalaya-backups/horno.py): the oven page runs it through them (oven.py).
+        for script, name in (
+            ("encender", "encender"),
+            ("temperatura", "temperatura"),
+            ("mas_tiempo", "más tiempo"),
+            ("pausar", "pausar"),
+            ("reanudar", "reanudar"),
+            ("parar", "parar"),
+            ("apagar", "apagar"),
+            ("temporizador", "temporizador"),
+        ):
+            self._put(f"script.horno_{script}", "off", f"Horno · {name}")
 
         hob = ("Placa de inducción", "home_connect", "cocina")
         put(
@@ -747,6 +763,9 @@ class DemoHub(Hub):
     async def _call_service(
         self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]
     ) -> None:
+        if domain == "script" and service.startswith("horno_") and f"script.{service}" in self.states:
+            self._oven_script(service.removeprefix("horno_"), data)
+            return
         entity_ids = self._targets(domain, target)
         if not entity_ids:
             raise HubError("no such entity")
@@ -824,6 +843,48 @@ class DemoHub(Hub):
             for light in [e for e in self.states if e.startswith("light.")]:
                 self._call_light(light, "turn_off", {})
         self._update(entity_id, "off", last_triggered=_now())
+
+    def _oven_script(self, action: str, data: dict[str, Any]) -> None:
+        """The house's oven scripts, as the real oven answers them (see oven.py and atalaya-backups/horno.py)."""
+        now = datetime.now(UTC)
+        state = self.states["sensor.horno_operation_state"]["s"]
+        finish = self.states["sensor.horno_program_finish_time"]["s"]
+        if action == "encender":
+            program = OVEN_PROGRAMS.get(str(data.get("programa")), _OVEN_PROGRAMS[0])
+            minutes = int(data.get("minutos") or 0)
+            self._update("switch.horno_power", "on")
+            self._update("select.horno_active_program", program)
+            self._update("number.horno_setpoint_temperature", str(data.get("temperatura", 180)))
+            self._update("sensor.horno_operation_state", "delayedstart" if data.get("empezar_en") else "run")
+            self._update("number.horno_duration", str(minutes * 60) if minutes else "unknown")
+            end = (
+                (now + timedelta(minutes=minutes + int(data.get("empezar_en") or 0))).isoformat()
+                if minutes
+                else "unknown"
+            )
+            self._update("sensor.horno_program_finish_time", end)
+            self._update("sensor.horno_program_progress", "0" if minutes else "unknown")
+        elif action == "temperatura":
+            self._update("number.horno_setpoint_temperature", str(data.get("temperatura")))
+        elif action == "mas_tiempo":
+            minutes = int(data.get("minutos") or 5)
+            try:
+                end = datetime.fromisoformat(finish) + timedelta(minutes=minutes)
+                total = float(self.states["number.horno_duration"]["s"]) + minutes * 60
+            except ValueError:
+                end, total = now + timedelta(minutes=minutes), minutes * 60
+            self._update("sensor.horno_program_finish_time", end.isoformat())
+            self._update("number.horno_duration", str(round(total)))
+        elif action in ("pausar", "reanudar"):
+            if state in ("run", "pause"):
+                self._update("sensor.horno_operation_state", "pause" if action == "pausar" else "run")
+        elif action in ("parar", "apagar"):
+            self._call_button("button.horno_stop_program", "press", {})
+            if action == "apagar":
+                self._call_switch("switch.horno_power", "turn_off", {})
+        elif action == "temporizador":
+            self._update("number.horno_alarm_clock", str(int(data.get("minutos") or 0) * 60))
+        self._update(f"script.horno_{action}", "off", last_triggered=_now())
 
     def _call_scene(self, entity_id: str, _service: str, _data: dict[str, Any]) -> None:
         self._update(entity_id, _now())

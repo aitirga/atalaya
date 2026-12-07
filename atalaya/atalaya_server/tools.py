@@ -18,6 +18,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import appliances as appliance_mod
+from . import oven as oven_mod
 from . import tv as tv_mod
 from .announce import MAX_MESSAGE, AnnounceError, Announcer
 from .automation import ConfigError, to_yaml, validate_automation, validate_script
@@ -86,6 +87,7 @@ _TOOL_ERRORS = (
     HubError,
     ConfigError,
     appliance_mod.ApplianceError,
+    oven_mod.OvenError,
     ShoppingError,
     AnnounceError,
     BoostError,
@@ -244,7 +246,8 @@ class Toolbox:
             ]
         found = self.appliances()
         if found:
-            lines.append("\n[Appliances] (use list_appliances / control_appliance)")
+            ovens = " / oven_status / oven_control" if oven_mod.available(self.hub.states) else ""
+            lines.append(f"\n[Appliances] (use list_appliances / control_appliance{ovens})")
             for item in found:
                 current = appliance_mod.status(item, self.hub.states)
                 lines.append(f"- {item.id}: {item.name} ({item.kind}) = {current['state']}")
@@ -464,12 +467,30 @@ async def _list_appliances(box: Toolbox, _ctx: Context, _args: dict[str, Any]) -
         "appliances": [
             {
                 **appliance_mod.status(item, box.hub.states),
-                "can": appliance_mod.capabilities(item),
+                "can": _can(box, item),
                 "entities": item.roles,
             }
             for item in found
         ]
     }
+
+
+def _can(box: Toolbox, item: appliance_mod.Appliance) -> list[str]:
+    notes = appliance_mod.capabilities(item)
+    if item.kind == "oven" and oven_mod.available(box.hub.states):
+        notes.insert(0, "use oven_status and oven_control for this oven: duration, more time, delayed start, timer")
+    return notes
+
+
+async def _oven_status(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    item = oven_mod.oven_of(box.appliances(), args.get("oven"))
+    return oven_mod.describe(item, box.hub.states)
+
+
+async def _oven_control(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    item = oven_mod.oven_of(box.appliances(), args.get("oven"))
+    result = await oven_mod.act(box.hub, item, str(args.get("action") or ""), args, ctx.actor)
+    return {**result, "called": f"script.{result['script']}"}
 
 
 async def _control_appliance(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
@@ -916,6 +937,53 @@ _TOOLS: list[Tool] = [
             ["appliance", "action", "program", "value"],
         ),
         _control_appliance,
+        writes=True,
+    ),
+    Tool(
+        "oven_status",
+        "The oven now: program (in Spanish, as oven_control takes it), cavity temperature and target, minutes left "
+        "and finish time, total duration, progress, kitchen timer seconds left, door, whether remote start is on, "
+        "and `can`: the oven_control actions allowed right now. Use it for '¿cuánto le queda al horno?', '¿a qué "
+        "temperatura está?'.",
+        _object(
+            {"oven": {"type": ["string", "null"], "description": "the oven's id; null for the house's oven"}}, ["oven"]
+        ),
+        _oven_status,
+    ),
+    Tool(
+        "oven_control",
+        "Run the oven (the house's Home Assistant scripts; prefer it to control_appliance for the oven). Actions: "
+        "start (program, temperature °C, minutes = how long it cooks before switching itself off, 0 or null = until "
+        "stopped; start_in = minutes from now to start; fast_preheat), temperature (change the running program's "
+        "°C), more_time (add minutes to the running program: 'dale 10 minutos más'), pause, resume, stop (end the "
+        "program; the oven stays on), power_off ('apaga el horno'), timer (the oven's kitchen timer in minutes: it "
+        "rings, it does not stop anything; 0 clears it). 'Pon el horno a 200 media hora' is start with temperature "
+        "200 and minutes 30. Starting needs remote start switched on at the oven and the door closed. Programs: "
+        + ", ".join(oven_mod.PROGRAMS)
+        + " (default aire caliente, 180 °C).",
+        _object(
+            {
+                "oven": {"type": ["string", "null"], "description": "the oven's id; null for the house's oven"},
+                "action": {"type": "string", "enum": list(oven_mod.ACTIONS)},
+                "program": {
+                    "type": ["string", "null"],
+                    "description": "for start: a program; null = aire caliente",
+                },
+                "temperature": {"type": ["number", "null"], "description": "°C, 30 to 275: for start and temperature"},
+                "minutes": {
+                    "type": ["integer", "null"],
+                    "description": "start: cooking time (0/null = until stopped); more_time: minutes to add; "
+                    "timer: kitchen timer minutes (0 clears)",
+                },
+                "start_in": {
+                    "type": ["integer", "null"],
+                    "description": "for start: minutes to wait; null = now",
+                },
+                "fast_preheat": {"type": ["boolean", "null"], "description": "for start: fast preheating"},
+            },
+            ["oven", "action", "program", "temperature", "minutes", "start_in", "fast_preheat"],
+        ),
+        _oven_control,
         writes=True,
     ),
     Tool(

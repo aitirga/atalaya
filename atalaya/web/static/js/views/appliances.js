@@ -8,6 +8,7 @@ import { clock, num, t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
 import { call, effectiveLang, store } from "../store.js";
 import { SectionHead, useFold } from "../ui.js";
+import { OvenControls, ovenScripted } from "./oven.js";
 import { TvControls, TvStrip, tvSummary } from "./tv.js";
 
 export { TvStrip };
@@ -381,6 +382,8 @@ export function AppliancePanel({ applianceId, onClose }) {
   if (!appliance) return null;
   const now = applianceNow(appliance);
   const roles = appliance.roles;
+  // The house's oven scripts (oven.py) give the oven its own controls: they replace the plain ones.
+  const scripted = appliance.kind === "oven" && ovenScripted();
   return html`<${Sheet}
     label=${appliance.name}
     className=${`appliance-sheet ${appliance.kind}${now.running ? " running" : ""}`}
@@ -390,13 +393,15 @@ export function AppliancePanel({ applianceId, onClose }) {
   >
     ${now.running && html`<${RunningHero} appliance=${appliance} now=${now} />`}
     ${now.off && appliance.kind === "washer" && html`<div class="appliance-hero off"><${Icon} name="power" /><span>${stateText(appliance, now)}</span></div>`}
-    ${appliance.kind === "oven" && html`<${OvenTemperature} appliance=${appliance} now=${now} />`}
+    ${scripted && html`<${OvenControls} appliance=${appliance} />`}
+    ${appliance.kind === "oven" && !scripted && html`<${OvenTemperature} appliance=${appliance} now=${now} />`}
     ${appliance.kind === "tv" && html`<${TvControls} appliance=${appliance} energy=${energyOf(appliance, energy)} />`}
     ${appliance.kind === "thermomix" && html`<${ThermomixControls} appliance=${appliance} />`}
     ${appliance.kind === "hob" && html`<p class="hint">${t("hob.readonly")}</p>`}
-    ${!["tv", "thermomix", "hob"].includes(appliance.kind) && html`<${ProgramControls} key=${now.program} appliance=${appliance} now=${now} />`}
+    ${!["tv", "thermomix", "hob"].includes(appliance.kind) && !scripted && html`<${ProgramControls} key=${now.program} appliance=${appliance} now=${now} />`}
     ${roles.power &&
     appliance.kind !== "hob" &&
+    !scripted &&
     !now.running &&
     html`<button type="button" class="btn quiet power-row" onClick=${() => call("switch", value(roles.power) === "on" ? "turn_off" : "turn_on", roles.power)}>
       <${Icon} name="power" />${t(value(roles.power) === "on" ? "appliance.power_off" : "appliance.power_on")}
