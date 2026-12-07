@@ -19,10 +19,13 @@ shopping list while it has something), the few scenes of this time of day
 (their names say when: «Buenas noches» at night, «Cena» in the evening) and the
 rooms in use as tiles, the quiet ones as small chips. **Casa** holds the house's
 own things in panels chosen at the top: **Clima** (the 3D model, temperatures,
-units and schedule), **TV**, **Robot** and **Interfono**, each only when the
-house has one; holding **Casa** in the bottom bar lists them to jump to one.
-Then **Compra** and **Gasto**. Old addresses (`#/climate`, `#/robot`) open
-their panel in Casa.
+units and schedule), **TV** and **Aparatos**, each only when the house has
+one. **Aparatos** is a hub of tiles: **Robot** and **Interfono** open their page
+under it (`#/casa/aparatos/robot`), with a button back to the hub, and the oven,
+the washer and every other appliance open their sheet. Holding **Casa** in the
+bottom bar lists the panels and those two pages to jump to one. Then **Compra**
+and **Gasto**. Old addresses (`#/climate`, `#/robot`, `#/casa/robot`,
+`#/casa/interfono`) open their place in Casa.
 
 ## Access
 
@@ -467,7 +470,7 @@ a media player that is in an area, can play media and is not a TV: HomePods
 (through Home Assistant's Apple TV integration), Sonos, Google speakers... One
 speaker per area is used, so the second half of a stereo pair is left alone.
 
-- **The page, the intercom**: Casa's **Interfono** panel (also from holding
+- **The page, the intercom**: Casa › Aparatos › **Interfono** (also from holding
   **Casa** in the bottom bar) and each room's sheet let you choose the rooms (or the whole house), then either **record** the message with the microphone (up to
   60 seconds; listen to it before sending) or **type** it (with a few quick
   phrases), pick the sound before it and a volume. Every room with a speaker

@@ -34,7 +34,7 @@ function shortcutAt(x, y) {
   return hit?.dataset.id ?? null;
 }
 
-/** Casa's shortcuts: its panels as its switch shows them (casa.js casaPanels), the badge included. */
+/** Casa's shortcuts: its panels as its switch shows them (casa.js casaPanels), the badge included, and the pages under Aparatos. */
 export function casaActions(panels) {
   // `kind` colours the icon; "thermo" is the thermostat card's class already, so Clima's is "clima".
   return panels.map((panel) => ({

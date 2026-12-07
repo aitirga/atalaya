@@ -1,19 +1,19 @@
 // Casa: the house's own things, in panels behind a glass switch at the top (panels.js). «Clima» is
 // the 3D model, the temperatures, the units and the plan; «TV» the whole TV, as its sheet has it;
-// «Robot» the robot's page; «Interfono» the intercom with every room that has a speaker. A panel
-// shows up only when the house has what it is about. Life (home.js) keeps a glance of each, and
-// its glances lead here.
+// «Aparatos» a hub of tiles for everything else: the robot and the intercom open their page under it
+// (#/casa/aparatos/robot), the oven, the washer and the rest their sheet. A panel shows up only when
+// the house has what it is about. Life (home.js) keeps a glance of each, and its glances lead here.
 
 import { html, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { degrees, t } from "../i18n.js";
-import { PanelBody, PanelSwitch, usePanel } from "../panels.js";
+import { PanelBody, PanelHub, PanelSwitch, SubpanelBack, openSubpanel, usePanel, useSubpanel } from "../panels.js";
 import { readPref, store, writePref } from "../store.js";
 import "../strings-casa.js";
 import { IntercomPage } from "./announce.js";
-import { ApplianceEnergy } from "./appliances.js";
+import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } from "./appliances.js";
 import { ClimateView } from "./climate.js";
-import { RobotView, robotSummary } from "./robot.js";
+import { RobotView, robotNow, robotSummary } from "./robot.js";
 import { TvControls, tvNow, tvSummary } from "./tv.js";
 
 const TV_PREF = "casa.tv"; // the TV last chosen, when there is more than one
@@ -21,11 +21,16 @@ const TV_PREF = "casa.tv"; // the TV last chosen, when there is more than one
 const PANELS = [
   { id: "", title: "casa.climate", icon: "thermo", tone: "heat" },
   { id: "tv", title: "casa.tv", icon: "tv" },
-  { id: "robot", title: "casa.robot", icon: "robot", tone: "ok" },
-  { id: "interfono", title: "casa.intercom", icon: "speaker" },
+  { id: "aparatos", title: "casa.devices", icon: "grid" },
 ];
+const HUB = "casa/aparatos";
+
+// The glow of a busy tile, as "r g b": the robot cleaning, something that heats, anything else running.
+const GLOW = { ok: "23 153 106", warn: "226 85 43", heat: "232 89 31", run: "37 99 235" };
 
 export const tvsOf = () => (store.appliances || []).filter((appliance) => appliance.kind === "tv");
+/** The appliances that are not a TV (the TV has its own panel). */
+const othersOf = () => (store.appliances || []).filter((appliance) => appliance.kind !== "tv");
 
 /** What the robots need from somebody: no water, an error, a clean that did not start (robot_keeper.py). */
 export const robotNeeds = () => Object.values(store.robotKeeper || {}).reduce((sum, keeper) => sum + (keeper.notices?.length || 0), 0);
@@ -93,32 +98,115 @@ function climateHint(home) {
   return running ? `${deg} · ${t("casa.hint.running", { n: running })}` : t("casa.hint.inside", { deg });
 }
 
+/** What Aparatos says in the switch: what is running, else what the robot is up to, else how many there are. */
+function devicesHint(robots, others, speakers) {
+  const running = others.filter((item) => applianceNow(item).running).length;
+  if (running) return t("casa.hint.running", { n: running });
+  const busy = robots.find((robot) => robotNow(robot).busy);
+  if (busy) return robotSummary(busy);
+  const n = robots.length + others.length + (speakers ? 1 : 0);
+  return n === 1 ? t("casa.hint.devices.one") : t("casa.hint.devices", { n });
+}
+
 /**
  * The panels this house has, each with its live figure and its badge: the switch at the top of Casa
  * draws them, and holding Casa in the navigation lists them (quick-actions.js).
  */
 export function casaPanels(home) {
   const tvs = tvsOf();
+  const others = othersOf();
   const robots = store.vacuums || [];
   const speakers = store.announce.rooms.length;
-  const has = { "": true, tv: tvs.length > 0, robot: robots.length > 0, interfono: speakers > 0 };
+  const has = { "": true, tv: tvs.length > 0, aparatos: robots.length > 0 || speakers > 0 || others.length > 0 };
   const needs = robotNeeds();
   const fresh = tvs.length ? freshShows().length : 0;
   const tvOn = tvs.find((item) => tvNow(item).on);
   const hints = {
     "": climateHint(home),
     tv: tvs.length ? tvSummary(tvOn || tvs[0]) : "",
-    robot: robots.length ? robotSummary(robots[0]) : "",
-    interfono: speakers === 1 ? t("casa.hint.speakers.one") : t("casa.hint.speakers", { n: speakers }),
+    aparatos: has.aparatos ? devicesHint(robots, others, speakers) : "",
   };
   const badges = {
     tv: fresh > 0 ? { tone: "ok", label: t("casa.fresh") } : null,
-    robot: needs > 0 ? { text: count(needs), tone: "warn", label: t("robot.needs", { n: needs }) } : null,
+    aparatos: needs > 0 ? { text: count(needs), tone: "warn", label: t("robot.needs", { n: needs }) } : null,
   };
   return PANELS.filter((item) => has[item.id]).map((item) => ({ ...item, title: t(item.title), hint: hints[item.id], badge: badges[item.id] }));
 }
 
-export function CasaView({ home, onOpenRoom }) {
+/** The pages under Aparatos, as holding Casa lists them too: the robot and the intercom. */
+export function devicePages() {
+  const robots = store.vacuums || [];
+  const speakers = store.announce.rooms.length;
+  const needs = robotNeeds();
+  return [
+    robots.length > 0 && {
+      id: "aparatos/robot",
+      title: robots.length === 1 ? robots[0].name : t("casa.robot"),
+      icon: "robot",
+      hint: robotSummary(robots[0]),
+      badge: needs > 0 ? { text: count(needs), tone: "warn", label: t("robot.needs", { n: needs }) } : null,
+    },
+    speakers > 0 && {
+      id: "aparatos/interfono",
+      title: t("casa.intercom"),
+      icon: "speaker",
+      hint: speakers === 1 ? t("casa.hint.speakers.one") : t("casa.hint.speakers", { n: speakers }),
+    },
+  ].filter(Boolean);
+}
+
+/** Aparatos' hub: a tile for the robot and the intercom (a page each), then one per appliance (its sheet). */
+function DevicesHub({ home, onOpenAppliance }) {
+  const robots = store.vacuums || [];
+  const placeOf = new Map(appliancesByRoom(home.rooms).flatMap((group) => group.items.map((item) => [item.id, group.name])));
+  const pages = devicePages().map((page) => {
+    const sub = page.id.split("/")[1];
+    const robot = sub === "robot" ? robotNow(robots[0]) : null;
+    return {
+      ...page,
+      id: sub,
+      kind: sub,
+      glow: robot ? (page.badge || robot.phase === "error" ? GLOW.warn : robot.busy ? GLOW.ok : null) : null,
+      progress: robot?.busy ? robot.progress : null,
+      onOpen: () => openSubpanel(HUB, sub),
+    };
+  });
+  const appliances = othersOf().map((appliance) => {
+    const now = applianceNow(appliance);
+    return {
+      id: appliance.id,
+      title: appliance.name,
+      icon: appliance.kind,
+      kind: appliance.kind,
+      hint: applianceSummary(appliance, now),
+      place: placeOf.get(appliance.id),
+      glow: now.running ? (["oven", "hob"].includes(appliance.kind) ? GLOW.heat : GLOW.run) : null,
+      progress: now.running ? now.progress : null,
+      onOpen: () => onOpenAppliance(appliance.id),
+    };
+  });
+  const tiles = [...pages, ...appliances];
+  if (!tiles.length) return html`<div class="card empty casa-empty"><${Icon} name="grid" /><span>${t("casa.devices.none")}</span></div>`;
+  return html`<${PanelHub} tiles=${tiles} label=${t("casa.devices")} />`;
+}
+
+/** Aparatos: its hub, or the page of one of its tiles with a way back to the hub. */
+function DevicesPanel({ home, onOpenAppliance }) {
+  const sub = useSubpanel();
+  const page =
+    sub === "robot" && (store.vacuums || []).length
+      ? html`<${RobotView} />`
+      : sub === "interfono" && store.announce.rooms.length
+        ? html`<${IntercomPage} />`
+        : null;
+  if (!page) return html`<${DevicesHub} home=${home} onOpenAppliance=${onOpenAppliance} />`;
+  return html`<div class="sub-page" key=${sub}>
+    <${SubpanelBack} base=${HUB} label=${t("casa.devices")} />
+    ${page}
+  </div>`;
+}
+
+export function CasaView({ home, onOpenRoom, onOpenAppliance }) {
   const tvs = tvsOf();
   const panels = casaPanels(home);
   const panel = usePanel(panels);
@@ -126,11 +214,9 @@ export function CasaView({ home, onOpenRoom }) {
   const body =
     id === "tv"
       ? html`<${TvPanel} tvs=${tvs} />`
-      : id === "robot"
-        ? html`<${RobotView} />`
-        : id === "interfono"
-          ? html`<${IntercomPage} />`
-          : html`<${ClimateView} home=${home} onOpenRoom=${onOpenRoom} />`;
+      : id === "aparatos"
+        ? html`<${DevicesPanel} home=${home} onOpenAppliance=${onOpenAppliance} />`
+        : html`<${ClimateView} home=${home} onOpenRoom=${onOpenRoom} />`;
   // A house with nothing but its climate needs no switch.
   if (panels.length === 1) return body;
   return html`

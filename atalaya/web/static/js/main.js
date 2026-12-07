@@ -30,7 +30,7 @@ import "./strings-zigbee.js";
 import { ZigbeeBanner } from "./views/zigbee.js";
 import { CheckupButton, CheckupSheet, useCheckup, useCheckupWatch } from "./views/checkup.js";
 import "./strings-casa.js";
-import { CasaView, casaPanels, freshShows, openTv, robotNeeds as robotNeedsNow } from "./views/casa.js";
+import { CasaView, casaPanels, devicePages, freshShows, openTv, robotNeeds as robotNeedsNow } from "./views/casa.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button. Life is
 // the summary of what goes on; Casa holds the house's own things in panels (Clima, TV, Robot, Interfono).
@@ -47,10 +47,15 @@ const SETTINGS = [
 ];
 const ROUTES = [...TABS, ...SETTINGS].map(([path]) => path);
 
-// Tabs that became a panel of another: the model headed Clima, and Clima and Robot are now panels of Casa.
-const MOVED = { maqueta: "#/casa", climate: "#/casa", robot: "#/casa/robot" };
-// Whole addresses that moved: the shared expenses were a panel of Gasto before they went to Compra.
-const MOVED_PANELS = { "gasto/compartidos": "#/compra/gastos" };
+// Tabs that became a panel of another: the model headed Clima, and Clima and Robot are now in Casa.
+const MOVED = { maqueta: "#/casa", climate: "#/casa", robot: "#/casa/aparatos/robot" };
+// Whole addresses that moved: the shared expenses were a panel of Gasto before they went to Compra,
+// and the robot and the intercom were panels of Casa before they went under its Aparatos.
+const MOVED_PANELS = {
+  "gasto/compartidos": "#/compra/gastos",
+  "casa/robot": "#/casa/aparatos/robot",
+  "casa/interfono": "#/casa/aparatos/interfono",
+};
 const followMoved = () => {
   const asked = location.hash.replace(/^#\/?/, "");
   const target = MOVED_PANELS[asked] ?? MOVED[asked.split("/")[0]];
@@ -178,7 +183,7 @@ function App() {
     ? []
     : quick.route === "compra"
       ? compraActions({ list: toBuy ? t("shop.panel_hint", { n: toBuy }) : t("shop.panel_none"), split: splitHint(store.split) })
-      : casaActions(casaPanels(home));
+      : casaActions([...casaPanels(home), ...devicePages()]);
   const closeQuick = useCallback(() => setQuick(null), []);
   const pickQuick = useCallback((id) => {
     setQuick(null);
@@ -242,7 +247,7 @@ function App() {
         <${ShoppingView} />`}
       ${loaded && inSettings && html`<${SettingsHead} route=${route} />`}
       ${loaded && route === "" && html`<${HomeView} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${openAppliance} />`}
-      ${loaded && route === "casa" && html`<${CasaView} home=${home} onOpenRoom=${setRoomId} />`}
+      ${loaded && route === "casa" && html`<${CasaView} home=${home} onOpenRoom=${setRoomId} onOpenAppliance=${openAppliance} />`}
       ${loaded && route === "gasto" && html`<${SpendingView} home=${home} />`}
       ${loaded && route === "automations" && html`<${AutomationsView} home=${home} />`}
       ${loaded && route === "compra" && html`<${CompraView} />`}

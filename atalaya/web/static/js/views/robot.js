@@ -429,7 +429,7 @@ export function RobotStrip({ robot, now = robotNow(robot) }) {
         ? ["start", "play", t("robot.resume")]
         : ["start", "play", t("robot.clean_all")];
   return html`<div class=${`robot-strip ${now.phase}${notice ? " needs" : ""}`}>
-    <a class="robot-strip-main" href="#/casa/robot">
+    <a class="robot-strip-main" href="#/casa/aparatos/robot">
       <span class="robot-strip-icon"><${Icon} name=${notice ? NOTICE_ICON[notice.kind] || "alert" : "robot"} /></span>
       <span class="robot-strip-text"><b>${robot.name}</b><small>${notice ? t(`robot.notice.${notice.kind}`) : robotSummary(robot, now)}</small></span>
       ${now.busy && now.progress != null && html`<span class="robot-strip-bar" style=${{ "--p": `${Math.min(100, now.progress)}%` }}><i></i></span>`}

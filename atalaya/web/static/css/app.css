@@ -1627,6 +1627,12 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
   .panel-switch.many .panel-tab-icon .icon { width: 16px; height: 16px; }
   .panel-switch.many .panel-tab-text b { font-size: 13px; font-weight: 620; }
   .panel-switch.many .panel-tab-text small { display: none; }
+  /* Three on a narrow phone: a smaller icon and a closer gap, so each name fits whole beside its figure. */
+  .panel-switch.three .panel-tab { gap: 7px; padding: 0 7px; }
+  .panel-switch.three .panel-tab-icon { width: 28px; height: 28px; border-radius: 10px; }
+  .panel-switch.three .panel-tab-icon .icon { width: 17px; height: 17px; }
+  .panel-switch.three .panel-tab-text b { font-size: 14px; }
+  .panel-switch.three .panel-tab-text small { font-size: 11.5px; }
 }
 
 /* ---- small screens ------------------------------------------------------ */

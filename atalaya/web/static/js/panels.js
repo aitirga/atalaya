@@ -60,7 +60,7 @@ export function PanelSwitch({ route, panels, current, label }) {
     };
   }, []);
   useEffect(() => tabs.current?.refresh(), [current, panels.length]);
-  return html`<nav class=${`lg lg-tabbar panel-switch${panels.length >= 4 ? " many" : ""}`} aria-label=${label} ref=${nav} style=${`--panels:${panels.length}`}>
+  return html`<nav class=${`lg lg-tabbar panel-switch${panels.length >= 4 ? " many" : panels.length === 3 ? " three" : ""}`} aria-label=${label} ref=${nav} style=${`--panels:${panels.length}`}>
     <span class="lg-indicator" aria-hidden="true"></span>
     ${panels.map(
       (panel) => html`<a
@@ -86,4 +86,79 @@ export function PanelSwitch({ route, panels, current, label }) {
 /** What a panel shows, sliding in from the side it was chosen on. */
 export function PanelBody({ id, step, children }) {
   return html`<div class=${`panel-body${step > 0 ? " from-right" : step < 0 ? " from-left" : ""}`} key=${id}>${children}</div>`;
+}
+
+// ---- a panel's own sub-blocks ---------------------------------------------------------------------
+//
+// A panel can gather several things in a hub of tiles (Casa › Aparatos: the robot, the intercom, the
+// oven…). A tile that is a page of its own is the third part of the address, #/casa/aparatos/robot, so
+// a link or the back button lands on it; one that is a sheet just opens it over the hub.
+
+/** The sub-block the address asks for (#/casa/aparatos/robot → "robot"), or "" for the hub. */
+const subOf = () => location.hash.replace(/^#\/?/, "").split("/")[2] || "";
+
+let fromHub = false; // the sub-block was opened from its hub, so going back is a step back
+
+/** The sub-block on show, following the address. */
+export function useSubpanel() {
+  const [sub, setSub] = useState(subOf);
+  useEffect(() => {
+    const onHash = () => setSub(subOf());
+    addEventListener("hashchange", onHash);
+    return () => removeEventListener("hashchange", onHash);
+  }, []);
+  return sub;
+}
+
+/** Open a sub-block of the hub at `base` ("casa/aparatos"). */
+export function openSubpanel(base, id) {
+  fromHub = true;
+  location.hash = `#/${base}/${id}`;
+}
+
+/** Back to the hub: a step back when the hub opened it, else the hub's address in its place. */
+export function SubpanelBack({ base, label }) {
+  const back = (event) => {
+    event.preventDefault();
+    if (fromHub) {
+      fromHub = false;
+      history.back();
+    } else location.replace(`#/${base}`);
+  };
+  return html`<a class="sub-back" href=${`#/${base}`} onClick=${back}><${Icon} name="back" /><span>${label}</span></a>`;
+}
+
+/**
+ * The hub: a grid of big tiles, each with its icon, its name and how it is. tiles: [{ id, title, icon,
+ * hint, place, kind, glow, badge, onOpen }]. `kind` colours the icon; `glow` (an "r g b" string) lights
+ * the tile while the thing is busy; `badge` ({ text, tone, label }) sits on the icon's corner; `place`
+ * is a quiet caption (the room).
+ */
+export function PanelHub({ tiles, label }) {
+  return html`<div class="hub" role="list" aria-label=${label}>
+    ${tiles.map(
+      (tile) => html`<button
+        type="button"
+        role="listitem"
+        key=${tile.id}
+        class=${`hub-tile${tile.kind ? ` ${tile.kind}` : ""}${tile.glow ? " lit" : ""}`}
+        style=${tile.glow ? `--glow:${tile.glow}` : ""}
+        onClick=${tile.onOpen}
+      >
+        <span class="hub-tile-top">
+          <span class="hub-tile-icon">
+            <${Icon} name=${tile.icon} />
+            ${tile.badge &&
+            html`<span class=${`panel-badge${tile.badge.tone ? ` ${tile.badge.tone}` : ""}`} role="status" aria-label=${tile.badge.label}>${tile.badge.text || ""}</span>`}
+          </span>
+          ${tile.place && html`<small class="hub-tile-place">${tile.place}</small>`}
+        </span>
+        <span class="hub-tile-text">
+          <b>${tile.title}</b>
+          <small>${tile.hint || " "}</small>
+        </span>
+        ${tile.progress != null && html`<span class="hub-tile-bar" style=${{ "--p": `${Math.min(100, tile.progress)}%` }}><i></i></span>`}
+      </button>`,
+    )}
+  </div>`;
 }
