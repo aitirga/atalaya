@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.49
+
+- Alexa: seguir viendo, temporizador de la tele, revisión de la casa, gasto del mes, Mi lista, episodios nuevos y esports, contestados en el Echo al que se habla (evento atalaya_alexa)
+
 ## 0.9.48
 
 - PC de la tele en Casa › PC: directos de LoL, ajedrez y StarCraft II, mando, volver como estaba y agente de Windows que se instala con una línea
