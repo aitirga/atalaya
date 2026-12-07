@@ -252,6 +252,36 @@ def test_the_same_words_from_the_same_echo_twice_are_one_utterance():
     assert house.calls == [("media_player", "media_pause", ["media_player.apple_tv"], {})]
 
 
+def said_at(house: House, remote: AlexaRemote, words: str, at: float) -> None:
+    """Words reported by the Echo at a time of the clock, which moves there."""
+    remote.clock = lambda: at + 2
+    house.states["event.echo_voice_event"] = {
+        "s": iso(at),
+        "a": {"voice_command": "Control de Reproducción", "voice_reply": words},
+    }
+    asyncio.run(remote.check())
+
+
+def test_a_conversation_reported_again_at_each_thing_said_is_done_once():
+    # Amazon keeps a conversation under its first words and gives them a new time at each later thing said
+    # (2026-12-08: «Para la reproducción.» eleven times in 53 minutes, and the series stopped at each).
+    house = House()
+    remote = remote_for(house)
+    asyncio.run(remote.check())
+    for minutes in (0, 8, 15, 23, 30, 45, 53):  # each less than the window after the one before
+        said_at(house, remote, "Pausa.", NOW + minutes * 60)
+    assert house.calls == [("media_player", "media_pause", ["media_player.apple_tv"], {})]
+
+
+def test_the_same_words_long_after_are_said_again():
+    house = House()
+    remote = remote_for(house)
+    asyncio.run(remote.check())
+    said_at(house, remote, "Pausa.", NOW)
+    said_at(house, remote, "Pausa.", NOW + 3 * 3600)
+    assert len(house.calls) == 2
+
+
 def test_the_same_question_twice_is_answered_once():
     house = House()
     remote, assistant = with_assistant(house)

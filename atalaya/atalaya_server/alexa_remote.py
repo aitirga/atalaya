@@ -22,7 +22,9 @@ capítulo que viene», «¿cuánto le queda al capítulo?»). A playing command 
 Alexa's, whatever kind Alexa filed it as: in doubt, silence (2026-12-07: «para la reproducción» went
 to the assistant, which stopped the Echo and the TV). There, the Echos' own players are never
 touched (tools.without_alexa_players). Its answer is said on that Echo. The same words from the same
-Echo within SAME_SECONDS are one utterance (Alexa reports some twice). Everything else said to Alexa
+Echo within CONVERSATION_SECONDS of the last time are one record of Amazon's history, which keeps a whole
+conversation under its first words and reports them again at each later thing said: done once.
+Everything else said to Alexa
 (the weather, timers, music) stays Alexa's. What the Echo itself says (Atalaya's answers, the
 notices) comes back as a voice event with no kind, and is never taken as somebody speaking.
 """
@@ -58,7 +60,12 @@ ABOUT_TV = re.compile(
     r"lo que (?:estoy|estamos) viendo)\b"
 )
 ASK_COOLDOWN_SECONDS = 5.0  # one question to the assistant at a time per Echo
-SAME_SECONDS = 15.0  # the same words from the same Echo this soon are one utterance heard twice (2026-12-07: 8 s apart)
+# Amazon's history gives one record for a whole «conversation» with an Echo (2026-12-08: 53 minutes of talking
+# under «Control de Reproducción · Para la reproducción.»): its first words, with a new time at each thing said
+# after them, and those later words are not in it. So the same words and kind from the same Echo, again within
+# this long of the last time, are the same record and never somebody saying them again: done once. Somebody
+# who does say «pausa» twice in a row is not heard the second time; «pausa la tele» goes by Home Assistant.
+CONVERSATION_SECONDS = 30 * 60.0
 OTHER_KINDS = re.compile(r"hogar|smart ?home|escena|scene|rutina|routine|lista|list|temporizador|timer|alarm", re.I)
 
 # What a playing command can name: the TV and what it plays, or only «the playing» («para la reproducción», «para
@@ -221,8 +228,8 @@ class AlexaRemote:
         words = fold(said)
         heard_before = self._heard.get(event_id)
         self._heard[event_id] = (words, fold(kind), when)
-        if heard_before and heard_before[:2] == (words, fold(kind)) and when - heard_before[2] < SAME_SECONDS:
-            log.info("Alexa's %r again from the same Echo: one utterance, done once", said)
+        if heard_before and heard_before[:2] == (words, fold(kind)) and when - heard_before[2] < CONVERSATION_SECONDS:
+            log.info("Alexa's %r again from the same Echo: the same record of its history, done once", said)
             return None
         found = command_of(said)
         if found is None:

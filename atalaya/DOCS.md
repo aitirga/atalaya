@@ -720,9 +720,12 @@ What it does not understand goes to Atalaya's assistant (the page's chat, with
 its tools, on the `openai_api_key`) only when it names the TV, a series, an
 episode, an app («quita esto y pon el capítulo que viene», «¿cuánto le queda al
 capítulo?»). A playing command it does not know stays Alexa's: in doubt,
-silence. The assistant never touches an Echo's own player from there. The same
-words from the same Echo within 15 seconds are one utterance (Alexa reports
-some twice), done or answered once. The answer is said on that Echo, in one or
+silence. The assistant never touches an Echo's own player from there. Amazon's
+history keeps a whole conversation with an Echo under its first words, and
+reports them again at each later thing said: the same words from the same Echo
+within 30 minutes of the last time are that record, done or answered once (the
+later words are not in the history: for those, «pausa la tele» through Home
+Assistant, or the Atalaya skill). The answer is said on that Echo, in one or
 two sentences. Everything else said to Alexa
 (the weather, timers, music) stays Alexa's, and what the Echo itself says is
 never taken as somebody speaking. `/api/alexa-remote` shows the Echos and what
