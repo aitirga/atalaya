@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.41
+
+- La lavadora dice cuánto le queda, a qué hora acaba y en qué fase va, y «Apagada» cuando lo está. El robot olvida el aviso de agua cuando se rellena el depósito. Mantener pulsado Aparatos lleva al robot o al interfono.
+
 ## 0.9.40
 
 - Casa tiene tres pestañas (Clima, TV y Aparatos): Aparatos reúne el robot, el interfono y el resto de aparatos en tarjetas que brillan mientras van, cada una con su página o su hoja.
