@@ -150,6 +150,9 @@ class FakeHA:
             if data["service"] == "explode":
                 return {"success": False, "error": {"code": "home_assistant_error", "message": "boom"}}
             return {"success": True, "result": {"context": {}}}
+        if kind in ("config/entity_registry/update", "person/create"):
+            self.calls.append(data)
+            return {"success": True, "result": {"id": "p1", "name": data.get("name")}}
         if kind in results:
             return {"success": True, "result": results[kind]}
         return {"success": False, "error": {"code": "unknown_command", "message": "Unknown command."}}
@@ -244,6 +247,22 @@ async def test_service_calls_are_forwarded_and_errors_surface(connected):
     )
     with pytest.raises(HubError, match="boom"):
         await hub.call_service("light", "explode", {"entity_id": ["light.sofa"]}, {})
+
+
+async def test_people_are_renamed_through_their_entity_and_added_without_an_account(connected):
+    hub, fake = connected
+    await hub.rename_person("person.ana", "Anita")
+    await hub.rename_person("person.ana", None)
+    assert [(c["type"], c["entity_id"], c["name"]) for c in fake.calls] == [
+        ("config/entity_registry/update", "person.ana", "Anita"),
+        ("config/entity_registry/update", "person.ana", None),
+    ]
+    adding = asyncio.create_task(hub.add_person("Mari"))
+    await eventually(lambda: any(c["type"] == "person/create" for c in fake.calls))
+    state = {"entity_id": "person.mari", "state": "unknown", "attributes": {"id": "p1", "friendly_name": "Mari"}}
+    await fake.push_state("person.mari", {**state, "last_changed": "t1"})
+    assert await asyncio.wait_for(adding, 3) == "person.mari"
+    assert fake.calls[-1]["name"] == "Mari"
 
 
 async def test_history_skips_non_numeric_states(connected):

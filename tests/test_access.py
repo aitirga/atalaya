@@ -437,15 +437,57 @@ def test_a_key_nobody_came_for_is_thrown_away(gate, clock):
     assert gate.devices == {}
 
 
-def test_devices_are_remembered_and_forgotten_after_a_long_absence(gate, clock, tmp_path):
-    pending = gate.ask("203.0.113.7", IPHONE)
-    device = gate.approve(pending.code, "person.ana", "home")
-    assert gate.collect(pending.request)[0] == "approved"
+def test_devices_are_remembered_and_only_nobodys_are_forgotten_after_a_long_absence(gate, clock, tmp_path):
+    ids = []
+    for person in ("person.ana", None):
+        pending = gate.ask("203.0.113.7", IPHONE)
+        ids.append(gate.approve(pending.code, person, "home").id)
+        assert gate.collect(pending.request)[0] == "approved"
     again = Access(DemoHub(), tmp_path / "devices.json", NAME, 8444, clock)
-    assert again.devices[device.id].person == "person.ana"
-    clock.now += door.KEY_DAYS * 86400 + 1
-    assert again.describe()["devices"] == []
-    assert json.loads((tmp_path / "devices.json").read_text())["devices"] == []
+    assert again.devices[ids[0]].person == "person.ana"
+    clock.now += 3 * door.KEY_DAYS * 86400  # years away: Ana's device keeps its key, nobody's is forgotten
+    assert [device["id"] for device in again.describe()["devices"]] == [ids[0]]
+    assert [entry["id"] for entry in json.loads((tmp_path / "devices.json").read_text())["devices"]] == [ids[0]]
+
+
+async def test_people_are_renamed_and_added_from_inside(house):
+    async with house.home(
+        "POST", "/api/access/person", json={"person": "person.leo", "name": "  Leonardo  "}
+    ) as response:
+        assert response.status == 200, await response.text()
+    assert house.hub.states["person.leo"]["a"]["friendly_name"] == "Leonardo"
+    async with house.home("POST", "/api/access/person", json={"person": "person.leo", "name": ""}) as response:
+        assert response.status == 200
+    assert house.hub.states["person.leo"]["a"]["friendly_name"] == "Leo"  # back to Home Assistant's name
+
+    async with house.home("POST", "/api/access/people", json={"name": "Abuela Mari"}) as response:
+        added = await response.json()
+    assert added == {"ok": True, "person": "person.abuela_mari"}
+    async with house.home("GET", "/api/access") as response:
+        listed = await response.json()
+    assert "person.abuela_mari" in listed["people"] and listed["everyone"] is True and listed["me"] == "person.ana"
+    cookie = await house.let_in("person.abuela_mari")
+    assert house.access.describe()["devices"][0]["person"] == "person.abuela_mari"
+    async with house.outside("GET", "/api/health", cookie=cookie) as response:
+        assert response.status == 200
+    async with house.home("POST", "/api/access/people", json={"name": "   "}) as response:
+        assert response.status == 400
+
+
+async def test_only_who_sees_everybody_names_others_or_adds_people(house):
+    cookie = await house.let_in("person.leo")
+    async with house.outside(
+        "POST", "/api/access/person", cookie=cookie, json={"person": "person.ana", "name": "X"}
+    ) as response:
+        assert response.status == 403
+    async with house.outside("POST", "/api/access/people", cookie=cookie, json={"name": "Otra"}) as response:
+        assert response.status == 403
+    async with house.outside(
+        "POST", "/api/access/person", cookie=cookie, json={"person": "person.leo", "name": "Leíto"}
+    ) as response:
+        assert response.status == 200  # oneself, yes
+    assert house.hub.states["person.leo"]["a"]["friendly_name"] == "Leíto"
+    assert house.hub.states["person.ana"]["a"]["friendly_name"] == "Ana"
 
 
 async def test_a_device_that_keeps_coming_never_asks_again(house, monkeypatch):

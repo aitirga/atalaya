@@ -9,7 +9,10 @@ device receives its key: a cookie only that browser holds, of which the server
 keeps a hash. The other way round, somebody inside makes an invitation: a link
 that lets in the first device that opens it and taps the button, once, within a
 quarter of an hour. Keys can be renamed, given to a person, paused and taken
-back from the same Settings section.
+back from the same Settings section, where the people are listed with their
+devices and can be called by a name of their own or added. A device that is
+somebody's keeps its key however long it goes unseen; only nobody's devices are
+forgotten.
 
 What tells an outside visitor from one at home is the port the connection
 arrived on (the router forwards the internet to the public port and nothing
@@ -34,11 +37,11 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from .hub import Hub, log
+from .hub import Hub, HubError, log
 from .viewer import Viewer, normalize_address, person_id
 
 COOKIE = "__Host-atalaya"  # the prefix makes browsers insist on HTTPS, this host only and the whole site
-KEY_DAYS = 400  # as long as browsers keep a cookie; a device not seen for that long is forgotten
+KEY_DAYS = 400  # as long as browsers keep a cookie; a device of nobody's not seen for that long is forgotten
 RENEW_SECONDS = 7 * 86400  # a device that keeps coming gets its cookie again, so it never has to ask twice
 CODE_DIGITS = 6
 PENDING_SECONDS = 600
@@ -408,9 +411,13 @@ class Access:
         return device
 
     def forget_unused(self) -> None:
-        """Devices that have not come for as long as their cookie lasts no longer hold one."""
+        """Nobody's devices that have not come for as long as their cookie lasts are forgotten.
+
+        A device of somebody's of the house is kept however long it is away: its key never runs out
+        here, and every visit sends its cookie again for as long as the browser allows.
+        """
         limit = self.clock() - KEY_DAYS * 86400
-        for ident in [ident for ident, device in self.devices.items() if device.seen < limit]:
+        for ident in [i for i, device in self.devices.items() if device.seen < limit and not device.person]:
             self._forget(ident)
 
     def watch(self, device: Device, socket: web.WebSocketResponse) -> None:
@@ -527,7 +534,10 @@ async def _list(request: web.Request) -> web.Response:
     if viewer.person is None:
         return web.json_response({"ok": True, "enabled": True, "host": access.host, "allowed": False})
     described = access.describe(request.get(DEVICE))
-    return web.json_response({"ok": True, **described, "allowed": True, "people": access.people(viewer)})
+    people = access.people(viewer)
+    return web.json_response(
+        {"ok": True, **described, "allowed": True, "people": people, "everyone": viewer.everyone, "me": viewer.person}
+    )
 
 
 async def _approve(request: web.Request) -> web.Response:
@@ -594,6 +604,43 @@ async def _change(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "device": device.describe()})
 
 
+async def _rename_person(request: web.Request) -> web.Response:
+    """Call a person by a name of their own, or by Home Assistant's again with an empty one.
+
+    Oneself, or anybody for who sees everybody.
+    """
+    access: Access = request.app[ACCESS]
+    viewer = await _household(request)
+    body = await _json(request)
+    person = person_id(body.get("person"))
+    if person is None or person not in access.hub.states or not (viewer.everyone or person == viewer.person):
+        raise web.HTTPForbidden(text="that person's name is not yours to change")
+    name = " ".join(str(body.get("name") or "").split())[:MAX_NAME] or None
+    try:
+        await access.hub.rename_person(person, name)
+    except HubError as error:
+        return web.json_response({"ok": False, "error": str(error)}, status=502)
+    log.info("%s calls %s %s", normalize_address(request.remote), person, repr(name) if name else "by their own name")
+    return web.json_response({"ok": True})
+
+
+async def _add_person(request: web.Request) -> web.Response:
+    """Somebody new to give devices to: a person in Home Assistant without an account. Only who sees everybody."""
+    access: Access = request.app[ACCESS]
+    viewer = await _household(request)
+    if not viewer.everyone:
+        raise web.HTTPForbidden(text="only who sees everybody adds people")
+    name = " ".join(str((await _json(request)).get("name") or "").split())[:MAX_NAME]
+    if not name:
+        return web.json_response({"ok": False, "error": "a person needs a name"}, status=400)
+    try:
+        person = await access.hub.add_person(name)
+    except HubError as error:
+        return web.json_response({"ok": False, "error": str(error)}, status=502)
+    log.info("%s added %s (%s)", normalize_address(request.remote), person, name)
+    return web.json_response({"ok": True, "person": person})
+
+
 async def _revoke(request: web.Request) -> web.Response:
     access: Access = request.app[ACCESS]
     await _household(request)
@@ -614,3 +661,5 @@ def setup(app: web.Application, access: Access | None) -> None:
     app.router.add_post("/api/access/invite", _invite)
     app.router.add_post("/api/access/join", _join)
     app.router.add_post("/api/access/device", _change)
+    app.router.add_post("/api/access/person", _rename_person)
+    app.router.add_post("/api/access/people", _add_person)

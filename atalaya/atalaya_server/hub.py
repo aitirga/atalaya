@@ -293,6 +293,14 @@ class Hub:
         """Delete a file of a local media folder; one that is already gone is no error."""
         raise HubError("this backend cannot delete media")
 
+    async def rename_person(self, person: str, name: str | None) -> None:
+        """Call a person by another name in Home Assistant (its entity's own name), or by theirs again with None."""
+        raise HubError("this backend cannot rename people")
+
+    async def add_person(self, name: str) -> str:
+        """A new person in Home Assistant, without an account of their own: their entity id."""
+        raise HubError("this backend cannot add people")
+
     # -- browsers ----------------------------------------------------------
 
     def snapshot(self, viewer: Viewer | None = None) -> dict[str, Any]:

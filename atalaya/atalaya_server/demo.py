@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import math
 import random
+import re
 import time
+import unicodedata
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -1111,6 +1113,25 @@ class DemoHub(Hub):
 
     async def write_state(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
         self.set_state(entity_id, {"s": state, "a": attributes, "lc": _now()})
+
+    async def rename_person(self, person: str, name: str | None) -> None:
+        state = self.states.get(person)
+        if state is None:
+            raise HubError(f"{person} does not exist")
+        friendly = name or self.entities[person]["name"]
+        self.set_state(person, {**state, "a": {**state["a"], "friendly_name": friendly}})
+
+    async def add_person(self, name: str) -> str:
+        stem = re.sub(
+            r"[^a-z0-9]+", "_", unicodedata.normalize("NFKD", name).encode("ascii", "ignore").decode().lower()
+        )
+        stem = stem.strip("_") or "persona"
+        entity_id, n = f"person.{stem}", 2
+        while entity_id in self.states:
+            entity_id, n = f"person.{stem}_{n}", n + 1
+        self._put(entity_id, "unknown", name, id=entity_id.removeprefix("person."), device_trackers=[])
+        self.set_state(entity_id, self.states[entity_id])
+        return entity_id
 
     async def get_config(self, kind: str, entity_id: str) -> dict[str, Any]:
         stored = self._configs.get(entity_id)

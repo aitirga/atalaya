@@ -571,6 +571,22 @@ class HAHub(Hub):
     async def rename_entity(self, entity_id: str, name: str) -> None:
         await self._command("config/entity_registry/update", entity_id=entity_id, name=name)
 
+    async def rename_person(self, person: str, name: str | None) -> None:
+        # The entity's name, not the person's: Home Assistant's own name for them stays, and None brings it back.
+        await self._command("config/entity_registry/update", entity_id=person, name=name)
+
+    async def add_person(self, name: str) -> str:
+        created = await self._command("person/create", name=name)
+        ident = (created or {}).get("id")
+        for _ in range(50):  # its entity arrives a moment later, with the person's id among its attributes
+            found = next(
+                (e for e, s in self.states.items() if e.startswith("person.") and s["a"].get("id") == ident), None
+            )
+            if found:
+                return found
+            await asyncio.sleep(0.1)
+        raise HubError("the new person did not appear")
+
     async def write_state(self, entity_id: str, state: str, attributes: dict[str, Any]) -> None:
         if not self.rest_url:
             raise HubError("writing entities needs Home Assistant's REST API, which is not configured")

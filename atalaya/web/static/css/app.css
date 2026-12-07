@@ -1424,6 +1424,41 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 .access-row > .icon { flex: none; width: 18px; height: 18px; color: var(--text-3); }
 .access-row .row-icon { position: relative; }
 .access-row .tag .icon { width: 13px; height: 13px; }
+.access-people { display: grid; gap: 10px; }
+.access-person { padding: 4px 0; border-radius: 18px; background: var(--surface-2); }
+.access-person .rows { margin: 0 4px 2px; }
+.access-person-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 14px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.access-person-head.static { cursor: default; }
+.access-person-head > .icon { flex: none; width: 18px; height: 18px; margin-left: auto; color: var(--text-3); }
+.access-person-head .row-text { display: grid; min-width: 0; }
+.access-person-head small { color: var(--text-3); font-size: 12.5px; }
+.access-avatar {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 700;
+}
+.access-avatar.none { background: var(--surface); color: var(--text-3); }
+.access-avatar .icon { width: 18px; height: 18px; }
+.access-add-person { justify-self: start; margin-top: 4px; }
+.access-add { display: grid; gap: 10px; }
 .access-live {
   position: absolute;
   right: -3px;
