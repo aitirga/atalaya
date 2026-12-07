@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.38
+
+- Tele: tocar una serie abre su ficha y el ▶ de la portada sigue viéndola; mantenerla pulsada elige varias para quitarlas, ponerlas al principio de Mi lista, dárselas a Aitor o a Gerard o avisar de sus capítulos. El móvil que cambia de dirección Wi-Fi sigue reconociéndose como de su dueño, así lo que guarda cada uno queda a su nombre.
+
 ## 0.9.37
 
 - Mantener pulsada Casa lleva a sus pestañas (Clima, TV, Robot, Interfono) con su resumen; Life ya no tiene accesos rápidos. La barra de Casa pone en el móvil el icono con el nombre al lado. Life es más breve y según el momento: previsión de hoy o de mañana, lo que pasa ahora (robot, aparatos, tele, luces o clima sin nadie en casa, episodios nuevos por la tarde), las escenas de cada hora y solo las estancias en uso.
