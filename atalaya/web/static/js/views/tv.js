@@ -92,7 +92,7 @@ const VOLUME_STEP = 1024;
  * The TV's volume, 0 to 100 %: drag or tap the bar, and the mute button beside it. The
  * bar stays where it was left while the TV gets there (by steps on a soundbar, see volume.py).
  */
-function TvVolume({ entity, media }) {
+export function TvVolume({ entity, media }) {
   const features = media.supported_features ?? VOLUME_SET | VOLUME_MUTE;
   if (media.volume_level == null || !(features & (VOLUME_SET | VOLUME_STEP))) return null;
   const muted = !!media.is_volume_muted;

@@ -62,6 +62,8 @@ options:
   public_host: ""
   public_port: 8444
   public_http_port: 8098
+  twitch_client_id: ""
+  twitch_client_secret: ""
 schema:
   language: list(auto|es|en)
   allowed_hosts:
@@ -130,3 +132,8 @@ schema:
   public_host: str?
   public_port: int(1024,65535)?
   public_http_port: int(1024,65535)?
+  # Casa › PC lists what is live on Twitch in League of Legends, chess and StarCraft II with a Twitch
+  # app of your own (dev.twitch.tv › Your Console › Register Your Application, free). Empty: only the
+  # favourite channels, and YouTube's live videos, which need no key.
+  twitch_client_id: str?
+  twitch_client_secret: password?

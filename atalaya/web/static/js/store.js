@@ -47,6 +47,7 @@ export const store = {
   wanted: [], // «Mi lista»: the series saved to watch one day, newest first, with who saved each ({ by, by_name })
   tvPeople: [], // the household by name ({ id, name }), whom a title of «Mi lista» can be given to
   tracked: [], // the series followed for new episodes: { key, catalog, title, poster, app, by, by_name, fresh, latest, next }
+  pc: null, // the Windows PC on the TV: { pcs: [...], pairing } (see pc.py)
   tvSleep: {}, // TV id -> { until } or { after: "episode" }: when it turns itself off (tv.py)
   radars: [], // presence radars: where people are and the zones (see radar.py)
   robotKeeper: {}, // by robot: when today's clean is due and what needs somebody (see robot_keeper.py)
@@ -225,6 +226,7 @@ function receive(message) {
       store.tracked = message.tracked || [];
       store.tvPeople = message.tv_people || [];
       store.tvSleep = message.tv_sleep || {};
+      store.pc = message.pc || null;
       document.documentElement.lang = effectiveLang();
       break;
     case "states":
@@ -272,6 +274,9 @@ function receive(message) {
       store.watched = message.watched || [];
       store.wanted = message.wanted || [];
       store.tracked = message.tracked || [];
+      break;
+    case "pc":
+      store.pc = message.pc || null;
       break;
     case "tv_sleep":
       store.tvSleep = message.tv_sleep || {};

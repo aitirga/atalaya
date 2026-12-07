@@ -1,0 +1,24 @@
+# atalaya-pc
+
+The small program that lets Atalaya drive a Windows PC plugged into the TV.
+
+It runs in the signed-in user's session (a scheduled task «Atalaya PC», at sign-in, restarted when
+it stops) and opens one WebSocket to Atalaya, which sends it orders:
+
+- **open** a link in Chrome, in a profile of its own (`%LOCALAPPDATA%\atalaya-pc\chrome`), at full
+  screen, after putting away what was on screen;
+- **media**: play/pause, mute, ±10 s and full screen on the video of the page (through Chrome's
+  DevTools protocol on 127.0.0.1:9229, only on this PC);
+- **stash** and **restore**: minimise the windows on screen, remembering where each one was, its
+  size, whether it was maximised, their order and which had the focus, and put them back;
+- **keys**: volume, mute and the media keys of Windows.
+
+Install it from Atalaya (Casa › PC › Añadir el PC), which shows the one line to paste in PowerShell.
+It installs [uv](https://docs.astral.sh/uv/) if missing, this package, pairs with a one-time code
+and registers the task. Atalaya asks it to update itself when this folder's version changes.
+
+Files: `%APPDATA%\atalaya-pc\config.json` (Atalaya's address and this PC's key),
+`%LOCALAPPDATA%\atalaya-pc\agent.log` and `stash.json` (what was on screen).
+
+Run it by hand with `atalaya-pc run`; `atalaya-pc status` says whether it is paired.
+To remove it: `Unregister-ScheduledTask "Atalaya PC"` and `uv tool uninstall atalaya-pc`.

@@ -13,6 +13,7 @@ import "../strings-casa.js";
 import { IntercomPage } from "./announce.js";
 import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } from "./appliances.js";
 import { ClimateView } from "./climate.js";
+import { AddPc, PcPanel, pcSummary, pcsOf } from "./pc.js";
 import { casaActions } from "./quick-actions.js";
 import { RobotView, robotNow, robotSummary } from "./robot.js";
 import { TvControls, tvNow, tvSummary } from "./tv.js";
@@ -22,6 +23,7 @@ const TV_PREF = "casa.tv"; // the TV last chosen, when there is more than one
 const PANELS = [
   { id: "", title: "casa.climate", icon: "thermo", tone: "heat" },
   { id: "tv", title: "casa.tv", icon: "tv" },
+  { id: "pc", title: "casa.pc", icon: "monitor" },
   { id: "aparatos", title: "casa.devices", icon: "grid" },
 ];
 const HUB = "casa/aparatos";
@@ -92,6 +94,7 @@ function TvPanel({ tvs }) {
     <div class="card casa-tv-body">
       <${TvControls} key=${tv.id} appliance=${tv} energy=${html`<${ApplianceEnergy} appliance=${tv} />`} />
     </div>
+    <${AddPc} />
   </div>`;
 }
 
@@ -124,13 +127,16 @@ export function casaPanels(home) {
   const others = othersOf();
   const robots = store.vacuums || [];
   const speakers = store.announce.rooms.length;
-  const has = { "": true, tv: tvs.length > 0, aparatos: robots.length > 0 || speakers > 0 || others.length > 0 };
+  // The PC once paired, or while one is being paired (the TV panel's «Añadir un PC» leads there).
+  const pcs = pcsOf();
+  const has = { "": true, tv: tvs.length > 0, pc: pcs.length > 0 || !!store.pc?.pairing, aparatos: robots.length > 0 || speakers > 0 || others.length > 0 };
   const needs = robotNeeds();
   const fresh = tvs.length ? freshShows().length : 0;
   const tvOn = tvs.find((item) => tvNow(item).on);
   const hints = {
     "": climateHint(home),
     tv: tvs.length ? tvSummary(tvOn || tvs[0]) : "",
+    pc: pcSummary(pcs[0]),
     aparatos: has.aparatos ? devicesHint(robots, others, speakers) : "",
   };
   const badges = {
@@ -222,9 +228,11 @@ export function CasaView({ home, onOpenRoom, onOpenAppliance }) {
   const body =
     id === "tv"
       ? html`<${TvPanel} tvs=${tvs} />`
-      : id === "aparatos"
-        ? html`<${DevicesPanel} home=${home} onOpenAppliance=${onOpenAppliance} />`
-        : html`<${ClimateView} home=${home} onOpenRoom=${onOpenRoom} />`;
+      : id === "pc"
+        ? html`<${PcPanel} />`
+        : id === "aparatos"
+          ? html`<${DevicesPanel} home=${home} onOpenAppliance=${onOpenAppliance} />`
+          : html`<${ClimateView} home=${home} onOpenRoom=${onOpenRoom} />`;
   // A house with nothing but its climate needs no switch.
   if (panels.length === 1) return body;
   // Holding Aparatos goes straight to the robot or the intercom, from any of Casa's panels.

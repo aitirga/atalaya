@@ -367,6 +367,41 @@ times an average power for its kind, at `energy_price` per kWh: today, the last
 estimate. Adjust the power with `appliance_power` if you know better (an
 appliance's own energy label, or a smart plug's reading).
 
+## PC on the TV
+
+A Windows PC plugged into the TV shows up on Casa's **PC** panel: the esports
+that are live now (League of Legends, chess, StarCraft II), a field for any
+YouTube or Twitch link, its remote and **Back as it was**.
+
+Tapping a stream switches the TV on and puts the PC's input, while the PC puts
+away what it had on screen (minimised, each window's place, size and order
+remembered) and opens the stream in Chrome at full screen. The remote pauses,
+mutes, jumps 10 s, goes back to live and changes the PC's volume. **Back as it
+was** closes that Chrome, puts every window back where it was, with the focus
+where it was, and returns the TV to what it showed before (its input, or off).
+A PC that is off is woken with Wake-on-LAN (enable it in the PC's BIOS and
+network card); Atalaya learns its MAC addresses the first time it connects.
+
+**Adding the PC.** On the TV panel, **Add a PC** (or Casa › PC) shows one line
+to paste in the PC's PowerShell. It installs [uv](https://docs.astral.sh/uv/)
+and the agent (`atalaya/pc_agent` in this repository, served by Atalaya
+itself), pairs it with a one-time code and registers a task that runs it at
+sign-in, in the user's session (a Windows service could not see the windows),
+restarted if it stops. The agent dials into Atalaya, so nothing is opened in
+the PC's firewall, and updates itself when Atalaya brings a new version.
+Pairing and the agent only work from the home network.
+
+Chrome runs with a profile of its own, so the PC's everyday Chrome is not
+touched: open YouTube and Twitch once in it to accept their cookies or sign in.
+The PC must be signed in (not at the lock screen) to show anything; for it to
+work after a restart without touching it, Windows' automatic sign-in is needed.
+
+The TV's input for the PC is guessed when the TV has a single input named after
+its port (`HDMI 1`); otherwise choose it on the panel. With a Twitch app's
+`twitch_client_id` and `twitch_client_secret` (free at dev.twitch.tv) the panel
+lists every live Twitch stream of each game, favourites first; without them it
+offers the favourite channels and YouTube's live videos.
+
 ## Assistant
 
 With `openai_api_key` set (your own OpenAI key: it is only spent when someone
@@ -751,3 +786,6 @@ data. Whoever holds it can save automations, so keep it like a password.
   the model (see Assistant); empty sends everything to the model. Keys:
   https://console.typesafe.ai/keys.
 - `jev_model`: the Jev model (`jev-latest`).
+- `twitch_client_id`, `twitch_client_secret`: a Twitch app's id and secret, so
+  Casa › PC lists what is live on Twitch (see PC on the TV); empty shows only the
+  favourite channels.

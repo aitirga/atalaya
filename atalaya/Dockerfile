@@ -15,6 +15,8 @@ RUN apk add --no-cache openssl tzdata iproute2 ffmpeg \
 COPY config.yaml ./
 COPY atalaya_server ./atalaya_server
 COPY web ./web
+# The Windows PC's agent, served to the PC to install and update it (pc.py).
+COPY pc_agent ./pc_agent
 
 # Starts as root only to read /data/options.json, then drops to nobody (see __main__.py).
 EXPOSE 8099 8443 8444 8098

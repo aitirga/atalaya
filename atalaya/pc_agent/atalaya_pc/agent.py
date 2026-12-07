@@ -1,0 +1,233 @@
+"""The link with Atalaya: one WebSocket, opened from here, that brings orders and takes answers.
+
+The PC dials out, so nothing has to be opened in its firewall, and Atalaya knows it is there while
+the socket is up. It first says hello (its version, its name, its network cards' MAC addresses so
+Atalaya can wake it with Wake-on-LAN, and what it shows); then each order {id, op, ...} gets one
+answer {id, ok, result | error}, and every few seconds what it shows is sent when it changed.
+
+A dropped connection is dialled again, waiting longer each time, up to a minute.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import logging
+import platform
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import aiohttp
+
+from . import __version__, desktop, keys
+from .chrome import Chrome, ChromeError
+from .config import Config
+
+log = logging.getLogger("atalaya-pc")
+
+STATE_EVERY_SECONDS = 4.0
+RETRY_MIN_SECONDS, RETRY_MAX_SECONDS = 2.0, 60.0
+MAX_URL = 2048
+TASK_NAME = "Atalaya PC"
+_MAC = re.compile(r"^([0-9A-F]{2}-){5}[0-9A-F]{2}$", re.I)
+_NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def mac_addresses() -> list[str]:
+    """The MAC addresses of this PC's network cards (getmac), to be woken by Wake-on-LAN."""
+    if sys.platform != "win32":
+        return []
+    try:
+        command = ["getmac", "/fo", "csv", "/nh"]  # Windows' own tool
+        out = subprocess.run(command, capture_output=True, text=True, timeout=10, creationflags=_NO_WINDOW).stdout  # noqa: S603
+    except (OSError, subprocess.SubprocessError):
+        return []
+    found = []
+    for line in out.splitlines():
+        mac = line.split(",")[0].strip().strip('"')
+        if _MAC.match(mac) and mac.upper() not in found:
+            found.append(mac.upper().replace("-", ":"))
+    return found
+
+
+def http_to_ws(server: str) -> str:
+    return re.sub(r"^http", "ws", server.rstrip("/")) + "/api/pc/agent"
+
+
+class Agent:
+    def __init__(self, config: Config, chrome: Chrome, api: desktop.Api | None, stash_file: desktop.StashFile) -> None:
+        self.config = config
+        self.chrome = chrome
+        self.api = api
+        self.stash_file = stash_file
+        self.stash = stash_file.load()
+        self.quit = asyncio.Event()
+        self._last_state: dict[str, Any] | None = None
+
+    # --- what it shows ---------------------------------------------------------------------------
+
+    async def state(self) -> dict[str, Any]:
+        page = None
+        with contextlib.suppress(ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
+            page = await self.chrome.state()
+        return {"page": page, "stashed": len(self.stash.windows) if self.stash else 0}
+
+    # --- orders ----------------------------------------------------------------------------------
+
+    def _desktop(self) -> desktop.Api:
+        if self.api is None:
+            raise OSError("this PC's windows cannot be driven here")
+        return self.api
+
+    async def put_away(self) -> int:
+        """Minimise what is on screen, remembering it; Atalaya's Chrome is left alone."""
+        skip = await self.chrome.pids()
+        kept = desktop.stash(self._desktop(), skip)
+        self.stash = desktop.merge(self.stash, kept)
+        self.stash_file.save(self.stash)
+        return len(self.stash.windows)
+
+    async def put_back(self, close_chrome: bool = True) -> dict[str, Any]:
+        closed = await self.chrome.quit() if close_chrome else False
+        if closed:
+            await asyncio.sleep(0.8)  # Chrome's window goes away before the others come back over it
+        back = desktop.restore(self._desktop(), self.stash) if self.stash else 0
+        self.stash = None
+        self.stash_file.save(None)
+        return {"restored": back, "closed": closed}
+
+    async def open(self, url: str, stash: bool = True) -> dict[str, Any]:
+        if not re.match(r"^https?://", url) or len(url) > MAX_URL:
+            raise ValueError("only web links can be opened")
+        stashed = await self.put_away() if stash and self.api is not None else 0
+        opened = await self.chrome.open(url)
+        if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
+            pids = await self.chrome.pids()
+            windows = self.api.windows_of(pids) if hasattr(self.api, "windows_of") else []
+            if windows:
+                self.api.focus(windows[0])
+        return {**opened, "stashed": stashed}
+
+    def update(self, package: str) -> None:
+        """Install the newer version Atalaya serves and start again, from a process that outlives this one."""
+        uv = shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv.exe")
+        script = (
+            "Start-Sleep -Seconds 3; "
+            f"& '{uv}' tool install --force '{package}'; "
+            f"Start-ScheduledTask -TaskName '{TASK_NAME}'"
+        )
+        flags = (subprocess.DETACHED_PROCESS | _NO_WINDOW) if sys.platform == "win32" else 0
+        # PowerShell, with a script built from Atalaya's own link.
+        command = ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script]
+        subprocess.Popen(command, creationflags=flags)  # noqa: S603
+        log.info("updating from %s", package)
+        self.quit.set()
+
+    async def handle(self, order: dict[str, Any]) -> Any:
+        op = order.get("op")
+        if op == "ping":
+            return {}
+        if op == "status":
+            return await self.state()
+        if op == "open":
+            return await self.open(str(order.get("url") or ""), stash=bool(order.get("stash", True)))
+        if op == "media":
+            return await self.chrome.media(str(order.get("action") or ""))
+        if op == "keys":
+            keys.press(str(order.get("key") or ""), int(order.get("times") or 1))
+            return {}
+        if op == "stash":
+            return {"stashed": await self.put_away()}
+        if op == "restore":
+            return await self.put_back(bool(order.get("close_chrome", True)))
+        if op == "close":
+            return {"closed": await self.chrome.quit()}
+        if op == "update":
+            package = str(order.get("package") or "")
+            if not re.match(r"^https?://[^'\s]+$", package):
+                raise ValueError("bad package link")
+            self.update(package)
+            return {}
+        raise ValueError(f"unknown order {op!r}")
+
+    # --- the connection --------------------------------------------------------------------------
+
+    async def _answer(self, ws: aiohttp.ClientWebSocketResponse, order: dict[str, Any]) -> None:
+        try:
+            result = await self.handle(order)
+            reply = {"type": "reply", "id": order.get("id"), "ok": True, "result": result}
+        except (TimeoutError, ValueError, OSError, ChromeError, aiohttp.ClientError) as error:
+            log.warning("%s failed: %s", order.get("op"), error)
+            reply = {"type": "reply", "id": order.get("id"), "ok": False, "error": str(error) or type(error).__name__}
+        if not ws.closed:
+            await ws.send_json(reply)
+        if self.quit.is_set():  # updating: the new version connects in a moment
+            await ws.close()
+            return
+        await self._send_state(ws, force=True)
+
+    async def _send_state(self, ws: aiohttp.ClientWebSocketResponse, force: bool = False) -> None:
+        state = await self.state()
+        if (force or state != self._last_state) and not ws.closed:
+            self._last_state = state
+            await ws.send_json({"type": "state", "state": state})
+
+    async def _report(self, ws: aiohttp.ClientWebSocketResponse) -> None:
+        while not ws.closed:
+            await asyncio.sleep(STATE_EVERY_SECONDS)
+            with contextlib.suppress(ConnectionError, aiohttp.ClientError):
+                await self._send_state(ws)
+
+    async def session(self, http: aiohttp.ClientSession) -> None:
+        headers = {"Authorization": f"Bearer {self.config.token}"}
+        async with http.ws_connect(http_to_ws(self.config.server), headers=headers, heartbeat=30) as ws:
+            hello = {
+                "type": "hello",
+                "version": __version__,
+                "name": self.config.name or platform.node(),
+                "macs": mac_addresses(),
+                "state": await self.state(),
+            }
+            await ws.send_json(hello)
+            log.info("connected to %s", self.config.server)
+            reporter = asyncio.create_task(self._report(ws))
+            running: set[asyncio.Task[None]] = set()
+            try:
+                async for message in ws:
+                    if message.type != aiohttp.WSMsgType.TEXT:
+                        break
+                    order = message.json()
+                    if isinstance(order, dict) and order.get("op"):
+                        task = asyncio.create_task(self._answer(ws, order))
+                        running.add(task)
+                        task.add_done_callback(running.discard)
+                    if self.quit.is_set():
+                        break
+            finally:
+                reporter.cancel()
+
+    async def run(self) -> None:
+        wait = RETRY_MIN_SECONDS
+        async with aiohttp.ClientSession() as http:
+            while not self.quit.is_set():
+                try:
+                    await self.session(http)
+                    wait = RETRY_MIN_SECONDS
+                except aiohttp.WSServerHandshakeError as error:
+                    if error.status in (401, 403):
+                        log.error("Atalaya does not know this PC any more (%s): pair it again", error.status)
+                        wait = RETRY_MAX_SECONDS
+                    else:
+                        log.info("Atalaya refused the connection: %s", error)
+                except (TimeoutError, aiohttp.ClientError, OSError) as error:
+                    log.info("no connection with Atalaya: %s", error)
+                if self.quit.is_set():
+                    break
+                with contextlib.suppress(asyncio.TimeoutError):
+                    await asyncio.wait_for(self.quit.wait(), wait)
+                wait = min(wait * 2, RETRY_MAX_SECONDS)
+        await self.chrome.close_session()

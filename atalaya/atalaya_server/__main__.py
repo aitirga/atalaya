@@ -50,6 +50,7 @@ from . import (
     boost,
     checkup,
     floorplan,
+    pc,
     radar,
     robot_keeper,
     shopping_routes,
@@ -214,6 +215,8 @@ def main() -> None:
     # The electricity and gas bills (bills.py), typed or read from their PDFs.
     bills_dir = data / "bills"
     bills_dir.mkdir(exist_ok=True)
+    pc_dir = data / "pc"
+    pc_dir.mkdir(exist_ok=True)
     # The gas meter's readings (gas.py), typed or read from photos.
     gas_dir = data / "gas"
     gas_dir.mkdir(exist_ok=True)
@@ -430,6 +433,17 @@ def main() -> None:
             language=language if language in LANGUAGES else None,
         )
     voice_notices.setup(app, notices)
+    # A Windows PC on the TV, driven from Casa › PC (pc.py, and its agent in pc_agent/).
+    pc.setup(
+        app,
+        *pc.create(
+            hub,
+            toolbox,
+            pc_dir,
+            client_id=str(options.get("twitch_client_id") or os.environ.get("TWITCH_CLIENT_ID") or ""),
+            client_secret=str(options.get("twitch_client_secret") or os.environ.get("TWITCH_CLIENT_SECRET") or ""),
+        ),
+    )
 
     # Inside Home Assistant the app reads the Supervisor itself; outside, an administrator's token does.
     supervisor_reader = checkup.from_inside(supervisor_token) if supervisor_token else None

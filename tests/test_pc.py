@@ -1,0 +1,314 @@
+"""The Windows PC on the TV: pairing, its agent's socket, watching a stream and back as it was."""
+
+import asyncio
+import io
+import sys
+import tarfile
+from pathlib import Path
+
+import pytest
+from atalaya_server import pc, tv
+from atalaya_server.app import create_app
+from atalaya_server.demo import DemoHub
+from atalaya_server.esports import Esports, arrange, channel_item, parse_youtube_live, twitch_item
+from atalaya_server.tools import Toolbox
+from test_assistant import WEB, origin
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "atalaya" / "pc_agent"))
+from atalaya_pc import chrome, desktop  # noqa: E402
+from atalaya_pc.agent import Agent, http_to_ws  # noqa: E402
+from atalaya_pc.config import Config  # noqa: E402
+
+TV_ENTITY = "media_player.tv_salon"
+
+
+@pytest.fixture
+def hub(monkeypatch):
+    monkeypatch.setattr(tv, "TV_WAKE_SECONDS", 0.5)
+    monkeypatch.setattr(tv, "TV_WAKE_AGAIN_SECONDS", 0.2)
+    monkeypatch.setattr(tv, "POLL_SECONDS", 0.01)
+    monkeypatch.setattr(pc, "INPUT_WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(pc, "WAKE_SECONDS", 0.3)
+    return DemoHub()
+
+
+@pytest.fixture
+async def world(hub, tmp_path, aiohttp_client):
+    app = create_app(hub, static_dir=WEB, language="es")
+    pcs = pc.Pcs(hub, Toolbox(hub).appliances, tmp_path / "pcs.json")
+    pc.setup(app, pcs, Esports())
+    client = await aiohttp_client(app)
+    return client, pcs
+
+
+async def paired(client):
+    """Pair a PC the way the install script does; its id and key."""
+    code = (await (await client.post("/api/pc/pairing", json={}, headers=origin(client))).json())["code"]
+    answer = await (await client.post("/api/pc/pair", json={"code": code, "name": "SALON-PC"})).json()
+    return answer["id"], answer["token"]
+
+
+class FakeAgent:
+    """atalaya-pc as Atalaya sees it: says hello, then answers every order and keeps what it got."""
+
+    def __init__(self, ws):
+        self.ws = ws
+        self.orders = []
+
+    async def run(self):
+        async for message in self.ws:
+            order = message.json()
+            self.orders.append(order)
+            result = {"opened": True} if order["op"] == "open" else {"restored": 2}
+            await self.ws.send_json({"type": "reply", "id": order["id"], "ok": True, "result": result})
+
+
+# ---- the package and the TV's input -------------------------------------------------------------
+
+
+def test_the_agent_is_served_as_a_source_package_that_does_not_change_by_itself():
+    name, body = pc.agent_package()
+    version = pc.agent_version()
+    assert name == f"atalaya_pc-{version}.tar.gz" and version != "0.0.0"
+    with tarfile.open(fileobj=io.BytesIO(body)) as tar:
+        names = tar.getnames()
+    assert f"atalaya_pc-{version}/pyproject.toml" in names
+    assert f"atalaya_pc-{version}/atalaya_pc/agent.py" in names
+    assert not any("__pycache__" in item for item in names)
+    assert pc.agent_package()[1] == body  # the same bytes every time
+
+
+def test_the_pc_input_is_the_only_one_named_after_its_port(hub):
+    item = next(a for a in Toolbox(hub).appliances() if a.kind == "tv")
+    assert pc.guess_input(item, hub.states) == "HDMI 1"
+    hub.states[TV_ENTITY]["a"]["source_list"] = ["HDMI 1", "HDMI 3", "Apple OTT"]
+    assert pc.guess_input(item, hub.states) is None
+    assert pc.inputs_of(item, hub.states) == ["HDMI 1", "HDMI 3"]
+
+
+# ---- pairing ----------------------------------------------------------------------------------
+
+
+async def test_a_one_time_code_pairs_a_pc_once(world):
+    client, pcs = world
+    answer = await (await client.post("/api/pc/pairing", json={}, headers=origin(client))).json()
+    code = answer["code"]
+    assert answer["command"].endswith(f"/pc/install.ps1?code={code} | iex")
+    script = await (await client.get(f"/pc/install.ps1?code={code}")).text()
+    assert f"$code = '{code}'" in script and f"/pc/{pc.agent_package()[0]}" in script and "__" not in script
+    assert (
+        await client.post("/api/pc/pair", json={"code": "000000" if code != "000000" else "1", "name": "x"})
+    ).status == 403
+    ok = await (await client.post("/api/pc/pair", json={"code": code, "name": "SALON-PC"})).json()
+    assert ok["ok"] and len(ok["token"]) > 30
+    assert (await client.post("/api/pc/pair", json={"code": code, "name": "SALON-PC"})).status == 403
+    assert "ya no vale" in await (await client.get(f"/pc/install.ps1?code={code}")).text()
+    described = pcs.describe()["pcs"][0]
+    assert described["name"] == "SALON-PC" and described["input"] == "HDMI 1" and not described["online"]
+    assert "token" not in described and ok["token"] not in (tmp := pcs.path.read_text()) and "SALON-PC" in tmp
+
+
+async def test_the_page_alone_asks_for_a_code(world):
+    client, _pcs = world
+    assert (await client.post("/api/pc/pairing", json={}, headers={"Origin": "http://evil.example"})).status == 403
+
+
+async def test_an_unknown_key_does_not_connect(world):
+    client, _pcs = world
+    with pytest.raises(Exception):  # noqa: B017 - aiohttp's handshake error
+        await client.ws_connect("/api/pc/agent", headers={"Authorization": "Bearer nope"})
+
+
+# ---- the agent ------------------------------------------------------------------------------
+
+
+async def test_an_older_agent_is_told_to_update_from_here(world):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": "0.0.1", "macs": ["AA:BB:CC:DD:EE:FF"], "state": {}})
+    order = await asyncio.wait_for(ws.receive_json(), 2)
+    assert order["op"] == "update" and order["package"].endswith(f"/pc/{pc.agent_package()[0]}")
+    assert pcs.describe()["pcs"][0]["online"] and pcs.paired[pc_id].macs == ["AA:BB:CC:DD:EE:FF"]
+    package = await client.get(f"/pc/{pc.agent_package()[0]}")
+    assert package.status == 200 and (await package.read()) == pc.agent_package()[1]
+    await ws.close()
+    await asyncio.sleep(0.05)
+    assert not pcs.describe()["pcs"][0]["online"]
+
+
+async def test_watching_puts_the_tv_on_the_pc_and_back_puts_it_as_it_was(world, hub):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    hub.states[TV_ENTITY]["s"] = "off"
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": [], "state": {}})
+    agent = FakeAgent(ws)
+    task = asyncio.create_task(agent.run())
+    await asyncio.sleep(0.05)
+
+    url = "https://www.twitch.tv/lolesports"
+    answer = await (await client.post(f"/api/pc/{pc_id}/watch", json={"url": url}, headers=origin(client))).json()
+    assert answer["ok"] and answer["tv_on"] and answer["input"] == "HDMI 1"
+    assert agent.orders[-1] == {"id": agent.orders[-1]["id"], "op": "open", "url": url, "stash": True}
+    assert hub.states[TV_ENTITY]["s"] == "on" and hub.states[TV_ENTITY]["a"]["source"] == "HDMI 1"
+    assert pcs.paired[pc_id].before["on"] is False
+    assert pcs.describe()["pcs"][0]["on_tv"] and pcs.describe()["pcs"][0]["before"]
+
+    # A second stream keeps what the TV showed before the first.
+    await client.post(f"/api/pc/{pc_id}/watch", json={"url": "https://youtu.be/x"}, headers=origin(client))
+    assert pcs.paired[pc_id].before["on"] is False
+
+    back = await (await client.post(f"/api/pc/{pc_id}/back", json={}, headers=origin(client))).json()
+    assert back["ok"] and back["tv"] == "off" and back["pc"] == {"restored": 2}
+    assert agent.orders[-1]["op"] == "restore" and agent.orders[-1]["close_chrome"] is True
+    assert hub.states[TV_ENTITY]["s"] == "off" and pcs.paired[pc_id].before is None
+    task.cancel()
+    await ws.close()
+
+
+async def test_back_leaves_a_tv_somebody_changed_meanwhile(world, hub):
+    client, pcs = world
+    pc_id, _token = await paired(client)
+    pcs.paired[pc_id].before = {"on": True, "source": "Apple OTT", "app_id": "com.webos.app.hdmi2"}
+    hub.states[TV_ENTITY]["s"] = "on"
+    hub.states[TV_ENTITY]["a"]["source"] = "Netflix"  # not the PC any more
+    back = await (await client.post(f"/api/pc/{pc_id}/back", json={}, headers=origin(client))).json()
+    assert back["tv"] is None and hub.states[TV_ENTITY]["a"]["source"] == "Netflix"
+
+
+async def test_only_web_links_and_known_orders(world):
+    client, _pcs = world
+    pc_id, _token = await paired(client)
+    bad = await client.post(f"/api/pc/{pc_id}/watch", json={"url": "file:///C:/x"}, headers=origin(client))
+    assert bad.status == 400
+    assert (await client.post(f"/api/pc/{pc_id}/media", json={"action": "rm"}, headers=origin(client))).status == 400
+    assert (await client.post(f"/api/pc/{pc_id}/key", json={"key": "a"}, headers=origin(client))).status == 400
+    # Not connected, and no MAC to wake it with.
+    off = await client.post(f"/api/pc/{pc_id}/watch", json={"url": "https://twitch.tv/x"}, headers=origin(client))
+    assert off.status == 400 and "wake" in (await off.json())["error"]
+
+
+# ---- esports ----------------------------------------------------------------------------------
+
+LIVE_PAGE = """<html><head><link rel="canonical" href="https://www.youtube.com/watch?v=_nmV_lN4Ohw">
+<meta name="title" content="Game 11: SINDAROV v. GUKESH &amp; more"></head>
+<script>{"isLiveNow":true,"ownerChannelName":"Chess.com","originalViewCount":"18703"}</script></html>"""
+
+
+def test_a_youtube_channel_live_now_is_found_on_its_live_page():
+    item = parse_youtube_live(LIVE_PAGE, "@chess")
+    assert item["url"] == "https://www.youtube.com/watch?v=_nmV_lN4Ohw"
+    assert item["title"] == "Game 11: SINDAROV v. GUKESH & more" and item["name"] == "Chess.com"
+    assert item["viewers"] == 18703 and item["thumb"].startswith("api/pc/thumb?u=https%3A%2F%2Fi.ytimg.com")
+    channel_page = '<link rel="canonical" href="https://www.youtube.com/@chess">'
+    assert parse_youtube_live(channel_page, "@chess") is None
+
+
+def test_live_favourites_come_first_then_the_most_watched():
+    stream = {"user_login": "random", "user_name": "Random", "viewer_count": 90000, "thumbnail_url": "x"}
+    fav = {"user_login": "lolesports", "user_name": "LoL Esports", "viewer_count": 100, "thumbnail_url": ""}
+    items = arrange([twitch_item(stream, {"lolesports"}), channel_item("lec"), twitch_item(fav, {"lolesports"})])
+    assert [item["channel"] for item in items] == ["lolesports", "random", "lec"]
+
+
+async def test_thumbnails_come_only_from_the_image_hosts():
+    with pytest.raises(ValueError):
+        await Esports().thumb("https://evil.example/a.jpg")
+
+
+# ---- the agent's own logic ------------------------------------------------------------------------
+
+
+class FakeDesktop:
+    def __init__(self, windows, focus):
+        self.list = windows
+        self.fg = focus
+        self.calls = []
+
+    def windows(self):
+        return list(self.list)
+
+    def visible(self, hwnd):
+        return True
+
+    def eligible(self, hwnd):
+        return hwnd != 99  # a tool window
+
+    def exists(self, hwnd):
+        return hwnd != 3  # closed meanwhile
+
+    def pid(self, hwnd):
+        return next(w.pid for w in self.list if w.hwnd == hwnd)
+
+    def foreground(self):
+        return self.fg
+
+    def minimize(self, hwnd):
+        self.calls.append(("min", hwnd))
+
+    def place(self, window):
+        self.calls.append(("place", window.hwnd, window.show))
+
+    def raise_(self, hwnd):
+        self.calls.append(("raise", hwnd))
+
+    def focus(self, hwnd):
+        self.calls.append(("focus", hwnd))
+
+
+def win(hwnd, title="Doc", show=desktop.SW_SHOWNORMAL, pid=None, cls="Notepad"):
+    return desktop.Window(hwnd=hwnd, pid=pid or hwnd * 10, title=title, cls=cls, show=show, normal=(0, 0, 800, 600))
+
+
+def test_a_stash_keeps_what_is_open_and_restore_puts_it_back_in_order():
+    windows = [
+        win(1, "Excel", desktop.SW_SHOWMAXIMIZED),
+        win(2, "Already down", desktop.SW_SHOWMINIMIZED),
+        win(3, "Closed later"),
+        win(4, "Chrome (Atalaya)", pid=777),
+        win(5, "", cls="Shell_TrayWnd"),
+        win(99, "Tool"),
+        win(6, "Notes"),
+    ]
+    fake = FakeDesktop(windows, focus=6)
+    kept = desktop.stash(fake, skip_pids={777})
+    assert [w.hwnd for w in kept.windows] == [1, 2, 3, 6] and kept.focus == 6
+    assert [c for c in fake.calls if c[0] == "min"] == [("min", 1), ("min", 3), ("min", 6)]  # 2 was already down
+    fake.calls.clear()
+    assert desktop.restore(fake, kept) == 3
+    # Bottom of the pile first, minimised ones placed but not raised, the focus given back last.
+    assert fake.calls == [
+        ("place", 6, desktop.SW_SHOWNORMAL),
+        ("raise", 6),
+        ("place", 2, desktop.SW_SHOWMINIMIZED),
+        ("place", 1, desktop.SW_SHOWMAXIMIZED),
+        ("raise", 1),
+        ("focus", 6),
+    ]
+
+
+def test_a_second_stash_does_not_forget_the_first_and_survives_a_restart(tmp_path):
+    first = desktop.Stash([win(1), win(2)], focus=2)
+    second = desktop.Stash([win(5), win(1)], focus=5)
+    merged = desktop.merge(first, second)
+    assert [w.hwnd for w in merged.windows] == [5, 1, 2] and merged.focus == 2
+    kept = desktop.StashFile(tmp_path / "stash.json")
+    kept.save(merged)
+    assert kept.load() == merged
+    kept.save(None)
+    assert kept.load() is None
+
+
+def test_the_agent_only_runs_known_media_actions_and_web_links(tmp_path):
+    assert "v.muted = !v.muted" in chrome.media_script("mute")
+    with pytest.raises(ValueError):
+        chrome.media_script("document.cookie")
+    assert http_to_ws("http://homeassistant.local:8099/") == "ws://homeassistant.local:8099/api/pc/agent"
+    agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    with pytest.raises(ValueError):
+        asyncio.run(agent.handle({"op": "open", "url": "javascript:alert(1)"}))
+    with pytest.raises(ValueError):
+        asyncio.run(agent.handle({"op": "update", "package": "x'; rm -rf"}))
+    with pytest.raises(ValueError):
+        asyncio.run(agent.handle({"op": "format"}))

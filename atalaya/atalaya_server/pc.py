@@ -1,0 +1,710 @@
+"""A Windows PC on the TV, driven from the page: open a match in Chrome, the remote, and back as it was.
+
+The PC runs atalaya-pc (the pc_agent folder: its own README), which dials into /api/pc/agent with
+the key it got when it paired and follows orders over that WebSocket (see Link). Pairing: the page
+asks for a one-time code (ten minutes, one use) and shows the one line to paste in PowerShell, which
+fetches /pc/install.ps1 with that code: it installs uv and the agent (served from here, so the PC
+runs the version this Atalaya expects), swaps the code for a key and registers the task that keeps
+it running. When an agent says hello with another version, it is told to update itself.
+
+Watching something puts the TV on: wakes it, puts the PC's input (an HDMI input the TV knows by its
+port name, «HDMI 1», since a PC does not name itself over HDMI-CEC; learnt by its webOS app id once
+seen, like tv.py does for the Apple TV) and, at the same time, the PC puts away what it had on
+screen and opens the link in Chrome at full screen. What the TV showed before is remembered, and
+«back as it was» puts it back (its input, or off) while the PC closes Chrome and brings its windows
+back. A PC that is off is woken with Wake-on-LAN through Home Assistant, at the MAC addresses its
+agent reported.
+
+None of this answers from outside the house (the public door): neither the pairing nor the agent.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import gzip
+import hashlib
+import io
+import itertools
+import json
+import secrets
+import tarfile
+import time
+import tomllib
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlsplit
+
+from aiohttp import WSMsgType, web
+
+from . import tv as tv_mod
+from .access import DEVICE
+from .appliances import Appliance, is_streamer_input
+from .assistant_routes import _body, _fail, _same_origin
+from .esports import Esports, EsportsError
+from .hub import Hub, HubError, log
+from .viewer import normalize_address
+
+AGENT_DIR = Path(__file__).resolve().parent.parent / "pc_agent"
+INSTALL_SCRIPT = Path(__file__).resolve().parent / "pc_install.ps1"
+CODE_SECONDS = 600
+CODE_TRIES = 10
+ORDER_SECONDS = 45.0
+WAKE_SECONDS = 90.0  # how long a PC woken by Wake-on-LAN may take to connect
+INPUT_WAIT_SECONDS = 6.0
+INPUT_TRIES = 2
+MAX_URL = 2048
+MAX_NAME = 60
+MEDIA = frozenset({"play_pause", "play", "pause", "mute", "back10", "fwd10", "live", "fullscreen"})
+KEYS = frozenset({"volume_up", "volume_down", "volume_mute", "media_play_pause", "media_next", "media_previous"})
+PLAIN_INPUT = tv_mod._PLAIN_INPUT  # noqa: SLF001 - «HDMI 1»: an input named only by its port
+
+ESPORTS = web.AppKey("esports", Esports)
+
+
+class PcError(ValueError):
+    """The PC cannot do what was asked (not paired, not connected, refused)."""
+
+
+def agent_version(folder: Path = AGENT_DIR) -> str:
+    try:
+        return str(tomllib.loads((folder / "pyproject.toml").read_text())["project"]["version"])
+    except (OSError, KeyError, ValueError):
+        return "0.0.0"
+
+
+def agent_package(folder: Path = AGENT_DIR) -> tuple[str, bytes]:
+    """The agent as a source package (atalaya_pc-0.1.0.tar.gz) that uv installs on the PC."""
+    version = agent_version(folder)
+    root = f"atalaya_pc-{version}"
+    buffer = io.BytesIO()
+    # A fixed date, so that the same folder always gives the same bytes.
+    with (
+        gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed,
+        tarfile.open(fileobj=packed, mode="w") as tar,
+    ):
+        for path in sorted(folder.rglob("*")):
+            if path.is_dir() or "__pycache__" in path.parts or path.suffix == ".pyc":
+                continue
+            info = tar.gettarinfo(str(path), f"{root}/{path.relative_to(folder).as_posix()}")
+            info.mtime, info.uid, info.gid, info.uname, info.gname = 0, 0, 0, "", ""
+            with path.open("rb") as handle:
+                tar.addfile(info, handle)
+    return f"{root}.tar.gz", buffer.getvalue()
+
+
+def _hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def guess_input(tv: Appliance, states: dict[str, Any]) -> str | None:
+    """The PC's input when the TV has only one input named after its port and not the Apple TV's."""
+    sources = [str(s) for s in ((states.get(tv.roles.get("media", "")) or {}).get("a") or {}).get("source_list") or []]
+    plain = [s for s in sources if PLAIN_INPUT.match(s) and s != tv.streamer_input and not is_streamer_input(s)]
+    return plain[0] if len(plain) == 1 else None
+
+
+def inputs_of(tv: Appliance, states: dict[str, Any]) -> list[str]:
+    """The TV's HDMI inputs, by the name it gives them now, for the page to choose the PC's."""
+    sources = ((states.get(tv.roles.get("media", "")) or {}).get("a") or {}).get("source_list") or []
+    return [str(s) for s in sources if PLAIN_INPUT.match(str(s)) or "console" in str(s).lower()]
+
+
+@dataclass
+class Paired:
+    id: str
+    name: str
+    token: str  # its key's hash
+    paired: float
+    macs: list[str] = field(default_factory=list)
+    tv: str | None = None  # the TV it is plugged into
+    input: str | None = None  # that TV's input for it («HDMI 1»)
+    input_app: str | None = None  # the webOS app of that input (com.webos.app.hdmi1), once seen
+    before: dict[str, Any] | None = None  # what the TV showed before the PC was put on it
+
+
+class Link:
+    """One connected agent: its socket, the orders waiting for an answer and what it last showed."""
+
+    def __init__(self, ws: web.WebSocketResponse) -> None:
+        self.ws = ws
+        self.version = ""
+        self.state: dict[str, Any] = {}
+        self.since = time.time()
+        self._ids = itertools.count(1)
+        self._waiting: dict[int, asyncio.Future[Any]] = {}
+
+    async def ask(self, op: str, seconds: float = ORDER_SECONDS, **args: Any) -> Any:
+        number = next(self._ids)
+        future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
+        self._waiting[number] = future
+        try:
+            await self.ws.send_json({"id": number, "op": op, **args})
+            return await asyncio.wait_for(future, seconds)
+        except TimeoutError:
+            raise PcError("the PC did not answer") from None
+        except ConnectionError:
+            raise PcError("the PC is not connected") from None
+        finally:
+            self._waiting.pop(number, None)
+
+    def answered(self, message: dict[str, Any]) -> None:
+        future = self._waiting.get(message.get("id"))  # type: ignore[arg-type]
+        if future is None or future.done():
+            return
+        if message.get("ok"):
+            future.set_result(message.get("result"))
+        else:
+            future.set_exception(PcError(str(message.get("error") or "the PC refused")))
+
+    def drop(self) -> None:
+        for future in self._waiting.values():
+            if not future.done():
+                future.set_exception(PcError("the PC went away"))
+
+
+class Pcs:
+    def __init__(self, hub: Hub, appliances: Callable[[], list[Appliance]], path: Path) -> None:
+        self.hub = hub
+        self.appliances = appliances
+        self.path = path
+        self.paired: dict[str, Paired] = {}
+        self.links: dict[str, Link] = {}
+        self.code: tuple[str, float, int] | None = None  # the one-time code, until when, tries left
+        self.on_change: Callable[[], None] = lambda: None
+        self._load()
+
+    # --- what is kept ----------------------------------------------------------------------------
+
+    def _load(self) -> None:
+        try:
+            raw = json.loads(self.path.read_text())
+            self.paired = {item["id"]: Paired(**item) for item in raw.get("pcs") or []}
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            log.warning("could not read the PCs in %s: %s", self.path, error)
+
+    def _save(self) -> None:
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps({"pcs": [asdict(item) for item in self.paired.values()]}, indent=1))
+        except OSError as error:
+            log.warning("could not keep the PCs: %s", error)
+
+    def changed(self, save: bool = True) -> None:
+        if save:
+            self._save()
+        self.on_change()
+
+    # --- what the page sees ----------------------------------------------------------------------
+
+    def describe(self) -> dict[str, Any]:
+        code = self.code if self.code and self.code[1] > time.time() else None
+        pcs = []
+        for item in self.paired.values():
+            link = self.links.get(item.id)
+            tv = self._tv(item)
+            pcs.append(
+                {
+                    "id": item.id,
+                    "name": item.name,
+                    "online": link is not None,
+                    "version": link.version if link else None,
+                    "state": link.state if link else {},
+                    "tv": tv.id if tv else None,
+                    "input": self._input(item, tv) if tv else None,
+                    "inputs": inputs_of(tv, self.hub.states) if tv else [],
+                    "on_tv": bool(tv and self._shows_pc(item, tv)),
+                    "before": bool(item.before),
+                    "wakes": bool(item.macs),
+                }
+            )
+        return {"pcs": pcs, "pairing": {"code": code[0], "until": code[1]} if code else None}
+
+    # --- pairing ---------------------------------------------------------------------------------
+
+    def new_code(self) -> dict[str, Any]:
+        code = f"{secrets.randbelow(1_000_000):06d}"
+        self.code = (code, time.time() + CODE_SECONDS, CODE_TRIES)
+        self.changed(save=False)
+        return {"code": code, "until": self.code[1]}
+
+    def cancel_code(self) -> None:
+        self.code = None
+        self.changed(save=False)
+
+    def code_valid(self, code: str) -> bool:
+        return bool(self.code and self.code[1] > time.time() and secrets.compare_digest(self.code[0], code))
+
+    def pair(self, code: str, name: str) -> tuple[Paired, str]:
+        """Swap the one-time code for a key: a new PC, or the one of the same name paired again."""
+        if not self.code or self.code[1] <= time.time():
+            raise PcError("no code is waiting: ask Atalaya for a new one")
+        if not secrets.compare_digest(self.code[0], code.strip()):
+            left = self.code[2] - 1
+            self.code = (self.code[0], self.code[1], left) if left > 0 else None
+            self.changed(save=False)
+            raise PcError("wrong code")
+        self.code = None
+        name = " ".join(name.split())[:MAX_NAME] or "PC"
+        token = secrets.token_urlsafe(32)
+        same = next((item for item in self.paired.values() if item.name == name), None)
+        if same is not None:
+            same.token = _hash(token)
+            item = same
+            if (link := self.links.pop(same.id, None)) is not None:
+                asyncio.ensure_future(link.ws.close())
+        else:
+            item = Paired(secrets.token_hex(4), name, _hash(token), time.time())
+            self.paired[item.id] = item
+        tv = self._tv(item)
+        if tv and not item.input:
+            item.tv, item.input = tv.id, guess_input(tv, self.hub.states)
+        log.info("paired the PC %s", name)
+        self.changed()
+        return item, token
+
+    def by_token(self, token: str) -> Paired | None:
+        hashed = _hash(token)
+        return next((item for item in self.paired.values() if secrets.compare_digest(item.token, hashed)), None)
+
+    def forget(self, pc_id: str) -> None:
+        self.paired.pop(pc_id, None)
+        if (link := self.links.pop(pc_id, None)) is not None:
+            asyncio.ensure_future(link.ws.close())
+        self.changed()
+
+    def settle(self, pc_id: str, body: dict[str, Any]) -> Paired:
+        """Change what the page may change: its name, its TV and that TV's input for it."""
+        item = self.get(pc_id)
+        if isinstance(body.get("name"), str) and body["name"].strip():
+            item.name = " ".join(body["name"].split())[:MAX_NAME]
+        if "tv" in body:
+            tv = tv_mod.tv_of(self.appliances(), str(body["tv"]))
+            item.tv, item.input, item.input_app = tv.id, guess_input(tv, self.hub.states), None
+        if "input" in body:
+            tv = self._tv(item)
+            if tv is None:
+                raise PcError("the PC is on no TV")
+            value = str(body["input"] or "")
+            if value and value not in inputs_of(tv, self.hub.states):
+                raise PcError(f"the TV has no input {value!r}")
+            item.input, item.input_app = value or None, None
+        self.changed()
+        return item
+
+    # --- the TV ----------------------------------------------------------------------------------
+
+    def get(self, pc_id: str) -> Paired:
+        item = self.paired.get(pc_id)
+        if item is None:
+            raise PcError("no such PC")
+        return item
+
+    def _tv(self, item: Paired) -> Appliance | None:
+        tvs = [a for a in self.appliances() if a.kind == "tv" and a.roles.get("media")]
+        return next((a for a in tvs if a.id == item.tv), None) or (tvs[0] if len(tvs) == 1 else None)
+
+    def _input(self, item: Paired, tv: Appliance) -> str | None:
+        return item.input or guess_input(tv, self.hub.states)
+
+    def _shows_pc(self, item: Paired, tv: Appliance) -> bool:
+        attributes = (self.hub.states.get(tv.roles["media"]) or {}).get("a") or {}
+        if (self.hub.states.get(tv.roles["media"]) or {}).get("s") not in tv_mod.TV_ON_STATES:
+            return False
+        label = self._input(item, tv)
+        return bool(
+            (item.input_app and attributes.get("app_id") == item.input_app)
+            or (label and attributes.get("source") == label)
+        )
+
+    async def _put_tv(self, item: Paired) -> dict[str, Any]:
+        """Turn the TV on and put the PC's input; remember what it showed, the first time."""
+        tv = self._tv(item)
+        if tv is None:
+            return {"tv_on": None, "input": None}
+        media = tv.roles["media"]
+        label = self._input(item, tv)
+        state = self.hub.states.get(media) or {}
+        if item.before is None and not self._shows_pc(item, tv):
+            attributes = state.get("a") or {}
+            item.before = {
+                "on": state.get("s") in tv_mod.TV_ON_STATES,
+                "source": attributes.get("source"),
+                "app_id": attributes.get("app_id"),
+            }
+            self._save()
+        if state.get("s") not in tv_mod.TV_ON_STATES:
+            await self.hub.call_service("media_player", "turn_on", {"entity_id": [media]}, {})
+            # Without the Apple TV's remote: its «home» would pull the TV to the Apple TV's input.
+            if not await tv_mod._tv_wakes(self.hub, media):  # noqa: SLF001
+                return {"tv_on": False, "input": label}
+        if not label and not item.input_app:
+            return {"tv_on": True, "input": None}
+
+        def there(_state: Any, attributes: dict[str, Any]) -> bool:
+            return bool(item.input_app and attributes.get("app_id") == item.input_app) or (
+                bool(label) and attributes.get("source") == label
+            )
+
+        for _ in range(INPUT_TRIES):
+            if there(None, (self.hub.states.get(media) or {}).get("a") or {}):
+                break
+            if item.input_app:
+                data = {"command": "system.launcher/launch", "payload": {"id": item.input_app}}
+                await self.hub.call_service("webostv", "command", {"entity_id": [media]}, data)
+            else:
+                await self.hub.call_service("media_player", "select_source", {"entity_id": [media]}, {"source": label})
+            if await tv_mod._wait(self.hub, media, there, INPUT_WAIT_SECONDS):  # noqa: SLF001
+                break
+        attributes = (self.hub.states.get(media) or {}).get("a") or {}
+        app_id = str(attributes.get("app_id") or "")
+        if tv_mod.HDMI_APP.match(app_id) and attributes.get("source") == label and item.input_app != app_id:
+            item.input_app = app_id  # its input by id from now on, whatever name the TV gives it
+            self._save()
+        return {"tv_on": True, "input": label, "shown": there(None, attributes)}
+
+    async def _tv_back(self, item: Paired) -> dict[str, Any]:
+        """Put the TV back as it was before the PC: its input, or off."""
+        before, item.before = item.before, None
+        self._save()
+        tv = self._tv(item)
+        if not before or tv is None or not self._shows_pc(item, tv):
+            return {"tv": None}  # somebody changed the TV meanwhile: it is left as they left it
+        media = tv.roles["media"]
+        if not before.get("on"):
+            await self.hub.call_service("media_player", "turn_off", {"entity_id": [media]}, {})
+            return {"tv": "off"}
+        app_id = str(before.get("app_id") or "")
+        listed = ((self.hub.states.get(media) or {}).get("a") or {}).get("source_list") or []
+        if tv_mod.HDMI_APP.match(app_id) or (app_id and before.get("source") not in listed):
+            data = {"command": "system.launcher/launch", "payload": {"id": app_id}}
+            await self.hub.call_service("webostv", "command", {"entity_id": [media]}, data)
+        elif before.get("source") in listed:
+            await self.hub.call_service(
+                "media_player", "select_source", {"entity_id": [media]}, {"source": before["source"]}
+            )
+        return {"tv": before.get("source") or app_id}
+
+    # --- the PC ----------------------------------------------------------------------------------
+
+    def link(self, pc_id: str) -> Link:
+        self.get(pc_id)
+        link = self.links.get(pc_id)
+        if link is None:
+            raise PcError("the PC is off or not connected")
+        return link
+
+    async def wake(self, pc_id: str) -> bool:
+        """Wake-on-LAN at each of its cards, through Home Assistant; True when a packet went."""
+        item = self.get(pc_id)
+        for mac in item.macs:
+            await self.hub.call_service("wake_on_lan", "send_magic_packet", {}, {"mac": mac})
+        return bool(item.macs)
+
+    async def _connected(self, pc_id: str) -> Link:
+        if pc_id in self.links:
+            return self.links[pc_id]
+        if not await self.wake(pc_id):
+            raise PcError("the PC is not connected, and I do not know how to wake it")
+        log.info("woke the PC %s: waiting for it to connect", self.get(pc_id).name)
+        end = time.monotonic() + WAKE_SECONDS
+        while time.monotonic() < end:
+            await asyncio.sleep(1.0)
+            if pc_id in self.links:
+                return self.links[pc_id]
+        raise PcError("the PC did not wake up")
+
+    async def watch(self, pc_id: str, url: str, actor: str = "") -> dict[str, Any]:
+        """The TV on the PC's input and `url` in Chrome at full screen, what was on screen put away."""
+        url = url.strip()
+        if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname or len(url) > MAX_URL:
+            raise PcError("only web links can be opened")
+        item = self.get(pc_id)
+
+        async def pc_side() -> Any:
+            link = await self._connected(pc_id)
+            return await link.ask("open", url=url, stash=True)
+
+        tv_result, opened = await asyncio.gather(self._put_tv(item), pc_side(), return_exceptions=True)
+        if isinstance(opened, BaseException):
+            raise opened if isinstance(opened, PcError | HubError) else PcError(str(opened))
+        if isinstance(tv_result, BaseException):
+            log.warning("could not put the PC on the TV: %s", tv_result)
+            tv_result = {"tv_on": None, "error": str(tv_result)}
+        log.info("%s opened %s on the PC %s", actor or "someone", url, item.name)
+        self.changed()
+        return {"ok": True, **tv_result, "opened": opened}
+
+    async def back(self, pc_id: str) -> dict[str, Any]:
+        """Back as it was: Chrome closed, the windows where they were, the TV on what it showed."""
+        item = self.get(pc_id)
+        restored = None
+        if pc_id in self.links:
+            restored = await self.links[pc_id].ask("restore", close_chrome=True)
+        tv = await self._tv_back(item)
+        self.changed()
+        return {"ok": True, "pc": restored, **tv}
+
+    async def order(self, pc_id: str, op: str, **args: Any) -> Any:
+        return await self.link(pc_id).ask(op, **args)
+
+    # --- the agent's socket ----------------------------------------------------------------------
+
+    async def serve(self, request: web.Request) -> web.WebSocketResponse:
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        item = self.by_token(token) if token else None
+        if item is None:
+            raise web.HTTPUnauthorized(text="unknown PC")
+        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=256 * 1024)
+        await ws.prepare(request)
+        link = Link(ws)
+        if (old := self.links.get(item.id)) is not None:
+            old.drop()
+            await old.ws.close()
+        self.links[item.id] = link
+        log.info("the PC %s connected from %s", item.name, normalize_address(request.remote))
+        try:
+            async for message in ws:
+                if message.type != WSMsgType.TEXT:
+                    break
+                try:
+                    data = json.loads(message.data)
+                except ValueError:
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                kind = data.get("type")
+                if kind == "reply":
+                    link.answered(data)
+                elif kind == "hello":
+                    await self._hello(item, link, data, request)
+                elif kind == "state" and isinstance(data.get("state"), dict):
+                    link.state = data["state"]
+                    self.changed(save=False)
+        finally:
+            link.drop()
+            if self.links.get(item.id) is link:
+                del self.links[item.id]
+                log.info("the PC %s went away", item.name)
+                self.changed(save=False)
+        return ws
+
+    async def _hello(self, item: Paired, link: Link, data: dict[str, Any], request: web.Request) -> None:
+        link.version = str(data.get("version") or "")
+        if isinstance(data.get("state"), dict):
+            link.state = data["state"]
+        macs = [str(mac) for mac in data.get("macs") or [] if isinstance(mac, str)][:8]
+        if macs and macs != item.macs:
+            item.macs = macs
+        self.changed()
+        wanted = agent_version()
+        if link.version and link.version != wanted:
+            package = f"{request.scheme}://{request.host}/pc/{agent_package()[0]}"
+            log.info("the PC %s runs atalaya-pc %s: asking it to update to %s", item.name, link.version, wanted)
+            with contextlib.suppress(ConnectionError):
+                await link.ws.send_json({"id": 0, "op": "update", "package": package})
+
+
+# --- HTTP ----------------------------------------------------------------------------------------
+
+PCS = web.AppKey("pcs", Pcs)
+
+
+def _inside(request: web.Request) -> None:
+    """Pairing and the agent only at home: the public door (access.py) never leads here."""
+    if request.get(DEVICE) is not None:
+        raise web.HTTPForbidden(text="only from the home network")
+
+
+def setup(app: web.Application, pcs: Pcs, esports: Esports) -> None:
+    app[PCS] = pcs
+    app[ESPORTS] = esports
+    hub = pcs.hub
+    pcs.on_change = lambda: hub.broadcast({"type": "pc", "pc": pcs.describe()})
+    app.router.add_get("/pc/install.ps1", _install)
+    app.router.add_get("/pc/{file}", _package)
+    app.router.add_post("/api/pc/pair", _pair)
+    app.router.add_get("/api/pc/agent", _agent)
+    app.router.add_post("/api/pc/pairing", _pairing)
+    app.router.add_delete("/api/pc/pairing", _pairing_cancel)
+    app.router.add_get("/api/pc/esports", _esports)
+    app.router.add_get("/api/pc/thumb", _thumb)
+    app.router.add_put("/api/pc/{id}", _settle)
+    app.router.add_delete("/api/pc/{id}", _forget)
+    app.router.add_post("/api/pc/{id}/watch", _watch)
+    app.router.add_post("/api/pc/{id}/back", _back)
+    app.router.add_post("/api/pc/{id}/media", _media)
+    app.router.add_post("/api/pc/{id}/key", _key)
+    app.router.add_post("/api/pc/{id}/stash", _stash)
+    app.router.add_post("/api/pc/{id}/close", _close)
+    app.router.add_post("/api/pc/{id}/wake", _wake)
+
+    async def close(_app: web.Application) -> None:
+        for link in list(pcs.links.values()):
+            await link.ws.close()
+        await esports.close()
+
+    app.on_shutdown.append(close)
+
+
+def install_line(request: web.Request, code: str) -> str:
+    return f"irm http://{request.host}/pc/install.ps1?code={code} | iex"
+
+
+async def _install(request: web.Request) -> web.Response:
+    """The PowerShell script that installs and pairs the agent, with this Atalaya's address and the code."""
+    _inside(request)
+    pcs = request.app[PCS]
+    code = request.query.get("code", "")
+    if not code.isdigit() or not pcs.code_valid(code):
+        script = "Write-Host 'Ese codigo ya no vale: pide otro en Atalaya (Casa > PC).' -ForegroundColor Red\n"
+        return web.Response(text=script, content_type="text/plain", charset="utf-8")
+    server = f"http://{request.host}"
+    package = f"{server}/pc/{agent_package()[0]}"
+    script = (
+        INSTALL_SCRIPT.read_text(encoding="utf-8")
+        .replace("__SERVER__", server)
+        .replace("__CODE__", code)
+        .replace("__PACKAGE__", package)
+    )
+    return web.Response(text=script, content_type="text/plain", charset="utf-8", headers={"Cache-Control": "no-store"})
+
+
+async def _package(request: web.Request) -> web.Response:
+    _inside(request)
+    name, body = agent_package()
+    if request.match_info["file"] != name:
+        raise web.HTTPNotFound(text=f"the agent here is {name}")
+    return web.Response(body=body, content_type="application/gzip", headers={"Cache-Control": "no-store"})
+
+
+async def _pair(request: web.Request) -> web.Response:
+    """The agent swaps the one-time code for its key ({code, name} -> {token, id})."""
+    _inside(request)
+    try:
+        body = json.loads(await request.text())
+        item, token = request.app[PCS].pair(str(body.get("code") or ""), str(body.get("name") or ""))
+    except (ValueError, AttributeError) as error:
+        return _fail(str(error), 403 if isinstance(error, PcError) else 400)
+    return web.json_response({"ok": True, "id": item.id, "token": token})
+
+
+async def _agent(request: web.Request) -> web.StreamResponse:
+    _inside(request)
+    return await request.app[PCS].serve(request)
+
+
+async def _pairing(request: web.Request) -> web.Response:
+    """A one-time code for a new PC, and the line to paste in its PowerShell."""
+    await _body(request)
+    _inside(request)
+    answer = request.app[PCS].new_code()
+    return web.json_response({"ok": True, **answer, "command": install_line(request, answer["code"])})
+
+
+async def _pairing_cancel(request: web.Request) -> web.Response:
+    _same_origin(request)
+    request.app[PCS].cancel_code()
+    return web.json_response({"ok": True})
+
+
+async def _esports(request: web.Request) -> web.Response:
+    _same_origin(request)
+    try:
+        found = await request.app[ESPORTS].live(request.query.get("game", "lol"))
+    except EsportsError as error:
+        return _fail(str(error))
+    return web.json_response({"ok": True, **found}, headers={"Cache-Control": "no-store"})
+
+
+async def _thumb(request: web.Request) -> web.Response:
+    _same_origin(request)
+    try:
+        body, kind = await request.app[ESPORTS].thumb(request.query.get("u", ""))
+    except (EsportsError, OSError, TimeoutError) as error:
+        raise web.HTTPNotFound(text=str(error) or "no thumbnail") from None
+    return web.Response(body=body, content_type=kind, headers={"Cache-Control": "private, max-age=120"})
+
+
+async def _run(request: web.Request, job: Callable[[Pcs, dict[str, Any]], Any]) -> web.Response:
+    body = await _body(request)
+    try:
+        result = await job(request.app[PCS], body)
+    except (PcError, tv_mod.TvError) as error:
+        return _fail(str(error))
+    except HubError as error:
+        return _fail(str(error), 502)
+    return web.json_response(result if isinstance(result, dict) and "ok" in result else {"ok": True, "result": result})
+
+
+async def _settle(request: web.Request) -> web.Response:
+    async def job(pcs: Pcs, body: dict[str, Any]) -> Any:
+        pcs.settle(request.match_info["id"], body)
+        return {"ok": True, "pc": pcs.describe()}
+
+    return await _run(request, job)
+
+
+async def _forget(request: web.Request) -> web.Response:
+    _same_origin(request)
+    request.app[PCS].forget(request.match_info["id"])
+    return web.json_response({"ok": True})
+
+
+async def _watch(request: web.Request) -> web.Response:
+    """Put {url} on the TV through the PC (a stream, a video)."""
+    actor = normalize_address(request.remote)
+    return await _run(request, lambda pcs, body: pcs.watch(request.match_info["id"], str(body.get("url") or ""), actor))
+
+
+async def _back(request: web.Request) -> web.Response:
+    return await _run(request, lambda pcs, _body: pcs.back(request.match_info["id"]))
+
+
+async def _media(request: web.Request) -> web.Response:
+    """{action}: play_pause, mute, back10, fwd10, live or fullscreen, on the video Chrome shows."""
+
+    async def job(pcs: Pcs, body: dict[str, Any]) -> Any:
+        action = str(body.get("action") or "")
+        if action not in MEDIA:
+            raise PcError(f"unknown action {action!r}")
+        return await pcs.order(request.match_info["id"], "media", action=action)
+
+    return await _run(request, job)
+
+
+async def _key(request: web.Request) -> web.Response:
+    """{key}: Windows' volume and media keys."""
+
+    async def job(pcs: Pcs, body: dict[str, Any]) -> Any:
+        key = str(body.get("key") or "")
+        if key not in KEYS:
+            raise PcError(f"unknown key {key!r}")
+        return await pcs.order(request.match_info["id"], "keys", key=key)
+
+    return await _run(request, job)
+
+
+async def _stash(request: web.Request) -> web.Response:
+    return await _run(request, lambda pcs, _body: pcs.order(request.match_info["id"], "stash"))
+
+
+async def _close(request: web.Request) -> web.Response:
+    return await _run(request, lambda pcs, _body: pcs.order(request.match_info["id"], "close"))
+
+
+async def _wake(request: web.Request) -> web.Response:
+    async def job(pcs: Pcs, _body: dict[str, Any]) -> Any:
+        if not await pcs.wake(request.match_info["id"]):
+            raise PcError("I do not know how to wake this PC yet: it says its address once it connects")
+        return {"ok": True}
+
+    return await _run(request, job)
+
+
+def create(hub: Hub, toolbox: Any, folder: Path, client_id: str = "", client_secret: str = "") -> tuple[Pcs, Esports]:
+    return Pcs(hub, toolbox.appliances, folder / "pcs.json"), Esports(client_id, client_secret)
