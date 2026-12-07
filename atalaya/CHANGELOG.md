@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.40
+
+- Casa tiene tres pestañas (Clima, TV y Aparatos): Aparatos reúne el robot, el interfono y el resto de aparatos en tarjetas que brillan mientras van, cada una con su página o su hoja.
+
 ## 0.9.39
 
 - El vigilante de Zigbee nota cuando el coordinador se cae de la red (sin corriente, cable suelto): avisa una vez, lo reinicia o lo apaga y enciende con el enchufe de zigbee_power_switch, y arranca Zigbee2MQTT en cuanto vuelve. Ajustes muestra qué está haciendo y sus últimas incidencias, con un aviso arriba mientras arregla algo.
