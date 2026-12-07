@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.62
+
+- Skill de Alexa propia: «Alexa, dile a Atalaya que…» pasa la frase al asistente
+
 ## 0.9.61
 
 - Alexa ya no repite una orden antigua («he parado la reproducción») cada vez que se le habla
