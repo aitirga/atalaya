@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.53
+
+- Pedir el siguiente capítulo desde Atalaya y Alexa a la vez ya no salta dos.
+
 ## 0.9.52
 
 - Lo que se dice a Alexa sobre la tele y no es una orden simple pasa por el asistente de Atalaya, que lo hace y contesta en el Echo.
