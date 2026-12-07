@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.61
+
+- Alexa ya no repite una orden antigua («he parado la reproducción») cada vez que se le habla
+
 ## 0.9.60
 
 - La entrada «PlayStation» de la tele cuenta como la PS5 en el bloque de la tele
