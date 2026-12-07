@@ -1,6 +1,7 @@
 // Settings: the door to the internet. Let a device in (with the code it shows, or with a link
-// made for it), see the devices that hold a key and who is connected now, and manage each one:
-// its name, whose it is, a pause, and taking the key back (atalaya_server/access.py).
+// made for it), see the devices that hold a key grouped by whose they are and who is connected
+// now, and manage each one: its name, whose it is, a pause, and taking the key back. The people
+// can be called by a name of their own and added (atalaya_server/access.py).
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
@@ -94,8 +95,8 @@ function DeviceSheet({ device, people, nameOf, change, revoke, onClose }) {
   <//>`;
 }
 
-function InviteSheet({ people, nameOf, onClose }) {
-  const [person, setPerson] = useState(null);
+function InviteSheet({ people, nameOf, onClose, initial = null }) {
+  const [person, setPerson] = useState(initial);
   const [invite, setInvite] = useState(null);
   const [busy, setBusy] = useState(false);
   const field = useRef(null);
@@ -135,13 +136,116 @@ function InviteSheet({ people, nameOf, onClose }) {
   <//>`;
 }
 
+function DeviceRow({ device, nameOf, showPerson, onOpen }) {
+  const state = device.paused ? t("access.seen", { when: since(device.seen) }) : stateOf(device);
+  return html`<button type="button" class=${`row access-row${device.paused ? " dim" : ""}`} onClick=${() => onOpen(device.id)}>
+    <span class="row-icon">
+      <${Icon} name=${iconOf(device.name)} />
+      ${device.online && html`<span class="access-live" title=${t("access.online")}></span>`}
+    </span>
+    <span class="row-text">
+      <b>${device.name}${device.current ? html` <span class="tag">${t("access.this")}</span>` : ""}</b>
+      <small>${[showPerson && device.person && nameOf(device.person), state].filter(Boolean).join(" · ")}</small>
+    </span>
+    ${device.paused && html`<span class="tag warn"><${Icon} name="pause" />${t("access.paused_tag")}</span>`}
+    <${Icon} name="chevron" />
+  </button>`;
+}
+
+const countOf = (n) => (n === 0 ? t("access.count_none") : n === 1 ? t("access.count_one") : t("access.count", { n }));
+const initialOf = (name) => (name || "?").trim().charAt(0).toUpperCase();
+
+function PersonSheet({ person, nameOf, mayRename, devices, loose, mayGive, onOpen, onGive, onInvite, onRenamed, onClose }) {
+  const name = nameOf(person);
+  const [draft, setDraft] = useState(name);
+  useEffect(() => setDraft(name), [name]); // a new person's name arrives a moment after the sheet opens
+  const rename = async () => {
+    const clean = draft.trim().replace(/\s+/g, " ");
+    if (clean === name) return;
+    try {
+      await send("api/access/person", { person, name: clean });
+      if (clean) toast(t("access.renamed", { name: clean }));
+      onRenamed();
+    } catch (error) {
+      toast(error.message);
+      setDraft(name);
+    }
+  };
+  return html`<${Sheet}
+    label=${name}
+    title=${html`<span class="access-sheet-title"><span class="access-avatar">${initialOf(name)}</span>${name}</span>`}
+    subtitle=${countOf(devices.length)}
+    className="lit access-sheet"
+    glow=${GLOW}
+    onClose=${onClose}
+  >
+    ${mayRename &&
+    html`<label class="access-field">
+        <span>${t("access.name")}</span>
+        <input type="text" maxlength="40" value=${draft} onInput=${(event) => setDraft(event.target.value)} onBlur=${rename} onKeyDown=${(event) => event.key === "Enter" && event.target.blur()} />
+      </label>
+      <p class="muted access-hint">${t("access.person_name_hint")}</p>`}
+    <div class="group-title"><span>${t("access.person_devices")}</span></div>
+    ${devices.length > 0 && html`<div class="rows card-ish">${devices.map((device) => html`<${DeviceRow} key=${device.id} device=${device} nameOf=${nameOf} onOpen=${onOpen} />`)}</div>`}
+    <p class="muted access-hint">${t("access.person_keep")}</p>
+    ${mayGive &&
+    loose.length > 0 &&
+    html`<div class="group-title"><span>${t("access.give")}</span></div>
+      <div class="access-whose">
+        ${loose.map(
+          (device) =>
+            html`<button type="button" class="chip-toggle" key=${device.id} aria-pressed="false" onClick=${() => onGive(device)}>
+              <${Icon} name=${iconOf(device.name)} />${device.name}
+            </button>`,
+        )}
+      </div>`}
+    ${mayGive && html`<button type="button" class="btn access-make" onClick=${onInvite}><${Icon} name="plus" />${t("access.invite_for")}</button>`}
+  <//>`;
+}
+
+function AddPersonSheet({ onAdded, onClose }) {
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const field = useRef(null);
+  useEffect(() => {
+    const timer = setTimeout(() => field.current?.focus(), 250); // once the sheet has slid in
+    return () => clearTimeout(timer);
+  }, []);
+  const add = async (event) => {
+    event.preventDefault();
+    const clean = name.trim().replace(/\s+/g, " ");
+    if (!clean || busy) return;
+    setBusy(true);
+    try {
+      const { person } = await send("api/access/people", { name: clean });
+      toast(t("access.added", { name: clean }));
+      onAdded(person);
+    } catch (error) {
+      toast(error.message);
+      setBusy(false);
+    }
+  };
+  return html`<${Sheet} label=${t("access.add_person")} title=${t("access.add_person")} subtitle=${t("access.add_person_sub")} className="lit access-sheet" glow=${GLOW} onClose=${onClose}>
+    <form class="access-add" onSubmit=${add}>
+      <label class="access-field">
+        <span>${t("access.name")}</span>
+        <input type="text" maxlength="40" ref=${field} value=${name} onInput=${(event) => setName(event.target.value)} />
+      </label>
+      <p class="muted access-hint">${t("access.add_person_about")}</p>
+      <button type="submit" class="btn access-make" disabled=${!name.trim() || busy}><${Icon} name="plus" />${t("access.add")}</button>
+    </form>
+  <//>`;
+}
+
 export function AccessSettings({ home }) {
   const [info, setInfo] = useState(null);
   const [code, setCode] = useState("");
   const [person, setPerson] = useState(null);
   const [busy, setBusy] = useState(false);
   const [openId, setOpenId] = useState(null);
-  const [inviting, setInviting] = useState(false);
+  const [inviting, setInviting] = useState(false); // false, or { person } it is for
+  const [openPerson, setOpenPerson] = useState(null);
+  const [adding, setAdding] = useState(false);
 
   const load = () =>
     send("api/access")
@@ -193,6 +297,13 @@ export function AccessSettings({ home }) {
   const devices = info.devices || [];
   const open = devices.find((device) => device.id === openId);
   const online = devices.filter((device) => device.online).length;
+  // Everybody the viewer may give devices to, then anybody else a device is said to be of, then nobody's.
+  const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), effectiveLang());
+  const owners = [...new Set([...info.people, ...devices.map((device) => device.person).filter(Boolean)])].sort(byName);
+  if (info.me && owners.includes(info.me)) owners.splice(0, 0, ...owners.splice(owners.indexOf(info.me), 1));
+  const devicesOf = (person) => devices.filter((device) => device.person === person);
+  const loose = devicesOf(null);
+  const opened = openPerson && owners.includes(openPerson) ? openPerson : null;
   return html`<section>
     <${SectionHead} title=${t("access.title")} />
     <div class="card access">
@@ -235,34 +346,69 @@ export function AccessSettings({ home }) {
                     <button type="submit" class="btn" disabled=${code.length !== DIGITS || busy}><${Icon} name="check" />${t("access.approve")}</button>
                   </form>
                   <div class="access-head">
-                    <h3>${t("access.devices")}${online > 0 && html` <small>${t("access.online_count", { n: online })}</small>`}</h3>
-                    <button type="button" class="btn small" onClick=${() => setInviting(true)}><${Icon} name="plus" />${t("access.invite_short")}</button>
+                    <h3>${t("access.people")}${online > 0 && html` <small>${t("access.online_count", { n: online })}</small>`}</h3>
+                    <button type="button" class="btn small" onClick=${() => setInviting({ person: null })}><${Icon} name="plus" />${t("access.invite_short")}</button>
                   </div>
-                  ${devices.length === 0
-                    ? html`<p class="muted">${t("access.none")}</p>`
-                    : html`<div class="rows card-ish">
-                        ${devices.map(
-                          (device) =>
-                            html`<button type="button" class=${`row access-row${device.paused ? " dim" : ""}`} key=${device.id} onClick=${() => setOpenId(device.id)}>
-                              <span class="row-icon">
-                                <${Icon} name=${iconOf(device.name)} />
-                                ${device.online && html`<span class="access-live" title=${t("access.online")}></span>`}
-                              </span>
-                              <span class="row-text">
-                                <b>${device.name}${device.current ? html` <span class="tag">${t("access.this")}</span>` : ""}</b>
-                                <small>${[device.person && nameOf(device.person), device.paused ? t("access.seen", { when: since(device.seen) }) : stateOf(device)].filter(Boolean).join(" · ")}</small>
-                              </span>
-                              ${device.paused && html`<span class="tag warn"><${Icon} name="pause" />${t("access.paused_tag")}</span>`}
-                              <${Icon} name="chevron" />
-                            </button>`,
-                        )}
-                      </div>`}`}`}
+                  <div class="access-people">
+                    ${owners.map((person) => {
+                      const theirs = devicesOf(person);
+                      const live = theirs.filter((device) => device.online).length;
+                      return html`<div class="access-person" key=${person}>
+                        <button type="button" class="access-person-head" onClick=${() => setOpenPerson(person)}>
+                          <span class="access-avatar">${initialOf(nameOf(person))}</span>
+                          <span class="row-text">
+                            <b>${nameOf(person)}</b>
+                            <small>${[countOf(theirs.length), live > 0 && t("access.online_count", { n: live })].filter(Boolean).join(" · ")}</small>
+                          </span>
+                          <${Icon} name="chevron" />
+                        </button>
+                        ${theirs.length > 0 &&
+                        html`<div class="rows">${theirs.map((device) => html`<${DeviceRow} key=${device.id} device=${device} nameOf=${nameOf} onOpen=${setOpenId} />`)}</div>`}
+                      </div>`;
+                    })}
+                    ${loose.length > 0 &&
+                    html`<div class="access-person">
+                      <div class="access-person-head static">
+                        <span class="access-avatar none"><${Icon} name="users" /></span>
+                        <span class="row-text"><b>${t("access.no_person")}</b><small>${t("access.no_person_hint")}</small></span>
+                      </div>
+                      <div class="rows">${loose.map((device) => html`<${DeviceRow} key=${device.id} device=${device} nameOf=${nameOf} onOpen=${setOpenId} />`)}</div>
+                    </div>`}
+                    ${devices.length === 0 && html`<p class="muted">${t("access.none")}</p>`}
+                  </div>
+                  ${info.everyone && html`<button type="button" class="btn small access-add-person" onClick=${() => setAdding(true)}><${Icon} name="user" />${t("access.add_person")}</button>`}`}`}
     </div>
     ${open && html`<${DeviceSheet} key=${open.id} device=${open} people=${info.people} nameOf=${nameOf} change=${change} revoke=${revoke} onClose=${() => setOpenId(null)} />`}
+    ${opened &&
+    !open &&
+    !inviting &&
+    html`<${PersonSheet}
+      key=${opened}
+      person=${opened}
+      nameOf=${nameOf}
+      mayRename=${info.everyone || opened === info.me}
+      mayGive=${info.people.includes(opened)}
+      devices=${devicesOf(opened)}
+      loose=${loose}
+      onOpen=${setOpenId}
+      onGive=${(device) => change(device, { person: opened })}
+      onInvite=${() => setInviting({ person: opened })}
+      onRenamed=${load}
+      onClose=${() => setOpenPerson(null)}
+    />`}
+    ${adding &&
+    html`<${AddPersonSheet}
+      onAdded=${(person) => {
+        setAdding(false);
+        load().then(() => setOpenPerson(person));
+      }}
+      onClose=${() => setAdding(false)}
+    />`}
     ${inviting &&
     html`<${InviteSheet}
       people=${info.people}
       nameOf=${nameOf}
+      initial=${inviting.person}
       onClose=${() => {
         setInviting(false);
         load();
