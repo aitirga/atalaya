@@ -432,9 +432,9 @@ async def _tv_info(request: web.Request) -> web.Response:
 
 
 async def _tv_start(request: web.Request) -> web.Response:
-    """Put a title on the TV: {show} resumes one watched before; {mode: "app", app, name} opens its app, on
-    the title and playing where the app can be told (Crunchyroll); {mode: "search", name} opens the Apple
-    TV's Search and types the title."""
+    """Put a title on the TV: {show} resumes one watched before; {mode: "app", app, name, kind} opens its
+    app, on the title and playing where the app can be told (Crunchyroll, Netflix); {mode: "search", name}
+    opens the Apple TV's Search and types the title."""
     body = await _body(request)
     toolbox = request.app[TOOLBOX]
     actor = normalize_address(request.remote)
@@ -450,7 +450,8 @@ async def _tv_start(request: web.Request) -> web.Response:
             result = await tv.search_on_box(toolbox.hub, item, name, actor)
         else:
             app = str(body.get("app") or "") or None
-            way = await toolbox.watching.way_named(app, str(body.get("name") or "").strip()[: tv.MAX_TEXT])
+            name = str(body.get("name") or "").strip()[: tv.MAX_TEXT]
+            way = await toolbox.watching.way_named(app, name, series=body.get("kind") != "film")
             if way is not None and app in tv.apps(toolbox.hub, item):
                 result = await tv.open_link(toolbox.hub, item, way.link, app, actor, press=way.press)
             else:

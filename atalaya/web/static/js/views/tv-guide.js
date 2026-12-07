@@ -455,8 +455,9 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
   ].filter(Boolean);
   const left = watched && [watched.season != null ? t("tv.season", { n: watched.season }) : null, watched.episode != null ? t("tv.episode", { n: watched.episode }) : null].filter(Boolean).join(" · ");
   const searchName = info?.name || shown.title;
-  // Crunchyroll can be told which series to start; the other apps just open (the server knows: direct.py).
-  const startsAlone = shown.kind !== "film" && /^crunchyroll$/i.test(shown.app || "");
+  // Crunchyroll (a series) and Netflix can be told which title to start; the other apps just open
+  // (the server knows: direct.py).
+  const startsAlone = /^netflix$/i.test(shown.app || "") || (shown.kind !== "film" && /^crunchyroll$/i.test(shown.app || ""));
   return html`<div class="tv-info">
     <button type="button" class="chip quiet tv-info-back" onClick=${onBack}><${Icon} name="left" />${t("tv.info.back")}</button>
     <div class="tv-info-head">
@@ -486,7 +487,7 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
       </button>`}
       ${shown.app &&
       !watched &&
-      html`<button type="button" class="btn" disabled=${!!starting} onClick=${() => start({ mode: "app", app: shown.app, name: shown.kind === "film" ? "" : searchName }, "app")}>
+      html`<button type="button" class="btn" disabled=${!!starting} onClick=${() => start({ mode: "app", app: shown.app, name: searchName, kind: shown.kind || "series" }, "app")}>
         <${AppMark} app=${shown.app} size="xs" /><span>${t(starting === "app" ? "tv.opening_box" : startsAlone ? "tv.info.play_in" : "tv.info.open", { app: appLabel(shown.app) })}</span>
       </button>`}
     </div>

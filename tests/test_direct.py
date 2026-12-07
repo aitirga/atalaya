@@ -5,6 +5,7 @@ import json
 import pytest
 from atalaya_server import assistant_routes, direct, tv
 from atalaya_server.appliances import find_appliances
+from atalaya_server.catalog import fold
 from atalaya_server.demo import DemoHub
 from atalaya_server.guide import Guide
 from atalaya_server.hub import HubError
@@ -71,8 +72,12 @@ def test_each_app_is_told_its_own_way():
     assert direct.way(frieren, "not an id") is None
     card = Show(id="c2", app="Crunchyroll", name="A Real Hero", app_id=direct.CRUNCHYROLL, series=False)
     assert direct.way(card, "GG5H5XQX4") is None  # an episode nobody placed: its series is not known
-    netflix = Show(id="n", app="Netflix", name="Arcane", app_id="com.netflix.Netflix", content_id="81234")
-    assert direct.way(netflix) is None
+    netflix = Show(id="n", app="Netflix", name="Arcane", app_id=direct.NETFLIX, content_id="81234", series=False)
+    assert direct.way(netflix) is None  # what it reports is not trusted: its page is looked up
+    assert direct.way(netflix, "81435684") == direct.Way("https://www.netflix.com/title/81435684", press=True)
+    assert direct.way(netflix, "GG5H5XQX4") is None
+    prime = Show(id="p", app="Prime Video", name="Fallout", app_id="com.amazon.aiv.AIVApp", content_id="x")
+    assert direct.way(prime, "81435684") is None
 
 
 def test_the_page_id_is_only_taken_from_the_page_of_that_series():
@@ -83,6 +88,12 @@ def test_the_page_id_is_only_taken_from_the_page_of_that_series():
     assert direct.crunchyroll_ref("https://www.crunchyroll.com/series/GG5H5XQ0D/dan-da-dan", "Dandadan") == "GG5H5XQ0D"
     assert direct.crunchyroll_ref("https://www.crunchyroll.com/watch/G0DUND0K2/a-real-hero", FRIEREN) is None
     assert direct.crunchyroll_ref("", FRIEREN) is None
+    assert direct.page_ref("crunchyroll", page, FRIEREN) == "GG5H5XQX4"
+    assert direct.page_ref("netflix", "https://www.netflix.com/es/title/81435684?source=35", "Arcane") == "81435684"
+    assert direct.page_ref("netflix", "https://www.netflix.com/title/80100172", "Dark") == "80100172"
+    assert direct.page_ref("netflix", "https://www.netflix.com/es/Title/80192098", "La casa de papel") == "80192098"
+    assert direct.page_ref("netflix", "https://www.netflix.com/watch/80100172", "Dark") is None
+    assert direct.page_ref("netflix", page, "Dark") is None and direct.page_ref("prime", page, FRIEREN) is None
 
 
 def test_disney_names_the_series_as_the_title_and_the_episode_as_the_artist():
@@ -109,19 +120,31 @@ async def test_a_disney_series_takes_over_the_card_it_had_as_an_app(hub, tmp_pat
 async def test_the_page_of_a_crunchyroll_series_is_looked_up_once_and_kept(hub, tmp_path):
     asked = []
 
-    async def refer(name):
-        asked.append(name)
-        return "GG5H5XQX4"
+    async def refer(kind, name):
+        asked.append((kind, name))
+        return {"crunchyroll": "GG5H5XQX4", "netflix": "81435684"}[kind]
 
     watching = watching_for(hub, tmp_path)
     watching.refer = refer
     show = Show(id="c", app="Crunchyroll", name=FRIEREN, app_id=direct.CRUNCHYROLL)
     assert watching.way(show) is None and watching.resumes(show) == "episode"  # it will be looked up on the tap
     assert (await watching.way_for(show, 0)).link == "crunchyroll://series/GG5H5XQX4"
-    assert (await watching.way_for(show, 10)).press and asked == [FRIEREN]
-    assert (await watching.way_named("Crunchyroll", "frieren beyond journey s end", 20)).link.endswith("GG5H5XQX4")
-    assert await watching.way_named("Netflix", FRIEREN, 20) is None
-    assert json.loads((tmp_path / "watched.json").read_text())["refs"]
+    assert (await watching.way_for(show, 10)).press and asked == [("crunchyroll", FRIEREN)]
+    named = await watching.way_named("Crunchyroll", "frieren beyond journey s end", now=20)
+    assert named.link.endswith("GG5H5XQX4") and len(asked) == 1
+    assert await watching.way_named("Crunchyroll", FRIEREN, series=False) is None  # a film has no series page
+    assert await watching.way_named("Disney+", FRIEREN) is None
+    # Netflix the same way, a film too; the same name in another app is another page.
+    arcane = Show(id="n", app="Netflix", name="Arcane", app_id=direct.NETFLIX, series=False)
+    assert watching.resumes(arcane) == "episode"
+    assert await watching.way_for(arcane, 30) == direct.Way("https://www.netflix.com/title/81435684", press=True)
+    assert (await watching.way_named("netflix", FRIEREN, series=False, now=40)).link.endswith("/title/81435684")
+    assert asked[1:] == [("netflix", "Arcane"), ("netflix", FRIEREN)]
+    saved = json.loads((tmp_path / "watched.json").read_text())
+    assert set(saved["refs"]) == {f"crunchyroll|{fold(FRIEREN)}", "netflix|arcane", f"netflix|{fold(FRIEREN)}"}
+    # What 0.9.33 kept, by the name alone, was Crunchyroll's.
+    saved["refs"] = {fold(FRIEREN): saved["refs"][f"crunchyroll|{fold(FRIEREN)}"]}
+    (tmp_path / "watched.json").write_text(json.dumps(saved))
     again = watching_for(hub, tmp_path)  # after a restart
     assert again.way(show) == direct.Way("crunchyroll://series/GG5H5XQX4", press=True)
 
@@ -129,7 +152,7 @@ async def test_the_page_of_a_crunchyroll_series_is_looked_up_once_and_kept(hub, 
 async def test_a_series_whose_page_nobody_finds_just_opens_its_app(hub):
     asked = []
 
-    async def refer(name):
+    async def refer(kind, name):
         asked.append(name)
         return None
 
@@ -150,10 +173,14 @@ async def test_the_guide_reads_the_page_from_the_models_answer():
             return {"address": self.answer}
 
     guide = Guide(None, Model())
-    assert await guide.crunchyroll_series(FRIEREN) == "GG5H5XQX4"
+    assert await guide.page_of("crunchyroll", FRIEREN) == "GG5H5XQX4"
+    assert await guide.page_of("netflix", FRIEREN) is None  # not a Netflix page
     Model.answer = "https://www.crunchyroll.com/series/GRDV0019R/jujutsu-kaisen"
-    assert await guide.crunchyroll_series(FRIEREN) is None
-    assert await Guide(None, None).crunchyroll_series(FRIEREN) is None
+    assert await guide.page_of("crunchyroll", FRIEREN) is None
+    Model.answer = "https://www.netflix.com/es/title/81435684"
+    assert await guide.page_of("netflix", "Frieren") == "81435684"
+    assert await guide.page_of("prime", FRIEREN) is None
+    assert await Guide(None, None).page_of("crunchyroll", FRIEREN) is None
 
 
 async def test_select_is_pressed_until_the_app_plays(hub, monkeypatch):
@@ -175,21 +202,21 @@ async def test_select_is_pressed_until_the_app_plays(hub, monkeypatch):
     assert hub.states[BOX]["s"] == "playing" and item.id not in tv._starting
 
 
-async def test_a_link_that_plays_by_itself_gets_no_key(hub, monkeypatch):
+async def test_a_trailer_on_the_page_does_not_count_and_a_link_that_plays_gets_no_key(hub, monkeypatch):
     call = hub.call_service
 
     async def answering(domain, service, target, data):
         await call(domain, service, target, data)
-        if service == "play_media":
-            play(hub, app_name="Crunchyroll", media_title="A Real Hero")
+        if service == "play_media":  # Netflix's page plays a trailer under its buttons
+            play(hub, app_name="Netflix", media_title="Arcane")
 
     monkeypatch.setattr(hub, "call_service", answering)
     item = the_tv(hub)
-    await tv.open_link(hub, item, "crunchyroll://series/GG5H5XQX4", "Crunchyroll", press=True)
-    assert await tv._starting[item.id] and selects(hub) == []
+    await tv.open_link(hub, item, "https://www.netflix.com/title/81435684", "Netflix", press=True)
+    assert await tv._starting[item.id] and selects(hub) == ["select"]
     hub.states[BOX]["s"] = "idle"
     await tv.open_link(hub, item, f"https://www.disneyplus.com/play/{AHSOKA}", "Disney+")
-    assert item.id not in tv._starting and selects(hub) == []
+    assert item.id not in tv._starting and selects(hub) == ["select"]
 
 
 async def test_a_link_the_apple_tv_refuses_falls_back_to_the_app(hub, monkeypatch):
@@ -212,8 +239,8 @@ async def test_the_page_starts_the_episode_of_what_was_watched_and_of_a_new_seri
     client = await make_client(aiohttp_client, hub)
     watching = client.server.app[assistant_routes.TOOLBOX].watching
 
-    async def refer(name):
-        return "GG5H5XQX4"
+    async def refer(kind, name):
+        return {"crunchyroll": "GG5H5XQX4", "netflix": "80100172"}[kind]
 
     watching.refer = refer
     play(hub, **DISNEY)
@@ -230,6 +257,10 @@ async def test_the_page_starts_the_episode_of_what_was_watched_and_of_a_new_seri
     started = await (await client.post("/api/tv/tv_salon/start", json=new, headers=origin(client))).json()
     assert started["link"] == "crunchyroll://series/GG5H5XQX4" and started["pressing"]
     tv._starting.pop("tv_salon").cancel()
-    plain = {"mode": "app", "app": "Netflix", "name": "Dark"}
+    film = {"mode": "app", "app": "Netflix", "name": "Dark", "kind": "film"}
+    opened = await (await client.post("/api/tv/tv_salon/start", json=film, headers=origin(client))).json()
+    assert opened["link"] == "https://www.netflix.com/title/80100172" and opened["pressing"]
+    tv._starting.pop("tv_salon").cancel()
+    plain = {"mode": "app", "app": "Prime Video", "name": "Fallout"}
     opened = await (await client.post("/api/tv/tv_salon/start", json=plain, headers=origin(client))).json()
-    assert opened["app"] == "Netflix" and "link" not in opened
+    assert opened["app"] == "Prime Video" and "link" not in opened

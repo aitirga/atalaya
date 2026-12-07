@@ -353,7 +353,7 @@ def main() -> None:
         toolbox.guide = Guide(Catalog(tv_dir), assistant)
         toolbox.watching.identify = toolbox.guide.identify
         toolbox.watching.locate = toolbox.guide.locate
-        toolbox.watching.refer = toolbox.guide.crunchyroll_series
+        toolbox.watching.refer = toolbox.guide.page_of
         toolbox.sleep = Sleep(hub, toolbox.appliances, tv_dir)
     toolbox.watching.news = toolbox.guide.news
     typesafe_key = str(options.get("typesafe_api_key") or os.environ.get("TYPESAFE_API_KEY") or "").strip()

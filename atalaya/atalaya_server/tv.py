@@ -14,7 +14,7 @@ Text goes to whatever text field the Apple TV has on screen (hub.type_text). Tha
 is also how a series nobody has watched yet is started: the Apple TV's own Search
 app is opened and the title typed in it, which finds it in every app at once.
 
-A link may land on a title's page instead of playing (Crunchyroll's series): then
+A link may land on a title's page instead of playing (Crunchyroll's, Netflix's): then
 «select» is pressed on what the app has in focus, its «continue», until the Apple
 TV says that app plays (start). The keys are spaced so that one that did start the
 episode is seen before the next, which would pause it.
@@ -196,8 +196,9 @@ async def start(hub: Hub, tv: Appliance, app: str | None = None) -> bool:
     def plays(state: Any, attributes: dict[str, Any]) -> bool:
         return state == "playing" and (not app or attributes.get("app_name") == app)
 
-    if await _wait(hub, streamer, plays, START_SETTLE_SECONDS):
-        return True  # the link played by itself
+    # A title's page never plays by itself, and what it may say meanwhile is a trailer (Netflix): the
+    # first «select» is pressed whatever the Apple TV says.
+    await asyncio.sleep(START_SETTLE_SECONDS)
     for _ in range(START_TRIES):
         try:
             await hub.call_service("remote", "send_command", {"entity_id": [remote]}, {"command": "select"})

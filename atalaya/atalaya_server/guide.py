@@ -28,7 +28,7 @@ from collections import Counter
 from typing import Any
 
 from .catalog import Catalog, Title, alike, fold, upcoming, where
-from .direct import crunchyroll_ref
+from .direct import page_ref
 from .hub import log
 
 MAX_QUERY = 200
@@ -132,6 +132,12 @@ _CRUNCHYROLL = """Find the page of this anime series on Crunchyroll: its address
 https://www.crunchyroll.com/series/<ID>/<name>, where <ID> is nine capital letters and digits. Search the web and
 answer with that address exactly as you found it. An empty string when you cannot find it: never build or guess
 one."""
+
+_NETFLIX = """Find the page of this series or film on Netflix: its address is https://www.netflix.com/title/<number>
+(a country may come before, as in netflix.com/es/title/<number>). Search the web and answer with that address
+exactly as you found it. An empty string when you cannot find it: never build or guess one."""
+
+_PAGES = {"crunchyroll": _CRUNCHYROLL, "netflix": _NETFLIX}
 
 _ADDRESS_SCHEMA: dict[str, Any] = {
     "type": "object",
@@ -368,14 +374,13 @@ class Guide:
                 return hit
         return None
 
-    async def crunchyroll_series(self, name: str) -> str | None:
-        """The id of a series' page on Crunchyroll, which its app opens (direct.py); None when not found."""
-        if not self.smart or not name.strip():
+    async def page_of(self, kind: str, name: str) -> str | None:
+        """The id of a title's page in an app ("crunchyroll", "netflix"), which the app opens (direct.py)."""
+        if not self.smart or not name.strip() or kind not in _PAGES:
             return None
-        answer = await self._ask(
-            _CRUNCHYROLL, json.dumps({"series": name}, ensure_ascii=False), _ADDRESS_SCHEMA, web=True
-        )
-        return crunchyroll_ref(answer.get("address"), name)
+        text = json.dumps({"title": name}, ensure_ascii=False)
+        answer = await self._ask(_PAGES[kind], text, _ADDRESS_SCHEMA, web=True)
+        return page_ref(kind, answer.get("address"), name)
 
     async def _episode_of(self, title_id: int, episode_title: str) -> dict[str, Any] | None:
         episode = await self.catalog.episode_named(title_id, episode_title)
