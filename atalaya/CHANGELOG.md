@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.58
+
+- Horno: manejar todo el horno Bosch desde Atalaya (programa, temperatura, duración, inicio diferido, más tiempo, pausa, parar, apagar y avisador), también con el asistente. Acceso: Personas y dispositivos (agrupar los dispositivos por persona, renombrarlas y añadirlas). La 0.9.57 se quedó sin publicar por una carrera entre dos publicaciones.
+
 ## 0.9.57
 
 - Acceso: Personas y dispositivos (agrupar los dispositivos por persona, renombrarlas y añadirlas)
