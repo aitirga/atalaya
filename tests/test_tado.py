@@ -123,9 +123,10 @@ async def test_spending_takes_the_heating_from_tado_for_the_days_it_has(tmp_path
     told = [[start, max(now - 2 * 3600, (start + now) / 2), MEDIUM]]
     tado.today["1"] = (now, today.date().isoformat(), told)
     spending = Spending(toolbox, tado)
-    [heater] = await spending.heating(now - 4 * 3600, now)
+    since = max(now - 4 * 3600, midnight)  # in the small hours yesterday's part would be estimated: keep to today
+    [heater] = await spending.heating(since, now)
     assert heater["method"] == "tado" and heater["segments"] == told
-    [estimated] = await Spending(toolbox).heating(now - 4 * 3600, now)
+    [estimated] = await Spending(toolbox).heating(since, now)
     assert estimated["method"] == "estimated"
 
 

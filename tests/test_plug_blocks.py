@@ -19,6 +19,7 @@ from atalaya_server.plug_blocks import (
     Block,
     Blocks,
     Member,
+    console_of,
     learn_base,
     member_draw,
     on_spans,
@@ -46,6 +47,18 @@ def test_each_device_draws_by_its_state():
     assert member_draw(TELE, "off") == (0.5, False)
     assert member_draw(PS5, "on", "PS5 Game Console") == (200.0, True)
     assert member_draw(PS5, "on", "HDMI 1") == (4.0, False)
+    # the input renamed «PlayStation» (so Alexa can name it) still counts as the PS5's
+    assert member_draw(PS5, "on", "PlayStation") == (200.0, True)
+    assert member_draw(PS5, "on", "PlayStation 4") == (4.0, False)
+
+
+def test_console_names() -> None:
+    assert console_of("PS5 Game Console") == "PS5"
+    assert console_of("PlayStation") == "PS5"
+    assert console_of("PlayStation 5") == "PS5"
+    assert console_of("PlayStation 4") == "PS4"
+    assert console_of("Switch2 Game Console") == "Switch 2"
+    assert console_of("HDMI 3") is None
     assert member_draw(APPLE, "playing") == (3.0, True)
     assert member_draw(APPLE, "paused") == (1.6, False)
     assert member_draw(APPLE, "standby") == (0.3, False)

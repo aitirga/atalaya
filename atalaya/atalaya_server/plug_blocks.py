@@ -67,7 +67,8 @@ TV_STANDBY_W = 0.5  # an OLED asleep, network standby off (LG's sheets: ≤ 0.5 
 # measurements), rest mode 1.5-6 W with the internet and USB power on: 200 W in use is a mix.
 # Switch 2 docked: ~15-20 W playing, dock idle 1-3 W. Xbox Series X: ~150-170 W, 1-2 W asleep.
 CONSOLES: list[tuple[re.Pattern[str], str, float, float]] = [
-    (re.compile(r"ps5|playstation ?5", re.I), "PS5", 200.0, 4.0),
+    # a bare «PlayStation» is the PS5 (the input renamed so Alexa can say it: «pon la PlayStation en la tele»)
+    (re.compile(r"ps5|playstation(?! ?[1-4])", re.I), "PS5", 200.0, 4.0),
     (re.compile(r"ps4|playstation ?4", re.I), "PS4", 120.0, 3.0),
     (re.compile(r"switch ?2", re.I), "Switch 2", 18.0, 1.5),
     (re.compile(r"switch", re.I), "Switch", 13.0, 1.0),
@@ -132,13 +133,29 @@ class Block:
 # -- what each device draws ------------------------------------------------------------
 
 
+def console_of(source: str | None) -> str | None:
+    """The console a TV input's name stands for, if any."""
+    for pattern, name, _on, _standby in CONSOLES:
+        if pattern.search(source or ""):
+            return name
+    return None
+
+
+def same_input(source: str | None, kept: str | None) -> bool:
+    """Whether the TV is on a member's input: by name, or the same console under another name (a renamed input)."""
+    if (source or "") == (kept or ""):
+        return True
+    console = console_of(source)
+    return console is not None and console == console_of(kept)
+
+
 def member_draw(member: Member, state: str | None, source: str | None = None) -> tuple[float, bool]:
     """W it draws and whether it is in use, from its entity's state (the TV's, and its input, for "input")."""
     state = (state or "").lower()
     if member.kind == "fixed":
         return member.standby_w, False
     if member.kind == "input":
-        on = state not in _ASLEEP and (source or "") == (member.source or "")
+        on = state not in _ASLEEP and same_input(source, member.source)
         return (member.on_w, True) if on else (member.standby_w, False)
     if member.kind == "media":
         if state in _PLAYING:
