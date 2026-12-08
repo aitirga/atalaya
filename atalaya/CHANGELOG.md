@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.64
+
+- La skill de Atalaya entiende «dile a Atalaya que ponga…» y más órdenes
+
 ## 0.9.63
 
 - Con la skill de Atalaya puesta, sus frases ya no se contestan dos veces
