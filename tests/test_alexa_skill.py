@@ -79,6 +79,7 @@ def test_the_first_word_is_put_back_before_what_the_slot_caught():
     assert words_of(asks("FrasePon", "el siguiente capítulo")["request"]) == "pon el siguiente capítulo"
     assert words_of(asks("FraseCuanto", "llevamos gastado este mes")["request"]) == "cuánto llevamos gastado este mes"
     assert words_of(asks("FraseQue", None)["request"]) is None
+    assert words_of(asks("FrasePausa", None)["request"]) == "pausa"  # said alone
     assert words_of(asks("AMAZON.FallbackIntent", None)["request"]) is None
 
 
@@ -90,9 +91,11 @@ def test_the_model_has_every_intent_with_a_word_before_its_slot():
     for intent in model["intents"]:
         for sample in intent["samples"]:
             # AMAZON.SearchQuery never stands alone, and each way of saying it is one of a kind
-            assert sample.endswith(" {frase}") and len(sample.split()) == 2
+            assert "{frase}" not in sample or (sample.endswith(" {frase}") and len(sample.split()) in (2, 3))
     samples = [sample for intent in model["intents"] for sample in intent["samples"]]
     assert len(samples) == len(set(samples))
+    # «dile a Atalaya que ponga…» arrives as «ponga…»: the form after «que» is there too
+    assert {"pon {frase}", "ponga {frase}", "que ponga {frase}", "apague {frase}", "pausa"} <= set(samples)
 
 
 def test_an_answer_is_said_without_the_marks_of_writing():
@@ -129,6 +132,7 @@ async def test_opening_the_skill_waits_for_the_order():
     assert text_of(await skill.handle(asks("AMAZON.StopIntent", None))) == "Vale."
     lost = await skill.handle(asks("AMAZON.FallbackIntent", None))
     assert text_of(lost) == alexa_skill.NOT_UNDERSTOOD and not lost["response"]["shouldEndSession"]
+    assert skill.done[-1]["intent"] == "AMAZON.FallbackIntent"  # kept, to see what was not understood
 
 
 async def test_a_slow_answer_is_said_later_on_the_echo_spoken_to(monkeypatch):

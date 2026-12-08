@@ -63,30 +63,71 @@ MAX_SPOKEN = 700  # characters said back
 WRONG = (20, 600.0)  # wrong secrets in this many seconds close the path for as long
 MOVED_SECONDS = 20.0  # a voice event this close to the request is the Echo that was spoken to
 
-# intent -> (the word put back before what the slot caught, the ways it is said)
-INTENTS: dict[str, tuple[str, tuple[str, ...]]] = {
-    "FraseQue": ("que", ("que {frase}",)),
-    "FrasePon": ("pon", ("pon {frase}", "ponme {frase}", "ponnos {frase}", "reproduce {frase}")),
-    "FraseQuiero": ("quiero", ("quiero {frase}", "queremos {frase}")),
-    "FraseDime": ("dime", ("dime {frase}", "dinos {frase}")),
-    "FraseCuanto": ("cuánto", ("cuánto {frase}", "cuánta {frase}", "cuántos {frase}", "cuántas {frase}")),
-    "FraseComo": ("cómo", ("cómo {frase}",)),
-    "FraseDonde": ("dónde", ("dónde {frase}",)),
-    "FraseCuando": ("cuándo", ("cuándo {frase}",)),
-    "FraseCual": ("cuál", ("cuál {frase}", "cuáles {frase}")),
-    "FraseQuien": ("quién", ("quién {frase}",)),
-    "FraseSi": ("si", ("si {frase}",)),
-    "FraseHay": ("hay", ("hay {frase}",)),
-    "FraseEnciende": ("enciende", ("enciende {frase}",)),
-    "FraseApaga": ("apaga", ("apaga {frase}",)),
-    "FraseSube": ("sube", ("sube {frase}",)),
-    "FraseBaja": ("baja", ("baja {frase}",)),
-    "FraseQuita": ("quita", ("quita {frase}",)),
-    "FraseSigue": ("sigue", ("sigue {frase}", "continúa {frase}")),
-    "FraseBusca": ("busca", ("busca {frase}",)),
-    "FraseAnade": ("añade", ("añade {frase}", "apunta {frase}")),
-    "FraseAvisa": ("avisa", ("avisa {frase}",)),
-}
+# What an order starts with: (intent, the word put back before what the slot caught, as an order, after «que»,
+# whether it is also said alone). «Alexa, dile a Atalaya que ponga Frieren» reaches the skill as «ponga Frieren»
+# (2026-12-08: with only «pon» in the model Alexa answered for itself), so each verb is there in both forms.
+VERBS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], bool], ...] = (
+    ("Pon", "pon", ("pon", "ponme", "ponnos", "reproduce"), ("ponga", "pongas", "reproduzca"), False),
+    ("Dime", "dime", ("dime", "dinos"), ("diga", "digas"), False),
+    ("Enciende", "enciende", ("enciende",), ("encienda", "enciendas"), False),
+    ("Apaga", "apaga", ("apaga",), ("apague", "apagues"), False),
+    ("Sube", "sube", ("sube",), ("suba", "subas"), False),
+    ("Baja", "baja", ("baja",), ("baje", "bajes"), False),
+    ("Quita", "quita", ("quita",), ("quite", "quites"), False),
+    ("Pausa", "pausa", ("pausa", "para"), ("pause", "pare"), True),
+    ("Sigue", "sigue", ("sigue", "continúa"), ("siga", "sigas", "continúe"), True),
+    ("Adelanta", "adelanta", ("adelanta", "avanza", "salta"), ("adelante", "avance", "salte"), False),
+    ("Retrocede", "retrocede", ("retrocede", "rebobina"), ("retroceda", "rebobine"), False),
+    ("Busca", "busca", ("busca",), ("busque", "busques"), False),
+    ("Anade", "añade", ("añade", "apunta"), ("añada", "apunte"), False),
+    ("Avisa", "avisa", ("avisa",), ("avise", "avises"), False),
+    ("Abre", "abre", ("abre",), ("abra", "abras"), False),
+    ("Cierra", "cierra", ("cierra",), ("cierre", "cierres"), False),
+    ("Cambia", "cambia", ("cambia",), ("cambie", "cambies"), False),
+    ("Activa", "activa", ("activa",), ("active", "actives"), False),
+    ("Desactiva", "desactiva", ("desactiva",), ("desactive", "desactives"), False),
+    ("Manda", "manda", ("manda", "envía"), ("mande", "envíe"), False),
+    ("Limpia", "limpia", ("limpia", "aspira"), ("limpie", "aspire"), False),
+    ("Revisa", "revisa", ("revisa", "mira", "comprueba"), ("revise", "mire", "compruebe"), False),
+    ("Lee", "lee", ("lee", "léeme"), ("lea", "leas"), False),
+    ("Cuenta", "cuéntame", ("cuéntame", "cuenta"), ("cuente", "cuentes"), False),
+    ("Calienta", "precalienta", ("calienta", "precalienta"), ("caliente", "precaliente"), False),
+    ("Programa", "programa", ("programa",), ("programe", "programes"), False),
+    ("Recuerda", "recuerda", ("recuerda", "recuérdame"), ("recuerde", "recuerdes"), False),
+    ("Silencia", "silencia", ("silencia",), ("silencie", "silencies"), False),
+    ("Deja", "deja", ("deja",), ("deje", "dejes"), False),
+    ("Haz", "haz", ("haz",), ("haga", "hagas"), False),
+)
+# What a question or a wish starts with: (intent, the word put back, the ways it is said).
+OTHERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    ("Que", "que", ("que",)),
+    ("Quiero", "quiero", ("quiero", "queremos", "quiera", "queramos")),
+    ("Cuanto", "cuánto", ("cuánto", "cuánta", "cuántos", "cuántas")),
+    ("Como", "cómo", ("cómo",)),
+    ("Donde", "dónde", ("dónde",)),
+    ("Cuando", "cuándo", ("cuándo",)),
+    ("Cual", "cuál", ("cuál", "cuáles")),
+    ("Quien", "quién", ("quién",)),
+    ("Si", "si", ("si",)),
+    ("Hay", "hay", ("hay",)),
+)
+
+
+def _intents() -> dict[str, tuple[str, tuple[str, ...]]]:
+    """intent -> (the word put back before what the slot caught, the ways it is said)."""
+    found: dict[str, tuple[str, tuple[str, ...]]] = {}
+    for key, word, orders, after_que, alone in VERBS:
+        samples = [f"{form} {{frase}}" for form in (*orders, *after_que)]
+        samples += [f"que {form} {{frase}}" for form in after_que]
+        if alone:
+            samples += [*orders, *after_que]
+        found[f"Frase{key}"] = (word, tuple(samples))
+    for key, word, ways in OTHERS:
+        found[f"Frase{key}"] = (word, tuple(f"{way} {{frase}}" for way in ways))
+    return found
+
+
+INTENTS = _intents()
 
 HELLO = "Dime."
 HELP = (
@@ -171,7 +212,10 @@ def words_of(request: dict[str, Any]) -> str | None:
         return None
     value = ((intent.get("slots") or {}).get(SLOT) or {}).get("value")
     rest = re.sub(r"\s+", " ", str(value or "")).strip()
-    return f"{found[0]} {rest}"[:MAX_WORDS] if rest else None
+    if not rest:
+        # said alone («pausa»), for the few that can be; a slot that caught nothing is not an order
+        return found[0] if found[0] in found[1] else None
+    return f"{found[0]} {rest}"[:MAX_WORDS]
 
 
 def _when(value: Any) -> float | None:
@@ -337,9 +381,10 @@ class Skill:
         if name == "AMAZON.HelpIntent":
             return say(HELP, end=False)
         said = words_of(request)
-        if said is None:
-            return say(NOT_UNDERSTOOD, end=False)
         now = self.clock()
+        if said is None:
+            self.done = [*self.done, {"at": now, "said": None, "intent": name, "reply": NOT_UNDERSTOOD}][-10:]
+            return say(NOT_UNDERSTOOD, end=False)
         device_id = str((((body.get("context") or {}).get("System") or {}).get("device") or {}).get("deviceId") or "")
         event_id = self.echo_event(device_id, now)
         record: dict[str, Any] = {"at": now, "said": said, "reply": None, "late": False}
