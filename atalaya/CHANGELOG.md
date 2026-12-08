@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.63
+
+- Con la skill de Atalaya puesta, sus frases ya no se contestan dos veces
+
 ## 0.9.62
 
 - Skill de Alexa propia: «Alexa, dile a Atalaya que…» pasa la frase al asistente
