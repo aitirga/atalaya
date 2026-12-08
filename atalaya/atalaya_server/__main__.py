@@ -511,6 +511,8 @@ def main() -> None:
     if hub.mode != "demo" and access is not None:
         skill = alexa_skill.Skill(hub, assistant, access_dir / "alexa_skill.json")
     alexa_skill.setup(app, skill, access)
+    if remote is not None and skill is not None:
+        remote.skill_ready = lambda: skill.skill_id is not None  # type: ignore[attr-defined]
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))

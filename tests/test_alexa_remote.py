@@ -282,6 +282,21 @@ def test_the_same_words_long_after_are_said_again():
     assert len(house.calls) == 2
 
 
+def test_words_for_the_houses_own_skill_are_left_to_it():
+    house = House()
+    remote, assistant = with_assistant(house)
+    say(house, remote, "Abre Atalaya.", kind="Skills")
+    assert len(assistant.asked) == 1  # with no skill set up, the assistant still answers
+    remote.skill_ready = lambda: True
+    say(house, remote, "Dile a Atalaya que ponga la serie", kind="Skills", ago=2)
+    say(house, remote, "Abre Atalaya.", kind="Otra cosa", ago=1)
+    assert len(assistant.asked) == 1
+    other, asked = with_assistant(House())  # the rest goes on as before
+    other.skill_ready = lambda: True
+    say(other.hub, other, "¿Cuánto le queda al capítulo?")
+    assert len(asked.asked) == 1
+
+
 def test_the_same_question_twice_is_answered_once():
     house = House()
     remote, assistant = with_assistant(house)

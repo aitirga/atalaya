@@ -59,6 +59,12 @@ ABOUT_TV = re.compile(
     r"crunchyroll|netflix|disney|prime video|hbo|max|youtube|twitch|movistar|modo cine|atalaya|subtitulos|"
     r"lo que (?:estoy|estamos) viendo)\b"
 )
+# Words for the house's own skill («Alexa, abre Atalaya», «dile a Atalaya que…»: alexa_skill.py), which answers
+# them itself: with the skill set up they are never answered here too (2026-12-08: «Ya estoy aquí, Aitor»).
+FOR_THE_SKILL = re.compile(
+    r"(?:abre|abrir|inicia|lanza|pon|habla con|(?:dile|pide|pidele|pregunta|preguntale) a)"
+    r"(?: la skill)?(?: de)? atalaya\b"
+)
 ASK_COOLDOWN_SECONDS = 5.0  # one question to the assistant at a time per Echo
 # Amazon's history gives one record for a whole «conversation» with an Echo (2026-12-08: 53 minutes of talking
 # under «Control de Reproducción · Para la reproducción.»): its first words, with a new time at each thing said
@@ -230,6 +236,9 @@ class AlexaRemote:
         self._heard[event_id] = (words, fold(kind), when)
         if heard_before and heard_before[:2] == (words, fold(kind)) and when - heard_before[2] < CONVERSATION_SECONDS:
             log.info("Alexa's %r again from the same Echo: the same record of its history, done once", said)
+            return None
+        skill_ready = getattr(self, "skill_ready", None)
+        if FOR_THE_SKILL.match(words) and skill_ready is not None and skill_ready():
             return None
         found = command_of(said)
         if found is None:
