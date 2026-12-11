@@ -1,6 +1,17 @@
-"""Presence radars: Aqara FP400 sensors paired with Zigbee2MQTT.
+"""Presence radars paired with Zigbee2MQTT: Aqara FP400 maps and SONOFF SNZB-06P24 distance bands.
 
-The sensor tracks people on a floor grid and keeps up to eight zones of its own,
+Two kinds of sensor, each shown as a tab of its room's presence block:
+
+- **map** (Aqara FP400): positions on a floor grid and zones painted on it, below.
+- **bands** (SONOFF SNZB-06P24): one occupied or clear, for the distance bands
+  switched on (0-1 m, then every 50 cm up to 4 m). It says nothing of where someone
+  is: the bands switched on are the zone it watches (the dining table, say), and
+  the page shows what it detects there, with the last changes.
+
+Each one has a label, the name of its tab ("Comedor"), kept here with the zones'
+names; by default its Zigbee2MQTT name without "presencia_".
+
+The FP400 tracks people on a floor grid and keeps up to eight zones of its own,
 each one reported to Home Assistant as its own occupancy entity. Atalaya shows
 where people are, live, and lets the owner paint the zones (and the areas to
 ignore) in a configure mode; the zones live on the sensor, so they keep working
@@ -37,7 +48,20 @@ from aiohttp import web
 log = logging.getLogger("atalaya")
 
 BASE_TOPIC = "zigbee2mqtt"
-MODELS = frozenset({"FP400"})
+# The kind of each model Atalaya knows: a map of positions, or distance bands.
+KINDS = {"FP400": "map", "SNZB-06P24": "bands"}
+MODELS = frozenset(KINDS)
+# The SNZB-06P24's bands, as Zigbee2MQTT labels its enable_occupancy_zone_N switches: (from, to) in cm.
+BANDS = ((0, 100), (100, 150), (150, 200), (200, 250), (250, 300), (300, 350), (350, 400))
+BAND_PROP = "enable_occupancy_zone_{}"
+# Seconds clear before it says nobody (pir_o_to_u_delay): the sensor takes up to 65535, nobody wants that.
+DELAY_RANGE = (15, 3600)
+SENSITIVITY_RANGE = (-6, 6)
+MAX_LABEL = 24
+# The last changes between occupied and clear, kept in memory for the page: this long, and at most this many.
+HISTORY_SECONDS = 2 * 3600
+HISTORY_MAX = 200
+_LABEL_PREFIXES = ("presencia_", "presence_", "radar_", "sensor_")
 COLUMNS, ROWS, CELL_CM = 16, 20, 50
 MASK_HEX = COLUMNS * ROWS // 4
 EMPTY_MASK = "0" * MASK_HEX
@@ -91,7 +115,9 @@ class Radar:
         self.ieee = ieee
         self.name = name  # Zigbee2MQTT's friendly name, which is also its topic
         self.model = model
+        self.kind = KINDS.get(model, "map")
         self.state: dict[str, Any] = {}
+        self.history: list[tuple[float, bool]] = []  # (when, occupied) at each change, oldest first
         self.targets: list[dict[str, Any]] = []
         self.targets_at = 0.0
         # The device option as Atalaya last set it; None until then (Zigbee2MQTT's device list leaves options out).
@@ -106,6 +132,21 @@ class Radar:
             if match and isinstance(value, int) and value > 0:
                 endpoints[value] = int(match.group(1))
         return endpoints
+
+    @property
+    def occupied(self) -> bool | None:
+        """Whether it sees someone; None before it has said."""
+        value = self.state.get("occupancy" if self.kind == "bands" else "occupancy_1")
+        return value if isinstance(value, bool) else None
+
+    def note(self, now: float) -> None:
+        """Keep a change between occupied and clear, and forget the old ones."""
+        occupied = self.occupied
+        if occupied is None or (self.history and self.history[-1][1] == occupied):
+            return
+        self.history.append((now, occupied))
+        while len(self.history) > HISTORY_MAX or (len(self.history) > 1 and self.history[1][0] < now - HISTORY_SECONDS):
+            self.history.pop(0)
 
 
 class Radars:
@@ -129,6 +170,7 @@ class Radars:
         self.base = base
         self.radars: dict[str, Radar] = {}  # by IEEE address, which survives a rename
         self.names: dict[str, dict[str, str]] = {}  # IEEE -> zone id (as text) -> the owner's name for it
+        self.labels: dict[str, str] = {}  # IEEE -> the name of its tab ("Comedor")
         self.watched: dict[str, float] = {}  # IEEE -> when a browser last asked to watch it
         self.demo: DemoRadar | None = None  # the invented sensor of the demo house
         self._ask_state: set[str] = set()  # radars whose state Zigbee2MQTT has not sent yet (it is not retained)
@@ -164,6 +206,7 @@ class Radars:
         targets = state.pop("targets", None)
         changed = any(radar.state.get(key) != value for key, value in state.items() if key != "last_seen")
         radar.state.update(state)
+        radar.note(time.time())
         if isinstance(targets, list):
             radar.targets = [
                 {"id": t.get("id"), "x": t.get("x"), "y": t.get("y"), "zone": t.get("zone") or 0}
@@ -226,7 +269,59 @@ class Radars:
             None,
         )
 
+    def label(self, radar: Radar) -> str:
+        """The name of its tab: the owner's, or its Zigbee2MQTT name without "presencia_" ("Comedor")."""
+        if radar.ieee in self.labels:
+            return self.labels[radar.ieee]
+        name = radar.name
+        for prefix in _LABEL_PREFIXES:
+            name = name.removeprefix(prefix)
+        name = name.replace("_", " ").strip()
+        return name[:1].upper() + name[1:] if name else radar.name
+
     def describe_one(self, radar: Radar) -> dict[str, Any]:
+        common = {
+            "id": radar.ieee,
+            "name": radar.name,
+            "label": self.label(radar),
+            "model": radar.model,
+            "kind": radar.kind,
+            "area": self._area(radar),
+            "history": [[round(at, 1), occupied] for at, occupied in radar.history],
+            "last_seen": radar.state.get("last_seen"),
+        }
+        if radar.kind == "bands":
+            return common | self._describe_bands(radar)
+        return common | self._describe_map(radar)
+
+    def _describe_bands(self, radar: Radar) -> dict[str, Any]:
+        state = radar.state
+        return {
+            "occupied": bool(state.get("occupancy")),
+            "lux": state.get("illuminance"),
+            "bands": [
+                {"id": index, "from": start, "to": end, "enabled": state.get(BAND_PROP.format(index)) is not False}
+                for index, (start, end) in enumerate(BANDS, start=1)
+            ],
+            "delay": state.get("pir_o_to_u_delay"),
+            "sensitivity": state.get("radar_sensitivity"),
+            "learning": state.get("spatial_learning_state") or None,
+            "entity": self._entity(radar, "binary_sensor.", "_occupancy"),
+            "targets": [],
+            "zones": [],
+        }
+
+    def _entity(self, radar: Radar, prefix: str, suffix: str) -> str | None:
+        return next(
+            (
+                entity_id
+                for entity_id, entity in self.entities().items()
+                if entity_id.startswith(prefix) and entity_id.endswith(suffix) and entity.get("device") == radar.name
+            ),
+            None,
+        )
+
+    def _describe_map(self, radar: Radar) -> dict[str, Any]:
         state = radar.state
         names = self.names.get(radar.ieee, {})
         endpoints = radar.zone_endpoints()
@@ -249,10 +344,6 @@ class Radars:
             )
         fresh = time.time() - radar.targets_at < TARGETS_FRESH_SECONDS
         return {
-            "id": radar.ieee,
-            "name": radar.name,
-            "model": radar.model,
-            "area": self._area(radar),
             "occupied": bool(state.get("occupancy_1")),
             "count": state.get("human_count"),
             "activity": state.get("activity_state"),
@@ -270,18 +361,21 @@ class Radars:
                 "status": state.get("installation_status"),
             },
             "grid": {"columns": COLUMNS, "rows": ROWS, "cell": CELL_CM},
-            "last_seen": state.get("last_seen"),
         }
 
     def describe(self) -> list[dict[str, Any]]:
-        return [self.describe_one(radar) for radar in sorted(self.radars.values(), key=lambda r: r.name)]
+        # The maps first: in a room with both, the map is its first tab.
+        ordered = sorted(self.radars.values(), key=lambda r: (r.kind != "map", r.name))
+        return [self.describe_one(radar) for radar in ordered]
 
     # -- what the page may do ---------------------------------------------------
 
-    def _radar(self, ieee: Any) -> Radar:
+    def _radar(self, ieee: Any, kind: str | None = None) -> Radar:
         radar = self.radars.get(ieee) if isinstance(ieee, str) else None
         if radar is None:
             raise RadarError("no such radar")
+        if kind is not None and radar.kind != kind:
+            raise RadarError("this sensor does not do that")
         return radar
 
     def _bridge(self, payload: str) -> None:
@@ -308,13 +402,15 @@ class Radars:
     def watch(self, ieee: Any) -> dict[str, Any]:
         """A browser is showing this radar live: keep its positions coming."""
         radar = self._radar(ieee)
+        if radar.kind != "map":
+            return {"renew": WATCH_RENEW, "paused_until": None}  # it has no positions to ask for
         self.watched[radar.ieee] = time.time()
         self._wake.set()
         return {"renew": WATCH_RENEW, "paused_until": self.paused_until if self.paused_until > time.time() else None}
 
     async def set_zone(self, ieee: Any, zone_id: Any, mask: Any, name: Any = None, enabled: Any = True) -> None:
         """Create or change a zone on the sensor; an empty mask removes it."""
-        radar = self._radar(ieee)
+        radar = self._radar(ieee, "map")
         if not isinstance(zone_id, int) or isinstance(zone_id, bool) or not 1 <= zone_id <= MAX_ZONES:
             raise RadarError(f"a zone is numbered 1 to {MAX_ZONES}")
         mask = clean_mask(mask)
@@ -329,7 +425,7 @@ class Radars:
             await self.name_zone(ieee, zone_id, name)
 
     async def remove_zone(self, ieee: Any, zone_id: Any) -> None:
-        radar = self._radar(ieee)
+        radar = self._radar(ieee, "map")
         if not isinstance(zone_id, int) or isinstance(zone_id, bool) or not 1 <= zone_id <= MAX_ZONES:
             raise RadarError(f"a zone is numbered 1 to {MAX_ZONES}")
         await self.publish(f"{self.base}/{radar.name}/set", {"native_zone_remove": zone_id})
@@ -338,7 +434,7 @@ class Radars:
 
     async def name_zone(self, ieee: Any, zone_id: Any, name: Any) -> None:
         """Name a zone, here and on its occupancy entity in Home Assistant ("Salón · Sofá")."""
-        radar = self._radar(ieee)
+        radar = self._radar(ieee, "map")
         if not isinstance(name, str) or len(name.strip()) > MAX_NAME:
             raise RadarError(f"a zone's name has at most {MAX_NAME} characters")
         name = " ".join(name.split())
@@ -366,7 +462,7 @@ class Radars:
 
     async def set_mask(self, ieee: Any, kind: Any, mask: Any) -> None:
         """The cells to ignore (edge), interference sources, or doorways (entry_exit)."""
-        radar = self._radar(ieee)
+        radar = self._radar(ieee, "map")
         if kind not in MASKS:
             raise RadarError("unknown area kind")
         await self.publish(f"{self.base}/{radar.name}/set", {MASKS[kind]: clean_mask(mask)})
@@ -374,7 +470,49 @@ class Radars:
     async def learn(self, ieee: Any) -> None:
         """Have the sensor learn the empty room (everyone out)."""
         radar = self._radar(ieee)
-        await self.publish(f"{self.base}/{radar.name}/set", {"spatial_learning": "start"})
+        value = "start_learning" if radar.kind == "bands" else "start"
+        await self.publish(f"{self.base}/{radar.name}/set", {"spatial_learning": value})
+
+    async def set_bands(self, ieee: Any, bands: Any) -> None:
+        """Which distance bands the SNZB-06P24 watches (numbered from 1, nearest first); at least one."""
+        radar = self._radar(ieee, "bands")
+        valid = range(1, len(BANDS) + 1)
+        if (
+            not isinstance(bands, list)
+            or not bands
+            or any(not isinstance(band, int) or isinstance(band, bool) or band not in valid for band in bands)
+        ):
+            raise RadarError(f"choose at least one band, numbered 1 to {len(BANDS)}")
+        await self.publish(f"{self.base}/{radar.name}/set", {BAND_PROP.format(band): band in bands for band in valid})
+
+    async def set_settings(self, ieee: Any, delay: Any = None, sensitivity: Any = None) -> None:
+        """How long it waits before saying nobody, and how sensitive it is (SNZB-06P24)."""
+        radar = self._radar(ieee, "bands")
+        payload: dict[str, int] = {}
+        for value, (low, high), prop in (
+            (delay, DELAY_RANGE, "pir_o_to_u_delay"),
+            (sensitivity, SENSITIVITY_RANGE, "radar_sensitivity"),
+        ):
+            if value is None:
+                continue
+            if not isinstance(value, int) or isinstance(value, bool) or not low <= value <= high:
+                raise RadarError(f"{prop} goes from {low} to {high}")
+            payload[prop] = value
+        if payload:
+            await self.publish(f"{self.base}/{radar.name}/set", payload)
+
+    def set_label(self, ieee: Any, label: Any) -> None:
+        """The name of its tab; empty goes back to the one made from its Zigbee2MQTT name."""
+        radar = self._radar(ieee)
+        if not isinstance(label, str) or len(label.strip()) > MAX_LABEL:
+            raise RadarError(f"a tab's name has at most {MAX_LABEL} characters")
+        label = " ".join(label.split())
+        if label:
+            self.labels[radar.ieee] = label
+        else:
+            self.labels.pop(radar.ieee, None)
+        self._save()
+        self.broadcast({"type": "radar", "radar": self.describe_one(radar)})
 
     async def handle(self, request: dict[str, Any]) -> Any:
         """A request from the page: {action, radar, ...}."""
@@ -392,6 +530,12 @@ class Radars:
             await self.set_mask(ieee, request.get("kind"), request.get("mask"))
         elif action == "learn":
             await self.learn(ieee)
+        elif action == "bands":
+            await self.set_bands(ieee, request.get("bands"))
+        elif action == "settings":
+            await self.set_settings(ieee, request.get("delay"), request.get("sensitivity"))
+        elif action == "label":
+            self.set_label(ieee, request.get("label"))
         else:
             raise RadarError("unknown radar request")
         return None
@@ -407,9 +551,12 @@ class Radars:
                 self._ask_state.discard(ieee)
                 if radar is not None:
                     # Zigbee2MQTT answers a get with the whole state it keeps (zones, areas, settings).
+                    ask = {"native_zones": ""} if radar.kind == "map" else {BAND_PROP.format(1): ""}
                     with contextlib.suppress(Exception):
-                        await self.publish(f"{self.base}/{radar.name}/get", {"native_zones": ""})
+                        await self.publish(f"{self.base}/{radar.name}/get", ask)
             for radar in list(self.radars.values()):
+                if radar.kind != "map":
+                    continue  # only the maps track positions
                 wanted = now - self.watched.get(radar.ieee, 0) < WATCH_SECONDS and now >= self.paused_until
                 # Each change rewrites Zigbee2MQTT's configuration: never more than one every few seconds.
                 if wanted != radar.tracking and now - radar.tracking_sent >= OPTION_GAP_SECONDS:
@@ -448,12 +595,17 @@ class Radars:
                 for ieee, zones in (raw.get("names") or {}).items()
                 if isinstance(zones, dict)
             }
+            labels = raw.get("labels")
+            self.labels = {str(k): str(v) for k, v in labels.items()} if isinstance(labels, dict) else {}
 
     def _save(self) -> None:
         if self.path is None:
             return
         temporary = self.path.with_suffix(".tmp")
-        temporary.write_text(json.dumps({"names": self.names}, ensure_ascii=False, indent=1))
+        data: dict[str, Any] = {"names": self.names}
+        if self.labels:
+            data["labels"] = self.labels
+        temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1))
         temporary.replace(self.path)
 
 
@@ -461,10 +613,15 @@ class Radars:
 
 
 class DemoRadar:
-    """An invented FP400 in the demo living room: two people wander, one sits on the sofa."""
+    """An invented FP400 in the demo living room: two people wander, one sits on the sofa.
+
+    Next to it an invented SNZB-06P24 over the dining table, its first five bands on, that
+    sees someone for a while and then nobody, over and over."""
 
     IEEE = "0x54ef4410demo0001"
     NAME = "presencia_salon"
+    BANDS_IEEE = "0xa4c13820demo0002"
+    BANDS_NAME = "presencia_comedor"
 
     def __init__(self, radars: Radars) -> None:
         self.radars = radars
@@ -485,10 +642,20 @@ class DemoRadar:
         }
         self.tracking = False
         radars.names.setdefault(self.IEEE, {}).setdefault("1", "Sofá")
+        radars.labels.setdefault(self.IEEE, "Sala de estar")
+        self.bands: dict[str, Any] = {
+            "occupancy": True,
+            "illuminance": 85,
+            "pir_o_to_u_delay": 60,
+            "radar_sensitivity": 0,
+            "spatial_learning_state": "Clear",
+            **{BAND_PROP.format(band): band <= 5 for band in range(1, len(BANDS) + 1)},
+        }
 
     def start(self) -> None:
         self._send_devices()
         self._send_state()
+        self._send_bands()
 
     def _send_devices(self) -> None:
         device = {
@@ -497,7 +664,15 @@ class DemoRadar:
             "definition": {"model": "FP400"},
             "options": {"tracking": self.tracking},
         }
-        self.radars.feed(f"{self.radars.base}/bridge/devices", json.dumps([device]))
+        bands = {
+            "ieee_address": self.BANDS_IEEE,
+            "friendly_name": self.BANDS_NAME,
+            "definition": {"model": "SNZB-06P24"},
+        }
+        self.radars.feed(f"{self.radars.base}/bridge/devices", json.dumps([device, bands]))
+
+    def _send_bands(self) -> None:
+        self.radars.feed(f"{self.radars.base}/{self.BANDS_NAME}", json.dumps(self.bands))
 
     def _send_state(self, **extra: Any) -> None:
         self.radars.feed(f"{self.radars.base}/{self.NAME}", json.dumps({**self.state, **extra}))
@@ -505,6 +680,13 @@ class DemoRadar:
     async def publish(self, topic: str, payload: dict[str, Any]) -> None:
         if topic.endswith("/bridge/request/device/options"):
             self.tracking = bool(payload["options"].get("tracking"))
+            return
+        if topic.startswith(f"{self.radars.base}/{self.BANDS_NAME}/"):
+            if topic.endswith("/set"):
+                self.bands.update({key: value for key, value in payload.items() if key in self.bands})
+                if payload.get("spatial_learning"):
+                    self.bands["spatial_learning_state"] = "Learning"
+            self._send_bands()
             return
         zones = [zone for zone in self.state["native_zones"]]
         if "native_zone" in payload:
@@ -521,6 +703,12 @@ class DemoRadar:
     async def run(self) -> None:
         while True:
             await asyncio.sleep(1)
+            # Someone at the table for 50 s of every 80, as if they came and went.
+            at_table = time.time() % 80 < 50
+            if at_table != self.bands["occupancy"]:
+                self.bands["occupancy"] = at_table
+                self.bands["spatial_learning_state"] = "Clear"
+                self._send_bands()
             if not self.tracking:
                 continue
             now = time.time()
@@ -567,6 +755,9 @@ def create(hub: Any, path: Path | None) -> Radars:
         for endpoint, name in ((1, "Ocupación"), (3, "Sofá")):
             entity_id = f"binary_sensor.{DemoRadar.NAME}_occupancy_{endpoint}"
             hub._put(entity_id, "on", name, "salon", _device=DemoRadar.NAME, _platform="mqtt", device_class="occupancy")
+        name = DemoRadar.BANDS_NAME
+        entity_id = f"binary_sensor.{name}_occupancy"
+        hub._put(entity_id, "on", "Comedor", "salon", _device=name, _platform="mqtt", device_class="occupancy")
     else:
         hub.mqtt_topics.extend(radars.topics)
         hub.on_mqtt = radars.feed

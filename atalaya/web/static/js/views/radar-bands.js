@@ -1,0 +1,257 @@
+// A presence sensor of distance bands (SONOFF SNZB-06P24): one occupied or clear for the bands
+// switched on, 0-1 m and then every 50 cm up to 4 m. It does not say where someone is, so the page
+// draws the bands as a fan from the sensor, the ones it watches (the zone: the dining table, say)
+// coloured, lit while it sees someone, and below it what it has detected in the last hour.
+// The configure mode switches bands on and off with a tap (see radar.py).
+
+import { html, useEffect, useState } from "../../vendor/preact-htm.js";
+import { Icon } from "../icons.js";
+import { clock, num, t } from "../i18n.js";
+import { request, toast } from "../store.js";
+import { Bar } from "../ui.js";
+
+const REACH = 400; // cm: the far edge of the last band
+const HALF_ANGLE = Math.PI / 3; // the fan is drawn 120° wide; the sensor does not say its own
+const HOUR = 3600;
+const DELAYS = [15, 30, 60, 120, 300];
+const ZONE_COLOR = "var(--series-3)";
+
+function useNow(everyMs) {
+  const [now, setNow] = useState(() => Date.now() / 1000);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now() / 1000), everyMs);
+    return () => clearInterval(timer);
+  }, [everyMs]);
+  return now;
+}
+
+const metres = (cm) => num(cm / 100, cm % 100 ? 1 : 0);
+
+/** The bands switched on as distances: "0–2,5 m", or "0–1 m · 2–3 m" when there are gaps. */
+export function zoneText(bands) {
+  const runs = [];
+  for (const band of bands) {
+    if (!band.enabled) continue;
+    const last = runs[runs.length - 1];
+    if (last && last.to === band.from) last.to = band.to;
+    else runs.push({ from: band.from, to: band.to });
+  }
+  return runs.map((run) => `${metres(run.from)}–${metres(run.to)} m`).join(" · ");
+}
+
+/** The stretches of the last `span` seconds it saw someone, as fractions of it, from its list of changes. */
+export function busyStretches(history, now, span = HOUR) {
+  const start = now - span;
+  const out = [];
+  history.forEach(([at, occupied], index) => {
+    if (!occupied) return;
+    const until = index + 1 < history.length ? history[index + 1][0] : now;
+    const from = Math.max(at, start);
+    if (until > from) out.push({ from: (from - start) / span, to: (until - start) / span });
+  });
+  return out;
+}
+
+const point = (r, angle) => [r * Math.sin(angle), -r * Math.cos(angle)];
+
+function sector(r1, r2) {
+  const [ax, ay] = point(r2, -HALF_ANGLE);
+  const [bx, by] = point(r2, HALF_ANGLE);
+  const [cx, cy] = point(r1, HALF_ANGLE);
+  const [dx, dy] = point(r1, -HALF_ANGLE);
+  if (r1 === 0) return `M0 0 L${ax} ${ay} A${r2} ${r2} 0 0 1 ${bx} ${by} Z`;
+  return `M${ax} ${ay} A${r2} ${r2} 0 0 1 ${bx} ${by} L${cx} ${cy} A${r1} ${r1} 0 0 0 ${dx} ${dy} Z`;
+}
+
+function Fan({ radar, bands, onToggle, compact = false }) {
+  const editing = !!onToggle;
+  const pad = compact ? 12 : 40;
+  const side = compact ? pad : 80; // room for the distance labels beside the fan's right edge
+  const width = REACH * Math.sin(HALF_ANGLE);
+  const lit = radar.occupied && !editing;
+  return html`<svg
+    class=${`bands-fan${editing ? " editing" : ""}${compact ? " compact" : ""}${lit ? " occupied" : ""}`}
+    viewBox=${`${-width - side} ${-REACH - pad} ${2 * (width + side)} ${REACH + 2 * pad + (compact ? 0 : 20)}`}
+    role="img"
+    aria-label=${radar.occupied ? t("bands.someone") : t("bands.nobody")}
+    style=${{ "--zone": ZONE_COLOR }}
+  >
+    ${bands.map(
+      (band) => html`<path
+        key=${band.id}
+        d=${sector(band.from, band.to)}
+        class=${`band${band.enabled ? " on" : ""}`}
+        onClick=${editing ? () => onToggle(band.id) : null}
+      ><title>${`${metres(band.from)}–${metres(band.to)} m`}</title></path>`,
+    )}
+    ${!compact &&
+    [100, 200, 300, 400].map((cm) => {
+      const [x, y] = point(cm, HALF_ANGLE);
+      return html`<text key=${cm} class="band-label" x=${x + 14} y=${y + 6}>${metres(cm)} m</text>`;
+    })}
+    <g class="sensor">
+      <circle r=${compact ? 26 : 20}></circle>
+      <circle r=${compact ? 12 : 8} class="core"></circle>
+    </g>
+  </svg>`;
+}
+
+function since(radar, now) {
+  const last = radar.history[radar.history.length - 1];
+  if (!last || last[1] !== radar.occupied) return "";
+  const minutes = Math.floor((now - last[0]) / 60);
+  if (minutes < 1) return t("bands.since_now");
+  if (minutes < 60) return t("bands.since_min", { n: minutes });
+  return t("bands.since_at", { time: clock(last[0]) });
+}
+
+export function bandsSummary(radar) {
+  return radar.occupied ? t("bands.someone") : t("bands.nobody");
+}
+
+/** The sensor in a room's panel: its fan, lit when it sees someone in its zone. */
+export function BandsCard({ radar, onOpen }) {
+  const now = useNow(30000);
+  const zone = zoneText(radar.bands);
+  return html`<button type="button" class="radar-card" onClick=${() => onOpen(radar.id)}>
+    <${Fan} radar=${radar} bands=${radar.bands} compact />
+    <span class="radar-card-text">
+      <strong>${bandsSummary(radar)}</strong>
+      <span>${[since(radar, now), zone && t("bands.zone_is", { zone })].filter(Boolean).join(" · ")}</span>
+    </span>
+    <${Icon} name="chevron" />
+  </button>`;
+}
+
+function History({ radar }) {
+  const now = useNow(15000);
+  const stretches = busyStretches(radar.history, now);
+  const changes = radar.history.slice(-6).reverse();
+  const known = radar.history.length > 0 && radar.history[0][0] <= now - HOUR;
+  return html`<div class="bands-history">
+    <div class="bands-strip" role="img" aria-label=${t("bands.hour")}>
+      ${!known && radar.history.length > 0 && html`<span class="unknown" style=${{ width: `${Math.max(0, ((radar.history[0][0] - now + HOUR) / HOUR) * 100)}%` }}></span>`}
+      ${stretches.map((s) => html`<span class="busy" style=${{ left: `${s.from * 100}%`, width: `${Math.max(0.6, (s.to - s.from) * 100)}%` }}></span>`)}
+    </div>
+    <div class="bands-strip-legend"><span>${t("bands.hour_ago")}</span><span>${t("bands.now")}</span></div>
+    ${changes.length > 0
+      ? html`<div class="rows card-ish bands-changes">
+          ${changes.map(
+            ([at, occupied]) => html`<div class=${`radar-zone${occupied ? " occupied" : ""}`}>
+              <span class="swatch" style=${{ background: occupied ? ZONE_COLOR : "var(--surface-3)" }}></span>
+              <span class="grow"><strong>${occupied ? t("bands.came") : t("bands.left")}</strong></span>
+              <span class="radar-state">${clock(at)}</span>
+            </div>`,
+          )}
+        </div>`
+      : html`<p class="radar-empty">${t("bands.no_history")}</p>`}
+  </div>`;
+}
+
+/** What the sensor sees now and in the last hour. */
+export function BandsView({ radar }) {
+  const now = useNow(15000);
+  const zone = zoneText(radar.bands);
+  const facts = [
+    radar.lux != null && `${radar.lux} lx`,
+    radar.delay != null && t("bands.delay_is", { s: radar.delay }),
+    radar.sensitivity != null && t("bands.sensitivity_is", { n: radar.sensitivity > 0 ? `+${radar.sensitivity}` : radar.sensitivity }),
+    radar.learning === "Learning" && t("bands.learning_now"),
+    radar.learning === "Failed" && t("bands.learning_failed"),
+  ].filter(Boolean);
+  return html`
+    <div class=${`radar-frame bands-frame${radar.occupied ? " occupied" : ""}`}>
+      <${Fan} radar=${radar} bands=${radar.bands} />
+      <p class="bands-now">
+        <strong>${bandsSummary(radar)}</strong>
+        <span>${since(radar, now)}</span>
+      </p>
+    </div>
+    <p class="radar-facts">${zone ? t("bands.zone_is", { zone }) : t("bands.no_zone")}${facts.length > 0 && ` · ${facts.join(" · ")}`}</p>
+    ${radar.entity && html`<p class="radar-facts"><code>${radar.entity}</code></p>`}
+    <div class="group-title"><span>${t("bands.history")}</span></div>
+    <${History} radar=${radar} />
+  `;
+}
+
+/** Choose the bands of the zone, how long it waits before saying nobody, how sensitive it is, and its tab's name. */
+export function BandsEditor({ radar, onDone }) {
+  const [on, setOn] = useState(() => new Set(radar.bands.filter((band) => band.enabled).map((band) => band.id)));
+  const [delay, setDelay] = useState(radar.delay ?? 60);
+  const [sensitivity, setSensitivity] = useState(radar.sensitivity ?? 0);
+  const [label, setLabel] = useState(radar.label || "");
+  const [saving, setSaving] = useState(false);
+  const bands = radar.bands.map((band) => ({ ...band, enabled: on.has(band.id) }));
+
+  const toggle = (id) => {
+    const next = new Set(on);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    setOn(next);
+  };
+
+  const save = async () => {
+    if (on.size === 0) {
+      toast(t("bands.need_one"));
+      return;
+    }
+    setSaving(true);
+    try {
+      if (radar.bands.some((band) => band.enabled !== on.has(band.id))) {
+        await request("radar", { action: "bands", radar: radar.id, bands: [...on].sort((a, b) => a - b) });
+      }
+      const settings = {};
+      if (delay !== radar.delay) settings.delay = delay;
+      if (sensitivity !== radar.sensitivity) settings.sensitivity = sensitivity;
+      if (Object.keys(settings).length) await request("radar", { action: "settings", radar: radar.id, ...settings });
+      if (label.trim() !== (radar.label || "")) await request("radar", { action: "label", radar: radar.id, label });
+      toast(t("bands.saved"));
+      onDone();
+    } catch (error) {
+      toast(error.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const learn = () =>
+    request("radar", { action: "learn", radar: radar.id })
+      .then(() => toast(t("radar.learning")))
+      .catch((error) => toast(error.message));
+
+  return html`
+    <div class="radar-tools">
+      <div class="radar-name">
+        <input type="text" maxlength="24" placeholder=${t("radar.label_placeholder")} aria-label=${t("radar.label")} value=${label} onInput=${(event) => setLabel(event.currentTarget.value)} />
+      </div>
+      <p class="radar-hint">${t("bands.hint")}</p>
+    </div>
+    <div class="radar-frame bands-frame"><${Fan} radar=${radar} bands=${bands} onToggle=${toggle} /></div>
+    <div class="radar-layers bands-chips" role="group" aria-label=${t("bands.title")}>
+      ${bands.map(
+        (band) => html`<button type="button" class="chip" aria-pressed=${String(band.enabled)} style=${{ "--chip": ZONE_COLOR }} onClick=${() => toggle(band.id)}>
+          <span class="swatch"></span>${metres(band.from)}–${metres(band.to)} m
+        </button>`,
+      )}
+    </div>
+    <p class="radar-facts">${on.size ? t("bands.zone_is", { zone: zoneText(bands) }) : t("bands.need_one")}</p>
+    <div class="group-title"><span>${t("bands.delay")}</span></div>
+    <div class="seg bands-delays" role="radiogroup" aria-label=${t("bands.delay")}>
+      ${DELAYS.map(
+        (seconds) => html`<button type="button" role="radio" aria-checked=${String(delay === seconds)} aria-pressed=${String(delay === seconds)} onClick=${() => setDelay(seconds)}>
+          ${seconds < 60 ? `${seconds} s` : `${seconds / 60} min`}
+        </button>`,
+      )}
+    </div>
+    <p class="radar-hint">${t("bands.delay_hint")}</p>
+    <div class="group-title"><span>${t("bands.sensitivity")}</span></div>
+    <${Bar} value=${sensitivity} min=${-6} max=${6} step=${1} unit="" name=${t("bands.sensitivity")} label=${t("bands.sensitivity")} onCommit=${setSensitivity} />
+    <p class="radar-hint">${t("bands.sensitivity_hint")}</p>
+    <div class="radar-actions">
+      <button type="button" class="btn" onClick=${onDone} disabled=${saving}>${t("radar.cancel")}</button>
+      <button type="button" class="btn" onClick=${learn} disabled=${saving} title=${t("radar.learn_hint")}><${Icon} name="refresh" />${t("radar.learn")}</button>
+      <span class="grow"></span>
+      <button type="button" class="btn primary" onClick=${save} disabled=${saving}><${Icon} name="check" />${t(saving ? "radar.saving" : "radar.save")}</button>
+    </div>
+  `;
+}

@@ -207,3 +207,131 @@ async def test_a_zigbee2mqtt_drop_while_tracking_pauses_it(monkeypatch):
     await asyncio.sleep(0.01)
     assert published[-2] == (options, {"id": "presencia_salon", "options": {"tracking": True}})
     task.cancel()
+
+
+BANDS_IEEE = "0xa4c138206a47ffff"
+WITH_BANDS = [
+    *DEVICES,
+    {"ieee_address": BANDS_IEEE, "friendly_name": "presencia_comedor", "definition": {"model": "SNZB-06P24"}},
+]
+
+
+def bands_radars(published, broadcasts=None, tmp_path=None):
+    radars = radars_with(published, broadcasts, tmp_path)
+    radars.feed("zigbee2mqtt/bridge/devices", json.dumps(WITH_BANDS))
+    return radars
+
+
+def test_a_snzb_06p24_is_a_tab_of_distance_bands_after_the_map(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr("atalaya_server.radar.time.time", lambda: clock[0])
+    radars = bands_radars([])
+    state = {
+        "occupancy": True,
+        "illuminance": 7,
+        "pir_o_to_u_delay": 60,
+        "radar_sensitivity": 0,
+        **{f"enable_occupancy_zone_{n}": n <= 3 for n in range(1, 8)},
+        "enable_occupancy_zone_8": False,
+    }
+    radars.feed("zigbee2mqtt/presencia_comedor", json.dumps(state))
+    clock[0] += 30
+    radars.feed("zigbee2mqtt/presencia_comedor", json.dumps({"occupancy": False}))
+    clock[0] += 5
+    radars.feed("zigbee2mqtt/presencia_comedor", json.dumps({"occupancy": False, "illuminance": 9}))
+    salon, comedor = radars.describe()
+    assert (salon["kind"], salon["label"]) == ("map", "Salon")
+    assert comedor["kind"] == "bands" and comedor["label"] == "Comedor"
+    assert comedor["history"] == [[1000.0, True], [1030.0, False]]  # changes only
+    assert not comedor["occupied"] and comedor["lux"] == 9 and comedor["delay"] == 60
+    assert [(b["from"], b["to"], b["enabled"]) for b in comedor["bands"][:4]] == [
+        (0, 100, True),
+        (100, 150, True),
+        (150, 200, True),
+        (200, 250, False),
+    ]
+    assert len(comedor["bands"]) == 7 and comedor["bands"][-1]["to"] == 400
+
+
+def test_the_history_keeps_two_hours_and_what_was_before_them(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr("atalaya_server.radar.time.time", lambda: clock[0])
+    radars = bands_radars([])
+    for minute in range(0, 300, 10):
+        clock[0] = minute * 60.0
+        radars.feed("zigbee2mqtt/presencia_comedor", json.dumps({"occupancy": minute % 20 == 0}))
+    history = radars.describe()[1]["history"]
+    assert history[0][0] < clock[0] - 2 * 3600 <= history[1][0]
+
+
+async def test_bands_settings_learning_and_labels_go_to_the_sensor(tmp_path):
+    published, broadcasts = [], []
+    radars = bands_radars(published, broadcasts, tmp_path)
+    await radars.handle({"action": "bands", "radar": BANDS_IEEE, "bands": [2, 1, 3]})
+    assert published[-1] == (
+        "zigbee2mqtt/presencia_comedor/set",
+        {f"enable_occupancy_zone_{n}": n <= 3 for n in range(1, 8)},
+    )
+    await radars.handle({"action": "settings", "radar": BANDS_IEEE, "delay": 30, "sensitivity": -2})
+    assert published[-1] == ("zigbee2mqtt/presencia_comedor/set", {"pir_o_to_u_delay": 30, "radar_sensitivity": -2})
+    await radars.handle({"action": "learn", "radar": BANDS_IEEE})
+    assert published[-1] == ("zigbee2mqtt/presencia_comedor/set", {"spatial_learning": "start_learning"})
+    await radars.handle({"action": "learn", "radar": IEEE})
+    assert published[-1] == ("zigbee2mqtt/presencia_salon/set", {"spatial_learning": "start"})
+    await radars.handle({"action": "label", "radar": IEEE, "label": "  Sala   de estar "})
+    assert radars.describe()[0]["label"] == "Sala de estar" and broadcasts[-1]["radar"]["label"] == "Sala de estar"
+    assert json.loads((tmp_path / "zones.json").read_text())["labels"] == {IEEE: "Sala de estar"}
+    # It survives a restart, and an empty label goes back to the made-up one.
+    again = bands_radars([], tmp_path=tmp_path)
+    assert again.describe()[0]["label"] == "Sala de estar"
+    await again.handle({"action": "label", "radar": IEEE, "label": ""})
+    assert again.describe()[0]["label"] == "Salon"
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"action": "bands", "radar": BANDS_IEEE, "bands": []},
+        {"action": "bands", "radar": BANDS_IEEE, "bands": [8]},
+        {"action": "bands", "radar": BANDS_IEEE, "bands": [True]},
+        {"action": "bands", "radar": BANDS_IEEE, "bands": "1,2"},
+        {"action": "bands", "radar": IEEE, "bands": [1]},  # the FP400 has no bands
+        {"action": "settings", "radar": BANDS_IEEE, "delay": 5},
+        {"action": "settings", "radar": BANDS_IEEE, "sensitivity": 7},
+        {"action": "settings", "radar": IEEE, "delay": 30},
+        {"action": "zone", "radar": BANDS_IEEE, "zone": 1, "mask": EMPTY_MASK},  # nor the SNZB a grid
+        {"action": "label", "radar": BANDS_IEEE, "label": "x" * 25},
+    ],
+)
+async def test_refuses_band_requests_the_sensor_would_not_take(bad):
+    published = []
+    radars = bands_radars(published)
+    with pytest.raises(RadarError):
+        await radars.handle(bad)
+    assert published == []
+
+
+async def test_bands_sensors_are_asked_for_their_state_and_never_tracked(monkeypatch):
+    published = []
+    radars = bands_radars(published)
+    monkeypatch.setattr("atalaya_server.radar.SUBSCRIBE_DELAY_SECONDS", 0)
+    assert radars.watch(BANDS_IEEE)["renew"] > 0
+    task = asyncio.create_task(radars.run())
+    await asyncio.sleep(0.01)
+    task.cancel()
+    assert ("zigbee2mqtt/presencia_comedor/get", {"enable_occupancy_zone_1": ""}) in published
+    assert all(payload.get("id") != "presencia_comedor" for _, payload in published)
+
+
+async def test_the_demo_house_has_a_dining_room_sensor(aiohttp_client):
+    hub = DemoHub()
+    app = create_app(hub, static_dir=WEB)
+    setup(app, create(hub, None))
+    client = await aiohttp_client(app)
+    ws = await connect(client)
+    snapshot = await ws.receive_json()
+    comedor = snapshot["radars"][1]
+    assert (comedor["label"], comedor["kind"], comedor["area"]) == ("Comedor", "bands", "salon")
+    answer = await request(ws, id=1, type="radar", action="bands", radar=comedor["id"], bands=[1, 2])
+    assert answer["ok"]
+    assert [band["enabled"] for band in app[RADARS].describe()[1]["bands"]] == [True, True] + [False] * 5

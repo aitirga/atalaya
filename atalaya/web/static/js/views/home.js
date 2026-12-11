@@ -15,7 +15,7 @@ import { geo, optedIn, outside, shareLocation } from "../location.js";
 import { NowGlances } from "./life.js";
 import { Intercom, speakerAreas } from "./announce.js";
 import { BoostButton, BoostFx, boostOf } from "./boost.js";
-import { RadarCard, radarsIn } from "./radar.js";
+import { PresenceBlock, radarsIn } from "./radar.js";
 
 const LOW_BATTERY = 20;
 const NOTICES_SHOWN = 3;
@@ -380,9 +380,7 @@ export function RoomPanel({ room, onClose, onOpenAppliance, onOpenRadar }) {
     className=${glow ? "lit" : ""}
     glow=${glow}
   >
-    ${radars.length > 0 &&
-    html`<div class="group-title"><span>${t("radar.title")}</span></div>
-      ${radars.map((radar) => html`<${RadarCard} key=${radar.id} radar=${radar} onOpen=${onOpenRadar} />`)}`}
+    ${radars.length > 0 && html`<${PresenceBlock} radars=${radars} onOpen=${onOpenRadar} />`}
     ${group(
       lightsText(lit.length),
       room.lights,

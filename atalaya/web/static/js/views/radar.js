@@ -1,6 +1,7 @@
-// A presence radar (Aqara FP400): where the people in the room are, live, and the sensor's own
-// zones, which a configure mode paints cell by cell. The zones are kept on the sensor and each
-// one is an occupancy entity in Home Assistant, named after it (see radar.py).
+// A room's presence sensors, one tab each ("Sala de estar", "Comedor"). A map (Aqara FP400): where
+// the people in the room are, live, and the sensor's own zones, which a configure mode paints cell
+// by cell. The zones are kept on the sensor and each one is an occupancy entity in Home Assistant,
+// named after it (see radar.py). Distance bands (SONOFF SNZB-06P24): radar-bands.js.
 //
 // The grid is the sensor's: 16 columns by 20 rows of 50 cm, column 0 on its left, row 0 next to
 // it. The map draws it in centimetres, the sensor at the bottom looking up the page.
@@ -10,6 +11,7 @@ import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { request, store, toast } from "../store.js";
 import { Sheet } from "../sheet.js";
+import { BandsCard, BandsEditor, BandsView, bandsSummary } from "./radar-bands.js";
 
 const COLUMNS = 16;
 const ROWS = 20;
@@ -247,6 +249,35 @@ export function RadarCard({ radar, onOpen }) {
 
 export const radarsIn = (areas) => (store.radars || []).filter((radar) => radar.area && areas.includes(radar.area));
 
+/** One tab per sensor, lit while it sees someone. */
+function RadarTabs({ radars, shown, onShow }) {
+  return html`<div class="seg radar-tabs" role="tablist" style=${{ "--tabs": radars.length }}>
+    ${radars.map(
+      (radar) => html`<button
+        type="button"
+        role="tab"
+        key=${radar.id}
+        aria-selected=${String(radar.id === shown)}
+        aria-pressed=${String(radar.id === shown)}
+        onClick=${() => onShow(radar.id)}
+      >
+        <span class=${`radar-dot${radar.occupied ? " on" : ""}`}></span>${radar.label || radar.name}
+      </button>`,
+    )}
+  </div>`;
+}
+
+/** The presence block of a room's panel: its sensors as tabs when there are several. */
+export function PresenceBlock({ radars, onOpen }) {
+  const [shown, setShown] = useState(radars[0]?.id);
+  const radar = radars.find((candidate) => candidate.id === shown) || radars[0];
+  if (!radar) return null;
+  const Card = radar.kind === "bands" ? BandsCard : RadarCard;
+  return html`<div class="group-title"><span>${t("radar.title")}</span></div>
+    ${radars.length > 1 && html`<${RadarTabs} radars=${radars} shown=${radar.id} onShow=${setShown} />`}
+    <${Card} key=${radar.id} radar=${radar} onOpen=${onOpen} />`;
+}
+
 // ---- the whole radar ------------------------------------------------------------------
 
 function ZoneRow({ zone }) {
@@ -265,6 +296,7 @@ function Editor({ radar, onDone }) {
   const [layers, setLayers] = useState(() => Object.fromEntries(Object.entries(original).map(([k, v]) => [k, new Set(v)])));
   const [names, setNames] = useState(() => Object.fromEntries(radar.zones.map((zone) => [zone.id, zone.name])));
   const [active, setActive] = useState(radar.zones[0] ? `z${radar.zones[0].id}` : null);
+  const [label, setLabel] = useState(radar.label || "");
   const [saving, setSaving] = useState(false);
   const zoneIds = Object.keys(layers)
     .filter((key) => key.startsWith("z"))
@@ -314,6 +346,7 @@ function Editor({ radar, onDone }) {
         const mask = encodeMask(layers[kind]);
         if (mask !== radar.masks[kind]) await request("radar", { action: "mask", radar: radar.id, kind, mask });
       }
+      if (label.trim() !== (radar.label || "")) await request("radar", { action: "label", radar: radar.id, label });
       toast(t("radar.saved"));
       onDone();
     } catch (error) {
@@ -331,6 +364,9 @@ function Editor({ radar, onDone }) {
   const activeZone = active && active.startsWith("z") ? Number(active.slice(1)) : null;
   return html`
     <div class="radar-tools">
+      <div class="radar-name">
+        <input type="text" maxlength="24" placeholder=${t("radar.label_placeholder")} aria-label=${t("radar.label")} value=${label} onInput=${(event) => setLabel(event.currentTarget.value)} />
+      </div>
       <div class="radar-layers" role="radiogroup" aria-label=${t("radar.paint")}>
         ${zoneIds.map(
           (id) => html`<button type="button" role="radio" aria-checked=${String(active === `z${id}`)} class="chip" style=${{ "--chip": zoneColor(id) }} onClick=${() => setActive(`z${id}`)}>
@@ -370,11 +406,34 @@ function Editor({ radar, onDone }) {
 }
 
 export function RadarSheet({ radarId, onClose }) {
-  const radar = (store.radars || []).find((candidate) => candidate.id === radarId);
+  const all = store.radars || [];
+  const [shownId, setShownId] = useState(radarId);
   const [editing, setEditing] = useState(false);
-  useWatch(radar?.id);
+  const opened = all.find((candidate) => candidate.id === radarId);
+  // The other sensors of the same room, as tabs: the one opened from the panel first shown.
+  const siblings = opened?.area ? all.filter((candidate) => candidate.area === opened.area) : opened ? [opened] : [];
+  const radar = siblings.find((candidate) => candidate.id === shownId) || opened;
+  useWatch(radar?.kind === "map" ? radar.id : null);
   if (!radar) return null;
   const area = store.areas.find((candidate) => candidate.id === radar.area);
+  const show = (id) => {
+    setShownId(id);
+    setEditing(false);
+  };
+  const tabs = siblings.length > 1 && !editing && html`<${RadarTabs} radars=${siblings} shown=${radar.id} onShow=${show} />`;
+  if (radar.kind === "bands") {
+    return html`<${Sheet}
+      label=${t("radar.title")}
+      title=${area ? t("radar.title_in", { room: area.name }) : t("radar.title")}
+      subtitle=${`${radar.label} · ${bandsSummary(radar)}`}
+      onClose=${onClose}
+      className="radar-sheet"
+      actions=${!editing && html`<button type="button" class="btn small" onClick=${() => setEditing(true)}><${Icon} name="pen" /><span>${t("radar.configure")}</span></button>`}
+    >
+      ${tabs}
+      ${editing ? html`<${BandsEditor} key=${radar.id} radar=${radar} onDone=${() => setEditing(false)} />` : html`<${BandsView} radar=${radar} />`}
+    <//>`;
+  }
   const facts = [
     radar.lux != null && `${radar.lux} lx`,
     radar.activity && radar.activity !== "none" && t(`radar.activity.${radar.activity}`),
@@ -383,13 +442,14 @@ export function RadarSheet({ radarId, onClose }) {
   return html`<${Sheet}
     label=${t("radar.title")}
     title=${area ? t("radar.title_in", { room: area.name }) : t("radar.title")}
-    subtitle=${summary(radar)}
+    subtitle=${siblings.length > 1 ? `${radar.label} · ${summary(radar)}` : summary(radar)}
     onClose=${onClose}
     className="radar-sheet"
     actions=${!editing && html`<button type="button" class="btn small" onClick=${() => setEditing(true)}><${Icon} name="pen" /><span>${t("radar.configure")}</span></button>`}
   >
+    ${tabs}
     ${editing
-      ? html`<${Editor} radar=${radar} onDone=${() => setEditing(false)} />`
+      ? html`<${Editor} key=${radar.id} radar=${radar} onDone=${() => setEditing(false)} />`
       : html`
           <div class="radar-frame"><${RadarMap} radar=${radar} layers=${layersOf(radar)} /></div>
           <p class="radar-facts">

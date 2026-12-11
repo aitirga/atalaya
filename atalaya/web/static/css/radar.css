@@ -117,3 +117,41 @@
 .radar-hint { margin: 0 4px; color: var(--text-2); font-size: 13px; line-height: 1.45; }
 .radar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 14px; }
 .radar-actions .grow { flex: 1; }
+
+/* One tab per sensor of the room ("Sala de estar", "Comedor") */
+.seg.radar-tabs { display: grid; grid-template-columns: repeat(var(--tabs, 2), minmax(0, 1fr)); margin: 0 0 8px; }
+.seg.radar-tabs button { justify-content: center; gap: 8px; height: 36px; padding: 0 10px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.radar-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--surface-3); }
+.radar-dot.on { background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 25%, transparent); }
+
+/* Distance bands (views/radar-bands.js): a fan from the sensor, the zone's bands coloured */
+.bands-fan { display: block; width: 100%; max-height: min(46vh, 420px); user-select: none; -webkit-user-select: none; }
+.bands-fan .band { fill: var(--surface-3); stroke: var(--surface-solid); stroke-width: 4; transition: fill 0.4s ease, fill-opacity 0.4s ease; }
+.bands-fan .band.on { fill: var(--zone); fill-opacity: 0.28; }
+.bands-fan.occupied .band.on { fill-opacity: 0.62; animation: bands-glow 2.4s ease-in-out infinite; }
+.bands-fan.editing .band { cursor: pointer; }
+.bands-fan.editing .band:hover { fill-opacity: 0.45; }
+.bands-fan .band-label { fill: var(--text-3); font-size: 22px; font-family: var(--font); }
+.bands-fan .sensor circle { fill: var(--accent); fill-opacity: 0.18; }
+.bands-fan .sensor .core { fill: var(--accent); fill-opacity: 1; }
+.radar-card .bands-fan { width: 86px; flex: none; border-radius: 12px; background: var(--surface-2); }
+@keyframes bands-glow { 50% { fill-opacity: 0.42; } }
+
+.bands-frame { position: relative; transition: background 0.6s ease; }
+.bands-frame.occupied { background: radial-gradient(120% 80% at 50% 100%, color-mix(in srgb, var(--series-3) 22%, transparent), transparent 70%), var(--surface-2); }
+.bands-now { display: flex; flex-direction: column; align-items: center; gap: 2px; margin: 4px 0 2px; text-align: center; }
+.bands-now strong { font: 650 19px var(--display); }
+.bands-now span { color: var(--text-2); font-size: 13.5px; }
+.radar-facts code { color: var(--text-3); font-size: 11.5px; }
+
+.bands-history { display: flex; flex-direction: column; gap: 8px; }
+.bands-strip { position: relative; height: 22px; overflow: hidden; border-radius: 8px; background: var(--surface-2); }
+.bands-strip span { position: absolute; top: 0; bottom: 0; }
+.bands-strip .busy { border-radius: 4px; background: var(--series-3); opacity: 0.8; }
+.bands-strip .unknown { left: 0; background: repeating-linear-gradient(45deg, var(--surface-3) 0 4px, transparent 4px 8px); }
+.bands-strip-legend { display: flex; justify-content: space-between; margin: -4px 4px 0; color: var(--text-3); font-size: 12px; }
+
+.bands-chips .chip[aria-pressed="true"] { border-color: var(--chip); background: var(--surface-solid); box-shadow: 0 0 0 3px color-mix(in srgb, var(--chip) 22%, transparent); }
+.bands-chips .chip[aria-pressed="false"] .swatch { background: var(--surface-3); }
+.seg.bands-delays { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.seg.bands-delays button { justify-content: center; height: 34px; padding: 0 6px; }
