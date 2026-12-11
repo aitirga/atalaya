@@ -172,3 +172,42 @@ async def test_settings_and_a_visit_survive_a_restart(tmp_path):
     clock[0] += DINING_AFTER + 1
     await again.check()
     assert house.calls[-1][1]["brightness_pct"] == 100  # the visit went on: dining mode, not on again
+
+
+async def test_two_checks_without_anybody_counting_the_sensors_own_wait(table):
+    dining, house, sensor, at = table
+    sensor.state["pir_o_to_u_delay"] = 15  # the sensor says nobody after 15 s without seeing anyone
+    await at(0, occupied=True)
+    await at(60, occupied=False)  # it last saw somebody at 45 s: first check at 60, second at 75
+    lamp = dining.describe(sensor, "living_room")
+    assert (lamp["check_every"], lamp["unseen"], lamp["unseen_since"], lamp["off_at"]) == (15, 30, 1045, 1075)
+    await at(74)
+    assert house.calls[-1][0] == "turn_on"
+    await at(75)
+    assert house.calls[-1][0] == "turn_off"
+
+
+async def test_after_three_minutes_on_end_they_stay_and_it_checks_every_30_s(table):
+    dining, house, sensor, at = table
+    sensor.state["pir_o_to_u_delay"] = 15
+    await at(0, occupied=True)
+    await at(100)
+    assert not dining.describe(sensor, "living_room")["settled"]
+    await at(200)
+    assert dining.describe(sensor, "living_room")["check_every"] == 30
+    await at(300, occupied=False)  # 60 s without anybody: 15 s of the sensor and 45 more
+    await at(344)
+    assert house.calls[-1][0] == "turn_on"
+    await at(345)
+    assert house.calls[-1][0] == "turn_off"
+
+
+async def test_somebody_very_still_seen_again_before_the_second_check_keeps_it_on(table):
+    _dining, house, sensor, at = table
+    sensor.state["pir_o_to_u_delay"] = 15
+    await at(0, occupied=True)
+    await at(40, occupied=False)  # sitting still: the sensor lost them for a moment
+    await at(50, occupied=True)
+    await at(60, occupied=False)
+    await at(70)
+    assert [call[0] for call in house.calls] == ["turn_on"]

@@ -190,14 +190,29 @@ function inTime(at, now) {
   return seconds < 60 ? `${seconds} s` : `${Math.ceil(seconds / 60)} min`;
 }
 
+/** How long since a moment: "12 s", "4 min" (whole minutes gone by). */
+function elapsed(since, now) {
+  const seconds = Math.max(0, Math.round(now - since));
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`;
+}
+
 /** What the lamp does and is about to do, in a line. */
 function lampLine(lamp, occupied, now) {
   if (!lamp.enabled) return t("lamp.disabled");
   if (lamp.holiday) return t("lamp.holiday");
-  if (lamp.off_at) return t("lamp.off_in", { t: inTime(lamp.off_at, now) });
+  if (lamp.off_at) {
+    const ago = lamp.unseen_since ? elapsed(lamp.unseen_since, now) : "";
+    return t("lamp.off_in", { ago, t: inTime(lamp.off_at, now) });
+  }
   if (lamp.manual) return t("lamp.manual");
-  if (lamp.mode === "dining") return t("lamp.dining_now");
-  if (lamp.mode === "on") return lamp.dining_at ? t("lamp.dining_in", { t: inTime(lamp.dining_at, now) }) : t("lamp.on_now");
+  if (lamp.mode === "dining") return t("lamp.dining_now", { t: inTime(lamp.unseen, 0) });
+  if (lamp.mode === "on") {
+    const seated = lamp.seated_since ? elapsed(lamp.seated_since, now) : "";
+    const dining = lamp.dining_at ? inTime(lamp.dining_at, now) : "";
+    return lamp.settled
+      ? t("lamp.on_settled", { s: lamp.check_every, t: dining })
+      : t("lamp.on_short", { since: seated, s: lamp.check_every });
+  }
   if (occupied && !lamp.dark) return t("lamp.daylight");
   return t("lamp.waiting");
 }

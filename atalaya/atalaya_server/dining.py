@@ -5,10 +5,14 @@ on, which are the table. Each such sensor may lead one light of its room, chosen
 default the one called «Mesa»), and the page switches it on or off.
 
 - Off by default. Somebody at the table: the lamp on at 70 %, at once, in the hour's warm white.
-- They leave soon (under 2 minutes there): off 30 s after the sensor says nobody; after a longer
-  stay, 1 minute after. The sensor already waits its own delay (pir_o_to_u_delay) before saying so.
+- Off after two checks in a row without anybody: checks every 15 s at first (off 30 s after the
+  sensor last saw somebody), every 30 s once somebody has been there 3 minutes on end and is taken
+  to stay (off after 1 minute). The sensor says nobody only after its own delay (pir_o_to_u_delay,
+  at least 15 s) without seeing anyone, and that wait counts: Atalaya waits only the rest. With a
+  15 s delay the sensor may say nobody while somebody sits very still; if it sees them again before
+  the second check, nothing goes off.
 - Seated 10 minutes or more: dining mode, the lamp at 100 %, until the table is empty; then off
-  2 minutes after the sensor says nobody.
+  2 minutes after the sensor last saw anybody.
 - Only when it is dark, when somebody sits: the sun below 3° or the sensor below 20 lx (the lamp
   itself lights the sensor, so the light is not looked at again while it is on). Never in holiday
   mode (`input_boolean.casa_modo_vacaciones`).
@@ -40,10 +44,11 @@ ON_PERCENT = 70
 DINING_PERCENT = 100
 DINING_KELVIN = 2400
 DINING_AFTER = 600.0  # seated this long: dining mode
-SHORT_STAY = 120.0  # under this long at the table, it was only a short visit
-GRACE_SHORT = 30.0  # off this long after a short visit
-GRACE = 60.0  # off this long after a longer one
-GRACE_DINING = 120.0  # and this long after dining mode
+CHECK_EVERY = 15.0  # at first, the table is checked this often
+CHECK_SETTLED = 30.0  # and this often once somebody is taken to stay
+SETTLED_AFTER = 180.0  # somebody there this long on end stays
+CHECKS_EMPTY = 2  # off after this many checks in a row without anybody
+EMPTY_DINING = 120.0  # after dining mode, off once nobody is seen this long
 DARK_ELEVATION = 3.0  # the sun below this many degrees: dark
 DARK_LUX = 20  # or the sensor below this many lux
 SETTLE_SECONDS = 6.0  # a light reports its new state within this long after an order
@@ -209,7 +214,7 @@ class DiningLight:
             return
         if table.empty_since is None:
             table.empty_since = now
-        if now - table.empty_since < self.grace(table):
+        if now - table.empty_since < self.grace(table, sensor):
             return
         if table.mode != "off" or table.manual:
             if percent is not None:
@@ -225,12 +230,27 @@ class DiningLight:
         wanted = ordered.get("percent")
         return percent is not None and bool(wanted) and abs(percent - wanted) > NEAR_PERCENT
 
-    def grace(self, table: Table) -> float:
-        """How long after the sensor says nobody the lamp goes off."""
+    def settled(self, table: Table) -> bool:
+        """Whether whoever is at the table is taken to stay: there SETTLED_AFTER on end."""
+        if table.seated_since is None:
+            return False
+        return (table.empty_since or self.clock()) - table.seated_since >= SETTLED_AFTER
+
+    def unseen(self, table: Table) -> float:
+        """How long nobody must be seen before the lamp goes off: two checks, or the dining mode's wait."""
         if table.mode == "dining":
-            return GRACE_DINING
-        stay = (table.empty_since or self.clock()) - (table.seated_since or self.clock())
-        return GRACE_SHORT if stay < SHORT_STAY else GRACE
+            return EMPTY_DINING
+        return CHECKS_EMPTY * (CHECK_SETTLED if self.settled(table) else CHECK_EVERY)
+
+    @staticmethod
+    def delay(sensor: Any) -> float:
+        """How long the sensor waits without seeing anyone before it says nobody."""
+        value = sensor.state.get("pir_o_to_u_delay")
+        return float(value) if isinstance(value, (int, float)) and value > 0 else 0.0
+
+    def grace(self, table: Table, sensor: Any) -> float:
+        """How long after the sensor says nobody the lamp goes off: what is left once its delay is counted."""
+        return max(0.0, self.unseen(table) - self.delay(sensor))
 
     async def _order(self, table: Table, light: str, mode: str) -> None:
         state = self.hub.states.get(light) or {}
@@ -274,9 +294,10 @@ class DiningLight:
         table = self.tables.get(sensor.ieee) or Table()
         light = self.light_of(sensor.ieee, area)
         now = self.clock()
-        off_at = None
+        off_at = unseen_since = None
         if table.empty_since is not None and table.seated_since is not None:
-            off_at = table.empty_since + self.grace(table)
+            off_at = table.empty_since + self.grace(table, sensor)
+            unseen_since = table.empty_since - self.delay(sensor)  # when the sensor last saw somebody
         dining_at = None
         if table.mode == "on" and table.seated_since is not None and not table.manual:
             dining_at = table.seated_since + DINING_AFTER
@@ -287,6 +308,11 @@ class DiningLight:
             "mode": table.mode,
             "manual": table.manual,
             "seated_since": table.seated_since,
+            "settled": self.settled(table),
+            "check_every": CHECK_SETTLED if self.settled(table) else CHECK_EVERY,
+            "unseen": self.unseen(table),
+            "unseen_since": unseen_since,
+            "delay": self.delay(sensor),
             "off_at": off_at,
             "dining_at": dining_at,
             "dark": self.dark(sensor),
