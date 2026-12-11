@@ -45,6 +45,8 @@ from typing import Any
 
 from aiohttp import web
 
+from .dining import DiningLight
+
 log = logging.getLogger("atalaya")
 
 BASE_TOPIC = "zigbee2mqtt"
@@ -58,6 +60,7 @@ BAND_PROP = "enable_occupancy_zone_{}"
 DELAY_RANGE = (15, 3600)
 SENSITIVITY_RANGE = (-6, 6)
 MAX_LABEL = 24
+CONFIRM_SECONDS = 8  # how long a band's write may take to come back from Zigbee2MQTT
 # The last changes between occupied and clear, kept in memory for the page: this long, and at most this many.
 HISTORY_SECONDS = 2 * 3600
 HISTORY_MAX = 200
@@ -173,6 +176,7 @@ class Radars:
         self.labels: dict[str, str] = {}  # IEEE -> the name of its tab ("Comedor")
         self.watched: dict[str, float] = {}  # IEEE -> when a browser last asked to watch it
         self.demo: DemoRadar | None = None  # the invented sensor of the demo house
+        self.dining: DiningLight | None = None  # the lamp each bands sensor may lead (dining.py)
         self._ask_state: set[str] = set()  # radars whose state Zigbee2MQTT has not sent yet (it is not retained)
         self.paused_until = 0.0  # no tracking before this (see PAUSE_SECONDS)
         self._wake = asyncio.Event()
@@ -291,8 +295,17 @@ class Radars:
             "last_seen": radar.state.get("last_seen"),
         }
         if radar.kind == "bands":
-            return common | self._describe_bands(radar)
+            bands = common | self._describe_bands(radar)
+            if self.dining is not None:
+                bands["lamp"] = self.dining.describe(radar, common["area"])
+            return bands
         return common | self._describe_map(radar)
+
+    def changed(self, ieee: str) -> None:
+        """Something about a radar changed outside its messages (its lamp): tell the pages."""
+        radar = self.radars.get(ieee)
+        if radar is not None:
+            self.broadcast({"type": "radar", "radar": self.describe_one(radar)})
 
     def _describe_bands(self, radar: Radar) -> dict[str, Any]:
         state = radar.state
@@ -483,7 +496,27 @@ class Radars:
             or any(not isinstance(band, int) or isinstance(band, bool) or band not in valid for band in bands)
         ):
             raise RadarError(f"choose at least one band, numbered 1 to {len(BANDS)}")
-        await self.publish(f"{self.base}/{radar.name}/set", {BAND_PROP.format(band): band in bands for band in valid})
+        # One band per message, each once the last one is confirmed. Zigbee2MQTT runs a converter only
+        # once per message, and the seven switches share one: in a single message only the first applied.
+        # Each write rebuilds the whole bitmap from the state Zigbee2MQTT keeps, so two at once would undo
+        # each other. The ones switched on go first, so the sensor never watches no band at all.
+        changes = [
+            (band, band in bands) for band in valid if radar.state.get(BAND_PROP.format(band)) is not (band in bands)
+        ]
+        for band, on in sorted(changes, key=lambda change: not change[1]):
+            key = BAND_PROP.format(band)
+            await self.publish(f"{self.base}/{radar.name}/set", {key: on})
+            if not await self._confirmed(radar, key, on):
+                raise RadarError(f"the sensor did not confirm band {band}: try again")
+
+    async def _confirmed(self, radar: Radar, key: str, value: Any) -> bool:
+        """Wait for Zigbee2MQTT to publish the new value of a setting."""
+        deadline = time.monotonic() + CONFIRM_SECONDS
+        while radar.state.get(key) != value:
+            if time.monotonic() > deadline:
+                return False
+            await asyncio.sleep(0.1)
+        return True
 
     async def set_settings(self, ieee: Any, delay: Any = None, sensitivity: Any = None) -> None:
         """How long it waits before saying nobody, and how sensitive it is (SNZB-06P24)."""
@@ -536,6 +569,14 @@ class Radars:
             await self.set_settings(ieee, request.get("delay"), request.get("sensitivity"))
         elif action == "label":
             self.set_label(ieee, request.get("label"))
+        elif action == "lamp":
+            radar = self._radar(ieee, "bands")
+            if self.dining is None:
+                raise RadarError("the dining light is off in this house")
+            try:
+                self.dining.configure(radar, request.get("light"), request.get("enabled"))
+            except ValueError as error:
+                raise RadarError(str(error)) from error
         else:
             raise RadarError("unknown radar request")
         return None
@@ -549,11 +590,12 @@ class Radars:
             for ieee in list(self._ask_state):
                 radar = self.radars.get(ieee)
                 self._ask_state.discard(ieee)
-                if radar is not None:
-                    # Zigbee2MQTT answers a get with the whole state it keeps (zones, areas, settings).
-                    ask = {"native_zones": ""} if radar.kind == "map" else {BAND_PROP.format(1): ""}
+                # Zigbee2MQTT answers a get with the whole state it keeps (zones, areas, settings). The
+                # SNZB-06P24's converters have no get (Zigbee2MQTT 2.14 only logs an error): its state comes
+                # with its next report, at the latest when someone comes or goes.
+                if radar is not None and radar.kind == "map":
                     with contextlib.suppress(Exception):
-                        await self.publish(f"{self.base}/{radar.name}/get", ask)
+                        await self.publish(f"{self.base}/{radar.name}/get", {"native_zones": ""})
             for radar in list(self.radars.values()):
                 if radar.kind != "map":
                     continue  # only the maps track positions
@@ -762,6 +804,14 @@ def create(hub: Any, path: Path | None) -> Radars:
         hub.mqtt_topics.extend(radars.topics)
         hub.on_mqtt = radars.feed
     radars.demo = demo[0] if demo else None
+    radars.dining = DiningLight(
+        hub,
+        lambda: [radar for radar in radars.radars.values() if radar.kind == "bands"],
+        path=None if hub.mode == "demo" or path is None else path.with_name("dining.json"),
+    )
+    radars.dining.on_change = radars.changed
+    if demo:
+        radars.dining.settings[DemoRadar.BANDS_IEEE] = {"enabled": True}
     return radars
 
 
@@ -772,6 +822,8 @@ def setup(app: web.Application, radars: Radars) -> None:
 
     async def start(_app: web.Application) -> None:
         tasks.append(asyncio.create_task(radars.run()))
+        if radars.dining is not None:
+            tasks.append(asyncio.create_task(radars.dining.run()))
         if radars.demo is not None:
             radars.demo.start()
             tasks.append(asyncio.create_task(radars.demo.run()))

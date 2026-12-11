@@ -216,9 +216,17 @@ WITH_BANDS = [
 ]
 
 
-def bands_radars(published, broadcasts=None, tmp_path=None):
+def bands_radars(published, broadcasts=None, tmp_path=None, echo=True):
     radars = radars_with(published, broadcasts, tmp_path)
     radars.feed("zigbee2mqtt/bridge/devices", json.dumps(WITH_BANDS))
+    if echo:
+        # Zigbee2MQTT answers each write with the device's state.
+        async def publish(topic, payload):
+            published.append((topic, payload))
+            if topic == "zigbee2mqtt/presencia_comedor/set":
+                radars.feed("zigbee2mqtt/presencia_comedor", json.dumps(payload))
+
+        radars.publish = publish
     return radars
 
 
@@ -267,11 +275,22 @@ def test_the_history_keeps_two_hours_and_what_was_before_them(monkeypatch):
 async def test_bands_settings_learning_and_labels_go_to_the_sensor(tmp_path):
     published, broadcasts = [], []
     radars = bands_radars(published, broadcasts, tmp_path)
+    radars.feed("zigbee2mqtt/presencia_comedor", json.dumps({f"enable_occupancy_zone_{n}": True for n in range(1, 8)}))
     await radars.handle({"action": "bands", "radar": BANDS_IEEE, "bands": [2, 1, 3]})
-    assert published[-1] == (
-        "zigbee2mqtt/presencia_comedor/set",
-        {f"enable_occupancy_zone_{n}": n <= 3 for n in range(1, 8)},
-    )
+    # Only the bands that change, one message each.
+    assert published == [
+        ("zigbee2mqtt/presencia_comedor/set", {f"enable_occupancy_zone_{n}": False}) for n in range(4, 8)
+    ]
+    published.clear()
+    await radars.handle({"action": "bands", "radar": BANDS_IEEE, "bands": [5]})
+    # Those switched on first: the sensor never watches nothing.
+    assert [list(payload.items())[0] for _, payload in published] == [
+        ("enable_occupancy_zone_5", True),
+        ("enable_occupancy_zone_1", False),
+        ("enable_occupancy_zone_2", False),
+        ("enable_occupancy_zone_3", False),
+    ]
+    assert [band["enabled"] for band in radars.describe()[1]["bands"]] == [False] * 4 + [True, False, False]
     await radars.handle({"action": "settings", "radar": BANDS_IEEE, "delay": 30, "sensitivity": -2})
     assert published[-1] == ("zigbee2mqtt/presencia_comedor/set", {"pir_o_to_u_delay": 30, "radar_sensitivity": -2})
     await radars.handle({"action": "learn", "radar": BANDS_IEEE})
@@ -311,7 +330,7 @@ async def test_refuses_band_requests_the_sensor_would_not_take(bad):
     assert published == []
 
 
-async def test_bands_sensors_are_asked_for_their_state_and_never_tracked(monkeypatch):
+async def test_bands_sensors_are_never_asked_for_a_get_nor_tracked(monkeypatch):
     published = []
     radars = bands_radars(published)
     monkeypatch.setattr("atalaya_server.radar.SUBSCRIBE_DELAY_SECONDS", 0)
@@ -319,8 +338,10 @@ async def test_bands_sensors_are_asked_for_their_state_and_never_tracked(monkeyp
     task = asyncio.create_task(radars.run())
     await asyncio.sleep(0.01)
     task.cancel()
-    assert ("zigbee2mqtt/presencia_comedor/get", {"enable_occupancy_zone_1": ""}) in published
-    assert all(payload.get("id") != "presencia_comedor" for _, payload in published)
+    assert ("zigbee2mqtt/presencia_salon/get", {"native_zones": ""}) in published
+    assert all(
+        "presencia_comedor" not in topic and payload.get("id") != "presencia_comedor" for topic, payload in published
+    )
 
 
 async def test_the_demo_house_has_a_dining_room_sensor(aiohttp_client):
@@ -335,3 +356,13 @@ async def test_the_demo_house_has_a_dining_room_sensor(aiohttp_client):
     answer = await request(ws, id=1, type="radar", action="bands", radar=comedor["id"], bands=[1, 2])
     assert answer["ok"]
     assert [band["enabled"] for band in app[RADARS].describe()[1]["bands"]] == [True, True] + [False] * 5
+
+
+async def test_a_band_the_sensor_does_not_confirm_is_an_error(monkeypatch):
+    monkeypatch.setattr("atalaya_server.radar.CONFIRM_SECONDS", 0.05)
+    published = []
+    radars = bands_radars(published, echo=False)
+    radars.feed("zigbee2mqtt/presencia_comedor", json.dumps({f"enable_occupancy_zone_{n}": True for n in range(1, 8)}))
+    with pytest.raises(RadarError):
+        await radars.handle({"action": "bands", "radar": BANDS_IEEE, "bands": [1]})
+    assert len(published) == 1  # it stops at the first one

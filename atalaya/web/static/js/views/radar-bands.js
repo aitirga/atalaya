@@ -7,8 +7,8 @@
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { clock, num, t } from "../i18n.js";
-import { request, toast } from "../store.js";
-import { Bar } from "../ui.js";
+import { request, store, toast } from "../store.js";
+import { Bar, Toggle } from "../ui.js";
 
 const REACH = 400; // cm: the far edge of the last band
 const HALF_ANGLE = Math.PI / 3; // the fan is drawn 120° wide; the sensor does not say its own
@@ -63,12 +63,15 @@ function sector(r1, r2) {
   return `M${ax} ${ay} A${r2} ${r2} 0 0 1 ${bx} ${by} L${cx} ${cy} A${r1} ${r1} 0 0 0 ${dx} ${dy} Z`;
 }
 
+/** The bands as a fan from the sensor. `bands` may be a draft: the sensor watches the saved ones
+ * (radar.bands), so those light up when it sees someone, and a band changed but not saved is dashed. */
 function Fan({ radar, bands, onToggle, compact = false }) {
   const editing = !!onToggle;
   const pad = compact ? 12 : 40;
   const side = compact ? pad : 80; // room for the distance labels beside the fan's right edge
   const width = REACH * Math.sin(HALF_ANGLE);
-  const lit = radar.occupied && !editing;
+  const lit = radar.occupied;
+  const saved = new Set(radar.bands.filter((band) => band.enabled).map((band) => band.id));
   return html`<svg
     class=${`bands-fan${editing ? " editing" : ""}${compact ? " compact" : ""}${lit ? " occupied" : ""}`}
     viewBox=${`${-width - side} ${-REACH - pad} ${2 * (width + side)} ${REACH + 2 * pad + (compact ? 0 : 20)}`}
@@ -80,7 +83,7 @@ function Fan({ radar, bands, onToggle, compact = false }) {
       (band) => html`<path
         key=${band.id}
         d=${sector(band.from, band.to)}
-        class=${`band${band.enabled ? " on" : ""}`}
+        class=${`band${band.enabled ? " on" : ""}${saved.has(band.id) ? " saved" : ""}${band.enabled !== saved.has(band.id) ? " pending" : ""}`}
         onClick=${editing ? () => onToggle(band.id) : null}
       ><title>${`${metres(band.from)}–${metres(band.to)} m`}</title></path>`,
     )}
@@ -103,6 +106,39 @@ function since(radar, now) {
   if (minutes < 1) return t("bands.since_now");
   if (minutes < 60) return t("bands.since_min", { n: minutes });
   return t("bands.since_at", { time: clock(last[0]) });
+}
+
+/** "hace 12 s", "hace 3 min": to the second, for while someone tests the zone. */
+function sinceExact(radar, now) {
+  const last = radar.history[radar.history.length - 1];
+  if (!last || last[1] !== radar.occupied) return "";
+  const seconds = Math.max(0, Math.round(now - last[0]));
+  return seconds < 60 ? t("bands.since_s", { n: seconds }) : t("bands.since_min", { n: Math.floor(seconds / 60) });
+}
+
+/** The last few minutes as a strip: in colour when it saw someone. */
+function Strip({ radar, span, now }) {
+  const stretches = busyStretches(radar.history, now, span);
+  const first = radar.history[0];
+  const unknown = !first ? 100 : Math.max(0, ((first[0] - now + span) / span) * 100);
+  return html`<div class="bands-strip" role="img" aria-label=${t("bands.minutes", { n: span / 60 })}>
+    ${unknown > 0 && html`<span class="unknown" style=${{ width: `${Math.min(100, unknown)}%` }}></span>`}
+    ${stretches.map((s) => html`<span class="busy" style=${{ left: `${s.from * 100}%`, width: `${Math.max(0.6, (s.to - s.from) * 100)}%` }}></span>`)}
+  </div>`;
+}
+
+/** While choosing the bands: whether the sensor sees someone right now, impossible to miss. */
+function LiveBanner({ radar }) {
+  const now = useNow(1000);
+  return html`<div class=${`bands-live${radar.occupied ? " on" : ""}`} role="status" aria-live="polite">
+    <span class="bands-live-dot"></span>
+    <span class="grow">
+      <strong>${radar.occupied ? t("bands.live_on") : t("bands.live_off")}</strong>
+      <span>${sinceExact(radar, now)}</span>
+    </span>
+  </div>
+  <${Strip} radar=${radar} span=${300} now=${now} />
+  <div class="bands-strip-legend"><span>${t("bands.minutes_ago", { n: 5 })}</span><span>${t("bands.now")}</span></div>`;
 }
 
 export function bandsSummary(radar) {
@@ -148,6 +184,57 @@ function History({ radar }) {
   </div>`;
 }
 
+/** The countdown to a moment: "25 s", "6 min". */
+function inTime(at, now) {
+  const seconds = Math.max(0, Math.round(at - now));
+  return seconds < 60 ? `${seconds} s` : `${Math.ceil(seconds / 60)} min`;
+}
+
+/** What the lamp does and is about to do, in a line. */
+function lampLine(lamp, occupied, now) {
+  if (!lamp.enabled) return t("lamp.disabled");
+  if (lamp.holiday) return t("lamp.holiday");
+  if (lamp.off_at) return t("lamp.off_in", { t: inTime(lamp.off_at, now) });
+  if (lamp.manual) return t("lamp.manual");
+  if (lamp.mode === "dining") return t("lamp.dining_now");
+  if (lamp.mode === "on") return lamp.dining_at ? t("lamp.dining_in", { t: inTime(lamp.dining_at, now) }) : t("lamp.on_now");
+  if (occupied && !lamp.dark) return t("lamp.daylight");
+  return t("lamp.waiting");
+}
+
+/** The lamp the sensor leads (dining.py): live, with its steps and the switch that hands it to Atalaya. */
+function LampCard({ radar }) {
+  const now = useNow(1000);
+  const lamp = radar.lamp;
+  if (!lamp) return null;
+  const choice = (lamp.choices || []).find((light) => light.id === lamp.light);
+  const state = lamp.light ? store.states[lamp.light] : null;
+  const on = state?.s === "on";
+  const percent = on ? Math.round((state.a?.brightness ?? 255) / 2.55) : 0;
+  const step = !lamp.enabled || lamp.manual ? null : lamp.mode;
+  const steps = [
+    ["off", t("lamp.step_off")],
+    ["on", t("lamp.step_on", { n: lamp.levels.on })],
+    ["dining", t("lamp.step_dining", { n: lamp.levels.dining })],
+  ];
+  const setEnabled = (enabled) => request("radar", { action: "lamp", radar: radar.id, enabled }).catch((error) => toast(error.message));
+  if (!lamp.light) return html`<p class="radar-empty">${t("lamp.none")}</p>`;
+  return html`<div class=${`lamp-card${on ? " on" : ""}${lamp.enabled ? "" : " idle"}`} style=${{ "--lamp": `${percent / 100}` }}>
+    <div class="lamp-head">
+      <span class="lamp-bulb"><${Icon} name="bulb" /></span>
+      <span class="grow">
+        <strong>${choice?.name || lamp.light}</strong>
+        <span>${on ? t("lamp.at", { n: percent }) : t("lamp.off")}</span>
+      </span>
+      <${Toggle} on=${lamp.enabled} lit=${lamp.enabled} label=${t("lamp.auto")} onChange=${setEnabled} />
+    </div>
+    <p class="lamp-line">${lampLine(lamp, radar.occupied, now)}</p>
+    <ol class="lamp-steps">
+      ${steps.map(([key, text]) => html`<li class=${step === key ? "now" : ""}>${text}</li>`)}
+    </ol>
+  </div>`;
+}
+
 /** What the sensor sees now and in the last hour. */
 export function BandsView({ radar }) {
   const now = useNow(15000);
@@ -169,6 +256,7 @@ export function BandsView({ radar }) {
     </div>
     <p class="radar-facts">${zone ? t("bands.zone_is", { zone }) : t("bands.no_zone")}${facts.length > 0 && ` · ${facts.join(" · ")}`}</p>
     ${radar.entity && html`<p class="radar-facts"><code>${radar.entity}</code></p>`}
+    ${radar.lamp && html`<div class="group-title"><span>${t("lamp.title")}</span></div><${LampCard} radar=${radar} />`}
     <div class="group-title"><span>${t("bands.history")}</span></div>
     <${History} radar=${radar} />
   `;
@@ -190,6 +278,9 @@ export function BandsEditor({ radar, onDone }) {
     setOn(next);
   };
 
+  const bandsChanged = radar.bands.some((band) => band.enabled !== on.has(band.id));
+  const changed = bandsChanged || delay !== radar.delay || sensitivity !== radar.sensitivity || label.trim() !== (radar.label || "");
+
   const save = async () => {
     if (on.size === 0) {
       toast(t("bands.need_one"));
@@ -197,7 +288,7 @@ export function BandsEditor({ radar, onDone }) {
     }
     setSaving(true);
     try {
-      if (radar.bands.some((band) => band.enabled !== on.has(band.id))) {
+      if (bandsChanged) {
         await request("radar", { action: "bands", radar: radar.id, bands: [...on].sort((a, b) => a - b) });
       }
       const settings = {};
@@ -205,8 +296,8 @@ export function BandsEditor({ radar, onDone }) {
       if (sensitivity !== radar.sensitivity) settings.sensitivity = sensitivity;
       if (Object.keys(settings).length) await request("radar", { action: "settings", radar: radar.id, ...settings });
       if (label.trim() !== (radar.label || "")) await request("radar", { action: "label", radar: radar.id, label });
+      // The editor stays open: stand in the zone and watch whether it sees you.
       toast(t("bands.saved"));
-      onDone();
     } catch (error) {
       toast(error.message);
     } finally {
@@ -224,9 +315,11 @@ export function BandsEditor({ radar, onDone }) {
       <div class="radar-name">
         <input type="text" maxlength="24" placeholder=${t("radar.label_placeholder")} aria-label=${t("radar.label")} value=${label} onInput=${(event) => setLabel(event.currentTarget.value)} />
       </div>
+      <${LiveBanner} radar=${radar} />
       <p class="radar-hint">${t("bands.hint")}</p>
     </div>
-    <div class="radar-frame bands-frame"><${Fan} radar=${radar} bands=${bands} onToggle=${toggle} /></div>
+    <div class=${`radar-frame bands-frame${radar.occupied ? " occupied" : ""}`}><${Fan} radar=${radar} bands=${bands} onToggle=${toggle} /></div>
+    ${bandsChanged && html`<p class="bands-pending">${t("bands.pending", { zone: zoneText(radar.bands) || "–" })}</p>`}
     <div class="radar-layers bands-chips" role="group" aria-label=${t("bands.title")}>
       ${bands.map(
         (band) => html`<button type="button" class="chip" aria-pressed=${String(band.enabled)} style=${{ "--chip": ZONE_COLOR }} onClick=${() => toggle(band.id)}>
@@ -244,14 +337,21 @@ export function BandsEditor({ radar, onDone }) {
       )}
     </div>
     <p class="radar-hint">${t("bands.delay_hint")}</p>
+    ${radar.lamp &&
+    html`<div class="group-title"><span>${t("lamp.which")}</span></div>
+      <select class="lamp-select" value=${radar.lamp.light || ""} onChange=${(event) => request("radar", { action: "lamp", radar: radar.id, light: event.currentTarget.value }).catch((error) => toast(error.message))}>
+        <option value="">${t("lamp.no_light")}</option>
+        ${(radar.lamp.choices || []).map((light) => html`<option value=${light.id}>${light.name}</option>`)}
+      </select>
+      <p class="radar-hint">${t("lamp.which_hint")}</p>`}
     <div class="group-title"><span>${t("bands.sensitivity")}</span></div>
     <${Bar} value=${sensitivity} min=${-6} max=${6} step=${1} unit="" name=${t("bands.sensitivity")} label=${t("bands.sensitivity")} onCommit=${setSensitivity} />
     <p class="radar-hint">${t("bands.sensitivity_hint")}</p>
     <div class="radar-actions">
-      <button type="button" class="btn" onClick=${onDone} disabled=${saving}>${t("radar.cancel")}</button>
+      <button type="button" class="btn" onClick=${onDone} disabled=${saving}>${t(changed ? "radar.cancel" : "bands.done")}</button>
       <button type="button" class="btn" onClick=${learn} disabled=${saving} title=${t("radar.learn_hint")}><${Icon} name="refresh" />${t("radar.learn")}</button>
       <span class="grow"></span>
-      <button type="button" class="btn primary" onClick=${save} disabled=${saving}><${Icon} name="check" />${t(saving ? "radar.saving" : "radar.save")}</button>
+      <button type="button" class="btn primary" onClick=${save} disabled=${saving || !changed}><${Icon} name="check" />${t(saving ? "radar.saving" : "radar.save")}</button>
     </div>
   `;
 }
