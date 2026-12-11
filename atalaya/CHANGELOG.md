@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.69
+
+- La luz de la mesa se apaga tras dos comprobaciones seguidas sin nadie (cada 15 s, o cada 30 s cuando os quedáis)
+
 ## 0.9.68
 
 - La luz de la mesa encuentra la lámpara Mesa sola, y el sensor del comedor enseña su estado nada más arrancar
