@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.68
+
+- La luz de la mesa encuentra la lámpara Mesa sola, y el sensor del comedor enseña su estado nada más arrancar
+
 ## 0.9.67
 
 - La luz de la mesa sigue al sensor del comedor (70 %, modo cena al 100 %); las bandas del sensor se guardan bien y al configurarlas se ve si te detecta
