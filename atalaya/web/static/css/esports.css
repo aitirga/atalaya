@@ -1,0 +1,112 @@
+/* The TV's «Esports» tab (views/esports.js). Its briefing, agenda, stream cards, bars of days and
+   notes are the shared blocks of blocks.css; what is here is its own: the match being played, the
+   tournaments, the results and what the house follows. */
+
+.es { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+.es > .group-title { min-height: 26px; margin-top: 10px; }
+.es > .group-title { gap: 7px; }
+.es-note { display: block; padding: 0 4px; }
+.es-more { justify-self: center; }
+
+/* The games: a row that swipes, each with a red dot while one of its matches is on. */
+.es-games { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 -2px; padding: 2px; }
+.es-games::-webkit-scrollbar { display: none; }
+.es-games .chip { flex: none; white-space: nowrap; }
+.es-dot { flex: none; width: 7px; height: 7px; margin-left: 2px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 60%, transparent); animation: live-beat 1.8s ease-out infinite; }
+.chip[aria-pressed="true"] .es-dot { background: currentColor; }
+
+/* Every game's headline inside the briefing of them all: a tap goes to that game. */
+.es-headlines { display: grid; gap: 2px; margin: 2px -6px 0; padding: 0; list-style: none; }
+.es-headlines button { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 44px; padding: 6px; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; font-size: 14.5px; line-height: 1.3; text-align: left; transition: background 0.15s; }
+.es-headlines button:active { background: color-mix(in srgb, var(--ai) 12%, transparent); }
+.es-headlines .tag { flex: none; min-width: 64px; justify-content: center; background: color-mix(in srgb, var(--ai) 15%, transparent); color: var(--ai); font-weight: 650; }
+.es-headlines button > span:nth-child(2) { flex: 1; min-width: 0; }
+.es-headlines .icon { flex: none; width: 15px; height: 15px; color: var(--text-3, var(--text-2)); }
+@media (hover: hover) {
+  .es-headlines button:hover { background: color-mix(in srgb, var(--ai) 9%, transparent); }
+}
+
+/* ---- the match being played ------------------------------------------------------------------ */
+
+.es-now {
+  position: relative;
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px 16px 16px;
+  border-radius: var(--r-l);
+  background:
+    radial-gradient(130% 120% at 0% 0%, color-mix(in srgb, var(--bad) 26%, transparent), transparent 58%),
+    radial-gradient(120% 120% at 100% 100%, rgb(110 80 255 / 0.22), transparent 60%),
+    var(--surface-2);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 24%, transparent), 0 18px 36px -26px var(--bad);
+  overflow: hidden;
+}
+.es-now header { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.es-now header small { flex: 1; min-width: 0; color: var(--text-2); font-size: 12.5px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.es-now header > .icon { flex: none; width: 16px; height: 16px; color: var(--lit); fill: currentColor; }
+.es-versus { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 4px 0; }
+.es-versus b { font: 700 clamp(18px, 5.4vw, 24px)/1.15 var(--display); letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.es-versus b:first-child { text-align: right; }
+.es-versus b:only-child { grid-column: 1 / -1; text-align: left; }
+.es-versus i { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text-2); font: 700 11px var(--display); font-style: normal; letter-spacing: 0.04em; text-transform: uppercase; }
+.es-watch { justify-self: stretch; justify-content: center; height: 46px; background: var(--bad); border-color: transparent; color: #fff; box-shadow: 0 14px 28px -16px var(--bad); }
+.es-watch .icon { color: #fff; fill: currentColor; }
+.es-watch.busy { animation: pulse 1s ease-in-out infinite; }
+
+/* ---- the tournaments ------------------------------------------------------------------------- */
+
+.es-events { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr)); gap: 10px; }
+.es-event { display: grid; align-content: start; gap: 10px; min-width: 0; padding: 13px 14px 14px; border-radius: var(--r-m); background: var(--surface-2); }
+.es-event header { display: flex; align-items: center; gap: 11px; min-width: 0; }
+.es-event-icon { display: grid; place-items: center; flex: none; width: 38px; height: 38px; border-radius: 12px; background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text-2); }
+.es-event-icon .icon { width: 19px; height: 19px; }
+.es-event.major .es-event-icon { background: var(--accent-soft); color: var(--accent); }
+.es-event.top .es-event-icon { background: var(--lit-soft); color: var(--lit); }
+.es-event-text { display: grid; gap: 1px; flex: 1; min-width: 0; }
+.es-event-text b { font-size: 15px; font-weight: 650; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.es-event-text small { color: var(--text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.es-event-play { flex: none; width: 36px; height: 36px; background: var(--surface-3); }
+.es-event-play .icon { width: 15px; height: 15px; fill: currentColor; }
+.es-event-play.busy { animation: pulse 1s ease-in-out infinite; }
+.es-event p { margin: 0; color: var(--text-2); font-size: 13px; line-height: 1.4; }
+.es-event > a { display: inline-flex; align-items: center; gap: 5px; justify-self: start; color: var(--text-3, var(--text-2)); font-size: 12px; font-weight: 560; }
+.es-event > a .icon { width: 12px; height: 12px; }
+
+/* ---- the results ----------------------------------------------------------------------------- */
+
+.es-results { display: grid; margin: 0; padding: 2px 14px; border-radius: var(--r-m); background: var(--surface-2); list-style: none; }
+.es-results li { display: grid; gap: 3px; padding: 11px 0; }
+.es-results li + li { border-top: 1px solid var(--line); }
+.es-score { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; }
+.es-score b { font-size: 14.5px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.es-score b:first-child { text-align: right; }
+.es-score b.won { font-weight: 720; }
+.es-score b.lost { color: var(--text-2); }
+.es-score > span { min-width: 46px; padding: 2px 8px; border-radius: 8px; background: color-mix(in srgb, var(--text) 9%, transparent); font: 650 13.5px var(--display); font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
+.es-results li.followed .es-score > span { background: var(--lit-soft); }
+.es-results small { color: var(--text-2); font-size: 12px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- a link, and what the house follows ------------------------------------------------------- */
+
+.es-link { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.es-link .btn { flex: none; height: 48px; }
+
+.es-follow { padding: 0 4px; color: var(--text-2); }
+.es-follow summary { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; cursor: pointer; font-size: 13.5px; font-weight: 600; list-style: none; }
+.es-follow summary::-webkit-details-marker { display: none; }
+.es-follow summary .icon { width: 16px; height: 16px; }
+.es-follow[open] summary .icon { color: var(--lit); fill: currentColor; }
+.es-follow[open] { display: grid; gap: 8px; padding-bottom: 6px; }
+.es-follow .group-title { min-height: 24px; margin-top: 6px; padding: 0; }
+.es-follow-game { justify-self: start; }
+.es-follow-names { align-items: center; min-height: 40px; }
+.chip.es-name { gap: 6px; padding-right: 4px; cursor: default; color: var(--text); }
+.chip.es-name > .icon { color: var(--lit); fill: currentColor; }
+.chip.es-name button { display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-2); }
+.chip.es-name button:hover { background: color-mix(in srgb, var(--text) 10%, transparent); color: var(--text); }
+.chip.es-name button .icon { width: 13px; height: 13px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .es-dot { animation: none; }
+}

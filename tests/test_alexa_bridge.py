@@ -16,6 +16,8 @@ from atalaya_server.alexa_bridge import (
     wanted_text,
 )
 from atalaya_server.demo import DemoHub
+from atalaya_server.esports import Esports
+from atalaya_server.esports_brief import Briefing
 from atalaya_server.tools import Toolbox
 from atalaya_server.watching import Show
 
@@ -124,29 +126,80 @@ async def test_the_checkup_runs_fresh(hub, bridge):
     assert (await ask(hub, {"accion": "revisar_casa"}))[0][1] == "Todo en orden en casa: no hay nada que arreglar."
 
 
+class FakePcs:
+    paired = {"pc1": object()}
+
+    def __init__(self):
+        self.watched = []
+
+    async def watch(self, pc_id, url, actor):
+        self.watched.append((pc_id, url))
+
+
+class FakeEsports(Esports):
+    async def live(self, key):
+        if key != "lol":
+            return {"items": []}
+        return {
+            "name": "League of Legends",
+            "items": [
+                {"name": "lec", "url": "https://twitch.tv/lec", "live": True},
+                {"name": "caedrel", "url": "https://twitch.tv/caedrel", "live": None},
+            ],
+        }
+
+
 async def test_esports_puts_the_first_live_stream_on_the_pc(hub, bridge):
-    watched = []
-
-    class Pcs:
-        paired = {"pc1": object()}
-
-        async def watch(self, pc_id, url, actor):
-            watched.append((pc_id, url))
-
-    class Esports:
-        async def live(self, game):
-            return {
-                "name": "League of Legends",
-                "items": [
-                    {"name": "lec", "url": "https://twitch.tv/lec", "live": True},
-                    {"name": "caedrel", "url": "https://twitch.tv/caedrel", "live": None},
-                ],
-            }
-
-    bridge.pcs, bridge.esports = Pcs(), Esports()
+    bridge.pcs, bridge.esports = FakePcs(), FakeEsports()
     said = await ask(hub, {"accion": "esports"})
     assert said[0][1] == "Pongo en la tele el directo de lec."
-    assert watched == [("pc1", "https://twitch.tv/lec")]
+    assert bridge.pcs.watched == [("pc1", "https://twitch.tv/lec")]
+    assert (await ask(hub, {"accion": "esports", "juego": "ajedrez"}))[0][
+        1
+    ] == "Ahora no hay nada de Ajedrez en directo."
+
+
+async def test_esports_are_briefed_and_the_match_on_air_is_put_on(hub, bridge, tmp_path):
+    madrid = ZoneInfo("Europe/Madrid")
+    now = datetime(2026, 12, 12, 18, 30, tzinfo=madrid).timestamp()
+    briefing = Briefing(None, tmp_path, lambda: madrid, clock=lambda: now)
+    bridge.briefing = briefing
+    assert (await ask(hub, {"accion": "esports_briefing"}))[0][1] == "Todavía no tengo el resumen de esports de hoy."
+    start = int(now - 1800)
+    briefing.briefs["lol"] = {
+        "at": int(now - 3600),
+        "spoken": "Hoy se juega la final de la Superliga.",
+        "matches": [
+            {
+                "start": start,
+                "until": start + 4 * 3600,
+                "a": "Movistar KOI",
+                "b": "Team Heretics",
+                "title": None,
+                "event": "Superliga",
+                "stage": "Final",
+                "channel": "https://twitch.tv/lvpes",
+                "big": True,
+                "followed": True,
+            }
+        ],
+        "results": [{"date": "2026-12-11", "a": "G2 Esports", "b": "Fnatic", "score": "2-1", "winner": "a"}],
+    }
+    assert (await ask(hub, {"accion": "esports_briefing"}))[0][1] == (
+        "League of Legends: Hoy se juega la final de la Superliga."
+    )
+    assert (await ask(hub, {"accion": "esports_hoy", "juego": "lol"}))[0][1] == (
+        "De League of Legends, hoy a las 18:00, Movistar KOI contra Team Heretics, final de Superliga."
+    )
+    assert (await ask(hub, {"accion": "esports_resultados"}))[0][1] == (
+        "De League of Legends: G2 Esports ganó a Fnatic por 2 a 1."
+    )
+    assert (await ask(hub, {"accion": "esports_hoy", "juego": "ajedrez"}))[0][1] == (
+        "Todavía no tengo el resumen de Ajedrez."
+    )
+    bridge.pcs, bridge.esports = FakePcs(), FakeEsports()
+    assert (await ask(hub, {"accion": "esports"}))[0][1] == "Pongo en la tele Movistar KOI contra Team Heretics."
+    assert bridge.pcs.watched == [("pc1", "https://twitch.tv/lvpes")]
 
 
 # -- the sentences ---------------------------------------------------------------------------------

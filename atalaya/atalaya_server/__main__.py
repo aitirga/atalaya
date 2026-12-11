@@ -54,6 +54,7 @@ from . import (
     boost,
     checkup,
     cinema,
+    esports_brief,
     estimates,
     floorplan,
     pc,
@@ -73,6 +74,7 @@ from .boost import Booster
 from .catalog import Catalog
 from .creations import Creations, demo_creations
 from .demo import DemoHub
+from .esports import DemoEsports, Esports
 from .floorplan import FloorPlan, demo_plan
 from .gas import Gas, demo_gas
 from .guide import Guide
@@ -225,6 +227,9 @@ def main() -> None:
     # The PCs paired with Atalaya and their keys (pc.py).
     pc_dir = data / "pc"
     pc_dir.mkdir(exist_ok=True)
+    # The day's esports briefing and what the house follows (esports_brief.py).
+    esports_dir = data / "esports"
+    esports_dir.mkdir(exist_ok=True)
     # The gas meter's readings (gas.py), typed or read from photos.
     gas_dir = data / "gas"
     gas_dir.mkdir(exist_ok=True)
@@ -430,15 +435,39 @@ def main() -> None:
     cinema.setup(app, cinema_mode)
     # What somebody took over by hand (climate pause, lights, blind, pushes), and the button that gives it back.
     autopilot.setup(app, autopilot.create(hub, booster=toolbox.booster, cinema=cinema_mode))
-    # A Windows PC on the TV, driven from Casa › PC (pc.py, and its agent in pc_agent/).
-    pcs, esports = pc.create(
-        hub,
-        toolbox,
-        pc_dir,
-        client_id=str(options.get("twitch_client_id") or os.environ.get("TWITCH_CLIENT_ID") or ""),
-        client_secret=str(options.get("twitch_client_secret") or os.environ.get("TWITCH_CLIENT_SECRET") or ""),
-    )
-    pc.setup(app, pcs, esports)
+    # A Windows PC on the TV, driven from the TV's own block (pc.py, and its agent in pc_agent/).
+    pcs = pc.demo_pcs(hub, toolbox.appliances) if hub.mode == "demo" else pc.create(hub, toolbox, pc_dir)
+    pc.setup(app, pcs)
+    # The TV's «Esports»: what is live now (esports.py) and the day's briefing, made each morning by the
+    # assistant's model with a look at the web (esports_brief.py).
+    if hub.mode == "demo":
+        esports: Esports = DemoEsports()
+        briefing = esports_brief.demo_briefing(toolbox.time_zone)
+    else:
+        esports = Esports(
+            str(options.get("twitch_client_id") or os.environ.get("TWITCH_CLIENT_ID") or ""),
+            str(options.get("twitch_client_secret") or os.environ.get("TWITCH_CLIENT_SECRET") or ""),
+        )
+        esports_notify = [str(name) for name in options.get("esports_notify") or []]
+        esports_notify += [n.strip() for n in os.environ.get("ATALAYA_ESPORTS_NOTIFY", "").split(",") if n.strip()]
+        phones = [name.removeprefix("notify.") for name in esports_notify if name.strip()]
+
+        async def tell_phones(title: str, message: str) -> None:
+            for service in phones:
+                await hub.call_service("notify", service, {}, {"title": title, "message": message})
+
+        briefing = esports_brief.Briefing(
+            assistant,
+            esports_dir,
+            toolbox.time_zone,
+            language=language if language in LANGUAGES else None,
+            at=str(options.get("esports_time") or os.environ.get("ATALAYA_ESPORTS_TIME") or esports_brief.DEFAULT_TIME),
+            auto=bool(options.get("esports_briefing", not _falsy("ATALAYA_ESPORTS_BRIEFING"))),
+            send=tell_phones if phones else None,
+        )
+    briefing.on_change = lambda: hub.broadcast({"type": "esports", "esports": briefing.describe()})
+    esports_brief.setup(app, esports, briefing)
+    toolbox.pcs, toolbox.esports, toolbox.briefing = pcs, esports, briefing
 
     # Inside Home Assistant the app reads the Supervisor itself; outside, an administrator's token does.
     supervisor_reader = checkup.from_inside(supervisor_token) if supervisor_token else None
@@ -466,6 +495,7 @@ def main() -> None:
         spending=app[assistant_routes.SPENDING],
         pcs=pcs,
         esports=esports,
+        briefing=briefing,
     )
     # «Alexa, pausa» said to an Echo, done on what plays in its room (the Echo's voice events).
     remote = None

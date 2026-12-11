@@ -21,6 +21,7 @@ from .access import ACCESS, DEVICE, Access
 from .assistant_routes import snapshot_extras
 from .boost import BOOSTER, Booster, BoostError
 from .cinema import CINEMA
+from .esports_brief import BRIEFING
 from .export import Exporter
 from .floorplan import FLOORPLAN
 from .hub import Hub, HubError, log
@@ -207,6 +208,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             "robot_keeper": request.app[KEEPER].describe() if request.app.get(KEEPER) else {},
             "zigbee": request.app[GUARD].describe() if request.app.get(GUARD) else None,
             "pc": request.app[PCS].describe() if PCS in request.app else None,
+            "esports": request.app[BRIEFING].describe() if BRIEFING in request.app else None,
             "cinema": request.app[CINEMA].state() if request.app.get(CINEMA) else None,
             **snapshot_extras(request.app, viewer),
         }

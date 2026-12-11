@@ -1,0 +1,810 @@
+"""The day's esports briefing: what is played today, the tournaments under way, the results and the news.
+
+Once a day, at `esports_time` (08:00), the assistant's model looks the web up for each game the house
+follows (esports.GAMES: League of Legends, chess, StarCraft II) and answers in a fixed shape: a
+headline, a few sentences, the same in two sentences to be said aloud, the matches of the coming days
+with their hour and where they are broadcast, the tournaments, the last results and the news. One
+request per game, with the teams and players the house follows (`follows`, chosen on the page), whose
+matches are marked. That is the only thing here that costs money: about three requests a day, and
+the ones somebody asks for with the page's «Actualizar» (at most one every ten minutes).
+
+What the model says is not trusted as it comes: every text is cut, every hour must be a real moment
+near today, every broadcast must be a Twitch or YouTube address (it is opened on the TV's PC) and
+every other link a web page. A game whose request fails keeps the briefing it had, with its date.
+
+The briefing is kept in data/esports/briefing.json and what the house follows in prefs.json. The page
+gets it with everything else (`esports` in the snapshot, and a message when it changes); Alexa and
+the assistant say it with the sentences made here (alexa_bridge.py, tools.py). Phones named in
+`esports_notify` are told in the morning what is played today, when something is.
+
+The same routes serve what is live now (esports.py): /api/esports/live and its thumbnails.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+import time
+from collections.abc import Awaitable, Callable
+from datetime import date, datetime, timedelta, tzinfo
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+from .assistant_routes import _body, _fail, _same_origin
+from .esports import GAMES, Esports, EsportsError, said_game, stream_link, web_link
+from .hub import log
+
+CHECK_SECONDS = 300.0
+RETRY_SECONDS = 1800.0  # a morning's run that failed is tried again this much later
+MANUAL_SECONDS = 600.0  # the page's «Actualizar», at most this often
+ASK_SECONDS = 300.0  # a request reads the web for a while
+STALE_SECONDS = 36 * 3600.0  # an older briefing is said with its age
+AHEAD_DAYS = 7  # matches until then
+BEHIND_HOURS = 18  # and the ones that began this long ago at most (still on, or just over)
+EVENT_DAYS = 21  # tournaments starting within these days
+RESULT_DAYS = 4
+MAX_MATCHES, MAX_EVENTS, MAX_RESULTS, MAX_NEWS = 16, 6, 8, 5
+MAX_FOLLOWS = 12
+MAX_NAME = 40
+SAID_MATCHES = 3  # matches of one game said aloud
+FORMAT_HOURS = {"bo1": 1.0, "bo2": 1.5, "bo3": 2.5, "bo5": 4.0, "bo7": 5.5}
+TIERS = ("top", "major", "minor")
+DEFAULT_TIME = "08:00"
+
+_PROMPT = """You write the daily esports briefing of a home that follows {name}. Today is {today} \
+({weekday}); the home's time zone is {zone}. Write every text in {language}.
+
+Search the web before you answer, every time: schedules, results and rosters change weekly and what you \
+remember is out of date. Good places: {sources}. When two pages disagree on an hour or a result, check a \
+third; leave out what you could not confirm rather than guess.
+
+They follow, above all: {follows}. What these play comes first; then the top of the scene (world \
+championships, the main leagues, the big tournaments), not minor qualifiers.
+
+What to give:
+- headline: the one thing of today in at most 80 characters, the way a newspaper would title it.
+- summary: three or four sentences: what is on today and these days, what was just decided, what comes \
+next. Plain text, no lists.
+- spoken: the same in two short sentences to be said aloud by a speaker: no addresses, no brackets, nothing \
+a voice stumbles on ("al mejor de cinco", not "Bo5").
+- matches: what is played from today until {ahead} days from now, the soonest first, at most {matches}. \
+`start` is the moment it begins, as ISO 8601 with its UTC offset (2026-03-07T17:00:00+01:00); a match \
+whose hour is not announced is left out. `a` and `b` are the two sides (teams or players, by their usual \
+short name). For a round with many boards or a day of group games give `title` ("Ronda 7", "Grupo B") and \
+leave `a` and `b` null. `event` is the tournament, `stage` its phase ("Final", "Semifinal", "Jornada 3"), \
+`format` "Bo1", "Bo3", "Bo5" or the time control ("Clásico", "Rápidas", "Blitz"). `channel` is the \
+address of the Twitch or YouTube channel that broadcasts it (the official broadcast in {language} when \
+there is one, else the main one), or null. `big` is true for the few nobody who follows the game would miss.
+- events: the tournaments under way or starting within {event_days} days, the most important first, at \
+most {events}. `start` and `end` as YYYY-MM-DD, `stage` where it stands today, `place` the city or \
+"Online", `tier` "top" for a world championship or its like, "major" for the main leagues and big \
+tournaments, "minor" for the rest, `prize` in a few characters ("1 M$") or null, `channel` where it is \
+broadcast, `url` its page (Liquipedia or the official one), `note` one sentence on why it matters or who \
+leads it.
+- results: what was decided in the last {result_days} days, the newest first, at most {results}. `date` \
+as YYYY-MM-DD, `score` as "3-1" (or "1-0", "½-½"), `winner` "a", "b", "draw" or "none".
+- news: at most {news} things worth knowing beyond the matches (a signing, a retirement, a patch that \
+changes the game, a record), each with a title, one or two sentences and the address of the page it \
+comes from.
+
+A day with nothing on is fine: say so in the headline and lead with what comes next. An empty list is \
+better than an invented entry."""
+
+_NULLABLE = {"type": ["string", "null"]}
+_TEXT = {"type": "string"}
+
+
+def _shape(properties: dict[str, Any]) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
+
+
+_SCHEMA = _shape(
+    {
+        "headline": _TEXT,
+        "summary": _TEXT,
+        "spoken": _TEXT,
+        "matches": {
+            "type": "array",
+            "items": _shape(
+                {
+                    "start": _TEXT,
+                    "a": _NULLABLE,
+                    "b": _NULLABLE,
+                    "title": _NULLABLE,
+                    "event": _TEXT,
+                    "stage": _NULLABLE,
+                    "format": _NULLABLE,
+                    "channel": _NULLABLE,
+                    "big": {"type": "boolean"},
+                }
+            ),
+        },
+        "events": {
+            "type": "array",
+            "items": _shape(
+                {
+                    "name": _TEXT,
+                    "stage": _NULLABLE,
+                    "start": _TEXT,
+                    "end": _TEXT,
+                    "place": _NULLABLE,
+                    "tier": {"type": "string", "enum": list(TIERS)},
+                    "prize": _NULLABLE,
+                    "channel": _NULLABLE,
+                    "url": _NULLABLE,
+                    "note": _NULLABLE,
+                }
+            ),
+        },
+        "results": {
+            "type": "array",
+            "items": _shape(
+                {
+                    "date": _TEXT,
+                    "a": _TEXT,
+                    "b": _TEXT,
+                    "score": _TEXT,
+                    "winner": {"type": "string", "enum": ["a", "b", "draw", "none"]},
+                    "event": _TEXT,
+                    "stage": _NULLABLE,
+                }
+            ),
+        },
+        "news": {"type": "array", "items": _shape({"title": _TEXT, "text": _TEXT, "url": _NULLABLE})},
+    }
+)
+
+SPOKEN_NAMES = {"lol": "League of Legends", "chess": "ajedrez", "sc2": "StarCraft dos"}
+
+
+# -- what the model said, made safe ----------------------------------------------------------------
+
+
+def _text(value: Any, limit: int) -> str:
+    plain = re.sub(r"\s+", " ", str(value or "")).strip()
+    return plain if len(plain) <= limit else plain[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def _name(value: Any) -> str | None:
+    return _text(value, MAX_NAME) or None
+
+
+def moment(value: Any, zone: tzinfo) -> float | None:
+    """An ISO 8601 moment as seconds; one without an offset is the house's own time."""
+    try:
+        when = datetime.fromisoformat(str(value or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return (when if when.tzinfo else when.replace(tzinfo=zone)).timestamp()
+
+
+def day(value: Any) -> str | None:
+    try:
+        return date.fromisoformat(str(value or "").strip()[:10]).isoformat()
+    except ValueError:
+        return None
+
+
+def follows(names: list[str | None], followed: list[str]) -> bool:
+    """Whether one of the sides is somebody the house follows («T1» in «T1 Esports», «Carlsen» in «Magnus Carlsen»)."""
+    sides = [name.casefold() for name in names if name]
+    wanted = [name.casefold() for name in followed if name.strip()]
+    return any(want in side or side in want for side in sides for want in wanted if len(side) > 1)
+
+
+def match_hours(form: str | None, game: str) -> float:
+    return FORMAT_HOURS.get(re.sub(r"\s+", "", (form or "").casefold()), GAMES[game].hours)
+
+
+def clean(raw: Any, game: str, followed: list[str], now: float, zone: tzinfo) -> dict[str, Any]:
+    """The model's answer for one game as the briefing keeps it: cut, checked, in order."""
+    raw = raw if isinstance(raw, dict) else {}
+
+    def rows(key: str) -> list[dict[str, Any]]:
+        return [row for row in raw.get(key) or [] if isinstance(row, dict)]
+
+    matches = []
+    for row in rows("matches"):
+        start = moment(row.get("start"), zone)
+        a, b, title = _name(row.get("a")), _name(row.get("b")), _text(row.get("title"), 60) or None
+        if start is None or not (now - BEHIND_HOURS * 3600 <= start <= now + (AHEAD_DAYS + 1) * 86400):
+            continue
+        if not (a and b) and not title:
+            continue
+        form = _text(row.get("format"), 16) or None
+        mark = hashlib.sha1(f"{game}|{int(start)}|{a}|{b}|{title}".encode()).hexdigest()[:10]  # noqa: S324
+        matches.append(
+            {
+                "id": mark,
+                "start": int(start),
+                "until": int(start + match_hours(form, game) * 3600),
+                "a": a if a and b else None,
+                "b": b if a and b else None,
+                "title": title,
+                "event": _text(row.get("event"), 60),
+                "stage": _text(row.get("stage"), 40) or None,
+                "format": form,
+                "channel": stream_link(row.get("channel")),
+                "big": bool(row.get("big")),
+                "followed": follows([a, b], followed),
+            }
+        )
+    matches.sort(key=lambda match: match["start"])
+
+    today = datetime.fromtimestamp(now, zone).date()
+    events = []
+    for row in rows("events"):
+        start, end = day(row.get("start")), day(row.get("end"))
+        name = _text(row.get("name"), 70)
+        if not name or not start:
+            continue
+        end = end if end and end >= start else start
+        if date.fromisoformat(end) < today - timedelta(days=1):
+            continue
+        if date.fromisoformat(start) > today + timedelta(days=EVENT_DAYS + 7):
+            continue
+        events.append(
+            {
+                "name": name,
+                "stage": _text(row.get("stage"), 50) or None,
+                "start": start,
+                "end": end,
+                "place": _text(row.get("place"), 40) or None,
+                "tier": row.get("tier") if row.get("tier") in TIERS else "minor",
+                "prize": _text(row.get("prize"), 16) or None,
+                "channel": stream_link(row.get("channel")),
+                "url": web_link(row.get("url")),
+                "note": _text(row.get("note"), 180) or None,
+            }
+        )
+
+    results = []
+    for row in rows("results"):
+        a, b, when = _name(row.get("a")), _name(row.get("b")), day(row.get("date"))
+        if not (a and b and when) or date.fromisoformat(when) > today:
+            continue
+        winner = row.get("winner") if row.get("winner") in ("a", "b", "draw") else None
+        results.append(
+            {
+                "date": when,
+                "a": a,
+                "b": b,
+                "score": _text(row.get("score"), 12),
+                "winner": winner,
+                "event": _text(row.get("event"), 60),
+                "stage": _text(row.get("stage"), 40) or None,
+                "followed": follows([a, b], followed),
+            }
+        )
+    results.sort(key=lambda result: result["date"], reverse=True)
+
+    news = [
+        {"title": _text(row.get("title"), 110), "text": _text(row.get("text"), 320), "url": web_link(row.get("url"))}
+        for row in rows("news")
+        if _text(row.get("title"), 110)
+    ]
+    return {
+        "at": int(now),
+        "headline": _text(raw.get("headline"), 110),
+        "summary": _text(raw.get("summary"), 700),
+        "spoken": _text(raw.get("spoken"), 420),
+        "matches": matches[:MAX_MATCHES],
+        "events": events[:MAX_EVENTS],
+        "results": results[:MAX_RESULTS],
+        "news": news[:MAX_NEWS],
+    }
+
+
+def event_status(event: dict[str, Any], today: date) -> dict[str, Any]:
+    """Where a tournament stands today: "live" with how far along it is, "soon" with the days left, or "over"."""
+    start, end = date.fromisoformat(event["start"]), date.fromisoformat(event["end"])
+    if today < start:
+        return {"status": "soon", "days": (start - today).days, "progress": 0.0}
+    if today > end:
+        return {"status": "over", "days": 0, "progress": 1.0}
+    span = (end - start).days + 1
+    return {"status": "live", "days": (end - today).days, "progress": round(((today - start).days + 0.5) / span, 3)}
+
+
+def clock_time(value: str) -> tuple[int, int]:
+    """«08:00» as hour and minute; the default when it is not a time."""
+    found = re.fullmatch(r"\s*(\d{1,2})[:.h](\d{2})\s*", value or "")
+    hour, minute = (int(found.group(1)), int(found.group(2))) if found else (8, 0)
+    return (hour, minute) if hour < 24 and minute < 60 else (8, 0)
+
+
+# -- said aloud ------------------------------------------------------------------------------------
+
+
+def _hour(start: float, zone: tzinfo) -> str:
+    when = datetime.fromtimestamp(start, zone)
+    return f"la {when:%-H:%M}" if when.hour == 1 else f"las {when:%-H:%M}"
+
+
+def _day_said(start: float, now: float, zone: tzinfo) -> str:
+    days = (datetime.fromtimestamp(start, zone).date() - datetime.fromtimestamp(now, zone).date()).days
+    names = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+    if days <= 0:
+        return "hoy"
+    return "mañana" if days == 1 else f"el {names[datetime.fromtimestamp(start, zone).weekday()]}"
+
+
+def _capital(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
+def _join(words: list[str]) -> str:
+    words = [word for word in words if word]
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " y " + words[-1] if words else ""
+
+
+def match_said(match: dict[str, Any], zone: tzinfo) -> str:
+    """«a las 18:00, T1 contra Gen.G, final de la KeSPA Cup»."""
+    who = f"{match['a']} contra {match['b']}" if match.get("a") and match.get("b") else str(match.get("title") or "")
+    stage = str(match.get("stage") or "")
+    stage = stage[:1].lower() + stage[1:]  # «final de Superliga», in the middle of a sentence
+    where = f"{stage} de {match['event']}" if stage and match.get("event") else stage or str(match.get("event") or "")
+    return f"a {_hour(match['start'], zone)}, {who}" + (f", {where}" if where else "")
+
+
+def _worth(match: dict[str, Any]) -> tuple[int, int, int]:
+    return (not match.get("followed"), not match.get("big"), match["start"])
+
+
+def today_said(briefs: dict[str, dict[str, Any]], now: float, zone: tzinfo) -> str:
+    """What is played today, game by game; with nothing today, the next thing coming."""
+    today = datetime.fromtimestamp(now, zone).date()
+    parts, coming = [], []
+    for key, brief in briefs.items():
+        ahead = [match for match in brief.get("matches") or [] if match["until"] > now]
+        mine = [match for match in ahead if datetime.fromtimestamp(match["start"], zone).date() == today]
+        if mine:
+            said = sorted(sorted(mine, key=_worth)[:SAID_MATCHES], key=lambda match: match["start"])
+            more = len(mine) - len(said)
+            lines = _join([match_said(match, zone) for match in said])
+            tail = f", y {more} más" if more else ""
+            parts.append(f"De {SPOKEN_NAMES.get(key, key)}, hoy {lines}{tail}.")
+        elif ahead:
+            coming.append((ahead[0]["start"], key, ahead[0]))
+    if parts:
+        return " ".join(parts)
+    if coming:
+        start, key, match = min(coming)
+        return (
+            f"Hoy no hay partidos. Lo siguiente es {_day_said(start, now, zone)} {match_said(match, zone)}, "
+            f"de {SPOKEN_NAMES.get(key, key)}."
+        )
+    return "Hoy no hay partidos de lo que seguís." if briefs else "Todavía no tengo el resumen de esports de hoy."
+
+
+def results_said(briefs: dict[str, dict[str, Any]]) -> str:
+    parts = []
+    for key, brief in briefs.items():
+        results = sorted(brief.get("results") or [], key=lambda result: (not result.get("followed"), result["date"]))
+        said = []
+        for result in sorted(results[:SAID_MATCHES], key=lambda result: result["date"], reverse=True):
+            score = re.sub(r"\s*[-–]\s*", " a ", result.get("score") or "")
+            if result.get("winner") in ("a", "b"):
+                won, lost = (result["a"], result["b"]) if result["winner"] == "a" else (result["b"], result["a"])
+                said.append(f"{won} ganó a {lost}" + (f" por {score}" if score else ""))
+            else:
+                said.append(f"{result['a']} y {result['b']} empataron")
+        if said:
+            parts.append(f"De {SPOKEN_NAMES.get(key, key)}: {_join(said)}.")
+    return " ".join(parts) or "No tengo resultados recientes."
+
+
+def briefing_said(briefs: dict[str, dict[str, Any]], now: float) -> str:
+    """The day's briefing as the model wrote it to be said, game by game."""
+    parts = [
+        f"{_capital(SPOKEN_NAMES.get(key, key))}: {brief['spoken']}"
+        for key, brief in briefs.items()
+        if brief.get("spoken")
+    ]
+    if not parts:
+        return "Todavía no tengo el resumen de esports de hoy."
+    oldest = min(brief.get("at") or 0 for brief in briefs.values())
+    days = round((now - oldest) / 86400)
+    old = f" Es el resumen de hace {days} días: hoy no he podido actualizarlo." if now - oldest > STALE_SECONDS else ""
+    return " ".join(parts) + old
+
+
+# -- the briefing ----------------------------------------------------------------------------------
+
+
+class Briefing:
+    """The day's briefing of each game, what the house follows, and the run that renews it each morning."""
+
+    def __init__(
+        self,
+        assistant: Any,
+        folder: Path | None,
+        zone: Callable[[], tzinfo],
+        *,
+        language: str | None = None,
+        at: str = DEFAULT_TIME,
+        auto: bool = True,
+        clock: Callable[[], float] = time.time,
+        send: Callable[[str, str], Awaitable[None]] | None = None,
+    ) -> None:
+        self.assistant = assistant
+        self.folder = folder
+        self.zone = zone
+        self.language = "English" if (language or "es").startswith("en") else "Spanish"
+        self.at = clock_time(at)
+        self.auto = auto
+        self.clock = clock
+        self.send = send  # tells the phones what is played today (title, message)
+        self.briefs: dict[str, dict[str, Any]] = {}
+        self.games: list[str] = list(GAMES)
+        self.follows: dict[str, list[str]] = {key: list(game.follows) for key, game in GAMES.items()}
+        self.running: set[str] = set()
+        self.error: str | None = None
+        self.demo = False
+        self.on_change: Callable[[], None] = lambda: None
+        self._tried = 0.0  # when the morning's run was last tried
+        self._asked = 0.0  # when somebody last asked for a new one
+        self._told: str | None = None  # the day the phones were told
+        self._tasks: set[asyncio.Task[Any]] = set()  # held so a run asked for is not collected half way
+        self._load()
+
+    # -- kept -------------------------------------------------------------------------------------
+
+    def _read(self, name: str) -> Any:
+        if self.folder is None:
+            return None
+        try:
+            return json.loads((self.folder / name).read_text())
+        except FileNotFoundError:
+            return None
+        except (OSError, ValueError) as error:
+            log.warning("esports: could not read %s: %s", name, error)
+            return None
+
+    def _write(self, name: str, content: Any) -> None:
+        if self.folder is None:
+            return
+        try:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            temporary = self.folder / f"{name}.tmp"
+            temporary.write_text(json.dumps(content, ensure_ascii=False, indent=1))
+            temporary.replace(self.folder / name)
+        except OSError as error:
+            log.warning("esports: could not keep %s: %s", name, error)
+
+    def _load(self) -> None:
+        kept = self._read("briefing.json")
+        if isinstance(kept, dict) and isinstance(kept.get("games"), dict):
+            self.briefs = {
+                key: brief for key, brief in kept["games"].items() if key in GAMES and isinstance(brief, dict)
+            }
+            self._told = kept.get("told")
+        prefs = self._read("prefs.json")
+        if isinstance(prefs, dict):
+            self._take_prefs(prefs)
+
+    def _save(self) -> None:
+        self._write("briefing.json", {"games": self.briefs, "told": self._told})
+
+    def _take_prefs(self, prefs: dict[str, Any]) -> None:
+        games = prefs.get("games")
+        if isinstance(games, list):
+            chosen = [key for key in dict.fromkeys(str(key) for key in games) if key in GAMES]
+            self.games = chosen or list(GAMES)
+        followed = prefs.get("follows")
+        if isinstance(followed, dict):
+            for key, names in followed.items():
+                if key in GAMES and isinstance(names, list):
+                    kept = dict.fromkeys(_text(name, MAX_NAME) for name in names)
+                    self.follows[key] = [name for name in kept if name][:MAX_FOLLOWS]
+
+    def set_prefs(self, prefs: dict[str, Any]) -> None:
+        """The games followed and, in each, the teams and players ({games, follows})."""
+        before = {key: list(names) for key, names in self.follows.items()}
+        self._take_prefs(prefs)
+        self._write("prefs.json", {"games": self.games, "follows": self.follows})
+        for key, brief in self.briefs.items():  # what was already known is marked again at once
+            if self.follows.get(key) != before.get(key):
+                for row in [*(brief.get("matches") or []), *(brief.get("results") or [])]:
+                    row["followed"] = follows([row.get("a"), row.get("b")], self.follows[key])
+        self._save()
+        self.on_change()
+
+    # -- what the page, Alexa and the assistant see -------------------------------------------------
+
+    @property
+    def smart(self) -> bool:
+        return bool(self.assistant is not None and getattr(self.assistant, "enabled", False))
+
+    def current(self, keys: list[str] | None = None) -> dict[str, dict[str, Any]]:
+        """The briefings of the games followed (or of `keys`), in their order."""
+        return {key: self.briefs[key] for key in (keys or self.games) if key in self.briefs}
+
+    def describe(self) -> dict[str, Any]:
+        now = self.clock()
+        today = datetime.fromtimestamp(now, self.zone()).date()
+        briefs = {
+            key: {**brief, "events": [{**event, **event_status(event, today)} for event in brief.get("events") or []]}
+            for key, brief in self.current().items()
+        }
+        return {
+            "smart": self.smart,
+            "demo": self.demo,
+            "auto": self.auto,
+            "time": f"{self.at[0]:02d}:{self.at[1]:02d}",
+            "running": sorted(self.running),
+            "error": self.error,
+            "games": [{"key": key, "name": GAMES[key].name} for key in self.games],
+            "all_games": [{"key": key, "name": game.name} for key, game in GAMES.items()],
+            "follows": {key: self.follows.get(key, []) for key in GAMES},
+            "briefs": briefs,
+            "at": max((brief.get("at") or 0 for brief in briefs.values()), default=None),
+        }
+
+    def summary(self, keys: list[str] | None = None) -> dict[str, Any]:
+        """The briefing in a few facts with the house's own hours, for the assistant to answer from."""
+        now, zone = self.clock(), self.zone()
+
+        def said(match: dict[str, Any]) -> dict[str, Any]:
+            when = datetime.fromtimestamp(match["start"], zone)
+            return {
+                "when": when.strftime("%Y-%m-%d %H:%M"),
+                "live_now": match["start"] <= now < match["until"],
+                **{key: match[key] for key in ("a", "b", "title", "event", "stage", "format", "followed", "big")},
+            }
+
+        games = {}
+        for key, brief in self.current(keys).items():
+            games[key] = {
+                "game": GAMES[key].name,
+                "made": datetime.fromtimestamp(brief.get("at") or 0, zone).strftime("%Y-%m-%d %H:%M"),
+                "headline": brief.get("headline"),
+                "summary": brief.get("summary"),
+                "matches": [said(match) for match in brief.get("matches") or [] if match["until"] > now][:10],
+                "tournaments": [
+                    {key: event[key] for key in ("name", "stage", "start", "end", "place", "note")}
+                    for event in brief.get("events") or []
+                ],
+                "results": brief.get("results") or [],
+                "news": [{"title": item["title"], "text": item["text"]} for item in brief.get("news") or []],
+                "follows": self.follows.get(key, []),
+            }
+        return {"now": datetime.fromtimestamp(now, zone).strftime("%Y-%m-%d %H:%M"), "games": games}
+
+    def on_air(self, key: str) -> dict[str, Any] | None:
+        """The match of this game being played now that matters most, if the briefing knows of one."""
+        now = self.clock()
+        live = [m for m in (self.briefs.get(key) or {}).get("matches") or [] if m["start"] - 900 <= now < m["until"]]
+        return min(live, key=_worth) if live else None
+
+    # -- the run ----------------------------------------------------------------------------------
+
+    async def _ask(self, key: str) -> dict[str, Any]:
+        game = GAMES[key]
+        now = self.clock()
+        zone = self.zone()
+        today = datetime.fromtimestamp(now, zone)
+        instructions = _PROMPT.format(
+            name=game.name if key != "chess" else "chess",
+            today=today.strftime("%Y-%m-%d"),
+            weekday=today.strftime("%A"),
+            zone=getattr(zone, "key", None) or today.strftime("UTC%z"),
+            language=self.language,
+            sources=game.sources,
+            follows=", ".join(self.follows.get(key) or []) or "nobody in particular",
+            ahead=AHEAD_DAYS,
+            matches=MAX_MATCHES,
+            event_days=EVENT_DAYS,
+            events=MAX_EVENTS,
+            result_days=RESULT_DAYS,
+            results=MAX_RESULTS,
+            news=MAX_NEWS,
+        )
+        asked = {
+            "game": game.name,
+            "today": today.strftime("%Y-%m-%d %H:%M"),
+            "they_follow": self.follows.get(key) or [],
+            "their_channels": [f"twitch.tv/{login}" for login in game.channels],
+            "yesterday_you_said": (self.briefs.get(key) or {}).get("headline") or None,
+        }
+        self.assistant.budget.take("quick", "esports")
+        answer = await self.assistant.structured(
+            instructions,
+            json.dumps(asked, ensure_ascii=False),
+            _SCHEMA,
+            model=self.assistant.model,
+            effort="low",
+            web=True,
+            seconds=ASK_SECONDS,
+        )
+        return clean(answer, key, self.follows.get(key) or [], now, zone)
+
+    async def refresh(self, keys: list[str] | None = None) -> bool:
+        """Make the briefing of each game again (one request each, together); True when all of them came."""
+        if not self.smart:
+            self.error = "the assistant has no OpenAI key"
+            return False
+        wanted = [key for key in (keys or self.games) if key in GAMES and key not in self.running]
+        if not wanted:
+            return False
+        self.running |= set(wanted)
+        self.error = None
+        self.on_change()
+        errors = []
+        try:
+            answers = await asyncio.gather(*(self._ask(key) for key in wanted), return_exceptions=True)
+            for key, answer in zip(wanted, answers, strict=True):
+                if isinstance(answer, BaseException):
+                    if not isinstance(answer, RuntimeError | TimeoutError | OSError):
+                        log.error("esports: the briefing of %s broke", key, exc_info=answer)
+                    log.warning("esports: no briefing of %s: %s", key, answer)
+                    errors.append(str(answer) or type(answer).__name__)
+                    continue
+                self.briefs[key] = answer
+                log.info(
+                    "esports: the briefing of %s: %s (%d matches, %d tournaments)",
+                    key,
+                    answer["headline"],
+                    len(answer["matches"]),
+                    len(answer["events"]),
+                )
+        finally:
+            self.running -= set(wanted)
+            self.error = errors[0] if errors else None
+            self._save()
+            self.on_change()
+        return not errors
+
+    async def ask_again(self, keys: list[str] | None = None) -> None:
+        """Somebody's «Actualizar»: started now and left running, at most every ten minutes."""
+        if not self.smart:
+            raise EsportsError("the assistant has no OpenAI key: set openai_api_key in the app's options")
+        if self.running:
+            return
+        now = self.clock()
+        if now - self._asked < MANUAL_SECONDS:
+            raise EsportsError("the briefing was just made: wait a few minutes")
+        self._asked = now
+        task = asyncio.create_task(self.refresh(keys))
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    def due(self, now: float | None = None) -> list[str]:
+        """The games whose briefing of today is still to be made, once the hour has come."""
+        now = self.clock() if now is None else now
+        local = datetime.fromtimestamp(now, self.zone())
+        if not self.auto or not self.smart or (local.hour, local.minute) < self.at:
+            return []
+        return [
+            key
+            for key in self.games
+            if datetime.fromtimestamp((self.briefs.get(key) or {}).get("at") or 0, self.zone()).date() != local.date()
+        ]
+
+    async def tick(self) -> None:
+        now = self.clock()
+        wanted = self.due(now)
+        if wanted and now - self._tried >= RETRY_SECONDS:
+            self._tried = now
+            await self.refresh(wanted)
+        await self._tell(now)
+
+    async def _tell(self, now: float) -> None:
+        """Once a day, after the briefing: what is played today, to the phones that asked for it."""
+        local = datetime.fromtimestamp(now, self.zone())
+        today = local.date().isoformat()
+        if self.send is None or self._told == today or (local.hour, local.minute) < self.at or self.due(now):
+            return
+        briefs = self.current()
+        playing = [
+            match
+            for brief in briefs.values()
+            for match in brief.get("matches") or []
+            if datetime.fromtimestamp(match["start"], self.zone()).date() == local.date() and match["until"] > now
+        ]
+        self._told = today
+        self._save()
+        if not playing or not any(match["followed"] or match["big"] for match in playing):
+            return
+        try:
+            await self.send("Esports hoy", today_said(briefs, now, self.zone()))
+        except Exception as error:  # noqa: BLE001 - a phone that does not answer must not stop the briefing
+            log.warning("esports: could not tell the phones: %s", error)
+
+    async def run(self) -> None:
+        await asyncio.sleep(45)  # let the house start first
+        while True:
+            try:
+                await self.tick()
+            except Exception:  # noqa: BLE001 - the briefing outlives whatever it did not foresee
+                log.exception("esports: the briefing's check failed")
+            await asyncio.sleep(CHECK_SECONDS)
+
+
+# -- the demo house --------------------------------------------------------------------------------
+
+
+def demo_briefing(zone: Callable[[], tzinfo], clock: Callable[[], float] = time.time) -> Briefing:
+    """An invented briefing around today, so the demo house has something to show."""
+    from .esports_demo import answers  # noqa: PLC0415 - only the demo house needs it
+
+    briefing = Briefing(None, None, zone, clock=clock, auto=False)
+    briefing.demo = True
+    now = clock()
+    raw = answers(datetime.fromtimestamp(now, zone()))
+    briefing.briefs = {key: clean(answer, key, briefing.follows[key], now, zone()) for key, answer in raw.items()}
+    return briefing
+
+
+# -- wiring ----------------------------------------------------------------------------------------
+
+BRIEFING: web.AppKey[Briefing] = web.AppKey("esports_briefing")
+ESPORTS: web.AppKey[Esports] = web.AppKey("esports")
+
+
+async def _get(request: web.Request) -> web.Response:
+    _same_origin(request)
+    return web.json_response({"ok": True, **request.app[BRIEFING].describe()}, headers={"Cache-Control": "no-store"})
+
+
+async def _live(request: web.Request) -> web.Response:
+    _same_origin(request)
+    try:
+        found = await request.app[ESPORTS].live(request.query.get("game", "lol"))
+    except EsportsError as error:
+        return _fail(str(error))
+    return web.json_response({"ok": True, **found}, headers={"Cache-Control": "no-store"})
+
+
+async def _thumb(request: web.Request) -> web.Response:
+    _same_origin(request)
+    try:
+        body, kind = await request.app[ESPORTS].thumb(request.query.get("u", ""))
+    except (EsportsError, OSError, TimeoutError) as error:
+        raise web.HTTPNotFound(text=str(error) or "no thumbnail") from None
+    return web.Response(body=body, content_type=kind, headers={"Cache-Control": "private, max-age=120"})
+
+
+async def _refresh(request: web.Request) -> web.Response:
+    body = await _body(request)
+    briefing = request.app[BRIEFING]
+    try:
+        await briefing.ask_again(said_game(body.get("game")))
+    except EsportsError as error:
+        return _fail(str(error), 429 if "wait" in str(error) else 503)
+    return web.json_response({"ok": True, **briefing.describe()})
+
+
+async def _prefs(request: web.Request) -> web.Response:
+    body = await _body(request)
+    briefing = request.app[BRIEFING]
+    briefing.set_prefs(body)
+    return web.json_response({"ok": True, **briefing.describe()})
+
+
+def setup(app: web.Application, esports: Esports, briefing: Briefing) -> None:
+    """The briefing and what is live at /api/esports, and the morning's run while the app runs."""
+    app[ESPORTS] = esports
+    app[BRIEFING] = briefing
+    tasks: list[asyncio.Task[None]] = []
+    app.router.add_get("/api/esports", _get)
+    app.router.add_get("/api/esports/live", _live)
+    app.router.add_get("/api/esports/thumb", _thumb)
+    app.router.add_post("/api/esports/refresh", _refresh)
+    app.router.add_put("/api/esports/prefs", _prefs)
+
+    async def start(_app: web.Application) -> None:
+        if briefing.auto and not briefing.demo:
+            tasks.append(asyncio.create_task(briefing.run()))
+
+    async def stop(_app: web.Application) -> None:
+        for task in tasks:
+            task.cancel()
+        await esports.close()
+
+    app.on_startup.append(start)
+    app.on_cleanup.append(stop)

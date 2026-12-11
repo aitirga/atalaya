@@ -1,12 +1,12 @@
-/* Casa › PC: the Windows PC on the TV (views/pc.js). */
+/* The Windows PC plugged into a TV (views/pc.js): its invitation and pairing under the TV's panel,
+   the TV's hero while it shows the PC, and the PC's side of the TV's remote. */
 
-.pc { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 .pc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pc-note { display: block; padding: 4px 4px 0; }
 
 /* ---- the invitation on the TV panel, and pairing ------------------------------------------ */
 
-.pc-add { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 12px; padding: 0 4px; color: var(--text-2); }
+.pc-add { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 0 4px; color: var(--text-2); }
 
 .pc-pair { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 10px; padding: 22px; }
 .pc-pair .appliance-icon { width: 48px; height: 48px; border-radius: 15px; background: var(--accent-soft); color: var(--accent); }
@@ -20,67 +20,46 @@
 .pc-command code::-webkit-scrollbar { display: none; }
 .pc-command .btn { flex: none; }
 
-/* ---- the hero ---------------------------------------------------------------------------- */
+/* ---- the TV's hero while it shows the PC ---------------------------------------------------- */
 
-.pc-hero { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 14px; padding: 14px 16px; transition: background 0.3s, box-shadow 0.3s; }
-.pc-hero .appliance-icon { flex: none; width: 48px; height: 48px; border-radius: 15px; }
-.pc-hero.on .appliance-icon { background: var(--accent-soft); color: var(--accent); }
-.pc-hero.pc-live { background: linear-gradient(100deg, rgb(70 110 255 / 0.2), rgb(150 90 255 / 0.12) 60%, var(--surface)); box-shadow: 0 14px 34px -22px rgb(70 110 255 / 0.9); }
-.pc-hero.pc-live .appliance-icon { background: var(--accent); color: var(--on-accent); }
-.pc-hero-text { display: grid; gap: 2px; flex: 1; min-width: 160px; }
-.pc-hero-text b { font: 650 18px var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-hero-text small { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-hero-text .pc-stashed { color: var(--accent); }
-.pc-hero-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pc-hero .tv-hero-open { cursor: default; }
+.pc-mark { background: linear-gradient(150deg, #3b4a6b, #1b2233); color: #fff; }
+.pc-mark .icon { width: 34px; height: 34px; }
+.pc-mark.twitch { background: linear-gradient(150deg, #a970ff, #772ce8); }
+.pc-mark.youtube { background: linear-gradient(150deg, #ff4b4b, #d61f1f); }
+.pc-mark.youtube .icon { fill: currentColor; }
+.pc-hero .tv-hero-app { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
+.pc-hero .tv-hero-app .live-mark { color: var(--bad); font-size: 11.5px; letter-spacing: 0.06em; }
+.pc-hero .tv-hero-app .live-mark i { background: var(--bad); }
+.pc-hero-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.pc-hero-foot:empty { display: none; }
 .pc-back { background: var(--accent); border-color: transparent; color: var(--on-accent); }
 .pc-back .icon { color: var(--on-accent); }
+.pc-back.small { background: var(--accent); }
 
-.seg.tv-tabs.pc-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
-.seg.tv-tabs.pc-tabs button:last-child[aria-pressed="true"] .icon { color: var(--accent); }
-.pc-pane { padding: 14px; min-width: 0; }
+/* ---- the remote's switch: what it drives ----------------------------------------------------- */
 
-/* ---- esports ----------------------------------------------------------------------------- */
+.seg.tv-device { justify-self: center; }
+.seg.tv-device button { gap: 7px; height: 34px; padding: 0 16px; }
+.seg.tv-device .icon { width: 15px; height: 15px; }
+.seg.tv-device button[aria-pressed="true"] .icon { color: var(--accent); }
+.seg.tv-device .tv-device-on { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
 
-.pc-esports { display: grid; gap: 12px; min-width: 0; }
-.pc-games { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.pc-games::-webkit-scrollbar { display: none; }
-.pc-games .chip { flex: none; white-space: nowrap; }
-.pc-link { display: flex; gap: 8px; align-items: center; }
-.pc-link .btn { flex: none; height: 48px; }
+/* ---- the PC's side of the remote ------------------------------------------------------------ */
 
-.pc-streams { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-.pc-stream { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; transition: transform 0.12s; }
-.pc-stream:active:not(:disabled) { transform: scale(0.97); }
-.pc-stream:disabled { opacity: 0.55; }
-.pc-stream.busy .pc-thumb::after { content: ""; position: absolute; inset: 0; background: rgb(0 0 0 / 0.35); animation: pc-pulse 1.1s ease-in-out infinite; }
-@keyframes pc-pulse { 50% { opacity: 0.35; } }
-.pc-thumb { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 16px; background: linear-gradient(135deg, rgb(70 110 255 / 0.22), rgb(150 90 255 / 0.18)); color: var(--text-2); }
-.pc-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
-.pc-thumb > .icon { width: 30px; height: 30px; }
-.pc-badge { position: absolute; left: 8px; top: 8px; padding: 3px 8px; border-radius: 999px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 11.5px; font-weight: 650; letter-spacing: 0.01em; backdrop-filter: blur(6px); }
-.pc-badge.live { background: #e0245e; }
-.pc-platform { position: absolute; right: 8px; bottom: 8px; padding: 2px 7px; border-radius: 8px; background: rgb(0 0 0 / 0.55); color: #fff; font-size: 11px; font-weight: 600; }
-.pc-platform.twitch { background: rgb(119 44 232 / 0.9); }
-.pc-platform.youtube { background: rgb(220 30 30 / 0.9); }
-.pc-stream-text { display: grid; gap: 2px; min-width: 0; padding: 0 4px; }
-.pc-stream-text b { font-weight: 640; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-stream-text small { color: var(--text-2); font-size: 12.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-
-/* ---- the remote -------------------------------------------------------------------------- */
-
-.pc-remote { display: grid; gap: 10px; min-width: 0; }
-.pc-now { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 0 4px; color: var(--text-2); font-size: 13.5px; }
-.pc-now .icon { flex: none; width: 16px; height: 16px; }
-.pc-now span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pc-transport { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 8px 0; }
+.pc-remote { display: grid; gap: 12px; min-width: 0; }
+.pc-transport { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 8px 0 2px; }
 .pc-transport .pad-key { background: var(--surface-2); color: var(--text); }
 .pc-transport .pad-key.big { width: 78px; height: 78px; background: var(--accent); color: var(--on-accent); box-shadow: 0 12px 26px -14px var(--accent); }
 .pc-transport .pad-key.big .icon { width: 32px; height: 32px; }
 .pc-more { justify-content: center; }
-.pc-remote .tv-volume-group { margin: 0 2px; }
-.pc-screen { margin-top: 6px; }
+.pc-volume { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 56px; padding: 0 8px 0 16px; border-radius: var(--r-m); background: var(--surface-2); }
+.pc-volume small { color: var(--text-2); font-size: 13.5px; font-weight: 560; }
+.pc-steps { display: flex; gap: 6px; }
+.pc-steps .round { width: 42px; height: 42px; background: var(--surface-3); }
+.pc-screen { justify-content: center; }
 
-/* ---- settings ---------------------------------------------------------------------------- */
+/* ---- the PC's settings ----------------------------------------------------------------------- */
 
 .pc-settings { padding: 0 4px; color: var(--text-2); }
 .pc-settings summary { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; cursor: pointer; font-size: 13.5px; font-weight: 600; list-style: none; }
@@ -88,12 +67,3 @@
 .pc-settings summary .icon { width: 16px; height: 16px; }
 .pc-settings .pc-row { justify-content: space-between; margin-top: 12px; }
 .pc-settings .btn.danger { color: var(--warn); }
-
-@media (max-width: 560px) {
-  .pc-streams { grid-template-columns: 1fr 1fr; gap: 10px; }
-  .pc-hero-actions { width: 100%; }
-  .pc-hero-actions .btn { flex: 1; justify-content: center; }
-}
-@media (max-width: 380px) {
-  .pc-streams { grid-template-columns: 1fr; }
-}

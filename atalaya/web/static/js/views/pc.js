@@ -1,40 +1,68 @@
-// Casa › PC: the Windows PC on the TV (pc.py, and its agent in pc_agent/). Its hero says whether it
-// is on and what it shows, with «Volver como estaba»; «Esports» lists what is live in LoL, chess
-// and StarCraft II (esports.py) and opens any link; «Mando» drives the video Chrome shows, the
-// volume and the screen. With no PC yet, the panel pairs one: a one-time code in a PowerShell line.
+// The Windows PC plugged into a TV, as a part of that TV's block (views/tv.js; the server's pc.py and
+// its agent in pc_agent/). While the TV shows the PC's input the TV's hero is the PC's (PcHero: what
+// Chrome plays, play and pause, «Volver como estaba») and the TV's remote is the PC's (PcRemote: the
+// video, the PC's volume, the screen). What is opened on it comes from the TV's «Esports» tab
+// (views/esports.js) or from a pasted link. With no PC yet, the TV's panel pairs one: a one-time
+// code in a PowerShell line (AddPc, Pairing).
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
-import { getJson, post } from "../assistant.js";
+import { post } from "../assistant.js";
+import { LiveMark, useNow } from "../blocks.js";
+import { matchLine, matchOnAir, versus } from "../esports-model.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { readPref, store, toast, writePref } from "../store.js";
+import { store, toast } from "../store.js";
 import "../strings-pc.js";
-import { TvVolume } from "./tv.js";
-
-const GAMES = ["lol", "chess", "sc2"];
-const GAME_PREF = "pc.game";
-const REFRESH_MS = 90_000;
-const TV_ON = new Set(["on", "playing", "paused", "idle", "buffering"]);
 
 export const pcsOf = () => store.pc?.pcs || [];
+/** The PC plugged into this TV, if one is paired. */
+export const pcOf = (appliance) => pcsOf().find((pc) => pc.tv === appliance.id) || null;
 const api = (pc, what) => `api/pc/${encodeURIComponent(pc.id)}/${what}`;
-const compact = (n) => new Intl.NumberFormat(document.documentElement.lang || "es", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 
-/** What the PC shows in a few words: the stream on the TV, on, or off. */
+/** Where what Chrome shows comes from: «Twitch», «YouTube», or its host. */
+export function pcSite(pc) {
+  const url = pc?.state?.page?.url || "";
+  if (/twitch\.tv/i.test(url)) return "Twitch";
+  if (/youtu\.?be/i.test(url)) return "YouTube";
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+/** What Chrome shows, by its name: the page's title without the site's tail («lvpes - Twitch»). */
+export function pcTitle(pc) {
+  const page = pc?.state?.page;
+  if (!page) return null;
+  return (page.title || "").replace(/\s*[-–|]\s*(Twitch|YouTube)\s*$/i, "").replace(/^\(\d+\)\s*/, "").trim() || page.url || null;
+}
+
+/** What the PC is up to in a few words, for the TV's line: the stream on the TV, on, or off. */
 export function pcSummary(pc) {
   if (!pc) return "";
   if (!pc.online) return t("pc.offline");
-  const title = pc.state?.page?.title;
+  const title = pcTitle(pc);
   if (title && pc.on_tv) return t("pc.playing", { title });
   return pc.on_tv ? t("pc.on_tv") : t("pc.online");
 }
 
-/** Ask for a one-time code and go to the panel, where the line to paste is shown. */
+/** Put an address on the TV through its PC: the TV on the PC's input, Chrome at full screen. */
+export async function watchOnPc(pc, url) {
+  toast(t("pc.opening"));
+  const answer = await post(api(pc, "watch"), { url });
+  if (answer.tv_on === false) toast(t("pc.tv_off"));
+  else if (answer.tv_on && !answer.input) toast(t("pc.no_input"));
+  return answer;
+}
+
+// ---- pairing ------------------------------------------------------------------------------------
+
+/** Ask for a one-time code: the TV's panel then shows the line to paste (Pairing). */
 export function startPairing() {
   return post("api/pc/pairing", {})
     .then((answer) => {
       store.pc = { ...(store.pc || { pcs: [] }), pairing: { code: answer.code, until: answer.until }, command: answer.command };
-      location.hash = "#/casa/pc";
     })
     .catch((error) => toast(error.message));
 }
@@ -42,19 +70,11 @@ export function startPairing() {
 /** The TV panel's invitation, while no PC is paired. */
 export function AddPc() {
   if (pcsOf().length || store.mode === "demo") return null;
+  if (store.pc?.pairing) return html`<${Pairing} />`;
   return html`<div class="pc-add">
     <small>${t("pc.add.hint")}</small>
     <button type="button" class="btn small" onClick=${startPairing}><${Icon} name="laptop" />${t("pc.add")}</button>
   </div>`;
-}
-
-function useNow(every = 1000) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const timer = setInterval(() => setNow(Date.now()), every);
-    return () => clearInterval(timer);
-  }, [every]);
-  return now;
 }
 
 function Copyable({ text }) {
@@ -76,7 +96,7 @@ function Copyable({ text }) {
 /** No PC yet: the one line to paste in PowerShell, with a code good for ten minutes. */
 function Pairing() {
   const pairing = store.pc?.pairing;
-  const now = useNow();
+  const now = useNow(1000);
   const left = pairing ? Math.max(0, Math.round(pairing.until - now / 1000)) : 0;
   const command = pairing && (store.pc.command || `irm http://${location.host}/pc/install.ps1?code=${pairing.code} | iex`);
   const cancel = () => post("api/pc/pairing", undefined, "DELETE").catch(() => {});
@@ -84,7 +104,7 @@ function Pairing() {
     <span class="appliance-icon"><${Icon} name="laptop" /></span>
     <h2>${t("pc.pair.title")}</h2>
     <p>${t("pc.pair.lead")}</p>
-    ${pairing && left > 0
+    ${left > 0
       ? html`<ol>
             <li>${t("pc.pair.step1")}</li>
             <li>${t("pc.pair.step2")}<${Copyable} text=${command} /></li>
@@ -95,137 +115,169 @@ function Pairing() {
             <button type="button" class="btn small" onClick=${startPairing}><${Icon} name="refresh" />${t("pc.pair.again")}</button>
             <button type="button" class="btn small quiet" onClick=${cancel}><${Icon} name="x" />${t("pc.pair.cancel")}</button>
           </div>`
-      : html`${pairing && html`<small class="hint">${t("pc.pair.expired")}</small>`}
-          <button type="button" class="btn" onClick=${startPairing}><${Icon} name="plus" />${t(pairing ? "pc.pair.again" : "pc.pair.make")}</button>`}
+      : html`<small class="hint">${t("pc.pair.expired")}</small>
+          <div class="pc-row">
+            <button type="button" class="btn small" onClick=${startPairing}><${Icon} name="plus" />${t("pc.pair.again")}</button>
+            <button type="button" class="btn small quiet" onClick=${cancel}><${Icon} name="x" />${t("pc.pair.cancel")}</button>
+          </div>`}
   </div>`;
 }
 
-function Hero({ pc, busy, onBack, onWake }) {
-  const stashed = pc.state?.stashed || 0;
-  const shows = !!pc.state?.page;
-  return html`<header class=${`card pc-hero${pc.online ? " on" : ""}${pc.on_tv && shows ? " pc-live" : ""}`}>
-    <span class="appliance-icon"><${Icon} name="monitor" /></span>
-    <div class="pc-hero-text">
-      <b>${pc.name}</b>
-      <small>${pcSummary(pc)}</small>
-      ${stashed > 0 && html`<small class="pc-stashed">${stashed === 1 ? t("pc.stashed.one") : t("pc.stashed", { n: stashed })}</small>`}
-    </div>
-    <div class="pc-hero-actions">
-      ${!pc.online && pc.wakes && html`<button type="button" class="btn small" disabled=${busy} onClick=${onWake}><${Icon} name="power" />${t("pc.wake")}</button>`}
-      ${(pc.before || stashed > 0 || shows) &&
-      html`<button type="button" class="btn pc-back" disabled=${busy} onClick=${onBack}><${Icon} name="repeat" />${t("pc.back")}</button>`}
-    </div>
-  </header>`;
+// ---- what the PC does ---------------------------------------------------------------------------
+
+/** The PC's orders, each saying when it fails; `busy` names the one under way. */
+export function usePc(pc) {
+  const [busy, setBusy] = useState(null);
+  const run = (path, body = {}, done = null) => {
+    navigator.vibrate?.(8);
+    setBusy(path);
+    return post(api(pc, path), body)
+      .then((answer) => {
+        if (done) toast(done);
+        return answer;
+      })
+      .catch((error) => toast(error.message))
+      .finally(() => setBusy(null));
+  };
+  return {
+    busy,
+    media: (action) => post(api(pc, "media"), { action }).catch((error) => toast(error.message)),
+    key: (key) => post(api(pc, "key"), { key }).catch((error) => toast(error.message)),
+    back: () => run("back", {}, t("pc.back.done")),
+    wake: () => run("wake", {}, t("pc.waking")),
+    show: () =>
+      run("show").then((answer) => {
+        if (answer?.tv_on === false) toast(t("pc.tv_off"));
+        else if (answer?.tv_on && !answer.input) toast(t("pc.no_input"));
+      }),
+    stash: () => run("stash"),
+    close: () => run("close"),
+  };
 }
 
-function StreamCard({ item, busy, onOpen }) {
-  const [broken, setBroken] = useState(false);
-  return html`<button type="button" class=${`pc-stream ${item.platform}${busy ? " busy" : ""}`} onClick=${() => onOpen(item.url)} disabled=${busy}>
-    <span class="pc-thumb">
-      ${item.thumb && !broken ? html`<img src=${item.thumb} alt="" loading="lazy" onError=${() => setBroken(true)} />` : html`<${Icon} name=${item.platform === "youtube" ? "play" : "gamepad"} />`}
-      ${item.live ? html`<span class="pc-badge live">${t("pc.live")}${item.viewers ? ` · ${compact(item.viewers)}` : ""}</span>` : html`<span class="pc-badge">${t("pc.channel")}</span>`}
-      <span class=${`pc-platform ${item.platform}`}>${item.platform === "youtube" ? "YouTube" : "Twitch"}</span>
-    </span>
-    <span class="pc-stream-text">
-      <b>${item.name}</b>
-      ${item.title && html`<small>${item.title}</small>`}
-    </span>
+/** Whether there is something to put back: the TV as it was, windows put away, or Chrome open. */
+const canGoBack = (pc) => !!(pc.before || pc.state?.stashed > 0 || pc.state?.page);
+
+function BackButton({ pc, orders, small = false }) {
+  if (!canGoBack(pc)) return null;
+  return html`<button type="button" class=${`btn pc-back${small ? " small" : ""}`} disabled=${orders.busy === "back"} onClick=${orders.back}>
+    <${Icon} name="repeat" />${t("pc.back")}
   </button>`;
 }
 
-function useEsports(game) {
-  const [found, setFound] = useState({});
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      getJson(`api/pc/esports?game=${game}`)
-        .then((answer) => alive && setFound((all) => ({ ...all, [game]: answer })))
-        .catch((error) => alive && setFound((all) => ({ ...all, [game]: { items: [], error: error.message } })));
-    load();
-    const timer = setInterval(load, REFRESH_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [game]);
-  return found[game];
-}
-
-function Esports({ pc, opening, onOpen }) {
-  const [game, setGame] = useState(() => (GAMES.includes(readPref(GAME_PREF)) ? readPref(GAME_PREF) : "lol"));
-  const [link, setLink] = useState("");
-  const found = useEsports(game);
-  const choose = (name) => {
-    writePref(GAME_PREF, name);
-    setGame(name);
-  };
-  const submit = (event) => {
-    event.preventDefault();
-    if (link.trim()) onOpen(link.trim());
-  };
-  return html`<div class="pc-esports">
-    <div class="chips pc-games" role="group">
-      ${GAMES.map(
-        (name) => html`<button type="button" class="chip" aria-pressed=${String(name === game)} onClick=${() => choose(name)}><${Icon} name="gamepad" />${t(`pc.game.${name}`)}</button>`,
-      )}
+/**
+ * The TV's hero while it shows the PC: what Chrome plays (as the match it is, when the day's briefing
+ * knows the broadcast), play and pause, and back as it was.
+ */
+export function PcHero({ pc }) {
+  const orders = usePc(pc);
+  const now = useNow();
+  const page = pc.state?.page;
+  const video = page?.video;
+  const site = pcSite(pc);
+  const stashed = pc.state?.stashed || 0;
+  if (!page) {
+    return html`<div class="tv-hero quiet pc-hero">
+      <span class="appliance-icon"><${Icon} name="monitor" /></span>
+      <div class="tv-hero-text">
+        <b>${pc.name}</b>
+        <small>${pc.online ? t("pc.idle") : t("pc.offline")}</small>
+      </div>
+      <${BackButton} pc=${pc} orders=${orders} small />
+    </div>`;
+  }
+  const on = matchOnAir(page.url, now);
+  const playing = !!video && !video.paused;
+  return html`<div class=${`tv-hero playing pc-hero${playing ? " live" : ""}`}>
+    <div class="tv-hero-main">
+      <span class="tv-hero-open">
+        <span class=${`tv-mark xl pc-mark ${(site || "").toLowerCase()}`}><${Icon} name=${site === "YouTube" ? "play" : "gamepad"} /></span>
+        <span class="tv-hero-text">
+          <small class="tv-hero-app"><span>${[t("pc.short"), site].filter(Boolean).join(" · ")}</span>${video?.live && html`<${LiveMark} />`}</small>
+          <b>${on ? versus(on.match) : pcTitle(pc)}</b>
+          <span>${on ? matchLine(on.match) : stashed > 0 ? (stashed === 1 ? t("pc.stashed.one") : t("pc.stashed", { n: stashed })) : ""}</span>
+        </span>
+      </span>
+      ${video &&
+      html`<button type="button" class=${`round tv-play big${playing ? " on" : ""}`} aria-label=${t("pc.key.play_pause")} title=${t("pc.key.play_pause")} onClick=${() => orders.media("play_pause")}>
+        <${Icon} name=${playing ? "pause" : "play"} />
+      </button>`}
     </div>
-    <form class="pc-link" onSubmit=${submit}>
-      <label class="tv-field">
-        <${Icon} name="globe" />
-        <input type="url" inputmode="url" value=${link} placeholder=${t("pc.link")} aria-label=${t("pc.link")} autocomplete="off" onInput=${(event) => setLink(event.target.value)} />
-      </label>
-      <button type="submit" class="btn small" disabled=${!link.trim() || !!opening || !pc.online}><${Icon} name="play" />${t("pc.open")}</button>
-    </form>
-    ${!found
-      ? html`<small class="hint pc-note">${t("pc.loading")}</small>`
-      : html`${found.items?.length
-            ? html`<div class="pc-streams">${found.items.map((item) => html`<${StreamCard} key=${item.id} item=${item} busy=${opening === item.url || !pc.online} onOpen=${onOpen} />`)}</div>`
-            : html`<div class="card empty"><span>${found.error || t("pc.none")}</span></div>`}
-          ${found.twitch === false && html`<small class="hint pc-note">${t("pc.no_twitch")}</small>`}`}
+    <div class="tv-hero-foot pc-hero-foot"><${BackButton} pc=${pc} orders=${orders} small /></div>
   </div>`;
 }
 
-function Remote({ pc, tvEntity }) {
-  const video = pc.state?.page?.video;
-  const send = (path, body) => {
-    navigator.vibrate?.(8);
-    return post(api(pc, path), body).catch((error) => toast(error.message));
-  };
-  const media = (action) => send("media", { action });
-  const key = (name) => send("key", { key: name });
-  const tv = tvEntity ? store.states[tvEntity] : null;
+// The computer's keys that drive the PC's video while its remote is on screen.
+const KEYBOARD = { " ": "play_pause", ArrowLeft: "back10", ArrowRight: "fwd10", m: "mute", f: "fullscreen" };
+
+/**
+ * The TV's remote while it drives the PC: the video Chrome shows, the PC's own volume and its
+ * screen. With the PC off it offers to wake it; with the TV elsewhere, to put the PC on it.
+ */
+export function PcRemote({ pc }) {
+  const orders = usePc(pc);
+  const page = pc.state?.page;
+  const video = page?.video;
+  useEffect(() => {
+    if (!page) return undefined;
+    const onKey = (event) => {
+      if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
+      const action = KEYBOARD[event.key];
+      if (!action || event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
+      if (event.key === " " && event.target?.closest?.("button, a")) return;
+      event.preventDefault();
+      orders.media(action);
+    };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, [pc.id, !!page]);
   const round = (action, icon, label, extra = "") =>
-    html`<button type="button" class=${`pad-key round ${extra}`} aria-label=${label} title=${label} onClick=${() => media(action)}><${Icon} name=${icon} /></button>`;
+    html`<button type="button" class=${`pad-key round ${extra}`} aria-label=${label} title=${label} onClick=${() => orders.media(action)}><${Icon} name=${icon} /></button>`;
+  if (!pc.online) {
+    return html`<div class="tv-remote-off">
+      <span class="appliance-icon"><${Icon} name="monitor" /></span>
+      <small>${t("pc.offline")}</small>
+      ${pc.wakes && html`<button type="button" class="btn small" disabled=${orders.busy === "wake"} onClick=${orders.wake}><${Icon} name="power" />${t("pc.wake")}</button>`}
+    </div>`;
+  }
   return html`<div class="pc-remote">
-    ${pc.state?.page
-      ? html`<div class="pc-now"><${Icon} name="tv" /><span>${pc.state.page.title || pc.state.page.url}</span></div>`
-      : html`<small class="hint pc-note">${t("pc.nothing")}</small>`}
-    ${pc.state?.page &&
-    html`<div class="pc-transport">
-      ${round("back10", "rewind", t("pc.key.back10"))}
-      ${round("play_pause", video && !video.paused ? "pause" : "play", t("pc.key.play_pause"), "big")}
-      ${round("fwd10", "forward", t("pc.key.fwd10"))}
-    </div>
-    <div class="chips pc-more">
-      <button type="button" class="chip" aria-pressed=${String(!!video?.muted)} onClick=${() => media("mute")}><${Icon} name=${video?.muted ? "mute" : "volume"} />${t("pc.key.mute")}</button>
-      <button type="button" class="chip" onClick=${() => media("fullscreen")}><${Icon} name="monitor" />${t("pc.key.fullscreen")}</button>
-      ${video?.live && html`<button type="button" class="chip" onClick=${() => media("live")}><${Icon} name="antenna" />${t("pc.key.live")}</button>`}
+    ${!pc.on_tv &&
+    html`<div class="tv-remote-off">
+      <span class="appliance-icon"><${Icon} name="monitor" /></span>
+      <small>${t("pc.not_on_tv")}</small>
+      <button type="button" class="btn small" disabled=${orders.busy === "show"} onClick=${orders.show}><${Icon} name="input" />${t("pc.show")}</button>
     </div>`}
-    ${tv && TV_ON.has(tv.s) && html`<div class="group-title"><span>${t("pc.volume.tv")}</span></div><${TvVolume} entity=${tvEntity} media=${tv.a || {}} />`}
-    <div class="group-title"><span>${t("pc.volume.pc")}</span></div>
-    <div class="chips">
-      <button type="button" class="chip" onClick=${() => key("volume_down")}><${Icon} name="minus" /></button>
-      <button type="button" class="chip" onClick=${() => key("volume_mute")}><${Icon} name="mute" /></button>
-      <button type="button" class="chip" onClick=${() => key("volume_up")}><${Icon} name="plus" /></button>
+    ${page
+      ? html`<div class="pc-transport">
+            ${round("back10", "rewind", t("pc.key.back10"))}
+            ${round("play_pause", video && !video.paused ? "pause" : "play", t("pc.key.play_pause"), "big")}
+            ${round("fwd10", "forward", t("pc.key.fwd10"))}
+          </div>
+          <div class="chips pc-more">
+            <button type="button" class="chip" aria-pressed=${String(!!video?.muted)} onClick=${() => orders.media("mute")}><${Icon} name=${video?.muted ? "mute" : "volume"} />${t("pc.key.mute")}</button>
+            <button type="button" class="chip" onClick=${() => orders.media("fullscreen")}><${Icon} name="monitor" />${t("pc.key.fullscreen")}</button>
+            ${video?.live && html`<button type="button" class="chip" onClick=${() => orders.media("live")}><${Icon} name="antenna" />${t("pc.key.live")}</button>`}
+          </div>
+          <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>`
+      : html`<small class="hint pc-note">${t("pc.nothing")}</small>`}
+    <div class="pc-volume">
+      <small>${t("pc.volume.pc")}</small>
+      <div class="pc-steps" role="group" aria-label=${t("pc.volume.pc")}>
+        <button type="button" class="round" aria-label=${t("pc.key.down")} title=${t("pc.key.down")} onClick=${() => orders.key("volume_down")}><${Icon} name="minus" /></button>
+        <button type="button" class="round" aria-label=${t("pc.key.mute")} title=${t("pc.key.mute")} onClick=${() => orders.key("volume_mute")}><${Icon} name="mute" /></button>
+        <button type="button" class="round" aria-label=${t("pc.key.up")} title=${t("pc.key.up")} onClick=${() => orders.key("volume_up")}><${Icon} name="plus" /></button>
+      </div>
     </div>
     <div class="pc-row pc-screen">
-      <button type="button" class="btn small" onClick=${() => send("stash", {})}><${Icon} name="layers" />${t("pc.desktop")}</button>
-      ${pc.state?.page && html`<button type="button" class="btn small quiet" onClick=${() => send("close", {})}><${Icon} name="x" />${t("pc.close")}</button>`}
+      <button type="button" class="btn small" disabled=${orders.busy === "stash"} onClick=${orders.stash}><${Icon} name="layers" />${t("pc.desktop")}</button>
+      ${page && html`<button type="button" class="btn small quiet" disabled=${orders.busy === "close"} onClick=${orders.close}><${Icon} name="x" />${t("pc.close")}</button>`}
+      ${!pc.on_tv && html`<${BackButton} pc=${pc} orders=${orders} small />`}
     </div>
   </div>`;
 }
 
-function Settings({ pc }) {
+/** The PC's own settings, folded under its remote: its input on the TV, its version, forgetting it. */
+export function PcSettings({ pc }) {
   const [sure, setSure] = useState(false);
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
@@ -239,7 +291,7 @@ function Settings({ pc }) {
     post(`api/pc/${encodeURIComponent(pc.id)}`, undefined, "DELETE").catch((error) => toast(error.message));
   };
   return html`<details class="pc-settings">
-    <summary><${Icon} name="settings" />${t("pc.settings")}</summary>
+    <summary><${Icon} name="settings" />${t("pc.settings", { name: pc.name })}</summary>
     <div class="group-title"><span>${t("pc.input")}</span></div>
     ${pc.inputs?.length
       ? html`<div class="chips">
@@ -251,47 +303,4 @@ function Settings({ pc }) {
       <button type="button" class=${`btn small quiet${sure ? " danger" : ""}`} onClick=${forget}><${Icon} name="trash" />${t(sure ? "pc.forget.confirm" : "pc.forget")}</button>
     </div>
   </details>`;
-}
-
-export function PcPanel() {
-  const pc = pcsOf()[0] || null;
-  const [pane, setPane] = useState(() => (pc?.state?.page ? "remote" : "esports"));
-  const [opening, setOpening] = useState(null);
-  const [busy, setBusy] = useState(false);
-  if (!pc) return html`<div class="pc"><${Pairing} /></div>`;
-  const tv = (store.appliances || []).find((item) => item.id === pc.tv);
-  const open = (url) => {
-    if (opening) return;
-    setOpening(url);
-    toast(t("pc.opening"));
-    post(api(pc, "watch"), { url })
-      .then((answer) => {
-        if (answer.tv_on === false) toast(t("pc.tv_off"));
-        else if (answer.tv_on && !answer.input) toast(t("pc.no_input"));
-        setPane("remote");
-      })
-      .catch((error) => toast(error.message))
-      .finally(() => setOpening(null));
-  };
-  const run = (path, done) => {
-    setBusy(true);
-    post(api(pc, path), {})
-      .then(() => done && toast(done))
-      .catch((error) => toast(error.message))
-      .finally(() => setBusy(false));
-  };
-  return html`<div class="pc">
-    <${Hero} pc=${pc} busy=${busy} onBack=${() => run("back", t("pc.back.done"))} onWake=${() => run("wake", t("pc.waking"))} />
-    <div class="seg tv-tabs pc-tabs" role="tablist">
-      ${["esports", "remote"].map(
-        (name) => html`<button type="button" role="tab" aria-selected=${String(pane === name)} aria-pressed=${String(pane === name)} onClick=${() => setPane(name)}>
-          <${Icon} name=${name === "esports" ? "gamepad" : "remote"} />${t(`pc.pane.${name}`)}
-        </button>`,
-      )}
-    </div>
-    <section class="card pc-pane" role="tabpanel">
-      ${pane === "esports" ? html`<${Esports} pc=${pc} opening=${opening} onOpen=${open} />` : html`<${Remote} pc=${pc} tvEntity=${tv?.roles?.media} />`}
-    </section>
-    <${Settings} pc=${pc} />
-  </div>`;
 }

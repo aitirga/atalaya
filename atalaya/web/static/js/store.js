@@ -48,6 +48,7 @@ export const store = {
   tvPeople: [], // the household by name ({ id, name }), whom a title of «Mi lista» can be given to
   tracked: [], // the series followed for new episodes: { key, catalog, title, poster, app, by, by_name, fresh, latest, next }
   pc: null, // the Windows PC on the TV: { pcs: [...], pairing } (see pc.py)
+  esports: null, // the day's esports briefing, the games and who is followed (see esports_brief.py)
   cinema: null, // { active: {tv id: {since, paused}}, held: [tv ids] }: the cinema mode (cinema.py)
   tvSleep: {}, // TV id -> { until } or { after: "episode" }: when it turns itself off (tv.py)
   radars: [], // presence radars: where people are and the zones (see radar.py)
@@ -242,6 +243,7 @@ function receive(message) {
       store.tvPeople = message.tv_people || [];
       store.tvSleep = message.tv_sleep || {};
       store.pc = message.pc || null;
+      store.esports = message.esports || null;
       store.cinema = message.cinema || null;
       document.documentElement.lang = effectiveLang();
       break;
@@ -293,6 +295,9 @@ function receive(message) {
       break;
     case "pc":
       store.pc = message.pc || null;
+      break;
+    case "esports":
+      store.esports = message.esports || null;
       break;
     case "cinema":
       store.cinema = message.cinema || null;

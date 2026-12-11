@@ -258,11 +258,13 @@ class Assistant:
             )
         return self._http
 
-    async def _post(self, path: str, body: dict[str, Any]) -> dict[str, Any]:
+    async def _post(self, path: str, body: dict[str, Any], seconds: float | None = None) -> dict[str, Any]:
         if not self.enabled:
             raise AssistantError("the assistant has no OpenAI key: set openai_api_key in the app's options")
+        # A job that reads the web for a while (the day's esports) says how long it may take.
+        patience = {"timeout": aiohttp.ClientTimeout(total=seconds)} if seconds else {}
         try:
-            async with self._session().post(f"{OPENAI_URL}{path}", json=body) as response:
+            async with self._session().post(f"{OPENAI_URL}{path}", json=body, **patience) as response:
                 payload = await response.json(content_type=None)
         except (aiohttp.ClientError, TimeoutError, ValueError) as error:
             raise AssistantError(f"could not reach OpenAI ({type(error).__name__})") from None
@@ -387,11 +389,13 @@ class Assistant:
         model: str | None = None,
         effort: str = "none",
         web: bool = False,
+        seconds: float | None = None,
     ) -> Any:
         """One JSON answer from the cheap model, shaped by `schema`. No reasoning: these are small jobs.
 
         A job that needs knowledge or taste (what to watch, guide.py) names the main `model` and an `effort`;
-        one that needs a fact the model may not hold lets it search the `web`.
+        one that needs a fact the model may not hold lets it search the `web`, and one that reads a lot
+        of it says how many `seconds` it may take.
         The caller counts it against the budget (kind "quick"), per device.
         """
         response = await self._post(
@@ -405,6 +409,7 @@ class Assistant:
                 "text": {"format": {"type": "json_schema", "name": "answer", "schema": schema, "strict": True}},
                 **({"tools": [{"type": "web_search"}]} if web else {}),
             },
+            seconds,
         )
         raw = "".join(
             part.get("text", "")

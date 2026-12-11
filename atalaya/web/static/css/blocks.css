@@ -1,0 +1,145 @@
+/* Blocks of content any view can use (js/blocks.js): a briefing, an agenda, cards of things to watch,
+   a stretch of days, notes and the mark of something live. Only the app's own tokens: they sit on a
+   card, in a sheet or on the page alike, in both themes. */
+
+/* ---- the mark of something live ------------------------------------------------------------- */
+
+.live-mark { display: inline-flex; align-items: center; gap: 6px; color: var(--bad); font-size: 12px; font-weight: 700; letter-spacing: 0.02em; white-space: nowrap; }
+.live-mark i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 60%, transparent); animation: live-beat 1.8s ease-out infinite; }
+.live-mark.quiet { color: var(--text-2); font-weight: 600; }
+.live-mark.quiet i { animation: none; opacity: 0.6; }
+@keyframes live-beat {
+  70% { box-shadow: 0 0 0 7px transparent; }
+  100% { box-shadow: 0 0 0 0 transparent; }
+}
+
+/* ---- a briefing ----------------------------------------------------------------------------- */
+
+.brief {
+  --tone: var(--accent);
+  --tone-soft: var(--accent-soft);
+  position: relative;
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 16px 14px;
+  border-radius: var(--r-l);
+  background:
+    radial-gradient(120% 90% at 100% 0%, color-mix(in srgb, var(--tone) 16%, transparent), transparent 62%),
+    var(--tone-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 16%, transparent);
+  overflow: hidden;
+}
+.brief.ai { --tone: var(--ai); --tone-soft: var(--ai-soft); }
+.brief.ok { --tone: var(--ok); --tone-soft: color-mix(in srgb, var(--ok) 11%, transparent); }
+.brief.warn { --tone: var(--warn); --tone-soft: color-mix(in srgb, var(--warn) 12%, transparent); }
+.brief-head { display: flex; align-items: center; gap: 9px; min-height: 30px; min-width: 0; }
+.brief-icon { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 9px; background: color-mix(in srgb, var(--tone) 18%, transparent); color: var(--tone); }
+.brief-icon .icon { width: 16px; height: 16px; }
+.brief-eyebrow { min-width: 0; color: var(--tone); font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.brief-head .round { flex: none; width: 32px; height: 32px; background: color-mix(in srgb, var(--tone) 14%, transparent); color: var(--tone); }
+.brief-head .round .icon { width: 16px; height: 16px; }
+.brief-title { margin: 0; font: 680 19px/1.22 var(--display); letter-spacing: -0.012em; overflow-wrap: anywhere; }
+.brief-text { margin: 0; color: var(--text); font-size: 14.5px; line-height: 1.5; }
+.brief-text.clamped { display: -webkit-box; -webkit-line-clamp: var(--lines, 4); -webkit-box-orient: vertical; overflow: hidden; }
+.brief-more { justify-self: start; padding: 0; border: 0; background: none; color: var(--tone); font: inherit; font-size: 13px; font-weight: 620; }
+.brief-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--text-2); font-size: 12px; }
+.brief.busy .brief-icon .icon { animation: pulse 1.2s ease-in-out infinite; }
+.brief.busy::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, var(--tone), transparent); background-size: 50% 100%; background-repeat: no-repeat; animation: brief-run 1.5s linear infinite; }
+@keyframes brief-run {
+  from { background-position: -50% 0; }
+  to { background-position: 150% 0; }
+}
+.brief.ghost > i { display: block; height: 12px; border-radius: 6px; background: linear-gradient(90deg, color-mix(in srgb, var(--tone) 10%, transparent), color-mix(in srgb, var(--tone) 22%, transparent), color-mix(in srgb, var(--tone) 10%, transparent)); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+.brief.ghost > i:nth-of-type(1) { width: 70%; height: 18px; }
+.brief.ghost > i:nth-of-type(2) { width: 96%; }
+.brief.ghost > i:nth-of-type(3) { width: 58%; }
+
+/* ---- an agenda ------------------------------------------------------------------------------ */
+
+.agenda { display: grid; gap: 14px; min-width: 0; }
+.agenda-day { display: grid; gap: 6px; min-width: 0; }
+.agenda-day h4 { margin: 0; padding: 0 4px; color: var(--text-2); font-size: 12px; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; }
+.agenda-day h4.today { color: var(--accent); }
+.agenda-day ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.agenda-row { position: relative; display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 60px; padding: 9px 10px 9px 12px; border-radius: var(--r-m); background: var(--surface-2); transition: background 0.2s; }
+.agenda-time { display: grid; flex: none; width: 54px; gap: 1px; justify-items: start; }
+.agenda-time b { font: 620 15.5px var(--display); font-variant-numeric: tabular-nums; letter-spacing: -0.01em; }
+.agenda-time small { color: var(--accent); font-size: 11.5px; font-weight: 620; white-space: nowrap; }
+.agenda-body { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.agenda-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.agenda-title b { min-width: 0; font-size: 15px; font-weight: 640; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agenda-title > .icon { flex: none; width: 14px; height: 14px; color: var(--lit); fill: currentColor; }
+.agenda-body > small { color: var(--text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agenda-tags { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 3px; }
+.agenda-tags .tag { height: 20px; padding: 0 7px; font-size: 11px; }
+.agenda-action { flex: none; width: 40px; height: 40px; background: var(--surface-3); color: var(--text); }
+.agenda-action .icon { width: 17px; height: 17px; }
+.agenda-action.live { background: var(--bad); color: #fff; box-shadow: 0 10px 22px -12px var(--bad); }
+.agenda-action.busy { animation: pulse 1s ease-in-out infinite; }
+.agenda-action:disabled { opacity: 0.4; }
+/* What matters most keeps a line of colour at its edge; what is on now is lit. */
+.agenda-row.big::before { content: ""; position: absolute; left: 0; top: 14px; bottom: 14px; width: 3px; border-radius: 0 3px 3px 0; background: var(--accent); }
+.agenda-row.live { background: linear-gradient(100deg, color-mix(in srgb, var(--bad) 15%, transparent), color-mix(in srgb, var(--bad) 5%, transparent) 70%), var(--surface-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bad) 22%, transparent); }
+.agenda-row.live::before { background: var(--bad); }
+.agenda-row.live .agenda-time b { color: var(--bad); font-size: 13px; font-weight: 750; letter-spacing: 0.03em; text-transform: uppercase; }
+.agenda-row.past { opacity: 0.55; }
+.agenda-more { justify-self: center; }
+
+/* ---- something to watch --------------------------------------------------------------------- */
+
+.media-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 12px; min-width: 0; }
+.media-card { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; transition: transform 0.12s, opacity 0.2s; -webkit-touch-callout: none; user-select: none; }
+.media-card:active:not(:disabled) { transform: scale(0.97); }
+.media-card:disabled { opacity: 0.5; }
+.media-picture { position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 16px; background: linear-gradient(135deg, rgb(70 110 255 / 0.24), rgb(150 90 255 / 0.2)); color: var(--text-2); box-shadow: 0 12px 26px -20px rgb(0 0 0 / 0.7); }
+.media-picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.media-picture > .icon { width: 30px; height: 30px; opacity: 0.7; }
+.media-badge { position: absolute; left: 8px; top: 8px; display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 999px; background: rgb(0 0 0 / 0.62); color: #fff; font-size: 11.5px; font-weight: 650; backdrop-filter: blur(6px); }
+.media-badge .live-mark { color: #fff; font-size: 11.5px; }
+.media-badge .live-mark i { background: #ff4d5e; }
+.media-corner { position: absolute; right: 8px; bottom: 8px; padding: 2px 7px; border-radius: 8px; background: rgb(0 0 0 / 0.6); color: #fff; font-size: 11px; font-weight: 620; }
+.media-play { position: absolute; inset: 0; display: grid; place-items: center; background: rgb(0 0 0 / 0.28); opacity: 0; transition: opacity 0.18s; }
+.media-play .icon { width: 34px; height: 34px; padding: 9px; border-radius: 50%; background: rgb(255 255 255 / 0.92); color: #111; fill: currentColor; box-sizing: content-box; }
+@media (hover: hover) {
+  .media-card:hover:not(:disabled) .media-play { opacity: 1; }
+}
+.media-card.busy .media-play { opacity: 1; animation: pulse 1s ease-in-out infinite; }
+.media-card.featured .media-picture { box-shadow: 0 0 0 2px var(--bad), 0 14px 30px -18px var(--bad); }
+.media-text { display: grid; gap: 2px; min-width: 0; padding: 0 4px; }
+.media-text b { font-weight: 640; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.media-text small { color: var(--text-2); font-size: 12.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+/* On a phone the cards sit in one row that is swiped, the next one peeking in. */
+@media (max-width: 560px) {
+  .media-row { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: min(72%, 250px); overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; margin: 0 -4px; padding: 2px 4px 4px; }
+  .media-row::-webkit-scrollbar { display: none; }
+  .media-row > * { scroll-snap-align: start; }
+  .media-row > :only-child { grid-column: 1 / -1; }
+  .media-row:has(> :only-child) { grid-auto-columns: 100%; }
+}
+
+/* ---- a stretch of days ---------------------------------------------------------------------- */
+
+.days-bar { --tone: var(--accent); display: grid; gap: 5px; min-width: 0; }
+.days-bar.ok { --tone: var(--ok); }
+.days-bar.heat { --tone: var(--heat); }
+.days-track { display: block; height: 5px; border-radius: 5px; background: color-mix(in srgb, var(--text) 12%, transparent); overflow: hidden; }
+.days-track i { display: block; height: 100%; border-radius: inherit; background: var(--tone); transition: width 0.4s; }
+.days-bar.soon .days-track { background: repeating-linear-gradient(90deg, color-mix(in srgb, var(--text) 14%, transparent) 0 6px, transparent 6px 10px); }
+.days-ends { display: flex; justify-content: space-between; gap: 10px; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.days-ends b { color: var(--text); font-weight: 620; white-space: nowrap; }
+.days-bar.live .days-ends b { color: var(--tone); }
+
+/* ---- things worth knowing ------------------------------------------------------------------- */
+
+.notes { display: grid; gap: 0; margin: 0; padding: 2px 14px; border-radius: var(--r-m); background: var(--surface-2); list-style: none; }
+.notes li { display: grid; gap: 4px; padding: 12px 0; }
+.notes li + li { border-top: 1px solid var(--line); }
+.notes b { font-size: 14.5px; font-weight: 640; line-height: 1.3; }
+.notes p { margin: 0; color: var(--text-2); font-size: 13.5px; line-height: 1.45; }
+.notes a { display: inline-flex; align-items: center; gap: 5px; justify-self: start; color: var(--text-3, var(--text-2)); font-size: 12px; font-weight: 560; }
+.notes a .icon { width: 12px; height: 12px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .live-mark i, .brief.busy::after, .brief.busy .brief-icon .icon { animation: none; }
+}

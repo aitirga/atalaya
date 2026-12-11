@@ -1,9 +1,11 @@
-// The TV and the Apple TV on it, as one block. On a room's block, a strip: what is on (with its
-// cover), the inputs, the apps in one tap (which also turn everything on), the volume and the
-// series to go on with. In the TV's sheet, what is on (drag its bar to move through the episode)
-// and three tabs: «Biblioteca» (the series watched, the ones saved for later and the apps),
-// «Mando» (the Apple TV's remote, the TV's own controls and turning it off later) and «Buscar»
-// (a title or a wish, answered by the assistant with each series' card: tv-guide.js).
+// The TV and what is plugged into it (its Apple TV, its PC), as one block. On a room's block, a
+// strip: what is on (with its cover), the inputs, the apps in one tap (which also turn everything
+// on), the volume and the series to go on with. In the TV's sheet, what is on (drag its bar to
+// move through the episode; the PC's stream while the TV shows the PC: pc.js) and its tabs:
+// «Biblioteca» (the series watched, the ones saved for later and the apps), «Esports» (the day's
+// briefing, what is live and the agenda: esports.js), «Mando» (the remote of what the TV shows, the
+// Apple TV's or the PC's, the TV's own controls and turning it off later) and «Buscar» (a title or
+// a wish, answered by the assistant with each series' card: tv-guide.js).
 // What plays is shown as the series it belongs to once the server has worked it out (watching.py).
 // The server joins the Apple TV to its TV (appliances.py) and drives the steps (tv.py).
 // «Mi lista» says who saved each title and can show one person's; a followed series wears a
@@ -11,10 +13,14 @@
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
+import { hasEsports, matchesNow } from "../esports-model.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { call, readPref, refresh, store, toast, writePref } from "../store.js";
 import { Bar } from "../ui.js";
+import "../strings-esports.js";
+import { EsportsPane } from "./esports.js";
+import { PcHero, PcRemote, PcSettings, pcOf, pcTitle } from "./pc.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
 import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, sayIfTvAsleep, shortDay, showLine, takeInfo, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
 import { Remote, SleepTimer } from "./tv-remote.js";
@@ -159,7 +165,9 @@ export function tvNow(appliance) {
     if (told) Object.assign(playing, { series: playing.title, title: told[3], season: Number(told[1]), episode: Number(told[2]), artist: null });
     placed(playing);
   }
-  return { on, media, box: b, hasBox: !!box, boxInput, onBox, playing };
+  // The PC plugged into this TV (pc.js) and whether the TV shows it now.
+  const pc = pcOf(appliance);
+  return { on, media, box: b, hasBox: !!box, boxInput, onBox, playing, pc, onPc: on && !!pc?.on_tv };
 }
 
 /**
@@ -230,6 +238,7 @@ function episodeLine(playing) {
 /** What the strip and the sheet say under the TV's name. */
 function headline(appliance, now) {
   if (!now.on) return t("appliance.state.off");
+  if (now.onPc) return [t("pc.short"), pcTitle(now.pc)].filter(Boolean).join(" · ");
   if (now.onBox) {
     if (hasMedia(now.playing)) return [appLabel(now.playing.app), now.playing.series || now.playing.title].filter(Boolean).join(" · ");
     return now.playing?.app ? `${t("tv.box")} · ${appLabel(now.playing.app)}` : t("tv.box");
@@ -645,7 +654,7 @@ export function TvStrip({ appliance, onOpen }) {
   return html`<div class=${`tv-strip${now.on ? " on" : ""}${now.hasBox ? " with-box" : ""}${showing ? " showing" : ""}`} onClick=${stop}>
     <div class="tv-head">
       <button type="button" class="tv-name" onClick=${() => onOpen(appliance.id)}>
-        ${showing ? html`<${Art} playing=${now.playing} />` : html`<span class="appliance-icon"><${Icon} name="tv" /></span>`}
+        ${showing ? html`<${Art} playing=${now.playing} />` : html`<span class="appliance-icon"><${Icon} name=${now.onPc ? "monitor" : "tv"} /></span>`}
         <span class="tv-text">
           <b>${showing ? now.playing.series || now.playing.title : appliance.name}</b>
           <small>${showing ? [appLabel(now.playing.app), episodeLine(now.playing)].filter(Boolean).join(" · ") : headline(appliance, now)}</small>
@@ -689,6 +698,7 @@ function TvHero({ appliance, now, launcher, onInfo }) {
       </button>
     </div>`;
   }
+  if (now.onPc) return html`<${PcHero} pc=${now.pc} />`;
   if (!now.onBox || !now.playing) {
     return html`<div class="tv-hero quiet">
       <span class="appliance-icon"><${Icon} name=${SOURCE_ICON(now.media.source || "", now.boxInput)} /></span>
@@ -735,7 +745,7 @@ function MoreApps({ now, launcher }) {
     </div>`}`;
 }
 
-const PANES = ["library", "remote", "find"];
+const PANE_ICON = { library: "grid", esports: "gamepad", remote: "remote", find: "sparkles" };
 const WHOSE_KEY = "tv.list.by"; // whose «Mi lista» this device shows: a person's id, or nothing for everyone's
 
 // The three rows of the library and what choosing in each can do: their cards' keys, how one leaves its
@@ -926,14 +936,25 @@ function Library({ appliance, now, launcher, onInfo, onResumed, onFind }) {
   </div>`;
 }
 
-/** Everything the TV and its Apple TV can do, in the TV's sheet: what is on, and three tabs. */
+/**
+ * Everything the TV and what is plugged into it can do, in the TV's sheet: what is on, and its tabs.
+ * The tabs a TV has depend on what it has: the library and the search with an Apple TV, the esports
+ * when the house follows them (a briefing, or a PC to watch them on), the remote always.
+ */
 export function TvControls({ appliance, energy }) {
   const now = tvNow(appliance);
   const entity = appliance.roles.media;
+  const pc = now.pc;
   const connected = now.on && now.onBox && !!appliance.roles.streamer_remote;
+  const panes = [now.hasBox && "library", hasEsports() && "esports", "remote", now.hasBox && "find"].filter(Boolean);
   // What was asked for from the room's block (a series' card), or the remote when something is on.
   const [info, setInfo] = useState(() => takeInfo(appliance.id));
-  const [pane, setPane] = useState(() => (info ? "library" : connected && hasMedia(now.playing) ? "remote" : "library"));
+  const [asked, setPane] = useState(() => (info ? "library" : (connected && hasMedia(now.playing)) || (now.onPc && pc.state?.page) ? "remote" : null));
+  const pane = panes.includes(asked) ? asked : panes[0];
+  // What the remote drives is what the TV shows, until somebody picks the other by hand.
+  const [picked, setPicked] = useState(null);
+  useEffect(() => setPicked(null), [now.onPc, now.onBox]);
+  const drives = pc && (!now.hasBox || (picked ?? (now.onPc ? "pc" : "box")) === "pc") ? "pc" : "box";
   const toRemote = () => {
     setInfo(null);
     setPane("remote");
@@ -951,28 +972,41 @@ export function TvControls({ appliance, energy }) {
   };
   const card = info && html`<${ShowInfo} key=${info.result?.key || info.show?.id || info.name} appliance=${appliance} target=${info} canSearch=${hasSearchApp(now.box.source_list)} onBack=${() => setInfo(null)} onStarted=${toRemote} />`;
   const news = (store.tracked || []).some((item) => item.fresh);
+  const playingNow = panes.includes("esports") && matchesNow().length > 0;
   return html`<${TvHero} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${playingInfo} />
-    ${now.hasBox &&
-    html`<div class="seg tv-tabs" role="tablist">
-      ${PANES.map(
-        (name) => html`<button type="button" role="tab" aria-selected=${String(pane === name)} aria-pressed=${String(pane === name)} onClick=${() => show(name)}>
-          <${Icon} name=${{ library: "grid", remote: "remote", find: "sparkles" }[name]} />${t(`tv.pane.${name}`)}
+    ${panes.length > 1 &&
+    html`<div class=${`seg tv-tabs${panes.length > 3 ? " many" : ""}`} role="tablist" style=${{ "--tabs": panes.length }}>
+      ${panes.map(
+        (name) => html`<button type="button" role="tab" class=${name} aria-selected=${String(pane === name)} aria-pressed=${String(pane === name)} aria-label=${t(`tv.pane.${name}`)} onClick=${() => show(name)}>
+          <${Icon} name=${PANE_ICON[name]} /><span class="tv-tab-label">${t(`tv.pane.${name}`)}</span>
           ${name === "library" && news && html`<${FreshDot} className="tab" />`}
+          ${name === "esports" && playingNow && html`<span class="tv-dot tab live" role="img" aria-label=${t("blocks.live")}></span>`}
         </button>`,
       )}
     </div>`}
-    ${now.hasBox &&
-    pane === "library" &&
+    ${pane === "library" &&
     html`<section class="tv-pane" role="tabpanel">
       ${card || html`<${Library} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${setInfo} onResumed=${toRemote} onFind=${() => show("find")} />`}
     </section>`}
-    ${now.hasBox &&
-    pane === "find" &&
+    ${pane === "esports" && html`<section class="tv-pane" role="tabpanel"><${EsportsPane} pc=${pc} onOpened=${toRemote} /></section>`}
+    ${pane === "find" &&
     html`<section class="tv-pane" role="tabpanel">${card || html`<${Finder} finder=${finder} onPick=${(result) => setInfo({ result })} />`}</section>`}
-    ${(!now.hasBox || pane === "remote") &&
+    ${pane === "remote" &&
     html`<section class="tv-pane" role="tabpanel">
-      ${connected && html`<${Remote} appliance=${appliance} />`}
-      ${now.hasBox &&
+      ${pc &&
+      now.hasBox &&
+      html`<div class="seg tv-device" role="group" aria-label=${t("pc.device")}>
+        ${["box", "pc"].map(
+          (name) => html`<button type="button" aria-pressed=${String(drives === name)} onClick=${() => setPicked(name)}>
+            <${Icon} name=${name === "pc" ? "laptop" : "tv"} />${name === "pc" ? t("pc.device.pc") : t("tv.box")}
+            ${(name === "pc" ? now.onPc : now.onBox) && html`<i class="tv-device-on" aria-hidden="true"></i>`}
+          </button>`,
+        )}
+      </div>`}
+      ${drives === "pc" && html`<${PcRemote} pc=${pc} />`}
+      ${drives === "box" && connected && html`<${Remote} appliance=${appliance} />`}
+      ${drives === "box" &&
+      now.hasBox &&
       !connected &&
       html`<div class="tv-remote-off">
         <span class="appliance-icon"><${Icon} name="remote" /></span>
@@ -989,6 +1023,7 @@ export function TvControls({ appliance, energy }) {
           <button type="button" class="btn" onClick=${() => call("media_player", "turn_off", entity)}><${Icon} name="power" />${t("tv.off")}</button>
         </div>
         <${SleepTimer} appliance=${appliance} episode=${connected && hasMedia(now.playing)} />`}
+      ${drives === "pc" && html`<${PcSettings} pc=${pc} />`}
       ${energy}
     </section>`}`;
 }

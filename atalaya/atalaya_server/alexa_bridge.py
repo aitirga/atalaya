@@ -11,8 +11,10 @@ spoken to; the living room's when it is missing or unknown), in one or two short
 stays silent: what fails is said too.
 
 The actions are the page's own, in the same functions: «Seguir viendo» and the sleep timer of Casa ›
-TV, the checkup of Sistema, the spending of Gasto, «Mi lista» and the followed series, and the PC of
-the TV. Only actions that need no free words: Alexa cannot hand a title or a sentence over.
+TV, the checkup of Sistema, the spending of Gasto, «Mi lista» and the followed series, the day's
+esports (its briefing, what is played today, the results, and the broadcast put on the TV's PC).
+Only actions that need no free words: Alexa cannot hand a title or a sentence over. An esports
+action may carry `juego` (lol, ajedrez, sc2) in its event; without it, all the games followed.
 """
 
 from __future__ import annotations
@@ -23,7 +25,9 @@ from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
+from . import esports_brief
 from . import tv as tv_mod
+from .esports import GAMES, said_game
 from .hub import Hub, log
 
 EVENT = "atalaya_alexa"
@@ -32,7 +36,6 @@ LISTED = 5  # titles of «Mi lista» read aloud
 NEW_LISTED = 3  # followed series with a new episode read aloud
 CHECKUP_SAID = 3  # findings said aloud
 PACE_DAYS = 7  # the days the spending's pace is taken from, as the page does
-ESPORTS_GAME = "lol"
 
 # How the checkup's findings are said (checkup.py gives codes; the page words them in strings-checkup.js):
 # code -> (one, several with {n}).
@@ -255,6 +258,7 @@ class Bridge:
         spending: Any = None,
         pcs: Any = None,
         esports: Any = None,
+        briefing: Any = None,
     ) -> None:
         self.hub = hub
         self.toolbox = toolbox
@@ -262,6 +266,7 @@ class Bridge:
         self.spending = spending
         self.pcs = pcs
         self.esports = esports
+        self.briefing = briefing
         self._running: set[asyncio.Task[Any]] = set()
         self.actions: dict[str, Callable[[dict[str, Any]], Awaitable[str]]] = {
             "seguir_viendo": self.resume,
@@ -272,6 +277,9 @@ class Bridge:
             "mi_lista": self.wanted,
             "que_hay_nuevo": self.news,
             "esports": self.esports_on,
+            "esports_briefing": self.esports_briefing,
+            "esports_hoy": self.esports_today,
+            "esports_resultados": self.esports_results,
             "pc_volver": self.pc_back,
             "siguiente_capitulo": self.next_episode,
             "capitulo_anterior": self.previous_episode,
@@ -436,21 +444,54 @@ class Bridge:
             raise Unable("No hay ningún PC conectado a la tele.")
         return paired[0]
 
-    async def esports_on(self, _data: dict[str, Any]) -> str:
+    def _briefs(self, data: dict[str, Any]) -> dict[str, dict[str, Any]]:
+        """The day's briefings asked for: of `juego`, or of every game followed."""
+        if self.briefing is None:
+            raise Unable("Los esports no están disponibles.")
+        keys = said_game(data.get("juego"))
+        briefs = self.briefing.current(keys)
+        if not briefs:
+            raise Unable(
+                f"Todavía no tengo el resumen de {GAMES[keys[0]].name}."
+                if keys
+                else "Todavía no tengo el resumen de esports de hoy."
+            )
+        return briefs
+
+    async def esports_briefing(self, data: dict[str, Any]) -> str:
+        return esports_brief.briefing_said(self._briefs(data), self.briefing.clock())
+
+    async def esports_today(self, data: dict[str, Any]) -> str:
+        return esports_brief.today_said(self._briefs(data), self.briefing.clock(), self.briefing.zone())
+
+    async def esports_results(self, data: dict[str, Any]) -> str:
+        return esports_brief.results_said(self._briefs(data))
+
+    async def esports_on(self, data: dict[str, Any]) -> str:
+        """The broadcast of the match being played (as the briefing knows it), else the first stream live."""
         pc_id = self._pc()
         if self.esports is None:
             raise Unable("Los esports no están disponibles.")
-        found = await self.esports.live(ESPORTS_GAME)
-        live = [item for item in found.get("items") or [] if item.get("live")]
-        if not live:
-            raise Unable(f"Ahora no hay nada de {found.get('name') or 'esports'} en directo.")
-        stream = live[0]
+        asked = said_game(data.get("juego"))
+        keys = asked or list(getattr(self.briefing, "games", None) or GAMES)
+        stream, key = None, keys[0]
+        # The game with a match on comes first; then any with something live, in the house's order.
+        playing = {k: self.briefing.on_air(k) for k in keys} if self.briefing is not None else {}
+        for key in sorted(keys, key=lambda k: playing.get(k) is None):
+            stream = await self.esports.pick(key, playing.get(key))
+            if stream:
+                break
+        if not stream:
+            what = GAMES[asked[0]].name if asked else "esports"
+            raise Unable(f"Ahora no hay nada de {what} en directo.")
         try:
             await self.pcs.watch(pc_id, str(stream["url"]), "Alexa")
         except Exception as error:  # noqa: BLE001 - the PC off or not answering
             log.info("Alexa could not put %s on: %s", stream.get("url"), error)
             raise Unable("No he podido ponerlo: el PC no responde.") from None
-        return f"Pongo en la tele el directo de {stream.get('name') or stream.get('channel') or 'esports'}."
+        if stream.get("match"):
+            return f"Pongo en la tele {stream['name']}."
+        return f"Pongo en la tele el directo de {stream.get('name') or GAMES[key].name}."
 
     async def pc_back(self, _data: dict[str, Any]) -> str:
         pc_id = self._pc()

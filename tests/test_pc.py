@@ -10,7 +10,6 @@ import pytest
 from atalaya_server import pc, tv
 from atalaya_server.app import create_app
 from atalaya_server.demo import DemoHub
-from atalaya_server.esports import Esports, arrange, channel_item, parse_youtube_live, twitch_item
 from atalaya_server.tools import Toolbox
 from test_assistant import WEB, origin
 
@@ -36,7 +35,7 @@ def hub(monkeypatch):
 async def world(hub, tmp_path, aiohttp_client):
     app = create_app(hub, static_dir=WEB, language="es")
     pcs = pc.Pcs(hub, Toolbox(hub).appliances, tmp_path / "pcs.json")
-    pc.setup(app, pcs, Esports())
+    pc.setup(app, pcs)
     client = await aiohttp_client(app)
     return client, pcs
 
@@ -184,6 +183,23 @@ async def test_watching_puts_the_tv_on_the_pc_and_back_puts_it_as_it_was(world, 
     await ws.close()
 
 
+async def test_showing_the_pc_puts_its_input_and_opens_nothing(world, hub):
+    client, pcs = world
+    pc_id, _token = await paired(client)
+    hub.states[TV_ENTITY]["s"] = "on"
+    hub.states[TV_ENTITY]["a"]["source"] = "Netflix"
+    answer = await (await client.post(f"/api/pc/{pc_id}/show", json={}, headers=origin(client))).json()
+    assert answer["ok"] and answer["tv_on"] and answer["input"] == "HDMI 1"
+    assert hub.states[TV_ENTITY]["a"]["source"] == "HDMI 1" and pcs.describe()["pcs"][0]["on_tv"]
+    assert pcs.paired[pc_id].before["source"] == "Netflix" and pcs.first() == pc_id
+
+
+def test_the_demo_house_has_a_pc_on_its_tv_that_plays_what_it_is_told(hub):
+    pcs = pc.demo_pcs(hub, Toolbox(hub).appliances)
+    described = pcs.describe()["pcs"][0]
+    assert described["online"] and described["tv"] and not described["state"].get("page")
+
+
 async def test_back_leaves_a_tv_somebody_changed_meanwhile(world, hub):
     client, pcs = world
     pc_id, _token = await paired(client)
@@ -204,34 +220,6 @@ async def test_only_web_links_and_known_orders(world):
     # Not connected, and no MAC to wake it with.
     off = await client.post(f"/api/pc/{pc_id}/watch", json={"url": "https://twitch.tv/x"}, headers=origin(client))
     assert off.status == 400 and "wake" in (await off.json())["error"]
-
-
-# ---- esports ----------------------------------------------------------------------------------
-
-LIVE_PAGE = """<html><head><link rel="canonical" href="https://www.youtube.com/watch?v=_nmV_lN4Ohw">
-<meta name="title" content="Game 11: SINDAROV v. GUKESH &amp; more"></head>
-<script>{"isLiveNow":true,"ownerChannelName":"Chess.com","originalViewCount":"18703"}</script></html>"""
-
-
-def test_a_youtube_channel_live_now_is_found_on_its_live_page():
-    item = parse_youtube_live(LIVE_PAGE, "@chess")
-    assert item["url"] == "https://www.youtube.com/watch?v=_nmV_lN4Ohw"
-    assert item["title"] == "Game 11: SINDAROV v. GUKESH & more" and item["name"] == "Chess.com"
-    assert item["viewers"] == 18703 and item["thumb"].startswith("api/pc/thumb?u=https%3A%2F%2Fi.ytimg.com")
-    channel_page = '<link rel="canonical" href="https://www.youtube.com/@chess">'
-    assert parse_youtube_live(channel_page, "@chess") is None
-
-
-def test_live_favourites_come_first_then_the_most_watched():
-    stream = {"user_login": "random", "user_name": "Random", "viewer_count": 90000, "thumbnail_url": "x"}
-    fav = {"user_login": "lolesports", "user_name": "LoL Esports", "viewer_count": 100, "thumbnail_url": ""}
-    items = arrange([twitch_item(stream, {"lolesports"}), channel_item("lec"), twitch_item(fav, {"lolesports"})])
-    assert [item["channel"] for item in items] == ["lolesports", "random", "lec"]
-
-
-async def test_thumbnails_come_only_from_the_image_hosts():
-    with pytest.raises(ValueError):
-        await Esports().thumb("https://evil.example/a.jpg")
 
 
 # ---- the agent's own logic ------------------------------------------------------------------------

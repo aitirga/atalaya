@@ -182,11 +182,22 @@
 
 /* ---- the sheet: the three tabs ------------------------------------------------------------- */
 
-.seg.tv-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 8px 0 6px; }
-.seg.tv-tabs button { justify-content: center; gap: 7px; height: 38px; padding: 0 8px; }
+.seg.tv-tabs { display: grid; grid-template-columns: repeat(var(--tabs, 3), minmax(0, 1fr)); margin: 8px 0 6px; }
+.seg.tv-tabs button { justify-content: center; gap: 7px; height: 38px; padding: 0 8px; min-width: 0; }
 .seg.tv-tabs .icon { width: 16px; height: 16px; flex: none; }
+.seg.tv-tabs .tv-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .seg.tv-tabs button[aria-pressed="true"] .icon { color: var(--accent); }
-.seg.tv-tabs button:last-child[aria-pressed="true"] .icon { color: var(--ai); }
+.seg.tv-tabs button.find[aria-pressed="true"] .icon { color: var(--ai); }
+.tv-dot.tab.live { background: var(--bad); animation: live-beat 1.8s ease-out infinite; }
+/* Four tabs on a phone: the one on show keeps its name and the others are their icon, as in the navigation. */
+@media (max-width: 520px) {
+  .seg.tv-tabs.many { display: flex; }
+  .seg.tv-tabs.many button { flex: 0 0 52px; padding: 0; transition: flex-grow 0.25s; }
+  .seg.tv-tabs.many button .tv-tab-label { display: none; }
+  .seg.tv-tabs.many button[aria-pressed="true"] { flex: 1 1 0; }
+  .seg.tv-tabs.many button[aria-pressed="true"] .tv-tab-label { display: inline; }
+  .seg.tv-tabs.many .tv-dot.tab { margin-left: -6px; }
+}
 .tv-pane { display: grid; grid-auto-rows: max-content; gap: 12px; min-width: 0; animation: rise-in 0.22s ease-out; }
 .tv-pane > .group-title { min-height: 26px; margin-top: 14px; }
 .tv-pane > .appliance-actions { margin-top: 4px; }

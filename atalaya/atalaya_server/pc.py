@@ -15,6 +15,9 @@ screen and opens the link in Chrome at full screen. What the TV showed before is
 back. A PC that is off is woken with Wake-on-LAN through Home Assistant, at the MAC addresses its
 agent reported.
 
+On the page the PC is part of its TV (Casa › TV): the TV's remote drives it while the TV shows its
+input, and the esports of the TV's «Esports» tab (esports.py, esports_brief.py) are opened on it.
+
 None of this answers from outside the house (the public door): neither the pairing nor the agent.
 """
 
@@ -44,7 +47,6 @@ from . import tv as tv_mod
 from .access import DEVICE
 from .appliances import Appliance, is_streamer_input
 from .assistant_routes import _body, _fail, _same_origin
-from .esports import Esports, EsportsError
 from .hub import Hub, HubError, log
 from .viewer import normalize_address
 
@@ -64,8 +66,6 @@ PLAIN_INPUT = tv_mod._PLAIN_INPUT  # noqa: SLF001 - «HDMI 1»: an input named o
 # An HDMI input webOS names after the kind of device it saw on it: «PC», «PlayStation», «Switch2 Game Console».
 DEVICE_INPUT = re.compile(r"^\s*(pc|computer|playstation|xbox)\b|console", re.I)
 PC_INPUT = re.compile(r"^\s*(pc|computer)\s*$", re.I)
-
-ESPORTS = web.AppKey("esports", Esports)
 
 
 class PcError(ValueError):
@@ -173,7 +173,7 @@ class Link:
 
 
 class Pcs:
-    def __init__(self, hub: Hub, appliances: Callable[[], list[Appliance]], path: Path) -> None:
+    def __init__(self, hub: Hub, appliances: Callable[[], list[Appliance]], path: Path | None) -> None:
         self.hub = hub
         self.appliances = appliances
         self.path = path
@@ -186,6 +186,8 @@ class Pcs:
     # --- what is kept ----------------------------------------------------------------------------
 
     def _load(self) -> None:
+        if self.path is None:
+            return
         try:
             raw = json.loads(self.path.read_text())
             self.paired = {item["id"]: Paired(**item) for item in raw.get("pcs") or []}
@@ -195,6 +197,8 @@ class Pcs:
             log.warning("could not read the PCs in %s: %s", self.path, error)
 
     def _save(self) -> None:
+        if self.path is None:
+            return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             self.path.write_text(json.dumps({"pcs": [asdict(item) for item in self.paired.values()]}, indent=1))
@@ -446,6 +450,17 @@ class Pcs:
         self.changed()
         return {"ok": True, **tv_result, "opened": opened}
 
+    async def show(self, pc_id: str) -> dict[str, Any]:
+        """The TV on the PC's input, as it is: nothing is opened or put away on the PC."""
+        item = self.get(pc_id)
+        result = await self._put_tv(item)
+        self.changed()
+        return {"ok": True, **result}
+
+    def first(self) -> str | None:
+        """The PC things are put on when nobody says which: the first paired."""
+        return next(iter(self.paired), None)
+
     async def back(self, pc_id: str) -> dict[str, Any]:
         """Back as it was: Chrome closed, the windows where they were, the TV on what it showed."""
         item = self.get(pc_id)
@@ -527,9 +542,8 @@ def _inside(request: web.Request) -> None:
         raise web.HTTPForbidden(text="only from the home network")
 
 
-def setup(app: web.Application, pcs: Pcs, esports: Esports) -> None:
+def setup(app: web.Application, pcs: Pcs) -> None:
     app[PCS] = pcs
-    app[ESPORTS] = esports
     hub = pcs.hub
     pcs.on_change = lambda: hub.broadcast({"type": "pc", "pc": pcs.describe()})
     app.router.add_get("/pc/install.ps1", _install)
@@ -538,11 +552,10 @@ def setup(app: web.Application, pcs: Pcs, esports: Esports) -> None:
     app.router.add_get("/api/pc/agent", _agent)
     app.router.add_post("/api/pc/pairing", _pairing)
     app.router.add_delete("/api/pc/pairing", _pairing_cancel)
-    app.router.add_get("/api/pc/esports", _esports)
-    app.router.add_get("/api/pc/thumb", _thumb)
     app.router.add_put("/api/pc/{id}", _settle)
     app.router.add_delete("/api/pc/{id}", _forget)
     app.router.add_post("/api/pc/{id}/watch", _watch)
+    app.router.add_post("/api/pc/{id}/show", _show)
     app.router.add_post("/api/pc/{id}/back", _back)
     app.router.add_post("/api/pc/{id}/media", _media)
     app.router.add_post("/api/pc/{id}/key", _key)
@@ -553,7 +566,6 @@ def setup(app: web.Application, pcs: Pcs, esports: Esports) -> None:
     async def close(_app: web.Application) -> None:
         for link in list(pcs.links.values()):
             await link.ws.close()
-        await esports.close()
 
     app.on_shutdown.append(close)
 
@@ -568,7 +580,7 @@ async def _install(request: web.Request) -> web.Response:
     pcs = request.app[PCS]
     code = request.query.get("code", "")
     if not code.isdigit() or not pcs.code_valid(code):
-        script = "Write-Host 'Ese codigo ya no vale: pide otro en Atalaya (Casa > PC).' -ForegroundColor Red\n"
+        script = "Write-Host 'Ese codigo ya no vale: pide otro en Atalaya (Casa > TV).' -ForegroundColor Red\n"
         return web.Response(text=script, content_type="text/plain", charset="utf-8")
     server = f"http://{request.host}"
     package = f"{server}/pc/{agent_package()[0]}"
@@ -619,24 +631,6 @@ async def _pairing_cancel(request: web.Request) -> web.Response:
     return web.json_response({"ok": True})
 
 
-async def _esports(request: web.Request) -> web.Response:
-    _same_origin(request)
-    try:
-        found = await request.app[ESPORTS].live(request.query.get("game", "lol"))
-    except EsportsError as error:
-        return _fail(str(error))
-    return web.json_response({"ok": True, **found}, headers={"Cache-Control": "no-store"})
-
-
-async def _thumb(request: web.Request) -> web.Response:
-    _same_origin(request)
-    try:
-        body, kind = await request.app[ESPORTS].thumb(request.query.get("u", ""))
-    except (EsportsError, OSError, TimeoutError) as error:
-        raise web.HTTPNotFound(text=str(error) or "no thumbnail") from None
-    return web.Response(body=body, content_type=kind, headers={"Cache-Control": "private, max-age=120"})
-
-
 async def _run(request: web.Request, job: Callable[[Pcs, dict[str, Any]], Any]) -> web.Response:
     body = await _body(request)
     try:
@@ -666,6 +660,11 @@ async def _watch(request: web.Request) -> web.Response:
     """Put {url} on the TV through the PC (a stream, a video)."""
     actor = normalize_address(request.remote)
     return await _run(request, lambda pcs, body: pcs.watch(request.match_info["id"], str(body.get("url") or ""), actor))
+
+
+async def _show(request: web.Request) -> web.Response:
+    """Put the TV on the PC's input (the remote's «Poner el PC»)."""
+    return await _run(request, lambda pcs, _body: pcs.show(request.match_info["id"]))
 
 
 async def _back(request: web.Request) -> web.Response:
@@ -713,5 +712,56 @@ async def _wake(request: web.Request) -> web.Response:
     return await _run(request, job)
 
 
-def create(hub: Hub, toolbox: Any, folder: Path, client_id: str = "", client_secret: str = "") -> tuple[Pcs, Esports]:
-    return Pcs(hub, toolbox.appliances, folder / "pcs.json"), Esports(client_id, client_secret)
+def create(hub: Hub, toolbox: Any, folder: Path) -> Pcs:
+    return Pcs(hub, toolbox.appliances, folder / "pcs.json")
+
+
+# --- the demo house ------------------------------------------------------------------------------
+
+
+class _NoSocket:
+    async def close(self) -> None:
+        return None
+
+
+class DemoLink(Link):
+    """The demo house's PC: nothing is there, so it says it did what it was asked and shows it."""
+
+    def __init__(self, changed: Callable[[], None]) -> None:
+        super().__init__(_NoSocket())  # type: ignore[arg-type]
+        self.version = agent_version()
+        self.changed = changed
+
+    async def ask(self, op: str, seconds: float = ORDER_SECONDS, **args: Any) -> Any:
+        page = self.state.get("page")
+        video = (page or {}).get("video") or {}
+        if op == "open":
+            url = str(args.get("url") or "")
+            name = url.rstrip("/").rsplit("/", 1)[-1].lstrip("@") or "directo"
+            site = "YouTube" if "youtu" in url else "Twitch"
+            video = {"paused": False, "muted": False, "live": True}
+            self.state = {"page": {"title": f"{name} - {site}", "url": url, "video": video}, "stashed": 3}
+        elif op == "media" and page:
+            action = args.get("action")
+            if action in ("play_pause", "play", "pause"):
+                video["paused"] = action == "pause" or (action == "play_pause" and not video.get("paused"))
+            elif action == "mute":
+                video["muted"] = not video.get("muted")
+            self.state = {**self.state, "page": {**page, "video": dict(video)}}
+        elif op in ("restore", "close"):
+            self.state = {"page": None, "stashed": 0 if op == "restore" else self.state.get("stashed", 0)}
+        elif op == "stash":
+            self.state = {**self.state, "stashed": 3}
+        self.changed()
+        return {"ok": True}
+
+
+def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
+    """A PC already paired and on, for the demo house: the TV's «Esports» and its remote have something to drive."""
+    pcs = Pcs(hub, appliances, None)
+    item = Paired("demo", "PC del salón", _hash(secrets.token_urlsafe(8)), time.time(), macs=["00:11:22:33:44:55"])
+    pcs.paired[item.id] = item
+    link = DemoLink(lambda: pcs.changed(save=False))
+    link.state = {"page": None, "stashed": 0}
+    pcs.links[item.id] = link
+    return pcs

@@ -25,6 +25,7 @@ from .automation import ConfigError, to_yaml, validate_automation, validate_scri
 from .boost import Booster, BoostError
 from .catalog import Catalog, CatalogError, DemoCatalog
 from .creations import Creations
+from .esports import GAMES, EsportsError, said_game, stream_link
 from .guide import DemoGuide, Guide
 from .hub import Hub, HubError, log
 from .policy import AREA_TARGET_DOMAINS, PolicyError, check_scope, validate_call, validate_history
@@ -161,6 +162,10 @@ class Toolbox:
         self.watching.news = self.guide.news
         self.watching.latest = self.guide.latest
         self.sleep = tv_mod.Sleep(hub, self.appliances)  # the TV's sleep timer; __main__ gives it a folder
+        # The PC of the TV, what is live in the games followed and the day's briefing; __main__ gives them.
+        self.pcs: Any = None
+        self.esports: Any = None
+        self.briefing: Any = None
         self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 
     # -- the list ------------------------------------------------------------
@@ -640,6 +645,48 @@ async def _tv_sleep_timer(box: Toolbox, ctx: Context, args: dict[str, Any]) -> A
         return {"ok": True, **box.sleep.set(item, minutes=args.get("minutes"), actor=ctx.actor)}
     except tv_mod.TvError as error:
         raise ToolError(str(error)) from None
+
+
+async def _esports_briefing(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    if box.briefing is None:
+        raise ToolError("esports are not set up in this house")
+    found = box.briefing.summary(said_game(args.get("game")))
+    if not found["games"]:
+        raise ToolError("there is no esports briefing yet: it is made each morning")
+    found["note"] = (
+        "Made once a day from the web, so a result of the last hours may be missing: say when it was made if it "
+        "matters. Hours are the house's own. followed marks the teams and players the house follows."
+    )
+    return found
+
+
+async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    pc_id = box.pcs.first() if box.pcs is not None else None
+    if pc_id is None or box.esports is None:
+        raise ToolError("no PC is paired with the TV: streams are opened on it")
+    asked = args.get("url")
+    if asked:
+        url = stream_link(asked)
+        if url is None:
+            raise ToolError("only Twitch and YouTube addresses can be put on")
+        stream = {"name": url, "url": url}
+    else:
+        keys = said_game(args.get("game")) or list(getattr(box.briefing, "games", None) or GAMES)
+        stream = None
+        try:
+            for key in keys:
+                match = box.briefing.on_air(key) if box.briefing is not None else None
+                if stream := await box.esports.pick(key, match):
+                    break
+        except EsportsError as error:
+            raise ToolError(str(error)) from None
+        if stream is None:
+            raise ToolError("nothing is live right now in the games followed")
+    try:
+        result = await box.pcs.watch(pc_id, stream["url"], ctx.actor)
+    except (ValueError, HubError) as error:
+        raise ToolError(str(error)) from None
+    return {"ok": True, "on_tv": stream["name"], "url": stream["url"], "tv_on": result.get("tv_on")}
 
 
 async def _tv_show_info(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
@@ -1227,6 +1274,30 @@ _TOOLS: list[Tool] = [
             ["rooms", "action", "mode"],
         ),
         _climate_boost,
+        writes=True,
+    ),
+    Tool(
+        "esports_briefing",
+        "The day's esports briefing of the games the house follows (League of Legends, chess, StarCraft II): what "
+        "is played today and the coming days with its hour, the tournaments under way, the last results and the "
+        "news. `game` is lol, chess or sc2, or null for all of them. Use it for «qué hay de esports hoy», «cuándo "
+        "juega T1», «cómo quedó la final».",
+        _object({"game": {"type": ["string", "null"], "enum": ["lol", "chess", "sc2", None]}}, ["game"]),
+        _esports_briefing,
+    ),
+    Tool(
+        "esports_watch",
+        "Put an esports broadcast on the TV through the PC plugged into it: the match being played now in `game` "
+        "(lol, chess, sc2; null for any of them), or the Twitch or YouTube address given in `url`. It turns the TV "
+        "on and puts the PC's input.",
+        _object(
+            {
+                "game": {"type": ["string", "null"], "enum": ["lol", "chess", "sc2", None]},
+                "url": {"type": ["string", "null"]},
+            },
+            ["game", "url"],
+        ),
+        _esports_watch,
         writes=True,
     ),
     Tool(

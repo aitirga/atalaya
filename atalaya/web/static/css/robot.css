@@ -170,8 +170,9 @@
 .robot-card-head .muted { margin-left: auto; color: var(--text-3); font-size: 13.5px; font-weight: 520; }
 .robot-card-head .tag { margin-left: auto; }
 
-.live { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: var(--ok); font-size: 13px; font-weight: 600; }
-.live i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 1.2s ease-in-out infinite; }
+/* Scoped to the robot's card: «live» is also a state of other blocks (blocks.css, tv.css). */
+.robot-card-head .live { display: inline-flex; align-items: center; gap: 7px; margin-left: auto; color: var(--ok); font-size: 13px; font-weight: 600; }
+.robot-card-head .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); animation: pulse 1.2s ease-in-out infinite; }
 
 /* The map: Home Assistant's own picture of it, on a faint grid. */
 .map-frame {

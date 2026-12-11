@@ -1,10 +1,11 @@
 // Casa: the house's own things, in panels behind a glass switch at the top (panels.js). «Clima» is
-// the 3D model, the temperatures, the units and the plan; «TV» the whole TV, as its sheet has it;
+// the 3D model, the temperatures, the units and the plan; «TV» the whole TV, as its sheet has it,
+// with the PC plugged into it and the esports to watch on it (tv.js, pc.js, esports.js);
 // «Aparatos» a hub of tiles for everything else: the robot and the intercom open their page under it
 // (#/casa/aparatos/robot), the oven, the washer and the rest their sheet. A panel shows up only when
 // the house has what it is about. Life (home.js) keeps a glance of each, and its glances lead here.
 
-import { html, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { degrees, t } from "../i18n.js";
 import { PanelBody, PanelHub, PanelSwitch, SubpanelBack, openSubpanel, usePanel, useSubpanel } from "../panels.js";
@@ -13,7 +14,7 @@ import "../strings-casa.js";
 import { IntercomPage } from "./announce.js";
 import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } from "./appliances.js";
 import { ClimateView } from "./climate.js";
-import { AddPc, PcPanel, pcSummary, pcsOf } from "./pc.js";
+import { AddPc } from "./pc.js";
 import { casaActions } from "./quick-actions.js";
 import { RobotView, robotNow, robotSummary } from "./robot.js";
 import { TvControls, tvNow, tvSummary } from "./tv.js";
@@ -23,7 +24,6 @@ const TV_PREF = "casa.tv"; // the TV last chosen, when there is more than one
 const PANELS = [
   { id: "", title: "casa.climate", icon: "thermo", tone: "heat" },
   { id: "tv", title: "casa.tv", icon: "tv" },
-  { id: "pc", title: "casa.pc", icon: "monitor" },
   { id: "aparatos", title: "casa.devices", icon: "grid" },
 ];
 const HUB = "casa/aparatos";
@@ -127,16 +127,13 @@ export function casaPanels(home) {
   const others = othersOf();
   const robots = store.vacuums || [];
   const speakers = store.announce.rooms.length;
-  // The PC once paired, or while one is being paired (the TV panel's «Añadir un PC» leads there).
-  const pcs = pcsOf();
-  const has = { "": true, tv: tvs.length > 0, pc: pcs.length > 0 || !!store.pc?.pairing, aparatos: robots.length > 0 || speakers > 0 || others.length > 0 };
+  const has = { "": true, tv: tvs.length > 0, aparatos: robots.length > 0 || speakers > 0 || others.length > 0 };
   const needs = robotNeeds();
   const fresh = tvs.length ? freshShows().length : 0;
   const tvOn = tvs.find((item) => tvNow(item).on);
   const hints = {
     "": climateHint(home),
     tv: tvs.length ? tvSummary(tvOn || tvs[0]) : "",
-    pc: pcSummary(pcs[0]),
     aparatos: has.aparatos ? devicesHint(robots, others, speakers) : "",
   };
   const badges = {
@@ -224,15 +221,17 @@ export function CasaView({ home, onOpenRoom, onOpenAppliance }) {
   const tvs = tvsOf();
   const panels = casaPanels(home);
   const panel = usePanel(panels);
+  // The PC had a panel of its own once: it is part of its TV now, and old links land there.
+  useEffect(() => {
+    if (/^#\/casa\/pc\b/.test(location.hash)) location.replace("#/casa/tv");
+  }, []);
   const id = panels.some((item) => item.id === panel.id) ? panel.id : "";
   const body =
     id === "tv"
       ? html`<${TvPanel} tvs=${tvs} />`
-      : id === "pc"
-        ? html`<${PcPanel} />`
-        : id === "aparatos"
-          ? html`<${DevicesPanel} home=${home} onOpenAppliance=${onOpenAppliance} />`
-          : html`<${ClimateView} home=${home} onOpenRoom=${onOpenRoom} />`;
+      : id === "aparatos"
+        ? html`<${DevicesPanel} home=${home} onOpenAppliance=${onOpenAppliance} />`
+        : html`<${ClimateView} home=${home} onOpenRoom=${onOpenRoom} />`;
   // A house with nothing but its climate needs no switch.
   if (panels.length === 1) return body;
   // Holding Aparatos goes straight to the robot or the intercom, from any of Casa's panels.

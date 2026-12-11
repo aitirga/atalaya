@@ -11,6 +11,9 @@ page says so (no key needed). Its consent page is skipped with the cookie a «re
 Answers are kept for a minute and a half: the page asks each time it is opened. Thumbnails are
 fetched by the server (thumb), from Twitch's and YouTube's image hosts only, so the page loads
 nothing from outside.
+
+What is played today, the tournaments and the results are another matter: the day's briefing
+(esports_brief.py), which also serves all of this to the page.
 """
 
 from __future__ import annotations
@@ -47,12 +50,37 @@ class Game:
     twitch_id: str  # Twitch's id of the game (category)
     channels: tuple[str, ...]  # favourite Twitch channels, shown first
     youtube: tuple[str, ...] = ()  # favourite YouTube channels, by their @handle
+    follows: tuple[str, ...] = ()  # the teams or players followed until the house says its own (esports_brief.py)
+    sources: str = ""  # where the day's briefing is told to look
+    hours: float = 3.0  # how long a match of it lasts when its format does not say
 
 
 GAMES: dict[str, Game] = {
-    "lol": Game("League of Legends", "21779", ("lolesports", "lec", "lvpes", "caedrel"), ("@lolesports",)),
-    "chess": Game("Ajedrez", "743", ("chess", "gmhikaru", "gothamchess", "botezlive"), ("@chess", "@GMHikaru")),
-    "sc2": Game("StarCraft II", "490422", ("esl_sc2", "wardiii", "harstem", "starcraft")),
+    "lol": Game(
+        "League of Legends",
+        "21779",
+        ("lolesports", "lec", "lvpes", "caedrel"),
+        ("@lolesports",),
+        follows=("G2 Esports", "Movistar KOI", "T1"),
+        sources="lolesports.com, Liquipedia (liquipedia.net/leagueoflegends), Leaguepedia, lvp.global",
+    ),
+    "chess": Game(
+        "Ajedrez",
+        "743",
+        ("chess", "gmhikaru", "gothamchess", "botezlive"),
+        ("@chess", "@GMHikaru"),
+        follows=("Magnus Carlsen", "Hikaru Nakamura", "Gukesh"),
+        sources="chess.com/events, fide.com, lichess.org/broadcast, theweekinchess.com, chessbase.com",
+        hours=4.0,
+    ),
+    "sc2": Game(
+        "StarCraft II",
+        "490422",
+        ("esl_sc2", "wardiii", "harstem", "starcraft"),
+        follows=("Serral", "Clem", "Maru"),
+        sources="Liquipedia (liquipedia.net/starcraft2), ESL Pro Tour (pro.eslgaming.com), tl.net",
+        hours=2.0,
+    ),
 }
 
 
@@ -60,8 +88,56 @@ class EsportsError(ValueError):
     pass
 
 
+STREAM_HOSTS = frozenset({"twitch.tv", "youtube.com", "youtu.be"})
+# How a game is asked for aloud («el briefing de ajedrez»): what is said -> its key.
+SAID_GAMES = {
+    "lol": "lol",
+    "league": "lol",
+    "league of legends": "lol",
+    "liga de leyendas": "lol",
+    "ajedrez": "chess",
+    "chess": "chess",
+    "sc2": "sc2",
+    "starcraft": "sc2",
+    "starcraft 2": "sc2",
+    "starcraft ii": "sc2",
+}
+
+
+def said_game(value: Any) -> list[str] | None:
+    """The game asked for aloud or by the page, as the list of keys to answer about; None for all of them."""
+    key = SAID_GAMES.get(str(value or "").strip().casefold())
+    return [key] if key else None
+
+
+def web_link(value: Any) -> str | None:
+    """A web page's address, or None: what the model gives as a link is shown, never run."""
+    url = str(value or "").strip()
+    if url and "://" not in url and "." in url.split("/")[0]:
+        url = f"https://{url}"
+    parts = urlsplit(url)
+    if parts.scheme not in ("http", "https") or not parts.hostname or len(url) > 400 or " " in url:
+        return None
+    return url
+
+
+def stream_link(value: Any) -> str | None:
+    """A Twitch or YouTube address: the only ones a broadcast may have, since it is opened on the TV's PC."""
+    url = web_link(value)
+    if url is None:
+        return None
+    host = (urlsplit(url).hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    return "https://" + url.split("://", 1)[1] if host in STREAM_HOSTS else None
+
+
+def channel_of(url: str | None) -> str:
+    """What names a broadcast's channel in its address: «lck» of twitch.tv/lck, «@lolesports» of YouTube's."""
+    path = urlsplit(url or "").path.strip("/").casefold()
+    return path.split("/")[0] if path else ""
+
+
 def thumb_path(url: str) -> str:
-    return f"api/pc/thumb?u={quote(url, safe='')}" if url else ""
+    return f"api/esports/thumb?u={quote(url, safe='')}" if url else ""
 
 
 def parse_youtube_live(page: str, handle: str) -> dict[str, Any] | None:
@@ -224,6 +300,24 @@ class Esports:
             self._cache[key] = (time.monotonic() + CACHE_SECONDS, answer)
             return answer
 
+    async def pick(self, key: str, match: dict[str, Any] | None = None) -> dict[str, Any] | None:
+        """The stream to put on for a game when nobody chooses: the broadcast of `match` (the one being played,
+        as the day's briefing knows it), else the first one live. {name, url, match}, or None with nothing live."""
+        found = await self.live(key)
+        live = [item for item in found.get("items") or [] if item.get("live")]
+        if match and match.get("channel"):
+            versus = f"{match['a']} contra {match['b']}" if match.get("a") and match.get("b") else match.get("title")
+            wanted = channel_of(match["channel"])
+            same = next((item for item in live if channel_of(item.get("url")) == wanted), None)
+            return {
+                "name": versus or match.get("event"),
+                "url": (same or {}).get("url") or match["channel"],
+                "match": True,
+            }
+        if not live:
+            return None
+        return {"name": live[0].get("name") or live[0].get("channel"), "url": live[0]["url"], "match": False}
+
     async def thumb(self, url: str) -> tuple[bytes, str]:
         """A stream's thumbnail, from Twitch's or YouTube's image host only, kept a few minutes."""
         if urlsplit(url).scheme != "https" or urlsplit(url).hostname not in THUMB_HOSTS:
@@ -243,3 +337,41 @@ class Esports:
         while len(self._thumbs) > THUMBS_KEPT:
             self._thumbs.popitem(last=False)
         return body, kind
+
+
+class DemoEsports(Esports):
+    """Invented streams for the demo house: nothing is asked of Twitch or YouTube."""
+
+    _LIVE: dict[str, tuple[tuple[str, str, str, str, int], ...]] = {
+        "lol": (
+            ("twitch", "lvpes", "LVP", "Superliga · Movistar KOI vs Team Heretics · Final", 48210),
+            ("twitch", "caedrel", "Caedrel", "Costream de la final de la Superliga", 31400),
+            ("youtube", "@lolesports", "LoL Esports", "KeSPA Cup · T1 vs Gen.G", 126500),
+        ),
+        "chess": (
+            ("youtube", "@chess", "Chess.com", "Mundial de Rápidas · Ronda 9 · Carlsen vs Nakamura", 88430),
+            ("twitch", "gothamchess", "GothamChess", "Comentando el Mundial de Rápidas", 21750),
+        ),
+        "sc2": (("twitch", "esl_sc2", "ESL SC2", "ESL Winter Championship · Serral vs Clem", 17890),),
+    }
+
+    async def live(self, key: str) -> dict[str, Any]:
+        game = GAMES.get(key)
+        if game is None:
+            raise EsportsError(f"unknown game {key!r}")
+        items = [
+            {
+                "id": f"{platform[:2]}:{channel}",
+                "platform": platform,
+                "channel": channel,
+                "name": name,
+                "title": title,
+                "viewers": viewers,
+                "thumb": "",
+                "url": f"https://www.{platform}.{'tv' if platform == 'twitch' else 'com'}/{channel}",
+                "live": True,
+                "featured": True,
+            }
+            for platform, channel, name, title, viewers in self._LIVE.get(key, ())
+        ]
+        return {"game": key, "name": game.name, "items": arrange(items), "twitch": True, "errors": []}

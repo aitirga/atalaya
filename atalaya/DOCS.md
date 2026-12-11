@@ -435,27 +435,36 @@ scripts the oven keeps the plain controls above.
 
 ## PC on the TV
 
-A Windows PC plugged into the TV shows up on Casa's **PC** panel: the esports
-that are live now (League of Legends, chess, StarCraft II), a field for any
-YouTube or Twitch link, its remote and **Back as it was**.
+A Windows PC plugged into the TV is part of that TV, on Casa's **TV** panel and
+in the TV's sheet: what is put on it comes from the TV's **Esports** tab (see
+Esports below) or from a pasted YouTube or Twitch link.
 
 Tapping a stream switches the TV on and puts the PC's input, while the PC puts
 away what it had on screen (minimised, each window's place, size and order
-remembered) and opens the stream in Chrome at full screen. The remote pauses,
-mutes, jumps 10 s, goes back to live and changes the PC's volume. **Back as it
-was** closes that Chrome, puts every window back where it was, with the focus
-where it was, and returns the TV to what it showed before (its input, or off).
-A PC that is off is woken with Wake-on-LAN (enable it in the PC's BIOS and
-network card); Atalaya learns its MAC addresses the first time it connects.
+remembered) and opens the stream in Chrome at full screen. While the TV shows
+the PC, the TV's header is the stream (with its match, when the day's briefing
+knows the broadcast), play and pause, and **Back as it was**, which closes that
+Chrome, puts every window back where it was, with the focus where it was, and
+returns the TV to what it showed before (its input, or off).
 
-**Adding the PC.** On the TV panel, **Add a PC** (or Casa › PC) shows one line
-to paste in the PC's PowerShell. It installs [uv](https://docs.astral.sh/uv/)
-and the agent (`atalaya/pc_agent` in this repository, served by Atalaya
-itself), pairs it with a one-time code and registers a task that runs it at
-sign-in, in the user's session (a Windows service could not see the windows),
-restarted if it stops. The agent dials into Atalaya, so nothing is opened in
-the PC's firewall, and updates itself when Atalaya brings a new version.
-Pairing and the agent only work from the home network.
+**The remote follows what the TV shows.** On the Apple TV's input the **Remote**
+tab is the Apple TV's; on the PC's input it is the PC's: pause, jump 10 s, mute,
+full screen, back to live, the PC's own volume, clearing the screen and closing
+Chrome. With both, a switch at the top chooses the other by hand until the TV
+changes input. The TV's volume, its inputs, **Off** and the sleep timer stay
+below either one. The PC's settings (its input on the TV, forgetting it) are
+folded at the end of its remote. A PC that is off is woken with Wake-on-LAN
+(enable it in the PC's BIOS and network card); Atalaya learns its MAC addresses
+the first time it connects.
+
+**Adding the PC.** Under the TV panel, **Add a PC** shows one line to paste in
+the PC's PowerShell. It installs [uv](https://docs.astral.sh/uv/) and the agent
+(`atalaya/pc_agent` in this repository, served by Atalaya itself), pairs it with
+a one-time code and registers a task that runs it at sign-in, in the user's
+session (a Windows service could not see the windows), restarted if it stops.
+The agent dials into Atalaya, so nothing is opened in the PC's firewall, and
+updates itself when Atalaya brings a new version. Pairing and the agent only
+work from the home network.
 
 Chrome runs with a profile of its own, so the PC's everyday Chrome is not
 touched: open YouTube and Twitch once in it to accept their cookies or sign in.
@@ -463,10 +472,41 @@ The PC must be signed in (not at the lock screen) to show anything; for it to
 work after a restart without touching it, Windows' automatic sign-in is needed.
 
 The TV's input for the PC is guessed when the TV has a single input named after
-its port (`HDMI 1`); otherwise choose it on the panel. With a Twitch app's
-`twitch_client_id` and `twitch_client_secret` (free at dev.twitch.tv) the panel
-lists every live Twitch stream of each game, favourites first; without them it
-offers the favourite channels and YouTube's live videos.
+its port (`HDMI 1`) or after a PC; otherwise choose it in the PC's settings.
+
+## Esports
+
+The TV's **Esports** tab, next to **Library**, is the day in the games the house
+follows (League of Legends, chess, StarCraft II):
+
+- **The briefing.** Each morning at `esports_time` (08:00) the assistant reads
+  the web once per game and writes the day: a headline and a few sentences, the
+  matches of the next 7 days with their hour in the house's time, the tournaments
+  on and coming, the last results and a few news. It needs `openai_api_key`; a
+  game whose look-up fails keeps yesterday's and is tried again half an hour
+  later. The round arrow makes it again now (at most every ten minutes);
+  `esports_briefing: false` leaves only that.
+- **Now.** The match being played, with **Watch on the TV**, and the streams
+  live in each game: the favourite channels and YouTube's live videos, and every
+  live Twitch stream with a Twitch app's `twitch_client_id` and
+  `twitch_client_secret` (free at dev.twitch.tv).
+- **Schedule, tournaments, results.** The matches of who you follow carry a star
+  and come first when said aloud; a match that is on has its play button.
+- **What I follow**, at the end: the games, and in each the teams and players.
+
+A tap on anything that is broadcast puts it on the TV through its PC (see PC on
+the TV); without a PC it opens on the device in your hand. A red dot on the tab
+means a match is on. With `esports_notify`, those phones are told once, after
+the briefing, when a followed team or a big match plays today.
+
+The briefing is the model's reading of public pages: hours can be off and a
+result of the last hours may be missing. Broadcast links are only kept when they
+are Twitch's or YouTube's.
+
+By voice: Alexa's `esports_briefing`, `esports_hoy`, `esports_resultados` and
+`esports` (see Alexa), and the assistant's `esports_briefing` and `esports_watch`
+tools («¿qué hay hoy de esports?», «¿cómo quedó G2?», «pon la final de la
+Superliga»), also over MCP.
 
 ## Assistant
 
@@ -627,6 +667,7 @@ said too):
     accion: tele_dormir                  # see below
     echo: notify.echo_dot_dormitorio_speak  # the Echo that answers; the living room's when missing
     minutos: 30                          # only for tele_dormir
+    juego: ajedrez                       # only for the esports ones: lol, ajedrez, starcraft; all without it
 ```
 
 | `accion` | What it does |
@@ -638,7 +679,10 @@ said too):
 | `gasto` | This month's electricity and gas so far, and where they are heading |
 | `mi_lista` | Reads «Mi lista», the newest first |
 | `que_hay_nuevo` | The followed series with a new episode |
-| `esports` | The first League of Legends stream live, on the PC of the TV |
+| `esports_briefing` | The day's esports briefing, game by game (of `juego`, or of every game followed) |
+| `esports_hoy` | The matches of today with their hour; with none, the next one coming |
+| `esports_resultados` | The last results, the followed teams' first |
+| `esports` | Puts the match being played on the TV through its PC (the briefing's broadcast, else the first stream live) |
 | `pc_volver` | The PC's TV back as it was |
 | `siguiente_capitulo` | The next episode of what the Apple TV plays |
 | `capitulo_anterior` | The previous episode |
@@ -986,5 +1030,8 @@ data. Whoever holds it can save automations, so keep it like a password.
   https://console.typesafe.ai/keys.
 - `jev_model`: the Jev model (`jev-latest`).
 - `twitch_client_id`, `twitch_client_secret`: a Twitch app's id and secret, so
-  Casa › PC lists what is live on Twitch (see PC on the TV); empty shows only the
-  favourite channels.
+  the TV's Esports tab lists what is live on Twitch (see Esports); empty shows
+  only the favourite channels.
+- `esports_briefing` (on), `esports_time` (`08:00`): the assistant's daily
+  esports briefing and its hour (see Esports).
+- `esports_notify`: phones told when a followed team or a big match plays today.

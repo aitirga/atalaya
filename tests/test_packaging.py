@@ -61,6 +61,9 @@ def test_the_manifest_is_installable():
             "public_http_port",
             "twitch_client_id",
             "twitch_client_secret",
+            "esports_briefing",
+            "esports_time",
+            "esports_notify",
         }
     )
     assert manifest["schema"]["openai_api_key"].startswith("password"), "the key must not show in the UI"
