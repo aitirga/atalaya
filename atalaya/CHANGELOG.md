@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.70
+
+- La luz de la mesa se apaga siempre tras 30 s sin ver a nadie, también en modo cena
+
 ## 0.9.69
 
 - La luz de la mesa se apaga tras dos comprobaciones seguidas sin nadie (cada 15 s, o cada 30 s cuando os quedáis)
