@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.66
+
+- Interfono: el HomePod de cada cuarto y el Echo donde no hay (el estudio), con la voz de Alexa y un sonido de Amazon. Los avisos de Atalaya suenan en los Echo.
+
 ## 0.9.65
 
 - Pestañas en el bloque de presencia: Sala de estar y Comedor, con el sensor de bandas de distancia del comedor
