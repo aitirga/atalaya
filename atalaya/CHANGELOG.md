@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.65
+
+- Pestañas en el bloque de presencia: Sala de estar y Comedor, con el sensor de bandas de distancia del comedor
+
 ## 0.9.64
 
 - La skill de Atalaya entiende «dile a Atalaya que ponga…» y más órdenes
