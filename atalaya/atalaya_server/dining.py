@@ -123,12 +123,17 @@ class DiningLight:
         """The lights of the sensor's room the page may choose from."""
         return sorted(
             (
-                {"id": entity_id, "name": str(entry.get("name") or entity_id)}
+                {"id": entity_id, "name": self._name(entity_id, entry)}
                 for entity_id, entry in self.hub.entities.items()
                 if entity_id.startswith("light.") and area and entry.get("area") == area and not entry.get("hidden")
             ),
             key=lambda light: light["name"],
         )
+
+    def _name(self, entity_id: str, entry: dict[str, Any]) -> str:
+        """A light's name as Home Assistant shows it: its own, or its device's (a Zigbee bulb has no own)."""
+        shown = ((self.hub.states.get(entity_id) or {}).get("a") or {}).get("friendly_name")
+        return str(entry.get("name") or shown or entry.get("device") or entity_id)
 
     def light_of(self, ieee: str, area: str | None) -> str | None:
         """The lamp a sensor leads: the chosen one, or the one of its room called «Mesa»."""

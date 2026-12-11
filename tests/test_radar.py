@@ -330,7 +330,7 @@ async def test_refuses_band_requests_the_sensor_would_not_take(bad):
     assert published == []
 
 
-async def test_bands_sensors_are_never_asked_for_a_get_nor_tracked(monkeypatch):
+async def test_bands_sensors_are_asked_only_for_what_has_a_get_and_never_tracked(monkeypatch):
     published = []
     radars = bands_radars(published)
     monkeypatch.setattr("atalaya_server.radar.SUBSCRIBE_DELAY_SECONDS", 0)
@@ -339,9 +339,9 @@ async def test_bands_sensors_are_never_asked_for_a_get_nor_tracked(monkeypatch):
     await asyncio.sleep(0.01)
     task.cancel()
     assert ("zigbee2mqtt/presencia_salon/get", {"native_zones": ""}) in published
-    assert all(
-        "presencia_comedor" not in topic and payload.get("id") != "presencia_comedor" for topic, payload in published
-    )
+    # Never its bands, which have no get: its delay and sensitivity, whose answer carries the whole state.
+    assert ("zigbee2mqtt/presencia_comedor/get", {"pir_o_to_u_delay": "", "radar_sensitivity": ""}) in published
+    assert all(payload.get("id") != "presencia_comedor" for _, payload in published)
 
 
 async def test_the_demo_house_has_a_dining_room_sensor(aiohttp_client):

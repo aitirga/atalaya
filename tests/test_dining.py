@@ -21,13 +21,13 @@ class House:
 
     def __init__(self):
         self.entities = {
-            LAMP: {"area": "living_room", "name": "Mesa"},
+            LAMP: {"area": "living_room", "name": None, "device": "salon_mesa"},  # no name of its own
             "light.salon_luna": {"area": "living_room", "name": "Luna"},
             "light.dormitorio_cama": {"area": "bedroom", "name": "Cama"},
             "binary_sensor.presencia_comedor_occupancy": {"area": "living_room", "device": "presencia_comedor"},
         }
         self.states = {
-            LAMP: {"s": "off", "a": {"supported_color_modes": ["color_temp"]}},
+            LAMP: {"s": "off", "a": {"supported_color_modes": ["color_temp"], "friendly_name": "Mesa"}},
             "sun.sun": {"s": "below_horizon", "a": {"elevation": -20}},
             "input_boolean.casa_modo_vacaciones": {"s": "off", "a": {}},
         }

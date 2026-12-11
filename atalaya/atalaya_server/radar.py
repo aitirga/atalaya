@@ -56,6 +56,7 @@ MODELS = frozenset(KINDS)
 # The SNZB-06P24's bands, as Zigbee2MQTT labels its enable_occupancy_zone_N switches: (from, to) in cm.
 BANDS = ((0, 100), (100, 150), (150, 200), (200, 250), (250, 300), (300, 350), (350, 400))
 BAND_PROP = "enable_occupancy_zone_{}"
+BANDS_GET = {"pir_o_to_u_delay": "", "radar_sensitivity": ""}  # what an SNZB-06P24 answers a get for
 # Seconds clear before it says nobody (pir_o_to_u_delay): the sensor takes up to 65535, nobody wants that.
 DELAY_RANGE = (15, 3600)
 SENSITIVITY_RANGE = (-6, 6)
@@ -591,11 +592,12 @@ class Radars:
                 radar = self.radars.get(ieee)
                 self._ask_state.discard(ieee)
                 # Zigbee2MQTT answers a get with the whole state it keeps (zones, areas, settings). The
-                # SNZB-06P24's converters have no get (Zigbee2MQTT 2.14 only logs an error): its state comes
-                # with its next report, at the latest when someone comes or goes.
-                if radar is not None and radar.kind == "map":
+                # SNZB-06P24's bands have no get (Zigbee2MQTT 2.14 only logs an error), but its delay and
+                # sensitivity do, and the answer carries the bands it keeps too.
+                ask = {"native_zones": ""} if radar is not None and radar.kind == "map" else BANDS_GET
+                if radar is not None:
                     with contextlib.suppress(Exception):
-                        await self.publish(f"{self.base}/{radar.name}/get", {"native_zones": ""})
+                        await self.publish(f"{self.base}/{radar.name}/get", ask)
             for radar in list(self.radars.values()):
                 if radar.kind != "map":
                     continue  # only the maps track positions
