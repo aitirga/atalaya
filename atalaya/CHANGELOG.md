@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.71
+
+- El PC de la tele encuentra su entrada cuando la tele la llama «PC», y el panel ofrece las entradas con nombre de aparato (PC, PlayStation…)
+
 ## 0.9.70
 
 - La luz de la mesa se apaga siempre tras 30 s sin ver a nadie, también en modo cena
