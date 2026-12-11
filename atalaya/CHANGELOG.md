@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.72
+
+- Los PC emparejados se guardan y siguen emparejados tras reiniciar Atalaya
+
 ## 0.9.71
 
 - El PC de la tele encuentra su entrada cuando la tele la llama «PC», y el panel ofrece las entradas con nombre de aparato (PC, PlayStation…)
