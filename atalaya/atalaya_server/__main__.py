@@ -222,6 +222,7 @@ def main() -> None:
     # The electricity and gas bills (bills.py), typed or read from their PDFs.
     bills_dir = data / "bills"
     bills_dir.mkdir(exist_ok=True)
+    # The PCs paired with Atalaya and their keys (pc.py).
     pc_dir = data / "pc"
     pc_dir.mkdir(exist_ok=True)
     # The gas meter's readings (gas.py), typed or read from photos.
@@ -264,45 +265,10 @@ def main() -> None:
     # The devices let in from the internet and the public name's certificate (access.py, acme.py).
     access_dir = data / "access"
     access_dir.mkdir(exist_ok=True)
-    _make_readable(
-        data / "mcp_token",
-        tls_dir,
-        *(tls_dir.iterdir() if tls_dir.is_dir() else ()),
-        shopping_dir,
-        *shopping_dir.iterdir(),
-        casa_dir,
-        *casa_dir.iterdir(),
-        tado_dir,
-        *tado_dir.iterdir(),
-        gas_dir,
-        *gas_dir.iterdir(),
-        split_dir,
-        *split_dir.iterdir(),
-        boost_dir,
-        *boost_dir.iterdir(),
-        assistant_dir,
-        *assistant_dir.iterdir(),
-        tv_dir,
-        *tv_dir.iterdir(),
-        radar_dir,
-        *radar_dir.iterdir(),
-        zigbee_dir,
-        *zigbee_dir.iterdir(),
-        robot_dir,
-        *robot_dir.iterdir(),
-        voice_dir,
-        cinema_dir,
-        *cinema_dir.iterdir(),
-        estimates_dir,
-        *estimates_dir.iterdir(),
-        *voice_dir.iterdir(),
-        checkup_dir,
-        *checkup_dir.iterdir(),
-        bills_dir,
-        *bills_dir.iterdir(),
-        access_dir,
-        *access_dir.iterdir(),
-    )
+    # Every folder of the data and what is in it: the server writes there as nobody. All of them, so a
+    # new folder cannot be forgotten (the PC's was, and its pairing was lost at the next restart).
+    folders = [folder for folder in data.iterdir() if folder.is_dir()]
+    _make_readable(data / "mcp_token", *folders, *(item for folder in folders for item in folder.iterdir()))
     drop_privileges()
 
     hub: Hub
