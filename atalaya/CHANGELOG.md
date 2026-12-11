@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.67
+
+- La luz de la mesa sigue al sensor del comedor (70 %, modo cena al 100 %); las bandas del sensor se guardan bien y al configurarlas se ve si te detecta
+
 ## 0.9.66
 
 - Interfono: el HomePod de cada cuarto y el Echo donde no hay (el estudio), con la voz de Alexa y un sonido de Amazon. Los avisos de Atalaya suenan en los Echo.
