@@ -7,9 +7,9 @@ fetches /pc/install.ps1 with that code: it installs uv and the agent (served fro
 runs the version this Atalaya expects), swaps the code for a key and registers the task that keeps
 it running. When an agent says hello with another version, it is told to update itself.
 
-Watching something puts the TV on: wakes it, puts the PC's input (an HDMI input the TV knows by its
-port name, «HDMI 1», since a PC does not name itself over HDMI-CEC; learnt by its webOS app id once
-seen, like tv.py does for the Apple TV) and, at the same time, the PC puts away what it had on
+Watching something puts the TV on: wakes it, puts the PC's input (the one webOS names «PC», after
+the device it saw on it, or else the only one named by its port, «HDMI 1»; learnt by its webOS app id
+once seen, like tv.py does for the Apple TV) and, at the same time, the PC puts away what it had on
 screen and opens the link in Chrome at full screen. What the TV showed before is remembered, and
 «back as it was» puts it back (its input, or off) while the PC closes Chrome and brings its windows
 back. A PC that is off is woken with Wake-on-LAN through Home Assistant, at the MAC addresses its
@@ -27,6 +27,7 @@ import hashlib
 import io
 import itertools
 import json
+import re
 import secrets
 import tarfile
 import time
@@ -60,6 +61,9 @@ MAX_NAME = 60
 MEDIA = frozenset({"play_pause", "play", "pause", "mute", "back10", "fwd10", "live", "fullscreen"})
 KEYS = frozenset({"volume_up", "volume_down", "volume_mute", "media_play_pause", "media_next", "media_previous"})
 PLAIN_INPUT = tv_mod._PLAIN_INPUT  # noqa: SLF001 - «HDMI 1»: an input named only by its port
+# An HDMI input webOS names after the kind of device it saw on it: «PC», «PlayStation», «Switch2 Game Console».
+DEVICE_INPUT = re.compile(r"^\s*(pc|computer|playstation|xbox)\b|console", re.I)
+PC_INPUT = re.compile(r"^\s*(pc|computer)\s*$", re.I)
 
 ESPORTS = web.AppKey("esports", Esports)
 
@@ -100,16 +104,19 @@ def _hash(token: str) -> str:
 
 
 def guess_input(tv: Appliance, states: dict[str, Any]) -> str | None:
-    """The PC's input when the TV has only one input named after its port and not the Apple TV's."""
+    """The PC's input: the one the TV names «PC», or else the only one named after its port and not the Apple TV's."""
     sources = [str(s) for s in ((states.get(tv.roles.get("media", "")) or {}).get("a") or {}).get("source_list") or []]
+    named = [s for s in sources if PC_INPUT.match(s)]
+    if len(named) == 1:
+        return named[0]
     plain = [s for s in sources if PLAIN_INPUT.match(s) and s != tv.streamer_input and not is_streamer_input(s)]
     return plain[0] if len(plain) == 1 else None
 
 
 def inputs_of(tv: Appliance, states: dict[str, Any]) -> list[str]:
-    """The TV's HDMI inputs, by the name it gives them now, for the page to choose the PC's."""
+    """The TV's HDMI inputs, by the name it gives them now (port or device), for the page to choose the PC's."""
     sources = ((states.get(tv.roles.get("media", "")) or {}).get("a") or {}).get("source_list") or []
-    return [str(s) for s in sources if PLAIN_INPUT.match(str(s)) or "console" in str(s).lower()]
+    return [str(s) for s in sources if PLAIN_INPUT.match(str(s)) or DEVICE_INPUT.search(str(s))]
 
 
 @dataclass

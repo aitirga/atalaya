@@ -86,6 +86,23 @@ def test_the_pc_input_is_the_only_one_named_after_its_port(hub):
     assert pc.inputs_of(item, hub.states) == ["HDMI 1", "HDMI 3"]
 
 
+def test_the_pc_input_is_the_one_the_tv_names_after_a_pc(hub):
+    """webOS names an HDMI input after the device it saw on it: «PC» wins over a bare port name."""
+    item = next(a for a in Toolbox(hub).appliances() if a.kind == "tv")
+    hub.states[TV_ENTITY]["a"]["source_list"] = [
+        "Apple OTT",
+        "Apps",
+        "HDMI 4",
+        "LG Gaming Portal",
+        "Netflix",
+        "PC",
+        "PlayStation",
+        "Switch2 Game Console",
+    ]
+    assert pc.guess_input(item, hub.states) == "PC"
+    assert pc.inputs_of(item, hub.states) == ["HDMI 4", "PC", "PlayStation", "Switch2 Game Console"]
+
+
 # ---- pairing ----------------------------------------------------------------------------------
 
 
