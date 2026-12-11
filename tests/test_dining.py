@@ -81,10 +81,10 @@ async def test_coming_back_soon_keeps_it_on_and_a_longer_stay_waits_longer(table
     await at(0, occupied=True)
     await at(20, occupied=False)
     await at(40, occupied=True)  # back within the 30 s
-    await at(300, occupied=False)  # five minutes: a longer stay
-    await at(345)
+    await at(300, occupied=False)  # five minutes: a longer stay, the same 30 s
+    await at(329)
     assert len(house.calls) == 1
-    await at(361)  # a minute after
+    await at(330)
     assert house.calls[-1][0] == "turn_off"
 
 
@@ -96,10 +96,10 @@ async def test_seated_ten_minutes_is_dining_mode_until_two_minutes_after_the_tab
     assert house.calls[-1] == ("turn_on", {"brightness_pct": 100, "transition": 3, "color_temp_kelvin": 2400})
     assert dining.describe(sensor, "living_room")["mode"] == "dining"
     await at(2000, occupied=False)
-    await at(2100)
+    await at(2029)
     assert house.calls[-1][0] == "turn_on"
-    assert dining.describe(sensor, "living_room")["off_at"] == 1000 + 2000 + 120
-    await at(2121)
+    assert dining.describe(sensor, "living_room")["off_at"] == 1000 + 2000 + 30
+    await at(2030)
     assert house.calls[-1][0] == "turn_off"
 
 
@@ -187,18 +187,19 @@ async def test_two_checks_without_anybody_counting_the_sensors_own_wait(table):
     assert house.calls[-1][0] == "turn_off"
 
 
-async def test_after_three_minutes_on_end_they_stay_and_it_checks_every_30_s(table):
+async def test_after_three_minutes_on_end_they_stay_and_it_still_goes_off_after_30_s(table):
     dining, house, sensor, at = table
     sensor.state["pir_o_to_u_delay"] = 15
     await at(0, occupied=True)
     await at(100)
     assert not dining.describe(sensor, "living_room")["settled"]
     await at(200)
-    assert dining.describe(sensor, "living_room")["check_every"] == 30
-    await at(300, occupied=False)  # 60 s without anybody: 15 s of the sensor and 45 more
-    await at(344)
+    lamp = dining.describe(sensor, "living_room")
+    assert lamp["settled"] and lamp["check_every"] == 15
+    await at(300, occupied=False)  # 30 s without anybody: 15 s of the sensor and 15 more
+    await at(314)
     assert house.calls[-1][0] == "turn_on"
-    await at(345)
+    await at(315)
     assert house.calls[-1][0] == "turn_off"
 
 

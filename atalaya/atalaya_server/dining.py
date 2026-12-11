@@ -5,14 +5,14 @@ on, which are the table. Each such sensor may lead one light of its room, chosen
 default the one called «Mesa»), and the page switches it on or off.
 
 - Off by default. Somebody at the table: the lamp on at 70 %, at once, in the hour's warm white.
-- Off after two checks in a row without anybody: checks every 15 s at first (off 30 s after the
-  sensor last saw somebody), every 30 s once somebody has been there 3 minutes on end and is taken
-  to stay (off after 1 minute). The sensor says nobody only after its own delay (pir_o_to_u_delay,
+- Off after two checks in a row without anybody, a check every 15 s: 30 s after the sensor last
+  saw somebody, whatever the stay (since 2026-12-11, to try; the checks could slow down once
+  somebody has been there a while, CHECK_SETTLED). The sensor says nobody only after its own delay (pir_o_to_u_delay,
   at least 15 s) without seeing anyone, and that wait counts: Atalaya waits only the rest. With a
   15 s delay the sensor may say nobody while somebody sits very still; if it sees them again before
   the second check, nothing goes off.
-- Seated 10 minutes or more: dining mode, the lamp at 100 %, until the table is empty; then off
-  2 minutes after the sensor last saw anybody.
+- Seated 10 minutes or more: dining mode, the lamp at 100 %, until the table is empty; off the
+  same way.
 - Only when it is dark, when somebody sits: the sun below 3° or the sensor below 20 lx (the lamp
   itself lights the sensor, so the light is not looked at again while it is on). Never in holiday
   mode (`input_boolean.casa_modo_vacaciones`).
@@ -45,10 +45,10 @@ DINING_PERCENT = 100
 DINING_KELVIN = 2400
 DINING_AFTER = 600.0  # seated this long: dining mode
 CHECK_EVERY = 15.0  # at first, the table is checked this often
-CHECK_SETTLED = 30.0  # and this often once somebody is taken to stay
+CHECK_SETTLED = 15.0  # and this often once somebody is taken to stay (the same, for now)
 SETTLED_AFTER = 180.0  # somebody there this long on end stays
 CHECKS_EMPTY = 2  # off after this many checks in a row without anybody
-EMPTY_DINING = 120.0  # after dining mode, off once nobody is seen this long
+EMPTY_DINING = 30.0  # after dining mode, off once nobody is seen this long
 DARK_ELEVATION = 3.0  # the sun below this many degrees: dark
 DARK_LUX = 20  # or the sensor below this many lux
 SETTLE_SECONDS = 6.0  # a light reports its new state within this long after an order
