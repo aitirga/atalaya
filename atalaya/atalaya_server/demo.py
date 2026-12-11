@@ -775,6 +775,9 @@ class DemoHub(Hub):
         for entity_id in entity_ids:
             handler(entity_id, service, data)
 
+    def _call_notify(self, entity_id: str, service: str, data: dict[str, Any]) -> None:
+        self.played.append((entity_id, f"{service}:{data.get('message')}"))
+
     def _call_onoff(self, entity_id: str, service: str, _data: dict[str, Any]) -> None:
         is_on = self.states[entity_id]["s"] == "on"
         want = {"turn_on": True, "turn_off": False}.get(service, not is_on)

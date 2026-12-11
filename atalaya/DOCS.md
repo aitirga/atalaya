@@ -572,6 +572,15 @@ a media player that is in an area, can play media and is not a TV: HomePods
 (through Home Assistant's Apple TV integration), Sonos, Google speakers... One
 speaker per area is used, so the second half of a stereo pair is left alone.
 
+A speaker Home Assistant cannot reach (unknown, unavailable) does not count. A
+room without a speaker uses its **Echo**, and the house's own spoken notices
+(the washer's) go to a room's Echo first. Alexa does not play what it is sent
+(Home Assistant's Alexa can only search its music), so an Echo says the words
+with Alexa's own voice, after one of Amazon's sounds like the one chosen (a
+doorbell chime for `timbre` and most others, a doorbell for `puerta`, an alarm
+for `alarma`). A **recorded** message only plays on a speaker: a room with only
+an Echo is left out of it.
+
 - **The page, the intercom**: Casa › Aparatos › **Interfono** (also from holding
   **Casa** in the bottom bar) and each room's sheet let you choose the rooms (or the whole house), then either **record** the message with the microphone (up to
   60 seconds; listen to it before sending) or **type** it (with a few quick

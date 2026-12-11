@@ -4,6 +4,15 @@ A speaker is a media player that sits in an area, can play media and is not a
 television (HomePods, Sonos, Google speakers...). Each room uses one of them, the
 first by entity id, so the second half of a stereo pair is not sent the same sound.
 
+A speaker that Home Assistant cannot reach (unknown, unavailable) does not count. An Echo
+is used in a room without a speaker; for what the house itself says (`echo_first`: the
+voice notices) it goes first. Alexa does not play what it is sent (its play_media searches
+its music for the words), so an Echo says the message with Alexa's own voice (its
+`notify.<echo>_speak`), in SSML after one of Amazon's sounds like the one chosen
+(`<audio src="soundbank://...">`, tried on an Echo Dot on 2026-12-11). A recorded message
+only plays on a speaker: a room with only an Echo is left out of it (an error when no
+room chosen can play it).
+
 The sounds are the audio files in Home Assistant's media folder `avisos`
 (/media/avisos). The words are spoken by Home Assistant's own text-to-speech, with
 the most natural voice installed: any engine before Google Translate. The speech
@@ -43,10 +52,11 @@ import os
 import struct
 import time
 from collections import OrderedDict
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import quote
+from xml.sax.saxutils import escape as xml_escape
 
 from aiohttp import web
 
@@ -70,10 +80,30 @@ KEEP_RECORDINGS = 5
 CLIP_PREFIX = "mensaje-"
 KEEP_CLIPS = 12
 WHOLE_HOUSE = frozenset({"all", "todas", "todo", "toda_la_casa", "casa", "home", "house", "everywhere"})
+ALEXA = frozenset({"alexa_devices", "alexa_media"})
+UNREACHABLE = frozenset({"unknown", "unavailable"})
+# Amazon's sounds an Echo plays in place of the house's own (/media/avisos), by the name of that sound.
+SOUNDBANK = "soundbank://soundlibrary/"
+ECHO_SOUNDS = {
+    "timbre": "home/amzn_sfx_doorbell_chime_01",
+    "puerta": "home/amzn_sfx_doorbell_01",
+    "alarma": "scifi/amzn_sfx_scifi_alarm_01",
+}
+ECHO_SOUND = "home/amzn_sfx_doorbell_chime_01"  # any other sound
+# Alexa speaks a while after it is told to: the volume goes back once it has surely finished.
+ECHO_SOUND_SECONDS, ECHO_SPEECH_SECONDS, ECHO_CHARACTERS_PER_SECOND = 3.0, 4.0, 12.0
 
 
 class AnnounceError(ValueError):
     """The announcement cannot be made as asked; the message says why."""
+
+
+@dataclass(frozen=True)
+class Echo:
+    """An Echo in a room: its media player (for the volume) and the notify entity that speaks on it."""
+
+    player: str
+    voice: str
 
 
 @dataclass(frozen=True)
@@ -84,6 +114,15 @@ class Plan:
     message: str | None
     volume: float
     recording: str | None = None  # media content id of a recorded message
+    echos: dict[str, Echo] = field(default_factory=dict)  # area id -> the Echo that says it there
+    left_out: tuple[str, ...] = ()  # area ids that cannot play the recording (an Echo alone)
+
+    def echo_says(self) -> str:
+        """What an Echo is sent: the words, in SSML after Amazon's sound when there is one."""
+        if not self.sound_name:
+            return self.message or ""
+        audio = f'<audio src="{SOUNDBANK}{ECHO_SOUNDS.get(self.sound_name, ECHO_SOUND)}"/>'
+        return f"<speak>{audio}{xml_escape(self.message or '')}</speak>"
 
 
 class Announcer:
@@ -100,12 +139,13 @@ class Announcer:
         self._sounds_audio: dict[str, bytes] = {}  # media id -> a sound's file
         self._swept: set[str] = set()  # the prefixes whose files left by an earlier run are deleted
         self.media_dir = Path(os.environ.get("ATALAYA_MEDIA_DIR", "/media"))
+        self.pause = asyncio.sleep  # waits on an Echo (tests do not wait)
         hub.on_announce = self.from_event
 
     # -- what there is --------------------------------------------------------
 
     def speakers(self) -> dict[str, str]:
-        """One speaker per area that has any: area id -> media player."""
+        """One speaker per area that has any: area id -> media player (never an Echo, see echos)."""
         found: dict[str, str] = {}
         for entity_id in sorted(self.hub.states):
             if not entity_id.startswith("media_player."):
@@ -115,11 +155,42 @@ class Announcer:
             area = entry.get("area")
             if not area or entry.get("hidden") or attributes.get("device_class") == "tv":
                 continue
+            if self.hub.states[entity_id].get("s") in UNREACHABLE:  # gone (2026-12: a HomePod taken away)
+                continue
             if is_streamer(entry):  # an Apple TV speaks through the TV, which may well be off
+                continue
+            if entry.get("platform") in ALEXA:  # its play_media searches Alexa's music: it cannot play a file
                 continue
             if not int(attributes.get("supported_features") or 0) & PLAY_MEDIA:
                 continue
             found.setdefault(area, entity_id)
+        return found
+
+    def echos(self) -> dict[str, Echo]:
+        """One Echo per area that has any and can speak: area id -> Echo."""
+        entities = self.hub.entities
+        found: dict[str, Echo] = {}
+        for entity_id in sorted(self.hub.states):
+            entry = entities.get(entity_id) or {}
+            area, device = entry.get("area"), entry.get("device")
+            if not entity_id.startswith("media_player.") or entry.get("platform") not in ALEXA:
+                continue
+            if not area or not device or entry.get("hidden") or area in found:
+                continue
+            voice = next(
+                (
+                    other
+                    for other, its in sorted(entities.items())
+                    if other.startswith("notify.")
+                    and other.endswith("_speak")
+                    and its.get("platform") in ALEXA
+                    and its.get("device") == device
+                    and other in self.hub.states
+                ),
+                None,
+            )
+            if voice:
+                found[area] = Echo(entity_id, voice)
         return found
 
     def voice(self) -> str | None:
@@ -148,13 +219,20 @@ class Announcer:
 
     def describe(self) -> dict[str, Any]:
         """For the page: where it can be heard, which sounds there are and whether it can speak."""
+        speakers, echos = self.speakers(), self.echos()
         return {
             "rooms": [
-                {"area": area, "name": self.area_name(area), "speaker": entity_id}
-                for area, entity_id in self.speakers().items()
+                {
+                    "area": area,
+                    "name": self.area_name(area),
+                    "speaker": speakers[area] if area in speakers else echos[area].player,  # what the intercom uses
+                    "echo": area in echos,
+                    "records": area in speakers,  # a recorded message plays there
+                }
+                for area in sorted({*speakers, *echos})
             ],
             "sounds": list(self._sounds),
-            "speaks": self.voice() is not None,
+            "speaks": self.voice() is not None or bool(echos),
         }
 
     # -- an announcement ------------------------------------------------------
@@ -196,35 +274,62 @@ class Announcer:
         return old
 
     async def plan(
-        self, rooms: Any, message: Any = None, sound: Any = None, volume: Any = None, recording: Any = None
+        self,
+        rooms: Any,
+        message: Any = None,
+        sound: Any = None,
+        volume: Any = None,
+        recording: Any = None,
+        *,
+        echo_first: bool = False,
     ) -> Plan:
-        """Check what was asked and turn it into what each speaker will do."""
-        speakers = self.speakers()
-        if not speakers:
+        """Check what was asked and turn it into what each speaker will do.
+
+        A room's speaker plays it, its Echo when it has none; with `echo_first` (what the house
+        itself says) its Echo, unless there is a recording."""
+        speakers, echos = self.speakers(), self.echos()
+        rooms_heard = sorted({*speakers, *echos})
+        if not rooms_heard:
             raise AnnounceError("there is no speaker in any room (a media player with an area that can play media)")
         wanted = [rooms] if isinstance(rooms, str) else rooms
         if not isinstance(wanted, list) or not wanted or not all(isinstance(room, str) for room in wanted):
             raise AnnounceError("rooms is a list of area ids, or ['all']")
-        by_name = {self.area_name(area).casefold(): area for area in speakers}
-        chosen: dict[str, str] = {}
+        by_name = {self.area_name(area).casefold(): area for area in rooms_heard}
+        chosen: list[str] = []
         for room in wanted:
             key = room.strip()
             if key.casefold().replace(" ", "_") in WHOLE_HOUSE:
-                chosen.update(speakers)
-            elif key in speakers or key.casefold() in by_name:
-                area = key if key in speakers else by_name[key.casefold()]
-                chosen[area] = speakers[area]
-            elif (self.hub.entities.get(key) or {}).get("area") in speakers and key.startswith("media_player."):
-                area = self.hub.entities[key]["area"]  # a speaker by its entity id: its room's speaker
-                chosen[area] = speakers[area]
+                chosen += rooms_heard
+            elif key in rooms_heard or key.casefold() in by_name:
+                chosen.append(key if key in rooms_heard else by_name[key.casefold()])
+            elif (self.hub.entities.get(key) or {}).get("area") in rooms_heard and key.startswith("media_player."):
+                chosen.append(self.hub.entities[key]["area"])  # a speaker by its entity id: its room's speaker
             else:
-                known = ", ".join(f"{area} ({self.area_name(area)})" for area in speakers)
+                known = ", ".join(f"{area} ({self.area_name(area)})" for area in rooms_heard)
                 raise AnnounceError(f"no speaker in {room!r}; the rooms with one are: {known}, or 'all'")
+        chosen = list(dict.fromkeys(chosen))
+
+        recorded = None
+        if recording not in (None, ""):
+            if not isinstance(recording, str) or recording not in self._recordings:
+                raise AnnounceError("that recording is no longer kept: record it again")
+            recorded = self._recordings[recording]
+        # A recording only on a speaker, so a room with only an Echo is left out of it.
+        on_echos = {
+            area: echos[area]
+            for area in chosen
+            if area in echos and not recorded and (echo_first or area not in speakers)
+        }
+        on_speakers = {area: speakers[area] for area in chosen if area in speakers and area not in on_echos}
+        left_out = tuple(area for area in chosen if area not in on_speakers and area not in on_echos)
+        if not on_speakers and not on_echos:
+            names = ", ".join(self.area_name(area) for area in left_out)
+            raise AnnounceError(f"a recorded message cannot play in {names}: an Echo only says written words")
 
         text = message.strip() if isinstance(message, str) else None
         if text and len(text) > MAX_MESSAGE:
             raise AnnounceError(f"the message is longer than {MAX_MESSAGE} characters")
-        if text and self.voice() is None:
+        if text and on_speakers and self.voice() is None:
             raise AnnounceError("Home Assistant has no text-to-speech engine to say it")
 
         sound_id = None
@@ -237,11 +342,6 @@ class Announcer:
                 known = ", ".join(sounds) or "none (put audio files in /media/avisos)"
                 raise AnnounceError(f"no sound {name!r}; the sounds are: {known}")
             sound_id = sounds[name]
-        recorded = None
-        if recording not in (None, ""):
-            if not isinstance(recording, str) or recording not in self._recordings:
-                raise AnnounceError("that recording is no longer kept: record it again")
-            recorded = self._recordings[recording]
         if not text and not sound_id and not recorded:
             raise AnnounceError("say something or choose a sound")
 
@@ -250,31 +350,37 @@ class Announcer:
         except (TypeError, ValueError):
             raise AnnounceError("volume is a number from 0.1 to 1") from None
         level = round(min(MAX_VOLUME, max(MIN_VOLUME, level)), 2)
-        return Plan(chosen, sound_id, name if sound_id else None, text or None, level, recorded)
+        return Plan(
+            on_speakers, sound_id, name if sound_id else None, text or None, level, recorded, on_echos, left_out
+        )
 
     def start(self, plan: Plan, actor: str) -> dict[str, Any]:
         """Play it in the background (after any announcement still playing) and say where it goes."""
         task = asyncio.create_task(self.play(plan))
         self._running.add(task)
         task.add_done_callback(self._running.discard)
-        rooms = [self.area_name(area) for area in plan.speakers]
+        rooms = [self.area_name(area) for area in [*plan.speakers, *plan.echos]]
         spoken = len(plan.message or "")
         log.info(
-            "%s announces in %s: sound=%s, %d characters, recording=%s",
+            "%s announces in %s: sound=%s, %d characters, recording=%s%s",
             actor,
             ", ".join(rooms),
             plan.sound_name,
             spoken,
             plan.recording is not None,
+            f" (not in {', '.join(plan.left_out)}: an Echo alone)" if plan.left_out else "",
         )
-        return {
+        told: dict[str, Any] = {
             "rooms": rooms,
-            "speakers": list(plan.speakers.values()),
+            "speakers": [*plan.speakers.values(), *(echo.player for echo in plan.echos.values())],
             "sound": plan.sound_name,
             "spoken": plan.message is not None,
             "recorded": plan.recording is not None,
             "volume": plan.volume,
         }
+        if plan.left_out:
+            told["left_out"] = [self.area_name(area) for area in plan.left_out]
+        return told
 
     def from_event(self, data: dict[str, Any]) -> None:
         """An `atalaya_announce` event fired by an automation or a script in Home Assistant."""
@@ -294,14 +400,19 @@ class Announcer:
 
     async def play(self, plan: Plan) -> None:
         async with self._turn:
-            parts = [part for part in (plan.sound, plan.message and self._speech(plan.message), plan.recording) if part]
-            clip = await self._clip(parts) if len(parts) > 1 else None
-            if clip:
-                contents = [clip]
-            else:
-                speech = await self._speech_file(plan.message) if plan.message else None
-                contents = [content for content in (plan.sound, speech, plan.recording) if content]
-            await asyncio.gather(*(self._on(speaker, plan.volume, contents) for speaker in plan.speakers.values()))
+            contents: list[str] = []
+            if plan.speakers:
+                parts = [p for p in (plan.sound, plan.message and self._speech(plan.message), plan.recording) if p]
+                clip = await self._clip(parts) if len(parts) > 1 else None
+                if clip:
+                    contents = [clip]
+                else:
+                    speech = await self._speech_file(plan.message) if plan.message else None
+                    contents = [content for content in (plan.sound, speech, plan.recording) if content]
+            await asyncio.gather(
+                *(self._on(speaker, plan.volume, contents) for speaker in plan.speakers.values()),
+                *(self._on_echo(echo, plan) for echo in plan.echos.values()),
+            )
 
     async def _clip(self, parts: list[str]) -> str | None:
         """The parts joined into one file, made once per announcement; None when they cannot be joined."""
@@ -392,6 +503,26 @@ class Announcer:
                     await self.hub.call_service("media_player", "volume_set", target, {"volume_level": before})
                 except HubError as error:
                     log.warning("could not put the volume of %s back: %s", speaker, error)
+
+    async def _on_echo(self, echo: Echo, plan: Plan) -> None:
+        """Amazon's sound like the one chosen and the words in Alexa's voice, at the volume asked."""
+        before = (self.hub.states.get(echo.player) or {}).get("a", {}).get("volume_level")
+        target = {"entity_id": [echo.player]}
+        try:
+            await self.hub.call_service("media_player", "volume_set", target, {"volume_level": plan.volume})
+            await self.hub.call_service(
+                "notify", "send_message", {"entity_id": [echo.voice]}, {"message": plan.echo_says()}
+            )
+            seconds = ECHO_SPEECH_SECONDS + len(plan.message or "") / ECHO_CHARACTERS_PER_SECOND
+            await self.pause(seconds + (ECHO_SOUND_SECONDS if plan.sound_name else 0))
+        except HubError as error:
+            log.warning("announcement on %s failed: %s", echo.player, error)
+        finally:
+            if isinstance(before, (int, float)) and not isinstance(before, bool):
+                try:
+                    await self.hub.call_service("media_player", "volume_set", target, {"volume_level": before})
+                except HubError as error:
+                    log.warning("could not put the volume of %s back: %s", echo.player, error)
 
 
 def wav_seconds(audio: bytes) -> float:

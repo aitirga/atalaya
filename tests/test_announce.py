@@ -306,3 +306,92 @@ async def test_ffmpeg_joins_the_parts_with_a_pause_between_them():
     assert abs(seconds - expected) < 0.05 and struct.unpack_from("<I", joined, 24)[0] == audio.RATE
     with pytest.raises(audio.AudioError, match="could not join"):
         await audio.join_audio([b"not audio at all"])
+
+
+def with_echo(hub, area, slug, volume=0.2):
+    """An Echo in a room, as Home Assistant's Alexa Devices integration gives it."""
+    common = {"_platform": "alexa_devices", "_device": f"Echo {slug}"}
+    hub._put(
+        f"media_player.echo_{slug}",
+        "idle",
+        f"Echo {slug}",
+        area,
+        volume_level=volume,
+        supported_features=5644,
+        **common,
+    )
+    hub._put(f"notify.echo_{slug}_speak", "unknown", f"Echo {slug} speak", area, **common)
+    hub._put(f"notify.echo_{slug}_announce", "unknown", f"Echo {slug} announce", area, **common)
+
+
+@pytest.fixture
+def waits(announcer):
+    """The waits on an Echo, not waited."""
+    waited = []
+    announcer.pause = lambda seconds: waited.append(seconds) or asyncio.sleep(0)
+    return waited
+
+
+async def test_a_room_with_a_speaker_keeps_it_and_one_without_uses_its_echo(hub, announcer, waits):
+    with_echo(hub, "salon", "studio")
+    with_echo(hub, "estudio", "dot")
+    hub.states["media_player.homepod_estudio"]["s"] = "unknown"  # a HomePod taken away
+    assert announcer.speakers() == {
+        "dormitorio": "media_player.homepod_dormitorio",
+        "salon": "media_player.homepod_salon",
+    }  # never an Echo: it plays no files
+    plan = await announcer.plan(["salon", "estudio"], "La cena & el postre", "timbre", 0.6)
+    assert plan.speakers == {"salon": "media_player.homepod_salon"} and list(plan.echos) == ["estudio"]
+    assert announcer.start(plan, "test")["speakers"] == ["media_player.homepod_salon", "media_player.echo_dot"]
+    await finished(announcer)
+    assert [who for who, _ in hub.played].count("media_player.homepod_salon") == 2  # the sound, the words
+    assert (
+        "notify.echo_dot_speak",
+        "send_message:<speak>"
+        '<audio src="soundbank://soundlibrary/home/amzn_sfx_doorbell_chime_01"/>La cena &amp; el postre'
+        "</speak>",
+    ) in hub.played
+    assert not any("echo_studio" in who for who, _ in hub.played)
+    assert waits == [pytest.approx(announce.ECHO_SOUND_SECONDS + announce.ECHO_SPEECH_SECONDS + 19 / 12)]
+    assert hub.states["media_player.echo_dot"]["a"]["volume_level"] == 0.2  # back as it was
+
+    hub.played.clear()
+    announcer.start(await announcer.plan(["estudio"], "Hola"), "test")
+    await finished(announcer)
+    assert hub.played == [("notify.echo_dot_speak", "send_message:Hola")]  # no sound: plain words
+
+
+async def test_what_the_house_says_goes_to_the_echo_first(hub, announcer, waits):
+    with_echo(hub, "salon", "studio")
+    plan = await announcer.plan(["salon", "estudio"], "La lavadora ha terminado", echo_first=True)
+    assert list(plan.echos) == ["salon"] and plan.speakers == {"estudio": "media_player.homepod_estudio"}
+
+
+async def test_a_recording_plays_on_the_speaker_and_skips_a_room_with_only_an_echo(hub, announcer, waits):
+    with_echo(hub, "estudio", "dot")
+    with_echo(hub, "cocina", "cocina")
+    recording = (await announcer.keep_recording(wav()))["recording"]
+    plan = await announcer.plan(["estudio", "cocina"], None, None, None, recording, echo_first=True)
+    assert plan.speakers == {"estudio": "media_player.homepod_estudio"} and plan.echos == {}
+    assert announcer.start(plan, "test")["left_out"] == ["Cocina"]
+    await finished(announcer)
+    assert [who for who, _ in hub.played] == ["media_player.homepod_estudio"]
+    with pytest.raises(AnnounceError, match="cannot play in Cocina: an Echo only says written words"):
+        await announcer.plan(["cocina"], None, None, None, recording)
+
+
+async def test_the_page_sees_the_rooms_with_an_echo(hub, announcer):
+    with_echo(hub, "estudio", "dot")
+    with_echo(hub, "cocina", "cocina")
+    rooms = {room["area"]: room for room in announcer.describe()["rooms"]}
+    assert rooms["cocina"] == {
+        "area": "cocina",
+        "name": "Cocina",
+        "speaker": "media_player.echo_cocina",
+        "echo": True,
+        "records": False,
+    }
+    assert rooms["estudio"]["records"] is True and rooms["salon"]["echo"] is False
+    assert rooms["estudio"]["speaker"] == "media_player.homepod_estudio"  # its speaker first, as the intercom
+    plan = await announcer.plan(["all"], "Hola")
+    assert list(plan.echos) == ["cocina"] and set(plan.speakers) == {"salon", "dormitorio", "estudio"}

@@ -2,9 +2,9 @@
 
 For now the washer: a few minutes before it ends ("La lavadora acaba en 5 minutos")
 and once it has ended ("La lavadora ha terminado"). Each notice is said only in the
-rooms where a presence sensor clearly sees somebody, through that room's speaker:
-the HomePod (or any speaker the intercom uses, announce.py), or an Alexa through its
-"speak" notify entity when the room has nothing else.
+rooms where a presence sensor clearly sees somebody, through that room's Echo first
+(announce.py, echo_first), else its HomePod or other speaker the intercom uses, or an
+Alexa's "speak" notify entity when the intercom does not reach the room.
 
 "Clearly" means a presence sensor, the mmWave kind that sees somebody sitting still
 (an Aqara FP300/FP400, an FP2, an Everything Presence...): a binary sensor of class
@@ -307,22 +307,18 @@ def alexa_voices(hub: Any) -> dict[str, str]:
 def create(hub: Any, announcer: Any, path: Path | None, *, language: str | None = None) -> VoiceNotices:
     """The notices of this house: its appliances, its presence sensors, its speakers."""
 
-    def speakers() -> dict[str, str]:
-        """Area -> the intercom's speaker, leaving out an Alexa (it does not play what it is sent)."""
-        return {
-            area: entity_id
-            for area, entity_id in announcer.speakers().items()
-            if (hub.entities.get(entity_id) or {}).get("platform") not in ALEXA
-        }
+    def heard() -> set[str]:
+        """The rooms the intercom reaches: a speaker or an Echo."""
+        return set(announcer.speakers()) | set(announcer.echos())
 
     def rooms() -> set[str]:
-        return set(speakers()) | set(alexa_voices(hub))
+        return heard() | set(alexa_voices(hub))
 
     async def say(areas: set[str], text: str) -> None:
-        players = speakers()
-        through_speaker = sorted(area for area in areas if area in players)
+        through_speaker = sorted(areas & heard())
         if through_speaker:
-            plan = await announcer.plan(through_speaker, text, None, VOLUME)
+            # The house's own notices: on the room's Echo first.
+            plan = await announcer.plan(through_speaker, text, None, VOLUME, echo_first=True)
             announcer.start(plan, "voice notices")
         alexas = alexa_voices(hub)
         for area in sorted(areas - set(through_speaker)):
