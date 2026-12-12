@@ -52,6 +52,12 @@ import aiohttp
 log = logging.getLogger("atalaya-pc")
 
 PORT = 9229
+SCOUT_PORT = 9232  # the scout's (the twins have 9229 and 9230)
+SCOUT_WIDTH, SCOUT_HEIGHT = 1280, 720
+SCOUT_SHOT_WIDTH, SCOUT_SHOT_QUALITY = 960, 60  # a frame for the AI to read the teams on: big enough, small to send
+SCOUT_SEEK_SECONDS = 20.0  # for a moment to be loaded and drawn
+SCOUT_OPEN_SECONDS = 40.0  # more for the page's first load
+SCOUT_NEAR = 15.0  # a frame this close to the moment asked is that moment
 START_SECONDS = 20.0
 VIDEO_WAIT_SECONDS = 25.0
 # A Chrome that has just started is still putting its own window at full screen and may turn the
@@ -614,6 +620,30 @@ def seek_script(seconds: int) -> str:
     }})()"""
 
 
+# The scout: a Chrome of its own with no window and no sound, where the server looks at other moments
+# of the video on the TV (to find the matches inside a broadcast) without touching what plays there.
+SCOUT_SWITCHES = ("--headless=new", "--mute-audio", f"--window-size={SCOUT_WIDTH},{SCOUT_HEIGHT}")
+# A moment of the video, there and drawn: its place, whether it can be drawn, and where it can go.
+_AT = (
+    "({time: v.currentTime, ready: v.readyState >= 2 && !v.seeking, live: !isFinite(v.duration),"
+    " end: isFinite(v.duration) ? v.duration : (v.seekable.length ? v.seekable.end(v.seekable.length - 1) : 0)})"
+)
+AT_JS = f"(() => {{ const v = {_VIDEO}; return v ? {_AT} : null; }})()"
+# Where the picture is drawn on the page: the video's box without its black bands.
+PICTURE_JS = f"""(() => {{
+  const v = {_VIDEO};
+  if (!v || !v.videoWidth) return null;
+  const r = v.getBoundingClientRect(), ratio = v.videoWidth / v.videoHeight;
+  const width = Math.min(r.width, r.height * ratio), height = width / ratio;
+  return {{x: r.left + (r.width - width) / 2, y: r.top + (r.height - height) / 2, width, height}};
+}})()"""
+# The first of a Twitch channel's past broadcasts, on its videos page.
+RECORDING_JS = (
+    "(() => { const a = document.querySelector('a[href*=\"/videos/\"]');"
+    " return a ? a.getAttribute('href').split('?')[0] : null; })()"
+)
+
+
 def resume_script(seconds: float) -> str:
     """Put the video back at `seconds` (where it was before Chrome was started again)."""
     if isinstance(seconds, bool) or not isinstance(seconds, int | float) or not 0 <= seconds <= 48 * 3600:
@@ -810,6 +840,7 @@ class Chrome:
         self.rate = 1.0  # the speed asked for: a site that puts it back to 1 is told again
         self.skip_ads = True  # YouTube's «Skip» pressed by itself (Atalaya says what the house wants)
         self.upscale = True  # Chrome may ask NVIDIA's driver to upscale its videos (Atalaya says)
+        self.headless = False  # the scout: no window, no sound, a fixed size (see Scout)
         self._gpu: tuple[str, dict[str, Any]] | None = None  # what the Chrome running said of its GPU
         self._hush: asyncio.Task[None] | None = None  # the connection that keeps it silent, getting ready
         self._keeper: asyncio.Task[None] | None = None
@@ -866,8 +897,7 @@ class Chrome:
             "--no-first-run",
             "--no-default-browser-check",
             "--autoplay-policy=no-user-gesture-required",
-            "--start-fullscreen",
-            "--new-window",
+            *(SCOUT_SWITCHES if self.headless else ("--start-fullscreen", "--new-window")),
             *KEEP_DRAWING,
             *([] if self.upscale else [f"--{switch}" for switch in NO_UPSCALING]),
             url,
@@ -1323,3 +1353,98 @@ def _used(profile: Path) -> float:
         return (profile / "Local State").stat().st_mtime
     except OSError:
         return 0.0
+
+
+class Scout:
+    """A Chrome with no window and no sound, signed in like Atalaya's, that shows other moments of a video.
+
+    The server asks it for a frame at a moment of the broadcast on the TV (to read who plays then and
+    find where each match starts, live_matches.py) and the TV goes on as it was: it is another browser.
+    The shield puts the video alone over the page, and the frame is cut to the picture. It also finds
+    the recording of a Twitch channel's live stream, the one with a past to look at. The agent closes it
+    when the server stops asking.
+    """
+
+    def __init__(self, profile: Path, port: int = SCOUT_PORT) -> None:
+        self.chrome = Chrome(profile, port)
+        self.chrome.headless = True
+        self.url: str | None = None
+        self.used = 0.0  # when it was last asked, for the agent to close it
+
+    async def _ready(self, cookies: list[dict[str, Any]] | None) -> None:
+        if await self.chrome.running():
+            return
+        self.url = None
+        self.chrome._start("about:blank")  # noqa: SLF001 - the scout is a Chrome of this module
+        await self.chrome._started()  # noqa: SLF001
+        if cookies:
+            with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError):
+                await self.chrome._set_cookies(cookies)  # noqa: SLF001
+
+    async def frame(
+        self, url: str, at: float, cookies: list[dict[str, Any]] | None = None, reload: bool = False
+    ) -> dict[str, Any]:
+        """{at, end, live, jpeg}: the video at `url` at the moment `at`, as a JPEG in base64 (None when it could not
+        be drawn); `end` is how far it can go (its length, or the live edge). `reload`: the page is loaded
+        again, for the new length of a recording still growing."""
+        self.used = asyncio.get_running_loop().time()
+        await self._ready(cookies)
+        loop = asyncio.get_running_loop()
+        end = loop.time() + SCOUT_SEEK_SECONDS
+        if self.url != url or reload:
+            await self.chrome.open(url, shield=True)
+            self.url = url
+            end += SCOUT_OPEN_SECONDS  # a first load: an ad may come before the video
+        await self.chrome.evaluate(GATE_JS)
+        await self.chrome.evaluate(resume_script(max(0.0, float(at))))
+        where = None
+        while loop.time() < end:
+            await asyncio.sleep(0.5)
+            with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError):
+                where = await self.chrome.evaluate(AT_JS)
+                if where and where["ready"] and abs(where["time"] - at) < SCOUT_NEAR:
+                    break
+                if where and where["ready"] and not where["live"] and where["end"] > at:  # after an ad: again
+                    await self.chrome.evaluate(resume_script(max(0.0, float(at))))
+        else:
+            return {"at": at, "end": (where or {}).get("end"), "live": (where or {}).get("live"), "jpeg": None}
+        await asyncio.sleep(0.8)  # the frame after the seek is drawn
+        jpeg = await self._shot()
+        return {"at": round(where["time"], 1), "end": round(where["end"] or 0, 1), "live": where["live"], "jpeg": jpeg}
+
+    async def _shot(self) -> str | None:
+        page = await self.chrome._page()  # noqa: SLF001
+        box = await self.chrome.evaluate(PICTURE_JS)
+        if page is None or not box or box["width"] < 100:  # noqa: PLR2004 - no picture to speak of
+            return None
+        async with self.chrome._session(page["webSocketDebuggerUrl"]) as tab:  # noqa: SLF001
+            clip = {**box, "scale": SCOUT_SHOT_WIDTH / box["width"]}
+            shot = await tab.call(
+                "Page.captureScreenshot", {"format": "jpeg", "quality": SCOUT_SHOT_QUALITY, "clip": clip}
+            )
+        data = str(shot.get("data") or "")
+        return data if data and len(data) <= MAX_SNAPSHOT else None
+
+    async def recording(self, channel: str, cookies: list[dict[str, Any]] | None = None) -> str | None:
+        """The newest recording of a Twitch channel (its live stream, while it is on): its address, or None
+        when the channel keeps none."""
+        self.used = asyncio.get_running_loop().time()
+        await self._ready(cookies)
+        self.url = None
+        await self.chrome.evaluate(
+            f"location.href = {json.dumps(f'https://www.twitch.tv/{channel}/videos?filter=archives&sort=time')}"
+        )
+        loop = asyncio.get_running_loop()
+        end = loop.time() + SCOUT_SEEK_SECONDS
+        while loop.time() < end:
+            await asyncio.sleep(1.0)
+            with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError):
+                found = await self.chrome.evaluate(RECORDING_JS)
+                if found:
+                    return f"https://www.twitch.tv{found}"
+        return None
+
+    async def close(self) -> None:
+        self.url = None
+        await self.chrome.quit()
+        await self.chrome.close_session()

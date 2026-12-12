@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 import aiohttp
 
 from . import __version__, desktop, keys, nvidia
-from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, cue_script, resume_script
+from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, resume_script
 from .config import Config
 from .mpv import Mpv, MpvError
 
@@ -46,6 +46,7 @@ CUE_SECONDS = 15.0  # for the video to load at that moment
 CUE_TRIES = 3  # the video on screen jumped or paused meanwhile: it is cued again
 PAGE_SECONDS = 3.0  # a page without a video: how long it is given to draw
 POLL_SECONDS = 0.5
+SCOUT_IDLE_SECONDS = 120.0  # the scout closes when nobody asked it for a frame this long
 UPDATING_EXIT = 3  # the code it leaves with to update: not 0, so the task starts it again even if the update failed
 # The experimental player: mpv-AnimeJaNai (docs/modo-mpv.md), where its installer puts it, with the
 # upscaler's slot 1 (the LiveAction SPAN model) on or 0 (off). It never needs more than a 1080p source.
@@ -141,6 +142,9 @@ class Agent:
         self._slot: asyncio.Task[None] | None = None  # putting mpv's upscaler as asked once the video is there
         self._mpv_shield = False  # what mpv shows was asked with the shield: Chrome gets it back with it
         self._moving: asyncio.Task[None] | None = None  # what is on screen going to the player now wanted
+        self.scout = Scout(chrome.profile.with_name("chrome-scout"))  # other moments of the video, unseen
+        self._scout_lock = asyncio.Lock()
+        self._scout_closer: asyncio.Task[None] | None = None
 
     # --- what it shows ---------------------------------------------------------------------------
 
@@ -215,6 +219,48 @@ class Agent:
         if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
             self._focus(await self.chrome.pids())
         return {**opened, "stashed": stashed}
+
+    async def scout_frame(self, url: str, at: Any, reload: bool = False) -> dict[str, Any]:
+        """A frame of `url` at `at` from the scout (chrome.Scout), signed in with the cookies of the Chrome on the TV.
+        One at a time; the scout closes once nobody has asked for SCOUT_IDLE_SECONDS."""
+        if not re.match(r"^https?://", url) or len(url) > MAX_URL:
+            raise ValueError("only web links can be looked at")
+        if isinstance(at, bool) or not isinstance(at, int | float) or not 0 <= at <= 48 * 3600:
+            raise ValueError("a moment inside a video, in seconds")
+        async with self._scout_lock:
+            found = await self.scout.frame(url, float(at), await self._scout_cookies(), reload=reload)
+        self._close_scout_later()
+        return found
+
+    async def scout_recording(self, channel: str) -> str | None:
+        """The address of the recording of a Twitch channel's live stream, found by the scout."""
+        if not re.fullmatch(r"[A-Za-z0-9_]{2,40}", channel):
+            raise ValueError("a Twitch channel's name")
+        async with self._scout_lock:
+            found = await self.scout.recording(channel, await self._scout_cookies())
+        self._close_scout_later()
+        return found
+
+    async def _scout_cookies(self) -> list[dict[str, Any]] | None:
+        """The TV's Chrome's cookies, for a scout about to start (signed in like it, without its ads)."""
+        if await self.scout.chrome.running() or not await self.chrome.running():
+            return None
+        with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError):
+            return await self.chrome.cookies()
+        return None
+
+    def _close_scout_later(self) -> None:
+        if self._scout_closer is None or self._scout_closer.done():
+            self._scout_closer = asyncio.create_task(self._close_scout())
+
+    async def _close_scout(self) -> None:
+        loop = asyncio.get_running_loop()
+        while loop.time() - self.scout.used < SCOUT_IDLE_SECONDS:
+            await asyncio.sleep(10)
+        async with self._scout_lock:
+            with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError):
+                await self.scout.close()
+        log.info("the scout closed")
 
     async def move_to_player(self) -> bool:
         """Put what is on screen in the player now wanted, at the same moment: mpv's video back in Chrome
@@ -482,6 +528,11 @@ class Agent:
             return {"shown": False if mpv else await self.chrome.layer(order.get("data") or {})}
         if op == "snapshot":
             return {"jpeg": await self.chrome.snapshot()}
+        if op == "scout":
+            url, reload = str(order.get("url") or ""), order.get("reload") is True
+            return await self.scout_frame(url, order.get("at"), reload=reload)
+        if op == "scout_recording":
+            return {"url": await self.scout_recording(str(order.get("channel") or ""))}
         if op == "keys":
             keys.press(str(order.get("key") or ""), int(order.get("times") or 1))
             return {}

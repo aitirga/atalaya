@@ -502,6 +502,23 @@ What the broadcast
 draws inside the picture (its scoreboard) and ads still show; a link pasted by
 hand opens as it is.
 
+**The matches inside a long broadcast.** A day of esports is often one long
+video, or a live stream, with several matches and no chapters. While it plays,
+the remote shows a bar with **one block per match**, filled up to the one on;
+a tap goes to the start of that match. The blocks are all the same size: a
+block's length would say how a series went. A best-of-three is one block, not
+three. With spoilers hidden, a match still to come shows only its number. On a
+live Twitch channel the bar ends in «En directo»: a block before it opens the
+channel's recording at that match, and «En directo» brings back the live
+picture. Atalaya finds the matches by looking: the PC opens the same video in
+a second Chrome, with no window and no sound, while the TV plays on as it was.
+The cheap model reads a frame every ten minutes to say who plays. It reads
+more frames around each change of teams to find where each match starts,
+within a minute, and it never reads a score. A video that is not esports is
+given up after a few frames. At most 120 frames are read per video; each counts
+against the assistant's daily budget. What was found is kept, so the bar comes
+back at once.
+
 **Adding the PC.** Under the TV panel, **Add a PC** shows one line to paste in
 the PC's PowerShell. It installs [uv](https://docs.astral.sh/uv/) and the agent
 (`atalaya/pc_agent` in this repository, served by Atalaya itself), pairs it with

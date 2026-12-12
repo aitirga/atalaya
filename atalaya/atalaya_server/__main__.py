@@ -57,6 +57,7 @@ from . import (
     esports_brief,
     estimates,
     floorplan,
+    live_matches,
     now_brief,
     pc,
     plug_blocks,
@@ -477,6 +478,8 @@ def main() -> None:
     now = now_brief.NowBrief(briefing, esports_dir if hub.mode != "demo" else None)
     now_brief.setup(app, now, toolbox)
     pcs.boards = now.answer  # what the TV's layer shows: the standings, «Hoy»
+    # The matches inside the long broadcast on the PC's TV, found by the PC's scout and the cheap model.
+    live_matches.setup(app, live_matches.LiveMatches(pcs, assistant, esports_dir if hub.mode != "demo" else None))
 
     # Inside Home Assistant the app reads the Supervisor itself; outside, an administrator's token does.
     supervisor_reader = checkup.from_inside(supervisor_token) if supervisor_token else None

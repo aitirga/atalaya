@@ -11,7 +11,8 @@
 // today's matches with a summary of what is on (watch-boards.js, shared with the Apple TV).
 // When what is on is a session of a tournament the house explored (esports-tournaments.js), the remote
 // lists its matches to jump to (the video moves there without loading again) and the same day with
-// other casters, in Spanish or English.
+// other casters, in Spanish or English. Any other long broadcast gets its matches found by the PC while it
+// plays (PcMatches): a bar of blocks, one per match, to jump between them.
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
@@ -393,6 +394,101 @@ function PcSession({ pc, page, video, playing, busy, onJump, onSwitch }) {
   </div>`;
 }
 
+/** What names one video in its address (YouTube's v=…, Twitch's videos/…), like the server's video_mark. */
+function videoMark(url) {
+  try {
+    const link = new URL(url);
+    const host = link.hostname.replace(/^(www|m)\./, "");
+    const path = link.pathname.split("/").filter(Boolean);
+    if (host === "youtube.com" && path[0] === "watch") return `yt:${link.searchParams.get("v") || ""}`;
+    if (host === "youtu.be" && path[0]) return `yt:${path[0]}`;
+    if (host === "twitch.tv" && path[0] === "videos" && path[1]) return `tv:${path[1]}`;
+  } catch {
+    // not an address
+  }
+  return null;
+}
+
+/** The matches found inside the broadcast on the TV (live_matches.py), asked again while they are looked for. */
+function useMatches(pc, url) {
+  const [found, setFound] = useState(null);
+  useEffect(() => {
+    if (!url || !pc.online) {
+      setFound(null);
+      return undefined;
+    }
+    let alive = true;
+    let timer = 0;
+    // While they are looked for, often; then now and then (a live stream's new part is looked at again).
+    const ask = () =>
+      getJson(api(pc, "matches"))
+        .then((answer) => {
+          if (!alive) return;
+          setFound(answer);
+          if (answer.state !== "off") timer = setTimeout(ask, answer.state === "looking" ? 8_000 : 60_000);
+        })
+        .catch(() => alive && setFound(null));
+    ask();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [pc.id, pc.online, url && bareUrl(url)]);
+  return found;
+}
+
+const sides = (block) => block.teams.join(" · ");
+
+/**
+ * The matches inside a long broadcast, as a bar of blocks all the same size (a block's length would say how
+ * a series went): the ones seen, the one on, the ones to come. A tap goes to the start of that match; with
+ * spoilers hidden, a match still to come says only its number until the one before it is on. A live stream
+ * ends in «En directo», back to the live picture. Found by the PC itself while it plays (live_matches.py).
+ */
+function PcMatches({ pc, page, video, busy, onJump, onSwitch }) {
+  const found = useMatches(pc, page?.url);
+  const hidden = !store.esports?.spoilers;
+  if (!found || found.state === "off") return null;
+  const items = found.blocks || [];
+  const looking = found.state === "looking";
+  if (!items.length && !looking) return null;
+  const onRecording = videoMark(page.url) && videoMark(page.url) === videoMark(found.url);
+  const onLive = !onRecording && !!found.live;
+  const time = onRecording && typeof video?.time === "number" ? video.time : null;
+  let current = -1;
+  if (onLive) current = items.length - 1;
+  else if (time !== null) current = items.findLastIndex((block) => block.at <= time + 3);
+  const next = items[current + 1];
+  const back = current >= 0 ? (time !== null && time - items[current].at < 20 ? items[current - 1] : items[current]) : null;
+  const label = (block, index) => (hidden && index > current + 1 && index > 0 ? t("pc.matches.number", { n: index + 1 }) : sides(block));
+  return html`<div class="pc-session pc-matches">
+    <div class="pc-session-head">
+      <${Icon} name="list" /><b>${t("pc.matches.title")}</b>
+      ${looking && html`<small class="pc-matches-looking" role="status"><span class="pc-matches-dot"></span>${t(items.length ? "pc.matches.more" : "pc.matches.looking")}</small>`}
+      <span class="grow"></span>
+      ${items.length > 0 &&
+      html`<button type="button" class="round" disabled=${busy || !back || onLive} aria-label=${t("pc.session.prev")} title=${t("pc.session.prev")} onClick=${() => back && onJump(found.url, back.at)}><${Icon} name="prev" /></button>
+        <button type="button" class="round" disabled=${busy || !next} aria-label=${t("pc.session.next")} title=${t("pc.session.next")} onClick=${() => next && onJump(found.url, next.at)}><${Icon} name="next" /></button>`}
+    </div>
+    <div class="pc-matches-bar" role="list">
+      ${items.map((block, index) => {
+        const state = index < current ? "seen" : index === current ? "on" : "later";
+        const name = label(block, index);
+        return html`<button type="button" role="listitem" key=${block.at} class=${`pc-match ${state}`} aria-current=${index === current ? "true" : undefined} disabled=${busy} title=${t("pc.matches.go", { name })} onClick=${() => onJump(found.url, block.at)}>
+          <span class="pc-match-fill"></span>
+          <span class="pc-match-name">${name}</span>
+        </button>`;
+      })}
+      ${looking && html`<span class="pc-match looking" aria-hidden="true"><span class="pc-match-fill"></span></span>`}
+      ${found.live &&
+      html`<button type="button" role="listitem" class=${`pc-match live${onLive ? " on" : ""}`} disabled=${busy || onLive} title=${t("pc.matches.live")} onClick=${() => found.channel && onSwitch(found.channel, null)}>
+        <span class="pc-match-fill"></span><span class="pc-match-name"><${Icon} name="antenna" />${t("pc.matches.live")}</span>
+      </button>`}
+    </div>
+    ${current >= 0 && items[current].game && html`<small class="hint">${t("pc.matches.on", { name: sides(items[current]), game: items[current].game })}</small>`}
+  </div>`;
+}
+
 /** A switch of the remote as a tile: its icon over its name, lit while it is on. */
 const Tile = ({ icon, label, pressed, title, onClick, disabled = false }) =>
   html`<button type="button" class="pc-tile" aria-pressed=${pressed === undefined ? undefined : String(!!pressed)} title=${title || label} disabled=${disabled} onClick=${onClick}>
@@ -513,6 +609,7 @@ export function PcRemote({ pc }) {
             )}
           </div>`}
           <${PcSession} pc=${pc} page=${page} video=${video} playing=${playing} busy=${jumping} onJump=${jump} onSwitch=${switchTo} />
+          ${playing?.kind !== "session" && html`<${PcMatches} pc=${pc} page=${page} video=${video} busy=${jumping} onJump=${jump} onSwitch=${switchTo} />`}
           ${seekable &&
           html`<div class="pc-speeds" role="group" aria-label=${t("pc.speed")}>
             <small>${t("pc.speed")}</small>

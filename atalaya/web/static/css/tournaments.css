@@ -299,11 +299,31 @@
 .pc-session-head .round .icon { width: 15px; height: 15px; fill: currentColor; }
 .pc-session .tn-chapters { max-height: 290px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .pc-session .tn-at { box-shadow: 0 0 0 3px var(--surface-2); }
+/* The matches found inside a broadcast: blocks all the same size, the ones seen filled, the one on lit. */
+.pc-matches-bar { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+.pc-match { position: relative; flex: 1 1 0; min-width: 76px; display: grid; align-content: end; gap: 6px; padding: 0 0 2px; border: 0; background: none; color: var(--text-2); font: inherit; text-align: left; }
+.pc-match-fill { display: block; height: 8px; border-radius: 4px; background: var(--surface-3); transition: background 0.25s; }
+.pc-match-name { display: flex; align-items: center; gap: 4px; padding-left: 2px; font-size: 11.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-match-name .icon { width: 12px; height: 12px; flex: none; }
+.pc-match.seen .pc-match-fill { background: color-mix(in srgb, var(--accent) 45%, var(--surface-3)); }
+.pc-match.on .pc-match-fill { background: var(--accent); box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 55%, transparent); }
+.pc-match.on { color: var(--text); }
+.pc-match.live { flex: 0 0 auto; min-width: 70px; }
+.pc-match.live .pc-match-fill { background: color-mix(in srgb, #e5484d 35%, var(--surface-3)); }
+.pc-match.live.on .pc-match-fill { background: #e5484d; }
+.pc-match.looking { flex: 0 0 34px; min-width: 34px; }
+.pc-match.looking .pc-match-fill { background: linear-gradient(90deg, var(--surface-3), color-mix(in srgb, var(--accent) 30%, var(--surface-3)), var(--surface-3)); background-size: 200% 100%; animation: pc-looking 1.4s linear infinite; }
+.pc-match:active:not(:disabled) { transform: scale(0.97); }
+.pc-matches-looking { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; }
+.pc-matches-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pc-pulse 1.2s ease-in-out infinite; }
+@keyframes pc-looking { to { background-position: -200% 0; } }
+@keyframes pc-pulse { 50% { opacity: 0.3; } }
+
 .pc-casters { flex-wrap: wrap; }
 .pc-casters .chip { gap: 7px; height: auto; min-height: 40px; padding-block: 6px; }
 .pc-casters .chip small { color: var(--text-2); font-size: 11.5px; font-weight: 500; }
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .tn-orbit, .tn-orbit .icon, .tn-more.busy .tn-glyph .icon { animation: none; }
+  .tn-orbit, .tn-orbit .icon, .tn-more.busy .tn-glyph .icon, .pc-match.looking .pc-match-fill, .pc-matches-dot { animation: none; }
 }
