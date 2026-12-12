@@ -24,6 +24,11 @@ gets it with everything else (`esports` in the snapshot, and a message when it c
 the assistant say it with the sentences made here (alexa_bridge.py, tools.py). Phones named in
 `esports_notify` are told in the morning what is played today, when something is.
 
+With `pandascore_token` (pandascore.py), the matches and results of the games PandaScore covers
+(League of Legends, StarCraft II) are its official ones, with each team's logo, and the model is handed
+them as facts: it writes the headline, the summary, the recap and the news, and picks each result's
+replay, but its own matches and results of those games are replaced.
+
 The same routes serve what is live now and what was broadcast (esports.py): /api/esports/live,
 /api/esports/past and their thumbnails.
 """
@@ -40,11 +45,13 @@ from datetime import date, datetime, timedelta, tzinfo
 from pathlib import Path
 from typing import Any
 
+import aiohttp
 from aiohttp import web
 
 from .assistant_routes import _body, _fail, _same_origin
-from .esports import GAMES, Esports, EsportsError, said_game, stream_link, web_link
+from .esports import GAMES, Esports, EsportsError, said_game, stream_link, thumb_path, web_link
 from .hub import log
+from .pandascore import PandaScore, PandaScoreError
 
 CHECK_SECONDS = 300.0
 RETRY_SECONDS = 1800.0  # a morning's run that failed is tried again this much later
@@ -111,6 +118,14 @@ comes from. `spoiler` is true when its title or text gives away the result of a 
 
 A day with nothing on is fine: say so in the headline and lead with what comes next. An empty list is \
 better than an invented entry."""
+
+_OFFICIAL = """
+
+The request carries official_matches and official_results, from the official data feed of this game: \
+they ARE the schedule and the results. Write the headline, summary, spoken, recap and events from them \
+and never contradict them (hours, sides, scores). Your matches are replaced by official_matches, so give \
+an empty list. In results give the official results, the same rows, only adding `broadcast` where one \
+of previous_broadcasts is that match."""
 
 _NULLABLE = {"type": ["string", "null"]}
 _TEXT = {"type": "string"}
@@ -472,6 +487,32 @@ def briefing_said(briefs: dict[str, dict[str, Any]], now: float) -> str:
 # -- the briefing ----------------------------------------------------------------------------------
 
 
+def _pair(row: dict[str, Any]) -> tuple[str, frozenset[str]]:
+    return str(row.get("date") or ""), frozenset(
+        {str(row.get("a") or "").casefold(), str(row.get("b") or "").casefold()}
+    )
+
+
+def official(answer: Any, facts: dict[str, Any]) -> dict[str, Any]:
+    """The model's answer with the official matches and results in place of its own.
+
+    Of its results only the replay it picked is kept, on the official result of the same day and sides.
+    """
+    answer = dict(answer) if isinstance(answer, dict) else {}
+    picked = {_pair(row): row.get("broadcast") for row in answer.get("results") or [] if isinstance(row, dict)}
+    answer["matches"] = list(facts["matches"])
+    answer["results"] = [{**row, "broadcast": picked.get(_pair(row))} for row in facts["results"]]
+    return answer
+
+
+def with_logos(brief: dict[str, Any], logos: dict[str, str]) -> None:
+    """Each side's logo on its matches and results, through the thumbnails' route (esports.thumb)."""
+    for row in brief["matches"] + brief["results"]:
+        for side in ("a", "b"):
+            url = logos.get(row.get(side) or "")
+            row[f"{side}_logo"] = thumb_path(url) if url else None
+
+
 class Briefing:
     """The day's briefing of each game, what the house follows, and the run that renews it each morning."""
 
@@ -487,9 +528,11 @@ class Briefing:
         clock: Callable[[], float] = time.time,
         send: Callable[[str, str], Awaitable[None]] | None = None,
         esports: Esports | None = None,
+        pandascore: PandaScore | None = None,
     ) -> None:
         self.assistant = assistant
         self.esports = esports  # what was broadcast, so a result can say where to watch it again
+        self.pandascore = pandascore  # the official schedule and results, where it covers the game
         self.folder = folder
         self.zone = zone
         self.language = "English" if (language or "es").startswith("en") else "Spanish"
@@ -678,6 +721,9 @@ class Briefing:
                 past = list((await self.esports.past(key)).get("items") or [])
             except (EsportsError, OSError, TimeoutError) as error:  # the briefing does not wait for the replays
                 log.info("esports: no past broadcasts of %s: %s", key, error)
+        facts = await self._facts(key, now, zone)
+        if facts is not None:
+            instructions += _OFFICIAL
         asked = {
             "game": game.name,
             "today": today.strftime("%Y-%m-%d %H:%M"),
@@ -686,6 +732,9 @@ class Briefing:
             "yesterday_you_said": (self.briefs.get(key) or {}).get("headline") or None,
             "previous_broadcasts": offered(past, zone),
         }
+        if facts is not None:
+            asked["official_matches"] = facts["matches"]
+            asked["official_results"] = facts["results"]
         self.assistant.budget.take("quick", "esports")
         answer = await self.assistant.structured(
             instructions,
@@ -696,7 +745,30 @@ class Briefing:
             web=True,
             seconds=ASK_SECONDS,
         )
-        return clean(answer, key, self.follows.get(key) or [], now, zone, past)
+        if facts is not None:
+            answer = official(answer, facts)
+        brief = clean(answer, key, self.follows.get(key) or [], now, zone, past)
+        if facts is not None:
+            with_logos(brief, facts["logos"])
+        return brief
+
+    async def _facts(self, key: str, now: float, zone: tzinfo) -> dict[str, Any] | None:
+        """PandaScore's matches and results of the game, or None (not covered, no token, or it failed)."""
+        if self.pandascore is None:
+            return None
+        try:
+            return await self.pandascore.facts(
+                key,
+                self.follows.get(key) or [],
+                now,
+                zone,
+                language=self.language,
+                ahead_days=AHEAD_DAYS,
+                behind_days=RESULT_DAYS,
+            )
+        except (PandaScoreError, aiohttp.ClientError, TimeoutError, ValueError) as error:
+            log.warning("esports: no official schedule of %s from PandaScore: %s", key, error)
+            return None
 
     async def refresh(self, keys: list[str] | None = None) -> bool:
         """Make the briefing of each game again (one request each, together); True when all of them came."""
@@ -894,6 +966,8 @@ def setup(app: web.Application, esports: Esports, briefing: Briefing) -> None:
         for task in tasks:
             task.cancel()
         await esports.close()
+        if briefing.pandascore is not None:
+            await briefing.pandascore.close()
 
     app.on_startup.append(start)
     app.on_cleanup.append(stop)

@@ -66,6 +66,7 @@ options:
   public_http_port: 8098
   twitch_client_id: ""
   twitch_client_secret: ""
+  pandascore_token: ""
   esports_briefing: true
   esports_time: "08:00"
   esports_notify: []
@@ -148,6 +149,10 @@ schema:
   # only the favourite channels, and YouTube's live videos, which need no key.
   twitch_client_id: str?
   twitch_client_secret: password?
+  # The official schedule, results and team logos of League of Legends and StarCraft II for the daily
+  # briefing, instead of what the assistant finds on the web: a free PandaScore account's token
+  # (pandascore.co, 1000 requests an hour). Empty: the web, as for chess.
+  pandascore_token: password?
   # Each morning at esports_time the assistant reads the web and writes the day's esports briefing
   # (matches, tournaments, results, news): one request per game, with openai_api_key. Off: only on demand.
   esports_briefing: bool?

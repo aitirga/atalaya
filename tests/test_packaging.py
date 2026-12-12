@@ -61,6 +61,7 @@ def test_the_manifest_is_installable():
             "public_http_port",
             "twitch_client_id",
             "twitch_client_secret",
+            "pandascore_token",
             "esports_briefing",
             "esports_time",
             "esports_notify",

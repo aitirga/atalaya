@@ -1,0 +1,170 @@
+"""PandaScore's official schedule and results, and the briefing that trusts them over the web."""
+
+import json
+from datetime import datetime
+from zoneinfo import ZoneInfo
+
+from atalaya_server import pandascore
+from atalaya_server.esports_brief import Briefing, official
+from atalaya_server.pandascore import PandaScoreError, match_row, once, result_row, wanted
+from test_esports import Clock, FakeAssistant
+
+MADRID = ZoneInfo("Europe/Madrid")
+KOI = {
+    "id": 1,
+    "acronym": "MKOI",
+    "name": "Movistar KOI",
+    "slug": "movistar-koi",
+    "image_url": "https://cdn.pandascore.co/images/team/image/1/koi.png",
+}
+TH = {
+    "id": 2,
+    "acronym": "TH",
+    "name": "Team Heretics",
+    "slug": "team-heretics",
+    "image_url": "https://evil.example/th.png",
+}
+
+
+def match(**changes):
+    """A Superliga final tonight as PandaScore lists it."""
+    raw = {
+        "scheduled_at": "2026-12-12T18:00:00Z",
+        "begin_at": None,
+        "end_at": None,
+        "opponents": [{"opponent": KOI}, {"opponent": TH}],
+        "league": {"name": "Superliga"},
+        "serie": {"full_name": "Winter 2026"},
+        "tournament": {"name": "Playoffs", "tier": "b"},
+        "match_type": "best_of",
+        "number_of_games": 5,
+        "status": "not_started",
+        "streams_list": [
+            {"raw_url": "https://www.twitch.tv/lvpes2", "language": "es", "official": False, "main": False},
+            {"raw_url": "https://www.twitch.tv/lec", "language": "en", "official": True, "main": True},
+            {"raw_url": "https://www.twitch.tv/lvpes", "language": "es", "official": True, "main": False},
+        ],
+        "results": [],
+        "winner_id": None,
+    }
+    return {**raw, **changes}
+
+
+def test_a_match_is_written_as_the_model_would():
+    row = match_row(match(), "Spanish")
+    assert row == {
+        "start": "2026-12-12T18:00:00Z",
+        "a": "MKOI",
+        "b": "TH",
+        "title": None,
+        "event": "Superliga Winter 2026",
+        "stage": "Playoffs",
+        "format": "Bo5",
+        "channel": "https://www.twitch.tv/lvpes",  # the official one in the house's language
+        "big": False,
+    }
+    assert match_row(match(), "English")["channel"] == "https://www.twitch.tv/lec"
+    assert match_row(match(opponents=[{"opponent": KOI}]), "Spanish") is None  # a side still to be decided
+
+
+def test_a_finished_match_is_a_result_on_the_houses_day():
+    done = match(
+        end_at="2026-12-11T23:30:00Z",  # past midnight in Madrid
+        status="finished",
+        winner_id=2,
+        results=[{"team_id": 1, "score": 1}, {"team_id": 2, "score": 3}],
+    )
+    row = result_row(done, MADRID)
+    assert (row["date"], row["score"], row["winner"], row["broadcast"]) == ("2026-12-12", "1-3", "b", None)
+
+
+def test_only_the_top_and_who_the_house_follows():
+    minor = match(tournament={"name": "Qualifier", "tier": "d"})
+    assert wanted(match(), []) and not wanted(minor, [])
+    assert wanted(minor, ["movistar koi"]) and wanted(minor, ["TH"])
+
+
+def test_the_same_match_listed_twice_is_one():
+    first = match_row(match(), "Spanish")
+    again = {**first, "start": "2026-12-12T18:30:00Z"}
+    other_day = {**first, "start": "2026-12-14T18:00:00Z"}
+    assert once([first, again, other_day]) == [first, other_day]
+
+
+def test_logos_come_only_from_pandascores_images():
+    assert pandascore.logos_of([match()]) == {"MKOI": KOI["image_url"]}
+
+
+def test_the_official_rows_replace_the_models_and_keep_its_replay():
+    said = {
+        "headline": "h",
+        "matches": [{"start": "2026-12-12T19:00:00+01:00", "a": "MKOI", "b": "TH", "event": "Superliga"}],
+        "results": [{"date": "2026-12-11", "a": "giantx", "b": "MKOI", "score": "0-3", "broadcast": "p2"}],
+    }
+    facts = {
+        "matches": [],
+        "results": [
+            {"date": "2026-12-11", "a": "MKOI", "b": "GX", "score": "3-1", "broadcast": None},
+            {"date": "2026-12-11", "a": "MKOI", "b": "GIANTX", "score": "3-1", "broadcast": None},
+        ],
+        "logos": {},
+    }
+    merged = official(said, facts)
+    assert merged["headline"] == "h" and merged["matches"] == []
+    assert [row["broadcast"] for row in merged["results"]] == [None, "p2"]  # the same sides, in any order
+
+
+class FakePanda:
+    def __init__(self, fail=False):
+        self.fail = fail
+        self.asked = []
+
+    async def facts(self, key, follows, now, zone, **options):
+        self.asked.append(key)
+        if self.fail:
+            raise PandaScoreError("PandaScore answered 500")
+        if key == "chess":
+            return None
+        return {
+            "matches": [match_row(match(), "Spanish")],
+            "results": [
+                {
+                    "date": "2026-12-11",
+                    "a": "MKOI",
+                    "b": "GX",
+                    "score": "3-1",
+                    "winner": "a",
+                    "event": "Superliga",
+                    "stage": "Semifinal",
+                    "broadcast": None,
+                }
+            ],
+            "logos": {"MKOI": KOI["image_url"]},
+        }
+
+    async def close(self):
+        pass
+
+
+async def test_the_briefing_takes_the_schedule_and_results_from_pandascore(tmp_path):
+    assistant = FakeAssistant()
+    panda = FakePanda()
+    brief = Briefing(assistant, tmp_path, lambda: MADRID, clock=Clock(), pandascore=panda)
+    assert await brief.refresh(["lol", "chess"])
+    lol = brief.briefs["lol"]
+    assert [(m["a"], m["b"], m["channel"]) for m in lol["matches"]] == [("MKOI", "TH", "https://www.twitch.tv/lvpes")]
+    assert lol["matches"][0]["start"] == int(datetime(2026, 12, 12, 19, 0, tzinfo=MADRID).timestamp())
+    assert lol["matches"][0]["a_logo"].startswith("api/esports/thumb?u=https%3A%2F%2Fcdn.pandascore.co")
+    assert lol["matches"][0]["b_logo"] is None
+    assert [(r["a"], r["score"]) for r in lol["results"]] == [("MKOI", "3-1")]  # not the model's 3-0
+    assert lol["headline"] == "KOI y Heretics se juegan la Superliga"  # its words are kept
+    told = {json.loads(text)["game"]: (instructions, json.loads(text)) for instructions, text, _ in assistant.asked}
+    assert "official_matches" in told["League of Legends"][1] and "ARE the schedule" in told["League of Legends"][0]
+    assert "official_matches" not in told["Ajedrez"][1]  # PandaScore does not cover chess: the web, as before
+    assert "a_logo" not in brief.briefs["chess"]["matches"][0]
+
+
+async def test_without_pandascore_the_briefing_is_the_webs(tmp_path):
+    brief = Briefing(FakeAssistant(), tmp_path, lambda: MADRID, clock=Clock(), pandascore=FakePanda(fail=True))
+    assert await brief.refresh(["lol"])
+    assert [r["score"] for r in brief.briefs["lol"]["results"]] == ["3-0", "2-1"]

@@ -81,6 +81,7 @@ from .guide import Guide
 from .ha import HAHub
 from .hub import Hub, log
 from .mcp import MCPServer, load_token
+from .pandascore import PandaScore
 from .router import Jev, Router
 from .routing import TransitRouter
 from .shopping import Shopping, demo_shopping
@@ -110,8 +111,9 @@ def _truthy(name: str) -> bool:
     return os.environ.get(name, "").strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _falsy(name: str) -> bool:
-    return os.environ.get(name, "").strip().lower() in {"0", "false", "no", "off"}
+def pandascore_token(options: dict[str, Any]) -> str:
+    """The PandaScore token for the esports' official schedule (pandascore.py), or ""."""
+    return str(options.get("pandascore_token") or os.environ.get("PANDASCORE_TOKEN") or "").strip()
 
 
 def read_options(path: Path = APP_OPTIONS) -> dict[str, Any]:
@@ -465,6 +467,7 @@ def main() -> None:
             auto=bool(options.get("esports_briefing", not _falsy("ATALAYA_ESPORTS_BRIEFING"))),
             send=tell_phones if phones else None,
             esports=esports,
+            pandascore=PandaScore(token) if (token := pandascore_token(options)) else None,
         )
     briefing.on_change = lambda: hub.broadcast({"type": "esports", "esports": briefing.describe()})
     esports_brief.setup(app, esports, briefing)

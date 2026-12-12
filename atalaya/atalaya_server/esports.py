@@ -45,7 +45,8 @@ PAST_PER_CHANNEL = 6
 TOKEN_MARGIN_SECONDS = 300.0
 MAX_STREAMS = 24
 LANGUAGES = ("es", "en")
-THUMB_HOSTS = frozenset({"static-cdn.jtvnw.net", "i.ytimg.com"})
+# Twitch's and YouTube's pictures, and the teams' logos of PandaScore (pandascore.py).
+THUMB_HOSTS = frozenset({"static-cdn.jtvnw.net", "i.ytimg.com", "cdn.pandascore.co"})
 # Twitch's picture of a channel's stream, public: the picture while it is live, a redirect to a grey
 # placeholder when it is not. Without a Twitch key it says, for each favourite, whether it is live.
 TWITCH_PREVIEW = "https://static-cdn.jtvnw.net/previews-ttv/live_user_{login}-640x360.jpg"

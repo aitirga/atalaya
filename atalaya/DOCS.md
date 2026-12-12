@@ -492,7 +492,11 @@ follows (League of Legends, chess, StarCraft II):
   each channel, which needs no key), and every live Twitch stream with a Twitch
   app's `twitch_client_id` and `twitch_client_secret` (free at dev.twitch.tv).
 - **Schedule, tournaments, results.** The matches of who you follow carry a star
-  and come first when said aloud; a match that is on has its play button.
+  and come first when said aloud; a match that is on has its play button. With
+  `pandascore_token`, the matches and results of League of Legends and StarCraft
+  II come from PandaScore's official data, with each team's logo and the
+  channel that broadcasts it, and the assistant writes the briefing around them
+  instead of looking them up.
 - **Earlier broadcasts.** What the official channels already broadcast these
   weeks, to watch a match later: whole broadcasts from YouTube (LoL Esports,
   LEC, Chess.com, WardiTV; no key needed) and, with the Twitch app's key, the
@@ -1047,6 +1051,10 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `twitch_client_id`, `twitch_client_secret`: a Twitch app's id and secret, so
   the TV's Esports tab lists what is live on Twitch (see Esports); empty shows
   only the favourite channels, and whether each is live.
+- `pandascore_token`: the token of a free PandaScore account (pandascore.co),
+  so the briefing's matches and results of League of Legends and StarCraft II
+  are the official ones, with the teams' logos (see Esports); empty uses what
+  the assistant finds on the web, as for chess.
 - `esports_briefing` (on), `esports_time` (`08:00`): the assistant's daily
   esports briefing and its hour (see Esports).
 - `esports_notify`: phones told when a followed team or a big match plays today.

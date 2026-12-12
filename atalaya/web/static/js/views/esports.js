@@ -136,6 +136,12 @@ function TheBrief({ esports, game, games, now, onGame }) {
 
 // ---- what is on ---------------------------------------------------------------------------------
 
+/** A side's name with its logo next to the «vs» (the official schedule's), when there is one. */
+function Side({ name, logo, first, className }) {
+  const picture = logo && html`<img class="es-logo" src=${logo} alt="" loading="lazy" decoding="async" />`;
+  return html`<b class=${className || ""}>${first ? [name, picture] : [picture, name]}</b>`;
+}
+
 /** The match being played now, big: its two sides, where it stands and the way to watch it. */
 function NowCard({ game, match, showGame, opening, canWatch, onOpen }) {
   const sides = match.a && match.b;
@@ -145,7 +151,7 @@ function NowCard({ game, match, showGame, opening, canWatch, onOpen }) {
       <small>${matchLine(match, showGame ? gameName(game) : null)}</small>
       ${match.followed && html`<${Icon} name="star" />`}
     </header>
-    ${sides ? html`<div class="es-versus"><b>${match.a}</b><i>vs</i><b>${match.b}</b></div>` : html`<div class="es-versus"><b>${match.title}</b></div>`}
+    ${sides ? html`<div class="es-versus"><${Side} name=${match.a} logo=${match.a_logo} first /><i>vs</i><${Side} name=${match.b} logo=${match.b_logo} /></div>` : html`<div class="es-versus"><b>${match.title}</b></div>`}
     ${match.channel &&
     html`<button type="button" class=${`btn es-watch${opening === match.channel ? " busy" : ""}`} disabled=${!!opening} onClick=${() => onOpen(match.channel)}>
       <${Icon} name="play" />${t(canWatch ? "esports.watch_tv" : "esports.watch")}
@@ -217,11 +223,11 @@ function Results({ rows, showGame, now, hidden, opening, canWatch, onOpen }) {
       const side = (mine) => (covered || !result.winner || result.winner === "draw" ? "" : result.winner === mine ? "won" : "lost");
       return html`<li class=${`${result.followed ? "followed" : ""}${result.vod ? " replay" : ""}`} key=${key}>
         <span class="es-score">
-          <b class=${side("a")}>${result.a}</b>
+          <${Side} className=${side("a")} name=${result.a} logo=${result.a_logo} first />
           ${covered
             ? html`<button type="button" class="es-covered" aria-label=${t("esports.score.show", { a: result.a, b: result.b })} title=${t("esports.score.show", { a: result.a, b: result.b })} onClick=${() => setSeen(new Set(seen).add(key))}><${Icon} name="eyeoff" /></button>`
             : html`<span>${result.score || "–"}</span>`}
-          <b class=${side("b")}>${result.b}</b>
+          <${Side} className=${side("b")} name=${result.b} logo=${result.b_logo} />
         </span>
         <small>${[showGame ? gameName(game) : null, result.event, result.stage, pastDay(localDay(result.date), now)].filter(Boolean).join(" · ")}</small>
         ${result.vod &&
