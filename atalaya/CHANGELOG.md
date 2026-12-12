@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.73
+
+- Pestaña de esports en la tele con resumen diario, emisiones anteriores, repeticiones y modo sin spoilers; panel del PC nuevo; el PC recupera la entrada de la tele si la PlayStation se la quita al encenderse
+
 ## 0.9.72
 
 - Los PC emparejados se guardan y siguen emparejados tras reiniciar Atalaya
