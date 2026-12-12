@@ -333,6 +333,24 @@ def test_a_second_stash_does_not_forget_the_first_and_survives_a_restart(tmp_pat
     assert kept.load() is None
 
 
+async def test_a_chrome_just_started_is_asked_for_full_screen_until_it_stays(tmp_path, monkeypatch):
+    """It turns the first request down, then drops the second at once: the third one stays."""
+    monkeypatch.setattr(chrome, "FULLSCREEN_SETTLE_SECONDS", 0)
+    pause = asyncio.sleep
+    monkeypatch.setattr(chrome.asyncio, "sleep", lambda _s: pause(0))
+    browser = chrome.Chrome(tmp_path)
+    answers = iter([True, False, True, False, True, True])  # ready, refused, yes, dropped, yes, kept
+    asked = []
+
+    async def evaluate(script, gesture=False):
+        asked.append(script)
+        return next(answers)
+
+    monkeypatch.setattr(browser, "evaluate", evaluate)
+    assert await browser._play_fullscreen()  # noqa: SLF001
+    assert len(asked) == 6 and asked[-1] == "!!document.fullscreenElement"
+
+
 def test_the_agent_only_runs_known_media_actions_and_web_links(tmp_path):
     assert "v.muted = !v.muted" in chrome.media_script("mute")
     with pytest.raises(ValueError):

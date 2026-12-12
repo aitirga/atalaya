@@ -31,6 +31,10 @@ log = logging.getLogger("atalaya-pc")
 PORT = 9229
 START_SECONDS = 20.0
 VIDEO_WAIT_SECONDS = 25.0
+# A Chrome that has just started is still putting its own window at full screen and may turn the
+# video's down, or drop it a moment later: it is asked again, and checked a while after it says yes.
+FULLSCREEN_TRIES = 8
+FULLSCREEN_SETTLE_SECONDS = 1.5
 CALL_SECONDS = 10.0
 
 # The element each site puts at full screen with its own button; else the video itself.
@@ -229,6 +233,20 @@ class Chrome:
             raise ChromeError(str(answer["exceptionDetails"].get("text") or "the page refused"))
         return (answer.get("result") or {}).get("value")
 
+    async def _keep_fullscreen(self) -> bool:
+        """Put the player at full screen until it stays there (a Chrome just started may refuse or drop it)."""
+        for _ in range(FULLSCREEN_TRIES):
+            try:
+                if await self.evaluate(fullscreen_script(), gesture=True):
+                    await asyncio.sleep(FULLSCREEN_SETTLE_SECONDS)
+                    if await self.evaluate("!!document.fullscreenElement"):
+                        return True
+            except (TimeoutError, ChromeError, aiohttp.ClientError):
+                pass
+            await asyncio.sleep(1.0)
+        log.info("the video would not stay at full screen")
+        return False
+
     async def _play_fullscreen(self) -> bool:
         """Wait for the page's video and put its player at full screen (a click's permission, from CDP)."""
         loop = asyncio.get_running_loop()
@@ -238,7 +256,7 @@ class Chrome:
             try:
                 if await self.evaluate(f"!!{_VIDEO} && {_VIDEO}.readyState > 0"):
                     await asyncio.sleep(1.0)  # the site sets up its player around the video
-                    return bool(await self.evaluate(fullscreen_script(), gesture=True))
+                    return await self._keep_fullscreen()
             except (TimeoutError, ChromeError, aiohttp.ClientError):
                 continue  # the page is still navigating
         log.info("no video showed up on the page")

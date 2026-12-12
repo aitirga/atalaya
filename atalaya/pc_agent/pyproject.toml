@@ -2,7 +2,7 @@
 name = "atalaya-pc"
 # Atalaya serves this folder to the PC and asks it to update when this version changes: bump it
 # with every change here (the server reads it from this file).
-version = "0.1.0"
+version = "0.1.1"
 description = "Lets Atalaya drive a Windows PC on the TV: Chrome, its windows and its keys"
 readme = "README.md"
 requires-python = ">=3.11"
