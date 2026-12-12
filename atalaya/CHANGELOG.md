@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.92
+
+- El mando del PC tiene «Volver a Chrome» desde mpv, y cambiar de reproductor lleva el vídeo al otro al mismo momento.
+
 ## 0.9.91
 
 - La luz del estudio sigue a su sensor de presencia: de paso se apaga enseguida y, si te quedas, a los 3 min sin verte. «Hoy» resume con la IA lo que se ve.
