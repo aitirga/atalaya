@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.76
+
+- La intensidad de las luces automáticas va del 20 al 100 %: el brillo del salón de día
+
 ## 0.9.75
 
 - Calidez e intensidad de las luces automáticas en Ajustes; por defecto, un 15 % más de luz
