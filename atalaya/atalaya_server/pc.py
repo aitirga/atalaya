@@ -58,6 +58,10 @@ ORDER_SECONDS = 45.0
 WAKE_SECONDS = 90.0  # how long a PC woken by Wake-on-LAN may take to connect
 INPUT_WAIT_SECONDS = 6.0
 INPUT_TRIES = 2
+# A console woken over HDMI-CEC with the TV (a PlayStation) can take the TV to its input a second or two
+# after it reached the PC's: for a while the PC's input is watched and put back when that happens.
+HOLD_SECONDS = 15.0
+HOLD_TRIES = 2
 MAX_URL = 2048
 MAX_NAME = 60
 MEDIA = frozenset({"play_pause", "play", "pause", "mute", "back10", "fwd10", "live", "fullscreen"})
@@ -181,6 +185,7 @@ class Pcs:
         self.links: dict[str, Link] = {}
         self.code: tuple[str, float, int] | None = None  # the one-time code, until when, tries left
         self.on_change: Callable[[], None] = lambda: None
+        self._holds: dict[str, asyncio.Task[None]] = {}  # PC id -> keeping the TV on its input a while
         self._load()
 
     # --- what is kept ----------------------------------------------------------------------------
@@ -376,10 +381,45 @@ class Pcs:
         if tv_mod.HDMI_APP.match(app_id) and attributes.get("source") == label and item.input_app != app_id:
             item.input_app = app_id  # its input by id from now on, whatever name the TV gives it
             self._save()
-        return {"tv_on": True, "input": label, "shown": there(None, attributes)}
+        shown = there(None, attributes)
+        if shown:
+            if (held := self._holds.pop(item.id, None)) is not None:
+                held.cancel()
+            self._holds[item.id] = asyncio.ensure_future(self._hold(item, media, label, there))
+        return {"tv_on": True, "input": label, "shown": shown}
+
+    async def _hold(self, item: Paired, media: str, label: str | None, there: Callable[..., bool]) -> None:
+        """Put the PC's input back when something takes the TV away from it just after (HDMI-CEC)."""
+        try:
+            for _ in range(HOLD_TRIES):
+                if not await tv_mod._wait(self.hub, media, lambda s, a: not there(s, a), HOLD_SECONDS):  # noqa: SLF001
+                    return
+                state = self.hub.states.get(media) or {}
+                if state.get("s") not in tv_mod.TV_ON_STATES:
+                    return  # turned off: somebody meant it
+                log.info(
+                    "the TV left the PC %s's input for %s: putting it back",
+                    item.name,
+                    (state.get("a") or {}).get("source"),
+                )
+                if item.input_app:
+                    data = {"command": "system.launcher/launch", "payload": {"id": item.input_app}}
+                    await self.hub.call_service("webostv", "command", {"entity_id": [media]}, data)
+                elif label:
+                    await self.hub.call_service(
+                        "media_player", "select_source", {"entity_id": [media]}, {"source": label}
+                    )
+                await tv_mod._wait(self.hub, media, there, INPUT_WAIT_SECONDS)  # noqa: SLF001
+        except HubError as error:
+            log.warning("could not keep the TV on the PC %s: %s", item.name, error)
+        finally:
+            if self._holds.get(item.id) is asyncio.current_task():
+                del self._holds[item.id]
 
     async def _tv_back(self, item: Paired) -> dict[str, Any]:
         """Put the TV back as it was before the PC: its input, or off."""
+        if (held := self._holds.pop(item.id, None)) is not None:
+            held.cancel()
         before, item.before = item.before, None
         self._save()
         tv = self._tv(item)
@@ -564,6 +604,8 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_post("/api/pc/{id}/wake", _wake)
 
     async def close(_app: web.Application) -> None:
+        for held in list(pcs._holds.values()):  # noqa: SLF001
+            held.cancel()
         for link in list(pcs.links.values()):
             await link.ws.close()
 

@@ -200,6 +200,34 @@ def test_the_demo_house_has_a_pc_on_its_tv_that_plays_what_it_is_told(hub):
     assert described["online"] and described["tv"] and not described["state"].get("page")
 
 
+async def test_a_console_that_takes_the_tv_just_after_is_sent_back_to_the_pc(world, hub, monkeypatch):
+    """A PlayStation woken over HDMI-CEC with the TV pulls it to its input a moment after the PC's."""
+    monkeypatch.setattr(pc, "HOLD_SECONDS", 5.0)
+    client, pcs = world
+    pc_id, token = await paired(client)
+    hub.states[TV_ENTITY]["s"] = "off"
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": [], "state": {}})
+    task = asyncio.create_task(FakeAgent(ws).run())
+    await asyncio.sleep(0.05)
+
+    url = "https://www.youtube.com/watch?v=x"
+    answer = await (await client.post(f"/api/pc/{pc_id}/watch", json={"url": url}, headers=origin(client))).json()
+    assert answer["shown"] and pcs.paired[pc_id].input_app == "com.webos.app.hdmi1"
+    hub._update(TV_ENTITY, "on", source="PS5 Game Console", app_id="com.webos.app.hdmi3")  # noqa: SLF001
+    for _ in range(200):
+        await asyncio.sleep(0.01)
+        if hub.states[TV_ENTITY]["a"]["app_id"] == "com.webos.app.hdmi1":
+            break
+    assert hub.states[TV_ENTITY]["a"]["app_id"] == "com.webos.app.hdmi1"
+
+    # Back as it was stops holding: the TV is left where it is put.
+    await client.post(f"/api/pc/{pc_id}/back", json={}, headers=origin(client))
+    assert not pcs._holds  # noqa: SLF001
+    task.cancel()
+    await ws.close()
+
+
 async def test_back_leaves_a_tv_somebody_changed_meanwhile(world, hub):
     client, pcs = world
     pc_id, _token = await paired(client)
