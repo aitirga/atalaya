@@ -57,6 +57,7 @@ BUSY_SECONDS = 60.0  # the budget is spent for now: wait
 KEPT = 40  # videos remembered
 LIVE_KEPT_SECONDS = 6 * 3600  # a live stream's recording, after the TV left the live page for it
 MAX_NAME = 24
+FINDER = 2  # what was found by an older way of finding is found again
 OPEN_TRIES = 3  # first looks at a video that would not show
 
 PROMPT = """You see one frame of a video, most often an esports broadcast, and say which match it belongs to.
@@ -67,9 +68,10 @@ analysts' desk, the casters, an interview or a replay at the desk; "break" for a
 countdown or the schedule; "other" for anything that is not an esports broadcast.
 
 teams: the two sides of the match this frame belongs to, as the broadcast writes them on its scoreboard, draft \
-or overlay (their short tags, like G2, MKOI or T1, when it shows them), left side first. Empty when the frame \
-does not say which match it is: a desk talking about several matches, a break, a schedule, a results table, a \
-bracket. Never take them from a schedule, a table or a bracket.
+or overlay, left side first: teams by their short tags (G2, MKOI, T1) when it shows them; in a game of one against \
+one (chess, StarCraft, fighting games) the two players, by the shortest name the overlay uses for each. \
+Empty when the frame does not say which match it is: a desk talking about several matches, a break, a schedule, \
+a results table, a bracket. Never take them from a schedule, a table or a bracket.
 
 game: the game played (League of Legends, Counter-Strike 2, Valorant, Dota 2…), or empty.
 
@@ -95,10 +97,28 @@ def _key(name: str) -> str:
     return re.sub(r"[^0-9a-z]", "", name.casefold())
 
 
+COMMON = {"team", "esports", "gaming", "club", "fc", "the"}  # words many sides share
+
+
+def _last(name: str) -> str:
+    """A side's last word that names it: a player's surname («Wesley So» → so), a team's name («Team Liquid»)."""
+    words = [_key(word) for word in name.split()]
+    words = [word for word in words if word and word not in COMMON]
+    return words[-1] if words else ""
+
+
 def _same_side(a: str, b: str) -> bool:
-    """«G2» and «G2 Esports», «MKOI» and «mkoi»: the same side as the model wrote it at two moments."""
-    a, b = _key(a), _key(b)
-    return bool(a and b) and (a == b or (min(len(a), len(b)) >= 2 and (a.startswith(b) or b.startswith(a))))  # noqa: PLR2004
+    """«G2» and «G2 Esports», «MKOI» and «mkoi», «So» and «Wesley So», «Pragg» and «Praggnanandhaa R»: the
+    same side as the model wrote it at two moments."""
+    ka, kb = _key(a), _key(b)
+    if not ka or not kb:
+        return False
+    if ka == kb or (min(len(ka), len(kb)) >= 2 and (ka.startswith(kb) or kb.startswith(ka))):  # noqa: PLR2004
+        return True
+    la, lb = _last(a), _last(b)  # the surnames, or a team's own name without «Team»
+    if la == lb and len(la) >= 2:  # noqa: PLR2004
+        return True
+    return min(len(la), len(lb)) >= 3 and (la.startswith(lb) or lb.startswith(la))  # noqa: PLR2004
 
 
 def same_match(a: list[str], b: list[str]) -> bool:
@@ -229,7 +249,9 @@ class LiveMatches:
         if source is None:
             return {"state": "off", "blocks": []}
         key = source["key"]
-        found = self.found.setdefault(key, {"url": source["url"], "looks": {}, "end": 0, "frames": 0})
+        if (self.found.get(key) or {}).get("v") != FINDER:
+            self.found[key] = {"url": source["url"], "looks": {}, "end": 0, "frames": 0, "v": FINDER}
+        found = self.found[key]
         if source.get("channel"):  # the recording of a live stream: still growing after a jump into it
             found["channel"], found["live_seen"] = source["channel"], time.time()
         seen = time.time() - float(found.get("live_seen") or 0)
@@ -245,6 +267,8 @@ class LiveMatches:
             "url": source["url"],
             "live": found["live"],
             "channel": found.get("channel") if found["live"] else None,
+            # What was read at each moment (sides only, never a score): to see why a match starts where it does.
+            "looks": [[int(at), look.get("teams") or []] for at, look in _looks(found)],
         }
 
     async def _source(self, pc_id: str, page: dict[str, Any]) -> dict[str, Any] | None:

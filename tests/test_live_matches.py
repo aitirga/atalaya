@@ -143,6 +143,10 @@ def test_looks_are_one_match_whatever_side_comes_first_and_however_written() -> 
     assert lm.same_match(["G2", "MKOI"], ["Movistar KOI", "G2 Esports"]) is False  # MKOI is not Movistar KOI
     assert lm.same_match(["G2", "MKOI"], ["mkoi", "G2 Esports"])
     assert not lm.same_match(["G2", "MKOI"], ["G2", "KC"])
+    assert lm.same_match(["Pragg", "Wesley So"], ["So", "R Praggnanandhaa"])
+    assert lm.same_match(["Team Liquid", "Fnatic"], ["FNC", "Liquid"]) is False  # FNC is not Fnatic: tags are asked for
+    assert lm.same_match(["Team Liquid", "FNC"], ["FNC", "Liquid"])
+    assert not lm.same_match(["Team Liquid", "FNC"], ["Team Vitality", "FNC"])
     assert lm.read_look({"scene": "match", "teams": ["T1", "T1"], "game": ""})["teams"] == []
     assert lm.read_look({"scene": "break", "teams": ["T1", "GEN"], "game": ""})["teams"] == []
     # A replay seen once at the desk between two looks of a match does not part it; seen once alone, it is no match.
