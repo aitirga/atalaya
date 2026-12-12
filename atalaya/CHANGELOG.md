@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.88
+
+- Escalado 4K en el mando del PC: la tarjeta NVIDIA escala el vídeo con RTX Video Super Resolution; al cambiarlo Chrome se reinicia y vuelve al mismo momento
+
 ## 0.9.87
 
 - Torneos para explorar sin spoilers en Esports: sesiones enteras con saltos entre partidos, partidos por fase y comentaristas en castellano o inglés; el mando del PC sigue a la sesión que se ve y cambia de partido o de comentaristas sin recargar
