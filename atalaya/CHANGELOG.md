@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.80
+
+- Gastos compartidos ya no ofrece la luz y el gas para repartir
+
 ## 0.9.79
 
 - El PC de la tele pulsa «Saltar» en los anuncios de YouTube (interruptor en el mando) y quita los saltos en los directos de Twitch
