@@ -9,7 +9,7 @@ import { Bar, SectionHead } from "../ui.js";
 
 const WARMTH = "input_number.luces_calidez";
 const INTENSITY = "input_number.luces_intensidad";
-const DEFAULT_INTENSITY = 115;
+const DEFAULT_INTENSITY = 85;
 // The whites of the hour and the living room's brightness by day and in the small hours, before the settings.
 const WHITES = { day: 2700, evening: 2400, night: 2200 };
 const ROOM = { day: 75, late: 35 };
@@ -22,7 +22,7 @@ addStrings("es", {
   "lights.warmth.hint": "De día {day} K · tarde {evening} K · noche {night} K",
   "lights.intensity": "Intensidad",
   "lights.intensity.label": "Intensidad de las luces automáticas",
-  "lights.intensity.hint": "El salón al {day} % de día y al {late} % de madrugada",
+  "lights.intensity.hint": "El brillo del salón de día; de madrugada, {late} %",
 });
 addStrings("en", {
   "lights.auto": "Automatic lights",
@@ -32,7 +32,7 @@ addStrings("en", {
   "lights.warmth.hint": "Day {day} K · evening {evening} K · night {night} K",
   "lights.intensity": "Intensity",
   "lights.intensity.label": "Intensity of the automatic lights",
-  "lights.intensity.hint": "The living room at {day} % by day and {late} % in the small hours",
+  "lights.intensity.hint": "The living room's brightness by day; in the small hours, {late} %",
 });
 
 const numberOf = (state) => (state && !isDown(state) && state.s !== "" && Number.isFinite(Number(state.s)) ? Number(state.s) : null);
@@ -79,15 +79,15 @@ export function LightLevels() {
         <${Bar}
           className="light"
           value=${percent}
-          min=${attr(intensityState, "min", 50)}
-          max=${attr(intensityState, "max", 150)}
+          min=${attr(intensityState, "min", 20)}
+          max=${attr(intensityState, "max", 100)}
           step=${attr(intensityState, "step", 5)}
           name=${t("lights.intensity")}
           label=${t("lights.intensity.label")}
           disabled=${isDown(intensityState)}
           onCommit=${(value) => call("input_number", "set_value", INTENSITY, { value })}
         />
-        <small>${t("lights.intensity.hint", { day: scaled(ROOM.day, percent / 100), late: scaled(ROOM.late, percent / 100) })}</small>
+        <small>${t("lights.intensity.hint", { late: scaled(ROOM.late, percent / ROOM.day) })}</small>
       </div>`}
     </div>
   </section>`;

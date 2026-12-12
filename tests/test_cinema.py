@@ -127,7 +127,7 @@ def test_a_pause_brings_the_sofa_up_and_the_play_down_again():
     house.calls.clear()
     house.states["media_player.apple_tv"]["s"] = "paused"
     settle(c, clock, PAUSE_SECONDS + 10)
-    assert house.calls == [("turn_on", ["light.salon_sofa"], {"brightness_pct": 46, "transition": 2})]
+    assert house.calls == [("turn_on", ["light.salon_sofa"], {"brightness_pct": 45, "transition": 2})]
     house.states["media_player.apple_tv"]["s"] = "playing"
     settle(c, clock, 10)
     assert house.calls[-1] == ("turn_on", ["light.salon_sofa"], {"brightness_pct": 23, "transition": 2})

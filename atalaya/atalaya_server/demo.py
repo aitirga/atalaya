@@ -468,11 +468,11 @@ class DemoHub(Hub):
         )
         self._put(
             "input_number.luces_intensidad",
-            "115.0",
+            "85.0",
             "Luces · intensidad",
             unit_of_measurement="%",
-            min=50,
-            max=150,
+            min=20,
+            max=100,
             step=5,
         )
         for slug, name, value, has_date in (

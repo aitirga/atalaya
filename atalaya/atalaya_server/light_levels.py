@@ -6,8 +6,9 @@ read the same values as Atalaya's own lamps (the dining table, the cinema mode, 
 
 - Warmth (`input_number.luces_calidez`): kelvin added to every white of the hour, 2700 K by day,
   2400 K in the evening and 2200 K at night; below zero they are warmer, above it more neutral.
-- Intensity (`input_number.luces_intensidad`): the automatic brightness, as a percentage of the
-  levels each automation was written with (100 % is how they were; 115 % is the default now).
+- Intensity (`input_number.luces_intensidad`): the living room's main light by day, 20-100 %
+  (85 % by default); every other automatic level (the small hours, the night, the hallway, the table,
+  the cinema mode) goes up and down with it, as it was written against the 75 % it had.
 
 Without the helpers (another house, the demo without them) the defaults hold.
 """
@@ -19,9 +20,10 @@ from typing import Any
 WARMTH = "input_number.luces_calidez"
 INTENSITY = "input_number.luces_intensidad"
 DEFAULT_WARMTH = 0
-DEFAULT_INTENSITY = 115
+DEFAULT_INTENSITY = 85
+REFERENCE = 75  # the living room's light by day the levels in the code were written with
 WARMTH_RANGE = (-500, 1000)
-INTENSITY_RANGE = (50, 150)
+INTENSITY_RANGE = (20, 100)
 
 # The whites of the hour, before the warmth: from 7 to 19 h, from 19 to 22 h, and at night.
 DAY_WHITES = ((7, 19, 2700), (19, 22, 2400))
@@ -49,8 +51,8 @@ def warmth(states: dict[str, Any]) -> int:
 
 
 def intensity(states: dict[str, Any]) -> float:
-    """The automatic brightness as a factor of the levels written in the code (1.15 without the helper)."""
-    return _number(states, INTENSITY, DEFAULT_INTENSITY, INTENSITY_RANGE) / 100
+    """The automatic brightness as a factor of the levels written in the code (85/75 without the helper)."""
+    return _number(states, INTENSITY, DEFAULT_INTENSITY, INTENSITY_RANGE) / REFERENCE
 
 
 def white_for(hour: int, shift: int = 0) -> int:
