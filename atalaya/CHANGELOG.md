@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.75
+
+- Calidez e intensidad de las luces automáticas en Ajustes; por defecto, un 15 % más de luz
+
 ## 0.9.74
 
 - Calendario y resultados oficiales de LoL y StarCraft II con PandaScore (opción pandascore_token), con los logos de los equipos; los canales favoritos de Twitch salen con su imagen y si están en directo sin app de Twitch; el vídeo del PC se pone a pantalla completa también cuando Chrome acaba de abrirse
