@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.77
+
+- Mejorar el reproductor sin spoilers, proteger títulos y clasificaciones, añadir 1,25× y corregir los saltos y la reanudación en el PC.
+
 ## 0.9.76
 
 - La intensidad de las luces automáticas va del 20 al 100 %: el brillo del salón de día
