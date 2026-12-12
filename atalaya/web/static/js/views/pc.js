@@ -409,83 +409,136 @@ function videoMark(url) {
   return null;
 }
 
-/** The matches found inside the broadcast on the TV (live_matches.py), asked again while they are looked for. */
+/** The matches found inside the broadcast on the TV (live_matches.py), asked again while they are looked for.
+ * A failed ask keeps what was known and tries again later, each time a little later; a new video starts afresh. */
 function useMatches(pc, url) {
   const [found, setFound] = useState(null);
+  const bare = url ? bareUrl(url) : "";
   useEffect(() => {
-    if (!url || !pc.online) {
-      setFound(null);
-      return undefined;
-    }
+    setFound(null);
+    if (!bare || !pc.online) return undefined;
     let alive = true;
     let timer = 0;
-    // While they are looked for, often; then now and then (a live stream's new part is looked at again).
+    let failures = 0;
     const ask = () =>
       getJson(api(pc, "matches"))
         .then((answer) => {
           if (!alive) return;
+          failures = 0;
           setFound(answer);
-          if (answer.state !== "off") timer = setTimeout(ask, answer.state === "looking" ? 8_000 : 60_000);
+          // While they are looked for, often; then now and then (a live stream's new part is looked at again).
+          if (answer.state !== "off") timer = setTimeout(ask, answer.state === "looking" ? 6_000 : 60_000);
         })
-        .catch(() => alive && setFound(null));
+        .catch(() => {
+          if (!alive) return;
+          failures += 1;
+          timer = setTimeout(ask, Math.min(60_000, 4_000 * 2 ** failures));
+        });
     ask();
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [pc.id, pc.online, url && bareUrl(url)]);
+  }, [pc.id, pc.online, bare]);
   return found;
 }
 
-const sides = (block) => block.teams.join(" · ");
+/** A match's two sides, face to face. */
+const Sides = ({ teams }) =>
+  html`<span class="pc-match-sides"><b>${teams[0]}</b><i>${t("pc.matches.vs")}</i><b>${teams[1]}</b></span>`;
 
 /**
- * The matches inside a long broadcast, as a bar of blocks all the same size (a block's length would say how
- * a series went): the ones seen, the one on, the ones to come. A tap goes to the start of that match; with
- * spoilers hidden, a match still to come says only its number until the one before it is on. A live stream
- * ends in «En directo», back to the live picture. Found by the PC itself while it plays (live_matches.py).
+ * The matches inside a long broadcast, found by the PC while it plays (live_matches.py). A thick bar of
+ * segments all the same size (a segment's length would say how a series went): the ones seen filled, the
+ * one on lit, the ones to come empty, and on a live stream «En directo» at the end. Under it, the match on
+ * screen. A tap on a segment opens it below, to go there or not; with spoilers hidden, a match still to
+ * come says only its number until it is asked to show its sides.
  */
-function PcMatches({ pc, page, video, busy, onJump, onSwitch }) {
+export function PcMatches({ pc, page, video, busy, onJump, onSwitch }) {
   const found = useMatches(pc, page?.url);
+  const [picked, setPicked] = useState(null); // the segment opened: an index, or "live"
+  const [shown, setShown] = useState(() => new Set()); // matches to come whose sides were asked for
   const hidden = !store.esports?.spoilers;
+  const items = found?.blocks || [];
+  const key = items.map((block) => block.at).join(",");
+  useEffect(() => setPicked(null), [found?.url, key]);
   if (!found || found.state === "off") return null;
-  const items = found.blocks || [];
   const looking = found.state === "looking";
   if (!items.length && !looking) return null;
-  const onRecording = videoMark(page.url) && videoMark(page.url) === videoMark(found.url);
+  const onRecording = !!videoMark(page.url) && videoMark(page.url) === videoMark(found.url);
   const onLive = !onRecording && !!found.live;
   const time = onRecording && typeof video?.time === "number" ? video.time : null;
   let current = -1;
-  if (onLive) current = items.length - 1;
+  if (onLive) current = items.length;
   else if (time !== null) current = items.findLastIndex((block) => block.at <= time + 3);
   const next = items[current + 1];
-  const back = current >= 0 ? (time !== null && time - items[current].at < 20 ? items[current - 1] : items[current]) : null;
-  const label = (block, index) => (hidden && index > current + 1 && index > 0 ? t("pc.matches.number", { n: index + 1 }) : sides(block));
+  // Back: to the start of this match, or to the one before when it has only just begun; from the live picture, the last one.
+  let back = null;
+  if (onLive) back = items[items.length - 1] || null;
+  else if (current >= 0) back = time - items[current].at < 20 ? items[current - 1] || null : items[current];
+  const masked = (index) => hidden && index > current + 1 && index > 0 && !shown.has(items[index].at);
+  const go = (block) => {
+    setPicked(null);
+    onJump(found.url, block.at);
+  };
+  const toggle = (which) => {
+    navigator.vibrate?.(6);
+    setPicked((now) => (now === which ? null : which));
+  };
+  const on = current >= 0 && current < items.length ? items[current] : null;
+  const open = typeof picked === "number" ? items[picked] : null;
   return html`<div class="pc-session pc-matches">
     <div class="pc-session-head">
       <${Icon} name="list" /><b>${t("pc.matches.title")}</b>
-      ${looking && html`<small class="pc-matches-looking" role="status"><span class="pc-matches-dot"></span>${t(items.length ? "pc.matches.more" : "pc.matches.looking")}</small>`}
+      ${items.length > 0 && html`<span class="pc-matches-count">${items.length}</span>`}
       <span class="grow"></span>
+      ${looking && html`<small class="pc-matches-looking" role="status"><span class="pc-matches-dot"></span>${t(items.length ? "pc.matches.more" : "pc.matches.looking")}</small>`}
       ${items.length > 0 &&
-      html`<button type="button" class="round" disabled=${busy || !back || onLive} aria-label=${t("pc.session.prev")} title=${t("pc.session.prev")} onClick=${() => back && onJump(found.url, back.at)}><${Icon} name="prev" /></button>
-        <button type="button" class="round" disabled=${busy || !next} aria-label=${t("pc.session.next")} title=${t("pc.session.next")} onClick=${() => next && onJump(found.url, next.at)}><${Icon} name="next" /></button>`}
+      html`<button type="button" class="round" disabled=${busy || !back} aria-label=${t("pc.session.prev")} title=${t("pc.session.prev")} onClick=${() => back && go(back)}><${Icon} name="prev" /></button>
+        <button type="button" class="round" disabled=${busy || !next || onLive} aria-label=${t("pc.session.next")} title=${t("pc.session.next")} onClick=${() => next && go(next)}><${Icon} name="next" /></button>`}
     </div>
-    <div class="pc-matches-bar" role="list">
+    <div class="pc-matches-bar" role="group" aria-label=${t("pc.matches.title")}>
       ${items.map((block, index) => {
         const state = index < current ? "seen" : index === current ? "on" : "later";
-        const name = label(block, index);
-        return html`<button type="button" role="listitem" key=${block.at} class=${`pc-match ${state}`} aria-current=${index === current ? "true" : undefined} disabled=${busy} title=${t("pc.matches.go", { name })} onClick=${() => onJump(found.url, block.at)}>
-          <span class="pc-match-fill"></span>
-          <span class="pc-match-name">${name}</span>
-        </button>`;
+        const label = masked(index) ? t("pc.matches.number", { n: index + 1 }) : block.teams.join(" – ");
+        return html`<button type="button" key=${block.at} class=${`pc-seg ${state}${picked === index ? " picked" : ""}`} aria-expanded=${String(picked === index)} aria-current=${index === current ? "true" : undefined} aria-label=${t("pc.matches.seg", { n: index + 1, name: label })} disabled=${busy} onClick=${() => toggle(index)}></button>`;
       })}
-      ${looking && html`<span class="pc-match looking" aria-hidden="true"><span class="pc-match-fill"></span></span>`}
-      ${found.live &&
-      html`<button type="button" role="listitem" class=${`pc-match live${onLive ? " on" : ""}`} disabled=${busy || onLive} title=${t("pc.matches.live")} onClick=${() => found.channel && onSwitch(found.channel, null)}>
-        <span class="pc-match-fill"></span><span class="pc-match-name"><${Icon} name="antenna" />${t("pc.matches.live")}</span>
-      </button>`}
+      ${looking && html`<span class="pc-seg looking" aria-hidden="true"></span>`}
+      ${found.live && html`<button type="button" class=${`pc-seg live${onLive ? " on" : ""}${picked === "live" ? " picked" : ""}`} aria-expanded=${String(picked === "live")} aria-label=${t("pc.matches.live")} disabled=${busy} onClick=${() => toggle("live")}><span class="pc-live-dot"></span></button>`}
     </div>
-    ${current >= 0 && items[current].game && html`<small class="hint">${t("pc.matches.on", { name: sides(items[current]), game: items[current].game })}</small>`}
+    ${picked === null &&
+    html`<div class="pc-matches-now">
+      ${on
+        ? html`<small>${t("pc.matches.now", { n: current + 1, of: items.length })}${on.game ? ` · ${on.game}` : ""}</small><${Sides} teams=${on.teams} />`
+        : onLive
+          ? html`<small>${t("pc.matches.on_live")}</small>${items.length > 0 && html`<span class="hint">${t("pc.matches.tap")}</span>`}`
+          : items.length > 0
+            ? html`<small>${t("pc.matches.before")}</small><span class="hint">${t("pc.matches.tap")}</span>`
+            : html`<span class="hint">${t("pc.matches.looking_long")}</span>`}
+    </div>`}
+    ${open &&
+    html`<div class="pc-matches-pick" role="dialog" aria-label=${t("pc.matches.seg", { n: picked + 1, name: "" })}>
+      <small>${t("pc.matches.which", { n: picked + 1, of: items.length })}${open.game && !masked(picked) ? ` · ${open.game}` : ""}${picked === current ? ` · ${t("pc.matches.on_now")}` : ""}</small>
+      ${masked(picked)
+        ? html`<button type="button" class="pc-matches-reveal" onClick=${() => setShown((all) => new Set(all).add(open.at))}><${Icon} name="eye" />${t("pc.matches.reveal")}</button>`
+        : html`<${Sides} teams=${open.teams} />`}
+      <div class="pc-matches-actions">
+        <button type="button" class="btn small" onClick=${() => setPicked(null)}>${t("pc.matches.cancel")}</button>
+        <button type="button" class="btn small primary" disabled=${busy} onClick=${() => go(open)}><${Icon} name="play" />${t(picked === current ? "pc.matches.restart" : "pc.matches.go_there")}</button>
+      </div>
+    </div>`}
+    ${picked === "live" &&
+    html`<div class="pc-matches-pick">
+      <small>${t("pc.matches.live")}</small>
+      <span class="hint">${t(onLive ? "pc.matches.on_live" : "pc.matches.back_live")}</span>
+      <div class="pc-matches-actions">
+        <button type="button" class="btn small" onClick=${() => setPicked(null)}>${t("pc.matches.cancel")}</button>
+        <button type="button" class="btn small primary" disabled=${busy || onLive || !found.channel} onClick=${() => {
+          setPicked(null);
+          onSwitch(found.channel, null);
+        }}><${Icon} name="antenna" />${t("pc.matches.to_live")}</button>
+      </div>
+    </div>`}
   </div>`;
 }
 

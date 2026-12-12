@@ -299,25 +299,40 @@
 .pc-session-head .round .icon { width: 15px; height: 15px; fill: currentColor; }
 .pc-session .tn-chapters { max-height: 290px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .pc-session .tn-at { box-shadow: 0 0 0 3px var(--surface-2); }
-/* The matches found inside a broadcast: blocks all the same size, the ones seen filled, the one on lit. */
-.pc-matches-bar { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
-.pc-match { position: relative; flex: 1 1 0; min-width: 76px; display: grid; align-content: end; gap: 6px; padding: 0 0 2px; border: 0; background: none; color: var(--text-2); font: inherit; text-align: left; }
-.pc-match-fill { display: block; height: 8px; border-radius: 4px; background: var(--surface-3); transition: background 0.25s; }
-.pc-match-name { display: flex; align-items: center; gap: 4px; padding-left: 2px; font-size: 11.5px; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pc-match-name .icon { width: 12px; height: 12px; flex: none; }
-.pc-match.seen .pc-match-fill { background: color-mix(in srgb, var(--accent) 45%, var(--surface-3)); }
-.pc-match.on .pc-match-fill { background: var(--accent); box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 55%, transparent); }
-.pc-match.on { color: var(--text); }
-.pc-match.live { flex: 0 0 auto; min-width: 70px; }
-.pc-match.live .pc-match-fill { background: color-mix(in srgb, #e5484d 35%, var(--surface-3)); }
-.pc-match.live.on .pc-match-fill { background: #e5484d; }
-.pc-match.looking { flex: 0 0 34px; min-width: 34px; }
-.pc-match.looking .pc-match-fill { background: linear-gradient(90deg, var(--surface-3), color-mix(in srgb, var(--accent) 30%, var(--surface-3)), var(--surface-3)); background-size: 200% 100%; animation: pc-looking 1.4s linear infinite; }
-.pc-match:active:not(:disabled) { transform: scale(0.97); }
+/* The matches found inside a broadcast: a thick bar of segments all the same size (the ones seen filled, the
+   one on lit), the match on under it, and a tapped segment opened below to go there or not. */
+.pc-matches { gap: 12px; }
+.pc-matches-count { min-width: 22px; height: 22px; padding: 0 7px; border-radius: 11px; background: var(--surface-3); color: var(--text-2); font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
+.pc-matches-bar { display: flex; gap: 5px; padding: 4px 2px; }
+.pc-seg { position: relative; flex: 1 1 0; min-width: 18px; height: 22px; padding: 0; border: 0; border-radius: 8px; background: var(--surface-3); cursor: pointer; overflow: hidden; transition: background 0.25s, transform 0.15s, box-shadow 0.2s; }
+.pc-seg:first-child { border-top-left-radius: 11px; border-bottom-left-radius: 11px; }
+.pc-seg:last-child { border-top-right-radius: 11px; border-bottom-right-radius: 11px; }
+.pc-seg.seen { background: color-mix(in srgb, var(--accent) 50%, var(--surface-3)); }
+.pc-seg.on { background: var(--accent); box-shadow: 0 0 14px color-mix(in srgb, var(--accent) 55%, transparent); }
+.pc-seg.on::after { content: ""; position: absolute; inset: 0; background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.35) 50%, transparent 70%); background-size: 250% 100%; animation: pc-sheen 2.4s ease-in-out infinite; }
+.pc-seg.picked { transform: translateY(-2px); box-shadow: 0 0 0 2px var(--surface-2), 0 0 0 4px var(--accent); }
+.pc-seg:active:not(:disabled) { transform: scale(0.96); }
+.pc-seg:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.pc-seg.live { flex: 0 0 44px; display: grid; place-items: center; background: color-mix(in srgb, #e5484d 30%, var(--surface-3)); }
+.pc-seg.live.on { background: #e5484d; box-shadow: 0 0 14px rgb(229 72 77 / 0.5); }
+.pc-live-dot { width: 8px; height: 8px; border-radius: 50%; background: #fff; animation: pc-pulse 1.4s ease-in-out infinite; }
+.pc-seg.looking { flex: 0 0 36px; cursor: default; background: linear-gradient(90deg, var(--surface-3), color-mix(in srgb, var(--accent) 30%, var(--surface-3)), var(--surface-3)); background-size: 200% 100%; animation: pc-looking 1.4s linear infinite; }
+.pc-seg.looking:only-child { flex: 1 1 auto; }
+.pc-matches-now, .pc-matches-pick { display: grid; gap: 6px; padding: 12px 14px; border-radius: 16px; background: var(--surface-3); }
+.pc-matches-now > small, .pc-matches-pick > small { color: var(--text-2); font-size: 12px; font-weight: 600; letter-spacing: 0.01em; }
+.pc-matches-pick { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); animation: pc-open 0.22s ease-out; }
+.pc-match-sides { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.pc-match-sides b { min-width: 0; font-size: 19px; font-weight: 700; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pc-match-sides i { flex: none; color: var(--text-2); font-size: 12px; font-style: normal; font-weight: 600; text-transform: uppercase; }
+.pc-matches-reveal { justify-self: start; display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border: 0; border-radius: 999px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px; font-weight: 600; }
+.pc-matches-reveal .icon { width: 15px; height: 15px; }
+.pc-matches-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
 .pc-matches-looking { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 12px; }
 .pc-matches-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); animation: pc-pulse 1.2s ease-in-out infinite; }
 @keyframes pc-looking { to { background-position: -200% 0; } }
 @keyframes pc-pulse { 50% { opacity: 0.3; } }
+@keyframes pc-sheen { 0% { background-position: 150% 0; } 100% { background-position: -100% 0; } }
+@keyframes pc-open { from { opacity: 0; transform: translateY(-4px); } }
 
 .pc-casters { flex-wrap: wrap; }
 .pc-casters .chip { gap: 7px; height: auto; min-height: 40px; padding-block: 6px; }
@@ -325,5 +340,5 @@
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .tn-orbit, .tn-orbit .icon, .tn-more.busy .tn-glyph .icon, .pc-match.looking .pc-match-fill, .pc-matches-dot { animation: none; }
+  .tn-orbit, .tn-orbit .icon, .tn-more.busy .tn-glyph .icon, .pc-seg.looking, .pc-seg.on::after, .pc-live-dot, .pc-matches-dot, .pc-matches-pick { animation: none; }
 }
