@@ -366,21 +366,21 @@ function PcSession({ pc, page, video, playing, busy, onJump, onSwitch }) {
   // Back: to the start of this match, or to the one before when it has only just begun.
   const back = current && time - current.at < 20 ? shown[index - 1] : current;
   const others = playing.sessions.filter((item) => item.id !== session.id);
+  if (!shown.length && !others.length) return null; // no chapters: the matches found by looking say them (PcMatches)
   // The same match with other casters: its chapter in the other session, else that session's start.
   const sameMoment = (other) => {
     const chapter = current?.match && other.chapters.find((item) => item.match === current.match);
     return chapter ? chapter.at : 0;
   };
   return html`<div class="pc-session">
-    <div class="pc-session-head">
-      <${Icon} name="list" /><b>${t("pc.session.matches")}</b>
-      <span class="grow"></span>
-      <button type="button" class="round" disabled=${busy || !back} aria-label=${t("pc.session.prev")} title=${t("pc.session.prev")} onClick=${() => back && onJump(session.url, back.at)}><${Icon} name="prev" /></button>
-      <button type="button" class="round" disabled=${busy || !next} aria-label=${t("pc.session.next")} title=${t("pc.session.next")} onClick=${() => next && onJump(session.url, next.at)}><${Icon} name="next" /></button>
-    </div>
-    ${shown.length
-      ? html`<${Chapters} chapters=${session.chapters} hidden=${hidden} revealed=${revealed} onReveal=${(id) => setRevealed((all) => new Set(all).add(id))} current=${current?.at ?? null} busy=${busy} onJump=${(at) => onJump(session.url, at)} />`
-      : html`<small class="hint">${t("esports.tn.no_chapters")}</small>`}
+    ${shown.length > 0 &&
+    html`<div class="pc-session-head">
+        <${Icon} name="list" /><b>${t("pc.session.matches")}</b>
+        <span class="grow"></span>
+        <button type="button" class="round" disabled=${busy || !back} aria-label=${t("pc.session.prev")} title=${t("pc.session.prev")} onClick=${() => back && onJump(session.url, back.at)}><${Icon} name="prev" /></button>
+        <button type="button" class="round" disabled=${busy || !next} aria-label=${t("pc.session.next")} title=${t("pc.session.next")} onClick=${() => next && onJump(session.url, next.at)}><${Icon} name="next" /></button>
+      </div>
+      <${Chapters} chapters=${session.chapters} hidden=${hidden} revealed=${revealed} onReveal=${(id) => setRevealed((all) => new Set(all).add(id))} current=${current?.at ?? null} busy=${busy} onJump=${(at) => onJump(session.url, at)} />`}
     ${others.length > 0 &&
     html`<div class="pc-session-head"><${Icon} name="mic" /><b>${t("pc.casters")}</b></div>
       <div class="chips pc-casters">
@@ -487,6 +487,13 @@ function PcMatches({ pc, page, video, busy, onJump, onSwitch }) {
     </div>
     ${current >= 0 && items[current].game && html`<small class="hint">${t("pc.matches.on", { name: sides(items[current]), game: items[current].game })}</small>`}
   </div>`;
+}
+
+/** Whether the known session on the TV lists its matches itself (its chapters); else they are found by looking. */
+function sessionChapters(playing) {
+  if (playing?.kind !== "session") return false;
+  const session = playing.sessions.find((item) => item.id === playing.id);
+  return !!session && chaptersShown(session.chapters, !store.esports?.spoilers).length > 0;
 }
 
 /** A switch of the remote as a tile: its icon over its name, lit while it is on. */
@@ -609,7 +616,7 @@ export function PcRemote({ pc }) {
             )}
           </div>`}
           <${PcSession} pc=${pc} page=${page} video=${video} playing=${playing} busy=${jumping} onJump=${jump} onSwitch=${switchTo} />
-          ${playing?.kind !== "session" && html`<${PcMatches} pc=${pc} page=${page} video=${video} busy=${jumping} onJump=${jump} onSwitch=${switchTo} />`}
+          ${!sessionChapters(playing) && html`<${PcMatches} pc=${pc} page=${page} video=${video} busy=${jumping} onJump=${jump} onSwitch=${switchTo} />`}
           ${seekable &&
           html`<div class="pc-speeds" role="group" aria-label=${t("pc.speed")}>
             <small>${t("pc.speed")}</small>
