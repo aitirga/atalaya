@@ -548,3 +548,33 @@ def test_video_actions_on_a_page_with_a_preview():
         }})();
     """
     subprocess.run(["node", "-"], input=script, text=True, check=True, timeout=10)  # noqa: S603, S607
+
+
+async def test_skipping_ads_is_a_setting_of_the_pc_told_to_its_agent(world):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": [], "state": {}})
+    agent = FakeAgent(ws)
+    task = asyncio.create_task(agent.run())
+    await asyncio.sleep(0.05)
+    assert {"op": "ads", "skip": True}.items() <= agent.orders[0].items()  # on by default, said on connecting
+    assert pcs.describe()["pcs"][0]["skip_ads"] is True
+
+    put = await client.put(f"/api/pc/{pc_id}", json={"skip_ads": False}, headers=origin(client))
+    assert put.status == 200 and agent.orders[-1]["op"] == "ads" and agent.orders[-1]["skip"] is False
+    assert pcs.paired[pc_id].skip_ads is False and '"skip_ads": false' in pcs.path.read_text()
+    bad = await client.put(f"/api/pc/{pc_id}", json={"skip_ads": "yes"}, headers=origin(client))
+    assert bad.status == 400
+    task.cancel()
+    await ws.close()
+
+
+def test_the_ads_script_presses_only_youtubes_skip_and_blocks_nothing(tmp_path):
+    script = chrome.ads_script(True)
+    assert "window.__atalayaSkipAds = true" in script and "ytp-skip-ad-button" in script
+    assert "window.__atalayaSkipAds = false" in chrome.ads_script(False)
+    assert "currentTime" not in script and "playbackRate" not in script  # an ad is skipped, never fast-forwarded
+    browser = chrome.Chrome(tmp_path)
+    with pytest.raises(ValueError):
+        asyncio.run(browser.ads("no"))

@@ -172,6 +172,8 @@ class Agent:
                 raise ValueError("on must be true or false")
             await self.chrome.set_shield(on)
             return {"shield": on}
+        if op == "ads":
+            return await self.chrome.ads(order.get("skip"))  # checked there: true or false
         if op == "layer":
             return {"shown": await self.chrome.layer(order.get("data") or {})}
         if op == "keys":

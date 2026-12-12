@@ -134,6 +134,52 @@ video[data-atalaya-video] { visibility: visible !important; position: fixed !imp
   z-index: 2147483646 !important; }
 """
 
+# Ads: whether one is on (YouTube marks its player, Twitch shows a label) and, when the house wants it,
+# YouTube's «Skip» pressed as soon as it shows up, every half second; idempotent, with or without the
+# shield (the button is hidden then, but a click still reaches it). A page that ignores that click gets
+# a real one from Chrome (Chrome.state). Nothing is blocked: an ad that cannot be skipped plays.
+ADS_JS = """
+(() => {
+  if (!window.__atalayaAds) {
+    const skip = '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, '
+      + '.ytp-ad-skip-button-slot button, button[id^="skip-button"]';
+    const shown = (e) => (e.checkVisibility ? e.checkVisibility() : e.getClientRects().length > 0);
+    const ads = {
+      on() {
+        return !!document.querySelector('#movie_player.ad-showing, [data-a-target="video-ad-label"], '
+          + '[data-a-target="video-ad-countdown"]');
+      },
+      button() { return [...document.querySelectorAll(skip)].find(shown) || null; },
+      tick() {
+        if (!window.__atalayaSkipAds || !ads.on()) return;
+        const button = ads.button();
+        if (button) { button.click(); ads.pressed = (ads.pressed || 0) + 1; }
+      },
+      pressed: 0,
+    };
+    window.__atalayaAds = ads;
+    setInterval(() => ads.tick(), 500);
+  }
+  window.__atalayaSkipAds = %(skip)s;
+  const ads = window.__atalayaAds;
+  return {ad: ads.on(), skippable: !!(window.__atalayaSkipAds && ads.on() && ads.button()), pressed: ads.pressed};
+})()
+"""
+
+# Puts YouTube's «Skip» where a real click reaches it (over the video, unseen) and says where it is.
+_SKIP_SPOT = """
+(() => {
+  const button = window.__atalayaAds?.button();
+  if (!button) return null;
+  const put = (key, value) => button.style.setProperty(key, value, 'important');
+  for (const [key, value] of [['visibility', 'visible'], ['position', 'fixed'], ['left', '0'], ['top', '0'],
+    ['width', '120px'], ['height', '60px'], ['opacity', '0'], ['z-index', '2147483647'], ['pointer-events', 'auto']])
+    put(key, value);
+  const box = button.getBoundingClientRect();
+  return {x: box.left + box.width / 2, y: box.top + box.height / 2};
+})()
+"""
+
 # Installed in the page (again on each new document while the shield is on): idempotent.
 SHIELD_JS = """
 (() => {
@@ -308,6 +354,10 @@ def shield_script() -> str:
     return SHIELD_JS % {"css": json.dumps(SHIELD_CSS), "pick": _PICK}
 
 
+def ads_script(skip: bool) -> str:
+    return ADS_JS % {"skip": "true" if skip is True else "false"}
+
+
 def seek_script(seconds: int) -> str:
     """Jump `seconds` (whole, either way, at most an hour), landing between the start and just before the end."""
     if isinstance(seconds, bool) or not isinstance(seconds, int) or not -MAX_JUMP <= seconds <= MAX_JUMP:
@@ -400,6 +450,7 @@ class Chrome:
         self._http: aiohttp.ClientSession | None = None
         self.shield = False  # whether the shield is wanted on what Chrome shows
         self.rate = 1.0  # the speed asked for: a site that puts it back to 1 is told again
+        self.skip_ads = True  # YouTube's «Skip» pressed by itself (Atalaya says what the house wants)
         self._keeper: asyncio.Task[None] | None = None
         self._kept: str | None = None  # the page the keeper holds the shield on
         self._shield_lock = asyncio.Lock()
@@ -546,7 +597,7 @@ class Chrome:
         """Hold a connection to the page with the shield's script added to every new document."""
         try:
             async with self._session(page["webSocketDebuggerUrl"]) as tab:
-                source = f"{shield_script()};{LAYER_JS}"
+                source = f"{shield_script()};{LAYER_JS};{ads_script(self.skip_ads)}"
                 await tab.call("Page.enable")  # without it Chrome does not run the script on new documents
                 await tab.call("Page.addScriptToEvaluateOnNewDocument", {"source": source})
                 answer = await tab.call("Runtime.evaluate", {"expression": source})
@@ -599,6 +650,28 @@ class Chrome:
             raise ChromeError("no video on this page")
         self.rate = rate
         return answer
+
+    async def ads(self, skip: bool) -> dict[str, Any] | None:
+        """Press YouTube's «Skip» by itself, or not; says whether an ad is on."""
+        if not isinstance(skip, bool):
+            raise ValueError("skip must be true or false")
+        self.skip_ads = skip
+        if await self._page() is None:
+            return None
+        return await self.evaluate(ads_script(skip))
+
+    async def _press_skip(self) -> bool:
+        """A real click on «Skip», for a page that ignored the script's."""
+        spot = await self.evaluate(_SKIP_SPOT)
+        page = await self._page()
+        if not spot or page is None:
+            return False
+        async with self._session(page["webSocketDebuggerUrl"]) as tab:
+            for kind in ("mousePressed", "mouseReleased"):
+                click = {"type": kind, "x": spot["x"], "y": spot["y"], "button": "left", "clickCount": 1}
+                await tab.call("Input.dispatchMouseEvent", click)
+        log.info("pressed the ad's skip button")
+        return True
 
     async def layer(self, data: dict[str, Any]) -> bool:
         return bool(await self.evaluate(layer_script(data)))
@@ -682,8 +755,20 @@ class Chrome:
                 blocked = await self.evaluate(_BLOCKED)
             if video and self.rate != 1.0 and video.get("rate") != self.rate:  # the site put it back
                 video = await self.evaluate(speed_script(self.rate))
+            ads = await self.evaluate(ads_script(self.skip_ads))  # also installs it on a page not shielded
+            if video and isinstance(ads, dict):
+                if ads.get("skippable"):  # still there after the script's clicks: a real one
+                    await self._press_skip()
+                video = {**video, "ad": bool(ads.get("ad"))}
         title = "" if self.shield else page.get("title") or ""
-        return {"title": title, "url": page.get("url") or "", "video": video, "shield": self.shield, "blocked": blocked}
+        return {
+            "title": title,
+            "url": page.get("url") or "",
+            "video": video,
+            "shield": self.shield,
+            "blocked": blocked,
+            "skip_ads": self.skip_ads,
+        }
 
     async def quit(self) -> bool:
         await self._stop_keeper()

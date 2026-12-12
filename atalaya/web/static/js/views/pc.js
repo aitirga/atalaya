@@ -239,6 +239,9 @@ export function PcRemote({ pc }) {
   const shielded = !!page?.shield;
   const site = pcSite(pc);
   const onAir = page ? matchOnAir(page.url)?.game : null;
+  // Twitch keeps no past of a live stream: no jumps back, and nothing to speed through.
+  const seekable = !(video?.live && site === "Twitch");
+  const skipAds = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { skip_ads: on }, "PUT").catch((error) => toast(error.message));
   useEffect(() => {
     if (!page || board || !pc.online) return undefined;
     const onKey = (event) => {
@@ -282,25 +285,29 @@ export function PcRemote({ pc }) {
             <small class="hint pc-note" role="status">${t("pc.not_started")}</small>
             <button type="button" class="btn small" disabled=${!!orders.busy} onClick=${() => orders.retry(page.url)}><${Icon} name="refresh" />${t("pc.retry")}</button>
           </div>`}
+          ${video?.ad && html`<small class="hint pc-note pc-ad" role="status"><${Icon} name="info" />${t(pc.skip_ads && site !== "Twitch" ? "pc.ad.skipping" : "pc.ad")}</small>`}
           <div class="pc-transport">
-            ${jump(-10, "rewind", t("pc.key.back10"))}
+            ${seekable && jump(-10, "rewind", t("pc.key.back10"))}
             ${round("play_pause", video?.ended ? "repeat" : video && !video.paused ? "pause" : "play", t(video?.ended ? "pc.replay" : "pc.key.play_pause"), "big")}
-            ${jump(10, "forward", t("pc.key.fwd10"))}
+            ${seekable && jump(10, "forward", t("pc.key.fwd10"))}
           </div>
-          <div class="pc-jumps" role="group" aria-label=${t("pc.jumps")}>
+          ${seekable &&
+          html`<div class="pc-jumps" role="group" aria-label=${t("pc.jumps")}>
             ${JUMPS.map(
               (seconds) => html`<button type="button" key=${seconds} class="chip small" aria-label=${t(seconds > 0 ? "pc.jump.fwd" : "pc.jump.back", { size: jumpLabel(seconds).slice(1) })} onClick=${() => orders.seek(seconds)}>${jumpLabel(seconds)}</button>`,
             )}
-          </div>
-          <div class="chips pc-speeds" role="group" aria-label=${t("pc.speed")}>
+          </div>`}
+          ${seekable &&
+          html`<div class="chips pc-speeds" role="group" aria-label=${t("pc.speed")}>
             <small>${t("pc.speed")}</small>
             ${RATES.map(
               (rate) => html`<button type="button" key=${rate} class="chip small" aria-pressed=${String((video?.rate || 1) === rate)} onClick=${() => orders.speed(rate)}>${rateLabel(rate)}</button>`,
             )}
-          </div>
+          </div>`}
           <div class="chips pc-more">
             ${(shielded || site === "YouTube" || site === "Twitch") &&
             html`<button type="button" class="chip" aria-pressed=${String(shielded)} title=${t("pc.shield.hint")} onClick=${() => orders.shield(!shielded)}><${Icon} name="eyeoff" />${t("pc.shield")}</button>`}
+            <button type="button" class="chip" aria-pressed=${String(pc.skip_ads !== false)} title=${t("pc.ads.hint")} onClick=${() => skipAds(pc.skip_ads === false)}><${Icon} name="forward" />${t("pc.ads")}</button>
             <button type="button" class="chip" onClick=${() => setBoard("table")}><${Icon} name="trophy" />${t("pc.board.table")}</button>
             <button type="button" class="chip" onClick=${() => setBoard("today")}><${Icon} name="calendar" />${t("pc.board.today")}</button>
             <button type="button" class="chip" aria-pressed=${String(!!video?.muted)} onClick=${() => orders.media("mute")}><${Icon} name=${video?.muted ? "mute" : "volume"} />${t("pc.key.mute")}</button>

@@ -149,6 +149,7 @@ class Paired:
     input: str | None = None  # that TV's input for it («HDMI 1»)
     input_app: str | None = None  # the webOS app of that input (com.webos.app.hdmi1), once seen
     before: dict[str, Any] | None = None  # what the TV showed before the PC was put on it
+    skip_ads: bool = True  # YouTube's «Skip» pressed by itself on this PC
 
 
 class Link:
@@ -254,6 +255,7 @@ class Pcs:
                     "on_tv": bool(tv and self._shows_pc(item, tv)),
                     "before": bool(item.before),
                     "wakes": bool(item.macs),
+                    "skip_ads": item.skip_ads,
                 }
             )
         return {"pcs": pcs, "pairing": {"code": code[0], "until": code[1]} if code else None}
@@ -312,8 +314,12 @@ class Pcs:
         self.changed()
 
     def settle(self, pc_id: str, body: dict[str, Any]) -> Paired:
-        """Change what the page may change: its name, its TV and that TV's input for it."""
+        """Change what the page may change: its name, its TV, that TV's input for it, skipping ads."""
         item = self.get(pc_id)
+        if "skip_ads" in body:
+            if not isinstance(body["skip_ads"], bool):
+                raise PcError("skip_ads must be true or false")
+            item.skip_ads = body["skip_ads"]
         if isinstance(body.get("name"), str) and body["name"].strip():
             item.name = " ".join(body["name"].split())[:MAX_NAME]
         if "tv" in body:
@@ -624,7 +630,10 @@ class Pcs:
             item.macs = macs
         self.changed()
         wanted = agent_version()
-        if link.version and link.version != wanted:
+        if link.version == wanted:  # an agent about to update is told once it comes back new
+            with contextlib.suppress(ConnectionError):
+                await link.ws.send_json({"id": 0, "op": "ads", "skip": item.skip_ads})
+        elif link.version:
             package = f"{request.scheme}://{request.host}/pc/{agent_package()[0]}"
             log.info("the PC %s runs atalaya-pc %s: asking it to update to %s", item.name, link.version, wanted)
             with contextlib.suppress(ConnectionError):
@@ -750,7 +759,10 @@ async def _run(request: web.Request, job: Callable[[Pcs, dict[str, Any]], Any]) 
 
 async def _settle(request: web.Request) -> web.Response:
     async def job(pcs: Pcs, body: dict[str, Any]) -> Any:
-        pcs.settle(request.match_info["id"], body)
+        item = pcs.settle(request.match_info["id"], body)
+        if "skip_ads" in body and item.id in pcs.links:  # a PC that is off is told when it connects
+            with contextlib.suppress(PcError):
+                await pcs.order(item.id, "ads", skip=item.skip_ads)
         return {"ok": True, "pc": pcs.describe()}
 
     return await _run(request, job)
