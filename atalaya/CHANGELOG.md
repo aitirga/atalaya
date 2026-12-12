@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.90
+
+- Modo mpv experimental en el PC: YouTube y Twitch con el modelo neuronal SPAN (se instala a mano, docs/modo-mpv.md), y Escalado 4K también en Ajustes del PC
+
 ## 0.9.89
 
 - La Tabla manda a la IA la captura de la pantalla con su contexto entero (antes, en días con muchos partidos, el texto le llegaba cortado); el registro dice si cada tabla se pidió con la pantalla
