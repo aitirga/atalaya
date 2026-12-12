@@ -376,28 +376,6 @@ function Heating({ figures }) {
   </section>`;
 }
 
-/**
- * Last month's electricity and gas, for the shared expenses to offer as bills (split.js): the bills'
- * own figures when they cover the whole month, else the whole house from the latest bill, else what
- * is measured here.
- */
-export function useEnergyBills() {
-  const { report } = useReport();
-  const { data } = useBills();
-  if (!report) return null;
-  const f = report.consumers.length ? spendingFigures(report, Date.now(), watts) : null;
-  const house = houseFigures(report, f);
-  const gas = gasFigures(report, Date.now());
-  const now = new Date();
-  const last = new Date(now.getFullYear(), now.getMonth() - 1, 15);
-  const key = `${last.getFullYear()}-${String(last.getMonth() + 1).padStart(2, "0")}`;
-  const billed = (data?.months || []).find((month) => month.month === key);
-  const power = billed?.power?.whole ? billed.power.cost : house?.lastMonth ?? (f?.lastMonth != null ? f.lastMonth * f.price : null);
-  const gasCost = billed?.gas?.whole ? billed.gas.cost : gas?.known ? gas.lastMonthCost : null;
-  if (power == null && gasCost == null) return null;
-  return { power, gas: gasCost };
-}
-
 const PANELS = [
   { id: "", title: "spend.panel_power", icon: "bolt", tone: "heat" },
   { id: "gas", title: "spend.panel_gas", icon: "flame", tone: "accent" },

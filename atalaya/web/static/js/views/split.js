@@ -1,10 +1,9 @@
-// Gastos compartidos: who paid what for whom in the house, who owes whom, the energy bills to share, the
-// year in charts and a search over every movement. The icons are the AI's (split.py): nobody picks them.
+// Gastos compartidos: who paid what for whom in the house, who owes whom, the year in charts and a
+// search over every movement. The icons are the AI's (split.py): nobody picks them.
 //
 // The data is Settle Up's (split.py): amounts and weights are strings, dates are milliseconds, a custom
 // split is weights equal to the amounts. It goes out as Settle Up's JSON or as a spreadsheet, and comes
-// back in from either export. The energy panel's months (spending.js, gas.js) are offered here as bills
-// to share, once each.
+// back in from either export.
 
 import { html, useEffect, useMemo, useState } from "../../vendor/preact-htm.js";
 import { getJson } from "../assistant.js";
@@ -13,7 +12,6 @@ import { addStrings, num, t } from "../i18n.js";
 import { effectiveLang, refresh, store, toast } from "../store.js";
 import { Sheet } from "../sheet.js";
 import { SectionHead } from "../ui.js";
-import { useEnergyBills } from "./spending.js";
 
 // The names of the server's AUTO_CATEGORIES (split.py), which the AI chooses from; keyed without U+FE0F,
 // which Settle Up's emoji sometimes lack.
@@ -92,13 +90,6 @@ addStrings("es", {
   "split.settle_none": "Nadie debe nada a nadie.",
   "split.pays": "paga a",
   "split.settle_btn": "Saldar",
-  "split.energy": "De la energía",
-  "split.energy_hint": "lo que mide Atalaya: ajústalo a la factura",
-  "split.energy_power": "Luz de {month}",
-  "split.energy_gas": "Gas de {month}",
-  "split.energy_measured": "≈ {money} medido",
-  "split.energy_done": "Repartido",
-  "split.energy_share": "Repartir",
   "split.movements": "Movimientos",
   "split.movements_none": "Aún no hay gastos. Añade el primero, o importa un grupo de Settle Up.",
   "split.paid_by": "Pagó {who}",
@@ -202,13 +193,6 @@ addStrings("en", {
   "split.settle_none": "Nobody owes anybody anything.",
   "split.pays": "pays",
   "split.settle_btn": "Settle",
-  "split.energy": "From the energy",
-  "split.energy_hint": "what Atalaya measures: match it to the bill",
-  "split.energy_power": "Electricity, {month}",
-  "split.energy_gas": "Gas, {month}",
-  "split.energy_measured": "≈ {money} measured",
-  "split.energy_done": "Shared",
-  "split.energy_share": "Share",
   "split.movements": "Activity",
   "split.movements_none": "No expenses yet. Add the first, or import a Settle Up group.",
   "split.paid_by": "{who} paid",
@@ -480,46 +464,6 @@ function Debts({ split, money, onSettle }) {
           })}
         </div>`
       : html`<div class="card split-even"><${Icon} name="check" /><span>${t("split.settle_none")}</span></div>`}
-  </section>`;
-}
-
-/** Last month's electricity and gas, as Atalaya measured them, to share once each. */
-export function energyBills(energy) {
-  if (!energy) return [];
-  const last = new Date();
-  last.setDate(1);
-  last.setMonth(last.getMonth() - 1);
-  const month = monthKey(last.getTime());
-  const bills = [];
-  if (energy.power != null && energy.power > 0.5) bills.push({ kind: "electricity", month, amount: energy.power, category: "💡" });
-  if (energy.gas != null && energy.gas > 0.5) bills.push({ kind: "gas", month, amount: energy.gas, category: "🔥" });
-  return bills;
-}
-
-function EnergyBills({ split, energy, money, onShare }) {
-  const bills = energyBills(energy);
-  if (!bills.length || !split.members.length) return null;
-  const shared = (bill) => split.transactions.find((tx) => tx.origin?.kind === bill.kind && tx.origin?.month === bill.month);
-  return html`<section>
-    <${SectionHead} title=${t("split.energy")} count=${t("split.energy_hint")} />
-    <div class="card rows split-energy">
-      ${bills.map((bill) => {
-        const done = shared(bill);
-        const title = t(bill.kind === "gas" ? "split.energy_gas" : "split.energy_power", { month: monthName(bill.month) });
-        return html`<div class=${`row${done ? " dim" : ""}`} key=${bill.kind}>
-          <span class=${`row-icon split-cat ${bill.kind}`}>${bill.category}</span>
-          <span class="row-text">
-            <b>${title}</b>
-            <small>${done ? `${t("split.energy_done")} · ${money(amountOf(done))}` : t("split.energy_measured", { money: money(bill.amount) })}</small>
-          </span>
-          <span class="row-end">
-            ${done
-              ? html`<span class="tag ok"><${Icon} name="check" />${t("split.energy_done")}</span>`
-              : html`<button type="button" class="btn small primary" onClick=${() => onShare({ ...bill, purpose: title })}>${t("split.energy_share")}</button>`}
-          </span>
-        </div>`;
-      })}
-    </div>
   </section>`;
 }
 
@@ -982,7 +926,7 @@ function draftFrom(tx, split, preset) {
     chosen: active.filter((member) => Number(member.defaultWeight) > 0).map((member) => member.id),
     amounts: {},
     day: localDay(Date.now()),
-    origin: preset?.kind ? { kind: preset.kind, month: preset.month } : null,
+    origin: null,
   };
 }
 
@@ -1023,7 +967,7 @@ function TxSheet({ split, tx, preset, onClose }) {
       type: draft.type,
       purpose: transfer ? "" : draft.purpose.trim(),
       // The icon is the AI's: an edit sends it back as it was (the server has it chosen again for a new
-      // description); a new expense has none, but for an energy bill's.
+      // description); a new expense has none.
       category: transfer ? "" : tx ? tx.category : draft.category,
       dateTime: when,
       ...(editable ? { whoPaid: [{ memberId: draft.payer, weight: "1" }], items: [{ amount: plain(total), forWhom }] } : {}),
@@ -1151,10 +1095,9 @@ function TxSheet({ split, tx, preset, onClose }) {
   <//>`;
 }
 
-/** The panel, in Compra. The energy bills are last month's cost of each, from Gasto's report. */
+/** The panel, in Compra. */
 export function SplitPanel() {
   const { split, error } = useSplit();
-  const energy = useEnergyBills();
   const [sheet, setSheet] = useState(null); // { tx } or { preset }
   const [filter, setFilter] = useState(NO_FILTER); // the search, and the month or category picked in the charts
   if (!split) return html`<div class="card empty">${error ? t("split.error", { error }) : t("split.loading")}</div>`;
@@ -1172,7 +1115,6 @@ export function SplitPanel() {
   return html`
     ${split.members.length > 0 && html`<${Hero} split=${split} money=${money} onAdd=${() => setSheet({})} onSettle=${settle} />`}
     ${split.debts.length > 1 && html`<${Debts} split=${split} money=${money} onSettle=${settle} />`}
-    <${EnergyBills} split=${split} energy=${energy} money=${money} onShare=${(bill) => setSheet({ preset: bill })} />
     ${split.members.length > 0 && html`<${Movements} split=${split} money=${money} filter=${filter} onFilter=${setFilter} onOpen=${(tx) => setSheet({ tx })} />`}
     ${split.members.length > 0 && html`<${Year} split=${split} money=${money} filter=${filter} onFilter=${filterFromCharts} />`}
     <${Members} split=${split} />

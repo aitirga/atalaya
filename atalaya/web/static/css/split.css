@@ -151,10 +151,6 @@
 
 /* Categories are emoji, as in Settle Up. */
 .split-cat { font-size: 19px; line-height: 1; background: var(--surface-2); }
-.split-cat.electricity { background: color-mix(in srgb, var(--warn) 16%, transparent); }
-.split-cat.gas { background: color-mix(in srgb, var(--heat) 15%, transparent); }
-.split-energy .tag { display: inline-flex; align-items: center; gap: 4px; }
-.split-energy .tag .icon { width: 13px; height: 13px; }
 
 /* Activity: a card a month, a row a transaction. */
 .split-month-head { display: flex; justify-content: space-between; gap: 12px; }
