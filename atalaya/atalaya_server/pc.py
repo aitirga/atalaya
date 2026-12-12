@@ -55,6 +55,7 @@ INSTALL_SCRIPT = Path(__file__).resolve().parent / "pc_install.ps1"
 CODE_SECONDS = 600
 CODE_TRIES = 10
 ORDER_SECONDS = 45.0
+SNAPSHOT_SECONDS = 15.0  # the PC hides the layer and takes the screen
 WAKE_SECONDS = 90.0  # how long a PC woken by Wake-on-LAN may take to connect
 INPUT_WAIT_SECONDS = 6.0
 INPUT_TRIES = 2
@@ -69,7 +70,7 @@ KEYS = frozenset({"volume_up", "volume_down", "volume_mute", "media_play_pause",
 # The remote's jumps and speeds, the only ones sent: a jump says how far it went, never how much is left.
 JUMPS = frozenset({-600, -120, -30, -10, 10, 30, 120, 600})
 RATES = (1.0, 1.25, 1.5, 2.0, 4.0)
-BOARDS = frozenset({"table", "today", "hide"})  # what Atalaya's layer on the TV can show
+BOARDS = frozenset({"now", "table", "today", "hide"})  # what Atalaya's layer on the TV can show
 PLAIN_INPUT = tv_mod._PLAIN_INPUT  # noqa: SLF001 - «HDMI 1»: an input named only by its port
 # An HDMI input webOS names after the kind of device it saw on it: «PC», «PlayStation», «Switch2 Game Console».
 DEVICE_INPUT = re.compile(r"^\s*(pc|computer|playstation|xbox)\b|console", re.I)
@@ -80,12 +81,21 @@ class PcError(ValueError):
     """The PC cannot do what was asked (not paired, not connected, refused)."""
 
 
-def draws_blocks(version: str | None) -> bool:
-    """Whether an agent of that version draws the AI's boards block by block (atalaya-pc 0.3 on)."""
+def at_least(version: str | None, wanted: tuple[int, int]) -> bool:
+    """Whether an agent's version is `wanted` (major, minor) or newer."""
     try:
-        return tuple(int(part) for part in str(version or "").split(".")[:2]) >= (0, 3)
+        return tuple(int(part) for part in str(version or "").split(".")[:2]) >= wanted
     except ValueError:
         return False
+
+
+def draws_blocks(version: str | None) -> bool:
+    """Whether an agent of that version draws the AI's boards block by block (atalaya-pc 0.3 on)."""
+    return at_least(version, (0, 3))
+
+
+SNAPSHOT_CHARS = 260_000  # a snapshot's base64 at most (the agent keeps it under 200 000)
+_BASE64 = re.compile(r"[A-Za-z0-9+/]+={0,2}")
 
 
 def agent_version(folder: Path = AGENT_DIR) -> str:
@@ -576,16 +586,47 @@ class Pcs:
     async def shield(self, pc_id: str, on: bool) -> Any:
         return await self.order(pc_id, "shield", on=on)
 
-    async def board(self, pc_id: str, body: dict[str, Any]) -> Any:
-        """Show a board on the TV's layer (the standings, today's matches) or take it away."""
+    async def board(self, pc_id: str, body: dict[str, Any], address: str = "pc") -> Any:
+        """Show a board on the TV's layer or take it away. «now» is the board of what the PC shows: the server
+        says what that is (never the phone), the AI looks it up (esports_board.py), and the phone gets it too."""
         view = body.get("view")
         if not isinstance(view, str) or view not in BOARDS:
             raise PcError(f"unknown board {view!r}")
         if view == "hide":
             return await self.order(pc_id, "layer", data={"view": "hide"})
+        if view == "now":
+            link = await self._connected(pc_id)
+            page = link.state.get("page") or {}
+            if not page.get("url"):
+                raise PcError("nothing_playing")
+
+            async def snapshot() -> str | None:
+                """The screen as the PC shows it (atalaya-pc 0.4 on), for the AI to read; taken only when asked."""
+                if not at_least(link.version, (0, 4)):
+                    return None
+                taken = await link.ask("snapshot", seconds=SNAPSHOT_SECONDS)
+                jpeg = taken.get("jpeg") if isinstance(taken, dict) else None
+                ok = isinstance(jpeg, str) and len(jpeg) <= SNAPSHOT_CHARS and _BASE64.fullmatch(jpeg)
+                return jpeg if ok else None
+
+            watching = {"url": str(page["url"]), "title": str(page.get("title") or "")}
+            fresh = body.get("fresh") is True
+            body = {"view": "now", "page": watching, "address": address, "fresh": fresh, "snapshot": snapshot}
         found = await self.boards(body) if self.boards is not None else None
-        if not found or not (found.get("rows") or found.get("blocks")):
+        if found and found.get("error"):
+            raise PcError(found["error"])
+        if not found or not (found.get("rows") or found.get("blocks") or found.get("board")):
             raise PcError("there is nothing to show on that board")
+        if view == "now":
+            try:
+                shown = await self._show_board(pc_id, found)
+            except PcError as error:  # the phone still gets the board
+                log.info("the board did not reach the TV: %s", error)
+                shown = False
+            return {"ok": True, "board": found["board"], "shown": bool(shown)}
+        return await self._show_board(pc_id, found)
+
+    async def _show_board(self, pc_id: str, found: dict[str, Any]) -> Any:
         data = {"view": "table", "title": found["title"], "rows": found.get("rows") or []}
         if found.get("blocks"):
             # The AI's board (esports_board.py): drawn block by block from atalaya-pc 0.3, else as its plain table.
@@ -830,8 +871,9 @@ async def _shield(request: web.Request) -> web.Response:
 
 
 async def _board(request: web.Request) -> web.Response:
-    """{view: table|today|hide, game, tournament}: a board of Atalaya's on the TV."""
-    return await _run(request, lambda pcs, body: pcs.board(request.match_info["id"], body))
+    """{view: now|today|hide, fresh?} or {view: table, game, tournament}: a board of Atalaya's on the TV."""
+    address = normalize_address(request.remote)
+    return await _run(request, lambda pcs, body: pcs.board(request.match_info["id"], body, address))
 
 
 async def _show(request: web.Request) -> web.Response:

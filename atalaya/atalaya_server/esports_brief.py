@@ -29,8 +29,8 @@ them as facts: it writes the headline, the summary, the recap and the news, and 
 replay, but its own matches and results of those games are replaced.
 
 The same routes serve what is live now and what was broadcast (esports.py): /api/esports/live,
-/api/esports/past and their thumbnails; the tables at /api/esports/standings, and at /api/esports/board the
-board the AI looks up when the tables do not answer (esports_board.py).
+/api/esports/past and their thumbnails, and the tables at /api/esports/standings. The board of what the
+TV's PC shows (esports_board.py) is asked through the PC's own route (pc.py's board, view «now»).
 """
 
 from __future__ import annotations
@@ -53,10 +53,20 @@ from . import esports_board
 from . import esports_catalog as catalog
 from .ai import BudgetError
 from .assistant_routes import _body, _fail, _same_origin
-from .esports import DEFAULT_GAMES, GAMES, Esports, EsportsError, said_game, stream_link, thumb_path, web_link, words
+from .esports import (
+    DEFAULT_GAMES,
+    GAMES,
+    Esports,
+    EsportsError,
+    channel_of,
+    said_game,
+    stream_link,
+    thumb_path,
+    web_link,
+    words,
+)
 from .hub import log
 from .pandascore import VIDEOGAMES, PandaScore, PandaScoreError
-from .viewer import normalize_address
 
 CHECK_SECONDS = 300.0
 RETRY_SECONDS = 1800.0  # a morning's run that failed is tried again this much later
@@ -650,7 +660,7 @@ class Briefing:
             self._boards = {
                 key: board
                 for key, board in boards.items()
-                if key in self.catalog and isinstance(board, dict) and isinstance(board.get("blocks"), list)
+                if isinstance(board, dict) and isinstance(board.get("blocks"), list)
             }
 
     def _save(self) -> None:
@@ -776,7 +786,6 @@ class Briefing:
                     "schedule": bool(self.pandascore and key in VIDEOGAMES),
                     "standings": key in (DEMO_STANDINGS if self.demo else VIDEOGAMES)
                     and (self.demo or bool(self.pandascore)),
-                    "board": key in esports_board.DEMO_BOARDS if self.demo else self.smart,
                     "twitch": list(game.channels),
                     "youtube": list(game.youtube),
                     "archives": bool(game.archives or (game.broadcasters and self.esports and self.esports.twitch)),
@@ -870,11 +879,23 @@ class Briefing:
         key = body.get("game")
         if key is not None and (not isinstance(key, str) or key not in self.catalog):
             return None
-        if body.get("view") == "table" and key and body.get("tournament") == "ai":
-            board = self.kept_board(key)
-            if board is None:
-                return None
-            return {"title": board["title"], "rows": esports_board.flat_rows(board), "blocks": board["blocks"]}
+        if body.get("view") == "now":
+            page = body.get("page") if isinstance(body.get("page"), dict) else {}
+            try:
+                board = await self.now_board(
+                    str(page.get("url") or ""),
+                    str(page.get("title") or ""),
+                    str(body.get("address") or "esports"),
+                    fresh=body.get("fresh") is True,
+                    snapshot=body.get("snapshot") if callable(body.get("snapshot")) else None,
+                )
+            except (EsportsError, BudgetError) as error:
+                return {"error": str(error)}
+            rows = esports_board.flat_rows(board)
+            # A board of words only (no competition on screen) says on the TV what the AI saw.
+            blocks = board["blocks"] or [{"kind": "note", "title": "", "text": board.get("seen") or ""}]
+            title = board["title"] or ("On screen" if self.language == "English" else "En pantalla")
+            return {"title": title, "rows": rows, "blocks": blocks, "board": board}
         if body.get("view") == "table" and key:
             tables = await self.standings(key)
             wanted = body.get("tournament")
@@ -896,45 +917,77 @@ class Briefing:
             return {"title": "Today" if english else "Hoy", "rows": rows}
         return None
 
-    # -- the board the AI looks up (esports_board.py) ----------------------------------------------
+    # -- the board of what is on screen (esports_board.py) ----------------------------------------
 
-    def _marked(self, key: str) -> Callable[[str], bool]:
-        followed = self.follows.get(key) or []
+    def _marked(self, key: str | None) -> Callable[[str], bool]:
+        followed = self.follows.get(key) or [] if key else [name for names in self.follows.values() for name in names]
         return lambda name: follows([name], followed)
 
-    def _logos(self, key: str) -> Callable[[str], str | None]:
+    def _logos(self, key: str | None) -> Callable[[str], str | None]:
         """Each team's logo by its name, from what the official feed gave: the tables and the briefing's rows."""
         found: dict[str, str] = {}
-        for table in (self._standings.get(key) or (0, []))[1]:
+        for table in (self._standings.get(key or "") or (0, []))[1]:
             for row in table["rows"]:
                 if row.get("logo"):
                     found.setdefault(words(row["team"]), row["logo"])
-        brief = self.briefs.get(key) or {}
+        brief = self.briefs.get(key or "") or {}
         for row in (brief.get("matches") or []) + (brief.get("results") or []):
             for side in ("a", "b"):
                 if row.get(side) and row.get(f"{side}_logo"):
                     found.setdefault(words(row[side]), row[f"{side}_logo"])
         return lambda name: found.get(words(name))
 
-    def kept_board(self, key: str) -> dict[str, Any] | None:
-        """The board last made for the game, whatever its age (the TV shows what the phone showed)."""
-        if self.demo:
-            demo = esports_board.DEMO_BOARDS.get(key)
-            return esports_board.clean_board(demo, self._marked(key), now=self.clock()) if demo else None
-        return self._boards.get(key)
+    def watching(self, url: str, title: str = "") -> dict[str, Any]:
+        """What is known of the broadcast at `url`: its game, the match the schedule puts on its channel, the
+        broadcast the channels listed with its title (live now or archived), and the page's own title."""
+        channel = channel_of(url) if url else ""
+        found: dict[str, Any] = {"url": url[:300], "title": title[:200] or None, "game": None}
+        if not channel:
+            return found
+        now = self.clock()
+        for key, brief in self.current().items():
+            for match in brief.get("matches") or []:
+                near = match["start"] - 3600 <= now < match["until"] + 3600
+                if near and match.get("channel") and channel_of(match["channel"]) == channel:
+                    found["game"] = key
+                    found["match"] = {
+                        field: match.get(field) for field in ("a", "b", "title", "event", "stage", "format")
+                    }
+        for key in self.catalog:
+            for kind in ("live", "past"):
+                for item in self.esports.cached(key, kind) if self.esports else []:
+                    if item.get("url") and channel_of(item["url"]) == channel and "broadcast" not in found:
+                        found["game"] = found["game"] or key
+                        found["broadcast"] = {"title": item.get("title"), "channel": item.get("name")}
+        if found["game"] is None:
+            for key, game in self.catalog.items():
+                names = [login.casefold() for login in game.channels] + [handle.casefold() for handle in game.youtube]
+                if channel in names:
+                    found["game"] = key
+                    break
+        return found
 
-    async def ai_board(self, key: str, address: str = "esports", *, fresh: bool = False) -> dict[str, Any]:
-        """The game's board: the one kept while it is recent, else a new one from the model (one at a time).
-
-        Raises EsportsError (no_ai, unavailable, no_board) or BudgetError.
-        """
-        if key not in self.catalog:
-            raise EsportsError("unknown_game")
-        kept = self.kept_board(key)
+    async def now_board(
+        self,
+        url: str,
+        title: str = "",
+        address: str = "esports",
+        *,
+        fresh: bool = False,
+        snapshot: Callable[[], Awaitable[str | None]] | None = None,
+    ) -> dict[str, Any]:
+        """The board of the competition of what is on screen: the one kept while it is recent (by channel or
+        video), else a new one from the model, one at a time, shown a `snapshot` of the screen (a JPEG in base64)
+        when the PC can take one. Raises EsportsError (nothing_playing, no_ai, unavailable, no_board) or
+        BudgetError."""
+        watching = self.watching(url, title)
+        key = channel_of(url) if url else ""
+        if not key:
+            raise EsportsError("nothing_playing")
         if self.demo:
-            if kept is None:
-                raise EsportsError("no_board")
-            return kept
+            demo = esports_board.DEMO_BOARDS.get(watching["game"] or "lol") or esports_board.DEMO_BOARDS["lol"]
+            return esports_board.clean_board(demo, self._marked(watching["game"]), now=self.clock()) or {}
+        kept = self._boards.get(key)
         age = self.clock() - (kept or {}).get("at", 0)
         if kept and age < (esports_board.AGAIN_SECONDS if fresh else esports_board.BOARD_SECONDS):
             return kept
@@ -943,24 +996,33 @@ class Briefing:
         task = self._making.get(key)
         if task is None:
             self.assistant.budget.take("quick", address)
-            task = asyncio.create_task(self._make_board(key))
+            task = asyncio.create_task(self._make_board(key, watching, snapshot))
             self._making[key] = task
             task.add_done_callback(lambda _done: self._making.pop(key, None))
         # A phone that stops waiting does not cancel what another may be waiting for.
         return await asyncio.shield(task)
 
-    async def _make_board(self, key: str) -> dict[str, Any]:
-        game = self.catalog[key]
+    async def _make_board(
+        self, key: str, watching: dict[str, Any], snapshot: Callable[[], Awaitable[str | None]] | None
+    ) -> dict[str, Any]:
+        jpeg = None
+        if snapshot is not None:
+            try:
+                jpeg = await snapshot()
+            except Exception as error:  # noqa: BLE001 - without it the model still has the address
+                log.info("esports: no snapshot of the screen: %s", error)
+        game_key = watching["game"]
+        game = self.catalog.get(game_key) if game_key else None
         now, zone = self.clock(), self.zone()
         today = datetime.fromtimestamp(now, zone)
-        brief = self.briefs.get(key) or {}
+        brief = self.briefs.get(game_key or "") or {}
         asked: dict[str, Any] = {
-            "game": game.name,
             "today": today.strftime("%Y-%m-%d %H:%M"),
-            "they_follow": self.follows.get(key) or [],
+            "snapshot": "attached" if jpeg else "none",
+            "watching": {**watching, "game": game.name if game else None},
             "official_tables": [
                 {"title": table["title"], "rows": [[row["rank"], row["team"], row["record"]] for row in table["rows"]]}
-                for table in await self.standings(key)
+                for table in (await self.standings(game_key) if game_key else [])
             ],
             "events": [
                 {field: event.get(field) for field in ("name", "stage", "start", "end", "url")}
@@ -979,10 +1041,16 @@ class Briefing:
         for field in ("results", "official_tables", "events"):
             while asked[field] and len(encode()) > 8000:
                 asked[field].pop()
+        followed = self.follows.get(game_key) or [] if game_key else []
         try:
             answer = await self.assistant.structured(
                 esports_board.instructions(
-                    game.name, game.sources, self.follows.get(key) or [], today, zone, self.language
+                    game.name if game else None,
+                    game.sources if game else esports_board.ANY_SOURCES,
+                    followed,
+                    today,
+                    zone,
+                    self.language,
                 ),
                 encode(),
                 esports_board.SCHEMA,
@@ -990,14 +1058,17 @@ class Briefing:
                 effort="low",
                 web=True,
                 seconds=esports_board.ASK_SECONDS,
+                image=f"data:image/jpeg;base64,{jpeg}" if jpeg else None,
             )
         except (RuntimeError, ValueError, TimeoutError, aiohttp.ClientError) as error:
             log.warning("esports: the AI made no board of %s: %s", key, error)
             raise EsportsError("unavailable") from error
-        board = esports_board.clean_board(answer, self._marked(key), self._logos(key), now=now)
+        board = esports_board.clean_board(answer, self._marked(game_key), self._logos(game_key), now=now)
         if board is None:
             raise EsportsError("no_board")
         self._boards[key] = board
+        for old in sorted(self._boards, key=lambda name: self._boards[name].get("at", 0))[: -esports_board.KEPT]:
+            del self._boards[old]
         self._write("boards.json", self._boards)
         return board
 
@@ -1269,22 +1340,6 @@ async def _standings(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "game": game, "tables": tables}, headers={"Cache-Control": "no-store"})
 
 
-async def _board(request: web.Request) -> web.Response:
-    """{game, fresh?}: the board the AI looks up for that game (esports_board.py), or the one kept."""
-    body = await _body(request)
-    briefing = request.app[BRIEFING]
-    key = body.get("game")
-    if not isinstance(key, str) or key not in briefing.catalog:
-        return _fail("unknown_game")
-    try:
-        board = await briefing.ai_board(key, normalize_address(request.remote), fresh=body.get("fresh") is True)
-    except BudgetError as error:
-        return _fail(str(error), 429)
-    except EsportsError as error:
-        return _fail(str(error), 404 if str(error) == "no_board" else 503)
-    return web.json_response({"ok": True, "game": key, "board": board}, headers={"Cache-Control": "no-store"})
-
-
 async def _thumb(request: web.Request) -> web.Response:
     _same_origin(request)
     try:
@@ -1401,7 +1456,6 @@ def setup(app: web.Application, esports: Esports, briefing: Briefing) -> None:
     app.router.add_get("/api/esports/past", _past)
     app.router.add_get("/api/esports/thumb", _thumb)
     app.router.add_get("/api/esports/standings", _standings)
-    app.router.add_post("/api/esports/board", _board)
     app.router.add_post("/api/esports/refresh", _refresh)
     app.router.add_put("/api/esports/prefs", _prefs)
 

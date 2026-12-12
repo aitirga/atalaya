@@ -62,6 +62,8 @@ class FakeAgent:
             order = message.json()
             self.orders.append(order)
             result = {"opened": True} if order["op"] == "open" else {"restored": 2}
+            if order["op"] == "snapshot":
+                result = {"jpeg": "QUJD"}
             await self.ws.send_json({"type": "reply", "id": order["id"], "ok": True, "result": result})
 
 
@@ -297,38 +299,67 @@ async def test_without_spoilers_the_remote_sends_only_known_jumps_speeds_and_boa
     await ws.close()
 
 
-@pytest.mark.parametrize("version", ["0.3.0", "0.2.2"])
-async def test_the_ais_board_goes_to_the_tv_by_blocks_or_as_a_table(world, version):
+@pytest.mark.parametrize("version", ["0.4.0", "0.3.0", "0.2.2"])
+async def test_the_board_of_what_is_on_screen_goes_to_the_tv_and_the_phone(world, version):
     client, pcs = world
     pc_id, token = await paired(client)
     ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
-    await ws.send_json({"type": "hello", "version": version, "macs": [], "state": {}})
+    playing = {"page": {"url": "https://www.twitch.tv/lvpes", "title": "Final", "video": {}}}
+    await ws.send_json({"type": "hello", "version": version, "macs": [], "state": playing})
     agent = FakeAgent(ws)
     task = asyncio.create_task(agent.run())
     await asyncio.sleep(0.05)
     blocks = [{"kind": "note", "text": "Al mejor de cinco."}]
+    asked = []
 
     async def boards(body):
-        return {"title": "LEC", "rows": [["1", "G2", "6-1"]] if body.get("game") == "lol" else [], "blocks": blocks}
+        asked.append(body)
+        if body.get("view") != "now":
+            return None
+        shot = await body["snapshot"]()
+        board = {"title": "Superliga", "blocks": blocks, "shot": shot}
+        return {"title": "Superliga", "rows": [["1", "KOI", "6-1"]], "blocks": blocks, "board": board}
 
     pcs.boards = boards
     sent = await client.post(
-        f"/api/pc/{pc_id}/board", json={"view": "table", "game": "lol", "tournament": "ai"}, headers=origin(client)
+        f"/api/pc/{pc_id}/board", json={"view": "now", "page": {"url": "x"}}, headers=origin(client)
     )
-    assert sent.status == 200
+    answer = await sent.json()
+    assert sent.status == 200 and answer["shown"] and answer["board"]["title"] == "Superliga"
+    said = asked[-1]
+    assert said["page"] == {"url": "https://www.twitch.tv/lvpes", "title": "Final"}  # the PC's, never the phone's
+    assert said["address"] == "127.0.0.1" and said["fresh"] is False
     layer = next(order for order in reversed(agent.orders) if order["op"] == "layer")["data"]
-    if version == "0.3.0":
-        assert layer == {"view": "board", "title": "LEC", "blocks": blocks}
-    else:  # an agent still updating draws only tables
-        assert layer == {"view": "table", "title": "LEC", "rows": [["1", "G2", "6-1"]]}
-        bare = await client.post(
-            f"/api/pc/{pc_id}/board",
-            json={"view": "table", "game": "chess", "tournament": "ai"},
-            headers=origin(client),
-        )
-        assert bare.status == 400
+    if version == "0.4.0":
+        assert answer["board"]["shot"] == "QUJD" and any(order["op"] == "snapshot" for order in agent.orders)
+    else:
+        assert answer["board"]["shot"] is None and not any(order["op"] == "snapshot" for order in agent.orders)
+    if version == "0.2.2":  # an agent still updating draws only tables
+        assert layer == {"view": "table", "title": "Superliga", "rows": [["1", "KOI", "6-1"]]}
+    else:
+        assert layer == {"view": "board", "title": "Superliga", "blocks": blocks}
+
+    async def refused(body):
+        return {"error": "no_ai"}
+
+    pcs.boards = refused
+    told = await client.post(f"/api/pc/{pc_id}/board", json={"view": "now"}, headers=origin(client))
+    assert told.status == 400 and (await told.json())["error"] == "no_ai"
     assert pc.draws_blocks("0.3.1") and pc.draws_blocks("1.0") and not pc.draws_blocks("0.2.9")
-    assert not pc.draws_blocks("") and not pc.draws_blocks("x.y")
+    assert not pc.draws_blocks("") and not pc.draws_blocks("x.y") and pc.at_least("0.4.0", (0, 4))
+    task.cancel()
+    await ws.close()
+
+
+async def test_nothing_playing_has_no_board(world):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": [], "state": {"page": None}})
+    task = asyncio.create_task(FakeAgent(ws).run())
+    await asyncio.sleep(0.05)
+    told = await client.post(f"/api/pc/{pc_id}/board", json={"view": "now"}, headers=origin(client))
+    assert told.status == 400 and (await told.json())["error"] == "nothing_playing"
     task.cancel()
     await ws.close()
 
@@ -649,3 +680,25 @@ def test_the_ads_script_presses_only_youtubes_skip_and_blocks_nothing(tmp_path):
     browser = chrome.Chrome(tmp_path)
     with pytest.raises(ValueError):
         asyncio.run(browser.ads("no"))
+
+
+def test_the_quality_is_raised_to_the_best_and_said_without_words():
+    assert "const ensure = true;" in chrome.quality_script(True)
+    assert "const ensure = false;" in chrome.quality_script(False) and "setPlaybackQualityRange" in chrome.QUALITY_JS
+    assert chrome.quality_said({"now": "1080p60", "best": "1080p60", "max": True}) == "1080p60 ✓"
+    assert chrome.quality_said({"now": "720p", "best": "1080p60", "max": False}) == "720p → 1080p60"
+    assert chrome.quality_said(None) == "" and chrome.quality_said({"now": ""}) == ""
+    script = chrome.layer_script({"view": "board", "title": "x", "blocks": [], "quality": "1080p60 ✓" * 9})
+    data = json.loads(script.rsplit("window.__atalayaLayer(", 1)[1].removesuffix(")"))
+    assert len(data["quality"]) == 40 and "data.quality" in chrome.LAYER_JS
+
+
+def test_the_agent_takes_a_snapshot_when_asked(tmp_path):
+    agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+
+    async def snapshot():
+        return "QUJD"
+
+    agent.chrome.snapshot = snapshot
+    assert asyncio.run(agent.handle({"op": "snapshot"})) == {"jpeg": "QUJD"}
+    assert chrome.SNAPSHOT_WIDTH >= 1280 and chrome.MAX_SNAPSHOT < 256 * 1024

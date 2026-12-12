@@ -11,7 +11,9 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   DevTools protocol on 127.0.0.1:9229, only on this PC);
 - **shield**, **seek**, **speed** and **layer**: hide the site's controls and suggestions, jump
   through the broadcast, set the playback rate and show the requested standings or schedule (or
-  the board the AI looked up: a table, results, a bracket by rounds).
+  the board the AI looked up: a table, results, a bracket by rounds);
+- **snapshot**: a small JPEG of what the screen shows, without Atalaya's layer, for the AI to read
+  the broadcast's own graphics when «Tabla» is pressed (it goes to Atalaya, and from there to OpenAI).
   The remote follows the video on the screen even on pages with other previews;
 - **stash** and **restore**: minimise the windows on screen, remembering where each one was, its
   size, whether it was maximised, their order and which had the focus, and put them back;

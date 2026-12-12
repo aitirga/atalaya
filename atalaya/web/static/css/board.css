@@ -5,6 +5,9 @@
 .bd-summary { margin: 0 2px; color: var(--text-2); font-size: 14px; line-height: 1.4; }
 .bd-block { display: grid; gap: 6px; min-width: 0; }
 .bd-block-title { margin: 0 2px; color: var(--text-2); font-size: 12px; font-weight: 650; letter-spacing: 0.04em; text-transform: uppercase; }
+.bd-seen { display: flex; gap: 8px; align-items: flex-start; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); font-size: 13px; line-height: 1.35; }
+.bd-seen .icon { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 1px; }
+.bd-seen.unsure { color: var(--warn); }
 .bd-note { margin: 0 2px; color: var(--text-2); font-size: 13.5px; line-height: 1.4; }
 .bd .es-logo { margin: 0; }
 

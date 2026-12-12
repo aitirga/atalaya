@@ -1,13 +1,14 @@
 // The Windows PC plugged into a TV, as a part of that TV's block (views/tv.js; the server's pc.py and
 // its agent in pc_agent/). While the TV shows the PC's input the TV's hero is the PC's (PcHero: what
 // Chrome plays, play and pause, «Volver como estaba») and the TV's remote is the PC's (PcRemote: the
-// video, the PC's volume, the screen). What is opened on it comes from the TV's «Esports» tab
+// video and the screen; the volume is the TV's one bar). What is opened on it comes from the TV's «Esports» tab
 // (views/esports.js) or from a pasted link. With no PC yet, the TV's panel pairs one: a one-time
 // code in a PowerShell line (AddPc, Pairing).
 //
 // Without spoilers (the shield, on for what Esports opens): the TV shows the video alone, none of the
 // site's bar, length or suggestions, and the remote's jumps and speeds never say how much is left.
-// «Tabla» and «Hoy» show the standings and today's matches here, and on the TV when asked (pc-boards.js).
+// «Tabla» shows where the competition of what is on screen stands, here and on the TV at once, and «Hoy»
+// today's matches (pc-boards.js).
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
@@ -228,8 +229,8 @@ const jumpLabel = (seconds) => `${seconds > 0 ? "+" : "−"}${Math.abs(seconds) 
 const rateLabel = (rate) => `${rate.toLocaleString(effectiveLang())}×`;
 
 /**
- * The TV's remote while it drives the PC: the video Chrome shows, the PC's own volume and its
- * screen. With the PC off it offers to wake it; with the TV elsewhere, to put the PC on it.
+ * The TV's remote while it drives the PC: the video Chrome shows and its screen (the volume is the
+ * TV's one bar, above). With the PC off it offers to wake it; with the TV elsewhere, to put the PC on it.
  */
 export function PcRemote({ pc }) {
   const orders = usePc(pc);
@@ -238,7 +239,6 @@ export function PcRemote({ pc }) {
   const video = page?.video;
   const shielded = !!page?.shield;
   const site = pcSite(pc);
-  const onAir = page ? matchOnAir(page.url)?.game : null;
   // Twitch keeps no past of a live stream: no jumps back, and nothing to speed through.
   const seekable = !(video?.live && site === "Twitch");
   const skipAds = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { skip_ads: on }, "PUT").catch((error) => toast(error.message));
@@ -315,16 +315,8 @@ export function PcRemote({ pc }) {
             ${video?.live && html`<button type="button" class="chip" onClick=${() => orders.media("live")}><${Icon} name="antenna" />${t("pc.key.live")}</button>`}
           </div>
           <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>
-          ${board && html`<${PcBoards} pc=${pc} view=${board} onAir=${onAir} onClose=${() => setBoard(null)} />`}`
+          ${board && html`<${PcBoards} pc=${pc} view=${board} onClose=${() => setBoard(null)} />`}`
       : html`<small class="hint pc-note">${t("pc.nothing")}</small>`}
-    <div class="pc-volume">
-      <small>${t("pc.volume.pc")}</small>
-      <div class="pc-steps" role="group" aria-label=${t("pc.volume.pc")}>
-        <button type="button" class="round" aria-label=${t("pc.key.down")} title=${t("pc.key.down")} onClick=${() => orders.key("volume_down")}><${Icon} name="minus" /></button>
-        <button type="button" class="round" aria-label=${t("pc.key.mute")} title=${t("pc.key.mute")} onClick=${() => orders.key("volume_mute")}><${Icon} name="mute" /></button>
-        <button type="button" class="round" aria-label=${t("pc.key.up")} title=${t("pc.key.up")} onClick=${() => orders.key("volume_up")}><${Icon} name="plus" /></button>
-      </div>
-    </div>
     <div class="pc-row pc-screen">
       <button type="button" class="btn small" disabled=${orders.busy === "stash"} onClick=${orders.stash}><${Icon} name="layers" />${t("pc.desktop")}</button>
       ${page && html`<button type="button" class="btn small quiet" disabled=${orders.busy === "close"} onClick=${orders.close}><${Icon} name="x" />${t("pc.close")}</button>`}

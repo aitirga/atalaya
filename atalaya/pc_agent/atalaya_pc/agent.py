@@ -176,6 +176,8 @@ class Agent:
             return await self.chrome.ads(order.get("skip"))  # checked there: true or false
         if op == "layer":
             return {"shown": await self.chrome.layer(order.get("data") or {})}
+        if op == "snapshot":
+            return {"jpeg": await self.chrome.snapshot()}
         if op == "keys":
             keys.press(str(order.get("key") or ""), int(order.get("times") or 1))
             return {}

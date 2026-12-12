@@ -449,10 +449,10 @@ returns the TV to what it showed before (its input, or off).
 
 **The remote follows what the TV shows.** On the Apple TV's input the **Remote**
 tab is the Apple TV's; on the PC's input it is the PC's: pause, jump 10 s, mute,
-full screen, back to live, the PC's own volume, clearing the screen and closing
-Chrome. With both, a switch at the top chooses the other by hand until the TV
-changes input. The TV's volume, its inputs, **Off** and the sleep timer stay
-below either one. The PC's settings (its input on the TV, forgetting it) are
+full screen, back to live, clearing the screen and closing Chrome. With both, a
+switch at the top chooses the other by hand until the TV changes input. The
+volume is one bar, the TV's, for both; its inputs, **Off** and the sleep timer
+stay below either one. The PC's settings (its input on the TV, forgetting it) are
 folded at the end of its remote. A PC that is off is woken with Wake-on-LAN
 (enable it in the PC's BIOS and network card); Atalaya learns its MAC addresses
 the first time it connects.
@@ -468,17 +468,23 @@ the shield off to answer on the PC, then turn it back on.
 
 Jumps of 10 s, 30 s, 2 min and 10 min either way, and speeds of 1×, 1.25×, 1.5×, 2×
 and 4×, never say how much is left (a jump past the end stops just short of it),
-and the TV shows each one for a moment. **Standings** and **Today** show the
-league's table (from PandaScore, so they need `pandascore_token`; PandaScore has
-none for StarCraft II) and today's matches on the phone, the table covered until
-tapped. When there is no official table (a game PandaScore does not cover, a
-playoff with no table yet, no token) and the assistant has its OpenAI key, the
-AI looks one up on the web and draws a small board: a standings table, the last
-results, a bracket by rounds and a note, with the teams you follow marked and
-the pages it read. **Ask the AI** asks for it even when there is a table. The
-board is kept for two hours (**Look it up again** asks sooner) and each search
-counts against the assistant's limits. Reveal that tournament on the phone first
-to enable **Show on the TV**.
+and the TV shows each one for a moment. **Standings** looks up where the
+competition of what the PC shows stands, with nothing to choose: Atalaya tells
+the AI what is on screen (the page's address, its title when the shield is off,
+the match the day's schedule puts on that channel, and a snapshot of the screen
+the PC takes, from atalaya-pc 0.4, so the AI reads the broadcast's own scoreboard
+and tournament graphics), and the AI searches the web and draws a small board: a
+standings table, the last results, a bracket by rounds and a note, with what it
+saw on screen on top and the teams you follow marked. A recording of an earlier
+day gets the standings as they were when it was played. A stream that is no
+competition (ranked games, a watch party) gets a sentence saying so, never an
+invented table. It goes on the TV and on the phone at once; it needs the
+assistant's OpenAI key, is kept for 30 minutes per channel or video (**Look it
+up again** asks sooner) and each search counts against the assistant's limits.
+**Today** lists today's matches of every game you follow, and **Show on the TV**
+puts them there. Both say on the TV the video's quality: Atalaya keeps YouTube
+and Twitch at the best the player offers (never «Auto»), «1080p60 ✓», or
+«720p → 1080p60» while it rises.
 What the broadcast
 draws inside the picture (its scoreboard) and ads still show; a link pasted by
 hand opens as it is.

@@ -1,11 +1,11 @@
-// Boards: the small visualisations the AI composes when the official table does not answer
-// (esports_board.py on the server): a standings table, results, a bracket by rounds and a note.
+// Boards: the small visualisations the AI composes of what is on the TV (esports_board.py on the
+// server): what it read on screen, a standings table, results, a bracket by rounds and a note.
 // One component per block kind, a <Board> that draws a whole board, and a hook that asks for one.
 // The model never writes HTML: a board is data, and these components draw it as text.
 //
-//   import { Board, BoardWaiting, useAiBoard } from "../board.js";
-//   const ai = useAiBoard(game, { auto: true });          // POST api/esports/board, kept per game
-//   ai.board ? html`<${Board} board=${ai.board} />` : ai.busy ? html`<${BoardWaiting} />` : …
+//   import { Board, BoardWaiting, boardError, useAiBoard } from "../board.js";
+//   const ai = useAiBoard(`api/pc/${id}/board`, { view: "now" }, { auto: true });  // any route answering {board}
+//   ai.board ? html`<${Board} board=${ai.board} />` : ai.busy ? html`<${BoardWaiting} />` : boardError(ai.error)
 //
 // A block alone works too (<BoardTable block=${…} />), and BLOCKS maps each kind to its component,
 // so a new kind is a component and a line there (and its drawing in atalaya_pc's chrome.py for the TV).
@@ -121,6 +121,11 @@ const hostOf = (url) => {
 export function Board({ board, title = false }) {
   return html`<div class="bd">
     ${title && html`<h3 class="bd-title">${board.title}</h3>`}
+    ${board.seen &&
+    html`<p class=${`bd-seen${board.sure === false ? " unsure" : ""}`}>
+      <${Icon} name=${board.sure === false ? "alert" : "monitor"} />
+      <span>${t(board.sure === false ? "board.unsure" : "board.seen", { seen: board.seen })}</span>
+    </p>`}
     ${board.summary && html`<p class="bd-summary">${board.summary}</p>`}
     ${board.blocks.map((block, index) => {
       const Block = BLOCKS[block.kind];
@@ -151,34 +156,42 @@ export function BoardWaiting() {
 
 /** The text for a failure from api/esports/board. */
 export function boardError(error) {
-  const known = { no_ai: "board.no_ai", unavailable: "board.unavailable", no_board: "board.no_board" };
+  const known = {
+    no_ai: "board.no_ai",
+    unavailable: "board.unavailable",
+    no_board: "board.no_board",
+    nothing_playing: "board.nothing_playing",
+  };
   if (known[error]) return t(known[error]);
   return /limit|wait/i.test(error || "") ? t("board.limit") : t("board.unavailable");
 }
 
 /**
- * The AI's board of a game: {board, busy, error, ask(fresh)}. With `auto` it asks as soon as `game`
- * is set (the server answers with the board it keeps while it is recent, so asking again is cheap).
+ * A board from `path` (POST `body`, answered with {board, …}): {board, answer, busy, error, ask(fresh)}.
+ * With `auto` it asks as soon as it is drawn and whenever `path` or `body` change; the server answers
+ * with the board it keeps while it is recent, so asking again is cheap, and `ask(true)` asks for a new one.
  */
-export function useAiBoard(game, { auto = false } = {}) {
-  const [state, setState] = useState({ game: null, board: null, busy: false, error: null });
-  const current = useRef(game);
-  current.current = game;
+export function useAiBoard(path, body = {}, { auto = false } = {}) {
+  const wanted = path ? `${path} ${JSON.stringify(body)}` : null;
+  const [state, setState] = useState({ wanted: null, answer: null, busy: false, error: null });
+  const current = useRef(wanted);
+  current.current = wanted;
   const ask = (fresh = false) => {
-    if (!game) return;
-    const asked = game;
-    setState((before) => ({ game: asked, board: before.game === asked ? before.board : null, busy: true, error: null }));
-    post("api/esports/board", { game: asked, fresh })
+    if (!wanted) return;
+    const asked = wanted;
+    setState((before) => ({ wanted: asked, answer: before.wanted === asked ? before.answer : null, busy: true, error: null }));
+    post(path, { ...body, fresh })
       .then((answer) => {
-        if (current.current === asked) setState({ game: asked, board: answer.board, busy: false, error: null });
+        if (current.current === asked) setState({ wanted: asked, answer, busy: false, error: null });
       })
       .catch((error) => {
-        if (current.current === asked) setState((before) => ({ ...before, game: asked, busy: false, error: error.message }));
+        if (current.current === asked) setState((before) => ({ ...before, wanted: asked, busy: false, error: error.message }));
       });
   };
   useEffect(() => {
-    if (auto && game) ask(false);
-  }, [game, auto]);
-  const mine = state.game === game;
-  return { board: mine ? state.board : null, busy: mine && state.busy, error: mine ? state.error : null, ask };
+    if (auto && wanted) ask(false);
+  }, [wanted, auto]);
+  const mine = state.wanted === wanted;
+  const answer = mine ? state.answer : null;
+  return { board: answer?.board || null, answer, busy: mine && state.busy, error: mine ? state.error : null, ask };
 }

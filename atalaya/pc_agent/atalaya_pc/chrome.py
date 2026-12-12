@@ -288,7 +288,8 @@ LAYER_JS = """
     + '.m{background:rgba(255,255,255,.08);border-radius:12px;padding:.2em .6em;min-width:8.5em}'
     + '.m div{display:flex;justify-content:space-between;gap:1em;white-space:nowrap} .m .win{font-weight:700}'
     + '.m .lose{opacity:.5} .m.me{box-shadow:inset 0 0 0 2px #ffd166}'
-    + 'p{margin:.7em 0 0;font-size:.78em;opacity:.85;max-width:38em}';
+    + 'p{margin:.7em 0 0;font-size:.78em;opacity:.85;max-width:38em}'
+    + '.q{display:block;margin-top:.7em;font-size:.6em;opacity:.55;text-align:right}';
   const box = (kind) => { const div = document.createElement('div'); div.className = 'box ' + kind; return div; };
   const toast = box('toast'), panel = box('panel'), end = box('end');
   root.append(look, toast, panel, end);
@@ -394,6 +395,7 @@ LAYER_JS = """
         table.appendChild(tr);
       }
       panel.append(title, table);
+      if (data.quality) panel.append(node('small', 'q', '▶ ' + data.quality));
       fit();
       panel.classList.add('on');
     } else if (view === 'board') {
@@ -409,6 +411,7 @@ LAYER_JS = """
           panel.append(note);
         }
       }
+      if (data.quality) panel.append(node('small', 'q', '▶ ' + data.quality));
       fit();
       panel.classList.add('on');
     } else if (view === 'end') {
@@ -425,6 +428,10 @@ LAYER_JS = """
 })()
 """
 VIEWS = frozenset({"toast", "table", "board", "end", "hide"})
+# The snapshot for the AI: wide enough to read a scoreboard, small enough for Atalaya's socket (256 KiB).
+SNAPSHOT_WIDTH = 1280
+SNAPSHOT_QUALITIES = (70, 55, 40)
+MAX_SNAPSHOT = 200_000  # characters of base64
 BLOCKS = frozenset({"table", "results", "bracket", "note"})
 MARKS = frozenset({"in", "out", "none"})
 WINNERS = frozenset({"a", "b", "none"})
@@ -450,6 +457,66 @@ def media_script(action: str) -> str:
 
 def shield_script() -> str:
     return SHIELD_JS % {"css": json.dumps(SHIELD_CSS), "pick": _PICK}
+
+
+# The video's quality: the best the player offers, always (a site's «Auto» drops it when the PC is busy).
+# YouTube through its player's own calls; Twitch through its player, found in the page's React tree.
+# Answers {now, best, max} by the names the player shows ("1080p60"), or null when it cannot tell.
+QUALITY_JS = """
+(() => {
+  const ensure = %(ensure)s;
+  const yt = document.querySelector('#movie_player');
+  if (yt && typeof yt.getAvailableQualityLevels === 'function') {
+    const levels = (yt.getAvailableQualityLevels() || []).filter((level) => level !== 'auto');
+    if (!levels.length) return null;
+    const top = levels[0];
+    if (ensure && yt.getPlaybackQuality() !== top && typeof yt.setPlaybackQualityRange === 'function')
+      yt.setPlaybackQualityRange(top, top);
+    const data = typeof yt.getAvailableQualityData === 'function' ? yt.getAvailableQualityData() || [] : [];
+    const label = (level) => (data.find((item) => item.quality === level) || {}).qualityLabel || level;
+    const now = yt.getPlaybackQuality();
+    return {now: label(now), best: label(top), max: now === top};
+  }
+  const box = document.querySelector('[data-a-target="video-player"], .video-player');
+  const fiber = box && Object.keys(box).find((key) => key.startsWith('__reactFiber$')
+    || key.startsWith('__reactInternalInstance$'));
+  let node = fiber ? box[fiber] : null, player = null;
+  for (let depth = 0; node && depth < 150 && !player; depth++, node = node.return) {
+    const found = node.memoizedProps && node.memoizedProps.mediaPlayerInstance;
+    if (found) player = found.core || found;
+  }
+  if (!player || typeof player.getQualities !== 'function') return null;
+  const size = (q) => [q.height || 0, q.framerate || 0, q.bitrate || 0];
+  const better = (a, b) => { const x = size(a), y = size(b); return x[0] - y[0] || x[1] - y[1] || x[2] - y[2]; };
+  const qualities = [...(player.getQualities() || [])].sort((a, b) => better(b, a));
+  const top = qualities[0];
+  if (!top) return null;
+  const auto = typeof player.isAutoQualityMode === 'function' && player.isAutoQualityMode();
+  let now = typeof player.getQuality === 'function' ? player.getQuality() : null;
+  let fixed = !auto;
+  if (ensure && (auto || !now || now.group !== top.group)) {
+    if (typeof player.setAutoQualityMode === 'function') player.setAutoQualityMode(false);
+    player.setQuality(top);
+    try { localStorage.setItem('video-quality', JSON.stringify({default: top.group})); } catch (error) {}
+    now = top;
+    fixed = true;
+  }
+  const name = (q) => String((q && q.name) || '').replace(/\\s*\\(.*\\)$/, '');
+  return {now: name(now), best: name(top), max: fixed && !!now && now.group === top.group};
+})()
+"""
+
+
+def quality_script(ensure: bool) -> str:
+    return QUALITY_JS % {"ensure": "true" if ensure is True else "false"}
+
+
+def quality_said(quality: Any) -> str:
+    """The quality as the TV's layer says it, without words: «1080p60 ✓», or «720p → 1080p60» while it rises."""
+    if not isinstance(quality, dict) or not quality.get("now"):
+        return ""
+    now, best = str(quality["now"])[:16], str(quality.get("best") or "")[:16]
+    return f"{now} ✓" if quality.get("max") or not best or best == now else f"{now} → {best}"
 
 
 def ads_script(skip: bool) -> str:
@@ -499,6 +566,7 @@ def layer_script(data: dict[str, Any]) -> str:
         "title": str(data.get("title") or "")[:60],
         "rows": [[str(cell)[:40] for cell in row[:6]] for row in rows[:24] if isinstance(row, list)],
         "blocks": [block for raw in _items(data.get("blocks"))[:4] if (block := _block(raw))],
+        "quality": str(data.get("quality") or "")[:40],
     }
     return f"{LAYER_JS}; window.__atalayaLayer({json.dumps(clean)})"
 
@@ -819,6 +887,10 @@ class Chrome:
         return True
 
     async def layer(self, data: dict[str, Any]) -> bool:
+        if isinstance(data, dict) and data.get("view") in ("table", "board"):
+            # A board says the video's quality too, raised to the best first.
+            with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError):
+                data = {**data, "quality": quality_said(await self.evaluate(quality_script(True)))}
         return bool(await self.evaluate(layer_script(data)))
 
     async def _window_fullscreen(self, target: str) -> None:
@@ -829,6 +901,29 @@ class Chrome:
                 await browser.call("Browser.setWindowBounds", {"windowId": window["windowId"], "bounds": bounds})
         except (TimeoutError, ChromeError, aiohttp.ClientError, KeyError) as error:
             log.info("could not put Chrome's window at full screen: %s", error)
+
+    async def snapshot(self) -> str | None:
+        """What the screen shows, as a small JPEG in base64, without Atalaya's layer over it: for the AI to read
+        the broadcast's own graphics (the teams, the score, the competition). None when nothing is open."""
+        page = await self._page()
+        if page is None:
+            return None
+        with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError):
+            if await self.evaluate("!!window.__atalayaLayer && (window.__atalayaLayer({view: 'hide'}), true)"):
+                await asyncio.sleep(0.35)  # its fade-out
+        async with self._session(page["webSocketDebuggerUrl"]) as tab:
+            asked = {"expression": "[innerWidth, innerHeight]", "returnByValue": True}
+            size = await tab.call("Runtime.evaluate", asked)
+            width, height = (size.get("result") or {}).get("value") or [1280, 720]
+            scale = min(1.0, SNAPSHOT_WIDTH / max(1, width))
+            for quality in SNAPSHOT_QUALITIES:
+                clip = {"x": 0, "y": 0, "width": width, "height": height, "scale": scale}
+                shot = await tab.call("Page.captureScreenshot", {"format": "jpeg", "quality": quality, "clip": clip})
+                data = str(shot.get("data") or "")
+                if data and len(data) <= MAX_SNAPSHOT:
+                    return data
+                scale *= 0.75
+        return None
 
     async def evaluate(self, script: str, gesture: bool = False) -> Any:
         page = await self._page()
@@ -905,6 +1000,8 @@ class Chrome:
                 if ads.get("skippable"):  # still there after the script's clicks: a real one
                     await self._press_skip()
                 video = {**video, "ad": bool(ads.get("ad"))}
+            if video and not video.get("ad"):  # always the best the player offers (an ad has its own)
+                video = {**video, "quality": await self.evaluate(quality_script(True))}
         title = "" if self.shield else page.get("title") or ""
         return {
             "title": title,

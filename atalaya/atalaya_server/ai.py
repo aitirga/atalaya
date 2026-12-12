@@ -390,20 +390,33 @@ class Assistant:
         effort: str = "none",
         web: bool = False,
         seconds: float | None = None,
+        image: str | None = None,
     ) -> Any:
         """One JSON answer from the cheap model, shaped by `schema`. No reasoning: these are small jobs.
 
         A job that needs knowledge or taste (what to watch, guide.py) names the main `model` and an `effort`;
         one that needs a fact the model may not hold lets it search the `web`, and one that reads a lot
-        of it says how many `seconds` it may take.
+        of it says how many `seconds` it may take. One that must see something gives an `image` (a data: URL),
+        which goes after the text.
         The caller counts it against the budget (kind "quick"), per device.
         """
+        said: Any = text[:MAX_MESSAGE_CHARS]
+        if image:
+            said = [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "input_text", "text": said},
+                        {"type": "input_image", "image_url": image, "detail": "high"},
+                    ],
+                }
+            ]
         response = await self._post(
             "/responses",
             {
                 "model": model or self.quick_model,
                 "instructions": instructions,
-                "input": text[:MAX_MESSAGE_CHARS],
+                "input": said,
                 "store": False,
                 "reasoning": {"effort": effort},
                 "text": {"format": {"type": "json_schema", "name": "answer", "schema": schema, "strict": True}},
