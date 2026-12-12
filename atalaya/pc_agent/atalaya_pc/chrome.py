@@ -16,6 +16,13 @@ screen they add tomorrow is hidden too. It is put on each new document by a CDP 
 for it (a script added that way lasts as long as the connection), before the page draws anything; a
 video that ends is paused and blacked out instead of the next one starting. Nothing it reports says
 how long a video is or how much is left: a jump past the end stops a few seconds short of it, quietly.
+
+Upscaling to 4K: on an NVIDIA RTX card the driver can upscale the video with its neural network
+(RTX Video Super Resolution) when the player asks for it, as Chrome does on every video it shows
+through the GPU, unless it was started with `--disable_vp_super_resolution`. That switch is how
+Atalaya turns it off and on: Chrome is started again with or without it (see nvidia.py for the
+driver's own setting). Chrome lists the switch among its GPU workarounds, which is how it is known
+what the Chrome running does, even one started by an earlier run of this program.
 """
 
 from __future__ import annotations
@@ -44,6 +51,10 @@ VIDEO_WAIT_SECONDS = 25.0
 FULLSCREEN_TRIES = 8
 FULLSCREEN_SETTLE_SECONDS = 1.5
 CALL_SECONDS = 10.0
+# Upscaling: the switch that keeps Chrome from asking the driver for it, as Chrome names it.
+NO_UPSCALING = "disable_vp_super_resolution"
+NVIDIA = 0x10DE  # the PCI vendor id of NVIDIA's cards
+QUIT_SECONDS = 15.0  # how long a Chrome told to close may take to let go of its profile
 
 # The element each site puts at full screen with its own button; else the video itself.
 PLAYERS = (
@@ -78,9 +89,11 @@ _BLOCKED = """
 
 # What each media action does on that video; every one answers with the video's state, which never
 # carries its length (only whether it is live, which a length cannot be).
+# Also how tall the video is and the screen in its own pixels, to say what upscaling turns it into.
 _STATE = (
     "({paused: v.paused, muted: v.muted, time: v.currentTime, live: !isFinite(v.duration),"
-    " rate: v.playbackRate, ended: !!window.__atalayaEnded})"
+    " rate: v.playbackRate, ended: !!window.__atalayaEnded, height: v.videoHeight,"
+    " screen: Math.round((globalThis.screen?.height || 0) * (globalThis.devicePixelRatio || 1))})"
 )
 # Where a jump may land: the start, and a few seconds before the end (or the live edge).
 _LAST = (
@@ -548,6 +561,20 @@ def seek_script(seconds: int) -> str:
     }})()"""
 
 
+def resume_script(seconds: float) -> str:
+    """Put the video back at `seconds` (where it was before Chrome was started again)."""
+    if isinstance(seconds, bool) or not isinstance(seconds, int | float) or not 0 <= seconds <= 48 * 3600:
+        raise ValueError("a moment inside a video, in seconds")
+    return f"""(() => {{
+      const v = {_VIDEO};
+      if (!v) return null;
+      const player = v.closest('#movie_player');
+      if (typeof player?.seekTo === 'function') player.seekTo({seconds:.1f}, true);
+      else v.currentTime = {seconds:.1f};
+      return {_STATE};
+    }})()"""
+
+
 def speed_script(rate: float) -> str:
     if isinstance(rate, bool) or rate not in RATES:
         raise ValueError(f"the speed is one of {RATES}")
@@ -664,6 +691,8 @@ class Chrome:
         self.shield = False  # whether the shield is wanted on what Chrome shows
         self.rate = 1.0  # the speed asked for: a site that puts it back to 1 is told again
         self.skip_ads = True  # YouTube's «Skip» pressed by itself (Atalaya says what the house wants)
+        self.upscale = True  # Chrome may ask NVIDIA's driver to upscale its videos (Atalaya says)
+        self._gpu: tuple[str, dict[str, Any]] | None = None  # what the Chrome running said of its GPU
         self._keeper: asyncio.Task[None] | None = None
         self._kept: str | None = None  # the page the keeper holds the shield on
         self._shield_lock = asyncio.Lock()
@@ -719,12 +748,53 @@ class Chrome:
             "--autoplay-policy=no-user-gesture-required",
             "--start-fullscreen",
             "--new-window",
+            *([] if self.upscale else [f"--{NO_UPSCALING}"]),
             url,
         ]
         flags = 0
         if sys.platform == "win32":  # Chrome outlives this program, and has no console
             flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
         subprocess.Popen(args, creationflags=flags, close_fds=True)  # noqa: S603 - Chrome, with fixed arguments
+
+    async def gpu(self) -> dict[str, Any] | None:
+        """The card Chrome draws with and whether it lets the driver upscale; None with Chrome closed.
+
+        Asked once of each Chrome started (the browser's address changes with it).
+        """
+        if not await self.running():
+            return None
+        try:
+            version = await self._json("/json/version")
+            address = version["webSocketDebuggerUrl"]
+            if self._gpu and self._gpu[0] == address:
+                return self._gpu[1]
+            async with self._session(address) as browser:
+                info = (await browser.call("SystemInfo.getInfo")).get("gpu") or {}
+        except (TimeoutError, ChromeError, aiohttp.ClientError, KeyError, ValueError):
+            return None
+        devices = info.get("devices") or []
+        card = next((d for d in devices if d.get("active")), devices[0] if devices else {})
+        found = {
+            "name": str(card.get("deviceString") or "")[:80],
+            "nvidia": any(d.get("vendorId") == NVIDIA for d in devices),
+            "upscaling": NO_UPSCALING not in (info.get("driverBugWorkarounds") or []),
+        }
+        self._gpu = (address, found)
+        return found
+
+    async def gone(self) -> bool:
+        """Wait for a Chrome told to close to be gone, so the next one starts on its own and with its switches.
+
+        A Chrome started while the last one still holds the profile would hand it the link and quit.
+        """
+        loop = asyncio.get_running_loop()
+        end = loop.time() + QUIT_SECONDS
+        while loop.time() < end:
+            if not await self.running():
+                await asyncio.sleep(2.0)  # the port closes a moment before the processes end
+                return True
+            await asyncio.sleep(0.5)
+        return False
 
     async def pids(self) -> set[int]:
         """Chrome's own processes (the browser's owns its windows), to leave them out of a stash."""

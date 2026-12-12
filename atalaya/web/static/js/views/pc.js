@@ -400,6 +400,22 @@ const Tile = ({ icon, label, pressed, title, onClick, disabled = false }) =>
   </button>`;
 
 /**
+ * What upscaling does to the video on screen, when it is wanted and the PC has an NVIDIA card:
+ * NVIDIA's driver upscales sources from 360p to 1440p that are smaller than the screen.
+ */
+export function upscaleSaid(pc, video) {
+  const upscaling = pc.state?.upscale;
+  if (pc.upscale === false || !upscaling?.nvidia) return null;
+  if (upscaling.driver === 0) return t("pc.upscale.driver_off");
+  const from = video?.height;
+  const to = video?.screen;
+  if (!from || !to || video.ad) return null;
+  if (from >= to || from > 1440) return t("pc.upscale.native", { from });
+  if (from < 360) return t("pc.upscale.small", { from });
+  return t("pc.upscale.on", { from, to });
+}
+
+/**
  * The TV's remote while it drives the PC: the video Chrome shows and its screen (the volume is the
  * TV's one bar, above). With the PC off it offers to wake it; with the TV elsewhere, to put the PC on it.
  */
@@ -416,6 +432,9 @@ export function PcRemote({ pc }) {
   // Twitch keeps no past of a live stream: no jumps back, and nothing to speed through.
   const seekable = !(video?.live && site === "Twitch");
   const skipAds = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { skip_ads: on }, "PUT").catch((error) => toast(error.message));
+  const upscaling = pc.state?.upscale;
+  const upscale = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { upscale: on }, "PUT").catch((error) => toast(error.message));
+  const upscaleNote = upscaleSaid(pc, video);
   const jump = (url, at) => {
     if (jumping) return;
     setJumping(true);
@@ -504,10 +523,12 @@ export function PcRemote({ pc }) {
             ${video?.live && html`<${Tile} icon="antenna" label=${t("pc.key.live")} onClick=${() => orders.media("live")} />`}
             <${Tile} icon="trophy" label=${t("pc.board.table")} onClick=${() => setBoard("table")} />
             <${Tile} icon="calendar" label=${t("pc.board.today")} onClick=${() => setBoard("today")} />
+            ${upscaling?.nvidia && html`<${Tile} icon="sparkles" label=${t("pc.upscale")} title=${t("pc.upscale.hint")} pressed=${pc.upscale !== false} onClick=${() => upscale(pc.upscale === false)} />`}
           </div>
+          ${upscaleNote && html`<small class="hint pc-note pc-upscale" role="status"><${Icon} name="sparkles" />${upscaleNote}</small>`}
           <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>
           ${board && html`<${PcBoards} pc=${pc} view=${board} onClose=${() => setBoard(null)} />`}`
-      : html`<small class="hint pc-note">${t("pc.nothing")}</small>`}
+      : html`<small class="hint pc-note">${t(upscaling?.restarting ? "pc.upscale.restarting" : "pc.nothing")}</small>`}
     <div class="pc-row pc-screen">
       <button type="button" class="btn small" disabled=${orders.busy === "stash"} onClick=${orders.stash}><${Icon} name="layers" />${t("pc.desktop")}</button>
       ${page && html`<button type="button" class="btn small quiet" disabled=${orders.busy === "close"} onClick=${orders.close}><${Icon} name="x" />${t("pc.close")}</button>`}

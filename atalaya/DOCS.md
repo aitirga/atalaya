@@ -503,6 +503,18 @@ touched: open YouTube and Twitch once in it to accept their cookies or sign in.
 The PC must be signed in (not at the lock screen) to show anything; for it to
 work after a restart without touching it, Windows' automatic sign-in is needed.
 
+**4K upscaling.** On a PC with an NVIDIA RTX card the remote has **4K
+upscaling** (on by default): the card upscales the video to the screen with its
+neural network (RTX Video Super Resolution), which helps most on 720p and on
+Twitch's low bitrates, little on a good 1080p. Turning it off or on restarts
+Atalaya's Chrome (with or without `--disable_vp_super_resolution`) and goes back
+to the same moment of a recorded video. Under the remote a line says what it
+does to the video on screen (1080p → 2160p), or that there is nothing to upscale:
+NVIDIA only upscales sources from 360p to 1440p smaller than the screen, so the
+PC must send 4K to the TV. It also needs Super Resolution on in the NVIDIA app
+(System › Video, Auto), once: the agent reads that setting and says so when it
+is off.
+
 The TV's input for the PC is guessed when the TV has a single input named after
 its port (`HDMI 1`) or after a PC; otherwise choose it in the PC's settings.
 

@@ -672,6 +672,99 @@ async def test_skipping_ads_is_a_setting_of_the_pc_told_to_its_agent(world):
     await ws.close()
 
 
+async def test_upscaling_is_a_setting_of_the_pc_that_restarts_its_chrome_only_when_changed(world):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": [], "state": {}})
+    agent = FakeAgent(ws)
+    task = asyncio.create_task(agent.run())
+    await asyncio.sleep(0.05)
+    told = next(order for order in agent.orders if order["op"] == "upscale")
+    assert told["on"] is True and "now" not in told  # on connecting: for the next Chrome, not the one on screen
+    assert pcs.describe()["pcs"][0]["upscale"] is True
+
+    put = await client.put(f"/api/pc/{pc_id}", json={"upscale": False}, headers=origin(client))
+    assert put.status == 200
+    assert {"op": "upscale", "on": False, "now": True}.items() <= agent.orders[-1].items()
+    assert pcs.paired[pc_id].upscale is False and '"upscale": false' in pcs.path.read_text()
+    assert pcs.paired[pc_id].skip_ads is True  # the other setting is left alone
+    bad = await client.put(f"/api/pc/{pc_id}", json={"upscale": 1}, headers=origin(client))
+    assert bad.status == 400
+    task.cancel()
+    await ws.close()
+
+
+def test_chrome_starts_with_the_switch_that_keeps_it_from_upscaling_only_when_asked(tmp_path, monkeypatch):
+    started = []
+    monkeypatch.setattr(chrome, "chrome_path", lambda: Path("chrome.exe"))
+    monkeypatch.setattr(chrome.subprocess, "Popen", lambda args, **_kw: started.append(args))
+    browser = chrome.Chrome(tmp_path / "profile")
+    browser._start("https://www.twitch.tv/x")  # noqa: SLF001
+    browser.upscale = False
+    browser._start("https://www.twitch.tv/x")  # noqa: SLF001
+    assert "--disable_vp_super_resolution" not in started[0]
+    assert "--disable_vp_super_resolution" in started[1] and started[1][-1] == "https://www.twitch.tv/x"
+
+
+class UpscalingChrome(chrome.Chrome):
+    """A Chrome that says what its GPU does, and keeps what it is asked."""
+
+    def __init__(self, profile, upscaling):
+        super().__init__(profile)
+        self.upscaling, self.done, self.page = upscaling, [], None
+
+    async def gpu(self):
+        return {"name": "NVIDIA GeForce RTX 4080", "nvidia": True, "upscaling": self.upscaling}
+
+    async def state(self):
+        return self.page
+
+    async def quit(self):
+        self.done.append("quit")
+        return True
+
+    async def gone(self):
+        return True
+
+    async def open(self, url, shield=False):
+        self.done.append(("open", url, shield))
+        self.upscaling = self.upscale  # started again, with the switch now wanted
+        return {"url": url}
+
+    async def evaluate(self, script, gesture=False):
+        self.done.append(script)
+
+
+async def test_changing_upscaling_starts_chrome_again_on_the_same_page_and_moment(tmp_path):
+    browser = UpscalingChrome(tmp_path, upscaling=True)
+    agent = Agent(Config("http://x", "t"), browser, None, desktop.StashFile(tmp_path / "s.json"))
+    assert await agent.handle({"op": "upscale", "on": True, "now": True}) == {"upscale": True, "restarting": False}
+    assert await agent.handle({"op": "upscale", "on": False}) == {"upscale": False, "restarting": False}
+    assert browser.done == []  # said on connecting: the Chrome on screen is left alone
+
+    url = "https://www.youtube.com/watch?v=abc"
+    browser.page = {"url": url, "shield": True, "video": {"time": 1234.5, "live": False}}
+    assert (await agent.handle({"op": "upscale", "on": False, "now": True}))["restarting"] is True
+    await agent._restarting  # noqa: SLF001
+    assert browser.done[:2] == ["quit", ("open", url, True)]
+    assert "seekTo(1234.5, true)" in browser.done[2]
+    state = await agent.upscaling()
+    assert state["wanted"] is False and state["chrome"] is False and state["nvidia"] is True
+    assert state["restarting"] is False
+
+    browser.done.clear()  # a live stream opens at its live edge again: nothing to put back
+    browser.page = {"url": "https://www.twitch.tv/x", "shield": False, "video": {"time": 99.0, "live": True}}
+    await agent.handle({"op": "upscale", "on": True, "now": True})
+    await agent._restarting  # noqa: SLF001
+    assert browser.done == ["quit", ("open", "https://www.twitch.tv/x", False)]
+    with pytest.raises(ValueError):
+        await agent.handle({"op": "upscale", "on": "yes"})
+    for bad in (-1, True, "10", 3 * 24 * 3600):
+        with pytest.raises(ValueError):
+            chrome.resume_script(bad)
+
+
 def test_the_ads_script_presses_only_youtubes_skip_and_blocks_nothing(tmp_path):
     script = chrome.ads_script(True)
     assert "window.__atalayaSkipAds = true" in script and "ytp-skip-ad-button" in script

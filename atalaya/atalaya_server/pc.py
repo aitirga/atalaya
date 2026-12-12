@@ -201,6 +201,7 @@ class Paired:
     input_app: str | None = None  # the webOS app of that input (com.webos.app.hdmi1), once seen
     before: dict[str, Any] | None = None  # what the TV showed before the PC was put on it
     skip_ads: bool = True  # YouTube's «Skip» pressed by itself on this PC
+    upscale: bool = True  # Chrome may have NVIDIA's driver upscale its videos to the screen (RTX Video)
 
 
 class Link:
@@ -307,6 +308,7 @@ class Pcs:
                     "before": bool(item.before),
                     "wakes": bool(item.macs),
                     "skip_ads": item.skip_ads,
+                    "upscale": item.upscale,
                 }
             )
         return {"pcs": pcs, "pairing": {"code": code[0], "until": code[1]} if code else None}
@@ -365,12 +367,13 @@ class Pcs:
         self.changed()
 
     def settle(self, pc_id: str, body: dict[str, Any]) -> Paired:
-        """Change what the page may change: its name, its TV, that TV's input for it, skipping ads."""
+        """Change what the page may change: its name, its TV, that TV's input for it, skipping ads, upscaling."""
         item = self.get(pc_id)
-        if "skip_ads" in body:
-            if not isinstance(body["skip_ads"], bool):
-                raise PcError("skip_ads must be true or false")
-            item.skip_ads = body["skip_ads"]
+        for key in ("skip_ads", "upscale"):
+            if key in body:
+                if not isinstance(body[key], bool):
+                    raise PcError(f"{key} must be true or false")
+                setattr(item, key, body[key])
         if isinstance(body.get("name"), str) and body["name"].strip():
             item.name = " ".join(body["name"].split())[:MAX_NAME]
         if "tv" in body:
@@ -748,6 +751,8 @@ class Pcs:
         if link.version == wanted:  # an agent about to update is told once it comes back new
             with contextlib.suppress(ConnectionError):
                 await link.ws.send_json({"id": 0, "op": "ads", "skip": item.skip_ads})
+                # For the next Chrome it starts: the one on screen is left as it is.
+                await link.ws.send_json({"id": 0, "op": "upscale", "on": item.upscale})
         elif link.version:
             package = f"{request.scheme}://{request.host}/pc/{agent_package()[0]}"
             log.info("the PC %s runs atalaya-pc %s: asking it to update to %s", item.name, link.version, wanted)
@@ -879,6 +884,9 @@ async def _settle(request: web.Request) -> web.Response:
         if "skip_ads" in body and item.id in pcs.links:  # a PC that is off is told when it connects
             with contextlib.suppress(PcError):
                 await pcs.order(item.id, "ads", skip=item.skip_ads)
+        if "upscale" in body and item.id in pcs.links:  # Chrome is started again now if it does otherwise
+            with contextlib.suppress(PcError):
+                await pcs.order(item.id, "upscale", on=item.upscale, now=True)
         return {"ok": True, "pc": pcs.describe()}
 
     return await _run(request, job)
@@ -1001,6 +1009,10 @@ def create(hub: Hub, toolbox: Any, folder: Path) -> Pcs:
 # --- the demo house ------------------------------------------------------------------------------
 
 
+# The demo PC's card: an NVIDIA one, upscaling as asked.
+DEMO_UPSCALE = {"wanted": True, "chrome": True, "gpu": "NVIDIA GeForce RTX 4080", "nvidia": True, "driver": 5}
+
+
 class _NoSocket:
     async def close(self) -> None:
         return None
@@ -1026,8 +1038,9 @@ class DemoLink(Link):
             at = sum(int(n or 0) * k for n, k in zip(found.groups(), (3600, 60, 1), strict=True)) if found else 0
             live = video_mark(url) is None and "youtu" not in url
             video = {"paused": False, "muted": False, "live": live, "rate": 1, "ended": False, "time": at}
+            video |= {"height": 1080, "screen": 2160}
             page = {"title": f"{name} - {site}", "url": url, "video": video, "shield": args.get("shield") is True}
-            self.state = {"page": page, "stashed": 3}
+            self.state = {**self.state, "page": page, "stashed": 3}
         elif op == "media" and args.get("action") == "state":
             return dict(video) if page else None
         elif op == "media" and page:
@@ -1046,8 +1059,11 @@ class DemoLink(Link):
             return dict(moved)
         elif op == "shield" and page:
             self.state = {**self.state, "page": {**page, "shield": args.get("on") is True}}
+        elif op == "upscale":
+            self.state = {**self.state, "upscale": {**DEMO_UPSCALE, "wanted": args.get("on") is True}}
         elif op in ("restore", "close"):
-            self.state = {"page": None, "stashed": 0 if op == "restore" else self.state.get("stashed", 0)}
+            stashed = 0 if op == "restore" else self.state.get("stashed", 0)
+            self.state = {**self.state, "page": None, "stashed": stashed}
         elif op == "stash":
             self.state = {**self.state, "stashed": 3}
         self.changed()
@@ -1060,6 +1076,6 @@ def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
     item = Paired("demo", "PC del salón", _hash(secrets.token_urlsafe(8)), time.time(), macs=["00:11:22:33:44:55"])
     pcs.paired[item.id] = item
     link = DemoLink(lambda: pcs.changed(save=False))
-    link.state = {"page": None, "stashed": 0}
+    link.state = {"page": None, "stashed": 0, "upscale": DEMO_UPSCALE}
     pcs.links[item.id] = link
     return pcs

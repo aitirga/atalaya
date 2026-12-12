@@ -18,6 +18,9 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
 - **stash** and **restore**: minimise the windows on screen, remembering where each one was, its
   size, whether it was maximised, their order and which had the focus, and put them back;
 - **keys**: volume, mute and the media keys of Windows.
+- **upscale**: let Chrome have the NVIDIA card upscale its videos (RTX Video Super Resolution) or not,
+  starting it again with or without `--disable_vp_super_resolution` and back where the video was;
+  it reports the card, what the Chrome running does and the NVIDIA app's setting (read only).
 
 Install it from Atalaya (Casa › PC › Añadir el PC), which shows the one line to paste in PowerShell.
 It installs [uv](https://docs.astral.sh/uv/) if missing, this package, pairs with a one-time code

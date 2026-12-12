@@ -19,13 +19,14 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
 import aiohttp
 
-from . import __version__, desktop, keys
-from .chrome import Chrome, ChromeError
+from . import __version__, desktop, keys, nvidia
+from .chrome import Chrome, ChromeError, resume_script
 from .config import Config
 
 log = logging.getLogger("atalaya-pc")
@@ -34,6 +35,7 @@ STATE_EVERY_SECONDS = 4.0
 RETRY_MIN_SECONDS, RETRY_MAX_SECONDS = 2.0, 60.0
 MAX_URL = 2048
 TASK_NAME = "Atalaya PC"
+DRIVER_EVERY_SECONDS = 60.0  # the driver's upscaling setting changes only in the NVIDIA app: read it now and then
 UPDATING_EXIT = 3  # the code it leaves with to update: not 0, so the task starts it again even if the update failed
 _MAC = re.compile(r"^([0-9A-F]{2}-){5}[0-9A-F]{2}$", re.I)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -93,6 +95,8 @@ class Agent:
         self.quit = asyncio.Event()
         self.updating = False  # it quits to be updated: run() says so with its exit code
         self._last_state: dict[str, Any] | None = None
+        self._restarting: asyncio.Task[None] | None = None  # Chrome started again to change upscaling
+        self._driver: tuple[float, int | None] | None = None  # when the driver's setting was read, and it
 
     # --- what it shows ---------------------------------------------------------------------------
 
@@ -100,7 +104,20 @@ class Agent:
         page = None
         with contextlib.suppress(ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
             page = await self.chrome.state()
-        return {"page": page, "stashed": len(self.stash.windows) if self.stash else 0}
+        stashed = len(self.stash.windows) if self.stash else 0
+        return {"page": page, "stashed": stashed, "upscale": await self.upscaling()}
+
+    async def upscaling(self) -> dict[str, Any]:
+        """Upscaling as asked, as the Chrome running does it (None when closed), its card and the driver's setting."""
+        gpu = await self.chrome.gpu()
+        return {
+            "wanted": self.chrome.upscale,
+            "chrome": gpu["upscaling"] if gpu else None,
+            "gpu": gpu["name"] if gpu else None,
+            "nvidia": gpu["nvidia"] if gpu else None,
+            "driver": await self._driver_level(),
+            "restarting": bool(self._restarting and not self._restarting.done()),  # nothing shows meanwhile
+        }
 
     # --- orders ----------------------------------------------------------------------------------
 
@@ -138,6 +155,47 @@ class Agent:
                 self.api.focus(windows[0])
         return {**opened, "stashed": stashed}
 
+    async def _driver_level(self) -> int | None:
+        now = time.monotonic()
+        if self._driver is None or now - self._driver[0] > DRIVER_EVERY_SECONDS:
+            self._driver = (now, await asyncio.to_thread(nvidia.driver_level))
+        return self._driver[1]
+
+    async def set_upscale(self, on: bool, now: bool) -> dict[str, Any]:
+        """Let Chrome upscale with NVIDIA's driver or not; `now` starts again a Chrome that does otherwise.
+
+        It answers at once and starts Chrome again behind (that takes a while): the state says when.
+        """
+        self.chrome.upscale = on
+        gpu = await self.chrome.gpu()
+        busy = bool(self._restarting and not self._restarting.done())
+        restart = bool(now and gpu and gpu["upscaling"] != on and not busy)
+        if restart:
+            self._restarting = asyncio.create_task(self._restart_chrome())
+        return {"upscale": on, "restarting": restart}
+
+    async def _restart_chrome(self) -> None:
+        """Close Atalaya's Chrome and open what it showed again, where it was, with the switches now wanted."""
+        try:
+            page = await self.chrome.state()
+            if page is None:
+                return
+            video = page.get("video") or {}
+            at = video.get("time") if not video.get("live") and not video.get("ended") else None
+            for _ in range(2):  # a Chrome still letting go of its profile takes the link instead: once more
+                await self.chrome.quit()
+                if not await self.chrome.gone():
+                    raise ChromeError("Chrome would not close")
+                await self.open(page["url"], stash=False, shield=bool(page.get("shield")))
+                gpu = await self.chrome.gpu()
+                if gpu is None or gpu["upscaling"] == self.chrome.upscale:
+                    break
+            if isinstance(at, int | float) and at > 5:
+                await self.chrome.evaluate(resume_script(at))
+            log.info("Chrome started again, upscaling %s", "on" if self.chrome.upscale else "off")
+        except (TimeoutError, ValueError, OSError, ChromeError, aiohttp.ClientError) as error:
+            log.warning("could not start Chrome again: %s", error)
+
     async def update(self, package: str) -> None:
         """Install the newer version Atalaya serves and start again, from a process that outlives this one."""
         # Only quit once Windows has actually created the independent updater.
@@ -174,6 +232,11 @@ class Agent:
             return {"shield": on}
         if op == "ads":
             return await self.chrome.ads(order.get("skip"))  # checked there: true or false
+        if op == "upscale":
+            on = order.get("on")
+            if not isinstance(on, bool):
+                raise ValueError("on must be true or false")
+            return await self.set_upscale(on, now=order.get("now") is True)
         if op == "layer":
             return {"shown": await self.chrome.layer(order.get("data") or {})}
         if op == "snapshot":
