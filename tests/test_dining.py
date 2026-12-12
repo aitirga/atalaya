@@ -69,9 +69,9 @@ async def test_somebody_at_the_table_lights_the_mesa_lamp_and_a_short_visit_turn
     await at(2, occupied=True)
     assert house.calls == [("turn_on", {"brightness_pct": 79, "transition": 1, "color_temp_kelvin": warm_kelvin(21)})]
     await at(60, occupied=False)  # a minute there: a short visit
-    await at(80)
+    await at(99)
     assert len(house.calls) == 1
-    await at(91)  # 30 s after the sensor said nobody
+    await at(100)  # 40 s after the sensor said nobody
     assert house.calls[-1][0] == "turn_off"
     assert dining.describe(sensor, "living_room")["mode"] == "off"
 
@@ -80,15 +80,15 @@ async def test_coming_back_soon_keeps_it_on_and_a_longer_stay_waits_longer(table
     _dining, house, _sensor, at = table
     await at(0, occupied=True)
     await at(20, occupied=False)
-    await at(40, occupied=True)  # back within the 30 s
-    await at(300, occupied=False)  # five minutes: a longer stay, the same 30 s
-    await at(329)
+    await at(40, occupied=True)  # back within the 40 s
+    await at(300, occupied=False)  # five minutes: a longer stay, a minute
+    await at(359)
     assert len(house.calls) == 1
-    await at(330)
+    await at(360)
     assert house.calls[-1][0] == "turn_off"
 
 
-async def test_seated_ten_minutes_is_dining_mode_until_two_minutes_after_the_table_empties(table):
+async def test_seated_ten_minutes_is_dining_mode_until_90_s_after_the_table_empties(table):
     dining, house, sensor, at = table
     await at(0, occupied=True)
     assert dining.describe(sensor, "living_room")["dining_at"] == 1000 + DINING_AFTER
@@ -96,10 +96,10 @@ async def test_seated_ten_minutes_is_dining_mode_until_two_minutes_after_the_tab
     assert house.calls[-1] == ("turn_on", {"brightness_pct": 100, "transition": 3, "color_temp_kelvin": 2400})
     assert dining.describe(sensor, "living_room")["mode"] == "dining"
     await at(2000, occupied=False)
-    await at(2029)
+    await at(2089)
     assert house.calls[-1][0] == "turn_on"
-    assert dining.describe(sensor, "living_room")["off_at"] == 1000 + 2000 + 30
-    await at(2030)
+    assert dining.describe(sensor, "living_room")["off_at"] == 1000 + 2000 + 90
+    await at(2090)
     assert house.calls[-1][0] == "turn_off"
 
 
@@ -178,16 +178,16 @@ async def test_two_checks_without_anybody_counting_the_sensors_own_wait(table):
     dining, house, sensor, at = table
     sensor.state["pir_o_to_u_delay"] = 15  # the sensor says nobody after 15 s without seeing anyone
     await at(0, occupied=True)
-    await at(60, occupied=False)  # it last saw somebody at 45 s: first check at 60, second at 75
+    await at(60, occupied=False)  # it last saw somebody at 45 s: first check at 65, second at 85
     lamp = dining.describe(sensor, "living_room")
-    assert (lamp["check_every"], lamp["unseen"], lamp["unseen_since"], lamp["off_at"]) == (15, 30, 1045, 1075)
-    await at(74)
+    assert (lamp["check_every"], lamp["unseen"], lamp["unseen_since"], lamp["off_at"]) == (20, 40, 1045, 1085)
+    await at(84)
     assert house.calls[-1][0] == "turn_on"
-    await at(75)
+    await at(85)
     assert house.calls[-1][0] == "turn_off"
 
 
-async def test_after_three_minutes_on_end_they_stay_and_it_still_goes_off_after_30_s(table):
+async def test_after_three_minutes_on_end_they_stay_and_it_goes_off_after_a_minute(table):
     dining, house, sensor, at = table
     sensor.state["pir_o_to_u_delay"] = 15
     await at(0, occupied=True)
@@ -195,11 +195,11 @@ async def test_after_three_minutes_on_end_they_stay_and_it_still_goes_off_after_
     assert not dining.describe(sensor, "living_room")["settled"]
     await at(200)
     lamp = dining.describe(sensor, "living_room")
-    assert lamp["settled"] and lamp["check_every"] == 15
-    await at(300, occupied=False)  # 30 s without anybody: 15 s of the sensor and 15 more
-    await at(314)
+    assert lamp["settled"] and lamp["check_every"] == 30
+    await at(300, occupied=False)  # a minute without anybody: 15 s of the sensor and 45 more
+    await at(344)
     assert house.calls[-1][0] == "turn_on"
-    await at(315)
+    await at(345)
     assert house.calls[-1][0] == "turn_off"
 
 
@@ -232,16 +232,16 @@ async def test_somebody_back_while_the_lamp_fades_out_lights_it_again(table):
     dining, house, sensor, at = table
     await at(0, occupied=True)
     await at(60, occupied=False)
-    await at(91)
+    await at(100)
     assert house.calls[-1][0] == "turn_off"
     fading(house)
     sensor.state["illuminance"] = 60  # the lamp itself still lights the sensor
-    await at(92, occupied=True)  # seen again a second later
+    await at(101, occupied=True)  # seen again a second later
     assert house.calls[-1] == ("turn_on", {"brightness_pct": 79, "transition": 1, "color_temp_kelvin": warm_kelvin(21)})
     lamp = dining.describe(sensor, "living_room")
     assert (lamp["mode"], lamp["manual"]) == ("on", False)
     await at(150, occupied=False)  # and it goes off again as always
-    await at(180)
+    await at(190)
     assert house.calls[-1][0] == "turn_off"
 
 
@@ -250,10 +250,10 @@ async def test_back_in_dining_mode_while_it_fades_out_is_dining_mode_again(table
     await at(0, occupied=True)
     await at(DINING_AFTER + 1)
     await at(2000, occupied=False)
-    await at(2030)
+    await at(2090)
     assert house.calls[-1][0] == "turn_off"
     fading(house, 100)
-    await at(2033, occupied=True)
+    await at(2093, occupied=True)
     assert house.calls[-1] == ("turn_on", {"brightness_pct": 100, "transition": 3, "color_temp_kelvin": 2400})
     assert dining.describe(sensor, "living_room")["mode"] == "dining"
 
@@ -262,7 +262,7 @@ async def test_a_lamp_on_well_after_it_was_turned_off_is_still_somebody_elses(ta
     _dining, house, _sensor, at = table
     await at(0, occupied=True)
     await at(60, occupied=False)
-    await at(91)
+    await at(100)
     house.set_by_hand(45)  # lit from the app a minute later, nobody at the table
     await at(150, occupied=True)
     assert house.calls[-1][0] == "turn_off"  # left as it is

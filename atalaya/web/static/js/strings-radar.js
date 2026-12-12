@@ -97,7 +97,7 @@ addStrings("es", {
   "lamp.none": "Elige en Configurar qué luz sigue a la mesa.",
   "lamp.which": "Luz que sigue a la mesa",
   "lamp.no_light": "Ninguna",
-  "lamp.which_hint": "Encendida al 70 % en cuanto alguien se sienta, modo cena al 100 % pasados 10 min. Se apaga cuando lleva 30 s sin ver a nadie (dos comprobaciones seguidas de 15 s), también en modo cena. Para eso, la espera del sensor mejor en 15 s. Si la cambias a mano, la deja como esté.",
+  "lamp.which_hint": "Encendida al 70 % en cuanto alguien se sienta, modo cena al 100 % pasados 10 min. Se apaga cuando lleva un rato sin ver a nadie, más largo cuanto más tiempo lleváis sentados: 40 s en una visita corta (dos comprobaciones seguidas de 20 s), 1 min si lleváis 3 min o más y 1 min 30 s en modo cena. Para eso, la espera del sensor mejor en 15 s. Si la cambias a mano, la deja como esté.",
 });
 
 addStrings("en", {
@@ -195,5 +195,5 @@ addStrings("en", {
   "lamp.none": "Choose in Configure which light follows the table.",
   "lamp.which": "Light that follows the table",
   "lamp.no_light": "None",
-  "lamp.which_hint": "On at 70 % as soon as somebody sits, dining mode at 100 % after 10 min. Off once nobody is seen for 30 s (two checks of 15 s in a row), in dining mode too. Set the sensor's wait to 15 s for that. Changed by hand, it is left as it is.",
+  "lamp.which_hint": "On at 70 % as soon as somebody sits, dining mode at 100 % after 10 min. Off once nobody is seen for a while, longer the longer people have sat: 40 s on a short visit (two checks of 20 s in a row), 1 min after 3 min or more and 1 min 30 s in dining mode. Set the sensor's wait to 15 s for that. Changed by hand, it is left as it is.",
 });
