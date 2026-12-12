@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.99
+
+- Los partidos de la emisión enseñan los nombres como se leen en el rótulo («Praggnanandhaa», no el nombre completo cortado).
+
 ## 0.9.98
 
 - La barra de partidos de la emisión es más gruesa y clara: el partido en pantalla en su ficha, y al tocar uno se abre una confirmación para ir a él.
