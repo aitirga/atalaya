@@ -14,10 +14,13 @@ from atalaya_server.esports import (
     Esports,
     arrange,
     channel_item,
+    parse_youtube_feed,
     parse_youtube_live,
     said_game,
     stream_link,
     twitch_item,
+    twitch_seconds,
+    twitch_video,
 )
 from atalaya_server.esports_brief import Briefing, clean, clock_time, event_status
 from atalaya_server.tools import MCP, Context, Toolbox, ToolError
@@ -34,6 +37,7 @@ def answer(**changes):
         "headline": "KOI y Heretics se juegan la Superliga",
         "summary": "Final a cinco mapas esta tarde.",
         "spoken": "Hoy a las seis, Movistar KOI contra Heretics en la final de la Superliga.",
+        "recap": "KOI barrió 3-0 a GIANTX en la semifinal.",
         "matches": [
             {
                 "start": "2026-12-12T18:00:00",
@@ -80,11 +84,27 @@ def answer(**changes):
                 "score": "3-0",
                 "winner": "a",
                 "event": "Superliga",
+                "broadcast": "p2",
+            },
+            {
+                "date": "2026-12-10",
+                "a": "G2",
+                "b": "FNC",
+                "score": "2-1",
+                "winner": "a",
+                "event": "x",
+                "broadcast": "p9",
             },
             {"date": "2026-12-20", "a": "Not", "b": "Yet", "score": "1-0", "winner": "a", "event": "x"},
         ],
         "news": [
-            {"title": "Parche 26.24", "text": "Menos escalado.", "url": "https://leagueoflegends.com/x"},
+            {
+                "title": "Parche 26.24",
+                "text": "Menos escalado.",
+                "url": "https://leagueoflegends.com/x",
+                "spoiler": False,
+            },
+            {"title": "KOI, finalista", "text": "Barrió a GIANTX.", "url": None, "spoiler": True},
             {"title": ""},
         ],
     }
@@ -150,9 +170,35 @@ def test_the_answer_keeps_only_what_can_be_trusted():
         ("Superliga", "major", None),
         ("LEC Winter", "minor", "https://lolesports.com"),
     ]
-    assert [result["a"] for result in brief["results"]] == ["Movistar KOI"] and brief["results"][0]["followed"]
-    assert [note["title"] for note in brief["news"]] == ["Parche 26.24"]
+    assert [result["a"] for result in brief["results"]] == ["Movistar KOI", "G2"] and brief["results"][0]["followed"]
+    assert [result["vod"] for result in brief["results"]] == [None, None]  # nothing was offered
+    assert [(note["title"], note["spoiler"]) for note in brief["news"]] == [
+        ("Parche 26.24", False),
+        ("KOI, finalista", True),
+    ]
+    assert brief["recap"] == "KOI barrió 3-0 a GIANTX en la semifinal."
     assert clean("nonsense", "lol", [], NOW, MADRID)["matches"] == []
+
+
+PAST = [
+    {"name": "LEC", "title": "G2 vs FNC", "start": int(NOW - 2 * 86400), "url": "https://www.youtube.com/watch?v=a"},
+    {"name": "LVP", "title": "Superliga · Semifinales", "start": int(NOW - 86400), "url": "https://twitch.tv/videos/1"},
+    {"name": "Bad", "title": "Elsewhere", "start": int(NOW - 86400), "url": "https://evil.example/v"},
+]
+
+
+def test_a_replay_is_one_of_the_broadcasts_offered_and_never_the_models_own():
+    assert esports_brief.offered(PAST, MADRID)[1] == {
+        "id": "p2",
+        "channel": "LVP",
+        "date": "2026-12-11",
+        "title": "Superliga · Semifinales",
+    }
+    brief = clean(answer(), "lol", [], NOW, MADRID, PAST)
+    assert [result["vod"] for result in brief["results"]] == ["https://twitch.tv/videos/1", None]  # p9 does not exist
+    wrong = answer()
+    wrong["results"][0]["broadcast"] = "p3"
+    assert clean(wrong, "lol", [], NOW, MADRID, PAST)["results"][0]["vod"] is None  # not Twitch's or YouTube's
 
 
 def test_a_tournament_is_on_coming_or_over():
@@ -186,6 +232,7 @@ async def test_the_briefing_is_made_once_a_day_from_its_hour(tmp_path):
     assert len(assistant.asked) == 3 and all(options["web"] for _i, _t, options in assistant.asked)
     assert assistant.budget.taken == [("quick", "esports")] * 3
     assert "G2 Esports" in assistant.asked[0][0] and "Spanish" in assistant.asked[0][0]
+    assert "No spoilers" in assistant.asked[0][0] and json.loads(assistant.asked[0][1])["previous_broadcasts"] == []
     assert kept.due() == [] and kept.describe()["briefs"]["lol"]["events"][0]["status"] == "live"
     await kept.tick()
     assert len(assistant.asked) == 3  # not again today
@@ -242,6 +289,20 @@ async def test_who_is_followed_marks_what_is_already_known(tmp_path):
     assert briefing(tmp_path).follows["lol"] == ["Dplus KIA"]  # kept
 
 
+async def test_results_stay_covered_until_the_house_asks_for_them(tmp_path):
+    kept = briefing(tmp_path, esports=DemoEsports())
+    await kept.refresh(["lol"])
+    asked = json.loads(kept.assistant.asked[0][1])["previous_broadcasts"]
+    assert [item["id"] for item in asked] == ["p1", "p2", "p3"] and asked[0]["channel"] == "LVP"
+    assert kept.briefs["lol"]["results"][0]["vod"] == "https://www.youtube.com/@lolesports"  # the model's «p2»
+    assert kept.describe()["spoilers"] is False and kept.summary()["spoiler_free"] is True
+    assert kept.summary()["games"]["lol"]["what_happened"].startswith("KOI barrió")
+    kept.set_prefs({"spoilers": True})
+    assert kept.describe()["spoilers"] is True and briefing(tmp_path).spoilers is True  # kept
+    kept.set_prefs({"spoilers": "no"})
+    assert kept.spoilers is True  # only a yes or a no
+
+
 # -- said aloud -------------------------------------------------------------------------------------
 
 
@@ -251,7 +312,9 @@ async def test_the_day_is_said_game_by_game(tmp_path):
     briefs = kept.current()
     today = esports_brief.today_said(briefs, NOW, MADRID)
     assert today == "De League of Legends, hoy a las 18:00, Movistar KOI contra Team Heretics, final de Superliga."
-    assert esports_brief.results_said(briefs) == "De League of Legends: Movistar KOI ganó a GIANTX por 3 a 0."
+    assert esports_brief.results_said(briefs) == (
+        "De League of Legends: Movistar KOI ganó a GIANTX por 3 a 0 y G2 ganó a FNC por 2 a 1."
+    )
     assert esports_brief.briefing_said(briefs, NOW).startswith("League of Legends: Hoy a las seis")
     assert "hace 3 días" in esports_brief.briefing_said(briefs, NOW + 3 * 86400)
     tomorrow = esports_brief.today_said(briefs, NOW + 15 * 3600, MADRID)  # at one in the morning, the final over
@@ -313,8 +376,16 @@ async def test_the_page_reads_the_briefing_and_asks_for_a_new_one(world):
     assert live["ok"] and live["items"][0]["live"]
     assert (await client.get("/api/esports/live?game=tetris", headers=origin(client))).status == 400
 
-    prefs = await client.put("/api/esports/prefs", json={"follows": {"sc2": ["Reynor"]}}, headers=origin(client))
-    assert (await prefs.json())["follows"]["sc2"] == ["Reynor"]
+    past = await (await client.get("/api/esports/past?game=sc2", headers=origin(client))).json()
+    assert past["ok"] and past["items"][0]["title"] == "ESL Winter Championship · Semifinales"
+    assert past["items"][0]["start"] > past["items"][1]["start"]
+    assert (await client.get("/api/esports/past?game=tetris", headers=origin(client))).status == 400
+
+    prefs = await client.put(
+        "/api/esports/prefs", json={"follows": {"sc2": ["Reynor"]}, "spoilers": True}, headers=origin(client)
+    )
+    told = await prefs.json()
+    assert told["follows"]["sc2"] == ["Reynor"] and told["spoilers"] is True
 
 
 async def test_the_page_starts_with_the_briefing(world):
@@ -348,7 +419,12 @@ async def test_the_assistant_tells_the_briefing_and_puts_a_stream_on(tmp_path):
 
     box.briefing, box.esports, box.pcs = kept, DemoEsports(), Pcs()
     told = await box.run("esports_briefing", {"game": "lol"}, context)
-    assert told["games"] and "note" in told
+    assert told["games"] and told["spoiler_free"] and "do not give results away" in told["note"]
+    kept.spoilers = True
+    assert "give results away" not in (await box.run("esports_briefing", {"game": "lol"}, context))["note"]
+    replays = await box.run("esports_replays", {"game": "chess"}, context)
+    assert replays["games"]["chess"][0]["title"] == "Mundial de Rápidas · Día 2 · Rondas 5 a 9"
+    assert replays["games"]["chess"][0]["url"] == "https://www.youtube.com/@chess"
     on = await box.run("esports_watch", {"game": "lol", "url": None}, context)
     assert on["on_tv"] == "Movistar KOI contra Team Heretics" and watched == [("pc1", "https://www.twitch.tv/lvpes")]
     await box.run("esports_watch", {"game": None, "url": "youtube.com/@chess"}, context)
@@ -372,6 +448,46 @@ def test_a_youtube_channel_live_now_is_found_on_its_live_page():
     assert item["viewers"] == 18703 and item["thumb"].startswith("api/esports/thumb?u=https%3A%2F%2Fi.ytimg.com")
     channel_page = '<link rel="canonical" href="https://www.youtube.com/@chess">'
     assert parse_youtube_live(channel_page, "@chess") is None
+
+
+FEED = """<feed><author><name>LoL Esports</name></author>
+<entry><yt:videoId>fFlOTEiQ9x0</yt:videoId><title>GEN vs BLG | WORLDS 2026 | Finals</title>
+<published>2026-11-15T01:06:31+00:00</published><media:statistics views="7181231"/></entry>
+<entry><yt:videoId>If3Wcu26Gmk</yt:videoId><title>VERTICAL | GEN vs BLG | WORLDS 2026 | Finals</title>
+<published>2026-11-15T00:59:06+00:00</published><media:statistics views="927952"/></entry>
+<entry><yt:videoId>AAAAAAAAAAA</yt:videoId><title>T1 vs HLE | Not begun yet</title>
+<published>2026-11-20T00:00:00+00:00</published><media:statistics views="0"/></entry>
+<entry><yt:videoId>gf50dvLAORc</yt:videoId><title>LIVE : Maru, herO &amp; more</title>
+<published>2026-11-16T02:09:59+00:00</published><media:statistics views="12"/></entry></feed>"""
+
+
+def test_a_channels_past_broadcasts_are_read_from_its_feed():
+    items = parse_youtube_feed(FEED, "@lolesports")
+    assert [item["title"] for item in items] == ["Maru, herO & more", "GEN vs BLG | WORLDS 2026 | Finals"]
+    final = items[1]
+    assert final["url"] == "https://www.youtube.com/watch?v=fFlOTEiQ9x0" and final["name"] == "LoL Esports"
+    assert final["start"] == int(datetime.fromisoformat("2026-11-15T01:06:31+00:00").timestamp())
+    assert final["thumb"].startswith("api/esports/thumb?u=https%3A%2F%2Fi.ytimg.com")
+    assert parse_youtube_feed("<html>not a feed</html>", "@x") == []
+
+
+def test_a_twitch_archive_is_a_past_broadcast():
+    video = {
+        "id": "2300000001",
+        "user_login": "lvpes",
+        "user_name": "LVP",
+        "title": "Superliga · Final",
+        "created_at": "2026-12-11T17:00:00Z",
+        "duration": "4h30m10s",
+        "view_count": 90000,
+        "thumbnail_url": "https://static-cdn.jtvnw.net/cf_vods/x/thumb/thumb0-%{width}x%{height}.jpg",
+    }
+    item = twitch_video(video)
+    assert item["url"] == "https://www.twitch.tv/videos/2300000001" and item["seconds"] == 16210
+    assert "640x360" in item["thumb"] and item["name"] == "LVP"
+    assert twitch_video({**video, "thumbnail_url": "https://evil.example/x.jpg"})["thumb"] == ""
+    assert twitch_video({**video, "id": "../x"}) is None
+    assert twitch_seconds("45m") == 2700 and twitch_seconds("") is None and twitch_seconds("soon") is None
 
 
 def test_live_favourites_come_first_then_the_most_watched():

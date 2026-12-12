@@ -137,6 +137,16 @@ class FakePcs:
 
 
 class FakeEsports(Esports):
+    async def past(self, key):
+        if key != "sc2":
+            return {"items": []}
+        return {
+            "items": [
+                {"name": "ESL SC2", "title": "Semifinales", "start": 20, "url": "https://twitch.tv/videos/2"},
+                {"name": "WardiTV", "title": "Clasificatorio", "start": 10, "url": "https://youtube.com/watch?v=x"},
+            ]
+        }
+
     async def live(self, key):
         if key != "lol":
             return {"items": []}
@@ -157,6 +167,15 @@ async def test_esports_puts_the_first_live_stream_on_the_pc(hub, bridge):
     assert (await ask(hub, {"accion": "esports", "juego": "ajedrez"}))[0][
         1
     ] == "Ahora no hay nada de Ajedrez en directo."
+
+
+async def test_the_last_broadcast_is_put_on_without_saying_what_happened(hub, bridge):
+    bridge.pcs, bridge.esports = FakePcs(), FakeEsports()
+    said = await ask(hub, {"accion": "esports_repeticion"})
+    assert said[0][1] == "Pongo en la tele la última emisión de ESL SC2."
+    assert bridge.pcs.watched == [("pc1", "https://twitch.tv/videos/2")]
+    none = await ask(hub, {"accion": "esports_repeticion", "juego": "lol"})
+    assert none[0][1] == "No encuentro emisiones anteriores de League of Legends."
 
 
 async def test_esports_are_briefed_and_the_match_on_air_is_put_on(hub, bridge, tmp_path):

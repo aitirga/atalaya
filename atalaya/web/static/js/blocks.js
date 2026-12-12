@@ -78,6 +78,14 @@ export function dayLabel(date, now = Date.now()) {
 /** «14 dic». */
 export const shortDate = (date) => new Date(date).toLocaleDateString(effectiveLang(), { day: "numeric", month: "short" });
 
+/** How long something lasts, from its seconds: «4 h 30 min», «45 min». */
+export function durationLabel(seconds) {
+  const minutes = Math.round((seconds || 0) / 60);
+  if (minutes <= 0) return "";
+  const hours = Math.floor(minutes / 60);
+  return [hours > 0 && `${hours} h`, minutes % 60 > 0 && `${minutes % 60} min`].filter(Boolean).join(" ");
+}
+
 /** «18:00». */
 export const hourLabel = (date) => new Date(date).toLocaleTimeString(effectiveLang(), { hour: "2-digit", minute: "2-digit" });
 
@@ -211,9 +219,9 @@ export function Agenda({ items, now = Date.now(), limit = 6, keepPast = false, e
  * word), `corner` on its bottom right ({ text, tone }: where it comes from); `icon` stands in for a
  * picture that is missing or fails. `busy` dims it while it is being opened.
  */
-export function MediaCard({ picture, icon = "play", badge, corner, title, subtitle, busy = false, disabled = false, featured = false, onClick, label }) {
+export function MediaCard({ picture, icon = "play", badge, corner, title, subtitle, busy = false, disabled = false, featured = false, wrap = false, onClick, label }) {
   const [broken, setBroken] = useState(false);
-  return html`<button type="button" class=${`media-card${busy ? " busy" : ""}${featured ? " featured" : ""}`} disabled=${disabled || busy} aria-label=${label} onClick=${onClick}>
+  return html`<button type="button" class=${`media-card${busy ? " busy" : ""}${featured ? " featured" : ""}${wrap ? " wrap" : ""}`} disabled=${disabled || busy} aria-label=${label} onClick=${onClick}>
     <span class="media-picture">
       ${picture && !broken ? html`<img src=${picture} alt="" loading="lazy" draggable=${false} onError=${() => setBroken(true)} />` : html`<${Icon} name=${icon} />`}
       ${badge && html`<span class="media-badge">${badge}</span>`}

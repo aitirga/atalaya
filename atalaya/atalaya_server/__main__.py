@@ -464,6 +464,7 @@ def main() -> None:
             at=str(options.get("esports_time") or os.environ.get("ATALAYA_ESPORTS_TIME") or esports_brief.DEFAULT_TIME),
             auto=bool(options.get("esports_briefing", not _falsy("ATALAYA_ESPORTS_BRIEFING"))),
             send=tell_phones if phones else None,
+            esports=esports,
         )
     briefing.on_change = lambda: hub.broadcast({"type": "esports", "esports": briefing.describe()})
     esports_brief.setup(app, esports, briefing)

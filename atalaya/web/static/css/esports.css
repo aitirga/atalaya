@@ -75,8 +75,12 @@
 
 /* ---- the results ----------------------------------------------------------------------------- */
 
+.es > .group-title .es-spoilers { height: 30px; gap: 6px; }
+.es-spoilers .icon { width: 15px; height: 15px; }
+
 .es-results { display: grid; margin: 0; padding: 2px 14px; border-radius: var(--r-m); background: var(--surface-2); list-style: none; }
-.es-results li { display: grid; gap: 3px; padding: 11px 0; }
+.es-results li { display: grid; grid-template-columns: minmax(0, 1fr); gap: 3px 10px; align-items: center; padding: 11px 0; }
+.es-results li.replay { grid-template-columns: minmax(0, 1fr) auto; }
 .es-results li + li { border-top: 1px solid var(--line); }
 .es-score { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; }
 .es-score b { font-size: 14.5px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -85,7 +89,24 @@
 .es-score b.lost { color: var(--text-2); }
 .es-score > span { min-width: 46px; padding: 2px 8px; border-radius: 8px; background: color-mix(in srgb, var(--text) 9%, transparent); font: 650 13.5px var(--display); font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
 .es-results li.followed .es-score > span { background: var(--lit-soft); }
-.es-results small { color: var(--text-2); font-size: 12px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A covered score: the same pill, with an eye to uncover it. */
+.es-covered { display: grid; place-items: center; min-width: 46px; height: 30px; padding: 0 8px; border: 1px dashed color-mix(in srgb, var(--text) 26%, transparent); border-radius: 8px; background: none; color: var(--text-2); }
+.es-covered .icon { width: 15px; height: 15px; }
+.es-covered:active { transform: scale(0.94); }
+.es-results small { grid-column: 1; color: var(--text-2); font-size: 12px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.es-replay { grid-column: 2; grid-row: 1 / span 2; width: 36px; height: 36px; background: var(--surface-3); }
+.es-replay .icon { width: 14px; height: 14px; fill: currentColor; }
+.es-replay.busy { animation: pulse 1s ease-in-out infinite; }
+@media (hover: hover) {
+  .es-covered:hover { border-color: var(--accent); color: var(--accent); }
+}
+
+/* What gives a result away, behind a line: what happened (in the briefing) and the news. */
+.es-reveal { display: inline-flex; align-items: center; gap: 7px; justify-self: start; min-height: 36px; padding: 0 12px 0 10px; border: 1px dashed color-mix(in srgb, var(--text) 24%, transparent); border-radius: 999px; background: none; color: var(--text-2); font: inherit; font-size: 13px; font-weight: 580; }
+.es-reveal .icon { width: 15px; height: 15px; }
+.brief .es-reveal { margin-top: 2px; }
+.es-recap { margin: 0; padding-top: 10px; border-top: 1px solid color-mix(in srgb, var(--ai) 22%, transparent); color: var(--text-2); font-size: 14px; line-height: 1.45; }
+.es-recap b { color: var(--text); font-weight: 640; }
 
 /* ---- a link, and what the house follows ------------------------------------------------------- */
 

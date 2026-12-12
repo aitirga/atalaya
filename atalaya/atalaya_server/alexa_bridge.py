@@ -280,6 +280,7 @@ class Bridge:
             "esports_briefing": self.esports_briefing,
             "esports_hoy": self.esports_today,
             "esports_resultados": self.esports_results,
+            "esports_repeticion": self.esports_replay,
             "pc_volver": self.pc_back,
             "siguiente_capitulo": self.next_episode,
             "capitulo_anterior": self.previous_episode,
@@ -492,6 +493,31 @@ class Bridge:
         if stream.get("match"):
             return f"Pongo en la tele {stream['name']}."
         return f"Pongo en la tele el directo de {stream.get('name') or GAMES[key].name}."
+
+    async def esports_replay(self, data: dict[str, Any]) -> str:
+        """The last broadcast the official channels archived (of `juego`, or of any game followed), said
+        without what happened in it."""
+        pc_id = self._pc()
+        if self.esports is None:
+            raise Unable("Los esports no están disponibles.")
+        asked = said_game(data.get("juego"))
+        keys = asked or list(getattr(self.briefing, "games", None) or GAMES)
+        found = []
+        for key in keys:
+            try:
+                found += [(item, key) for item in (await self.esports.past(key)).get("items") or []]
+            except Exception as error:  # noqa: BLE001 - a channel that does not answer leaves the others
+                log.info("Alexa could not look %s's broadcasts up: %s", key, error)
+        if not found:
+            what = GAMES[asked[0]].name if asked else "esports"
+            raise Unable(f"No encuentro emisiones anteriores de {what}.")
+        item, key = max(found, key=lambda pair: pair[0]["start"])
+        try:
+            await self.pcs.watch(pc_id, str(item["url"]), "Alexa")
+        except Exception as error:  # noqa: BLE001 - the PC off or not answering
+            log.info("Alexa could not put %s on: %s", item.get("url"), error)
+            raise Unable("No he podido ponerlo: el PC no responde.") from None
+        return f"Pongo en la tele la última emisión de {item.get('name') or GAMES[key].name}."
 
     async def pc_back(self, _data: dict[str, Any]) -> str:
         pc_id = self._pc()

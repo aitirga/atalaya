@@ -1,14 +1,18 @@
 // The TV's «Esports» tab: the day in the games the house follows (League of Legends, chess,
 // StarCraft II). At the top, the briefing the assistant writes each morning from the web
 // (esports_brief.py); then what is being played now, the streams live (esports.py), the agenda of
-// the coming days, the tournaments, the last results and the news. A tap on anything that is
-// broadcast puts it on the TV through its PC (views/pc.js); without a PC it opens on this device.
+// the coming days, the tournaments, the last results, what was already broadcast and the news. A
+// tap on anything that is broadcast, now or before, puts it on the TV through its PC (views/pc.js);
+// without a PC it opens on this device.
+// No spoilers unless the house asks for them: the briefing is written without results, and the
+// scores, what happened and the news that give one away stay hidden until somebody taps them
+// («Sin spoilers» turns that off for the whole house). A result with a replay has its play button.
 // «Qué sigo» chooses the games and, in each, the teams and players whose matches are marked.
 // Drawn with the blocks of blocks.js.
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
-import { Agenda, Brief, BriefGhost, DaysBar, LiveMark, MediaCard, MediaRow, Notes, compactNumber, dayLabel, daysAway, hourLabel, localDay, shortDate, useNow } from "../blocks.js";
+import { Agenda, Brief, BriefGhost, DaysBar, LiveMark, MediaCard, MediaRow, Notes, compactNumber, dayLabel, daysAway, durationLabel, hourLabel, localDay, shortDate, useNow } from "../blocks.js";
 import { channelOf, isOn, matchLine, matchesNow, versus } from "../esports-model.js";
 import { Icon } from "../icons.js";
 import { longDate, t } from "../i18n.js";
@@ -19,25 +23,33 @@ import { watchOnPc } from "./pc.js";
 const GAME_PREF = "esports.game"; // the game this device last looked at, or "all"
 const ALL = "all";
 const REFRESH_MS = 90_000;
+const PAST_MS = 15 * 60_000;
 const STREAMS_SHOWN = 4;
+const PAST_SHOWN = 4;
 const STALE_MS = 36 * 3600_000;
 
 const gameName = (key) => t(`esports.game.${key}`);
 
-/** What is live now in each game, asked again every minute and a half while the tab is open. */
-function useLive(keys) {
+/** A recent day by its name («Ayer»), an older one by its date («10 dic»). */
+const pastDay = (date, now) => (daysAway(date, now) >= -1 ? dayLabel(date, now) : shortDate(date));
+
+/**
+ * What each game has of `what` ("live": on now; "past": already broadcast), asked again every `ms`
+ * while the tab is open.
+ */
+function useAsked(what, keys, ms) {
   const [found, setFound] = useState({});
   const wanted = keys.join("|");
   useEffect(() => {
     let alive = true;
     const load = () =>
       keys.forEach((key) =>
-        getJson(`api/esports/live?game=${key}`)
+        getJson(`api/esports/${what}?game=${key}`)
           .then((answer) => alive && setFound((all) => ({ ...all, [key]: answer })))
           .catch((error) => alive && setFound((all) => ({ ...all, [key]: all[key] || { items: [], error: error.message } }))),
       );
     load();
-    const timer = setInterval(load, REFRESH_MS);
+    const timer = setInterval(load, ms);
     return () => {
       alive = false;
       clearInterval(timer);
@@ -71,6 +83,17 @@ function madeLine(at, now) {
   return t("esports.made", { when });
 }
 
+/** What was decided these days: the one part of the briefing that gives results away, shown when asked. */
+function Recap({ text, hidden }) {
+  const [shown, setShown] = useState(false);
+  useEffect(() => setShown(false), [text]);
+  if (!text) return null;
+  if (hidden && !shown) {
+    return html`<button type="button" class="es-reveal" onClick=${() => setShown(true)}><${Icon} name="eye" />${t("esports.recap.show")}</button>`;
+  }
+  return html`<p class="es-recap"><b>${t("esports.recap")}</b> ${text}</p>`;
+}
+
 function TheBrief({ esports, game, games, now, onGame }) {
   const briefs = esports.briefs || {};
   const running = esports.running?.length > 0;
@@ -89,7 +112,9 @@ function TheBrief({ esports, game, games, now, onGame }) {
     ${esports.error && !running && html`<span class="tag warn">${t("esports.failed")}</span>`}`;
   if (game !== ALL) {
     const brief = briefs[game];
-    return html`<${Brief} eyebrow=${`${gameName(game)} · ${dayLabel(now, now)}`} title=${brief.headline} text=${brief.summary} meta=${meta} actions=${actions} busy=${running} />`;
+    return html`<${Brief} eyebrow=${`${gameName(game)} · ${dayLabel(now, now)}`} title=${brief.headline} text=${brief.summary} meta=${meta} actions=${actions} busy=${running}>
+      <${Recap} text=${brief.recap} hidden=${!esports.spoilers} />
+    <//>`;
   }
   // Every game at once: one headline each, a tap away from its own page.
   const today = shown.reduce((n, key) => n + (briefs[key].matches || []).filter((match) => daysAway(match.start * 1000, now) === 0 && match.until * 1000 > now).length, 0);
@@ -178,19 +203,72 @@ function EventCard({ event, game, showGame, opening, canWatch, onOpen }) {
   </article>`;
 }
 
-function Results({ rows, showGame, now }) {
+/**
+ * What was played. Without spoilers a result is its two sides and a covered score: a tap uncovers
+ * that one. With its broadcast known, the play button puts the replay on.
+ */
+function Results({ rows, showGame, now, hidden, opening, canWatch, onOpen }) {
+  const [seen, setSeen] = useState(() => new Set());
+  useEffect(() => setSeen(new Set()), [hidden]);
   return html`<ul class="es-results">
-    ${rows.map(
-      ({ game, result }) => html`<li class=${result.followed ? "followed" : ""} key=${`${game}${result.date}${result.a}${result.b}`}>
+    ${rows.map(({ game, result }) => {
+      const key = `${game}${result.date}${result.a}${result.b}`;
+      const covered = hidden && !seen.has(key);
+      const side = (mine) => (covered || !result.winner || result.winner === "draw" ? "" : result.winner === mine ? "won" : "lost");
+      return html`<li class=${`${result.followed ? "followed" : ""}${result.vod ? " replay" : ""}`} key=${key}>
         <span class="es-score">
-          <b class=${result.winner === "a" ? "won" : result.winner === "b" ? "lost" : ""}>${result.a}</b>
-          <span>${result.score || "–"}</span>
-          <b class=${result.winner === "b" ? "won" : result.winner === "a" ? "lost" : ""}>${result.b}</b>
+          <b class=${side("a")}>${result.a}</b>
+          ${covered
+            ? html`<button type="button" class="es-covered" aria-label=${t("esports.score.show", { a: result.a, b: result.b })} title=${t("esports.score.show", { a: result.a, b: result.b })} onClick=${() => setSeen(new Set(seen).add(key))}><${Icon} name="eyeoff" /></button>`
+            : html`<span>${result.score || "–"}</span>`}
+          <b class=${side("b")}>${result.b}</b>
         </span>
-        <small>${[showGame ? gameName(game) : null, result.event, result.stage, daysAway(localDay(result.date), now) >= -1 ? dayLabel(localDay(result.date), now) : shortDate(localDay(result.date))].filter(Boolean).join(" · ")}</small>
-      </li>`,
-    )}
+        <small>${[showGame ? gameName(game) : null, result.event, result.stage, pastDay(localDay(result.date), now)].filter(Boolean).join(" · ")}</small>
+        ${result.vod &&
+        html`<button type="button" class=${`round es-replay${opening === result.vod ? " busy" : ""}`} aria-label=${t(canWatch ? "esports.replay_tv" : "esports.replay")} title=${t(canWatch ? "esports.replay_tv" : "esports.replay")} disabled=${!!opening} onClick=${() => onOpen(result.vod)}>
+          <${Icon} name="play" />
+        </button>`}
+      </li>`;
+    })}
   </ul>`;
+}
+
+/** What the official channels already broadcast: whole broadcasts, named before they began. */
+function Past({ items, now, opening, canWatch, onOpen }) {
+  const [all, setAll] = useState(false);
+  if (!items.length) return null;
+  const shown = all ? items : items.slice(0, PAST_SHOWN);
+  return html`<${MediaRow} label=${t("esports.past")}>
+      ${shown.map(
+        (item) => html`<${MediaCard}
+          key=${item.id}
+          picture=${item.thumb}
+          icon="rewind"
+          badge=${pastDay(item.start * 1000, now)}
+          corner=${{ text: item.platform === "youtube" ? "YouTube" : "Twitch", tone: item.platform }}
+          title=${item.title}
+          subtitle=${[item.name, durationLabel(item.seconds)].filter(Boolean).join(" · ")}
+          wrap
+          busy=${opening === item.url}
+          disabled=${!!opening && opening !== item.url}
+          label=${t(canWatch ? "esports.watch_this_tv" : "esports.watch_this", { name: item.title })}
+          onClick=${() => onOpen(item.url)}
+        />`,
+      )}
+    <//>
+    ${items.length > shown.length && html`<button type="button" class="chip small quiet es-more" onClick=${() => setAll(true)}>${t("blocks.show_all", { n: items.length - shown.length })}</button>`}`;
+}
+
+/** The news; the ones that give a result away wait behind a line until somebody asks. */
+function News({ items, hidden }) {
+  const [shown, setShown] = useState(false);
+  const kept = items.filter((item) => !item.spoiler);
+  const covered = hidden && !shown ? items.length - kept.length : 0;
+  return html`<${Notes} items=${covered ? kept : items} />
+    ${covered > 0 &&
+    html`<button type="button" class="es-reveal" onClick=${() => setShown(true)}>
+      <${Icon} name="eye" />${covered === 1 ? t("esports.news.hidden.one") : t("esports.news.hidden", { n: covered })}
+    </button>`}`;
 }
 
 // ---- what the house follows ---------------------------------------------------------------------
@@ -269,7 +347,8 @@ export function EsportsPane({ pc, onOpened }) {
   const [opening, setOpening] = useState(null);
   const [link, setLink] = useState("");
   const now = useNow();
-  const live = useLive(games);
+  const live = useAsked("live", games, REFRESH_MS);
+  const past = useAsked("past", games, PAST_MS);
   if (!esports) return null;
   const game = games.includes(chosen) ? chosen : ALL;
   const keys = game === ALL ? games : [game];
@@ -313,6 +392,18 @@ export function EsportsPane({ pc, onOpened }) {
     .sort((a, b) => (a.row.date < b.row.date ? 1 : a.row.date > b.row.date ? -1 : 0))
     .slice(0, several ? 6 : 8);
   const news = each((brief) => brief.news || []).map(({ row }) => row);
+  // What was already broadcast, the newest first; a game alone shows more of its own.
+  const before = keys
+    .flatMap((key) => past[key]?.items || [])
+    .sort((a, b) => b.start - a.start)
+    .slice(0, several ? 8 : 12);
+  const hidden = !esports.spoilers;
+  const setSpoilers = (shown) =>
+    post("api/esports/prefs", { spoilers: shown }, "PUT")
+      .then((answer) => {
+        store.esports = answer;
+      })
+      .catch((error) => toast(error.message));
   const agenda = matches.map(({ game: key, row: match }) => ({
     key: match.id,
     start: match.start * 1000,
@@ -364,10 +455,20 @@ export function EsportsPane({ pc, onOpened }) {
       </div>`}
 
     ${results.length > 0 &&
-    html`<div class="group-title"><span>${t("esports.results")}</span></div>
-      <${Results} rows=${results.map(({ game: key, row }) => ({ game: key, result: row }))} showGame=${several} now=${now} />`}
+    html`<div class="group-title">
+        <span>${t("esports.results")}</span><span class="grow"></span>
+        <button type="button" class="chip small es-spoilers" aria-pressed=${String(hidden)} title=${t(hidden ? "esports.spoilers.off.hint" : "esports.spoilers.on.hint")} onClick=${() => setSpoilers(hidden)}>
+          <${Icon} name=${hidden ? "eyeoff" : "eye"} />${t("esports.spoilers.off")}
+        </button>
+      </div>
+      <${Results} key=${game} rows=${results.map(({ game: key, row }) => ({ game: key, result: row }))} showGame=${several} now=${now} hidden=${hidden} opening=${opening} canWatch=${canWatch} onOpen=${open} />`}
 
-    ${news.length > 0 && html`<div class="group-title"><span>${t("esports.news")}</span></div><${Notes} items=${news} />`}
+    ${before.length > 0 &&
+    html`<div class="group-title"><span>${t("esports.past")}</span></div>
+      <${Past} key=${game} items=${before} now=${now} opening=${opening} canWatch=${canWatch} onOpen=${open} />
+      <small class="hint es-note">${t("esports.past.hint")}</small>`}
+
+    ${news.length > 0 && html`<div class="group-title"><span>${t("esports.news")}</span></div><${News} key=${game} items=${news} hidden=${hidden} />`}
 
     <div class="group-title"><span>${t(canWatch ? "esports.link.title_tv" : "esports.link.title")}</span></div>
     <form class="es-link" onSubmit=${submit}>

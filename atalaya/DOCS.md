@@ -492,6 +492,17 @@ follows (League of Legends, chess, StarCraft II):
   `twitch_client_secret` (free at dev.twitch.tv).
 - **Schedule, tournaments, results.** The matches of who you follow carry a star
   and come first when said aloud; a match that is on has its play button.
+- **Earlier broadcasts.** What the official channels already broadcast these
+  weeks, to watch a match later: whole broadcasts from YouTube (LoL Esports,
+  LEC, Chess.com, WardiTV; no key needed) and, with the Twitch app's key, the
+  archives of LVP and ESL SC2. A result whose broadcast the briefing recognises
+  among them has a play button for its replay.
+- **No spoilers.** The briefing is written without results: its headline, its
+  sentences and what Alexa says tell what is played and what is at stake, never
+  who won. Scores are covered (a tap uncovers one), and so are «what happened»
+  and the news that give a result away. Earlier broadcasts keep the names they
+  had before they began. The **No spoilers** chip next to Results turns this off
+  for the whole house; the assistant then stops holding results back too.
 - **What I follow**, at the end: the games, and in each the teams and players.
 
 A tap on anything that is broadcast puts it on the TV through its PC (see PC on
@@ -499,14 +510,16 @@ the TV); without a PC it opens on the device in your hand. A red dot on the tab
 means a match is on. With `esports_notify`, those phones are told once, after
 the briefing, when a followed team or a big match plays today.
 
-The briefing is the model's reading of public pages: hours can be off and a
-result of the last hours may be missing. Broadcast links are only kept when they
-are Twitch's or YouTube's.
+The briefing is the model's reading of public pages: hours can be off, a
+result of the last hours may be missing, and a sentence may still let a result
+slip. Broadcast links are only kept when they are Twitch's or YouTube's, and a
+replay is always one of the broadcasts the channels list, never an address of
+the model's own.
 
-By voice: Alexa's `esports_briefing`, `esports_hoy`, `esports_resultados` and
-`esports` (see Alexa), and the assistant's `esports_briefing` and `esports_watch`
-tools («¿qué hay hoy de esports?», «¿cómo quedó G2?», «pon la final de la
-Superliga»), also over MCP.
+By voice: Alexa's `esports_briefing`, `esports_hoy`, `esports_resultados`,
+`esports` and `esports_repeticion` (see Alexa), and the assistant's
+`esports_briefing`, `esports_replays` and `esports_watch` tools («¿qué hay hoy de
+esports?», «¿cómo quedó G2?», «pon la final de ayer»), also over MCP.
 
 ## Assistant
 
@@ -679,9 +692,10 @@ said too):
 | `gasto` | This month's electricity and gas so far, and where they are heading |
 | `mi_lista` | Reads «Mi lista», the newest first |
 | `que_hay_nuevo` | The followed series with a new episode |
-| `esports_briefing` | The day's esports briefing, game by game (of `juego`, or of every game followed) |
+| `esports_briefing` | The day's esports briefing, game by game (of `juego`, or of every game followed), without results |
 | `esports_hoy` | The matches of today with their hour; with none, the next one coming |
-| `esports_resultados` | The last results, the followed teams' first |
+| `esports_resultados` | The last results, the followed teams' first (the one that gives them away) |
+| `esports_repeticion` | Puts the last earlier broadcast on the TV through its PC, without saying what happened |
 | `esports` | Puts the match being played on the TV through its PC (the briefing's broadcast, else the first stream live) |
 | `pc_volver` | The PC's TV back as it was |
 | `siguiente_capitulo` | The next episode of what the Apple TV plays |

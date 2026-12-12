@@ -12,12 +12,20 @@ What the model says is not trusted as it comes: every text is cut, every hour mu
 near today, every broadcast must be a Twitch or YouTube address (it is opened on the TV's PC) and
 every other link a web page. A game whose request fails keeps the briefing it had, with its date.
 
+No spoilers: matches are often watched later, so the headline, the sentences and what is said aloud
+never give a result away (the model is told so); what happened is kept apart, in `recap`, in the
+results and in the news marked `spoiler`. The page hides those until somebody asks (or always
+shows them, with `spoilers` in what the house prefers). A result says where to watch it again when
+the model recognises its broadcast among the ones the channels archived (esports.py's past): it
+picks from that list, so the address is never its own.
+
 The briefing is kept in data/esports/briefing.json and what the house follows in prefs.json. The page
 gets it with everything else (`esports` in the snapshot, and a message when it changes); Alexa and
 the assistant say it with the sentences made here (alexa_bridge.py, tools.py). Phones named in
 `esports_notify` are told in the morning what is played today, when something is.
 
-The same routes serve what is live now (esports.py): /api/esports/live and its thumbnails.
+The same routes serve what is live now and what was broadcast (esports.py): /api/esports/live,
+/api/esports/past and their thumbnails.
 """
 
 from __future__ import annotations
@@ -65,12 +73,20 @@ third; leave out what you could not confirm rather than guess.
 They follow, above all: {follows}. What these play comes first; then the top of the scene (world \
 championships, the main leagues, the big tournaments), not minor qualifiers.
 
+No spoilers: in this home matches are often watched later, so most of what you write must not give a \
+result away. headline, summary, spoken, every `stage` and every `note` never say who won or lost, a score, \
+who was knocked out, who leads or how a series stands: they say what is played, what is at stake and what \
+comes next ("se juegan el pase a la final", never "X ganó a Y"). Naming who plays an announced match is \
+fine. What happened goes only in recap and results, and in the news marked as a spoiler.
+
 What to give:
-- headline: the one thing of today in at most 80 characters, the way a newspaper would title it.
-- summary: three or four sentences: what is on today and these days, what was just decided, what comes \
-next. Plain text, no lists.
+- headline: the one thing of today in at most 80 characters, the way a newspaper would title it. No spoilers.
+- summary: three or four sentences: what is on today and these days, what is at stake, what comes next. \
+Plain text, no lists. No spoilers.
 - spoken: the same in two short sentences to be said aloud by a speaker: no addresses, no brackets, nothing \
-a voice stumbles on ("al mejor de cinco", not "Bo5").
+a voice stumbles on ("al mejor de cinco", not "Bo5"). No spoilers.
+- recap: two or three sentences on what was decided in the last days, with its results and standings: the \
+text for whoever wants to know. Empty when nothing was.
 - matches: what is played from today until {ahead} days from now, the soonest first, at most {matches}. \
 `start` is the moment it begins, as ISO 8601 with its UTC offset (2026-03-07T17:00:00+01:00); a match \
 whose hour is not announced is left out. `a` and `b` are the two sides (teams or players, by their usual \
@@ -83,13 +99,15 @@ there is one, else the main one), or null. `big` is true for the few nobody who 
 most {events}. `start` and `end` as YYYY-MM-DD, `stage` where it stands today, `place` the city or \
 "Online", `tier` "top" for a world championship or its like, "major" for the main leagues and big \
 tournaments, "minor" for the rest, `prize` in a few characters ("1 M$") or null, `channel` where it is \
-broadcast, `url` its page (Liquipedia or the official one), `note` one sentence on why it matters or who \
-leads it.
+broadcast, `url` its page (Liquipedia or the official one), `note` one sentence on why it matters, with \
+no spoilers.
 - results: what was decided in the last {result_days} days, the newest first, at most {results}. `date` \
-as YYYY-MM-DD, `score` as "3-1" (or "1-0", "½-½"), `winner` "a", "b", "draw" or "none".
+as YYYY-MM-DD, `score` as "3-1" (or "1-0", "½-½"), `winner` "a", "b", "draw" or "none". `broadcast` is \
+the `id` of the entry of previous_broadcasts (in the request) that is the whole broadcast of that match or \
+of its day, to watch it again; null when none clearly is. Never an id that is not in that list.
 - news: at most {news} things worth knowing beyond the matches (a signing, a retirement, a patch that \
 changes the game, a record), each with a title, one or two sentences and the address of the page it \
-comes from.
+comes from. `spoiler` is true when its title or text gives away the result of a match or a tournament.
 
 A day with nothing on is fine: say so in the headline and lead with what comes next. An empty list is \
 better than an invented entry."""
@@ -107,6 +125,7 @@ _SCHEMA = _shape(
         "headline": _TEXT,
         "summary": _TEXT,
         "spoken": _TEXT,
+        "recap": _TEXT,
         "matches": {
             "type": "array",
             "items": _shape(
@@ -151,10 +170,14 @@ _SCHEMA = _shape(
                     "winner": {"type": "string", "enum": ["a", "b", "draw", "none"]},
                     "event": _TEXT,
                     "stage": _NULLABLE,
+                    "broadcast": _NULLABLE,
                 }
             ),
         },
-        "news": {"type": "array", "items": _shape({"title": _TEXT, "text": _TEXT, "url": _NULLABLE})},
+        "news": {
+            "type": "array",
+            "items": _shape({"title": _TEXT, "text": _TEXT, "url": _NULLABLE, "spoiler": {"type": "boolean"}}),
+        },
     }
 )
 
@@ -200,9 +223,34 @@ def match_hours(form: str | None, game: str) -> float:
     return FORMAT_HOURS.get(re.sub(r"\s+", "", (form or "").casefold()), GAMES[game].hours)
 
 
-def clean(raw: Any, game: str, followed: list[str], now: float, zone: tzinfo) -> dict[str, Any]:
-    """The model's answer for one game as the briefing keeps it: cut, checked, in order."""
+def offered(past: list[dict[str, Any]], zone: tzinfo) -> list[dict[str, Any]]:
+    """The past broadcasts as the model is given them, to say which one a result was played in."""
+    return [
+        {
+            "id": f"p{n}",
+            "channel": item.get("name"),
+            "date": datetime.fromtimestamp(item["start"], zone).strftime("%Y-%m-%d"),
+            "title": item.get("title"),
+        }
+        for n, item in enumerate(past, 1)
+    ]
+
+
+def clean(
+    raw: Any,
+    game: str,
+    followed: list[str],
+    now: float,
+    zone: tzinfo,
+    past: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """The model's answer for one game as the briefing keeps it: cut, checked, in order.
+
+    `past` is the list of broadcasts it was offered (offered): a result's replay is one of those, never
+    an address of the model's own.
+    """
     raw = raw if isinstance(raw, dict) else {}
+    replays = {f"p{n}": item for n, item in enumerate(past or [], 1)}
 
     def rows(key: str) -> list[dict[str, Any]]:
         return [row for row in raw.get(key) or [] if isinstance(row, dict)]
@@ -268,6 +316,7 @@ def clean(raw: Any, game: str, followed: list[str], now: float, zone: tzinfo) ->
         if not (a and b and when) or date.fromisoformat(when) > today:
             continue
         winner = row.get("winner") if row.get("winner") in ("a", "b", "draw") else None
+        replay = replays.get(str(row.get("broadcast") or ""))
         results.append(
             {
                 "date": when,
@@ -278,12 +327,18 @@ def clean(raw: Any, game: str, followed: list[str], now: float, zone: tzinfo) ->
                 "event": _text(row.get("event"), 60),
                 "stage": _text(row.get("stage"), 40) or None,
                 "followed": follows([a, b], followed),
+                "vod": stream_link(replay["url"]) if replay else None,
             }
         )
     results.sort(key=lambda result: result["date"], reverse=True)
 
     news = [
-        {"title": _text(row.get("title"), 110), "text": _text(row.get("text"), 320), "url": web_link(row.get("url"))}
+        {
+            "title": _text(row.get("title"), 110),
+            "text": _text(row.get("text"), 320),
+            "url": web_link(row.get("url")),
+            "spoiler": bool(row.get("spoiler")),
+        }
         for row in rows("news")
         if _text(row.get("title"), 110)
     ]
@@ -292,6 +347,7 @@ def clean(raw: Any, game: str, followed: list[str], now: float, zone: tzinfo) ->
         "headline": _text(raw.get("headline"), 110),
         "summary": _text(raw.get("summary"), 700),
         "spoken": _text(raw.get("spoken"), 420),
+        "recap": _text(raw.get("recap"), 500),
         "matches": matches[:MAX_MATCHES],
         "events": events[:MAX_EVENTS],
         "results": results[:MAX_RESULTS],
@@ -430,8 +486,10 @@ class Briefing:
         auto: bool = True,
         clock: Callable[[], float] = time.time,
         send: Callable[[str, str], Awaitable[None]] | None = None,
+        esports: Esports | None = None,
     ) -> None:
         self.assistant = assistant
+        self.esports = esports  # what was broadcast, so a result can say where to watch it again
         self.folder = folder
         self.zone = zone
         self.language = "English" if (language or "es").startswith("en") else "Spanish"
@@ -442,6 +500,7 @@ class Briefing:
         self.briefs: dict[str, dict[str, Any]] = {}
         self.games: list[str] = list(GAMES)
         self.follows: dict[str, list[str]] = {key: list(game.follows) for key, game in GAMES.items()}
+        self.spoilers = False  # whether the house wants results shown without asking for them
         self.running: set[str] = set()
         self.error: str | None = None
         self.demo = False
@@ -495,6 +554,8 @@ class Briefing:
         if isinstance(games, list):
             chosen = [key for key in dict.fromkeys(str(key) for key in games) if key in GAMES]
             self.games = chosen or list(GAMES)
+        if isinstance(prefs.get("spoilers"), bool):
+            self.spoilers = prefs["spoilers"]
         followed = prefs.get("follows")
         if isinstance(followed, dict):
             for key, names in followed.items():
@@ -503,10 +564,11 @@ class Briefing:
                     self.follows[key] = [name for name in kept if name][:MAX_FOLLOWS]
 
     def set_prefs(self, prefs: dict[str, Any]) -> None:
-        """The games followed and, in each, the teams and players ({games, follows})."""
+        """The games followed, in each the teams and players, and whether results are shown ({games, follows,
+        spoilers})."""
         before = {key: list(names) for key, names in self.follows.items()}
         self._take_prefs(prefs)
-        self._write("prefs.json", {"games": self.games, "follows": self.follows})
+        self._write("prefs.json", {"games": self.games, "follows": self.follows, "spoilers": self.spoilers})
         for key, brief in self.briefs.items():  # what was already known is marked again at once
             if self.follows.get(key) != before.get(key):
                 for row in [*(brief.get("matches") or []), *(brief.get("results") or [])]:
@@ -541,6 +603,7 @@ class Briefing:
             "games": [{"key": key, "name": GAMES[key].name} for key in self.games],
             "all_games": [{"key": key, "name": game.name} for key, game in GAMES.items()],
             "follows": {key: self.follows.get(key, []) for key in GAMES},
+            "spoilers": self.spoilers,
             "briefs": briefs,
             "at": max((brief.get("at") or 0 for brief in briefs.values()), default=None),
         }
@@ -564,6 +627,7 @@ class Briefing:
                 "made": datetime.fromtimestamp(brief.get("at") or 0, zone).strftime("%Y-%m-%d %H:%M"),
                 "headline": brief.get("headline"),
                 "summary": brief.get("summary"),
+                "what_happened": brief.get("recap") or None,
                 "matches": [said(match) for match in brief.get("matches") or [] if match["until"] > now][:10],
                 "tournaments": [
                     {key: event[key] for key in ("name", "stage", "start", "end", "place", "note")}
@@ -573,7 +637,11 @@ class Briefing:
                 "news": [{"title": item["title"], "text": item["text"]} for item in brief.get("news") or []],
                 "follows": self.follows.get(key, []),
             }
-        return {"now": datetime.fromtimestamp(now, zone).strftime("%Y-%m-%d %H:%M"), "games": games}
+        return {
+            "now": datetime.fromtimestamp(now, zone).strftime("%Y-%m-%d %H:%M"),
+            "spoiler_free": not self.spoilers,
+            "games": games,
+        }
 
     def on_air(self, key: str) -> dict[str, Any] | None:
         """The match of this game being played now that matters most, if the briefing knows of one."""
@@ -604,12 +672,19 @@ class Briefing:
             results=MAX_RESULTS,
             news=MAX_NEWS,
         )
+        past: list[dict[str, Any]] = []
+        if self.esports is not None:
+            try:
+                past = list((await self.esports.past(key)).get("items") or [])
+            except (EsportsError, OSError, TimeoutError) as error:  # the briefing does not wait for the replays
+                log.info("esports: no past broadcasts of %s: %s", key, error)
         asked = {
             "game": game.name,
             "today": today.strftime("%Y-%m-%d %H:%M"),
             "they_follow": self.follows.get(key) or [],
             "their_channels": [f"twitch.tv/{login}" for login in game.channels],
             "yesterday_you_said": (self.briefs.get(key) or {}).get("headline") or None,
+            "previous_broadcasts": offered(past, zone),
         }
         self.assistant.budget.take("quick", "esports")
         answer = await self.assistant.structured(
@@ -621,7 +696,7 @@ class Briefing:
             web=True,
             seconds=ASK_SECONDS,
         )
-        return clean(answer, key, self.follows.get(key) or [], now, zone)
+        return clean(answer, key, self.follows.get(key) or [], now, zone, past)
 
     async def refresh(self, keys: list[str] | None = None) -> bool:
         """Make the briefing of each game again (one request each, together); True when all of them came."""
@@ -730,13 +805,17 @@ class Briefing:
 
 def demo_briefing(zone: Callable[[], tzinfo], clock: Callable[[], float] = time.time) -> Briefing:
     """An invented briefing around today, so the demo house has something to show."""
+    from .esports import DemoEsports  # noqa: PLC0415
     from .esports_demo import answers  # noqa: PLC0415 - only the demo house needs it
 
     briefing = Briefing(None, None, zone, clock=clock, auto=False)
     briefing.demo = True
     now = clock()
     raw = answers(datetime.fromtimestamp(now, zone()))
-    briefing.briefs = {key: clean(answer, key, briefing.follows[key], now, zone()) for key, answer in raw.items()}
+    past = DemoEsports()._past_items  # noqa: SLF001 - the demo's own invented broadcasts
+    briefing.briefs = {
+        key: clean(answer, key, briefing.follows[key], now, zone(), past(key)) for key, answer in raw.items()
+    }
     return briefing
 
 
@@ -755,6 +834,15 @@ async def _live(request: web.Request) -> web.Response:
     _same_origin(request)
     try:
         found = await request.app[ESPORTS].live(request.query.get("game", "lol"))
+    except EsportsError as error:
+        return _fail(str(error))
+    return web.json_response({"ok": True, **found}, headers={"Cache-Control": "no-store"})
+
+
+async def _past(request: web.Request) -> web.Response:
+    _same_origin(request)
+    try:
+        found = await request.app[ESPORTS].past(request.query.get("game", "lol"))
     except EsportsError as error:
         return _fail(str(error))
     return web.json_response({"ok": True, **found}, headers={"Cache-Control": "no-store"})
@@ -793,6 +881,7 @@ def setup(app: web.Application, esports: Esports, briefing: Briefing) -> None:
     tasks: list[asyncio.Task[None]] = []
     app.router.add_get("/api/esports", _get)
     app.router.add_get("/api/esports/live", _live)
+    app.router.add_get("/api/esports/past", _past)
     app.router.add_get("/api/esports/thumb", _thumb)
     app.router.add_post("/api/esports/refresh", _refresh)
     app.router.add_put("/api/esports/prefs", _prefs)

@@ -657,7 +657,38 @@ async def _esports_briefing(box: Toolbox, _ctx: Context, args: dict[str, Any]) -
         "Made once a day from the web, so a result of the last hours may be missing: say when it was made if it "
         "matters. Hours are the house's own. followed marks the teams and players the house follows."
     )
+    if found["spoiler_free"]:
+        found["note"] += (
+            " This house watches matches later: unless asked for a result, a score or what happened, do not give "
+            "results away (nothing from results or what_happened); say what is played and offer the replay."
+        )
     return found
+
+
+async def _esports_replays(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    if box.esports is None:
+        raise ToolError("esports are not set up in this house")
+    keys = said_game(args.get("game")) or list(getattr(box.briefing, "games", None) or GAMES)
+    zone = box.time_zone()
+    games = {}
+    for key in keys:
+        try:
+            items = (await box.esports.past(key)).get("items") or []
+        except EsportsError as error:
+            raise ToolError(str(error)) from None
+        games[key] = [
+            {
+                "date": datetime.fromtimestamp(item["start"], zone).strftime("%Y-%m-%d"),
+                "channel": item.get("name"),
+                "title": item.get("title"),
+                "url": item["url"],
+            }
+            for item in items
+        ]
+    return {
+        "games": games,
+        "note": "Whole broadcasts, the newest first. Put one on the TV with esports_watch and its url.",
+    }
 
 
 async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
@@ -1281,9 +1312,17 @@ _TOOLS: list[Tool] = [
         "The day's esports briefing of the games the house follows (League of Legends, chess, StarCraft II): what "
         "is played today and the coming days with its hour, the tournaments under way, the last results and the "
         "news. `game` is lol, chess or sc2, or null for all of them. Use it for «qué hay de esports hoy», «cuándo "
-        "juega T1», «cómo quedó la final».",
+        "juega T1», «cómo quedó la final». Its note says when results must not be given away.",
         _object({"game": {"type": ["string", "null"], "enum": ["lol", "chess", "sc2", None]}}, ["game"]),
         _esports_briefing,
+    ),
+    Tool(
+        "esports_replays",
+        "The past broadcasts of the games the house follows that can be watched again (the official channels' "
+        "archives on YouTube and Twitch), the newest first: for «pon la final de ayer», «quiero ver el partido de "
+        "T1 que me perdí». `game` is lol, chess or sc2, or null for all of them.",
+        _object({"game": {"type": ["string", "null"], "enum": ["lol", "chess", "sc2", None]}}, ["game"]),
+        _esports_replays,
     ),
     Tool(
         "esports_watch",

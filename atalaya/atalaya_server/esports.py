@@ -12,6 +12,11 @@ Answers are kept for a minute and a half: the page asks each time it is opened. 
 fetched by the server (thumb), from Twitch's and YouTube's image hosts only, so the page loads
 nothing from outside.
 
+What was already broadcast (past): the archives of the official channels, to watch a match later.
+YouTube lists a channel's finished live streams in a public feed (the playlist «UULV» + the
+channel's id, no key needed); Twitch's Helix gives a channel's archives with the app's key. These
+are whole broadcasts, named before they began, so their names give no result away.
+
 What is played today, the tournaments and the results are another matter: the day's briefing
 (esports_brief.py), which also serves all of this to the page.
 """
@@ -24,6 +29,7 @@ import re
 import time
 from collections import OrderedDict
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import quote, urlsplit
 
@@ -32,6 +38,10 @@ import aiohttp
 from .hub import log
 
 CACHE_SECONDS = 90.0
+PAST_SECONDS = 1800.0  # what was broadcast changes a few times a day
+PAST_DAYS = 45  # older broadcasts are not offered
+MAX_PAST = 12
+PAST_PER_CHANNEL = 6
 TOKEN_MARGIN_SECONDS = 300.0
 MAX_STREAMS = 24
 LANGUAGES = ("es", "en")
@@ -50,6 +60,8 @@ class Game:
     twitch_id: str  # Twitch's id of the game (category)
     channels: tuple[str, ...]  # favourite Twitch channels, shown first
     youtube: tuple[str, ...] = ()  # favourite YouTube channels, by their @handle
+    archives: tuple[tuple[str, str], ...] = ()  # YouTube channels whose past broadcasts are offered: (@handle, id)
+    broadcasters: tuple[str, ...] = ()  # Twitch channels whose archives are offered (the official broadcasts)
     follows: tuple[str, ...] = ()  # the teams or players followed until the house says its own (esports_brief.py)
     sources: str = ""  # where the day's briefing is told to look
     hours: float = 3.0  # how long a match of it lasts when its format does not say
@@ -61,6 +73,8 @@ GAMES: dict[str, Game] = {
         "21779",
         ("lolesports", "lec", "lvpes", "caedrel"),
         ("@lolesports",),
+        archives=(("@lolesports", "UCvqRdlKsE5Q8mf8YXbdIJLw"), ("@LEC", "UCWWZjhmokTbezUQr1kbbEYQ")),
+        broadcasters=("lvpes",),
         follows=("G2 Esports", "Movistar KOI", "T1"),
         sources="lolesports.com, Liquipedia (liquipedia.net/leagueoflegends), Leaguepedia, lvp.global",
     ),
@@ -69,6 +83,7 @@ GAMES: dict[str, Game] = {
         "743",
         ("chess", "gmhikaru", "gothamchess", "botezlive"),
         ("@chess", "@GMHikaru"),
+        archives=(("@chess", "UC5kS0l76kC0xOzMPtOmSFGw"),),
         follows=("Magnus Carlsen", "Hikaru Nakamura", "Gukesh"),
         sources="chess.com/events, fide.com, lichess.org/broadcast, theweekinchess.com, chessbase.com",
         hours=4.0,
@@ -77,6 +92,8 @@ GAMES: dict[str, Game] = {
         "StarCraft II",
         "490422",
         ("esl_sc2", "wardiii", "harstem", "starcraft"),
+        archives=(("@WardiTV", "UC-kJ4M7QkznEU9nUDepR1Lw"),),
+        broadcasters=("esl_sc2",),
         follows=("Serral", "Clem", "Maru"),
         sources="Liquipedia (liquipedia.net/starcraft2), ESL Pro Tour (pro.eslgaming.com), tl.net",
         hours=2.0,
@@ -163,6 +180,85 @@ def parse_youtube_live(page: str, handle: str) -> dict[str, Any] | None:
     }
 
 
+def _instant(value: Any) -> int | None:
+    try:
+        return int(datetime.fromisoformat(str(value or "").strip().replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
+
+
+def broadcast_title(title: str) -> str:
+    """A past broadcast's name without what only made sense while it was on («LIVE : …»)."""
+    return re.sub(r"^\s*(?:🔴\s*)?(?:LIVE|EN DIRECTO|DIRECTO)\s*[:|-]\s*", "", html.unescape(title), flags=re.I).strip()
+
+
+def parse_youtube_feed(feed: str, handle: str) -> list[dict[str, Any]]:
+    """The finished broadcasts a channel's live-streams feed lists, the newest first.
+
+    The feed also carries the ones announced and not begun (nobody has seen them yet) and the
+    vertical copies made for phones: both are left out.
+    """
+    owner = re.search(r"<author>\s*<name>([^<]*)</name>", feed)
+    name = html.unescape(owner.group(1)) if owner else handle.lstrip("@")
+    items = []
+    for entry in re.findall(r"<entry>(.*?)</entry>", feed, re.S):
+        video = re.search(r"<yt:videoId>([\w-]{11})</yt:videoId>", entry)
+        title = re.search(r"<title>([^<]*)</title>", entry)
+        views = re.search(r'<media:statistics views="(\d+)"', entry)
+        start = _instant((re.search(r"<published>([^<]+)</published>", entry) or [None, None])[1])
+        if not video or not title or start is None or not views or int(views.group(1)) == 0:
+            continue
+        named = broadcast_title(title.group(1))
+        if not named or re.match(r"vertical\b", named, re.I):
+            continue
+        items.append(
+            {
+                "id": f"yt:{video.group(1)}",
+                "platform": "youtube",
+                "channel": handle,
+                "name": name,
+                "title": named,
+                "start": start,
+                "seconds": None,
+                "views": int(views.group(1)),
+                "thumb": thumb_path(f"https://i.ytimg.com/vi/{video.group(1)}/mqdefault.jpg"),
+                "url": f"https://www.youtube.com/watch?v={video.group(1)}",
+            }
+        )
+    return sorted(items, key=lambda item: -item["start"])
+
+
+def twitch_seconds(duration: Any) -> int | None:
+    """Twitch's «3h8m33s» as seconds."""
+    found = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", str(duration or ""))
+    if not found or not any(found.groups()):
+        return None
+    hours, minutes, seconds = (int(part or 0) for part in found.groups())
+    return hours * 3600 + minutes * 60 + seconds
+
+
+def twitch_video(video: dict[str, Any]) -> dict[str, Any] | None:
+    """One of a Twitch channel's archives, as a past broadcast."""
+    start = _instant(video.get("created_at"))
+    mark = str(video.get("id") or "")
+    if start is None or not mark.isdigit():
+        return None
+    thumb = str(video.get("thumbnail_url") or "").replace("%{width}", "640").replace("%{height}", "360")
+    login = str(video.get("user_login") or "")
+    return {
+        "id": f"tv:{mark}",
+        "platform": "twitch",
+        "channel": login,
+        "name": str(video.get("user_name") or login),
+        "title": broadcast_title(str(video.get("title") or "")),
+        "start": start,
+        "seconds": twitch_seconds(video.get("duration")),
+        "views": video.get("view_count"),
+        "thumb": thumb_path(thumb) if urlsplit(thumb).hostname in THUMB_HOSTS else "",
+        "url": f"https://www.twitch.tv/videos/{mark}",
+    }
+
+
 def twitch_item(stream: dict[str, Any], featured: set[str]) -> dict[str, Any]:
     login = str(stream.get("user_login") or "")
     thumb = str(stream.get("thumbnail_url") or "").replace("{width}", "640").replace("{height}", "360")
@@ -243,9 +339,9 @@ class Esports:
         )
         return self._token[0]
 
-    async def _helix(self, params: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    async def _helix(self, params: list[tuple[str, str]], what: str = "streams") -> list[dict[str, Any]]:
         headers = {"Client-Id": self.client_id, "Authorization": f"Bearer {await self._twitch_token()}"}
-        async with self.session().get("https://api.twitch.tv/helix/streams", params=params, headers=headers) as answer:
+        async with self.session().get(f"https://api.twitch.tv/helix/{what}", params=params, headers=headers) as answer:
             if answer.status == 401:
                 self._token = None
             if answer.status != 200:
@@ -298,6 +394,55 @@ class Esports:
                 items.extend(channel_item(login) for login in game.channels)
             answer = {"game": key, "name": game.name, "items": arrange(items), "twitch": self.twitch, "errors": errors}
             self._cache[key] = (time.monotonic() + CACHE_SECONDS, answer)
+            return answer
+
+    async def _youtube_past(self, handle: str, channel: str) -> list[dict[str, Any]]:
+        url = "https://www.youtube.com/feeds/videos.xml"
+        async with self.session().get(url, params={"playlist_id": "UULV" + channel.removeprefix("UC")}) as response:
+            if response.status != 200:
+                raise EsportsError(f"YouTube answered {response.status} for {handle}'s broadcasts")
+            return parse_youtube_feed(await response.text(), handle)
+
+    async def _twitch_past(self, logins: tuple[str, ...]) -> list[dict[str, Any]]:
+        users = await self._helix([("login", login) for login in logins], "users")
+        asked = [
+            self._helix([("user_id", str(user["id"])), ("type", "archive"), ("first", str(PAST_PER_CHANNEL))], "videos")
+            for user in users
+            if user.get("id")
+        ]
+        found = await asyncio.gather(*asked)
+        return [item for videos in found for video in videos if (item := twitch_video(video)) and item["title"]]
+
+    async def past(self, key: str) -> dict[str, Any]:
+        """{game, name, items, errors}: what the game's official channels broadcast these weeks, the newest first."""
+        game = GAMES.get(key)
+        if game is None:
+            raise EsportsError(f"unknown game {key!r}")
+        async with self._locks.setdefault(f"past:{key}", asyncio.Lock()):
+            kept = self._cache.get(f"past:{key}")
+            if kept and kept[0] > time.monotonic():
+                return kept[1]
+            jobs: list[Any] = [self._youtube_past(handle, channel) for handle, channel in game.archives]
+            if self.twitch and game.broadcasters:
+                jobs.append(self._twitch_past(game.broadcasters))
+            results = await asyncio.gather(*jobs, return_exceptions=True)
+            items: list[dict[str, Any]] = []
+            errors = []
+            for result in results:
+                if isinstance(result, BaseException):
+                    log.info("esports %s, past broadcasts: %s", key, result)
+                    errors.append(str(result))
+                else:
+                    items.extend(result[:PAST_PER_CHANNEL])
+            # What is on now is not past yet: the live list has it.
+            on_now = {item["url"] for item in (self._cache.get(key) or (0, {}))[1].get("items") or [] if item["live"]}
+            since = time.time() - PAST_DAYS * 86400
+            items = [item for item in items if item["start"] >= since and item["url"] not in on_now]
+            items.sort(key=lambda item: -item["start"])
+            answer = {"game": key, "name": game.name, "items": items[:MAX_PAST], "errors": errors}
+            # A look that failed everywhere is tried again soon, not in half an hour.
+            keep = PAST_SECONDS if items or not errors else CACHE_SECONDS
+            self._cache[f"past:{key}"] = (time.monotonic() + keep, answer)
             return answer
 
     async def pick(self, key: str, match: dict[str, Any] | None = None) -> dict[str, Any] | None:
@@ -354,6 +499,46 @@ class DemoEsports(Esports):
         ),
         "sc2": (("twitch", "esl_sc2", "ESL SC2", "ESL Winter Championship · Serral vs Clem", 17890),),
     }
+
+    _PAST: dict[str, tuple[tuple[str, str, str, str, float, float], ...]] = {
+        "lol": (
+            ("twitch", "lvpes", "LVP", "Superliga · Semifinales · Movistar KOI vs GIANTX Pride", 1, 4.5),
+            ("youtube", "@lolesports", "LoL Esports", "KeSPA Cup · Cuartos de final · Día 2", 2, 6.0),
+            ("youtube", "@lolesports", "LoL Esports", "KeSPA Cup · Cuartos de final · Día 1", 3, 5.5),
+        ),
+        "chess": (
+            ("youtube", "@chess", "Chess.com", "Mundial de Rápidas · Día 2 · Rondas 5 a 9", 1, 5.0),
+            ("youtube", "@chess", "Chess.com", "Mundial de Rápidas · Día 1 · Rondas 1 a 4", 2, 4.0),
+        ),
+        "sc2": (
+            ("twitch", "esl_sc2", "ESL SC2", "ESL Winter Championship · Semifinales", 1, 5.0),
+            ("youtube", "@WardiTV", "WardiTV", "Copa de Naciones · Clasificatorio europeo", 2, 6.5),
+        ),
+    }
+
+    def _past_items(self, key: str) -> list[dict[str, Any]]:
+        now = time.time()
+        return [
+            {
+                "id": f"demo:{key}:{n}",
+                "platform": platform,
+                "channel": channel,
+                "name": name,
+                "title": title,
+                "start": int(now - days * 86400 - 3 * 3600),
+                "seconds": int(hours * 3600),
+                "views": 40000 * (n + 1),
+                "thumb": "",
+                "url": f"https://www.{platform}.{'tv' if platform == 'twitch' else 'com'}/{channel}",
+            }
+            for n, (platform, channel, name, title, days, hours) in enumerate(self._PAST.get(key, ()))
+        ]
+
+    async def past(self, key: str) -> dict[str, Any]:
+        game = GAMES.get(key)
+        if game is None:
+            raise EsportsError(f"unknown game {key!r}")
+        return {"game": key, "name": game.name, "items": self._past_items(key), "errors": []}
 
     async def live(self, key: str) -> dict[str, Any]:
         game = GAMES.get(key)
