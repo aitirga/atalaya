@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2
+
+- La barra de la luz del sofá del modo cine va más rápida, es sólida y marca la luz de siempre; lo elegido vale solo para esa sesión.
+
 ## 0.10.1
 
 - El modo cine ya no lleva explicación al lado, y la barra de la luz del sofá es más clara.
