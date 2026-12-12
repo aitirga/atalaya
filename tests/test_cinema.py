@@ -211,3 +211,31 @@ def test_the_lights_are_handed_back_to_the_automation_as_its_own():
     memory = json_.loads(written)
     assert memory["m"] == {} and memory["a"] == {"sofa": 20, "mesa": 100} and memory["f"] == 0
     assert ("trigger", ["automation.luz"], {}) in house.calls
+
+
+def test_the_sofa_at_a_level_chosen_by_hand_and_back_as_it_was():
+    house, clock = House(), [1000.0]
+    house.states["light.salon_sofa"] = {"s": "off", "a": {"friendly_name": "Sofá"}}
+    c = cinema(house, clock)
+    state = asyncio.run(c.set("tele", True, 40))  # held and slid: on now, the sofa at 40 % though it was off
+    assert house.states["light.salon_sofa"]["s"] == "on"
+    assert house.states["light.salon_sofa"]["a"]["brightness"] == 102  # noqa: PLR2004
+    assert house.states["light.salon_mesa"]["s"] == "off"
+    assert state["active"]["tele"]["level"] == 40  # noqa: PLR2004
+    house.calls.clear()
+    asyncio.run(c.set("tele", True, 10))  # slid again with the mode on: only the sofa moves
+    assert house.calls == [("turn_on", ["light.salon_sofa"], {"brightness_pct": 10, "transition": 2})]
+    house.states["media_player.apple_tv"]["s"] = "paused"  # paused: up from the level chosen
+    settle(c, clock, PAUSE_SECONDS + 10)
+    paused = house.states["light.salon_sofa"]["a"]["brightness"]
+    assert paused == round(c._pause_percent(10) * 2.55)  # noqa: SLF001 - the house's pause, at least 10 + 15
+    assert paused > round(10 * 2.55)
+    asyncio.run(c.set("tele", False))  # undone: the sofa off again, the table back
+    assert house.states["light.salon_sofa"]["s"] == "off"
+    assert house.states["light.salon_mesa"]["a"]["brightness"] == 255  # noqa: PLR2004
+    for wrong in (0, 101, 40.5, "40", True):
+        try:
+            asyncio.run(c.set("tele", True, wrong))
+        except ValueError:
+            continue
+        raise AssertionError(wrong)

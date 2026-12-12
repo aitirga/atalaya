@@ -613,5 +613,21 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
 .tv-cinema .icon { width: 16px; height: 16px; }
 .tv-cinema.on { background: color-mix(in srgb, #f5b642 26%, transparent); color: var(--text); }
 .tv-cinema.busy { opacity: 0.6; }
-.tv-strip .tv-cinema span { display: none; }
+.tv-strip .tv-cinema > span { display: none; }
+.tv-cinema { touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; transition: background 0.2s, transform 0.15s; }
+.tv-cinema:active { transform: scale(0.96); }
+.tv-cinema-wrap { position: relative; display: inline-flex; align-items: center; gap: 10px; flex: none; min-width: 0; }
+.tv-cinema-wrap.sliding .tv-cinema { transform: scale(1.04); background: color-mix(in srgb, #f5b642 32%, transparent); color: var(--text); }
+.tv-cinema-row { display: flex; padding: 0 4px; }
+.tv-cinema-row .tv-cinema-wrap { flex-wrap: wrap; }
+.tv-cinema-hint { color: var(--text-2); font-size: 12px; line-height: 1.3; }
+/* Held: the sofa's light over the button, set by sliding the finger. */
+.tv-cinema-slider { position: absolute; bottom: calc(100% + 10px); left: 0; z-index: 30; display: grid; gap: 8px; width: min(260px, 80vw); padding: 12px 14px; border-radius: 18px; background: color-mix(in srgb, var(--surface-2) 92%, #000); box-shadow: 0 12px 32px rgb(0 0 0 / 0.35), inset 0 0 0 1px color-mix(in srgb, #f5b642 35%, transparent); animation: tv-cinema-pop 0.16s ease-out; pointer-events: none; }
+.tv-strip .tv-cinema-slider { left: auto; right: -8px; }
+.tv-cinema-slider-label { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.tv-cinema-slider-label .icon { width: 17px; height: 17px; color: #f5b642; }
+.tv-cinema-slider-track { position: relative; height: 14px; border-radius: 7px; background: var(--surface-3); overflow: hidden; }
+.tv-cinema-slider-fill { position: absolute; inset: 0 auto 0 0; border-radius: 7px; background: linear-gradient(90deg, #8a5a12, #f5b642); box-shadow: 0 0 12px rgb(245 182 66 / 0.45); }
+.tv-cinema-slider small { color: var(--text-2); font-size: 11.5px; }
+@keyframes tv-cinema-pop { from { opacity: 0; transform: translateY(6px); } }
 .tv-strip .tv-cinema { height: 38px; padding: 0 10px; }

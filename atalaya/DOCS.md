@@ -904,10 +904,16 @@ light-follows-people automation leads (it is found by its variables `luces` and
 and runs it, so it puts its usual brightness for the hour (or off, with nobody
 there); the others, with somebody still in the room, come back as they were.
 
-The TV's block shows «Modo cine» while it is on: a tap undoes it (and it waits
-for the TV off or the sofa empty before it starts by itself again); in the TV's
-sheet the same chip puts it on by hand. `/api/cinema` shows what it sees. Off
-with `cinema_mode: false`.
+The TV's block and its sheet show «Modo cine» whenever the TV is on, whatever
+it shows (the Apple TV, the PC or the TV's own apps). A tap puts it on, or undoes
+it: the lights go back, and it waits for the TV off or the sofa empty before it
+starts by itself again. **Held**, a bar shows over it with the sofa's light:
+slide the finger to set it, and let go to put the mode on at that light (or to
+move the sofa there if the mode is on already). The sofa goes to that light even
+if it was off, and goes off again when the mode is undone. Paused, it comes up
+from there. The chip says the light it keeps («Modo cine · 35 %»), and the
+sheet reminds how it works. `/api/cinema` shows what it sees. Off with
+`cinema_mode: false`.
 
 ### Alexa and what plays
 

@@ -600,27 +600,111 @@ function NextEpisode({ appliance, now, tick, compact = false }) {
   </button>`;
 }
 
-/** The cinema mode (cinema.py): on, it can be undone (the lights back); off, put on by hand. */
-function CinemaChip({ appliance, now, quietWhenOff = false }) {
+const HOLD_MS = 380; // held this long, the button shows the sofa's light to slide
+const MOVED_PX = 9; // moved this far before that: a scroll, not a hold
+const PX_PER_PERCENT = 2.4; // sliding this far moves the sofa's light 1 %
+
+/**
+ * The cinema mode (cinema.py). A tap puts it on or undoes it (the lights back). Held, a bar shows over it
+ * with the sofa's light: sliding the finger sets it, and letting go puts the mode on at that light (or
+ * moves the sofa there if it is on already). The keyboard taps it with Enter, and sets the light with
+ * the arrows while it has the focus.
+ */
+export function CinemaChip({ appliance, now, hint = false }) {
   const [busy, setBusy] = useState(false);
+  const [sliding, setSliding] = useState(null); // the sofa's light shown while held, in %
+  const press = useRef(null);
+  useEffect(() => () => clearTimeout(press.current?.timer), []);
   if (!store.cinema || !now.on) return null;
-  const on = !!store.cinema.active?.[appliance.id];
-  if (!on && quietWhenOff) return null;
-  const toggle = async (event) => {
-    event.stopPropagation();
+  const mode = store.cinema.active?.[appliance.id];
+  const on = !!mode;
+  const base = mode?.level ?? store.cinema.level ?? 20;
+  const send = async (body) => {
     if (busy) return;
     setBusy(true);
     try {
-      store.cinema = await post("api/cinema", { tv: appliance.id, on: !on });
+      store.cinema = await post("api/cinema", { tv: appliance.id, ...body });
     } catch (error) {
       toast(error.message || String(error));
     } finally {
       setBusy(false);
     }
   };
-  return html`<button type="button" class=${`tv-cinema${on ? " on" : ""}${busy ? " busy" : ""}`} title=${t(on ? "tv.cinema.undo" : "tv.cinema.start")} onClick=${toggle}>
-    <${Icon} name="sofa" /><span>${t("tv.cinema")}</span>${on && html`<${Icon} name="x" />`}
-  </button>`;
+  const clampLevel = (value) => Math.max(1, Math.min(100, Math.round(value)));
+  const handlers = {
+    onPointerDown: (event) => {
+      if (event.button || busy) return;
+      event.stopPropagation();
+      const held = { x: event.clientX, y: event.clientY, from: base, level: base, holding: false };
+      held.timer = setTimeout(() => {
+        held.holding = true;
+        held.x = held.lastX ?? held.x; // the bar moves from where the finger is when it shows
+        navigator.vibrate?.(12);
+        setSliding(held.level);
+      }, HOLD_MS);
+      press.current = held;
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+    },
+    onPointerMove: (event) => {
+      const held = press.current;
+      if (!held) return;
+      held.lastX = event.clientX;
+      if (!held.holding) {
+        if (Math.hypot(event.clientX - held.x, event.clientY - held.y) > MOVED_PX) {
+          clearTimeout(held.timer);
+          press.current = null; // a scroll or a swipe
+        }
+        return;
+      }
+      event.preventDefault();
+      const level = clampLevel(held.from + (event.clientX - held.x) / PX_PER_PERCENT);
+      if (level !== held.level) {
+        held.level = level;
+        if (level === 1 || level === 100 || level % 10 === 0) navigator.vibrate?.(4);
+        setSliding(level);
+      }
+    },
+    onPointerUp: (event) => {
+      const held = press.current;
+      press.current = null;
+      if (!held) return;
+      event.stopPropagation();
+      clearTimeout(held.timer);
+      if (held.holding) {
+        setSliding(null);
+        send({ on: true, level: held.level });
+      } else send({ on: !on });
+    },
+    onPointerCancel: () => {
+      clearTimeout(press.current?.timer);
+      press.current = null;
+      setSliding(null);
+    },
+    onContextMenu: (event) => event.preventDefault(),
+    onClick: (event) => {
+      event.stopPropagation();
+      if (event.detail === 0) send({ on: !on }); // the keyboard's Enter: a pointer's tap was sent on its way up
+    },
+    onKeyDown: (event) => {
+      const step = { ArrowRight: 5, ArrowUp: 5, ArrowLeft: -5, ArrowDown: -5 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      send({ on: true, level: clampLevel(base + step) });
+    },
+  };
+  const title = `${t(on ? "tv.cinema.undo" : "tv.cinema.start")}. ${t("tv.cinema.hold")}`;
+  return html`<span class=${`tv-cinema-wrap${sliding !== null ? " sliding" : ""}`}>
+    ${sliding !== null &&
+    html`<span class="tv-cinema-slider" role="status" aria-live="polite">
+      <span class="tv-cinema-slider-label"><${Icon} name="sofa" />${t("tv.cinema.sofa", { level: sliding })}</span>
+      <span class="tv-cinema-slider-track"><span class="tv-cinema-slider-fill" style=${`width:${sliding}%`}></span></span>
+      <small>${t("tv.cinema.release")}</small>
+    </span>`}
+    <button type="button" class=${`tv-cinema${on ? " on" : ""}${busy ? " busy" : ""}`} title=${title} aria-label=${title} aria-pressed=${String(on)} ...${handlers}>
+      <${Icon} name="sofa" /><span>${t("tv.cinema")}${on ? ` · ${mode.level ?? base} %` : ""}</span>${on && html`<${Icon} name="x" />`}
+    </button>
+    ${hint && html`<small class="tv-cinema-hint">${t("tv.cinema.hint")}</small>`}
+  </span>`;
 }
 
 function PowerButton({ appliance, now }) {
@@ -658,7 +742,7 @@ export function TvStrip({ appliance, onOpen }) {
           ${showing && html`<${Progress} playing=${now.playing} now=${tick} />`}
         </span>
       </button>
-      <${CinemaChip} appliance=${appliance} now=${now} quietWhenOff />
+      <${CinemaChip} appliance=${appliance} now=${now} />
       <${NextEpisode} appliance=${appliance} now=${now} tick=${tick} compact />
       <${PlayPause} appliance=${appliance} now=${now} />
       <${PowerButton} appliance=${appliance} now=${now} />
@@ -720,7 +804,6 @@ function TvHero({ appliance, now, launcher, onInfo }) {
     </div>
     ${showing && html`<${Scrubber} appliance=${appliance} playing=${playing} now=${tick} />`}
     <${NextEpisode} appliance=${appliance} now=${now} tick=${tick} />
-    <div class="tv-hero-foot"><${CinemaChip} appliance=${appliance} now=${now} /></div>
   </div>`;
 }
 
@@ -1253,6 +1336,7 @@ export function TvControls({ appliance, energy }) {
   };
   const slide = step > 0 ? " from-right" : step < 0 ? " from-left" : "";
   return html`<${TvHero} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${playingInfo} />
+    ${now.on && store.cinema && html`<div class="tv-cinema-row"><${CinemaChip} appliance=${appliance} now=${now} hint /></div>`}
     ${panes.length > 1 && html`<${TvTabs} panes=${panes} pane=${pane} hints=${hints} badges=${badges} onPick=${(name) => show(name)} />`}
     ${pane === "library" &&
     html`<section class=${`tv-pane${slide}`} role="tabpanel">
