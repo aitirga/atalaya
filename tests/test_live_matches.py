@@ -161,3 +161,15 @@ def test_looks_are_one_match_whatever_side_comes_first_and_however_written() -> 
         },
     }
     assert [block["teams"] for block in lm.blocks(found)] == [["G2", "MKOI"], ["KC", "FNC"]]
+
+
+def test_a_side_is_said_the_way_it_was_written_most() -> None:
+    found = {
+        "end": 9000,
+        "looks": {
+            "100": {"teams": ["Wesley So", "Praggnanandhaa Rameshbab"]},
+            "700": {"teams": ["Praggnanandhaa", "Wesley So"]},
+            "1300": {"teams": ["So", "Praggnanandhaa"]},
+        },
+    }
+    assert lm.blocks(found)[0]["teams"] == ["Wesley So", "Praggnanandhaa"]

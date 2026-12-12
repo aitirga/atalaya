@@ -156,6 +156,11 @@ def groups(found: dict[str, Any]) -> list[list[tuple[float, dict[str, Any]]]]:
     return gathered
 
 
+def _usual(side: str, spelled: list[str]) -> str:
+    """How a side was written most often among the looks of its match, the shorter on a tie."""
+    return min((name for name in spelled if _same_side(side, name)), key=lambda name: (-spelled.count(name), len(name)))
+
+
 def blocks(found: dict[str, Any]) -> list[dict[str, Any]]:
     """The matches found, in order: {teams, at, game}. A match seen once is not one, unless it is the last of a
     stream still live (it has only just started)."""
@@ -180,7 +185,9 @@ def blocks(found: dict[str, Any]) -> list[dict[str, Any]]:
             merged.append(list(group))
     said = []
     for group in merged:
-        names = max((look["teams"] for _, look in group), key=lambda teams: sum(len(side) <= 5 for side in teams))
+        # Each side by the way it was written most often, the shorter on a tie: «Praggnanandhaa», not a cut full name.
+        spelled = [side for _, look in group for side in look["teams"]]
+        names = [_usual(side, spelled) for side in group[0][1]["teams"]]
         games = [look["game"] for _, look in group if look.get("game")]
         said.append({"teams": names, "at": int(group[0][0]), "game": max(set(games), key=games.count) if games else ""})
     return said
