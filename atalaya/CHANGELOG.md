@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.84
+
+- Las miniaturas de Twitch y YouTube llegan a 1280×720 (YouTube vuelve a 480×360 si el vídeo no tiene versión HD)
+
 ## 0.9.83
 
 - Las pestañas de la TV son de cristal líquido, se arrastran y dicen un dato en vivo; Mando y PC son un solo mando que sigue a lo que hay en pantalla (Apple TV, PC, TDT, PS5); las miniaturas de Twitch y YouTube se ven enteras y nítidas
