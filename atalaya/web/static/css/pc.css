@@ -37,14 +37,6 @@
 .pc-back .icon { color: var(--on-accent); }
 .pc-back.small { background: var(--accent); }
 
-/* ---- the remote's switch: what it drives ----------------------------------------------------- */
-
-.seg.tv-device { justify-self: center; }
-.seg.tv-device button { gap: 7px; height: 34px; padding: 0 16px; }
-.seg.tv-device .icon { width: 15px; height: 15px; }
-.seg.tv-device button[aria-pressed="true"] .icon { color: var(--accent); }
-.seg.tv-device .tv-device-on { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
-
 /* ---- the PC's side of the remote ------------------------------------------------------------ */
 
 .pc-remote { display: grid; gap: 12px; min-width: 0; }

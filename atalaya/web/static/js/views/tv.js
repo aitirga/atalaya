@@ -1,11 +1,13 @@
 // The TV and what is plugged into it (its Apple TV, its PC), as one block. On a room's block, a
 // strip: what is on (with its cover), the inputs, the apps in one tap (which also turn everything
 // on), the volume and the series to go on with. In the TV's sheet, what is on (drag its bar to
-// move through the episode; the PC's stream while the TV shows the PC: pc.js) and its tabs:
-// «Biblioteca» (the series watched, the ones saved for later and the apps), «Esports» (the day's
-// briefing, what is live and the agenda: esports.js), «Mando» (the remote of what the TV shows, the
-// Apple TV's or the PC's, the TV's own controls and turning it off later) and «Buscar» (a title or
-// a wish, answered by the assistant with each series' card: tv-guide.js).
+// move through the episode; the PC's stream while the TV shows the PC: pc.js) and its tabs, a pill of
+// liquid glass whose tabs each say one live thing (TvTabs): «Biblioteca» (the series watched, the
+// ones saved for later and the apps), «Esports» (the day's briefing, what is live and the agenda:
+// esports.js), «Mando» (one remote for whatever is on screen: the tiles of what the TV can show, and
+// under them the Apple TV's pad, the PC's video or the TV's own keys, then its volume and turning it
+// off later: RemotePane) and «Buscar» (a title or a wish, answered by the assistant with each
+// series' card: tv-guide.js).
 // What plays is shown as the series it belongs to once the server has worked it out (watching.py).
 // The server joins the Apple TV to its TV (appliances.py) and drives the steps (tv.py).
 // «Mi lista» says who saved each title and can show one person's; a followed series wears a
@@ -16,11 +18,11 @@ import { post } from "../assistant.js";
 import { hasEsports, matchesNow } from "../esports-model.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { call, readPref, refresh, store, toast, writePref } from "../store.js";
+import { call, effectiveLang, readPref, refresh, store, toast, writePref } from "../store.js";
 import { Bar } from "../ui.js";
 import "../strings-esports.js";
 import { EsportsPane } from "./esports.js";
-import { PcHero, PcRemote, PcSettings, pcOf, pcTitle } from "./pc.js";
+import { PcHero, PcRemote, PcSettings, pcOf, pcSite, pcTitle, usePc } from "./pc.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
 import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, sayIfTvAsleep, shortDay, showLine, takeInfo, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
 import { Remote, SleepTimer } from "./tv-remote.js";
@@ -62,29 +64,24 @@ const SOURCE_ICON = (source, boxInput) =>
           ? "antenna"
           : "input";
 
-function SourceChips({ entity, media, boxInput, compact = false }) {
-  const [more, setMore] = useState(false);
-  const { devices, apps } = tvSources(media.source_list, boxInput);
-  const chip = (source) => html`<button
-    type="button"
-    class=${`chip${compact ? " small" : ""}${source === boxInput ? " box" : ""}`}
-    aria-pressed=${String(source === media.source)}
-    onClick=${(event) => {
-      event.stopPropagation();
-      call("media_player", "select_source", entity, { source });
-    }}
-  >
-    <${Icon} name=${SOURCE_ICON(source, boxInput)} />${sourceLabel(source, boxInput)}
-  </button>`;
+/** The inputs as small chips, on a room's block: the one on screen is pressed. */
+function SourceChips({ entity, media, boxInput }) {
+  const { devices } = tvSources(media.source_list, boxInput);
   return html`<div class="chips">
-      ${devices.map(chip)}
-      ${!compact &&
-      apps.length > 0 &&
-      html`<button type="button" class="chip quiet" aria-expanded=${String(more)} onClick=${() => setMore(!more)}>
-        <${Icon} name="grid" />${t("tv.apps", { n: apps.length })}
-      </button>`}
-    </div>
-    ${!compact && more && html`<div class="chips apps">${apps.map(chip)}</div>`}`;
+    ${devices.map(
+      (source) => html`<button
+        type="button"
+        class=${`chip small${source === boxInput ? " box" : ""}`}
+        aria-pressed=${String(source === media.source)}
+        onClick=${(event) => {
+          event.stopPropagation();
+          call("media_player", "select_source", entity, { source });
+        }}
+      >
+        <${Icon} name=${SOURCE_ICON(source, boxInput)} />${sourceLabel(source, boxInput)}
+      </button>`,
+    )}
+  </div>`;
 }
 
 // ---- the volume -----------------------------------------------------------------------
@@ -666,7 +663,7 @@ export function TvStrip({ appliance, onOpen }) {
       <${PlayPause} appliance=${appliance} now=${now} />
       <${PowerButton} appliance=${appliance} now=${now} />
     </div>
-    ${now.on && now.media.source_list?.length > 0 && html`<div class="tv-sources"><${SourceChips} entity=${entity} media=${now.media} boxInput=${now.boxInput} compact /></div>`}
+    ${now.on && now.media.source_list?.length > 0 && html`<div class="tv-sources"><${SourceChips} entity=${entity} media=${now.media} boxInput=${now.boxInput} /></div>`}
     ${now.on && html`<${TvVolume} entity=${entity} media=${now.media} />`}
     ${now.hasBox && html`<${AppTiles} appliance=${appliance} now=${now} launcher=${launcher} />`}
     ${now.hasBox &&
@@ -745,7 +742,272 @@ function MoreApps({ now, launcher }) {
     </div>`}`;
 }
 
+// ---- the sheet's tabs ------------------------------------------------------------------------
+
 const PANE_ICON = { library: "grid", esports: "gamepad", remote: "remote", find: "sparkles" };
+const PANE_TONE = { find: "ai", esports: "live" };
+
+/** «Próximo a las 18:00», «3 en directo» or «Agenda»: what the Esports tab says under its name. */
+function esportsHint(live) {
+  if (live) return t("tv.tab.live", { n: live });
+  const now = Date.now();
+  const midnight = new Date();
+  midnight.setHours(24, 0, 0, 0);
+  const next = Object.values(store.esports?.briefs || {})
+    .flatMap((brief) => brief.matches || [])
+    .map((match) => match.start * 1000)
+    .filter((start) => start > now && start < midnight.getTime())
+    .sort((a, b) => a - b)[0];
+  return next ? t("tv.tab.next", { time: new Date(next).toLocaleTimeString(effectiveLang(), { hour: "2-digit", minute: "2-digit" }) }) : t("tv.tab.agenda");
+}
+
+/** What the remote drives now, for its tab: the Apple TV, the PC (and its site), another input, or nothing. */
+function remoteHint(now) {
+  if (!now.on) return t("tv.tab.off");
+  if (now.onPc) return [t("pc.short"), pcSite(now.pc)].filter(Boolean).join(" · ");
+  if (now.onBox) return t("tv.box");
+  return now.media.source ? sourceLabel(now.media.source, now.boxInput) : t("appliance.state.on");
+}
+
+/**
+ * The sheet's tabs as a pill of liquid glass, the same as Casa's switch and the navigation: each tab
+ * with its icon, its name and one live line (what is new, what is on, what the remote drives). The
+ * indicator slides and stretches, and can be dragged from one tab to the next (vendor/cristal-liquido).
+ */
+function TvTabs({ panes, pane, hints, badges, onPick }) {
+  const nav = useRef(null);
+  const tabs = useRef(null);
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  useEffect(() => {
+    const glass = window.LiquidGlass;
+    if (!glass || !nav.current) return undefined;
+    const lens = glass.refract(nav.current);
+    // The sheet owns the state: a tap, a drag or an arrow key that ends on a tab picks it.
+    tabs.current = glass.tabs(nav.current, { aria: false, onChange: (_, tab) => pick.current(tab.dataset.pane) });
+    return () => {
+      lens.destroy();
+      tabs.current?.destroy();
+      tabs.current = null;
+    };
+  }, []);
+  useEffect(() => tabs.current?.refresh(), [pane, panes.join("|")]);
+  const size = panes.length >= 4 ? " many" : panes.length === 3 ? " three" : "";
+  return html`<div class=${`lg lg-tabbar panel-switch tv-tabs${size}`} role="tablist" aria-label=${t("tv.tabs")} ref=${nav} style=${`--panels:${panes.length}`}>
+    <span class="lg-indicator" aria-hidden="true"></span>
+    ${panes.map((name) => {
+      const badge = badges[name];
+      return html`<button
+        type="button"
+        role="tab"
+        key=${name}
+        data-pane=${name}
+        class=${`lg-tab panel-tab tv-tab ${name}${PANE_TONE[name] ? ` tone-${PANE_TONE[name]}` : ""}`}
+        aria-selected=${String(pane === name)}
+        tabindex=${pane === name ? 0 : -1}
+        onClick=${() => !window.LiquidGlass && onPick(name)}
+      >
+        <span class="panel-tab-icon">
+          <${Icon} name=${PANE_ICON[name]} />
+          ${badge && html`<span class=${`panel-badge ${badge.tone}`} role="img" aria-label=${badge.label}></span>`}
+        </span>
+        <span class="panel-tab-text">
+          <b>${t(`tv.pane.${name}`)}</b>
+          <small>${hints[name] || " "}</small>
+        </span>
+      </button>`;
+    })}
+  </div>`;
+}
+
+// ---- «Mando»: what is on screen, and the remote of that --------------------------------------------
+
+// MediaPlayerEntityFeature bits for the TV's own keys.
+const PAUSE = 1;
+const PREVIOUS_TRACK = 16;
+const NEXT_TRACK = 32;
+const PLAY = 16384;
+
+/**
+ * What the TV can show, as big tiles: the Apple TV and the PC first (each saying what it is up to),
+ * then the other inputs. The one on screen is lit, and the remote under it is its remote; a tap on
+ * another puts it on the TV (the Apple TV and the PC turn the TV on as well). The TV's own apps fold
+ * into a last tile.
+ */
+function SourceRail({ appliance, now, launcher, pcOrders }) {
+  const [more, setMore] = useState(false);
+  const [asked, setAsked] = useState(null); // the input just asked for, lit until the TV gets there
+  const [opening, open] = launcher;
+  const entity = appliance.roles.media;
+  const media = now.media;
+  const pc = now.pc;
+  const pcInput = pc?.input || null;
+  const { devices, apps } = tvSources(media.source_list || [], now.boxInput);
+  const current = now.onPc ? "pc" : now.onBox ? "box" : now.on ? media.source : null;
+  useEffect(() => setAsked(null), [current]);
+  // An input the TV never got to stops looking chosen after a while.
+  useEffect(() => {
+    if (asked == null) return undefined;
+    const timer = setTimeout(() => setAsked(null), 12000);
+    return () => clearTimeout(timer);
+  }, [asked]);
+  const tiles = [];
+  if (now.hasBox) {
+    const app = now.onBox ? (hasMedia(now.playing) ? now.playing.series || now.playing.title : appLabel(now.playing?.app)) : null;
+    tiles.push({
+      id: "box",
+      icon: "tv",
+      name: t("tv.box"),
+      hint: opening === "box" ? t("tv.src.opening") : now.onBox ? app || t("tv.src.on_screen") : now.on ? t("tv.src.put") : t("tv.src.turn_on"),
+      busy: opening === "box",
+      go: () => open(null),
+    });
+  }
+  if (pc) {
+    tiles.push({
+      id: "pc",
+      icon: "monitor",
+      name: pc.name || t("pc.short"),
+      hint: pcOrders.busy === "show" ? t("tv.src.opening") : now.onPc ? pcSite(pc) || t("tv.src.on_screen") : !now.on ? t("tv.src.turn_on") : pc.online ? t("tv.src.put") : t("tv.src.pc_off"),
+      busy: pcOrders.busy === "show",
+      go: pcOrders.show,
+    });
+  }
+  if (now.on) {
+    for (const source of devices) {
+      if (source === now.boxInput || (pcInput && source === pcInput)) continue;
+      tiles.push({
+        id: source,
+        icon: SOURCE_ICON(source, now.boxInput),
+        name: sourceLabel(source, now.boxInput),
+        hint: source === media.source ? t("tv.src.on_screen") : "",
+        go: () => call("media_player", "select_source", entity, { source }),
+      });
+    }
+  }
+  if (!tiles.length && !apps.length) return null;
+  const lit = asked ?? current;
+  // The lit tile is always in sight, however far along the row it is.
+  const rail = useRef(null);
+  useEffect(() => {
+    const tile = rail.current?.querySelector('[aria-pressed="true"]');
+    if (!tile || rail.current.scrollWidth <= rail.current.clientWidth) return;
+    const left = tile.offsetLeft - rail.current.offsetLeft;
+    const right = left + tile.offsetWidth;
+    const view = rail.current.scrollLeft;
+    if (left < view || right > view + rail.current.clientWidth) rail.current.scrollTo({ left: Math.max(0, left - 16), behavior: "smooth" });
+  }, [lit, tiles.length]);
+  return html`<div class="tv-src-wrap">
+    <div class="tv-src-rail" ref=${rail} role="group" aria-label=${t("tv.src.title")}>
+      ${tiles.map(
+        (tile) => html`<button
+          type="button"
+          key=${tile.id}
+          class=${`tv-src${tile.busy ? " busy" : ""}`}
+          aria-pressed=${String(lit === tile.id)}
+          onClick=${() => {
+            if (tile.id === current) return;
+            navigator.vibrate?.(8);
+            setAsked(tile.id);
+            tile.go();
+          }}
+        >
+          <span class="tv-src-icon"><${Icon} name=${tile.icon} /></span>
+          <span class="tv-src-text"><b>${tile.name}</b><small>${tile.hint || " "}</small></span>
+        </button>`,
+      )}
+      ${now.on &&
+      apps.length > 0 &&
+      html`<button type="button" class="tv-src apps" aria-expanded=${String(more)} aria-pressed=${String(apps.includes(media.source))} onClick=${() => setMore(!more)}>
+        <span class="tv-src-icon"><${Icon} name="grid" /></span>
+        <span class="tv-src-text"><b>${t("tv.src.apps")}</b><small>${apps.includes(media.source) ? media.source : t("tv.src.apps_n", { n: apps.length })}</small></span>
+      </button>`}
+    </div>
+    ${now.on &&
+    more &&
+    html`<div class="chips apps tv-src-apps">
+      ${apps.map(
+        (source) => html`<button type="button" class="chip small" aria-pressed=${String(source === media.source)} onClick=${() => call("media_player", "select_source", entity, { source })}>
+          ${source}
+        </button>`,
+      )}
+    </div>`}
+  </div>`;
+}
+
+/** The TV on an input Atalaya does not drive (the PS5, the TDT, one of its own apps): what it can still do. */
+function TvOwnRemote({ appliance, now }) {
+  const entity = appliance.roles.media;
+  const media = now.media;
+  const source = media.source || "";
+  const features = media.supported_features || 0;
+  const live = /live tv|tdt|antena|tuner/i.test(source);
+  const isApp = !tvSources(media.source_list || [], now.boxInput).devices.includes(source) && !!source;
+  const key = (service, icon, label) =>
+    html`<button type="button" class="chip" onClick=${() => call("media_player", service, entity)}><${Icon} name=${icon} />${label}</button>`;
+  const chips = [
+    live && features & PREVIOUS_TRACK && key("media_previous_track", "down", t("tv.own.channel_down")),
+    live && features & NEXT_TRACK && key("media_next_track", "up", t("tv.own.channel_up")),
+    isApp && features & (PAUSE | PLAY) && key("media_play_pause", "playpause", t("tv.play_pause")),
+  ].filter(Boolean);
+  const label = source ? sourceLabel(source, now.boxInput) : t("appliance.state.on");
+  return html`<div class="tv-own">
+    <span class="appliance-icon"><${Icon} name=${source ? SOURCE_ICON(source, now.boxInput) : "tv"} /></span>
+    <div class="tv-own-text">
+      <b>${label}</b>
+      <small>${t(live ? "tv.own.live" : isApp ? "tv.own.app" : "tv.own.device")}</small>
+    </div>
+    ${chips.length > 0 && html`<div class="chips tv-own-keys">${chips}</div>`}
+  </div>`;
+}
+
+/**
+ * The «Mando» tab, one remote for whatever the TV shows: the tiles of what it can show at the top, and
+ * under them the remote of the one on screen (the Apple TV's pad, the PC's video, or the TV's own
+ * keys), then the TV's volume, turning it off and the PC's settings. What does not apply is not there.
+ */
+function RemotePane({ appliance, now, launcher, energy }) {
+  const entity = appliance.roles.media;
+  const pc = now.pc;
+  const pcOrders = usePcOrders(pc);
+  const connected = now.on && now.onBox && !!appliance.roles.streamer_remote;
+  const [opening, open] = launcher;
+  let body = null;
+  if (!now.on) {
+    body = html`<div class="tv-remote-off">
+      <span class="appliance-icon"><${Icon} name="power" /></span>
+      <small>${t(now.hasBox || pc ? "tv.remote.off_pick" : "tv.remote.off")}</small>
+      ${!now.hasBox && html`<button type="button" class="btn small" onClick=${() => call("media_player", "turn_on", entity)}><${Icon} name="power" />${t("tv.on")}</button>`}
+    </div>`;
+  } else if (now.onPc) body = html`<${PcRemote} pc=${pc} />`;
+  else if (connected) body = html`<${Remote} appliance=${appliance} />`;
+  else if (now.onBox)
+    body = html`<div class="tv-remote-off">
+      <span class="appliance-icon"><${Icon} name="remote" /></span>
+      <small>${t("tv.remote.box_asleep")}</small>
+      <button type="button" class="btn small" onClick=${() => open(null)}><${Icon} name="tv" />${t(opening === "box" ? "tv.opening_box" : "tv.remote.wake")}</button>
+    </div>`;
+  else body = html`<${TvOwnRemote} appliance=${appliance} now=${now} />`;
+  return html`<${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
+    <div class="tv-remote-body" key=${now.on ? (now.onPc ? "pc" : now.onBox ? "box" : "tv") : "off"}>${body}</div>
+    ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} entity=${entity} media=${now.media} /></div>`}
+    ${now.on &&
+    html`<${SleepTimer}
+      appliance=${appliance}
+      episode=${connected && hasMedia(now.playing)}
+      action=${html`<button type="button" class="chip small tv-off" onClick=${() => call("media_player", "turn_off", entity)}><${Icon} name="power" />${t("tv.off_now")}</button>`}
+    />`}
+    ${pc && html`<${PcSettings} pc=${pc} />`}
+    ${energy}`;
+}
+
+/** The PC's orders when there is a PC; nothing to send otherwise (the hook is always called). */
+function usePcOrders(pc) {
+  const orders = usePc(pc || { id: "" });
+  return pc ? orders : { busy: null, show: () => {} };
+}
+
+// ---- the library ------------------------------------------------------------------------------
 const WHOSE_KEY = "tv.list.by"; // whose «Mi lista» this device shows: a person's id, or nothing for everyone's
 
 // The three rows of the library and what choosing in each can do: their cards' keys, how one leaves its
@@ -943,7 +1205,6 @@ function Library({ appliance, now, launcher, onInfo, onResumed, onFind }) {
  */
 export function TvControls({ appliance, energy }) {
   const now = tvNow(appliance);
-  const entity = appliance.roles.media;
   const pc = now.pc;
   const connected = now.on && now.onBox && !!appliance.roles.streamer_remote;
   const panes = [now.hasBox && "library", hasEsports() && "esports", "remote", now.hasBox && "find"].filter(Boolean);
@@ -951,13 +1212,15 @@ export function TvControls({ appliance, energy }) {
   const [info, setInfo] = useState(() => takeInfo(appliance.id));
   const [asked, setPane] = useState(() => (info ? "library" : (connected && hasMedia(now.playing)) || (now.onPc && pc.state?.page) ? "remote" : null));
   const pane = panes.includes(asked) ? asked : !now.hasBox && !pc ? "remote" : panes[0];
-  // What the remote drives is what the TV shows, until somebody picks the other by hand.
-  const [picked, setPicked] = useState(null);
-  useEffect(() => setPicked(null), [now.onPc, now.onBox]);
-  const drives = pc && (!now.hasBox || (picked ?? (now.onPc ? "pc" : "box")) === "pc") ? "pc" : "box";
+  // Which way the last switch went, so the new tab slides in from that side.
+  const [step, setStep] = useState(0);
+  const go = (name) => {
+    setStep(Math.sign(panes.indexOf(name) - panes.indexOf(pane)));
+    setPane(name);
+  };
   const toRemote = () => {
     setInfo(null);
-    setPane("remote");
+    go("remote");
   };
   const launcher = useLauncher(appliance, toRemote);
   const finder = useFinder(appliance);
@@ -965,7 +1228,7 @@ export function TvControls({ appliance, energy }) {
   const show = (name, query = "") => {
     setGameQuery(query);
     setInfo(null);
-    setPane(name);
+    go(name);
   };
   const playingInfo = () => {
     const playing = now.playing;
@@ -973,60 +1236,34 @@ export function TvControls({ appliance, energy }) {
     setInfo(watched && watched.series !== false ? { show: watched } : { name: playing.series || playing.title, app: playing.app });
   };
   const card = info && html`<${ShowInfo} key=${info.result?.key || info.show?.id || info.name} appliance=${appliance} target=${info} canSearch=${hasSearchApp(now.box.source_list)} onBack=${() => setInfo(null)} onStarted=${toRemote} />`;
-  const news = (store.tracked || []).some((item) => item.fresh);
-  const playingNow = panes.includes("esports") && matchesNow().length > 0;
+  // Each tab's live line and its dot: new episodes, matches on, what the remote drives.
+  const fresh = (store.tracked || []).filter((item) => item.fresh).length;
+  const live = panes.includes("esports") ? matchesNow().length : 0;
+  const halfway = (store.watched || []).filter((item) => !item.tv || item.tv === appliance.id).length;
+  const listed = (store.wanted || []).length;
+  const hints = {
+    library: fresh ? t(fresh === 1 ? "tv.tab.fresh_one" : "tv.tab.fresh", { n: fresh }) : halfway ? t("tv.tab.halfway", { n: halfway }) : listed ? t("tv.tab.listed", { n: listed }) : "",
+    esports: panes.includes("esports") ? esportsHint(live) : "",
+    remote: remoteHint(now),
+    find: t(store.assistant?.enabled ? "tv.tab.find_ai" : "tv.tab.find"),
+  };
+  const badges = {
+    library: fresh > 0 && { tone: "ok", label: t(fresh === 1 ? "tv.tab.fresh_one" : "tv.tab.fresh", { n: fresh }) },
+    esports: live > 0 && { tone: "live", label: t("blocks.live") },
+  };
+  const slide = step > 0 ? " from-right" : step < 0 ? " from-left" : "";
   return html`<${TvHero} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${playingInfo} />
-    ${panes.length > 1 &&
-    html`<div class=${`seg tv-tabs${panes.length > 3 ? " many" : ""}`} role="tablist" style=${{ "--tabs": panes.length }}>
-      ${panes.map(
-        (name) => html`<button type="button" role="tab" class=${name} aria-selected=${String(pane === name)} aria-pressed=${String(pane === name)} aria-label=${t(`tv.pane.${name}`)} onClick=${() => show(name)}>
-          <${Icon} name=${PANE_ICON[name]} /><span class="tv-tab-label">${t(`tv.pane.${name}`)}</span>
-          ${name === "library" && news && html`<${FreshDot} className="tab" />`}
-          ${name === "esports" && playingNow && html`<span class="tv-dot tab live" role="img" aria-label=${t("blocks.live")}></span>`}
-        </button>`,
-      )}
-    </div>`}
+    ${panes.length > 1 && html`<${TvTabs} panes=${panes} pane=${pane} hints=${hints} badges=${badges} onPick=${(name) => show(name)} />`}
     ${pane === "library" &&
-    html`<section class="tv-pane" role="tabpanel">
+    html`<section class=${`tv-pane${slide}`} role="tabpanel">
       ${card || html`<${Library} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${setInfo} onResumed=${toRemote} onFind=${() => show("find")} />`}
     </section>`}
-    ${pane === "esports" && html`<section class="tv-pane" role="tabpanel"><${EsportsPane} initialQuery=${gameQuery} pc=${pc} onOpened=${toRemote} /></section>`}
+    ${pane === "esports" && html`<section class=${`tv-pane${slide}`} role="tabpanel"><${EsportsPane} initialQuery=${gameQuery} pc=${pc} onOpened=${toRemote} /></section>`}
     ${pane === "find" &&
-    html`<section class="tv-pane" role="tabpanel">${card || html`<${Finder} finder=${finder} onEsports=${hasEsports() && ((query) => show("esports", query))} onPick=${(result) => setInfo({ result })} />`}</section>`}
+    html`<section class=${`tv-pane${slide}`} role="tabpanel">${card || html`<${Finder} finder=${finder} onEsports=${hasEsports() && ((query) => show("esports", query))} onPick=${(result) => setInfo({ result })} />`}</section>`}
     ${pane === "remote" &&
-    html`<section class="tv-pane" role="tabpanel">
-      ${pc &&
-      now.hasBox &&
-      html`<div class="seg tv-device" role="group" aria-label=${t("pc.device")}>
-        ${["box", "pc"].map(
-          (name) => html`<button type="button" aria-pressed=${String(drives === name)} onClick=${() => setPicked(name)}>
-            <${Icon} name=${name === "pc" ? "laptop" : "tv"} />${name === "pc" ? t("pc.device.pc") : t("tv.box")}
-            ${(name === "pc" ? now.onPc : now.onBox) && html`<i class="tv-device-on" aria-hidden="true"></i>`}
-          </button>`,
-        )}
-      </div>`}
-      ${drives === "pc" && html`<${PcRemote} pc=${pc} />`}
-      ${drives === "box" && connected && html`<${Remote} appliance=${appliance} />`}
-      ${drives === "box" &&
-      now.hasBox &&
-      !connected &&
-      html`<div class="tv-remote-off">
-        <span class="appliance-icon"><${Icon} name="remote" /></span>
-        <small>${t(now.on ? "tv.remote.other_input" : "tv.remote.off")}</small>
-        <button type="button" class="btn small" onClick=${() => launcher[1](null)}><${Icon} name="tv" />${t(launcher[0] === "box" ? "tv.opening_box" : "tv.remote.connect")}</button>
-      </div>`}
-      ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} entity=${entity} media=${now.media} /></div>`}
-      ${now.on &&
-      now.media.source_list?.length > 0 &&
-      html`<div class="group-title"><span>${t("tv.source")}</span></div>
-        <${SourceChips} entity=${entity} media=${now.media} boxInput=${now.boxInput} />`}
-      ${now.on &&
-      html`<div class="appliance-actions">
-          <button type="button" class="btn" onClick=${() => call("media_player", "turn_off", entity)}><${Icon} name="power" />${t("tv.off")}</button>
-        </div>
-        <${SleepTimer} appliance=${appliance} episode=${connected && hasMedia(now.playing)} />`}
-      ${drives === "pc" && html`<${PcSettings} pc=${pc} />`}
-      ${energy}
+    html`<section class=${`tv-pane tv-remote-pane${slide}`} role="tabpanel">
+      <${RemotePane} appliance=${appliance} now=${now} launcher=${launcher} energy=${energy} />
     </section>`}`;
 }
 

@@ -180,24 +180,78 @@
 .tv-play.big .icon { width: 25px; height: 25px; }
 .tv-play.big.on { background: var(--text); }
 
-/* ---- the sheet: the three tabs ------------------------------------------------------------- */
+/* ---- the sheet: its tabs ------------------------------------------------------------------- */
 
-.seg.tv-tabs { display: grid; grid-template-columns: repeat(var(--tabs, 3), minmax(0, 1fr)); margin: 8px 0 6px; }
-.seg.tv-tabs button { justify-content: center; gap: 7px; height: 38px; padding: 0 8px; min-width: 0; }
-.seg.tv-tabs .icon { width: 16px; height: 16px; flex: none; }
-.seg.tv-tabs .tv-tab-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.seg.tv-tabs button[aria-pressed="true"] .icon { color: var(--accent); }
-.seg.tv-tabs button.find[aria-pressed="true"] .icon { color: var(--ai); }
-.tv-dot.tab.live { background: var(--bad); animation: live-beat 1.8s ease-out infinite; }
-/* Four tabs on a phone: the one on show keeps its name and the others are their icon, as in the navigation. */
-@media (max-width: 520px) {
-  .seg.tv-tabs.many { display: flex; }
-  .seg.tv-tabs.many button { flex: 0 0 52px; padding: 0; transition: flex-grow 0.25s; }
-  .seg.tv-tabs.many button .tv-tab-label { display: none; }
-  .seg.tv-tabs.many button[aria-pressed="true"] { flex: 1 1 0; }
-  .seg.tv-tabs.many button[aria-pressed="true"] .tv-tab-label { display: inline; }
-  .seg.tv-tabs.many .tv-dot.tab { margin-left: -6px; }
+/* The tabs are Casa's switch (app.css, .panel-switch): a pill of liquid glass, each tab with its icon,
+   its name and one live line. Inside the TV's card it does not stick to the top as Casa's does. */
+.panel-switch.tv-tabs { --lg-tabbar-h: 62px; position: relative; top: auto; z-index: 1; width: 100%; margin: 10px 0 4px; }
+.panel-switch.tv-tabs.many { width: 100%; }
+.tv-tab { cursor: pointer; }
+@media (max-width: 760px) {
+  .panel-switch.tv-tabs { --lg-tabbar-h: 58px; }
+  /* Four on a phone: the icon over its name and its live line, each tab a quarter of the pill. */
+  .panel-switch.tv-tabs.many { --lg-tabbar-h: 78px; --lg-radius: 22px; border-radius: 27px; grid-auto-columns: 1fr; }
+  .panel-switch.tv-tabs.many .panel-tab { flex-direction: column; justify-content: center; gap: 4px; padding: 0 3px; }
+  .panel-switch.tv-tabs.many .panel-tab-icon { width: 26px; height: 26px; border-radius: 9px; }
+  .panel-switch.tv-tabs.many .panel-tab-text { justify-items: center; width: 100%; text-align: center; line-height: 1.15; }
+  .panel-switch.tv-tabs.many .panel-tab-text b { max-width: 100%; font-size: 12.5px; }
+  .panel-switch.tv-tabs.many .panel-tab-text small { display: block; max-width: 100%; font-size: 10.5px; }
 }
+/* A tab coming in slides from the side it was picked on. */
+.tv-pane.from-right { --panel-from: 24px; --panel-rise: 0px; animation: panel-in 0.38s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.tv-pane.from-left { --panel-from: -24px; --panel-rise: 0px; animation: panel-in 0.38s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.tv-dot.tab.live { background: var(--bad); animation: live-beat 1.8s ease-out infinite; }
+
+/* ---- «Mando»: what the TV shows, as tiles, and the remote of that ---------------------------------- */
+
+.tv-src-wrap { display: grid; gap: 8px; min-width: 0; }
+.tv-src-rail { display: flex; gap: 8px; min-width: 0; margin: 0 -2px; padding: 2px; overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
+.tv-src-rail::-webkit-scrollbar { display: none; }
+/* On a wide screen every tile fits: they wrap instead of scrolling. */
+@media (min-width: 761px) { .tv-src-rail { flex-wrap: wrap; overflow: visible; } }
+.tv-src {
+  all: unset;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex: 1 0 auto;
+  min-width: 132px;
+  max-width: 220px;
+  padding: 9px 14px 9px 9px;
+  border-radius: 18px;
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: pointer;
+  scroll-snap-align: start;
+  transition: background 0.25s var(--lg-ease-out, ease-out), box-shadow 0.25s, transform 0.3s var(--lg-spring, ease-out);
+  -webkit-tap-highlight-color: transparent;
+}
+.tv-src:active { transform: scale(0.96); }
+.tv-src:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tv-src-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 12px; background: var(--surface-solid); color: var(--text-2); transition: background 0.3s, color 0.3s, transform 0.4s var(--lg-spring, ease-out); }
+.tv-src-icon .icon { width: 19px; height: 19px; }
+.tv-src-text { display: grid; min-width: 0; line-height: 1.2; }
+.tv-src-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font: 640 14.5px var(--font); }
+.tv-src-text small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-3); font-size: 12px; }
+.tv-src[aria-pressed="true"] { background: var(--surface-solid); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent), 0 8px 20px -12px var(--accent); }
+.tv-src[aria-pressed="true"] .tv-src-icon { background: var(--accent); color: #fff; box-shadow: 0 6px 14px -6px var(--accent); transform: scale(1.04); }
+.tv-src[aria-pressed="true"] .tv-src-text small { color: var(--ok); font-weight: 600; }
+.tv-src.apps[aria-pressed="false"] .tv-src-icon { background: transparent; box-shadow: inset 0 0 0 1.5px var(--line, var(--surface-solid)); }
+.tv-src.busy .tv-src-icon { animation: tv-src-busy 1s ease-in-out infinite alternate; }
+@keyframes tv-src-busy { to { opacity: 0.45; } }
+.tv-src-apps { flex-wrap: wrap; }
+.tv-remote-body { display: grid; gap: 12px; min-width: 0; animation: rise-in 0.22s ease-out; }
+.tv-sleep-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.tv-sleep .tv-off { flex: none; margin-left: auto; }
+
+/* The TV on an input Atalaya cannot drive: what is on, and the keys the TV itself still has. */
+.tv-own { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 12px; padding: 12px 14px; border-radius: var(--r-m); background: var(--surface-2); }
+.tv-own-text { display: grid; gap: 2px; min-width: 0; }
+.tv-own-text b { font-size: 15px; }
+.tv-own-text small { color: var(--text-2); font-size: 13px; line-height: 1.4; }
+.tv-own-keys { grid-column: 1 / -1; margin-top: 8px; }
+
 .tv-pane { display: grid; grid-auto-rows: max-content; gap: 12px; min-width: 0; animation: rise-in 0.22s ease-out; }
 .tv-pane > .group-title { min-height: 26px; margin-top: 14px; }
 .tv-pane > .appliance-actions { margin-top: 4px; }
@@ -425,8 +479,8 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
 
 /* Turning the TV off later. */
 .tv-sleep { display: grid; gap: 8px; }
-.tv-sleep > small { display: flex; align-items: center; gap: 7px; padding: 0 4px; color: var(--text-2); font-size: 13px; font-weight: 600; }
-.tv-sleep > small .icon { width: 15px; height: 15px; }
+.tv-sleep > small, .tv-sleep-head > small { display: flex; align-items: center; gap: 7px; padding: 0 4px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.tv-sleep > small .icon, .tv-sleep-head > small .icon { width: 15px; height: 15px; }
 .tv-sleep .chips { gap: 8px; }
 .tv-sleep.on { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: var(--r-m); background: color-mix(in srgb, #7c6cf0 16%, transparent); }
 .tv-sleep.on > .icon { flex: none; width: 18px; height: 18px; color: #8f82f5; }
@@ -490,7 +544,6 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
 /* The green dot of a followed series with a new episode: on a poster, on the «Biblioteca» tab, in the card. */
 .tv-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 2px var(--surface-solid, #fff), 0 0 10px color-mix(in srgb, var(--ok) 70%, transparent); }
 .tv-show-art .tv-dot { position: absolute; right: 7px; top: 7px; width: 13px; height: 13px; box-shadow: 0 0 0 2.5px rgb(255 255 255 / 0.95), 0 2px 8px rgb(0 0 0 / 0.4); }
-.seg.tv-tabs button { position: relative; }
 .tv-dot.tab { width: 8px; height: 8px; margin-left: -3px; align-self: flex-start; margin-top: 9px; box-shadow: none; }
 .tv-new { color: var(--ok) !important; font-weight: 650; }
 .tv-info-new { display: flex; align-items: center; gap: 10px; margin: 0; padding: 11px 13px; border-radius: var(--r-s); background: color-mix(in srgb, var(--ok) 12%, transparent); font-size: 14px; line-height: 1.4; }
