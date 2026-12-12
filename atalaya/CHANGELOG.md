@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.85
+
+- La Tabla busca con IA la clasificación cuando no hay oficial (o al pulsar «Buscar con IA») y la dibuja en el móvil y en la tele: tabla, resultados, cuadro por rondas y nota
+
 ## 0.9.84
 
 - Las miniaturas de Twitch y YouTube llegan a 1280×720 (YouTube vuelve a 480×360 si el vídeo no tiene versión HD)
