@@ -259,7 +259,7 @@ function Result({ item, onPick }) {
 }
 
 /** The search box, a few ideas to start from, and what came back. */
-export function Finder({ finder, onPick }) {
+export function Finder({ finder, onPick, onEsports }) {
   const smart = !!store.assistant?.enabled;
   const { query, setQuery, busy, adding, found, recent, run, reopen, more, clear } = finder;
   const last = (store.watched || []).find((show) => show.series !== false);
@@ -293,6 +293,9 @@ export function Finder({ finder, onPick }) {
         <${Icon} name="search" />
       </button>
     </form>
+    ${onEsports && query.trim() && html`<div class="chips">
+      <button type="button" class="chip" onClick=${() => onEsports(query.trim())}><${Icon} name="gamepad" />${t("esports.find.in_games")}</button>
+    </div>`}
     ${!found && !busy && ideas.length > 0 && html`<div class="chips tv-ideas">${ideas.map((idea) => html`<button type="button" class="chip" onClick=${() => run(idea, false)}>${idea}</button>`)}</div>`}
     ${!found &&
     !busy &&

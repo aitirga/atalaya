@@ -13,9 +13,6 @@ import { Sheet } from "../sheet.js";
 import { store, toast } from "../store.js";
 import "../strings-pc.js";
 
-// The games PandaScore has standings of (pandascore.py's VIDEOGAMES).
-const TABLED = new Set(["lol", "sc2"]);
-
 /** The games that have boards, the one on the TV first. */
 function gamesOf(onAir) {
   const followed = (store.esports?.games || []).map((game) => game.key);
@@ -72,9 +69,10 @@ function Today({ game }) {
 /** The sheet: a game, the table or today's matches, and «Ver en la tele» / «Quitar de la tele». */
 export function PcBoards({ pc, view: first, onAir, onClose }) {
   const games = gamesOf(onAir);
+  const tabled = new Set(store.esports?.all_games.filter((g) => g.standings).map((g) => g.key));
   const [view, setView] = useState(first);
   const [chosen, setGame] = useState(games[0]);
-  const shown = view === "table" ? games.filter((key) => TABLED.has(key)) : games;
+  const shown = view === "table" ? games.filter((key) => tabled.has(key)) : games;
   const game = shown.includes(chosen) ? chosen : shown[0] || games[0];
   const [loaded, setLoaded] = useState(null);
   const [table, setTable] = useState(null);
@@ -85,7 +83,7 @@ export function PcBoards({ pc, view: first, onAir, onClose }) {
     setRevealed(null);
     setTable(null);
     setLoaded(null);
-    if (view !== "table" || !TABLED.has(game)) return;
+    if (view !== "table" || !tabled.has(game)) return;
     let active = true;
     getJson(`api/esports/standings?game=${encodeURIComponent(game)}`)
       .then((answer) => { if (active) setLoaded({ game, tables: answer.tables || [] }); })
@@ -98,7 +96,7 @@ export function PcBoards({ pc, view: first, onAir, onClose }) {
       .catch((error) => toast(error.message))
       .finally(() => setBusy(false));
   };
-  const tables = !TABLED.has(game) ? [] : loaded?.game === game ? loaded.tables : null;
+  const tables = !tabled.has(game) ? [] : loaded?.game === game ? loaded.tables : null;
   const current = tables?.find((item) => item.id === table) || tables?.[0];
   const covered = hidden && revealed !== current;
   const canShow = view === "table" ? !!current && !covered : todayOf(game).length > 0;

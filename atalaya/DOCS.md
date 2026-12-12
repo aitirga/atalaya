@@ -496,7 +496,24 @@ its port (`HDMI 1`) or after a PC; otherwise choose it in the PC's settings.
 ## Esports
 
 The TV's **Esports** tab, next to **Library**, is the day in the games the house
-follows (League of Legends, chess, StarCraft II):
+follows. League of Legends, chess and StarCraft II are the starting selection.
+VALORANT, Counter-Strike 2, Dota 2 and Rocket League are available in the catalog.
+
+- **Find or add a game.** Start in Esports or carry the text over from the TV
+  search with **Search Esports**. Typing searches the local catalog, teams,
+  schedule, tournaments and recently loaded broadcasts. It uses no AI.
+  **Search the web for channels with AI** sends the query to the configured
+  assistant and uses one request from its budget. You can also enter the game
+  name and a YouTube @handle or Twitch channel link without an AI key.
+  Atalaya checks the proposed channels with the provider. Check the name and
+  link yourself to make sure they cover the right competition, then use
+  **Add and follow** within ten minutes. The selection applies to the whole
+  household. Unfollowing keeps the game in the catalog for later. You can
+  follow up to 12 games at once and store 24 custom games.
+- **Sources.** The catalog shows the services for each game. A custom game
+  uses its confirmed channels. Live status and archives depend on the
+  provider. With `pandascore_token`, the schedule and results for supported
+  games also work without an OpenAI key or when the model fails.
 
 - **The briefing.** Each morning at `esports_time` (08:00) the assistant reads
   the web once per game and writes the day: a headline and a few sentences, the
@@ -512,8 +529,8 @@ follows (League of Legends, chess, StarCraft II):
   app's `twitch_client_id` and `twitch_client_secret` (free at dev.twitch.tv).
 - **Schedule, tournaments, results.** The matches of who you follow carry a star
   and come first when said aloud; a match that is on has its play button. With
-  `pandascore_token`, the matches and results of League of Legends and StarCraft
-  II come from PandaScore's official data, with each team's logo and the
+  `pandascore_token`, League of Legends, StarCraft II, VALORANT, Counter-Strike 2
+  and Dota 2 use the available PandaScore data, with each team's logo and the
   channel that broadcasts it, and the assistant writes the briefing around them
   instead of looking them up.
 - **Earlier broadcasts.** What the official channels already broadcast these
@@ -542,7 +559,7 @@ the model's own.
 
 By voice: Alexa's `esports_briefing`, `esports_hoy`, `esports_resultados`,
 `esports` and `esports_repeticion` (see Alexa), and the assistant's
-`esports_briefing`, `esports_replays` and `esports_watch` tools («¿qué hay hoy de
+`esports_search`, `esports_briefing`, `esports_replays` and `esports_watch` tools («¿qué hay hoy de
 esports?», «¿cómo quedó G2?», «pon la final de ayer»), also over MCP.
 
 ## Assistant
@@ -704,7 +721,7 @@ said too):
     accion: tele_dormir                  # see below
     echo: notify.echo_dot_dormitorio_speak  # the Echo that answers; the living room's when missing
     minutos: 30                          # only for tele_dormir
-    juego: ajedrez                       # only for the esports ones: lol, ajedrez, starcraft; all without it
+    juego: ajedrez                       # only for esports, use a game name or key. Omit for all followed games
 ```
 
 | `accion` | What it does |
@@ -1071,9 +1088,8 @@ data. Whoever holds it can save automations, so keep it like a password.
   the TV's Esports tab lists what is live on Twitch (see Esports); empty shows
   only the favourite channels, and whether each is live.
 - `pandascore_token`: the token of a free PandaScore account (pandascore.co),
-  so the briefing's matches and results of League of Legends and StarCraft II
-  are the official ones, with the teams' logos (see Esports); empty uses what
-  the assistant finds on the web, as for chess.
+  for the official schedules, results and logos of supported games (see Esports).
+  Without a token the assistant can look them up on the web.
 - `esports_briefing` (on), `esports_time` (`08:00`): the assistant's daily
   esports briefing and its hour (see Esports).
 - `esports_notify`: phones told when a followed team or a big match plays today.

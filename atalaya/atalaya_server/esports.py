@@ -1,9 +1,9 @@
-"""What is live now in the games the house follows (League of Legends, chess, StarCraft II).
+"""What is live now in the games the house follows.
 
 Twitch: with a Twitch app's client id and secret (dev.twitch.tv, free; the twitch_client_id and
 twitch_client_secret options) its Helix API lists the live streams of each game, the most watched
 first, in Spanish and English, with the house's favourite channels on top. Without them, the
-favourite channels are offered as they are, without knowing whether they are live.
+public preview is used to check favourite channels.
 
 YouTube: each favourite channel's /live address leads to its live video while there is one; that
 page says so (no key needed). Its consent page is skipped with the cookie a «reject all» leaves.
@@ -27,11 +27,12 @@ import asyncio
 import html
 import re
 import time
+import unicodedata
 from collections import OrderedDict
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from urllib.parse import quote, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 import aiohttp
 
@@ -71,6 +72,7 @@ class Game:
     hours: float = 3.0  # how long a match of it lasts when its format does not say
 
 
+DEFAULT_GAMES = ("lol", "chess", "sc2")
 GAMES: dict[str, Game] = {
     "lol": Game(
         "League of Legends",
@@ -102,6 +104,42 @@ GAMES: dict[str, Game] = {
         sources="Liquipedia (liquipedia.net/starcraft2), ESL Pro Tour (pro.eslgaming.com), tl.net",
         hours=2.0,
     ),
+    "valorant": Game(
+        "VALORANT",
+        "516575",
+        ("valorant", "valorant_emea"),
+        ("@ValorantEsports",),
+        archives=(("@ValorantEsports", "UCA1d3HFGFUmkKr2JIUA5Vlw"),),
+        broadcasters=("valorant",),
+        sources="valorantesports.com, vlr.gg",
+    ),
+    "cs2": Game(
+        "Counter-Strike 2",
+        "32399",
+        ("eslcs",),
+        ("@ESLCS",),
+        archives=(("@ESLCS", "UCPq2ETz4aAGo2Z-8JisDPIA"),),
+        broadcasters=("eslcs",),
+        sources="hltv.org, pro.eslgaming.com",
+    ),
+    "dota2": Game(
+        "Dota 2",
+        "29595",
+        ("dota2ti",),
+        ("@dota2",),
+        archives=(("@dota2", "UCTQKT5QqO3h7y32G8VzuySQ"),),
+        broadcasters=("dota2ti",),
+        sources="dota2.com/esports, Liquipedia Dota 2",
+    ),
+    "rl": Game(
+        "Rocket League",
+        "30921",
+        ("rocketleague",),
+        ("@rlesports",),
+        archives=(("@rlesports", "UCdKuPY64fEpI4cdlBSyvEJw"),),
+        broadcasters=("rocketleague",),
+        sources="rocketleague.com, Liquipedia Rocket League",
+    ),
 }
 
 
@@ -122,13 +160,32 @@ SAID_GAMES = {
     "starcraft": "sc2",
     "starcraft 2": "sc2",
     "starcraft ii": "sc2",
+    "csgo": "cs2",
+    "cs go": "cs2",
+    "cs 2": "cs2",
+    "counter strike": "cs2",
+    "dota": "dota2",
+    "vct": "valorant",
+    "valo": "valorant",
+    "rlcs": "rl",
 }
 
 
-def said_game(value: Any) -> list[str] | None:
-    """The game asked for aloud or by the page, as the list of keys to answer about; None for all of them."""
-    key = SAID_GAMES.get(str(value or "").strip().casefold())
-    return [key] if key else None
+def words(value: str) -> str:
+    value = unicodedata.normalize("NFKD", value.casefold())
+    return " ".join(re.findall(r"[^\W_]+", "".join(c for c in value if not unicodedata.combining(c))))
+
+
+def said_game(value: Any, catalog: dict[str, Game] | None = None) -> list[str] | None:
+    """Only an omitted game means all games. Never fall through to an unrelated broadcast."""
+    if value is None:
+        return None
+    catalog = catalog or GAMES
+    term = words(value) if isinstance(value, str) else ""
+    for key, game in catalog.items():
+        if term and (term in (words(key), words(game.name)) or SAID_GAMES.get(term) == key):
+            return [key]
+    raise EsportsError("unknown game: search the esports catalog first")
 
 
 def web_link(value: Any) -> str | None:
@@ -136,7 +193,14 @@ def web_link(value: Any) -> str | None:
     url = str(value or "").strip()
     if url and "://" not in url and "." in url.split("/")[0]:
         url = f"https://{url}"
-    parts = urlsplit(url)
+    if "\\" in url or any(c.isspace() for c in url):
+        return None
+    try:
+        parts = urlsplit(url)
+        if parts.username is not None or parts.port is not None:
+            return None
+    except ValueError:
+        return None
     if parts.scheme not in ("http", "https") or not parts.hostname or len(url) > 400 or " " in url:
         return None
     return url
@@ -153,8 +217,15 @@ def stream_link(value: Any) -> str | None:
 
 def channel_of(url: str | None) -> str:
     """What names a broadcast's channel in its address: «lck» of twitch.tv/lck, «@lolesports» of YouTube's."""
-    path = urlsplit(url or "").path.strip("/").casefold()
-    return path.split("/")[0] if path else ""
+    parts = urlsplit(url or "")
+    path = parts.path.strip("/").split("/")
+    if path[0] == "watch":
+        return "video:" + parse_qs(parts.query).get("v", [""])[0]
+    if parts.hostname == "youtu.be":
+        return "video:" + path[0]
+    if path[0] in ("videos", "channel", "live", "shorts"):
+        return "/".join(path[:2])
+    return path[0].casefold()
 
 
 def thumb_path(url: str) -> str:
@@ -308,6 +379,7 @@ def arrange(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
 class Esports:
     def __init__(self, client_id: str = "", client_secret: str = "") -> None:
         self.client_id = client_id.strip()
+        self.catalog = dict(GAMES)
         self.client_secret = client_secret.strip()
         self._session: aiohttp.ClientSession | None = None
         self._token: tuple[str, float] | None = None
@@ -329,6 +401,10 @@ class Esports:
     async def close(self) -> None:
         if self._session is not None:
             await self._session.close()
+
+    def cached(self, key: str, kind: str) -> list[dict[str, Any]]:
+        kept = self._cache.get(key if kind == "live" else f"past:{key}")
+        return kept[1]["items"] if kept and kept[0] > time.monotonic() else []
 
     async def _twitch_token(self) -> str:
         if self._token and self._token[1] > time.time():
@@ -357,6 +433,8 @@ class Esports:
         featured = {login.lower() for login in game.channels}
         top = [("game_id", game.twitch_id), ("first", str(MAX_STREAMS)), *(("language", lang) for lang in LANGUAGES)]
         mine = [("user_login", login) for login in game.channels]
+        if not game.twitch_id:
+            return [twitch_item(s, featured) for s in await self._helix(mine)] if mine else []
         found = await asyncio.gather(self._helix(top), self._helix(mine))
         # A favourite channel counts here only while it streams this game.
         streams = [s for s in found[1] if str(s.get("game_id")) == game.twitch_id] + found[0]
@@ -382,13 +460,13 @@ class Esports:
         url = f"https://www.youtube.com/{handle}/live"
         async with self.session().get(url, cookies=cookies, headers=headers) as response:
             if response.status != 200:
-                return None
+                raise EsportsError(f"YouTube answered {response.status}")
             page = await response.text()
         return parse_youtube_live(page, handle)
 
     async def live(self, key: str) -> dict[str, Any]:
         """{game, name, items, twitch: whether Twitch is asked, errors}: what is live now in that game."""
-        game = GAMES.get(key)
+        game = self.catalog.get(key)
         if game is None:
             raise EsportsError(f"unknown game {key!r}")
         async with self._locks.setdefault(key, asyncio.Lock()):
@@ -406,12 +484,12 @@ class Esports:
             for result in results:
                 if isinstance(result, BaseException):
                     log.info("esports %s: %s", key, result)
-                    errors.append(str(result))
+                    errors.append("provider_unavailable")
                 elif isinstance(result, list):
                     items.extend(result)
                 elif result:
                     items.append(result)
-            if not self.twitch:  # a favourite whose preview could not be asked is still offered
+            if not self.twitch or errors:  # a favourite whose preview could not be asked is still offered
                 found = {item["id"] for item in items}
                 items.extend(channel_item(login) for login in game.channels if f"tw:{login}" not in found)
             answer = {"game": key, "name": game.name, "items": arrange(items), "twitch": self.twitch, "errors": errors}
@@ -437,7 +515,7 @@ class Esports:
 
     async def past(self, key: str) -> dict[str, Any]:
         """{game, name, items, errors}: what the game's official channels broadcast these weeks, the newest first."""
-        game = GAMES.get(key)
+        game = self.catalog.get(key)
         if game is None:
             raise EsportsError(f"unknown game {key!r}")
         async with self._locks.setdefault(f"past:{key}", asyncio.Lock()):
@@ -453,13 +531,19 @@ class Esports:
             for result in results:
                 if isinstance(result, BaseException):
                     log.info("esports %s, past broadcasts: %s", key, result)
-                    errors.append(str(result))
+                    errors.append("provider_unavailable")
                 else:
                     items.extend(result[:PAST_PER_CHANNEL])
             # What is on now is not past yet: the live list has it.
             on_now = {item["url"] for item in (self._cache.get(key) or (0, {}))[1].get("items") or [] if item["live"]}
             since = time.time() - PAST_DAYS * 86400
-            items = [item for item in items if item["start"] >= since and item["url"] not in on_now]
+            items = list(
+                {
+                    item["id"]: item
+                    for item in items
+                    if since <= item["start"] <= time.time() and item["url"] not in on_now
+                }.values()
+            )
             items.sort(key=lambda item: -item["start"])
             answer = {"game": key, "name": game.name, "items": items[:MAX_PAST], "errors": errors}
             # A look that failed everywhere is tried again soon, not in half an hour.
@@ -475,7 +559,14 @@ class Esports:
         if match and match.get("channel"):
             versus = f"{match['a']} contra {match['b']}" if match.get("a") and match.get("b") else match.get("title")
             wanted = channel_of(match["channel"])
-            same = next((item for item in live if channel_of(item.get("url")) == wanted), None)
+            same = next(
+                (
+                    item
+                    for item in live
+                    if wanted and wanted in (channel_of(item.get("url")), str(item.get("channel") or "").casefold())
+                ),
+                None,
+            )
             return {
                 "name": versus or match.get("event"),
                 "url": (same or {}).get("url") or match["channel"],
@@ -514,6 +605,10 @@ class DemoEsports(Esports):
     """Invented streams for the demo house: nothing is asked of Twitch or YouTube."""
 
     _LIVE: dict[str, tuple[tuple[str, str, str, str, int], ...]] = {
+        "valorant": (("twitch", "valorant", "VALORANT", "VCT · Playoffs", 32100),),
+        "cs2": (("twitch", "eslcs", "ESL Counter-Strike", "ESL · Semifinal", 27100),),
+        "dota2": (("twitch", "dota2ti", "Dota 2", "The International", 59000),),
+        "rl": (("twitch", "rocketleague", "Rocket League", "RLCS · Final", 23000),),
         "lol": (
             ("twitch", "lvpes", "LVP", "Superliga · Movistar KOI vs Team Heretics · Final", 48210),
             ("twitch", "caedrel", "Caedrel", "Costream de la final de la Superliga", 31400),
@@ -561,13 +656,15 @@ class DemoEsports(Esports):
         ]
 
     async def past(self, key: str) -> dict[str, Any]:
-        game = GAMES.get(key)
+        game = self.catalog.get(key)
         if game is None:
             raise EsportsError(f"unknown game {key!r}")
-        return {"game": key, "name": game.name, "items": self._past_items(key), "errors": []}
+        answer = {"game": key, "name": game.name, "items": self._past_items(key), "errors": []}
+        self._cache[f"past:{key}"] = (time.monotonic() + PAST_SECONDS, answer)
+        return answer
 
     async def live(self, key: str) -> dict[str, Any]:
-        game = GAMES.get(key)
+        game = self.catalog.get(key)
         if game is None:
             raise EsportsError(f"unknown game {key!r}")
         items = [
@@ -585,4 +682,6 @@ class DemoEsports(Esports):
             }
             for platform, channel, name, title, viewers in self._LIVE.get(key, ())
         ]
-        return {"game": key, "name": game.name, "items": arrange(items), "twitch": True, "errors": []}
+        answer = {"game": key, "name": game.name, "items": arrange(items), "twitch": True, "errors": []}
+        self._cache[key] = (time.monotonic() + CACHE_SECONDS, answer)
+        return answer

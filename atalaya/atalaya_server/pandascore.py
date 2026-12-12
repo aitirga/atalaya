@@ -1,10 +1,7 @@
 """The official schedule and results of the esports PandaScore covers, for the day's briefing.
 
-With `pandascore_token` (a free PandaScore account: schedules, results and teams, 1000 requests an
-hour), the briefing of League of Legends and StarCraft II stops trusting the web for what is played
-and what was decided: the matches of the coming days and the results of the last ones come from here,
-with each team's logo and the channel that broadcasts the match, and the model is handed them as the
-facts it writes the headline, the summary and the news around. Chess is not covered: it keeps the web.
+With `pandascore_token`, games listed in VIDEOGAMES get their matches, results and logos from
+the provider. When enabled, the assistant uses these rows as facts for the daily briefing.
 
 Only the top of each scene comes (tiers S, A and B), plus every match of whoever the house follows.
 Rows come out in the shape the model answers in (esports_brief's _SCHEMA), so they go through the same
@@ -20,10 +17,16 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from .esports import stream_link
+from .esports import stream_link, words
 
 API = "https://api.pandascore.co"
-VIDEOGAMES = {"lol": "lol", "sc2": "starcraft-2"}  # esports.GAMES' key -> PandaScore's slug
+VIDEOGAMES = {
+    "lol": "lol",
+    "sc2": "starcraft-2",
+    "cs2": "csgo",
+    "dota2": "dota2",
+    "valorant": "valorant",
+}  # esports.GAMES' key -> PandaScore's slug
 TIERS = frozenset({"s", "a", "b"})
 LOGO_HOSTS = frozenset({"cdn.pandascore.co", "cdn-api.pandascore.co"})
 MAX_TABLES = 3  # the standings of a game: the tournaments running now, or else the last one that had any
@@ -49,8 +52,8 @@ def side_name(opponent: dict[str, Any]) -> str:
 
 
 def _followed(match: dict[str, Any], follows: list[str]) -> bool:
-    wanted = {name.casefold() for name in follows}
-    names = {str(o.get(key) or "").casefold() for o in _sides(match) for key in ("acronym", "name", "slug")}
+    wanted = {words(name) for name in follows}
+    names = {words(str(o.get(key) or "")) for o in _sides(match) for key in ("acronym", "name", "slug")}
     return bool(wanted & (names - {""}))
 
 
@@ -267,4 +270,10 @@ class PandaScore:
             "matches": once([row for m in playing if (row := match_row(m, language))]),
             "results": [row for m in played if (row := result_row(m, zone))],
             "logos": logos_of(playing + played),
+            "names": {
+                side_name(side): str(side["name"])[:80]
+                for match in playing + played
+                for side in _sides(match)
+                if side_name(side) and side.get("name")
+            },
         }

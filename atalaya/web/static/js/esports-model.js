@@ -8,7 +8,12 @@ const EARLY_MS = 15 * 60_000; // a broadcast opens a while before its match
 /** What names a broadcast's channel in its address: «lvpes» of twitch.tv/lvpes, «@chess» of YouTube's. */
 export function channelOf(url) {
   try {
-    return new URL(url).pathname.replace(/^\/+|\/+$/g, "").split("/")[0].toLowerCase();
+    const target = new URL(url);
+    const path = target.pathname.split("/").filter(Boolean);
+    if (path[0] === "watch") return target.searchParams.get("v") ? "video:" + target.searchParams.get("v") : "";
+    if (target.hostname === "youtu.be") return "video:" + path[0];
+    if (["videos", "channel", "live", "shorts"].includes(path[0])) return path.slice(0, 2).join("/");
+    return path[0]?.toLowerCase() || "";
   } catch {
     return "";
   }
@@ -39,5 +44,5 @@ export function matchOnAir(url, now = Date.now()) {
   return matchesNow(now).find(({ match }) => match.channel && channelOf(match.channel) === channel) || null;
 }
 
-/** Whether this house has esports to show: a briefing, a PC to watch them on, or the demo's. */
-export const hasEsports = () => !!store.esports && (store.esports.demo || Object.keys(store.esports.briefs || {}).length > 0 || (store.pc?.pcs || []).length > 0);
+/** A household can start with just the catalog and watch on this device. */
+export const hasEsports = () => !!store.esports;

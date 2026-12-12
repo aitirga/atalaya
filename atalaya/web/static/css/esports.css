@@ -133,3 +133,27 @@
 @media (prefers-reduced-motion: reduce) {
   .es-dot { animation: none; }
 }
+
+/* Search the current schedule and check a new game's channels. */
+.es-find.tv-field { flex: auto; width: 100%; color: var(--text-2); font: inherit; border: 0; }
+.es-find .icon:last-child { margin-left: auto; margin-right: 6px; color: var(--accent); }
+.es-finder, .es-discover { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; overflow-wrap: anywhere; }
+.es-finder { padding: 4px 0 16px; }
+.es-finder .tv-field { flex: auto; }
+.es-hit { display: flex; gap: 8px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+.es-hit > .chip, .es-hit > .btn { flex: none; }
+.es-pick, .es-result { color: var(--text); background: none; border: none; padding: 0; font: inherit; text-align: left; }
+.es-pick { flex: 1; display: grid; gap: 4px; min-width: 0; min-height: 48px; align-content: center; font-size: 15px; }
+.es-pick:disabled { opacity: 1; cursor: default; }
+.es-pick small { color: var(--text-2); }
+.es-pick .icon, .es-discover .icon { width: 15px; height: 15px; vertical-align: middle; }
+.es-result > .icon, .es-discover a { color: var(--accent); }
+.es-discover { padding: 14px; background: var(--surface-2); border-radius: 18px; }
+.es-discover .tv-field { background: var(--surface); }
+.es-discover .chip { justify-self: start; color: var(--ai); }
+.es-error { color: var(--bad); }
+
+/* Keep the sheet anchored when filtering down to a single result. */
+@media (max-width: 760px) {
+  .panel.es-search-panel { height: 68dvh; }
+}

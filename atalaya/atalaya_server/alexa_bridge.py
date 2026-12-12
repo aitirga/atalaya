@@ -14,7 +14,7 @@ The actions are the page's own, in the same functions: «Seguir viendo» and the
 TV, the checkup of Sistema, the spending of Gasto, «Mi lista» and the followed series, the day's
 esports (its briefing, what is played today, the results, and the broadcast put on the TV's PC).
 Only actions that need no free words: Alexa cannot hand a title or a sentence over. An esports
-action may carry `juego` (lol, ajedrez, sc2) in its event; without it, all the games followed.
+action may carry a catalog key or game name in `juego`. Omitting it selects all followed games.
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from typing import Any
 
 from . import esports_brief
 from . import tv as tv_mod
-from .esports import GAMES, said_game
+from .esports import DEFAULT_GAMES, GAMES, EsportsError, said_game
 from .hub import Hub, log
 
 EVENT = "atalaya_alexa"
@@ -445,22 +445,31 @@ class Bridge:
             raise Unable("No hay ningún PC conectado a la tele.")
         return paired[0]
 
+    def _requested(self, data: dict[str, Any]) -> list[str] | None:
+        try:
+            return said_game(data.get("juego"), getattr(self.briefing, "catalog", GAMES))
+        except EsportsError:
+            raise Unable("No conozco ese juego. Puedes buscarlo en Esports en Atalaya.") from None
+
     def _briefs(self, data: dict[str, Any]) -> dict[str, dict[str, Any]]:
         """The day's briefings asked for: of `juego`, or of every game followed."""
         if self.briefing is None:
             raise Unable("Los esports no están disponibles.")
-        keys = said_game(data.get("juego"))
+        keys = self._requested(data)
         briefs = self.briefing.current(keys)
         if not briefs:
             raise Unable(
-                f"Todavía no tengo el resumen de {GAMES[keys[0]].name}."
+                f"Todavía no tengo el resumen de {self.briefing.catalog[keys[0]].name}."
                 if keys
                 else "Todavía no tengo el resumen de esports de hoy."
             )
         return briefs
 
     async def esports_briefing(self, data: dict[str, Any]) -> str:
-        return esports_brief.briefing_said(self._briefs(data), self.briefing.clock())
+        briefs = self._briefs(data)
+        if not any(brief.get("spoken") for brief in briefs.values()):
+            return esports_brief.today_said(briefs, self.briefing.clock(), self.briefing.zone())
+        return esports_brief.briefing_said(briefs, self.briefing.clock())
 
     async def esports_today(self, data: dict[str, Any]) -> str:
         return esports_brief.today_said(self._briefs(data), self.briefing.clock(), self.briefing.zone())
@@ -473,8 +482,8 @@ class Bridge:
         pc_id = self._pc()
         if self.esports is None:
             raise Unable("Los esports no están disponibles.")
-        asked = said_game(data.get("juego"))
-        keys = asked or list(getattr(self.briefing, "games", None) or GAMES)
+        asked = self._requested(data)
+        keys = asked or list(getattr(self.briefing, "games", None) or DEFAULT_GAMES)
         stream, key = None, keys[0]
         # The game with a match on comes first; then any with something live, in the house's order.
         playing = {k: self.briefing.on_air(k) for k in keys} if self.briefing is not None else {}
@@ -483,7 +492,7 @@ class Bridge:
             if stream:
                 break
         if not stream:
-            what = GAMES[asked[0]].name if asked else "esports"
+            what = getattr(self.briefing, "catalog", GAMES)[asked[0]].name if asked else "esports"
             raise Unable(f"Ahora no hay nada de {what} en directo.")
         try:
             await self.pcs.watch(pc_id, str(stream["url"]), "Alexa", shield=True)
@@ -492,7 +501,8 @@ class Bridge:
             raise Unable("No he podido ponerlo: el PC no responde.") from None
         if stream.get("match"):
             return f"Pongo en la tele {stream['name']}."
-        return f"Pongo en la tele el directo de {stream.get('name') or GAMES[key].name}."
+        name = stream.get("name") or getattr(self.briefing, "catalog", GAMES)[key].name
+        return f"Pongo en la tele el directo de {name}."
 
     async def esports_replay(self, data: dict[str, Any]) -> str:
         """The last broadcast the official channels archived (of `juego`, or of any game followed), said
@@ -500,8 +510,8 @@ class Bridge:
         pc_id = self._pc()
         if self.esports is None:
             raise Unable("Los esports no están disponibles.")
-        asked = said_game(data.get("juego"))
-        keys = asked or list(getattr(self.briefing, "games", None) or GAMES)
+        asked = self._requested(data)
+        keys = asked or list(getattr(self.briefing, "games", None) or DEFAULT_GAMES)
         found = []
         for key in keys:
             try:
@@ -509,7 +519,7 @@ class Bridge:
             except Exception as error:  # noqa: BLE001 - a channel that does not answer leaves the others
                 log.info("Alexa could not look %s's broadcasts up: %s", key, error)
         if not found:
-            what = GAMES[asked[0]].name if asked else "esports"
+            what = getattr(self.briefing, "catalog", GAMES)[asked[0]].name if asked else "esports"
             raise Unable(f"No encuentro emisiones anteriores de {what}.")
         item, key = max(found, key=lambda pair: pair[0]["start"])
         try:
@@ -517,7 +527,8 @@ class Bridge:
         except Exception as error:  # noqa: BLE001 - the PC off or not answering
             log.info("Alexa could not put %s on: %s", item.get("url"), error)
             raise Unable("No he podido ponerlo: el PC no responde.") from None
-        return f"Pongo en la tele la última emisión de {item.get('name') or GAMES[key].name}."
+        name = item.get("name") or getattr(self.briefing, "catalog", GAMES)[key].name
+        return f"Pongo en la tele la última emisión de {name}."
 
     async def pc_back(self, _data: dict[str, Any]) -> str:
         pc_id = self._pc()

@@ -1,5 +1,5 @@
-// The TV's «Esports» tab: the day in the games the house follows (League of Legends, chess,
-// StarCraft II). At the top, the briefing the assistant writes each morning from the web
+// The TV's «Esports» tab: the games and channels the house follows. Search lives in esports-search.js.
+// At the top, the briefing the assistant writes each morning from the web
 // (esports_brief.py); then what is being played now, the streams live (esports.py), the agenda of
 // the coming days, the tournaments, the last results, what was already broadcast and the news. A
 // tap on anything that is broadcast, now or before, puts it on the TV through its PC (views/pc.js);
@@ -18,6 +18,7 @@ import { Icon } from "../icons.js";
 import { longDate, t } from "../i18n.js";
 import { readPref, store, toast, writePref } from "../store.js";
 import "../strings-esports.js";
+import { EsportsSearch, gameName } from "./esports-search.js";
 import { watchOnPc } from "./pc.js";
 
 const GAME_PREF = "esports.game"; // the game this device last looked at, or "all"
@@ -28,7 +29,6 @@ const STREAMS_SHOWN = 4;
 const PAST_SHOWN = 4;
 const STALE_MS = 36 * 3600_000;
 
-const gameName = (key) => t(`esports.game.${key}`);
 
 /** A recent day by its name («Ayer»), an older one by its date («10 dic»). */
 const pastDay = (date, now) => (daysAway(date, now) >= -1 ? dayLabel(date, now) : shortDate(date));
@@ -46,7 +46,7 @@ function useAsked(what, keys, ms) {
       keys.forEach((key) =>
         getJson(`api/esports/${what}?game=${key}`)
           .then((answer) => alive && setFound((all) => ({ ...all, [key]: answer })))
-          .catch((error) => alive && setFound((all) => ({ ...all, [key]: all[key] || { items: [], error: error.message } }))),
+          .catch((error) => alive && setFound((all) => ({ ...all, [key]: { items: all[key]?.items || [], error: error.message } }))),
       );
     load();
     const timer = setInterval(load, ms);
@@ -60,9 +60,13 @@ function useAsked(what, keys, ms) {
 
 // ---- the briefing ---------------------------------------------------------------------------------
 
+const hasSchedule = (esports, game) => esports.games.some(({ key }) =>
+  (game === ALL || key === game) && esports.all_games.find((g) => g.key === key)?.schedule);
+const relevant = (keys, game) => keys?.some((key) => game === ALL || key === game);
+
 function RefreshButton({ esports, game }) {
-  const running = esports.running?.length > 0;
-  if (!esports.smart) return null;
+  const running = relevant(esports.running, game);
+  if (esports.demo || (!esports.smart && !hasSchedule(esports, game))) return null;
   const ask = () =>
     post("api/esports/refresh", { game: game === ALL ? null : game })
       .then((answer) => {
@@ -96,20 +100,22 @@ function Recap({ text, hidden }) {
 
 function TheBrief({ esports, game, games, now, onGame }) {
   const briefs = esports.briefs || {};
-  const running = esports.running?.length > 0;
+  const running = relevant(esports.running, game);
   const actions = html`<${RefreshButton} esports=${esports} game=${game} />`;
   const day = longDate(new Date(now));
   const shown = game === ALL ? games.filter((key) => briefs[key]) : briefs[game] ? [game] : [];
   if (!shown.length) {
     if (running) return html`<${BriefGhost} eyebrow=${t("esports.writing")} />`;
-    return html`<${Brief} tone=${esports.smart ? "ai" : "accent"} icon=${esports.smart ? "sparkles" : "gamepad"} eyebrow=${day} title=${t("esports.none.title")} text=${t(esports.smart ? "esports.none.smart" : "esports.none.plain", { time: esports.time })} actions=${actions} />`;
+    const reason = relevant(esports.failures, game) ? "failed" : esports.demo ? "find.demo" : esports.smart ? "none.smart" : hasSchedule(esports, game) ? "find.schedule" : "none.plain";
+    return html`<${Brief} tone=${esports.smart ? "ai" : "accent"} icon=${esports.smart ? "sparkles" : "gamepad"} eyebrow=${day} title=${t("esports.none.title")} text=${t(`esports.${reason}`, { time: esports.time })} actions=${actions} />`;
   }
   const at = Math.min(...shown.map((key) => briefs[key].at || 0));
   const stale = now - at * 1000 > STALE_MS;
   const meta = html`${esports.demo ? html`<span>${t("esports.demo")}</span>` : html`<span>${madeLine(at, now)}</span>`}
     ${esports.auto && !esports.demo && html`<span>${t("esports.daily", { time: esports.time })}</span>`}
     ${stale && html`<span class="tag warn">${t("esports.stale")}</span>`}
-    ${esports.error && !running && html`<span class="tag warn">${t("esports.failed")}</span>`}`;
+    ${game !== ALL && briefs[game].source && html`<span>${briefs[game].source === "pandascore" ? "PandaScore" : "Web"}${briefs[game].ai ? " · " + t("esports.find.model") : ""}</span>`}
+    ${relevant(esports.failures, game) && !running && html`<span class="tag warn">${t("esports.failed")}</span>`}`;
   if (game !== ALL) {
     const brief = briefs[game];
     return html`<${Brief} eyebrow=${`${gameName(game)} · ${dayLabel(now, now)}`} title=${brief.headline} text=${brief.summary} meta=${meta} actions=${actions} busy=${running}>
@@ -282,7 +288,7 @@ function News({ items, hidden }) {
 
 // ---- what the house follows ---------------------------------------------------------------------
 
-function Following({ esports, game }) {
+function Following({ esports, game, onSearch }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const keys = game === ALL ? esports.games.map((item) => item.key) : [game];
@@ -293,35 +299,30 @@ function Following({ esports, game }) {
     return post("api/esports/prefs", body, "PUT")
       .then((answer) => {
         store.esports = answer;
+        return answer;
       })
-      .catch((error) => toast(error.message))
+      .catch(() => { toast(t("esports.find.unavailable")); })
       .finally(() => setBusy(false));
   };
   const names = esports.follows?.[key] || [];
   const add = (event) => {
     event.preventDefault();
     const name = text.trim();
-    if (!name || names.some((known) => known.toLowerCase() === name.toLowerCase())) return;
-    setText("");
-    save({ follows: { [key]: [...names, name] } });
-  };
-  const played = new Set(esports.games.map((item) => item.key));
-  const toggle = (id) => {
-    const next = esports.all_games.map((item) => item.key).filter((item) => (item === id ? !played.has(item) : played.has(item)));
-    if (next.length) save({ games: next });
+    if (!name || busy) return;
+    if (names.length >= esports.limits.follows) return toast(t("esports.find.limit"));
+    save({ follows: { [key]: [...names, name] } }).then((answer) => {
+      if (!answer) return;
+      if (answer.follows[key].length === names.length) toast(t("esports.find.duplicate"));
+      else setText("");
+    });
   };
   return html`<details class="es-follow">
     <summary><${Icon} name="star" />${t("esports.follow")}</summary>
-    <div class="group-title"><span>${t("esports.follow.games")}</span></div>
-    <div class="chips">
-      ${esports.all_games.map(
-        (item) => html`<button type="button" class="chip" aria-pressed=${String(played.has(item.key))} disabled=${busy} onClick=${() => toggle(item.key)}><${Icon} name="gamepad" />${gameName(item.key)}</button>`,
-      )}
-    </div>
+    <button type="button" class="chip" onClick=${onSearch}><${Icon} name="search" />${t("esports.find.title")}</button>
     <div class="group-title"><span>${t("esports.follow.who")}</span></div>
     ${keys.length > 1 &&
-    html`<div class="seg es-follow-game" role="tablist">
-      ${keys.map((item) => html`<button type="button" role="tab" aria-pressed=${String(item === key)} onClick=${() => setAt(item)}>${gameName(item)}</button>`)}
+    html`<div class="chips es-follow-game" role="group">
+      ${keys.map((item) => html`<button type="button" class="chip small" aria-pressed=${String(item === key)} onClick=${() => setAt(item)}>${gameName(item)}</button>`)}
     </div>`}
     <div class="chips es-follow-names">
       ${names.map(
@@ -335,7 +336,7 @@ function Following({ esports, game }) {
     <form class="es-link" onSubmit=${add}>
       <label class="tv-field">
         <${Icon} name="plus" />
-        <input type="text" value=${text} maxlength="40" placeholder=${t("esports.follow.add", { game: gameName(key) })} aria-label=${t("esports.follow.add", { game: gameName(key) })} autocomplete="off" onInput=${(event) => setText(event.target.value)} />
+        <input type="text" value=${text} disabled=${busy} maxlength="40" placeholder=${t("esports.follow.add", { game: gameName(key) })} aria-label=${t("esports.follow.add", { game: gameName(key) })} autocomplete="off" onInput=${(event) => setText(event.target.value)} />
       </label>
       <button type="submit" class="btn small" disabled=${!text.trim() || busy}>${t("esports.follow.save")}</button>
     </form>
@@ -349,9 +350,10 @@ function Following({ esports, game }) {
  * Everything about the day's esports. `pc` is the PC on this TV (or null: links open here);
  * `onOpened` is told when something was put on the TV, so the remote can come up.
  */
-export function EsportsPane({ pc, onOpened }) {
+export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const esports = store.esports;
   const games = (esports?.games || []).map((item) => item.key);
+  const [search, setSearch] = useState(initialQuery || null);
   const [chosen, setChosen] = useState(() => readPref(GAME_PREF) || ALL);
   const [opening, setOpening] = useState(null);
   const [link, setLink] = useState("");
@@ -427,9 +429,13 @@ export function EsportsPane({ pc, onOpened }) {
         ? { icon: "play", label: t(canWatch ? "esports.watch_tv" : "esports.watch"), onClick: () => open(match.channel), disabled: !!opening, busy: opening === match.channel }
         : null,
   }));
-  const noTwitch = keys.some((key) => live[key]?.twitch === false);
+  const selected = esports.all_games.find((g) => g.key === game);
+  const noTwitch = esports.all_games.some((g) => keys.includes(g.key) && g.twitch.length && live[g.key]?.twitch === false);
 
   return html`<div class="es">
+    <button type="button" class="tv-field es-find" onClick=${() => setSearch("")}><${Icon} name="search" />${t("esports.find.title")}<${Icon} name="plus" /></button>
+    ${search !== null && html`<${EsportsSearch} initialQuery=${search} esports=${esports} onClose=${() => setSearch(null)}
+      onSelect=${(key) => { choose(key); setSearch(null); }} onOpen=${(url) => { open(url); setSearch(null); }} />`}
     <${TheBrief} esports=${esports} game=${game} games=${games} now=${now} onGame=${choose} />
     ${games.length > 1 &&
     html`<div class="chips es-games" role="group" aria-label=${t("esports.games")}>
@@ -452,6 +458,12 @@ export function EsportsPane({ pc, onOpened }) {
       : loadingLive
         ? html`<small class="hint es-note">${t("esports.loading")}</small>`
         : null}
+    ${keys.some((key) => [live[key], past[key]].some((feed) => feed?.error || feed?.errors?.length)) && html`<small class="hint es-note">${t("esports.find.partial")}</small>`}
+    ${!loadingLive && !streams.some((item) => item.live) && html`<small class="hint es-note">${t("esports.find.offline")}</small>`}
+    ${selected?.youtube.length > 0 && !streams.some((item) => item.platform === "youtube" && item.live) && html`<div class="chips">
+      ${selected.youtube.map((handle) => html`<button type="button" class="chip small" disabled=${!!opening}
+        onClick=${() => open("https://www.youtube.com/" + handle)}><${Icon} name="play" />YouTube · ${handle}</button>`)}
+    </div>`}
     ${noTwitch && html`<small class="hint es-note">${t("esports.no_twitch")}</small>`}
 
     ${matches.length > 0 &&
@@ -489,6 +501,6 @@ export function EsportsPane({ pc, onOpened }) {
       <button type="submit" class="btn small" disabled=${!link.trim() || !!opening}><${Icon} name="play" />${t("esports.open")}</button>
     </form>
     ${pc && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
-    <${Following} esports=${esports} game=${game} />
+    <${Following} esports=${esports} game=${game} onSearch=${() => setSearch("")} />
   </div>`;
 }

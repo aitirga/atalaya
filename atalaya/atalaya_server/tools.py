@@ -9,6 +9,7 @@ client holding the token saves them directly.
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from collections.abc import Awaitable, Callable
@@ -25,7 +26,8 @@ from .automation import ConfigError, to_yaml, validate_automation, validate_scri
 from .boost import Booster, BoostError
 from .catalog import Catalog, CatalogError, DemoCatalog
 from .creations import Creations
-from .esports import GAMES, EsportsError, said_game, stream_link
+from .esports import DEFAULT_GAMES, EsportsError, said_game, stream_link
+from .esports_catalog import search as search_esports
 from .guide import DemoGuide, Guide
 from .hub import Hub, HubError, log
 from .policy import AREA_TARGET_DOMAINS, PolicyError, check_scope, validate_call, validate_history
@@ -84,6 +86,7 @@ WHOLE_HOUSE = frozenset({"all", "everything", "everywhere", "home", "house", "ca
 
 # What a tool may fail with, passed on to the model as a ToolError.
 _TOOL_ERRORS = (
+    EsportsError,
     PolicyError,
     HubError,
     ConfigError,
@@ -647,14 +650,33 @@ async def _tv_sleep_timer(box: Toolbox, ctx: Context, args: dict[str, Any]) -> A
         raise ToolError(str(error)) from None
 
 
+async def _esports_search(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    if box.briefing is None:
+        raise ToolError("esports are not set up in this house")
+    query = args.get("query")
+    found = search_esports(box.briefing, query)
+    # Chat and voice work even if nobody has opened the TV tab to warm the cache.
+    if query.strip() and len(found["games"]) == 1 and box.esports is not None:
+        game = found["games"][0]
+        if game["following"]:
+            await asyncio.gather(box.esports.live(game["key"]), box.esports.past(game["key"]))
+            found = search_esports(box.briefing, query)
+    return {
+        **found,
+        "note": "Local catalog, schedule and cached broadcasts. Use the exact game key. "
+        "If missing, suggest TV > Esports > Search to check and add a new game. "
+        "Never substitute a different game or give away a result.",
+    }
+
+
 async def _esports_briefing(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
     if box.briefing is None:
         raise ToolError("esports are not set up in this house")
-    found = box.briefing.summary(said_game(args.get("game")))
+    found = box.briefing.summary(said_game(args.get("game"), getattr(box.briefing, "catalog", None)))
     if not found["games"]:
         raise ToolError("there is no esports briefing yet: it is made each morning")
     found["note"] = (
-        "Made once a day from the web, so a result of the last hours may be missing: say when it was made if it "
+        "Schedules can change and recent results may be missing. Say when the briefing was made if it "
         "matters. Hours are the house's own. followed marks the teams and players the house follows."
     )
     if found["spoiler_free"]:
@@ -668,7 +690,9 @@ async def _esports_briefing(box: Toolbox, _ctx: Context, args: dict[str, Any]) -
 async def _esports_replays(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
     if box.esports is None:
         raise ToolError("esports are not set up in this house")
-    keys = said_game(args.get("game")) or list(getattr(box.briefing, "games", None) or GAMES)
+    keys = said_game(args.get("game"), getattr(box.briefing, "catalog", None)) or list(
+        getattr(box.briefing, "games", None) or DEFAULT_GAMES
+    )
     zone = box.time_zone()
     games = {}
     for key in keys:
@@ -687,7 +711,8 @@ async def _esports_replays(box: Toolbox, _ctx: Context, args: dict[str, Any]) ->
         ]
     return {
         "games": games,
-        "note": "Whole broadcasts, the newest first. Put one on the TV with esports_watch and its url.",
+        "note": "Whole broadcasts, newest first. Use esports_watch with the URL. "
+        "Use titles only to identify the right replay. Do not reveal scores or outcomes unless requested.",
     }
 
 
@@ -695,6 +720,7 @@ async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> An
     pc_id = box.pcs.first() if box.pcs is not None else None
     if pc_id is None or box.esports is None:
         raise ToolError("no PC is paired with the TV: streams are opened on it")
+    requested = said_game(args.get("game"), getattr(box.briefing, "catalog", None))
     asked = args.get("url")
     if asked:
         url = stream_link(asked)
@@ -702,7 +728,7 @@ async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> An
             raise ToolError("only Twitch and YouTube addresses can be put on")
         stream = {"name": url, "url": url}
     else:
-        keys = said_game(args.get("game")) or list(getattr(box.briefing, "games", None) or GAMES)
+        keys = requested or list(getattr(box.briefing, "games", None) or DEFAULT_GAMES)
         stream = None
         try:
             for key in keys:
@@ -1308,30 +1334,39 @@ _TOOLS: list[Tool] = [
         writes=True,
     ),
     Tool(
+        "esports_search",
+        "Find an esport by game name, alias, team, tournament or channel. Empty query lists the house catalog. "
+        "Use this first to resolve a new game before asking for its schedule, replays or playing it.",
+        _object({"query": {"type": "string"}}, ["query"]),
+        _esports_search,
+    ),
+    Tool(
         "esports_briefing",
-        "The day's esports briefing of the games the house follows (League of Legends, chess, StarCraft II): what "
+        "The day's esports briefing of the games the house follows (including custom games): what "
         "is played today and the coming days with its hour, the tournaments under way, the last results and the "
-        "news. `game` is lol, chess or sc2, or null for all of them. Use it for «qué hay de esports hoy», «cuándo "
+        "news. `game` is a key from esports_search, or null for all of them. Use it for «qué hay de esports hoy», "
+        "«cuándo "
         "juega T1», «cómo quedó la final». Its note says when results must not be given away.",
-        _object({"game": {"type": ["string", "null"], "enum": ["lol", "chess", "sc2", None]}}, ["game"]),
+        _object({"game": {"type": ["string", "null"]}}, ["game"]),
         _esports_briefing,
     ),
     Tool(
         "esports_replays",
         "The past broadcasts of the games the house follows that can be watched again (the official channels' "
         "archives on YouTube and Twitch), the newest first: for «pon la final de ayer», «quiero ver el partido de "
-        "T1 que me perdí». `game` is lol, chess or sc2, or null for all of them.",
-        _object({"game": {"type": ["string", "null"], "enum": ["lol", "chess", "sc2", None]}}, ["game"]),
+        "T1 que me perdí». `game` is a key from esports_search, or null for all of them.",
+        _object({"game": {"type": ["string", "null"]}}, ["game"]),
         _esports_replays,
     ),
     Tool(
         "esports_watch",
         "Put an esports broadcast on the TV through the PC plugged into it: the match being played now in `game` "
-        "(lol, chess, sc2; null for any of them), or the Twitch or YouTube address given in `url`. It turns the TV "
+        "(key from esports_search, null for any followed game), or the Twitch or YouTube address given in `url`. "
+        "It turns the TV "
         "on and puts the PC's input.",
         _object(
             {
-                "game": {"type": ["string", "null"], "enum": ["lol", "chess", "sc2", None]},
+                "game": {"type": ["string", "null"]},
                 "url": {"type": ["string", "null"]},
             },
             ["game", "url"],

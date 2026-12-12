@@ -939,7 +939,7 @@ function Library({ appliance, now, launcher, onInfo, onResumed, onFind }) {
 /**
  * Everything the TV and what is plugged into it can do, in the TV's sheet: what is on, and its tabs.
  * The tabs a TV has depend on what it has: the library and the search with an Apple TV, the esports
- * when the house follows them (a briefing, or a PC to watch them on), the remote always.
+ * catalog when the server offers it and the remote always.
  */
 export function TvControls({ appliance, energy }) {
   const now = tvNow(appliance);
@@ -950,7 +950,7 @@ export function TvControls({ appliance, energy }) {
   // What was asked for from the room's block (a series' card), or the remote when something is on.
   const [info, setInfo] = useState(() => takeInfo(appliance.id));
   const [asked, setPane] = useState(() => (info ? "library" : (connected && hasMedia(now.playing)) || (now.onPc && pc.state?.page) ? "remote" : null));
-  const pane = panes.includes(asked) ? asked : panes[0];
+  const pane = panes.includes(asked) ? asked : !now.hasBox && !pc ? "remote" : panes[0];
   // What the remote drives is what the TV shows, until somebody picks the other by hand.
   const [picked, setPicked] = useState(null);
   useEffect(() => setPicked(null), [now.onPc, now.onBox]);
@@ -961,7 +961,9 @@ export function TvControls({ appliance, energy }) {
   };
   const launcher = useLauncher(appliance, toRemote);
   const finder = useFinder(appliance);
-  const show = (name) => {
+  const [gameQuery, setGameQuery] = useState("");
+  const show = (name, query = "") => {
+    setGameQuery(query);
     setInfo(null);
     setPane(name);
   };
@@ -988,9 +990,9 @@ export function TvControls({ appliance, energy }) {
     html`<section class="tv-pane" role="tabpanel">
       ${card || html`<${Library} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${setInfo} onResumed=${toRemote} onFind=${() => show("find")} />`}
     </section>`}
-    ${pane === "esports" && html`<section class="tv-pane" role="tabpanel"><${EsportsPane} pc=${pc} onOpened=${toRemote} /></section>`}
+    ${pane === "esports" && html`<section class="tv-pane" role="tabpanel"><${EsportsPane} initialQuery=${gameQuery} pc=${pc} onOpened=${toRemote} /></section>`}
     ${pane === "find" &&
-    html`<section class="tv-pane" role="tabpanel">${card || html`<${Finder} finder=${finder} onPick=${(result) => setInfo({ result })} />`}</section>`}
+    html`<section class="tv-pane" role="tabpanel">${card || html`<${Finder} finder=${finder} onEsports=${hasEsports() && ((query) => show("esports", query))} onPick=${(result) => setInfo({ result })} />`}</section>`}
     ${pane === "remote" &&
     html`<section class="tv-pane" role="tabpanel">
       ${pc &&

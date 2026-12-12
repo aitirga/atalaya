@@ -1,0 +1,124 @@
+// Search is local until the user explicitly requests a channel check or a web search.
+import { html, useEffect, useState } from "../../vendor/preact-htm.js";
+import { getJson, post } from "../assistant.js";
+import { dayLabel, hourLabel, localDay, shortDate } from "../blocks.js";
+import { Icon } from "../icons.js";
+import { t } from "../i18n.js";
+import { Sheet } from "../sheet.js";
+import { store } from "../store.js";
+
+export const gameName = (key) => ["lol", "chess", "sc2"].includes(key)
+  ? t(`esports.game.${key}`)
+  : store.esports.all_games.find((g) => g.key === key)?.name || key;
+
+const label = (id) => t(`esports.find.${id}`);
+const known = ["invalid_name", "invalid_channel", "unverified", "busy", "not_found", "expired", "catalog_full", "too_many", "last_game", "save_failed", "limit_reached"];
+const failure = (error) => label(known.includes(error.message) ? error.message : "unavailable");
+
+function GameRow({ game, following, onSelect, onFollow, disabled }) {
+  const sources = [game.youtube.length && "YouTube", game.twitch.length && "Twitch", game.schedule && "PandaScore"].filter(Boolean);
+  return html`<div class="es-hit">
+    <button class="es-pick" type="button" disabled=${!following || disabled} onClick=${() => onSelect(game.key)}>
+      <b>${game.key === "chess" ? gameName(game.key) : game.name}${following && html`<${Icon} name="chevron" />`}</b>
+      <small>${sources.join(" · ")}</small>
+    </button>
+    <button type="button" class=${following ? "chip small" : "btn small"} disabled=${disabled}
+      aria-label=${label(following ? "stop" : "follow") + " " + gameName(game.key)}
+      onClick=${() => onFollow({ key: game.key, follow: !following })}>
+      ${label(following ? "stop" : "follow")}
+    </button>
+  </div>`;
+}
+
+function Hit({ item, onOpen, onSelect }) {
+  const at = item.start * 1000;
+  const when = at ? `${dayLabel(at, Date.now())} · ${hourLabel(at)}` : item.date && shortDate(localDay(item.date));
+  return html`<button class="es-hit es-result" type="button" onClick=${() => item.url ? onOpen(item.url) : onSelect(item.game)}>
+    <span class="es-pick"><b>${item.title}</b><small>${[gameName(item.game), label(item.kind), item.event, when].filter(Boolean).join(" · ")}</small></span>
+    <${Icon} name=${item.url ? "play" : "chevron"} />
+  </button>`;
+}
+
+export function EsportsSearch({ esports, onClose, onSelect, onOpen, initialQuery }) {
+  const [text, setText] = useState(initialQuery.slice(0, 100));
+  const [channel, setChannel] = useState("");
+  const [found, setFound] = useState(null);
+  const updated = esports.at;
+  const selection = esports.games.map((g) => g.key).join("|");
+  const [preview, setPreview] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const query = text.trim();
+  const following = new Set(esports.games.map((g) => g.key));
+  const game = (key) => esports.all_games.find((g) => g.key === key);
+  useEffect(() => {
+    if (!query) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      getJson(`api/esports/search?q=${encodeURIComponent(query)}`)
+        .then((result) => active && setFound({ ...result, query }))
+        .catch(() => active && setFound({ query, failed: true }));
+    }, 180);
+    return () => { active = false; clearTimeout(timer); };
+  }, [query, esports.spoilers, updated, selection]);
+  const edit = (value) => {
+    if (value.trim() !== query) setChannel("");
+    setText(value);
+    setPreview(null);
+    setError("");
+  };
+  const discover = async (manual) => {
+    setError("");
+    setPreview(null);
+    setBusy(manual ? "checking" : "asking");
+    try {
+      setPreview(await post("api/esports/discover", manual ? { query, channel } : { query }));
+    } catch (e) {
+      setError(failure(e));
+    } finally { setBusy(""); }
+  };
+  const follow = async (selection) => {
+    setBusy("saving");
+    setError("");
+    try {
+      const { key, ...state } = await post("api/esports/follow", selection);
+      store.esports = state;
+      if (selection.follow) onSelect(key);
+      else setPreview(null);
+    } catch (e) {
+      setError(failure(e));
+    } finally { setBusy(""); }
+  };
+  const row = (g) => g && html`<${GameRow} key=${g.key} game=${g} following=${following.has(g.key)} onFollow=${follow} onSelect=${onSelect} disabled=${!!busy} />`;
+  const result = query ? (found?.query === query ? found : null) : { games: esports.all_games, items: [] };
+  const exact = result?.games?.some((g) => [g.name, g.key, gameName(g.key)].some((s) => s.toLowerCase() === query.toLowerCase()));
+  return html`<${Sheet} className="es-search-panel" title=${label("title")} label=${label("title")} onClose=${onClose}>
+    <div class="es-finder">
+      <label class="tv-field">
+        <${Icon} name="search" />
+        <input type="search" value=${text} maxlength="100" placeholder=${label("hint")} aria-label=${label("hint")} autocomplete="off" disabled=${!!busy} onInput=${(e) => edit(e.target.value)} />
+        ${text && html`<button type="button" class="tv-field-clear" aria-label=${label("clear")} disabled=${!!busy} onClick=${() => edit("")}><${Icon} name="x" /></button>`}
+      </label>
+      <small class="hint" role="status">${!result ? label("looking") : result.failed ? label("unavailable") : !query ? label("catalog") :
+        result.games.length || result.items.length ? label("local") : label("empty")}</small>
+      ${error && html`<small class="es-error" role="alert">${error}</small>`}
+      ${result?.games?.map((g) => row(game(g.key)))}
+      ${query.length >= 2 && !exact && !esports.demo && html`<section class="es-discover">
+        <b>${label("new")}</b>
+        ${esports.smart && html`<button class="chip" type="button" disabled=${!!busy} onClick=${() => discover(false)}><${Icon} name="sparkles" />${label("ai")}</button>`}
+        <small class="hint">${label("manual")}</small>
+        <form class="es-link" onSubmit=${(e) => { e.preventDefault(); if (!busy && channel.trim()) discover(true); }}>
+          <label class="tv-field"><input value=${channel} disabled=${!!busy} maxlength="180" aria-label=${label("channel")} placeholder="@YouTube · twitch.tv/…" autocomplete="off" onInput=${(e) => { setChannel(e.target.value); setPreview(null); setError(""); }} /></label>
+          <button type="submit" class="btn small" disabled=${!!busy || !channel.trim()}>${label("check")}</button>
+        </form>
+        ${busy && html`<small class="hint" role="status">${label(busy)}</small>`}
+        ${preview?.existing && row(game(preview.existing))}
+        ${preview?.proposal && html`<b>${preview.name}</b>
+          ${preview.sources.map((s) => html`<a href=${s.url} target="_blank" rel="noopener noreferrer">${s.label} · ${new URL(s.url).hostname.replace(/^www\./, "")} <${Icon} name="external" /></a>`)}
+          <small class="hint">${label("review")}</small>
+          <button type="button" class="btn" disabled=${!!busy} onClick=${() => follow({ proposal: preview.proposal, follow: true })}>${label("add")}</button>`}
+      </section>`}
+      ${result?.items?.map((item) => html`<${Hit} item=${item} onOpen=${onOpen} onSelect=${onSelect} />`)}
+    </div>
+  <//>`;
+}
