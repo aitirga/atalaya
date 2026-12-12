@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- El modo cine se pone o se quita con un toque desde el bloque de la tele, y manteniéndolo pulsado se elige la luz del sofá deslizando el dedo.
+
 ## 0.9.99
 
 - Los partidos de la emisión enseñan los nombres como se leen en el rótulo («Praggnanandhaa», no el nombre completo cortado).
