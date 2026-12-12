@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.74
+
+- Calendario y resultados oficiales de LoL y StarCraft II con PandaScore (opción pandascore_token), con los logos de los equipos; los canales favoritos de Twitch salen con su imagen y si están en directo sin app de Twitch; el vídeo del PC se pone a pantalla completa también cuando Chrome acaba de abrirse
+
 ## 0.9.73
 
 - Pestaña de esports en la tele con resumen diario, emisiones anteriores, repeticiones y modo sin spoilers; panel del PC nuevo; el PC recupera la entrada de la tele si la PlayStation se la quita al encenderse
