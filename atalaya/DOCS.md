@@ -495,6 +495,9 @@ On the PC **Show on the TV** puts it on Atalaya's layer over the video (the
 Apple TV has no layer, so there it is only on the phone). Both say on the TV the video's quality: Atalaya keeps YouTube
 and Twitch at the best the player offers (never «Auto»), «1080p60 ✓», or
 «720p → 1080p60» while it rises.
+A Twitch stream behind its «Start watching» gate (content labels, mature
+games) is let through by itself, shield or not, and a channel that is not live
+says so under the remote instead of looking stuck.
 What the broadcast
 draws inside the picture (its scoreboard) and ads still show; a link pasted by
 hand opens as it is.

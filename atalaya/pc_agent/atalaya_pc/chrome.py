@@ -110,9 +110,29 @@ _PICK = f"""
 }}
 """
 _VIDEO = f"(window.__atalayaShield?.video?.() || ({_PICK})())"
+# Twitch's gates before a stream plays: «Start watching» on a stream with content labels (gambling,
+# mature games…), and the older one for mature streams. Nothing plays until one is pressed, and the
+# shield hides them: they are pressed here, on every look at the page.
+_GATES = (
+    '[data-a-target="content-classification-gate-overlay-start-watching-button"]',
+    '[data-a-target="player-overlay-mature-accept"]',
+)
+GATE_JS = f"""
+(() => {{
+  for (const selector of {json.dumps(list(_GATES))}) {{
+    const button = document.querySelector(selector);
+    if (button) {{ button.click(); return true; }}
+  }}
+  return false;
+}})()
+"""
+# What keeps a page from playing: YouTube's cookie dialog, a player's error, or a Twitch channel that
+# is not live (its page shows the offline carousel and its player has nothing to load).
 _BLOCKED = """
 (() => {
   const visible = selector => document.querySelector(selector)?.getClientRects().length;
+  if (document.querySelector('[data-a-target="home-offline-carousel"]')
+      && ![...document.querySelectorAll('video')].some(v => v.readyState > 0)) return 'offline';
   if (visible('ytd-consent-bump-v2-lightbox tp-yt-paper-dialog')) return 'consent';
   if (visible('#movie_player .ytp-error-content-wrap-reason') || window.__atalayaShield?.video?.()?.error)
     return 'error';
@@ -1099,6 +1119,7 @@ class Chrome:
         while loop.time() < end:
             await asyncio.sleep(1.0)
             try:
+                await self.evaluate(GATE_JS)
                 if await self.evaluate(_BLOCKED):
                     return False
                 if await self.evaluate(
@@ -1221,6 +1242,9 @@ class Chrome:
         while loop.time() < end:
             await asyncio.sleep(1.0)
             try:
+                await self.evaluate(GATE_JS)
+                if await self.evaluate(_BLOCKED) == "offline":
+                    return False
                 if await self.evaluate(f"!!{_VIDEO} && {_VIDEO}.readyState > 0"):
                     await asyncio.sleep(1.0)  # the site sets up its player around the video
                     return await self._keep_fullscreen()
@@ -1254,8 +1278,12 @@ class Chrome:
         blocked = None
         with contextlib.suppress(ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
             video = await self.evaluate(media_script("state"))
-            if self.shield and (not video or video.get("paused")):
+            if not video or video.get("paused") or not video.get("height"):  # nothing on screen: why
+                if await self.evaluate(GATE_JS):
+                    log.info("pressed Twitch's «Start watching»")
                 blocked = await self.evaluate(_BLOCKED)
+                if blocked == "offline":
+                    video = None  # a channel not live has no video to drive, nor anything playing
             if video and self.rate != 1.0 and video.get("rate") != self.rate:  # the site put it back
                 video = await self.evaluate(speed_script(self.rate))
             ads = await self.evaluate(ads_script(self.skip_ads))  # also installs it on a page not shielded

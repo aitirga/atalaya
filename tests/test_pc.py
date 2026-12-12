@@ -1110,3 +1110,9 @@ async def test_in_mpv_mode_youtube_and_twitch_open_in_mpv_and_the_remote_follows
     browser.done.clear()
     await agent.open("https://example.com/page", stash=False)  # not YouTube or Twitch: Chrome, and mpv goes
     assert ["quit"] in fake.commands and ("open", "https://example.com/page", False) in browser.done
+
+
+def test_twitchs_gates_are_pressed_and_a_channel_not_live_is_said():
+    assert "content-classification-gate-overlay-start-watching-button" in chrome.GATE_JS
+    assert "player-overlay-mature-accept" in chrome.GATE_JS
+    assert "home-offline-carousel" in chrome._BLOCKED and "'offline'" in chrome._BLOCKED  # noqa: SLF001
