@@ -1,7 +1,8 @@
 // The TV's «Esports» tab: the games and channels the house follows. Search lives in esports-search.js.
 // At the top, the briefing the assistant writes each morning from the web
 // (esports_brief.py); then what is being played now, the streams live (esports.py), the agenda of
-// the coming days, the tournaments, the last results, what was already broadcast and the news. A
+// the coming days, the tournaments to explore (esports-tournaments.js: their whole sessions with the
+// casters in Spanish or English, and a jump to each match), the last results, what was already broadcast and the news. A
 // tap on anything that is broadcast, now or before, puts it on the TV through its PC (views/pc.js);
 // without a PC it opens on this device.
 // No spoilers unless the house asks for them: the briefing is written without results, and the
@@ -12,14 +13,15 @@
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
-import { Agenda, Brief, BriefGhost, DaysBar, LiveMark, MediaCard, MediaRow, Notes, compactNumber, dayLabel, daysAway, durationLabel, hourLabel, localDay, shortDate, useNow } from "../blocks.js";
+import { Agenda, Brief, BriefGhost, LiveMark, MediaCard, MediaRow, Notes, compactNumber, dayLabel, daysAway, durationLabel, hourLabel, localDay, shortDate, useNow } from "../blocks.js";
 import { channelOf, isOn, matchLine, matchesNow, versus } from "../esports-model.js";
 import { Icon } from "../icons.js";
 import { longDate, t } from "../i18n.js";
 import { readPref, store, toast, writePref } from "../store.js";
 import "../strings-esports.js";
 import { EsportsSearch, gameName } from "./esports-search.js";
-import { watchOnPc } from "./pc.js";
+import { TournamentExplorer, TournamentShelf, atLink } from "./esports-tournaments.js";
+import { seekOnPc, watchOnPc } from "./pc.js";
 
 const GAME_PREF = "esports.game"; // the game this device last looked at, or "all"
 const ALL = "all";
@@ -191,29 +193,7 @@ function Streams({ items, onAir, opening, canWatch, onOpen }) {
     ${items.length > shown.length && html`<button type="button" class="chip small quiet es-more" onClick=${() => setAll(true)}>${t("blocks.show_all", { n: items.length - shown.length })}</button>`}`;
 }
 
-// ---- the tournaments and the results ------------------------------------------------------------
-
-function EventCard({ event, game, showGame, opening, canWatch, onOpen }) {
-  const live = event.status === "live";
-  const where = [showGame ? gameName(game) : null, event.place, event.prize].filter(Boolean).join(" · ");
-  return html`<article class=${`es-event ${event.tier}${live ? " live" : ""}`}>
-    <header>
-      <span class="es-event-icon"><${Icon} name="trophy" /></span>
-      <span class="es-event-text">
-        <b>${event.name}</b>
-        <small>${[event.stage, where].filter(Boolean).join(" · ")}</small>
-      </span>
-      ${live &&
-      event.channel &&
-      html`<button type="button" class=${`round es-event-play${opening === event.channel ? " busy" : ""}`} aria-label=${t(canWatch ? "esports.watch_tv" : "esports.watch")} title=${t(canWatch ? "esports.watch_tv" : "esports.watch")} disabled=${!!opening} onClick=${() => onOpen(event.channel)}>
-        <${Icon} name="play" />
-      </button>`}
-    </header>
-    <${DaysBar} start=${event.start} end=${event.end} status=${event.status} progress=${event.progress} days=${event.days} tone=${live ? "ok" : "accent"} />
-    ${event.note && html`<p>${event.note}</p>`}
-    ${event.url && html`<a href=${event.url} target="_blank" rel="noopener noreferrer"><${Icon} name="external" />${t("esports.event.page")}</a>`}
-  </article>`;
-}
+// ---- the results ----------------------------------------------------------------------------------
 
 /**
  * What was played. Without spoilers a result is its two sides and a covered score: a tap uncovers
@@ -357,6 +337,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const [chosen, setChosen] = useState(() => readPref(GAME_PREF) || ALL);
   const [opening, setOpening] = useState(null);
   const [link, setLink] = useState("");
+  const [exploring, setExploring] = useState(null);
   const now = useNow();
   const live = useAsked("live", games, REFRESH_MS);
   const past = useAsked("past", games, PAST_MS);
@@ -383,6 +364,20 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
       .catch((error) => toast(error.message))
       .finally(() => setOpening(null));
   };
+  // A moment inside a whole broadcast: the match it begins with. On the PC the video moves there when it is
+  // the one on (no reload), else it is opened there; without a PC it opens here at that moment.
+  const seek = (url, at) => {
+    if (opening) return;
+    if (!pc) {
+      window.open(atLink(url, at), "_blank", "noopener");
+      return;
+    }
+    setOpening(url);
+    seekOnPc(pc, url, at)
+      .then((answer) => answer?.opened !== null && onOpened?.())
+      .catch((error) => toast(error.message))
+      .finally(() => setOpening(null));
+  };
   const submit = (event) => {
     event.preventDefault();
     if (!link.trim()) return;
@@ -399,7 +394,6 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   for (let i = 0; i < Math.max(0, ...lists.map((list) => list.length)); i++) for (const list of lists) if (list[i]) streams.push(list[i]);
   streams.sort((a, b) => Number(!!b.live) - Number(!!a.live));
   const loadingLive = keys.some((key) => !live[key]);
-  const events = each((brief) => (brief.events || []).filter((event) => event.status !== "over"));
   const results = each((brief) => brief.results || [])
     .sort((a, b) => (a.row.date < b.row.date ? 1 : a.row.date > b.row.date ? -1 : 0))
     .slice(0, several ? 6 : 8);
@@ -470,11 +464,10 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
     html`<div class="group-title"><span>${t("esports.agenda")}</span></div>
       <${Agenda} key=${game} items=${agenda} now=${now} limit=${several ? 6 : 5} empty=${html`<small class="hint es-note">${t("esports.agenda.none")}</small>`} />`}
 
-    ${events.length > 0 &&
-    html`<div class="group-title"><span>${t("esports.events")}</span></div>
-      <div class="es-events">
-        ${events.map(({ game: key, row }) => html`<${EventCard} key=${`${key}${row.name}`} event=${row} game=${key} showGame=${several} opening=${opening} canWatch=${canWatch} onOpen=${open} />`)}
-      </div>`}
+    <div class="group-title"><span>${t("esports.events")}</span></div>
+    <${TournamentShelf} key=${game} keys=${keys} gameName=${gameName} now=${now} onExplore=${setExploring} />
+    ${exploring &&
+    html`<${TournamentExplorer} item=${exploring} gameName=${gameName} pc=${pc} opening=${opening} onOpen=${open} onSeek=${seek} onClose=${() => setExploring(null)} />`}
 
     ${results.length > 0 &&
     html`<div class="group-title">

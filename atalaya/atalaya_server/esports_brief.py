@@ -31,6 +31,8 @@ replay, but its own matches and results of those games are replaced.
 The same routes serve what is live now and what was broadcast (esports.py): /api/esports/live,
 /api/esports/past and their thumbnails, and the tables at /api/esports/standings. The board of what the
 TV's PC shows (esports_board.py) is asked through the PC's own route (pc.py's board, view «now»).
+The tournaments to explore, and where each one can be watched again with Spanish or English
+casters, are esports_tournaments.py's.
 """
 
 from __future__ import annotations
@@ -1458,6 +1460,9 @@ def setup(app: web.Application, esports: Esports, briefing: Briefing) -> None:
     app.router.add_get("/api/esports/standings", _standings)
     app.router.add_post("/api/esports/refresh", _refresh)
     app.router.add_put("/api/esports/prefs", _prefs)
+    from . import esports_tournaments  # noqa: PLC0415 - it builds on this module
+
+    esports_tournaments.setup(app, briefing)
 
     async def start(_app: web.Application) -> None:
         if briefing.auto and not briefing.demo:

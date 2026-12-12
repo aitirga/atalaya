@@ -540,7 +540,29 @@ VALORANT, Counter-Strike 2, Dota 2 and Rocket League are available in the catalo
   favourite Twitch channels, live or not (from the picture Twitch publishes of
   each channel, which needs no key), and every live Twitch stream with a Twitch
   app's `twitch_client_id` and `twitch_client_secret` (free at dev.twitch.tv).
-- **Schedule, tournaments, results.** The matches of who you follow carry a star
+- **Tournaments to explore.** A poster per tournament, the ones on now first, then
+  those coming and those already played (the list keeps every tournament the
+  briefing named for five months; **Find more tournaments** asks the AI for the
+  game's current and recent ones). Opening one asks the AI once where it can be
+  watched, and keeps the answer: the channels that broadcast it live, each with its
+  language and casters; the **whole sessions** already broadcast (a day or a block,
+  with their casters), grouped by day with a version per language; and the
+  **matches by stage**. Inside a session, a timeline gives the moment each match
+  starts, to jump from one to the next. A switch picks the casters' language
+  (Castellano, English, all) wherever there is a choice, and each match offers the
+  other language too. Nothing is kept as the model says it: every address must be
+  Twitch's or YouTube's, every video is asked of its site first (YouTube's page
+  must exist and play; it also gives the video's length and the chapters in its
+  description, the exact moment of each match), a Twitch video is checked with the
+  Twitch app's key when there is one, and a link to a match at a moment of the
+  day's broadcast (as Liquipedia gives them) becomes a jump inside that session.
+  Moments marked ≈ are the AI's, not the video's. One AI request per tournament
+  opened, kept three hours while it is on and four days once it ended; the round
+  arrow asks again. Without spoilers the explorer shows no lengths, pictures or
+  the sites' own titles, only the chapters that give nothing away («Game 3», a
+  winner's interview or a ceremony are left out), and the sides of a match decided
+  by an earlier result (a semifinal, a final) are covered until tapped.
+- **Schedule, results.** The matches of who you follow carry a star
   and come first when said aloud; a match that is on has its play button. With
   `pandascore_token`, League of Legends, StarCraft II, VALORANT, Counter-Strike 2
   and Dota 2 use the available PandaScore data, with each team's logo and the
@@ -560,7 +582,16 @@ VALORANT, Counter-Strike 2, Dota 2 and Rocket League are available in the catalo
 - **What I follow**, at the end: the games, and in each the teams and players.
 
 A tap on anything that is broadcast puts it on the TV through its PC (see PC on
-the TV); without a PC it opens on the device in your hand. A red dot on the tab
+the TV); without a PC it opens on the device in your hand. A jump to a match opens
+the session at that moment; when the session is already on the TV the video moves
+there without loading again (up to an hour away; farther, it is opened there).
+
+While a session of an explored tournament is on the TV, the PC's remote shows its
+name, its casters and how far into it the video is (never how much is left), the
+session's matches with the one on marked, the previous and next match, and the
+same day with **other casters**: the same match in the other language's session
+when its moment is known, else that session from the start. A live broadcast
+offers the other languages' channels. A red dot on the tab
 means a match is on. With `esports_notify`, those phones are told once, after
 the briefing, when a followed team or a big match plays today.
 

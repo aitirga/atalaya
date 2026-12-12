@@ -219,3 +219,330 @@ def answers(local: datetime) -> dict[str, dict[str, Any]]:
             "news": [],
         },
     }
+
+
+# -- tournaments to explore (esports_tournaments.py) ------------------------------------------------
+
+# The demo's casters are invented; the teams and channels are the ones the rest of the demo uses.
+_ES, _EN = ["Marta Ruiz", "Dani Vega"], ["Sam Carter", "Jo Park"]
+
+
+def _past_events(today: Any) -> list[dict[str, Any]]:
+    """Tournaments that ended weeks ago: the list keeps them, so they can still be watched."""
+
+    def on(days: int) -> str:
+        return (today + timedelta(days=days)).isoformat()
+
+    return [
+        {
+            "game": "lol",
+            "name": "Worlds 2026",
+            "stage": None,
+            "start": on(-62),
+            "end": on(-38),
+            "place": None,
+            "tier": "top",
+            "prize": "5 M$",
+            "channel": "https://www.youtube.com/@lolesports",
+            "url": "https://liquipedia.net/leagueoflegends/World_Championship/2026",
+            "note": "El campeonato del mundo: dieciséis equipos y un mes de series al mejor de cinco.",
+        },
+        {
+            "game": "chess",
+            "name": "Grand Chess Tour · Final",
+            "stage": None,
+            "start": on(-30),
+            "end": on(-24),
+            "place": "São Paulo",
+            "tier": "major",
+            "prize": "350 k$",
+            "channel": "https://www.youtube.com/@chess",
+            "url": "https://grandchesstour.org",
+            "note": "Los cuatro mejores del circuito, en rápidas y blitz.",
+        },
+    ]
+
+
+def tournaments(today: Any) -> list[dict[str, Any]]:
+    from .esports_tournaments import tournament_id  # noqa: PLC0415
+
+    return [{**event, "id": tournament_id(event["game"], event["name"])} for event in _past_events(today)]
+
+
+def _guide_answers(today: Any) -> dict[tuple[str, str], tuple[dict[str, Any], dict[tuple[str, str], Any]]]:
+    """Each demo guide as the model would give it, and what YouTube would say of its videos."""
+
+    def on(days: int) -> str:
+        return (today + timedelta(days=days)).isoformat()
+
+    def chapter_list(*rows: tuple[str, str]) -> str:
+        return "\n".join(f"{stamp} {title}" for stamp, title in rows)
+
+    def video(vid: str, title: str, channel: str, hours: float, description: str = "") -> Any:
+        from .esports_tournaments import chapters  # noqa: PLC0415
+
+        seconds = int(hours * 3600)
+        return {
+            "platform": "youtube",
+            "id": vid,
+            "title": title,
+            "channel": channel,
+            "seconds": seconds,
+            "start": None,
+            "live": False,
+            "chapters": chapters(description, seconds),
+            "thumb": "",
+        }
+
+    def session(vid: str, title: str, day: str, lang: str, channel: str, casters: list[str], *pairs: Any) -> Any:
+        marks = [{"a": a, "b": b, "at": at} for a, b, at in pairs]
+        return {
+            "url": f"https://www.youtube.com/watch?v={vid}",
+            "title": title,
+            "date": day,
+            "language": lang,
+            "channel": channel,
+            "casters": casters,
+            "matches": marks,
+        }
+
+    def match(
+        stage: str,
+        day: str | None,
+        a: str,
+        b: str,
+        spoiler: bool = False,
+        score: Any = None,
+        winner: str = "none",
+        vods: Any = (),
+    ) -> Any:
+        return {
+            "stage": stage,
+            "date": day,
+            "a": a,
+            "b": b,
+            "format": "Bo5",
+            "spoiler": spoiler,
+            "vods": list(vods),
+            "score": score,
+            "winner": winner,
+        }
+
+    lck = {"url": "youtube.com/@lolesports", "name": "LoL Esports", "language": "en", "casters": _EN, "official": True}
+    lvp = {"url": "twitch.tv/lvpes", "name": "LVP", "language": "es", "casters": _ES, "official": False}
+    kespa = {
+        "summary": (
+            "La copa de pretemporada de Corea, con las plantillas nuevas de la LCK. "
+            "Esta semana se juegan las semifinales y la final."
+        ),
+        "format": "Eliminación directa al mejor de cinco",
+        "broadcasts": [
+            lck,
+            lvp,
+            {
+                "url": "twitch.tv/caedrel",
+                "name": "Caedrel",
+                "language": "en",
+                "casters": ["Caedrel"],
+                "official": False,
+            },
+        ],
+        "sessions": [
+            session("dmKeSPAqf1e", "Cuartos · Día 1", on(-3), "en", "LoL Esports", _EN),
+            session(
+                "dmKeSPAqf1s",
+                "Cuartos · Día 1",
+                on(-3),
+                "es",
+                "LVP",
+                _ES,
+                ("T1", "DRX", "0:41:10"),
+                ("Hanwha Life", "BNK FearX", "3:20:00"),
+            ),
+            session("dmKeSPAqf2e", "Cuartos · Día 2", on(-2), "en", "LoL Esports", _EN),
+            session("dmKeSPAqf2s", "Cuartos · Día 2", on(-2), "es", "LVP", _ES),
+        ],
+        "matches": [
+            match("Cuartos", on(-3), "T1", "DRX", score="3-1", winner="a"),
+            match("Cuartos", on(-3), "Hanwha Life", "BNK FearX", score="3-0", winner="a"),
+            match("Cuartos", on(-2), "Gen.G", "KT Rolster", score="3-2", winner="a"),
+            match("Cuartos", on(-2), "Dplus KIA", "Nongshim", score="3-1", winner="a"),
+            match("Semifinal", on(1), "T1", "Gen.G", spoiler=True),
+            match("Semifinal", on(1), "Hanwha Life", "Dplus KIA", spoiler=True),
+            match("Final", on(3), "Por decidir", "Por decidir"),
+        ],
+        "sources": ["https://liquipedia.net/leagueoflegends/KeSPA_Cup"],
+    }
+    kespa_videos = {
+        ("youtube", "dmKeSPAqf1e"): video(
+            "dmKeSPAqf1e",
+            "KeSPA Cup 2026 | Quarterfinals Day 1",
+            "LoL Esports",
+            7.2,
+            chapter_list(
+                ("0:00", "Pre-show"),
+                ("0:38:20", "T1 vs DRX"),
+                ("1:16:05", "Game 2"),
+                ("1:58:40", "Game 3"),
+                ("2:41:30", "Game 4"),
+                ("3:17:45", "Hanwha Life vs BNK FearX"),
+                ("4:02:10", "Game 2"),
+                ("4:44:00", "Game 3"),
+                ("5:30:15", "Post-game interview"),
+            ),
+        ),
+        ("youtube", "dmKeSPAqf1s"): video("dmKeSPAqf1s", "KeSPA Cup · Cuartos · Día 1 con Marta y Dani", "LVP", 7.0),
+        ("youtube", "dmKeSPAqf2e"): video(
+            "dmKeSPAqf2e",
+            "KeSPA Cup 2026 | Quarterfinals Day 2",
+            "LoL Esports",
+            8.1,
+            chapter_list(
+                ("0:00", "Pre-show"),
+                ("0:35:00", "Gen.G vs KT Rolster"),
+                ("4:05:30", "Dplus KIA vs Nongshim"),
+                ("7:40:00", "Gen.G wins the reverse sweep"),
+            ),
+        ),
+        ("youtube", "dmKeSPAqf2s"): video(
+            "dmKeSPAqf2s",
+            "KeSPA Cup · Cuartos · Día 2",
+            "LVP",
+            8.0,
+            chapter_list(
+                ("0:00", "Previa"),
+                ("0:30:00", "Partida 1: Gen.G vs KT Rolster"),
+                ("4:01:00", "Partida 1: Dplus KIA vs Nongshim"),
+            ),
+        ),
+    }
+
+    worlds = {
+        "summary": (
+            "El campeonato del mundo de League of Legends: cuatro semanas de series hasta la final, al mejor de cinco."
+        ),
+        "format": "Fase suiza y eliminación directa al mejor de cinco",
+        "broadcasts": [lck, {**lvp, "official": True}],
+        "sessions": [
+            session("dmWorldsQ1e", "Cuartos · Día 1", on(-46), "en", "LoL Esports", _EN),
+            session("dmWorldsQ1s", "Cuartos · Día 1", on(-46), "es", "LVP", _ES),
+            session("dmWorldsS1e", "Semifinales · Día 1", on(-40), "en", "LoL Esports", _EN),
+            session("dmWorldsS1s", "Semifinales · Día 1", on(-40), "es", "LVP", _ES),
+            session("dmWorldsFne", "La final", on(-38), "en", "LoL Esports", _EN),
+            session("dmWorldsFns", "La final", on(-38), "es", "LVP", _ES),
+        ],
+        "matches": [
+            match("Cuartos", on(-46), "T1", "Bilibili Gaming", score="3-2", winner="a"),
+            match("Cuartos", on(-46), "G2 Esports", "Top Esports", score="3-1", winner="a"),
+            match("Cuartos", on(-45), "Gen.G", "Hanwha Life", score="3-0", winner="a"),
+            match("Cuartos", on(-45), "Anyone's Legend", "Movistar KOI", score="3-2", winner="a"),
+            match("Semifinal", on(-40), "T1", "G2 Esports", spoiler=True, score="3-1", winner="a"),
+            match("Semifinal", on(-39), "Gen.G", "Anyone's Legend", spoiler=True, score="3-0", winner="a"),
+            match("Final", on(-38), "T1", "Gen.G", spoiler=True, score="3-2", winner="a"),
+        ],
+        "sources": ["https://liquipedia.net/leagueoflegends/World_Championship/2026"],
+    }
+    worlds_videos = {}
+    for vid, title, channel, hours, rows in (
+        (
+            "dmWorldsQ1e",
+            "Worlds 2026 | Quarterfinals Day 1",
+            "LoL Esports",
+            9.0,
+            (("0:00", "Pre-show"), ("0:42:00", "T1 vs Bilibili Gaming"), ("4:50:00", "G2 Esports vs Top Esports")),
+        ),
+        (
+            "dmWorldsQ1s",
+            "Worlds 2026 · Cuartos · Día 1",
+            "LVP",
+            9.1,
+            (("0:00", "Previa"), ("0:40:00", "T1 vs Bilibili Gaming"), ("4:48:00", "G2 Esports vs Top Esports")),
+        ),
+        (
+            "dmWorldsS1e",
+            "Worlds 2026 | Semifinal 1",
+            "LoL Esports",
+            5.5,
+            (("0:00", "Pre-show"), ("0:45:00", "T1 vs G2 Esports"), ("4:55:00", "T1 advance to the final")),
+        ),
+        ("dmWorldsS1s", "Worlds 2026 · Semifinal 1", "LVP", 5.4, (("0:00", "Previa"), ("0:44:00", "T1 vs G2 Esports"))),
+        (
+            "dmWorldsFne",
+            "Worlds 2026 | Grand Final",
+            "LoL Esports",
+            6.5,
+            (("0:00", "Opening ceremony"), ("0:52:00", "T1 vs Gen.G"), ("5:58:00", "Trophy lift")),
+        ),
+        ("dmWorldsFns", "Worlds 2026 · La final", "LVP", 6.4, (("0:00", "Previa"), ("0:50:00", "T1 vs Gen.G"))),
+    ):
+        worlds_videos[("youtube", vid)] = video(vid, title, channel, hours, chapter_list(*rows))
+
+    fide = {
+        "url": "youtube.com/@chess",
+        "name": "Chess.com",
+        "language": "en",
+        "casters": ["Danny Rensch", "Robert Hess"],
+        "official": False,
+    }
+    rapid = {
+        "summary": (
+            "Los títulos mundiales de partidas rápidas y blitz, en seis días seguidos y con casi todos los mejores."
+        ),
+        "format": "Rápidas: 13 rondas suizas · Blitz: suizo y eliminatorias",
+        "broadcasts": [
+            fide,
+            {
+                "url": "youtube.com/@chesscomes",
+                "name": "Chess.com Español",
+                "language": "es",
+                "casters": ["Pepe Cuenca"],
+                "official": False,
+            },
+        ],
+        "sessions": [
+            session("dmRapidD1en", "Rápidas · Día 1", on(-2), "en", "Chess.com", ["Danny Rensch", "Robert Hess"]),
+            session("dmRapidD1es", "Rápidas · Día 1", on(-2), "es", "Chess.com Español", ["Pepe Cuenca"]),
+            session("dmRapidD2en", "Rápidas · Día 2", on(-1), "en", "Chess.com", ["Danny Rensch", "Robert Hess"]),
+        ],
+        "matches": [],
+        "sources": ["https://www.fide.com"],
+    }
+
+    def rounds(first: int, last: int, step: int) -> tuple[tuple[str, str], ...]:
+        return tuple(
+            (f"{(n - first) * step // 60}:{(n - first) * step % 60:02d}:00", f"Ronda {n}")
+            for n in range(first, last + 1)
+        )
+
+    rapid_videos = {
+        ("youtube", "dmRapidD1en"): video(
+            "dmRapidD1en", "World Rapid 2026 | Day 1", "Chess.com", 5.5, chapter_list(*rounds(1, 4, 70))
+        ),
+        ("youtube", "dmRapidD1es"): video(
+            "dmRapidD1es", "Mundial de Rápidas · Día 1", "Chess.com Español", 5.4, chapter_list(*rounds(1, 4, 70))
+        ),
+        ("youtube", "dmRapidD2en"): video(
+            "dmRapidD2en",
+            "World Rapid 2026 | Day 2",
+            "Chess.com",
+            6.0,
+            chapter_list(*rounds(5, 9, 65), ("5:30:00", "Armageddon")),
+        ),
+    }
+    return {
+        ("lol", "KeSPA Cup"): (kespa, kespa_videos),
+        ("lol", "Worlds 2026"): (worlds, worlds_videos),
+        ("chess", "Mundial de Rápidas y Blitz"): (rapid, rapid_videos),
+    }
+
+
+def guides(today: Any, now: float) -> dict[str, dict[str, Any]]:
+    """The demo's guides, made from invented answers by the same code that makes the real ones."""
+    from .esports_tournaments import draft_guide, finish_guide, tournament_id  # noqa: PLC0415
+
+    found = {}
+    for (game, name), (answer, videos) in _guide_answers(today).items():
+        guide = finish_guide(draft_guide(answer), videos, followed=["T1", "G2 Esports", "Magnus Carlsen"])
+        key = tournament_id(game, name)
+        found[key] = {**guide, "id": key, "game": game, "at": int(now)}
+    return found

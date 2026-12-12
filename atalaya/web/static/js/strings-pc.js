@@ -3,6 +3,13 @@
 import { addStrings } from "./i18n.js";
 
 addStrings("es", {
+  "pc.elapsed": "Tiempo visto de este vídeo",
+  "pc.casters": "Otros comentaristas",
+  "pc.casters.same": "Cambia al mismo partido con otros comentaristas.",
+  "pc.casters.start": "Cambia a la misma sesión con otros comentaristas, desde el principio.",
+  "pc.session.matches": "Partidos de esta sesión",
+  "pc.session.prev": "Partido anterior",
+  "pc.session.next": "Partido siguiente",
   "pc.add": "Añadir un PC",
   "pc.add.hint": "¿Hay un ordenador conectado a la tele? Contrólalo desde aquí.",
   "pc.pair.title": "Conecta el PC de la tele",
@@ -78,6 +85,13 @@ addStrings("es", {
 });
 
 addStrings("en", {
+  "pc.elapsed": "Time watched of this video",
+  "pc.casters": "Other casters",
+  "pc.casters.same": "Switches to the same match with other casters.",
+  "pc.casters.start": "Switches to the same session with other casters, from the start.",
+  "pc.session.matches": "Matches in this session",
+  "pc.session.prev": "Previous match",
+  "pc.session.next": "Next match",
   "pc.add": "Add a PC",
   "pc.add.hint": "Is there a computer on the TV? Drive it from here.",
   "pc.pair.title": "Connect the TV's PC",

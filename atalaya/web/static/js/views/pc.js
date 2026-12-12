@@ -9,15 +9,19 @@
 // site's bar, length or suggestions, and the remote's jumps and speeds never say how much is left.
 // «Tabla» shows where the competition of what is on screen stands, here and on the TV at once, and «Hoy»
 // today's matches (pc-boards.js).
+// When what is on is a session of a tournament the house explored (esports-tournaments.js), the remote
+// lists its matches to jump to (the video moves there without loading again) and the same day with
+// other casters, in Spanish or English.
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
-import { post } from "../assistant.js";
+import { getJson, post } from "../assistant.js";
 import { LiveMark, useNow } from "../blocks.js";
 import { matchLine, matchOnAir, versus } from "../esports-model.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { effectiveLang, store, toast } from "../store.js";
 import "../strings-pc.js";
+import { Chapters, LangTag, chaptersShown, clockLabel, languageName } from "./esports-tournaments.js";
 import { PcBoards } from "./pc-boards.js";
 
 export const pcsOf = () => store.pc?.pcs || [];
@@ -61,6 +65,13 @@ export async function watchOnPc(pc, url, { shield = false } = {}) {
   if (answer.tv_on === false) toast(t("pc.tv_off"));
   else if (answer.tv_on && !answer.input) toast(t("pc.no_input"));
   else if (shield && answer.opened?.fullscreen === false) toast(t("pc.not_started"));
+  return answer;
+}
+
+/** A video on the TV from a moment (a match inside a whole broadcast): moved there when it is on, else opened there. */
+export async function seekOnPc(pc, url, at) {
+  const answer = await post(api(pc, "seek_to"), { url, at });
+  if (answer.tv_on === false) toast(t("pc.tv_off"));
   return answer;
 }
 
@@ -178,6 +189,31 @@ function BackButton({ pc, orders, small = false }) {
 }
 
 /**
+ * A tournament's session or broadcast on the TV, in words: the session's name, and the tournament with
+ * the match being watched (without spoilers, «Partido 2» when its sides would give a result away).
+ */
+function sessionLine(playing, video) {
+  if (!playing) return null;
+  const hidden = !store.esports?.spoilers;
+  if (playing.kind === "broadcast") {
+    const row = playing.broadcasts.find((item) => item.id === playing.id);
+    return { title: playing.tournament.name, line: [row?.name, row?.casters.join(", ")].filter(Boolean).join(" · ") };
+  }
+  const session = playing.sessions.find((item) => item.id === playing.id);
+  if (!session) return null;
+  const time = typeof video?.time === "number" ? video.time : null;
+  const shown = chaptersShown(session.chapters, hidden);
+  const current = time === null ? null : [...shown].reverse().find((chapter) => chapter.at <= time + 3);
+  const paired = shown.filter((chapter) => chapter.a && chapter.b);
+  let what = null;
+  if (current?.a && current?.b) {
+    const n = paired.indexOf(current) + 1;
+    what = hidden && current.spoiler ? t("esports.tn.match_n", { n }) : `${current.a} vs ${current.b}`;
+  } else if (current) what = current.title;
+  return { title: session.title || playing.tournament.name, line: [playing.tournament.name, what].filter(Boolean).join(" · ") };
+}
+
+/**
  * The TV's hero while it shows the PC: what Chrome plays (as the match it is, when the day's briefing
  * knows the broadcast), play and pause, and back as it was.
  */
@@ -185,6 +221,7 @@ export function PcHero({ pc }) {
   const orders = usePc(pc);
   const now = useNow();
   const page = pc.state?.page;
+  const session = usePlaying(page?.url);
   const video = page?.video;
   const site = pcSite(pc);
   const stashed = pc.state?.stashed || 0;
@@ -200,14 +237,15 @@ export function PcHero({ pc }) {
   }
   const on = !page.shield && matchOnAir(page.url, now);
   const playing = !!video && !video.paused;
+  const known = sessionLine(session, video);
   return html`<div class=${`tv-hero playing pc-hero${playing ? " live" : ""}`}>
     <div class="tv-hero-main">
       <span class="tv-hero-open">
         <span class=${`tv-mark xl pc-mark ${(site || "").toLowerCase()}`}><${Icon} name=${site === "YouTube" ? "play" : "gamepad"} /></span>
         <span class="tv-hero-text">
           <small class="tv-hero-app"><span>${[t("pc.short"), site].filter(Boolean).join(" · ")}</span>${video?.live && html`<${LiveMark} />`}</small>
-          <b>${on ? versus(on.match) : pcTitle(pc)}</b>
-          <span>${on ? matchLine(on.match) : stashed > 0 ? (stashed === 1 ? t("pc.stashed.one") : t("pc.stashed", { n: stashed })) : ""}</span>
+          <b>${known ? known.title : on ? versus(on.match) : pcTitle(pc)}</b>
+          <span>${known ? known.line : on ? matchLine(on.match) : stashed > 0 ? (stashed === 1 ? t("pc.stashed.one") : t("pc.stashed", { n: stashed })) : ""}</span>
         </span>
       </span>
       ${video &&
@@ -228,20 +266,170 @@ const RATES = [1, 1.25, 1.5, 2, 4];
 const jumpLabel = (seconds) => `${seconds > 0 ? "+" : "−"}${Math.abs(seconds) >= 60 ? `${Math.abs(seconds) / 60} min` : `${Math.abs(seconds)} s`}`;
 const rateLabel = (rate) => `${rate.toLocaleString(effectiveLang())}×`;
 
+/** The video's address without its moment: what names the session the remote asks about. */
+const bareUrl = (url) => {
+  try {
+    const link = new URL(url);
+    link.searchParams.delete("t");
+    return link.toString();
+  } catch {
+    return url || "";
+  }
+};
+
+const asked = new Map(); // address -> [until, answer]: the hero and the remote ask once between them
+
+function askPlaying(bare) {
+  const kept = asked.get(bare);
+  if (kept && kept[0] > Date.now()) return kept[1];
+  const answer = getJson(`api/esports/playing?url=${encodeURIComponent(bare)}`).then((found) => found.playing || null);
+  asked.set(bare, [Date.now() + 60_000, answer]);
+  answer.catch(() => asked.delete(bare));
+  return answer;
+}
+
+/** Which tournament's session or broadcast is on the TV (esports_tournaments.py), asked again when the video changes. */
+export function usePlaying(url) {
+  const [found, setFound] = useState(null);
+  const bare = url ? bareUrl(url) : "";
+  useEffect(() => {
+    if (!bare || !store.esports) {
+      setFound(null);
+      return undefined;
+    }
+    let alive = true;
+    askPlaying(bare)
+      .then((playing) => alive && setFound(playing))
+      .catch(() => alive && setFound(null));
+    return () => {
+      alive = false;
+    };
+  }, [bare]);
+  return found;
+}
+
+/**
+ * What the TV shows, as a card: where it comes from, its name (the match, the session, or the page's
+ * title), how far into it the video is (never how much is left) and, for a known session, its casters.
+ */
+function NowPlaying({ pc, page, video, site, playing, now }) {
+  const on = !page.shield && matchOnAir(page.url, now);
+  const session = playing?.kind === "session" ? playing.sessions.find((item) => item.id === playing.id) : null;
+  const broadcast = playing?.kind === "broadcast" ? playing.broadcasts.find((item) => item.id === playing.id) : null;
+  const title = session ? session.title || playing.tournament.name : on ? versus(on.match) : broadcast ? broadcast.name : pcTitle(pc);
+  const line = session || broadcast ? playing.tournament.name : on ? matchLine(on.match) : null;
+  const casters = (session || broadcast)?.casters || [];
+  const language = (session || broadcast)?.language;
+  const time = video && !video.live && typeof video.time === "number" ? video.time : null;
+  return html`<div class=${`pc-now ${(site || "").toLowerCase()}${video && !video.paused ? " playing" : ""}`}>
+    <span class=${`tv-mark pc-mark ${(site || "").toLowerCase()}`}><${Icon} name=${site === "YouTube" ? "play" : site === "Twitch" ? "gamepad" : "monitor"} /></span>
+    <span class="pc-now-text">
+      <small>${[site, line].filter(Boolean).join(" · ")}${video?.live && html` <${LiveMark} />`}</small>
+      <b>${title || t("pc.nothing")}</b>
+      ${(casters.length > 0 || language) &&
+      html`<small class="pc-now-casters"><${Icon} name="mic" /><${LangTag} code=${language} on />${casters.join(", ") || languageName(language)}</small>`}
+    </span>
+    ${time !== null && html`<span class="pc-now-time" title=${t("pc.elapsed")}>${clockLabel(time)}</span>`}
+  </div>`;
+}
+
+/**
+ * A known session on the TV: its matches to jump to (the one on marked), the next and the previous
+ * match, and the same day with other casters. A known live broadcast: the other languages' channels.
+ */
+function PcSession({ pc, page, video, playing, busy, onJump, onSwitch }) {
+  const [revealed, setRevealed] = useState(() => new Set());
+  const hidden = !store.esports?.spoilers;
+  if (!playing) return null;
+  if (playing.kind === "broadcast") {
+    const others = playing.broadcasts.filter((item) => item.id !== playing.id);
+    if (!others.length) return null;
+    return html`<div class="pc-session">
+      <div class="pc-session-head"><${Icon} name="mic" /><b>${t("pc.casters")}</b></div>
+      <div class="chips pc-casters">
+        ${others.map(
+          (item) => html`<button type="button" key=${item.id} class="chip" disabled=${busy} onClick=${() => onSwitch(item.url, null)}>
+            <${LangTag} code=${item.language} />${item.name}${item.casters.length > 0 && html`<small>${item.casters.slice(0, 2).join(", ")}</small>`}
+          </button>`,
+        )}
+      </div>
+    </div>`;
+  }
+  const session = playing.sessions.find((item) => item.id === playing.id);
+  if (!session) return null;
+  const time = typeof video?.time === "number" ? video.time : null;
+  const shown = chaptersShown(session.chapters, hidden);
+  const current = time === null ? null : [...shown].reverse().find((chapter) => chapter.at <= time + 3) || null;
+  const next = time === null ? shown[0] : shown.find((chapter) => chapter.at > time + 3);
+  const index = current ? shown.indexOf(current) : -1;
+  // Back: to the start of this match, or to the one before when it has only just begun.
+  const back = current && time - current.at < 20 ? shown[index - 1] : current;
+  const others = playing.sessions.filter((item) => item.id !== session.id);
+  // The same match with other casters: its chapter in the other session, else that session's start.
+  const sameMoment = (other) => {
+    const chapter = current?.match && other.chapters.find((item) => item.match === current.match);
+    return chapter ? chapter.at : 0;
+  };
+  return html`<div class="pc-session">
+    <div class="pc-session-head">
+      <${Icon} name="list" /><b>${t("pc.session.matches")}</b>
+      <span class="grow"></span>
+      <button type="button" class="round" disabled=${busy || !back} aria-label=${t("pc.session.prev")} title=${t("pc.session.prev")} onClick=${() => back && onJump(session.url, back.at)}><${Icon} name="prev" /></button>
+      <button type="button" class="round" disabled=${busy || !next} aria-label=${t("pc.session.next")} title=${t("pc.session.next")} onClick=${() => next && onJump(session.url, next.at)}><${Icon} name="next" /></button>
+    </div>
+    ${shown.length
+      ? html`<${Chapters} chapters=${session.chapters} hidden=${hidden} revealed=${revealed} onReveal=${(id) => setRevealed((all) => new Set(all).add(id))} current=${current?.at ?? null} busy=${busy} onJump=${(at) => onJump(session.url, at)} />`
+      : html`<small class="hint">${t("esports.tn.no_chapters")}</small>`}
+    ${others.length > 0 &&
+    html`<div class="pc-session-head"><${Icon} name="mic" /><b>${t("pc.casters")}</b></div>
+      <div class="chips pc-casters">
+        ${others.map(
+          (item) => html`<button type="button" key=${item.id} class="chip" disabled=${busy} onClick=${() => onSwitch(item.url, sameMoment(item))}>
+            <${LangTag} code=${item.language} />${item.channel || languageName(item.language)}${item.casters.length > 0 && html`<small>${item.casters.slice(0, 2).join(", ")}</small>`}
+          </button>`,
+        )}
+      </div>
+      <small class="hint">${t(current?.match ? "pc.casters.same" : "pc.casters.start")}</small>`}
+  </div>`;
+}
+
+/** A switch of the remote as a tile: its icon over its name, lit while it is on. */
+const Tile = ({ icon, label, pressed, title, onClick, disabled = false }) =>
+  html`<button type="button" class="pc-tile" aria-pressed=${pressed === undefined ? undefined : String(!!pressed)} title=${title || label} disabled=${disabled} onClick=${onClick}>
+    <${Icon} name=${icon} /><span>${label}</span>
+  </button>`;
+
 /**
  * The TV's remote while it drives the PC: the video Chrome shows and its screen (the volume is the
  * TV's one bar, above). With the PC off it offers to wake it; with the TV elsewhere, to put the PC on it.
  */
 export function PcRemote({ pc }) {
   const orders = usePc(pc);
+  const now = useNow();
   const [board, setBoard] = useState(null);
+  const [jumping, setJumping] = useState(false);
   const page = pc.state?.page;
   const video = page?.video;
   const shielded = !!page?.shield;
   const site = pcSite(pc);
+  const playing = usePlaying(page?.url);
   // Twitch keeps no past of a live stream: no jumps back, and nothing to speed through.
   const seekable = !(video?.live && site === "Twitch");
   const skipAds = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { skip_ads: on }, "PUT").catch((error) => toast(error.message));
+  const jump = (url, at) => {
+    if (jumping) return;
+    setJumping(true);
+    navigator.vibrate?.(8);
+    seekOnPc(pc, url, at)
+      .catch((error) => toast(error.message))
+      .finally(() => setJumping(false));
+  };
+  const switchTo = (url, at) => {
+    if (jumping) return;
+    setJumping(true);
+    const done = at ? seekOnPc(pc, url, at) : watchOnPc(pc, url, { shield: shielded || !!playing });
+    done.catch((error) => toast(error.message)).finally(() => setJumping(false));
+  };
   useEffect(() => {
     if (!page || board || !pc.online) return undefined;
     const onKey = (event) => {
@@ -263,7 +451,7 @@ export function PcRemote({ pc }) {
   }, [pc.id, !!page, pc.online, board]);
   const round = (action, icon, label, extra = "") =>
     html`<button type="button" class=${`pad-key round ${extra}`} aria-label=${label} title=${label} onClick=${() => orders.media(action)}><${Icon} name=${icon} /></button>`;
-  const jump = (seconds, icon, label) =>
+  const step = (seconds, icon, label) =>
     html`<button type="button" class="pad-key round" aria-label=${label} title=${label} onClick=${() => orders.seek(seconds)}><${Icon} name=${icon} /></button>`;
   if (!pc.online) {
     return html`<div class="tv-remote-off">
@@ -280,39 +468,42 @@ export function PcRemote({ pc }) {
       <button type="button" class="btn small" disabled=${orders.busy === "show"} onClick=${orders.show}><${Icon} name="input" />${t("pc.show")}</button>
     </div>`}
     ${page
-      ? html`${page.blocked === "consent" && html`<small class="hint pc-note" role="status">${t("pc.consent")}</small>`}
+      ? html`<${NowPlaying} pc=${pc} page=${page} video=${video} site=${site} playing=${playing} now=${now} />
+          ${page.blocked === "consent" && html`<small class="hint pc-note" role="status">${t("pc.consent")}</small>`}
           ${page.blocked === "error" && html`<div class="pc-row">
             <small class="hint pc-note" role="status">${t("pc.not_started")}</small>
             <button type="button" class="btn small" disabled=${!!orders.busy} onClick=${() => orders.retry(page.url)}><${Icon} name="refresh" />${t("pc.retry")}</button>
           </div>`}
           ${video?.ad && html`<small class="hint pc-note pc-ad" role="status"><${Icon} name="info" />${t(pc.skip_ads && site !== "Twitch" ? "pc.ad.skipping" : "pc.ad")}</small>`}
           <div class="pc-transport">
-            ${seekable && jump(-10, "rewind", t("pc.key.back10"))}
+            ${seekable && step(-10, "rewind", t("pc.key.back10"))}
             ${round("play_pause", video?.ended ? "repeat" : video && !video.paused ? "pause" : "play", t(video?.ended ? "pc.replay" : "pc.key.play_pause"), "big")}
-            ${seekable && jump(10, "forward", t("pc.key.fwd10"))}
+            ${seekable && step(10, "forward", t("pc.key.fwd10"))}
           </div>
           ${seekable &&
           html`<div class="pc-jumps" role="group" aria-label=${t("pc.jumps")}>
             ${JUMPS.map(
-              (seconds) => html`<button type="button" key=${seconds} class="chip small" aria-label=${t(seconds > 0 ? "pc.jump.fwd" : "pc.jump.back", { size: jumpLabel(seconds).slice(1) })} onClick=${() => orders.seek(seconds)}>${jumpLabel(seconds)}</button>`,
+              (seconds) => html`<button type="button" key=${seconds} class=${`pc-jump${seconds > 0 ? " fwd" : ""}`} aria-label=${t(seconds > 0 ? "pc.jump.fwd" : "pc.jump.back", { size: jumpLabel(seconds).slice(1) })} onClick=${() => orders.seek(seconds)}>${jumpLabel(seconds)}</button>`,
             )}
           </div>`}
+          <${PcSession} pc=${pc} page=${page} video=${video} playing=${playing} busy=${jumping} onJump=${jump} onSwitch=${switchTo} />
           ${seekable &&
-          html`<div class="chips pc-speeds" role="group" aria-label=${t("pc.speed")}>
+          html`<div class="pc-speeds" role="group" aria-label=${t("pc.speed")}>
             <small>${t("pc.speed")}</small>
-            ${RATES.map(
-              (rate) => html`<button type="button" key=${rate} class="chip small" aria-pressed=${String((video?.rate || 1) === rate)} onClick=${() => orders.speed(rate)}>${rateLabel(rate)}</button>`,
-            )}
+            <span class="pc-segments">
+              ${RATES.map(
+                (rate) => html`<button type="button" key=${rate} aria-pressed=${String((video?.rate || 1) === rate)} onClick=${() => orders.speed(rate)}>${rateLabel(rate)}</button>`,
+              )}
+            </span>
           </div>`}
-          <div class="chips pc-more">
-            ${(shielded || site === "YouTube" || site === "Twitch") &&
-            html`<button type="button" class="chip" aria-pressed=${String(shielded)} title=${t("pc.shield.hint")} onClick=${() => orders.shield(!shielded)}><${Icon} name="eyeoff" />${t("pc.shield")}</button>`}
-            <button type="button" class="chip" aria-pressed=${String(pc.skip_ads !== false)} title=${t("pc.ads.hint")} onClick=${() => skipAds(pc.skip_ads === false)}><${Icon} name="forward" />${t("pc.ads")}</button>
-            <button type="button" class="chip" onClick=${() => setBoard("table")}><${Icon} name="trophy" />${t("pc.board.table")}</button>
-            <button type="button" class="chip" onClick=${() => setBoard("today")}><${Icon} name="calendar" />${t("pc.board.today")}</button>
-            <button type="button" class="chip" aria-pressed=${String(!!video?.muted)} onClick=${() => orders.media("mute")}><${Icon} name=${video?.muted ? "mute" : "volume"} />${t("pc.key.mute")}</button>
-            ${!shielded && html`<button type="button" class="chip" onClick=${() => orders.media("fullscreen")}><${Icon} name="monitor" />${t("pc.key.fullscreen")}</button>`}
-            ${video?.live && html`<button type="button" class="chip" onClick=${() => orders.media("live")}><${Icon} name="antenna" />${t("pc.key.live")}</button>`}
+          <div class="pc-tiles">
+            ${(shielded || site === "YouTube" || site === "Twitch") && html`<${Tile} icon="eyeoff" label=${t("pc.shield")} title=${t("pc.shield.hint")} pressed=${shielded} onClick=${() => orders.shield(!shielded)} />`}
+            <${Tile} icon="forward" label=${t("pc.ads")} title=${t("pc.ads.hint")} pressed=${pc.skip_ads !== false} onClick=${() => skipAds(pc.skip_ads === false)} />
+            <${Tile} icon=${video?.muted ? "mute" : "volume"} label=${t("pc.key.mute")} pressed=${!!video?.muted} onClick=${() => orders.media("mute")} />
+            ${!shielded && html`<${Tile} icon="monitor" label=${t("pc.key.fullscreen")} onClick=${() => orders.media("fullscreen")} />`}
+            ${video?.live && html`<${Tile} icon="antenna" label=${t("pc.key.live")} onClick=${() => orders.media("live")} />`}
+            <${Tile} icon="trophy" label=${t("pc.board.table")} onClick=${() => setBoard("table")} />
+            <${Tile} icon="calendar" label=${t("pc.board.today")} onClick=${() => setBoard("today")} />
           </div>
           <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>
           ${board && html`<${PcBoards} pc=${pc} view=${board} onClose=${() => setBoard(null)} />`}`

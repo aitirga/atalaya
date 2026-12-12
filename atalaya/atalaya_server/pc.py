@@ -39,7 +39,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 
 from aiohttp import WSMsgType, web
 
@@ -70,6 +70,8 @@ KEYS = frozenset({"volume_up", "volume_down", "volume_mute", "media_play_pause",
 # The remote's jumps and speeds, the only ones sent: a jump says how far it went, never how much is left.
 JUMPS = frozenset({-600, -120, -30, -10, 10, 30, 120, 600})
 RATES = (1.0, 1.25, 1.5, 2.0, 4.0)
+MAX_AT = 24 * 3600  # a moment inside a video, for jumping to a match in a whole day's broadcast
+AGENT_JUMP = 3600  # the most the agent moves a video in one go: farther, the video is opened at that moment
 BOARDS = frozenset({"now", "table", "today", "hide"})  # what Atalaya's layer on the TV can show
 PLAIN_INPUT = tv_mod._PLAIN_INPUT  # noqa: SLF001 - «HDMI 1»: an input named only by its port
 # An HDMI input webOS names after the kind of device it saw on it: «PC», «PlayStation», «Switch2 Game Console».
@@ -130,6 +132,37 @@ def jump_said(seconds: int) -> str:
     sign = "+" if seconds > 0 else "−"
     size = abs(seconds)
     return f"{sign}{size // 60} min" if size >= 60 and size % 60 == 0 else f"{sign}{size} s"
+
+
+def clock_said(seconds: int) -> str:
+    """1:02:30, 12:05: a moment inside a video."""
+    hours, rest = divmod(int(seconds), 3600)
+    return f"{hours}:{rest // 60:02d}:{rest % 60:02d}" if hours else f"{rest // 60}:{rest % 60:02d}"
+
+
+def video_mark(url: str | None) -> str | None:
+    """What names one video in its address (YouTube's v=…, Twitch's videos/…), None for anything else."""
+    parts = urlsplit(url or "")
+    host = (parts.hostname or "").lower().removeprefix("www.").removeprefix("m.")
+    path = parts.path.strip("/").split("/")
+    if host == "youtube.com" and path[0] == "watch":
+        return "yt:" + (parse_qs(parts.query).get("v") or [""])[0] or None
+    if host == "youtu.be" and path[0]:
+        return "yt:" + path[0]
+    if host == "twitch.tv" and len(path) > 1 and path[0] == "videos":
+        return "tv:" + path[1]
+    return None
+
+
+def at_link(url: str, seconds: int) -> str:
+    """A video's address that opens at a moment: YouTube's t=3723s, Twitch's t=1h2m3s."""
+    parts = urlsplit(url)
+    query = [(key, value) for key, value in parse_qsl(parts.query) if key != "t"]
+    if seconds > 0:
+        hours, rest = divmod(int(seconds), 3600)
+        twitch = (parts.hostname or "").endswith("twitch.tv")
+        query.append(("t", f"{hours}h{rest // 60}m{rest % 60}s" if twitch else f"{int(seconds)}s"))
+    return urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(query), ""))
 
 
 def rate_said(rate: float) -> str:
@@ -576,6 +609,31 @@ class Pcs:
         await self._toast(pc_id, jump_said(seconds))
         return moved
 
+    async def seek_to(self, pc_id: str, url: str, at: Any, actor: str = "") -> dict[str, Any]:
+        """The video at `url` from the moment `at` (seconds): moved there when it is the one on, else opened there.
+
+        A whole day's broadcast with its matches inside: a jump to the next match keeps the page (and the
+        shield) as it is, without loading it again.
+        """
+        if type(at) is not int or not 0 <= at <= MAX_AT:
+            raise PcError("the moment is a whole number of seconds")
+        mark = video_mark(url)
+        if mark is None:
+            raise PcError("only a video has moments to jump to")
+        page = self.link(pc_id).state.get("page") or {}
+        if video_mark(page.get("url")) == mark:
+            state = await self.order(pc_id, "media", action="state")
+            now = state.get("time") if isinstance(state, dict) else None
+            if isinstance(now, int | float) and not isinstance(now, bool) and not state.get("live"):
+                by = round(at - now)
+                if abs(by) <= AGENT_JUMP:
+                    if by:
+                        await self.order(pc_id, "seek", by=by)
+                    await self._toast(pc_id, f"→ {clock_said(at)}")
+                    return {"ok": True, "moved": by, "opened": None}
+        shield = page.get("shield") is not False if video_mark(page.get("url")) == mark else True
+        return await self.watch(pc_id, at_link(url, at), actor, shield=shield)
+
     async def speed(self, pc_id: str, rate: float) -> Any:
         if isinstance(rate, bool) or rate not in RATES:
             raise PcError(f"the speeds are {list(RATES)}")
@@ -726,6 +784,7 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_post("/api/pc/{id}/media", _media)
     app.router.add_post("/api/pc/{id}/key", _key)
     app.router.add_post("/api/pc/{id}/seek", _seek)
+    app.router.add_post("/api/pc/{id}/seek_to", _seek_to)
     app.router.add_post("/api/pc/{id}/speed", _speed)
     app.router.add_post("/api/pc/{id}/shield", _shield)
     app.router.add_post("/api/pc/{id}/board", _board)
@@ -854,6 +913,15 @@ async def _seek(request: web.Request) -> web.Response:
     return await _run(request, lambda pcs, body: pcs.seek(request.match_info["id"], body.get("seconds")))
 
 
+async def _seek_to(request: web.Request) -> web.Response:
+    """{url, at}: the video from that moment (a match inside a whole broadcast)."""
+    actor = normalize_address(request.remote)
+    return await _run(
+        request,
+        lambda pcs, body: pcs.seek_to(request.match_info["id"], str(body.get("url") or ""), body.get("at"), actor),
+    )
+
+
 async def _speed(request: web.Request) -> web.Response:
     """{rate}: 1, 1.25, 1.5, 2 or 4."""
     return await _run(request, lambda pcs, body: pcs.speed(request.match_info["id"], _number(body, "rate")))
@@ -953,9 +1021,15 @@ class DemoLink(Link):
             url = str(args.get("url") or "")
             name = url.rstrip("/").rsplit("/", 1)[-1].lstrip("@") or "directo"
             site = "YouTube" if "youtu" in url else "Twitch"
-            video = {"paused": False, "muted": False, "live": "youtu" not in url, "rate": 1, "ended": False}
+            moment = (parse_qs(urlsplit(url).query).get("t") or ["0"])[0]
+            found = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s?)?", moment)
+            at = sum(int(n or 0) * k for n, k in zip(found.groups(), (3600, 60, 1), strict=True)) if found else 0
+            live = video_mark(url) is None and "youtu" not in url
+            video = {"paused": False, "muted": False, "live": live, "rate": 1, "ended": False, "time": at}
             page = {"title": f"{name} - {site}", "url": url, "video": video, "shield": args.get("shield") is True}
             self.state = {"page": page, "stashed": 3}
+        elif op == "media" and args.get("action") == "state":
+            return dict(video) if page else None
         elif op == "media" and page:
             action = args.get("action")
             if action in ("play_pause", "play", "pause"):
@@ -965,6 +1039,11 @@ class DemoLink(Link):
             self.state = {**self.state, "page": {**page, "video": dict(video)}}
         elif op == "speed" and page:
             self.state = {**self.state, "page": {**page, "video": {**video, "rate": args.get("rate")}}}
+        elif op == "seek" and page and isinstance(args.get("by"), int):
+            moved = {**video, "time": max(0, (video.get("time") or 0) + args["by"])}
+            self.state = {**self.state, "page": {**page, "video": moved}}
+            self.changed()
+            return dict(moved)
         elif op == "shield" and page:
             self.state = {**self.state, "page": {**page, "shield": args.get("on") is True}}
         elif op in ("restore", "close"):

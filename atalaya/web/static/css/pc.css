@@ -44,7 +44,6 @@
 .pc-transport .pad-key { background: var(--surface-2); color: var(--text); }
 .pc-transport .pad-key.big { width: 78px; height: 78px; background: var(--accent); color: var(--on-accent); box-shadow: 0 12px 26px -14px var(--accent); }
 .pc-transport .pad-key.big .icon { width: 32px; height: 32px; }
-.pc-more { justify-content: center; }
 .pc-screen { justify-content: center; }
 
 /* ---- the PC's settings ----------------------------------------------------------------------- */
@@ -58,16 +57,7 @@
 
 /* ---- without spoilers: jumps, speeds and the boards (pc-boards.js) ----------------------------- */
 
-.pc-jumps { display: grid; grid-template-columns: 1.25fr 1fr 1fr 1fr 1fr 1.25fr; gap: 4px; }
-.pc-jumps .chip.small { justify-content: center; min-width: 0; padding-inline: 2px; font-size: clamp(11px, 3.2vw, 13px); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.chips.pc-speeds { justify-content: center; align-items: center; gap: 6px; }
-.pc-speeds .chip.small { justify-content: center; padding-inline: 8px; min-width: 40px; }
 .pc-remote .chip.small { min-height: 38px; }
-@media (max-width: 359px) {
-  .pc-jumps { grid-template-columns: repeat(3, 1fr); }
-  .pc-speeds small { width: 100%; text-align: center; }
-}
-.pc-speeds small { color: var(--text-2); font-size: 13px; font-weight: 560; margin-inline-end: 4px; }
 .pc-board-tabs { margin-bottom: 4px; }
 .pc-board-games { margin-bottom: 10px; }
 .pc-board-pick { margin-bottom: 6px; }
