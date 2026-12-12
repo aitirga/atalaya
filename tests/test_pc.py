@@ -706,6 +706,7 @@ async def test_the_player_is_a_setting_of_the_pc_told_to_its_agent(world):
     assert {"op": "player", "name": "chrome"}.items() <= next(o for o in agent.orders if o["op"] == "player").items()
     put = await client.put(f"/api/pc/{pc_id}", json={"player": "mpv"}, headers=origin(client))
     assert put.status == 200 and agent.orders[-1]["op"] == "player" and agent.orders[-1]["name"] == "mpv"
+    assert agent.orders[-1]["now"] is True  # what is on screen moves to it now
     assert pcs.describe()["pcs"][0]["player"] == "mpv" and '"player": "mpv"' in pcs.path.read_text()
     bad = await client.put(f"/api/pc/{pc_id}", json={"player": "vlc"}, headers=origin(client))
     assert bad.status == 400
@@ -1015,6 +1016,54 @@ class OpeningChrome(TwinChrome):
         return {"url": url}
 
 
+class ScriptedChrome(OpeningChrome):
+    """Also writes down the scripts it runs on its page."""
+
+    async def evaluate(self, script, gesture=False):
+        self.done.append(("script", script))
+
+
+async def test_changing_the_player_moves_what_is_on_screen_there_at_the_same_moment(
+    tmp_path, short_socket, monkeypatch
+):
+    from atalaya_pc import agent as agent_mod
+    from atalaya_pc.mpv import Mpv
+
+    fake = FakeMpv(short_socket)
+    browser = ScriptedChrome(tmp_path, upscaling=True)
+    agent = Agent(Config("http://x", "t"), browser, None, desktop.StashFile(tmp_path / "s.json"))
+    agent.mpv = Mpv(short_socket)
+    started = []
+
+    def start(exe, args, url):
+        started.append((exe, args, url))
+        agent.mpv.url = url
+        asyncio.get_running_loop().create_task(fake.start())
+
+    monkeypatch.setattr(agent.mpv, "start", start)
+    monkeypatch.setattr(agent_mod, "mpv_exe", lambda: Path("C:/mpv/mpv.exe"))
+    url = "https://www.youtube.com/watch?v=abc"
+    await agent.handle({"op": "player", "name": "mpv"})
+    await agent.open(url, stash=False, shield=True)  # a match without spoilers, in mpv
+    assert not any(arg.startswith("--start=") for arg in started[0][1])
+    await agent._slot  # noqa: SLF001
+
+    moved = await agent.handle({"op": "player", "name": "chrome", "now": True})
+    assert moved == {"player": "chrome", "mpv": True, "moving": True}
+    await agent._moving  # noqa: SLF001
+    assert ["quit"] in fake.commands and ("open", url, True) in browser.done  # with its shield, in Chrome
+    resumed = [step[1] for step in browser.done if step[0] == "script"]
+    assert resumed and "seekTo(75.5, true)" in resumed[-1]  # where mpv was
+    again = await agent.handle({"op": "player", "name": "chrome", "now": True})
+    assert again["moving"] is False  # already there
+
+    browser.video = {"time": 600.0, "paused": False, "live": False, "muted": False}  # and back to mpv
+    assert (await agent.handle({"op": "player", "name": "mpv", "now": True}))["moving"] is True
+    await agent._moving  # noqa: SLF001
+    assert started[-1][2] == url and "--start=600.0" in started[-1][1]
+    await agent.mpv.quit()
+
+
 async def test_in_mpv_mode_youtube_and_twitch_open_in_mpv_and_the_remote_follows_it(
     tmp_path, short_socket, monkeypatch
 ):
@@ -1034,7 +1083,7 @@ async def test_in_mpv_mode_youtube_and_twitch_open_in_mpv_and_the_remote_follows
 
     monkeypatch.setattr(agent.mpv, "start", start)
     monkeypatch.setattr(agent_mod, "mpv_exe", lambda: None)
-    assert await agent.handle({"op": "player", "name": "mpv"}) == {"player": "mpv", "mpv": False}
+    assert await agent.handle({"op": "player", "name": "mpv"}) == {"player": "mpv", "mpv": False, "moving": False}
     with pytest.raises(ValueError):
         await agent.handle({"op": "player", "name": "vlc"})
     await agent.open("https://www.twitch.tv/lvpes", stash=False)  # not installed: Chrome, as before

@@ -28,7 +28,7 @@ from urllib.parse import urlsplit
 import aiohttp
 
 from . import __version__, desktop, keys, nvidia
-from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, cue_script
+from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, cue_script, resume_script
 from .config import Config
 from .mpv import Mpv, MpvError
 
@@ -139,6 +139,8 @@ class Agent:
         self.mpv = Mpv()
         self.player = "chrome"  # what opens YouTube and Twitch (Atalaya says): Chrome, or mpv when installed
         self._slot: asyncio.Task[None] | None = None  # putting mpv's upscaler as asked once the video is there
+        self._mpv_shield = False  # what mpv shows was asked with the shield: Chrome gets it back with it
+        self._moving: asyncio.Task[None] | None = None  # what is on screen going to the player now wanted
 
     # --- what it shows ---------------------------------------------------------------------------
 
@@ -197,18 +199,52 @@ class Agent:
         self.stash_file.save(None)
         return {"restored": back, "closed": closed}
 
-    async def open(self, url: str, stash: bool = True, shield: bool = False) -> dict[str, Any]:
+    async def open(
+        self, url: str, stash: bool = True, shield: bool = False, start: float | None = None
+    ) -> dict[str, Any]:
+        """Open `url` in the player wanted for it; `start` (seconds) is where a recorded video starts in mpv."""
         if not re.match(r"^https?://", url) or len(url) > MAX_URL:
             raise ValueError("only web links can be opened")
         stashed = await self.put_away() if stash and self.api is not None else 0
         exe = mpv_exe() if self.player == "mpv" and for_mpv(url) else None
         if exe is not None:
-            return {**await self._open_mpv(exe, url), "stashed": stashed}
+            self._mpv_shield = shield
+            return {**await self._open_mpv(exe, url, start), "stashed": stashed}
         await self.mpv.quit()
         opened = await self.chrome.open(url, shield=shield)
         if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
             self._focus(await self.chrome.pids())
         return {**opened, "stashed": stashed}
+
+    async def move_to_player(self) -> bool:
+        """Put what is on screen in the player now wanted, at the same moment: mpv's video back in Chrome
+        (with the shield it was opened with), or Chrome's YouTube or Twitch in mpv. Answers whether it moves;
+        the move goes on behind (opening takes a while)."""
+        if self._moving and not self._moving.done():
+            return False
+        in_mpv = await self.mpv.running()
+        page = None
+        with contextlib.suppress(MpvError, ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
+            page = await (self.mpv.state() if in_mpv else self.chrome.state())
+        url = str((page or {}).get("url") or "")
+        if not url or in_mpv == (self.player == "mpv"):
+            return False
+        if self.player == "mpv" and (mpv_exe() is None or not for_mpv(url)):
+            return False
+        video = (page or {}).get("video") or {}
+        at = video.get("time") if not video.get("live") and not video.get("ended") else None
+        shield = self._mpv_shield if in_mpv else bool((page or {}).get("shield"))
+        self._moving = asyncio.create_task(self._move(url, shield, at))
+        return True
+
+    async def _move(self, url: str, shield: bool, at: float | None) -> None:
+        try:
+            await self.open(url, stash=False, shield=shield, start=at)
+            if self.player != "mpv" and isinstance(at, int | float) and at > 5:
+                await self.chrome.evaluate(resume_script(at))
+            log.info("moved what was on screen to %s", self.player)
+        except (TimeoutError, ValueError, OSError, MpvError, ChromeError, aiohttp.ClientError) as error:
+            log.warning("could not move what was on screen to %s: %s", self.player, error)
 
     async def _driver(self) -> tuple[int | None, str | None]:
         """The driver's upscaling setting and the NVIDIA card's name, read now and then."""
@@ -220,12 +256,13 @@ class Agent:
             self._driver_read = (now, (max(levels) if levels else None, card))
         return self._driver_read[1]
 
-    async def _open_mpv(self, exe: Path, url: str) -> dict[str, Any]:
+    async def _open_mpv(self, exe: Path, url: str, start: float | None = None) -> dict[str, Any]:
         """Play `url` in mpv at full screen instead of Chrome, which is closed; its upscaler as asked."""
         await self.chrome.quit()
         if await self.mpv.quit():
             await asyncio.sleep(1.0)  # its pipe goes away with it
-        self.mpv.start(exe, list(MPV_ARGS), url)
+        at = [f"--start={start:.1f}"] if isinstance(start, int | float) and start > 5 else []
+        self.mpv.start(exe, [*MPV_ARGS, *at], url)
         ready = await self.mpv.wait_ready()
         if not ready:
             raise MpvError("mpv did not start")
@@ -432,7 +469,8 @@ class Agent:
             if name not in PLAYERS:
                 raise ValueError(f"the player is one of {PLAYERS}")
             self.player = name
-            return {"player": name, "mpv": mpv_exe() is not None}
+            moving = order.get("now") is True and await self.move_to_player()
+            return {"player": name, "mpv": mpv_exe() is not None, "moving": moving}
         if op == "ads":
             return await self.chrome.ads(order.get("skip"))  # checked there: true or false
         if op == "upscale":

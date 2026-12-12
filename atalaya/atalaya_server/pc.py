@@ -911,9 +911,9 @@ async def _settle(request: web.Request) -> web.Response:
         if "upscale" in body and item.id in pcs.links:  # Chrome is started again now if it does otherwise
             with contextlib.suppress(PcError):
                 await pcs.order(item.id, "upscale", on=item.upscale, now=True)
-        if "player" in body and item.id in pcs.links:  # for what opens next; a player chosen is installed now
+        if "player" in body and item.id in pcs.links:  # what is on screen moves to it now, at the same moment
             with contextlib.suppress(PcError):
-                await pcs.order(item.id, "player", name=item.player)
+                await pcs.order(item.id, "player", name=item.player, now=True)
         return {"ok": True, "pc": pcs.describe()}
 
     return await _run(request, job)

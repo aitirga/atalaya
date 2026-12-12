@@ -439,6 +439,7 @@ export function PcRemote({ pc }) {
   const skipAds = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { skip_ads: on }, "PUT").catch((error) => toast(error.message));
   const upscaling = pc.state?.upscale;
   const upscale = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { upscale: on }, "PUT").catch((error) => toast(error.message));
+  const player = (name) => post(`api/pc/${encodeURIComponent(pc.id)}`, { player: name }, "PUT").catch((error) => toast(error.message));
   const upscaleNote = upscaling?.restarting ? t("pc.upscale.changing") : upscaleSaid(pc, video);
   const jump = (url, at) => {
     if (jumping) return;
@@ -529,6 +530,8 @@ export function PcRemote({ pc }) {
             ${!inMpv && html`<${Tile} icon="trophy" label=${t("pc.board.table")} onClick=${() => setBoard("table")} />`}
             ${!inMpv && html`<${Tile} icon="calendar" label=${t("pc.board.today")} onClick=${() => setBoard("today")} />`}
             ${upscaling?.nvidia && html`<${Tile} icon="sparkles" label=${t("pc.upscale")} title=${t("pc.upscale.hint")} pressed=${pc.upscale !== false} onClick=${() => upscale(pc.upscale === false)} />`}
+            ${inMpv && html`<${Tile} icon="monitor" label=${t("pc.player.to_chrome")} title=${t("pc.player.to_chrome.hint")} onClick=${() => player("chrome")} />`}
+            ${!inMpv && pc.state?.player?.mpv && (site === "YouTube" || site === "Twitch") && html`<${Tile} icon="sparkles" label=${t("pc.player.to_mpv")} title=${t("pc.player.mpv.hint")} onClick=${() => player("mpv")} />`}
           </div>
           ${upscaleNote && html`<small class="hint pc-note pc-upscale" role="status"><${Icon} name="sparkles" />${upscaleNote}</small>`}
           <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>

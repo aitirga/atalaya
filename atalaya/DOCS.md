@@ -536,7 +536,10 @@ live action and on-screen text), and **4K upscaling** turns that model on and of
 at once, to compare. mpv shows nothing but the video (no length, no site), so
 there is no shield, no boards over it and no chat. It is installed by hand on
 the PC, following [docs/modo-mpv.md](../docs/modo-mpv.md); until it is, Chrome
-opens as before and the settings say so.
+opens as before and the settings say so. Changing the player moves what is on
+screen at once, to the same moment of a recorded video: the remote shows **Back
+to Chrome** while mpv plays (Chrome gets the shield it was opened with) and
+**Watch in mpv** on YouTube or Twitch in Chrome; what opens next follows it.
 
 The TV's input for the PC is guessed when the TV has a single input named after
 its port (`HDMI 1`) or after a PC; otherwise choose it in the PC's settings.
