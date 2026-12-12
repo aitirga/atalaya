@@ -272,7 +272,8 @@ async def test_an_invitation_lets_in_the_first_device_that_opens_it_once(house):
         "POST", "/api/access/join", json={"invite": token}, origin="https://evil.example.com"
     ) as response:
         assert response.status == 403
-    async with house.outside("POST", "/api/access/join", json={"invite": token[:-1] + "x"}) as response:
+    wrong = token[:-1] + ("y" if token.endswith("x") else "x")  # never the token itself
+    async with house.outside("POST", "/api/access/join", json={"invite": wrong}) as response:
         assert response.status == 410 and COOKIE not in response.cookies
     async with house.outside("POST", "/api/access/join", json={"invite": token}) as response:
         assert response.status == 200
