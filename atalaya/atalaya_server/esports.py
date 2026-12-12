@@ -50,7 +50,10 @@ LANGUAGES = ("es", "en")
 THUMB_HOSTS = frozenset({"static-cdn.jtvnw.net", "i.ytimg.com", "cdn.pandascore.co", "cdn-api.pandascore.co"})
 # Twitch's picture of a channel's stream, public: the picture while it is live, a redirect to a grey
 # placeholder when it is not. Without a Twitch key it says, for each favourite, whether it is live.
-TWITCH_PREVIEW = "https://static-cdn.jtvnw.net/previews-ttv/live_user_{login}-640x360.jpg"
+TWITCH_PREVIEW = "https://static-cdn.jtvnw.net/previews-ttv/live_user_{login}-1280x720.jpg"
+# The pictures come at 1280x720: a card is at most ~400 px wide, so that stays sharp on a 3x screen.
+# YouTube has maxresdefault only for videos uploaded in HD: without it, hqdefault (480x360, always there).
+YOUTUBE_BEST, YOUTUBE_ALWAYS = "/maxresdefault", "/hqdefault"
 MAX_THUMB = 600 * 1024
 THUMBS_KEPT = 120
 THUMB_SECONDS = 180.0
@@ -258,7 +261,7 @@ def parse_youtube_live(page: str, handle: str) -> dict[str, Any] | None:
         "name": html.unescape(owner.group(1)) if owner else handle.lstrip("@"),
         "title": html.unescape(title.group(1)) if title else "",
         "viewers": int(viewers.group(1)) if viewers else None,
-        "thumb": thumb_path(f"https://i.ytimg.com/vi/{video}/hqdefault_live.jpg"),
+        "thumb": thumb_path(f"https://i.ytimg.com/vi/{video}/maxresdefault_live.jpg"),
         "url": f"https://www.youtube.com/watch?v={video}",
         "live": True,
         "featured": True,
@@ -306,7 +309,7 @@ def parse_youtube_feed(feed: str, handle: str) -> list[dict[str, Any]]:
                 "start": start,
                 "seconds": None,
                 "views": int(views.group(1)),
-                "thumb": thumb_path(f"https://i.ytimg.com/vi/{video.group(1)}/hqdefault.jpg"),
+                "thumb": thumb_path(f"https://i.ytimg.com/vi/{video.group(1)}/maxresdefault.jpg"),
                 "url": f"https://www.youtube.com/watch?v={video.group(1)}",
             }
         )
@@ -328,7 +331,7 @@ def twitch_video(video: dict[str, Any]) -> dict[str, Any] | None:
     mark = str(video.get("id") or "")
     if start is None or not mark.isdigit():
         return None
-    thumb = str(video.get("thumbnail_url") or "").replace("%{width}", "640").replace("%{height}", "360")
+    thumb = str(video.get("thumbnail_url") or "").replace("%{width}", "1280").replace("%{height}", "720")
     login = str(video.get("user_login") or "")
     return {
         "id": f"tv:{mark}",
@@ -346,7 +349,7 @@ def twitch_video(video: dict[str, Any]) -> dict[str, Any] | None:
 
 def twitch_item(stream: dict[str, Any], featured: set[str]) -> dict[str, Any]:
     login = str(stream.get("user_login") or "")
-    thumb = str(stream.get("thumbnail_url") or "").replace("{width}", "640").replace("{height}", "360")
+    thumb = str(stream.get("thumbnail_url") or "").replace("{width}", "1280").replace("{height}", "720")
     return {
         "id": f"tw:{login}",
         "platform": "twitch",
@@ -594,15 +597,22 @@ class Esports:
         if kept and kept[0] > time.monotonic():
             self._thumbs.move_to_end(url)
             return kept[1], kept[2]
-        async with self.session().get(url) as response:
-            kind = response.headers.get("Content-Type", "").split(";")[0]
-            if response.status != 200 or not kind.startswith("image/"):
-                raise EsportsError("no thumbnail")
-            body = await read_image(response)
+        body, kind = await self._fetch_thumb(url)
+        if body is None and urlsplit(url).hostname == "i.ytimg.com" and YOUTUBE_BEST in url:
+            body, kind = await self._fetch_thumb(url.replace(YOUTUBE_BEST, YOUTUBE_ALWAYS))
+        if body is None:
+            raise EsportsError("no thumbnail")
         if len(body) > MAX_THUMB:
             raise EsportsError("thumbnail too big")
         self._keep_thumb(url, body, kind)
         return body, kind
+
+    async def _fetch_thumb(self, url: str) -> tuple[bytes | None, str]:
+        async with self.session().get(url) as response:
+            kind = response.headers.get("Content-Type", "").split(";")[0]
+            if response.status != 200 or not kind.startswith("image/"):
+                return None, kind
+            return await read_image(response), kind
 
     def _keep_thumb(self, url: str, body: bytes, kind: str) -> None:
         self._thumbs[url] = (time.monotonic() + THUMB_SECONDS, body, kind)

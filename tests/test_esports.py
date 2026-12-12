@@ -487,7 +487,7 @@ def test_a_twitch_archive_is_a_past_broadcast():
     }
     item = twitch_video(video)
     assert item["url"] == "https://www.twitch.tv/videos/2300000001" and item["seconds"] == 16210
-    assert "640x360" in item["thumb"] and item["name"] == "LVP"
+    assert "1280x720" in item["thumb"] and item["name"] == "LVP"
     assert twitch_video({**video, "thumbnail_url": "https://evil.example/x.jpg"})["thumb"] == ""
     assert twitch_video({**video, "id": "../x"}) is None
     assert twitch_seconds("45m") == 2700 and twitch_seconds("") is None and twitch_seconds("soon") is None
@@ -549,7 +549,7 @@ async def test_without_a_twitch_key_the_favourites_say_whether_they_are_live_wit
     assert by["lec"]["live"] is None  # its preview failed: still offered, without knowing
     assert all(kwargs.get("allow_redirects") is False for url, kwargs in web.asked if "previews-ttv" in url)
     # The live one's picture was kept as it came: the page's thumbnail costs no second request.
-    preview = "https://static-cdn.jtvnw.net/previews-ttv/live_user_caedrel-640x360.jpg"
+    preview = "https://static-cdn.jtvnw.net/previews-ttv/live_user_caedrel-1280x720.jpg"
     assert by["caedrel"]["thumb"].endswith(quote(preview, safe=""))
     assert await found.thumb(preview) == (b"jpeg", "image/jpeg")
     assert sum(1 for url, _ in web.asked if url == preview) == 1
@@ -561,6 +561,23 @@ async def test_a_thumbnail_that_arrives_in_pieces_is_kept_whole():
     answer = FakeAnswer(200, "image/jpeg", picture, piece=100)
     found._session = SimpleNamespace(closed=False, get=lambda *_a, **_k: answer)  # noqa: SLF001
     assert await found.thumb("https://i.ytimg.com/vi/abc/hqdefault.jpg") == (picture, "image/jpeg")
+
+
+async def test_a_video_without_an_hd_picture_gets_youtube_s_usual_one():
+    asked = []
+
+    def get(url, **_kwargs):
+        asked.append(url)
+        return (
+            FakeAnswer(404, "image/jpeg", b"grey") if "maxresdefault" in url else FakeAnswer(200, "image/jpeg", b"hq")
+        )
+
+    found = Esports()
+    found._session = SimpleNamespace(closed=False, get=get)  # noqa: SLF001
+    best = "https://i.ytimg.com/vi/abc/maxresdefault.jpg"
+    assert await found.thumb(best) == (b"hq", "image/jpeg")
+    assert asked == [best, "https://i.ytimg.com/vi/abc/hqdefault.jpg"]
+    assert await found.thumb(best) == (b"hq", "image/jpeg") and len(asked) == 2  # kept: not asked again
 
 
 async def test_thumbnails_come_only_from_the_image_hosts():
