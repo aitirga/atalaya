@@ -4,6 +4,7 @@ import asyncio
 import base64
 import io
 import json
+import subprocess
 import sys
 import tarfile
 from pathlib import Path
@@ -147,6 +148,8 @@ async def test_an_older_agent_is_told_to_update_from_here(world):
     await ws.send_json({"type": "hello", "version": "0.0.1", "macs": ["AA:BB:CC:DD:EE:FF"], "state": {}})
     order = await asyncio.wait_for(ws.receive_json(), 2)
     assert order["op"] == "update" and order["package"].endswith(f"/pc/{pc.agent_package()[0]}")
+    with pytest.raises(pc.PcError, match="updating"):
+        await pcs.watch(pc_id, "https://twitch.tv/lec", shield=True)
     assert pcs.describe()["pcs"][0]["online"] and pcs.paired[pc_id].macs == ["AA:BB:CC:DD:EE:FF"]
     package = await client.get(f"/pc/{pc.agent_package()[0]}")
     assert package.status == 200 and (await package.read()) == pc.agent_package()[1]
@@ -269,9 +272,14 @@ async def test_without_spoilers_the_remote_sends_only_known_jumps_speeds_and_boa
     sent = len(agent.orders)
     for path, body in [
         ("seek", {"seconds": 45}),  # not one of the remote's jumps
+        ("seek", {"seconds": 10.1}),
         ("seek", {"seconds": "10; alert(1)"}),
         ("seek", {"seconds": True}),
         ("speed", {"rate": 3}),
+        ("speed", {"rate": True}),
+        ("shield", {"on": "false"}),
+        ("shield", {}),
+        ("board", {"view": []}),
         ("board", {"view": "script"}),
         ("board", {"view": "table", "game": "lol"}),  # nothing to show: no briefing behind it
     ]:
@@ -442,7 +450,7 @@ def test_the_shield_and_the_layer_are_fixed_scripts_that_take_only_data():
     rows = [[f"<img src=x onerror=alert({i})>" * 3] * 9 for i in range(30)]
     script = chrome.layer_script({"view": "table", "title": "x" * 99, "rows": rows})
     data = json.loads(script.rsplit("window.__atalayaLayer(", 1)[1].removesuffix(")"))
-    assert len(data["rows"]) == 20 and len(data["rows"][0]) == 6 and len(data["rows"][0][0]) == 40
+    assert len(data["rows"]) == 24 and len(data["rows"][0]) == 6 and len(data["rows"][0][0]) == 40
     assert len(data["title"]) == 60 and "innerHTML" not in chrome.LAYER_JS.split("//", 1)[1].split("\n", 1)[1]
     # The shield hides everything but the marked video, whatever the site calls its parts.
     shield = chrome.shield_script()
@@ -452,7 +460,13 @@ def test_the_shield_and_the_layer_are_fixed_scripts_that_take_only_data():
 
 def test_the_agent_checks_the_new_orders(tmp_path):
     agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
-    for order in ({"op": "seek", "by": "10"}, {"op": "speed", "rate": 3}, {"op": "layer", "data": {"view": "x"}}):
+    for order in (
+        {"op": "seek", "by": "10"},
+        {"op": "speed", "rate": 3},
+        {"op": "speed", "rate": True},
+        {"op": "shield", "on": "no"},
+        {"op": "layer", "data": {"view": "x"}},
+    ):
         with pytest.raises(ValueError):
             asyncio.run(agent.handle(order))
 
@@ -465,3 +479,72 @@ def test_the_updater_is_started_by_windows_not_as_a_child_of_the_agent():
     script = base64.b64decode(encoded).decode("utf-16-le")
     assert "tool install --force 'http://ha.local:8099/pc/atalaya_pc-0.2.0.tar.gz'" in script
     assert script.endswith("Start-ScheduledTask -TaskName 'Atalaya PC'")
+    assert "$p.ReturnValue" in command[-1] and "$p.ProcessId" in command[-1]
+
+
+async def test_failed_updater_keeps_the_agent_connected(tmp_path, monkeypatch):
+    agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+
+    def failed(command, **kwargs):
+        assert kwargs["check"]
+        raise subprocess.CalledProcessError(1, command)
+
+    monkeypatch.setattr(subprocess, "run", failed)
+    with pytest.raises(OSError, match="updater"):
+        await agent.handle({"op": "update", "package": "http://ha/pc/atalaya_pc-0.2.1.tar.gz"})
+    assert not agent.quit.is_set() and not agent.updating
+
+
+async def test_no_successful_jump_or_speed_without_video(tmp_path, monkeypatch):
+    browser = chrome.Chrome(tmp_path)
+
+    async def empty(script, gesture=False):
+        return None
+
+    monkeypatch.setattr(browser, "evaluate", empty)
+    with pytest.raises(chrome.ChromeError):
+        await browser.seek(10)
+    with pytest.raises(chrome.ChromeError):
+        await browser.speed(2)
+    assert browser.rate == 1
+
+
+def test_video_actions_on_a_page_with_a_preview():
+    """Run the injected scripts against two media elements, including the last seconds and replay."""
+    script = """
+        const assert = require('node:assert/strict');
+        const window = globalThis;
+        const video = () => ({
+          paused: true, readyState: 4, duration: 100, currentTime: 99, seekable: {length: 0},
+          closest: () => null, hasAttribute: () => false, pause() { this.paused = true; }, play() { this.paused = false; }
+        });
+        const preview = video(), main = video();
+        const document = {querySelectorAll: () => [preview, main]};
+        main.paused = false;
+        (async () => {
+    """
+    script += f"""
+        await {chrome.media_script("pause")};
+        assert.equal(main.paused, true);
+        window.__atalayaShield = {{video: () => main, mark() {{}}}};
+        {chrome.seek_script(10)};
+        assert.equal(main.currentTime, 99);
+        {chrome.seek_script(-10)};
+        assert.equal(main.currentTime, 89);
+        {chrome.seek_script(600)};
+        assert.equal(main.currentTime, 97);
+        assert.equal(preview.currentTime, 99);
+        let target;
+        main.closest = () => ({{seekTo: (time, allowSeek) => target = [time, allowSeek]}});
+        {chrome.seek_script(-30)};
+        assert.deepEqual(target, [67, true]);
+        window.__atalayaEnded = true;
+        let view = 'end';
+        window.__atalayaLayer = data => view = data.view;
+        await {chrome.media_script("play_pause")};
+        assert.equal(main.paused, false);
+        assert.equal(window.__atalayaEnded, false);
+        assert.equal(view, 'hide');
+        }})();
+    """
+    subprocess.run(["node", "-"], input=script, text=True, check=True, timeout=10)  # noqa: S603, S607

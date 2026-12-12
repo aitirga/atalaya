@@ -239,25 +239,28 @@ function Results({ rows, showGame, now, hidden, opening, canWatch, onOpen }) {
   </ul>`;
 }
 
-/** What the official channels already broadcast: whole broadcasts, named before they began. */
+/** A title or a thumbnail can give the result away even when the duration is covered. */
 function Past({ items, now, hidden, opening, canWatch, onOpen }) {
   const [all, setAll] = useState(false);
+  const [details, setDetails] = useState(false);
+  const covered = hidden && !details;
   if (!items.length) return null;
   const shown = all ? items : items.slice(0, PAST_SHOWN);
-  return html`<${MediaRow} label=${t("esports.past")}>
+  return html`${hidden && html`<button type="button" class="es-reveal" aria-expanded=${String(details)} onClick=${() => setDetails(!details)}><${Icon} name=${details ? "eyeoff" : "eye"} />${t(details ? "esports.past.hide" : "esports.past.reveal")}</button>`}
+    <${MediaRow} label=${t("esports.past")}>
       ${shown.map(
         (item) => html`<${MediaCard}
           key=${item.id}
-          picture=${item.thumb}
+          picture=${covered ? null : item.thumb}
           icon="rewind"
           badge=${pastDay(item.start * 1000, now)}
           corner=${{ text: item.platform === "youtube" ? "YouTube" : "Twitch", tone: item.platform }}
-          title=${item.title}
-          subtitle=${[item.name, hidden ? null : durationLabel(item.seconds)].filter(Boolean).join(" · ")}
+          title=${covered ? item.name : item.title}
+          subtitle=${covered ? hourLabel(item.start * 1000) : [item.name, hidden ? null : durationLabel(item.seconds)].filter(Boolean).join(" · ")}
           wrap
           busy=${opening === item.url}
           disabled=${!!opening && opening !== item.url}
-          label=${t(canWatch ? "esports.watch_this_tv" : "esports.watch_this", { name: item.title })}
+          label=${t(canWatch ? "esports.watch_this_tv" : "esports.watch_this", { name: covered ? [item.name, pastDay(item.start * 1000, now), hourLabel(item.start * 1000)].join(" · ") : item.title })}
           onClick=${() => onOpen(item.url)}
         />`,
       )}
@@ -472,7 +475,7 @@ export function EsportsPane({ pc, onOpened }) {
 
     ${before.length > 0 &&
     html`<div class="group-title"><span>${t("esports.past")}</span></div>
-      <${Past} key=${game} items=${before} now=${now} hidden=${hidden} opening=${opening} canWatch=${canWatch} onOpen=${open} />
+      <${Past} key=${game + hidden} items=${before} now=${now} hidden=${hidden} opening=${opening} canWatch=${canWatch} onOpen=${open} />
       <small class="hint es-note">${t("esports.past.hint")}</small>`}
 
     ${news.length > 0 && html`<div class="group-title"><span>${t("esports.news")}</span></div><${News} key=${game} items=${news} hidden=${hidden} />`}

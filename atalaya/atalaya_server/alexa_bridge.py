@@ -486,7 +486,7 @@ class Bridge:
             what = GAMES[asked[0]].name if asked else "esports"
             raise Unable(f"Ahora no hay nada de {what} en directo.")
         try:
-            await self.pcs.watch(pc_id, str(stream["url"]), "Alexa")
+            await self.pcs.watch(pc_id, str(stream["url"]), "Alexa", shield=True)
         except Exception as error:  # noqa: BLE001 - the PC off or not answering
             log.info("Alexa could not put %s on: %s", stream.get("url"), error)
             raise Unable("No he podido ponerlo: el PC no responde.") from None
@@ -513,7 +513,7 @@ class Bridge:
             raise Unable(f"No encuentro emisiones anteriores de {what}.")
         item, key = max(found, key=lambda pair: pair[0]["start"])
         try:
-            await self.pcs.watch(pc_id, str(item["url"]), "Alexa")
+            await self.pcs.watch(pc_id, str(item["url"]), "Alexa", shield=True)
         except Exception as error:  # noqa: BLE001 - the PC off or not answering
             log.info("Alexa could not put %s on: %s", item.get("url"), error)
             raise Unable("No he podido ponerlo: el PC no responde.") from None

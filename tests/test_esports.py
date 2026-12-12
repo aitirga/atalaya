@@ -414,7 +414,8 @@ async def test_the_assistant_tells_the_briefing_and_puts_a_stream_on(tmp_path):
         def first(self):
             return "pc1"
 
-        async def watch(self, pc_id, url, actor):
+        async def watch(self, pc_id, url, actor, *, shield):
+            assert shield is True
             watched.append((pc_id, url))
             return {"tv_on": True}
 

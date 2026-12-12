@@ -9,6 +9,9 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   screen, after putting away what was on screen;
 - **media**: play/pause, mute, ±10 s and full screen on the video of the page (through Chrome's
   DevTools protocol on 127.0.0.1:9229, only on this PC);
+- **shield**, **seek**, **speed** and **layer**: hide the site's controls and suggestions, jump
+  through the broadcast, set the playback rate and show the requested standings or schedule.
+  The remote follows the video on the screen even on pages with other previews;
 - **stash** and **restore**: minimise the windows on screen, remembering where each one was, its
   size, whether it was maximised, their order and which had the focus, and put them back;
 - **keys**: volume, mute and the media keys of Windows.

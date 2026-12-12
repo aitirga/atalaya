@@ -747,11 +747,13 @@ class Briefing:
     async def board(self, body: dict[str, Any]) -> dict[str, Any] | None:
         """{title, rows} of text for the TV's layer: a table ({game, tournament}) or today's matches."""
         english = self.language == "English"
-        key = body.get("game") if body.get("game") in GAMES else None
+        key = body.get("game")
+        if key is not None and (not isinstance(key, str) or key not in GAMES):
+            return None
         if body.get("view") == "table" and key:
             tables = await self.standings(key)
             wanted = body.get("tournament")
-            table = next((t for t in tables if t["id"] == wanted), tables[0] if tables else None)
+            table = next((t for t in tables if wanted is None or t["id"] == wanted), None)
             if table is None:
                 return None
             rows = [[str(row["rank"] or ""), row["team"], row["record"] or ""] for row in table["rows"]]

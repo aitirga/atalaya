@@ -70,9 +70,15 @@
 
 /* ---- without spoilers: jumps, speeds and the boards (pc-boards.js) ----------------------------- */
 
-.pc-jumps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
-.pc-jumps .chip { justify-content: center; min-width: 0; padding-inline: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.pc-speeds { justify-content: center; align-items: center; }
+.pc-jumps { display: grid; grid-template-columns: 1.25fr 1fr 1fr 1fr 1fr 1.25fr; gap: 4px; }
+.pc-jumps .chip.small { justify-content: center; min-width: 0; padding-inline: 2px; font-size: clamp(11px, 3.2vw, 13px); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.chips.pc-speeds { justify-content: center; align-items: center; gap: 6px; }
+.pc-speeds .chip.small { justify-content: center; padding-inline: 8px; min-width: 40px; }
+.pc-remote .chip.small { min-height: 38px; }
+@media (max-width: 359px) {
+  .pc-jumps { grid-template-columns: repeat(3, 1fr); }
+  .pc-speeds small { width: 100%; text-align: center; }
+}
 .pc-speeds small { color: var(--text-2); font-size: 13px; font-weight: 560; margin-inline-end: 4px; }
 .pc-board-tabs { margin-bottom: 4px; }
 .pc-board-games { margin-bottom: 10px; }

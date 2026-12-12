@@ -132,7 +132,8 @@ class FakePcs:
     def __init__(self):
         self.watched = []
 
-    async def watch(self, pc_id, url, actor):
+    async def watch(self, pc_id, url, actor, *, shield):
+        assert shield is True
         self.watched.append((pc_id, url))
 
 

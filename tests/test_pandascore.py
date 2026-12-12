@@ -244,3 +244,5 @@ async def test_the_tvs_boards_are_text_the_server_writes(tmp_path):
     shown = await brief.standings("lol")
     assert shown[0]["rows"][0]["logo"].startswith("api/esports/thumb?u=")  # through Atalaya, as the page's CSP wants
     assert await brief.board({"view": "table", "game": "fifa"}) is None
+    assert await brief.board({"view": "table", "game": "lol", "tournament": 999}) is None
+    assert await brief.board({"view": "today", "game": ["lol"]}) is None

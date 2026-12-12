@@ -461,12 +461,18 @@ the first time it connects.
 with the site hidden: the TV shows the video alone, with none of YouTube's or
 Twitch's bar, length, chapters, suggestions, chat or end screen, even when the
 mouse moves. The remote's **No spoilers** switch turns it off and on for what is
-on. Jumps of 10 s, 30 s, 2 min and 10 min either way, and speeds of 1×, 1.5×, 2×
+on. This also applies to Esports requests through Alexa or the assistant. On
+the phone, earlier broadcasts show the channel and start time until you ask
+to see titles and thumbnails. If YouTube asks for cookie preferences, turn
+the shield off to answer on the PC, then turn it back on.
+
+Jumps of 10 s, 30 s, 2 min and 10 min either way, and speeds of 1×, 1.25×, 1.5×, 2×
 and 4×, never say how much is left (a jump past the end stops just short of it),
 and the TV shows each one for a moment. **Standings** and **Today** show the
 league's table (from PandaScore, so they need `pandascore_token`; PandaScore has
 none for StarCraft II) and today's matches on the phone, the table covered until
-tapped, and **Show on the TV** draws them over the video. What the broadcast
+tapped. Reveal that tournament on the phone first to enable **Show on the TV**.
+What the broadcast
 draws inside the picture (its scoreboard) and ads still show; a link pasted by
 hand opens as it is.
 

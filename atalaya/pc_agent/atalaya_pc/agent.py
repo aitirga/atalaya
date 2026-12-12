@@ -66,6 +66,7 @@ def update_command(package: str, uv: str | None = None) -> list[str]:
     script travels encoded, so nothing in it needs quoting twice.
     """
     uv = uv or shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv.exe")
+    uv = uv.replace("'", "''")
     script = (
         "Start-Sleep -Seconds 5; "
         f"& '{uv}' tool install --force '{package}'; "
@@ -74,7 +75,8 @@ def update_command(package: str, uv: str | None = None) -> list[str]:
     encoded = base64.b64encode(script.encode("utf-16-le")).decode()
     updater = f"powershell -NoProfile -WindowStyle Hidden -EncodedCommand {encoded}"
     start = f"Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='{updater}'}}"
-    return ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", f"{start} | Out-Null"]
+    check = f"$ErrorActionPreference='Stop'; $p = {start}; if ($p.ReturnValue -ne 0 -or !$p.ProcessId) {{ exit 1 }}"
+    return ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", check]
 
 
 def http_to_ws(server: str) -> str:
@@ -136,9 +138,15 @@ class Agent:
                 self.api.focus(windows[0])
         return {**opened, "stashed": stashed}
 
-    def update(self, package: str) -> None:
+    async def update(self, package: str) -> None:
         """Install the newer version Atalaya serves and start again, from a process that outlives this one."""
-        subprocess.Popen(update_command(package), creationflags=_NO_WINDOW)  # noqa: S603 - Atalaya's own link
+        # Only quit once Windows has actually created the independent updater.
+        try:
+            await asyncio.to_thread(
+                subprocess.run, update_command(package), creationflags=_NO_WINDOW, check=True, timeout=20
+            )
+        except subprocess.SubprocessError as error:
+            raise OSError("Windows could not start the updater") from error
         log.info("updating from %s", package)
         self.updating = True
         self.quit.set()
@@ -157,9 +165,13 @@ class Agent:
         if op == "seek":
             return await self.chrome.seek(order.get("by"))  # checked there: a whole number, within an hour
         if op == "speed":
-            return await self.chrome.speed(float(order.get("rate") or 0))
+            return await self.chrome.speed(order.get("rate"))
         if op == "shield":
-            return {"shield": await self.chrome.set_shield(order.get("on") is True) and order.get("on") is True}
+            on = order.get("on")
+            if not isinstance(on, bool):
+                raise ValueError("on must be true or false")
+            await self.chrome.set_shield(on)
+            return {"shield": on}
         if op == "layer":
             return {"shown": await self.chrome.layer(order.get("data") or {})}
         if op == "keys":
@@ -175,7 +187,7 @@ class Agent:
             package = str(order.get("package") or "")
             if not re.match(r"^https?://[^'\s]+$", package):
                 raise ValueError("bad package link")
-            self.update(package)
+            await self.update(package)
             return {}
         raise ValueError(f"unknown order {op!r}")
 

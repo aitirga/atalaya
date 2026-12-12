@@ -497,9 +497,14 @@ class Pcs:
             raise PcError("only web links can be opened")
         item = self.get(pc_id)
 
+        # Older agents ignore the flag. Check before switching inputs or showing their desktop.
+        link = await self._connected(pc_id)
+        if shield and (not link.version or link.version.startswith(("0.0.", "0.1."))):
+            raise PcError("the PC needs to finish updating before it can hide spoilers")
+
         async def pc_side() -> Any:
-            link = await self._connected(pc_id)
-            return await link.ask("open", url=url, stash=True, **({"shield": True} if shield else {}))
+            # A cold start can take 20 s before the 25 s wait for the video even begins.
+            return await link.ask("open", seconds=90, url=url, stash=True, **({"shield": True} if shield else {}))
 
         tv_result, opened = await asyncio.gather(self._put_tv(item), pc_side(), return_exceptions=True)
         if isinstance(opened, BaseException):
@@ -541,14 +546,14 @@ class Pcs:
             await self.order(pc_id, "layer", seconds=5.0, data={"view": "toast", "text": text})
 
     async def seek(self, pc_id: str, seconds: int) -> Any:
-        if seconds not in JUMPS or isinstance(seconds, bool):
+        if type(seconds) is not int or seconds not in JUMPS:
             raise PcError(f"the jumps are {sorted(JUMPS)} seconds")
         moved = await self.order(pc_id, "seek", by=seconds)  # not `seconds`: that is how long ask() waits
         await self._toast(pc_id, jump_said(seconds))
         return moved
 
     async def speed(self, pc_id: str, rate: float) -> Any:
-        if rate not in RATES:
+        if isinstance(rate, bool) or rate not in RATES:
             raise PcError(f"the speeds are {list(RATES)}")
         done = await self.order(pc_id, "speed", rate=rate)
         await self._toast(pc_id, rate_said(rate))
@@ -560,7 +565,7 @@ class Pcs:
     async def board(self, pc_id: str, body: dict[str, Any]) -> Any:
         """Show a board on the TV's layer (the standings, today's matches) or take it away."""
         view = body.get("view")
-        if view not in BOARDS:
+        if not isinstance(view, str) or view not in BOARDS:
             raise PcError(f"unknown board {view!r}")
         if view == "hide":
             return await self.order(pc_id, "layer", data={"view": "hide"})
@@ -777,17 +782,23 @@ def _number(body: dict[str, Any], key: str) -> float:
 
 async def _seek(request: web.Request) -> web.Response:
     """{seconds}: one of the remote's jumps."""
-    return await _run(request, lambda pcs, body: pcs.seek(request.match_info["id"], int(_number(body, "seconds"))))
+    return await _run(request, lambda pcs, body: pcs.seek(request.match_info["id"], body.get("seconds")))
 
 
 async def _speed(request: web.Request) -> web.Response:
     """{rate}: 1, 1.25, 1.5, 2 or 4."""
-    return await _run(request, lambda pcs, body: pcs.speed(request.match_info["id"], float(_number(body, "rate"))))
+    return await _run(request, lambda pcs, body: pcs.speed(request.match_info["id"], _number(body, "rate")))
 
 
 async def _shield(request: web.Request) -> web.Response:
     """{on}: the video alone on the TV, or the site as it is."""
-    return await _run(request, lambda pcs, body: pcs.shield(request.match_info["id"], body.get("on") is True))
+
+    def job(pcs: Pcs, body: dict[str, Any]) -> Any:
+        if not isinstance(body.get("on"), bool):
+            raise PcError("on must be true or false")
+        return pcs.shield(request.match_info["id"], body["on"])
+
+    return await _run(request, job)
 
 
 async def _board(request: web.Request) -> web.Response:

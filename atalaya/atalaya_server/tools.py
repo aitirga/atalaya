@@ -714,7 +714,7 @@ async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> An
         if stream is None:
             raise ToolError("nothing is live right now in the games followed")
     try:
-        result = await box.pcs.watch(pc_id, stream["url"], ctx.actor)
+        result = await box.pcs.watch(pc_id, stream["url"], ctx.actor, shield=True)
     except (ValueError, HubError) as error:
         raise ToolError(str(error)) from None
     return {"ok": True, "on_tv": stream["name"], "url": stream["url"], "tv_on": result.get("tv_on")}

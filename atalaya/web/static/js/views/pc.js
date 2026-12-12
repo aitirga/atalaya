@@ -15,7 +15,7 @@ import { LiveMark, useNow } from "../blocks.js";
 import { matchLine, matchOnAir, versus } from "../esports-model.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { store, toast } from "../store.js";
+import { effectiveLang, store, toast } from "../store.js";
 import "../strings-pc.js";
 import { PcBoards } from "./pc-boards.js";
 
@@ -40,6 +40,7 @@ export function pcSite(pc) {
 export function pcTitle(pc) {
   const page = pc?.state?.page;
   if (!page) return null;
+  if (page.shield) return t(page.video?.ended ? "pc.ended" : "pc.shield");
   return (page.title || "").replace(/\s*[-–|]\s*(Twitch|YouTube)\s*$/i, "").replace(/^\(\d+\)\s*/, "").trim() || page.url || null;
 }
 
@@ -58,6 +59,7 @@ export async function watchOnPc(pc, url, { shield = false } = {}) {
   const answer = await post(api(pc, "watch"), { url, shield });
   if (answer.tv_on === false) toast(t("pc.tv_off"));
   else if (answer.tv_on && !answer.input) toast(t("pc.no_input"));
+  else if (shield && answer.opened?.fullscreen === false) toast(t("pc.not_started"));
   return answer;
 }
 
@@ -146,6 +148,7 @@ export function usePc(pc) {
   };
   return {
     busy,
+    retry: (url) => run("watch", { url, shield: true }),
     media: (action) => post(api(pc, "media"), { action }).catch((error) => toast(error.message)),
     seek: (seconds) => post(api(pc, "seek"), { seconds }).catch((error) => toast(error.message)),
     speed: (rate) => post(api(pc, "speed"), { rate }).catch((error) => toast(error.message)),
@@ -194,7 +197,7 @@ export function PcHero({ pc }) {
       <${BackButton} pc=${pc} orders=${orders} small />
     </div>`;
   }
-  const on = matchOnAir(page.url, now);
+  const on = !page.shield && matchOnAir(page.url, now);
   const playing = !!video && !video.paused;
   return html`<div class=${`tv-hero playing pc-hero${playing ? " live" : ""}`}>
     <div class="tv-hero-main">
@@ -220,9 +223,9 @@ const KEYBOARD = { " ": ["media", "play_pause"], ArrowLeft: ["seek", -10], Arrow
 const SHIFTED = { ArrowLeft: ["seek", -120], ArrowRight: ["seek", 120] };
 // The bigger jumps (the small ones are by the play button) and the speeds: none says what is left.
 const JUMPS = [-600, -120, -30, 30, 120, 600];
-const RATES = [1, 1.5, 2, 4];
+const RATES = [1, 1.25, 1.5, 2, 4];
 const jumpLabel = (seconds) => `${seconds > 0 ? "+" : "−"}${Math.abs(seconds) >= 60 ? `${Math.abs(seconds) / 60} min` : `${Math.abs(seconds)} s`}`;
-const rateLabel = (rate) => `${String(rate).replace(".", ",")}×`;
+const rateLabel = (rate) => `${rate.toLocaleString(effectiveLang())}×`;
 
 /**
  * The TV's remote while it drives the PC: the video Chrome shows, the PC's own volume and its
@@ -237,7 +240,7 @@ export function PcRemote({ pc }) {
   const site = pcSite(pc);
   const onAir = page ? matchOnAir(page.url)?.game : null;
   useEffect(() => {
-    if (!page) return undefined;
+    if (!page || board || !pc.online) return undefined;
     const onKey = (event) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.target?.closest?.("input, textarea, select, [contenteditable], .sheet")) return;
@@ -254,7 +257,7 @@ export function PcRemote({ pc }) {
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [pc.id, !!page]);
+  }, [pc.id, !!page, pc.online, board]);
   const round = (action, icon, label, extra = "") =>
     html`<button type="button" class=${`pad-key round ${extra}`} aria-label=${label} title=${label} onClick=${() => orders.media(action)}><${Icon} name=${icon} /></button>`;
   const jump = (seconds, icon, label) =>
@@ -274,9 +277,14 @@ export function PcRemote({ pc }) {
       <button type="button" class="btn small" disabled=${orders.busy === "show"} onClick=${orders.show}><${Icon} name="input" />${t("pc.show")}</button>
     </div>`}
     ${page
-      ? html`<div class="pc-transport">
+      ? html`${page.blocked === "consent" && html`<small class="hint pc-note" role="status">${t("pc.consent")}</small>`}
+          ${page.blocked === "error" && html`<div class="pc-row">
+            <small class="hint pc-note" role="status">${t("pc.not_started")}</small>
+            <button type="button" class="btn small" disabled=${!!orders.busy} onClick=${() => orders.retry(page.url)}><${Icon} name="refresh" />${t("pc.retry")}</button>
+          </div>`}
+          <div class="pc-transport">
             ${jump(-10, "rewind", t("pc.key.back10"))}
-            ${round("play_pause", video && !video.paused ? "pause" : "play", t("pc.key.play_pause"), "big")}
+            ${round("play_pause", video?.ended ? "repeat" : video && !video.paused ? "pause" : "play", t(video?.ended ? "pc.replay" : "pc.key.play_pause"), "big")}
             ${jump(10, "forward", t("pc.key.fwd10"))}
           </div>
           <div class="pc-jumps" role="group" aria-label=${t("pc.jumps")}>
@@ -291,7 +299,7 @@ export function PcRemote({ pc }) {
             )}
           </div>
           <div class="chips pc-more">
-            ${(site === "YouTube" || site === "Twitch") &&
+            ${(shielded || site === "YouTube" || site === "Twitch") &&
             html`<button type="button" class="chip" aria-pressed=${String(shielded)} title=${t("pc.shield.hint")} onClick=${() => orders.shield(!shielded)}><${Icon} name="eyeoff" />${t("pc.shield")}</button>`}
             <button type="button" class="chip" onClick=${() => setBoard("table")}><${Icon} name="trophy" />${t("pc.board.table")}</button>
             <button type="button" class="chip" onClick=${() => setBoard("today")}><${Icon} name="calendar" />${t("pc.board.today")}</button>
