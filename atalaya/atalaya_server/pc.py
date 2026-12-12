@@ -664,6 +664,9 @@ class Pcs:
             async def snapshot() -> str | None:
                 """The screen as the PC shows it (atalaya-pc 0.4 on), for the AI to read; taken only when asked."""
                 if not at_least(link.version, (0, 4)):
+                    log.info(
+                        "the PC's agent %s takes no snapshot (0.4 does): the board is asked without it", link.version
+                    )
                     return None
                 taken = await link.ask("snapshot", seconds=SNAPSHOT_SECONDS)
                 jpeg = taken.get("jpeg") if isinstance(taken, dict) else None

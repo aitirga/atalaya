@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from atalaya_server import assistant_routes
-from atalaya_server.ai import Assistant, AssistantError
+from atalaya_server.ai import MAX_MESSAGE_CHARS, Assistant, AssistantError
 from atalaya_server.app import create_app
 from atalaya_server.appliances import ApplianceError, control, find_appliances, program_label, running_hours, status
 from atalaya_server.automation import ConfigError, to_yaml, validate_automation, validate_script
@@ -35,6 +35,36 @@ class FakeAssistant(Assistant):
     async def _open_call(self, sdp, session):
         self.sent.append(("/realtime/calls", {"sdp": sdp, "session": session}))
         return "v=0\r\nanswer"
+
+
+async def test_a_picture_goes_to_the_model_after_the_text():
+    """structured() with an image (the PC's screen for the board): one user message, the text, then the picture."""
+    answer = {"output": [{"type": "message", "content": [{"type": "output_text", "text": '{"ok": true}'}]}]}
+    assistant = FakeAssistant(Toolbox(DemoHub()), [answer, answer])
+
+    async def post(path, body, seconds=None):
+        assistant.sent.append((path, body))
+        return assistant.script.pop(0)
+
+    assistant._post = post  # noqa: SLF001 - structured() also says how long it may take
+    schema = {
+        "type": "object",
+        "properties": {"ok": {"type": "boolean"}},
+        "required": ["ok"],
+        "additionalProperties": False,
+    }
+    picture = "data:image/jpeg;base64,QUJD"
+    assert await assistant.structured("Read the scoreboard.", "x" * 9000, schema, web=True, image=picture) == {
+        "ok": True
+    }
+    _path, body = assistant.sent[0]
+    (message,) = body["input"]
+    text, image = message["content"]
+    assert message["role"] == "user" and text == {"type": "input_text", "text": "x" * MAX_MESSAGE_CHARS}
+    assert image == {"type": "input_image", "image_url": picture, "detail": "high"}
+    assert body["tools"] == [{"type": "web_search"}]
+    await assistant.structured("No picture.", "hello", schema)
+    assert assistant.sent[1][1]["input"] == "hello"  # without one, the text alone as before
 
 
 def function_call(name, arguments, call_id="c1"):

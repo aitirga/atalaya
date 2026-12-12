@@ -5,7 +5,7 @@ import json
 
 import pytest
 from atalaya_server import esports_board
-from atalaya_server.ai import BudgetError
+from atalaya_server.ai import MAX_MESSAGE_CHARS, BudgetError
 from atalaya_server.esports import EsportsError
 from atalaya_server.esports_board import clean_board, flat_rows
 from test_esports import MADRID, NOW, Clock, FakeBudget, briefing
@@ -179,6 +179,23 @@ async def test_the_board_of_what_is_on_screen_is_asked_once_with_a_snapshot_and_
     again = briefing(tmp_path, BoardAssistant(), clock=clock)  # after a restart, from boards.json
     tv = await again.board({"view": "now", "page": {"url": TWITCH, "title": ""}, "address": "phone"})
     assert tv["blocks"][1]["kind"] == "bracket" and tv["rows"][0][1] == "G2 Esports" and tv["board"]["title"]
+
+
+async def test_a_long_day_still_reaches_the_model_whole_with_the_screen(tmp_path):
+    """The model is told at most MAX_MESSAGE_CHARS: a busy day is trimmed a list at a time, never cut mid-way."""
+    assistant = BoardAssistant()
+    kept = briefing(tmp_path, assistant)
+    schedule(kept)
+    result = {"date": "2026-12-11", "a": "Movistar KOI", "b": "Team Heretics", "score": "3-2", "event": "Superliga"}
+    kept.briefs["lol"]["results"] = [{**result, "stage": f"Jornada {n}"} for n in range(200)]
+
+    async def snapshot():
+        return "QUJD"
+
+    await kept.now_board(TWITCH, snapshot=snapshot)
+    _instructions, asked, _schema, options = assistant.asked[0]
+    assert 0 < len(asked["results"]) < 200 and options["image"] == "data:image/jpeg;base64,QUJD"
+    assert len(json.dumps(asked, ensure_ascii=False, separators=(",", ":"))) <= MAX_MESSAGE_CHARS
 
 
 async def test_a_snapshot_that_fails_leaves_the_address(tmp_path):

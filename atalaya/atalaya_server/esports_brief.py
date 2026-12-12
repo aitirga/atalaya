@@ -53,7 +53,7 @@ from aiohttp import web
 
 from . import esports_board
 from . import esports_catalog as catalog
-from .ai import BudgetError
+from .ai import MAX_MESSAGE_CHARS, BudgetError
 from .assistant_routes import _body, _fail, _same_origin
 from .esports import (
     DEFAULT_GAMES,
@@ -1040,9 +1040,16 @@ class Briefing:
         def encode() -> str:
             return json.dumps(asked, ensure_ascii=False, separators=(",", ":"))
 
+        # What the model is told is cut at MAX_MESSAGE_CHARS: trimmed here, a list at a time, so it stays whole.
         for field in ("results", "official_tables", "events"):
-            while asked[field] and len(encode()) > 8000:
+            while asked[field] and len(encode()) > MAX_MESSAGE_CHARS:
                 asked[field].pop()
+        if jpeg:
+            log.info(
+                "esports: the board of %s is asked with the screen (%d KB of JPEG)", key, len(jpeg) * 3 // 4 // 1024
+            )
+        else:
+            log.info("esports: the board of %s is asked without the screen (the PC gave none)", key)
         followed = self.follows.get(game_key) or [] if game_key else []
         try:
             answer = await self.assistant.structured(
