@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.82
+
+- La lámpara Mesa espera más sin ver a nadie: 40 s en una visita corta, 1 min tras 3 min sentados y 1 min 30 s en modo cena
+
 ## 0.9.81
 
 - La lámpara Mesa vuelve a encenderse si alguien llega mientras se apaga; buscar y añadir esports con canales verificados y mantener la agenda sin IA
