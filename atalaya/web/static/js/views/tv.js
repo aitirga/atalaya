@@ -600,9 +600,9 @@ function NextEpisode({ appliance, now, tick, compact = false }) {
   </button>`;
 }
 
-const HOLD_MS = 380; // held this long, the button shows the sofa's light to slide
+const HOLD_MS = 300; // held this long, the button shows the sofa's light to slide
 const MOVED_PX = 9; // moved this far before that: a scroll, not a hold
-const PX_PER_PERCENT = 2.4; // sliding this far moves the sofa's light 1 %
+const PX_PER_PERCENT = 1.2; // sliding this far moves the sofa's light 1 %: 0 to 100 within a thumb's reach
 
 /**
  * The cinema mode (cinema.py). A tap puts it on or undoes it (the lights back). Held, a bar shows over it
@@ -618,7 +618,10 @@ export function CinemaChip({ appliance, now }) {
   if (!store.cinema || !now.on) return null;
   const mode = store.cinema.active?.[appliance.id];
   const on = !!mode;
-  const base = mode?.level ?? store.cinema.level ?? 20;
+  // The house's sofa light is kept as it is: what is chosen here is for this time only (cinema.py keeps
+  // it with the mode, and the next mode starts at the house's again). The bar marks the house's.
+  const house = store.cinema.level ?? 20;
+  const base = mode?.level ?? house;
   const send = async (body) => {
     if (busy) return;
     setBusy(true);
@@ -699,7 +702,7 @@ export function CinemaChip({ appliance, now }) {
       <span class="tv-cinema-slider-head"><span><${Icon} name="sofa" />${t("tv.cinema.sofa_light")}</span><b>${sliding}<small>%</small></b></span>
       <span class="tv-cinema-slider-row">
         <${Icon} name="moon" />
-        <span class="tv-cinema-slider-track" style=${`--level:${sliding}%`}><span class="tv-cinema-slider-fill"></span><span class="tv-cinema-slider-thumb"></span></span>
+        <span class="tv-cinema-slider-track" style=${`--level:${sliding}%;--house:${house}%`}><span class="tv-cinema-slider-fill"></span><span class="tv-cinema-slider-house" title=${t("tv.cinema.house", { level: house })}></span><span class="tv-cinema-slider-thumb"></span></span>
         <${Icon} name="sun" />
       </span>
     </span>`}
