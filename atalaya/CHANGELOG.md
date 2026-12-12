@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.78
+
+- Al arrancar, Atalaya ya no dice un instante que no hay nadie en casa (apagaba todas las luces)
+
 ## 0.9.77
 
 - Mejorar el reproductor sin spoilers, proteger títulos y clasificaciones, añadir 1,25× y corregir los saltos y la reanudación en el PC.
