@@ -1,8 +1,10 @@
-"""The dining table's light: a lamp that follows the presence sensor over the table.
+"""The light a presence sensor leads: the dining table's lamp, or a room's light.
 
 The sensor is a SONOFF SNZB-06P24 (radar.py): one occupied or clear for the distance bands switched
-on, which are the table. Each such sensor may lead one light of its room, chosen on its tab (by
-default the one called «Mesa»), and the page switches it on or off.
+on, which are the table, or the whole room with every band on. Each such sensor may lead one light
+of its room, chosen on its tab (by default the one called «Mesa», or the room's only light), and the
+page switches it on or off. The lamp called «Mesa» follows the table, as below; any other light follows the room
+(since 2026-12-12, the study's): see «A room's light» further down.
 
 - Off by default. Somebody at the table: the lamp on at 70 %, at once, in the hour's warm white.
 - Off after two checks in a row without anybody, longer the longer the stay (since 2026-12-12; 30 s
@@ -21,6 +23,20 @@ default the one called «Mesa»), and the page switches it on or off.
 - By hand: a lamp somebody changes (another brightness, off, on), or that was already on when
   somebody sat down, is theirs while anybody is at the table. When the table empties it goes off
   like any other time. A lamp turned on with nobody at the table is left alone.
+
+A room's light (any light but the «Mesa»), with the house's usual rules for switching off:
+
+- Somebody comes in and it is dark: on at once at the living room's level for the hour (75 % from
+  7 to 2 h, 35 % from 2 to 7 h, 12 % in the house's night mode), in the hour's warm white. When the
+  night mode, the hour or the intensity setting changes the level, a light it lit follows in 3 s.
+- Off by how long they stayed (from when the sensor first saw them to when it said nobody), as the
+  living room does: passing through (1 min or less), off as soon as the sensor says nobody, with no
+  wait of Atalaya's own; settled (5 min or more), once nobody is seen for 3 min; in between, in
+  proportion. In the night mode, 1 min 30 s at most. The sensor's delay (15 s is best) counts.
+- The room's own mode (`input_boolean.modo_<area>`, such as «Modo estudio») holds the light on:
+  that mode has its own ends, and switching the light off would end it. Once it is over, an empty
+  room goes dark as usual.
+- By hand, before the sun is down, in holiday mode and while it fades out: as for the table.
 
 Home Assistant's «Salón · luz que sigue a las personas» must not lead the same lamp: on 2026-12-11
 the Mesa lamp was taken out of its lights. What goes on is in each sensor's description
@@ -64,6 +80,19 @@ FADE_SECONDS = TRANSITION_OFF + SETTLE_SECONDS  # after an order off, the lamp m
 HOLIDAY = "input_boolean.casa_modo_vacaciones"
 DEFAULT_LIGHT_NAME = "mesa"
 
+# A room's light (any light but the «Mesa»).
+ROOM_DAY_PERCENT = 75  # the living room's level: from 7 to 2 h
+ROOM_SMALL_HOURS_PERCENT = 35  # from 2 to 7 h
+ROOM_NIGHT_PERCENT = 12  # in the house's night mode
+SMALL_HOURS = (2, 7)
+NIGHT = "input_boolean.clima_modo_noche"
+PASSING = 60.0  # a stay this short is passing through: off as soon as the sensor says nobody
+ROOM_SETTLED = 300.0  # a stay this long is settled
+ROOM_UNSEEN = 180.0  # settled: off once nobody is seen this long
+ROOM_UNSEEN_NIGHT = 90.0  # in the night mode, at most this
+TRANSITION_LEVEL = 3
+ROOM_MODE = "input_boolean.modo_{}"  # a room's own mode, which holds its light on
+
 
 def _fold(text: Any) -> str:
     plain = unicodedata.normalize("NFKD", str(text or "")).encode("ascii", "ignore").decode()
@@ -85,6 +114,7 @@ class Table:
         self.empty_since: float | None = None  # the sensor said nobody (during a visit)
         self.ordered: dict[str, Any] | None = None  # the last order: {on, percent, at, was (off: the mode it had)}
         self.last: str | None = None  # what happened last, for the page
+        self.kind = "table"  # table (the «Mesa» lamp) | room (any other light), from the light it leads
 
     def keep(self) -> dict[str, Any]:
         return {
@@ -146,11 +176,19 @@ class DiningLight:
         return str(entry.get("name") or shown or entry.get("device") or entity_id)
 
     def light_of(self, ieee: str, area: str | None) -> str | None:
-        """The lamp a sensor leads: the chosen one, or the one of its room called «Mesa»."""
+        """The lamp a sensor leads: the chosen one, or the one of its room called «Mesa», or its only light."""
         chosen = self.settings.get(ieee, {}).get("light")
         if isinstance(chosen, str):
             return chosen or None
-        return next((light["id"] for light in self.lights_in(area) if _fold(light["name"]) == DEFAULT_LIGHT_NAME), None)
+        lights = self.lights_in(area)
+        table = next((light["id"] for light in lights if _fold(light["name"]) == DEFAULT_LIGHT_NAME), None)
+        return table or (lights[0]["id"] if len(lights) == 1 else None)
+
+    def kind_of(self, ieee: str, area: str | None) -> str:
+        """How the light follows people: a table for the room's «Mesa» lamp, a room for any other."""
+        light = self.light_of(ieee, area)
+        name = next((choice["name"] for choice in self.lights_in(area) if choice["id"] == light), "")
+        return "table" if _fold(name) == DEFAULT_LIGHT_NAME else "room"
 
     def enabled(self, ieee: str) -> bool:
         return bool(self.settings.get(ieee, {}).get("enabled", False))
@@ -172,20 +210,39 @@ class DiningLight:
     def holiday(self) -> bool:
         return (self.hub.states.get(HOLIDAY) or {}).get("s") == "on"
 
+    def night(self) -> bool:
+        return (self.hub.states.get(NIGHT) or {}).get("s") == "on"
+
+    def held(self, area: str | None) -> bool:
+        """Whether the room's own mode («Modo estudio») is on: its light is not switched off."""
+        return bool(area) and (self.hub.states.get(ROOM_MODE.format(area)) or {}).get("s") == "on"
+
+    def room_percent(self) -> int:
+        """A room's light now: the living room's level for the hour, at the intensity setting."""
+        if self.night():
+            percent = ROOM_NIGHT_PERCENT
+        elif SMALL_HOURS[0] <= self.hour() < SMALL_HOURS[1]:
+            percent = ROOM_SMALL_HOURS_PERCENT
+        else:
+            percent = ROOM_DAY_PERCENT
+        return scaled(percent, intensity(self.hub.states))
+
     # -- leading the lamp --------------------------------------------------------------------------
 
     async def check(self) -> None:
         for sensor in self.sensors():
-            light = self.light_of(sensor.ieee, self._area(sensor))
+            area = self._area(sensor)
+            light = self.light_of(sensor.ieee, area)
             table = self.tables.setdefault(sensor.ieee, Table())
             if not light or not self.enabled(sensor.ieee):
                 continue
+            table.kind = self.kind_of(sensor.ieee, area)
             before = (table.mode, table.manual, table.seated_since is None, table.empty_since is None)
-            await self._step(sensor, table, light)
+            await self._step(sensor, table, light, area)
             if before != (table.mode, table.manual, table.seated_since is None, table.empty_since is None):
                 self._changed(sensor.ieee)
 
-    async def _step(self, sensor: Any, table: Table, light: str) -> None:
+    async def _step(self, sensor: Any, table: Table, light: str, area: str | None = None) -> None:
         now = self.clock()
         state = (self.hub.states.get(light) or {}).get("s")
         if state not in ("on", "off") or sensor.occupied is None or self.holiday():
@@ -221,6 +278,10 @@ class DiningLight:
                 log.info("dining light: somebody back while %s faded out, on again", light)
             elif table.mode == "off" and self.dark(sensor):
                 await self._order(table, light, "on")
+            elif table.kind == "room":
+                if table.mode == "on" and ordered and ordered.get("percent") != self.room_percent():
+                    # The night mode, the hour or the intensity moved the level: follow it, gently.
+                    await self._order(table, light, "on", TRANSITION_LEVEL)
             elif table.mode == "on" and now - table.seated_since >= DINING_AFTER:
                 await self._order(table, light, "dining")
             return
@@ -232,6 +293,8 @@ class DiningLight:
             table.empty_since = now
         if now - table.empty_since < self.grace(table, sensor):
             return
+        if table.kind == "room" and self.held(area):
+            return  # the room's own mode keeps it on; once that ends, off at the next check
         if table.mode != "off" or table.manual:
             if percent is not None:
                 await self._order(table, light, "off")
@@ -253,13 +316,25 @@ class DiningLight:
         return percent is not None and bool(wanted) and abs(percent - wanted) > NEAR_PERCENT
 
     def settled(self, table: Table) -> bool:
-        """Whether whoever is at the table is taken to stay: there SETTLED_AFTER on end."""
+        """Whether whoever is there is taken to stay: SETTLED_AFTER on end at the table, ROOM_SETTLED in a room."""
         if table.seated_since is None:
             return False
-        return (table.empty_since or self.clock()) - table.seated_since >= SETTLED_AFTER
+        return self.stay(table) >= (ROOM_SETTLED if table.kind == "room" else SETTLED_AFTER)
+
+    def stay(self, table: Table) -> float:
+        """How long they were there: from when the sensor first saw them to when it said nobody."""
+        if table.seated_since is None:
+            return 0.0
+        return max(0.0, (table.empty_since or self.clock()) - table.seated_since)
 
     def unseen(self, table: Table) -> float:
-        """How long nobody must be seen before the lamp goes off: two checks, or the dining mode's wait."""
+        """How long nobody must be seen before the lamp goes off: two checks, or the dining mode's wait.
+
+        A room's light: by how long they stayed, nothing of its own when passing through."""
+        if table.kind == "room":
+            share = (self.stay(table) - PASSING) / (ROOM_SETTLED - PASSING)
+            unseen = ROOM_UNSEEN * min(1.0, max(0.0, share))
+            return min(unseen, ROOM_UNSEEN_NIGHT) if self.night() else unseen
         if table.mode == "dining":
             return EMPTY_DINING
         return CHECKS_EMPTY * (CHECK_SETTLED if self.settled(table) else CHECK_EVERY)
@@ -274,7 +349,7 @@ class DiningLight:
         """How long after the sensor says nobody the lamp goes off: what is left once its delay is counted."""
         return max(0.0, self.unseen(table) - self.delay(sensor))
 
-    async def _order(self, table: Table, light: str, mode: str) -> None:
+    async def _order(self, table: Table, light: str, mode: str, transition: int = TRANSITION_ON) -> None:
         state = self.hub.states.get(light) or {}
         temperature = "color_temp" in ((state.get("a") or {}).get("supported_color_modes") or [])
         factor, shift = intensity(self.hub.states), warmth(self.hub.states)
@@ -287,8 +362,8 @@ class DiningLight:
                 data["color_temp_kelvin"] = DINING_KELVIN + shift
             service = "turn_on"
         else:
-            percent = scaled(ON_PERCENT, factor)
-            data = {"brightness_pct": percent, "transition": TRANSITION_ON}
+            percent = self.room_percent() if table.kind == "room" else scaled(ON_PERCENT, factor)
+            data = {"brightness_pct": percent, "transition": transition}
             if temperature:
                 data["color_temp_kelvin"] = warm_kelvin(self.hour(), shift)
             service = "turn_on"
@@ -318,16 +393,20 @@ class DiningLight:
         """The lamp of one sensor: which, whether Atalaya leads it, and what it does now."""
         table = self.tables.get(sensor.ieee) or Table()
         light = self.light_of(sensor.ieee, area)
+        table.kind = self.kind_of(sensor.ieee, area)
+        room = table.kind == "room"
         now = self.clock()
         off_at = unseen_since = None
         if table.empty_since is not None and table.seated_since is not None:
             off_at = table.empty_since + self.grace(table, sensor)
             unseen_since = table.empty_since - self.delay(sensor)  # when the sensor last saw somebody
         dining_at = None
-        if table.mode == "on" and table.seated_since is not None and not table.manual:
+        if table.mode == "on" and table.seated_since is not None and not table.manual and not room:
             dining_at = table.seated_since + DINING_AFTER
         return {
             "light": light,
+            "kind": table.kind,
+            "held": room and self.held(area),
             "choices": self.lights_in(area),
             "enabled": self.enabled(sensor.ieee),
             "mode": table.mode,
@@ -344,7 +423,7 @@ class DiningLight:
             "holiday": self.holiday(),
             "now": round(now, 1),
             "levels": {
-                "on": scaled(ON_PERCENT, intensity(self.hub.states)),
+                "on": self.room_percent() if room else scaled(ON_PERCENT, intensity(self.hub.states)),
                 "dining": scaled(DINING_PERCENT, intensity(self.hub.states)),
                 "dining_after": DINING_AFTER,
             },

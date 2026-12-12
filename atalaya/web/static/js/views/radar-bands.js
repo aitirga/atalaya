@@ -196,8 +196,29 @@ function elapsed(since, now) {
   return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min`;
 }
 
+/** What a room's light (any but the «Mesa») does and is about to do, in a line. */
+function roomLine(lamp, occupied, now) {
+  if (!lamp.enabled) return t("lamp.room_disabled");
+  if (lamp.holiday) return t("lamp.holiday");
+  if (lamp.held && lamp.seated_since) return t("lamp.room_held");
+  if (lamp.off_at) {
+    const ago = lamp.unseen_since ? elapsed(lamp.unseen_since, now) : "";
+    return t("lamp.off_in", { ago, t: inTime(lamp.off_at, now) });
+  }
+  if (lamp.manual) return t("lamp.room_manual");
+  if (lamp.mode === "on") {
+    const since = lamp.seated_since ? elapsed(lamp.seated_since, now) : "";
+    // The sensor's own wait counts: nothing shorter than it.
+    const unseen = Math.max(lamp.unseen || 0, lamp.delay || 0);
+    return lamp.unseen > 0 ? t("lamp.room_on", { since, t: inTime(unseen, 0) }) : t("lamp.room_passing", { since, t: inTime(unseen, 0) });
+  }
+  if (occupied && !lamp.dark) return t("lamp.daylight");
+  return t("lamp.room_waiting");
+}
+
 /** What the lamp does and is about to do, in a line. */
 function lampLine(lamp, occupied, now) {
+  if (lamp.kind === "room") return roomLine(lamp, occupied, now);
   if (!lamp.enabled) return t("lamp.disabled");
   if (lamp.holiday) return t("lamp.holiday");
   if (lamp.off_at) {
@@ -230,7 +251,7 @@ function LampCard({ radar }) {
   const steps = [
     ["off", t("lamp.step_off")],
     ["on", t("lamp.step_on", { n: lamp.levels.on })],
-    ["dining", t("lamp.step_dining", { n: lamp.levels.dining })],
+    ...(lamp.kind === "room" ? [] : [["dining", t("lamp.step_dining", { n: lamp.levels.dining })]]),
   ];
   const setEnabled = (enabled) => request("radar", { action: "lamp", radar: radar.id, enabled }).catch((error) => toast(error.message));
   if (!lamp.light) return html`<p class="radar-empty">${t("lamp.none")}</p>`;
@@ -358,7 +379,7 @@ export function BandsEditor({ radar, onDone }) {
         <option value="">${t("lamp.no_light")}</option>
         ${(radar.lamp.choices || []).map((light) => html`<option value=${light.id}>${light.name}</option>`)}
       </select>
-      <p class="radar-hint">${t("lamp.which_hint")}</p>`}
+      <p class="radar-hint">${t(radar.lamp.kind === "room" ? "lamp.which_hint_room" : "lamp.which_hint")}</p>`}
     <div class="group-title"><span>${t("bands.sensitivity")}</span></div>
     <${Bar} value=${sensitivity} min=${-6} max=${6} step=${1} unit="" name=${t("bands.sensitivity")} label=${t("bands.sensitivity")} onCommit=${setSensitivity} />
     <p class="radar-hint">${t("bands.sensitivity_hint")}</p>
