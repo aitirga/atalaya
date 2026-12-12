@@ -205,7 +205,7 @@ if sys.platform == "win32":
     _WS_EX_TOOLWINDOW = 0x00000080
     _WS_EX_APPWINDOW = 0x00040000
     _DWMWA_CLOAKED = 14
-    _HWND_TOP = 0
+    _HWND_TOP, _HWND_TOPMOST, _HWND_NOTOPMOST = 0, -1, -2
     _SWP_NOMOVE, _SWP_NOSIZE, _SWP_NOACTIVATE = 0x0002, 0x0001, 0x0010
     _VK_MENU, _KEYEVENTF_KEYUP = 0x12, 0x0002
     _SW_RESTORE = 9
@@ -213,6 +213,16 @@ if sys.platform == "win32":
     _user32.GetWindowLongW.restype = ctypes.c_long
     _user32.GetWindow.restype = wintypes.HWND
     _user32.GetForegroundWindow.restype = wintypes.HWND
+    # HWND_TOPMOST is -1: it has to reach Windows as a whole handle, not a 32-bit int.
+    _user32.SetWindowPos.argtypes = [
+        wintypes.HWND,
+        wintypes.HWND,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int,
+        wintypes.UINT,
+    ]
 
     class WinApi:
         def windows(self) -> list[Window]:
@@ -293,6 +303,11 @@ if sys.platform == "win32":
 
         def raise_(self, hwnd: int) -> None:
             _user32.SetWindowPos(hwnd, _HWND_TOP, 0, 0, 0, 0, _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE)
+
+        def topmost(self, hwnd: int, on: bool) -> None:
+            """Keep the window over every other (Chrome's, while its twin gets ready behind it), or stop."""
+            after = _HWND_TOPMOST if on else _HWND_NOTOPMOST
+            _user32.SetWindowPos(hwnd, after, 0, 0, 0, 0, _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE)
 
         def focus(self, hwnd: int) -> None:
             if _user32.IsIconic(hwnd):

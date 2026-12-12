@@ -26,7 +26,7 @@ from typing import Any
 import aiohttp
 
 from . import __version__, desktop, keys, nvidia
-from .chrome import Chrome, ChromeError, resume_script
+from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, cue_script
 from .config import Config
 
 log = logging.getLogger("atalaya-pc")
@@ -36,6 +36,13 @@ RETRY_MIN_SECONDS, RETRY_MAX_SECONDS = 2.0, 60.0
 MAX_URL = 2048
 TASK_NAME = "Atalaya PC"
 DRIVER_EVERY_SECONDS = 60.0  # the driver's upscaling setting changes only in the NVIDIA app: read it now and then
+# Changing upscaling: the Chrome that takes over gets ready behind the one on screen.
+TAKEOVER_SECONDS = 90.0  # for its video to play (past YouTube's ads); then it is shown as it is
+LEAD_SECONDS = 4.0  # how far ahead of the video on screen it waits, paused, for that one to get there
+CUE_SECONDS = 15.0  # for the video to load at that moment
+CUE_TRIES = 3  # the video on screen jumped or paused meanwhile: it is cued again
+PAGE_SECONDS = 3.0  # a page without a video: how long it is given to draw
+POLL_SECONDS = 0.5
 UPDATING_EXIT = 3  # the code it leaves with to update: not 0, so the task starts it again even if the update failed
 _MAC = re.compile(r"^([0-9A-F]{2}-){5}[0-9A-F]{2}$", re.I)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -95,7 +102,8 @@ class Agent:
         self.quit = asyncio.Event()
         self.updating = False  # it quits to be updated: run() says so with its exit code
         self._last_state: dict[str, Any] | None = None
-        self._restarting: asyncio.Task[None] | None = None  # Chrome started again to change upscaling
+        self._restarting: asyncio.Task[None] | None = None  # a twin Chrome taking over to change upscaling
+        self._incoming: Chrome | None = None  # that twin, while it gets ready behind
         self._driver: tuple[float, int | None] | None = None  # when the driver's setting was read, and it
 
     # --- what it shows ---------------------------------------------------------------------------
@@ -127,8 +135,10 @@ class Agent:
         return self.api
 
     async def put_away(self) -> int:
-        """Minimise what is on screen, remembering it; Atalaya's Chrome is left alone."""
+        """Minimise what is on screen, remembering it; Atalaya's Chrome (and a twin getting ready) is left alone."""
         skip = await self.chrome.pids()
+        if self._incoming is not None:
+            skip |= await self._incoming.pids()
         kept = desktop.stash(self._desktop(), skip)
         self.stash = desktop.merge(self.stash, kept)
         self.stash_file.save(self.stash)
@@ -149,10 +159,7 @@ class Agent:
         stashed = await self.put_away() if stash and self.api is not None else 0
         opened = await self.chrome.open(url, shield=shield)
         if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
-            pids = await self.chrome.pids()
-            windows = self.api.windows_of(pids) if hasattr(self.api, "windows_of") else []
-            if windows:
-                self.api.focus(windows[0])
+            self._focus(await self.chrome.pids())
         return {**opened, "stashed": stashed}
 
     async def _driver_level(self) -> int | None:
@@ -162,39 +169,139 @@ class Agent:
         return self._driver[1]
 
     async def set_upscale(self, on: bool, now: bool) -> dict[str, Any]:
-        """Let Chrome upscale with NVIDIA's driver or not; `now` starts again a Chrome that does otherwise.
+        """Let Chrome upscale with NVIDIA's driver or not; `now` has a Chrome that does otherwise replaced.
 
-        It answers at once and starts Chrome again behind (that takes a while): the state says when.
+        It answers at once and the twin takes over behind (that takes a while): the state says when.
         """
         self.chrome.upscale = on
         gpu = await self.chrome.gpu()
         busy = bool(self._restarting and not self._restarting.done())
         restart = bool(now and gpu and gpu["upscaling"] != on and not busy)
         if restart:
-            self._restarting = asyncio.create_task(self._restart_chrome())
+            self._restarting = asyncio.create_task(self._take_over())
         return {"upscale": on, "restarting": restart}
 
-    async def _restart_chrome(self) -> None:
-        """Close Atalaya's Chrome and open what it showed again, where it was, with the switches now wanted."""
+    async def _take_over(self) -> None:
+        """Have the twin Chrome, started with the switches now wanted, take over without a cut.
+
+        It starts behind the Chrome on screen (held on top meanwhile), signed in with its cookies and
+        silent, on the same page; it lines its video up with the one on screen, and then it gets the
+        sound and the old one closes over it. If its page never gets a video, the old one stays.
+        """
+        old = self.chrome
+        new = old.twin()
+        pinned: list[int] = []
         try:
-            page = await self.chrome.state()
-            if page is None:
+            page = await old.state()
+            if page is None:  # nothing to carry over: the next Chrome starts with the switches wanted
+                await old.quit()
                 return
-            video = page.get("video") or {}
-            at = video.get("time") if not video.get("live") and not video.get("ended") else None
-            for _ in range(2):  # a Chrome still letting go of its profile takes the link instead: once more
-                await self.chrome.quit()
-                if not await self.chrome.gone():
-                    raise ChromeError("Chrome would not close")
-                await self.open(page["url"], stash=False, shield=bool(page.get("shield")))
-                gpu = await self.chrome.gpu()
-                if gpu is None or gpu["upscaling"] == self.chrome.upscale:
-                    break
-            if isinstance(at, int | float) and at > 5:
-                await self.chrome.evaluate(resume_script(at))
-            log.info("Chrome started again, upscaling %s", "on" if self.chrome.upscale else "off")
+            self._incoming = new
+            cookies = await old.cookies()
+            pinned = self._pin(await old.pids())
+            await new.start_hushed(page["url"], bool(page.get("shield")), cookies)
+            play = await self._line_up(old, new, bool(page.get("video")))
+            await new.go(bool((page.get("video") or {}).get("muted")), play)
+            self.chrome = new
+            await old.quit()
+            if old.rate != 1.0:
+                with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError, ValueError):
+                    await new.speed(old.rate)
+            self._focus(await new.pids())
+            log.info("Chrome changed over without a cut, upscaling %s", "on" if new.upscale else "off")
         except (TimeoutError, ValueError, OSError, ChromeError, aiohttp.ClientError) as error:
-            log.warning("could not start Chrome again: %s", error)
+            log.warning("could not change Chrome over: %s", error)
+        finally:
+            self._unpin(pinned)
+            self._incoming = None
+            loser = new if self.chrome is old else old
+            if loser is new:
+                with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError):
+                    await new.quit()
+            await loser.close_session()
+
+    async def _line_up(self, old: Chrome, new: Chrome, video: bool) -> bool:
+        """Wait for the new Chrome's video and put it where the old one's is; True when it waits paused to start.
+
+        A live stream is at its live edge in both. A recorded one waits paused a few seconds ahead
+        until the old one gets there (paused at the same moment, if the old one is paused).
+        """
+        loop = asyncio.get_running_loop()
+        if not video:
+            await asyncio.sleep(PAGE_SECONDS)
+            return False
+        end = loop.time() + TAKEOVER_SECONDS
+        seen = False
+        while loop.time() < end:
+            shown = await new.state()  # also presses YouTube's «Skip»
+            mine = (shown or {}).get("video")
+            seen = seen or bool(mine)
+            if mine and not mine.get("ad") and not mine.get("paused"):
+                break
+            await asyncio.sleep(POLL_SECONDS)
+        else:
+            if not seen:
+                raise ChromeError("the new Chrome's page has no video")
+            log.info("the new Chrome is shown before its video is ready")
+            return False
+        for _ in range(CUE_TRIES):
+            theirs = (await old.state() or {}).get("video") or {}
+            if theirs.get("live") or theirs.get("ended") or not isinstance(theirs.get("time"), int | float):
+                return False
+            paused = bool(theirs.get("paused"))
+            rate = old.rate if old.rate > 0 else 1.0
+            at = theirs["time"] + (0 if paused else LEAD_SECONDS * rate)
+            await new.evaluate(cue_script(at))
+            cued_by = loop.time() + CUE_SECONDS
+            while loop.time() < cued_by and not await new.evaluate(CUED_JS):
+                await asyncio.sleep(0.2)
+            if paused:
+                return True
+            if await self._reached(old, at, rate):
+                return True
+        log.info("the video on screen kept moving: the new Chrome starts where it is")
+        return False
+
+    async def _reached(self, old: Chrome, at: float, rate: float) -> bool:
+        """Wait for the old Chrome's video to get to `at`; False if it jumped or paused instead."""
+        while True:
+            where = await self._where(old)
+            if not where or where["paused"]:
+                return False
+            left = at - where["time"]
+            if left <= 0.02:
+                return left > -0.5  # passed by far: it jumped
+            if left > LEAD_SECONDS * rate + 1:  # jumped back
+                return False
+            await asyncio.sleep(min(0.25, max(0.0, left / rate - 0.08)) or 0.01)
+
+    @staticmethod
+    async def _where(chrome: Chrome) -> dict[str, Any] | None:
+        with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError):
+            where = await chrome.evaluate(WHERE_JS)
+            if isinstance(where, dict) and isinstance(where.get("time"), int | float):
+                return where
+        return None
+
+    def _pin(self, pids: set[int]) -> list[int]:
+        """Hold these windows (the Chrome on screen) over any other, so its twin gets ready unseen behind."""
+        if self.api is None or not hasattr(self.api, "topmost"):
+            return []
+        windows = self.api.windows_of(pids)
+        for hwnd in windows:
+            self.api.topmost(hwnd, True)
+        return windows
+
+    def _unpin(self, windows: list[int]) -> None:
+        for hwnd in windows:
+            if self.api is not None and self.api.exists(hwnd):
+                self.api.topmost(hwnd, False)
+
+    def _focus(self, pids: set[int]) -> None:
+        if self.api is not None and hasattr(self.api, "windows_of"):
+            windows = self.api.windows_of(pids)
+            if windows:
+                self.api.focus(windows[0])
 
     async def update(self, package: str) -> None:
         """Install the newer version Atalaya serves and start again, from a process that outlives this one."""
@@ -315,6 +422,7 @@ class Agent:
                 reporter.cancel()
 
     async def run(self) -> None:
+        self.chrome = await self.chrome.current()  # the twin, if it took over last time
         wait = RETRY_MIN_SECONDS
         async with aiohttp.ClientSession() as http:
             while not self.quit.is_set():

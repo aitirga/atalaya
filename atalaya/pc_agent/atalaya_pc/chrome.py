@@ -19,10 +19,18 @@ how long a video is or how much is left: a jump past the end stops a few seconds
 
 Upscaling to 4K: on an NVIDIA RTX card the driver can upscale the video with its neural network
 (RTX Video Super Resolution) when the player asks for it, as Chrome does on every video it shows
-through the GPU, unless it was started with `--disable_vp_super_resolution`. That switch is how
-Atalaya turns it off and on: Chrome is started again with or without it (see nvidia.py for the
-driver's own setting). Chrome lists the switch among its GPU workarounds, which is how it is known
-what the Chrome running does, even one started by an earlier run of this program.
+through the GPU, unless it was started with `--disable_vp_super_resolution`; it also turns SDR video
+into HDR on an HDR screen (RTX Video HDR) unless `--disable_vp_auto_hdr`. Those switches are how
+Atalaya turns it off and on: off, Chrome shows the video as it comes (see nvidia.py for the driver's
+own setting). Chrome lists them among its GPU workarounds, which is how it is known what the Chrome
+running does, even one started by an earlier run of this program.
+
+A switch only takes at Chrome's start, so the change is made by a twin: a second Chrome with a
+profile and a port of its own (the same profile cannot be open twice: a Chrome started on it hands
+the link to the one running and quits, switches and all). The twin starts behind the one on screen,
+signed in with its cookies and without a sound, opens the same page, waits paused a few seconds
+ahead of it in a recorded video and starts when it gets there; then it gets the sound and the old
+one closes over it. The next change goes back to the first profile, the other way round.
 """
 
 from __future__ import annotations
@@ -51,10 +59,35 @@ VIDEO_WAIT_SECONDS = 25.0
 FULLSCREEN_TRIES = 8
 FULLSCREEN_SETTLE_SECONDS = 1.5
 CALL_SECONDS = 10.0
-# Upscaling: the switch that keeps Chrome from asking the driver for it, as Chrome names it.
-NO_UPSCALING = "disable_vp_super_resolution"
+# Upscaling: the switches that keep Chrome from asking the driver to touch its videos, as Chrome
+# names them: RTX Video Super Resolution, and RTX Video HDR (SDR made HDR on an HDR screen).
+NO_UPSCALING = ("disable_vp_super_resolution", "disable_vp_auto_hdr")
 NVIDIA = 0x10DE  # the PCI vendor id of NVIDIA's cards
 QUIT_SECONDS = 15.0  # how long a Chrome told to close may take to let go of its profile
+TWIN = "-2"  # the twin's profile is this one's folder with this after its name, on the next port
+# Chrome keeps drawing and playing a window that is covered (by its twin, while it gets ready
+# behind it) instead of treating it as a hidden tab, which pauses a muted video.
+KEEP_DRAWING = (
+    "--disable-backgrounding-occluded-windows",
+    "--disable-renderer-backgrounding",
+    "--disable-background-media-suspend",
+    "--disable-features=CalculateNativeWinOcclusion",
+)
+# The cookies that sign the twin in: what Storage.setCookies takes of what Storage.getCookies gives.
+COOKIE_KEYS = (
+    "name",
+    "value",
+    "domain",
+    "path",
+    "secure",
+    "httpOnly",
+    "sameSite",
+    "expires",
+    "priority",
+    "sourceScheme",
+    "sourcePort",
+    "partitionKey",
+)
 
 # The element each site puts at full screen with its own button; else the video itself.
 PLAYERS = (
@@ -575,6 +608,71 @@ def resume_script(seconds: float) -> str:
     }})()"""
 
 
+# Silence for a Chrome getting ready behind the one on screen: every video plays muted whatever the
+# page says (the page is told what it asked, so a player does not keep «muted» as its choice), until
+# __atalayaSpeak gives each the sound the other Chrome had.
+HUSH_JS = """
+(() => {
+  if (window.__atalayaSpeak) return true;
+  let hushed = true;
+  const proto = HTMLMediaElement.prototype;
+  const muted = Object.getOwnPropertyDescriptor(proto, 'muted');
+  const quiet = v => { if (hushed && !muted.get.call(v)) muted.set.call(v, true); };
+  Object.defineProperty(proto, 'muted', {
+    configurable: true,
+    enumerable: muted.enumerable,
+    get() { return hushed && this.__atalayaWanted !== undefined ? this.__atalayaWanted : muted.get.call(this); },
+    set(value) { if (hushed) { this.__atalayaWanted = !!value; quiet(this); } else muted.set.call(this, value); },
+  });
+  const play = proto.play;
+  proto.play = function () { quiet(this); return play.call(this); };
+  for (const kind of ['loadstart', 'play', 'playing', 'volumechange'])
+    document.addEventListener(kind, e => e.target instanceof HTMLMediaElement && quiet(e.target), true);
+  window.__atalayaSpeak = silent => {
+    hushed = false;
+    for (const v of document.querySelectorAll('video, audio')) {
+      delete v.__atalayaWanted;
+      muted.set.call(v, !!silent);
+    }
+  };
+  return true;
+})()
+"""
+
+
+def cue_script(seconds: float) -> str:
+    """Put the video at `seconds`, paused: the twin waits there for the Chrome on screen to get there."""
+    if isinstance(seconds, bool) or not isinstance(seconds, int | float) or not 0 <= seconds <= 48 * 3600:
+        raise ValueError("a moment inside a video, in seconds")
+    return f"""(() => {{
+      const v = {_VIDEO};
+      if (!v) return null;
+      const player = v.closest('#movie_player');
+      if (typeof player?.seekTo === 'function') {{
+        player.pauseVideo(); player.seekTo({seconds:.2f}, true); player.pauseVideo();
+      }} else {{ v.pause(); v.currentTime = {seconds:.2f}; }}
+      return {{time: v.currentTime}};
+    }})()"""
+
+
+# Whether the twin's cued video can start at once: there, and with what follows already loaded.
+CUED_JS = f"(() => {{ const v = {_VIDEO}; return !!v && !v.seeking && v.readyState >= 3; }})()"
+# Where the video on screen is, as precisely as it is asked (the twin starts when it gets there).
+WHERE_JS = f"(() => {{ const v = {_VIDEO}; return v ? {{time: v.currentTime, paused: v.paused}} : null; }})()"
+
+
+def go_script(silent: bool, play: bool) -> str:
+    """The twin's turn: the sound the other Chrome had and, when it waited paused, play."""
+    start = (
+        f"if (v) {{ {_RESUME} const player = v.closest('#movie_player');"
+        " if (typeof player?.playVideo === 'function') player.playVideo(); else v.play(); }"
+    )
+    return (
+        f"(() => {{ window.__atalayaSpeak?.({json.dumps(silent)}); const v = {_VIDEO};"
+        f" {start if play else ''} return !!v; }})()"
+    )
+
+
 def speed_script(rate: float) -> str:
     if isinstance(rate, bool) or rate not in RATES:
         raise ValueError(f"the speed is one of {RATES}")
@@ -693,6 +791,7 @@ class Chrome:
         self.skip_ads = True  # YouTube's «Skip» pressed by itself (Atalaya says what the house wants)
         self.upscale = True  # Chrome may ask NVIDIA's driver to upscale its videos (Atalaya says)
         self._gpu: tuple[str, dict[str, Any]] | None = None  # what the Chrome running said of its GPU
+        self._hush: asyncio.Task[None] | None = None  # the connection that keeps it silent, getting ready
         self._keeper: asyncio.Task[None] | None = None
         self._kept: str | None = None  # the page the keeper holds the shield on
         self._shield_lock = asyncio.Lock()
@@ -704,6 +803,7 @@ class Chrome:
 
     async def close_session(self) -> None:
         await self._stop_keeper()
+        await self._stop_hush()
         if self._http is not None:
             await self._http.close()
 
@@ -748,7 +848,8 @@ class Chrome:
             "--autoplay-policy=no-user-gesture-required",
             "--start-fullscreen",
             "--new-window",
-            *([] if self.upscale else [f"--{NO_UPSCALING}"]),
+            *KEEP_DRAWING,
+            *([] if self.upscale else [f"--{switch}" for switch in NO_UPSCALING]),
             url,
         ]
         flags = 0
@@ -777,7 +878,7 @@ class Chrome:
         found = {
             "name": str(card.get("deviceString") or "")[:80],
             "nvidia": any(d.get("vendorId") == NVIDIA for d in devices),
-            "upscaling": NO_UPSCALING not in (info.get("driverBugWorkarounds") or []),
+            "upscaling": not set(NO_UPSCALING) <= set(info.get("driverBugWorkarounds") or []),
         }
         self._gpu = (address, found)
         return found
@@ -795,6 +896,96 @@ class Chrome:
                 return True
             await asyncio.sleep(0.5)
         return False
+
+    # --- the twin ---------------------------------------------------------------------------------
+
+    def twin(self) -> Chrome:
+        """The other of Atalaya's two Chromes, with its own profile and port, asked for what this one is."""
+        name = self.profile.name
+        if name.endswith(TWIN):
+            other = Chrome(self.profile.with_name(name[: -len(TWIN)]), self.port - 1)
+        else:
+            other = Chrome(self.profile.with_name(name + TWIN), self.port + 1)
+        other.skip_ads, other.upscale = self.skip_ads, self.upscale
+        return other
+
+    async def current(self) -> Chrome:
+        """This Chrome or its twin: the one running, else the one used last (it holds the freshest sign-ins)."""
+        twin = self.twin()
+        if not await self.running() and (await twin.running() or _used(twin.profile) > _used(self.profile)):
+            await self.close_session()
+            return twin
+        await twin.close_session()
+        return self
+
+    async def cookies(self) -> list[dict[str, Any]]:
+        """Every cookie of this Chrome: what signs its twin in to the same sites."""
+        async with await self._browser() as browser:
+            return list((await browser.call("Storage.getCookies")).get("cookies") or [])
+
+    async def _set_cookies(self, cookies: list[dict[str, Any]]) -> None:
+        params = []
+        for cookie in cookies:
+            param = {key: cookie[key] for key in COOKIE_KEYS if key in cookie}
+            if cookie.get("session") or not isinstance(param.get("expires"), int | float) or param["expires"] <= 0:
+                param.pop("expires", None)
+            params.append(param)
+        async with await self._browser() as browser:
+            try:
+                await browser.call("Storage.setCookies", {"cookies": params})
+            except ChromeError:  # one it will not take spoils them all: one by one, then
+                for param in params:
+                    with contextlib.suppress(ChromeError):
+                        await browser.call("Storage.setCookies", {"cookies": [param]})
+
+    async def start_hushed(self, url: str, shield: bool, cookies: list[dict[str, Any]]) -> dict[str, Any]:
+        """Start this Chrome on `url` without a sound and signed in with `cookies`: to take over from its twin.
+
+        Its page is silenced from the first document on, by a connection kept open until go().
+        """
+        if await self.running():  # left by a change cut short
+            await self.quit()
+            await self.gone()
+        self._start("about:blank")
+        await self._started()
+        await self._set_cookies(cookies)
+        page = await self._page()
+        if page is None:
+            raise ChromeError("Chrome has no page open")
+        ready = asyncio.get_running_loop().create_future()
+        self._hush = asyncio.create_task(self._hold_hush(page, ready))
+        try:
+            await asyncio.wait_for(ready, CALL_SECONDS)
+        except BaseException:
+            await self._stop_hush()
+            raise
+        return await self.open(url, shield=shield)
+
+    async def _hold_hush(self, page: dict[str, Any], ready: asyncio.Future[None]) -> None:
+        try:
+            async with self._session(page["webSocketDebuggerUrl"]) as tab:
+                await tab.call("Page.enable")
+                await tab.call("Page.addScriptToEvaluateOnNewDocument", {"source": HUSH_JS})
+                await tab.call("Runtime.evaluate", {"expression": HUSH_JS})
+                if not ready.done():
+                    ready.set_result(None)
+                async for _message in tab.ws:
+                    pass
+        except (TimeoutError, ChromeError, aiohttp.ClientError, KeyError) as error:
+            if not ready.done():
+                ready.set_exception(ChromeError(f"could not silence the page: {error}"))
+
+    async def _stop_hush(self) -> None:
+        hush, self._hush = self._hush, None
+        if hush is not None and not hush.done():
+            hush.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await hush
+
+    async def go(self, silent: bool, play: bool) -> bool:
+        """The twin's turn on screen: the sound the other Chrome had and, when it waited paused, play."""
+        await self._stop_hush()
+        return bool(await self.evaluate(go_script(silent, play), gesture=True))
 
     async def pids(self) -> set[int]:
         """Chrome's own processes (the browser's owns its windows), to leave them out of a stash."""
@@ -818,12 +1009,7 @@ class Chrome:
         if not await self.running():
             self._start("about:blank" if shield else url)
             started = True
-            for _ in range(int(START_SECONDS / 0.5)):
-                await asyncio.sleep(0.5)
-                if await self.running() and await self._page():
-                    break
-            else:
-                raise ChromeError("Chrome did not start")
+            await self._started()
         page = await self._page()
         if page is None:
             page = await self._json(f"/json/new?{quote('about:blank' if shield else url, safe='')}", method="PUT")
@@ -845,6 +1031,13 @@ class Chrome:
         await self._window_fullscreen(page["id"])
         playing = await (self._play_shielded() if shield else self._play_fullscreen())
         return {"url": url, "started": started, "fullscreen": playing, "shield": shield}
+
+    async def _started(self) -> None:
+        for _ in range(int(START_SECONDS / 0.5)):
+            await asyncio.sleep(0.5)
+            if await self.running() and await self._page():
+                return
+        raise ChromeError("Chrome did not start")
 
     # --- the shield ------------------------------------------------------------------------------
 
@@ -1084,6 +1277,7 @@ class Chrome:
 
     async def quit(self) -> bool:
         await self._stop_keeper()
+        await self._stop_hush()
         self.shield = False
         if not await self.running():
             return False
@@ -1093,3 +1287,11 @@ class Chrome:
         except (TimeoutError, ChromeError, aiohttp.ClientError):
             pass  # it closes before it answers
         return True
+
+
+def _used(profile: Path) -> float:
+    """When a Chrome last closed on this profile (it writes its Local State then); 0 if never."""
+    try:
+        return (profile / "Local State").stat().st_mtime
+    except OSError:
+        return 0.0

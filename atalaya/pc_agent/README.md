@@ -18,8 +18,10 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
 - **stash** and **restore**: minimise the windows on screen, remembering where each one was, its
   size, whether it was maximised, their order and which had the focus, and put them back;
 - **keys**: volume, mute and the media keys of Windows.
-- **upscale**: let Chrome have the NVIDIA card upscale its videos (RTX Video Super Resolution) or not,
-  starting it again with or without `--disable_vp_super_resolution` and back where the video was;
+- **upscale**: let Chrome have the NVIDIA card upscale its videos (RTX Video Super Resolution and
+  RTX Video HDR) or not, with or without `--disable_vp_super_resolution --disable_vp_auto_hdr`: a twin
+  Chrome (profile `chrome-2`, port 9230, and back) signed in with the cookies of the one on screen
+  gets ready behind it without a sound, lines its video up and takes over without a cut;
   it reports the card, what the Chrome running does and the NVIDIA app's setting (read only).
 
 Install it from Atalaya (Casa › PC › Añadir el PC), which shows the one line to paste in PowerShell.

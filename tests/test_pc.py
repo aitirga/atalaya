@@ -703,66 +703,170 @@ def test_chrome_starts_with_the_switch_that_keeps_it_from_upscaling_only_when_as
     browser._start("https://www.twitch.tv/x")  # noqa: SLF001
     browser.upscale = False
     browser._start("https://www.twitch.tv/x")  # noqa: SLF001
-    assert "--disable_vp_super_resolution" not in started[0]
-    assert "--disable_vp_super_resolution" in started[1] and started[1][-1] == "https://www.twitch.tv/x"
+    assert "--disable_vp_super_resolution" not in started[0] and "--disable_vp_auto_hdr" not in started[0]
+    assert {"--disable_vp_super_resolution", "--disable_vp_auto_hdr"} <= set(started[1])
+    assert started[1][-1] == "https://www.twitch.tv/x"
+    assert "--disable-backgrounding-occluded-windows" in started[0]  # it keeps playing behind its twin
 
 
-class UpscalingChrome(chrome.Chrome):
-    """A Chrome that says what its GPU does, and keeps what it is asked."""
+class TwinChrome(chrome.Chrome):
+    """One of Atalaya's two Chromes: says what its GPU does, plays a video and writes down what it is asked."""
 
-    def __init__(self, profile, upscaling):
-        super().__init__(profile)
-        self.upscaling, self.done, self.page = upscaling, [], None
+    def __init__(self, profile, port=chrome.PORT, upscaling=True, done=None):
+        super().__init__(profile, port)
+        self.upscaling, self.done, self.page, self.video = upscaling, [] if done is None else done, None, None
+        self.twins = {}
+
+    def twin(self):
+        other = super().twin()
+        if other.port not in self.twins:
+            self.twins[other.port] = TwinChrome(other.profile, other.port, other.upscale, self.done)
+            self.twins[other.port].twins = {self.port: self}
+        found = self.twins[other.port]
+        found.upscale, found.skip_ads = self.upscale, self.skip_ads
+        return found
 
     async def gpu(self):
         return {"name": "NVIDIA GeForce RTX 4080", "nvidia": True, "upscaling": self.upscaling}
 
     async def state(self):
-        return self.page
+        return self.page and {**self.page, "video": self.video and dict(self.video)}
+
+    async def cookies(self):
+        return [{"name": "SID", "value": "x", "domain": ".youtube.com"}]
+
+    async def pids(self):
+        return {self.port}
 
     async def quit(self):
-        self.done.append("quit")
+        self.done.append(("quit", self.port))
+        self.page = None
         return True
 
-    async def gone(self):
-        return True
-
-    async def open(self, url, shield=False):
-        self.done.append(("open", url, shield))
-        self.upscaling = self.upscale  # started again, with the switch now wanted
+    async def start_hushed(self, url, shield, cookies):
+        self.done.append(("start", self.port, url, shield, cookies[0]["name"]))
+        self.upscaling = self.upscale  # started with the switches now wanted
+        self.page = {"url": url, "shield": shield}
+        self.video = {"time": 0.0, "paused": False, "live": False, "muted": True}
         return {"url": url}
 
+    async def go(self, silent, play):
+        self.done.append(("go", self.port, silent, play, self.video["time"]))
+        return True
+
     async def evaluate(self, script, gesture=False):
-        self.done.append(script)
+        if script == chrome.WHERE_JS:  # the video on screen moves on each time it is asked
+            self.video["time"] += 0.5
+            return {"time": self.video["time"], "paused": self.video["paused"]}
+        if script == chrome.CUED_JS:
+            return True
+        if script.startswith("(() => {\n      const v ="):  # cue_script
+            self.done.append(("cue", self.port, round(float(script.split("seekTo(")[1].split(",")[0]), 1)))
+            self.video["time"], self.video["paused"] = float(script.split("seekTo(")[1].split(",")[0]), True
+        return None
 
 
-async def test_changing_upscaling_starts_chrome_again_on_the_same_page_and_moment(tmp_path):
-    browser = UpscalingChrome(tmp_path, upscaling=True)
-    agent = Agent(Config("http://x", "t"), browser, None, desktop.StashFile(tmp_path / "s.json"))
+class Screen:
+    """Windows' side: which windows are held on top."""
+
+    def __init__(self):
+        self.pinned = set()
+
+    def windows_of(self, pids):
+        return [pid * 10 for pid in pids]
+
+    def topmost(self, hwnd, on):
+        (self.pinned.add if on else self.pinned.discard)(hwnd)
+
+    def exists(self, hwnd):
+        return True
+
+    def focus(self, hwnd):
+        self.focused = hwnd
+
+
+async def test_changing_upscaling_hands_over_to_a_twin_chrome_lined_up_behind_the_one_on_screen(tmp_path, monkeypatch):
+    monkeypatch.setattr("atalaya_pc.agent.LEAD_SECONDS", 2.0)
+    browser = TwinChrome(tmp_path / "chrome")
+    screen = Screen()
+    agent = Agent(Config("http://x", "t"), browser, screen, desktop.StashFile(tmp_path / "s.json"))
     assert await agent.handle({"op": "upscale", "on": True, "now": True}) == {"upscale": True, "restarting": False}
     assert await agent.handle({"op": "upscale", "on": False}) == {"upscale": False, "restarting": False}
     assert browser.done == []  # said on connecting: the Chrome on screen is left alone
 
     url = "https://www.youtube.com/watch?v=abc"
-    browser.page = {"url": url, "shield": True, "video": {"time": 1234.5, "live": False}}
+    browser.page = {"url": url, "shield": True}
+    browser.video = {"time": 1234.5, "paused": False, "live": False, "muted": False}
+    browser.rate = 1.0
     assert (await agent.handle({"op": "upscale", "on": False, "now": True}))["restarting"] is True
     await agent._restarting  # noqa: SLF001
-    assert browser.done[:2] == ["quit", ("open", url, True)]
-    assert "seekTo(1234.5, true)" in browser.done[2]
+    twin = agent.chrome
+    assert twin.port == chrome.PORT + 1 and twin.profile.name == "chrome-2" and twin.upscale is False
+    assert browser.done[0] == ("start", twin.port, url, True, "SID")  # signed in as the one on screen
+    assert browser.done[1] == ("cue", twin.port, 1236.5)  # paused ahead of it, by the lead
+    go = browser.done[2]
+    assert go[:4] == ("go", twin.port, False, True) and go[4] == 1236.5  # its sound, and it plays
+    assert browser.done[3] == ("quit", chrome.PORT)  # the old one closes over it, only then
+    assert screen.pinned == set() and screen.focused == twin.port * 10  # held on top meanwhile
     state = await agent.upscaling()
-    assert state["wanted"] is False and state["chrome"] is False and state["nvidia"] is True
-    assert state["restarting"] is False
+    assert state["wanted"] is False and state["chrome"] is False and state["restarting"] is False
 
-    browser.done.clear()  # a live stream opens at its live edge again: nothing to put back
-    browser.page = {"url": "https://www.twitch.tv/x", "shield": False, "video": {"time": 99.0, "live": True}}
+    browser.done.clear()  # a live stream: both at the live edge, nothing to line up; back to the first profile
+    twin.video = {"time": 99.0, "paused": False, "live": True, "muted": True}
     await agent.handle({"op": "upscale", "on": True, "now": True})
     await agent._restarting  # noqa: SLF001
-    assert browser.done == ["quit", ("open", "https://www.twitch.tv/x", False)]
+    assert agent.chrome is browser and browser.upscaling is True
+    assert [step[0] for step in browser.done] == ["start", "go", "quit"]
+    assert browser.done[1][2:4] == (True, False)  # muted as it was, and already playing
+
     with pytest.raises(ValueError):
         await agent.handle({"op": "upscale", "on": "yes"})
     for bad in (-1, True, "10", 3 * 24 * 3600):
         with pytest.raises(ValueError):
-            chrome.resume_script(bad)
+            chrome.cue_script(bad)
+
+
+async def test_a_twin_whose_page_never_gets_a_video_leaves_the_one_on_screen(tmp_path, monkeypatch):
+    monkeypatch.setattr("atalaya_pc.agent.TAKEOVER_SECONDS", 0.05)
+    monkeypatch.setattr("atalaya_pc.agent.POLL_SECONDS", 0.01)
+    browser = TwinChrome(tmp_path / "chrome")
+    agent = Agent(Config("http://x", "t"), browser, Screen(), desktop.StashFile(tmp_path / "s.json"))
+    browser.page = {"url": "https://www.youtube.com/watch?v=abc", "shield": False}
+    browser.video = {"time": 10.0, "paused": False, "live": False, "muted": False}
+    twin = browser.twin()
+
+    async def broken(url, shield, cookies):
+        twin.page, twin.video = {"url": url, "shield": shield}, None
+        return {"url": url}
+
+    twin.start_hushed = broken
+    await agent.handle({"op": "upscale", "on": False, "now": True})
+    await agent._restarting  # noqa: SLF001
+    assert agent.chrome is browser  # the one on screen stays, and only the twin is closed
+    assert ("quit", twin.port) in browser.done and ("quit", browser.port) not in browser.done
+
+
+async def test_the_agent_starts_on_the_twin_that_is_running_or_was_used_last(tmp_path):
+    first = chrome.Chrome(tmp_path / "chrome")
+    twin = first.twin()
+    assert (twin.profile.name, twin.port) == ("chrome-2", chrome.PORT + 1)
+    assert (twin.twin().profile, twin.twin().port) == (first.profile, first.port)
+    first.port = twin.port = 1  # nothing listens there: neither is running
+    assert await first.current() is first  # never used either
+    (twin.profile).mkdir(parents=True)
+    (twin.profile / "Local State").write_text("{}")
+    picked = await first.current()
+    assert picked.profile == twin.profile
+    await picked.close_session()
+
+
+def test_the_hush_and_cue_scripts_keep_the_twin_silent_and_paused_where_asked():
+    assert "__atalayaSpeak" in chrome.HUSH_JS and "HTMLMediaElement.prototype" in chrome.HUSH_JS
+    cue = chrome.cue_script(12.345)
+    assert "seekTo(12.35, true)" in cue and "pauseVideo" in cue
+    silent = chrome.go_script(True, False)
+    assert "__atalayaSpeak?.(true)" in silent and "playVideo" not in silent
+    assert "playVideo" in chrome.go_script(False, True)
 
 
 def test_the_ads_script_presses_only_youtubes_skip_and_blocks_nothing(tmp_path):

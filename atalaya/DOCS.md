@@ -506,9 +506,13 @@ work after a restart without touching it, Windows' automatic sign-in is needed.
 **4K upscaling.** On a PC with an NVIDIA RTX card the remote has **4K
 upscaling** (on by default): the card upscales the video to the screen with its
 neural network (RTX Video Super Resolution), which helps most on 720p and on
-Twitch's low bitrates, little on a good 1080p. Turning it off or on restarts
-Atalaya's Chrome (with or without `--disable_vp_super_resolution`) and goes back
-to the same moment of a recorded video. Under the remote a line says what it
+Twitch's low bitrates, little on a good 1080p. Off, Chrome shows the video as
+it comes: no Super Resolution and no RTX Video HDR (`--disable_vp_super_resolution`
+and `--disable_vp_auto_hdr`). Turning it off or on has a second Chrome, with a
+profile of its own and the first one's sign-ins, get ready behind the one on
+screen without a sound; in a recorded video it waits paused a few seconds ahead
+and starts when the one on screen gets there, then takes the sound and the old
+one closes over it, so the video does not stop. Under the remote a line says what it
 does to the video on screen (1080p → 2160p), or that there is nothing to upscale:
 NVIDIA only upscales sources from 360p to 1440p smaller than the screen, so the
 PC must send 4K to the TV. It also needs Super Resolution on in the NVIDIA app

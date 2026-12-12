@@ -434,7 +434,7 @@ export function PcRemote({ pc }) {
   const skipAds = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { skip_ads: on }, "PUT").catch((error) => toast(error.message));
   const upscaling = pc.state?.upscale;
   const upscale = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { upscale: on }, "PUT").catch((error) => toast(error.message));
-  const upscaleNote = upscaleSaid(pc, video);
+  const upscaleNote = upscaling?.restarting ? t("pc.upscale.changing") : upscaleSaid(pc, video);
   const jump = (url, at) => {
     if (jumping) return;
     setJumping(true);
