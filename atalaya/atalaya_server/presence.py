@@ -72,6 +72,7 @@ from .viewer import normalize_mac
 log = logging.getLogger(__name__)
 
 SWEEP_SECONDS = 120.0  # how often the home network is swept
+STATES_WAIT = 1.0  # at the start, Home Assistant's states are looked for this often
 SWEEP_SETTLE = 7.0  # the kernel waits 5 s before re-asking a known neighbour
 PRESENT_FOR = 600.0  # a device seen this recently is still here
 FRESH_FIX = 15 * 60.0  # a location newer than this decides
@@ -462,6 +463,9 @@ class Presence:
         self._ask_location = ask_location
         self.sweep = sweep if sweep is not None else Sweep()
         self.current: dict[str, Any] = {"people": {}, "household": None}
+        # A reading made from Home Assistant's states and a finished sweep: until then `current` says
+        # nobody is home only because nothing has been read yet (export.py waits for it).
+        self.ready = False
         self._asked: dict[str, float] = {}  # tracker -> when its phone was last asked for a fix
         self.browser_fixes: dict[str, dict[str, Any]] = {}  # person -> what their browser last shared
         self.tracks: dict[str, list[tuple[float, float, float]]] = {}  # person -> [(when, metres from home, accuracy)]
@@ -660,6 +664,8 @@ class Presence:
 
     async def run(self) -> None:
         """Sweep the network and ask for old fixes, for as long as the app runs."""
+        while not self._states():  # Home Assistant's states (and registries) not loaded yet
+            await asyncio.sleep(STATES_WAIT)
         while True:
             if self.sweep.available:
                 try:
@@ -667,6 +673,9 @@ class Presence:
                 except Exception:  # noqa: BLE001 - a failed sweep must not stop presence
                     log.exception("the home network sweep failed")
             self.refresh()
+            if not self.ready:
+                self.ready = True
+                self.changed.set()  # the first real reading: Home Assistant may be told now
             try:
                 for tracker in await self.ask_for_fixes():
                     log.info("asked %s for a new location", tracker)

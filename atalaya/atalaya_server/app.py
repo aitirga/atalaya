@@ -160,7 +160,13 @@ def create_app(
 
 async def _run_hub(app: web.Application):
     hub = app[HUB]
-    exporter = Exporter(lambda: hub.presence.current, lambda: hub.states, hub.write_state, hub.presence.changed)
+    exporter = Exporter(
+        lambda: hub.presence.current,
+        lambda: hub.states,
+        hub.write_state,
+        hub.presence.changed,
+        ready=lambda: hub.presence.ready,
+    )
     tasks = [
         asyncio.create_task(hub.run()),
         asyncio.create_task(hub.presence.run()),

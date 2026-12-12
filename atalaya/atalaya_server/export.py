@@ -16,7 +16,9 @@ Assistant's REST API, a few entities of its own:
   (acercandose | alejandose | quieto), `llegada_min`, `donde` and `via`.
 
 Entities written this way live until Home Assistant restarts, so they are written
-again whenever they change and every few minutes anyway.
+again whenever they change and every few minutes anyway. Nothing is written before
+presence has its first real reading: when Atalaya starts it knows nobody yet, and a
+moment's «off» would make «Casa · salir (nadie en casa)» turn the whole house off.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ from typing import Any
 log = logging.getLogger(__name__)
 
 REWRITE_EVERY = 10 * 60.0  # written again this often, in case Home Assistant restarted
+READY_WAIT = 5.0  # before presence's first reading, whether it is there is looked at this often
 LONG_TRIP_KM = 15.0  # a trip home that began this far (from out of town) counts from the start
 NEAR_KM = 1.0  # a shorter one only this close
 TRENDS = {"approaching": "acercandose", "leaving": "alejandose", "still": "quieto"}
@@ -104,12 +107,16 @@ class Exporter:
         states: Callable[[], Mapping[str, Mapping[str, Any]]],
         write: Write,
         changed: asyncio.Event,
+        ready: Callable[[], bool] = lambda: True,
     ) -> None:
         self._current, self._states, self._write, self._changed = current, states, write, changed
+        self._ready = ready
         self.written: dict[str, tuple[str, dict[str, Any]]] = {}
 
     async def once(self, everything: bool = False) -> list[str]:
         """Write what changed since last time (everything when asked); the entity ids written."""
+        if not self._ready():
+            return []  # nothing read yet: Home Assistant keeps what it was told last
         wanted = entities(self._current(), self._states())
         done: list[str] = []
         for entity_id, value in wanted.items():
@@ -125,6 +132,12 @@ class Exporter:
         last_full = -REWRITE_EVERY
         loop = asyncio.get_running_loop()
         while True:
+            if not self._ready():
+                # Presence says when its first reading is there (it sets `changed`); looked at now and then anyway.
+                with contextlib.suppress(TimeoutError):
+                    await asyncio.wait_for(self._changed.wait(), READY_WAIT)
+                self._changed.clear()
+                continue
             waited = loop.time() - last_full
             if waited < REWRITE_EVERY:
                 with contextlib.suppress(TimeoutError):

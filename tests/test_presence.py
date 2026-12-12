@@ -500,6 +500,56 @@ async def test_the_exporter_writes_everything_as_soon_as_it_starts():
     assert len(written) == 3  # without waiting for any change
 
 
+async def test_nothing_is_written_before_the_first_real_reading():
+    """At the start Atalaya knows nobody yet: a moment's «off» would turn the house off («Casa · salir»)."""
+    import asyncio
+
+    from atalaya_server.export import Exporter
+
+    written: list[tuple[str, str]] = []
+
+    async def write(entity_id, state, attributes):
+        written.append((entity_id, state))
+
+    current = {"people": {}, "household": None}
+    ready = [False]
+    changed = asyncio.Event()
+    exporter = Exporter(lambda: current, dict, write, changed, ready=lambda: ready[0])
+    task = asyncio.create_task(exporter.run())
+    await asyncio.sleep(0.05)
+    assert written == []
+    current = {"people": {"person.ana": {"where": "home"}}, "household": {"total": 1}}
+    ready[0] = True
+    changed.set()
+    await asyncio.sleep(0.05)
+    task.cancel()
+    assert ("binary_sensor.atalaya_alguien_en_casa", "on") in written
+    assert ("binary_sensor.atalaya_alguien_en_casa", "off") not in written
+
+
+async def test_presence_is_ready_only_once_home_assistant_states_are_read():
+    import asyncio
+
+    from atalaya_server import presence as presence_module
+
+    data: dict = {}
+    sweep = presence_module.Sweep()
+    sweep.available = False
+    presence = Presence(lambda: data, dict, dict, set, lambda _m: None, sweep=sweep)
+    original = presence_module.STATES_WAIT
+    presence_module.STATES_WAIT = 0.01
+    try:
+        task = asyncio.create_task(presence.run())
+        await asyncio.sleep(0.05)
+        assert not presence.ready
+        data["person.ana"] = {"s": "home", "a": {}}
+        await asyncio.sleep(0.05)
+        task.cancel()
+    finally:
+        presence_module.STATES_WAIT = original
+    assert presence.ready and presence.changed.is_set()
+
+
 def test_a_new_snapshot_of_the_house_is_told_to_home_assistant():
     hub = DemoHub()
     hub.presence.changed.clear()
