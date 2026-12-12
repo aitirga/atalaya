@@ -276,7 +276,19 @@ LAYER_JS = """
     + 'h2{font-size:1.1em;margin:0 0 .45em;font-weight:700} table{border-collapse:collapse;width:100%}'
     + 'td{padding:.17em .45em;white-space:nowrap;font-variant-numeric:tabular-nums}'
     + 'tr:nth-child(odd) td{background:rgba(255,255,255,.06)} td:first-child{opacity:.7}'
-    + '.end{left:50%;top:50%;transform:translate(-50%,-50%);font-size:44px;font-weight:650}';
+    + '.end{left:50%;top:50%;transform:translate(-50%,-50%);font-size:44px;font-weight:650}'
+    // The AI's boards: a table, results, a bracket by rounds, a note (esports_board.py on the server).
+    + 'h3{font-size:.72em;margin:.8em 0 .35em;font-weight:650;opacity:.65;text-transform:uppercase;'
+    + 'letter-spacing:.05em}'
+    + 'tr.head td{opacity:.55;font-size:.72em;background:none} td.num{text-align:right}'
+    + 'tr.in td:first-child{box-shadow:inset 4px 0 #3ddc84} tr.out td{opacity:.45}'
+    + 'tr.me td{color:#ffd166;font-weight:700} td.win{font-weight:700} td.lose{opacity:.55}'
+    + '.rounds{display:flex;gap:.9em;align-items:center} .round{display:grid;gap:.45em}'
+    + 'h4{margin:0;font-size:.62em;font-weight:600;opacity:.6;text-align:center}'
+    + '.m{background:rgba(255,255,255,.08);border-radius:12px;padding:.2em .6em;min-width:8.5em}'
+    + '.m div{display:flex;justify-content:space-between;gap:1em;white-space:nowrap} .m .win{font-weight:700}'
+    + '.m .lose{opacity:.5} .m.me{box-shadow:inset 0 0 0 2px #ffd166}'
+    + 'p{margin:.7em 0 0;font-size:.78em;opacity:.85;max-width:38em}';
   const box = (kind) => { const div = document.createElement('div'); div.className = 'box ' + kind; return div; };
   const toast = box('toast'), panel = box('panel'), end = box('end');
   root.append(look, toast, panel, end);
@@ -290,7 +302,75 @@ LAYER_JS = """
     const parent = document.fullscreenElement || document.documentElement;
     if (host.parentElement !== parent) parent.appendChild(host);
   };
-  const text = (value) => String(value == null ? '' : value).slice(0, 60);
+  const text = (value, size = 60) => String(value == null ? '' : value).slice(0, size);
+  const node = (tag, kind, value) => {
+    const made = document.createElement(tag);
+    if (kind) made.className = kind;
+    if (value != null) made.textContent = text(value);
+    return made;
+  };
+  const scores = (score) => {
+    const parts = String(score || '').split(/\\s*[-–:]\\s*/);
+    return parts.length === 2 ? parts : ['', ''];
+  };
+  const day = (date) => {
+    const when = new Date(date + 'T12:00:00');
+    return isNaN(when) ? date : when.toLocaleDateString(undefined, {day: 'numeric', month: 'short'});
+  };
+  const side = (match, which) => match.winner === which ? 'win' : match.winner === 'none' ? '' : 'lose';
+  const tableOf = (block) => {
+    const table = node('table');
+    const columns = (block.columns || []).slice(0, 3);
+    if (columns.length) {
+      const head = node('tr', 'head');
+      head.append(node('td'), node('td'), ...columns.map((name) => node('td', 'num', name)));
+      table.append(head);
+    }
+    for (const row of (block.rows || []).slice(0, 20)) {
+      const kind = (row.mark === 'in' ? 'in' : row.mark === 'out' ? 'out' : '') + (row.followed ? ' me' : '');
+      const tr = node('tr', kind);
+      tr.append(node('td', '', row.rank || ''), node('td', '', row.team));
+      for (const cell of (row.cells || []).slice(0, 3)) tr.append(node('td', 'num', cell));
+      table.append(tr);
+    }
+    return table;
+  };
+  const resultsOf = (block) => {
+    const table = node('table');
+    for (const match of (block.matches || []).slice(0, 16)) {
+      const tr = node('tr', match.followed ? 'me' : '');
+      tr.append(node('td', '', match.round || (match.date ? day(match.date) : '')),
+        node('td', side(match, 'a'), match.a), node('td', 'num', match.score || '–'),
+        node('td', side(match, 'b'), match.b));
+      table.append(tr);
+    }
+    return table;
+  };
+  const bracketOf = (block) => {
+    const rounds = node('div', 'rounds');
+    const byRound = new Map();
+    for (const match of (block.matches || []).slice(0, 16)) {
+      const name = match.round || '';
+      if (!byRound.has(name)) byRound.set(name, []);
+      byRound.get(name).push(match);
+    }
+    for (const [name, matches] of byRound) {
+      const round = node('div', 'round');
+      if (name) round.append(node('h4', '', name));
+      for (const match of matches) {
+        const box = node('div', 'm' + (match.followed ? ' me' : ''));
+        const [a, b] = scores(match.score);
+        for (const [which, team, score] of [['a', match.a, a], ['b', match.b, b]]) {
+          const line = node('div', side(match, which));
+          line.append(node('span', '', team), node('span', '', score));
+          box.append(line);
+        }
+        round.append(box);
+      }
+      rounds.append(round);
+    }
+    return rounds;
+  };
   window.__atalayaLayer = (data) => {
     place();
     const view = data && data.view;
@@ -316,6 +396,21 @@ LAYER_JS = """
       panel.append(title, table);
       fit();
       panel.classList.add('on');
+    } else if (view === 'board') {
+      panel.replaceChildren(node('h2', '', data.title));
+      for (const block of (data.blocks || []).slice(0, 4)) {
+        if (block.title) panel.append(node('h3', '', block.title));
+        if (block.kind === 'table') panel.append(tableOf(block));
+        else if (block.kind === 'results') panel.append(resultsOf(block));
+        else if (block.kind === 'bracket') panel.append(bracketOf(block));
+        else if (block.kind === 'note') {
+          const note = node('p');
+          note.textContent = text(block.text, 300);
+          panel.append(note);
+        }
+      }
+      fit();
+      panel.classList.add('on');
     } else if (view === 'end') {
       panel.classList.remove('on'); toast.classList.remove('on');
       end.textContent = text(data.text || 'Fin');
@@ -329,7 +424,10 @@ LAYER_JS = """
   return true;
 })()
 """
-VIEWS = frozenset({"toast", "table", "end", "hide"})
+VIEWS = frozenset({"toast", "table", "board", "end", "hide"})
+BLOCKS = frozenset({"table", "results", "bracket", "note"})
+MARKS = frozenset({"in", "out", "none"})
+WINNERS = frozenset({"a", "b", "none"})
 
 
 def chrome_path() -> Path | None:
@@ -400,8 +498,55 @@ def layer_script(data: dict[str, Any]) -> str:
         "text": str(data.get("text") or "")[:60],
         "title": str(data.get("title") or "")[:60],
         "rows": [[str(cell)[:40] for cell in row[:6]] for row in rows[:24] if isinstance(row, list)],
+        "blocks": [block for raw in _items(data.get("blocks"))[:4] if (block := _block(raw))],
     }
     return f"{LAYER_JS}; window.__atalayaLayer({json.dumps(clean)})"
+
+
+def _items(value: Any) -> list[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _cut(value: Any, size: int) -> str:
+    return str(value or "")[:size]
+
+
+def _block(raw: Any) -> dict[str, Any] | None:
+    """One block of a board, with only the fields the layer draws, each a string cut to size (or a flag)."""
+    if not isinstance(raw, dict) or raw.get("kind") not in BLOCKS:
+        return None
+    rows = [
+        {
+            "rank": _cut(row.get("rank"), 6),
+            "team": _cut(row.get("team"), 40),
+            "cells": [_cut(cell, 12) for cell in _items(row.get("cells"))[:3]],
+            "mark": row.get("mark") if row.get("mark") in MARKS else "none",
+            "followed": row.get("followed") is True,
+        }
+        for row in _items(raw.get("rows"))[:20]
+        if isinstance(row, dict)
+    ]
+    matches = [
+        {
+            "round": _cut(match.get("round"), 30),
+            "date": _cut(match.get("date"), 10),
+            "a": _cut(match.get("a"), 40),
+            "b": _cut(match.get("b"), 40),
+            "score": _cut(match.get("score"), 12),
+            "winner": match.get("winner") if match.get("winner") in WINNERS else "none",
+            "followed": match.get("followed") is True,
+        }
+        for match in _items(raw.get("matches"))[:16]
+        if isinstance(match, dict)
+    ]
+    return {
+        "kind": raw["kind"],
+        "title": _cut(raw.get("title"), 60),
+        "columns": [_cut(column, 10) for column in _items(raw.get("columns"))[:3]],
+        "rows": rows,
+        "matches": matches,
+        "text": _cut(raw.get("text"), 300),
+    }
 
 
 def fullscreen_script() -> str:

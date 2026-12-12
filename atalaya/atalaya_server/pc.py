@@ -80,6 +80,14 @@ class PcError(ValueError):
     """The PC cannot do what was asked (not paired, not connected, refused)."""
 
 
+def draws_blocks(version: str | None) -> bool:
+    """Whether an agent of that version draws the AI's boards block by block (atalaya-pc 0.3 on)."""
+    try:
+        return tuple(int(part) for part in str(version or "").split(".")[:2]) >= (0, 3)
+    except ValueError:
+        return False
+
+
 def agent_version(folder: Path = AGENT_DIR) -> str:
     try:
         return str(tomllib.loads((folder / "pyproject.toml").read_text())["project"]["version"])
@@ -576,9 +584,17 @@ class Pcs:
         if view == "hide":
             return await self.order(pc_id, "layer", data={"view": "hide"})
         found = await self.boards(body) if self.boards is not None else None
-        if not found or not found.get("rows"):
+        if not found or not (found.get("rows") or found.get("blocks")):
             raise PcError("there is nothing to show on that board")
-        return await self.order(pc_id, "layer", data={"view": "table", "title": found["title"], "rows": found["rows"]})
+        data = {"view": "table", "title": found["title"], "rows": found.get("rows") or []}
+        if found.get("blocks"):
+            # The AI's board (esports_board.py): drawn block by block from atalaya-pc 0.3, else as its plain table.
+            link = await self._connected(pc_id)
+            if draws_blocks(link.version):
+                data = {"view": "board", "title": found["title"], "blocks": found["blocks"]}
+            elif not data["rows"]:
+                raise PcError("the PC needs to finish updating before it can show this board")
+        return await self.order(pc_id, "layer", data=data)
 
     # --- the agent's socket ----------------------------------------------------------------------
 

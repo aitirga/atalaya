@@ -87,3 +87,4 @@
 .pc-board-tv { justify-content: center; margin-top: 6px; }
 .pc-ad { display: flex; align-items: center; gap: 6px; justify-content: center; }
 .pc-ad .icon { width: 15px; height: 15px; }
+.pc-board-again { justify-content: center; margin: -2px 0 4px; }

@@ -297,6 +297,77 @@ async def test_without_spoilers_the_remote_sends_only_known_jumps_speeds_and_boa
     await ws.close()
 
 
+@pytest.mark.parametrize("version", ["0.3.0", "0.2.2"])
+async def test_the_ais_board_goes_to_the_tv_by_blocks_or_as_a_table(world, version):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": version, "macs": [], "state": {}})
+    agent = FakeAgent(ws)
+    task = asyncio.create_task(agent.run())
+    await asyncio.sleep(0.05)
+    blocks = [{"kind": "note", "text": "Al mejor de cinco."}]
+
+    async def boards(body):
+        return {"title": "LEC", "rows": [["1", "G2", "6-1"]] if body.get("game") == "lol" else [], "blocks": blocks}
+
+    pcs.boards = boards
+    sent = await client.post(
+        f"/api/pc/{pc_id}/board", json={"view": "table", "game": "lol", "tournament": "ai"}, headers=origin(client)
+    )
+    assert sent.status == 200
+    layer = next(order for order in reversed(agent.orders) if order["op"] == "layer")["data"]
+    if version == "0.3.0":
+        assert layer == {"view": "board", "title": "LEC", "blocks": blocks}
+    else:  # an agent still updating draws only tables
+        assert layer == {"view": "table", "title": "LEC", "rows": [["1", "G2", "6-1"]]}
+        bare = await client.post(
+            f"/api/pc/{pc_id}/board",
+            json={"view": "table", "game": "chess", "tournament": "ai"},
+            headers=origin(client),
+        )
+        assert bare.status == 400
+    assert pc.draws_blocks("0.3.1") and pc.draws_blocks("1.0") and not pc.draws_blocks("0.2.9")
+    assert not pc.draws_blocks("") and not pc.draws_blocks("x.y")
+    task.cancel()
+    await ws.close()
+
+
+def test_the_layer_draws_a_board_only_from_known_blocks():
+    board = {
+        "view": "board",
+        "title": "LEC",
+        "blocks": [
+            {
+                "kind": "table",
+                "title": "x" * 99,
+                "columns": ["V-D", "Pts", "Dif", "Más"],
+                "rows": [{"rank": "1", "team": "<b>G2</b>" * 20, "cells": ["8-1"] * 5, "mark": "x", "followed": "yes"}]
+                * 30,
+            },
+            {"kind": "bracket", "matches": [{"a": "G2", "b": "KC", "score": "3-1", "winner": "a", "followed": True}]},
+            {"kind": "html", "text": "<script>"},
+            "nonsense",
+        ],
+    }
+    script = chrome.layer_script(board)
+    data = json.loads(script.rsplit("window.__atalayaLayer(", 1)[1].removesuffix(")"))
+    table, bracket = data["blocks"]
+    assert len(table["rows"]) == 20 and len(table["columns"]) == 3 and len(table["rows"][0]["cells"]) == 3
+    assert len(table["title"]) == 60 and len(table["rows"][0]["team"]) == 40
+    assert table["rows"][0]["mark"] == "none" and table["rows"][0]["followed"] is False
+    assert bracket["matches"][0] == {
+        "round": "",
+        "date": "",
+        "a": "G2",
+        "b": "KC",
+        "score": "3-1",
+        "winner": "a",
+        "followed": True,
+    }
+    assert "view === 'board'" in chrome.LAYER_JS
+
+
 def test_the_demo_pc_follows_the_speed_and_the_shield(hub):
     pcs = pc.demo_pcs(hub, Toolbox(hub).appliances)
     link = pcs.links["demo"]

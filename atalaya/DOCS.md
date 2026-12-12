@@ -471,7 +471,14 @@ and 4×, never say how much is left (a jump past the end stops just short of it)
 and the TV shows each one for a moment. **Standings** and **Today** show the
 league's table (from PandaScore, so they need `pandascore_token`; PandaScore has
 none for StarCraft II) and today's matches on the phone, the table covered until
-tapped. Reveal that tournament on the phone first to enable **Show on the TV**.
+tapped. When there is no official table (a game PandaScore does not cover, a
+playoff with no table yet, no token) and the assistant has its OpenAI key, the
+AI looks one up on the web and draws a small board: a standings table, the last
+results, a bracket by rounds and a note, with the teams you follow marked and
+the pages it read. **Ask the AI** asks for it even when there is a table. The
+board is kept for two hours (**Look it up again** asks sooner) and each search
+counts against the assistant's limits. Reveal that tournament on the phone first
+to enable **Show on the TV**.
 What the broadcast
 draws inside the picture (its scoreboard) and ads still show; a link pasted by
 hand opens as it is.
