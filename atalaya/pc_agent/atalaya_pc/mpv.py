@@ -1,0 +1,246 @@
+"""mpv: the experimental player for YouTube and Twitch, with a neural upscaler (see player.py for its install).
+
+It is started with its JSON IPC on a named pipe of this user's (\\\\.\\pipe\\atalaya-mpv; a Unix socket
+elsewhere, for the tests), which is how it is driven: each command is one connection that sends one
+line {"command": [...], "request_id": n} and reads lines until the answer with that id (mpv also
+sends events on it, which are skipped). Commands are blocking file I/O, run in a thread.
+
+Like Chrome's, the state it reports never says how long a video is or how much is left (only
+whether it is live), and mpv is started without its on-screen controller or messages, so neither
+does the screen.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import itertools
+import json
+import logging
+import os
+import socket
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger("atalaya-pc")
+
+PIPE = r"\\.\pipe\atalaya-mpv"
+CALL_SECONDS = 5.0
+START_SECONDS = 30.0  # mpv answers on its pipe at once; the video takes longer (yt-dlp, the upscaler's engine)
+MAX_JUMP = 3600
+RATES = (1.0, 1.25, 1.5, 2.0, 4.0)
+
+
+class MpvError(Exception):
+    pass
+
+
+def is_channel(url: str) -> bool:
+    """A Twitch channel's page (its live stream), not one of its videos."""
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    parts = urlsplit(url)
+    path = [part for part in parts.path.split("/") if part]
+    host = (parts.hostname or "").removeprefix("www.").removeprefix("m.")
+    return host == "twitch.tv" and len(path) == 1
+
+
+def _windows_call(path: str, line: bytes, request: int, seconds: float) -> dict[str, Any]:
+    with open(path, "r+b", buffering=0) as pipe:  # noqa: PTH123 - a named pipe, not a file
+        pipe.write(line)
+        buffer = b""
+        while True:
+            chunk = pipe.read(4096)
+            if not chunk:
+                raise MpvError("mpv closed its pipe")
+            buffer += chunk
+            while b"\n" in buffer:
+                raw, buffer = buffer.split(b"\n", 1)
+                answer = _answer(raw, request)
+                if answer is not None:
+                    return answer
+
+
+def _unix_call(path: str, line: bytes, request: int, seconds: float) -> dict[str, Any]:
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(seconds)
+        sock.connect(path)
+        sock.sendall(line)
+        buffer = b""
+        while True:
+            chunk = sock.recv(4096)
+            if not chunk:
+                raise MpvError("mpv closed its socket")
+            buffer += chunk
+            while b"\n" in buffer:
+                raw, buffer = buffer.split(b"\n", 1)
+                answer = _answer(raw, request)
+                if answer is not None:
+                    return answer
+
+
+def _answer(raw: bytes, request: int) -> dict[str, Any] | None:
+    try:
+        message = json.loads(raw)
+    except ValueError:
+        return None
+    return message if isinstance(message, dict) and message.get("request_id") == request else None
+
+
+class Mpv:
+    """One mpv at a time, started at full screen on a link and driven through its IPC."""
+
+    def __init__(self, ipc: str | None = None) -> None:
+        self.ipc = ipc or (PIPE if sys.platform == "win32" else str(Path.home() / ".atalaya-mpv.sock"))
+        self.url: str | None = None  # what it was asked to play
+        self.process: subprocess.Popen[bytes] | None = None
+        self._ids = itertools.count(1)
+
+    # --- talking to it ---------------------------------------------------------------------------
+
+    async def call(self, *command: Any, seconds: float = CALL_SECONDS) -> Any:
+        request = next(self._ids)
+        line = json.dumps({"command": list(command), "request_id": request}).encode() + b"\n"
+        caller = _windows_call if sys.platform == "win32" else _unix_call
+        try:
+            answer = await asyncio.wait_for(asyncio.to_thread(caller, self.ipc, line, request, seconds), seconds)
+        except (OSError, TimeoutError) as error:
+            raise MpvError(f"mpv is not answering: {error}") from error
+        if answer.get("error") not in (None, "success"):
+            raise MpvError(f"mpv: {answer['error']}")
+        return answer.get("data")
+
+    async def get(self, name: str) -> Any:
+        """A property, None when mpv has none now (no video yet, a live stream's length)."""
+        try:
+            return await self.call("get_property", name)
+        except MpvError:
+            return None
+
+    async def running(self) -> bool:
+        if self.process is not None and self.process.poll() is not None:
+            self.process = None
+        try:
+            await self.call("get_property", "pid", seconds=1.5)
+            return True
+        except MpvError:
+            return False
+
+    # --- starting and stopping -------------------------------------------------------------------
+
+    def start(self, exe: Path, args: list[str], url: str) -> None:
+        """Start mpv on `url` with `args` (the upscaler's), at full screen, with nothing drawn over the video."""
+        command = [
+            str(exe),
+            f"--input-ipc-server={self.ipc}",
+            "--fs",
+            "--force-window=immediate",
+            "--keep-open=yes",  # a video that ends stays on its last frame: nothing else starts
+            "--osc=no",  # no on-screen controller: nothing on screen says how long the video is
+            "--osd-level=0",
+            "--no-terminal",
+            "--idle=no",
+            *args,
+            "--",
+            url,
+        ]
+        flags = 0
+        if sys.platform == "win32":
+            flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+        self.process = subprocess.Popen(  # noqa: S603 - mpv, with fixed arguments and a checked link
+            command, creationflags=flags, close_fds=True, cwd=str(exe.parent), env={**os.environ}
+        )
+        self.url = url
+        log.info("mpv started on %s", url)
+
+    async def wait_ready(self) -> bool:
+        loop = asyncio.get_running_loop()
+        end = loop.time() + START_SECONDS
+        while loop.time() < end:
+            if self.process is not None and self.process.poll() is not None:
+                return False
+            if await self.running():
+                return True
+            await asyncio.sleep(0.5)
+        return False
+
+    async def quit(self) -> bool:
+        if not await self.running():
+            self.url = None
+            return False
+        with contextlib.suppress(MpvError):
+            await self.call("quit")
+        self.url = None
+        return True
+
+    # --- what it shows and the remote ------------------------------------------------------------
+
+    async def state(self) -> dict[str, Any] | None:
+        """Like Chrome's page: its title and address, and the video's state (never its length); None when closed."""
+        if not await self.running():
+            return None
+        height = await self.get("video-params/h")
+        duration = await self.get("duration")
+        video = None
+        if height is not None:
+            video = {
+                "paused": bool(await self.get("pause")),
+                "muted": bool(await self.get("mute")),
+                "time": await self.get("time-pos") or 0,
+                # A live stream has no length (or a moving window of one): a Twitch channel is always live.
+                "live": not isinstance(duration, int | float) or duration <= 0 or is_channel(self.url or ""),
+                "rate": await self.get("speed") or 1.0,
+                "ended": bool(await self.get("eof-reached")),
+                "height": height,
+                "screen": await self.get("display-height"),
+                "ad": False,
+            }
+        return {
+            "title": str(await self.get("media-title") or "")[:200],
+            "url": self.url or "",
+            "video": video,
+            "shield": False,
+            "blocked": None,
+            "player": "mpv",
+        }
+
+    async def media(self, action: str) -> dict[str, Any] | None:
+        if action == "play_pause":
+            await self.call("cycle", "pause")
+        elif action == "play":
+            await self.call("set_property", "pause", False)
+        elif action == "pause":
+            await self.call("set_property", "pause", True)
+        elif action == "mute":
+            await self.call("cycle", "mute")
+        elif action in ("back10", "fwd10"):
+            return await self.seek(-10 if action == "back10" else 10)
+        elif action == "live":
+            with contextlib.suppress(MpvError):
+                await self.call("seek", 100, "absolute-percent")
+            await self.call("set_property", "pause", False)
+        elif action == "fullscreen":
+            await self.call("cycle", "fullscreen")
+        elif action != "state":
+            raise ValueError(f"unknown media action {action!r}")
+        page = await self.state()
+        return page["video"] if page else None
+
+    async def seek(self, seconds: int) -> dict[str, Any] | None:
+        if isinstance(seconds, bool) or not isinstance(seconds, int) or not -MAX_JUMP <= seconds <= MAX_JUMP:
+            raise ValueError("a jump is a whole number of seconds, at most an hour either way")
+        await self.call("seek", seconds, "relative+exact")
+        page = await self.state()
+        return page["video"] if page else None
+
+    async def resume(self, seconds: float) -> None:
+        await self.call("seek", round(float(seconds), 1), "absolute")
+
+    async def speed(self, rate: float) -> dict[str, Any] | None:
+        if isinstance(rate, bool) or rate not in RATES:
+            raise ValueError(f"the speed is one of {RATES}")
+        await self.call("set_property", "speed", rate)
+        page = await self.state()
+        return page["video"] if page else None

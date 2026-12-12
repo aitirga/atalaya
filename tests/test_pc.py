@@ -695,6 +695,24 @@ async def test_upscaling_is_a_setting_of_the_pc_that_restarts_its_chrome_only_wh
     await ws.close()
 
 
+async def test_the_player_is_a_setting_of_the_pc_told_to_its_agent(world):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": [], "state": {}})
+    agent = FakeAgent(ws)
+    task = asyncio.create_task(agent.run())
+    await asyncio.sleep(0.05)
+    assert {"op": "player", "name": "chrome"}.items() <= next(o for o in agent.orders if o["op"] == "player").items()
+    put = await client.put(f"/api/pc/{pc_id}", json={"player": "mpv"}, headers=origin(client))
+    assert put.status == 200 and agent.orders[-1]["op"] == "player" and agent.orders[-1]["name"] == "mpv"
+    assert pcs.describe()["pcs"][0]["player"] == "mpv" and '"player": "mpv"' in pcs.path.read_text()
+    bad = await client.put(f"/api/pc/{pc_id}", json={"player": "vlc"}, headers=origin(client))
+    assert bad.status == 400
+    task.cancel()
+    await ws.close()
+
+
 def test_chrome_starts_with_the_switch_that_keeps_it_from_upscaling_only_when_asked(tmp_path, monkeypatch):
     started = []
     monkeypatch.setattr(chrome, "chrome_path", lambda: Path("chrome.exe"))
@@ -899,3 +917,147 @@ def test_the_agent_takes_a_snapshot_when_asked(tmp_path):
     agent.chrome.snapshot = snapshot
     assert asyncio.run(agent.handle({"op": "snapshot"})) == {"jpeg": "QUJD"}
     assert chrome.SNAPSHOT_WIDTH >= 1280 and chrome.MAX_SNAPSHOT < 256 * 1024
+
+
+# ---- the experimental mpv player ------------------------------------------------------------------
+
+
+class FakeMpv:
+    """mpv's JSON IPC on a Unix socket: properties, the commands the agent sends, and an event in between."""
+
+    def __init__(self, path):
+        self.path = path
+        self.props = {
+            "pid": 4242,
+            "pause": False,
+            "mute": False,
+            "time-pos": 75.5,
+            "duration": 3600.0,
+            "speed": 1.0,
+            "eof-reached": False,
+            "video-params/h": 1080,
+            "display-height": 2160,
+            "media-title": "LVP Superliga",
+        }
+        self.commands = []
+        self.server = None
+
+    async def start(self):
+        self.server = await asyncio.start_unix_server(self._client, path=self.path)
+
+    async def _client(self, reader, writer):
+        line = await reader.readline()
+        message = json.loads(line)
+        command, request = message["command"], message["request_id"]
+        self.commands.append(command)
+        writer.write(b'{"event":"property-change","name":"x"}\n')  # mpv's events share the pipe
+        answer = {"request_id": request, "error": "success"}
+        if command[0] == "get_property":
+            if command[1] in self.props and self.props[command[1]] is not None:
+                answer["data"] = self.props[command[1]]
+            else:
+                answer["error"] = "property unavailable"
+        elif command[0] == "cycle":
+            self.props[command[1]] = not self.props[command[1]]
+        elif command[0] == "set_property":
+            self.props[command[1]] = command[2]
+        elif command[0] == "seek" and command[2].startswith("relative"):
+            self.props["time-pos"] += command[1]
+        elif command[0] == "quit":
+            self.server.close()
+        writer.write(json.dumps(answer).encode() + b"\n")
+        await writer.drain()
+        writer.close()
+
+
+@pytest.fixture
+def short_socket():
+    # A Unix socket's path is short (about 100 bytes): pytest's tmp_path is too long on a Mac.
+    import tempfile
+
+    folder = tempfile.mkdtemp(prefix="mpv", dir="/tmp")
+    yield str(Path(folder) / "s")
+
+
+async def test_mpv_is_driven_through_its_ipc_and_never_says_how_long_a_video_is(short_socket):
+    from atalaya_pc.mpv import Mpv, is_channel
+
+    fake = FakeMpv(short_socket)
+    await fake.start()
+    player = Mpv(short_socket)
+    player.url = "https://www.youtube.com/watch?v=abc"
+    page = await player.state()
+    assert page["title"] == "LVP Superliga" and page["player"] == "mpv" and page["shield"] is False
+    video = page["video"]
+    assert video["live"] is False and video["time"] == 75.5 and video["height"] == 1080 and video["screen"] == 2160
+    assert "duration" not in video and "remaining" not in video
+    assert (await player.media("play_pause"))["paused"] is True
+    assert (await player.media("mute"))["muted"] is True
+    assert (await player.seek(-30))["time"] == 45.5
+    assert (await player.speed(2.0))["rate"] == 2.0
+    for bad in (3601, True, "10"):
+        with pytest.raises(ValueError):
+            await player.seek(bad)
+    with pytest.raises(ValueError):
+        await player.media("quit")
+    fake.props["duration"] = None  # a live stream
+    assert (await player.state())["video"]["live"] is True
+    assert is_channel("https://www.twitch.tv/lvpes") and not is_channel("https://www.twitch.tv/videos/123")
+    assert await player.quit() is True and ["quit"] in fake.commands
+
+
+class OpeningChrome(TwinChrome):
+    """Atalaya's Chrome, writing down the links it is asked to open."""
+
+    async def open(self, url, shield=False):
+        self.done.append(("open", url, shield))
+        self.page = {"url": url, "shield": shield}
+        return {"url": url}
+
+
+async def test_in_mpv_mode_youtube_and_twitch_open_in_mpv_and_the_remote_follows_it(
+    tmp_path, short_socket, monkeypatch
+):
+    from atalaya_pc import agent as agent_mod
+    from atalaya_pc.mpv import Mpv
+
+    fake = FakeMpv(short_socket)
+    browser = OpeningChrome(tmp_path, upscaling=True)
+    agent = Agent(Config("http://x", "t"), browser, None, desktop.StashFile(tmp_path / "s.json"))
+    agent.mpv = Mpv(short_socket)
+    started = []
+
+    def start(exe, args, url):
+        started.append((exe, args, url))
+        agent.mpv.url = url
+        asyncio.get_running_loop().create_task(fake.start())
+
+    monkeypatch.setattr(agent.mpv, "start", start)
+    monkeypatch.setattr(agent_mod, "mpv_exe", lambda: None)
+    assert await agent.handle({"op": "player", "name": "mpv"}) == {"player": "mpv", "mpv": False}
+    with pytest.raises(ValueError):
+        await agent.handle({"op": "player", "name": "vlc"})
+    await agent.open("https://www.twitch.tv/lvpes", stash=False)  # not installed: Chrome, as before
+    assert started == [] and ("open", "https://www.twitch.tv/lvpes", False) in browser.done
+
+    monkeypatch.setattr(agent_mod, "mpv_exe", lambda: Path("C:/mpv/mpv.exe"))
+    browser.done.clear()
+    opened = await agent.open("https://www.twitch.tv/lvpes", stash=False)
+    assert opened["player"] == "mpv" and started[0][2] == "https://www.twitch.tv/lvpes"
+    assert ("quit", chrome.PORT) in browser.done  # Chrome goes away: one player on screen
+    assert any(arg.startswith("--ytdl-format=") and "1080" in arg for arg in started[0][1])
+    await agent._slot  # noqa: SLF001
+    assert ["script-message", "aji-slot", "1"] in fake.commands  # the SPAN slot, upscaling being on
+    state = await agent.state()
+    assert state["page"]["player"] == "mpv" and state["player"] == {"wanted": "mpv", "mpv": True}
+
+    await agent.handle({"op": "media", "action": "play_pause"})
+    assert fake.props["pause"] is True
+    assert await agent.handle({"op": "shield", "on": True}) == {"shield": False}
+    assert await agent.handle({"op": "layer", "data": {"view": "hide"}}) == {"shown": False}
+    assert await agent.handle({"op": "upscale", "on": False, "now": True}) == {"upscale": False, "restarting": False}
+    assert fake.commands[-1] == ["script-message", "aji-slot", "0"]  # at once, nothing started again
+
+    browser.done.clear()
+    await agent.open("https://example.com/page", stash=False)  # not YouTube or Twitch: Chrome, and mpv goes
+    assert ["quit"] in fake.commands and ("open", "https://example.com/page", False) in browser.done

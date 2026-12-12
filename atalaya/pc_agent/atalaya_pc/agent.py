@@ -14,6 +14,7 @@ import asyncio
 import base64
 import contextlib
 import logging
+import os
 import platform
 import re
 import shutil
@@ -22,12 +23,14 @@ import sys
 import time
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import aiohttp
 
 from . import __version__, desktop, keys, nvidia
 from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, cue_script
 from .config import Config
+from .mpv import Mpv, MpvError
 
 log = logging.getLogger("atalaya-pc")
 
@@ -44,6 +47,16 @@ CUE_TRIES = 3  # the video on screen jumped or paused meanwhile: it is cued agai
 PAGE_SECONDS = 3.0  # a page without a video: how long it is given to draw
 POLL_SECONDS = 0.5
 UPDATING_EXIT = 3  # the code it leaves with to update: not 0, so the task starts it again even if the update failed
+# The experimental player: mpv-AnimeJaNai (docs/modo-mpv.md), where its installer puts it, with the
+# upscaler's slot 1 (the LiveAction SPAN model) on or 0 (off). It never needs more than a 1080p source.
+MPV_HOMES = ("Programs/mpv-AnimeJaNai", "atalaya-pc/mpv-AnimeJaNai")
+MPV_ARGS = (
+    "--ytdl-format=bv*[height<=1080]+ba/b[height<=1080]",
+    "--script-opts=animejanai_engine_monitor-auto_pause=no",
+)
+MPV_SITES = ("youtube.com", "youtu.be", "twitch.tv")
+MPV_LOAD_SECONDS = 45.0  # yt-dlp and the stream may take a while before the video is there
+PLAYERS = ("chrome", "mpv")
 _MAC = re.compile(r"^([0-9A-F]{2}-){5}[0-9A-F]{2}$", re.I)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -88,6 +101,24 @@ def update_command(package: str, uv: str | None = None) -> list[str]:
     return ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", check]
 
 
+def mpv_exe() -> Path | None:
+    """mpv-AnimeJaNai's mpv.exe, if installed where its installer (or the instructions) put it."""
+    root = os.environ.get("LOCALAPPDATA")
+    if not root:
+        return None
+    for home in MPV_HOMES:
+        exe = Path(root) / home / "mpv.exe"
+        if exe.exists():
+            return exe
+    return None
+
+
+def for_mpv(url: str) -> bool:
+    """A YouTube or Twitch link: what mpv (through yt-dlp) plays; anything else stays in Chrome."""
+    host = (urlsplit(url).hostname or "").lower()
+    return any(host == site or host.endswith("." + site) for site in MPV_SITES)
+
+
 def http_to_ws(server: str) -> str:
     return re.sub(r"^http", "ws", server.rstrip("/")) + "/api/pc/agent"
 
@@ -104,26 +135,34 @@ class Agent:
         self._last_state: dict[str, Any] | None = None
         self._restarting: asyncio.Task[None] | None = None  # a twin Chrome taking over to change upscaling
         self._incoming: Chrome | None = None  # that twin, while it gets ready behind
-        self._driver: tuple[float, int | None] | None = None  # when the driver's setting was read, and it
+        self._driver_read: tuple[float, tuple[int | None, str | None]] | None = None  # when read, and what
+        self.mpv = Mpv()
+        self.player = "chrome"  # what opens YouTube and Twitch (Atalaya says): Chrome, or mpv when installed
+        self._slot: asyncio.Task[None] | None = None  # putting mpv's upscaler as asked once the video is there
 
     # --- what it shows ---------------------------------------------------------------------------
 
     async def state(self) -> dict[str, Any]:
         page = None
-        with contextlib.suppress(ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
-            page = await self.chrome.state()
+        with contextlib.suppress(MpvError):
+            page = await self.mpv.state()
+        if page is None:
+            with contextlib.suppress(ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
+                page = await self.chrome.state()
         stashed = len(self.stash.windows) if self.stash else 0
-        return {"page": page, "stashed": stashed, "upscale": await self.upscaling()}
+        player = {"wanted": self.player, "mpv": mpv_exe() is not None}
+        return {"page": page, "stashed": stashed, "upscale": await self.upscaling(), "player": player}
 
     async def upscaling(self) -> dict[str, Any]:
         """Upscaling as asked, as the Chrome running does it (None when closed), its card and the driver's setting."""
         gpu = await self.chrome.gpu()
+        level, card = await self._driver()
         return {
             "wanted": self.chrome.upscale,
             "chrome": gpu["upscaling"] if gpu else None,
-            "gpu": gpu["name"] if gpu else None,
-            "nvidia": gpu["nvidia"] if gpu else None,
-            "driver": await self._driver_level(),
+            "gpu": gpu["name"] if gpu else card,
+            "nvidia": gpu["nvidia"] if gpu else card is not None,  # with Chrome closed, from the registry
+            "driver": level,
             "restarting": bool(self._restarting and not self._restarting.done()),  # nothing shows meanwhile
         }
 
@@ -139,13 +178,18 @@ class Agent:
         skip = await self.chrome.pids()
         if self._incoming is not None:
             skip |= await self._incoming.pids()
+        if self.mpv.process is not None and self.mpv.process.poll() is None:
+            skip |= {self.mpv.process.pid}
         kept = desktop.stash(self._desktop(), skip)
         self.stash = desktop.merge(self.stash, kept)
         self.stash_file.save(self.stash)
         return len(self.stash.windows)
 
     async def put_back(self, close_chrome: bool = True) -> dict[str, Any]:
-        closed = await self.chrome.quit() if close_chrome else False
+        closed = False
+        if close_chrome:
+            closed = await self.mpv.quit()
+            closed = await self.chrome.quit() or closed
         if closed:
             await asyncio.sleep(0.8)  # Chrome's window goes away before the others come back over it
         back = desktop.restore(self._desktop(), self.stash) if self.stash else 0
@@ -157,16 +201,54 @@ class Agent:
         if not re.match(r"^https?://", url) or len(url) > MAX_URL:
             raise ValueError("only web links can be opened")
         stashed = await self.put_away() if stash and self.api is not None else 0
+        exe = mpv_exe() if self.player == "mpv" and for_mpv(url) else None
+        if exe is not None:
+            return {**await self._open_mpv(exe, url), "stashed": stashed}
+        await self.mpv.quit()
         opened = await self.chrome.open(url, shield=shield)
         if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
             self._focus(await self.chrome.pids())
         return {**opened, "stashed": stashed}
 
-    async def _driver_level(self) -> int | None:
+    async def _driver(self) -> tuple[int | None, str | None]:
+        """The driver's upscaling setting and the NVIDIA card's name, read now and then."""
         now = time.monotonic()
-        if self._driver is None or now - self._driver[0] > DRIVER_EVERY_SECONDS:
-            self._driver = (now, await asyncio.to_thread(nvidia.driver_level))
-        return self._driver[1]
+        if self._driver_read is None or now - self._driver_read[0] > DRIVER_EVERY_SECONDS:
+            found = await asyncio.to_thread(nvidia.adapters)
+            levels = [item["level"] for item in found if isinstance(item["level"], int)]
+            card = str(found[0]["name"]) if found else None
+            self._driver_read = (now, (max(levels) if levels else None, card))
+        return self._driver_read[1]
+
+    async def _open_mpv(self, exe: Path, url: str) -> dict[str, Any]:
+        """Play `url` in mpv at full screen instead of Chrome, which is closed; its upscaler as asked."""
+        await self.chrome.quit()
+        if await self.mpv.quit():
+            await asyncio.sleep(1.0)  # its pipe goes away with it
+        self.mpv.start(exe, list(MPV_ARGS), url)
+        ready = await self.mpv.wait_ready()
+        if not ready:
+            raise MpvError("mpv did not start")
+        if self.api is not None and self.mpv.process is not None and hasattr(self.api, "windows_of"):
+            windows = self.api.windows_of({self.mpv.process.pid})
+            if windows:
+                self.api.focus(windows[0])
+        if self._slot and not self._slot.done():
+            self._slot.cancel()
+        self._slot = asyncio.create_task(self._mpv_slot())
+        return {"url": url, "started": True, "fullscreen": True, "shield": False, "player": "mpv"}
+
+    async def _mpv_slot(self) -> None:
+        """Once the video is there (mpv-AnimeJaNai sets its default slot as it loads), put the upscaler as asked."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + MPV_LOAD_SECONDS
+        while loop.time() < end:
+            if await self.mpv.get("video-params/h") is not None:
+                await asyncio.sleep(1.0)
+                with contextlib.suppress(MpvError):
+                    await self.mpv.call("script-message", "aji-slot", "1" if self.chrome.upscale else "0")
+                return
+            await asyncio.sleep(1.0)
 
     async def set_upscale(self, on: bool, now: bool) -> dict[str, Any]:
         """Let Chrome upscale with NVIDIA's driver or not; `now` has a Chrome that does otherwise replaced.
@@ -174,6 +256,10 @@ class Agent:
         It answers at once and the twin takes over behind (that takes a while): the state says when.
         """
         self.chrome.upscale = on
+        if await self.mpv.running():  # mpv's upscaler changes at once, nothing is started again
+            with contextlib.suppress(MpvError):
+                await self.mpv.call("script-message", "aji-slot", "1" if on else "0")
+            return {"upscale": on, "restarting": False}
         gpu = await self.chrome.gpu()
         busy = bool(self._restarting and not self._restarting.done())
         restart = bool(now and gpu and gpu["upscaling"] != on and not busy)
@@ -325,18 +411,28 @@ class Agent:
         if op == "open":
             url = str(order.get("url") or "")
             return await self.open(url, stash=bool(order.get("stash", True)), shield=order.get("shield") is True)
+        mpv = await self.mpv.running() if op in ("media", "seek", "speed", "shield", "layer") else False
         if op == "media":
-            return await self.chrome.media(str(order.get("action") or ""))
-        if op == "seek":
-            return await self.chrome.seek(order.get("by"))  # checked there: a whole number, within an hour
+            action = str(order.get("action") or "")
+            return await (self.mpv.media(action) if mpv else self.chrome.media(action))
+        if op == "seek":  # checked there: a whole number, within an hour
+            return await (self.mpv.seek(order.get("by")) if mpv else self.chrome.seek(order.get("by")))
         if op == "speed":
-            return await self.chrome.speed(order.get("rate"))
+            return await (self.mpv.speed(order.get("rate")) if mpv else self.chrome.speed(order.get("rate")))
         if op == "shield":
             on = order.get("on")
             if not isinstance(on, bool):
                 raise ValueError("on must be true or false")
+            if mpv:  # mpv shows the video alone already: there is nothing of the site's to hide
+                return {"shield": False}
             await self.chrome.set_shield(on)
             return {"shield": on}
+        if op == "player":
+            name = order.get("name")
+            if name not in PLAYERS:
+                raise ValueError(f"the player is one of {PLAYERS}")
+            self.player = name
+            return {"player": name, "mpv": mpv_exe() is not None}
         if op == "ads":
             return await self.chrome.ads(order.get("skip"))  # checked there: true or false
         if op == "upscale":
@@ -344,8 +440,8 @@ class Agent:
             if not isinstance(on, bool):
                 raise ValueError("on must be true or false")
             return await self.set_upscale(on, now=order.get("now") is True)
-        if op == "layer":
-            return {"shown": await self.chrome.layer(order.get("data") or {})}
+        if op == "layer":  # drawn over Chrome's page: mpv has none
+            return {"shown": False if mpv else await self.chrome.layer(order.get("data") or {})}
         if op == "snapshot":
             return {"jpeg": await self.chrome.snapshot()}
         if op == "keys":
@@ -356,7 +452,8 @@ class Agent:
         if op == "restore":
             return await self.put_back(bool(order.get("close_chrome", True)))
         if op == "close":
-            return {"closed": await self.chrome.quit()}
+            closed = await self.mpv.quit()
+            return {"closed": await self.chrome.quit() or closed}
         if op == "update":
             package = str(order.get("package") or "")
             if not re.match(r"^https?://[^'\s]+$", package):
@@ -371,7 +468,7 @@ class Agent:
         try:
             result = await self.handle(order)
             reply = {"type": "reply", "id": order.get("id"), "ok": True, "result": result}
-        except (TimeoutError, ValueError, OSError, ChromeError, aiohttp.ClientError) as error:
+        except (TimeoutError, ValueError, OSError, ChromeError, MpvError, aiohttp.ClientError) as error:
             log.warning("%s failed: %s", order.get("op"), error)
             reply = {"type": "reply", "id": order.get("id"), "ok": False, "error": str(error) or type(error).__name__}
         if not ws.closed:

@@ -406,9 +406,13 @@ const Tile = ({ icon, label, pressed, title, onClick, disabled = false }) =>
 export function upscaleSaid(pc, video) {
   const upscaling = pc.state?.upscale;
   if (pc.upscale === false || !upscaling?.nvidia) return null;
-  if (upscaling.driver === 0) return t("pc.upscale.driver_off");
   const from = video?.height;
   const to = video?.screen;
+  if (pc.state?.page?.player === "mpv") {
+    if (!from || !to) return null;
+    return from >= to || from > 1080 ? t("pc.upscale.native", { from }) : t("pc.upscale.span", { from, to });
+  }
+  if (upscaling.driver === 0) return t("pc.upscale.driver_off");
   if (!from || !to || video.ad) return null;
   if (from >= to || from > 1440) return t("pc.upscale.native", { from });
   if (from < 360) return t("pc.upscale.small", { from });
@@ -428,6 +432,7 @@ export function PcRemote({ pc }) {
   const video = page?.video;
   const shielded = !!page?.shield;
   const site = pcSite(pc);
+  const inMpv = page?.player === "mpv";
   const playing = usePlaying(page?.url);
   // Twitch keeps no past of a live stream: no jumps back, and nothing to speed through.
   const seekable = !(video?.live && site === "Twitch");
@@ -516,13 +521,13 @@ export function PcRemote({ pc }) {
             </span>
           </div>`}
           <div class="pc-tiles">
-            ${(shielded || site === "YouTube" || site === "Twitch") && html`<${Tile} icon="eyeoff" label=${t("pc.shield")} title=${t("pc.shield.hint")} pressed=${shielded} onClick=${() => orders.shield(!shielded)} />`}
-            <${Tile} icon="forward" label=${t("pc.ads")} title=${t("pc.ads.hint")} pressed=${pc.skip_ads !== false} onClick=${() => skipAds(pc.skip_ads === false)} />
+            ${!inMpv && (shielded || site === "YouTube" || site === "Twitch") && html`<${Tile} icon="eyeoff" label=${t("pc.shield")} title=${t("pc.shield.hint")} pressed=${shielded} onClick=${() => orders.shield(!shielded)} />`}
+            ${!inMpv && html`<${Tile} icon="forward" label=${t("pc.ads")} title=${t("pc.ads.hint")} pressed=${pc.skip_ads !== false} onClick=${() => skipAds(pc.skip_ads === false)} />`}
             <${Tile} icon=${video?.muted ? "mute" : "volume"} label=${t("pc.key.mute")} pressed=${!!video?.muted} onClick=${() => orders.media("mute")} />
-            ${!shielded && html`<${Tile} icon="monitor" label=${t("pc.key.fullscreen")} onClick=${() => orders.media("fullscreen")} />`}
+            ${!shielded && !inMpv && html`<${Tile} icon="monitor" label=${t("pc.key.fullscreen")} onClick=${() => orders.media("fullscreen")} />`}
             ${video?.live && html`<${Tile} icon="antenna" label=${t("pc.key.live")} onClick=${() => orders.media("live")} />`}
-            <${Tile} icon="trophy" label=${t("pc.board.table")} onClick=${() => setBoard("table")} />
-            <${Tile} icon="calendar" label=${t("pc.board.today")} onClick=${() => setBoard("today")} />
+            ${!inMpv && html`<${Tile} icon="trophy" label=${t("pc.board.table")} onClick=${() => setBoard("table")} />`}
+            ${!inMpv && html`<${Tile} icon="calendar" label=${t("pc.board.today")} onClick=${() => setBoard("today")} />`}
             ${upscaling?.nvidia && html`<${Tile} icon="sparkles" label=${t("pc.upscale")} title=${t("pc.upscale.hint")} pressed=${pc.upscale !== false} onClick=${() => upscale(pc.upscale === false)} />`}
           </div>
           ${upscaleNote && html`<small class="hint pc-note pc-upscale" role="status"><${Icon} name="sparkles" />${upscaleNote}</small>`}
@@ -531,7 +536,7 @@ export function PcRemote({ pc }) {
       : html`<small class="hint pc-note">${t(upscaling?.restarting ? "pc.upscale.restarting" : "pc.nothing")}</small>`}
     <div class="pc-row pc-screen">
       <button type="button" class="btn small" disabled=${orders.busy === "stash"} onClick=${orders.stash}><${Icon} name="layers" />${t("pc.desktop")}</button>
-      ${page && html`<button type="button" class="btn small quiet" disabled=${orders.busy === "close"} onClick=${orders.close}><${Icon} name="x" />${t("pc.close")}</button>`}
+      ${page && html`<button type="button" class="btn small quiet" disabled=${orders.busy === "close"} onClick=${orders.close}><${Icon} name="x" />${t(inMpv ? "pc.close.mpv" : "pc.close")}</button>`}
       ${!pc.on_tv && html`<${BackButton} pc=${pc} orders=${orders} small />`}
     </div>
   </div>`;
@@ -551,8 +556,23 @@ export function PcSettings({ pc }) {
     }
     post(`api/pc/${encodeURIComponent(pc.id)}`, undefined, "DELETE").catch((error) => toast(error.message));
   };
+  const card = pc.state?.upscale;
+  const player = pc.state?.player;
   return html`<details class="pc-settings">
     <summary><${Icon} name="settings" />${t("pc.settings", { name: pc.name })}</summary>
+    ${card?.nvidia &&
+    html`<div class="group-title"><span>${t("pc.picture")}</span></div>
+      <div class="chips">
+        <button type="button" class="chip" aria-pressed=${String(pc.upscale !== false)} title=${t("pc.upscale.hint")} onClick=${() => settle({ upscale: pc.upscale === false })}><${Icon} name="sparkles" />${t("pc.upscale")}</button>
+      </div>
+      ${player &&
+      html`<div class="chips" role="group" aria-label=${t("pc.player")}>
+          <small>${t("pc.player")}</small>
+          <button type="button" class="chip" aria-pressed=${String(pc.player !== "mpv")} onClick=${() => settle({ player: "chrome" })}>Chrome</button>
+          <button type="button" class="chip" aria-pressed=${String(pc.player === "mpv")} title=${t("pc.player.mpv.hint")} onClick=${() => settle({ player: "mpv" })}>${t("pc.player.mpv")}</button>
+        </div>
+        ${pc.player === "mpv" && html`<small class="hint">${t(player.mpv ? "pc.player.mpv.ready" : "pc.player.mpv.missing")}</small>`}`}
+      ${card.gpu && html`<small class="hint">${card.gpu}</small>`}`}
     <div class="group-title"><span>${t("pc.input")}</span></div>
     ${pc.inputs?.length
       ? html`<div class="chips">

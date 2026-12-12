@@ -22,29 +22,45 @@ LEVEL = "_User_Global_VAL_SuperResolution"  # 0 off, 1-4 its quality, 5 automati
 OFF, AUTO = 0, 5
 
 
-def driver_level() -> int | None:
-    """The driver's Super Resolution: 0 off, 1-4 a quality, 5 automatic; None when unknown (not set, no NVIDIA)."""
+def adapters() -> list[dict[str, object]]:
+    """This PC's NVIDIA display adapters, from the registry: their name and Super Resolution setting."""
     if sys.platform != "win32":
-        return None
+        return []
     import winreg  # noqa: PLC0415 - Windows only
 
-    found: int | None = None
-    with contextlib.suppress(OSError), winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, ADAPTERS) as adapters:
+    found: list[dict[str, object]] = []
+    with contextlib.suppress(OSError), winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, ADAPTERS) as keys:
         for index in range(64):
             try:
-                name = winreg.EnumKey(adapters, index)
+                name = winreg.EnumKey(keys, index)
             except OSError:
                 break
             if not name.isdigit():
                 continue
-            with contextlib.suppress(OSError), winreg.OpenKey(adapters, name) as adapter:
+            with contextlib.suppress(OSError), winreg.OpenKey(keys, name) as adapter:
                 provider = str(_value(winreg, adapter, "ProviderName") or "")
                 if "nvidia" not in provider.lower():
                     continue
                 level = _value(winreg, adapter, LEVEL)
-                if isinstance(level, int) and OFF <= level <= AUTO:
-                    found = max(found or 0, level)  # with two NVIDIA cards, the one that has it on
+                found.append(
+                    {
+                        "name": str(_value(winreg, adapter, "DriverDesc") or "NVIDIA")[:80],
+                        "level": level if isinstance(level, int) and OFF <= level <= AUTO else None,
+                    }
+                )
     return found
+
+
+def card() -> str | None:
+    """The name of this PC's NVIDIA card (the first one), None without one: known without Chrome open."""
+    found = adapters()
+    return str(found[0]["name"]) if found else None
+
+
+def driver_level() -> int | None:
+    """The driver's Super Resolution: 0 off, 1-4 a quality, 5 automatic; None when unknown (not set, no NVIDIA)."""
+    levels = [item["level"] for item in adapters() if isinstance(item["level"], int)]
+    return max(levels) if levels else None  # with two NVIDIA cards, the one that has it on
 
 
 def _value(winreg, key, name: str):

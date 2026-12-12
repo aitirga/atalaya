@@ -519,6 +519,15 @@ PC must send 4K to the TV. It also needs Super Resolution on in the NVIDIA app
 (System › Video, Auto), once: the agent reads that setting and says so when it
 is off.
 
+**mpv mode (an experiment).** Under the PC's settings, **Player** can be **mpv**
+instead of Chrome: YouTube and Twitch links then open in mpv-AnimeJaNai at full
+screen, upscaled by the neural model 2xLiveActionV1_SPAN (trained on compressed
+live action and on-screen text), and **4K upscaling** turns that model on and off
+at once, to compare. mpv shows nothing but the video (no length, no site), so
+there is no shield, no boards over it and no chat. It is installed by hand on
+the PC, following [docs/modo-mpv.md](../docs/modo-mpv.md); until it is, Chrome
+opens as before and the settings say so.
+
 The TV's input for the PC is guessed when the TV has a single input named after
 its port (`HDMI 1`) or after a PC; otherwise choose it in the PC's settings.
 
