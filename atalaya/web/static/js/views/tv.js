@@ -37,14 +37,18 @@ const stop = (event) => event.stopPropagation();
 
 // ---- the TV's inputs ----------------------------------------------------------------
 
-// What is plugged into the TV (or its tuner), as webOS names it; everything else is an app.
+// What is plugged into the TV, as webOS names it; everything else is an app.
 // «Apple OTT» is the input an Apple TV is on (named over HDMI-CEC); «Apple TV» alone is LG's app.
-const DEVICE_SOURCE = /hdmi|apple\s*ott|ps\d|playstation|xbox|nintendo|switch|shield|\bpc\b|game console|chromecast|fire ?tv|blu-?ray|av\d?\b|live tv|tdt|antena|tuner|soundbar/i;
+const DEVICE_SOURCE = /hdmi|apple\s*ott|ps\d|playstation|xbox|nintendo|switch|shield|\bpc\b|game console|chromecast|fire ?tv|blu-?ray|av\d?\b|soundbar/i;
+// The TV's own tuner is never offered, neither as an input nor among the apps: nobody here picks it.
+// A TV on it still says so (TvOwnRemote, its channel keys).
+const TUNER = /live tv|tdt|antena|tuner/i;
 
-/** { devices, apps }: the inputs worth a button, and the rest. */
+/** { devices, apps }: the inputs worth a button, and the rest (the tuner in neither). */
 export function tvSources(list = [], boxInput = null) {
-  const devices = list.filter((source) => source === boxInput || DEVICE_SOURCE.test(source));
-  return { devices, apps: list.filter((source) => !devices.includes(source)) };
+  const offered = list.filter((source) => source === boxInput || !TUNER.test(source));
+  const devices = offered.filter((source) => source === boxInput || DEVICE_SOURCE.test(source));
+  return { devices, apps: offered.filter((source) => !devices.includes(source)) };
 }
 
 /** "PS5 Game Console" reads "PS5"; the Apple TV's input reads "Apple TV". */
@@ -60,7 +64,7 @@ const SOURCE_ICON = (source, boxInput) =>
       ? "gamepad"
       : /pc\b/i.test(source)
         ? "monitor"
-        : /live tv|tdt|antena|tuner/i.test(source)
+        : TUNER.test(source)
           ? "antenna"
           : "input";
 
@@ -1013,8 +1017,8 @@ function TvOwnRemote({ appliance, now }) {
   const media = now.media;
   const source = media.source || "";
   const features = media.supported_features || 0;
-  const live = /live tv|tdt|antena|tuner/i.test(source);
-  const isApp = !tvSources(media.source_list || [], now.boxInput).devices.includes(source) && !!source;
+  const live = TUNER.test(source);
+  const isApp = !live && !tvSources(media.source_list || [], now.boxInput).devices.includes(source) && !!source;
   const key = (service, icon, label) =>
     html`<button type="button" class="chip" onClick=${() => call("media_player", service, entity)}><${Icon} name=${icon} />${label}</button>`;
   const chips = [
