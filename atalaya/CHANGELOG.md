@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.94
+
+- Arreglado el espaciado en el móvil: las luces y los bloques de las hojas vuelven a tener aire, y las tarjetas de habitación no aprietan el texto
+
 ## 0.9.93
 
 - Los directos de Twitch con «Empezar a ver» arrancan solos (también con el escudo), y un canal que no está en directo lo dice en el mando.
