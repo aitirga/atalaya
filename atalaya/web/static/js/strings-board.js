@@ -13,6 +13,11 @@ addStrings("es", {
   "board.seen": "En pantalla: {seen}",
   "board.unsure": "La IA no está segura de lo que se ve: {seen}",
   "board.nothing_playing": "El PC no está reproduciendo nada ahora.",
+  "board.today.waiting": "La IA está mirando qué se ve y buscando su contexto, sin destripar nada. Puede tardar un minuto.",
+  "board.rewrite": "Volver a escribir",
+  "board.nothing_on": "Ahora no se ve nada: aquí van solo los partidos de hoy.",
+  "board.no_summary": "La IA no ha podido resumir lo que se ve ahora. Prueba a volver a escribirlo.",
+  "board.no_today": "No se ve nada ahora y hoy no se juega nada de lo que sigues.",
 });
 
 addStrings("en", {
@@ -26,4 +31,9 @@ addStrings("en", {
   "board.seen": "On screen: {seen}",
   "board.unsure": "The AI is not sure what is on screen: {seen}",
   "board.nothing_playing": "The PC is not playing anything now.",
+  "board.today.waiting": "The AI is looking at what is on and its context, without spoilers. It may take a minute.",
+  "board.rewrite": "Write it again",
+  "board.nothing_on": "Nothing is on now: here are just today's matches.",
+  "board.no_summary": "The AI could not sum up what is on now. Try writing it again.",
+  "board.no_today": "Nothing is on now and nothing you follow is played today.",
 });

@@ -1,5 +1,6 @@
 // Boards: the small visualisations the AI composes of what is on the TV (esports_board.py on the
-// server): what it read on screen, a standings table, results, a bracket by rounds and a note.
+// server) and «Hoy»'s summary of what is on (now_brief.py): what it read on screen, a summary, a
+// standings table, results, a bracket by rounds and a note. A board without the AI (ai: false) has no foot.
 // One component per block kind, a <Board> that draws a whole board, and a hook that asks for one.
 // The model never writes HTML: a board is data, and these components draw it as text.
 //
@@ -136,21 +137,22 @@ export function Board({ board, title = false }) {
           </section>`
         : null;
     })}
-    <small class="bd-foot">
+    ${board.ai !== false &&
+    html`<small class="bd-foot">
       <${Icon} name="sparkles" />
       <span>${board.as_of ? t("board.as_of", { date: dayLabel(board.as_of) }) : t("board.by_ai")}</span>
       ${board.sources?.map((url) => html`<a key=${url} href=${url} target="_blank" rel="noopener noreferrer">${hostOf(url)}</a>`)}
-    </small>
+    </small>`}
   </div>`;
 }
 
-/** What shows while the AI reads the web: a few shimmering rows and why it takes a while. */
-export function BoardWaiting() {
+/** What shows while the AI reads the web: a few shimmering rows and why it takes a while (`text`, else the standings'). */
+export function BoardWaiting({ text = null } = {}) {
   return html`<div class="bd-waiting" role="status">
     <div class="bd-ghost"></div>
     <div class="bd-ghost"></div>
     <div class="bd-ghost"></div>
-    <small class="hint"><${Icon} name="sparkles" />${t("board.waiting")}</small>
+    <small class="hint"><${Icon} name="sparkles" />${text || t("board.waiting")}</small>
   </div>`;
 }
 

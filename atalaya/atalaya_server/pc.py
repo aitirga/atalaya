@@ -655,17 +655,20 @@ class Pcs:
         return await self.order(pc_id, "shield", on=on)
 
     async def board(self, pc_id: str, body: dict[str, Any], address: str = "pc") -> Any:
-        """Show a board on the TV's layer or take it away. «now» is the board of what the PC shows: the server
-        says what that is (never the phone), the AI looks it up (esports_board.py), and the phone gets it too."""
+        """Show a board on the TV's layer or take it away. «now» (the standings, «Tabla») and «today» (what is on,
+        summed up, and the day's matches: «Hoy», now_brief.py) are of what the PC shows: the server says what that
+        is (never the phone), the AI looks it up, and the phone gets the board too. «now» goes on the TV at once;
+        «today» when asked (show)."""
         view = body.get("view")
         if not isinstance(view, str) or view not in BOARDS:
             raise PcError(f"unknown board {view!r}")
         if view == "hide":
             return await self.order(pc_id, "layer", data={"view": "hide"})
-        if view == "now":
+        show = view == "now" or body.get("show") is True
+        if view in ("now", "today"):
             link = await self._connected(pc_id)
             page = link.state.get("page") or {}
-            if not page.get("url"):
+            if view == "now" and not page.get("url"):
                 raise PcError("nothing_playing")
 
             async def snapshot() -> str | None:
@@ -680,10 +683,20 @@ class Pcs:
                 ok = isinstance(jpeg, str) and len(jpeg) <= SNAPSHOT_CHARS and _BASE64.fullmatch(jpeg)
                 return jpeg if ok else None
 
-            watching = {"url": str(page["url"]), "title": str(page.get("title") or "")}
+            watching = {"url": str(page.get("url") or ""), "title": str(page.get("title") or "")}
+            if view == "today":  # what the video is at and whether the shield hides spoilers, for its summary
+                watching |= {"video": page.get("video"), "shield": page.get("shield") is True}
             fresh = body.get("fresh") is True
-            body = {"view": "now", "page": watching, "address": address, "fresh": fresh, "snapshot": snapshot}
+            body = {"view": view, "page": watching, "address": address, "fresh": fresh, "snapshot": snapshot}
         found = await self.boards(body) if self.boards is not None else None
+        if view == "today" and found:
+            shown = False
+            if show and found.get("blocks"):
+                try:
+                    shown = bool(await self._show_board(pc_id, found))
+                except PcError as error:
+                    log.info("«Hoy» did not reach the TV: %s", error)
+            return {"ok": True, "board": found["board"], "error": found.get("error"), "shown": shown}
         if found and found.get("error"):
             raise PcError(found["error"])
         if not found or not (found.get("rows") or found.get("blocks") or found.get("board")):
@@ -961,7 +974,7 @@ async def _shield(request: web.Request) -> web.Response:
 
 
 async def _board(request: web.Request) -> web.Response:
-    """{view: now|today|hide, fresh?} or {view: table, game, tournament}: a board of Atalaya's on the TV."""
+    """{view: now|today|hide, fresh?, show?} or {view: table, game, tournament}: a board of Atalaya's on the TV."""
     address = normalize_address(request.remote)
     return await _run(request, lambda pcs, body: pcs.board(request.match_info["id"], body, address))
 

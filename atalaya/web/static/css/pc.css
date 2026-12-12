@@ -55,7 +55,7 @@
 .pc-settings .pc-row { justify-content: space-between; margin-top: 12px; }
 .pc-settings .btn.danger { color: var(--warn); }
 
-/* ---- without spoilers: jumps, speeds and the boards (pc-boards.js) ----------------------------- */
+/* ---- without spoilers: jumps, speeds and the boards (watch-boards.js) -------------------------- */
 
 .pc-remote .chip.small { min-height: 38px; }
 .pc-board-tabs { margin-bottom: 4px; }

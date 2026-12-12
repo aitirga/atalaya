@@ -1,12 +1,14 @@
 // The TV block's «Mando» tab: the Apple TV's remote (a round pad whose arrows repeat while
 // held, back, home, play/pause and the open apps), a field that types on the Apple TV, the
-// computer's own keys while the tab is open, and turning the TV off later (tv.py's Sleep).
+// computer's own keys while the tab is open, «Hoy» (what plays summed up and today's matches, the same
+// sheet as the PC's: watch-boards.js) and turning the TV off later (tv.py's Sleep).
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { store, toast } from "../store.js";
+import { TvToday } from "./watch-boards.js";
 
 const REPEAT_AFTER_MS = 420;
 const REPEAT_EVERY_MS = 170;
@@ -105,6 +107,7 @@ export function Remote({ appliance }) {
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [appliance.id]);
+  const [today, setToday] = useState(false);
   const key = (name, icon, label, extra = "", repeat = false) => html`<${Key} appliance=${appliance} name=${name} icon=${icon} label=${label} extra=${extra} repeat=${repeat} />`;
   return html`<div class="tv-remote">
       <div class="pad-side">${key("menu", "back", t("tv.key.back"), "round")} ${key("skip_backward", "rewind", t("tv.key.back10"), "round")}</div>
@@ -117,7 +120,9 @@ export function Remote({ appliance }) {
     <div class="chips tv-remote-more">
       <button type="button" class="chip" onClick=${() => pressKey(appliance, "play_pause")}><${Icon} name="playpause" />${t("tv.play_pause")}</button>
       <button type="button" class="chip" onClick=${() => pressKey(appliance, "home_hold")}><${Icon} name="layers" />${t("tv.key.switcher")}</button>
+      <button type="button" class="chip" onClick=${() => setToday(true)}><${Icon} name="calendar" />${t("pc.board.today")}</button>
     </div>
+    ${today && html`<${TvToday} appliance=${appliance} onClose=${() => setToday(false)} />`}
     <${TypeField} appliance=${appliance} />
     <small class="hint tv-keys-hint">${t("tv.remote.keys")}</small>`;
 }

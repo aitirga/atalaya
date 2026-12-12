@@ -481,8 +481,18 @@ competition (ranked games, a watch party) gets a sentence saying so, never an
 invented table. It goes on the TV and on the phone at once; it needs the
 assistant's OpenAI key, is kept for 30 minutes per channel or video (**Look it
 up again** asks sooner) and each search counts against the assistant's limits.
-**Today** lists today's matches of every game you follow, and **Show on the TV**
-puts them there. Both say on the TV the video's quality: Atalaya keeps YouTube
+**Today** sums up what is on, with its context, and lists today's matches of
+every game you follow. It works on whatever is on: the PC's page (read like
+Standings, snapshot included) or what the Apple TV plays (its series, season and
+episode, or a film), and the Apple TV's remote has it too. The AI searches the web
+and says what it is, where it stands (the episode in its season, the match in
+its competition) and what helps to enjoy it (the story so far, what is at stake),
+never what comes after the moment on screen: no later episodes, no endings, and
+no result of a match unless the esports block shows results and the shield is
+off. **Write it again** asks for a new one; it is kept for 4 hours (30 minutes
+on a live channel). With nothing on, or without the AI, it is just the matches.
+On the PC **Show on the TV** puts it on Atalaya's layer over the video (the
+Apple TV has no layer, so there it is only on the phone). Both say on the TV the video's quality: Atalaya keeps YouTube
 and Twitch at the best the player offers (never «Auto»), «1080p60 ✓», or
 «720p → 1080p60» while it rises.
 What the broadcast

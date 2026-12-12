@@ -8,7 +8,7 @@
 // Without spoilers (the shield, on for what Esports opens): the TV shows the video alone, none of the
 // site's bar, length or suggestions, and the remote's jumps and speeds never say how much is left.
 // «Tabla» shows where the competition of what is on screen stands, here and on the TV at once, and «Hoy»
-// today's matches (pc-boards.js).
+// today's matches with a summary of what is on (watch-boards.js, shared with the Apple TV).
 // When what is on is a session of a tournament the house explored (esports-tournaments.js), the remote
 // lists its matches to jump to (the video moves there without loading again) and the same day with
 // other casters, in Spanish or English.
@@ -22,7 +22,7 @@ import { t } from "../i18n.js";
 import { effectiveLang, store, toast } from "../store.js";
 import "../strings-pc.js";
 import { Chapters, LangTag, chaptersShown, clockLabel, languageName } from "./esports-tournaments.js";
-import { PcBoards } from "./pc-boards.js";
+import { PcBoards } from "./watch-boards.js";
 
 export const pcsOf = () => store.pc?.pcs || [];
 /** The PC plugged into this TV, if one is paired. */
