@@ -240,7 +240,7 @@ function Results({ rows, showGame, now, hidden, opening, canWatch, onOpen }) {
 }
 
 /** What the official channels already broadcast: whole broadcasts, named before they began. */
-function Past({ items, now, opening, canWatch, onOpen }) {
+function Past({ items, now, hidden, opening, canWatch, onOpen }) {
   const [all, setAll] = useState(false);
   if (!items.length) return null;
   const shown = all ? items : items.slice(0, PAST_SHOWN);
@@ -253,7 +253,7 @@ function Past({ items, now, opening, canWatch, onOpen }) {
           badge=${pastDay(item.start * 1000, now)}
           corner=${{ text: item.platform === "youtube" ? "YouTube" : "Twitch", tone: item.platform }}
           title=${item.title}
-          subtitle=${[item.name, durationLabel(item.seconds)].filter(Boolean).join(" · ")}
+          subtitle=${[item.name, hidden ? null : durationLabel(item.seconds)].filter(Boolean).join(" · ")}
           wrap
           busy=${opening === item.url}
           disabled=${!!opening && opening !== item.url}
@@ -365,14 +365,15 @@ export function EsportsPane({ pc, onOpened }) {
     setChosen(key);
   };
   const canWatch = !!pc;
-  const open = (url) => {
+  // What Esports opens goes on the TV without spoilers (the video alone); a pasted link, as it is.
+  const open = (url, shield = true) => {
     if (opening) return;
     if (!pc) {
       window.open(url, "_blank", "noopener");
       return;
     }
     setOpening(url);
-    watchOnPc(pc, url)
+    watchOnPc(pc, url, { shield })
       .then(() => onOpened?.())
       .catch((error) => toast(error.message))
       .finally(() => setOpening(null));
@@ -380,7 +381,7 @@ export function EsportsPane({ pc, onOpened }) {
   const submit = (event) => {
     event.preventDefault();
     if (!link.trim()) return;
-    open(link.trim());
+    open(link.trim(), false);
     setLink("");
   };
 
@@ -471,7 +472,7 @@ export function EsportsPane({ pc, onOpened }) {
 
     ${before.length > 0 &&
     html`<div class="group-title"><span>${t("esports.past")}</span></div>
-      <${Past} key=${game} items=${before} now=${now} opening=${opening} canWatch=${canWatch} onOpen=${open} />
+      <${Past} key=${game} items=${before} now=${now} hidden=${hidden} opening=${opening} canWatch=${canWatch} onOpen=${open} />
       <small class="hint es-note">${t("esports.past.hint")}</small>`}
 
     ${news.length > 0 && html`<div class="group-title"><span>${t("esports.news")}</span></div><${News} key=${game} items=${news} hidden=${hidden} />`}

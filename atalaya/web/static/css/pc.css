@@ -67,3 +67,23 @@
 .pc-settings summary .icon { width: 16px; height: 16px; }
 .pc-settings .pc-row { justify-content: space-between; margin-top: 12px; }
 .pc-settings .btn.danger { color: var(--warn); }
+
+/* ---- without spoilers: jumps, speeds and the boards (pc-boards.js) ----------------------------- */
+
+.pc-jumps { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
+.pc-jumps .chip { justify-content: center; min-width: 0; padding-inline: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pc-speeds { justify-content: center; align-items: center; }
+.pc-speeds small { color: var(--text-2); font-size: 13px; font-weight: 560; margin-inline-end: 4px; }
+.pc-board-tabs { margin-bottom: 4px; }
+.pc-board-games { margin-bottom: 10px; }
+.pc-board-pick { margin-bottom: 6px; }
+.pc-board-title { margin: 6px 2px 10px; font-size: 15px; font-weight: 650; }
+.pc-board-rows { display: grid; gap: 2px; margin: 0 0 12px; padding: 0; list-style: none; }
+.pc-board-rows li { display: grid; grid-template-columns: 2.2em 1.35em 1fr auto; align-items: center; gap: 10px; min-height: 40px; padding: 4px 12px; border-radius: 10px; font-variant-numeric: tabular-nums; }
+.pc-board-rows.today li { grid-template-columns: 3.6em 1fr auto; }
+.pc-board-rows li:nth-child(odd) { background: var(--surface-2); }
+.pc-board-rows .es-logo { margin: 0; }
+.pc-board-rank { color: var(--text-2); font-weight: 600; }
+.pc-board-record { color: var(--text-2); font-size: 13.5px; text-align: end; }
+.pc-board-note { display: block; margin: 8px 2px; }
+.pc-board-tv { justify-content: center; margin-top: 6px; }

@@ -4,6 +4,10 @@
 // video, the PC's volume, the screen). What is opened on it comes from the TV's «Esports» tab
 // (views/esports.js) or from a pasted link. With no PC yet, the TV's panel pairs one: a one-time
 // code in a PowerShell line (AddPc, Pairing).
+//
+// Without spoilers (the shield, on for what Esports opens): the TV shows the video alone, none of the
+// site's bar, length or suggestions, and the remote's jumps and speeds never say how much is left.
+// «Tabla» and «Hoy» show the standings and today's matches here, and on the TV when asked (pc-boards.js).
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
@@ -13,6 +17,7 @@ import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { store, toast } from "../store.js";
 import "../strings-pc.js";
+import { PcBoards } from "./pc-boards.js";
 
 export const pcsOf = () => store.pc?.pcs || [];
 /** The PC plugged into this TV, if one is paired. */
@@ -47,10 +52,10 @@ export function pcSummary(pc) {
   return pc.on_tv ? t("pc.on_tv") : t("pc.online");
 }
 
-/** Put an address on the TV through its PC: the TV on the PC's input, Chrome at full screen. */
-export async function watchOnPc(pc, url) {
+/** Put an address on the TV through its PC: the TV on the PC's input, Chrome at full screen (`shield`: the video alone). */
+export async function watchOnPc(pc, url, { shield = false } = {}) {
   toast(t("pc.opening"));
-  const answer = await post(api(pc, "watch"), { url });
+  const answer = await post(api(pc, "watch"), { url, shield });
   if (answer.tv_on === false) toast(t("pc.tv_off"));
   else if (answer.tv_on && !answer.input) toast(t("pc.no_input"));
   return answer;
@@ -142,6 +147,9 @@ export function usePc(pc) {
   return {
     busy,
     media: (action) => post(api(pc, "media"), { action }).catch((error) => toast(error.message)),
+    seek: (seconds) => post(api(pc, "seek"), { seconds }).catch((error) => toast(error.message)),
+    speed: (rate) => post(api(pc, "speed"), { rate }).catch((error) => toast(error.message)),
+    shield: (on) => post(api(pc, "shield"), { on }).catch((error) => toast(error.message)),
     key: (key) => post(api(pc, "key"), { key }).catch((error) => toast(error.message)),
     back: () => run("back", {}, t("pc.back.done")),
     wake: () => run("wake", {}, t("pc.waking")),
@@ -207,8 +215,14 @@ export function PcHero({ pc }) {
   </div>`;
 }
 
-// The computer's keys that drive the PC's video while its remote is on screen.
-const KEYBOARD = { " ": "play_pause", ArrowLeft: "back10", ArrowRight: "fwd10", m: "mute", f: "fullscreen" };
+// The computer's keys that drive the PC's video while its remote is on screen: [order, argument].
+const KEYBOARD = { " ": ["media", "play_pause"], ArrowLeft: ["seek", -10], ArrowRight: ["seek", 10], m: ["media", "mute"], f: ["media", "fullscreen"] };
+const SHIFTED = { ArrowLeft: ["seek", -120], ArrowRight: ["seek", 120] };
+// The bigger jumps (the small ones are by the play button) and the speeds: none says what is left.
+const JUMPS = [-600, -120, -30, 30, 120, 600];
+const RATES = [1, 1.5, 2, 4];
+const jumpLabel = (seconds) => `${seconds > 0 ? "+" : "−"}${Math.abs(seconds) >= 60 ? `${Math.abs(seconds) / 60} min` : `${Math.abs(seconds)} s`}`;
+const rateLabel = (rate) => `${String(rate).replace(".", ",")}×`;
 
 /**
  * The TV's remote while it drives the PC: the video Chrome shows, the PC's own volume and its
@@ -216,23 +230,35 @@ const KEYBOARD = { " ": "play_pause", ArrowLeft: "back10", ArrowRight: "fwd10", 
  */
 export function PcRemote({ pc }) {
   const orders = usePc(pc);
+  const [board, setBoard] = useState(null);
   const page = pc.state?.page;
   const video = page?.video;
+  const shielded = !!page?.shield;
+  const site = pcSite(pc);
+  const onAir = page ? matchOnAir(page.url)?.game : null;
   useEffect(() => {
     if (!page) return undefined;
     const onKey = (event) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
-      const action = KEYBOARD[event.key];
-      if (!action || event.target?.closest?.("input, textarea, select, [contenteditable]")) return;
+      if (event.target?.closest?.("input, textarea, select, [contenteditable], .sheet")) return;
+      if (event.key === "t") {
+        event.preventDefault();
+        setBoard("table");
+        return;
+      }
+      const order = (event.shiftKey && SHIFTED[event.key]) || KEYBOARD[event.key];
+      if (!order) return;
       if (event.key === " " && event.target?.closest?.("button, a")) return;
       event.preventDefault();
-      orders.media(action);
+      orders[order[0]](order[1]);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [pc.id, !!page]);
   const round = (action, icon, label, extra = "") =>
     html`<button type="button" class=${`pad-key round ${extra}`} aria-label=${label} title=${label} onClick=${() => orders.media(action)}><${Icon} name=${icon} /></button>`;
+  const jump = (seconds, icon, label) =>
+    html`<button type="button" class="pad-key round" aria-label=${label} title=${label} onClick=${() => orders.seek(seconds)}><${Icon} name=${icon} /></button>`;
   if (!pc.online) {
     return html`<div class="tv-remote-off">
       <span class="appliance-icon"><${Icon} name="monitor" /></span>
@@ -249,16 +275,32 @@ export function PcRemote({ pc }) {
     </div>`}
     ${page
       ? html`<div class="pc-transport">
-            ${round("back10", "rewind", t("pc.key.back10"))}
+            ${jump(-10, "rewind", t("pc.key.back10"))}
             ${round("play_pause", video && !video.paused ? "pause" : "play", t("pc.key.play_pause"), "big")}
-            ${round("fwd10", "forward", t("pc.key.fwd10"))}
+            ${jump(10, "forward", t("pc.key.fwd10"))}
+          </div>
+          <div class="pc-jumps" role="group" aria-label=${t("pc.jumps")}>
+            ${JUMPS.map(
+              (seconds) => html`<button type="button" key=${seconds} class="chip small" aria-label=${t(seconds > 0 ? "pc.jump.fwd" : "pc.jump.back", { size: jumpLabel(seconds).slice(1) })} onClick=${() => orders.seek(seconds)}>${jumpLabel(seconds)}</button>`,
+            )}
+          </div>
+          <div class="chips pc-speeds" role="group" aria-label=${t("pc.speed")}>
+            <small>${t("pc.speed")}</small>
+            ${RATES.map(
+              (rate) => html`<button type="button" key=${rate} class="chip small" aria-pressed=${String((video?.rate || 1) === rate)} onClick=${() => orders.speed(rate)}>${rateLabel(rate)}</button>`,
+            )}
           </div>
           <div class="chips pc-more">
+            ${(site === "YouTube" || site === "Twitch") &&
+            html`<button type="button" class="chip" aria-pressed=${String(shielded)} title=${t("pc.shield.hint")} onClick=${() => orders.shield(!shielded)}><${Icon} name="eyeoff" />${t("pc.shield")}</button>`}
+            <button type="button" class="chip" onClick=${() => setBoard("table")}><${Icon} name="trophy" />${t("pc.board.table")}</button>
+            <button type="button" class="chip" onClick=${() => setBoard("today")}><${Icon} name="calendar" />${t("pc.board.today")}</button>
             <button type="button" class="chip" aria-pressed=${String(!!video?.muted)} onClick=${() => orders.media("mute")}><${Icon} name=${video?.muted ? "mute" : "volume"} />${t("pc.key.mute")}</button>
-            <button type="button" class="chip" onClick=${() => orders.media("fullscreen")}><${Icon} name="monitor" />${t("pc.key.fullscreen")}</button>
+            ${!shielded && html`<button type="button" class="chip" onClick=${() => orders.media("fullscreen")}><${Icon} name="monitor" />${t("pc.key.fullscreen")}</button>`}
             ${video?.live && html`<button type="button" class="chip" onClick=${() => orders.media("live")}><${Icon} name="antenna" />${t("pc.key.live")}</button>`}
           </div>
-          <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>`
+          <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>
+          ${board && html`<${PcBoards} pc=${pc} view=${board} onAir=${onAir} onClose=${() => setBoard(null)} />`}`
       : html`<small class="hint pc-note">${t("pc.nothing")}</small>`}
     <div class="pc-volume">
       <small>${t("pc.volume.pc")}</small>

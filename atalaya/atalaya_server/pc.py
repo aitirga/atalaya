@@ -35,7 +35,7 @@ import secrets
 import tarfile
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -66,6 +66,10 @@ MAX_URL = 2048
 MAX_NAME = 60
 MEDIA = frozenset({"play_pause", "play", "pause", "mute", "back10", "fwd10", "live", "fullscreen"})
 KEYS = frozenset({"volume_up", "volume_down", "volume_mute", "media_play_pause", "media_next", "media_previous"})
+# The remote's jumps and speeds, the only ones sent: a jump says how far it went, never how much is left.
+JUMPS = frozenset({-600, -120, -30, -10, 10, 30, 120, 600})
+RATES = (1.0, 1.25, 1.5, 2.0, 4.0)
+BOARDS = frozenset({"table", "today", "hide"})  # what Atalaya's layer on the TV can show
 PLAIN_INPUT = tv_mod._PLAIN_INPUT  # noqa: SLF001 - «HDMI 1»: an input named only by its port
 # An HDMI input webOS names after the kind of device it saw on it: «PC», «PlayStation», «Switch2 Game Console».
 DEVICE_INPUT = re.compile(r"^\s*(pc|computer|playstation|xbox)\b|console", re.I)
@@ -101,6 +105,17 @@ def agent_package(folder: Path = AGENT_DIR) -> tuple[str, bytes]:
             with path.open("rb") as handle:
                 tar.addfile(info, handle)
     return f"{root}.tar.gz", buffer.getvalue()
+
+
+def jump_said(seconds: int) -> str:
+    """+30 s, −2 min: what the TV says for a jump."""
+    sign = "+" if seconds > 0 else "−"
+    size = abs(seconds)
+    return f"{sign}{size // 60} min" if size >= 60 and size % 60 == 0 else f"{sign}{size} s"
+
+
+def rate_said(rate: float) -> str:
+    return f"{rate:g}×".replace(".", ",")
 
 
 def _hash(token: str) -> str:
@@ -186,6 +201,9 @@ class Pcs:
         self.code: tuple[str, float, int] | None = None  # the one-time code, until when, tries left
         self.on_change: Callable[[], None] = lambda: None
         self._holds: dict[str, asyncio.Task[None]] = {}  # PC id -> keeping the TV on its input a while
+        # What the layer's boards show ({view, game, tournament} -> {title, rows}), from the esports
+        # briefing; built here, so the phone never sends text of its own to the TV.
+        self.boards: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None
         self._load()
 
     # --- what is kept ----------------------------------------------------------------------------
@@ -469,8 +487,11 @@ class Pcs:
                 return self.links[pc_id]
         raise PcError("the PC did not wake up")
 
-    async def watch(self, pc_id: str, url: str, actor: str = "") -> dict[str, Any]:
-        """The TV on the PC's input and `url` in Chrome at full screen, what was on screen put away."""
+    async def watch(self, pc_id: str, url: str, actor: str = "", shield: bool = False) -> dict[str, Any]:
+        """The TV on the PC's input and `url` in Chrome at full screen, what was on screen put away.
+
+        With the shield, the TV shows the video alone: none of the site's bars, lengths or suggestions.
+        """
         url = url.strip()
         if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname or len(url) > MAX_URL:
             raise PcError("only web links can be opened")
@@ -478,7 +499,7 @@ class Pcs:
 
         async def pc_side() -> Any:
             link = await self._connected(pc_id)
-            return await link.ask("open", url=url, stash=True)
+            return await link.ask("open", url=url, stash=True, **({"shield": True} if shield else {}))
 
         tv_result, opened = await asyncio.gather(self._put_tv(item), pc_side(), return_exceptions=True)
         if isinstance(opened, BaseException):
@@ -513,6 +534,40 @@ class Pcs:
 
     async def order(self, pc_id: str, op: str, **args: Any) -> Any:
         return await self.link(pc_id).ask(op, **args)
+
+    async def _toast(self, pc_id: str, text: str) -> None:
+        """Say on the TV what was just done; a TV that cannot show it changes nothing."""
+        with contextlib.suppress(PcError):
+            await self.order(pc_id, "layer", seconds=5.0, data={"view": "toast", "text": text})
+
+    async def seek(self, pc_id: str, seconds: int) -> Any:
+        if seconds not in JUMPS or isinstance(seconds, bool):
+            raise PcError(f"the jumps are {sorted(JUMPS)} seconds")
+        moved = await self.order(pc_id, "seek", by=seconds)  # not `seconds`: that is how long ask() waits
+        await self._toast(pc_id, jump_said(seconds))
+        return moved
+
+    async def speed(self, pc_id: str, rate: float) -> Any:
+        if rate not in RATES:
+            raise PcError(f"the speeds are {list(RATES)}")
+        done = await self.order(pc_id, "speed", rate=rate)
+        await self._toast(pc_id, rate_said(rate))
+        return done
+
+    async def shield(self, pc_id: str, on: bool) -> Any:
+        return await self.order(pc_id, "shield", on=on)
+
+    async def board(self, pc_id: str, body: dict[str, Any]) -> Any:
+        """Show a board on the TV's layer (the standings, today's matches) or take it away."""
+        view = body.get("view")
+        if view not in BOARDS:
+            raise PcError(f"unknown board {view!r}")
+        if view == "hide":
+            return await self.order(pc_id, "layer", data={"view": "hide"})
+        found = await self.boards(body) if self.boards is not None else None
+        if not found or not found.get("rows"):
+            raise PcError("there is nothing to show on that board")
+        return await self.order(pc_id, "layer", data={"view": "table", "title": found["title"], "rows": found["rows"]})
 
     # --- the agent's socket ----------------------------------------------------------------------
 
@@ -599,6 +654,10 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_post("/api/pc/{id}/back", _back)
     app.router.add_post("/api/pc/{id}/media", _media)
     app.router.add_post("/api/pc/{id}/key", _key)
+    app.router.add_post("/api/pc/{id}/seek", _seek)
+    app.router.add_post("/api/pc/{id}/speed", _speed)
+    app.router.add_post("/api/pc/{id}/shield", _shield)
+    app.router.add_post("/api/pc/{id}/board", _board)
     app.router.add_post("/api/pc/{id}/stash", _stash)
     app.router.add_post("/api/pc/{id}/close", _close)
     app.router.add_post("/api/pc/{id}/wake", _wake)
@@ -699,9 +758,41 @@ async def _forget(request: web.Request) -> web.Response:
 
 
 async def _watch(request: web.Request) -> web.Response:
-    """Put {url} on the TV through the PC (a stream, a video)."""
+    """Put {url} on the TV through the PC (a stream, a video); {shield: true} shows the video alone."""
     actor = normalize_address(request.remote)
-    return await _run(request, lambda pcs, body: pcs.watch(request.match_info["id"], str(body.get("url") or ""), actor))
+
+    def job(pcs: Pcs, body: dict[str, Any]) -> Any:
+        url = str(body.get("url") or "")
+        return pcs.watch(request.match_info["id"], url, actor, shield=body.get("shield") is True)
+
+    return await _run(request, job)
+
+
+def _number(body: dict[str, Any], key: str) -> float:
+    value = body.get(key)
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        raise PcError(f"{key} is a number")
+    return value
+
+
+async def _seek(request: web.Request) -> web.Response:
+    """{seconds}: one of the remote's jumps."""
+    return await _run(request, lambda pcs, body: pcs.seek(request.match_info["id"], int(_number(body, "seconds"))))
+
+
+async def _speed(request: web.Request) -> web.Response:
+    """{rate}: 1, 1.25, 1.5, 2 or 4."""
+    return await _run(request, lambda pcs, body: pcs.speed(request.match_info["id"], float(_number(body, "rate"))))
+
+
+async def _shield(request: web.Request) -> web.Response:
+    """{on}: the video alone on the TV, or the site as it is."""
+    return await _run(request, lambda pcs, body: pcs.shield(request.match_info["id"], body.get("on") is True))
+
+
+async def _board(request: web.Request) -> web.Response:
+    """{view: table|today|hide, game, tournament}: a board of Atalaya's on the TV."""
+    return await _run(request, lambda pcs, body: pcs.board(request.match_info["id"], body))
 
 
 async def _show(request: web.Request) -> web.Response:
@@ -781,8 +872,9 @@ class DemoLink(Link):
             url = str(args.get("url") or "")
             name = url.rstrip("/").rsplit("/", 1)[-1].lstrip("@") or "directo"
             site = "YouTube" if "youtu" in url else "Twitch"
-            video = {"paused": False, "muted": False, "live": True}
-            self.state = {"page": {"title": f"{name} - {site}", "url": url, "video": video}, "stashed": 3}
+            video = {"paused": False, "muted": False, "live": "youtu" not in url, "rate": 1, "ended": False}
+            page = {"title": f"{name} - {site}", "url": url, "video": video, "shield": args.get("shield") is True}
+            self.state = {"page": page, "stashed": 3}
         elif op == "media" and page:
             action = args.get("action")
             if action in ("play_pause", "play", "pause"):
@@ -790,6 +882,10 @@ class DemoLink(Link):
             elif action == "mute":
                 video["muted"] = not video.get("muted")
             self.state = {**self.state, "page": {**page, "video": dict(video)}}
+        elif op == "speed" and page:
+            self.state = {**self.state, "page": {**page, "video": {**video, "rate": args.get("rate")}}}
+        elif op == "shield" and page:
+            self.state = {**self.state, "page": {**page, "shield": args.get("on") is True}}
         elif op in ("restore", "close"):
             self.state = {"page": None, "stashed": 0 if op == "restore" else self.state.get("stashed", 0)}
         elif op == "stash":

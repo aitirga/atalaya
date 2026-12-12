@@ -8,6 +8,14 @@ it once and it stays signed in.
 A link opens in the window Chrome already has, or starts it at full screen. Once the page has a
 video, the player is put at full screen (its own container, so the site's controls stay) and
 playing. Play/pause, mute and jumps act on that video element, the same on YouTube and Twitch.
+
+The shield, for matches watched later: the page is all hidden but the video's pixels, laid over the
+whole screen, and Atalaya's own layer (a jump, the speed, the standings). It hides by what it keeps,
+not by what the sites call their controls, so a bar, a length, a chapter, a suggestion or an end
+screen they add tomorrow is hidden too. It is put on each new document by a CDP connection kept open
+for it (a script added that way lasts as long as the connection), before the page draws anything; a
+video that ends is paused and blacked out instead of the next one starting. Nothing it reports says
+how long a video is or how much is left: a jump past the end stops a few seconds short of it, quietly.
 """
 
 from __future__ import annotations
@@ -47,18 +55,183 @@ PLAYERS = (
 # The video the page plays: the first with something loaded, else the first.
 _VIDEO = "([...document.querySelectorAll('video')].find(v => v.readyState > 0) || document.querySelector('video'))"
 
-# What each media action does on that video; every one answers with the video's state.
-_STATE = "({paused: v.paused, muted: v.muted, time: v.currentTime, live: !isFinite(v.duration)})"
+# What each media action does on that video; every one answers with the video's state, which never
+# carries its length (only whether it is live, which a length cannot be).
+_STATE = (
+    "({paused: v.paused, muted: v.muted, time: v.currentTime, live: !isFinite(v.duration),"
+    " rate: v.playbackRate, ended: !!window.__atalayaEnded})"
+)
+# Where a jump may land: the start, and a few seconds before the end (or the live edge).
+_LAST = (
+    "(isFinite(v.duration) ? Math.max(0, v.duration - 3)"
+    " : v.seekable.length ? v.seekable.end(v.seekable.length - 1) - 2 : v.currentTime)"
+)
+_RESUME = "window.__atalayaEnded = false; if (window.__atalayaShield) window.__atalayaShield.mark();"
 MEDIA = {
-    "play_pause": "if (v.paused) { v.play(); } else { v.pause(); }",
-    "play": "v.play();",
+    "play_pause": f"if (v.paused) {{ {_RESUME} v.play(); }} else {{ v.pause(); }}",
+    "play": f"{_RESUME} v.play();",
     "pause": "v.pause();",
     "mute": "v.muted = !v.muted;",
-    "back10": "v.currentTime = Math.max(0, v.currentTime - 10);",
-    "fwd10": "v.currentTime = v.currentTime + 10;",
+    "back10": f"{_RESUME} v.currentTime = Math.max(0, v.currentTime - 10);",
+    "fwd10": f"v.currentTime = Math.min({_LAST}, v.currentTime + 10);",
     "live": "if (v.seekable.length) { v.currentTime = v.seekable.end(v.seekable.length - 1) - 2; } v.play();",
     "state": "",
 }
+MAX_JUMP = 3600  # seconds, either way
+RATES = (1.0, 1.25, 1.5, 2.0, 4.0)
+
+# The shield: hide everything but the marked video and Atalaya's layer (outside <body>).
+SHIELD_CSS = """
+html, body { background: #000 !important; overflow: hidden !important; }
+body * { visibility: hidden !important; }
+html, body, body * { cursor: none !important; }
+[data-atalaya-path] { transform: none !important; filter: none !important; contain: none !important;
+  clip-path: none !important; overflow: visible !important; opacity: 1 !important; }
+video[data-atalaya-video] { visibility: visible !important; position: fixed !important; inset: 0 !important;
+  width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important;
+  margin: 0 !important; object-fit: contain !important; background: #000 !important; transform: none !important;
+  z-index: 2147483646 !important; }
+"""
+
+# Installed in the page (again on each new document while the shield is on): idempotent.
+SHIELD_JS = """
+(() => {
+  if (window.__atalayaShield) { window.__atalayaShield.on(); return true; }
+  const css = %(css)s;
+  const pick = () => {
+    const all = [...document.querySelectorAll('video')];
+    return all.find(v => !v.paused && v.readyState > 2) || all.find(v => v.readyState > 0) || all[0] || null;
+  };
+  // A stylesheet made here, not a <style>: it needs no <html> yet (this runs before the page has one)
+  // and no rebuild of the page can take it out.
+  const sheet = new CSSStyleSheet();
+  sheet.replaceSync(css);
+  let active = false;
+  const unmark = () => {
+    document.querySelectorAll('[data-atalaya-video],[data-atalaya-path]').forEach(e => {
+      e.removeAttribute('data-atalaya-video'); e.removeAttribute('data-atalaya-path');
+    });
+  };
+  const keepStyle = () => {
+    const sheets = document.adoptedStyleSheets;
+    if (!sheets.includes(sheet)) document.adoptedStyleSheets = [...sheets, sheet];
+  };
+  const mark = () => {
+    if (!active) return;
+    keepStyle();
+    const v = window.__atalayaEnded ? null : pick();
+    const now = document.querySelector('video[data-atalaya-video]');
+    if (v === now) return;
+    unmark();
+    if (!v) return;
+    v.setAttribute('data-atalaya-video', '');
+    for (let e = v.parentElement; e && e !== document.body; e = e.parentElement) {
+      e.setAttribute('data-atalaya-path', '');
+    }
+  };
+  const ended = (event) => {
+    if (!active || event.target.tagName !== 'VIDEO') return;
+    window.__atalayaEnded = true;
+    event.target.pause();
+    unmark();
+    if (window.__atalayaLayer) window.__atalayaLayer({view: 'end'});
+  };
+  const playing = (event) => {
+    // After an end, whatever starts on its own (the next video) is paused until somebody asks.
+    if (active && window.__atalayaEnded && event.target.tagName === 'VIDEO') event.target.pause();
+  };
+  const observer = new MutationObserver(() => mark());
+  const shield = {
+    on() {
+      active = true;
+      keepStyle();
+      observer.observe(document, {childList: true, subtree: true});
+      mark();
+    },
+    off() {
+      active = false; observer.disconnect(); unmark();
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter(s => s !== sheet);
+      window.__atalayaEnded = false;
+    },
+    mark,
+  };
+  document.addEventListener('ended', ended, true);
+  document.addEventListener('play', playing, true);
+  document.addEventListener('loadeddata', () => mark(), true);
+  window.__atalayaShield = shield;
+  shield.on();
+  return true;
+})()
+"""
+
+SHIELD_OFF_JS = "(() => { if (window.__atalayaShield) window.__atalayaShield.off(); return true; })()"
+
+# Atalaya's layer on the TV: a closed shadow root at the top, drawn only with textContent.
+LAYER_JS = """
+(() => {
+  if (window.__atalayaLayer) return true;
+  const host = document.createElement('div');
+  host.setAttribute('data-atalaya-layer', '');
+  host.style.cssText = 'all: initial; position: fixed; inset: 0; z-index: 2147483647; pointer-events: none;'
+    + ' visibility: visible !important;';
+  const root = host.attachShadow({mode: 'closed'});
+  // Built node by node: YouTube refuses innerHTML (Trusted Types), and nothing here is HTML anyway.
+  const look = document.createElement('style');
+  look.textContent = ':host{all:initial} .box{position:absolute;font:500 28px/1.3 system-ui,"Segoe UI",sans-serif;'
+    + 'color:#fff;background:rgba(12,14,20,.78);border-radius:22px;padding:22px 28px;backdrop-filter:blur(14px);'
+    + 'box-shadow:0 10px 40px rgba(0,0,0,.45);opacity:0;transition:opacity .25s}'
+    + '.box.on{opacity:1} .toast{left:50%;bottom:9vh;transform:translateX(-50%);font-size:40px;font-weight:650}'
+    + '.panel{right:4vw;top:6vh;max-height:86vh;overflow:hidden;min-width:34vw}'
+    + 'h2{font-size:30px;margin:0 0 14px;font-weight:700} table{border-collapse:collapse;width:100%}'
+    + 'td{padding:7px 14px;white-space:nowrap;font-variant-numeric:tabular-nums}'
+    + 'tr:nth-child(odd) td{background:rgba(255,255,255,.06)} td:first-child{opacity:.7}'
+    + '.end{left:50%;top:50%;transform:translate(-50%,-50%);font-size:44px;font-weight:650}';
+  const box = (kind) => { const div = document.createElement('div'); div.className = 'box ' + kind; return div; };
+  const toast = box('toast'), panel = box('panel'), end = box('end');
+  root.append(look, toast, panel, end);
+  let timer = null;
+  const place = () => {
+    const parent = document.fullscreenElement || document.documentElement;
+    if (host.parentElement !== parent) parent.appendChild(host);
+  };
+  const text = (value) => String(value == null ? '' : value).slice(0, 60);
+  window.__atalayaLayer = (data) => {
+    place();
+    const view = data && data.view;
+    if (view === 'toast') {
+      toast.textContent = text(data.text);
+      toast.classList.add('on');
+      clearTimeout(timer);
+      timer = setTimeout(() => toast.classList.remove('on'), 1800);
+    } else if (view === 'table') {
+      panel.replaceChildren();
+      const title = document.createElement('h2');
+      title.textContent = text(data.title);
+      const table = document.createElement('table');
+      for (const row of (data.rows || []).slice(0, 20)) {
+        const tr = document.createElement('tr');
+        for (const cell of (row || []).slice(0, 6)) {
+          const td = document.createElement('td');
+          td.textContent = text(cell);
+          tr.appendChild(td);
+        }
+        table.appendChild(tr);
+      }
+      panel.append(title, table);
+      panel.classList.add('on');
+    } else if (view === 'end') {
+      end.textContent = text(data.text || 'Fin');
+      end.classList.add('on');
+    } else {
+      panel.classList.remove('on'); end.classList.remove('on'); toast.classList.remove('on');
+    }
+    if (view !== 'end' && !window.__atalayaEnded) end.classList.remove('on');
+    return true;
+  };
+  return true;
+})()
+"""
+VIEWS = frozenset({"toast", "table", "end", "hide"})
 
 
 def chrome_path() -> Path | None:
@@ -75,6 +248,40 @@ def media_script(action: str) -> str:
     if action not in MEDIA:
         raise ValueError(f"unknown media action {action!r}")
     return f"(() => {{ const v = {_VIDEO}; if (!v) return null; {MEDIA[action]} return {_STATE}; }})()"
+
+
+def shield_script() -> str:
+    return SHIELD_JS % {"css": json.dumps(SHIELD_CSS)}
+
+
+def seek_script(seconds: int) -> str:
+    """Jump `seconds` (whole, either way, at most an hour), landing between the start and just before the end."""
+    if isinstance(seconds, bool) or not isinstance(seconds, int) or not -MAX_JUMP <= seconds <= MAX_JUMP:
+        raise ValueError("a jump is a whole number of seconds, at most an hour either way")
+    move = f"v.currentTime = Math.min({_LAST}, Math.max(0, v.currentTime + ({seconds})));"
+    resume = _RESUME if seconds < 0 else ""
+    return f"(() => {{ const v = {_VIDEO}; if (!v) return null; {resume} {move} return {_STATE}; }})()"
+
+
+def speed_script(rate: float) -> str:
+    if rate not in RATES:
+        raise ValueError(f"the speed is one of {RATES}")
+    return f"(() => {{ const v = {_VIDEO}; if (!v) return null; v.playbackRate = {rate}; return {_STATE}; }})()"
+
+
+def layer_script(data: dict[str, Any]) -> str:
+    """Show `data` on Atalaya's layer: only known views, only text, cut to size (the page cuts again)."""
+    view = data.get("view") if isinstance(data, dict) else None
+    if view not in VIEWS:
+        raise ValueError(f"unknown layer view {view!r}")
+    rows = data.get("rows") if isinstance(data.get("rows"), list) else []
+    clean = {
+        "view": view,
+        "text": str(data.get("text") or "")[:60],
+        "title": str(data.get("title") or "")[:60],
+        "rows": [[str(cell)[:40] for cell in row[:6]] for row in rows[:20] if isinstance(row, list)],
+    }
+    return f"{LAYER_JS}; window.__atalayaLayer({json.dumps(clean)})"
 
 
 def fullscreen_script() -> str:
@@ -121,6 +328,10 @@ class Chrome:
         self.port = port
         self.base = f"http://127.0.0.1:{port}"
         self._http: aiohttp.ClientSession | None = None
+        self.shield = False  # whether the shield is wanted on what Chrome shows
+        self.rate = 1.0  # the speed asked for: a site that puts it back to 1 is told again
+        self._keeper: asyncio.Task[None] | None = None
+        self._kept: str | None = None  # the page the keeper holds the shield on
 
     async def http(self) -> aiohttp.ClientSession:
         if self._http is None or self._http.closed:
@@ -190,11 +401,16 @@ class Chrome:
             return set()
         return {int(p["id"]) for p in info.get("processInfo") or [] if p.get("type") == "browser"}
 
-    async def open(self, url: str) -> dict[str, Any]:
-        """Open `url` in Atalaya's Chrome at full screen, starting Chrome if needed; then its video."""
+    async def open(self, url: str, shield: bool = False) -> dict[str, Any]:
+        """Open `url` in Atalaya's Chrome at full screen, starting Chrome if needed; then its video.
+
+        With the shield, Chrome starts on a blank page and the shield is in place before the link
+        loads, so not one frame of the site's own controls is drawn.
+        """
         started = False
+        self.rate = 1.0
         if not await self.running():
-            self._start(url)
+            self._start("about:blank" if shield else url)
             started = True
             for _ in range(int(START_SECONDS / 0.5)):
                 await asyncio.sleep(0.5)
@@ -204,14 +420,90 @@ class Chrome:
                 raise ChromeError("Chrome did not start")
         page = await self._page()
         if page is None:
-            page = await self._json(f"/json/new?{quote(url, safe='')}", method="PUT")
+            page = await self._json(f"/json/new?{quote('about:blank' if shield else url, safe='')}", method="PUT")
+        await self.set_shield(shield, page)
         async with self._session(page["webSocketDebuggerUrl"]) as tab:
-            if not started:
+            if shield or not started:
                 await tab.call("Page.navigate", {"url": url})
             await tab.call("Page.bringToFront")
         await self._window_fullscreen(page["id"])
-        playing = await self._play_fullscreen()
-        return {"url": url, "started": started, "fullscreen": playing}
+        playing = await (self._play_shielded() if shield else self._play_fullscreen())
+        return {"url": url, "started": started, "fullscreen": playing, "shield": shield}
+
+    # --- the shield ------------------------------------------------------------------------------
+
+    async def set_shield(self, on: bool, page: dict[str, Any] | None = None) -> bool:
+        """Put the shield on (kept on every new document) or take it off; True when it is as asked."""
+        self.shield = on
+        page = page or await self._page()
+        if on and page is not None:
+            if self._kept != page["id"] or self._keeper is None or self._keeper.done():
+                await self._stop_keeper()
+                ready = asyncio.get_running_loop().create_future()
+                self._keeper = asyncio.create_task(self._keep(page, ready))
+                await asyncio.wait_for(ready, CALL_SECONDS)
+            return True
+        await self._stop_keeper()
+        if page is not None:
+            with contextlib.suppress(TimeoutError, ChromeError, aiohttp.ClientError):
+                await self.evaluate(SHIELD_OFF_JS)
+        return not on
+
+    async def _stop_keeper(self) -> None:
+        keeper, self._keeper, self._kept = self._keeper, None, None
+        if keeper is not None and not keeper.done():
+            keeper.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await keeper
+
+    async def _keep(self, page: dict[str, Any], ready: asyncio.Future[None]) -> None:
+        """Hold a connection to the page with the shield's script added to every new document."""
+        try:
+            async with self._session(page["webSocketDebuggerUrl"]) as tab:
+                source = f"{shield_script()};{LAYER_JS}"
+                await tab.call("Page.enable")  # without it Chrome does not run the script on new documents
+                await tab.call("Page.addScriptToEvaluateOnNewDocument", {"source": source})
+                answer = await tab.call("Runtime.evaluate", {"expression": source})
+                if answer.get("exceptionDetails"):
+                    raise ChromeError(f"the page refused the shield: {answer['exceptionDetails'].get('text')}")
+                self._kept = page["id"]
+                if not ready.done():
+                    ready.set_result(None)
+                async for _message in tab.ws:  # events are not asked for: this only waits for it to close
+                    pass
+        except (TimeoutError, ChromeError, aiohttp.ClientError, KeyError) as error:
+            log.info("the shield lost its page: %s", error)
+            if not ready.done():
+                ready.set_exception(ChromeError(f"could not put the shield on: {error}"))
+        finally:
+            if self._kept == page.get("id"):
+                self._kept = None
+
+    async def _play_shielded(self) -> bool:
+        """Wait for the video and play it; the window is at full screen and the shield shows only it."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + VIDEO_WAIT_SECONDS
+        while loop.time() < end:
+            await asyncio.sleep(1.0)
+            try:
+                if await self.evaluate(f"!!{_VIDEO} && {_VIDEO}.readyState > 0"):
+                    await self.evaluate(f"(() => {{ const v = {_VIDEO}; {_RESUME} v.play(); return true; }})()", True)
+                    return True
+            except (TimeoutError, ChromeError, aiohttp.ClientError):
+                continue
+        log.info("no video showed up on the page")
+        return False
+
+    async def seek(self, seconds: int) -> dict[str, Any] | None:
+        return await self.evaluate(seek_script(seconds), gesture=True)
+
+    async def speed(self, rate: float) -> dict[str, Any] | None:
+        answer = await self.evaluate(speed_script(rate))
+        self.rate = rate
+        return answer
+
+    async def layer(self, data: dict[str, Any]) -> bool:
+        return bool(await self.evaluate(layer_script(data)))
 
     async def _window_fullscreen(self, target: str) -> None:
         try:
@@ -263,6 +555,8 @@ class Chrome:
         return False
 
     async def media(self, action: str) -> dict[str, Any] | None:
+        if action == "fullscreen" and self.shield:
+            return {"fullscreen": True}  # the shield already fills the screen with the video alone
         if action == "fullscreen":
             on = await self.evaluate("!!document.fullscreenElement")
             if on:
@@ -278,12 +572,19 @@ class Chrome:
         page = await self._page()
         if page is None:
             return None
+        if self.shield and self._kept != page.get("id"):  # another page (a new tab): the shield follows it
+            with contextlib.suppress(ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
+                await self.set_shield(True, page)
         video = None
         with contextlib.suppress(ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
             video = await self.evaluate(media_script("state"))
-        return {"title": page.get("title") or "", "url": page.get("url") or "", "video": video}
+            if video and self.rate != 1.0 and video.get("rate") != self.rate:  # the site put it back
+                video = await self.evaluate(speed_script(self.rate))
+        return {"title": page.get("title") or "", "url": page.get("url") or "", "video": video, "shield": self.shield}
 
     async def quit(self) -> bool:
+        await self._stop_keeper()
+        self.shield = False
         if not await self.running():
             return False
         try:

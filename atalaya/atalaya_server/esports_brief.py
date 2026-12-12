@@ -62,6 +62,23 @@ AHEAD_DAYS = 7  # matches until then
 BEHIND_HOURS = 18  # and the ones that began this long ago at most (still on, or just over)
 EVENT_DAYS = 21  # tournaments starting within these days
 RESULT_DAYS = 4
+STANDINGS_SECONDS = 300  # how long a game's tables are kept before PandaScore is asked again
+# The demo house's standings, invented.
+DEMO_STANDINGS = {
+    "lol": [
+        {
+            "id": 1,
+            "title": "LEC Winter · Regular Season",
+            "rows": [
+                {"rank": n, "team": team, "logo": None, "record": record}
+                for n, (team, record) in enumerate(
+                    [("G2", "6-1"), ("KC", "5-2"), ("MKOI", "5-2"), ("FNC", "4-3"), ("BDS", "3-4"), ("TH", "2-5")],
+                    start=1,
+                )
+            ],
+        }
+    ],
+}
 MAX_MATCHES, MAX_EVENTS, MAX_RESULTS, MAX_NEWS = 16, 6, 8, 5
 MAX_FOLLOWS = 12
 MAX_NAME = 40
@@ -552,6 +569,7 @@ class Briefing:
         self._asked = 0.0  # when somebody last asked for a new one
         self._told: str | None = None  # the day the phones were told
         self._tasks: set[asyncio.Task[Any]] = set()  # held so a run asked for is not collected half way
+        self._standings: dict[str, tuple[float, list[dict[str, Any]]]] = {}  # game -> (until, tables)
         self._load()
 
     # -- kept -------------------------------------------------------------------------------------
@@ -691,6 +709,65 @@ class Briefing:
         now = self.clock()
         live = [m for m in (self.briefs.get(key) or {}).get("matches") or [] if m["start"] - 900 <= now < m["until"]]
         return min(live, key=_worth) if live else None
+
+    # -- the tables and the TV's boards -------------------------------------------------------------
+
+    async def standings(self, key: str) -> list[dict[str, Any]]:
+        """The game's tables (PandaScore), kept a few minutes; none without a token or when it fails."""
+        if self.demo:
+            return DEMO_STANDINGS.get(key, [])
+        if self.pandascore is None or key not in GAMES:
+            return []
+        kept = self._standings.get(key)
+        if kept and kept[0] > time.monotonic():
+            return kept[1]
+        try:
+            tables = await self.pandascore.standings(key)
+        except (PandaScoreError, aiohttp.ClientError, TimeoutError, ValueError) as error:
+            log.warning("esports: no standings of %s from PandaScore: %s", key, error)
+            return kept[1] if kept else []
+        for table in tables:
+            for row in table["rows"]:
+                row["logo"] = thumb_path(row["logo"]) if row.get("logo") else None
+        self._standings[key] = (time.monotonic() + STANDINGS_SECONDS, tables)
+        return tables
+
+    def today(self, keys: list[str] | None = None) -> list[dict[str, Any]]:
+        """The day's matches of the games followed, in order: when, who, where; never how they went."""
+        now, zone = self.clock(), self.zone()
+        today = datetime.fromtimestamp(now, zone).date()
+        found = [
+            {**match, "game": key}
+            for key, brief in self.current(keys).items()
+            for match in brief.get("matches") or []
+            if datetime.fromtimestamp(match["start"], zone).date() == today
+        ]
+        return sorted(found, key=lambda match: match["start"])
+
+    async def board(self, body: dict[str, Any]) -> dict[str, Any] | None:
+        """{title, rows} of text for the TV's layer: a table ({game, tournament}) or today's matches."""
+        english = self.language == "English"
+        key = body.get("game") if body.get("game") in GAMES else None
+        if body.get("view") == "table" and key:
+            tables = await self.standings(key)
+            wanted = body.get("tournament")
+            table = next((t for t in tables if t["id"] == wanted), tables[0] if tables else None)
+            if table is None:
+                return None
+            rows = [[str(row["rank"] or ""), row["team"], row["record"] or ""] for row in table["rows"]]
+            return {"title": table["title"], "rows": rows}
+        if body.get("view") == "today":
+            zone = self.zone()
+            rows = [
+                [
+                    datetime.fromtimestamp(match["start"], zone).strftime("%H:%M"),
+                    f"{match['a']} – {match['b']}" if match.get("a") and match.get("b") else match.get("title") or "",
+                    match.get("event") or "",
+                ]
+                for match in self.today([key] if key else None)
+            ]
+            return {"title": "Today" if english else "Hoy", "rows": rows}
+        return None
 
     # -- the run ----------------------------------------------------------------------------------
 
@@ -920,6 +997,14 @@ async def _past(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, **found}, headers={"Cache-Control": "no-store"})
 
 
+async def _standings(request: web.Request) -> web.Response:
+    """The tables of ?game= (lol, sc2) from PandaScore: [{id, title, rows: [{rank, team, logo, record}]}]."""
+    _same_origin(request)
+    game = request.query.get("game", "lol")
+    tables = await request.app[BRIEFING].standings(game)
+    return web.json_response({"ok": True, "game": game, "tables": tables}, headers={"Cache-Control": "no-store"})
+
+
 async def _thumb(request: web.Request) -> web.Response:
     _same_origin(request)
     try:
@@ -955,6 +1040,7 @@ def setup(app: web.Application, esports: Esports, briefing: Briefing) -> None:
     app.router.add_get("/api/esports/live", _live)
     app.router.add_get("/api/esports/past", _past)
     app.router.add_get("/api/esports/thumb", _thumb)
+    app.router.add_get("/api/esports/standings", _standings)
     app.router.add_post("/api/esports/refresh", _refresh)
     app.router.add_put("/api/esports/prefs", _prefs)
 

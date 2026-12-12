@@ -168,3 +168,79 @@ async def test_without_pandascore_the_briefing_is_the_webs(tmp_path):
     brief = Briefing(FakeAssistant(), tmp_path, lambda: MADRID, clock=Clock(), pandascore=FakePanda(fail=True))
     assert await brief.refresh(["lol"])
     assert [r["score"] for r in brief.briefs["lol"]["results"]] == ["3-0", "2-1"]
+
+
+# ---- the standings ----------------------------------------------------------------------------------
+
+
+GROUPS = [
+    {"rank": 1, "team": KOI, "wins": 6, "losses": 1, "total": 7},
+    {"rank": 2, "team": TH, "wins": 5, "losses": 2, "total": 7},
+]
+BRACKET = [{"rank": 1, "team": KOI, "last_match": {"id": 9}}, {"rank": 2, "team": {"name": ""}}]
+
+
+class FakeTables(pandascore.PandaScore):
+    """PandaScore answering from a table of paths; a path it does not know is a 404."""
+
+    def __init__(self, answers):
+        super().__init__("token")
+        self.answers = answers
+        self.asked = []
+
+    async def _get(self, path, params):
+        self.asked.append(path)
+        if path not in self.answers:
+            raise PandaScoreError(f"PandaScore answered 404 to {path}")
+        return self.answers[path]
+
+
+def tournament(number, tier="s", name="Regular Season"):
+    return {"id": number, "tier": tier, "name": name, "league": {"name": "LEC"}, "serie": {"full_name": "Winter 2027"}}
+
+
+async def test_the_standings_are_the_running_top_tournaments_with_a_table():
+    panda = FakeTables(
+        {
+            "/lol/tournaments/running": [tournament(1), tournament(2, tier="d"), tournament(3, name="Playoffs")],
+            "/tournaments/1/standings": GROUPS,
+            # 3 is a playoff with nobody placed yet: no table (404), and it is skipped.
+        }
+    )
+    tables = await panda.standings("lol")
+    assert [t["title"] for t in tables] == ["LEC Winter 2027 · Regular Season"]
+    assert tables[0]["rows"][0] == {"rank": 1, "team": "MKOI", "logo": KOI["image_url"], "record": "6-1"}
+    assert tables[0]["rows"][1]["logo"] is None  # not PandaScore's image host
+    assert "/tournaments/2/standings" not in panda.asked  # tier D is not the top of the scene
+    assert await panda.standings("chess") == []
+
+
+async def test_with_no_table_running_the_last_ones_that_had_one_are_shown():
+    panda = FakeTables(
+        {
+            "/lol/tournaments/running": [tournament(3, name="Playoffs")],
+            "/lol/tournaments/past": [tournament(4, name="Playoffs")],
+            "/tournaments/4/standings": BRACKET,
+        }
+    )
+    tables = await panda.standings("lol")
+    assert [row["team"] for row in tables[0]["rows"]] == ["MKOI"]  # a side with no name is left out
+    assert tables[0]["rows"][0]["record"] is None  # a bracket has places, not wins and losses
+
+
+async def test_the_tvs_boards_are_text_the_server_writes(tmp_path):
+    panda = FakePanda()
+    brief = Briefing(FakeAssistant(), tmp_path, lambda: MADRID, clock=Clock(), pandascore=panda)
+    assert await brief.refresh(["lol"])
+    today = await brief.board({"view": "today", "game": "lol"})
+    assert today == {"title": "Hoy", "rows": [["19:00", "MKOI – TH", "Superliga Winter 2026"]]}
+
+    async def standings(_key):
+        return [{"id": 7, "title": "Superliga · Playoffs", "rows": [pandascore.standing_row(e) for e in GROUPS]}]
+
+    panda.standings = standings
+    table = await brief.board({"view": "table", "game": "lol", "tournament": 7})
+    assert table == {"title": "Superliga · Playoffs", "rows": [["1", "MKOI", "6-1"], ["2", "TH", "5-2"]]}
+    shown = await brief.standings("lol")
+    assert shown[0]["rows"][0]["logo"].startswith("api/esports/thumb?u=")  # through Atalaya, as the page's CSP wants
+    assert await brief.board({"view": "table", "game": "fifa"}) is None

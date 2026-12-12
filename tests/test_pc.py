@@ -1,7 +1,9 @@
 """The Windows PC on the TV: pairing, its agent's socket, watching a stream and back as it was."""
 
 import asyncio
+import base64
 import io
+import json
 import sys
 import tarfile
 from pathlib import Path
@@ -15,7 +17,7 @@ from test_assistant import WEB, origin
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "atalaya" / "pc_agent"))
 from atalaya_pc import chrome, desktop  # noqa: E402
-from atalaya_pc.agent import Agent, http_to_ws  # noqa: E402
+from atalaya_pc.agent import Agent, http_to_ws, update_command  # noqa: E402
 from atalaya_pc.config import Config  # noqa: E402
 
 TV_ENTITY = "media_player.tv_salon"
@@ -238,6 +240,64 @@ async def test_back_leaves_a_tv_somebody_changed_meanwhile(world, hub):
     assert back["tv"] is None and hub.states[TV_ENTITY]["a"]["source"] == "Netflix"
 
 
+async def test_without_spoilers_the_remote_sends_only_known_jumps_speeds_and_boards(world):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": [], "state": {}})
+    agent = FakeAgent(ws)
+    task = asyncio.create_task(agent.run())
+    await asyncio.sleep(0.05)
+
+    async def post(path, body):
+        return await client.post(f"/api/pc/{pc_id}/{path}", json=body, headers=origin(client))
+
+    await post("watch", {"url": "https://www.youtube.com/watch?v=x", "shield": True})
+    assert next(o for o in agent.orders if o["op"] == "open")["shield"] is True
+    assert (await post("seek", {"seconds": 120})).status == 200
+    seek, toast = agent.orders[-2:]
+    assert seek["op"] == "seek" and seek["by"] == 120
+    assert toast["op"] == "layer" and toast["data"] == {"view": "toast", "text": "+2 min"}
+    assert (await post("speed", {"rate": 2})).status == 200
+    assert agent.orders[-2]["rate"] == 2 and agent.orders[-1]["data"]["text"] == "2×"
+    assert (await post("shield", {"on": False})).status == 200 and agent.orders[-1] == {
+        "id": agent.orders[-1]["id"],
+        "op": "shield",
+        "on": False,
+    }
+
+    sent = len(agent.orders)
+    for path, body in [
+        ("seek", {"seconds": 45}),  # not one of the remote's jumps
+        ("seek", {"seconds": "10; alert(1)"}),
+        ("seek", {"seconds": True}),
+        ("speed", {"rate": 3}),
+        ("board", {"view": "script"}),
+        ("board", {"view": "table", "game": "lol"}),  # nothing to show: no briefing behind it
+    ]:
+        assert (await post(path, body)).status == 400, (path, body)
+    assert len(agent.orders) == sent  # none of them reached the PC
+
+    async def boards(body):
+        return {"title": "LEC", "rows": [["1", "G2", "6-1"]]} if body["view"] == "table" else None
+
+    pcs.boards = boards
+    assert (await post("board", {"view": "table", "game": "lol", "text": "<b>hi</b>"})).status == 200
+    assert agent.orders[-1]["data"] == {"view": "table", "title": "LEC", "rows": [["1", "G2", "6-1"]]}
+    assert (await post("board", {"view": "hide"})).status == 200 and agent.orders[-1]["data"] == {"view": "hide"}
+    task.cancel()
+    await ws.close()
+
+
+def test_the_demo_pc_follows_the_speed_and_the_shield(hub):
+    pcs = pc.demo_pcs(hub, Toolbox(hub).appliances)
+    link = pcs.links["demo"]
+    asyncio.run(link.ask("open", url="https://www.youtube.com/watch?v=x", shield=True))
+    asyncio.run(link.ask("speed", rate=2.0))
+    page = pcs.describe()["pcs"][0]["state"]["page"]
+    assert page["shield"] and page["video"]["rate"] == 2.0 and "duration" not in page["video"]
+
+
 async def test_only_web_links_and_known_orders(world):
     client, _pcs = world
     pc_id, _token = await paired(client)
@@ -363,3 +423,45 @@ def test_the_agent_only_runs_known_media_actions_and_web_links(tmp_path):
         asyncio.run(agent.handle({"op": "update", "package": "x'; rm -rf"}))
     with pytest.raises(ValueError):
         asyncio.run(agent.handle({"op": "format"}))
+
+
+def test_the_shield_and_the_layer_are_fixed_scripts_that_take_only_data():
+    # A jump: a whole number of seconds within an hour, landing short of the end; the answer has no length.
+    script = chrome.seek_script(600)
+    assert "v.currentTime + (600)" in script and "Math.min(" in script and "duration - 3" in script
+    assert "duration:" not in chrome._STATE and "remaining" not in chrome._STATE  # noqa: SLF001
+    for bad in (3601, -3601, 1.5, True, "10"):
+        with pytest.raises(ValueError):
+            chrome.seek_script(bad)
+    assert "v.playbackRate = 2.0" in chrome.speed_script(2.0)
+    with pytest.raises(ValueError):
+        chrome.speed_script(16.0)
+    # The layer: known views only, cut to size, the data a JSON literal drawn with textContent.
+    with pytest.raises(ValueError):
+        chrome.layer_script({"view": "html"})
+    rows = [[f"<img src=x onerror=alert({i})>" * 3] * 9 for i in range(30)]
+    script = chrome.layer_script({"view": "table", "title": "x" * 99, "rows": rows})
+    data = json.loads(script.rsplit("window.__atalayaLayer(", 1)[1].removesuffix(")"))
+    assert len(data["rows"]) == 20 and len(data["rows"][0]) == 6 and len(data["rows"][0][0]) == 40
+    assert len(data["title"]) == 60 and "innerHTML" not in chrome.LAYER_JS.split("//", 1)[1].split("\n", 1)[1]
+    # The shield hides everything but the marked video, whatever the site calls its parts.
+    shield = chrome.shield_script()
+    assert "body * { visibility: hidden !important; }" in chrome.SHIELD_CSS and json.dumps(chrome.SHIELD_CSS) in shield
+    assert "requestFullscreen" not in shield
+
+
+def test_the_agent_checks_the_new_orders(tmp_path):
+    agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    for order in ({"op": "seek", "by": "10"}, {"op": "speed", "rate": 3}, {"op": "layer", "data": {"view": "x"}}):
+        with pytest.raises(ValueError):
+            asyncio.run(agent.handle(order))
+
+
+def test_the_updater_is_started_by_windows_not_as_a_child_of_the_agent():
+    """A child dies with the scheduled task's job when the agent quits; a WMI process does not."""
+    command = update_command("http://ha.local:8099/pc/atalaya_pc-0.2.0.tar.gz", uv="C:\\uv.exe")
+    assert command[:2] == ["powershell", "-NoProfile"] and "Invoke-CimMethod" in command[-1]
+    encoded = command[-1].split("-EncodedCommand ", 1)[1].split("'", 1)[0]
+    script = base64.b64decode(encoded).decode("utf-16-le")
+    assert "tool install --force 'http://ha.local:8099/pc/atalaya_pc-0.2.0.tar.gz'" in script
+    assert script.endswith("Start-ScheduledTask -TaskName 'Atalaya PC'")

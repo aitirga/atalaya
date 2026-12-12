@@ -11,6 +11,7 @@ A dropped connection is dialled again, waiting longer each time, up to a minute.
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import logging
 import platform
@@ -33,6 +34,7 @@ STATE_EVERY_SECONDS = 4.0
 RETRY_MIN_SECONDS, RETRY_MAX_SECONDS = 2.0, 60.0
 MAX_URL = 2048
 TASK_NAME = "Atalaya PC"
+UPDATING_EXIT = 3  # the code it leaves with to update: not 0, so the task starts it again even if the update failed
 _MAC = re.compile(r"^([0-9A-F]{2}-){5}[0-9A-F]{2}$", re.I)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -54,6 +56,27 @@ def mac_addresses() -> list[str]:
     return found
 
 
+def update_command(package: str, uv: str | None = None) -> list[str]:
+    """PowerShell that has Windows (WMI) start the updater, so it is not a child of this program.
+
+    The scheduled task runs this program in a job that Windows closes with it, taking its children
+    along: an updater started as a child died with it, and nothing started the task again. A process
+    created through WMI belongs to no such job. The updater waits for this program to be gone, installs
+    the new version and starts the task. The link was checked (no quotes, no spaces); the updater's
+    script travels encoded, so nothing in it needs quoting twice.
+    """
+    uv = uv or shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv.exe")
+    script = (
+        "Start-Sleep -Seconds 5; "
+        f"& '{uv}' tool install --force '{package}'; "
+        f"Start-ScheduledTask -TaskName '{TASK_NAME}'"
+    )
+    encoded = base64.b64encode(script.encode("utf-16-le")).decode()
+    updater = f"powershell -NoProfile -WindowStyle Hidden -EncodedCommand {encoded}"
+    start = f"Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{CommandLine='{updater}'}}"
+    return ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", f"{start} | Out-Null"]
+
+
 def http_to_ws(server: str) -> str:
     return re.sub(r"^http", "ws", server.rstrip("/")) + "/api/pc/agent"
 
@@ -66,6 +89,7 @@ class Agent:
         self.stash_file = stash_file
         self.stash = stash_file.load()
         self.quit = asyncio.Event()
+        self.updating = False  # it quits to be updated: run() says so with its exit code
         self._last_state: dict[str, Any] | None = None
 
     # --- what it shows ---------------------------------------------------------------------------
@@ -100,11 +124,11 @@ class Agent:
         self.stash_file.save(None)
         return {"restored": back, "closed": closed}
 
-    async def open(self, url: str, stash: bool = True) -> dict[str, Any]:
+    async def open(self, url: str, stash: bool = True, shield: bool = False) -> dict[str, Any]:
         if not re.match(r"^https?://", url) or len(url) > MAX_URL:
             raise ValueError("only web links can be opened")
         stashed = await self.put_away() if stash and self.api is not None else 0
-        opened = await self.chrome.open(url)
+        opened = await self.chrome.open(url, shield=shield)
         if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
             pids = await self.chrome.pids()
             windows = self.api.windows_of(pids) if hasattr(self.api, "windows_of") else []
@@ -114,17 +138,9 @@ class Agent:
 
     def update(self, package: str) -> None:
         """Install the newer version Atalaya serves and start again, from a process that outlives this one."""
-        uv = shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv.exe")
-        script = (
-            "Start-Sleep -Seconds 3; "
-            f"& '{uv}' tool install --force '{package}'; "
-            f"Start-ScheduledTask -TaskName '{TASK_NAME}'"
-        )
-        flags = (subprocess.DETACHED_PROCESS | _NO_WINDOW) if sys.platform == "win32" else 0
-        # PowerShell, with a script built from Atalaya's own link.
-        command = ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", script]
-        subprocess.Popen(command, creationflags=flags)  # noqa: S603
+        subprocess.Popen(update_command(package), creationflags=_NO_WINDOW)  # noqa: S603 - Atalaya's own link
         log.info("updating from %s", package)
+        self.updating = True
         self.quit.set()
 
     async def handle(self, order: dict[str, Any]) -> Any:
@@ -134,9 +150,18 @@ class Agent:
         if op == "status":
             return await self.state()
         if op == "open":
-            return await self.open(str(order.get("url") or ""), stash=bool(order.get("stash", True)))
+            url = str(order.get("url") or "")
+            return await self.open(url, stash=bool(order.get("stash", True)), shield=order.get("shield") is True)
         if op == "media":
             return await self.chrome.media(str(order.get("action") or ""))
+        if op == "seek":
+            return await self.chrome.seek(order.get("by"))  # checked there: a whole number, within an hour
+        if op == "speed":
+            return await self.chrome.speed(float(order.get("rate") or 0))
+        if op == "shield":
+            return {"shield": await self.chrome.set_shield(order.get("on") is True) and order.get("on") is True}
+        if op == "layer":
+            return {"shown": await self.chrome.layer(order.get("data") or {})}
         if op == "keys":
             keys.press(str(order.get("key") or ""), int(order.get("times") or 1))
             return {}

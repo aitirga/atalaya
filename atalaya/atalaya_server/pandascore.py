@@ -25,7 +25,8 @@ from .esports import stream_link
 API = "https://api.pandascore.co"
 VIDEOGAMES = {"lol": "lol", "sc2": "starcraft-2"}  # esports.GAMES' key -> PandaScore's slug
 TIERS = frozenset({"s", "a", "b"})
-LOGO_HOSTS = frozenset({"cdn.pandascore.co"})
+LOGO_HOSTS = frozenset({"cdn.pandascore.co", "cdn-api.pandascore.co"})
+MAX_TABLES = 3  # the standings of a game: the tournaments running now, or else the last one that had any
 PER_PAGE = 100
 TIMEOUT = aiohttp.ClientTimeout(total=20)
 
@@ -138,6 +139,31 @@ def logos_of(matches: list[dict[str, Any]]) -> dict[str, str]:
     return found
 
 
+def tournament_title(tournament: dict[str, Any]) -> str:
+    """LEC Winter 2027 · Regular Season."""
+    league = str((tournament.get("league") or {}).get("name") or "").strip()
+    serie = (tournament.get("serie") or {}).get("full_name") or (tournament.get("serie") or {}).get("name") or ""
+    event = f"{league} {serie}".strip() if serie and str(serie).casefold() not in league.casefold() else league
+    name = str(tournament.get("name") or "").strip()
+    return " · ".join(part for part in (event, name) if part)
+
+
+def standing_row(entry: dict[str, Any]) -> dict[str, Any] | None:
+    """One line of a table: the place, the side, and its wins and losses where the stage counts them."""
+    team = entry.get("team") or entry.get("player") or {}
+    name = side_name(team)
+    if not name:
+        return None
+    logo = str(team.get("image_url") or "")
+    wins, losses = entry.get("wins"), entry.get("losses")
+    return {
+        "rank": entry.get("rank") if isinstance(entry.get("rank"), int) else None,
+        "team": name,
+        "logo": logo if urlsplit(logo).scheme == "https" and urlsplit(logo).hostname in LOGO_HOSTS else None,
+        "record": f"{wins}-{losses}" if isinstance(wins, int) and isinstance(losses, int) else None,
+    }
+
+
 def once(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """The same two sides in the same tournament within a few hours are one match listed twice."""
     kept: list[dict[str, Any]] = []
@@ -166,6 +192,40 @@ class PandaScore:
     async def close(self) -> None:
         if self._session is not None:
             await self._session.close()
+
+    async def standings(self, key: str) -> list[dict[str, Any]]:
+        """The tables of the game's top tournaments running now, or else of the last ones that had one.
+
+        [{id, title, rows: [{rank, team, logo, record}]}]. A playoff with no team placed yet has none.
+        """
+        slug = VIDEOGAMES.get(key)
+        if slug is None:
+            return []
+        running = await self._get(f"/{slug}/tournaments/running", {"per_page": "50"})
+        top = [t for t in running if str(t.get("tier") or "").lower() in TIERS]
+        tables = await self._tables(top)
+        if not tables:
+            gone = await self._get(
+                f"/{slug}/tournaments/past", {"per_page": "10", "sort": "-end_at", "filter[tier]": "s,a"}
+            )
+            tables = await self._tables(gone)
+        return tables[:MAX_TABLES]
+
+    async def _tables(self, tournaments: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        tables = []
+        for tournament in tournaments:
+            if len(tables) >= MAX_TABLES or not isinstance(tournament.get("id"), int):
+                break
+            try:
+                entries = await self._get(f"/tournaments/{tournament['id']}/standings", {})
+            except PandaScoreError as error:
+                if "refused the token" in str(error):
+                    raise
+                continue  # 404: no table yet
+            rows = [row for entry in entries if (row := standing_row(entry))]
+            if rows:
+                tables.append({"id": tournament["id"], "title": tournament_title(tournament), "rows": rows[:24]})
+        return tables
 
     async def _get(self, path: str, params: dict[str, str]) -> list[dict[str, Any]]:
         headers = {"Authorization": f"Bearer {self.token}", "Accept": "application/json"}

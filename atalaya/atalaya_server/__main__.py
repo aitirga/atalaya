@@ -472,6 +472,7 @@ def main() -> None:
     briefing.on_change = lambda: hub.broadcast({"type": "esports", "esports": briefing.describe()})
     esports_brief.setup(app, esports, briefing)
     toolbox.pcs, toolbox.esports, toolbox.briefing = pcs, esports, briefing
+    pcs.boards = briefing.board  # what the TV's layer shows: the standings, today's matches
 
     # Inside Home Assistant the app reads the Supervisor itself; outside, an administrator's token does.
     supervisor_reader = checkup.from_inside(supervisor_token) if supervisor_token else None
