@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.96
+
+- En la sesión de un torneo sin capítulos, el mando enseña ya los partidos encontrados en la emisión en vez de una lista vacía.
+
 ## 0.9.95
 
 - Arreglado el espaciado en el móvil (las hojas y las tarjetas de habitación vuelven a tener aire), y el mando encuentra los partidos dentro de una emisión larga con una barra de bloques sin spoilers para saltar de uno a otro.
