@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+
+- El modo cine ya no lleva explicación al lado, y la barra de la luz del sofá es más clara.
+
 ## 0.10.0
 
 - El modo cine se pone o se quita con un toque desde el bloque de la tele, y manteniéndolo pulsado se elige la luz del sofá deslizando el dedo.
