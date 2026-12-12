@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.95
+
+- Arreglado el espaciado en el móvil (las hojas y las tarjetas de habitación vuelven a tener aire), y el mando encuentra los partidos dentro de una emisión larga con una barra de bloques sin spoilers para saltar de uno a otro.
+
 ## 0.9.94
 
 - El mando encuentra los partidos dentro de una emisión larga (vídeo o directo de Twitch) con una barra de bloques sin spoilers para saltar de uno a otro; el PC los busca en un Chrome aparte sin tocar lo que se ve.
