@@ -610,7 +610,7 @@ const PX_PER_PERCENT = 2.4; // sliding this far moves the sofa's light 1 %
  * moves the sofa there if it is on already). The keyboard taps it with Enter, and sets the light with
  * the arrows while it has the focus.
  */
-export function CinemaChip({ appliance, now, hint = false }) {
+export function CinemaChip({ appliance, now }) {
   const [busy, setBusy] = useState(false);
   const [sliding, setSliding] = useState(null); // the sofa's light shown while held, in %
   const press = useRef(null);
@@ -695,15 +695,17 @@ export function CinemaChip({ appliance, now, hint = false }) {
   const title = `${t(on ? "tv.cinema.undo" : "tv.cinema.start")}. ${t("tv.cinema.hold")}`;
   return html`<span class=${`tv-cinema-wrap${sliding !== null ? " sliding" : ""}`}>
     ${sliding !== null &&
-    html`<span class="tv-cinema-slider" role="status" aria-live="polite">
-      <span class="tv-cinema-slider-label"><${Icon} name="sofa" />${t("tv.cinema.sofa", { level: sliding })}</span>
-      <span class="tv-cinema-slider-track"><span class="tv-cinema-slider-fill" style=${`width:${sliding}%`}></span></span>
-      <small>${t("tv.cinema.release")}</small>
+    html`<span class="tv-cinema-slider" role="status" aria-live="polite" aria-label=${t("tv.cinema.sofa", { level: sliding })}>
+      <span class="tv-cinema-slider-head"><span><${Icon} name="sofa" />${t("tv.cinema.sofa_light")}</span><b>${sliding}<small>%</small></b></span>
+      <span class="tv-cinema-slider-row">
+        <${Icon} name="moon" />
+        <span class="tv-cinema-slider-track" style=${`--level:${sliding}%`}><span class="tv-cinema-slider-fill"></span><span class="tv-cinema-slider-thumb"></span></span>
+        <${Icon} name="sun" />
+      </span>
     </span>`}
     <button type="button" class=${`tv-cinema${on ? " on" : ""}${busy ? " busy" : ""}`} title=${title} aria-label=${title} aria-pressed=${String(on)} ...${handlers}>
       <${Icon} name="sofa" /><span>${t("tv.cinema")}${on ? ` · ${mode.level ?? base} %` : ""}</span>${on && html`<${Icon} name="x" />`}
     </button>
-    ${hint && html`<small class="tv-cinema-hint">${t("tv.cinema.hint")}</small>`}
   </span>`;
 }
 
@@ -1336,7 +1338,7 @@ export function TvControls({ appliance, energy }) {
   };
   const slide = step > 0 ? " from-right" : step < 0 ? " from-left" : "";
   return html`<${TvHero} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${playingInfo} />
-    ${now.on && store.cinema && html`<div class="tv-cinema-row"><${CinemaChip} appliance=${appliance} now=${now} hint /></div>`}
+    ${now.on && store.cinema && html`<div class="tv-cinema-row"><${CinemaChip} appliance=${appliance} now=${now} /></div>`}
     ${panes.length > 1 && html`<${TvTabs} panes=${panes} pane=${pane} hints=${hints} badges=${badges} onPick=${(name) => show(name)} />`}
     ${pane === "library" &&
     html`<section class=${`tv-pane${slide}`} role="tabpanel">

@@ -911,8 +911,7 @@ starts by itself again. **Held**, a bar shows over it with the sofa's light:
 slide the finger to set it, and let go to put the mode on at that light (or to
 move the sofa there if the mode is on already). The sofa goes to that light even
 if it was off, and goes off again when the mode is undone. Paused, it comes up
-from there. The chip says the light it keeps («Modo cine · 35 %»), and the
-sheet reminds how it works. `/api/cinema` shows what it sees. Off with
+from there. The chip says the light it keeps («Modo cine · 35 %»). `/api/cinema` shows what it sees. Off with
 `cinema_mode: false`.
 
 ### Alexa and what plays
