@@ -220,3 +220,49 @@ async def test_the_lamp_follows_the_warmth_and_intensity_settings(table):
     house.states["input_number.luces_intensidad"] = {"s": "30.0", "a": {}}
     await at(2, occupied=True)
     assert house.calls == [("turn_on", {"brightness_pct": 28, "transition": 1, "color_temp_kelvin": 2700})]
+
+
+def fading(house, percent=79):
+    """The lamp told to go off, still saying it is on while it fades out (as the real ones do)."""
+    attributes = {**house.states[LAMP]["a"], "brightness": round(percent * 2.55)}
+    house.states[LAMP] = {"s": "on", "a": attributes}
+
+
+async def test_somebody_back_while_the_lamp_fades_out_lights_it_again(table):
+    dining, house, sensor, at = table
+    await at(0, occupied=True)
+    await at(60, occupied=False)
+    await at(91)
+    assert house.calls[-1][0] == "turn_off"
+    fading(house)
+    sensor.state["illuminance"] = 60  # the lamp itself still lights the sensor
+    await at(92, occupied=True)  # seen again a second later
+    assert house.calls[-1] == ("turn_on", {"brightness_pct": 79, "transition": 1, "color_temp_kelvin": warm_kelvin(21)})
+    lamp = dining.describe(sensor, "living_room")
+    assert (lamp["mode"], lamp["manual"]) == ("on", False)
+    await at(150, occupied=False)  # and it goes off again as always
+    await at(180)
+    assert house.calls[-1][0] == "turn_off"
+
+
+async def test_back_in_dining_mode_while_it_fades_out_is_dining_mode_again(table):
+    dining, house, sensor, at = table
+    await at(0, occupied=True)
+    await at(DINING_AFTER + 1)
+    await at(2000, occupied=False)
+    await at(2030)
+    assert house.calls[-1][0] == "turn_off"
+    fading(house, 100)
+    await at(2033, occupied=True)
+    assert house.calls[-1] == ("turn_on", {"brightness_pct": 100, "transition": 3, "color_temp_kelvin": 2400})
+    assert dining.describe(sensor, "living_room")["mode"] == "dining"
+
+
+async def test_a_lamp_on_well_after_it_was_turned_off_is_still_somebody_elses(table):
+    _dining, house, _sensor, at = table
+    await at(0, occupied=True)
+    await at(60, occupied=False)
+    await at(91)
+    house.set_by_hand(45)  # lit from the app a minute later, nobody at the table
+    await at(150, occupied=True)
+    assert house.calls[-1][0] == "turn_off"  # left as it is

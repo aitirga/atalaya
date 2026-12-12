@@ -11,6 +11,9 @@ default the one called «Mesa»), and the page switches it on or off.
   at least 15 s) without seeing anyone, and that wait counts: Atalaya waits only the rest. With a
   15 s delay the sensor may say nobody while somebody sits very still; if it sees them again before
   the second check, nothing goes off.
+- Seen again while the lamp is still fading out (its 4 s and a few more for it to report): it comes
+  back on as it was (on, or dining mode) at once, whatever the light. The fading lamp still says it
+  is on, and it was once taken for somebody else's and left to go out (2026-12-12).
 - Seated 10 minutes or more: dining mode, the lamp at 100 %, until the table is empty; off the
   same way.
 - Only when it is dark, when somebody sits: the sun below 3° or the sensor below 20 lx (the lamp
@@ -58,6 +61,7 @@ NEAR_PERCENT = 6  # a light within this of what was ordered is still as it was l
 TRANSITION_ON = 1
 TRANSITION_DINING = 3
 TRANSITION_OFF = 4
+FADE_SECONDS = TRANSITION_OFF + SETTLE_SECONDS  # after an order off, the lamp may still say it is on this long
 HOLIDAY = "input_boolean.casa_modo_vacaciones"
 DEFAULT_LIGHT_NAME = "mesa"
 
@@ -80,7 +84,7 @@ class Table:
         self.manual = False  # somebody changed the lamp: theirs while anybody is at the table
         self.seated_since: float | None = None  # this visit to the table began
         self.empty_since: float | None = None  # the sensor said nobody (during a visit)
-        self.ordered: dict[str, Any] | None = None  # the last order: {on, percent, at}
+        self.ordered: dict[str, Any] | None = None  # the last order: {on, percent, at, was (off: the mode it had)}
         self.last: str | None = None  # what happened last, for the page
 
     def keep(self) -> dict[str, Any]:
@@ -190,7 +194,14 @@ class DiningLight:
         percent = self._percent(light)
         # Somebody changed the lamp since the last order: it is theirs while anybody is at the table.
         ordered = table.ordered
-        if not table.manual and ordered and now - ordered["at"] > SETTLE_SECONDS and self._moved(percent, ordered):
+        fading = self._fading(table, now)
+        if (
+            not table.manual
+            and ordered
+            and not fading
+            and now - ordered["at"] > SETTLE_SECONDS
+            and self._moved(percent, ordered)
+        ):
             table.manual = True
             table.last = "manual"
             log.info("dining light: %s changed by hand, left as it is while the table is busy", light)
@@ -199,13 +210,17 @@ class DiningLight:
             table.empty_since = None
             if table.seated_since is None:
                 table.seated_since = now
-                if table.mode == "off" and percent is not None and not table.manual:
-                    # Already on when somebody sat down: somebody else's light.
+                if table.mode == "off" and percent is not None and not table.manual and not fading:
+                    # Already on when somebody sat down: somebody else's light (not the lamp still fading out).
                     table.manual = True
                     table.last = "manual"
             if table.manual:
                 return
-            if table.mode == "off" and self.dark(sensor):
+            if table.mode == "off" and fading and ordered:
+                # Back while it fades out: as it was, now (the lamp itself lights the sensor: no look at the light).
+                await self._order(table, light, ordered.get("was") or "on")
+                log.info("dining light: somebody back while %s faded out, on again", light)
+            elif table.mode == "off" and self.dark(sensor):
                 await self._order(table, light, "on")
             elif table.mode == "on" and now - table.seated_since >= DINING_AFTER:
                 await self._order(table, light, "dining")
@@ -223,6 +238,12 @@ class DiningLight:
                 await self._order(table, light, "off")
             table.last = "off"
         table.mode, table.manual, table.seated_since, table.empty_since = "off", False, None, None
+
+    @staticmethod
+    def _fading(table: Table, now: float) -> bool:
+        """Whether the lamp may still be fading out after its last order, to off."""
+        ordered = table.ordered
+        return bool(ordered) and not ordered["on"] and now - ordered["at"] <= FADE_SECONDS
 
     @staticmethod
     def _moved(percent: int | None, ordered: dict[str, Any]) -> bool:
@@ -278,6 +299,8 @@ class DiningLight:
             log.warning("dining light could not %s %s: %s", service, light, error)
             return
         table.ordered = {"on": mode != "off", "percent": percent, "at": self.clock()}
+        if mode == "off":
+            table.ordered["was"] = table.mode if table.mode != "off" else "on"
         if mode != "off":
             table.mode = mode
         table.last = mode
