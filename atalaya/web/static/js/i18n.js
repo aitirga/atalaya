@@ -3,6 +3,7 @@
 import { effectiveLang } from "./store.js";
 
 const es = {
+  "net.cut": "Se ha cortado la conexión con Atalaya (quizá se estaba actualizando). Vuelve a intentarlo en unos segundos.",
   "int.devices": "{n} dispositivos",
   "int.entities": "{n} entidades",
   "auto.ran": "Última vez {when}",
@@ -221,6 +222,7 @@ const es = {
 };
 
 const en = {
+  "net.cut": "The connection to Atalaya was cut (it may have been updating). Try again in a few seconds.",
   "int.devices": "{n} devices",
   "int.entities": "{n} entities",
   "auto.ran": "Last ran {when}",

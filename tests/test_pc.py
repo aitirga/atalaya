@@ -31,6 +31,7 @@ def hub(monkeypatch):
     monkeypatch.setattr(tv, "POLL_SECONDS", 0.01)
     monkeypatch.setattr(pc, "INPUT_WAIT_SECONDS", 0.2)
     monkeypatch.setattr(pc, "WAKE_SECONDS", 0.3)
+    monkeypatch.setattr(pc, "NETWORK_WAKE_SECONDS", 0.1)
     return DemoHub()
 
 
@@ -158,6 +159,79 @@ async def test_an_older_agent_is_told_to_update_from_here(world):
     await ws.close()
     await asyncio.sleep(0.05)
     assert not pcs.describe()["pcs"][0]["online"]
+
+
+async def watching(client, hub, url="https://www.twitch.tv/esl_sc2"):
+    """A paired PC with its agent connected, asked to put a stream on the TV; its id, agent and answer."""
+    pc_id, token = await paired(client)
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": [], "state": {}})
+    agent = FakeAgent(ws)
+    task = asyncio.create_task(agent.run())
+    await asyncio.sleep(0.05)
+    answer = await (await client.post(f"/api/pc/{pc_id}/watch", json={"url": url}, headers=origin(client))).json()
+    return pc_id, (agent, task, ws), answer
+
+
+async def test_a_tv_deaf_to_the_network_is_switched_on_through_the_apple_tv(world, hub, monkeypatch):
+    # An LG switched off a moment ago ignores Wake-on-LAN; the Apple TV, woken, switches it on over HDMI-CEC.
+    client, _pcs = world
+    hub.states[TV_ENTITY]["s"] = "off"
+    plain = hub._call_media_player
+
+    def lg(entity_id, service, data):
+        if entity_id == TV_ENTITY and service == "turn_on":
+            return None
+        plain(entity_id, service, data)
+        if entity_id == "media_player.apple_tv_salon" and service == "turn_on":
+            hub._update(TV_ENTITY, "on", source="Apple OTT", app_id="com.webos.app.hdmi2")
+
+    monkeypatch.setattr(hub, "_call_media_player", lg)
+    _pc_id, (agent, task, ws), answer = await watching(client, hub)
+    assert answer["ok"] and answer["tv_on"] is True and answer["input"] == "HDMI 1"
+    assert hub.states[TV_ENTITY]["s"] == "on" and hub.states[TV_ENTITY]["a"]["source"] == "HDMI 1"
+    task.cancel()
+    await ws.close()
+
+
+async def test_a_tv_that_stays_off_gets_the_pc_when_it_is_switched_on_by_hand(world, hub, monkeypatch):
+    client, pcs = world
+    hub.states[TV_ENTITY]["s"] = "off"
+    plain = hub._call_media_player
+
+    def dead(entity_id, service, data):
+        if service != "turn_on" or entity_id != TV_ENTITY:
+            plain(entity_id, service, data)
+
+    monkeypatch.setattr(hub, "_call_media_player", dead)
+    pc_id, (agent, task, ws), answer = await watching(client, hub)
+    assert answer["ok"] and answer["tv_on"] is False and answer["late"] is True
+    assert agent.orders[-1]["op"] == "open"  # the stream opens on the PC anyway
+
+    hub._update(TV_ENTITY, "on", source="Live TV", app_id="com.webos.app.livetv")  # its own remote
+    for _ in range(50):
+        await asyncio.sleep(0.02)
+        if hub.states[TV_ENTITY]["a"]["source"] == "HDMI 1":
+            break
+    assert hub.states[TV_ENTITY]["a"]["source"] == "HDMI 1" and not pcs._late
+    task.cancel()
+    await ws.close()
+
+
+async def test_going_back_stops_waiting_for_a_tv_that_stayed_off(world, hub, monkeypatch):
+    client, pcs = world
+    hub.states[TV_ENTITY]["s"] = "off"
+    plain = hub._call_media_player
+    monkeypatch.setattr(
+        hub, "_call_media_player", lambda e, s, d: None if (e, s) == (TV_ENTITY, "turn_on") else plain(e, s, d)
+    )
+    pc_id, (agent, task, ws), answer = await watching(client, hub)
+    assert answer["tv_on"] is False and pcs._late
+    await client.post(f"/api/pc/{pc_id}/back", json={}, headers=origin(client))
+    await asyncio.sleep(0.02)
+    assert not pcs._late
+    task.cancel()
+    await ws.close()
 
 
 async def test_watching_puts_the_tv_on_the_pc_and_back_puts_it_as_it_was(world, hub):

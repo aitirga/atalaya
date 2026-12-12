@@ -7,10 +7,26 @@
 const VOICE_IDLE_MS = 75_000; // hang up after this long without anyone speaking
 const VOICE_MAX_MS = 15 * 60_000;
 
+import { t } from "./i18n.js";
+
 const url = (path) => new URL(path, document.baseURI); // relative: works behind a proxy path too
 
+/**
+ * fetch, with a connection cut half way said plainly: iOS says «Software caused connection abort»
+ * (and others «Load failed», «Failed to fetch») when Atalaya restarts, while it is updated, or the
+ * phone changes network, in the middle of an order.
+ */
+async function reach(...args) {
+  try {
+    return await fetch(...args);
+  } catch (error) {
+    if (error?.name === "AbortError" || error?.name === "TimeoutError") throw error;
+    throw new Error(t("net.cut"));
+  }
+}
+
 export async function post(path, body, method = "POST") {
-  const response = await fetch(url(path), {
+  const response = await reach(url(path), {
     method,
     headers: { "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -26,7 +42,7 @@ export async function post(path, body, method = "POST") {
 }
 
 export async function getJson(path) {
-  const response = await fetch(url(path));
+  const response = await reach(url(path));
   const payload = await response.json().catch(() => null);
   if (!response.ok || payload?.ok === false) throw new Error(payload?.error || `HTTP ${response.status}`);
   return payload;

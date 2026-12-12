@@ -59,6 +59,8 @@ SNAPSHOT_SECONDS = 15.0  # the PC hides the layer and takes the screen
 WAKE_SECONDS = 90.0  # how long a PC woken by Wake-on-LAN may take to connect
 INPUT_WAIT_SECONDS = 6.0
 INPUT_TRIES = 2
+NETWORK_WAKE_SECONDS = 10.0  # Wake-on-LAN alone first: it leaves the TV's input alone
+LATE_SECONDS = 300.0  # a TV switched on by hand within this long still gets the PC's input
 # A console woken over HDMI-CEC with the TV (a PlayStation) can take the TV to its input a second or two
 # after it reached the PC's: for a while the PC's input is watched and put back when that happens.
 HOLD_SECONDS = 15.0
@@ -256,6 +258,7 @@ class Pcs:
         self.code: tuple[str, float, int] | None = None  # the one-time code, until when, tries left
         self.on_change: Callable[[], None] = lambda: None
         self._holds: dict[str, asyncio.Task[None]] = {}  # PC id -> keeping the TV on its input a while
+        self._late: dict[str, asyncio.Task[None]] = {}  # PC id -> waiting for a TV that did not switch on
         # What the layer's boards show ({view, game, tournament} -> {title, rows}), from the esports
         # briefing; built here, so the phone never sends text of its own to the TV.
         self.boards: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None
@@ -438,11 +441,48 @@ class Pcs:
                 "app_id": attributes.get("app_id"),
             }
             self._save()
-        if state.get("s") not in tv_mod.TV_ON_STATES:
-            await self.hub.call_service("media_player", "turn_on", {"entity_id": [media]}, {})
-            # Without the Apple TV's remote: its «home» would pull the TV to the Apple TV's input.
-            if not await tv_mod._tv_wakes(self.hub, media):  # noqa: SLF001
-                return {"tv_on": False, "input": label}
+        if (late := self._late.pop(item.id, None)) is not None:
+            late.cancel()
+        if state.get("s") not in tv_mod.TV_ON_STATES and not await self._wake_tv(tv):
+            log.warning("the TV did not switch on for the PC %s: its input goes on when it does", item.name)
+            task = self._late[item.id] = asyncio.ensure_future(self._put_late(item, tv, label))
+            task.add_done_callback(
+                lambda done: self._late.pop(item.id, None) if self._late.get(item.id) is done else None
+            )
+            return {"tv_on": False, "input": label, "late": True}
+        return await self._put_input(item, tv, label)
+
+    async def _wake_tv(self, tv: Appliance) -> bool:
+        """Switch the TV on. Wake-on-LAN first, which leaves its input alone; but an LG just switched off
+        ignores it for a minute or two, so then the Apple TV of the same TV too: woken, it switches the TV
+        on over HDMI-CEC (to its own input: the PC's is put right after, and held there)."""
+        media = tv.roles["media"]
+        await self.hub.call_service("media_player", "turn_on", {"entity_id": [media]}, {})
+        on = lambda state, _attributes: state in tv_mod.TV_ON_STATES  # noqa: E731
+        if await tv_mod._wait(self.hub, media, on, NETWORK_WAKE_SECONDS):  # noqa: SLF001
+            return True
+        streamer, remote = tv.roles.get("streamer"), tv.roles.get("streamer_remote")
+        if streamer:
+            log.info("%s does not wake by the network: waking it through the Apple TV", tv.name)
+            if remote and (self.hub.states.get(streamer) or {}).get("s") == "unavailable":
+                await self.hub.call_service("remote", "turn_on", {"entity_id": [remote]}, {})  # reconnects
+            await self.hub.call_service("media_player", "turn_on", {"entity_id": [streamer]}, {})
+        return await tv_mod._tv_wakes(self.hub, media, remote if streamer else None)  # noqa: SLF001
+
+    async def _put_late(self, item: Paired, tv: Appliance, label: str | None) -> None:
+        """A TV that did not switch on in time: when somebody does switch it on, the PC's input goes on."""
+        media = tv.roles["media"]
+        on = lambda state, _attributes: state in tv_mod.TV_ON_STATES  # noqa: E731
+        try:
+            if await tv_mod._wait(self.hub, media, on, LATE_SECONDS):  # noqa: SLF001
+                log.info("the TV switched on at last: putting the PC %s's input", item.name)
+                await self._put_input(item, tv, label)
+        except HubError as error:
+            log.warning("could not put the PC %s's input on the TV: %s", item.name, error)
+
+    async def _put_input(self, item: Paired, tv: Appliance, label: str | None) -> dict[str, Any]:
+        """The PC's input on a TV that is on, checked, and held a while against HDMI-CEC."""
+        media = tv.roles["media"]
         if not label and not item.input_app:
             return {"tv_on": True, "input": None}
 
@@ -505,6 +545,8 @@ class Pcs:
         """Put the TV back as it was before the PC: its input, or off."""
         if (held := self._holds.pop(item.id, None)) is not None:
             held.cancel()
+        if (late := self._late.pop(item.id, None)) is not None:
+            late.cancel()
         before, item.before = item.before, None
         self._save()
         tv = self._tv(item)
@@ -827,7 +869,7 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_post("/api/pc/{id}/diagnose", _diagnose)
 
     async def close(_app: web.Application) -> None:
-        for held in list(pcs._holds.values()):  # noqa: SLF001
+        for held in [*pcs._holds.values(), *pcs._late.values()]:  # noqa: SLF001
             held.cancel()
         for link in list(pcs.links.values()):
             await link.ws.close()
