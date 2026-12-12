@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.83
+
+- Las pestañas de la TV son de cristal líquido, se arrastran y dicen un dato en vivo; Mando y PC son un solo mando que sigue a lo que hay en pantalla (Apple TV, PC, TDT, PS5); las miniaturas de Twitch y YouTube se ven enteras y nítidas
+
 ## 0.9.82
 
 - La lámpara Mesa espera más sin ver a nadie: 40 s en una visita corta, 1 min tras 3 min sentados y 1 min 30 s en modo cena
