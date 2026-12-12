@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import date, datetime
+from types import SimpleNamespace
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
@@ -500,12 +501,19 @@ def test_live_favourites_come_first_then_the_most_watched():
 
 
 class FakeAnswer:
-    def __init__(self, status, kind="", body=b""):
+    """An image that arrives in pieces, as aiohttp gives it: `read(n)` returns only the first one."""
+
+    def __init__(self, status, kind="", body=b"", piece=3):
         self.status, self.headers, self._body = status, {"Content-Type": kind}, body
+        self._pieces = [body[i : i + piece] for i in range(0, len(body), piece)]
         self.content = self
 
     async def read(self, _limit=-1):
-        return self._body
+        return self._pieces[0] if self._pieces else b""
+
+    async def iter_chunked(self, _size):
+        for piece in self._pieces:
+            yield piece
 
     async def __aenter__(self):
         return self
@@ -545,6 +553,14 @@ async def test_without_a_twitch_key_the_favourites_say_whether_they_are_live_wit
     assert by["caedrel"]["thumb"].endswith(quote(preview, safe=""))
     assert await found.thumb(preview) == (b"jpeg", "image/jpeg")
     assert sum(1 for url, _ in web.asked if url == preview) == 1
+
+
+async def test_a_thumbnail_that_arrives_in_pieces_is_kept_whole():
+    picture = b"\xff\xd8" + b"x" * 1000 + b"\xff\xd9"
+    found = Esports()
+    answer = FakeAnswer(200, "image/jpeg", picture, piece=100)
+    found._session = SimpleNamespace(closed=False, get=lambda *_a, **_k: answer)  # noqa: SLF001
+    assert await found.thumb("https://i.ytimg.com/vi/abc/hqdefault.jpg") == (picture, "image/jpeg")
 
 
 async def test_thumbnails_come_only_from_the_image_hosts():

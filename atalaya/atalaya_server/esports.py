@@ -228,6 +228,16 @@ def channel_of(url: str | None) -> str:
     return path[0].casefold()
 
 
+async def read_image(response: aiohttp.ClientResponse) -> bytes:
+    """The whole picture, or one byte past MAX_THUMB: `content.read(n)` gives only what has come so far."""
+    body = bytearray()
+    async for chunk in response.content.iter_chunked(64 * 1024):
+        body += chunk
+        if len(body) > MAX_THUMB:
+            break
+    return bytes(body)
+
+
 def thumb_path(url: str) -> str:
     return f"api/esports/thumb?u={quote(url, safe='')}" if url else ""
 
@@ -248,7 +258,7 @@ def parse_youtube_live(page: str, handle: str) -> dict[str, Any] | None:
         "name": html.unescape(owner.group(1)) if owner else handle.lstrip("@"),
         "title": html.unescape(title.group(1)) if title else "",
         "viewers": int(viewers.group(1)) if viewers else None,
-        "thumb": thumb_path(f"https://i.ytimg.com/vi/{video}/mqdefault_live.jpg"),
+        "thumb": thumb_path(f"https://i.ytimg.com/vi/{video}/hqdefault_live.jpg"),
         "url": f"https://www.youtube.com/watch?v={video}",
         "live": True,
         "featured": True,
@@ -296,7 +306,7 @@ def parse_youtube_feed(feed: str, handle: str) -> list[dict[str, Any]]:
                 "start": start,
                 "seconds": None,
                 "views": int(views.group(1)),
-                "thumb": thumb_path(f"https://i.ytimg.com/vi/{video.group(1)}/mqdefault.jpg"),
+                "thumb": thumb_path(f"https://i.ytimg.com/vi/{video.group(1)}/hqdefault.jpg"),
                 "url": f"https://www.youtube.com/watch?v={video.group(1)}",
             }
         )
@@ -449,7 +459,7 @@ class Esports:
                 return channel_item(login, live=False)
             if response.status != 200 or not kind.startswith("image/"):
                 return channel_item(login)
-            body = await response.content.read(MAX_THUMB + 1)
+            body = await read_image(response)
         if len(body) <= MAX_THUMB:
             self._keep_thumb(url, body, kind)
         return channel_item(login, live=True)
@@ -588,7 +598,7 @@ class Esports:
             kind = response.headers.get("Content-Type", "").split(";")[0]
             if response.status != 200 or not kind.startswith("image/"):
                 raise EsportsError("no thumbnail")
-            body = await response.content.read(MAX_THUMB + 1)
+            body = await read_image(response)
         if len(body) > MAX_THUMB:
             raise EsportsError("thumbnail too big")
         self._keep_thumb(url, body, kind)
