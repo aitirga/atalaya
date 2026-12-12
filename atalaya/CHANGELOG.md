@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.94
+
+- El mando encuentra los partidos dentro de una emisión larga (vídeo o directo de Twitch) con una barra de bloques sin spoilers para saltar de uno a otro; el PC los busca en un Chrome aparte sin tocar lo que se ve.
+
 ## 0.9.93
 
 - Los directos de Twitch con «Empezar a ver» arrancan solos (también con el escudo), y un canal que no está en directo lo dice en el mando.
