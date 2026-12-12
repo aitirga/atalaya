@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.79
+
+- El PC de la tele pulsa «Saltar» en los anuncios de YouTube (interruptor en el mando) y quita los saltos en los directos de Twitch
+
 ## 0.9.78
 
 - Al arrancar, Atalaya ya no dice un instante que no hay nadie en casa (apagaba todas las luces)
