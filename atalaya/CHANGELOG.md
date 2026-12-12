@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.81
+
+- La lámpara Mesa vuelve a encenderse si alguien llega mientras se apaga; buscar y añadir esports con canales verificados y mantener la agenda sin IA
+
 ## 0.9.80
 
 - Gastos compartidos ya no ofrece la luz y el gas para repartir
