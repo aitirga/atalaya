@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.98
+
+- La barra de partidos de la emisión es más gruesa y clara: el partido en pantalla en su ficha, y al tocar uno se abre una confirmación para ir a él.
+
 ## 0.9.97
 
 - El buscador de partidos reconoce a un jugador escrito de dos formas (ajedrez: «So» y «Wesley So») y encuentra bien dónde empieza cada partido.
