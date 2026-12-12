@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.93
+
+- Los directos de Twitch con «Empezar a ver» arrancan solos (también con el escudo), y un canal que no está en directo lo dice en el mando.
+
 ## 0.9.92
 
 - El mando del PC tiene «Volver a Chrome» desde mpv, y cambiar de reproductor lleva el vídeo al otro al mismo momento.
