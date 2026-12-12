@@ -487,9 +487,10 @@ follows (League of Legends, chess, StarCraft II):
   later. The round arrow makes it again now (at most every ten minutes);
   `esports_briefing: false` leaves only that.
 - **Now.** The match being played, with **Watch on the TV**, and the streams
-  live in each game: the favourite channels and YouTube's live videos, and every
-  live Twitch stream with a Twitch app's `twitch_client_id` and
-  `twitch_client_secret` (free at dev.twitch.tv).
+  live in each game, each with its picture: YouTube's live videos and the
+  favourite Twitch channels, live or not (from the picture Twitch publishes of
+  each channel, which needs no key), and every live Twitch stream with a Twitch
+  app's `twitch_client_id` and `twitch_client_secret` (free at dev.twitch.tv).
 - **Schedule, tournaments, results.** The matches of who you follow carry a star
   and come first when said aloud; a match that is on has its play button.
 - **Earlier broadcasts.** What the official channels already broadcast these
@@ -1045,7 +1046,7 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `jev_model`: the Jev model (`jev-latest`).
 - `twitch_client_id`, `twitch_client_secret`: a Twitch app's id and secret, so
   the TV's Esports tab lists what is live on Twitch (see Esports); empty shows
-  only the favourite channels.
+  only the favourite channels, and whether each is live.
 - `esports_briefing` (on), `esports_time` (`08:00`): the assistant's daily
   esports briefing and its hour (see Esports).
 - `esports_notify`: phones told when a followed team or a big match plays today.

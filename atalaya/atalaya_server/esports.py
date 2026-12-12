@@ -46,6 +46,9 @@ TOKEN_MARGIN_SECONDS = 300.0
 MAX_STREAMS = 24
 LANGUAGES = ("es", "en")
 THUMB_HOSTS = frozenset({"static-cdn.jtvnw.net", "i.ytimg.com"})
+# Twitch's picture of a channel's stream, public: the picture while it is live, a redirect to a grey
+# placeholder when it is not. Without a Twitch key it says, for each favourite, whether it is live.
+TWITCH_PREVIEW = "https://static-cdn.jtvnw.net/previews-ttv/live_user_{login}-640x360.jpg"
 MAX_THUMB = 600 * 1024
 THUMBS_KEPT = 120
 THUMB_SECONDS = 180.0
@@ -277,8 +280,9 @@ def twitch_item(stream: dict[str, Any], featured: set[str]) -> dict[str, Any]:
     }
 
 
-def channel_item(login: str) -> dict[str, Any]:
-    """A favourite Twitch channel, without knowing whether it is live (no Twitch key)."""
+def channel_item(login: str, live: bool | None = None) -> dict[str, Any]:
+    """A favourite Twitch channel without a Twitch key: live or not as its preview says, None when unknown."""
+    preview = TWITCH_PREVIEW.format(login=login.lower())
     return {
         "id": f"tw:{login}",
         "platform": "twitch",
@@ -286,9 +290,9 @@ def channel_item(login: str) -> dict[str, Any]:
         "name": login,
         "title": "",
         "viewers": None,
-        "thumb": "",
+        "thumb": thumb_path(preview) if live else "",
         "url": f"https://www.twitch.tv/{login}",
-        "live": None,
+        "live": live,
         "featured": True,
     }
 
@@ -357,6 +361,20 @@ class Esports:
         streams = [s for s in found[1] if str(s.get("game_id")) == game.twitch_id] + found[0]
         return [twitch_item(stream, featured) for stream in streams]
 
+    async def _twitch_preview(self, login: str) -> dict[str, Any]:
+        """A favourite channel, live or not, from its public preview (kept as its thumbnail when live)."""
+        url = TWITCH_PREVIEW.format(login=login.lower())
+        async with self.session().get(url, allow_redirects=False) as response:
+            kind = response.headers.get("Content-Type", "").split(";")[0]
+            if response.status in (301, 302, 303, 307, 308):
+                return channel_item(login, live=False)
+            if response.status != 200 or not kind.startswith("image/"):
+                return channel_item(login)
+            body = await response.content.read(MAX_THUMB + 1)
+        if len(body) <= MAX_THUMB:
+            self._keep_thumb(url, body, kind)
+        return channel_item(login, live=True)
+
     async def _youtube_live(self, handle: str) -> dict[str, Any] | None:
         cookies = {"SOCS": "CAI", "CONSENT": "PENDING+999"}
         headers = {"Accept-Language": "es-ES,es;q=0.9,en;q=0.8"}
@@ -379,6 +397,8 @@ class Esports:
             jobs: list[Any] = [self._youtube_live(handle) for handle in game.youtube]
             if self.twitch:
                 jobs.append(self._twitch_live(game))
+            else:
+                jobs.extend(self._twitch_preview(login) for login in game.channels)
             results = await asyncio.gather(*jobs, return_exceptions=True)
             items: list[dict[str, Any]] = []
             errors = []
@@ -390,8 +410,9 @@ class Esports:
                     items.extend(result)
                 elif result:
                     items.append(result)
-            if not self.twitch:
-                items.extend(channel_item(login) for login in game.channels)
+            if not self.twitch:  # a favourite whose preview could not be asked is still offered
+                found = {item["id"] for item in items}
+                items.extend(channel_item(login) for login in game.channels if f"tw:{login}" not in found)
             answer = {"game": key, "name": game.name, "items": arrange(items), "twitch": self.twitch, "errors": errors}
             self._cache[key] = (time.monotonic() + CACHE_SECONDS, answer)
             return answer
@@ -478,10 +499,14 @@ class Esports:
             body = await response.content.read(MAX_THUMB + 1)
         if len(body) > MAX_THUMB:
             raise EsportsError("thumbnail too big")
+        self._keep_thumb(url, body, kind)
+        return body, kind
+
+    def _keep_thumb(self, url: str, body: bytes, kind: str) -> None:
         self._thumbs[url] = (time.monotonic() + THUMB_SECONDS, body, kind)
+        self._thumbs.move_to_end(url)
         while len(self._thumbs) > THUMBS_KEPT:
             self._thumbs.popitem(last=False)
-        return body, kind
 
 
 class DemoEsports(Esports):

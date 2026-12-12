@@ -3,6 +3,7 @@
 import asyncio
 import json
 from datetime import date, datetime
+from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -495,6 +496,54 @@ def test_live_favourites_come_first_then_the_most_watched():
     fav = {"user_login": "lolesports", "user_name": "LoL Esports", "viewer_count": 100, "thumbnail_url": ""}
     items = arrange([twitch_item(stream, {"lolesports"}), channel_item("lec"), twitch_item(fav, {"lolesports"})])
     assert [item["channel"] for item in items] == ["lolesports", "random", "lec"]
+
+
+class FakeAnswer:
+    def __init__(self, status, kind="", body=b""):
+        self.status, self.headers, self._body = status, {"Content-Type": kind}, body
+        self.content = self
+
+    async def read(self, _limit=-1):
+        return self._body
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+
+class FakeWeb:
+    """Twitch's previews: caedrel live, lvpes off (a redirect), lec failing; YouTube has nothing live."""
+
+    closed = False
+
+    def __init__(self):
+        self.asked = []
+
+    def get(self, url, **kwargs):
+        self.asked.append((url, kwargs))
+        if "live_user_caedrel" in url:
+            return FakeAnswer(200, "image/jpeg", b"jpeg")
+        if "live_user_lvpes" in url or "live_user_lolesports" in url:
+            return FakeAnswer(302, "text/html")
+        return FakeAnswer(500, "text/html")
+
+
+async def test_without_a_twitch_key_the_favourites_say_whether_they_are_live_with_their_picture():
+    found = Esports()
+    found._session = web = FakeWeb()  # noqa: SLF001
+    answer = await found.live("lol")
+    by = {item["channel"]: item for item in answer["items"] if item["platform"] == "twitch"}
+    assert answer["items"][0]["channel"] == "caedrel" and by["caedrel"]["live"] is True
+    assert by["lvpes"]["live"] is False and by["lvpes"]["thumb"] == ""
+    assert by["lec"]["live"] is None  # its preview failed: still offered, without knowing
+    assert all(kwargs.get("allow_redirects") is False for url, kwargs in web.asked if "previews-ttv" in url)
+    # The live one's picture was kept as it came: the page's thumbnail costs no second request.
+    preview = "https://static-cdn.jtvnw.net/previews-ttv/live_user_caedrel-640x360.jpg"
+    assert by["caedrel"]["thumb"].endswith(quote(preview, safe=""))
+    assert await found.thumb(preview) == (b"jpeg", "image/jpeg")
+    assert sum(1 for url, _ in web.asked if url == preview) == 1
 
 
 async def test_thumbnails_come_only_from_the_image_hosts():
