@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.97
+
+- El buscador de partidos reconoce a un jugador escrito de dos formas (ajedrez: «So» y «Wesley So») y encuentra bien dónde empieza cada partido.
+
 ## 0.9.96
 
 - En la sesión de un torneo sin capítulos, el mando enseña ya los partidos encontrados en la emisión en vez de una lista vacía.
