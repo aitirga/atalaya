@@ -38,6 +38,7 @@ from aiohttp import web
 
 from .assistant_routes import _body
 from .hub import HubError, log
+from .light_levels import warmth, white_for, whites
 from .viewer import normalize_address
 
 # «Clima · controlador» and «Clima · pausa por cambio manual» (as in boost.py).
@@ -52,20 +53,13 @@ BLIND_PAUSE_MINUTES = 120.0
 BLIND_NEAR = 5  # within this of its last position, the blind is where the automation left it
 # «Salón · luz que sigue a las personas»: a person's order holds this long (its `aguante`).
 LIGHT_HOLD_SECONDS = 2 * 3600
-# The automation's whites by the hour (as «Luces · tono cálido según la hora»): another one is somebody's.
-WHITES = ((7, 19, 2700), (19, 22, 2400))
-NIGHT_WHITE = 2200
-KELVINS = (2700, 2400, 2200)
+# The automation's whites by the hour (light_levels, as «Luces · tono cálido según la hora»): another is somebody's.
 WHITE_SLACK = 150
 COLOUR_MODES = frozenset({"hs", "xy", "rgb", "rgbw", "rgbww"})
 COLOUR_SETTLE = 2.0  # seconds for a light to report its new white before its automation looks at it
 FIND_SECONDS = 600  # how long what was found among the automations is trusted
 DOWN = frozenset({"unavailable", "unknown"})
 _COVER = re.compile(r"\b(cover\.[a-z0-9_]+)")
-
-
-def white_for(hour: int) -> int:
-    return next((kelvin for start, end, kelvin in WHITES if start <= hour < end), NIGHT_WHITE)
 
 
 def _number(value: Any) -> float | None:
@@ -272,7 +266,9 @@ class Autopilot:
             return
         _automation, memory, led = found["lights"]
         held = self._light_memory(memory)
-        kelvin = white_for(datetime.fromtimestamp(self.clock(), self.time_zone()).hour)
+        shift = warmth(self.hub.states)
+        kelvin = white_for(datetime.fromtimestamp(self.clock(), self.time_zone()).hour, shift)
+        kelvins = whites(shift)
         recoloured = False
         for light in led.values():
             state = self._state(light)
@@ -282,7 +278,7 @@ class Autopilot:
             mode, white = attributes.get("color_mode"), _number(attributes.get("color_temp_kelvin"))
             coloured = mode in COLOUR_MODES
             odd_white = (
-                mode == "color_temp" and white is not None and min(abs(white - k) for k in KELVINS) > WHITE_SLACK
+                mode == "color_temp" and white is not None and min(abs(white - k) for k in kelvins) > WHITE_SLACK
             )
             if not (coloured or odd_white):
                 continue

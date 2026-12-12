@@ -462,6 +462,19 @@ class DemoHub(Hub):
                 max=high,
                 step=0.5,
             )
+        # The automatic lights' warmth and intensity (light_levels.py).
+        self._put(
+            "input_number.luces_calidez", "0.0", "Luces · calidez", unit_of_measurement="K", min=-500, max=1000, step=50
+        )
+        self._put(
+            "input_number.luces_intensidad",
+            "115.0",
+            "Luces · intensidad",
+            unit_of_measurement="%",
+            min=50,
+            max=150,
+            step=5,
+        )
         for slug, name, value, has_date in (
             ("despertar_laborable", "despertar laborable", "07:00:00", False),
             ("despertar_fin_de_semana", "despertar fin de semana", "08:30:00", False),

@@ -148,6 +148,12 @@
 .sys-prefs .row .seg { flex: none; }
 .sys-prefs .row .seg button { min-height: 34px; padding: 0 14px; }
 
+/* The automatic lights' warmth and intensity (light-levels.js). */
+.light-levels { display: grid; gap: 14px; padding: 16px 18px 18px; }
+.light-levels > p { margin: 0; }
+.light-level { display: grid; gap: 6px; }
+.light-level > small { padding: 0 4px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+
 .sys-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .sys-tile { display: grid; gap: 2px; align-content: start; padding: 14px 16px; min-width: 0; }
 .sys-tile-icon { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 6px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }

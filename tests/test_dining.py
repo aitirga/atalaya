@@ -67,7 +67,7 @@ async def test_somebody_at_the_table_lights_the_mesa_lamp_and_a_short_visit_turn
     await at(0)
     assert house.calls == []  # off by default
     await at(2, occupied=True)
-    assert house.calls == [("turn_on", {"brightness_pct": 70, "transition": 1, "color_temp_kelvin": warm_kelvin(21)})]
+    assert house.calls == [("turn_on", {"brightness_pct": 80, "transition": 1, "color_temp_kelvin": warm_kelvin(21)})]
     await at(60, occupied=False)  # a minute there: a short visit
     await at(80)
     assert len(house.calls) == 1
@@ -212,3 +212,11 @@ async def test_somebody_very_still_seen_again_before_the_second_check_keeps_it_o
     await at(60, occupied=False)
     await at(70)
     assert [call[0] for call in house.calls] == ["turn_on"]
+
+
+async def test_the_lamp_follows_the_warmth_and_intensity_settings(table):
+    dining, house, sensor, at = table
+    house.states["input_number.luces_calidez"] = {"s": "300.0", "a": {}}
+    house.states["input_number.luces_intensidad"] = {"s": "50.0", "a": {}}
+    await at(2, occupied=True)
+    assert house.calls == [("turn_on", {"brightness_pct": 35, "transition": 1, "color_temp_kelvin": 2700})]

@@ -180,12 +180,12 @@ function useDrag({ shown, min, max, step, set, disabled, vertical = false, inver
 }
 
 /** A fat slider: the whole bar is the handle and the fill is the value. */
-export function Bar({ value, min = 0, max = 100, step = 1, onCommit, name, label, idle, color, className = "", disabled, unit = " %" }) {
+export function Bar({ value, min = 0, max = 100, step = 1, onCommit, name, label, idle, color, className = "", disabled, unit = " %", format }) {
   const level = useLevel(value, onCommit, { tolerance: step });
   const handlers = useDrag({ shown: level.shown, min, max, step, set: level.set, disabled });
   const shown = level.shown ?? min;
   const fill = max > min ? clamp(((shown - min) / (max - min)) * 100, 0, 100) : 0;
-  const text = level.local == null && idle != null ? idle : `${num(shown)}${unit}`;
+  const text = level.local == null && idle != null ? idle : format ? format(shown) : `${num(shown)}${unit}`;
   const face = html`<span>${name}</span><span>${text}</span>`;
   return html`<div
     class=${`bar ${className}${level.moving.current ? " drag" : ""}${disabled ? " disabled" : ""}`}

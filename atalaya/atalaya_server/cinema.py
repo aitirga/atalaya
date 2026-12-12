@@ -39,6 +39,7 @@ from aiohttp import web
 
 from .appliances import Appliance, find_appliances
 from .assistant_routes import _body
+from .light_levels import intensity, scaled
 
 log = logging.getLogger("atalaya")
 
@@ -161,6 +162,13 @@ class Cinema:
             and ((states.get(entity_id) or {}).get("a") or {}).get("device_class") in OCCUPANCY
         )
 
+    def _sofa_percent(self) -> int:
+        """The sofa's light in the mode, at the automatic lights' intensity."""
+        return scaled(SOFA_PERCENT, intensity(self.hub.states))
+
+    def _pause_percent(self) -> int:
+        return scaled(PAUSE_PERCENT, intensity(self.hub.states))
+
     def _percent(self, light: str | None) -> int | None:
         state = self.hub.states.get(light or "") or {}
         if state.get("s") != "on":
@@ -228,13 +236,13 @@ class Cinema:
             return
         since = self._paused.get(tv.id)
         if not mode.get("paused") and since is not None and now - since >= PAUSE_SECONDS:
-            if abs(at - SOFA_PERCENT) <= NEAR_PERCENT:
-                await self._call("turn_on", [sofa], {"brightness_pct": PAUSE_PERCENT, "transition": TRANSITION})
+            if abs(at - self._sofa_percent()) <= NEAR_PERCENT:
+                await self._call("turn_on", [sofa], {"brightness_pct": self._pause_percent(), "transition": TRANSITION})
             mode["paused"] = True
             self._changed()
         elif mode.get("paused") and since is None:
-            if abs(at - PAUSE_PERCENT) <= NEAR_PERCENT and watching(tv, self.hub.states):
-                await self._call("turn_on", [sofa], {"brightness_pct": SOFA_PERCENT, "transition": TRANSITION})
+            if abs(at - self._pause_percent()) <= NEAR_PERCENT and watching(tv, self.hub.states):
+                await self._call("turn_on", [sofa], {"brightness_pct": self._sofa_percent(), "transition": TRANSITION})
             mode["paused"] = False
             self._changed()
 
@@ -248,9 +256,9 @@ class Cinema:
         dimmed, turned_off = None, []
         if sofa and (states.get(sofa) or {}).get("s") == "on":
             brightness = int(((states[sofa].get("a") or {}).get("brightness")) or 255)
-            if round(brightness / 2.55) > SOFA_PERCENT + 1:
+            if round(brightness / 2.55) > self._sofa_percent() + 1:
                 before[sofa] = brightness
-                await self._call("turn_on", [sofa], {"brightness_pct": SOFA_PERCENT, "transition": TRANSITION})
+                await self._call("turn_on", [sofa], {"brightness_pct": self._sofa_percent(), "transition": TRANSITION})
                 dimmed = sofa
         lit = [light for light in others if (states.get(light) or {}).get("s") == "on"]
         for light in lit:
@@ -264,7 +272,7 @@ class Cinema:
         log.info(
             "cinema mode on %s: sofa %s, off %s",
             tv.name,
-            f"{dimmed} to {SOFA_PERCENT} %" if dimmed else "left as it was",
+            f"{dimmed} to {self._sofa_percent()} %" if dimmed else "left as it was",
             ", ".join(turned_off) or "nothing",
         )
         return self.last
@@ -290,7 +298,8 @@ class Cinema:
                     continue
                 at = self._percent(light)
                 if light == mode.get("sofa"):
-                    left_alone = at is not None and min(abs(at - SOFA_PERCENT), abs(at - PAUSE_PERCENT)) <= NEAR_PERCENT
+                    levels = (self._sofa_percent(), self._pause_percent())
+                    left_alone = at is not None and min(abs(at - level) for level in levels) <= NEAR_PERCENT
                 else:
                     left_alone = at is None
                 if left_alone:

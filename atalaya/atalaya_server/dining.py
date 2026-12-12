@@ -37,6 +37,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from .light_levels import intensity, scaled, warmth, white_for
+
 log = logging.getLogger("atalaya")
 
 CHECK_SECONDS = 2.0
@@ -65,9 +67,9 @@ def _fold(text: Any) -> str:
     return " ".join(plain.lower().split())
 
 
-def warm_kelvin(hour: int) -> int:
+def warm_kelvin(hour: int, shift: int = 0) -> int:
     """The hour's warm white, as the living room's lights have it."""
-    return 2700 if 7 <= hour < 19 else 2400 if 19 <= hour < 22 else 2200
+    return white_for(hour, shift)
 
 
 class Table:
@@ -255,19 +257,20 @@ class DiningLight:
     async def _order(self, table: Table, light: str, mode: str) -> None:
         state = self.hub.states.get(light) or {}
         temperature = "color_temp" in ((state.get("a") or {}).get("supported_color_modes") or [])
+        factor, shift = intensity(self.hub.states), warmth(self.hub.states)
         if mode == "off":
             service, data, percent = "turn_off", {"transition": TRANSITION_OFF}, None
         elif mode == "dining":
-            percent = DINING_PERCENT
+            percent = scaled(DINING_PERCENT, factor)
             data = {"brightness_pct": percent, "transition": TRANSITION_DINING}
             if temperature:
-                data["color_temp_kelvin"] = DINING_KELVIN
+                data["color_temp_kelvin"] = DINING_KELVIN + shift
             service = "turn_on"
         else:
-            percent = ON_PERCENT
+            percent = scaled(ON_PERCENT, factor)
             data = {"brightness_pct": percent, "transition": TRANSITION_ON}
             if temperature:
-                data["color_temp_kelvin"] = warm_kelvin(self.hour())
+                data["color_temp_kelvin"] = warm_kelvin(self.hour(), shift)
             service = "turn_on"
         try:
             await self.hub.call_service("light", service, {"entity_id": [light]}, data)
@@ -278,7 +281,7 @@ class DiningLight:
         if mode != "off":
             table.mode = mode
         table.last = mode
-        done = {"on": f"on at {ON_PERCENT} %", "dining": "dining mode"}.get(mode, "off")
+        done = {"on": f"on at {percent} %", "dining": "dining mode"}.get(mode, "off")
         log.info("dining light: %s %s", light, done)
 
     # -- what the page sees and changes ------------------------------------------------------------
@@ -318,7 +321,11 @@ class DiningLight:
             "dark": self.dark(sensor),
             "holiday": self.holiday(),
             "now": round(now, 1),
-            "levels": {"on": ON_PERCENT, "dining": DINING_PERCENT, "dining_after": DINING_AFTER},
+            "levels": {
+                "on": scaled(ON_PERCENT, intensity(self.hub.states)),
+                "dining": scaled(DINING_PERCENT, intensity(self.hub.states)),
+                "dining_after": DINING_AFTER,
+            },
         }
 
     def configure(self, sensor: Any, light: Any = None, enabled: Any = None) -> None:
