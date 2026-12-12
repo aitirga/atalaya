@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.86
+
+- La Tabla muestra la clasificación de lo que se ve en la tele, leyendo la pantalla (marcador y gráficos), sin elegir juego; Hoy es una sola lista; YouTube y Twitch siempre a la calidad máxima, que la tele dice al mostrar Tabla u Hoy; el volumen del PC se maneja con la barra de la tele
+
 ## 0.9.85
 
 - La Tabla busca con IA la clasificación cuando no hay oficial (o al pulsar «Buscar con IA») y la dibuja en el móvil y en la tele: tabla, resultados, cuadro por rondas y nota
