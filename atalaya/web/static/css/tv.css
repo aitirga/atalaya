@@ -49,6 +49,14 @@
 .bar.tv-volume.muted .fill { filter: saturate(0.2); opacity: 0.55; }
 .tv-mute { flex: none; }
 .tv-mute.on { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+/* Held, the volume button opens where the sound goes (TvVolume, quick-actions.js): the finger that
+   holds it must not scroll the page, select text or call up the browser's menu. */
+.tv-mute.holds { touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.tv-mute.joining .icon { animation: pulse 1.2s ease-in-out infinite; }
+.tv-sound-now { flex: 1; min-width: 0; color: var(--text-2); }
+.quick-icon.sound.tv_speaker { background: linear-gradient(140deg, #1648c4, #3f8cf2); }
+.quick-icon.sound.external_arc { background: linear-gradient(140deg, #6d28d9, #a78bfa); }
+.quick-icon.sound.bt_soundbar { background: linear-gradient(140deg, #0e8f7e, #2fc4a3); }
 
 /* ---- the apps ------------------------------------------------------------------------- */
 

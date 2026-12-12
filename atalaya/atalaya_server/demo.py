@@ -135,6 +135,7 @@ _DEMO_TV_INPUTS = {
     "PS5 Game Console": "com.webos.app.hdmi3",
     "Live TV": "com.webos.app.livetv",
 }
+_DEMO_TV_FEATURES = 24505  # an LG on its eARC: turn on and off, inputs, play, and the volume by steps
 
 
 def _poster(title: str) -> bytes:
@@ -710,7 +711,7 @@ class DemoHub(Hub):
             volume_level=0.18,
             is_volume_muted=False,
             # Like an LG on a soundbar: the volume goes up and down by steps, it cannot be set.
-            supported_features=24505,
+            supported_features=_DEMO_TV_FEATURES,
             sound_output="external_arc",
         )
         # The Apple TV on the TV (the apple_tv integration, like the HomePods, but a model that plays on a screen).
@@ -1006,6 +1007,12 @@ class DemoHub(Hub):
             self._update(entity_id, None, media_position=position, media_position_updated_at=_now())
 
     def _call_webostv(self, entity_id: str, service: str, data: dict[str, Any]) -> None:
+        if service == "select_sound_output":
+            # Like an LG: on its eARC the volume goes by steps; on its speakers or Bluetooth it takes a level.
+            output = str(data.get("sound_output") or "")
+            features = _DEMO_TV_FEATURES if output == "external_arc" else _DEMO_TV_FEATURES | 4
+            self._update(entity_id, None, sound_output=output, supported_features=features)
+            return
         # Like an LG: an input opens by its webOS app even when the list names it otherwise.
         payload = data.get("payload") or {}
         if (

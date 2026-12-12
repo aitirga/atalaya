@@ -5,8 +5,8 @@
 // watched, the ones saved for later and the apps), «Esports» (the day's briefing, what is live and the
 // agenda: esports.js), «Mando» (the tiles of what the TV can show, which also switch it on, and under
 // them one card, TvPlayer: the cinema mode, the bar to drag through the episode, and the remote of what
-// is on screen, the Apple TV's pad, the PC's video (pc.js) or the TV's own keys; then its volume and
-// turning it off later: RemotePane) and
+// is on screen, the Apple TV's pad, the PC's video (pc.js) or the TV's own keys; then its volume,
+// whose button held chooses where the sound goes, and turning it off later: RemotePane) and
 // «Buscar» (a title or a wish, answered by the assistant with each series' card: tv-guide.js).
 // What plays is shown as the series it belongs to once the server has worked it out (watching.py).
 // The server joins the Apple TV to its TV (appliances.py) and drives the steps (tv.py).
@@ -23,6 +23,7 @@ import { Bar } from "../ui.js";
 import "../strings-esports.js";
 import { EsportsPane } from "./esports.js";
 import { PcRemote, PcSettings, pcOf, pcSite, pcTitle, usePc } from "./pc.js";
+import { FloatingMenu, useHoldMenu } from "./quick-actions.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
 import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, sayIfTvAsleep, shortDay, showLine, takeInfo, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
 import { Remote, SleepTimer } from "./tv-remote.js";
@@ -95,38 +96,106 @@ const VOLUME_MUTE = 8;
 const VOLUME_SET = 4;
 const VOLUME_STEP = 1024;
 
+// Where an LG can send its sound (webOS's names, as tv.py's SOUND_OUTPUTS): offered by holding the
+// volume button. Bluetooth is the headphones the TV was last paired with.
+const SOUND_OUTPUTS = [
+  { id: "tv_speaker", icon: "tv" },
+  { id: "external_arc", icon: "soundbar" },
+  { id: "bt_soundbar", icon: "headphones" },
+];
+
+/** Sending the TV's sound elsewhere: [the output being joined, choose(id)]. Headphones take a few seconds, and may not come. */
+function useSoundOutput(appliance, media) {
+  const [joining, setJoining] = useState(null);
+  const choose = (id) => {
+    if (joining || id === media.sound_output) return;
+    setJoining(id);
+    if (id === "bt_soundbar") toast(t("tv.sound.joining"));
+    post(`api/tv/${encodeURIComponent(appliance.id)}/sound`, { output: id })
+      .then((answer) => {
+        if (answer.took) {
+          if (id === "bt_soundbar") toast(t("tv.sound.joined"));
+          return;
+        }
+        if (id === "bt_soundbar") return toast(t("tv.sound.bt_missing"));
+        const now = SOUND_OUTPUTS.find((output) => output.id === answer.sound_output);
+        toast(t("tv.sound.stayed", { output: now ? t(`tv.sound.${now.id}`) : answer.sound_output || "?" }));
+      })
+      .catch((error) => toast(error.message))
+      .finally(() => setJoining(null));
+  };
+  return [joining, choose];
+}
+
 /**
- * The TV's volume, 0 to 100 %: drag or tap the bar, and the mute button beside it. The
- * bar stays where it was left while the TV gets there (by steps on a soundbar, see volume.py).
+ * The TV's volume, 0 to 100 %: drag or tap the bar, and the mute button beside it. The bar stays
+ * where it was left while the TV gets there (by steps on a soundbar, see volume.py). On a TV that
+ * says where its sound goes (an LG), the bar names it, and holding the button opens a small menu of
+ * the outputs: the TV's speakers, its eARC and Bluetooth headphones (the tabs' gesture: quick-actions.js).
  */
-export function TvVolume({ entity, media }) {
+export function TvVolume({ appliance, entity, media }) {
   const features = media.supported_features ?? VOLUME_SET | VOLUME_MUTE;
-  if (media.volume_level == null || !(features & (VOLUME_SET | VOLUME_STEP))) return null;
+  const outputs = !!appliance && media.sound_output != null;
+  const [joining, choose] = useSoundOutput(appliance || { id: "" }, media);
+  const [menu, hold, close, show] = useHoldMenu(choose, outputs);
+  const level = media.volume_level != null && !!(features & (VOLUME_SET | VOLUME_STEP));
+  if (!level && !outputs) return null;
   const muted = !!media.is_volume_muted;
+  const canMute = !!(features & VOLUME_MUTE);
+  const sound = SOUND_OUTPUTS.find((output) => output.id === (joining || media.sound_output)) || null;
+  const where = sound ? t(`tv.sound.${sound.id}.short`) : media.sound_output || "";
+  const name = outputs && where ? `${t("tv.volume")} · ${where}` : t("tv.volume");
   const mute = t(muted ? "tv.unmute" : "tv.mute");
+  const tip = outputs ? (canMute ? `${mute} · ${t("tv.sound.hold")}` : t("tv.sound")) : mute;
+  const actions = SOUND_OUTPUTS.map((output) => ({
+    id: output.id,
+    label: t(`tv.sound.${output.id}`),
+    icon: output.icon,
+    kind: `sound ${output.id}`,
+    place: output.id === joining ? t("tv.sound.going") : output.id === media.sound_output ? t("tv.sound.now") : t(`tv.sound.${output.id}.hint`),
+    checked: output.id === (joining || media.sound_output),
+  }));
   return html`<div class="tv-volume-group" onClick=${stop}>
-    ${features & VOLUME_MUTE
+    ${canMute || outputs
       ? html`<button
           type="button"
-          class=${`round tv-mute${muted ? " on" : ""}`}
-          aria-pressed=${String(muted)}
-          aria-label=${mute}
-          title=${mute}
-          onClick=${() => call("media_player", "volume_mute", entity, { is_volume_muted: !muted })}
+          class=${`round tv-mute${muted ? " on" : ""}${outputs ? " holds" : ""}${joining ? " joining" : ""}`}
+          aria-pressed=${canMute ? String(muted) : null}
+          aria-haspopup=${outputs ? "menu" : null}
+          aria-label=${canMute ? mute : t("tv.sound")}
+          title=${tip}
+          ...${hold}
+          onClick=${(event) => (canMute ? call("media_player", "volume_mute", entity, { is_volume_muted: !muted }) : show(event.currentTarget))}
         >
-          <${Icon} name=${muted ? "mute" : "volume"} />
+          <${Icon} name=${muted ? "mute" : sound?.id === "bt_soundbar" ? "headphones" : "volume"} />
         </button>`
       : null}
-    <${Bar}
-      className=${`tv-volume${muted ? " muted" : ""}`}
-      value=${Math.round(media.volume_level * 100)}
-      min=${0}
-      max=${100}
-      name=${t("tv.volume")}
-      label=${t("tv.volume")}
-      idle=${muted ? t("tv.muted") : null}
-      onCommit=${(level) => call("media_player", "volume_set", entity, { volume_level: level / 100 })}
-    />
+    ${level
+      ? html`<${Bar}
+          className=${`tv-volume${muted ? " muted" : ""}`}
+          value=${Math.round(media.volume_level * 100)}
+          min=${0}
+          max=${100}
+          name=${name}
+          label=${t("tv.volume")}
+          idle=${muted ? t("tv.muted") : null}
+          onCommit=${(value) => call("media_player", "volume_set", entity, { volume_level: value / 100 })}
+        />`
+      : html`<small class="tv-sound-now">${where}</small>`}
+    ${menu &&
+    html`<${FloatingMenu}
+      actions=${actions}
+      anchor=${menu.anchor}
+      active=${menu.active}
+      held=${menu.held}
+      label=${t("tv.sound")}
+      width=${280}
+      onPick=${(id) => {
+        close();
+        choose(id);
+      }}
+      onClose=${close}
+    />`}
   </div>`;
 }
 
@@ -757,7 +826,7 @@ export function TvStrip({ appliance, onOpen }) {
       <${PowerButton} appliance=${appliance} now=${now} />
     </div>
     ${now.on && now.media.source_list?.length > 0 && html`<div class="tv-sources"><${SourceChips} entity=${entity} media=${now.media} boxInput=${now.boxInput} /></div>`}
-    ${now.on && html`<${TvVolume} entity=${entity} media=${now.media} />`}
+    ${now.on && html`<${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} />`}
     ${now.hasBox && html`<${AppTiles} appliance=${appliance} now=${now} launcher=${launcher} />`}
     ${now.hasBox &&
     html`<${ContinueRow}
@@ -1060,7 +1129,7 @@ function RemotePane({ appliance, now, launcher, energy }) {
   else if (now.on) body = html`<${TvOwnRemote} appliance=${appliance} now=${now} />`;
   return html`<${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
     <${TvPlayer} appliance=${appliance} now=${now} remote=${body} />
-    ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} entity=${entity} media=${now.media} /></div>`}
+    ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} /></div>`}
     ${now.on &&
     html`<${SleepTimer}
       appliance=${appliance}
