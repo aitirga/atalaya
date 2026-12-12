@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.87
+
+- Torneos para explorar sin spoilers en Esports: sesiones enteras con saltos entre partidos, partidos por fase y comentaristas en castellano o inglés; el mando del PC sigue a la sesión que se ve y cambia de partido o de comentaristas sin recargar
+
 ## 0.9.86
 
 - La Tabla muestra la clasificación de lo que se ve en la tele, leyendo la pantalla (marcador y gráficos), sin elegir juego; Hoy es una sola lista; YouTube y Twitch siempre a la calidad máxima, que la tele dice al mostrar Tabla u Hoy; el volumen del PC se maneja con la barra de la tele
