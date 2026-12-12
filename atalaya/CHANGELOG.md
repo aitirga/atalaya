@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.89
+
+- La Tabla manda a la IA la captura de la pantalla con su contexto entero (antes, en días con muchos partidos, el texto le llegaba cortado); el registro dice si cada tabla se pidió con la pantalla
+
 ## 0.9.88
 
 - Escalado 4K en el mando del PC: la tarjeta NVIDIA escala el vídeo con RTX Video Super Resolution; al cambiarlo Chrome se reinicia y vuelve al mismo momento
