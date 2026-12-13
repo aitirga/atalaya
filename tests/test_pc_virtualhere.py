@@ -19,7 +19,7 @@ LIST = """VirtualHere IPC, below are the available devices:
 (Value in brackets = address, * = Auto-Use)
 
 Salon Hub (salon-hub:7575)
-   --> Steam Controller (salon-hub.112)
+   --> (COM3) Steam Controller (salon-hub.112)
    --> Xbox Wireless Controller (salon-hub.113) (In-use by you)
  * --> Logitech K400 Plus (salon-hub.114) (In-use by: laura (PORTATIL))
 

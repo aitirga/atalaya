@@ -42,6 +42,7 @@ _DEVICE = re.compile(r"-->\s*(.*?)\s*\(([^()\s]+\.\d+)\)(.*)$")
 _MINE = re.compile(r"in[- ]use by you", re.I)
 _OTHER = re.compile(r"in[- ]use by:?\s*(.*?)\)?\s*$", re.I)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+_PORT_PREFIX = re.compile(r"^\((?:COM|LPT)\d+\)\s*", re.I)  # «(COM3) Steam Controller Puck» once in use
 
 
 @dataclass
@@ -70,7 +71,8 @@ def parse_list(text: str) -> tuple[list[dict[str, str]], list[Device]]:
                 other = (busy.group(1).strip() or "?") if busy else None
             auto = "*" in line.split("-->", 1)[0] or rest.strip().startswith("*")
             hub = hubs[-1]["address"] if hubs else ""
-            devices.append(Device(address, name.strip(), hub, bool(_MINE.search(rest)), other, auto))
+            name = _PORT_PREFIX.sub("", name.strip())  # the same name in use or not: the house leaves out by name
+            devices.append(Device(address, name, hub, bool(_MINE.search(rest)), other, auto))
             continue
         found = _HUB.match(line)
         if found and not line.startswith(("VirtualHere", "(Value")):
