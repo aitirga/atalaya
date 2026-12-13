@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.44
+
+- Podcasts: si Podimo no da el audio por la web, se busca por la vía de la app
+
 ## 0.10.43
 
 - El log dice por qué Podimo no da audio a los capítulos
