@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.30
+
+- El QR de la fiesta abre Atalaya: mapa 3D con gráficas de temperatura, mando de la tele y Spotify. Imprimir QR da un PDF pequeño con «Atalaya» y el QR.
+
 ## 0.10.29
 
 - El sol de la maqueta 3D entra solo por las ventanas, las cristaleras y el balcón, y cuenta con las persianas
