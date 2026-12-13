@@ -1,7 +1,6 @@
 // The Windows PC plugged into a TV, as a part of that TV's block (views/tv.js; the server's pc.py and
-// its agent in pc_agent/). While the TV shows the PC's input the TV's hero is the PC's (PcHero: what
-// Chrome plays, play and pause, «Volver como estaba») and the TV's remote is the PC's (PcRemote: the
-// video and the screen; the volume is the TV's one bar). What is opened on it comes from the TV's «Esports» tab
+// its agent in pc_agent/). While the TV shows the PC's input the TV's remote is the PC's (PcRemote:
+// what Chrome plays, the video and the screen, «Volver como estaba»; the volume is the TV's one bar). What is opened on it comes from the TV's «Esports» tab
 // (views/esports.js) or from a pasted link. With no PC yet, the TV's panel pairs one: a one-time
 // code in a PowerShell line (AddPc, Pairing).
 //
@@ -187,75 +186,6 @@ function BackButton({ pc, orders, small = false }) {
   return html`<button type="button" class=${`btn pc-back${small ? " small" : ""}`} disabled=${orders.busy === "back"} onClick=${orders.back}>
     <${Icon} name="repeat" />${t("pc.back")}
   </button>`;
-}
-
-/**
- * A tournament's session or broadcast on the TV, in words: the session's name, and the tournament with
- * the match being watched (without spoilers, «Partido 2» when its sides would give a result away).
- */
-function sessionLine(playing, video) {
-  if (!playing) return null;
-  const hidden = !store.esports?.spoilers;
-  if (playing.kind === "broadcast") {
-    const row = playing.broadcasts.find((item) => item.id === playing.id);
-    return { title: playing.tournament.name, line: [row?.name, row?.casters.join(", ")].filter(Boolean).join(" · ") };
-  }
-  const session = playing.sessions.find((item) => item.id === playing.id);
-  if (!session) return null;
-  const time = typeof video?.time === "number" ? video.time : null;
-  const shown = chaptersShown(session.chapters, hidden);
-  const current = time === null ? null : [...shown].reverse().find((chapter) => chapter.at <= time + 3);
-  const paired = shown.filter((chapter) => chapter.a && chapter.b);
-  let what = null;
-  if (current?.a && current?.b) {
-    const n = paired.indexOf(current) + 1;
-    what = hidden && current.spoiler ? t("esports.tn.match_n", { n }) : `${current.a} vs ${current.b}`;
-  } else if (current) what = current.title;
-  return { title: session.title || playing.tournament.name, line: [playing.tournament.name, what].filter(Boolean).join(" · ") };
-}
-
-/**
- * The TV's hero while it shows the PC: what Chrome plays (as the match it is, when the day's briefing
- * knows the broadcast), play and pause, and back as it was.
- */
-export function PcHero({ pc }) {
-  const orders = usePc(pc);
-  const now = useNow();
-  const page = pc.state?.page;
-  const session = usePlaying(page?.url);
-  const video = page?.video;
-  const site = pcSite(pc);
-  const stashed = pc.state?.stashed || 0;
-  if (!page) {
-    return html`<div class="tv-hero quiet pc-hero">
-      <span class="appliance-icon"><${Icon} name="monitor" /></span>
-      <div class="tv-hero-text">
-        <b>${pc.name}</b>
-        <small>${pc.online ? t("pc.idle") : t("pc.offline")}</small>
-      </div>
-      <${BackButton} pc=${pc} orders=${orders} small />
-    </div>`;
-  }
-  const on = !page.shield && matchOnAir(page.url, now);
-  const playing = !!video && !video.paused;
-  const known = sessionLine(session, video);
-  return html`<div class=${`tv-hero playing pc-hero${playing ? " live" : ""}`}>
-    <div class="tv-hero-main">
-      <span class="tv-hero-open">
-        <span class=${`tv-mark xl pc-mark ${(site || "").toLowerCase()}`}><${Icon} name=${site === "YouTube" ? "play" : "gamepad"} /></span>
-        <span class="tv-hero-text">
-          <small class="tv-hero-app"><span>${[t("pc.short"), site].filter(Boolean).join(" · ")}</span>${video?.live && html`<${LiveMark} />`}</small>
-          <b>${known ? known.title : on ? versus(on.match) : pcTitle(pc)}</b>
-          <span>${known ? known.line : on ? matchLine(on.match) : stashed > 0 ? (stashed === 1 ? t("pc.stashed.one") : t("pc.stashed", { n: stashed })) : ""}</span>
-        </span>
-      </span>
-      ${video &&
-      html`<button type="button" class=${`round tv-play big${playing ? " on" : ""}`} aria-label=${t("pc.key.play_pause")} title=${t("pc.key.play_pause")} onClick=${() => orders.media("play_pause")}>
-        <${Icon} name=${playing ? "pause" : "play"} />
-      </button>`}
-    </div>
-    <div class="tv-hero-foot pc-hero-foot"><${BackButton} pc=${pc} orders=${orders} small /></div>
-  </div>`;
 }
 
 // The computer's keys that drive the PC's video while its remote is on screen: [order, argument].
@@ -698,7 +628,7 @@ export function PcRemote({ pc }) {
     <div class="pc-row pc-screen">
       <button type="button" class="btn small" disabled=${orders.busy === "stash"} onClick=${orders.stash}><${Icon} name="layers" />${t("pc.desktop")}</button>
       ${page && html`<button type="button" class="btn small quiet" disabled=${orders.busy === "close"} onClick=${orders.close}><${Icon} name="x" />${t(inMpv ? "pc.close.mpv" : "pc.close")}</button>`}
-      ${!pc.on_tv && html`<${BackButton} pc=${pc} orders=${orders} small />`}
+      <${BackButton} pc=${pc} orders=${orders} small />
     </div>
   </div>`;
 }

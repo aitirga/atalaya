@@ -375,11 +375,12 @@ Starting remotely needs **remote start** enabled on the appliance itself (and
 the door closed), which Bosch and LG require after every load.
 
 The TV's sheet (and Casa's TV panel) starts with its tabs: **Library**,
-**Esports**, **Remote** and **Search**. What is on now heads the **Remote** tab
-(its cover, play and pause, the bar to drag through the episode, or **On** when
-the TV is off; holding it opens the series' card in the Library), and the sheet
-opens on that tab when the TV is off, plays something or shows the PC. The room's
-block in Life keeps its own TV strip.
+**Esports**, **Remote** and **Search**. The **Remote** tab starts with the tiles
+of what the TV can show (each says what is on it, and switches the TV on with
+it), and under them one card: «Modo cine», the bar to drag through the episode
+while the Apple TV plays (lit with the cover's colours), and the remote of what is
+on screen. The sheet opens on that tab when the TV is off, plays something or
+shows the PC. The room's block in Life keeps its own TV strip.
 
 With an Apple TV joined to the TV, the TV's sheet (and Casa's TV panel) has a
 **Library**. A tap on a card shows its card (the ficha), where it starts; the
@@ -449,8 +450,8 @@ Esports below) or from a pasted YouTube or Twitch link.
 Tapping a stream switches the TV on and puts the PC's input, while the PC puts
 away what it had on screen (minimised, each window's place, size and order
 remembered) and opens the stream in Chrome at full screen. While the TV shows
-the PC, the top of the **Remote** tab is the stream (with its match, when the day's briefing
-knows the broadcast), play and pause, and **Back as it was**, which closes that
+the PC, its remote in the **Remote** tab names the stream (with its match, when the day's briefing
+knows the broadcast) and has play and pause and **Back as it was**, which closes that
 Chrome, puts every window back where it was, with the focus where it was, and
 returns the TV to what it showed before (its input, or off).
 

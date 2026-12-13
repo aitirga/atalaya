@@ -294,8 +294,8 @@
 @media (hover: hover) and (pointer: fine) {
   .tv-keys-hint { display: block; }
 }
-/* «Mando»'s player (TvPlayer): what is on, the cinema mode and the remote of that, in one card. The
-   cover's colours light the whole card while it plays; the heroes inside lose their own card. */
+/* «Mando»'s player (TvPlayer): the cinema mode, the bar through the episode and the remote of what is
+   on, in one card. The cover's colours light the whole card while it plays. */
 .tv-player {
   position: relative;
   display: grid;
@@ -308,15 +308,16 @@
 }
 .tv-player.playing { background: linear-gradient(160deg, rgb(70 110 255 / 0.2), rgb(150 90 255 / 0.12) 45%, color-mix(in srgb, var(--text) 5%, transparent) 75%); }
 .tv-player > .tv-hero-glow { inset: -60px -40px auto; height: 320px; opacity: 0.42; }
-.tv-player .tv-hero { position: static; padding: 0; border-radius: 0; background: none; overflow: visible; }
-.tv-player .tv-hero.quiet .appliance-icon { width: 44px; height: 44px; border-radius: 14px; }
-.tv-player .tv-hero.quiet .tv-hero-app { color: var(--text-2); }
-.tv-player-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-.tv-player-foot .tv-cinema { height: 36px; padding: 0 14px; background: color-mix(in srgb, var(--text) 10%, transparent); }
-.tv-player-foot .tv-cinema.on { background: color-mix(in srgb, #f5b642 28%, transparent); }
+.tv-player.live .tv-scrub .thumb, .tv-player.live .tv-progress .track i { background: var(--accent); }
+.tv-player-top { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.tv-player-top + .tv-progress { margin-top: 10px; }
+.tv-player-top .tv-cinema { height: 36px; padding: 0 14px; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.tv-player-top .tv-cinema.on { background: color-mix(in srgb, #f5b642 28%, transparent); }
+.tv-player .tv-next-episode { margin-top: 10px; }
 .tv-player-remote { display: grid; gap: 12px; min-width: 0; margin-top: 14px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); animation: rise-in 0.22s ease-out; }
+/* Nothing above the remote (no cinema mode, nothing to move through): no line over it. */
+.tv-player > .tv-player-remote:first-child, .tv-player > .tv-hero-glow + .tv-player-remote { margin-top: 0; padding-top: 0; border-top: 0; }
 .tv-player-remote .tv-remote-off { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.tv-player .pc-hero-foot { margin-top: 10px; }
 .tv-remote-off { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-m); background: var(--surface-2); }
 .tv-remote-off .appliance-icon { flex: none; width: 40px; height: 40px; border-radius: 13px; }
 .tv-remote-off small { flex: 1; min-width: 0; color: var(--text-2); font-size: 13.5px; }

@@ -1,5 +1,5 @@
 /* The Windows PC plugged into a TV (views/pc.js): its invitation and pairing under the TV's panel,
-   the TV's hero while it shows the PC, and the PC's side of the TV's remote. */
+   its marks, and the PC's side of the TV's remote. */
 
 .pc-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .pc-note { display: block; padding: 4px 4px 0; }
@@ -20,19 +20,13 @@
 .pc-command code::-webkit-scrollbar { display: none; }
 .pc-command .btn { flex: none; }
 
-/* ---- the TV's hero while it shows the PC ---------------------------------------------------- */
+/* ---- the PC's marks and its «back as it was» ----------------------------------------------- */
 
-.pc-hero .tv-hero-open { cursor: default; }
 .pc-mark { background: linear-gradient(150deg, #3b4a6b, #1b2233); color: #fff; }
 .pc-mark .icon { width: 34px; height: 34px; }
 .pc-mark.twitch { background: linear-gradient(150deg, #a970ff, #772ce8); }
 .pc-mark.youtube { background: linear-gradient(150deg, #ff4b4b, #d61f1f); }
 .pc-mark.youtube .icon { fill: currentColor; }
-.pc-hero .tv-hero-app { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; }
-.pc-hero .tv-hero-app .live-mark { color: var(--bad); font-size: 11.5px; letter-spacing: 0.06em; }
-.pc-hero .tv-hero-app .live-mark i { background: var(--bad); }
-.pc-hero-foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-.pc-hero-foot:empty { display: none; }
 .pc-back { background: var(--accent); border-color: transparent; color: var(--on-accent); }
 .pc-back .icon { color: var(--on-accent); }
 .pc-back.small { background: var(--accent); }

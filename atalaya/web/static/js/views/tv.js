@@ -3,10 +3,10 @@
 // on), the volume and the series to go on with. In the TV's sheet and its page in Casa, its tabs
 // first, a pill of liquid glass whose tabs each say one live thing (TvTabs): «Biblioteca» (the series
 // watched, the ones saved for later and the apps), «Esports» (the day's briefing, what is live and the
-// agenda: esports.js), «Mando» (what is on now, to switch it on, with its cover, play and pause and its
-// bar to drag through the episode, or the PC's stream while the TV shows the PC: pc.js; then one
-// remote for whatever is on screen: the tiles of what the TV can show, and under them the Apple TV's
-// pad, the PC's video or the TV's own keys, then its volume and turning it off later: RemotePane) and
+// agenda: esports.js), «Mando» (the tiles of what the TV can show, which also switch it on, and under
+// them one card, TvPlayer: the cinema mode, the bar to drag through the episode, and the remote of what
+// is on screen, the Apple TV's pad, the PC's video (pc.js) or the TV's own keys; then its volume and
+// turning it off later: RemotePane) and
 // «Buscar» (a title or a wish, answered by the assistant with each series' card: tv-guide.js).
 // What plays is shown as the series it belongs to once the server has worked it out (watching.py).
 // The server joins the Apple TV to its TV (appliances.py) and drives the steps (tv.py).
@@ -22,7 +22,7 @@ import { call, effectiveLang, readPref, refresh, store, toast, writePref } from 
 import { Bar } from "../ui.js";
 import "../strings-esports.js";
 import { EsportsPane } from "./esports.js";
-import { PcHero, PcRemote, PcSettings, pcOf, pcSite, pcTitle, usePc } from "./pc.js";
+import { PcRemote, PcSettings, pcOf, pcSite, pcTitle, usePc } from "./pc.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
 import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, sayIfTvAsleep, shortDay, showLine, takeInfo, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
 import { Remote, SleepTimer } from "./tv-remote.js";
@@ -770,42 +770,13 @@ export function TvStrip({ appliance, onOpen }) {
 // ---- the sheet ------------------------------------------------------------------------
 
 /** The big card at the top of the sheet: the cover, the series and episode, the progress and the controls. */
-/** What is on, at the top of the player (TvPlayer): the TV's own input or app, the PC's stream, or what the Apple TV plays. */
-function NowOn({ appliance, now, tick, onInfo }) {
-  const showing = now.onBox && hasMedia(now.playing);
-  const hold = useLongPress(showing ? onInfo : null);
-  if (now.onPc) return html`<${PcHero} pc=${now.pc} />`;
-  if (!now.onBox || !now.playing) {
-    return html`<div class="tv-hero quiet">
-      <span class="appliance-icon"><${Icon} name=${now.onBox ? "tv" : SOURCE_ICON(now.media.source || "", now.boxInput)} /></span>
-      <div class="tv-hero-text"><small class="tv-hero-app">${t("tv.on_screen")}</small><b>${headline(appliance, now)}</b></div>
-    </div>`;
-  }
-  const playing = now.playing;
-  const name = playing.series || playing.title;
-  return html`<div class=${`tv-hero playing${isPlaying(playing) ? " live" : ""}`} ...${hold}>
-    <div class="tv-hero-main">
-      <button type="button" class="tv-hero-open" disabled=${!showing} title=${showing ? t("tv.info", { name }) : null} onClick=${onInfo}>
-        <${Art} playing=${playing} size="xl" />
-        <span class="tv-hero-text">
-          <small class="tv-hero-app">${appLabel(playing.app) || t("tv.box")}${showing ? ` · ${t(isPlaying(playing) ? "tv.playing" : "tv.paused")}` : ""}</small>
-          <b>${showing ? name : t("tv.nothing")}</b>
-          ${showing && html`<span>${episodeLine(playing)}</span>`}
-        </span>
-      </button>
-      <${PlayPause} appliance=${appliance} now=${now} big />
-    </div>
-    ${showing && html`<${Scrubber} appliance=${appliance} playing=${playing} now=${tick} />`}
-    <${NextEpisode} appliance=${appliance} now=${now} tick=${tick} />
-  </div>`;
-}
-
 /**
- * «Mando»'s player, one card: what is on (NowOn), the cinema mode, and under them the remote of what
- * is on screen (`remote`). The cover's colours light the whole card while the Apple TV plays. With
- * the TV off it says so: the rail's tiles above switch it on with what to watch.
+ * «Mando»'s player, one card: the cinema mode, the bar to drag through the episode (and the next one,
+ * near the end) while the Apple TV plays, and the remote of what is on screen (`remote`), which says
+ * what it is: the rail above says which input. The cover's colours light the card while it plays.
+ * With the TV off it says so: the rail's tiles switch it on with what to watch.
  */
-function TvPlayer({ appliance, now, remote, onInfo }) {
+function TvPlayer({ appliance, now, remote }) {
   const tick = useTick(isPlaying(now.playing));
   if (!now.on) {
     return html`<div class="tv-remote-off">
@@ -818,8 +789,9 @@ function TvPlayer({ appliance, now, remote, onInfo }) {
   const live = (playing && isPlaying(playing)) || (now.onPc && now.pc?.state?.page?.video && !now.pc.state.page.video.paused);
   return html`<section class=${`tv-player${playing || now.onPc ? " playing" : ""}${live ? " live" : ""}`} aria-label=${t("tv.player")}>
     ${playing?.picture && html`<div class="tv-hero-glow" aria-hidden="true"><${Art} playing=${playing} /></div>`}
-    <${NowOn} appliance=${appliance} now=${now} tick=${tick} onInfo=${onInfo} />
-    ${store.cinema && html`<div class="tv-player-foot"><${CinemaChip} appliance=${appliance} now=${now} /></div>`}
+    ${store.cinema && html`<div class="tv-player-top"><${CinemaChip} appliance=${appliance} now=${now} /></div>`}
+    ${playing && html`<${Scrubber} appliance=${appliance} playing=${playing} now=${tick} />`}
+    <${NextEpisode} appliance=${appliance} now=${now} tick=${tick} />
     ${remote && html`<div class="tv-player-remote" key=${now.onPc ? "pc" : now.onBox ? "box" : "tv"}>${remote}</div>`}
   </section>`;
 }
@@ -1066,7 +1038,7 @@ function TvOwnRemote({ appliance, now }) {
  * under them the remote of the one on screen (the Apple TV's pad, the PC's video, or the TV's own
  * keys), then the TV's volume, turning it off and the PC's settings. What does not apply is not there.
  */
-function RemotePane({ appliance, now, launcher, energy, onInfo }) {
+function RemotePane({ appliance, now, launcher, energy }) {
   const entity = appliance.roles.media;
   const pc = now.pc;
   const pcOrders = usePcOrders(pc);
@@ -1083,7 +1055,7 @@ function RemotePane({ appliance, now, launcher, energy, onInfo }) {
     </div>`;
   else if (now.on) body = html`<${TvOwnRemote} appliance=${appliance} now=${now} />`;
   return html`<${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
-    <${TvPlayer} appliance=${appliance} now=${now} remote=${body} onInfo=${onInfo} />
+    <${TvPlayer} appliance=${appliance} now=${now} remote=${body} />
     ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} entity=${entity} media=${now.media} /></div>`}
     ${now.on &&
     html`<${SleepTimer}
@@ -1325,13 +1297,6 @@ export function TvControls({ appliance, energy }) {
     setInfo(null);
     go(name);
   };
-  // A hold on what is on (in «Mando») shows its series' card, which lives in «Biblioteca».
-  const playingInfo = () => {
-    const playing = now.playing;
-    const watched = playing.show;
-    setInfo(watched && watched.series !== false ? { show: watched } : { name: playing.series || playing.title, app: playing.app });
-    go("library");
-  };
   const card = info && html`<${ShowInfo} key=${info.result?.key || info.show?.id || info.name} appliance=${appliance} target=${info} canSearch=${hasSearchApp(now.box.source_list)} onBack=${() => setInfo(null)} onStarted=${toRemote} />`;
   // Each tab's live line and its dot: new episodes, matches on, what the remote drives.
   const fresh = (store.tracked || []).filter((item) => item.fresh).length;
@@ -1359,7 +1324,7 @@ export function TvControls({ appliance, energy }) {
     html`<section class=${`tv-pane${slide}`} role="tabpanel">${card || html`<${Finder} finder=${finder} onEsports=${hasEsports() && ((query) => show("esports", query))} onPick=${(result) => setInfo({ result })} />`}</section>`}
     ${pane === "remote" &&
     html`<section class=${`tv-pane tv-remote-pane${slide}`} role="tabpanel">
-      <${RemotePane} appliance=${appliance} now=${now} launcher=${launcher} energy=${energy} onInfo=${playingInfo} />
+      <${RemotePane} appliance=${appliance} now=${now} launcher=${launcher} energy=${energy} />
     </section>`}`;
 }
 
