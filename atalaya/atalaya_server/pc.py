@@ -60,6 +60,7 @@ from .appliances import Appliance, is_streamer_input
 from .assistant_routes import _body, _fail, _same_origin
 from .hub import Hub, HubError, log
 from .viewer import normalize_address
+from .volume import percent
 
 AGENT_DIR = Path(__file__).resolve().parent.parent / "pc_agent"
 INSTALL_SCRIPT = Path(__file__).resolve().parent / "pc_install.ps1"
@@ -285,6 +286,7 @@ class Link:
         self.version = ""
         self.state: dict[str, Any] = {}
         self.since = time.time()
+        self.volume_revision = 0
         self._ids = itertools.count(1)
         self._waiting: dict[int, asyncio.Future[Any]] = {}
 
@@ -806,6 +808,28 @@ class Pcs:
     async def order(self, pc_id: str, op: str, **args: Any) -> Any:
         return await self.link(pc_id).ask(op, **args)
 
+    async def volume(self, pc_id: str, level: int) -> Any:
+        if type(level) is not int or not 0 <= level <= 100:
+            raise PcError("expected a TV volume from 0 to 100")
+        item = self.get(pc_id)
+        tv = self._tv(item)
+        if not tv or not self._shows_pc(item, tv):
+            return {"linked": False}
+        link = self.link(pc_id)
+        link.volume_revision += 1
+        revision = link.volume_revision
+        # A soundbar can take several seconds to step down. Don't lift a quiet PC to
+        # 80% while the TV is still loud, or apply a superseded slider position.
+        deadline = time.monotonic() + 20
+        while link.volume_revision == revision and self.links.get(pc_id) is link and self._shows_pc(item, tv):
+            current = percent(self.hub.states.get(tv.roles["media"]))
+            if current is not None and current <= level:
+                return await link.ask("volume", level=level)
+            if time.monotonic() >= deadline:
+                raise PcError("La tele no ha confirmado la bajada de volumen. El PC sigue igual.")
+            await asyncio.sleep(tv_mod.POLL_SECONDS)
+        return {"linked": False}
+
     async def _toast(self, pc_id: str, text: str) -> None:
         """Say on the TV what was just done; a TV that cannot show it changes nothing."""
         with contextlib.suppress(PcError):
@@ -1226,6 +1250,7 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_post("/api/pc/{id}/show", _show)
     app.router.add_post("/api/pc/{id}/back", _back)
     app.router.add_post("/api/pc/{id}/media", _media)
+    app.router.add_post("/api/pc/{id}/volume", _volume)
     app.router.add_post("/api/pc/{id}/key", _key)
     app.router.add_post("/api/pc/{id}/seek", _seek)
     app.router.add_post("/api/pc/{id}/seek_to", _seek_to)
@@ -1432,6 +1457,12 @@ async def _media(request: web.Request) -> web.Response:
         return await pcs.order(request.match_info["id"], "media", action=action)
 
     return await _run(request, job)
+
+
+async def _volume(request: web.Request) -> web.Response:
+    """Follow the TV slider only while this PC is the visible input."""
+
+    return await _run(request, lambda pcs, body: pcs.volume(request.match_info["id"], body.get("level")))
 
 
 async def _key(request: web.Request) -> web.Response:

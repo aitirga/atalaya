@@ -618,6 +618,10 @@ class Agent:
         """How the upscaler goes: mpv's counters a few seconds apart, mpv-AnimeJaNai's log and settings, the GPU."""
         exe = mpv_exe()
         found: dict[str, Any] = {"mpv": str(exe) if exe else None, "scout": self.scout.url}
+        try:
+            found["audio"] = keys.display_volume()
+        except OSError as error:
+            found["audio_error"] = str(error)
         if exe is not None:
             home = exe.parent / "animejanai"
             found["conf"] = _tail(home / "animejanai.conf", 80)
@@ -897,6 +901,18 @@ class Agent:
             return {"jpeg": await asyncio.to_thread(self.steam.cover, order["appid"], order.get("wide") is True)}
         if op == "steam":
             return await self.steam_order(order)
+        if op == "volume":
+            level = order.get("level")
+            if type(level) is not int or not 0 <= level <= 100:
+                raise ValueError("expected a TV volume from 0 to 100")
+            # Leave most of the dynamic range to the TV. Never toggle an explicit mute.
+            percent = 80 + level / 5
+            audio = keys.display_volume(percent)
+            if await self.mpv.running():
+                await self.mpv.media("full_volume")
+            elif await self.chrome.running():
+                await self.chrome.media("full_volume")
+            return audio
         if op == "keys":
             keys.press(str(order.get("key") or ""), int(order.get("times") or 1))
             return {}

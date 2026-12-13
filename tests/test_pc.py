@@ -865,6 +865,12 @@ def test_video_actions_on_a_page_with_a_preview():
         (async () => {
     """
     script += f"""
+        main.volume = preview.volume = 0.1;
+        main.muted = true;
+        await {chrome.media_script("full_volume")};
+        assert.equal(main.volume, 1);
+        assert.equal(main.muted, true);
+        assert.equal(preview.volume, 0.1);
         await {chrome.media_script("pause")};
         assert.equal(main.paused, true);
         window.__atalayaShield = {{video: () => main, mark() {{}}}};
@@ -1233,6 +1239,8 @@ async def test_mpv_is_driven_through_its_ipc_and_never_says_how_long_a_video_is(
     assert "duration" not in video and "remaining" not in video
     assert (await player.media("play_pause"))["paused"] is True
     assert (await player.media("mute"))["muted"] is True
+    assert (await player.media("full_volume"))["muted"] is True
+    assert fake.props["volume"] == 100
     assert (await player.seek(-30))["time"] == 45.5
     assert (await player.speed(2.0))["rate"] == 2.0
     for bad in (3601, True, "10"):
@@ -1977,3 +1985,94 @@ async def test_a_pc_that_woke_and_was_put_to_sleep_again_is_not_said_to_have_mis
     await asyncio.sleep(1.5)
     seen = pcs.describe()["pcs"][0]
     assert seen["asleep"] and not seen["missed"]
+
+
+async def test_volume_follows_only_the_visible_pc(world, hub):
+    client, _pcs = world
+    pc_id, (agent, task, ws), _answer = await watching(client, hub)
+
+    async def volume(level):
+        response = await client.post(f"/api/pc/{pc_id}/volume", json={"level": level}, headers=origin(client))
+        return await response.json()
+
+    try:
+        for bad in (True, -1, 101, "10", 2.5):
+            assert not (await volume(bad))["ok"]
+        assert (await volume(25))["ok"]
+        hub.states[TV_ENTITY]["a"].update(source="Apple OTT", app_id="com.webos.app.hdmi2")
+        assert (await volume(60))["result"] == {"linked": False}
+        assert [o["level"] for o in agent.orders if o["op"] == "volume"] == [25]
+    finally:
+        task.cancel()
+        await ws.close()
+
+
+async def test_linked_volume_range_and_player(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from atalaya_pc import keys
+
+    agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    levels = []
+    monkeypatch.setattr(keys, "display_volume", levels.append)
+    for player in (agent.chrome, agent.mpv):
+        monkeypatch.setattr(player, "running", AsyncMock(return_value=True))
+        monkeypatch.setattr(player, "media", AsyncMock())
+    for level in (0, 25, 100):
+        await agent.handle({"op": "volume", "level": level})
+    agent.mpv.media.assert_awaited_with("full_volume")
+    agent.chrome.media.assert_not_awaited()
+    agent.mpv.running.return_value = False
+    await agent.handle({"op": "volume", "level": 10})
+    agent.chrome.media.assert_awaited_once_with("full_volume")
+    for bad in (-1, 101, False):
+        with pytest.raises(ValueError):
+            await agent.handle({"op": "volume", "level": bad})
+    assert levels == [80, 85, 100, 82]
+
+
+def test_display_volume_leaves_headphones_and_unknown_outputs_alone(monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from atalaya_pc import keys
+
+    endpoint = Mock()
+    endpoint.GetMasterVolumeLevelScalar.return_value = 0.85
+    endpoint.GetMute.return_value = 1
+    device = SimpleNamespace(EndpointVolume=endpoint, properties={})
+    audio = SimpleNamespace(GetSpeakers=lambda: device)
+    monkeypatch.setitem(sys.modules, "pycaw.utils", SimpleNamespace(AudioUtilities=audio))
+    monkeypatch.setattr(keys, "sys", SimpleNamespace(platform="win32"))
+    factor = "{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E} 0"
+    for kind in (None, 3, 5):
+        device.properties[factor] = kind
+        with pytest.raises(OSError):
+            keys.display_volume(85)
+    endpoint.SetMasterVolumeLevelScalar.assert_not_called()
+    device.properties[factor] = 9
+    assert keys.display_volume() == {"display": True, "windows": 85, "muted": True}
+    endpoint.SetMasterVolumeLevelScalar.assert_not_called()
+    keys.display_volume(85)
+    endpoint.SetMasterVolumeLevelScalar.assert_called_once_with(0.85, None)
+
+
+async def test_quiet_pc_waits_for_the_soundbar_to_step_down_and_ignores_old_levels(world, hub):
+    client, pcs = world
+    pc_id, (agent, task, ws), _answer = await watching(client, hub)
+    try:
+        hub.states[TV_ENTITY]["a"]["volume_level"] = 1.0
+        old = asyncio.create_task(pcs.volume(pc_id, 30))
+        await asyncio.sleep(0)
+        latest = asyncio.create_task(pcs.volume(pc_id, 10))
+        await asyncio.sleep(0)
+        assert not old.done() and not latest.done()
+        hub.states[TV_ENTITY]["a"]["volume_level"] = 0.25
+        assert await old == {"linked": False}
+        assert not latest.done()
+        hub.states[TV_ENTITY]["a"]["volume_level"] = 0.10
+        await latest
+        assert [o["level"] for o in agent.orders if o["op"] == "volume"] == [10]
+    finally:
+        task.cancel()
+        await ws.close()

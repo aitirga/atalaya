@@ -143,6 +143,12 @@ export function TvVolume({ appliance, entity, media }) {
   const [menu, hold, close, show] = useHoldMenu(choose, outputs);
   const level = media.volume_level != null && !!(features & (VOLUME_SET | VOLUME_STEP));
   if (!level && !outputs) return null;
+  const pc = appliance && !store.guest ? pcOf(appliance) : null;
+  const linked = pc?.online && pcShown(pc);
+  const setVolume = (value) => {
+    call("media_player", "volume_set", entity, { volume_level: value / 100 });
+    if (linked) post(`api/pc/${encodeURIComponent(pc.id)}/volume`, { level: value }).catch((error) => toast(error.message));
+  };
   const muted = !!media.is_volume_muted;
   const canMute = !!(features & VOLUME_MUTE);
   const sound = SOUND_OUTPUTS.find((output) => output.id === (joining || media.sound_output)) || null;
@@ -180,9 +186,9 @@ export function TvVolume({ appliance, entity, media }) {
           min=${0}
           max=${100}
           name=${name}
-          label=${t("tv.volume")}
+          label=${linked ? `${t("tv.volume")} · TV + PC` : t("tv.volume")}
           idle=${muted ? t("tv.muted") : null}
-          onCommit=${(value) => call("media_player", "volume_set", entity, { volume_level: value / 100 })}
+          onCommit=${setVolume}
         />`
       : html`<small class="tv-sound-now">${where}</small>`}
     ${menu &&

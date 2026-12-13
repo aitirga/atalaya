@@ -32,3 +32,30 @@ def press(name: str, times: int = 1) -> None:
     for _ in range(max(1, min(int(times), 10))):
         user32.keybd_event(code, 0, _KEYEVENTF_EXTENDEDKEY, 0)
         user32.keybd_event(code, 0, _KEYEVENTF_EXTENDEDKEY | _KEYEVENTF_KEYUP, 0)
+
+
+def display_volume(percent: float | None = None) -> dict[str, float | bool]:
+    """Read the multimedia endpoint. Only set it for display audio (HDMI/DP)."""
+    if sys.platform != "win32":
+        raise OSError("requires Windows audio")
+    try:
+        from pycaw.utils import AudioUtilities
+
+        device = AudioUtilities.GetSpeakers()
+        # PKEY_AudioEndpoint_FormFactor, DigitalAudioDisplayDevice. Never raise headphones to 80%.
+        form_factor = "{1DA5D803-D492-4EDD-8C23-E0C0FFEE7F0E} 0"
+        if not device:
+            raise ValueError("PC: no hay salida de audio en Windows")
+        display = device.properties.get(form_factor) == 9
+        if percent is not None and not display:
+            raise ValueError("PC: la salida de audio de Windows no es una pantalla HDMI o DisplayPort")
+        endpoint = device.EndpointVolume
+        if percent is not None:
+            endpoint.SetMasterVolumeLevelScalar(percent / 100, None)
+        return {
+            "display": display,
+            "windows": round(endpoint.GetMasterVolumeLevelScalar() * 100, 1),
+            "muted": bool(endpoint.GetMute()),
+        }
+    except Exception as error:
+        raise OSError(str(error)) from error

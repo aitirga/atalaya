@@ -17,6 +17,8 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   The remote follows the video on the screen even on pages with other previews;
 - **stash** and **restore**: minimise the windows on screen, remembering where each one was, its
   size, whether it was maximised, their order and which had the focus, and put them back;
+- **volume**: when the TV shows this PC, its slider also sets Windows to 80–100% on the
+  default HDMI/DisplayPort output and the active Chrome video or mpv to 100%. Explicit mute stays on.
 - **keys**: volume, mute and the media keys of Windows.
 - **games**, **game_cover** and **steam** (`steam.py`): the Steam games installed (from each library's
   `appmanifest_*.acf` and the account's `localconfig.vdf`: name, size, last played, hours played), a

@@ -230,6 +230,8 @@ class Mpv:
             await self.call("set_property", "pause", False)
         elif action == "pause":
             await self.call("set_property", "pause", True)
+        elif action == "full_volume":
+            await self.call("set_property", "volume", 100)
         elif action == "mute":
             await self.call("cycle", "mute")
         elif action in ("back10", "fwd10"):

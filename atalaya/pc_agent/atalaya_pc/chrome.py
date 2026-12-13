@@ -189,6 +189,7 @@ MEDIA = {
     "play": _PLAY,
     "pause": _PAUSE,
     "mute": "v.muted = !v.muted;",
+    "full_volume": "v.volume = 1;",
     "live": f"if (v.seekable.length) {{ v.currentTime = Math.max(0, {_LAST}); }} {_PLAY}",
     "state": "",
 }
