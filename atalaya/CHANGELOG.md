@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.3
+
+- El buscador de partidos espera a que acabe el anuncio del vídeo y ya no da por corta una emisión larga.
+
 ## 0.10.2
 
 - La barra de la luz del sofá del modo cine va más rápida, es sólida y marca la luz de siempre; lo elegido vale solo para esa sesión.
