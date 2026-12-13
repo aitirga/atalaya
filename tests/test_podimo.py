@@ -613,3 +613,37 @@ async def test_the_demo_speakers_answer_the_picker_and_follow_what_plays(world):
     listed = await (await client.get("/api/podcasts/speakers", headers=origin(client))).json()
     group = next(one for one in listed["speakers"] if one["id"] == "media_player.homepods_salon")
     assert group["volume"] == 0.6 and group["ours"] and group["state"] == "paused"
+
+
+def test_what_kind_each_speaker_is():
+    from atalaya_server.podcasts import speaker_kind
+
+    lg = speaker_kind("media_player.lg_webos_tv_oled77g54lw", "OLED77G54LW.DEUQLJP", {}, "[LG] webOS TV OLED77G54LW")
+    assert lg == "tv"
+    assert speaker_kind("media_player.homepods_salon", "Sync Group Player", {"mass_player_type": "group"}) == "group"
+    assert speaker_kind("media_player.salon", "HomePod Mini", {}, "Salón") == "speaker"
+    assert speaker_kind("media_player.mac", "MacBook Pro (MacBookPro18,1)", {}, "Aitor's MacBook") == "computer"
+
+
+async def test_an_empty_music_assistant_group_says_so_until_it_has_speakers(tmp_path):
+    def respond(url, body, headers):
+        return (200, token("t")) if "tokenWith" in body["query"] else (200, page(0, 3))
+
+    class EmptyGroup(FakeHub):
+        async def call_service(self, domain, service, target, data):
+            if domain == "music_assistant":
+                raise HubError("An empty group cannot play media, consider adding members first")
+            await super().call_service(domain, service, target, data)
+
+    podimo, _ = client(tmp_path, respond)
+    hub = EmptyGroup()
+    shelf = Podcasts(None, podimo, hub, player="media_player.homepods_salon")
+    shelf._known["pdp:" + PODCAST] = (time.monotonic() + 60, found(PODCAST, "Gente Muerta"))
+    await shelf.episodes("pdp:" + PODCAST, ANA)
+    with pytest.raises(PodimoError, match="empty_group"):
+        await shelf.play(ANA, {"id": "pd:ep-1", "where": "speakers"})
+    assert hub.calls == []  # not handed to the player's own play_media either
+    group = next(one for one in shelf.speakers()["speakers"] if one["id"] == "media_player.homepods_salon")
+    assert group["state"] == "empty" and not group["available"]
+    hub.states["media_player.homepods_salon"]["a"]["group_members"] = ["media_player.salon", "media_player.salon_3"]
+    assert next(one for one in shelf.speakers()["speakers"] if one["id"] == "media_player.homepods_salon")["available"]

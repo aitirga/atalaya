@@ -122,6 +122,8 @@ class Podcasts:
         self.playing: dict[str, Any] | None = None  # what plays on a speaker, started here
         self._watch: asyncio.Task[None] | None = None
         self._demo_volume: dict[str, float] = {}
+        # Music Assistant groups that said they have no speakers in them (until they have some again).
+        self._empty: set[str] = set()
         self._load()
 
     @property
@@ -370,9 +372,12 @@ class Podcasts:
         named = attrs.get("friendly_name")
         name = str(info.get("name") or named or key)
         model = str(info.get("model") or "")
-        kind = speaker_kind(key, model, attrs)
+        kind = speaker_kind(key, model, attrs, name)
         now = state.get("s") or "unavailable"
-        available = now not in ("unavailable", "unknown")
+        if key in self._empty and attrs.get("group_members"):
+            self._empty.discard(key)  # it has speakers again
+        empty = key in self._empty
+        available = now not in ("unavailable", "unknown") and not empty
         volume = attrs.get("volume_level")
         mine = self.playing is not None and self.playing["player"] == key
         title = attrs.get("media_title") if isinstance(attrs.get("media_title"), str) else None
@@ -387,7 +392,11 @@ class Podcasts:
             "name": name,
             "model": "" if kind == "group" else model[:40],
             "kind": kind,
-            "state": now if now in ("playing", "paused", "idle", "off") else ("off" if available else "unavailable"),
+            "state": "empty"
+            if empty
+            else now
+            if now in ("playing", "paused", "idle", "off")
+            else ("off" if available else "unavailable"),
             "available": available,
             "volume": round(float(volume), 2)
             if isinstance(volume, (int, float)) and not isinstance(volume, bool)
@@ -530,6 +539,9 @@ class Podcasts:
             log.info("podcasts: no answer yet from Music Assistant: waiting for it to sound")
             return
         except HubError as error:
+            if "empty group" in str(error).lower():
+                self._empty.add(player)
+                raise PodimoError("empty_group") from error
             log.info("podcasts: Music Assistant did not take it (%s): trying the player's own", error)
         try:
             await self.hub.call_service(
@@ -700,12 +712,13 @@ class Podcasts:
         await self.podimo.close()
 
 
-def speaker_kind(key: str, model: str, attrs: dict[str, Any]) -> str:
+def speaker_kind(key: str, model: str, attrs: dict[str, Any], name: str = "") -> str:
     """group (a Music Assistant group of speakers), tv, computer or speaker: the picker's icon and order."""
-    label = f"{key} {model} {attrs.get('icon') or ''} {attrs.get('device_class') or ''}".lower()
+    label = f"{key} {name} {model} {attrs.get('icon') or ''} {attrs.get('device_class') or ''}".lower()
+    label = re.sub(r"[_.\[\]()]", " ", label)
     if attrs.get("mass_player_type") == "group" or "group" in label:
         return "group"
-    if re.search(r"\b(tv|television|shield|webos|oled|chromecast|apple tv)\b|mdi:television", label):
+    if re.search(r"\b(tv|television|shield|webos|chromecast|apple tv|bravia)\b|\boled|mdi:television", label):
         return "tv"
     if re.search(r"\b(mac|macbook|imac|pc|windows|laptop)\b", label):
         return "computer"
@@ -768,6 +781,7 @@ _STATUS = {
     "premium": 403,
     "no_speaker": 409,
     "guest": 403,
+    "empty_group": 409,
     "too_many": 429,
     "full": 429,
     "login_failed": 502,

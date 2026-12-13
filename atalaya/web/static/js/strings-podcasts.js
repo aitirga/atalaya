@@ -90,6 +90,7 @@ addStrings("es", {
   "podcasts.out.state.idle": "Libre",
   "podcasts.out.state.off": "Apagado",
   "podcasts.out.state.unavailable": "No disponible",
+  "podcasts.out.state.empty": "Grupo vacío: añádele altavoces en Music Assistant",
   "podcasts.episode.continue": "Continuar en {time}",
   "podcasts.episode.listen": "Escuchar aquí",
   "podcasts.episode.again": "Escuchar desde el principio",
@@ -125,6 +126,7 @@ addStrings("es", {
   "podcasts.error.full": "La casa ya guarda demasiados podcasts.",
   "podcasts.error.invalid_query": "Escribe al menos dos letras.",
   "podcasts.error.not_playing": "Ya no suena nada en el altavoz.",
+  "podcasts.error.empty_group": "Ese grupo de Music Assistant no tiene altavoces dentro. Elige otro o añádeselos en Music Assistant.",
   "podcasts.error.guest": "Como invitado puedes escucharlo en tu móvil, no en los altavoces de la casa.",
 });
 
@@ -216,6 +218,7 @@ addStrings("en", {
   "podcasts.out.state.idle": "Free",
   "podcasts.out.state.off": "Off",
   "podcasts.out.state.unavailable": "Unavailable",
+  "podcasts.out.state.empty": "Empty group: add speakers to it in Music Assistant",
   "podcasts.episode.continue": "Continue at {time}",
   "podcasts.episode.listen": "Listen here",
   "podcasts.episode.again": "Listen from the start",
@@ -251,5 +254,6 @@ addStrings("en", {
   "podcasts.error.full": "The house already keeps too many podcasts.",
   "podcasts.error.invalid_query": "Type at least two letters.",
   "podcasts.error.not_playing": "Nothing is playing on the speaker any more.",
+  "podcasts.error.empty_group": "That Music Assistant group has no speakers in it. Pick another or add them in Music Assistant.",
   "podcasts.error.guest": "As a guest you can listen on your phone, not on the house's speakers.",
 });

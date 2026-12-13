@@ -42,7 +42,7 @@ const SPEEDS = [1, 1.25, 1.5];
 const DONE_SHARE = 0.92;
 const STARTED_S = 20;
 const HLS = "application/vnd.apple.mpegurl";
-const KNOWN_ERRORS = ["no_account", "login_failed", "unavailable", "not_found", "premium", "no_speaker", "speaker_failed", "too_many", "full", "invalid_query", "not_playing", "guest"];
+const KNOWN_ERRORS = ["no_account", "login_failed", "unavailable", "not_found", "premium", "no_speaker", "speaker_failed", "too_many", "full", "invalid_query", "not_playing", "guest", "empty_group"];
 
 export const failure = (error) => t(`podcasts.error.${KNOWN_ERRORS.includes(error?.message) ? error.message : "unavailable"}`);
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ");
