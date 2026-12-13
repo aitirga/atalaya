@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.19
+
+- Mantén pulsado Escalado 4K para elegir Automático, IA Performance, NVIDIA RTX VSR o Natural. Un toque recupera el último modo. mpv reduce el escalado si pierde fotogramas.
+
 ## 0.10.18
 
 - Canales en Esports (los creadores de YouTube y Twitch de cada persona o de la casa, con sus directos, «Para ti» con IA, avisos y compartir); suspender el PC desde Atalaya y encenderlo tocando su tile (agente 0.7.0); la tele se enciende para el PC aunque ignore el Wake-on-LAN, a través del Apple TV.
