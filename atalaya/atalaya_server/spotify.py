@@ -1,43 +1,225 @@
-"""One collaborative queue, backed by named playlists and Music Assistant's Spotify provider."""
+"""The house's music: its own playlists, one of them the queue, played through Music Assistant.
+
+The house keeps lists of its own (spotify.json): made by hand, composed by the assistant
+(spotify_ai.py) or brought from the Spotify account (spotify_api.py). One of them is the list in
+use: what plays next comes from it, and a party's guests add to it. A song a list plays is
+counted (its cursor), so the queue is the rest of it; once the list runs out, Spotify's Endless
+Mix goes on from its last song. Music Assistant plays on the living room's HomePods.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import re
 import secrets
 import time
+import unicodedata
+from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
 from .hub import Hub, HubError, log
-from .spotify_api import MusicError, SpotifyAPI
+from .spotify_api import LIKED, MusicError, SpotifyAPI, image_of
 
-TRACK = re.compile(r"spotify://track/[A-Za-z0-9]{22}")
+URI = re.compile(r"spotify(?:--[A-Za-z0-9]+)?://(track|album|artist|playlist)/([A-Za-z0-9]{22})")
+BROWSE = re.compile(r"spotify://(album|artist|playlist)/[A-Za-z0-9]{22}")
+KINDS = ("track", "artist", "album", "playlist")
+MAX_LISTS, MAX_TRACKS, MAX_CATALOG = 100, 500, 5000
 # A starting point for Endless Mix when the house has never picked a song.
 DEFAULT_SEED = "spotify://playlist/37i9dQZF1DXcBWIGoYBM5M"
-DEMO = [
-    {"uri": f"spotify://track/{i:022d}", "name": name, "artist": artist}
-    for i, (name, artist) in enumerate(
-        [
-            ("One More Time", "Daft Punk"),
-            ("Despechá", "Rosalía"),
-            ("Get Lucky", "Daft Punk"),
-            ("La revolución sexual", "La Casa Azul"),
-            ("Levitating", "Dua Lipa"),
-            ("Blinding Lights", "The Weeknd"),
-        ]
-    )
+
+# The demo's catalog: no pictures (the page draws a cover from the list's colour), real names.
+_DEMO_ALBUMS = [
+    (
+        "Discovery",
+        "Daft Punk",
+        "2001",
+        "fiesta baile dance electronica party",
+        ["One More Time", "Digital Love", "Harder, Better, Faster, Stronger", "Something About Us"],
+    ),
+    ("MOTOMAMI", "Rosalía", "2022", "fiesta flamenco espanol pop party", ["Despechá", "Saoko", "Candy", "Bizcochito"]),
+    (
+        "Random Access Memories",
+        "Daft Punk",
+        "2013",
+        "funk disco baile cena dance",
+        ["Get Lucky", "Instant Crush", "Lose Yourself to Dance"],
+    ),
+    (
+        "La revolución sexual",
+        "La Casa Azul",
+        "2007",
+        "indie pop espanol alegre fiesta",
+        ["La revolución sexual", "Como un fan", "Siempre brilla el sol"],
+    ),
+    (
+        "Future Nostalgia",
+        "Dua Lipa",
+        "2020",
+        "pop fiesta baile party dance",
+        ["Levitating", "Don't Start Now", "Physical"],
+    ),
+    (
+        "After Hours",
+        "The Weeknd",
+        "2020",
+        "pop 80s noche synth",
+        ["Blinding Lights", "Save Your Tears", "In Your Eyes"],
+    ),
+    (
+        "El mal querer",
+        "Rosalía",
+        "2018",
+        "flamenco espanol tranquilo",
+        ["Malamente", "Pienso en tu mirá", "Di mi nombre"],
+    ),
+    (
+        "Currents",
+        "Tame Impala",
+        "2015",
+        "psicodelia indie chill tranquilo",
+        ["The Less I Know the Better", "Let It Happen", "Eventually"],
+    ),
+    ("Rumours", "Fleetwood Mac", "1977", "clasicos rock 70s domingo", ["Dreams", "Go Your Own Way", "The Chain"]),
+    (
+        "Un verano sin ti",
+        "Bad Bunny",
+        "2022",
+        "reggaeton latino fiesta verano party",
+        ["Tití me preguntó", "Me porto bonito", "Ojitos lindos"],
+    ),
+    (
+        "Kind of Blue",
+        "Miles Davis",
+        "1959",
+        "jazz tranquilo cena calma relax",
+        ["So What", "Blue in Green", "All Blues"],
+    ),
+    (
+        "Lo que te conté mientras te hacías la dormida",
+        "La Oreja de Van Gogh",
+        "2003",
+        "pop espanol 2000s",
+        ["Rosas", "Puedes contar conmigo", "20 de enero"],
+    ),
 ]
 
 
-def spotify_track(item: dict) -> dict | None:
-    uri = item.get("uri", "")
-    if not isinstance(uri, str) or not TRACK.fullmatch(uri):
+def _demo_catalog() -> tuple[list[dict], list[dict], list[dict], dict[str, str]]:
+    tracks, albums, artists, tags = [], [], {}, {}
+    for a, (album, artist, year, words, songs) in enumerate(_DEMO_ALBUMS):
+        if artist not in artists:
+            artists[artist] = {"uri": f"spotify://artist/R{len(artists):021d}", "name": artist, "image": ""}
+        albums.append({"uri": f"spotify://album/A{a:021d}", "name": album, "artist": artist, "image": "", "year": year})
+        for name in songs:
+            uri = f"spotify://track/{len(tracks):022d}"
+            tracks.append(
+                {
+                    "uri": uri,
+                    "name": name,
+                    "artist": artist,
+                    "album": album,
+                    "ms": 168_000 + len(tracks) * 7_919 % 95_000,
+                }
+            )
+            tags[uri] = words
+    return tracks, albums, list(artists.values()), tags
+
+
+DEMO, DEMO_ALBUMS, DEMO_ARTISTS, DEMO_TAGS = _demo_catalog()
+_DEMO_LISTS = [
+    (LIKED, "", ("Rosalía", "La Casa Azul", "Tame Impala", "Dua Lipa")),
+    (
+        "spotify://playlist/P000000000000000000001",
+        "Viernes en casa",
+        ("Daft Punk", "Dua Lipa", "Bad Bunny", "The Weeknd"),
+    ),
+    ("spotify://playlist/P000000000000000000002", "Cena tranquila", ("Miles Davis", "Tame Impala", "Fleetwood Mac")),
+    (
+        "spotify://playlist/P000000000000000000003",
+        "Pop español de siempre",
+        ("La Oreja de Van Gogh", "La Casa Azul", "Rosalía"),
+    ),
+]
+
+
+def demo_playlist(uri: str) -> dict:
+    found = next((x for x in _DEMO_LISTS if x[0] == uri), None)
+    if not found:
+        raise MusicError("private")
+    songs = [t for t in DEMO if t["artist"] in found[2]]
+    return {
+        "uri": uri,
+        "type": "playlist",
+        "name": found[1],
+        "image": "",
+        "count": len(songs),
+        "owner": "Aitor",
+        "liked": uri == LIKED,
+        "tracks": songs,
+    }
+
+
+def demo_summary(uri: str) -> dict:
+    return {k: v for k, v in demo_playlist(uri).items() if k not in ("tracks", "type")}
+
+
+def fold(text: str) -> str:
+    """A title or a name to compare: no accents, case, «- Remastered» or «(feat. …)»."""
+    text = unicodedata.normalize("NFKD", str(text).casefold())
+    text = "".join(c for c in text if not unicodedata.combining(c))
+    text = re.sub(r"\s+(-|–|\(|\[).*$", "", text)
+    return " ".join(re.sub(r"[^\w ]+", " ", text).split())
+
+
+def _close(a: str, b: str) -> bool:
+    a, b = fold(a), fold(b)
+    return bool(a and b) and (a == b or a in b or b in a or SequenceMatcher(None, a, b).ratio() >= 0.72)
+
+
+def best_match(title: str, artist: str, candidates: list[dict]) -> dict | None:
+    """The candidate that is the song asked for (the same title by the same artist), if any is."""
+    for song in candidates:
+        names = [song.get("artist", ""), *song.get("artist", "").split(", ")]
+        if _close(title, song.get("name", "")) and any(_close(artist, name) for name in names):
+            return song
+    return None
+
+
+def spotify_uri(value: Any, kind: str) -> str | None:
+    """Music Assistant names its Spotify instance in its URIs (spotify--LWUyNM7b://track/…); Atalaya does not."""
+    match = URI.fullmatch(value) if isinstance(value, str) else None
+    return f"spotify://{match[1]}/{match[2]}" if match and match[1] == kind else None
+
+
+def spotify_track(item: Any) -> dict | None:
+    """A song from Music Assistant, Spotify or Atalaya itself, in Atalaya's shape (or None)."""
+    if not isinstance(item, dict) or not (uri := spotify_uri(item.get("uri"), "track")):
         return None
-    artist = ", ".join(a["name"] for a in item.get("artists") or [] if a.get("name"))
-    return {"uri": uri, "name": str(item.get("name") or "")[:160], "artist": artist[:160]}
+    if isinstance(item.get("artist"), str):
+        artist = item["artist"]
+    else:
+        artist = ", ".join(a["name"] for a in item.get("artists") or [] if isinstance(a, dict) and a.get("name"))
+    song = {"uri": uri, "name": str(item.get("name") or "")[:160], "artist": artist[:160]}
+    album = item.get("album")
+    if isinstance(album, dict) and album.get("name"):
+        song["album"] = str(album["name"])[:160]
+    elif isinstance(album, str) and album:
+        song["album"] = album[:160]
+    if image := image_of(item.get("image")) or (image_of(album.get("image")) if isinstance(album, dict) else ""):
+        song["image"] = image
+    if isinstance(item.get("ms"), int):
+        song["ms"] = item["ms"]
+    elif isinstance(item.get("duration"), (int, float)) and item["duration"] > 0:
+        song["ms"] = int(item["duration"] * 1000)  # Music Assistant: seconds
+    return song
+
+
+def hue_of(key: str) -> int:
+    return int(hashlib.sha1(key.encode(), usedforsecurity=False).hexdigest()[:4], 16) % 360
 
 
 def living_room(hub: Hub, configured: str) -> str:
@@ -76,6 +258,10 @@ class Music:
         if path and path.exists():
             stored = json.loads(path.read_text())
             self.active, self.lists = stored["active"], stored["lists"]
+        for key, playlist in self.lists.items():
+            for song in playlist["tracks"]:
+                self.catalog.setdefault(song["uri"], {k: v for k, v in song.items() if k != "id"})
+            playlist.setdefault("hue", hue_of(key))
         self.player = ""
         self.current: dict | None = None
         self.suggestion: dict | None = None
@@ -84,6 +270,8 @@ class Music:
         self.started = 0.0
         self.seen_playing = False
         self.error = ""
+        # The demo's two speakers, so that their volumes can be tried.
+        self.demo_volume = {"demo": 0.35, "demo.left": 0.35, "demo.right": 0.35}
 
     @property
     def playlist(self) -> dict:
@@ -102,10 +290,74 @@ class Music:
     def target(self) -> str:
         return "demo" if self.demo else living_room(self.hub, self.configured)
 
+    # -- what the pages see ------------------------------------------------------------------------
+
+    def summary(self, key: str) -> dict:
+        playlist = self.lists[key]
+        covers: list[str] = []
+        for song in playlist["tracks"]:
+            if (image := song.get("image")) and image not in covers:
+                covers.append(image)
+                if len(covers) == 4:
+                    break
+        return {
+            "id": key,
+            "name": playlist["name"],
+            "count": len(playlist["tracks"]),
+            "ms": sum(song.get("ms", 0) for song in playlist["tracks"]),
+            "covers": covers,
+            "image": playlist.get("image", ""),
+            "hue": playlist.get("hue", hue_of(key)),
+            "note": playlist.get("note", ""),
+            "source": playlist.get("source", "own"),
+            "spotify": playlist.get("spotify", ""),
+            "updated": playlist.get("updated", 0),
+        }
+
+    def detail(self, key: str) -> dict:
+        if key not in self.lists:
+            raise MusicError("changed")
+        playlist = self.lists[key]
+        return {
+            **self.summary(key),
+            "tracks": playlist["tracks"],
+            "played": playlist["cursor"] if key == self.active else 0,
+        }
+
+    def speakers(self) -> dict | None:
+        """The volume of what plays, and of each speaker when it is a group of them."""
+        player = self.player or self.target()
+        if not player:
+            return None
+        if self.demo:
+            names = {"demo.left": "HomePod izquierdo", "demo.right": "HomePod derecho"}
+            return {
+                "level": self.demo_volume["demo"],
+                "speakers": [{"id": k, "name": v, "level": self.demo_volume[k]} for k, v in names.items()],
+            }
+        attrs = (self.hub.states.get(player) or {}).get("a", {})
+        members = [m for m in attrs.get("group_members") or [] if m != player and m in self.hub.entities]
+        return {
+            "level": attrs.get("volume_level"),
+            "speakers": [
+                {
+                    "id": m,
+                    "name": self.hub.entities[m].get("name")
+                    or (self.hub.states.get(m) or {}).get("a", {}).get("friendly_name")
+                    or m,
+                    "level": (self.hub.states.get(m) or {}).get("a", {}).get("volume_level"),
+                }
+                for m in members
+            ]
+            if len(members) > 1
+            else [],
+        }
+
     def snapshot(self, moderator: bool, guest: bool) -> dict:
         response = {
             "id": self.active,
             "name": self.playlist["name"],
+            "hue": self.playlist.get("hue", hue_of(self.active)),
             "queue": self.pending,
             "current": self.current,
             "next": self.suggestion if not self.pending else None,
@@ -118,9 +370,14 @@ class Music:
         }
         if not guest:
             response["connected"] = bool(self.api.auth)
-            response["lists"] = {key: value["name"] for key, value in self.lists.items()}
+            response["reads"] = self.demo or self.api.reads
+            response["lists"] = [self.summary(key) for key in self.lists]
             response["played"] = self.playlist["cursor"]
+            if moderator:
+                response["volume"] = self.speakers()
         return response
+
+    # -- the catalog -------------------------------------------------------------------------------
 
     async def _query(self, service: str, **data: Any) -> dict:
         result = await self.hub.ask(
@@ -128,13 +385,30 @@ class Music:
         )
         return (result or {}).get("response") or {}
 
-    async def search(self, query: str) -> list[dict]:
+    def remember(self, songs: list[dict]) -> None:
+        """Songs the house may add: those it was shown, so names cannot be made up by a page."""
+        for song in songs:
+            self.catalog.pop(song["uri"], None)
+            self.catalog[song["uri"]] = song
+        while len(self.catalog) > MAX_CATALOG:
+            del self.catalog[next(iter(self.catalog))]
+
+    async def search(self, query: str, kinds: tuple[str, ...] = ("track",)) -> dict[str, list]:
+        """Songs, and for the house artists, albums and playlists too. Without the account, songs only."""
         if not 1 <= len(query) <= 100:
             raise MusicError("query")
+        kinds = tuple(kind for kind in KINDS if kind in kinds) or ("track",)
         if self.api.auth:
-            tracks = [t for item in await self.api.search(query) if (t := spotify_track(item))]
+            found = await self.api.search(query, kinds)
         elif self.demo:
-            tracks = [t for t in DEMO if query.casefold() in f"{t['name']} {t['artist']}".casefold()]
+            words = fold(query)
+            match = lambda *texts: words in fold(" ".join(texts))  # noqa: E731
+            found = {
+                "tracks": [t for t in DEMO if match(t["name"], t["artist"], t["album"])][:10],
+                "artists": [a for a in DEMO_ARTISTS if match(a["name"])],
+                "albums": [a for a in DEMO_ALBUMS if match(a["name"], a["artist"])],
+                "playlists": [demo_summary(x[0]) for x in _DEMO_LISTS[1:] if match(x[1])],
+            }
         else:
             player = self.target()
             if not player:
@@ -142,55 +416,256 @@ class Music:
             result = await self._query(
                 "search", config_entry_id=self.hub.entities[player]["entry"], name=query, media_type=["track"], limit=20
             )
-            tracks = [t for item in result.get("tracks", []) if (t := spotify_track(item))]
-        for track in tracks:
-            self.catalog[track["uri"]] = track
-        while len(self.catalog) > 2000:
-            del self.catalog[next(iter(self.catalog))]
-        return tracks
+            found = {"tracks": [t for item in result.get("tracks", []) if (t := spotify_track(item))]}
+        self.remember(found.get("tracks", []))
+        return {kind + "s": found.get(kind + "s", []) for kind in kinds}
 
-    def edit(self, action: str, body: dict) -> None:
-        playlist = self.playlist
+    async def find(self, title: str, artist: str) -> dict | None:
+        """The song the assistant named, as Spotify has it, or None."""
+        if self.api.auth:
+            candidates = await self.api.find(title, artist)
+        elif self.demo:
+            candidates = DEMO
+        else:
+            player = self.target()
+            if not player:
+                raise MusicError("setup")
+            result = await self._query(
+                "search",
+                config_entry_id=self.hub.entities[player]["entry"],
+                name=f"{artist} {title}",
+                media_type=["track"],
+                limit=5,
+            )
+            candidates = [t for item in result.get("tracks", []) if (t := spotify_track(item))]
+        return best_match(title, artist, candidates)
+
+    async def browse(self, uri: str) -> dict:
+        """An album's songs, an artist's albums or a playlist's songs."""
+        if not (BROWSE.fullmatch(uri) or uri == LIKED):
+            raise MusicError("changed")
+        kind = "playlist" if uri == LIKED else uri.split("/")[2]
+        if self.demo and not self.api.auth:
+            if kind == "album":
+                album = next((a for a in DEMO_ALBUMS if a["uri"] == uri), None)
+                if not album:
+                    raise MusicError("private")
+                found = {**album, "type": "album", "tracks": [t for t in DEMO if t["album"] == album["name"]]}
+            elif kind == "artist":
+                artist = next((a for a in DEMO_ARTISTS if a["uri"] == uri), None)
+                if not artist:
+                    raise MusicError("private")
+                found = {
+                    **artist,
+                    "type": "artist",
+                    "albums": [a for a in DEMO_ALBUMS if a["artist"] == artist["name"]],
+                }
+            else:
+                found = demo_playlist(uri)
+        elif not self.api.auth:
+            raise MusicError("login")
+        else:
+            found = await getattr(self.api, kind)(uri)
+        self.remember(found.get("tracks") or [])
+        if kind == "playlist":
+            found["imported"] = self.imported(uri)
+        return found
+
+    def imported(self, uri: str) -> str:
+        return next((key for key, p in self.lists.items() if p.get("spotify") == uri), "")
+
+    async def library(self) -> list[dict]:
+        """The account's own playlists, each with the list it became here (if it was brought)."""
+        if self.demo and not self.api.auth:
+            lists = [demo_summary(x[0]) for x in _DEMO_LISTS]
+        elif not self.api.auth:
+            raise MusicError("login")
+        elif not self.api.reads:
+            raise MusicError("scope")
+        else:
+            lists = await self.api.library()
+        return [{**item, "imported": self.imported(item["uri"])} for item in lists]
+
+    # -- the lists ---------------------------------------------------------------------------------
+
+    def _unique(self, name: str, skip: str = "") -> str:
+        name = " ".join(str(name or "").split())[:48]
+        if not name:
+            raise MusicError("name")
+        taken = {p["name"].casefold() for key, p in self.lists.items() if key != skip}
+        base, n = name, 2
+        while name.casefold() in taken:
+            name = f"{base[:44]} {n}"
+            n += 1
+        return name
+
+    def _new(self, name: str, songs: list[dict], **fields: Any) -> str:
+        if len(self.lists) >= MAX_LISTS:
+            raise MusicError("full")
+        key = secrets.token_hex(8)
+        hue = fields.pop("hue", None)
+        self.lists[key] = {
+            "name": self._unique(name),
+            "tracks": [{**song, "id": secrets.token_hex(8)} for song in songs[:MAX_TRACKS]],
+            "cursor": 0,
+            "hue": int(hue) % 360 if isinstance(hue, int) and not isinstance(hue, bool) else hue_of(key),
+            "created": time.time(),
+            "updated": time.time(),
+            **{k: v for k, v in fields.items() if v},
+        }
+        return key
+
+    def adopt(self, found: dict, name: str) -> str:
+        """A Spotify playlist brought in: a list of the house's, or the one it became before, refreshed."""
+        songs = found.get("tracks") or []
+        if not songs:
+            raise MusicError("empty")
+        self.remember(songs)
+        if key := self.imported(found["uri"]):
+            if key == self.active and self.player:
+                raise MusicError("stop")
+            playlist = self.lists[key]
+            playlist["tracks"] = [{**song, "id": secrets.token_hex(8)} for song in songs[:MAX_TRACKS]]
+            playlist["cursor"] = 0
+            playlist["updated"] = time.time()
+            if found.get("image"):
+                playlist["image"] = found["image"]
+        else:
+            name = found.get("name") or name
+            key = self._new(name, songs, source="spotify", spotify=found["uri"], image=found.get("image", ""))
+        self.save()
+        return key
+
+    def _key(self, body: dict, guest: bool) -> str:
+        """The list a change is for: a guest's always goes to the list in use."""
+        if guest or "list" not in body:
+            return self.active
+        key = str(body["list"])
+        if key not in self.lists:
+            raise MusicError("changed")
+        return key
+
+    def edit(self, action: str, body: dict, guest: bool = False) -> dict:
+        """A change to a list. The songs of the list in use that already played stay as they were."""
+        key = self._key(body, guest)
+        playlist = self.lists[key]
         tracks = playlist["tracks"]
-        if action == "add":
-            item = self.catalog.get(str(body.get("uri")))
-            if not item:
+        fixed = playlist["cursor"] if key == self.active else 0
+        answer: dict = {}
+        if action in ("add", "add_many"):
+            uris = [body.get("uri")] if action == "add" else body.get("uris")
+            if not isinstance(uris, list) or not 1 <= len(uris) <= MAX_TRACKS:
                 raise MusicError("again")
-            if len(tracks) >= 500:
+            songs = [self.catalog[uri] for uri in uris if isinstance(uri, str) and uri in self.catalog]
+            if not songs:
+                raise MusicError("again")
+            # A song still waiting in the list is not asked for twice (two guests, one request).
+            waiting = {song["uri"] for song in tracks[fixed:]}
+            fresh = list({song["uri"]: song for song in songs if song["uri"] not in waiting}.values())
+            if not fresh:
+                raise MusicError("dupe")
+            if len(tracks) >= MAX_TRACKS:
                 raise MusicError("full")
-            tracks.append({**item, "id": secrets.token_hex(8)})
+            fresh = fresh[: MAX_TRACKS - len(tracks)]
+            tracks += [{**song, "id": secrets.token_hex(8)} for song in fresh]
+            answer["added"] = len(fresh)
         elif action in ("up", "down", "remove"):
             index = next((i for i, t in enumerate(tracks) if t["id"] == body.get("track")), -1)
-            if index < playlist["cursor"]:
+            if index < fixed:
                 raise MusicError("changed")
             if action == "remove":
                 tracks.pop(index)
             else:
                 new = index + (1 if action == "down" else -1)
-                if playlist["cursor"] <= new < len(tracks):
+                if fixed <= new < len(tracks):
                     tracks.insert(new, tracks.pop(index))
-        elif action in ("create", "select", "replay"):
-            if self.player:
-                raise MusicError("stop")
-            if action == "create":
-                name = " ".join(str(body.get("name") or "").split())
-                if not 1 <= len(name) <= 48 or name in [p["name"] for p in self.lists.values()]:
-                    raise MusicError("name")
-                if len(self.lists) >= 100:
-                    raise MusicError("full")
-                self.active = secrets.token_hex(8)
-                self.lists[self.active] = {"name": name, "tracks": [], "cursor": 0}
-            elif action == "select":
-                key = str(body.get("list"))
-                if key not in self.lists:
-                    raise MusicError("changed")
+        elif action == "create":
+            uris = body.get("tracks") or []
+            if not isinstance(uris, list) or len(uris) > MAX_TRACKS:
+                raise MusicError("again")
+            songs = [self.catalog[uri] for uri in uris if isinstance(uri, str) and uri in self.catalog]
+            if uris and not songs:
+                raise MusicError("again")
+            source = body.get("source") if body.get("source") in ("own", "ai") else "own"
+            note = " ".join(str(body.get("note") or "").split())[:200]
+            answer["created"] = self._new(
+                str(body.get("name") or ""), songs, hue=body.get("hue"), source=source, note=note
+            )
+            self.save()
+            return answer
+        elif action == "update":
+            if "name" in body:
+                playlist["name"] = self._unique(str(body["name"]), key)
+            if "note" in body:
+                playlist["note"] = " ".join(str(body["note"] or "").split())[:200]
+            if isinstance(body.get("hue"), int) and not isinstance(body["hue"], bool):
+                playlist["hue"] = body["hue"] % 360
+        elif action == "delete":
+            if len(self.lists) == 1:
+                raise MusicError("last")
+            if key == self.active:
+                if self.player:
+                    raise MusicError("stop")
+                others = sorted((p.get("updated", 0), k) for k, p in self.lists.items() if k != key)
+                self.active = others[-1][1]
+            del self.lists[key]
+            self.save()
+            return answer
+        elif action == "select":
+            if key != self.active:
                 self.active = key
-            else:
                 playlist["cursor"] = 0
+            self.error = ""
+            self.save()
+            return answer
+        elif action == "replay":
+            playlist["cursor"] = 0
             self.error = ""
         else:
             raise MusicError("changed")
+        playlist["updated"] = time.time()
         self.save()
+        return answer
+
+    # -- playing -----------------------------------------------------------------------------------
+
+    async def play(self, key: str = "", track: str = "") -> None:
+        """Play a list now, from its start or from one of its songs; with neither, go on with the one in use."""
+        if key and key not in self.lists:
+            raise MusicError("changed")
+        if key and key != self.active:
+            self.active = key
+            self.playlist["cursor"] = 0
+        if track:
+            index = next((i for i, t in enumerate(self.playlist["tracks"]) if t["id"] == track), -1)
+            if index < 0:
+                raise MusicError("changed")
+            self.playlist["cursor"] = index
+        elif key and self.playlist["cursor"] >= len(self.playlist["tracks"]):
+            self.playlist["cursor"] = 0
+        self.save()
+        if self.player and not (key or track):
+            return
+        await self.advance()
+
+    async def set_volume(self, level: Any, speaker: str = "") -> None:
+        if not isinstance(level, (int, float)) or isinstance(level, bool):
+            raise MusicError("changed")
+        level = round(min(1.0, max(0.0, float(level))), 2)
+        player = self.player or self.target()
+        if not player:
+            raise MusicError("setup")
+        entity = player
+        if speaker:
+            if speaker not in [s["id"] for s in (self.speakers() or {}).get("speakers", [])]:
+                raise MusicError("changed")
+            entity = speaker
+        if self.demo:
+            self.demo_volume[entity] = level
+            if not speaker:
+                self.demo_volume.update({k: level for k in self.demo_volume})
+            return
+        await self.hub.call_service("media_player", "volume_set", {"entity_id": [entity]}, {"volume_level": level})
 
     def reset(self, error: str = "") -> None:
         self.player = ""

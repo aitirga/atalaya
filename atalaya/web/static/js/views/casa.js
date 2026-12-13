@@ -6,15 +6,15 @@
 // the house has what it is about. Life (home.js) keeps a glance of each, and its glances lead here.
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
-import { Spotify } from "../spotify.js";
 import { Icon } from "../icons.js";
 import { degrees, t } from "../i18n.js";
 import { PanelBody, PanelHub, PanelSwitch, SubpanelBack, openSubpanel, usePanel, useSubpanel } from "../panels.js";
-import { effectiveLang, readPref, store, writePref } from "../store.js";
+import { readPref, store, writePref } from "../store.js";
 import "../strings-casa.js";
 import { IntercomPage } from "./announce.js";
 import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } from "./appliances.js";
 import { ClimateView } from "./climate.js";
+import { MusicStudio } from "./music.js";
 import { AddPc } from "./pc.js";
 import { casaActions } from "./quick-actions.js";
 import { RobotView, robotNow, robotSummary } from "./robot.js";
@@ -208,7 +208,7 @@ function DevicesHub({ home, onOpenAppliance }) {
 function DevicesPanel({ home, onOpenAppliance }) {
   const sub = useSubpanel();
   const page =
-    sub === "spotify" ? html`<${Spotify} lang=${effectiveLang()} />` :
+    sub === "spotify" ? html`<${MusicStudio} />` :
     sub === "robot" && (store.vacuums || []).length
       ? html`<${RobotView} />`
       : sub === "interfono" && store.announce.rooms.length

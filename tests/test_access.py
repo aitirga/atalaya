@@ -652,14 +652,19 @@ async def test_the_party_qr_gives_a_pass_to_three_things_and_nothing_else(house)
         assert state["queue"][0]["name"] == track["name"] and not state["moderator"]
         assert state["remaining"] <= 3600
         assert not {"lists", "played", "connected"} & state.keys()
-    for action in ("play", "stop", "remove", "up", "down", "create", "select", "export", "skip", "replay"):
+    for action in (
+        *("play", "stop", "remove", "up", "down", "create", "select", "export", "skip", "replay"),
+        *("volume", "browse", "library", "open", "compose", "import", "update", "delete", "add_many"),
+    ):
         async with _guest(house, "POST", "/api/spotify", token, json={"action": action, "id": "home"}) as response:
             assert response.status == 403, action
     async with _guest(house, "POST", "/api/spotify", token, origin="https://elsewhere.test", json={}) as response:
         assert response.status == 403
     # Another list chosen at home: the guests' music waits, the rest goes on.
     async with house.home("POST", "/api/spotify", json={"action": "create", "id": "home", "name": "Secret"}) as r:
-        assert r.status == 200
+        created = (await r.json())["created"]
+    async with house.home("POST", "/api/spotify", json={"action": "select", "list": created}) as r:
+        assert (await r.json())["name"] == "Secret"
     async with _guest(house, "POST", "/api/spotify", token, json={}) as response:
         assert response.status == 410 and (await response.json())["error"] == "inactive"
         assert "Secret" not in await response.text()

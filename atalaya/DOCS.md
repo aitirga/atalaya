@@ -43,6 +43,9 @@ and **Gasto**. Old addresses (`#/climate`, `#/robot`, `#/casa/robot`,
    and keeps the tokens in the app's private data. **Disconnect** removes them.
    Searches go directly to the [Spotify catalog](https://developer.spotify.com/documentation/web-api/reference/search).
    Without a linked account, the tool can search Spotify tracks through Music Assistant.
+   Atalaya asks to read the account's playlists and liked songs, to bring them in as lists.
+   An account linked before version 0.10.31 lacks that permission: the page offers
+   **Reconnect** to grant it.
 
 ### Play on the living room HomePods
 
@@ -56,12 +59,25 @@ HomePod or a group named HomePods. The Apple TV integration's entities cannot
 play Spotify URIs directly. Catalog access is independent of audio setup.
 
 In **Casa › Tools › Spotify**, everyone can see the queue, search and add songs.
-Aitor and Gerard can manage the lists from their recognised devices. To change
-these identities, set `spotify_moderators` to the full `person.*` IDs.
+Aitor and Gerard can do more from their recognised devices. To change these
+identities, set `spotify_moderators` to the full `person.*` IDs.
+
+- **Search** finds songs, artists, albums and playlists. Open an artist for their albums
+  and an album to add some songs, all of them, or make it a list.
+- **Lists** are the house's own, each with a generated cover. Tap one to play it, use it as
+  the queue, reorder or remove songs, rename it, change its colour or delete it.
+- **From your Spotify** brings in the account's playlists and liked songs. Importing the
+  same playlist again refreshes the list. Spotify only opens playlists that belong to the
+  account in full: its own editorial playlists are not available to personal apps.
+- **Create a list with AI** turns a sentence into a draft of real Spotify songs. Review it,
+  remove songs, ask for changes or another take, and save it. **Suggest more** adds songs
+  to a list in the same spirit. It needs the assistant enabled.
+- **Volume** sets the HomePods group; the speaker button sets each HomePod on its own.
+
 When the last request ends, [Endless Mix](https://www.music-assistant.io/faq/massplaymedia/)
 uses the last song as a seed. An empty new list starts from Spotify's Today's Top Hits.
 A new request takes priority at the next track change. **Stop** ends playback.
-Switch playlists while stopped, or use **From the start** to replay the list.
+**From the start** replays a list.
 **Save private copy to Spotify** exports the requested tracks, including those
 already played, to a new private playlist. Automatic suggestions stay out of it.
 

@@ -43,7 +43,9 @@ _ROOM_GROUPS = web.AppKey("room_groups", list)
 _LAST_RUNS = web.AppKey("last_runs", dict)  # robot -> (its state's last change, when asked, the answer)
 
 _CONTENT_SECURITY_POLICY = (
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
+    # Covers of songs and playlists come from Spotify's image servers (spotify_api.IMAGE).
+    "default-src 'self'; style-src 'self' 'unsafe-inline'; "
+    "img-src 'self' data: https://*.scdn.co https://*.spotifycdn.com; "
     "connect-src 'self' ws: wss:; media-src 'self' blob:; "
     # What Esports plays on this device instead of on the TV: YouTube's and Twitch's own players.
     "frame-src https://www.youtube-nocookie.com https://player.twitch.tv; "

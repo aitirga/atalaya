@@ -12,16 +12,25 @@ from typing import Any
 
 from aiohttp import web
 
+from . import spotify_ai
 from .access import Access, Limiter, same_origin
+from .ai import AssistantError, BudgetError
+from .assistant_routes import ASSISTANT
 from .guests import GUEST, PASS, PASS_PLAIN, GuestError, Guests, qr_pdf
 from .hub import Hub, HubError
-from .spotify import Music
+from .spotify import KINDS, Music
 from .spotify_api import MusicError
 from .viewer import normalize_address
 
 MODERATORS = ("person.geraitor", "person.gerard")
 GUEST_ACTIONS = ("state", "search", "add")
+# What the house (its moderators) may do besides: browse Spotify, bring its lists, compose with the
+# assistant, keep lists of its own and play them, at the volume it likes.
 MUSIC = web.AppKey("spotify", Music)
+
+
+def _lang(request: web.Request) -> str:
+    return "en" if request.headers.get("Accept-Language", "es").lower().startswith("en") else "es"
 
 
 def reply(status: int = 200, **values) -> web.Response:
@@ -93,7 +102,7 @@ def setup(
     async def api(request: web.Request) -> web.Response:
         if not same_origin(request):
             return reply(403, error="denied")
-        if request.content_type != "application/json" or len(await request.read()) > 2048:
+        if request.content_type != "application/json" or len(await request.read()) > 24_576:
             return reply(400, error="invalid")
         try:
             body = await request.json()
@@ -106,6 +115,10 @@ def setup(
         except (MusicError, GuestError) as exc:
             code = str(exc)
             return reply(410 if code in ("closed", "early", "inactive") else 400, error=code)
+        except BudgetError:
+            return reply(429, error="slow")
+        except AssistantError:
+            return reply(502, error="ai")
         except (HubError, OSError):
             return reply(502, error="playback")
 
@@ -153,7 +166,10 @@ def setup(
                 elif action != "state":
                     return reply(400, error="invalid")
                 return reply(
-                    redirect=redirect, connected=bool(music.api.auth), client=music.api.auth.get("client_id", "")
+                    redirect=redirect,
+                    connected=bool(music.api.auth),
+                    reads=music.api.reads,
+                    client=music.api.auth.get("client_id", ""),
                 )
             if request.path == "/api/event":
                 if not viewer.person:
@@ -178,34 +194,90 @@ def setup(
             if action not in GUEST_ACTIONS and not moderator:
                 return reply(403, error="denied")
 
-        if action in ("search", "add") and not limiter.allow(action, address, 60, 60, time.time()):
+        # A guest, or somebody of the house who is not a moderator, only adds to the list in use.
+        limited = guest or not moderator
+        lang = body.get("lang") if body.get("lang") in ("es", "en") else _lang(request)
+        budgets = {"search": 60, "add": 60, "browse": 60, "library": 20, "import": 10, "compose": 8}
+        if action in budgets and not limiter.allow(action, address, budgets[action], 60, time.time()):
             return reply(429, error="slow")
         if action == "search":
-            results = await music.search(str(body.get("query") or "").strip())
+            kinds = body.get("kinds") if isinstance(body.get("kinds"), list) and not limited else ["track"]
+            found = await music.search(str(body.get("query") or "").strip(), tuple(k for k in kinds if k in KINDS))
             if guest:
                 guest_event(request)
-            return reply(results=results)
+            return reply(results=found.pop("tracks", []), **({} if limited else found))
+        # Reading Spotify and asking the assistant take seconds: never while holding the list.
+        if action == "browse":
+            return reply(**await music.browse(str(body.get("uri") or "")))
+        if action == "library":
+            return reply(playlists=await music.library())
+        if action == "open":
+            return reply(list=music.detail(str(body.get("list") or "")))
+        if action == "compose":
+            return reply(draft=await compose(request, address, body, lang))
+        if action == "import":
+            found = await music.browse(str(body.get("uri") or ""))
+            liked = "Canciones que te gustan" if lang != "en" else "Liked Songs"
+            async with music.lock:
+                key = music.adopt(found, found.get("name") or liked)
+                return reply(created=key, **household(request, music.snapshot(moderator, guest)))
         async with music.lock:
             event = guest_event(request) if guest else None
+            extra: dict = {}
             if action != "state":
-                if body.get("id") != music.active:
+                # The house names the list it changes; the list in use is checked as the page saw it.
+                named = not limited and ("list" in body or action == "create")
+                if not named and body.get("id") != music.active:
                     raise MusicError("changed")
                 if action == "export":
                     if music.demo:
                         return reply(403, error="denied")
-                    return reply(url=await music.api.export(music.playlist))
+                    return reply(url=await music.api.export(music.lists[music._key(body, limited)]))
                 if action == "stop":
                     await music.stop()
-                elif action == "play" and not music.player:
-                    await music.advance()
+                elif action == "play":
+                    await music.play(str(body.get("list") or "") if named else "", str(body.get("track") or ""))
                 elif action == "skip" and music.player:
                     await music.skip()
+                elif action == "volume":
+                    await music.set_volume(body.get("level"), str(body.get("speaker") or ""))
                 else:
-                    music.edit(action, body)
+                    extra = music.edit(action, body, limited)
             state = music.snapshot(moderator, guest)
             if event:
                 state["remaining"] = event["end"] - guests.clock()
-            return reply(**state)
+            return reply(**(state if guest else household(request, state)), **extra)
+
+    def household(request: web.Request, state: dict) -> dict:
+        """What the house's own page also shows: whether the assistant can compose."""
+        assistant = request.app.get(ASSISTANT)
+        return {**state, "ai": music.demo or bool(assistant is not None and assistant.enabled)}
+
+    async def compose(request: web.Request, address: str, body: dict, lang: str) -> dict:
+        mode = str(body.get("mode") or "new")
+        base = None
+        if mode == "more":
+            base = music.detail(music._key(body, False))
+        elif mode == "refine":
+            uris = body.get("tracks") if isinstance(body.get("tracks"), list) else []
+            songs = [music.catalog[u] for u in uris[:80] if isinstance(u, str) and u in music.catalog]
+            base = {
+                "name": str(body.get("name") or "")[:48],
+                "prompt": str(body.get("original") or "")[:400],
+                "tracks": songs,
+            }
+        assistant = request.app.get(ASSISTANT)
+        if assistant is not None and assistant.enabled:
+            assistant.budget.take("quick", address)
+        return await spotify_ai.compose(
+            music,
+            assistant,
+            prompt=str(body.get("prompt") or ""),
+            count=body.get("count"),
+            lang=lang,
+            mode=mode,
+            base=base,
+        )
 
     app.cleanup_ctx.append(run)
     app.router.add_get("/spotify/callback", callback)

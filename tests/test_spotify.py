@@ -5,12 +5,14 @@ import hashlib
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from atalaya_server import spotify_ai
 from atalaya_server.guests import Guests
 from atalaya_server.hub import Hub, HubError
-from atalaya_server.spotify import DEMO, Music, living_room
-from atalaya_server.spotify_api import API, MusicError, SpotifyAPI
+from atalaya_server.spotify import DEMO, Music, best_match, living_room, spotify_track
+from atalaya_server.spotify_api import API, LIKED, SCOPES, MusicError, SpotifyAPI, image_of
 
 PLAYER = "media_player.homepods_salon"
+LEFT, RIGHT = "media_player.salon", "media_player.salon_3"
 
 
 class House(Hub):
@@ -20,6 +22,8 @@ class House(Hub):
         super().__init__()
         self.entities = {
             PLAYER: {"platform": "music_assistant", "entry": "ma"},
+            LEFT: {"platform": "music_assistant", "entry": "ma", "name": "HomePod izquierdo"},
+            RIGHT: {"platform": "music_assistant", "entry": "ma", "name": "HomePod derecho"},
             "media_player.homepod_salon": {"platform": "apple_tv", "entry": "apple"},
             "media_player.homepod_bedroom": {"platform": "music_assistant", "entry": "ma"},
         }
@@ -50,17 +54,53 @@ def test_only_select_unambiguous_music_assistant_homepods():
     assert living_room(hub, PLAYER) == PLAYER
 
 
+def test_songs_from_music_assistant_and_spotify_pictures_only():
+    song = spotify_track(
+        {
+            "uri": "spotify--LWUyNM7b://track/6V4ntlX6608rd3Ec5SpVhj",
+            "name": "Berghain",
+            "artists": [{"name": "ROSALÍA"}, {"name": "Björk"}],
+            "image": "https://i.scdn.co/image/ab67616d0000b27308256748d3e6c3ed016cab16",
+            "album": {"name": "LUX"},
+            "duration": 200,
+        }
+    )
+    assert song == {
+        "uri": "spotify://track/6V4ntlX6608rd3Ec5SpVhj",
+        "name": "Berghain",
+        "artist": "ROSALÍA, Björk",
+        "album": "LUX",
+        "image": "https://i.scdn.co/image/ab67616d0000b27308256748d3e6c3ed016cab16",
+        "ms": 200_000,
+    }
+    assert not spotify_track({"uri": "spotify--x://album/6V4ntlX6608rd3Ec5SpVhj"})
+    assert image_of("https://evil.example/i.scdn.co/a.png") == ""
+    assert image_of(
+        [{"url": "https://i.scdn.co/big", "width": 640}, {"url": "https://i.scdn.co/mid", "width": 300}]
+    ) == ("https://i.scdn.co/mid")
+    candidates = [
+        {"name": "Dreams - 2004 Remaster", "artist": "Fleetwood Mac"},
+        {"name": "Dreams", "artist": "The Cranberries"},
+    ]
+    assert best_match("Dreams", "The Cranberries", candidates) is candidates[1]
+    assert best_match("Dreams", "fleetwood mac", candidates) is candidates[0]
+    assert not best_match("Landslide", "Fleetwood Mac", candidates)
+
+
 async def test_manual_requests_then_endless_mix(tmp_path):
     hub = House()
     path = tmp_path / "music.json"
     music = Music(hub, path)
-    music.edit("create", {"name": "Cumple"})
-    results = await music.search("song")
+    created = music.edit("create", {"name": "Cumple"})["created"]
+    music.edit("select", {"list": created})
+    results = (await music.search("song"))["tracks"]
     assert len(results) == len(DEMO)
     with pytest.raises(MusicError):
         music.edit("add", {"uri": "https://bad.example"})
     for result in results[:3]:
         music.edit("add", result)
+    with pytest.raises(MusicError, match="dupe"):
+        music.edit("add", results[0], guest=True)
     first, second, third = music.pending
     music.edit("down", {"track": first["id"]})
     music.edit("remove", {"track": third["id"]})
@@ -77,8 +117,10 @@ async def test_manual_requests_then_endless_mix(tmp_path):
     assert hub.calls[-1][-1]["media_id"] == second["uri"]
     with pytest.raises(MusicError):
         music.edit("up", {"track": first["id"] + "stale"})
-    with pytest.raises(MusicError):
-        music.edit("select", {"list": "home"})
+    with pytest.raises(MusicError, match="changed"):
+        music.edit("remove", {"track": second["id"]})  # it already played
+    with pytest.raises(MusicError, match="stop"):
+        music.edit("delete", {"list": created})
     for track in (first, None):
         hub.states[PLAYER] = {"s": "playing"}
         await music.tick()
@@ -90,7 +132,7 @@ async def test_manual_requests_then_endless_mix(tmp_path):
     hub.queue = {"current_item": {"media_item": DEMO[3]}, "next_item": {"media_item": DEMO[4]}}
     await music.tick()
     assert music.snapshot(False, True)["next"]["name"] == DEMO[4]["name"]
-    music.edit("add", (await music.search("more"))[2])
+    music.edit("add", (await music.search("more"))["tracks"][2])
     assert not music.snapshot(False, True)["next"]
     hub.queue["current_item"] = hub.queue["next_item"]
     await music.tick()
@@ -101,16 +143,142 @@ async def test_manual_requests_then_endless_mix(tmp_path):
     assert len(music.pending) == 3
 
 
-async def test_pkce_refresh_search_and_private_export(tmp_path, monkeypatch):
+async def test_house_lists_play_and_volume(tmp_path):
+    hub = House()
+    music = Music(hub, tmp_path / "music.json")
+    songs = (await music.search("x"))["tracks"]
+    made = music.edit(
+        "create",
+        {
+            "name": "Cena",
+            "note": "  algo   tranquilo ",
+            "hue": 400,
+            "tracks": [s["uri"] for s in songs[:4]],
+            "source": "ai",
+        },
+    )
+    key = made["created"]
+    assert music.active == "home"  # making a list does not change the one in use
+    card = music.summary(key)
+    assert card["count"] == 4 and card["hue"] == 40 and card["note"] == "algo tranquilo" and card["source"] == "ai"
+    assert music.edit("create", {"name": "cena"}) and any(p["name"] == "cena 2" for p in music.lists.values())
+    # The house adds to the list it names; a guest's song always goes to the list in use.
+    assert music.edit("add_many", {"list": key, "uris": [s["uri"] for s in songs[3:6]]})["added"] == 2
+    music.edit("add", {"uri": songs[7]["uri"], "list": key}, guest=True)
+    assert [s["uri"] for s in music.lists["home"]["tracks"]] == [songs[7]["uri"]]
+    music.edit("update", {"list": key, "name": "Cena del sábado", "hue": 200})
+    assert music.lists[key]["name"] == "Cena del sábado" and music.summary(key)["hue"] == 200
+    # Playing a list makes it the one in use and starts from its first song, or from the one asked.
+    await music.play(key)
+    assert music.active == key and music.current["uri"] == songs[0]["uri"] and music.playlist["cursor"] == 1
+    third = music.lists[key]["tracks"][2]
+    await music.play(key, third["id"])
+    assert music.current["id"] == third["id"] and len(music.pending) == 3
+    with pytest.raises(MusicError, match="stop"):
+        music.edit("delete", {"list": key})
+    music.edit("delete", {"list": "home"})
+    assert "home" not in music.lists
+    # The volume of the group, and of each HomePod in it.
+    hub.states[PLAYER] = {"s": "playing", "a": {"volume_level": 0.3, "group_members": [LEFT, RIGHT]}}
+    hub.states[LEFT] = {"s": "playing", "a": {"volume_level": 0.3}}
+    hub.states[RIGHT] = {"s": "playing", "a": {"volume_level": 0.25}}
+    volume = music.snapshot(True, False)["volume"]
+    assert volume["level"] == 0.3 and [s["name"] for s in volume["speakers"]] == [
+        "HomePod izquierdo",
+        "HomePod derecho",
+    ]
+    assert "volume" not in music.snapshot(False, False) and "lists" not in music.snapshot(False, True)
+    await music.set_volume(1.4)
+    await music.set_volume(0.123, RIGHT)
+    assert hub.calls[-2:] == [
+        ("media_player", "volume_set", {"entity_id": [PLAYER]}, {"volume_level": 1.0}),
+        ("media_player", "volume_set", {"entity_id": [RIGHT]}, {"volume_level": 0.12}),
+    ]
+    with pytest.raises(MusicError):
+        await music.set_volume(0.5, "media_player.homepod_bedroom")
+    stored = Music(hub, tmp_path / "music.json")
+    assert stored.lists[key]["name"] == "Cena del sábado" and songs[5]["uri"] in stored.catalog
+
+
+class Assistant:
+    enabled = True
+    model = "main"
+
+    def __init__(self, songs):
+        self.songs = songs
+        self.asked = []
+
+    async def structured(self, instructions, text, schema, **options):
+        self.asked.append((instructions, text, options))
+        return {"name": "Domingo  lento", "note": "Para leer.", "hue": 210, "songs": self.songs}
+
+
+async def test_assistant_composes_only_songs_spotify_has(tmp_path):
+    music = Music(House(), tmp_path / "music.json")
+    ideas = [
+        {"title": "So What", "artist": "Miles Davis"},
+        {"title": "Una canción que no existe", "artist": "Nadie"},
+        {"title": "Dreams", "artist": "Fleetwood Mac"},
+        {"title": "So What", "artist": "Miles Davis"},
+    ]
+    assistant = Assistant(ideas)
+    draft = await spotify_ai.compose(music, assistant, prompt="jazz para un domingo", count=5, lang="es")
+    assert [s["name"] for s in draft["tracks"]] == ["So What", "Dreams"]
+    assert draft["name"] == "Domingo lento" and draft["hue"] == 210 and draft["missing"] == 2
+    assert "Spanish" in assistant.asked[0][0] and assistant.asked[0][2]["model"] == "main"
+    key = music.edit("create", {"name": draft["name"], "tracks": [s["uri"] for s in draft["tracks"]]})["created"]
+    # More for a list: none of the songs it already has.
+    with pytest.raises(MusicError, match="nothing"):
+        await spotify_ai.compose(music, assistant, prompt="", count=5, lang="en", mode="more", base=music.detail(key))
+    assistant.songs = [*ideas, {"title": "Blue in Green", "artist": "Miles Davis"}]
+    more = await spotify_ai.compose(
+        music, assistant, prompt="", count=5, lang="en", mode="more", base=music.detail(key)
+    )
+    assert [s["name"] for s in more["tracks"]] == ["Blue in Green"] and "Dreams" in assistant.asked[-1][1]
+    with pytest.raises(MusicError, match="ai"):
+        await spotify_ai.compose(music, None, prompt="algo", count=5, lang="es")
+
+
+async def test_demo_composes_imports_and_browses_without_spotify(tmp_path):
+    hub = House()
+    hub.mode = "demo"
+    music = Music(hub, None)
+    draft = await spotify_ai.compose(music, None, prompt="cena tranquila con jazz", count=6, lang="es")
+    assert len(draft["tracks"]) == 6 and draft["tracks"][0]["artist"] == "Miles Davis"
+    changed = await spotify_ai.compose(music, None, prompt="más fiesta", count=6, lang="es", mode="refine", base=draft)
+    assert changed["prompt"] == "cena tranquila con jazz; más fiesta"
+    found = await music.search("daft", ("track", "artist", "album", "playlist"))
+    assert found["artists"][0]["name"] == "Daft Punk" and len(found["albums"]) == 2
+    album = await music.browse(found["albums"][0]["uri"])
+    assert album["type"] == "album" and [s["name"] for s in album["tracks"]][:2] == ["One More Time", "Digital Love"]
+    artist = await music.browse(found["artists"][0]["uri"])
+    assert len(artist["albums"]) == 2
+    shelf = await music.library()
+    assert shelf[0]["uri"] == LIKED and not any(item["imported"] for item in shelf)
+    key = music.adopt(await music.browse(shelf[1]["uri"]), "")
+    assert music.lists[key]["name"] == "Viernes en casa" and music.summary(key)["source"] == "spotify"
+    assert music.adopt(await music.browse(shelf[1]["uri"]), "") == key  # brought again: refreshed, not doubled
+    assert (await music.library())[1]["imported"] == key
+
+
+async def test_pkce_refresh_search_import_and_private_export(tmp_path, monkeypatch):
     music = Music(House(), tmp_path / "music.json")
     api = music.api
     redirect = "https://house.example/spotify/callback"
     url = api.begin("a" * 32, redirect)
     params = parse_qs(urlsplit(url).query)
-    assert params["scope"] == ["playlist-modify-private"]
+    assert params["scope"] == [" ".join(SCOPES)]
     assert params["redirect_uri"] == [redirect]
     assert "code_verifier" not in params
     calls = []
+    track = {
+        "id": "a" * 22,
+        "name": "Despechá",
+        "artists": [{"name": "Rosalía"}],
+        "album": {"name": "MOTOMAMI", "images": [{"url": "https://i.scdn.co/image/m", "width": 300}]},
+        "duration_ms": 157_000,
+        "private": "x",
+    }
 
     async def exchange(method, url, **kwargs):
         calls.append((method, url, kwargs))
@@ -122,20 +290,31 @@ async def test_pkce_refresh_search_and_private_export(tmp_path, monkeypatch):
                 return {"access_token": "renewed", "expires_in": 3600}
             digest = hashlib.sha256(fields["code_verifier"].encode()).digest()
             assert params["code_challenge"] == [base64.urlsafe_b64encode(digest).decode().rstrip("=")]
-            return {"access_token": "short", "refresh_token": "refresh", "expires_in": 5}
+            return {"access_token": "short", "refresh_token": "refresh", "expires_in": 5, "scope": " ".join(SCOPES)}
         assert kwargs["headers"]["Authorization"] == "Bearer renewed"
         if url == API + "/search":
             assert kwargs["params"] == {"q": "Rosalía", "type": "track", "limit": "10"}
+            return {"tracks": {"items": [track, None]}}
+        if url == API + "/me/playlists" and method == "GET":
             return {
-                "tracks": {
-                    "items": [
-                        {"id": "a" * 22, "name": "Despechá", "artists": [{"name": "Rosalía"}], "private": "x"},
-                        None,
-                    ]
-                }
+                "items": [
+                    {
+                        "id": "p" * 22,
+                        "name": "Mía",
+                        "images": [],
+                        "items": {"total": 1},
+                        "owner": {"display_name": "Gere"},
+                    }
+                ]
             }
+        if url == API + "/me/tracks":
+            return {"items": [], "total": 0}
+        if url == API + "/playlists/" + "p" * 22:
+            return {"id": "p" * 22, "name": "Mía", "images": [{"url": "https://mosaic.scdn.co/640/x"}]}
+        if url == API + "/playlists/" + "p" * 22 + "/items":
+            return {"items": [{"item": track}, {"item": {"type": "episode", "id": "e" * 22}}], "next": None}
         if url == API + "/me/playlists":
-            assert kwargs["json"] == {"name": "Atalaya", "public": False}
+            assert kwargs["json"] == {"name": "Mía", "public": False}
             return {"id": "copy"}
         assert url == API + "/playlists/copy/items"
         assert kwargs["json"]["uris"] == ["spotify:track:" + "a" * 22]
@@ -148,14 +327,32 @@ async def test_pkce_refresh_search_and_private_export(tmp_path, monkeypatch):
     await api.finish(params["state"][0], "code")
     with pytest.raises(MusicError):
         await api.finish(params["state"][0], "code")
-    results = await music.search("Rosalía")
-    assert results == [{"name": "Despechá", "artist": "Rosalía", "uri": "spotify://track/" + "a" * 22}]
-    music.edit("add", results[0])
-    assert await api.export(music.playlist) == "https://open.spotify.com/playlist/copy"
-    assert SpotifyAPI(api.path).auth["refresh_token"] == "refresh"
+    results = (await music.search("Rosalía"))["tracks"]
+    assert results == [
+        {
+            "uri": "spotify://track/" + "a" * 22,
+            "name": "Despechá",
+            "artist": "Rosalía",
+            "album": "MOTOMAMI",
+            "image": "https://i.scdn.co/image/m",
+            "ms": 157_000,
+        }
+    ]
+    assert api.reads and (await music.library())[0]["name"] == "Mía"
+    key = music.adopt(await music.browse("spotify://playlist/" + "p" * 22), "")
+    assert (
+        music.lists[key]["tracks"][0]["name"] == "Despechá"
+        and music.lists[key]["image"] == "https://mosaic.scdn.co/640/x"
+    )
+    assert await api.export(music.lists[key]) == "https://open.spotify.com/playlist/copy"
+    assert SpotifyAPI_refresh(api.path) == "refresh"
     assert not api.path.stat().st_mode & 0o077
     await api.disconnect()
     assert not api.auth and not api.path.exists()
+
+
+def SpotifyAPI_refresh(path):  # noqa: N802 - reads the stored link as a restart would
+    return SpotifyAPI(path).auth["refresh_token"]
 
 
 async def test_reprint_event_after_restart_and_revoke(tmp_path):
