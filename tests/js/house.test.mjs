@@ -11,6 +11,7 @@ const { buildHome } = await load("model");
 const { robotPosition } = await load("house3d/robot");
 const { daylight, solarPosition } = await load("house3d/sun");
 const { heatGradient, heatHex } = await load("house3d/heat");
+const { sunOpenings } = await load("house3d/openings");
 
 const plan = {
   grid: ["...#...", "...#...", "...#..."],
@@ -89,4 +90,30 @@ test("the temperature map goes from cold blue to hot red", () => {
   assert.equal(heatHex(16), "#4f8dff");
   assert.notEqual(heatHex(20), heatHex(23));
   assert.match(heatGradient(18, 22), /^linear-gradient\(90deg, #[0-9a-f]{6}(, #[0-9a-f]{6}){6}\)$/);
+});
+
+test("the sun comes in through the openings that have the sky behind them, a balcony's included", () => {
+  // A room with a window to the east, a glass door and a doorway onto a balcony to the south, a window
+  // onto a neighbour's wall to the west and a door to an inner room to the north.
+  const grid = [
+    "#####  ",
+    "#...#  ",
+    "##+##  ",
+    "W...W  ",
+    "#...#  ",
+    "#G+##  ",
+    "#...#  ",
+    "#===#  ",
+  ];
+  const rooms = [
+    { name: "Trastero", x: 1, z: 1, w: 3, d: 1, floor: "wood" },
+    { name: "Salón", x: 1, z: 3, w: 3, d: 2, floor: "wood" },
+    { name: "Balcón", x: 1, z: 6, w: 3, d: 1, floor: "terracotta" },
+  ];
+  const cells = (found) => found.map(({ x, z, out }) => `${x},${z}>${out}`).sort();
+  assert.deepEqual(cells(sunOpenings(grid, rooms)), ["0,3>-1,0", "1,5>0,1", "2,5>0,1", "4,3>1,0"]);
+  assert.deepEqual(cells(sunOpenings(grid, rooms, new Set(["east", "south"]))), ["1,5>0,1", "2,5>0,1", "4,3>1,0"]);
+  assert.deepEqual(cells(sunOpenings(grid, rooms, new Set(["west"]))), ["0,3>-1,0"]); // the balcony's railing gives south
+  const [door, , window] = sunOpenings(grid, rooms, new Set(["east", "south"])).sort((a, b) => a.x - b.x);
+  assert.deepEqual([door.sill, window.sill > 0.5, window.head < door.head + 0.2], [0, true, true]);
 });

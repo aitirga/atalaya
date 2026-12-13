@@ -7,6 +7,7 @@
 import * as T from "../../vendor/three/three-casa.js";
 import { buildPiece, furnitureMaterials } from "./furniture.js";
 import { heatHex } from "./heat.js";
+import { DOOR_HEAD, OPEN_AIR, WINDOW_HEAD, WINDOW_SILL, sunOpenings } from "./openings.js";
 
 const WALL = 1.05; // the cut height of the walls: low enough to look into every room
 const SILL = 0.38;
@@ -14,10 +15,7 @@ const LAMP_FLOAT = WALL + 0.32; // ceiling lights float over the cut walls
 // The house as the sun meets it, whole: the model is cut low to look in, but the sun only comes in
 // where the real house lets it, through its windows and glass doors, under its ceilings.
 const CEILING = 2.5;
-const WINDOW_SILL = 0.9;
-const WINDOW_HEAD = 2.1;
-const DOOR_HEAD = 2.15;
-const OPEN_AIR = new Set(["grass", "deck"]); // floors with the sky over them
+const BEAM_GLOW = 0.034; // how much each sheet of a sunbeam adds to what is behind it
 const WALLISH = new Set(["#", "W", "G", "=", "+", "D"]);
 const SOLID = new Set(["#", "W", "G", "="]);
 
@@ -666,6 +664,59 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   moon.position.set(-0.22, 1, 0.3).multiplyScalar(span);
   scene.add(hemisphere, sun, sun.target, moon);
   const sky = { daylight: 1, target: 1 };
+
+  // ---- sunbeams: the light in the air, from each opening the sun gets through to where it lands -----
+  // Sheets standing along the sun's way in, lit only where the sun reaches them: the shadow of the
+  // house cuts each one to the shaft that really comes in, so it shows over the cut walls too, where
+  // the light ends on a table or high on a wall and leaves no patch on the floor.
+  const BEAMS_PER_CELL = 6;
+  const beamMaterial = keep(new T.MeshLambertMaterial({ color: "#ffdca8", transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide, blending: T.AdditiveBlending, vertexColors: true }));
+  beamMaterial.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <shadowmap_pars_fragment>", "#include <shadowmap_pars_fragment>\n#include <shadowmask_pars_fragment>")
+      .replace("#include <opaque_fragment>", "gl_FragColor = vec4( diffuseColor.rgb, diffuseColor.a * getShadowMask() );");
+  };
+  const beamSheet = keep(new T.PlaneGeometry(1, 1, 8, 1));
+  beamSheet.translate(0.5, 0.5, 0); // from the opening (x 0) to where it ends (x 1), from the floor up
+  {
+    // Fainter the further in: the shaft thins out as it crosses the room.
+    const along = beamSheet.attributes.position;
+    const fade = new Float32Array(along.count * 3);
+    for (let index = 0; index < along.count; index++) fade.fill(1 - 0.75 * along.getX(index), index * 3, index * 3 + 3);
+    beamSheet.setAttribute("color", new T.BufferAttribute(fade, 3));
+  }
+  const openings = sunOpenings(grid, plan.rooms || [], sunSides);
+  const beams = new T.InstancedMesh(beamSheet, beamMaterial, Math.max(1, openings.length * BEAMS_PER_CELL));
+  beams.receiveShadow = true;
+  beams.frustumCulled = false;
+  beams.visible = false;
+  disposables.push(beams);
+  home.add(beams);
+  const indoors = (x, z) => glyph(Math.round(x / cell + centerX), Math.round(z / cell + centerZ)) !== " ";
+  /** Lays each sheet from its opening along the sun's way in, as far as the light can go inside the house. */
+  function layBeams(direction) {
+    const flat = direction ? Math.hypot(direction.x, direction.z) : 0;
+    const sheet = new T.Object3D();
+    openings.forEach(({ x: px, z: pz, out: [dx, dz], head }, index) => {
+      // Not through an opening the sun is behind, or only grazes.
+      const facing = flat > 0.01 ? (dx * direction.x + dz * direction.z) / flat : 0;
+      const [wayX, wayZ] = facing > 0.12 ? [-direction.x / flat, -direction.z / flat] : [0, 0];
+      const reach = facing > 0.12 ? Math.min(span * 1.5, (head * flat) / Math.max(0.02, direction.y) + 0.2) : 0;
+      for (let k = 0; k < BEAMS_PER_CELL; k++) {
+        const across = ((k + 0.5) / BEAMS_PER_CELL - 0.5) * cell;
+        const [x, z] = at(px, pz);
+        const [fromX, fromZ] = [x - dz * across, z + dx * across];
+        let length = 0;
+        while (length < reach && indoors(fromX + wayX * (length + 0.1), fromZ + wayZ * (length + 0.1))) length += 0.1;
+        sheet.position.set(fromX, 0, fromZ);
+        sheet.rotation.set(0, Math.atan2(-wayZ, wayX), 0);
+        sheet.scale.set(Math.max(length, 0.0001), length > 0.3 ? head : 0.0001, 1);
+        sheet.updateMatrix();
+        beams.setMatrixAt(index * BEAMS_PER_CELL + k, sheet.matrix);
+      }
+    });
+    beams.instanceMatrix.needsUpdate = true;
+  }
   // How much light there is before any lamp is on: the sky by night and by day, the moon and
   // the sun; and how much a lamp gives. The dark theme's surfaces soak up most of the light, so
   // it needs far more of each for a room to read.
@@ -1047,6 +1098,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   /** Light from the sky: the sun where Home Assistant says it is, or night. */
   function setSky({ azimuth, elevation }) {
     const direction = sunDirection(azimuth, elevation, plan.bearing || 0);
+    layBeams(direction);
     sky.target = direction ? clamp01(0.25 + elevation / 25) : 0;
     if (direction) {
       sun.position.copy(direction).multiplyScalar(span * 1.6);
@@ -1102,6 +1154,8 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     const sunTarget = (sky.sunTarget || 0) * base.sun;
     sun.intensity = approach(sun.intensity, sunTarget, 2, dt);
     if (Math.abs(sun.intensity - sunTarget) > 0.002) busy = true;
+    beamMaterial.opacity = BEAM_GLOW * clamp01(sun.intensity / (5 * base.sun));
+    beams.visible = openings.length > 0 && beamMaterial.opacity > 0.002;
 
     for (const lamp of lamps) {
       lamp.level = approach(lamp.level, lamp.target, 7, dt);

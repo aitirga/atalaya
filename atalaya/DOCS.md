@@ -1214,8 +1214,10 @@ Two tools sit along the bottom:
   takes the sun's path from Home Assistant's location, rounded to the town.
   The sun only comes in where the real house lets it: through its windows,
   glass doors and railings, under the ceilings the model leaves out, and past
-  the blinds as far as they are raised. Buildings around the house are not
-  counted.
+  the blinds as far as they are raised. Its beams show in the air, from each
+  window or glass door to where they land, so the light is seen too when a
+  low sun leaves it on a table or high on a wall and not on the floor.
+  Buildings around the house are not counted.
 - **Temperatures** paints each room's floor in the colour of its temperature,
   from cold blue to warm orange, with the range beside it.
 
