@@ -1,12 +1,12 @@
-// The event page imports just this component and Preact. No house store, device API or WebSocket.
+// The shared Spotify list: Casa › Tools › Spotify for the house, and a party guest's Spotify tab
+// (guest.js), whose pass the server knows by its cookie (guests.py). No house store: just the list.
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 
-export async function post(path, body, token) {
-  const guest = token !== undefined;
+export async function post(path, body) {
   const response = await fetch(path, {
     method: "POST",
-    credentials: guest ? "omit" : "same-origin",
-    headers: { "Content-Type": "application/json", ...(guest && { "X-Atalaya-Event": token }) },
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     cache: "no-store",
   });
@@ -42,8 +42,7 @@ function Song({ song }) {
   return html`<span class="sp-song"><b>${song.name}</b><small>${song.artist}</small></span>`;
 }
 
-export function Spotify({ lang, token }) {
-  const guest = token !== undefined;
+export function Spotify({ lang, guest = false }) {
   const en = lang === "en";
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -55,7 +54,7 @@ export function Spotify({ lang, token }) {
   const [saved, setSaved] = useState("");
   const version = useRef(0);
   const expiry = useRef(null);
-  const request = (body) => post(guest ? "/api/event/spotify" : "./api/spotify", body, token);
+  const request = (body) => post("./api/spotify", body);
   function close(reason) {
     version.current++;
     setData(null);
@@ -91,7 +90,7 @@ export function Spotify({ lang, token }) {
     }
     poll();
     return () => { alive = false; clearTimeout(timer); clearTimeout(expiry.current); };
-  }, [token]);
+  }, [guest]);
   async function act(action, args = {}) {
     if (busy) return;
     const current = ++version.current;
@@ -127,7 +126,7 @@ export function Spotify({ lang, token }) {
   const disabled = busy || data.on;
   return html`<div class="sp">
     <div class="sp-hero">
-      <div class="sp-flex sp-top"><strong>${guest ? "Atalaya · " : ""}Spotify</strong>
+      <div class="sp-flex sp-top"><strong>Spotify</strong>
         <span>${data.demo ? "Demo · " : ""}${en ? "Living room" : "Sala de estar"}</span>
       </div>
       <div class="sp-flex sp-now">
@@ -149,7 +148,7 @@ export function Spotify({ lang, token }) {
 
     ${!guest && !data.ready && html`<p class="sp-box">${en ? "To play here, connect Spotify and the living room HomePods via AirPlay in Music Assistant. Select their group in spotify_player." : "Para reproducir, conecta Spotify y los HomePod del salón por AirPlay en Music Assistant. Elige su grupo en spotify_player."}</p>`}
     ${!guest && !data.connected && !data.demo && html`<a href="#/system">${en ? "Connect Spotify in Settings" : "Conectar Spotify en Configuración"} ↗</a>`}
-    ${warning && html`<p role="alert">${guest ? (en ? "Music is unavailable right now." : "La música no está disponible ahora.") : message(warning, en)}</p>`}
+    ${warning && html`<p role="alert">${guest && !["inactive", "slow", "changed"].includes(warning) ? (en ? "Music is unavailable right now." : "La música no está disponible ahora.") : message(warning, en)}</p>`}
 
     ${mod && html`<div class="sp-box">
       <div class="sp-flex">

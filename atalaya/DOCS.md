@@ -56,7 +56,7 @@ HomePod or a group named HomePods. The Apple TV integration's entities cannot
 play Spotify URIs directly. Catalog access is independent of audio setup.
 
 In **Casa › Tools › Spotify**, everyone can see the queue, search and add songs.
-The Home Assistant owner and Gerard can manage lists from their recognised devices. To change
+Aitor and Gerard can manage the lists from their recognised devices. To change
 these identities, set `spotify_moderators` to the full `person.*` IDs.
 When the last request ends, [Endless Mix](https://www.music-assistant.io/faq/massplaymedia/)
 uses the last song as a seed. An empty new list starts from Spotify's Today's Top Hits.
@@ -65,24 +65,45 @@ Switch playlists while stopped, or use **From the start** to replay the list.
 **Save private copy to Spotify** exports the requested tracks, including those
 already played, to a new private playlist. Automatic suggestions stay out of it.
 
-### Print a temporary QR
+### Party QR for guests
 
 Configure [public HTTPS access](#from-outside). On a recognised household device,
-choose the playlist, then **Settings › System › Event QR**. Check the start and
-end in the browser's local time, generate the QR and print or copy its link.
-One QR can serve multiple guests. Settings shows the scheduled or active
-invitation until expiry or **End access**. Selecting a different playlist
-suspends guest access until the original list is selected again.
+choose the playlist, then go to **Settings › System › Party QR**. Check the start and
+end in the browser's local time and generate the QR. **Print QR** opens a small
+PDF (A5, one page) with «Atalaya» on top and the QR below, to print or share. **Copy link** gives the same address for a chat. One QR serves
+every guest. Settings shows the scheduled or active QR until it ends or
+**End access** closes it.
 
-Anyone holding the link can see that queue, search and add tracks during
-the chosen hours. The server checks the window on every request. Guests
-receive no device key, house feed, shopping, expenses or settings. The link
-can be forwarded. Closing it leaves the music and existing requests intact.
-The local network still has its usual access to the full dashboard. Use an
-isolated guest network or cellular data for visitors who should only see Spotify.
+Scanning the QR opens `/evento`, which hands in the token from the link. Before
+the start time, the page says when the party starts and joins by itself then.
+During the party, the browser gets a pass: a cookie that ends with the party.
+The pass is not a device key and does not appear among the devices let in. The guest then
+sees Atalaya with three tabs:
+
+- **House**: the 3D map, the same one **Casa › Clima** shows, and the
+  temperature chart under it (a day or a week, humidity, heating). Then the rooms
+  that have lights. A tap switches a room's lights, and the room's sheet sets each light.
+- **TV**: the TV's remote (inputs, apps, keys, typing, volume and sound output,
+  power). No series library, esports, AI search, sleep timer or PC.
+- **Spotify**: the party's list, to search and add songs. When another list is
+  selected, the guests' list waits until the party's list is selected again.
+
+The server sends a guest what the map and the chart read: every entity the floor
+plan places, and each room's lights, air conditioners, blinds, temperature,
+humidity and occupancy. It also sends the sun, the weather, the robot's position
+and the TVs. Changes to the 3D map reach guests too; a test fails when the map
+starts to read something they would not get. Guests see air conditioners, blinds
+and occupancy but cannot change them. The server sends no person's whereabouts,
+notifications, shopping, expenses, settings or other entity names. It accepts only light and TV calls, the history of
+what the guest sees, and the routes those three tabs need. Everything else answers 403. Ending the party or reaching
+its end time closes the guests' connections. Their next visit shows that the QR
+is no longer active. Anyone with the link can use it during the party hours. The local network still
+has its usual access to the full dashboard. Use an isolated guest network or
+cellular data for visitors who should only see these three tabs.
 
 `just demo` simulates playback with a small catalog and a local QR preview.
-Demo lists and QR codes disappear when the server restarts.
+Demo lists and QR codes disappear when the server restarts. In the demo the QR opens
+the guest view on the same machine, and **Leave guest mode** returns to the full app.
 
 ## Access
 
@@ -1373,7 +1394,7 @@ data. Whoever holds it can save automations, so keep it like a password.
   `person.ana`) and `device` an IP address (for example the device's tailnet
   address) or a MAC address (a computer on the home network).
 - `spotify_player`: Music Assistant player or group entity for the living room.
-- `spotify_moderators`: list of person entity IDs. Empty allows the Home Assistant owner and `person.gerard`.
+- `spotify_moderators`: list of person entity IDs. Empty uses Aitor and Gerard.
 - `openai_api_key`: your OpenAI key for the assistant; empty turns it off.
 - `ai_model`, `voice_model`, `voice`: the chat model (`gpt-6.1-terra`), the
   Realtime voice model (`gpt-realtime-2.1`) and its voice (`marin`).

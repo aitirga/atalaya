@@ -36,6 +36,8 @@ import { CasaView, casaPanels, devicePages, freshShows, openTv, robotNeeds as ro
 import { askShared, sharedFromHash } from "./views/creators.js";
 import { tvNow } from "./views/tv.js";
 import { askPane } from "./views/tv-guide.js";
+import { useGlassNav } from "./glass-nav.js";
+import { GuestApp } from "./views/guest.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button. Life is
 // the summary of what goes on; Casa holds the house's own things in panels (Clima, TV, Robot, Interfono).
@@ -95,34 +97,6 @@ function SettingsHead({ route }) {
       ${SETTINGS.map(([path, label]) => html`<a href=${`#/${path}`} aria-current=${route === path ? "page" : null}>${t(label)}</a>`)}
     </nav>
   </div>`;
-}
-
-// The navigation is a pill of liquid glass (static/vendor/cristal-liquido): only icons, and the
-// current tab opens up to show its name. The indicator slides, stretches and can be dragged.
-function useGlassNav(route, tabCount) {
-  const nav = useRef(null);
-  const tabs = useRef(null);
-  useEffect(() => {
-    const glass = window.LiquidGlass;
-    if (!glass || !nav.current) return undefined;
-    const lens = glass.refract(nav.current);
-    // The router owns the state: a drag ends on a tab, and going there is a hash change.
-    tabs.current = glass.tabs(nav.current, {
-      aria: false,
-      keyboard: false,
-      onChange: (_, link) => {
-        const target = link.getAttribute("href");
-        if (location.hash !== target) location.hash = target;
-      },
-    });
-    return () => {
-      lens.destroy();
-      tabs.current?.destroy();
-      tabs.current = null;
-    };
-  }, []);
-  useEffect(() => tabs.current?.refresh(), [route, tabCount]);
-  return nav;
 }
 
 function App() {
@@ -330,4 +304,10 @@ if ("serviceWorker" in navigator) {
 applyTheme();
 connect();
 startLocation();
-render(html`<${App} />`, document.getElementById("app"));
+// A party guest (guests.py) gets their own three tabs; the house, the whole app.
+function Root() {
+  const store = useStore();
+  return store.guest ? html`<${GuestApp} />` : html`<${App} />`;
+}
+
+render(html`<${Root} />`, document.getElementById("app"));

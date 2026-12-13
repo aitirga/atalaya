@@ -37,6 +37,8 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
+from .guests import PASS, Guests
+from .guests import serve as guest_serve
 from .hub import Hub, HubError, log
 from .viewer import Viewer, normalize_address, person_id
 
@@ -59,19 +61,14 @@ REQUESTS = (6, 600)
 JOINS = (10, 600)
 KNOCKS = (240, 60)
 
-# What a device without a key may fetch: the gate and the isolated event page, without any house data.
+# What a device without a key may fetch: the page that asks to be let in, the one a party's QR opens
+# (guests.py), and nothing of the house.
 OPEN_FILES = ("/static/gate/", "/static/icon.svg", "/static/icons/")
-EVENT_FILES = (
-    "/evento",
-    "/static/js/spotify.js",
-    "/static/js/event.js",
-    "/static/css/spotify.css",
-    "/static/vendor/preact-htm.js",
-)
-OPEN_CALLS = ("/api/access/request", "/api/access/wait", "/api/access/join")
+OPEN_PAGES = ("/evento", "/spotify/callback")
+OPEN_CALLS = ("/api/access/request", "/api/access/wait", "/api/access/join", "/api/event/join")
 # Calls that are not a device's: they carry a secret of their own and are judged where they are answered
-# (alexa_skill.py and music_routes.py). A party can have dozens of guests polling from the same IP.
-OWN_KEY_CALLS = ("/api/alexa-skill", "/api/event/spotify")
+# (the house's Alexa skill, alexa_skill.py).
+OWN_KEY_CALLS = ("/api/alexa-skill",)
 
 
 _HOST = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -240,9 +237,7 @@ class Access:
         """What a device without a key may ask for."""
         path = request.path
         if request.method == "GET":
-            return (
-                path == "/spotify/callback" or path in EVENT_FILES or (path.startswith(OPEN_FILES) and ".." not in path)
-            )
+            return path in OPEN_PAGES or (path.startswith(OPEN_FILES) and ".." not in path)
         return request.method == "POST" and path in OPEN_CALLS
 
     def device_of(self, request: web.Request) -> Device | None:
@@ -465,8 +460,11 @@ def same_origin(request: web.Request) -> bool:
     return origin is not None and urlsplit(origin).netloc == request.host
 
 
-async def outside(access: Access, request: web.Request, handler: Any, hostname: str, gate: Path) -> web.StreamResponse:
-    """Answer a request that arrived on the public port: only to a device with a key, or about getting one."""
+async def outside(
+    access: Access, request: web.Request, handler: Any, hostname: str, gate: Path, guests: Guests | None = None
+) -> web.StreamResponse:
+    """Answer a request that arrived on the public port: to a device with a key, to a party guest with a pass
+    for what they were given (guests.py), or about getting in."""
     if hostname != access.host:
         raise web.HTTPForbidden(text="Atalaya does not answer to that name here.")
     if request.method == "POST" and request.path in OWN_KEY_CALLS:
@@ -480,10 +478,19 @@ async def outside(access: Access, request: web.Request, handler: Any, hostname: 
         response = await handler(request)
         access.renew(request, response, device)
         return response
+    event = guests.holder(request, secure=True) if guests is not None else None
+    if event is not None:
+        return await guest_serve(request, handler, event)
     access.knock(request)
     if access.is_open(request):
         return await handler(request)
-    if request.method == "GET" and not request.path.startswith(("/api/", "/static/", "/mcp")):
+    page = request.method == "GET" and not request.path.startswith(("/api/", "/static/", "/mcp"))
+    if page and PASS in request.cookies:
+        # A guest whose party is over: the page that says so, and the pass goes.
+        moved = web.Response(status=302, headers={"Location": "/evento", "Cache-Control": "no-store"})
+        moved.del_cookie(PASS, path="/", secure=True, httponly=True, samesite="Lax")
+        return moved
+    if page:
         # Any page asked for by a device without a key is the one that asks to be let in.
         return web.Response(
             status=401, text=gate.read_text(), content_type="text/html", headers={"Cache-Control": "no-store"}

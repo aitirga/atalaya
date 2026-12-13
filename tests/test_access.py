@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from pathlib import Path
 
 import aiohttp
@@ -13,6 +14,9 @@ from atalaya_server import access as door
 from atalaya_server.access import COOKIE, Access, AccessError, TooMany, clean_host, device_name
 from atalaya_server.app import create_app
 from atalaya_server.demo import DemoHub
+from atalaya_server.floorplan import FloorPlan, demo_plan
+from atalaya_server.floorplan import setup as floorplan_setup
+from atalaya_server.guests import MAP_CLASSES, MAP_DOMAINS, PASS, placed
 
 WEB = Path(__file__).resolve().parent.parent / "atalaya" / "web"
 NAME = "casa.example.com"
@@ -55,6 +59,7 @@ async def house(tmp_path):
     hub = DemoHub()
     access = Access(hub, tmp_path / "devices.json", NAME, 0)
     app = create_app(hub, static_dir=WEB, access=access)
+    floorplan_setup(app, hub, FloorPlan(tmp_path / "plano.json", demo_plan()))  # the demo's house, for the map
 
     async def change(_request: web.Request) -> web.Response:  # stands for any request that changes the house
         return web.json_response({"ok": True})
@@ -573,102 +578,244 @@ def test_names():
         assert clean_host(bad) == "", bad
 
 
-async def test_event_qr_is_not_a_device_or_a_household_invite(house):
-    now = int(house.access.clock())
+async def _party(house, start: int, end: int) -> dict:
     async with house.home(
-        "POST", "/api/event", json={"action": "create", "id": "home", "start": now, "end": now + 60}
-    ) as response:
-        event = (await response.json())["event"]
-        assert event["active"] and event["url"].startswith(f"https://{NAME}/evento#")
-        assert event["qr"].startswith("data:image/svg+xml")
-    headers = {"X-Atalaya-Event": event["url"].split("#")[1]}
+        "POST", "/api/event", json={"action": "create", "id": "home", "start": start, "end": end}
+    ) as r:
+        assert r.status == 200, await r.text()
+        return (await r.json())["event"]
+
+
+async def _pass(house, event: dict) -> str:
+    """Open the QR's link as a guest's phone does: its page, then the token handed in for the pass."""
     async with house.outside("GET", "/evento") as response:
         page = await response.text()
-        assert response.status == 200 and "/event.js" in page and "main.js" not in page
-        assert not response.cookies
-    for path in (
-        "/static/js/event.js",
-        "/static/js/spotify.js",
-        "/static/vendor/preact-htm.js",
-        "/static/css/spotify.css",
+        assert response.status == 200 and "/static/gate/event.js" in page and "main.js" not in page
+    async with house.outside("POST", "/api/event/join", json={"token": event["url"].split("#")[1]}) as response:
+        assert (await response.json())["state"] == "open"
+        morsel = response.cookies[PASS]
+    assert morsel["secure"] and morsel["httponly"] and morsel["path"] == "/" and morsel["samesite"] == "Lax"
+    assert 0 < int(morsel["max-age"]) <= event["end"] - event["start"]
+    return morsel.value
+
+
+def _guest(house, method: str, path: str, token: str, **kwargs):
+    return house.outside(method, path, headers={"Cookie": f"{PASS}={token}", **kwargs.pop("headers", {})}, **kwargs)
+
+
+async def test_the_party_qr_gives_a_pass_to_three_things_and_nothing_else(house):
+    now = int(house.access.clock())
+    event = await _party(house, now, now + 3600)
+    assert event["active"] and event["url"].startswith(f"https://{NAME}/evento#")
+    assert event["qr"].startswith("data:image/svg+xml")
+    token = await _pass(house, event)
+    assert not house.access.devices and not house.access.invites  # a pass is not a device key
+
+    async with _guest(house, "GET", "/", token) as response:
+        assert response.status == 200 and "static/js/main.js" in await response.text()
+    for path in ("/static/js/main.js", "/static/js/views/guest.js", "/sw.js", "/api/health"):
+        async with _guest(house, "GET", path, token) as response:
+            assert response.status == 200, path
+    for method, path in (
+        ("GET", "/api/access"),
+        ("GET", "/api/shopping"),
+        ("GET", "/api/split"),
+        ("GET", "/api/spending"),
+        ("GET", "/api/checkup"),
+        ("GET", "/mcp"),
+        ("GET", "/evento/qr"),
+        ("GET", "/api/vacuum/last/vacuum.robot"),
+        ("POST", "/api/change"),
+        ("POST", "/api/event"),
+        ("POST", "/api/spotify/account"),
+        ("POST", "/api/access/invite"),
+        ("POST", "/api/announce"),
+        ("POST", "/api/ai/chat"),
+        ("POST", "/api/tv/tv_salon/sleep"),
+        ("POST", "/api/tv/tv_salon/resume"),
+        ("POST", "/api/tv/wanted"),
     ):
-        async with house.outside("GET", path) as response:
-            assert response.status == 200
-    for path in (
-        "/api/access",
-        "/api/ws",
-        "/api/shopping",
-        "/api/split",
-        "/api/health",
-        "/mcp",
-        "/api/event",
-        "/api/spotify",
-        "/api/spotify/account",
-    ):
-        for method in ("GET", "POST"):
-            async with house.outside(method, path, headers=headers) as response:
-                assert response.status == 403
-    async with house.outside("POST", "/api/event/spotify", json={}) as response:
-        assert response.status == 410
-    async with house.outside(
-        "POST", "/api/event/spotify", headers=headers, origin="https://elsewhere.test", json={}
-    ) as response:
-        assert response.status == 403
-    for action in ("play", "stop", "remove", "up", "down", "create", "select", "export", "skip", "replay", "revoke"):
-        async with house.outside(
-            "POST", "/api/event/spotify", headers=headers, json={"action": action, "id": "home", "moderator": True}
-        ) as response:
-            assert response.status == 403
-    async with house.outside(
-        "POST", "/api/event/spotify", headers=headers, json={"action": "search", "query": "Daft Punk"}
-    ) as response:
-        track = (await response.json())["results"][0]
-    async with house.outside(
+        async with _guest(house, method, path, token, json={}) as response:
+            assert response.status == 403, (method, path)
+
+    # The music: search and add, no more.
+    async with _guest(house, "POST", "/api/spotify", token, json={"action": "search", "query": "Daft Punk"}) as r:
+        track = (await r.json())["results"][0]
+    async with _guest(
+        house,
         "POST",
-        "/api/event/spotify",
-        headers=headers,
+        "/api/spotify",
+        token,
         json={"action": "add", "id": "home", "uri": track["uri"], "name": "forged"},
     ) as response:
         state = await response.json()
-        assert state["queue"][0]["name"] == track["name"]
-        assert not state["moderator"]
-        assert not {"lists", "played", "people", "token", "client", "connected", "devices"} & state.keys()
-        assert not response.cookies and response.headers["Cache-Control"] == "no-store"
-    assert not house.access.devices and not house.access.invites
-    async with house.home("POST", "/api/spotify", json={}) as response:
-        assert (await response.json())["queue"] == state["queue"]
-    async with house.home(
-        "POST", "/api/spotify", json={"action": "create", "id": "home", "name": "Secret"}
-    ) as response:
+        assert state["queue"][0]["name"] == track["name"] and not state["moderator"]
+        assert state["remaining"] <= 3600
+        assert not {"lists", "played", "connected"} & state.keys()
+    for action in ("play", "stop", "remove", "up", "down", "create", "select", "export", "skip", "replay"):
+        async with _guest(house, "POST", "/api/spotify", token, json={"action": action, "id": "home"}) as response:
+            assert response.status == 403, action
+    async with _guest(house, "POST", "/api/spotify", token, origin="https://elsewhere.test", json={}) as response:
+        assert response.status == 403
+    # Another list chosen at home: the guests' music waits, the rest goes on.
+    async with house.home("POST", "/api/spotify", json={"action": "create", "id": "home", "name": "Secret"}) as r:
+        assert r.status == 200
+    async with _guest(house, "POST", "/api/spotify", token, json={}) as response:
+        assert response.status == 410 and (await response.json())["error"] == "inactive"
+        assert "Secret" not in await response.text()
+    async with _guest(house, "GET", "/", token) as response:
         assert response.status == 200
-    async with house.outside("POST", "/api/event/spotify", headers=headers, json={}) as response:
-        assert response.status == 410 and "Secret" not in await response.text()
-    async with house.home("POST", "/api/event", json={"action": "revoke"}) as response:
-        assert not (await response.json())["event"]
-    async with house.outside("POST", "/api/event/spotify", headers=headers, json={}) as response:
-        assert (await response.json())["error"] == "closed"
 
 
-async def test_scheduled_event_uses_server_clock_and_expires_on_every_call(house):
+async def test_a_guest_sees_the_map_and_works_only_lights_and_tvs(house):
     now = int(house.access.clock())
-    path = "/api/event/spotify"
-    async with house.home(
-        "POST", "/api/event", json={"action": "create", "id": "home", "start": now + 10, "end": now + 20}
-    ) as response:
-        event = (await response.json())["event"]
-        assert not event["active"]
-    headers = {"X-Atalaya-Event": event["url"].split("#")[1]}
-    async with house.outside("POST", path, headers=headers, json={}) as response:
-        assert response.status == 410 and (await response.json())["error"] == "early"
+    token = await _pass(house, await _party(house, now, now + 3600))
+    headers = {"Host": NAME, "Origin": f"https://{NAME}", "Cookie": f"{PASS}={token}"}
+    async with house.session.ws_connect(house.public_url + "/api/ws", headers=headers) as ws:
+        snapshot = await ws.receive_json()
+        assert snapshot["viewer"] == {"address": "127.0.0.1", "person": None, "everyone": False, "guest": True}
+        assert snapshot["guest"]["end"] == now + 3600
+        states = snapshot["states"]
+        for domain in ("light.", "climate.", "cover.", "media_player.", "sensor.", "sun."):
+            assert any(e.startswith(domain) for e in states), domain
+        nobody = ("person.", "device_tracker.", "zone.", "sensor.atalaya_", "automation.", "script.", "todo.")
+        assert not any(e.startswith(nobody) for e in states)
+        assert "switch.cocina_cafetera" not in states and "binary_sensor.atalaya_alguien_en_casa" not in states
+        assert set(snapshot["entities"]) <= set(states)
+        # The charts: the history of what they see, and of nothing else.
+        reading = next(
+            e for e, v in states.items() if e.startswith("sensor.") and v["a"].get("device_class") == "temperature"
+        )
+        hidden = next(e for e in house.hub.states if e.startswith("sensor.") and e not in states)
+        for index, (entity, ok) in enumerate(((reading, True), (hidden, False))):
+            await ws.send_json({"type": "history", "id": 50 + index, "entity_ids": [entity], "hours": 24})
+            while (answer := await ws.receive_json())["type"] != "result":
+                pass
+            assert answer["ok"] is ok, (entity, answer)
+        assert snapshot["notifications"] == [] and snapshot["presence"] == {"people": {}, "household": None}
+        assert "url" not in snapshot["home"]
+        assert {item["kind"] for item in snapshot["appliances"]} == {"tv"}
+        for kept in ("shopping", "creations", "watched", "wanted", "tracked", "tv_people", "pc", "creators", "radars"):
+            assert kept not in snapshot, kept
+        light = next(e for e in states if e.startswith("light."))
+        tv = snapshot["appliances"][0]["roles"]["media"]
+        allowed = [("light", "turn_on", light), ("media_player", "volume_set", tv)]
+        refused = [
+            ("switch", "turn_on", "switch.cocina_cafetera"),
+            ("climate", "turn_off", "climate.calefaccion"),
+            ("media_player", "volume_set", "media_player.homepods_salon"),
+            ("script", "turn_on", "script.anything"),
+        ]
+        for index, (domain, service, entity) in enumerate(allowed + refused):
+            data = {"volume_level": 0.2} if service == "volume_set" else {}
+            message = {"type": "call", "id": index, "domain": domain, "service": service}
+            await ws.send_json({**message, "target": {"entity_id": entity}, "data": data})
+            while (answer := await ws.receive_json())["type"] != "result":
+                assert answer["type"] in ("states", "status", "weather", "floorplan"), answer["type"]
+            assert answer["ok"] is (index < len(allowed)), (domain, entity, answer)
+        await ws.send_json(
+            {"type": "call", "id": 9, "domain": "light", "service": "turn_off", "target": {"area_id": "salon"}}
+        )
+        while (answer := await ws.receive_json())["type"] != "result":
+            pass
+        assert not answer["ok"]
+        for index, kind in enumerate(("integrations", "dismiss", "location", "boost", "radar")):
+            await ws.send_json({"type": kind, "id": 20 + index})
+            while (answer := await ws.receive_json())["type"] != "result":
+                pass
+            assert not answer["ok"] and answer["error"] == "not for guests", kind
+
+        # Ending the party closes the page's connection and the pass with it.
+        async with house.home("POST", "/api/event", json={"action": "revoke"}) as response:
+            assert not (await response.json())["event"]
+        while (message := await ws.receive()).type == aiohttp.WSMsgType.TEXT:
+            pass
+        assert ws.close_code == 4401
+    async with _guest(house, "GET", "/", token) as response:
+        assert response.status == 302 and response.headers["Location"] == "/evento"
+        assert response.cookies[PASS].value == ""
+    async with _guest(house, "GET", "/api/health", token) as response:
+        assert response.status == 401
+    with pytest.raises(aiohttp.WSServerHandshakeError):
+        await house.session.ws_connect(house.public_url + "/api/ws", headers=headers)
+
+
+MAP_FILES = [WEB / "static" / "js" / "views" / "house.js", *sorted((WEB / "static" / "js" / "house3d").glob("*.js"))]
+
+
+async def test_a_guest_gets_whatever_the_house_map_reads(house):
+    """The 3D map keeps changing: what it reads must reach a party guest too (guests.py), or this fails."""
+    source = "\n".join(path.read_text() for path in MAP_FILES)
+    domains = set(re.findall(r'"([a-z_]+)\.\"', source))
+    covered = {prefix.rstrip(".") for prefix in (*MAP_DOMAINS, *MAP_CLASSES)}
+    assert domains <= covered, f"the map reads {domains - covered}: add them to guests.MAP_DOMAINS or MAP_CLASSES"
+    occupancy = re.search(r"OCCUPANCY = new Set\(\[([^\]]*)\]\)", source)
+    assert occupancy, "house.js no longer names OCCUPANCY: keep guests.MAP_CLASSES in step with what it reads"
+    assert set(re.findall(r'"(\w+)"', occupancy.group(1))) <= MAP_CLASSES["binary_sensor."]
+    model = (WEB / "static" / "js" / "model.js").read_text()
+    fields = set(re.findall(r"\bstore\.([a-zA-Z]+)\b(?!\.js)", source + model)) - {"js"}
+    now = int(house.access.clock())
+    token = await _pass(house, await _party(house, now, now + 3600))
+    headers = {"Host": NAME, "Origin": f"https://{NAME}", "Cookie": f"{PASS}={token}"}
+    async with house.session.ws_connect(house.public_url + "/api/ws", headers=headers) as ws:
+        snapshot = await ws.receive_json()
+    keys = {re.sub(r"(?<!^)([A-Z])", r"_\1", field).lower() for field in fields}
+    assert keys <= snapshot.keys(), f"the map reads store.{keys - snapshot.keys()}: send it to guests in app.py"
+    plan = snapshot["floorplan"]["plan"]
+    assert plan["things"] and snapshot["vacuums"]
+    shown = {entity for entity in placed(plan) if entity in house.hub.states}
+    assert shown and shown <= snapshot["states"].keys(), shown - snapshot["states"].keys()
+
+
+async def test_a_party_lets_guests_in_only_during_its_hours(house):
+    now = int(house.access.clock())
+    event = await _party(house, now + 10, now + 20)
+    assert not event["active"]
+    token = event["url"].split("#")[1]
+    async with house.outside("POST", "/api/event/join", json={"token": token}) as response:
+        assert (await response.json()) == {"state": "early", "start": now + 10} and PASS not in response.cookies
+    async with _guest(house, "GET", "/", token) as response:
+        assert response.status == 302  # a token in a cookie before its time is no pass
     house.access.clock = lambda: now + 10
-    async with house.outside("POST", path, headers=headers, json={}) as response:
+    async with house.outside("POST", "/api/event/join", json={"token": token}) as response:
+        assert int(response.cookies[PASS]["max-age"]) == 10
+    async with _guest(house, "POST", "/api/spotify", token, json={}) as response:
         assert (await response.json())["remaining"] == 10
     house.access.clock = lambda: now + 20
-    for action in ("state", "add", "search"):
-        async with house.outside("POST", path, headers=headers, json={"action": action}) as response:
-            assert response.status == 410 and (await response.json())["error"] == "closed"
+    for path in ("/", "/api/health"):
+        async with _guest(house, "GET", path, token) as response:
+            assert response.status in (302, 401), path
+    async with house.outside("POST", "/api/event/join", json={"token": token}) as response:
+        assert (await response.json())["state"] == "closed" and PASS not in response.cookies
+    async with house.outside("POST", "/api/event/join", json={"token": "x" * 43}) as response:
+        assert (await response.json())["state"] == "closed"
     async with house.home("POST", "/api/event", json={}) as response:
         assert not (await response.json())["event"]
+
+
+async def test_the_party_qr_prints_as_a_small_pdf_for_the_house(house):
+    async with house.home("GET", "/evento/qr") as response:
+        assert response.status == 404
+    now = int(house.access.clock())
+    event = await _party(house, now, now + 3600)
+    async with house.home("GET", "/evento/qr") as response:
+        pdf = await response.read()
+        assert response.status == 200 and response.headers["Cache-Control"] == "no-store"
+        assert response.content_type == "application/pdf" and pdf.startswith(b"%PDF-") and pdf.endswith(b"%%EOF\n")
+        assert b"(Atalaya) Tj" in pdf and b" re" in pdf
+    nobody = await house.let_in()
+    async with house.outside("GET", "/evento/qr", cookie=nobody) as response:
+        assert response.status == 403
+    owner = await house.let_in("person.ana")
+    async with house.outside("GET", "/evento/qr", cookie=owner) as response:
+        assert response.status == 200
+    async with house.outside("GET", "/evento/qr", cookie=owner, headers={"Sec-Fetch-Site": "cross-site"}) as r:
+        assert r.status == 403
+    async with house.outside("GET", "/evento/qr") as response:
+        assert response.status == 401
+    async with house.outside("GET", "/static/gate/event.js") as response:
+        assert response.status == 200
+    assert event["active"]
 
 
 async def test_event_and_account_administration_require_identity(house):
@@ -688,7 +835,7 @@ async def test_event_and_account_administration_require_identity(house):
         assert response.status == 400
 
 
-@pytest.mark.parametrize("person,allowed", [("person.ana", True), ("person.gerard", True), ("person.leo", False)])
+@pytest.mark.parametrize("person,allowed", [("person.geraitor", True), ("person.gerard", True), ("person.leo", False)])
 async def test_music_moderation_uses_device_identity(house, person, allowed):
     house.hub.states[person] = {"s": "home", "a": {}}
     cookie = await house.let_in(person)
@@ -699,7 +846,7 @@ async def test_music_moderation_uses_device_identity(house, person, allowed):
     async with house.outside("POST", "/api/spotify", cookie=cookie, json={}) as response:
         assert (await response.json())["moderator"] is allowed
     async with house.outside("POST", "/api/spotify/account", cookie=cookie, json={"action": "disconnect"}) as response:
-        assert response.status == (200 if person == "person.ana" else 403)
+        assert response.status == 403
 
 
 async def test_public_callback_has_no_device_or_token_and_search_stays_server_side(house, monkeypatch):

@@ -5,8 +5,8 @@ import hashlib
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from atalaya_server.guests import Guests
 from atalaya_server.hub import Hub, HubError
-from atalaya_server.music_routes import Events
 from atalaya_server.spotify import DEMO, Music, living_room
 from atalaya_server.spotify_api import API, MusicError, SpotifyAPI
 
@@ -158,11 +158,14 @@ async def test_pkce_refresh_search_and_private_export(tmp_path, monkeypatch):
     assert not api.auth and not api.path.exists()
 
 
-def test_reprint_event_after_restart_and_revoke(tmp_path):
+async def test_reprint_event_after_restart_and_revoke(tmp_path):
     path = tmp_path / "event.json"
-    events = Events(path, lambda: 10)
-    events.create({"id": "home", "start": 5, "end": 20}, Music(House(), None))
-    original = events.describe("https://example.org")
-    assert Events(path, lambda: 12).describe("https://example.org") == original
-    events.save(None)
-    assert not Events(path, lambda: 15).present()
+    guests = Guests(path, lambda: 10)
+    guests.create(5, 20, "home", "Atalaya")
+    original = guests.describe("https://example.org")
+    assert original["url"].startswith("https://example.org/evento#") and original["active"]
+    assert Guests(path, lambda: 12).describe("https://example.org") == original
+    assert not path.stat().st_mode & 0o077
+    await guests.revoke()
+    assert not Guests(path, lambda: 15).present()
+    assert not Guests(path, lambda: 25).present()

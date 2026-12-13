@@ -120,7 +120,7 @@ export function Remote({ appliance }) {
     <div class="chips tv-remote-more">
       <button type="button" class="chip" onClick=${() => pressKey(appliance, "play_pause")}><${Icon} name="playpause" />${t("tv.play_pause")}</button>
       <button type="button" class="chip" onClick=${() => pressKey(appliance, "home_hold")}><${Icon} name="layers" />${t("tv.key.switcher")}</button>
-      <button type="button" class="chip" onClick=${() => setToday(true)}><${Icon} name="calendar" />${t("pc.board.today")}</button>
+      ${!store.guest && html`<button type="button" class="chip" onClick=${() => setToday(true)}><${Icon} name="calendar" />${t("pc.board.today")}</button>`}
     </div>
     ${today && html`<${TvToday} appliance=${appliance} onClose=${() => setToday(false)} />`}
     <${TypeField} appliance=${appliance} />

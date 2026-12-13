@@ -15,7 +15,16 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .presence import Presence, presence_for, visible_presence
-from .viewer import PRESENCE_DOMAINS, Neighbours, Viewer, channels_seen, needs_mac, normalize_mac, person_of
+from .viewer import (
+    GUEST_MESSAGES,
+    PRESENCE_DOMAINS,
+    Neighbours,
+    Viewer,
+    channels_seen,
+    needs_mac,
+    normalize_mac,
+    person_of,
+)
 from .volume import Stepper, steps_only
 
 log = logging.getLogger("atalaya")
@@ -360,18 +369,19 @@ class Hub:
     def snapshot(self, viewer: Viewer | None = None) -> dict[str, Any]:
         """The whole home, as much of it as this visitor may see (nobody's presence when there is no visitor)."""
         viewer = viewer or Viewer()
+        guest = viewer.guest  # a party guest (guests.py): not even the names of what they may not see
         return {
             "type": "snapshot",
             "mode": self.mode,
             "connected": self.connected,
-            "home": self.home,
+            "home": {key: value for key, value in self.home.items() if key != "url"} if guest else self.home,
             "floors": self.floors,
             "areas": self.areas,
-            "entities": self.entities,
+            "entities": {e: v for e, v in self.entities.items() if viewer.may_see(e)} if guest else self.entities,
             "states": {e: s for e, s in self.states.items() if viewer.may_see(e)},
             "weather": self.weather,
             "viewer": viewer.describe(),
-            "notifications": self.notification_list(),
+            "notifications": [] if guest else self.notification_list(),
             "presence": visible_presence(self.presence.current, viewer.may_see, viewer.everyone),
         }
 
@@ -392,6 +402,8 @@ class Hub:
     @staticmethod
     def view(message: dict[str, Any], viewer: Viewer) -> dict[str, Any] | None:
         """A broadcast as this visitor may see it; None when nothing of it is for them."""
+        if viewer.guest and message.get("type") not in GUEST_MESSAGES:
+            return None
         if message.get("type") == "presence":
             return presence_for(message, viewer.may_see, viewer.everyone)
         if message.get("type") == "creators":  # each person's own channels go to them alone (creators.py)

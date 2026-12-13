@@ -48,13 +48,15 @@ controllable from it.
 
 Footprint: a 59 MB image and about 65 MB of memory.
 
-### Spotify and event guests
+### Spotify and party guests
 
 In **Casa › Tools › Spotify**, search and add songs to the current playlist.
 The household moderators can choose a list, change the order, discard requests
 and play it on the living room HomePods. **Settings › System** connects the
-Spotify account and prints a timed event QR. The QR gives access to one
-playlist through the public HTTPS address. See [setup and permissions](atalaya/DOCS.md#spotify-and-event-guests).
+Spotify account and makes a party QR for a few hours, printed on a page of its
+own. Guests who scan it get Atalaya with three tabs: the 3D house map with its
+temperature chart and lights, the TV remote and the Spotify list. Nothing else of the house reaches
+them. See [setup and permissions](atalaya/DOCS.md#spotify-and-event-guests).
 
 ### From anywhere, through Tailscale
 

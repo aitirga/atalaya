@@ -213,7 +213,7 @@ function HeatNote({ method, tado, onLinked }) {
   return html`<div class="chart-note">
     <i></i>
     <span>${t(noteKey(method))}</span>
-    ${tado && !tado.linked && html`<${TadoLinkButton} onLinked=${onLinked} />`}
+    ${tado && !tado.linked && !store.guest && html`<${TadoLinkButton} onLinked=${onLinked} />`}
   </div>`;
 }
 
@@ -398,6 +398,13 @@ function Units({ home, win, heating, onLinked }) {
       )}
     </div>`}
   </section>`;
+}
+
+/** The temperatures chart on its own, with its own day or week: under a party guest's map (guest.js). */
+export function TemperatureCharts({ home }) {
+  const win = useWindow();
+  const heating = useHeating(win.start, win.end, true);
+  return html`<${Temperatures} home=${home} win=${win} heating=${heating} onLinked=${() => {}} />`;
 }
 
 export function ClimateView({ home, onOpenRoom }) {

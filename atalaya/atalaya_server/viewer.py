@@ -27,6 +27,8 @@ PRESENCE_DOMAINS = ("person.", "device_tracker.", "zone.")
 # The entities Atalaya itself writes about who is home and who is coming (export.py).
 EXPORTED = ("sensor.atalaya_distancia_", "sensor.atalaya_llegada", "binary_sensor.atalaya_alguien_en_casa")
 EXPORTED_DISTANCE = "sensor.atalaya_distancia_"
+# What a party guest's page hears of the house besides its snapshot (guests.py).
+GUEST_MESSAGES = frozenset({"states", "status", "weather", "floorplan"})
 
 NEIGHBOUR_CACHE_SECONDS = 5.0
 NEIGHBOUR_TIMEOUT = 2.0
@@ -43,8 +45,14 @@ class Viewer:
     address: str = ""
     person: str | None = None  # their person entity, when the device is recognised
     everyone: bool = False  # whether they see where the others are
+    # A party guest (guests.py) sees only `visible` and works only `operable`.
+    guest: bool = False
+    visible: frozenset[str] = frozenset()
+    operable: frozenset[str] = frozenset()
 
     def may_see(self, entity_id: str) -> bool:
+        if self.guest:
+            return entity_id in self.visible
         if self.everyone:
             return True
         if entity_id.startswith(EXPORTED):
@@ -55,7 +63,8 @@ class Viewer:
         return entity_id == self.person
 
     def describe(self) -> dict[str, Any]:
-        return {"address": self.address, "person": self.person, "everyone": self.everyone}
+        described = {"address": self.address, "person": self.person, "everyone": self.everyone}
+        return {**described, "guest": True} if self.guest else described
 
 
 def sees_channel(channel: Mapping[str, Any], person: str | None) -> bool:

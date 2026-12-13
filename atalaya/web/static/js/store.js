@@ -58,6 +58,7 @@ export const store = {
   zigbee: null, // what the Zigbee guard sees and is doing, when it is on (see zigbee.py)
   split: null, // the shared expenses, once the Gastos page asked for them (see split.py); kept live here
   boosts: {}, // climate units at full power for an hour: { entity_id: { mode, until, started } } (see boost.py)
+  guest: null, // a party guest's page: { name, end } of the party (guests.py); null for the house's own
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
   defaultLang: null, // the language set in the app's options
@@ -249,6 +250,7 @@ function receive(message) {
       store.creators = message.creators || null;
       store.cinema = message.cinema || null;
       store.reminders = message.reminders || null;
+      store.guest = message.guest || null;
       document.documentElement.lang = effectiveLang();
       break;
     case "states":

@@ -1,0 +1,7 @@
+/* A party guest's page (views/guest.js): the welcome under the sky, then the map, the TV or the list. */
+
+.guest-hero { padding-bottom: 26px; }
+.guest-hero h1 { margin-top: 4px; }
+.guest-lead { margin: 10px 0 0; max-width: 36ch; font-size: 15.5px; line-height: 1.45; opacity: 0.88; text-wrap: balance; }
+.guest-page .life-rooms .rooms { align-items: start; }
+.topbar .btn.small { white-space: nowrap; }

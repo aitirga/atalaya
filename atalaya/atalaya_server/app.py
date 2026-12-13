@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import __version__, music_routes
+from . import __version__, guests, music_routes
 from . import access as door
 from .access import ACCESS, DEVICE, Access
 from .assistant_routes import snapshot_extras
@@ -25,6 +25,7 @@ from .creators import CREATORS
 from .esports_brief import BRIEFING
 from .export import Exporter
 from .floorplan import FLOORPLAN
+from .guests import GUEST, GUESTS, Guests
 from .hub import Hub, HubError, log
 from .pc import PCS
 from .policy import PolicyError, check_scope, validate_call, validate_dismiss, validate_history, validate_location
@@ -110,23 +111,27 @@ def create_app(
     access: Access | None = None,
     music_dir: Path | None = None,
     spotify_player: str = "",
-    spotify_moderators: tuple[str, ...] = (),
+    spotify_moderators: tuple[str, ...] = music_routes.MODERATORS,
 ) -> web.Application:
     """Build the app. `extra_hosts` are further names it may be reached by; `access` opens it to the internet."""
+
+    # A party's guests (guests.py); the clock is the door's, so both agree on when a party ends.
+    invited = Guests(music_dir / "event.json" if music_dir else None, lambda: access.clock() if access else time.time())
 
     @web.middleware
     async def guard(request: web.Request, handler: Any) -> web.StreamResponse:
         hostname = urlsplit(f"//{request.host}").hostname or ""
-        if "X-Atalaya-Event" in request.headers and request.path != "/api/event/spotify":
-            raise web.HTTPForbidden()
         outside = access is not None and access.outside(request)
         if outside:
             # From the internet: only the public name, and only devices that were let in (access.py).
-            response = await door.outside(access, request, handler, hostname, static_dir / "gate.html")
+            response = await door.outside(access, request, handler, hostname, static_dir / "gate.html", invited)
         elif not is_private_name(hostname, extra_hosts):
             raise web.HTTPForbidden(
                 text=f"Atalaya does not answer to {hostname!r}. Add it to the app's allowed_hosts option to use it."
             )
+        elif (event := invited.holder(request, secure=False)) is not None:
+            # Only the demo hands out a pass on this port (to try the QR on this machine): it is kept to as well.
+            response = await guests.serve(request, handler, event)
         else:
             response = await handler(request)
         if not response.prepared:
@@ -135,7 +140,8 @@ def create_app(
             response.headers.setdefault("Cache-Control", "no-cache")
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Referrer-Policy"] = "no-referrer"
-            response.headers["Content-Security-Policy"] = _CONTENT_SECURITY_POLICY
+            if response.content_type != "application/pdf":  # the browser's own PDF viewer shows the printed QR
+                response.headers["Content-Security-Policy"] = _CONTENT_SECURITY_POLICY
         return response
 
     async def index(_request: web.Request) -> web.FileResponse:
@@ -152,6 +158,7 @@ def create_app(
 
     app = web.Application(middlewares=[guard])
     app[HUB] = hub
+    app[GUESTS] = invited
     app[_LANGUAGE] = language or ""
     app[_ROOM_GROUPS] = parse_room_groups(room_groups)
     app[_LAST_RUNS] = {}
@@ -163,7 +170,7 @@ def create_app(
     app.router.add_get("/api/vacuum/last/{entity_id}", _vacuum_last)
     app.router.add_static("/static", static_dir / "static")
     door.setup(app, access)
-    music_routes.setup(app, hub, static_dir, access, music_dir, spotify_player, spotify_moderators)
+    music_routes.setup(app, hub, static_dir, access, invited, music_dir, spotify_player, spotify_moderators)
     app.cleanup_ctx.append(_run_hub)
     return app
 
@@ -207,12 +214,27 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
     await ws.prepare(request)
     address = normalize_address(request.remote)
     # From outside, a device is whose it was said to be when it was let in; at home, whose the house recognises.
-    access, device = request.app.get(ACCESS), request.get(DEVICE)
+    # A party guest is nobody's, and sees and works only what guests.py gives them.
+    access, device, guest = request.app.get(ACCESS), request.get(DEVICE), request.get(GUEST)
+    invited: Guests = request.app[GUESTS]
 
     async def identify() -> Viewer:
+        if guest is not None:
+            plan = request.app[FLOORPLAN].describe().get("plan") if FLOORPLAN in request.app else None
+            return guests.viewer(address, hub.entities, hub.states, plan)
         return await access.viewer(request) if access is not None else await hub.identify(address)
 
     def extras() -> dict[str, Any]:
+        if guest is not None:
+            return {
+                "app_version": __version__,
+                "language": request.app[_LANGUAGE] or None,
+                "room_groups": request.app[_ROOM_GROUPS],
+                "floorplan": request.app[FLOORPLAN].describe() if FLOORPLAN in request.app else None,
+                "vacuums": [robot.describe() for robot in find_vacuums(hub.entities, hub.states)],
+                "appliances": [tv.describe() for tv in guests.tvs(hub.entities, hub.states)],
+                "guest": invited.public(),
+            }
         return {
             "app_version": __version__,
             "language": request.app[_LANGUAGE] or None,
@@ -236,6 +258,14 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
     identified_at = time.monotonic()
     if access is not None and device is not None:
         access.watch(device, ws)  # so taking its key back closes this socket too
+    ending = None
+    if guest is not None:
+        # Ending the party closes this socket (guests.py), and so does its end time.
+        invited.sockets.add(ws)
+        left = max(0.0, guest["end"] - invited.clock())
+        ending = asyncio.get_running_loop().call_later(
+            left, lambda: asyncio.ensure_future(ws.close(code=4401, message=b"the party is over"))
+        )
     await ws.send_json({**hub.snapshot(viewer), **extras()})
 
     async def pump() -> None:
@@ -246,10 +276,12 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
                 await ws.close()
                 return
             stale = viewer.person is None and time.monotonic() - identified_at > IDENTIFY_RETRY_SECONDS
-            if message.get("type") == "snapshot" or stale:
+            # A guest sees what the floor plan places: a new plan is a new view of the house for them.
+            replanned = viewer.guest and message.get("type") == "floorplan"
+            if message.get("type") == "snapshot" or stale or replanned:
                 # The people and their devices may have changed: recognise the visitor again.
                 before, viewer, identified_at = viewer, await identify(), time.monotonic()
-                if message.get("type") == "snapshot" or viewer != before:
+                if message.get("type") == "snapshot" or replanned or viewer != before:
                     await ws.send_json({**hub.snapshot(viewer), **extras()})
                     continue
             visible = hub.view(message, viewer)
@@ -272,6 +304,9 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
         sender.cancel()
         if access is not None and device is not None:
             access.unwatch(device, ws)
+        if ending is not None:
+            ending.cancel()
+        invited.sockets.discard(ws)
     return ws
 
 
@@ -333,15 +368,24 @@ async def _answer(
 
     ident, kind = request.get("id"), request.get("type")
     try:
+        # A party guest (guests.py) works lights and TVs and reads the charts of what they see; nothing else.
+        guest = viewer is not None and viewer.guest
+        if guest and kind not in ("call", "history"):
+            raise PolicyError("not for guests")
         if kind == "call":
             domain, service, target, data = validate_call(request)
+            if guest and not guests.may_call(viewer, domain, service, target):
+                raise PolicyError("not for guests")
             check_scope(domain, target, hub.entities)
             await hub.call_service(domain, service, target, data)
             # There is no login, so the device's address is the only record of who did it.
             log.info("%s called %s.%s on %s", remote or "unknown", domain, service, target)
             result: Any = None
         elif kind == "history":
-            result = await hub.history(*validate_history(request))
+            entity_ids, start, end = validate_history(request)
+            if guest and not set(entity_ids) <= viewer.visible:
+                raise PolicyError("not for guests")
+            result = await hub.history(entity_ids, start, end)
         elif kind == "integrations":
             result = await hub.integrations()
         elif kind == "dismiss":

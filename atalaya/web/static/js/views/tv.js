@@ -634,7 +634,8 @@ function nextLine(playing) {
 /** The next episode, now: the button that shows near the end of one. */
 function NextEpisode({ appliance, now, tick, compact = false }) {
   const [busy, setBusy] = useState(false);
-  if (!now.onBox || !hasMedia(now.playing) || !nearEnd(now.playing, tick)) return null;
+  // A party guest (guest.js) has the remote only: the series and their episodes are the house's.
+  if (store.guest || !now.onBox || !hasMedia(now.playing) || !nearEnd(now.playing, tick)) return null;
   const line = nextLine(now.playing);
   const go = async (event) => {
     event.stopPropagation();
@@ -1177,9 +1178,9 @@ function RemotePane({ appliance, now, launcher, energy }) {
   return html`<${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
     <${TvPlayer} appliance=${appliance} now=${now} remote=${body} />
     ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} /><${OffKey} entity=${entity} /></div>`}
-    ${now.on && html`<${SleepTimer} appliance=${appliance} episode=${connected && hasMedia(now.playing)} />`}
-    <${RoomBlock} appliance=${appliance} now=${now} />
-    ${pc && html`<${PcSettings} pc=${pc} />`}
+    ${now.on && !store.guest && html`<${SleepTimer} appliance=${appliance} episode=${connected && hasMedia(now.playing)} />`}
+    ${!store.guest && html`<${RoomBlock} appliance=${appliance} now=${now} />`}
+    ${pc && !store.guest && html`<${PcSettings} pc=${pc} />`}
     ${energy}`;
 }
 
@@ -1408,7 +1409,8 @@ export function TvControls({ appliance, energy }) {
   const now = tvNow(appliance);
   const pc = now.pc;
   const connected = now.on && now.onBox && !!appliance.roles.streamer_remote;
-  const panes = [now.hasBox && "library", hasEsports() && "esports", "remote", now.hasBox && "find"].filter(Boolean);
+  // A party guest (guest.js) gets the remote alone.
+  const panes = store.guest ? ["remote"] : [now.hasBox && "library", hasEsports() && "esports", "remote", now.hasBox && "find"].filter(Boolean);
   // What was asked for from the room's block (a series' card), or the remote, which says what is on,
   // when something is on or the TV is off (it switches it on).
   const [info, setInfo] = useState(() => takeInfo(appliance.id));

@@ -4,14 +4,6 @@ import { message, post } from "../spotify.js";
 
 const localTime = (date) => new Date(+date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
-function printEvent(node) {
-  const copy = node.cloneNode(true);
-  copy.id = "event-print";
-  document.body.append(copy);
-  window.addEventListener("afterprint", () => copy.remove(), { once: true });
-  window.print();
-}
-
 function useSettings(path) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
@@ -52,7 +44,6 @@ function EventSettings({ lang }) {
   const [start, setStart] = useState(() => localTime(new Date()));
   const [end, setEnd] = useState(() => localTime(new Date(Date.now() + 4 * 3600000)));
   const [copied, setCopied] = useState(false);
-  const card = useRef(null);
   const en = lang === "en";
   if (!data) return null;
   const event = data.event;
@@ -62,23 +53,21 @@ function EventSettings({ lang }) {
     send("create", { id: data.id, start: Date.parse(start)/1000, end: Date.parse(end)/1000 });
   };
   return html`<section>
-    <${SectionHead} title=${en ? "Event QR" : "QR para eventos"} />
+    <${SectionHead} title=${en ? "Party QR" : "QR de fiesta"} />
     <div class="sp sp-box">
       ${!data.enabled ? html`<p>${en ? "Set public_host to enable temporary internet access." : "Configura public_host para dar acceso temporal desde internet."}</p>`
       : html`
         ${data.demo && html`<small>Demo · ${en ? "Local preview" : "Vista previa local"}</small>`}
         ${event ? html`
           <strong class="sp-badge">${event.active ? en ? "● QR active" : "● QR activo" : en ? "QR scheduled" : "QR programado"}</strong>
-          <div class="sp-pass" ref=${card}>
-            <strong>Atalaya · Spotify</strong>
-            <h2>${event.name}</h2>
+          <div class="sp-pass">
             <img src=${event.qr} alt="QR" />
-            <b>${en ? "Scan to add a song" : "Escanea para añadir una canción"}</b>
+            <b>Spotify · ${event.name}</b>
             <div>${when(event.start)} – ${when(event.end)}</div>
           </div>
-          ${event.name !== data.name && html`<p>${en ? "Select this playlist to resume access." : "Vuelve a elegir esta lista para reanudar el acceso."}</p>`}
+          ${event.name !== data.name && html`<p>${en ? "Guests can't add songs until this playlist is selected again." : "Los invitados no podrán añadir canciones hasta que vuelvas a elegir esta lista."}</p>`}
           <div class="sp-flex sp-wrap">
-            <button class="sp-primary" onClick=${() => printEvent(card.current)}>${en ? "Print" : "Imprimir"}</button>
+            <a class="sp-primary sp-button" href="./evento/qr" target="_blank" rel="noopener">${en ? "Print QR" : "Imprimir QR"}</a>
             <button onClick=${async () => {
               try { await navigator.clipboard.writeText(event.url); setCopied(true); }
               catch { window.prompt(en ? "Event link" : "Enlace del evento", event.url); }
@@ -91,7 +80,7 @@ function EventSettings({ lang }) {
             <label>${en ? "Until" : "Hasta"}<input type="datetime-local" value=${end} onInput=${e => setEnd(e.target.value)} /></label>
           </div>
           <button class="sp-primary" disabled=${busy || !start || !end} onClick=${create}>${en ? "Generate QR" : "Generar QR"}</button>`}
-        <small>${en ? "Anyone with the link can see this queue, search Spotify and add tracks during these hours. Nothing else is shared." : "Quien tenga el enlace podrá ver esta cola, buscar en Spotify y añadir canciones durante ese horario. No se comparte nada más."}</small>
+        <small>${en ? "During these hours, whoever scans it sees the 3D house map and its temperatures, and can switch the lights, use the TV remote and add songs to this list. Nothing else: not who is home, notices, shopping, expenses or settings." : "Durante ese horario, quien lo escanee verá el mapa 3D de la casa y sus temperaturas, y podrá encender las luces, usar el mando de la TV y añadir canciones a esta lista. Nada más: ni quién está en casa, ni avisos, compra, gastos o ajustes."}</small>
       `}
       ${error && html`<p role="alert">${message(error,en)}</p>`}
     </div>

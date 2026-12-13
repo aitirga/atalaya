@@ -243,7 +243,7 @@ function setLights(lights, on) {
 
 const lightsText = (count) => (count === 0 ? t("tile.lights.off") : count === 1 ? t("tile.lights.one") : t("tile.lights.many", { n: count }));
 
-function RoomTile({ room, onOpen, onOpenAppliance, compact = false, leaving = false }) {
+export function RoomTile({ room, onOpen, onOpenAppliance, compact = false, leaving = false }) {
   if (room.wide && !compact) return html`<${WideTile} room=${room} onOpen=${onOpen} onOpenAppliance=${onOpenAppliance} />`;
   const name = room.name || t("room.other");
   const usable = room.lights.filter((light) => !isDown(light.state));
@@ -360,6 +360,8 @@ function WideTile({ room, onOpen, onOpenAppliance }) {
 export function RoomPanel({ room, onClose, onOpenAppliance, onOpenRadar }) {
   // A device's own settings show up as switches, a dozen at a time: they stay folded unless they are all there is.
   const [unfolded, setUnfolded] = useState(room.lights.length + room.climates.length + room.covers.length === 0);
+  // A party guest (guest.js) works the lights and the TV only: what else the room has is not theirs to change.
+  const guest = !!store.guest;
   const name = room.name || t("room.other");
   const usable = room.lights.filter((light) => !isDown(light.state));
   const lit = room.lights.filter((light) => isOn(light.state));
@@ -381,7 +383,7 @@ export function RoomPanel({ room, onClose, onOpenAppliance, onOpenRadar }) {
     className=${glow ? "lit" : ""}
     glow=${glow}
   >
-    ${radars.length > 0 && html`<${PresenceBlock} radars=${radars} onOpen=${onOpenRadar} />`}
+    ${radars.length > 0 && !guest && html`<${PresenceBlock} radars=${radars} onOpen=${onOpenRadar} />`}
     ${group(
       lightsText(lit.length),
       room.lights,
@@ -393,21 +395,24 @@ export function RoomPanel({ room, onClose, onOpenAppliance, onOpenRadar }) {
       ${room.appliances.filter((appliance) => appliance.kind === "tv").map((tv) => html`<${TvStrip} key=${tv.id} appliance=${tv} onOpen=${onOpenAppliance} />`)}
       <div class="rows card-ish">
         ${room.appliances
-          .filter((appliance) => appliance.kind !== "tv")
+          .filter((appliance) => appliance.kind !== "tv" && !guest)
           .map((appliance) => html`<${ApplianceRow} key=${appliance.id} appliance=${appliance} onOpen=${onOpenAppliance} />`)}
       </div>`}
     ${room.climates.length > 0 &&
+    !guest &&
     html`<div class="group-title"><span>${t("room.climate")}</span></div>
       <${BoostButton} areas=${areas} climates=${room.climates} />
       ${room.climates.map((item) => html`<${ClimateControl} key=${item.id} item=${item} roomName=${item.areaName || room.name} />`)}`}
-    ${group(t("room.covers"), room.covers, CoverControl)}
+    ${!guest && group(t("room.covers"), room.covers, CoverControl)}
     ${room.switches.length > 0 &&
+    !guest &&
     html`<button type="button" class="group-title fold" aria-expanded=${String(unfolded)} onClick=${() => setUnfolded(!unfolded)}>
         <span>${t("room.switches")}</span><span class="count">${room.switches.length}</span><span class="grow"></span>
         <${Icon} name=${unfolded ? "up" : "down"} />
       </button>
       ${unfolded && room.switches.map((item) => html`<${SwitchControl} key=${item.id} item=${item} roomName=${item.areaName || room.name} />`)}`}
     ${heard.length > 0 &&
+    !guest &&
     html`<div class="group-title"><span>${t("announce.room")}</span></div>
       <${Intercom} areas=${heard} />`}
   <//>`;
