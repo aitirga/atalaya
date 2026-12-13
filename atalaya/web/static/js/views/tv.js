@@ -770,32 +770,20 @@ export function TvStrip({ appliance, onOpen }) {
 // ---- the sheet ------------------------------------------------------------------------
 
 /** The big card at the top of the sheet: the cover, the series and episode, the progress and the controls. */
-function TvHero({ appliance, now, launcher, onInfo }) {
-  const tick = useTick(isPlaying(now.playing));
-  const [opening, open] = launcher;
+/** What is on, at the top of the player (TvPlayer): the TV's own input or app, the PC's stream, or what the Apple TV plays. */
+function NowOn({ appliance, now, tick, onInfo }) {
   const showing = now.onBox && hasMedia(now.playing);
   const hold = useLongPress(showing ? onInfo : null);
-  if (!now.on) {
-    return html`<div class="tv-hero off">
-      <span class="appliance-icon"><${Icon} name="tv" /></span>
-      <div class="tv-hero-text"><b>${t("appliance.state.off")}</b><small>${now.hasBox ? t("tv.off_hint") : t("tv.off_hint_plain")}</small></div>
-      <button type="button" class="btn primary" onClick=${() => (now.hasBox ? open(null) : call("media_player", "turn_on", appliance.roles.media))}>
-        <${Icon} name="power" />${opening === "box" ? t("tv.opening_box") : t("tv.on")}
-      </button>
-    </div>`;
-  }
   if (now.onPc) return html`<${PcHero} pc=${now.pc} />`;
   if (!now.onBox || !now.playing) {
     return html`<div class="tv-hero quiet">
-      <span class="appliance-icon"><${Icon} name=${SOURCE_ICON(now.media.source || "", now.boxInput)} /></span>
-      <div class="tv-hero-text"><b>${headline(appliance, now)}</b><small>${now.hasBox && !now.onBox ? t("tv.box_hint") : ""}</small></div>
-      ${now.hasBox && !now.onBox && html`<button type="button" class="btn" onClick=${() => open(null)}><${Icon} name="tv" />${t("tv.box")}</button>`}
+      <span class="appliance-icon"><${Icon} name=${now.onBox ? "tv" : SOURCE_ICON(now.media.source || "", now.boxInput)} /></span>
+      <div class="tv-hero-text"><small class="tv-hero-app">${t("tv.on_screen")}</small><b>${headline(appliance, now)}</b></div>
     </div>`;
   }
   const playing = now.playing;
   const name = playing.series || playing.title;
   return html`<div class=${`tv-hero playing${isPlaying(playing) ? " live" : ""}`} ...${hold}>
-    ${showing && playing.picture && html`<div class="tv-hero-glow" aria-hidden="true"><${Art} playing=${playing} /></div>`}
     <div class="tv-hero-main">
       <button type="button" class="tv-hero-open" disabled=${!showing} title=${showing ? t("tv.info", { name }) : null} onClick=${onInfo}>
         <${Art} playing=${playing} size="xl" />
@@ -810,6 +798,30 @@ function TvHero({ appliance, now, launcher, onInfo }) {
     ${showing && html`<${Scrubber} appliance=${appliance} playing=${playing} now=${tick} />`}
     <${NextEpisode} appliance=${appliance} now=${now} tick=${tick} />
   </div>`;
+}
+
+/**
+ * «Mando»'s player, one card: what is on (NowOn), the cinema mode, and under them the remote of what
+ * is on screen (`remote`). The cover's colours light the whole card while the Apple TV plays. With
+ * the TV off it says so: the rail's tiles above switch it on with what to watch.
+ */
+function TvPlayer({ appliance, now, remote, onInfo }) {
+  const tick = useTick(isPlaying(now.playing));
+  if (!now.on) {
+    return html`<div class="tv-remote-off">
+      <span class="appliance-icon"><${Icon} name="power" /></span>
+      <small>${t(now.hasBox || now.pc ? "tv.remote.off_pick" : "tv.remote.off")}</small>
+      ${!now.hasBox && !now.pc && html`<button type="button" class="btn small" onClick=${() => call("media_player", "turn_on", appliance.roles.media)}><${Icon} name="power" />${t("tv.on")}</button>`}
+    </div>`;
+  }
+  const playing = now.onBox && hasMedia(now.playing) ? now.playing : null;
+  const live = (playing && isPlaying(playing)) || (now.onPc && now.pc?.state?.page?.video && !now.pc.state.page.video.paused);
+  return html`<section class=${`tv-player${playing || now.onPc ? " playing" : ""}${live ? " live" : ""}`} aria-label=${t("tv.player")}>
+    ${playing?.picture && html`<div class="tv-hero-glow" aria-hidden="true"><${Art} playing=${playing} /></div>`}
+    <${NowOn} appliance=${appliance} now=${now} tick=${tick} onInfo=${onInfo} />
+    ${store.cinema && html`<div class="tv-player-foot"><${CinemaChip} appliance=${appliance} now=${now} /></div>`}
+    ${remote && html`<div class="tv-player-remote" key=${now.onPc ? "pc" : now.onBox ? "box" : "tv"}>${remote}</div>`}
+  </section>`;
 }
 
 function MoreApps({ now, launcher }) {
@@ -1060,7 +1072,7 @@ function RemotePane({ appliance, now, launcher, energy, onInfo }) {
   const pcOrders = usePcOrders(pc);
   const connected = now.on && now.onBox && !!appliance.roles.streamer_remote;
   const [opening, open] = launcher;
-  let body = null; // off, what is on (TvHero) says so and switches it on
+  let body = null; // off, the player says so and the rail switches it on
   if (now.onPc) body = html`<${PcRemote} pc=${pc} />`;
   else if (connected) body = html`<${Remote} appliance=${appliance} />`;
   else if (now.onBox)
@@ -1070,10 +1082,8 @@ function RemotePane({ appliance, now, launcher, energy, onInfo }) {
       <button type="button" class="btn small" onClick=${() => open(null)}><${Icon} name="tv" />${t(opening === "box" ? "tv.opening_box" : "tv.remote.wake")}</button>
     </div>`;
   else if (now.on) body = html`<${TvOwnRemote} appliance=${appliance} now=${now} />`;
-  return html`<${TvHero} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${onInfo} />
-    ${now.on && store.cinema && html`<div class="tv-cinema-row"><${CinemaChip} appliance=${appliance} now=${now} /></div>`}
-    <${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
-    ${body && html`<div class="tv-remote-body" key=${now.onPc ? "pc" : now.onBox ? "box" : "tv"}>${body}</div>`}
+  return html`<${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
+    <${TvPlayer} appliance=${appliance} now=${now} remote=${body} onInfo=${onInfo} />
     ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} entity=${entity} media=${now.media} /></div>`}
     ${now.on &&
     html`<${SleepTimer}

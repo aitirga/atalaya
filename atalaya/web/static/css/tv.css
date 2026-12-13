@@ -242,7 +242,6 @@
 .tv-src.busy .tv-src-icon { animation: tv-src-busy 1s ease-in-out infinite alternate; }
 @keyframes tv-src-busy { to { opacity: 0.45; } }
 .tv-src-apps { flex-wrap: wrap; }
-.tv-remote-body { display: grid; gap: 12px; min-width: 0; animation: rise-in 0.22s ease-out; }
 .tv-sleep-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .tv-sleep .tv-off { flex: none; margin-left: auto; }
 
@@ -295,6 +294,29 @@
 @media (hover: hover) and (pointer: fine) {
   .tv-keys-hint { display: block; }
 }
+/* «Mando»'s player (TvPlayer): what is on, the cinema mode and the remote of that, in one card. The
+   cover's colours light the whole card while it plays; the heroes inside lose their own card. */
+.tv-player {
+  position: relative;
+  display: grid;
+  gap: 0;
+  padding: 16px;
+  border-radius: var(--r-l);
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+  overflow: hidden;
+  isolation: isolate;
+}
+.tv-player.playing { background: linear-gradient(160deg, rgb(70 110 255 / 0.2), rgb(150 90 255 / 0.12) 45%, color-mix(in srgb, var(--text) 5%, transparent) 75%); }
+.tv-player > .tv-hero-glow { inset: -60px -40px auto; height: 320px; opacity: 0.42; }
+.tv-player .tv-hero { position: static; padding: 0; border-radius: 0; background: none; overflow: visible; }
+.tv-player .tv-hero.quiet .appliance-icon { width: 44px; height: 44px; border-radius: 14px; }
+.tv-player .tv-hero.quiet .tv-hero-app { color: var(--text-2); }
+.tv-player-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.tv-player-foot .tv-cinema { height: 36px; padding: 0 14px; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.tv-player-foot .tv-cinema.on { background: color-mix(in srgb, #f5b642 28%, transparent); }
+.tv-player-remote { display: grid; gap: 12px; min-width: 0; margin-top: 14px; padding-top: 14px; border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent); animation: rise-in 0.22s ease-out; }
+.tv-player-remote .tv-remote-off { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.tv-player .pc-hero-foot { margin-top: 10px; }
 .tv-remote-off { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--r-m); background: var(--surface-2); }
 .tv-remote-off .appliance-icon { flex: none; width: 40px; height: 40px; border-radius: 13px; }
 .tv-remote-off small { flex: 1; min-width: 0; color: var(--text-2); font-size: 13.5px; }
@@ -619,8 +641,6 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
 .tv-cinema:active { transform: scale(0.96); }
 .tv-cinema-wrap { position: relative; display: inline-flex; align-items: center; gap: 10px; flex: none; min-width: 0; }
 .tv-cinema-wrap.sliding .tv-cinema { transform: scale(1.04); background: color-mix(in srgb, #f5b642 32%, transparent); color: var(--text); }
-.tv-cinema-row { display: flex; padding: 0 4px; }
-.tv-cinema-row .tv-cinema-wrap { flex-wrap: wrap; }
 /* Held: the sofa's light over the button, set by sliding the finger. */
 .tv-cinema-slider { position: absolute; bottom: calc(100% + 12px); left: 0; z-index: 30; display: grid; gap: 10px; width: min(280px, 82vw); padding: 14px 16px 16px; border-radius: 22px; background: #1c1a17; box-shadow: 0 14px 34px rgb(0 0 0 / 0.5), inset 0 0 0 1px rgb(245 182 66 / 0.35); animation: tv-cinema-pop 0.12s ease-out; pointer-events: none; }
 .tv-strip .tv-cinema-slider { left: auto; right: -8px; }
