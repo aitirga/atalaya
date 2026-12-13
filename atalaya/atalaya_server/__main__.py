@@ -443,7 +443,8 @@ def main() -> None:
         cinema_mode = cinema.create(hub, cinema_dir / "state.json")
     cinema.setup(app, cinema_mode)
     # What somebody took over by hand (climate pause, lights, blind, pushes), and the button that gives it back.
-    autopilot.setup(app, autopilot.create(hub, booster=toolbox.booster, cinema=cinema_mode))
+    toolbox.autopilot = autopilot.create(hub, booster=toolbox.booster, cinema=cinema_mode)
+    autopilot.setup(app, toolbox.autopilot)
     # A Windows PC on the TV, driven from the TV's own block (pc.py, and its agent in pc_agent/).
     pcs = pc.demo_pcs(hub, toolbox.appliances) if hub.mode == "demo" else pc.create(hub, toolbox, pc_dir)
     pc.setup(app, pcs)
@@ -527,6 +528,7 @@ def main() -> None:
         pcs=pcs,
         esports=esports,
         briefing=briefing,
+        autopilot=toolbox.autopilot,
     )
     # «Alexa, pausa» said to an Echo, done on what plays in its room (the Echo's voice events).
     remote = None

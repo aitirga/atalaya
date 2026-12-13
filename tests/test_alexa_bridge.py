@@ -9,6 +9,7 @@ from atalaya_server import alexa_bridge
 from atalaya_server.alexa_bridge import (
     DEFAULT_ECHO,
     Bridge,
+    automatic_text,
     checkup_text,
     news_text,
     resumed_text,
@@ -126,6 +127,22 @@ async def test_the_checkup_runs_fresh(hub, bridge):
     assert (await ask(hub, {"accion": "revisar_casa"}))[0][1] == "Todo en orden en casa: no hay nada que arreglar."
 
 
+async def test_automatic_mode_hands_the_house_back(hub, bridge):
+    assert (await ask(hub, {"accion": "modo_automatico"}))[0][1] == "El modo automático no está disponible."
+
+    class Autopilot:
+        actors: list[str] = []
+
+        async def resume(self, actor):
+            self.actors.append(actor)
+            return {"resumed": ["climate_manual", "climate_pause", "lights"], "auto": True, "items": []}
+
+    bridge.autopilot = Autopilot()
+    said = (await ask(hub, {"accion": "modo_automatico"}))[0][1]
+    assert said == "Vuelven a automático el clima y las luces."
+    assert bridge.autopilot.actors == ["Alexa"]
+
+
 class FakePcs:
     paired = {"pc1": object()}
 
@@ -232,6 +249,15 @@ def test_what_was_resumed_is_said_like_the_card():
     assert resumed_text(show, "episode") == "Pongo The Bear, lo que sigue al episodio 3 de la temporada 2."
     assert resumed_text(show, "app") == "Abro Disney+ con The Bear; elige el episodio en la tele."
     assert resumed_text(show, None) == "No sé abrir The Bear en el Apple TV."
+
+
+def test_what_automatic_mode_gave_back_is_said():
+    assert automatic_text({"resumed": [], "auto": True}) == "Ya estaba todo en automático."
+    assert automatic_text({"resumed": ["blind"], "auto": True}) == "Vuelve a automático la persiana."
+    said = automatic_text({"resumed": ["boost", "aircon", "cinema"], "auto": False})
+    assert said == (
+        "Vuelven a automático los empujones de clima, el aire y el modo cine. Algo sigue en manual; míralo en Atalaya."
+    )
 
 
 def test_the_list_sentences():

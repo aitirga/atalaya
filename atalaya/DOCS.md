@@ -900,6 +900,7 @@ said too):
 | `capitulo_anterior` | The previous episode |
 | `pausa` / `reanudar` | Pauses or resumes the Apple TV |
 | `que_ponen` | Says what is on, the episode and the time left |
+| `modo_automatico` | Hands everything held by hand back to the automations (Sistema › «Modo automático»): climate, pushes, the living room's lights, the blind, cinema mode |
 
 A recorded message is sent by the page as a WAV file (mono, 24 kHz, the silence
 at both ends cut and the voice brought up to a good level) and kept in

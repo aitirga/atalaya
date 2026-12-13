@@ -286,6 +286,28 @@ async def test_tools_switch_things_and_estimate_energy(toolbox, hub):
         await toolbox.run("save_automation", {"config": automation()}, context)  # MCP only
 
 
+async def test_automatic_mode_is_a_tool(toolbox, hub):
+    context = Context(hub, OWNER, CHAT, "10.0.0.2")
+    with pytest.raises(ToolError, match="not available"):
+        await toolbox.run("automatic_mode", {"action": "resume"}, context)
+
+    class Autopilot:
+        actors: list[str] = []
+
+        async def describe(self):
+            return {"auto": False, "items": [{"kind": "climate_manual"}]}
+
+        async def resume(self, actor):
+            self.actors.append(actor)
+            return {"resumed": ["climate_manual"], "auto": True, "items": []}
+
+    toolbox.autopilot = Autopilot()
+    assert (await toolbox.run("automatic_mode", {"action": "status"}, context))["auto"] is False
+    assert toolbox.autopilot.actors == []
+    assert (await toolbox.run("automatic_mode", {"action": "resume"}, context))["resumed"] == ["climate_manual"]
+    assert toolbox.autopilot.actors == ["10.0.0.2 (chat)"]
+
+
 async def test_presence_follows_the_viewer(toolbox, hub):
     guest = Viewer(address="10.0.0.9", person="person.leo", everyone=False)
     found = await toolbox.run("search_entities", {"domain": "person"}, Context(hub, guest, VOICE, "x"))

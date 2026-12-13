@@ -12,7 +12,8 @@ stays silent: what fails is said too.
 
 The actions are the page's own, in the same functions: «Seguir viendo» and the sleep timer of Casa ›
 TV, the checkup of Sistema, the spending of Gasto, «Mi lista» and the followed series, the day's
-esports (its briefing, what is played today, the results, and the broadcast put on the TV's PC).
+esports (its briefing, what is played today, the results, and the broadcast put on the TV's PC),
+and «Volver al modo automático» (autopilot.py).
 Only actions that need no free words: Alexa cannot hand a title or a sentence over. An esports
 action may carry a catalog key or game name in `juego`. Omitting it selects all followed games.
 """
@@ -105,6 +106,30 @@ def resumed_text(show: Any, plays: str | None) -> str:
             return f"Pongo {name}, lo que sigue al episodio {show.episode} de la temporada {show.season}."
         return f"Pongo {name}, temporada {show.season}, episodio {show.episode}."
     return f"Pongo {name}."
+
+
+# What automatic mode gave back (autopilot.py's `resumed`), said: in this order, each once.
+AUTOMATIC_SAID = {
+    "boost": "los empujones de clima",
+    "climate_manual": "el clima",
+    "climate_pause": "el clima",
+    "aircon": "el aire",
+    "lights": "las luces",
+    "blind": "la persiana",
+    "cinema": "el modo cine",
+}
+
+
+def automatic_text(result: dict[str, Any]) -> str:
+    """What «modo automático» did, said: what went back to the automations, and what still holds."""
+    said = list(dict.fromkeys(AUTOMATIC_SAID[k] for k in result.get("resumed") or [] if k in AUTOMATIC_SAID))
+    if not said:
+        return "Ya estaba todo en automático." if result.get("auto", True) else "No he podido volver a automático."
+    what = said[0] if len(said) == 1 else f"{', '.join(said[:-1])} y {said[-1]}"
+    text = f"Vuelve{'n' if len(said) > 1 else ''} a automático {what}."
+    if not result.get("auto", True):
+        text += " Algo sigue en manual; míralo en Atalaya."
+    return text
 
 
 def on_now_text(state: dict[str, Any], show: Any, at: float | None) -> str:
@@ -259,6 +284,7 @@ class Bridge:
         pcs: Any = None,
         esports: Any = None,
         briefing: Any = None,
+        autopilot: Any = None,
     ) -> None:
         self.hub = hub
         self.toolbox = toolbox
@@ -267,6 +293,7 @@ class Bridge:
         self.pcs = pcs
         self.esports = esports
         self.briefing = briefing
+        self.autopilot = autopilot
         self._running: set[asyncio.Task[Any]] = set()
         self.actions: dict[str, Callable[[dict[str, Any]], Awaitable[str]]] = {
             "seguir_viendo": self.resume,
@@ -287,6 +314,7 @@ class Bridge:
             "pausa": self.pause,
             "reanudar": self.play,
             "que_ponen": self.on_now,
+            "modo_automatico": self.automatic,
         }
         hub.on_alexa = self.from_event
 
@@ -436,6 +464,12 @@ class Bridge:
             raise Unable("El gasto no está disponible.")
         report = await self.spending.report()
         return spending_text(report, report.get("gas"), datetime.now(self.toolbox.time_zone()))
+
+    async def automatic(self, _data: dict[str, Any]) -> str:
+        """Everything held by hand back to the house's automations (the page's «Volver al modo automático»)."""
+        if self.autopilot is None:
+            raise Unable("El modo automático no está disponible.")
+        return automatic_text(await self.autopilot.resume("Alexa"))
 
     # -- the PC of the TV ---------------------------------------------------------------------------
 

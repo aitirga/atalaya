@@ -158,6 +158,7 @@ class Toolbox:
         self.shopping = Shopping(None)  # __main__ gives it a file (or the demo list)
         self.announcer = Announcer(hub)
         self.booster = Booster(hub)  # __main__ gives it a file
+        self.autopilot: Any = None  # automatic mode (autopilot.py); __main__ gives it
         self.creations = Creations(None)  # what the assistant wrote and whose it is; __main__ gives it a file
         self.watching = Watching(hub, self.appliances, None)  # what is watched on the TV; __main__ gives it a folder
         # What to watch and the facts of a series; __main__ gives it the model and a folder (the demo invents them).
@@ -965,6 +966,14 @@ async def _climate_boost(box: Toolbox, ctx: Context, args: dict[str, Any]) -> An
     return await box.booster.start(args.get("rooms"), args.get("mode"), actor)
 
 
+async def _automatic_mode(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    if box.autopilot is None:
+        raise ToolError("automatic mode is not available")
+    if args.get("action") == "status":
+        return await box.autopilot.describe()
+    return await box.autopilot.resume(f"{ctx.actor} ({ctx.audience})")
+
+
 async def _announce_options(box: Toolbox, _ctx: Context, _args: dict[str, Any]) -> Any:
     await box.announcer.sounds(fresh=True)
     return {
@@ -1331,6 +1340,18 @@ _TOOLS: list[Tool] = [
             ["rooms", "action", "mode"],
         ),
         _climate_boost,
+        writes=True,
+    ),
+    Tool(
+        "automatic_mode",
+        "Automatic mode ('modo automático', 'modo Atalaya', 'vuelve a automático', 'devuelve la casa a la IA'): "
+        "what somebody took over by hand and the house's automations step aside from (climate on Manual or paused "
+        "after a change by hand, an air conditioner turned on by hand, climate pushes, the living room's lights as a "
+        "person left them, the blind moved by hand, cinema mode undone). action 'resume' hands all of it back to the "
+        "automations at once (resumed: what was given back; items: what still holds); 'status' only says what is "
+        "held (auto true: nothing).",
+        _object({"action": {"type": "string", "enum": ["resume", "status"]}}, ["action"]),
+        _automatic_mode,
         writes=True,
     ),
     Tool(
