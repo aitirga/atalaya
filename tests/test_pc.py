@@ -1602,3 +1602,133 @@ async def test_mpv_switch_to_vsr_reopens_on_d3d11_at_same_position_and_tap_clear
     assert (await agent.upscaling())["applied"] == "natural"
     await agent.mpv.quit()
     await agent.painter.chrome.close_session()
+
+
+@pytest.fixture
+def model_home(monkeypatch, tmp_path):
+    from atalaya_pc import agent as agent_mod
+    from atalaya_pc import scalers
+
+    home = tmp_path / "animejanai"
+    (home / "onnx").mkdir(parents=True)
+    (home / "inference").mkdir()
+    (home / "inference/trtexec.exe").touch()
+    for name in scalers.CUSTOM.values():
+        (home / "onnx" / (name + ".onnx")).touch()
+    (home / "animejanai.conf").write_text("[slot_1]\nprofile_name=Personal\n")
+    monkeypatch.setattr(agent_mod, "mpv_exe", lambda: tmp_path / "mpv.exe")
+    return home
+
+
+async def test_remote_models_at_60_switch_in_place_and_leave_personal_profiles_alone(
+    tmp_path, model_home, short_socket, monkeypatch
+):
+    from atalaya_pc import agent as agent_mod
+    from atalaya_pc import scalers
+    from atalaya_pc.mpv import Mpv
+
+    fake = DroppingMpv(short_socket, lost_each_look=0)
+    fake.props["pause"] = True
+    fake.props["vf"] = [{"name": "animejanai", "label": "aji", "params": {"slot": "1002"}}, {"name": "other"}]
+    await fake.start()
+    agent = Agent(Config("http://x", "t"), OpeningChrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    agent.mpv = Mpv(short_socket)
+    agent.mpv.url = "https://www.youtube.com/watch?v=abc"
+    agent.player = "mpv"
+
+    async def choose(mode):
+        await agent.handle({"op": "upscale", "on": True, "mode": mode, "now": True})
+
+    assert set((await agent.upscaling())["models"]) == set(pc.MPV_SCALERS)
+    for mode, slot in [
+        ("auto", "21"),
+        ("balanced", "1010"),
+        ("performance_sharp", "22"),
+        ("performance", "1011"),
+        ("balanced_sharp", "21"),
+    ]:
+        await choose(mode)
+        assert fake.commands[-1] == ["script-message", "aji-slot", slot]
+        assert (await agent.upscaling())["applied"] == ("balanced_sharp" if mode == "auto" else mode)
+    assert fake.props["vf"][1] == {"name": "other"}
+    assert fake.props["pause"] and fake.props["time-pos"] == 75.5
+    assert sum(c[:2] == ["set_property", "vf"] for c in fake.commands) == 1
+    assert (model_home / "animejanai.conf").read_text() == "[slot_1]\nprofile_name=Personal\n"
+    conf = (model_home / scalers.PROFILE).read_text()
+    for mode, model in scalers.CUSTOM.items():
+        assert f"[slot_{scalers.SLOTS[mode]}]" in conf and f"chain_1_model_1_name={model}" in conf
+    assert "chain_1_model_1_frames=5" in conf
+
+    async def show(data):
+        return True
+
+    monkeypatch.setattr(agent.painter, "show", show)
+    monkeypatch.setattr(agent_mod, "GUARD_SETTLE_SECONDS", 0)
+    monkeypatch.setattr(agent_mod, "GUARD_SECONDS", 0.02)
+    fake.props["pause"] = False
+    fake.lost_each_look = 20
+    fake.commands.clear()
+    await choose("auto")
+    await asyncio.wait_for(agent._guard, 5)
+    assert [cmd[2] for cmd in fake.commands if cmd[0] == "script-message"] == ["21", "22", "1011", "0"]
+    await agent.mpv.quit()
+
+
+async def test_gameup_can_be_cancelled_and_only_reports_active_after_verified_output(
+    tmp_path, model_home, short_socket, monkeypatch
+):
+    from atalaya_pc import scalers
+    from atalaya_pc.mpv import Mpv, MpvError
+
+    with pytest.raises(MpvError, match="verification"):
+        scalers._convert(bytearray(b"wrong file"))
+    fake = DroppingMpv(short_socket, lost_each_look=0)
+    fake.props["vf"] = [{"name": "animejanai", "label": "aji", "params": {}}]
+    await fake.start()
+    agent = Agent(Config("http://x", "t"), OpeningChrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    agent.mpv = Mpv(short_socket)
+    agent.mpv.url = "https://www.youtube.com/watch?v=abc"
+    agent.player = "mpv"
+    release = asyncio.Event()
+
+    async def install(home):
+        assert home == model_home
+        await release.wait()
+
+    async def choose(mode):
+        await agent.handle({"op": "upscale", "on": True, "mode": mode, "now": True})
+
+    monkeypatch.setattr(scalers, "install_gameup", install)
+    await choose("gameup")
+    assert (await agent.upscaling())["preparing"] == "download"
+    download = agent._guard
+    await choose("balanced")
+    assert download.cancelled() and (await agent.upscaling())["applied"] == "balanced"
+    release.set()
+    await choose("gameup")
+    await asyncio.sleep(0.1)
+    state = await agent.upscaling()
+    assert state["preparing"] == "build" and state["applied"] is None
+    assert fake.commands[-1] == ["script-message", "aji-slot", "23"]
+    (model_home / "currentanimejanai.log").write_text("1. Applied Temporal Model: " + scalers.CUSTOM["gameup"])
+    fake.props["video-out-params/h"] = 2160
+    async with asyncio.timeout(4):
+        while (await agent.upscaling())["preparing"]:
+            await asyncio.sleep(0.05)
+    assert (await agent.upscaling())["applied"] == "gameup"
+    (model_home / "inference/trtexec.exe").unlink()
+    await choose("gameup")
+    await asyncio.sleep(0.1)
+    state = await agent.upscaling()
+    assert "gameup" not in state["models"] and state["limited"] and state["applied"] == "performance"
+    await agent._quit_mpv()
+
+
+@pytest.mark.parametrize("mode", pc.MPV_SCALERS)
+async def test_each_remote_model_selects_mpv_and_chrome_clears_the_choice(world, mode):
+    client, pcs = world
+    pc_id, _ = await paired(client)
+    item = pcs.settle(pc_id, {"scaler": mode, "upscale": True})
+    assert (item.player, item.scaler) == ("mpv", mode)
+    pcs.settle(pc_id, {"player": "chrome"})
+    assert (item.player, item.scaler) == ("chrome", "auto")

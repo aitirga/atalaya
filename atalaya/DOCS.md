@@ -563,11 +563,18 @@ work after a restart without touching it, Windows' automatic sign-in is needed.
 PC settings. Slide to a choice and release, or lift your finger and tap. A
 short tap disables AI upscaling and another restores your choice on this PC.
 
-- **Automatic** (default) asks Chrome for NVIDIA RTX VSR. In mpv it uses
-  AnimeJaNai HD Performance for streams above 30 fps and HD Balanced at up to
-  30 fps. It steps down to Performance if Balanced falls behind.
-- **AI Performance** opens YouTube and Twitch in mpv and uses Performance at
-  any frame rate. This choice appears when mpv-AnimeJaNai is installed.
+Tap the active mode below the tiles to compare models on the same paused frame.
+
+- **Automatic** asks Chrome for NVIDIA RTX VSR. In mpv it tries Balanced Sharp,
+  then Performance Sharp, Performance and Natural as needed. On installations
+  without Balanced Sharp it uses Balanced up to 30 fps and Performance above.
+- **Balanced Sharp**, **Performance Sharp**, **AI Balanced** and **AI Performance**
+  switch YouTube or Twitch to mpv. Change among them without reopening the video.
+- **GameUp 2×** is experimental and requires TensorRT. Selecting it downloads a
+  verified 66 MB model on first use. Building its engine may take several minutes.
+  Change modes at any time. The remote shows preparation and any fallback.
+  See [GameUp setup and credits](../docs/modo-mpv.md#gameup).
+
 - **NVIDIA RTX VSR** keeps the player you chose. In the NVIDIA app enable
   System › Video › Super Resolution (Auto). Its indicator shows whether the
   driver is enhancing a particular video. In mpv switching to or from RTX

@@ -76,6 +76,7 @@ JUMPS = frozenset({-600, -120, -30, -10, 10, 30, 120, 600})
 RATES = (1.0, 1.25, 1.5, 2.0, 4.0)
 MAX_AT = 24 * 3600  # a moment inside a video, for jumping to a match in a whole day's broadcast
 AGENT_JUMP = 3600  # the most the agent moves a video in one go: farther, it is moved in several
+MPV_SCALERS = ("performance", "balanced", "performance_sharp", "balanced_sharp", "gameup")
 PLAYERS = frozenset({"chrome", "mpv"})  # what may play YouTube and Twitch on the PC
 BOARDS = frozenset({"now", "table", "today", "hide"})  # what Atalaya's layer on the TV can show
 PLAIN_INPUT = tv_mod._PLAIN_INPUT  # noqa: SLF001 - «HDMI 1»: an input named only by its port
@@ -389,14 +390,14 @@ class Pcs:
         mode = body.get("scaler", item.scaler)
         if not isinstance(player, str) or player not in PLAYERS:
             raise PcError(f"the player is one of {sorted(PLAYERS)}")
-        if mode not in ("auto", "performance", "vsr"):
+        if mode not in ("auto", "vsr", *MPV_SCALERS):
             raise PcError("unknown scaler")
         for key in ("skip_ads", "upscale"):
             if key in body and not isinstance(body[key], bool):
                 raise PcError(f"{key} must be true or false")
-        if "scaler" in body and mode == "performance":
+        if "scaler" in body and mode in MPV_SCALERS:
             player = "mpv"
-        elif player == "chrome" and mode == "performance":
+        elif player == "chrome" and mode in MPV_SCALERS:
             mode = "auto"
         item.player, item.scaler = player, mode
         item.skip_ads = body.get("skip_ads", item.skip_ads)
@@ -1010,7 +1011,7 @@ async def _settle(request: web.Request) -> web.Response:
                 await pcs.order(item.id, "ads", skip=item.skip_ads)
         if item.id in pcs.links:
             if "upscale" in body or "scaler" in body:
-                # A switch from Chrome to Performance is a single order. Do not start a twin Chrome too.
+                # A switch from Chrome to a model is a single order. Do not start a twin Chrome too.
                 await pcs.order(item.id, "upscale", on=item.upscale, mode=item.scaler, player=item.player, now=True)
             elif "player" in body:
                 await pcs.order(item.id, "player", name=item.player, mode=item.scaler, now=True)
@@ -1148,7 +1149,14 @@ def create(hub: Hub, toolbox: Any, folder: Path) -> Pcs:
 
 
 # The demo PC's card: an NVIDIA one, upscaling as asked.
-DEMO_UPSCALE = {"wanted": True, "chrome": True, "gpu": "NVIDIA GeForce RTX 4080", "nvidia": True, "driver": 5}
+DEMO_UPSCALE = {
+    "models": list(MPV_SCALERS),
+    "wanted": True,
+    "chrome": True,
+    "gpu": "NVIDIA GeForce RTX 4080",
+    "nvidia": True,
+    "driver": 5,
+}
 # It sleeps, and its network card, on a cable, can wake it.
 DEMO_CARD = {"name": "Realtek PCIe 2.5GbE Family Controller", "mac": "00:11:22:33:44:55", "up": True, "wired": True}
 DEMO_POWER = {"sleep": "s3", "cards": [{**DEMO_CARD, "armed": True, "magic": True}]}
@@ -1212,7 +1220,9 @@ class DemoLink(Link):
             self.state["player"] = {"wanted": name, "mpv": True}
             if page:
                 self.state["page"] = {**page, "player": name}
-            self.state["upscale"]["mode"] = args.get("mode")
+            mode = args.get("mode")
+            self.state["upscale"]["mode"] = mode
+            self.state["upscale"]["applied"] = "balanced_sharp" if mode == "auto" else mode
         elif op in ("restore", "close"):
             stashed = 0 if op == "restore" else self.state.get("stashed", 0)
             self.state = {**self.state, "page": None, "stashed": stashed}

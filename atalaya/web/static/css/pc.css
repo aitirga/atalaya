@@ -78,6 +78,18 @@
 .pc-board-again { justify-content: center; margin: -2px 0 4px; }
 
 /* Same press, slide and release gesture as the TV sound selector. */
+button.pc-upscale {
+  width: 100%; padding: 8px; border: 0; background: none; cursor: pointer; touch-action: manipulation;
+}
+button.pc-upscale:hover { color: var(--accent); }
+.quick-menu:has(.quick-icon.scaler) {
+  max-height: var(--quick-room); overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y;
+}
+.quick-item:has(.quick-icon.scaler) { min-height: 44px; padding-block: 2px; line-height: 1.18; }
+.quick-icon.scaler.balanced_sharp { background: linear-gradient(140deg, #a33510, #f8a42e); }
+.quick-icon.scaler.performance_sharp { background: linear-gradient(140deg, #a41956, #eb629e); }
+.quick-icon.scaler.balanced { background: linear-gradient(140deg, #3730a3, #7282ee); }
+.quick-icon.scaler.gameup { background: linear-gradient(140deg, #03627d, #10b9cd); }
 .pc-scaler { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 .pc-scaler::after { content: ""; position: absolute; right: 9px; top: 9px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .6; }
 .pc-scaler.chip { padding-right: 20px; }

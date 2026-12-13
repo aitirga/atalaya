@@ -508,10 +508,13 @@ const Tile = ({ icon, label, pressed, title, onClick, disabled = false }) =>
     <${Icon} name=${icon} /><span>${label}</span>
   </button>`;
 
-const SCALERS = { auto: "sparkles", performance: "bolt", vsr: "monitor", natural: "power" };
+const SCALERS = {
+  auto: "sparkles", balanced_sharp: "star", performance_sharp: "eye", balanced: "layers",
+  performance: "bolt", gameup: "gamepad", vsr: "monitor", natural: "power",
+};
 
 /** A tap toggles the last choice. Hold and slide, like the TV sound output. */
-function UpscaleButton({ pc, settings = false }) {
+function UpscaleButton({ pc, settings = false, note = null }) {
   const [busy, setBusy] = useState(false);
   const state = pc.state?.upscale;
   const enabled = pc.upscale !== false;
@@ -527,17 +530,18 @@ function UpscaleButton({ pc, settings = false }) {
   const pick = (id) => apply(id === "natural" ? { upscale: false } : { upscale: true, scaler: id });
   const [menu, hold, close, show] = useHoldMenu(pick, !waiting);
   const actions = Object.entries(SCALERS)
-    .filter(([id]) => id !== "performance" || pc.state?.player?.mpv)
+    .filter(([id]) => ["auto", "natural", "vsr"].includes(id)
+      || (pc.state?.player?.mpv && (state?.models || ["performance"]).includes(id)))
     .map(([id, icon]) => ({
       id, icon, kind: `scaler ${id}`, checked: selected === id,
       label: t(`pc.upscale.${id}`), place: t(`pc.upscale.${id}.hint`),
     }));
-  const title = t("pc.upscale.hint");
+  const title = t(note ? "pc.upscale.choose" : "pc.upscale.hint");
   const mode = t(`pc.upscale.${selected}`);
   return html`<button
-    type="button" class=${`${settings ? "chip" : "pc-tile"} pc-scaler`}
-    aria-pressed=${String(enabled)} aria-haspopup="menu" aria-expanded=${String(!!menu)}
-    aria-label=${`${t("pc.upscale")} · ${mode}`} title=${title} disabled=${waiting}
+    type="button" class=${note ? "hint pc-note pc-upscale" : `${settings ? "chip" : "pc-tile"} pc-scaler`}
+    aria-pressed=${note ? undefined : String(enabled)} aria-haspopup="menu" aria-expanded=${String(!!menu)}
+    aria-label=${note ? `${title} · ${note}` : `${t("pc.upscale")} · ${mode}`} title=${title} disabled=${waiting}
     ...${hold}
     onKeyDown=${(event) => {
       if (event.key === "ArrowDown" || event.key === "ArrowUp") {
@@ -546,13 +550,14 @@ function UpscaleButton({ pc, settings = false }) {
         show(event.currentTarget);
       }
     }}
-    onClick=${() => apply({ upscale: !enabled })}
+    onClick=${(event) => note ? show(event.currentTarget) : apply({ upscale: !enabled })}
   >
-    <${Icon} name="sparkles" /><span>${t("pc.upscale")}${settings ? ` · ${mode}` : ""}</span>
+    <${Icon} name="sparkles" /><span>${note || t("pc.upscale")}${settings ? ` · ${mode}` : ""}</span>
+    ${note && html`<${Icon} name="chevron" />`}
   </button>
   ${menu && html`<${FloatingMenu}
     actions=${actions} anchor=${menu.anchor} active=${menu.active} held=${menu.held}
-    label=${t("pc.upscale")} width=${Math.min(300, innerWidth - 24)}
+    label=${t("pc.upscale")} width=${Math.min(320, innerWidth - 24)}
     onPick=${(id) => { close(); pick(id); }} onClose=${close}
   />`}`;
 }
@@ -562,6 +567,7 @@ export function upscaleSaid(pc, video) {
   const state = pc.state?.upscale;
   if (!state?.nvidia) return null;
   if (state.moving || state.restarting) return t("pc.upscale.changing");
+  if (state.preparing) return t(`pc.upscale.${state.preparing}`);
   if (pc.upscale === false) return t("pc.upscale.natural.hint");
   const from = video?.height;
   const to = video?.screen;
@@ -579,6 +585,7 @@ export function upscaleSaid(pc, video) {
     if (!mpv && state.chrome === false) return t("pc.upscale.inactive");
   }
   if (!mode) return null;
+  if (mpv && state.limited) return t("pc.upscale.fallback", { mode: t(`pc.upscale.${mode}`) });
   return t("pc.upscale.output", { mode: t(`pc.upscale.${mode}`), from, to });
 }
 
@@ -697,7 +704,7 @@ export function PcRemote({ pc }) {
             ${inMpv && html`<${Tile} icon="monitor" label=${t("pc.player.to_chrome")} title=${t("pc.player.to_chrome.hint")} onClick=${() => player("chrome")} />`}
             ${!inMpv && pc.state?.player?.mpv && (site === "YouTube" || site === "Twitch") && html`<${Tile} icon="sparkles" label=${t("pc.player.to_mpv")} title=${t("pc.player.mpv.hint")} onClick=${() => player("mpv")} />`}
           </div>
-          ${upscaleNote && html`<small class="hint pc-note pc-upscale" role="status"><${Icon} name="sparkles" />${upscaleNote}</small>`}
+          ${upscaleNote && html`<div role="status"><${UpscaleButton} pc=${pc} note=${upscaleNote} /></div>`}
           <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>
           ${board && html`<${PcBoards} pc=${pc} view=${board} onClose=${() => setBoard(null)} />`}`
       : html`<small class="hint pc-note">${t(upscaling?.restarting ? "pc.upscale.restarting" : "pc.nothing")}</small>`}

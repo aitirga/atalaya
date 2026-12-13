@@ -309,7 +309,7 @@ export function QuickMenu({ actions, anchor, active, held, onPick, onClose, labe
       class=${`quick-menu lg ${below ? "below" : "above"}${held ? " held" : ""} ${className}`}
       role="menu"
       aria-label=${label}
-      style=${{ ...place, left: `${left}px`, width: `${width}px`, "--quick-origin": `${origin}px` }}
+      style=${{ ...place, "--quick-room": `${(below ? innerHeight - bar.bottom : bar.top) - 24}px`, left: `${left}px`, width: `${width}px`, "--quick-origin": `${origin}px` }}
     >
       ${actions.map(
         (action, i) => html`<button

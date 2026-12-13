@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from . import __version__, desktop, keys, nvidia, power
+from . import __version__, desktop, keys, nvidia, power, scalers
 from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
 from .config import Config
 from .mpv import Mpv, MpvError
@@ -58,7 +58,13 @@ UPDATING_EXIT = 3  # the code it leaves with to update: not 0, so the task start
 MPV_HOMES = ("Programs/mpv-AnimeJaNai", "atalaya-pc/mpv-AnimeJaNai")
 MPV_FORMAT = "--ytdl-format=bv*[height<=1080]+ba/b[height<=1080]"
 MPV_SITES = ("youtube.com", "youtu.be", "twitch.tv")
-SLOTS = {"natural": "0", "balanced": "1010", "performance": "1011"}
+STEP_DOWN = {
+    "balanced_sharp": "performance_sharp",
+    "performance_sharp": "performance",
+    "gameup": "performance",
+    "balanced": "performance",
+}
+GAMEUP_BUILD_SECONDS = 600
 # RTX requires a D3D11 context. Keep the CUDA filter and the portable profile's Lua scripts out of it.
 D3D_ARGS = ("--no-config", "--load-scripts=no", "--vo=gpu-next", "--gpu-api=d3d11", "--hwdec=d3d11va")
 GUARD_SETTLE_SECONDS = 6.0
@@ -193,6 +199,7 @@ class Agent:
         self.mpv = Mpv()
         self.player = "chrome"  # what opens YouTube and Twitch (Atalaya says): Chrome, or mpv when installed
         self.scaler = "auto"
+        self._preparing: str | None = None
         self._d3d = False
         self._applied: str | None = None
         self._limited = False
@@ -240,6 +247,8 @@ class Agent:
             "wanted": self.chrome.upscale,
             "mode": self.scaler,
             "applied": self._applied,
+            "models": scalers.available(mpv_exe()),
+            "preparing": self._preparing,
             "limited": self._limited,
             "moving": bool(self._moving and not self._moving.done()),
             "chrome": gpu["upscaling"] if gpu else None,
@@ -394,7 +403,7 @@ class Agent:
         await self.chrome.quit()
         if await self._quit_mpv():
             await asyncio.sleep(1.0)  # its pipe goes away with it
-        at = [f"--start={start:.1f}"] if isinstance(start, int | float) and start > 5 else []
+        at = [f"--start={start:.1f}"] if isinstance(start, int | float) and start > 0 else []
         self._d3d = self.scaler == "vsr"
         args = list(D3D_ARGS) if self._d3d else ["--script-opts=animejanai_engine_monitor-auto_pause=no"]
         if video:
@@ -418,7 +427,7 @@ class Agent:
 
     async def _quit_mpv(self) -> bool:
         """Close mpv, and what was drawn for it."""
-        self._applied = None
+        self._applied = self._preparing = None
         self._limited = False
         if self._slot and not self._slot.done():
             self._slot.cancel()
@@ -456,11 +465,12 @@ class Agent:
                     mode = "natural"
             await self.mpv.call("vf", "set", ",".join(filters))
         else:
-            await self.mpv.call("script-message", "aji-slot", SLOTS[mode])
+            await scalers.select(self.mpv, mpv_exe(), mode)
         self._applied = mode
 
     async def _mpv_upscale(self, on: bool, by_hand: bool = False) -> None:
-        """Auto prioritises throughput for 60 fps and tries Balanced for slower material."""
+        """Use the best available Sharp profile in Auto, with the original presets on older installs."""
+        self._preparing = None
         if self._guard and not self._guard.done():
             self._guard.cancel()
         if by_hand:
@@ -474,21 +484,69 @@ class Agent:
                 fps = await self.mpv.get("container-fps")
                 if self._d3d:
                     mode = "vsr"
-                elif self.scaler == "auto" and isinstance(fps, int | float) and 0 < fps <= 30:
+                elif self.scaler != "auto":
+                    mode = self.scaler
+                elif "balanced_sharp" in scalers.available(mpv_exe()):
+                    mode = "balanced_sharp"
+                elif isinstance(fps, int | float) and 0 < fps <= 30:
                     mode = "balanced"
                 else:
                     mode = "performance"
-        try:
-            await self._filter(mode)
-        except MpvError as error:
-            log.warning("mpv: cannot enable %s: %s", mode, error)
-            self._limited = True
-            self._applied = None
-            with contextlib.suppress(MpvError):
-                await self._filter("natural")
+        if mode == "gameup":
+            self._preparing = "download"
+            self._guard = asyncio.create_task(self._gameup(self.mpv.url))
             return
-        if self._applied != "natural":
+        await self._try_filter(mode)
+        if self._applied and self._applied != "natural":
             self._guard = asyncio.create_task(self._watch_upscaler(self.mpv.url))
+
+    async def _try_filter(self, mode: str) -> None:
+        while True:
+            try:
+                await self._filter(mode)
+                return
+            except (MpvError, OSError) as error:
+                log.warning("mpv: cannot enable %s: %s", mode, error)
+                self._limited = True
+                self._applied = None
+                if mode == "natural":
+                    return
+                mode = STEP_DOWN.get(mode, "natural")
+
+    async def _gameup(self, url: str | None) -> None:
+        """Keep playback and the remote responsive while the first TensorRT build runs."""
+        try:
+            exe = mpv_exe()
+            if not exe or "gameup" not in scalers.available(exe):
+                raise MpvError("GameUp needs TensorRT")
+            home = exe.parent / "animejanai"
+            await scalers.install_gameup(home)
+            if self.mpv.url != url:
+                return
+            self._preparing = "build"
+            await scalers.select(self.mpv, exe, "gameup")
+            self._applied = None
+            # The filter passes the source through during compilation. Do not count this as dropped frames.
+            async with asyncio.timeout(GAMEUP_BUILD_SECONDS):
+                while True:
+                    await asyncio.sleep(1)
+                    if self.mpv.url != url:
+                        return
+                    lines = _tail(home / "currentanimejanai.log", LOG_LINES) or []
+                    if any("Applied Temporal Model: " + scalers.CUSTOM["gameup"] in line for line in lines):
+                        height = await self.mpv.get("video-params/h")
+                        if height and await self.mpv.get("video-out-params/h") == 2 * height:
+                            self._applied = "gameup"
+                            break
+                    if any("error" in line.lower() or "failed" in line.lower() for line in lines):
+                        raise MpvError("GameUp engine failed")
+        except (MpvError, OSError, TimeoutError, aiohttp.ClientError) as error:
+            log.warning("mpv: GameUp unavailable: %s", error)
+            self._limited = True
+            await self._try_filter("performance")
+        self._preparing = None
+        if self._applied and self._applied != "natural":
+            await self._watch_upscaler(url)
 
     async def _watch_upscaler(self, url: str | None) -> None:
         """A stalled filter or repeated drops step down to Performance, then to natural playback."""
@@ -508,8 +566,10 @@ class Agent:
                     strikes = strikes + 1 if bypassed or share > GUARD_LOST else 0
                     if strikes >= GUARD_STRIKES:
                         self._limited = True
-                        if self._applied == "balanced":
-                            await self._filter("performance")
+                        if self._applied in STEP_DOWN:
+                            await self._try_filter(STEP_DOWN[self._applied])
+                            if self._applied in (None, "natural"):
+                                return
                             strikes, last = 0, None
                             await asyncio.sleep(GUARD_SETTLE_SECONDS)
                             continue
@@ -775,7 +835,7 @@ class Agent:
         if op in ("upscale", "player"):
             name = order.get("name") if op == "player" else order.get("player", self.player)
             mode = order.get("mode", self.scaler)
-            if mode not in ("auto", "performance", "vsr"):
+            if mode not in ("auto", "vsr", *scalers.SLOTS) or mode == "natural":
                 raise ValueError("unknown scaler")
             if op == "upscale" and not isinstance(order.get("on"), bool):
                 raise ValueError("on must be true or false")
