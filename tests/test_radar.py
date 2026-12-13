@@ -101,13 +101,42 @@ async def test_zones_are_written_to_the_sensor_and_named_in_home_assistant(tmp_p
         {"native_zone": {"zone_id": 1, "mask_hex": mask, "enabled": True}},
     )
     assert renamed == [("binary_sensor.presencia_salon_occupancy_3", "Sofá")]
-    assert json.loads((tmp_path / "zones.json").read_text()) == {"names": {IEEE: {"1": "Sofá"}}}
+    assert json.loads((tmp_path / "zones.json").read_text())["names"] == {IEEE: {"1": "Sofá"}}
     # An empty mask removes the zone, and its name.
     await radars.handle({"action": "zone", "radar": IEEE, "zone": 1, "mask": EMPTY_MASK})
     assert published[-1] == ("zigbee2mqtt/presencia_salon/set", {"native_zone_remove": 1})
     assert radars.names[IEEE] == {}
     await radars.handle({"action": "mask", "radar": IEEE, "kind": "interference", "mask": mask})
     assert published[-1] == ("zigbee2mqtt/presencia_salon/set", {"interference_mask_hex": mask})
+
+
+async def test_a_written_zone_shows_until_zigbee2mqtt_lists_one(tmp_path):
+    # Zigbee2MQTT cannot read a list of several zones back through an Ember coordinator
+    # (Koenkk/zigbee-herdsman#1886): after a change it keeps repeating the list from before.
+    broadcasts = []
+    radars = radars_with([], broadcasts, tmp_path=tmp_path)
+    old, new = _demo_mask(range(5, 8), range(3, 6)), _demo_mask(range(5, 9), range(3, 6))
+    other = _demo_mask(range(0, 2), range(0, 2))
+    listed = [{"zone_id": 1, "mask_hex": old, "enabled": True}, {"zone_id": 2, "mask_hex": other, "enabled": True}]
+    radars.feed("zigbee2mqtt/presencia_salon", json.dumps({"native_zones": listed}))
+
+    def zones(radars=radars):
+        return {zone["id"]: zone["mask"] for zone in radars.describe_one(radars.radars[IEEE])["zones"]}
+
+    await radars.handle({"action": "zone", "radar": IEEE, "zone": 1, "mask": new})
+    await radars.handle({"action": "remove", "radar": IEEE, "zone": 2})
+    assert zones() == {1: new}
+    assert broadcasts[-1]["radar"]["zones"][0]["mask"] == new
+    # The stale list again, and after a restart of Atalaya: still what was written.
+    radars.feed("zigbee2mqtt/presencia_salon", json.dumps({"native_zones": listed, "occupancy_1": True}))
+    assert zones() == {1: new}
+    again = radars_with([], tmp_path=tmp_path)
+    again.feed("zigbee2mqtt/presencia_salon", json.dumps({"native_zones": listed}))
+    assert zones(again) == {1: new}
+    # A new list, read from the sensor, wins from then on (here zone 2 was not removed after all).
+    again.feed("zigbee2mqtt/presencia_salon", json.dumps({"native_zones": [listed[0] | {"mask_hex": new}, listed[1]]}))
+    assert zones(again) == {1: new, 2: other}
+    assert "written" not in json.loads((tmp_path / "zones.json").read_text())
 
 
 @pytest.mark.parametrize(

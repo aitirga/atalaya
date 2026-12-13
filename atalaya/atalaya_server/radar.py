@@ -185,6 +185,10 @@ class Radars:
         self.radars: dict[str, Radar] = {}  # by IEEE address, which survives a rename
         self.names: dict[str, dict[str, str]] = {}  # IEEE -> zone id (as text) -> the owner's name for it
         self.labels: dict[str, str] = {}  # IEEE -> the name of its tab ("Comedor")
+        # IEEE -> the zones Atalaya wrote that Zigbee2MQTT's list does not show yet: {"base": the list
+        # (_listed) when the first of them was written, "zones": zone id (as text) -> [mask, enabled], or
+        # None once removed}.
+        self.written: dict[str, dict[str, Any]] = {}
         self.watched: dict[str, float] = {}  # IEEE -> when a browser last asked to watch it
         self.demo: DemoRadar | None = None  # the invented sensor of the demo house
         self.dining: DiningLight | None = None  # the lamp each bands sensor may lead (dining.py)
@@ -221,6 +225,8 @@ class Radars:
         targets = state.pop("targets", None)
         changed = any(radar.state.get(key) != value for key, value in state.items() if key != "last_seen")
         radar.state.update(state)
+        if "native_zones" in state:
+            self._settle(radar)
         radar.note(time.time())
         if isinstance(targets, list):
             fresh = [
@@ -348,22 +354,58 @@ class Radars:
             None,
         )
 
+    def _listed(self, radar: Radar) -> dict[str, list[Any]]:
+        """Zigbee2MQTT's list of the sensor's zones: zone id (as text) -> [mask, enabled]."""
+        listed = {}
+        for zone in radar.state.get("native_zones") or []:
+            if isinstance(zone, dict) and isinstance(zone.get("zone_id"), int):
+                mask = str(zone.get("mask_hex") or EMPTY_MASK).lower().ljust(MASK_HEX, "0")[:MASK_HEX]
+                listed[str(zone["zone_id"])] = [mask, zone.get("enabled", True) is not False]
+        return listed
+
+    def _shown(self, radar: Radar) -> dict[str, list[Any]]:
+        """The zones as the page should see them: Zigbee2MQTT's list with Atalaya's writes over it.
+
+        After a change Zigbee2MQTT reads the list back from the sensor, but from two zones on the list
+        takes several frames and an Ember coordinator (the SLZB-06U) passes on only the first
+        (Koenkk/zigbee-herdsman#1886): the read fails, and Zigbee2MQTT keeps the list from before.
+        The sensor has the change all the same, so the page is shown what was written."""
+        shown = self._listed(radar)
+        for zone_id, zone in self.written.get(radar.ieee, {}).get("zones", {}).items():
+            if zone is None:
+                shown.pop(zone_id, None)
+            else:
+                shown[zone_id] = zone
+        return shown
+
+    def _remember(self, radar: Radar, zone_id: int, mask: str | None, enabled: bool = True) -> None:
+        """A zone written to the sensor (mask None: removed), shown until Zigbee2MQTT's list changes."""
+        written = self.written.setdefault(radar.ieee, {"base": self._listed(radar), "zones": {}})
+        written["zones"][str(zone_id)] = None if mask is None else [mask, enabled]
+        self._save()
+        self.broadcast({"type": "radar", "radar": self.describe_one(radar)})
+
+    def _settle(self, radar: Radar) -> None:
+        """Zigbee2MQTT's list once it differs from the one the writes were made over: it was read again."""
+        written = self.written.get(radar.ieee)
+        if written is not None and self._listed(radar) != written["base"]:
+            del self.written[radar.ieee]
+            self._save()
+
     def _describe_map(self, radar: Radar) -> dict[str, Any]:
         state = radar.state
         names = self.names.get(radar.ieee, {})
         endpoints = radar.zone_endpoints()
         zones = []
-        for zone in state.get("native_zones") or []:
-            if not isinstance(zone, dict) or not isinstance(zone.get("zone_id"), int):
-                continue
-            zone_id = zone["zone_id"]
+        for key, (mask, enabled) in self._shown(radar).items():
+            zone_id = int(key)
             endpoint = endpoints.get(zone_id)
             zones.append(
                 {
                     "id": zone_id,
-                    "name": names.get(str(zone_id)) or "",
-                    "mask": str(zone.get("mask_hex") or EMPTY_MASK).lower().ljust(MASK_HEX, "0")[:MASK_HEX],
-                    "enabled": zone.get("enabled", True) is not False,
+                    "name": names.get(key) or "",
+                    "mask": mask,
+                    "enabled": enabled,
                     "occupied": bool(state.get(f"occupancy_{endpoint}")) if endpoint else False,
                     "count": state.get(f"human_count_{endpoint}") if endpoint else None,
                     "entity": self.zone_entity(radar, zone_id),
@@ -448,6 +490,7 @@ class Radars:
             f"{self.base}/{radar.name}/set",
             {"native_zone": {"zone_id": zone_id, "mask_hex": mask, "enabled": enabled is not False}},
         )
+        self._remember(radar, zone_id, mask, enabled is not False)
         if name is not None:
             await self.name_zone(ieee, zone_id, name)
 
@@ -457,7 +500,7 @@ class Radars:
             raise RadarError(f"a zone is numbered 1 to {MAX_ZONES}")
         await self.publish(f"{self.base}/{radar.name}/set", {"native_zone_remove": zone_id})
         self.names.get(radar.ieee, {}).pop(str(zone_id), None)
-        self._save()
+        self._remember(radar, zone_id, None)
 
     async def name_zone(self, ieee: Any, zone_id: Any, name: Any) -> None:
         """Name a zone, here and on its occupancy entity in Home Assistant ("Salón · Sofá")."""
@@ -660,6 +703,14 @@ class Radars:
             }
             labels = raw.get("labels")
             self.labels = {str(k): str(v) for k, v in labels.items()} if isinstance(labels, dict) else {}
+            written = raw.get("written")
+            self.written = {
+                str(ieee): entry
+                for ieee, entry in (written if isinstance(written, dict) else {}).items()
+                if isinstance(entry, dict)
+                and isinstance(entry.get("base"), dict)
+                and isinstance(entry.get("zones"), dict)
+            }
 
     def _save(self) -> None:
         if self.path is None:
@@ -668,6 +719,8 @@ class Radars:
         data: dict[str, Any] = {"names": self.names}
         if self.labels:
             data["labels"] = self.labels
+        if self.written:
+            data["written"] = self.written
         temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1))
         temporary.replace(self.path)
 
