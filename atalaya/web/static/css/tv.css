@@ -250,8 +250,6 @@
 .tv-src.busy .tv-src-icon { animation: tv-src-busy 1s ease-in-out infinite alternate; }
 @keyframes tv-src-busy { to { opacity: 0.45; } }
 .tv-src-apps { flex-wrap: wrap; }
-.tv-sleep-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.tv-sleep .tv-off { flex: none; margin-left: auto; }
 
 /* The TV on an input Atalaya cannot drive: what is on, and the keys the TV itself still has. */
 .tv-own { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 4px 12px; padding: 12px 14px; border-radius: var(--r-m); background: var(--surface-2); }
@@ -514,15 +512,17 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
 
 /* Turning the TV off later. */
 .tv-sleep { display: grid; gap: 8px; }
-.tv-sleep > small, .tv-sleep-head > small { display: flex; align-items: center; gap: 7px; padding: 0 4px; color: var(--text-2); font-size: 13px; font-weight: 600; }
-.tv-sleep > small .icon, .tv-sleep-head > small .icon { width: 15px; height: 15px; }
+.tv-sleep > small { display: flex; align-items: center; gap: 7px; padding: 0 4px; color: var(--text-2); font-size: 13px; font-weight: 600; }
+.tv-sleep > small .icon { width: 15px; height: 15px; }
 .tv-sleep .chips { gap: 8px; }
 .tv-sleep.on { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px 14px; border-radius: var(--r-m); background: color-mix(in srgb, #7c6cf0 16%, transparent); }
 .tv-sleep.on > .icon { flex: none; width: 18px; height: 18px; color: #8f82f5; }
 .tv-sleep.on > span { flex: 1; min-width: 0; font-size: 14px; font-weight: 620; }
 .tv-sleep.on .chip { flex: none; }
 
-.tv-sheet-volume { margin-top: 4px; }
+.tv-sheet-volume { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.tv-sheet-volume > .tv-volume-group { flex: 1; }
+.tv-sheet-volume .tv-power { color: var(--bad); }
 .tv-sheet-volume .round { width: 48px; height: 48px; }
 .tv-sheet-volume .bar.tv-volume { height: 52px; border-radius: 16px; }
 

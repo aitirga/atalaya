@@ -137,11 +137,8 @@ function remaining(until, now) {
   return minutes % 60 ? t("tv.sleep.hours", { h: hours, m: String(minutes % 60).padStart(2, "0") }) : t("tv.sleep.hour", { h: hours });
 }
 
-/**
- * Turn the TV off later: in a while, or when the episode ends. One at a time; what is pending can be dropped.
- * `action` sits at the end of its first line (the sheet puts «Apagar» there, to turn it off now).
- */
-export function SleepTimer({ appliance, episode, action = null }) {
+/** Turn the TV off later: in a while, or when the episode ends. One at a time; what is pending can be dropped. */
+export function SleepTimer({ appliance, episode }) {
   const timer = store.tvSleep?.[appliance.id] || null;
   const [now, setNow] = useState(Date.now());
   const [busy, setBusy] = useState(false);
@@ -167,11 +164,10 @@ export function SleepTimer({ appliance, episode, action = null }) {
       <${Icon} name="moon" />
       <span>${timer.until ? t("tv.sleep.in", { time: remaining(timer.until, now) }) : t("tv.sleep.after_episode")}</span>
       <button type="button" class="chip small" disabled=${busy} onClick=${() => ask({ cancel: true })}><${Icon} name="x" />${t("tv.sleep.cancel")}</button>
-      ${action}
     </div>`;
   }
   return html`<div class="tv-sleep">
-    <div class="tv-sleep-head"><small><${Icon} name="moon" />${t("tv.sleep")}</small>${action}</div>
+    <small><${Icon} name="moon" />${t("tv.sleep")}</small>
     <div class="chips">
       ${SLEEP_MINUTES.map((minutes) => html`<button type="button" class="chip" disabled=${busy} onClick=${() => ask({ minutes })}>${remaining(Date.now() / 1000 + minutes * 60, Date.now())}</button>`)}
       ${episode && html`<button type="button" class="chip" disabled=${busy} onClick=${() => ask({ after: "episode" })}>${t("tv.sleep.episode")}</button>`}

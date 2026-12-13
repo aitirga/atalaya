@@ -5,9 +5,10 @@
 // watched, the ones saved for later and the apps), «Esports» (the day's briefing, what is live and the
 // agenda: esports.js), «Mando» (the tiles of what the TV can show, which also switch it on, and under
 // them one card, TvPlayer: the cinema mode, the bar to drag through the episode, and the remote of what
-// is on screen, the Apple TV's pad, the PC's video (pc.js) or the TV's own keys; then its volume,
-// whose button held chooses where the sound goes, and turning it off later: RemotePane) and
-// «Buscar» (a title or a wish, answered by the assistant with each series' card: tv-guide.js).
+// is on screen, the Apple TV's pad, the PC's video (pc.js) or the TV's own keys; then its volume
+// (its button held chooses where the sound goes) with the key that turns it off, and turning it off
+// later: RemotePane) and «Buscar» (a title or a wish, answered by the assistant with each series'
+// card: tv-guide.js).
 // What plays is shown as the series it belongs to once the server has worked it out (watching.py).
 // The server joins the Apple TV to its TV (appliances.py) and drives the steps (tv.py).
 // «Mi lista» says who saved each title and can show one person's; a followed series wears a
@@ -1156,7 +1157,8 @@ function TvOwnRemote({ appliance, now }) {
 /**
  * The «Mando» tab, one remote for whatever the TV shows: the tiles of what it can show at the top, and
  * under them the remote of the one on screen (the Apple TV's pad, the PC's video, or the TV's own
- * keys), then the TV's volume, turning it off and the PC's settings. What does not apply is not there.
+ * keys), then the TV's volume with its power key, turning it off later and the PC's settings. What does
+ * not apply is not there.
  */
 function RemotePane({ appliance, now, launcher, energy }) {
   const entity = appliance.roles.media;
@@ -1176,16 +1178,30 @@ function RemotePane({ appliance, now, launcher, energy }) {
   else if (now.on) body = html`<${TvOwnRemote} appliance=${appliance} now=${now} />`;
   return html`<${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
     <${TvPlayer} appliance=${appliance} now=${now} remote=${body} />
-    ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} /></div>`}
-    ${now.on &&
-    html`<${SleepTimer}
-      appliance=${appliance}
-      episode=${connected && hasMedia(now.playing)}
-      action=${html`<button type="button" class="chip small tv-off" onClick=${() => call("media_player", "turn_off", entity)}><${Icon} name="power" />${t("tv.off_now")}</button>`}
-    />`}
+    ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} /><${OffKey} entity=${entity} /></div>`}
+    ${now.on && html`<${SleepTimer} appliance=${appliance} episode=${connected && hasMedia(now.playing)} />`}
     <${RoomBlock} appliance=${appliance} now=${now} />
     ${pc && html`<${PcSettings} pc=${pc} />`}
     ${energy}`;
+}
+
+/** The remote's power key, at the end of the volume's row, as on the TV's own remote: off now. */
+function OffKey({ entity }) {
+  const [busy, setBusy] = useState(false);
+  return html`<button
+    type="button"
+    class=${`round tv-power${busy ? " pending" : ""}`}
+    aria-label=${t("tv.off")}
+    title=${t("tv.off")}
+    disabled=${busy}
+    onClick=${() => {
+      navigator.vibrate?.(8);
+      setBusy(true);
+      call("media_player", "turn_off", entity).finally(() => setBusy(false));
+    }}
+  >
+    <${Icon} name="power" />
+  </button>`;
 }
 
 /** The PC's orders when there is a PC; nothing to send otherwise (the hook is always called). */

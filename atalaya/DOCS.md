@@ -379,7 +379,8 @@ The TV's sheet (and Casa's TV panel) starts with its tabs: **Library**,
 of what the TV can show (each says what is on it, and switches the TV on with
 it), and under them one card: the bar to drag through the episode while the
 Apple TV plays (lit with the cover's colours), and the remote of what is on
-screen. Under everything, after the volume and **Turn off later**, one block keeps
+screen. Under the card, the TV's volume ends in its power key, as on its own
+remote, which turns it off now; then **Turn off later**. Under everything, one block keeps
 «Modo cine» and, while the TV shows the PC, **Clear the screen**, **Close Chrome**
 and **Back as it was**. The sheet opens on that tab when the TV is off, plays something or
 shows the PC. The room's block in Life keeps its own TV strip.
