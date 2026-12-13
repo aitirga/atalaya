@@ -764,11 +764,18 @@ async def test_a_guest_sees_the_map_and_works_only_lights_and_tvs(house):
             assert not answer["ok"] and answer["error"] == "not for guests", kind
 
         # Ending the party closes the page's connection and the pass with it.
-        async with house.home("POST", "/api/event", json={"action": "revoke"}) as response:
-            assert not (await response.json())["event"]
-        while (message := await ws.receive()).type == aiohttp.WSMsgType.TEXT:
-            pass
-        assert ws.close_code == 4401
+        async def revoke():
+            async with house.home("POST", "/api/event", json={"action": "revoke"}) as response:
+                assert not (await response.json())["event"]
+
+        # Read the close frame while the server is waiting for our acknowledgement.
+        async def receive_close():
+            while (message := await ws.receive()).type == aiohttp.WSMsgType.TEXT:
+                pass
+            assert message.type == aiohttp.WSMsgType.CLOSE and message.data == 4401
+
+        async with asyncio.timeout(3):
+            await asyncio.gather(revoke(), receive_close())
     async with _guest(house, "GET", "/", token) as response:
         assert response.status == 302 and response.headers["Location"] == "/evento"
         assert response.cookies[PASS].value == ""

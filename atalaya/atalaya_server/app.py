@@ -262,8 +262,8 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             **snapshot_extras(request.app, viewer),
         }
 
-    queue = hub.attach()
     viewer = await identify()
+    queue = hub.attach()
     identified_at = time.monotonic()
     if access is not None and device is not None:
         access.watch(device, ws)  # so taking its key back closes this socket too
@@ -275,7 +275,6 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
         ending = asyncio.get_running_loop().call_later(
             left, lambda: asyncio.ensure_future(ws.close(code=4401, message=b"the party is over"))
         )
-    await ws.send_json({**hub.snapshot(viewer), **extras()})
 
     async def pump() -> None:
         nonlocal viewer, identified_at
@@ -297,8 +296,10 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             if visible is not None:
                 await ws.send_json(visible)
 
-    sender = asyncio.create_task(pump())
+    sender = None
     try:
+        await ws.send_json({**hub.snapshot(viewer), **extras()})
+        sender = asyncio.create_task(pump())
         async for message in ws:
             if message.type is WSMsgType.TEXT:
                 await ws.send_json(
@@ -310,12 +311,14 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
         pass
     finally:
         hub.detach(queue)
-        sender.cancel()
         if access is not None and device is not None:
             access.unwatch(device, ws)
         if ending is not None:
             ending.cancel()
         invited.sockets.discard(ws)
+        if sender is not None:
+            sender.cancel()
+            await asyncio.gather(sender, return_exceptions=True)
     return ws
 
 

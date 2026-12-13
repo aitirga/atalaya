@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 import pytest
@@ -242,6 +243,14 @@ async def test_other_websites_cannot_post_to_siri(client):
     assert sneaky.status == 403
 
 
+async def shopping_update(ws):
+    # State updates share the connection with shopping changes.
+    async with asyncio.timeout(2):
+        while (message := await ws.receive_json())["type"] != "shopping":
+            pass
+        return message
+
+
 async def test_the_page_changes_the_list_and_every_page_hears_it(client):
     ws = await client.ws_connect("/api/ws", headers=origin(client))
     snapshot = await ws.receive_json()
@@ -250,7 +259,7 @@ async def test_the_page_changes_the_list_and_every_page_hears_it(client):
     assert (await client.post("/api/shopping", json={"op": "add", "text": "pan"})).status == 403
     added = await client.post("/api/shopping", json={"op": "add", "text": "pan y leche"}, headers=origin(client))
     items = (await added.json())["items"]
-    pushed = await ws.receive_json(timeout=2)
+    pushed = await shopping_update(ws)
     assert pushed["type"] == "shopping" and len(pushed["shopping"]["items"]) == 2
 
     done = await client.post(
@@ -275,7 +284,7 @@ async def test_a_change_sent_twice_is_done_once_and_the_pages_learn_its_items(cl
     body = {"op": "add", "text": "pan y leche", "op_id": "op-1"}
     first = await (await client.post("/api/shopping", json=body, headers=origin(client))).json()
     ids = [item["id"] for item in first["items"]]
-    pushed = await ws.receive_json(timeout=2)
+    pushed = await shopping_update(ws)
     assert pushed["shopping"]["applied"] == {"op-1": ids}, "the page drops it from its queue and learns the ids"
     again = await (await client.post("/api/shopping", json=body, headers=origin(client))).json()
     assert again == {"ok": True, "repeated": True, "ids": ids}
@@ -283,7 +292,7 @@ async def test_a_change_sent_twice_is_done_once_and_the_pages_learn_its_items(cl
 
     tick = {"op": "done", "id": ids[0], "done": True, "op_id": "op-2"}
     assert (await (await client.post("/api/shopping", json=tick, headers=origin(client))).json())["item"]["done"]
-    pushed = await ws.receive_json(timeout=2)
+    pushed = await shopping_update(ws)
     assert "op-2" in pushed["shopping"]["applied"] and pushed["shopping"]["items"][0]["done"] is True
     assert (await (await client.post("/api/shopping", json=tick, headers=origin(client))).json())["repeated"] is True
     await ws.close()

@@ -349,3 +349,33 @@ async def test_a_bad_token_never_connects(aiohttp_server):
     task.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await task
+
+
+@pytest.mark.parametrize("failure", ["reset", "timeout", "cancel"])
+async def test_interrupted_subscription_releases_pending_work(monkeypatch, failure):
+    started = asyncio.Event()
+
+    class Socket:
+        closed = False
+
+        async def send_json(self, message):
+            started.set()
+            if failure == "reset":
+                raise ConnectionResetError
+            if failure == "timeout":
+                await asyncio.Event().wait()
+
+    hub = HAHub("ws://localhost", "good", "direct")
+    hub._ws = Socket()
+    monkeypatch.setattr("atalaya_server.ha.COMMAND_TIMEOUT", 0.1)
+    task = asyncio.create_task(hub._subscribe(lambda event: None, "subscribe_events"))
+    async with asyncio.timeout(2):
+        await started.wait()
+        if failure == "cancel":
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            with pytest.raises(HubError, match="timed out" if failure == "timeout" else "not connected"):
+                await task
+    assert not hub._results and not hub._handlers

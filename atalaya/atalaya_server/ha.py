@@ -63,12 +63,16 @@ class HAHub(Hub):
                     raise
                 except Exception as error:  # noqa: BLE001 - any failure means "reconnect"
                     log.warning("Home Assistant connection lost: %s", error)
-                self._disconnected()
+                finally:
+                    self._disconnected()
                 delay = 1.0 if time.monotonic() - started > 60 else min(delay * 2, 30.0)
                 await asyncio.sleep(delay)
 
     def _disconnected(self) -> None:
         self._ws = None
+        if self._registry_reload is not None:
+            self._registry_reload.cancel()
+            self._registry_reload = None
         for future in self._results.values():
             if not future.done():
                 future.set_exception(HubError("Home Assistant is not connected"))
@@ -101,6 +105,7 @@ class HAHub(Hub):
                 await reader
             finally:
                 reader.cancel()
+                await asyncio.gather(reader, return_exceptions=True)
 
     async def _read(self, ws: aiohttp.ClientWebSocketResponse) -> None:
         async for message in ws:
@@ -132,17 +137,26 @@ class HAHub(Hub):
         ident = self._next_id
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._results[ident] = future
-        await self._ws.send_json({"id": ident, "type": type_, **fields})
         try:
-            return await asyncio.wait_for(future, COMMAND_TIMEOUT)
+            async with asyncio.timeout(COMMAND_TIMEOUT):
+                await self._ws.send_json({"id": ident, "type": type_, **fields})
+                return await future
         except TimeoutError:
-            self._results.pop(ident, None)
             raise HubTimeout(f"{type_} timed out") from None
+        except (aiohttp.ClientError, ConnectionError) as error:
+            raise HubError("Home Assistant is not connected") from error
+        finally:
+            self._results.pop(ident, None)
 
     async def _subscribe(self, handler: Callable[[dict[str, Any]], None], type_: str, **fields: Any) -> None:
         # The id is known before the command is sent, so no event can slip past.
-        self._handlers[self._next_id + 1] = handler
-        await self._command(type_, **fields)
+        ident = self._next_id + 1
+        self._handlers[ident] = handler
+        try:
+            await self._command(type_, **fields)
+        except (Exception, asyncio.CancelledError):
+            self._handlers.pop(ident, None)
+            raise
 
     # -- loading -----------------------------------------------------------
 

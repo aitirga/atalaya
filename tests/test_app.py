@@ -244,3 +244,25 @@ async def test_a_browser_nobody_recognises_locates_no_one(aiohttp_client):
     answer = await request(ws, id=1, type="location", latitude=40.5, longitude=-3.6)
     assert not answer["ok"] and hub.presence.browser_fixes == {}
     await ws.close()
+
+
+async def test_disconnect_during_initial_snapshot_detaches_browser(client, monkeypatch):
+    from aiohttp import web
+
+    async def disconnected(self, data):
+        raise ConnectionResetError
+
+    hub = client.app[HUB]
+    monkeypatch.setattr(web.WebSocketResponse, "send_json", disconnected)
+    ws = await connect(client)
+    await ws.receive(timeout=2)
+    assert not hub._clients
+    await ws.close()
+
+
+async def test_connected_page_receives_fresh_snapshot_after_reload(client):
+    ws = await connect(client)
+    assert (await ws.receive_json())["type"] == "snapshot"
+    client.app[HUB].broadcast_snapshot()
+    assert (await ws.receive_json(timeout=2))["type"] == "snapshot"
+    await ws.close()
