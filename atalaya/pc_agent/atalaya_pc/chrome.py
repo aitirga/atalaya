@@ -54,7 +54,9 @@ log = logging.getLogger("atalaya-pc")
 PORT = 9229
 SCOUT_PORT = 9232  # the scout's (the twins have 9229 and 9230)
 SCOUT_WIDTH, SCOUT_HEIGHT = 1280, 720
-SCOUT_SHOT_WIDTH, SCOUT_SHOT_QUALITY = 960, 60  # a frame for the AI to read the teams on: big enough, small to send
+# A frame for the AI to read the teams on: within 910×512, two of the 512-px tiles OpenAI bills an image by
+# (960×540 took four), nearly as sharp; and small to send.
+SCOUT_SHOT_WIDTH, SCOUT_SHOT_HEIGHT, SCOUT_SHOT_QUALITY = 910, 512, 60
 SCOUT_SEEK_SECONDS = 20.0  # for a moment to be loaded and drawn
 SCOUT_OPEN_SECONDS = 40.0  # more for the page's first load
 SCOUT_AD_SECONDS = 90.0  # ads before a moment are waited out this long at most
@@ -1430,7 +1432,7 @@ class Scout:
         if page is None or not box or box["width"] < 100:  # noqa: PLR2004 - no picture to speak of
             return None
         async with self.chrome._session(page["webSocketDebuggerUrl"]) as tab:  # noqa: SLF001
-            clip = {**box, "scale": SCOUT_SHOT_WIDTH / box["width"]}
+            clip = {**box, "scale": min(SCOUT_SHOT_WIDTH / box["width"], SCOUT_SHOT_HEIGHT / box["height"])}
             shot = await tab.call(
                 "Page.captureScreenshot", {"format": "jpeg", "quality": SCOUT_SHOT_QUALITY, "clip": clip}
             )

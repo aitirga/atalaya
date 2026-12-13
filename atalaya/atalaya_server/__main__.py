@@ -44,6 +44,7 @@ from aiohttp import web
 
 from . import (
     __version__,
+    ai_usage,
     alexa_bridge,
     alexa_remote,
     alexa_skill,
@@ -353,6 +354,9 @@ def main() -> None:
         quick_model=str(options.get("quick_model") or os.environ.get("ATALAYA_QUICK_MODEL") or "") or None,
     )
     assistant.https_port = https_port if tls else 0
+    # What each part of Atalaya asks of the model, per day: to follow the spend (ai_usage.py).
+    assistant.usage = ai_usage.Usage(assistant_dir / "usage.json" if hub.mode != "demo" else None)
+    ai_usage.setup(app, assistant.usage)
     # What to watch: the model recommends, public catalogs bring the facts (guide.py).
     if hub.mode != "demo":
         toolbox.guide = Guide(Catalog(tv_dir), assistant)

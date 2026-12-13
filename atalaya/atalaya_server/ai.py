@@ -23,6 +23,7 @@ requests per device and per day.
 from __future__ import annotations
 
 import base64
+import contextlib
 import json
 import time
 from collections import deque
@@ -33,6 +34,7 @@ from typing import TYPE_CHECKING, Any
 
 import aiohttp
 
+from .ai_usage import Usage, caller, counted
 from .hub import log
 
 if TYPE_CHECKING:
@@ -225,6 +227,7 @@ class Assistant:
         self.voice = voice or DEFAULT_VOICE
         self.quick_model = quick_model or DEFAULT_QUICK_MODEL
         self.budget = _Budget(limits or Limits())
+        self.usage = Usage()  # what each part of Atalaya asks of the model (ai_usage.py; kept on disk by __main__)
         self._http: aiohttp.ClientSession | None = None
         # Where the page is also served over HTTPS, which the microphone needs (0: not served).
         self.https_port = 0
@@ -270,6 +273,9 @@ class Assistant:
             raise AssistantError(f"could not reach OpenAI ({type(error).__name__})") from None
         if response.status >= 400:
             _refused(path, response.status, payload)
+        if path == "/responses" and isinstance(payload, dict):
+            with contextlib.suppress(Exception):  # counting must never break an answer
+                self.usage.add(caller(), str(body.get("model") or "?"), counted(body, payload))
         return payload
 
     async def _open_call(self, sdp: str, session: dict[str, Any]) -> str:
@@ -290,6 +296,8 @@ class Assistant:
             except ValueError:
                 payload = None
             _refused("/realtime/calls", response.status, payload)
+        with contextlib.suppress(Exception):
+            self.usage.add("voice", str(session.get("model") or self.voice_model), {"calls": 1})
         return answer
 
     def instructions(self, viewer: Viewer, mode: str, lang: str | None) -> str:
