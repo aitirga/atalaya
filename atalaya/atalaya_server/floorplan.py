@@ -204,6 +204,9 @@ def validate(raw: Any) -> dict[str, Any]:
         plan["sun_sides"] = [side for side in FACINGS if side in sides]
     # The compass bearing the top of the grid points to (0: north is up), so the sun comes in where it does.
     plan["bearing"] = _number(raw.get("bearing", 0), "bearing", 0, 360)
+    # Minutes the model's sun runs ahead of the real one (behind, when negative), live and replayed.
+    if raw.get("sun_ahead") is not None and (ahead := _number(raw["sun_ahead"], "sun_ahead", -180, 180)):
+        plan["sun_ahead"] = ahead
     if isinstance(raw.get("name"), str) and raw["name"].strip():
         plan["name"] = raw["name"].strip()[:60]
     if len(json.dumps(plan)) > MAX_PLAN_BYTES:

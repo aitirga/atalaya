@@ -141,6 +141,15 @@ def test_the_model_sees_the_sun_from_the_town_and_never_the_address():
     assert _town(True, 2.1) is None
 
 
+def test_the_sun_can_run_ahead_of_the_real_one():
+    assert validate({**SMALL, "sun_ahead": 60})["sun_ahead"] == 60
+    assert validate({**SMALL, "sun_ahead": -30})["sun_ahead"] == -30
+    assert "sun_ahead" not in validate(SMALL) and "sun_ahead" not in validate({**SMALL, "sun_ahead": 0})
+    for wrong in (181, "60", True):
+        with pytest.raises(FloorPlanError, match="sun_ahead"):
+            validate({**SMALL, "sun_ahead": wrong})
+
+
 def test_sun_sides_say_where_the_sun_can_come_in():
     assert validate({**SMALL, "sun_sides": ["west", "north"]})["sun_sides"] == ["north", "west"]
     assert "sun_sides" not in validate(SMALL)  # every outer window sees the sky

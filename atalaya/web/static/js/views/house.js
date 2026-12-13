@@ -75,7 +75,7 @@ function SunReplay({ day, minutes, onChange, onClose }) {
   const from = minutesOf(day.rise) - 30;
   const to = minutesOf(day.set) + 30;
   const now = minutesOf(new Date());
-  const position = solarPosition(atMinute(minutes), day.latitude, day.longitude);
+  const position = solarPosition(atMinute(minutes + day.ahead), day.latitude, day.longitude);
   return html`<div class="house3d-sun" role="group" aria-label=${t("house.sun")}>
     <span class="house3d-sun-time"><b>${clock(minutes)}</b><small>${position.elevation > 0 ? t("house.sun_height", { deg: num(Math.round(position.elevation)) }) : t("house.sun_down")}</small></span>
     <input type="range" min=${from} max=${to} step="5" value=${minutes} aria-label=${t("house.sun")}
@@ -179,12 +179,18 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
   const sun = store.states["sun.sun"]?.a;
   const dark = isDark();
   const place = store.home?.sun_at; // the town, rounded: enough for the sun's path
+  // The plan can run the model's sun ahead of the real one (or behind): the light shown at an hour is the
+  // sun's of that many minutes later, live and replayed alike, for a house the light reaches at other hours.
+  const ahead = Number.isFinite(plan?.sun_ahead) ? plan.sun_ahead : 0;
   const day = useMemo(() => {
     if (!Number.isFinite(place?.latitude) || !Number.isFinite(place?.longitude)) return null;
     const times = daylight(new Date(), place.latitude, place.longitude);
-    return times && { ...times, latitude: place.latitude, longitude: place.longitude };
-  }, [place?.latitude, place?.longitude, new Date().toDateString()]);
-  const replay = sunAt != null && day ? solarPosition(atMinute(sunAt), day.latitude, day.longitude) : null;
+    if (!times) return null;
+    // The hours the model's sun rises and sets at: the real ones, less what the plan runs it ahead.
+    const [rise, set] = [times.rise, times.set].map((at) => new Date(at.getTime() - ahead * 60000));
+    return { rise, set, latitude: place.latitude, longitude: place.longitude, ahead };
+  }, [place?.latitude, place?.longitude, ahead, new Date().toDateString()]);
+  const replay = sunAt != null && day ? solarPosition(atMinute(sunAt + ahead), day.latitude, day.longitude) : null;
   const heat = heatMap ? new Map(labels.filter((item) => item.degrees != null).map((item) => [item.area, item.degrees])) : null;
   const names = new Map(home.rooms.flatMap((room) => room.climates.map((item) => [item.id, item.name])));
 
@@ -192,10 +198,10 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
   // Without Home Assistant's sun (or with the demo's, which has no azimuth), the almanac's from the town:
   // half a sun would light the house as night under a day sky.
   const live =
-    sun?.azimuth != null && sun?.elevation != null
+    sun?.azimuth != null && sun?.elevation != null && !(ahead && day)
       ? { azimuth: sun.azimuth, elevation: sun.elevation }
       : day
-        ? solarPosition(new Date(Math.floor(Date.now() / 60000) * 60000), day.latitude, day.longitude) // by the minute
+        ? solarPosition(new Date((Math.floor(Date.now() / 60000) + ahead) * 60000), day.latitude, day.longitude) // by the minute
         : { azimuth: undefined, elevation: sun?.elevation };
   const sky = replay || live;
   useEffect(() => house?.setSky(sky), [house, sky.azimuth, sky.elevation]);

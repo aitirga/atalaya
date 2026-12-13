@@ -1281,6 +1281,10 @@ the app), never in Atalaya's repository. It is JSON:
   `west`) the sun can come in from. Leave it out when every outer window sees
   the sky; list the open sides when the others give onto a light well or a
   party wall, and their windows, glass doors and railings stay dark.
+- `sun_ahead`: minutes the model's sun runs ahead of the real one (negative:
+  behind), from -180 to 180. With 60, the model shows at 13:00 the light the
+  sun gives at 14:00, live and in the replay of the day. Leave it out to follow
+  the real sun.
 
 ## Zigbee guard
 
