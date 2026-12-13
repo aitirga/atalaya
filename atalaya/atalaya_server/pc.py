@@ -71,7 +71,7 @@ KEYS = frozenset({"volume_up", "volume_down", "volume_mute", "media_play_pause",
 JUMPS = frozenset({-600, -120, -30, -10, 10, 30, 120, 600})
 RATES = (1.0, 1.25, 1.5, 2.0, 4.0)
 MAX_AT = 24 * 3600  # a moment inside a video, for jumping to a match in a whole day's broadcast
-AGENT_JUMP = 3600  # the most the agent moves a video in one go: farther, the video is opened at that moment
+AGENT_JUMP = 3600  # the most the agent moves a video in one go: farther, it is moved in several
 PLAYERS = frozenset({"chrome", "mpv"})  # what may play YouTube and Twitch on the PC
 BOARDS = frozenset({"now", "table", "today", "hide"})  # what Atalaya's layer on the TV can show
 PLAIN_INPUT = tv_mod._PLAIN_INPUT  # noqa: SLF001 - «HDMI 1»: an input named only by its port
@@ -623,7 +623,9 @@ class Pcs:
         """The video at `url` from the moment `at` (seconds): moved there when it is the one on, else opened there.
 
         A whole day's broadcast with its matches inside: a jump to the next match keeps the page (and the
-        shield) as it is, without loading it again.
+        shield) as it is, without loading it again, however far it is (more than an hour, in several
+        jumps of an hour). Loading it again at a moment hours in is slow, and in mpv it starts yt-dlp
+        and the upscaler again.
         """
         if type(at) is not int or not 0 <= at <= MAX_AT:
             raise PcError("the moment is a whole number of seconds")
@@ -636,11 +638,13 @@ class Pcs:
             now = state.get("time") if isinstance(state, dict) else None
             if isinstance(now, int | float) and not isinstance(now, bool) and not state.get("live"):
                 by = round(at - now)
-                if abs(by) <= AGENT_JUMP:
-                    if by:
-                        await self.order(pc_id, "seek", by=by)
-                    await self._toast(pc_id, f"→ {clock_said(at)}")
-                    return {"ok": True, "moved": by, "opened": None}
+                left = by
+                while left:
+                    step = max(-AGENT_JUMP, min(AGENT_JUMP, left))
+                    await self.order(pc_id, "seek", by=step)
+                    left -= step
+                await self._toast(pc_id, f"→ {clock_said(at)}")
+                return {"ok": True, "moved": by, "opened": None}
         shield = page.get("shield") is not False if video_mark(page.get("url")) == mark else True
         return await self.watch(pc_id, at_link(url, at), actor, shield=shield)
 

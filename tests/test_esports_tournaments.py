@@ -450,8 +450,12 @@ async def test_the_pc_moves_to_a_match_without_loading_again(monkeypatch):
     assert opened["opened"] and pcs.links["demo"].state["page"]["shield"]
     moved = await pcs.seek_to("demo", url, 2900)
     assert moved["moved"] == 600 and pcs.links["demo"].state["page"]["video"]["time"] == 2900
-    far = await pcs.seek_to("demo", url, 20000)  # more than the agent jumps at once: opened there
-    assert far["opened"] and pcs.links["demo"].state["page"]["video"]["time"] == 20000
+    far = await pcs.seek_to("demo", url, 20000)  # more than the agent jumps at once: several jumps, not loaded again
+    assert far["opened"] is None and far["moved"] == 17100 and pcs.links["demo"].state["page"]["video"]["time"] == 20000
+    back = await pcs.seek_to("demo", url, 100)
+    assert (
+        back["opened"] is None and back["moved"] == -19900 and pcs.links["demo"].state["page"]["video"]["time"] == 100
+    )
     with pytest.raises(pc.PcError):
         await pcs.seek_to("demo", "https://www.twitch.tv/lvpes", 10)
     with pytest.raises(pc.PcError):

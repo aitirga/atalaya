@@ -18,7 +18,6 @@ import itertools
 import json
 import logging
 import os
-import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -47,38 +46,41 @@ def is_channel(url: str) -> bool:
     return host == "twitch.tv" and len(path) == 1
 
 
-def _windows_call(path: str, line: bytes, request: int, seconds: float) -> dict[str, Any]:
-    with open(path, "r+b", buffering=0) as pipe:  # noqa: PTH123 - a named pipe, not a file
-        pipe.write(line)
-        buffer = b""
+# The longest line mpv may answer with (a property's value); a longer one is a broken answer.
+LINE_LIMIT = 4 * 1024 * 1024
+
+
+async def _connect(path: str) -> tuple[asyncio.StreamReader, Any]:
+    """mpv's IPC as a stream: its named pipe on Windows, its Unix socket elsewhere.
+
+    Both are asynchronous, so a call that takes too long is cancelled whole. A blocking read in a
+    thread (what this was) stayed stuck while mpv did not answer (busy opening a video), one more
+    thread with every question, taken from the pool the rest of the agent runs on too.
+    """
+    if sys.platform == "win32":
+        loop = asyncio.get_running_loop()
+        reader = asyncio.StreamReader(limit=LINE_LIMIT)
+        protocol = asyncio.StreamReaderProtocol(reader)
+        transport, _ = await loop.create_pipe_connection(lambda: protocol, path)  # type: ignore[attr-defined]
+        return reader, transport
+    reader, writer = await asyncio.open_unix_connection(path, limit=LINE_LIMIT)
+    return reader, writer
+
+
+async def _ask(path: str, line: bytes, request: int) -> dict[str, Any]:
+    """Send one command and wait for its answer (mpv also sends events on the same pipe)."""
+    reader, writer = await _connect(path)
+    try:
+        writer.write(line)
         while True:
-            chunk = pipe.read(4096)
-            if not chunk:
+            raw = await reader.readline()
+            if not raw:
                 raise MpvError("mpv closed its pipe")
-            buffer += chunk
-            while b"\n" in buffer:
-                raw, buffer = buffer.split(b"\n", 1)
-                answer = _answer(raw, request)
-                if answer is not None:
-                    return answer
-
-
-def _unix_call(path: str, line: bytes, request: int, seconds: float) -> dict[str, Any]:
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
-        sock.settimeout(seconds)
-        sock.connect(path)
-        sock.sendall(line)
-        buffer = b""
-        while True:
-            chunk = sock.recv(4096)
-            if not chunk:
-                raise MpvError("mpv closed its socket")
-            buffer += chunk
-            while b"\n" in buffer:
-                raw, buffer = buffer.split(b"\n", 1)
-                answer = _answer(raw, request)
-                if answer is not None:
-                    return answer
+            answer = _answer(raw.strip(), request)
+            if answer is not None:
+                return answer
+    finally:
+        writer.close()
 
 
 def _answer(raw: bytes, request: int) -> dict[str, Any] | None:
@@ -103,11 +105,10 @@ class Mpv:
     async def call(self, *command: Any, seconds: float = CALL_SECONDS) -> Any:
         request = next(self._ids)
         line = json.dumps({"command": list(command), "request_id": request}).encode() + b"\n"
-        caller = _windows_call if sys.platform == "win32" else _unix_call
         try:
-            answer = await asyncio.wait_for(asyncio.to_thread(caller, self.ipc, line, request, seconds), seconds)
-        except (OSError, TimeoutError) as error:
-            raise MpvError(f"mpv is not answering: {error}") from error
+            answer = await asyncio.wait_for(_ask(self.ipc, line, request), seconds)
+        except (OSError, TimeoutError, ValueError) as error:  # ValueError: a line over LINE_LIMIT
+            raise MpvError(f"mpv is not answering: {error or 'it took too long'}") from error
         if answer.get("error") not in (None, "success"):
             raise MpvError(f"mpv: {answer['error']}")
         return answer.get("data")
