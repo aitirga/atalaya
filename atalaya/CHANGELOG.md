@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.33
+
+- Imprimir QR (o tocar el QR) abre el diálogo de impresión con una página A4: «Atalaya» y el QR a un cuarto del ancho, en el centro. En la app instalada en el iPhone abre el menú de compartir con Imprimir.
+
 ## 0.10.32
 
 - El QR de la fiesta abre la vista de invitado en cualquier dispositivo, también en los de casa, que pueden volver con «Salir del modo invitado». Imprimir QR (o tocar el QR) en la app instalada en el iPhone abre el menú de compartir con Imprimir.
