@@ -245,10 +245,30 @@ class FakeHub:
     mode = "home"
 
     def __init__(self):
-        self.states, self.areas, self.calls, self.refuse = {}, [], [], set()
+        self.areas, self.calls, self.refuse = [], [], set()
         self.entities = {
-            "media_player.homepods_salon": {"platform": "music_assistant", "entry": "x", "name": "HomePods salón"},
+            "media_player.homepods_salon": {
+                "platform": "music_assistant",
+                "entry": "x",
+                "name": "HomePods salón",
+                "model": "Sync Group Player",
+            },
+            "media_player.dormitorio": {"platform": "music_assistant", "entry": "x", "model": "HomePod Mini"},
+            "media_player.mac": {"platform": "music_assistant", "entry": "x", "name": "Mac", "model": "MacBook Pro"},
             "media_player.tv": {"platform": "webostv", "entry": "y", "name": "TV"},
+        }
+        self.states = {
+            "media_player.homepods_salon": {"s": "idle", "a": {"volume_level": 0.3, "mass_player_type": "group"}},
+            "media_player.dormitorio": {
+                "s": "playing",
+                "a": {
+                    "friendly_name": "Dormitorio",
+                    "volume_level": 0.2,
+                    "media_title": "La Perla",
+                    "media_artist": "ROSALÍA",
+                },
+            },
+            "media_player.mac": {"s": "unavailable", "a": {}},
         }
 
     async def call_service(self, domain, service, target, data):
@@ -318,9 +338,28 @@ async def test_playing_on_the_speakers_hands_over_only_podimos_address(tmp_path)
     assert all("_audio" not in item for item in listed["items"])  # the address is only given to play
     here = await shelf.play(ANA, {"id": "pd:ep-1", "where": "here"})
     assert here["url"] == HLS
-    assert shelf.speakers()["speakers"] == [{"id": "media_player.homepods_salon", "name": "HomePods salón"}]
-    with pytest.raises(PodimoError, match="no_speaker"):
-        await shelf.play(ANA, {"id": "pd:ep-1", "where": "speakers", "player": "media_player.tv"})
+    listed = shelf.speakers()
+    assert [one["id"] for one in listed["speakers"]] == [
+        "media_player.homepods_salon",
+        "media_player.dormitorio",
+        "media_player.mac",
+    ]
+    group, room, mac = listed["speakers"]
+    assert (
+        group["kind"] == "group"
+        and group["state"] == "idle"
+        and group["volume"] == 0.3
+        and group["name"] == "HomePods salón"
+    )
+    assert (
+        room["name"] == "Dormitorio"
+        and room["model"] == "HomePod Mini"
+        and room["now"] == {"title": "La Perla", "artist": "ROSALÍA"}
+    )
+    assert mac["kind"] == "computer" and not mac["available"] and mac["state"] == "unavailable"
+    for player in ("media_player.tv", "media_player.mac"):  # not Music Assistant's / switched off
+        with pytest.raises(PodimoError, match="no_speaker"):
+            await shelf.play(ANA, {"id": "pd:ep-1", "where": "speakers", "player": player})
     hub.refuse = {"music_assistant"}
     played = await shelf.play(ANA, {"id": "pd:ep-1", "where": "speakers", "at": 120})
     assert played["playing"]["player"] == "media_player.homepods_salon"
@@ -404,7 +443,7 @@ async def test_the_demo_house_finds_follows_lists_and_plays_without_network(worl
     there = await client.post(
         "/api/podcasts/play", json={"id": item, "where": "speakers", "at": 60}, headers=origin(client)
     )
-    assert (await there.json())["playing"]["name"] == "Salón"
+    assert (await there.json())["playing"]["name"] == "HomePods Salón"
     stopped = await client.post("/api/podcasts/speaker", json={"action": "stop"}, headers=origin(client))
     assert (await stopped.json())["playing"] is None
     gone = await client.delete(f"/api/podcasts/{first['id']}", headers=origin(client))
@@ -440,12 +479,12 @@ async def test_a_list_without_addresses_is_not_premium_and_each_episode_asks_its
     assert len(session.sent) == asked
 
 
-async def test_a_playback_without_an_address_on_podimo_is_premium(tmp_path, caplog):
+async def test_a_playback_without_a_public_https_address_is_premium(tmp_path, caplog):
     def respond(url, body, headers):
         if "tokenWithCredentials" in body["query"]:
             return 200, token("t")
         if "playbackByPodcastEpisode" in body["query"]:
-            return 200, playback(url="https://elsewhere.example/a.mp3?sig=secret")
+            return 200, playback(url="https://192.168.1.9/a.mp3?sig=secret")
         return 200, page(0, 3, url=None)
 
     podimo, _ = client(tmp_path, respond)
@@ -453,7 +492,24 @@ async def test_a_playback_without_an_address_on_podimo_is_premium(tmp_path, capl
     with pytest.raises(PodimoError, match="premium"):
         await podimo.audio(PODCAST, "ep-1", 0)
     told = " ".join(r.getMessage() for r in caplog.records)
-    assert "https://elsewhere.example/a.mp3…" in told and "secret" not in told
+    assert "https://192.168.1.9/a.mp3…" in told and "secret" not in told
+
+
+def test_playback_addresses_may_be_the_publishers_but_only_public_https():
+    from atalaya_server.podimo import stream_url
+
+    ser = "https://sdmedia.playser.cadenaser.com/playser/a/b.mp3?x=1"
+    assert stream_url(ser) == ser and stream_url(HLS) == HLS
+    for bad in (
+        "http://sdmedia.playser.cadenaser.com/a.mp3",
+        "https://10.0.0.2/a.mp3",
+        "https://nas.local/a.mp3",
+        "https://u:p@cdn.example.com/a.mp3",
+        "https://cdn.example.com:8443/a.mp3",
+        "https://localhost/a",
+        None,
+    ):
+        assert stream_url(bad) is None
 
 
 def test_the_shape_of_an_address_keeps_its_host_and_drops_its_signature():
@@ -461,3 +517,99 @@ def test_the_shape_of_an_address_keeps_its_host_and_drops_its_signature():
 
     assert _shape({"url": HLS}) == "https://media-cdn-episodes.podimo.com/hls…"
     assert _shape(None) == "no-field" and _shape({"url": None}) == "no-url"
+
+
+async def test_the_speaker_moves_goes_to_a_moment_and_sets_any_speakers_volume(tmp_path):
+    def respond(url, body, headers):
+        return (200, token("t")) if "tokenWith" in body["query"] else (200, page(0, 3))
+
+    podimo, _ = client(tmp_path, respond)
+    hub = FakeHub()
+    shelf = Podcasts(None, podimo, hub, player="media_player.homepods_salon")
+    shelf._known["pdp:" + PODCAST] = (time.monotonic() + 60, found(PODCAST, "Gente Muerta"))
+    await shelf.episodes("pdp:" + PODCAST, ANA)
+    await shelf.play(ANA, {"id": "pd:ep-1", "where": "speakers", "at": 120})
+    hub.calls.clear()
+    moved = await shelf.play(
+        ANA, {"id": "pd:ep-1", "where": "speakers", "at": 300, "player": "media_player.dormitorio"}
+    )
+    assert moved["playing"]["player"] == "media_player.dormitorio"
+    assert ("media_player", "media_stop", {"entity_id": ["media_player.homepods_salon"]}, {}) in hub.calls
+    hub.states["media_player.dormitorio"] = {"s": "playing", "a": {"media_position": 310, "volume_level": 0.2}}
+    assert shelf.playing_now()["at"] == 310 and shelf.playing_now()["volume"] == 0.2
+    assert shelf.speakers()["speakers"][1]["ours"] and shelf.speakers()["speakers"][1]["now"] is None
+    hub.calls.clear()
+    skipped = await shelf.control("skip", {"seconds": 30})
+    assert hub.calls == [
+        ("media_player", "media_seek", {"entity_id": ["media_player.dormitorio"]}, {"seek_position": 340})
+    ]
+    assert skipped["playing"]["at"] == 340
+    await shelf.control("seek", {"at": 5000})  # past the end: its last second
+    assert hub.calls[-1][3]["seek_position"] == 1800
+    await shelf.control("volume", {"level": 0.555})
+    assert hub.calls[-1] == (
+        "media_player",
+        "volume_set",
+        {"entity_id": ["media_player.dormitorio"]},
+        {"volume_level": 0.56},
+    )
+    await shelf.control("volume", {"level": 2, "player": "media_player.homepods_salon"})
+    assert hub.calls[-1][2:] == ({"entity_id": ["media_player.homepods_salon"]}, {"volume_level": 1.0})
+    for bad in ({"level": 0.5, "player": "media_player.tv"}, {"level": 0.5, "player": "media_player.mac"}):
+        with pytest.raises(PodimoError, match="no_speaker"):
+            await shelf.control("volume", bad)
+    with pytest.raises(PodimoError, match="invalid_action"):
+        await shelf.control("skip", {"seconds": "lots"})
+    await shelf.close()
+
+
+async def test_a_party_guest_listens_on_their_phone_but_never_takes_the_speakers(world):
+    client, shelf = world
+
+    async def guest(_address):
+        return Viewer(guest=True)
+
+    shelf.hub.identify = guest
+    assert shelf.seen_by(Viewer(guest=True))["speakers"] == []
+    seen = await (await client.get("/api/podcasts", headers=origin(client))).json()
+    assert seen["speakers"] == [] and seen["playing"] is None
+    listed = await (await client.get("/api/podcasts/speakers", headers=origin(client))).json()
+    assert listed["speakers"] == []
+    feed = await (await client.get("/api/podcasts/feed", headers=origin(client))).json()
+    item = feed["items"][0]
+    there = await client.post(
+        "/api/podcasts/play", json={"id": item["id"], "where": "speakers"}, headers=origin(client)
+    )
+    assert there.status == 403 and (await there.json())["error"] == "guest"
+    volume = await client.post("/api/podcasts/speaker", json={"action": "volume", "level": 1}, headers=origin(client))
+    assert volume.status == 403
+    here = await client.post("/api/podcasts/play", json={"id": item["id"], "where": "here"}, headers=origin(client))
+    assert here.status == 200
+
+
+async def test_the_demo_speakers_answer_the_picker_and_follow_what_plays(world):
+    client, shelf = world
+    listed = await (await client.get("/api/podcasts/speakers", headers=origin(client))).json()
+    kinds = {one["id"]: one["kind"] for one in listed["speakers"]}
+    assert listed["speaker"] == "media_player.homepods_salon" and kinds["media_player.homepods_salon"] == "group"
+    assert any(not one["available"] for one in listed["speakers"]) and any(one["now"] for one in listed["speakers"])
+    feed = await (await client.get("/api/podcasts/feed", headers=origin(client))).json()
+    item = feed["items"][0]
+    await client.post(
+        "/api/podcasts/play",
+        json={"id": item["id"], "where": "speakers", "at": 42, "podcast": item["podcast"]},
+        headers=origin(client),
+    )
+    shelf.clock = lambda: shelf.playing["_since"] + 10
+    now = (await (await client.get("/api/podcasts/speakers", headers=origin(client))).json())["playing"]
+    assert now["at"] == 52 and now["player"] == "media_player.homepods_salon"
+    skipped = await (
+        await client.post("/api/podcasts/speaker", json={"action": "skip", "seconds": -15}, headers=origin(client))
+    ).json()
+    assert skipped["playing"]["at"] == 37
+    paused = await (await client.post("/api/podcasts/speaker", json={"action": "pause"}, headers=origin(client))).json()
+    assert paused["playing"]["paused"] is True
+    await client.post("/api/podcasts/speaker", json={"action": "volume", "level": 0.6}, headers=origin(client))
+    listed = await (await client.get("/api/podcasts/speakers", headers=origin(client))).json()
+    group = next(one for one in listed["speakers"] if one["id"] == "media_player.homepods_salon")
+    assert group["volume"] == 0.6 and group["ours"] and group["state"] == "paused"

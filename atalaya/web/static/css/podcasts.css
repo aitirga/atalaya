@@ -210,5 +210,66 @@
   .pod-player { bottom: calc(86px + env(safe-area-inset-bottom)); gap: 4px; }
   .chip.pod-speed { min-width: 44px; padding: 0 6px; }
 }
-@media (max-width: 360px) { .pod-player > .pod-cover { display: none; } }
+@media (max-width: 360px) { .pod-player-open > .pod-cover { display: none; } }
 .pc:has(.pod-player) { padding-bottom: 72px; }
+
+/* ---- where it sounds: the row under «Escuchar», the picker, the button in the player -------------- */
+
+.pod-output { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 14px 8px 8px; border: 0; border-radius: 18px; background: var(--surface-2); color: inherit; text-align: left; }
+.pod-output-text { display: grid; flex: 1; min-width: 0; }
+.pod-output-text small { color: var(--text-2); font-size: 12px; }
+.pod-output-text b { overflow: hidden; font-size: 15px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
+.pod-output > .icon { width: 18px; height: 18px; color: var(--text-2); }
+.pod-output-busy { display: flex; gap: 6px; align-items: flex-start; margin: 0 6px; font-size: 12.5px; }
+.pod-output-busy .icon { flex: none; width: 15px; height: 15px; margin-top: 1px; }
+.pod-out-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--surface-3); color: var(--text); }
+.pod-out-icon .icon { width: 20px; height: 20px; }
+
+.pod-outs { display: grid; gap: 8px; }
+.pod-outs-title { margin: 10px 6px 0; color: var(--text-2); font-size: 12.5px; font-weight: 620; letter-spacing: 0.02em; text-transform: uppercase; }
+.pod-out { display: grid; gap: 8px; padding: 6px; border-radius: 20px; background: var(--surface-2); box-shadow: inset 0 0 0 1px transparent; transition: box-shadow 0.2s, background 0.2s; }
+.pod-out.chosen { background: color-mix(in srgb, var(--accent) 10%, var(--surface-2)); box-shadow: inset 0 0 0 2px var(--accent); }
+.pod-out.chosen .pod-out-icon { background: var(--accent); color: var(--on-accent); }
+.pod-out.off { opacity: 0.55; }
+.pod-out-pick { display: flex; align-items: center; gap: 12px; width: 100%; padding: 4px 8px 4px 4px; border: 0; border-radius: 16px; background: none; color: inherit; text-align: left; cursor: pointer; font: inherit; -webkit-tap-highlight-color: transparent; }
+.pod-out-pick:disabled { cursor: default; }
+.pod-out-text { display: grid; flex: 1; min-width: 0; }
+.pod-out-text b { overflow: hidden; font-size: 15px; font-weight: 620; text-overflow: ellipsis; white-space: nowrap; }
+.pod-out-text small { overflow: hidden; color: var(--text-2); font-size: 12.5px; text-overflow: ellipsis; white-space: nowrap; }
+.pod-out-mark { display: grid; flex: none; place-items: center; width: 24px; height: 24px; color: var(--accent); }
+.pod-out-mark .icon { width: 20px; height: 20px; }
+.bar.pod-out-volume { height: 40px; border-radius: 14px; --c: color-mix(in srgb, var(--text-2) 45%, transparent); --on-c: var(--text); }
+.pod-out.chosen .bar.pod-out-volume { height: 44px; --c: var(--accent); --on-c: var(--on-accent); }
+.pod-outs-fold { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; padding: 10px 12px; border: 0; border-radius: 14px; background: none; color: var(--text-2); font: inherit; font-size: 13.5px; cursor: pointer; }
+.pod-outs-fold .icon { width: 16px; height: 16px; }
+.pod-outs-none { display: flex; gap: 6px; margin: 4px 6px; }
+.pod-outs-note { display: block; margin: 14px 6px 4px; font-size: 12px; }
+
+.pod-where { display: inline-flex; flex: none; align-items: center; gap: 5px; max-width: 132px; height: 34px; padding: 0 10px; border: 0; border-radius: 17px; background: var(--surface-2); color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; }
+.pod-where .icon { flex: none; width: 16px; height: 16px; }
+.pod-where span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pod-where.away { background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); color: var(--accent); }
+@media (max-width: 760px) {
+  .pod-where { width: 36px; padding: 0; justify-content: center; }
+  .pod-where span { display: none; }
+}
+
+.pod-actions .spinner, .pod-out-mark .spinner { width: 18px; height: 18px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: pod-spin 0.8s linear infinite; }
+@keyframes pod-spin { to { transform: rotate(360deg); } }
+
+/* ---- the «now playing» sheet's head, and the bar's tap target ------------------------------------- */
+
+.pod-player-open { display: flex; flex: 1; align-items: center; gap: 6px; min-width: 0; padding: 0; border: 0; background: none; color: inherit; text-align: left; }
+.pod-now { display: grid; gap: 14px; margin-bottom: 8px; }
+.pod-now-head { display: flex; align-items: center; gap: 14px; }
+.pod-now-head h3 { margin: 0; font: 640 18px / 1.25 var(--display); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.pod-now-head .pod-cover { flex: none; width: 84px; }
+.bar.pod-now-time { height: 46px; border-radius: 16px; }
+.pod-now-controls { display: flex; align-items: center; justify-content: center; gap: 22px; }
+.pod-now-controls .round { position: relative; width: 56px; height: 56px; }
+.pod-now-controls .round .icon { width: 24px; height: 24px; }
+.pod-now-controls .round small { position: absolute; bottom: 7px; font-size: 9.5px; font-weight: 700; }
+.round.pod-player-main.big { width: 72px; height: 72px; }
+.round.pod-player-main.big .icon { width: 30px; height: 30px; }
+.chip.pod-now-speed { justify-self: center; }
+@media (max-width: 760px) { .pod-player .pod-skip { display: none; } }

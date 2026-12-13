@@ -166,6 +166,24 @@ def podimo_url(value: Any, *, hosts: tuple[str, ...] = ("podimo.com",)) -> str |
     return value
 
 
+def stream_url(value: Any) -> str | None:
+    """An audio address Podimo's playback gave: https on a public name (a podcast's own publisher hosts many of
+    them, sdmedia.playser.cadenaser.com for the SER's), never an IP, a local name, a port or a user."""
+    if not isinstance(value, str) or len(value) > 4000:
+        return None
+    try:
+        parts = urlsplit(value)
+        odd = parts.username is not None or parts.password is not None or parts.port is not None
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower().rstrip(".")
+    if parts.scheme != "https" or odd or "." not in host or not re.fullmatch(r"[a-z0-9.-]+", host):
+        return None
+    if re.fullmatch(r"[0-9.]+", host) or host.endswith((".local", ".lan", ".home", ".internal", ".localhost", ".arpa")):
+        return None
+    return value
+
+
 def expires(url: str) -> float | None:
     """When a signed address runs out (its `Expires=` epoch), if it says."""
     found = parse_qs(urlsplit(url).query).get("Expires") or re.findall(r"[?&~]Expires=(\d{9,11})", url)
@@ -634,7 +652,7 @@ class Podimo:
 
     async def playback(self, podcast_id: str, episode: str) -> dict[str, Any]:
         """{"_audio", "seconds"?} of one episode as Podimo's web player asks it; kept until it runs out.
-        Nothing to play (the account cannot, or an address on a host that is not Podimo's) is «premium»."""
+        Nothing to play (the account cannot, or an address that is not public https) is «premium»."""
         if not ID.fullmatch(podcast_id) or not ID.fullmatch(episode):
             raise PodimoError("not_found")
         kept = self._playback.get(episode)
@@ -646,7 +664,7 @@ class Podimo:
             data = await self.ask(_PLAYBACK, {"podcastId": podcast_id, "episodeId": episode})
             raw = data.get("playbackByPodcastEpisode") or {}
             track = raw.get("track") if isinstance(raw, dict) else None
-            url = podimo_url((track or {}).get("url")) if isinstance(track, dict) else None
+            url = stream_url((track or {}).get("url")) if isinstance(track, dict) else None
             length = seconds(raw.get("duration")) if isinstance(raw, dict) else None
             if url is None:
                 log.info(

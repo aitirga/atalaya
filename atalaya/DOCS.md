@@ -939,24 +939,35 @@ person, so they see and change the house's channels.
 
 The third side of the switch, **Podcasts**, holds the Podimo podcasts each
 person follows, with the house's Podimo account (`podimo_email`,
-`podimo_password` in the options). Podimo has no public API: Atalaya speaks to
-it as its app does, so a change on their side can stop it until Atalaya is
-updated.
+`podimo_password` in the options). The same page is under **Casa › Tools ›
+Podcasts**, to reach it straight from the phone. Podimo has no public API:
+Atalaya signs in as its website does and asks each episode's audio as Podimo's
+own web player does, so a change on their side can stop it until Atalaya is
+updated. An account made with "Sign in with Apple" needs a Podimo password of
+its own first («¿Has olvidado tu contraseña?» on podimo.com, with the account's
+e-mail).
 
 - Podimo keeps no list Atalaya could read of what one follows, so Atalaya keeps
   its own, as with channels: yours, the house's, or both. **Add podcast**
   searches Podimo (no account needed) or takes a link to its page
   (`podimo.com/es/shows/…`).
 - **New episodes** of what you follow, and each podcast's earlier episodes page
-  by page. An episode's sheet: **Listen here** (iPhones and Safari play
-  Podimo's audio themselves; a browser that cannot says so), **On the living
-  room** (the Music Assistant speaker of `spotify_player`), **Continue at …**,
-  **Mark as heard**, I liked it / not for me. Stars for a podcast, as for a
-  channel.
-- A bar at the foot of every page plays, pauses, goes back 15 s and forward
-  30 s, and changes the speed, while an episode plays here or on the speaker.
-  Where it was left is kept as for videos (the speaker's position is read
-  every 15 s).
+  by page. An episode's sheet: **Listen** (or **Continue at …**), and under it
+  **Plays on**: this phone (or browser) or one of the house's speakers. That
+  opens **Where does it play?**: this device and every Music Assistant player,
+  with what each is doing (free, playing something else and what, off) and its
+  volume; the one picked is remembered on that device (the first time, the
+  speaker of `spotify_player`). A speaker playing something else says it will
+  be replaced. **Mark as heard**, I liked it / not for me. Stars for a podcast,
+  as for a channel.
+- A bar at the foot of every page shows what plays, here or on a speaker, and
+  where. Tapping it opens **Now playing**: the line of time to drag, back 15 s,
+  play/pause, forward 30 s, the speed (here), and **Move to…**: the phone, or
+  any speaker, going on from where it was (the speaker it leaves goes quiet).
+  Where it was left is kept as for videos (a speaker's position is read every
+  10 s while it plays).
+- Party guests listen on their own phone only: the house's speakers are not
+  offered to them.
 
 Kept in `podimo/` in the app's data (the podcasts followed, and the account's
 token, readable only by Atalaya).

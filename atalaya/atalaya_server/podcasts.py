@@ -35,7 +35,7 @@ from aiohttp import web
 from .access import ACCESS
 from .assistant_routes import _body, _fail, _same_origin
 from .hub import HubError, HubTimeout, log
-from .podimo import ID, MAX_QUERY, DemoPodimo, Podimo, PodimoError, link_of, podimo_url, public
+from .podimo import ID, MAX_QUERY, DemoPodimo, Podimo, PodimoError, link_of, podimo_url, public, stream_url
 from .spotify import living_room
 from .viewer import Viewer, normalize_address, sees_channel
 
@@ -121,6 +121,7 @@ class Podcasts:
         self._where: dict[str, tuple[str, int]] = {}  # an episode -> (its podcast, the page it was on)
         self.playing: dict[str, Any] | None = None  # what plays on a speaker, started here
         self._watch: asyncio.Task[None] | None = None
+        self._demo_volume: dict[str, float] = {}
         self._load()
 
     @property
@@ -181,6 +182,8 @@ class Podcasts:
         }
 
     def seen_by(self, viewer: Viewer) -> dict[str, Any]:
+        if viewer.guest:  # a party guest may listen here, never take the house's speakers
+            return {**podcasts_seen(self.describe(), viewer), "speakers": [], "speaker": None, "playing": None}
         return {**podcasts_seen(self.describe(), viewer), **self.speakers(), "playing": self.playing_now()}
 
     def visible(self, person: str | None) -> list[Podcast]:
@@ -343,30 +346,117 @@ class Podcasts:
     # -- playing ------------------------------------------------------------------------------------
 
     def speakers(self) -> dict[str, Any]:
-        """The Music Assistant speakers an episode can play on, and the one it plays on unless told."""
+        """Every Music Assistant player an episode can play on, as the output picker draws it, and the one it
+        plays on unless told (the music's): {id, name, model, kind, state, volume, now?, busy}. The ones that
+        can play go first (the default at the top), then the ones switched off or gone."""
         if self.demo:
-            return {
-                "speakers": [{"id": "media_player.homepods_salon", "name": "Salón"}],
-                "speaker": "media_player.homepods_salon",
-            }
+            return self._demo_speakers()
         if self.hub is None:
             return {"speakers": [], "speaker": None}
-        rooms = {a["id"]: a["name"] for a in getattr(self.hub, "areas", [])}
         found = []
         for key, info in self.hub.entities.items():
             if key.startswith("media_player.") and info.get("platform") == "music_assistant" and info.get("entry"):
-                named = (self.hub.states.get(key) or {}).get("a", {}).get("friendly_name")
-                name = info.get("name") or named or rooms.get(info.get("area")) or key
-                found.append({"id": key, "name": name})
+                found.append(self._speaker(key, info))
         default = living_room(self.hub, self.configured) or None
-        if default:
-            found.sort(key=lambda one: one["id"] != default)
-        return {"speakers": found[:12], "speaker": default}
+        order = {"group": 0, "speaker": 1, "tv": 2, "computer": 3}
+        found.sort(
+            key=lambda one: (one["id"] != default, not one["available"], order[one["kind"]], one["name"].lower())
+        )
+        return {"speakers": found[:16], "speaker": default}
+
+    def _speaker(self, key: str, info: dict[str, Any]) -> dict[str, Any]:
+        state = self.hub.states.get(key) or {}
+        attrs = state.get("a") or {}
+        named = attrs.get("friendly_name")
+        name = str(info.get("name") or named or key)
+        model = str(info.get("model") or "")
+        kind = speaker_kind(key, model, attrs)
+        now = state.get("s") or "unavailable"
+        available = now not in ("unavailable", "unknown")
+        volume = attrs.get("volume_level")
+        mine = self.playing is not None and self.playing["player"] == key
+        title = attrs.get("media_title") if isinstance(attrs.get("media_title"), str) else None
+        busy = (
+            now in ("playing", "paused")
+            and not mine
+            and bool(title)
+            and not re.match(r"[a-z]+(\.[a-z0-9]+){2,}$", title)
+        )
+        return {
+            "id": key,
+            "name": name,
+            "model": "" if kind == "group" else model[:40],
+            "kind": kind,
+            "state": now if now in ("playing", "paused", "idle", "off") else ("off" if available else "unavailable"),
+            "available": available,
+            "volume": round(float(volume), 2)
+            if isinstance(volume, (int, float)) and not isinstance(volume, bool)
+            else None,
+            "muted": attrs.get("is_volume_muted") is True,
+            # Something else sounds there (the music, the TV's AirPlay): the picker says what before taking it.
+            "now": {"title": title[:120], "artist": str(attrs.get("media_artist") or "")[:80] or None}
+            if busy
+            else None,
+            "ours": mine,
+        }
+
+    def _demo_speakers(self) -> dict[str, Any]:
+        rows = [
+            ("media_player.homepods_salon", "HomePods Salón", "", "group"),
+            ("media_player.dormitorio", "Dormitorio", "HomePod mini", "speaker"),
+            ("media_player.estudio", "Estudio", "HomePod mini", "speaker"),
+            ("media_player.shield", "SHIELD", "SHIELD Android TV", "tv"),
+            ("media_player.macbook", "MacBook de Ana", "MacBook Pro", "computer"),
+        ]
+        found = []
+        for key, name, model, kind in rows:
+            mine = self.playing is not None and self.playing["player"] == key
+            state = "playing" if mine and not self.playing.get("paused") else "paused" if mine else "idle"
+            if key == "media_player.dormitorio" and not mine:
+                state = "playing"
+            if key == "media_player.macbook":
+                state = "unavailable"
+            found.append(
+                {
+                    "id": key,
+                    "name": name,
+                    "model": model,
+                    "kind": kind,
+                    "state": state,
+                    "available": state != "unavailable",
+                    "volume": None if state == "unavailable" else self._demo_volume.get(key, 0.35),
+                    "muted": False,
+                    "now": {"title": "Lux Aeterna", "artist": "ROSALÍA"}
+                    if key == "media_player.dormitorio" and not mine
+                    else None,
+                    "ours": mine,
+                }
+            )
+        return {"speakers": found, "speaker": "media_player.homepods_salon"}
 
     def playing_now(self) -> dict[str, Any] | None:
+        """What plays on a speaker from here, with where it is now (read from the speaker, or the demo's clock)."""
         if self.playing is None:
             return None
-        return {k: v for k, v in self.playing.items() if not k.startswith("_")}
+        shown = {k: v for k, v in self.playing.items() if not k.startswith("_")}
+        if self.demo:
+            if not self.playing.get("paused"):
+                shown["at"] = min(
+                    float(self.playing.get("seconds") or 1e9),
+                    self.playing["at"] + self.clock() - self.playing["_since"],
+                )
+        elif self.hub is not None:
+            state = self.hub.states.get(self.playing["player"]) or {}
+            position = self._position(state) if state.get("s") in ("playing", "paused") else None
+            if position is not None:
+                shown["at"] = round(position, 1)
+            volume = (state.get("a") or {}).get("volume_level")
+            if isinstance(volume, (int, float)) and not isinstance(volume, bool):
+                shown["volume"] = round(float(volume), 2)
+        if self.demo:
+            shown["volume"] = self._demo_volume.get(self.playing["player"], 0.35)
+        shown["at"] = round(float(shown.get("at") or 0), 1)
+        return shown
 
     async def play(self, person: str | None, body: dict[str, Any]) -> dict[str, Any]:
         """Play an episode here (a fresh address for the page) or on a speaker (from `at`, when given)."""
@@ -385,20 +475,25 @@ class Podcasts:
         if not self.podimo.account:
             raise PodimoError("no_account")
         item = await self.podimo.audio(podimo, episode, offset)
-        url = podimo_url(item.get("_audio"))
+        url = stream_url(item.get("_audio"))
         about = public(item)
         if where == "here":
             if url is None and not self.demo:
                 raise PodimoError("premium")
             return {"url": url, "episode": about, "demo": self.demo}
-        player = body.get("player") or self.speakers()["speaker"]
-        names = {one["id"]: one["name"] for one in self.speakers()["speakers"]}
+        listed = self.speakers()
+        player = body.get("player") or listed["speaker"]
+        names = {one["id"]: one["name"] for one in listed["speakers"] if one["available"]}
         if player not in names:
             raise PodimoError("no_speaker")
+        before = self.playing["player"] if self.playing is not None else None
         if not self.demo:
             if url is None:
                 raise PodimoError("premium")
             await self._start(player, url)
+            if before and before != player:  # moved: the speaker it left goes quiet
+                with contextlib.suppress(HubError):
+                    await self.hub.call_service("media_player", "media_stop", {"entity_id": [before]}, {})
         if self._watch is not None:
             self._watch.cancel()
         self.playing = {
@@ -415,6 +510,7 @@ class Podcasts:
             "_url": url,
             "_content": None,
             "_seen": False,
+            "_since": self.clock(),
         }
         if not self.demo:
             self._watch = asyncio.create_task(self._follow(at))
@@ -462,7 +558,6 @@ class Podcasts:
     async def _tell(self, at: float, ended: bool = False) -> None:
         playing = self.playing
         if playing is None or self.report is None:
-            # TODO(lead): wire Podcasts.report to Episodes.report in __main__ when episodes.py is there.
             return
         kept = self.podcasts.get(playing["podcast"])
         body = {
@@ -527,15 +622,25 @@ class Podcasts:
         if self.playing is playing:
             self.playing = None
 
-    async def control(self, action: Any) -> dict[str, Any]:
-        """Pause, go on or stop what plays on the speaker (stopping keeps where it was left)."""
+    async def control(self, action: Any, body: dict[str, Any] | None = None) -> dict[str, Any]:
+        """What plays on the speaker: pause, go on, stop (keeping where it was left), go to a moment
+        (`seek`, {at}) or by some seconds (`skip`, {seconds}); and any speaker's volume (`volume`,
+        {level, player?}: the one playing, unless named)."""
+        body = body or {}
+        if action == "volume":
+            return await self._volume(body.get("level"), body.get("player"))
         playing = self.playing
         if playing is None:
             raise PodimoError("not_playing")
+        if action in ("seek", "skip"):
+            return await self._seek(playing, action, body)
         service = {"pause": "media_pause", "play": "media_play", "stop": "media_stop"}.get(action)
         if service is None:
             raise PodimoError("invalid_action")
-        if not self.demo:
+        if self.demo:
+            now = self.playing_now() or {}
+            playing["at"], playing["_since"] = float(now.get("at") or 0), self.clock()
+        else:
             state = self.hub.states.get(playing["player"]) or {}
             if action == "stop" and (position := self._position(state)) is not None:
                 await self._tell(position)
@@ -551,12 +656,60 @@ class Podcasts:
             playing["paused"] = action == "pause"
         return {"playing": self.playing_now()}
 
+    async def _seek(self, playing: dict[str, Any], action: str, body: dict[str, Any]) -> dict[str, Any]:
+        number = body.get("at" if action == "seek" else "seconds")
+        if not isinstance(number, (int, float)) or isinstance(number, bool) or abs(number) > 86400:
+            raise PodimoError("invalid_action")
+        now = float((self.playing_now() or {}).get("at") or 0)
+        length = float(playing.get("seconds") or 86400)
+        at = max(0.0, min(length - 1, float(number) if action == "seek" else now + float(number)))
+        if not self.demo:
+            try:
+                await self.hub.call_service(
+                    "media_player", "media_seek", {"entity_id": [playing["player"]]}, {"seek_position": round(at)}
+                )
+            except HubError as error:
+                raise PodimoError("speaker_failed") from error
+        playing["at"], playing["_since"] = at, self.clock()
+        return {"playing": {**(self.playing_now() or {}), "at": round(at, 1)}}
+
+    async def _volume(self, level: Any, player: Any) -> dict[str, Any]:
+        if not isinstance(level, (int, float)) or isinstance(level, bool):
+            raise PodimoError("invalid_action")
+        level = round(min(1.0, max(0.0, float(level))), 2)
+        target = player if isinstance(player, str) and player else (self.playing or {}).get("player")
+        listed = {one["id"]: one for one in self.speakers()["speakers"]}
+        if target not in listed or not listed[target]["available"]:
+            raise PodimoError("no_speaker")
+        if self.demo:
+            self._demo_volume[target] = level
+        else:
+            try:
+                await self.hub.call_service(
+                    "media_player", "volume_set", {"entity_id": [target]}, {"volume_level": level}
+                )
+            except HubError as error:
+                raise PodimoError("speaker_failed") from error
+        return {"playing": self.playing_now(), "volume": {"player": target, "level": level}}
+
     async def close(self) -> None:
         if self._watch is not None:
             self._watch.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await self._watch
         await self.podimo.close()
+
+
+def speaker_kind(key: str, model: str, attrs: dict[str, Any]) -> str:
+    """group (a Music Assistant group of speakers), tv, computer or speaker: the picker's icon and order."""
+    label = f"{key} {model} {attrs.get('icon') or ''} {attrs.get('device_class') or ''}".lower()
+    if attrs.get("mass_player_type") == "group" or "group" in label:
+        return "group"
+    if re.search(r"\b(tv|television|shield|webos|oled|chromecast|apple tv)\b|mdi:television", label):
+        return "tv"
+    if re.search(r"\b(mac|macbook|imac|pc|windows|laptop)\b", label):
+        return "computer"
+    return "speaker"
 
 
 def demo_shelf(shelf: Podcasts) -> Podcasts:
@@ -614,6 +767,7 @@ _STATUS = {
     "no_account": 409,
     "premium": 403,
     "no_speaker": 409,
+    "guest": 403,
     "too_many": 429,
     "full": 429,
     "login_failed": 502,
@@ -689,6 +843,8 @@ def setup(app: web.Application, podcasts: Podcasts, hub: Any) -> None:
     async def play(request: web.Request) -> web.Response:
         body = await _body(request)
         who = await viewer(request)
+        if who.guest and body.get("where") != "here":
+            return failed(PodimoError("guest"))  # a party guest listens on their phone, not on the house's speakers
         try:
             return found(await podcasts.play(who.person, body))
         except PodimoError as error:
@@ -696,10 +852,19 @@ def setup(app: web.Application, podcasts: Podcasts, hub: Any) -> None:
 
     async def speaker(request: web.Request) -> web.Response:
         body = await _body(request)
+        if (await viewer(request)).guest:
+            return failed(PodimoError("guest"))
         try:
-            return found(await podcasts.control(body.get("action")))
+            return found(await podcasts.control(body.get("action"), body))
         except PodimoError as error:
             return failed(error)
+
+    async def speakers(request: web.Request) -> web.Response:
+        """The output picker's speakers and what plays, asked again every few seconds while it is open."""
+        _same_origin(request)
+        if (await viewer(request)).guest:
+            return found({"speakers": [], "speaker": None, "playing": None})
+        return found({**podcasts.speakers(), "playing": podcasts.playing_now()})
 
     app.router.add_get("/api/podcasts", describe)
     app.router.add_get("/api/podcasts/feed", feed)
@@ -707,6 +872,7 @@ def setup(app: web.Application, podcasts: Podcasts, hub: Any) -> None:
     app.router.add_post("/api/podcasts/follow", follow)
     app.router.add_post("/api/podcasts/play", play)
     app.router.add_post("/api/podcasts/speaker", speaker)
+    app.router.add_get("/api/podcasts/speakers", speakers)
     app.router.add_get("/api/podcasts/{id}/episodes", episodes)
     app.router.add_delete("/api/podcasts/{id}", drop)
 

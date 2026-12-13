@@ -1,7 +1,7 @@
 // Casa: the house's own things, in panels behind a glass switch at the top (panels.js). «Clima» is
 // the 3D model, the temperatures, the units and the plan; «TV» the whole TV, as its sheet has it,
 // with the PC plugged into it and the esports to watch on it (tv.js, pc.js, esports.js);
-// «Tools» a hub of tiles for everything else: the robot and the intercom open their page under it
+// «Tools» a hub of tiles for everything else: Spotify, the podcasts, the robot and the intercom open their page under it
 // (#/casa/tools/robot), the oven, the washer and the rest their sheet. A panel shows up only when
 // the house has what it is about. Life (home.js) keeps a glance of each, and its glances lead here.
 
@@ -15,6 +15,7 @@ import { IntercomPage } from "./announce.js";
 import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } from "./appliances.js";
 import { ClimateView } from "./climate.js";
 import { MusicStudio } from "./music.js";
+import { PodcastsPane } from "./podcasts.js";
 import { AddPc } from "./pc.js";
 import { casaActions } from "./quick-actions.js";
 import { RobotView, robotNow, robotSummary } from "./robot.js";
@@ -152,6 +153,7 @@ export function devicePages() {
   const needs = robotNeeds();
   return [
     { id: "tools/spotify", title: "Spotify", icon: "spotify", hint: t("casa.spotify") },
+    { id: "tools/podcasts", title: t("casa.podcasts"), icon: "headphones", hint: t("casa.podcasts.hint") },
     robots.length > 0 && {
       id: "tools/robot",
       title: robots.length === 1 ? robots[0].name : t("casa.robot"),
@@ -209,6 +211,7 @@ function DevicesPanel({ home, onOpenAppliance }) {
   const sub = useSubpanel();
   const page =
     sub === "spotify" ? html`<${MusicStudio} />` :
+    sub === "podcasts" ? html`<${PodcastsPane} />` :
     sub === "robot" && (store.vacuums || []).length
       ? html`<${RobotView} />`
       : sub === "interfono" && store.announce.rooms.length

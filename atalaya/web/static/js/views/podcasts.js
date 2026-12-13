@@ -6,14 +6,18 @@
 //   EpisodeCard     an episode: its cover, how far along it is, ✓ once heard, «Premium» when it cannot play
 //   PodcastSheet    a podcast: what it is about, the stars this person gives it, following it for them or for
 //                   the house, and its episodes page by page (Todos · Sin escuchar)
-//   EpisodeSheet    an episode: its description, «Continuar en 12:34» / «Escuchar aquí» / «En el salón»,
-//                   heard or not, 👍 / 👎
+//   EpisodeSheet    an episode: its description, «Escuchar» / «Continuar en 12:34» where this device last chose
+//                   («Suena en: HomePods Salón ›»), heard or not, 👍 / 👎
+//   OutputSheet     «¿Dónde suena?»: this device and each Music Assistant speaker, with what sounds on it and its
+//                   volume; chosen before playing, or to move what plays (phone ⇄ speakers ⇄ another speaker)
 //   PodcastFinder   Podimo's own search, or a pasted link to a podcast's page
-//   PlayerBar       the small player at the foot while an episode plays here (or on the speaker)
+//   PlayerBar       the small player at the foot while an episode plays here or on a speaker: −15 / ⏯ / +30,
+//                   where it sounds (which opens the OutputSheet to move it) and the speed here
 //
 // Where an episode was left, heard, liked and the stars are the episodes' (/api/episodes, ids pd:… and pdp:…):
 // the player here says where it is every 15 s and when it pauses or ends; the server does the same for the
-// speaker. The audio is Podimo's HLS: Safari and iPhones play it themselves; other browsers are told so.
+// speaker. The audio is Podimo's HLS (Safari and iPhones play it themselves; other browsers are told so) or the
+// publisher's MP3, which every browser plays.
 // The player lives in this module, so it goes on playing while the pane is not shown.
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
@@ -22,21 +26,23 @@ import { dayLabel, daysAway, durationLabel, seedColour, shortDate } from "../blo
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { AvatarStack, WhoseChips, me } from "../people.js";
-import { Sheet } from "../sheet.js";
+import { Portal, Sheet } from "../sheet.js";
 import { readPref, toast, writePref } from "../store.js";
 import "../strings-podcasts.js";
-import { Toggle } from "../ui.js";
+import { Bar, Toggle } from "../ui.js";
 
 const FEED_MS = 10 * 60_000;
-const SPEAKER_MS = 15_000;
 const REPORT_MS = 15_000;
 const SCOPE_PREF = "podcasts.scope";
 const SPEED_PREF = "podcasts.speed";
+const OUTPUT_PREF = "podcasts.output"; // where this device last chose to listen: "here" or a speaker's id
+const HERE = "here";
+const PICKER_MS = 4_000;
 const SPEEDS = [1, 1.25, 1.5];
 const DONE_SHARE = 0.92;
 const STARTED_S = 20;
 const HLS = "application/vnd.apple.mpegurl";
-const KNOWN_ERRORS = ["no_account", "login_failed", "unavailable", "not_found", "premium", "no_speaker", "speaker_failed", "too_many", "full", "invalid_query", "not_playing"];
+const KNOWN_ERRORS = ["no_account", "login_failed", "unavailable", "not_found", "premium", "no_speaker", "speaker_failed", "too_many", "full", "invalid_query", "not_playing", "guest"];
 
 export const failure = (error) => t(`podcasts.error.${KNOWN_ERRORS.includes(error?.message) ? error.message : "unavailable"}`);
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ");
@@ -264,7 +270,8 @@ export async function listenHere(item, at = 0) {
     return false;
   }
   const element = audio();
-  if (!answer.demo && !element.canPlayType(HLS)) {
+  const hls = /\.m3u8(\?|$)/i.test(new URL(answer.url || "https://x/", location.href).pathname + "?");
+  if (!answer.demo && hls && !element.canPlayType(HLS)) {
     toast(t("podcasts.episode.no_hls"));
     return false;
   }
@@ -275,6 +282,7 @@ export async function listenHere(item, at = 0) {
   tick();
   if (player.demo) {
     element.pause(); // still marked as the silence: its pause is not the episode's
+    player.waiting = false;
     player.playing = true;
     changed();
     return true;
@@ -342,8 +350,9 @@ export function closePlayer() {
 export async function listenOnSpeakers(item, at = 0, speaker = null) {
   try {
     const answer = await post("api/podcasts/play", { id: item.id, where: "speakers", at, podcast: item.podcast, ...(speaker ? { player: speaker } : {}) });
-    if (player.item?.id === item.id) closePlayer();
-    if (shelf.data) shelf.data.playing = answer.playing;
+    if (player.item) closePlayer();
+    keepPlaying(answer.playing);
+    writePref(OUTPUT_PREF, answer.playing?.player || speaker || "");
     toast(t("podcasts.episode.on_speakers", { name: answer.playing?.name || "" }));
     changed();
     return true;
@@ -353,15 +362,219 @@ export async function listenOnSpeakers(item, at = 0, speaker = null) {
   }
 }
 
-async function speakerDo(action) {
+/** Listen where this device chose (here, or its speaker). */
+export function listenWhereChosen(item, at = 0) {
+  const output = chosenOutput();
+  return output === HERE ? listenHere(item, at) : listenOnSpeakers(item, at, output);
+}
+
+async function speakerDo(action, extra = {}) {
   try {
-    const answer = await post("api/podcasts/speaker", { action });
-    if (shelf.data) shelf.data.playing = answer.playing;
+    const answer = await post("api/podcasts/speaker", { action, ...extra });
+    keepPlaying(answer.playing);
+    return answer;
   } catch (error) {
-    if (shelf.data) shelf.data.playing = null;
+    if (error?.message === "not_playing") keepPlaying(null);
     toast(failure(error));
   }
   changed();
+  return null;
+}
+
+// ---- where it sounds: this device or a speaker ----------------------------------------------------
+
+/** What plays on a speaker, with when its position was read: the bar counts on from there between reads. */
+const remote = { read: 0 };
+
+function keepPlaying(playing) {
+  if (shelf.data) shelf.data.playing = playing || null;
+  remote.read = Date.now();
+  changed();
+}
+
+/** Where the speaker is now: what it said, and the seconds since, while it plays. */
+export function remoteAt(playing = shelf.data?.playing) {
+  if (!playing) return 0;
+  const since = playing.paused ? 0 : (Date.now() - remote.read) / 1000;
+  return Math.min(playing.seconds || Infinity, (playing.at || 0) + since);
+}
+
+/** The speakers and what plays, read again (the picker does every few seconds while it is open). */
+export function loadSpeakers() {
+  return getJson("api/podcasts/speakers")
+    .then((answer) => {
+      if (!shelf.data) return;
+      shelf.data.speakers = answer.speakers;
+      shelf.data.speaker = answer.speaker;
+      keepPlaying(answer.playing);
+    })
+    .catch(() => {});
+}
+
+const speakerList = () => shelf.data?.speakers || [];
+
+/** Where this device listens unless told: what it last chose, while that speaker can play; else the house's. */
+export function chosenOutput() {
+  const kept = readPref(OUTPUT_PREF);
+  if (kept === HERE) return HERE;
+  const list = speakerList();
+  if (kept && list.some((one) => one.id === kept && one.available)) return kept;
+  const house = shelf.data?.speaker;
+  return house && list.some((one) => one.id === house && one.available) ? house : HERE;
+}
+
+const SPEAKER_ICON = { group: "speaker", speaker: "speaker", tv: "tv", computer: "laptop" };
+const touch = () => matchMedia("(pointer: coarse)").matches;
+
+function outputName(id) {
+  if (id === HERE) return t(touch() ? "podcasts.out.phone" : "podcasts.out.browser");
+  return speakerList().find((one) => one.id === id)?.name || "";
+}
+
+function outputIcon(id) {
+  if (id === HERE) return touch() ? "phone" : "laptop";
+  return SPEAKER_ICON[speakerList().find((one) => one.id === id)?.kind] || "speaker";
+}
+
+/** What a speaker is doing, in a few words. */
+function speakerState(one) {
+  if (one.ours) return t(shelf.data?.playing?.paused ? "podcasts.out.ours_paused" : "podcasts.out.ours");
+  if (one.now) return t(one.state === "paused" ? "podcasts.out.now_paused" : "podcasts.out.now", { title: one.now.title });
+  return t(`podcasts.out.state.${one.state}`);
+}
+
+/** The episode that plays on a speaker, as the cards draw one (to move it, or to say what it is). */
+const playingItem = (playing) => ({ id: playing.id, podcast: playing.podcast, title: playing.title, podcast_title: playing.podcast_title, cover: playing.cover, seconds: playing.seconds });
+
+/** Take what plays (here or on a speaker) to `target`, from where it is now. */
+export async function moveTo(target) {
+  const playing = shelf.data?.playing;
+  if (player.item) {
+    if (target === HERE) return true;
+    return listenOnSpeakers(player.item, player.at, target);
+  }
+  if (!playing) return false;
+  if (target === playing.player) return true;
+  const item = playingItem(playing);
+  const at = remoteAt(playing);
+  if (target === HERE) {
+    const going = listenHere(item, at); // first, inside the tap: an iPhone lets it sound then
+    speakerDo("stop").then(() => keepPlaying(null));
+    const ok = await going;
+    if (ok) writePref(OUTPUT_PREF, HERE);
+    return ok;
+  }
+  return listenOnSpeakers(item, at, target);
+}
+
+async function setVolume(id, level) {
+  const one = speakerList().find((item) => item.id === id);
+  if (one) one.volume = level;
+  changed();
+  const answer = await speakerDo("volume", { level, player: id });
+  if (answer?.volume && one) one.volume = answer.volume.level;
+}
+
+/** A row of the picker: this device or a speaker, its state, and the speaker's volume. */
+function OutputRow({ id, icon, name, sub, chosen, busy, disabled, volume, onPick }) {
+  return html`<div class=${`pod-out${chosen ? " chosen" : ""}${disabled ? " off" : ""}`}>
+    <button type="button" class="pod-out-pick" role="radio" aria-checked=${String(chosen)} disabled=${disabled || busy} onClick=${() => onPick(id)}>
+      <span class="pod-out-icon"><${Icon} name=${icon} /></span>
+      <span class="pod-out-text"><b>${name}</b><small>${sub}</small></span>
+      <span class="pod-out-mark">${busy ? html`<span class="spinner" aria-hidden="true"></span>` : chosen ? html`<${Icon} name="check" />` : null}</span>
+    </button>
+    ${volume != null &&
+    html`<${Bar} className="pod-out-volume" value=${Math.round(volume * 100)} name=${html`<${Icon} name="volume" />`}
+      label=${t("podcasts.out.volume", { name })} onCommit=${(level) => setVolume(id, level / 100)} />`}
+  </div>`;
+}
+
+/** The head of the «now playing» sheet: the cover, the title, the line of time to drag, and big controls. */
+function NowPlaying({ item }) {
+  const [, tick] = useState(0);
+  const here = !!player.item;
+  useEffect(() => {
+    const count = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(count);
+  }, []);
+  const at = here ? player.at : remoteAt(item);
+  const length = (here ? player.length : 0) || item.seconds || 0;
+  const on = here ? player.playing : !item.paused;
+  const seek = (to) => (here ? skip(to - player.at) : speakerDo("seek", { at: to }));
+  return html`<div class="pod-now">
+    <div class="pod-now-head">
+      <${Cover} src=${item.cover} title=${item.podcast_title || item.title} seed=${item.podcast} size="l" />
+      <h3>${item.title}</h3>
+    </div>
+    ${length > 0 &&
+    html`<${Bar} className="pod-now-time" value=${Math.floor(at)} max=${Math.floor(length)} step=${1} name=${clock(at)}
+      format=${(value) => `−${clock(length - value)}`} label=${t("podcasts.player.position")} onCommit=${seek} />`}
+    <div class="pod-now-controls">
+      <button type="button" class="round" aria-label=${t("podcasts.player.back")} onClick=${() => (here ? skip(-15) : speakerDo("skip", { seconds: -15 }))}><${Icon} name="rewind" /><small>15</small></button>
+      <button type="button" class="round pod-player-main big" aria-label=${t(on ? "podcasts.player.pause" : "podcasts.player.play")} onClick=${() => (here ? togglePlay() : speakerDo(on ? "pause" : "play"))}><${Icon} name=${on ? "pause" : "play"} /></button>
+      <button type="button" class="round" aria-label=${t("podcasts.player.forward")} onClick=${() => (here ? skip(30) : speakerDo("skip", { seconds: 30 }))}><${Icon} name="forward" /><small>30</small></button>
+    </div>
+    ${here && html`<button type="button" class="chip small pod-speed pod-now-speed" aria-label=${t("podcasts.player.speed")} onClick=${nextSpeed}>${t("podcasts.player.speed")} · ${String(player.rate).replace(".", ",")}×</button>`}
+  </div>`;
+}
+
+/**
+ * «¿Dónde suena?»: this device, then each speaker of Music Assistant with what it is doing and its volume (the
+ * ones switched off or gone folded away). `move`: what plays goes to the one picked, from where it is;
+ * otherwise the one picked is where this device listens from now on.
+ */
+export function OutputSheet({ onClose, move = false }) {
+  useShared();
+  const [busy, setBusy] = useState("");
+  const [folded, setFolded] = useState(true);
+  useEffect(() => {
+    loadSpeakers();
+    const timer = setInterval(loadSpeakers, PICKER_MS);
+    return () => clearInterval(timer);
+  }, []);
+  const playing = shelf.data?.playing;
+  const current = move ? (player.item ? HERE : playing?.player) : chosenOutput();
+  const list = speakerList();
+  const on = list.filter((one) => one.available);
+  const off = list.filter((one) => !one.available);
+  const pick = async (id) => {
+    if (!move) {
+      writePref(OUTPUT_PREF, id);
+      changed();
+      onClose();
+      return;
+    }
+    setBusy(id);
+    const ok = await moveTo(id);
+    setBusy("");
+    if (ok) onClose();
+  };
+  const row = (one) => html`<${OutputRow} key=${one.id} id=${one.id} icon=${SPEAKER_ICON[one.kind] || "speaker"} name=${one.name}
+    sub=${[one.kind === "group" ? t("podcasts.out.group") : one.model, speakerState(one)].filter(Boolean).join(" · ")} chosen=${current === one.id} busy=${busy === one.id}
+    disabled=${!one.available} volume=${one.available ? one.volume : null} onPick=${pick} />`;
+  const here = player.item ? t(player.playing ? "podcasts.out.ours" : "podcasts.out.ours_paused") : t(touch() ? "podcasts.out.phone.hint" : "podcasts.out.browser.hint");
+  const item = move ? player.item || playing : null;
+  if (move && !item) {
+    onClose();
+    return null;
+  }
+  return html`<${Portal}><${Sheet} className="pod-out-sheet" label=${move ? item.title : t("podcasts.out.title")} title=${move ? item.podcast_title || t("podcasts.title") : t("podcasts.out.title")}
+    subtitle=${move ? t("podcasts.out.now_title") : t("podcasts.out.subtitle")} onClose=${onClose}>
+    ${move && html`<${NowPlaying} item=${item} />`}
+    ${move && html`<div class="pod-outs-title">${t("podcasts.out.move")}</div>`}
+    <div class="pod-outs" role="radiogroup" aria-label=${t("podcasts.out.title")}>
+      <${OutputRow} id=${HERE} icon=${outputIcon(HERE)} name=${outputName(HERE)} sub=${here} chosen=${current === HERE} busy=${busy === HERE} onPick=${pick} />
+      ${on.length > 0 && html`<div class="pod-outs-title">${t("podcasts.out.speakers")}</div>`}
+      ${on.map(row)}
+      ${on.length === 0 && html`<small class="hint pod-outs-none"><${Icon} name="info" />${t("podcasts.out.none")}</small>`}
+      ${off.length > 0 &&
+      html`<button type="button" class="pod-outs-fold" aria-expanded=${String(!folded)} onClick=${() => setFolded(!folded)}>
+          ${t("podcasts.out.off", { n: off.length })}<${Icon} name=${folded ? "down" : "up"} />
+        </button>
+        ${!folded && off.map(row)}`}
+    </div>
+    <small class="hint pod-outs-note">${t("podcasts.out.note")}</small>
+  <//><//>`;
 }
 
 // ---- pieces -----------------------------------------------------------------------------------------
@@ -422,7 +635,7 @@ function ContinueRow({ item, onOpen }) {
       </span>
     </button>
     <button type="button" class="round pod-continue-play" aria-label=${t("podcasts.episode.continue", { time: clock(state.at) })}
-      onClick=${() => (here ? togglePlay() : listenHere(item, state.at))}>
+      onClick=${() => (here ? togglePlay() : listenWhereChosen(item, state.at))}>
       <${Icon} name=${here && player.playing ? "pause" : "play"} />
     </button>
   </div>`;
@@ -445,9 +658,10 @@ function PodcastTile({ podcast, onOpen }) {
 export function EpisodeSheet({ item, onClose, onPodcast }) {
   useShared();
   const [busy, setBusy] = useState("");
+  const [picking, setPicking] = useState(false);
   const state = stateOf(item);
-  const speakers = shelf.data?.speakers || [];
-  const speaker = speakers.find((one) => one.id === shelf.data?.speaker) || speakers[0];
+  const output = chosenOutput();
+  const speaker = speakerList().find((one) => one.id === output) || null;
   const resume = state.fraction != null ? state.at : 0;
   const run = async (what, job) => {
     setBusy(what);
@@ -457,6 +671,7 @@ export function EpisodeSheet({ item, onClose, onPodcast }) {
       setBusy("");
     }
   };
+  const listen = (at) => run("listen", () => listenWhereChosen(item, at));
   const mark = (body, path) =>
     post(`api/episodes/${path}`, { id: item.id, ...body })
       .then((answer) => {
@@ -482,14 +697,19 @@ export function EpisodeSheet({ item, onClose, onPodcast }) {
     ${item.premium
       ? html`<p class="hint pod-note"><${Icon} name="alert" />${t("podcasts.episode.premium")}</p>`
       : html`<div class="pod-actions">
-          <button type="button" class="btn primary" disabled=${!!busy} onClick=${() => run("here", () => listenHere(item, resume))}>
-            <${Icon} name="play" />${resume ? t("podcasts.episode.continue", { time: clock(resume) }) : t("podcasts.episode.listen")}
+          <button type="button" class="btn primary" disabled=${!!busy} onClick=${() => listen(resume)}>
+            ${busy === "listen" ? html`<span class="spinner" aria-hidden="true"></span>` : html`<${Icon} name="play" />`}
+            ${resume ? t("podcasts.episode.continue", { time: clock(resume) }) : t("podcasts.episode.play")}
           </button>
-          <button type="button" class="btn" disabled=${!!busy || !speaker} onClick=${() => run("speakers", () => listenOnSpeakers(item, resume, speaker?.id))}>
-            <${Icon} name="speaker" />${speaker ? t("podcasts.episode.speakers", { name: speaker.name }) : t("podcasts.episode.speakers.none")}
+          <button type="button" class="pod-output" aria-haspopup="dialog" onClick=${() => setPicking(true)}>
+            <span class="pod-out-icon"><${Icon} name=${outputIcon(output)} /></span>
+            <span class="pod-output-text"><small>${t("podcasts.out.where")}</small><b>${outputName(output)}</b></span>
+            <${Icon} name="chevron" />
           </button>
-          ${resume > 0 && html`<button type="button" class="chip small quiet" disabled=${!!busy} onClick=${() => run("here", () => listenHere(item, 0))}><${Icon} name="rewind" />${t("podcasts.episode.again")}</button>`}
+          ${speaker?.now && html`<small class="hint pod-output-busy"><${Icon} name="info" />${t("podcasts.out.takes", { name: speaker.name, title: speaker.now.title })}</small>`}
+          ${resume > 0 && html`<button type="button" class="chip small quiet" disabled=${!!busy} onClick=${() => listen(0)}><${Icon} name="rewind" />${t("podcasts.episode.again")}</button>`}
         </div>`}
+    ${picking && html`<${OutputSheet} onClose=${() => setPicking(false)} />`}
 
     <div class="pod-judge">
       <button type="button" class="chip" aria-pressed=${String(state.heard)} onClick=${() => mark({ seen: !state.heard }, "seen")}>
@@ -681,37 +901,55 @@ export function PodcastFinder({ onClose, onOpen }) {
 
 // ---- the player at the foot ---------------------------------------------------------------------------
 
-/** What plays here (with its controls), or on the speaker (pause, go on, stop). Nothing when nothing plays. */
+/**
+ * What plays, here or on a speaker, with the same controls for both: −15 s, play/pause, +30 s, where it sounds
+ * (a tap opens the picker to take it elsewhere: the phone, another speaker) and close (here) or stop (there).
+ * Here also the speed. On a speaker its position is read every 10 s and counted on between reads.
+ */
 export function PlayerBar() {
   useShared();
-  const remote = shelf.data?.playing;
-  if (player.item) {
-    const item = player.item;
-    const length = player.length || item.seconds || 0;
-    const fraction = length ? Math.min(1, player.at / length) : 0;
-    return html`<div class=${`pod-player${player.waiting ? " waiting" : ""}`} role="region" aria-label=${item.title}>
-      <span class="pod-player-line" aria-hidden="true"><i style=${{ width: `${fraction * 100}%` }}></i></span>
+  const [moving, setMoving] = useState(false);
+  const [, tick] = useState(0);
+  const playing = shelf.data?.playing;
+  const live = !player.item && !!playing;
+  useEffect(() => {
+    if (!live) return;
+    const read = setInterval(loadSpeakers, 10_000);
+    const count = setInterval(() => tick((n) => n + 1), 1000);
+    return () => {
+      clearInterval(read);
+      clearInterval(count);
+    };
+  }, [live]);
+  if (!player.item && !playing) return null;
+  const here = !!player.item;
+  const item = here ? player.item : playing;
+  const at = here ? player.at : remoteAt(playing);
+  const length = (here ? player.length : 0) || item.seconds || 0;
+  const fraction = length ? Math.min(1, at / length) : 0;
+  const on = here ? player.playing : !playing.paused;
+  const where = here ? HERE : playing.player;
+  const back = () => (here ? skip(-15) : speakerDo("skip", { seconds: -15 }));
+  const forward = () => (here ? skip(30) : speakerDo("skip", { seconds: 30 }));
+  const toggle = () => (here ? togglePlay() : speakerDo(on ? "pause" : "play"));
+  return html`<div class=${`pod-player${here ? "" : " remote"}${here && player.waiting ? " waiting" : ""}`} role="region" aria-label=${item.title}>
+    <span class="pod-player-line" aria-hidden="true"><i style=${{ width: `${fraction * 100}%` }}></i></span>
+    <button type="button" class="pod-player-open" aria-haspopup="dialog" aria-label=${t("podcasts.player.open", { title: item.title })} onClick=${() => setMoving(true)}>
       <${Cover} src=${item.cover} title=${item.podcast_title || item.title} seed=${item.podcast} size="s" />
       <span class="pod-player-text">
         <b>${item.title}</b>
-        <small>${clock(player.at)}${length ? ` / ${clock(length)}` : ""}${player.demo ? ` · ${t("podcasts.player.demo")}` : ""}</small>
+        <small>${clock(at)}${length ? ` / ${clock(length)}` : ""}${here && player.demo ? ` · ${t("podcasts.player.demo")}` : ""}${here ? "" : ` · ${playing.name}`}</small>
       </span>
-      <button type="button" class="round small" aria-label=${t("podcasts.player.back")} onClick=${() => skip(-15)}><${Icon} name="rewind" /></button>
-      <button type="button" class="round pod-player-main" aria-label=${t(player.playing ? "podcasts.player.pause" : "podcasts.player.play")} onClick=${() => togglePlay()}><${Icon} name=${player.playing ? "pause" : "play"} /></button>
-      <button type="button" class="round small" aria-label=${t("podcasts.player.forward")} onClick=${() => skip(30)}><${Icon} name="forward" /></button>
-      <button type="button" class="chip small pod-speed" aria-label=${t("podcasts.player.speed")} onClick=${nextSpeed}>${String(player.rate).replace(".", ",")}×</button>
-      <button type="button" class="round small quiet" aria-label=${t("podcasts.player.close")} onClick=${closePlayer}><${Icon} name="x" /></button>
-    </div>`;
-  }
-  if (!remote) return null;
-  return html`<div class="pod-player remote" role="region" aria-label=${t("podcasts.episode.on_speakers", { name: remote.name })}>
-    <${Cover} src=${remote.cover} title=${remote.podcast_title || remote.title} seed=${remote.podcast} size="s" />
-    <span class="pod-player-text">
-      <b>${remote.title}</b>
-      <small><${Icon} name="speaker" />${t("podcasts.episode.on_speakers", { name: remote.name })}</small>
-    </span>
-    <button type="button" class="round pod-player-main" aria-label=${t(remote.paused ? "podcasts.player.play" : "podcasts.player.pause")} onClick=${() => speakerDo(remote.paused ? "play" : "pause")}><${Icon} name=${remote.paused ? "play" : "pause"} /></button>
-    <button type="button" class="round small quiet" aria-label=${t("podcasts.player.stop")} onClick=${() => speakerDo("stop")}><${Icon} name="stop" /></button>
+    </button>
+    <button type="button" class="round small pod-skip" aria-label=${t("podcasts.player.back")} onClick=${back}><${Icon} name="rewind" /></button>
+    <button type="button" class="round pod-player-main" aria-label=${t(on ? "podcasts.player.pause" : "podcasts.player.play")} onClick=${toggle}><${Icon} name=${on ? "pause" : "play"} /></button>
+    <button type="button" class="round small pod-skip" aria-label=${t("podcasts.player.forward")} onClick=${forward}><${Icon} name="forward" /></button>
+    ${here && html`<button type="button" class="chip small pod-speed pod-skip" aria-label=${t("podcasts.player.speed")} onClick=${nextSpeed}>${String(player.rate).replace(".", ",")}×</button>`}
+    <button type="button" class=${`pod-where${here ? "" : " away"}`} aria-haspopup="dialog" aria-label=${t("podcasts.out.move.label", { name: here ? outputName(HERE) : playing.name })} title=${here ? outputName(HERE) : playing.name} onClick=${() => setMoving(true)}>
+      <${Icon} name=${outputIcon(where)} /><span>${here ? t("podcasts.out.short.here") : playing.name}</span>
+    </button>
+    <button type="button" class="round small quiet" aria-label=${t(here ? "podcasts.player.close" : "podcasts.player.stop")} onClick=${() => (here ? closePlayer() : speakerDo("stop").then(() => keepPlaying(null)))}><${Icon} name=${here ? "x" : "stop"} /></button>
+    ${moving && html`<${OutputSheet} move onClose=${() => setMoving(false)} />`}
   </div>`;
 }
 
@@ -753,11 +991,6 @@ export function PodcastsPane({ active = true }) {
     const timer = setInterval(loadFeed, FEED_MS);
     return () => clearInterval(timer);
   }, [active, person]);
-  useEffect(() => {
-    if (!active || !shelf.data?.playing) return;
-    const timer = setInterval(loadShelf, SPEAKER_MS);
-    return () => clearInterval(timer);
-  }, [active, !!shelf.data?.playing]);
   const data = shelf.data;
   if (!data) return shelf.error ? html`<small class="es-error">${failure({ message: shelf.error })}</small>` : html`<div class="pc"><div class="pod-skeleton skeleton"></div></div>`;
   const options = scopes(person);
