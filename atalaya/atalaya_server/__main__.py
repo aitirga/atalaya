@@ -55,6 +55,7 @@ from . import (
     boost,
     checkup,
     cinema,
+    creators,
     esports_brief,
     estimates,
     floorplan,
@@ -236,6 +237,9 @@ def main() -> None:
     # The day's esports briefing and what the house follows (esports_brief.py).
     esports_dir = data / "esports"
     esports_dir.mkdir(exist_ok=True)
+    # The YouTube and Twitch channels each person follows, and the house's (creators.py).
+    creators_dir = data / "creators"
+    creators_dir.mkdir(exist_ok=True)
     # The gas meter's readings (gas.py), typed or read from photos.
     gas_dir = data / "gas"
     gas_dir.mkdir(exist_ok=True)
@@ -481,6 +485,18 @@ def main() -> None:
     briefing.on_change = lambda: hub.broadcast({"type": "esports", "esports": briefing.describe()})
     esports_brief.setup(app, esports, briefing)
     toolbox.pcs, toolbox.esports, toolbox.briefing = pcs, esports, briefing
+    # The channels each person follows (creators on YouTube and Twitch): what they have live and new,
+    # found with or without the AI, shared with the house or somebody, «Para ti» and the alerts (creators.py).
+    toolbox.creators = creators.create(
+        hub,
+        esports,
+        creators_dir / "channels.json",
+        assistant=assistant,
+        briefing=briefing,
+        language=language if language in LANGUAGES else None,
+        zone=toolbox.time_zone,
+    )
+    creators.setup(app, toolbox.creators, hub)
     # «Hoy»: what is on (the PC's page or the Apple TV's show) summed up, and today's matches (now_brief.py).
     now = now_brief.NowBrief(briefing, esports_dir if hub.mode != "demo" else None)
     now_brief.setup(app, now, toolbox)

@@ -4,6 +4,7 @@
 //   Agenda     things with an hour, grouped by day: matches, appointments, what the house will do
 //   MediaCard  something to watch, with its picture: a stream, a video
 //   MediaRow   a row of them that scrolls sideways on a phone and wraps on a wide screen
+//   ChannelFace  who a channel is, round: its picture or its initials, ringed while it is live
 //   DaysBar    a stretch of days and how far along it is: a tournament, a trip, a bill's period
 //   Notes      short things worth knowing, each with where it comes from
 //   LiveMark   the mark of something happening right now
@@ -268,16 +269,18 @@ export function Agenda({ items, now = Date.now(), limit = 6, keepPast = false, e
 
 /**
  * A picture sixteen by nine with what it is under it. `badge` sits on its top left (a LiveMark, a
- * word), `corner` on its bottom right ({ text, tone }: where it comes from); `icon` stands in for a
- * picture that is missing or fails. `busy` dims it while it is being opened.
+ * word), `corner` on its bottom right ({ text, tone }: where it comes from), `face` on its bottom left
+ * (who it is from: a ChannelFace's { picture, name, seed }); `icon` stands in for a picture that is
+ * missing or fails. `busy` dims it while it is being opened.
  */
-export function MediaCard({ picture, icon = "play", badge, corner, title, subtitle, busy = false, disabled = false, featured = false, wrap = false, onClick, label }) {
+export function MediaCard({ picture, icon = "play", badge, corner, face, title, subtitle, busy = false, disabled = false, featured = false, wrap = false, onClick, label }) {
   const [broken, setBroken] = useState(false);
   return html`<button type="button" class=${`media-card${busy ? " busy" : ""}${featured ? " featured" : ""}${wrap ? " wrap" : ""}`} disabled=${disabled || busy} aria-label=${label} onClick=${onClick}>
-    <span class="media-picture">
+    <span class="media-picture" style=${face?.seed ? { "--face": seedColour(face.seed) } : null}>
       ${picture && !broken ? html`<img src=${picture} alt="" loading="lazy" draggable=${false} onError=${() => setBroken(true)} />` : html`<${Icon} name=${icon} />`}
       ${badge && html`<span class="media-badge">${badge}</span>`}
       ${corner && html`<span class=${`media-corner ${corner.tone || ""}`}>${corner.text}</span>`}
+      ${face && html`<span class="media-face"><${ChannelFace} ...${face} size="s" /></span>`}
       <span class="media-play" aria-hidden="true"><${Icon} name="play" /></span>
     </span>
     <span class="media-text">
@@ -285,6 +288,27 @@ export function MediaCard({ picture, icon = "play", badge, corner, title, subtit
       ${subtitle && html`<small>${subtitle}</small>`}
     </span>
   </button>`;
+}
+
+// A channel's picture: theirs (YouTube's or Twitch's, through the server), or their initials in a colour
+// of their own. The same colour tints a card that has no picture of its own.
+const FACE_COLOURS = ["#6d5bd0", "#d0573f", "#1f8f6a", "#c2477f", "#2f7fc4", "#b5832a", "#4c9a9e", "#8a5cc4"];
+export function seedColour(seed = "") {
+  let sum = 7;
+  for (const char of seed) sum = (sum * 33 + char.charCodeAt(0)) >>> 0;
+  return FACE_COLOURS[sum % FACE_COLOURS.length];
+}
+
+/**
+ * Who a channel is, round: its `picture`, else the initials of `name` on the colour of `seed`. `live`
+ * rings it in red and makes the ring beat; `size` "s" (24 px), "m" (44), "l" (64) or "xl" (88).
+ */
+export function ChannelFace({ picture, name = "", seed = name, live = false, size = "m" }) {
+  const [broken, setBroken] = useState(false);
+  const initials = name.split(/\s+/).filter(Boolean).slice(0, 2).map((word) => word[0]).join("").toUpperCase() || "·";
+  return html`<span class=${`channel-face ${size}${live ? " live" : ""}`} style=${{ "--face": seedColour(seed) }} aria-hidden="true">
+    ${picture && !broken ? html`<img src=${picture} alt="" loading="lazy" draggable=${false} onError=${() => setBroken(true)} />` : html`<b>${initials}</b>`}
+  </span>`;
 }
 
 /** Cards side by side: a row to swipe on a phone, a grid on a wide screen. */

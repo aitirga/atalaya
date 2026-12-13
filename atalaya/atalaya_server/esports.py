@@ -5,8 +5,10 @@ twitch_client_secret options) its Helix API lists the live streams of each game,
 first, in Spanish and English, with the house's favourite channels on top. Without them, the
 public preview is used to check favourite channels.
 
-YouTube: each favourite channel's /live address leads to its live video while there is one; that
-page says so (no key needed). Its consent page is skipped with the cookie a «reject all» leaves.
+YouTube: each favourite channel's streams tab lists every live video it has on at once (LoL Esports
+often streams two leagues, a radio channel several moods), each marked live (no key needed); a page
+that does not read as one falls back to the channel's /live address, which leads to one live video.
+Its consent page is skipped with the cookie a «reject all» leaves.
 
 Answers are kept for a minute and a half: the page asks each time it is opened. Thumbnails are
 fetched by the server (thumb), from Twitch's and YouTube's image hosts only, so the page loads
@@ -25,10 +27,12 @@ from __future__ import annotations
 
 import asyncio
 import html
+import json
 import re
 import time
 import unicodedata
 from collections import OrderedDict
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -45,9 +49,21 @@ MAX_PAST = 12
 PAST_PER_CHANNEL = 6
 TOKEN_MARGIN_SECONDS = 300.0
 MAX_STREAMS = 24
+MAX_LIVES_PER_CHANNEL = 8  # a radio channel can have twenty on at once: its most watched
 LANGUAGES = ("es", "en")
-# Twitch's and YouTube's pictures, and the teams' logos of PandaScore (pandascore.py).
-THUMB_HOSTS = frozenset({"static-cdn.jtvnw.net", "i.ytimg.com", "cdn.pandascore.co", "cdn-api.pandascore.co"})
+# Twitch's and YouTube's pictures, the channels' own (creators.py), and the teams' logos of PandaScore.
+THUMB_HOSTS = frozenset(
+    {
+        "static-cdn.jtvnw.net",
+        "i.ytimg.com",
+        "yt3.googleusercontent.com",
+        "yt3.ggpht.com",
+        "cdn.pandascore.co",
+        "cdn-api.pandascore.co",
+    }
+)
+YOUTUBE_LIVE_BADGE = "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE"
+YOUTUBE_COOKIES = {"SOCS": "CAI", "CONSENT": "PENDING+999"}  # what a «reject all» leaves
 # Twitch's picture of a channel's stream, public: the picture while it is live, a redirect to a grey
 # placeholder when it is not. Without a Twitch key it says, for each favourite, whether it is live.
 TWITCH_PREVIEW = "https://static-cdn.jtvnw.net/previews-ttv/live_user_{login}-1280x720.jpg"
@@ -268,6 +284,106 @@ def parse_youtube_live(page: str, handle: str) -> dict[str, Any] | None:
     }
 
 
+def youtube_data(page: str) -> dict[str, Any] | None:
+    """The data a YouTube page is drawn from (ytInitialData), or None when the page has none."""
+    mark = "var ytInitialData = "
+    start = page.find(mark)
+    if start < 0:
+        return None
+    try:
+        data, _ = json.JSONDecoder().raw_decode(page, start + len(mark))
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _lockups(data: Any) -> Iterator[dict[str, Any]]:
+    """Every video card (lockupViewModel) in a page's data, in the order the page shows them."""
+    stack = [data]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if isinstance(node.get("lockupViewModel"), dict):
+                yield node["lockupViewModel"]
+                continue
+            stack.extend(reversed(list(node.values())))
+        elif isinstance(node, list):
+            stack.extend(reversed(node))
+
+
+def count_of(text: Any) -> int | None:
+    """«5.7K watching», «1,234 watching», «927K» as a number (YouTube's English, asked with hl=en)."""
+    found = re.search(r"(\d[\d,]*(?:\.\d+)?)\s*([KMB])?\b", str(text or ""))
+    if not found:
+        return None
+    number = float(found.group(1).replace(",", ""))
+    return int(number * {"K": 1e3, "M": 1e6, "B": 1e9}.get(found.group(2) or "", 1))
+
+
+def youtube_channel(data: dict[str, Any]) -> dict[str, Any]:
+    """Who a channel page belongs to: {name, channel_id, handle, avatar, about}, what it says of each."""
+    meta = (data.get("metadata") or {}).get("channelMetadataRenderer") or {}
+    vanity = re.search(r"/(@[\w.-]{3,30})$", str(meta.get("vanityChannelUrl") or ""))
+    thumbs = (meta.get("avatar") or {}).get("thumbnails") or [{}]
+    avatar = str(thumbs[0].get("url") or "")
+    uid = str(meta.get("externalId") or "")
+    return {
+        "name": html.unescape(str(meta.get("title") or ""))[:80] or None,
+        "channel_id": uid if re.fullmatch(r"UC[\w-]{22}", uid, re.ASCII) else None,
+        "handle": vanity.group(1) if vanity else None,
+        "avatar": avatar if urlsplit(avatar).hostname in THUMB_HOSTS else None,
+        "about": " ".join(str(meta.get("description") or "").split())[:280] or None,
+    }
+
+
+def parse_youtube_streams(page: str, handle: str) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
+    """Every live video a channel's streams tab shows, and the channel; None when the page is not one.
+
+    A card is live when its picture carries the live badge; the ones that ended carry their length.
+    """
+    data = youtube_data(page)
+    if data is None:
+        return None
+    channel = youtube_channel(data)
+    lives: dict[str, dict[str, Any]] = {}
+    for lockup in _lockups(data):
+        video = str(lockup.get("contentId") or "")
+        if not re.fullmatch(r"[\w-]{11}", video, re.ASCII) or f"yt:{video}" in lives:
+            continue
+        image = (lockup.get("contentImage") or {}).get("thumbnailViewModel") or {}
+        styles = {
+            str((badge.get("thumbnailBadgeViewModel") or {}).get("badgeStyle"))
+            for overlay in image.get("overlays") or []
+            for kind in overlay.values()
+            if isinstance(kind, dict)
+            for badge in [*(kind.get("badges") or []), *(kind.get("thumbnailBadges") or [])]
+            if isinstance(badge, dict)
+        }
+        if YOUTUBE_LIVE_BADGE not in styles:
+            continue
+        meta = (lockup.get("metadata") or {}).get("lockupMetadataViewModel") or {}
+        rows = ((meta.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or []
+        parts = [
+            str(((part.get("text") or {}).get("content")) or "")
+            for row in rows
+            for part in row.get("metadataParts") or []
+        ]
+        watching = next((part for part in parts if "watching" in part), parts[0] if parts else "")
+        lives[f"yt:{video}"] = {
+            "id": f"yt:{video}",
+            "platform": "youtube",
+            "channel": handle,
+            "name": channel["name"] or handle.lstrip("@"),
+            "title": html.unescape(str((meta.get("title") or {}).get("content") or "")),
+            "viewers": count_of(watching),
+            "thumb": thumb_path(f"https://i.ytimg.com/vi/{video}/maxresdefault_live.jpg"),
+            "url": f"https://www.youtube.com/watch?v={video}",
+            "live": True,
+            "featured": True,
+        }
+    return sorted(lives.values(), key=lambda item: -(item["viewers"] or 0)), channel
+
+
 def _instant(value: Any) -> int | None:
     try:
         return int(datetime.fromisoformat(str(value or "").strip().replace("Z", "+00:00")).timestamp())
@@ -467,15 +583,27 @@ class Esports:
             self._keep_thumb(url, body, kind)
         return channel_item(login, live=True)
 
-    async def _youtube_live(self, handle: str) -> dict[str, Any] | None:
-        cookies = {"SOCS": "CAI", "CONSENT": "PENDING+999"}
-        headers = {"Accept-Language": "es-ES,es;q=0.9,en;q=0.8"}
-        url = f"https://www.youtube.com/{handle}/live"
-        async with self.session().get(url, cookies=cookies, headers=headers) as response:
-            if response.status != 200:
-                raise EsportsError(f"YouTube answered {response.status}")
-            page = await response.text()
-        return parse_youtube_live(page, handle)
+    async def youtube_streams(self, handle: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Every live video of a channel (its streams tab), and who the channel is; ([], {}) when the tab
+        does not read and its /live address leads nowhere. `handle` is an @handle or channel/UC…"""
+        headers = {"Accept-Language": "en-US,en;q=0.9"}
+        url = f"https://www.youtube.com/{handle}/streams"
+        async with self.session().get(url, params={"hl": "en"}, cookies=YOUTUBE_COOKIES, headers=headers) as answer:
+            if answer.status == 404:
+                return [], {}  # no such channel
+            if answer.status != 200:
+                raise EsportsError(f"YouTube answered {answer.status}")
+            found = parse_youtube_streams(await answer.text(), handle)
+        if found is not None:
+            return found[0][:MAX_LIVES_PER_CHANNEL], found[1]
+        async with self.session().get(f"https://www.youtube.com/{handle}/live", cookies=YOUTUBE_COOKIES) as answer:
+            if answer.status != 200:
+                raise EsportsError(f"YouTube answered {answer.status}")
+            one = parse_youtube_live(await answer.text(), handle)
+        return ([one] if one else []), {}
+
+    async def _youtube_live(self, handle: str) -> list[dict[str, Any]]:
+        return (await self.youtube_streams(handle))[0]
 
     async def live(self, key: str) -> dict[str, Any]:
         """{game, name, items, twitch: whether Twitch is asked, errors}: what is live now in that game."""

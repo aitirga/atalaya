@@ -49,6 +49,7 @@ export const store = {
   tracked: [], // the series followed for new episodes: { key, catalog, title, poster, app, by, by_name, fresh, latest, next }
   pc: null, // the Windows PC on the TV: { pcs: [...], pairing } (see pc.py)
   esports: null, // the day's esports briefing, the games and who is followed (see esports_brief.py)
+  creators: null, // { channels, me, smart, limits }: the YouTube and Twitch channels this device's person sees (creators.py)
   cinema: null, // { active: {tv id: {since, paused}}, held: [tv ids] }: the cinema mode (cinema.py)
   reminders: null, // { items: [{ key, title, line, start, end, lead, phone, voice, by, done }] }: «Avísame» (reminders.py)
   tvSleep: {}, // TV id -> { until } or { after: "episode" }: when it turns itself off (tv.py)
@@ -245,6 +246,7 @@ function receive(message) {
       store.tvSleep = message.tv_sleep || {};
       store.pc = message.pc || null;
       store.esports = message.esports || null;
+      store.creators = message.creators || null;
       store.cinema = message.cinema || null;
       store.reminders = message.reminders || null;
       document.documentElement.lang = effectiveLang();
@@ -300,6 +302,9 @@ function receive(message) {
       break;
     case "esports":
       store.esports = message.esports || null;
+      break;
+    case "creators":
+      store.creators = message.creators || null;
       break;
     case "cinema":
       store.cinema = message.cinema || null;

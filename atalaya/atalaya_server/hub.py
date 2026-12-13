@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 from .presence import Presence, presence_for, visible_presence
-from .viewer import PRESENCE_DOMAINS, Neighbours, Viewer, needs_mac, normalize_mac, person_of
+from .viewer import PRESENCE_DOMAINS, Neighbours, Viewer, channels_seen, needs_mac, normalize_mac, person_of
 from .volume import Stepper, steps_only
 
 log = logging.getLogger("atalaya")
@@ -394,6 +394,8 @@ class Hub:
         """A broadcast as this visitor may see it; None when nothing of it is for them."""
         if message.get("type") == "presence":
             return presence_for(message, viewer.may_see, viewer.everyone)
+        if message.get("type") == "creators":  # each person's own channels go to them alone (creators.py)
+            return {**message, "creators": channels_seen(message["creators"], viewer)}
         if viewer.everyone or message.get("type") != "states":
             return message
         changed = message["changed"]

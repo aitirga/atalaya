@@ -58,6 +58,21 @@ class Viewer:
         return {"address": self.address, "person": self.person, "everyone": self.everyone}
 
 
+def sees_channel(channel: Mapping[str, Any], person: str | None) -> bool:
+    """A followed channel (creators.py) is the house's, which everybody sees, or its followers' own."""
+    return bool(channel.get("house")) or (person is not None and person in (channel.get("people") or []))
+
+
+def channels_seen(described: Mapping[str, Any], viewer: Viewer) -> dict[str, Any]:
+    """The followed channels a visitor is sent: the house's, their own and the ones shared with them.
+
+    Another person's own channels never reach this browser, whoever it is (the owner included): following
+    a creator is one's own business until it is shared.
+    """
+    channels = [channel for channel in described.get("channels") or [] if sees_channel(channel, viewer.person)]
+    return {**described, "channels": channels, "me": viewer.person}
+
+
 def normalize_address(remote: str | None) -> str:
     """An address as trackers and options write it: no IPv6 zone, IPv4 out of its IPv6 wrapping."""
     text = (remote or "").strip().strip("[]").split("%", 1)[0]

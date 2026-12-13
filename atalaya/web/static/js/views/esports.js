@@ -19,7 +19,9 @@ import { channelOf, isOn, matchLine, matchesNow, versus } from "../esports-model
 import { Icon } from "../icons.js";
 import { longDate, t } from "../i18n.js";
 import { readPref, store, toast, writePref } from "../store.js";
+import "../strings-creators.js";
 import "../strings-esports.js";
+import { CreatorsPane, SharedChannel, creatorLives, creatorsLiveCount, creatorsOfGames, takeShared, useCreatorsFeed } from "./creators.js";
 import { EsportsSearch, gameName } from "./esports-search.js";
 import { TournamentExplorer, TournamentShelf, atLink } from "./esports-tournaments.js";
 import { seekOnPc, watchOnPc } from "./pc.js";
@@ -27,6 +29,7 @@ import { hereName, playHere, seekHere, setWhereToWatch, whereToWatch } from "./p
 import { RemindSheet, reminderLine, reminderOf } from "./reminders.js";
 
 const GAME_PREF = "esports.game"; // the game this device last looked at, or "all"
+const VIEW_PREF = "esports.view"; // "games" or "channels": the side of the tab this device last looked at
 const ALL = "all";
 const REFRESH_MS = 90_000;
 const PAST_MS = 15 * 60_000;
@@ -42,10 +45,11 @@ const pastDay = (date, now) => (daysAway(date, now) >= -1 ? dayLabel(date, now) 
  * What each game has of `what` ("live": on now; "past": already broadcast), asked again every `ms`
  * while the tab is open.
  */
-function useAsked(what, keys, ms) {
+function useAsked(what, keys, ms, on = true) {
   const [found, setFound] = useState({});
   const wanted = keys.join("|");
   useEffect(() => {
+    if (!on) return; // the tab shows the channels: nothing of the games is asked meanwhile
     let alive = true;
     const load = () =>
       keys.forEach((key) =>
@@ -59,7 +63,7 @@ function useAsked(what, keys, ms) {
       alive = false;
       clearInterval(timer);
     };
-  }, [wanted]);
+  }, [wanted, on]);
   return found;
 }
 
@@ -183,6 +187,7 @@ function Streams({ items, onAir, opening, canWatch, onOpen }) {
           icon=${item.platform === "youtube" ? "play" : "gamepad"}
           badge=${item.live ? html`<${LiveMark} label=${item.viewers ? compactNumber(item.viewers) : undefined} />` : t("esports.channel")}
           corner=${{ text: item.platform === "youtube" ? "YouTube" : "Twitch", tone: item.platform }}
+          face=${item.source ? { picture: item.avatar, name: item.name, seed: item.source } : null}
           title=${item.name}
           subtitle=${item.title}
           featured=${broadcasts.has(channelOf(item.url))}
@@ -344,9 +349,29 @@ function WhereToWatch({ where, onChange }) {
  * Everything about the day's esports. `pc` is the PC on this TV (or null: links play here);
  * `onOpened` is told when something was put on the TV, so the remote can come up.
  */
+/**
+ * The tab: «Esports» (the games the house follows) or «Canales» (the YouTube and Twitch channels each person
+ * follows, views/creators.js), side by side when there are channels to follow. A link to a channel that was
+ * sent (#/canal/…, main.js) opens that channel's offer over it.
+ */
 export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const esports = store.esports;
   const games = (esports?.games || []).map((item) => item.key);
+  const [view, setView] = useState(() => (readPref(VIEW_PREF) === "channels" && store.creators ? "channels" : "games"));
+  const [askChannels, setAskChannels] = useState(null); // { q }: a search handed over to the channels
+  const [shared, setShared] = useState(takeShared);
+  useEffect(() => {
+    const onShared = () => {
+      const asked = takeShared();
+      if (!asked) return;
+      setShared(asked);
+      setView("channels");
+    };
+    addEventListener("atalaya:channel", onShared);
+    return () => removeEventListener("atalaya:channel", onShared);
+  }, []);
+  const channels = view === "channels" && !!store.creators;
+  useCreatorsFeed(channels || creatorsOfGames(games));
   const [search, setSearch] = useState(initialQuery || null);
   const [chosen, setChosen] = useState(() => readPref(GAME_PREF) || ALL);
   const [opening, setOpening] = useState(null);
@@ -355,8 +380,8 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const [reminding, setReminding] = useState(null); // the match a hold asked to be reminded of (reminders.js)
   const [where, setWhere] = useState(whereToWatch);
   const now = useNow();
-  const live = useAsked("live", games, REFRESH_MS);
-  const past = useAsked("past", games, PAST_MS);
+  const live = useAsked("live", games, REFRESH_MS, !channels);
+  const past = useAsked("past", games, PAST_MS, !channels);
   if (!esports) return null;
   const game = games.includes(chosen) ? chosen : ALL;
   const keys = game === ALL ? games : [game];
@@ -412,6 +437,16 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const lists = keys.map((key) => live[key]?.items || []);
   const streams = [];
   for (let i = 0; i < Math.max(0, ...lists.map((list) => list.length)); i++) for (const list of lists) if (list[i]) streams.push(list[i]);
+  // A channel somebody follows for one of these games: its live videos with the game's, first (it is theirs),
+  // and one the game already shows wears its face.
+  const theirs = new Map(creatorLives(keys).map((item) => [item.url, item]));
+  streams.forEach((item, i) => {
+    const same = theirs.get(item.url);
+    if (!same) return;
+    streams[i] = { ...item, source: same.source, avatar: same.avatar };
+    theirs.delete(item.url);
+  });
+  streams.unshift(...theirs.values());
   streams.sort((a, b) => Number(!!b.live) - Number(!!a.live));
   const loadingLive = keys.some((key) => !live[key]);
   const results = each((brief) => brief.results || [])
@@ -457,11 +492,43 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const selected = esports.all_games.find((g) => g.key === game);
   const noTwitch = esports.all_games.some((g) => keys.includes(g.key) && g.twitch.length && live[g.key]?.twitch === false);
 
+  const pickView = (value) => {
+    writePref(VIEW_PREF, value);
+    setView(value);
+  };
+  const toChannels = (q) => {
+    setSearch(null);
+    pickView("channels");
+    setAskChannels({ q });
+  };
+  const closeShared = () => setShared(null);
+  const onNow = creatorsLiveCount();
+  const switcher =
+    store.creators &&
+    html`<div class="seg es-view" role="group" aria-label=${t("esports.view")}>
+      <button type="button" aria-pressed=${String(!channels)} onClick=${() => pickView("games")}><${Icon} name="trophy" />${t("esports.view.games")}</button>
+      <button type="button" aria-pressed=${String(channels)} onClick=${() => pickView("channels")}>
+        <${Icon} name="user" />${t("esports.view.channels")}${onNow > 0 && html`<i class="es-dot" role="status" aria-label=${t("creators.on", { n: onNow })}></i>`}
+      </button>
+    </div>`;
+  const sharedSheet = shared && store.creators && html`<${SharedChannel} platform=${shared.platform} id=${shared.id} onClose=${closeShared} />`;
+  if (channels) {
+    return html`<div class="es">
+      ${pc && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}
+      ${switcher}
+      <${CreatorsPane} open=${open} opening=${opening} canWatch=${canWatch} ask=${askChannels} />
+      ${canWatch && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
+      ${sharedSheet}
+    </div>`;
+  }
+
   return html`<div class="es">
     ${pc && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}
+    ${switcher}
     <button type="button" class="tv-field es-find" onClick=${() => setSearch("")}><${Icon} name="search" />${t("esports.find.title")}<${Icon} name="plus" /></button>
-    ${search !== null && html`<${EsportsSearch} initialQuery=${search} esports=${esports} onClose=${() => setSearch(null)}
+    ${search !== null && html`<${EsportsSearch} initialQuery=${search} esports=${esports} onClose=${() => setSearch(null)} onChannels=${store.creators ? toChannels : null}
       onSelect=${(key) => { choose(key); setSearch(null); }} onOpen=${(url) => { open(url); setSearch(null); }} />`}
+    ${sharedSheet}
     <${TheBrief} esports=${esports} game=${game} games=${games} now=${now} onGame=${choose} />
     ${games.length > 1 &&
     html`<div class="chips es-games" role="group" aria-label=${t("esports.games")}>

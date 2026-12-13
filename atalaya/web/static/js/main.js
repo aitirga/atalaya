@@ -3,7 +3,7 @@ import { Icon } from "./icons.js";
 import { t } from "./i18n.js";
 import { buildHome } from "./model.js";
 import { startLocation } from "./location.js";
-import { applyTheme, connect, useStore } from "./store.js";
+import { applyTheme, connect, useStore, writePref } from "./store.js";
 import { AutomationsView } from "./views/automations.js";
 import { HomeView, RoomPanel } from "./views/home.js";
 import { IntegrationsView } from "./views/integrations.js";
@@ -32,7 +32,10 @@ import { ZigbeeBanner } from "./views/zigbee.js";
 import { CheckupButton, CheckupSheet, useCheckup, useCheckupWatch } from "./views/checkup.js";
 import { Player } from "./views/player.js";
 import "./strings-casa.js";
-import { CasaView, casaPanels, devicePages, freshShows, openTv, robotNeeds as robotNeedsNow } from "./views/casa.js";
+import { CasaView, casaPanels, devicePages, freshShows, openTv, robotNeeds as robotNeedsNow, tvsOf } from "./views/casa.js";
+import { askShared, sharedFromHash } from "./views/creators.js";
+import { tvNow } from "./views/tv.js";
+import { askPane } from "./views/tv-guide.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button. Life is
 // the summary of what goes on; Casa holds the house's own things in panels (Clima, TV, Robot, Interfono).
@@ -158,6 +161,26 @@ function App() {
   }, [store.home.name]);
 
   const loaded = store.mode !== null;
+
+  // A channel sent from another device (#/canal/youtube/UC…, share.js): the TV's «Esports» tab, on its
+  // channels, offers it. The link is replaced, so going back does not offer it again.
+  useEffect(() => {
+    if (!loaded) return;
+    const onShared = () => {
+      const shared = sharedFromHash();
+      if (!shared) return;
+      const tvs = tvsOf();
+      const tv = tvs.find((one) => tvNow(one).on) || tvs[0];
+      if (!tv || !store.creators) return location.replace("#/");
+      writePref("esports.view", "channels");
+      askShared(shared);
+      askPane(tv.id, "esports");
+      openTv(tv.id, { replace: true });
+    };
+    onShared();
+    addEventListener("hashchange", onShared);
+    return () => removeEventListener("hashchange", onShared);
+  }, [loaded]);
   // No answer from home (no coverage, or the page opened from what this device keeps): the shopping
   // list still works, from the last one this device saw (outbox.js).
   const offline = !loaded && store.shoppingKept && (store.link === "closed" || store.late);

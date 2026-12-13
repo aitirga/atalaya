@@ -61,9 +61,10 @@ export function freshShows() {
 }
 
 /** Open a TV in Casa's TV panel: it becomes the one shown there. */
-export function openTv(id) {
+export function openTv(id, { replace = false } = {}) {
   writePref(TV_PREF, id);
-  location.hash = "#/casa/tv";
+  if (replace) location.replace("#/casa/tv");
+  else location.hash = "#/casa/tv";
 }
 
 /** Which TV the panel shows: the one chosen last, else the one that is on, else the first. */

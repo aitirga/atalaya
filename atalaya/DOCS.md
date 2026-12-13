@@ -719,6 +719,65 @@ By voice: Alexa's `esports_briefing`, `esports_hoy`, `esports_resultados`,
 `esports_search`, `esports_briefing`, `esports_replays` and `esports_watch` tools («¿qué hay hoy de
 esports?», «¿cómo quedó G2?», «pon la final de ayer»), also over MCP.
 
+### Channels
+
+The switch at the top of the Esports tab turns it to **Channels**: YouTube
+channels and Twitch streamers that each person follows, whether or not they are
+about a game. Every live video of a YouTube channel shows, not just one (a radio
+like Lofi Girl runs several at once). Esports' own live row now does the same.
+
+- **Yours or the house's.** A channel is followed by people, by the house, or
+  both. Each device sees the house's channels and those of its own person
+  (Atalaya tells them apart as in People). Somebody else's channels are never
+  sent to it, not even to the owner. A device that Atalaya does not recognise
+  as anyone follows for the house. **For you**, **Mine** and **The house's**
+  narrow the tab down.
+- **For you.** A card in the person's colour says how many of their channels
+  are live and how many videos are new (the last two weeks). **Sum it up with
+  AI** asks the assistant for a headline, two or three sentences and up to
+  three picks to play, chosen only from what is on. It costs one request of the
+  budget and is kept for two hours unless something changes. It keeps the
+  house's no-spoilers rule.
+- **A channel.** A tap opens it: what it has live, its latest videos and a link
+  to its site. **Tell me when a live stream starts** notifies that person's
+  phone (their Home Assistant app) when the channel goes live. Atalaya looks
+  every three minutes and tells each stream once. **For the whole house** adds
+  or removes it for everybody. **Share with** gives it to another person of the
+  house. **Send link** (**Copy link** where the browser has no share sheet)
+  makes a link, `#/canal/youtube/UC…` or `#/canal/twitch/login`, that opens the
+  same channel on another device. It is checked with its site again there
+  before it can be followed. **What it is about** is a short topic of your
+  own. **Its streams in Esports too** ties it to a followed game, so its lives
+  also show in that game's live row, with its face. Leaving a channel nobody
+  follows any more forgets it.
+- **Adding channels.** **Add a channel** searches three ways. Typing lists the
+  channels already followed (no AI). **Check «…»** looks the text up as it is
+  on YouTube and Twitch (no AI): an @handle, a Twitch name, a channel's link or
+  a video's link. A bare word tries both sites. **Search with AI** asks the
+  assistant to search the web for up to six channels that fit (one request of
+  the budget). Atalaya checks every channel with its site first and drops any
+  it cannot find, so only real channels are offered. Each offer shows its name
+  and picture as its site gives them, whether it is live, the AI's note and
+  its link. **Follow** is for you and **For the house** is for everybody;
+  either must be used within ten minutes. Esports' **Find or add a game** hands
+  its text over with **Search «…» among channels and creators**.
+- **Limits.** Each person, and the house, follow up to 40 channels, and up to
+  80 are kept in all.
+  Live videos are asked every two minutes and new videos every half hour, so
+  having many channels does not mean many requests. A channel that does not
+  answer keeps showing what was last known. Without the Twitch app's key a
+  Twitch channel's live stream comes from the picture Twitch publishes, and its
+  past videos are not listed.
+
+The channels are kept in `creators/channels.json` in the app's data. A tap plays
+as anywhere in Esports: on the TV through its PC, or on this device.
+
+By voice and chat, the assistant's `creators_feed` (what is on now), `creators_discover`
+(the AI's search, checked) and `creators_follow` (follow or leave, for yourself
+or the house) tools: «¿qué tienen en directo mis canales?», «sígueme a
+GothamChess en Twitch», «busca canales de cocina rápida». Over MCP there is no
+person, so they see and change the house's channels.
+
 ## Assistant
 
 With `openai_api_key` set (your own OpenAI key: it is only spent when someone

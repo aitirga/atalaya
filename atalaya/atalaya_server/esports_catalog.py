@@ -133,7 +133,11 @@ async def verify(esports: Esports, handle: str) -> dict[str, str] | None:
                         "label": html.unescape(title[1])[:80],
                         "url": f"https://www.youtube.com/channel/{uid[1]}",
                     }
-            elif re.search(rf'(?:href|content)="https://www\.twitch\.tv/{re.escape(handle)}"', text, re.I):
+            elif re.search(
+                rf'(?:href|content)="https://www\.twitch\.tv/{re.escape(handle)}"', text, re.I
+            ) and re.search(
+                r'<meta property="og:title" content="[^"]*\S\s+-\s+(?:Live on\s+)?Twitch"', text
+            ):  # Twitch's page of nobody names its own address too, titled only «Twitch»
                 return {"twitch": handle, "label": handle, "url": url}
             return None
     return None

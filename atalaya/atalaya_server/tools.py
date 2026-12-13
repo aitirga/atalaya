@@ -170,6 +170,7 @@ class Toolbox:
         self.pcs: Any = None
         self.esports: Any = None
         self.briefing: Any = None
+        self.creators: Any = None  # the YouTube and Twitch channels each person follows (creators.py)
         self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
 
     # -- the list ------------------------------------------------------------
@@ -745,6 +746,105 @@ async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> An
     except (ValueError, HubError) as error:
         raise ToolError(str(error)) from None
     return {"ok": True, "on_tv": stream["name"], "url": stream["url"], "tv_on": result.get("tv_on")}
+
+
+def _creators(box: Toolbox) -> Any:
+    if box.creators is None:
+        raise ToolError("following channels is not set up in this house")
+    return box.creators
+
+
+async def _creators_feed(box: Toolbox, ctx: Context, _args: dict[str, Any]) -> Any:
+    creators = _creators(box)
+    person = ctx.viewer.person
+    found = await creators.feed(person)
+    zone = box.time_zone()
+    return {
+        "for": person or "the house",
+        "following": [
+            {
+                "name": item.name,
+                "platform": item.platform,
+                "handle": item.handle,
+                "topic": item.topic,
+                "theirs": bool(person and person in item.people),
+                "house": item.house,
+                "alert": bool(person and person in item.alerts),
+                "url": item.url,
+            }
+            for item in creators.visible(person)
+        ],
+        "live": [
+            {"channel": one["name"], "title": one.get("title"), "viewers": one.get("viewers"), "url": one["url"]}
+            for one in found["live"]
+        ],
+        "new_videos": [
+            {
+                "channel": one["name"],
+                "title": one.get("title"),
+                "published": datetime.fromtimestamp(one["start"], zone).strftime("%Y-%m-%d %H:%M"),
+                "url": one["url"],
+            }
+            for one in found["videos"][:12]
+        ],
+        "note": "The channels this person follows and the house's, with what is live now and their newest videos. "
+        "Use esports_watch with a url to put one on the TV. Never give away an esports result a title may hold.",
+    }
+
+
+async def _creators_discover(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    creators = _creators(box)
+    try:
+        found = await creators.discover(args.get("query"), ctx.viewer.person, ctx.actor)
+    except ValueError as error:
+        raise ToolError(f"the channel search could not run: {error}") from None
+    return {
+        "channels": [
+            {
+                key: item.get(key)
+                for key in ("name", "platform", "handle", "url", "topic", "note", "game", "live", "following")
+            }
+            for item in found["proposals"]
+        ],
+        "note": "Every one was checked on its own site. Offer them in a few words; follow the ones the person "
+        "chooses with creators_follow and the handle (and platform).",
+    }
+
+
+async def _creators_follow(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    creators = _creators(box)
+    person, house = ctx.viewer.person, args.get("for_house") is True
+    wanted = str(args.get("channel") or "").strip()
+    platform = args.get("platform")
+    try:
+        if args.get("follow") is False:
+            folded = wanted.casefold().lstrip("@")
+            item = next(
+                (
+                    c
+                    for c in creators.visible(person)
+                    if folded in (c.name.casefold(), str(c.handle or "").casefold().lstrip("@"), c.id.casefold())
+                ),
+                None,
+            )
+            if item is None:
+                raise ToolError(f"{wanted!r} is not among the channels this person sees")
+            creators.unfollow(item.id, person, house=house)
+            return {"ok": True, "unfollowed": item.name}
+        proposals = (await creators.check(wanted, person))["proposals"]
+        if platform in ("youtube", "twitch"):
+            proposals = [one for one in proposals if one["platform"] == platform]
+        if not proposals:
+            raise ToolError(f"no YouTube or Twitch channel {wanted!r} was found")
+        if len(proposals) > 1:
+            names = ", ".join(f"{one['name']} ({one['platform']})" for one in proposals)
+            raise ToolError(f"{wanted!r} is a channel on both sites: {names}. Say which platform.")
+        item = creators.follow(person, proposal=proposals[0]["proposal"], house=house or person is None)
+    except ToolError:
+        raise
+    except ValueError as error:
+        raise ToolError(f"the channel could not be followed: {error}") from None
+    return {"ok": True, "followed": item.name, "url": item.url, "for": "the house" if item.house and house else "them"}
 
 
 async def _tv_show_info(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
@@ -1393,6 +1493,39 @@ _TOOLS: list[Tool] = [
             ["game", "url"],
         ),
         _esports_watch,
+        writes=True,
+    ),
+    Tool(
+        "creators_feed",
+        "The YouTube and Twitch channels (creators, streamers) the person talking follows and the house's, with what "
+        "each has live now and its newest videos: for «¿qué directos hay?», «¿ha subido algo Kurzgesagt?», «pon a "
+        "Ibai» (then esports_watch with the url).",
+        _object(),
+        _creators_feed,
+    ),
+    Tool(
+        "creators_discover",
+        "Search the web with AI for YouTube and Twitch channels that match what the person asks («canales de ajedrez "
+        "en español», «streamers como Ibai», «cocina rápida»). Each one is checked on its site before it is given. "
+        "It spends one request of the assistant's budget: use it only when they ask to find new channels.",
+        _object({"query": {"type": "string"}}, ["query"]),
+        _creators_discover,
+    ),
+    Tool(
+        "creators_follow",
+        "Follow a YouTube or Twitch channel for the person talking (or for the whole house with for_house), or stop "
+        "following it (follow false). `channel` is an @handle, a Twitch login or a link to the channel or to one of "
+        "its videos; `platform` only when a bare name exists on both sites. Checked on its site first.",
+        _object(
+            {
+                "channel": {"type": "string"},
+                "platform": {"type": ["string", "null"], "enum": ["youtube", "twitch", None]},
+                "follow": {"type": "boolean"},
+                "for_house": {"type": "boolean"},
+            },
+            ["channel", "platform", "follow", "for_house"],
+        ),
+        _creators_follow,
         writes=True,
     ),
     Tool(

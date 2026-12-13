@@ -6,6 +6,7 @@ import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
 import { store } from "../store.js";
+import "../strings-creators.js";
 
 export const gameName = (key) => ["lol", "chess", "sc2"].includes(key)
   ? t(`esports.game.${key}`)
@@ -39,7 +40,8 @@ function Hit({ item, onOpen, onSelect }) {
   </button>`;
 }
 
-export function EsportsSearch({ esports, onClose, onSelect, onOpen, initialQuery }) {
+/** `onChannels(q)`, when given, hands the search over to the channels each person follows (views/creators.js). */
+export function EsportsSearch({ esports, onClose, onSelect, onOpen, onChannels, initialQuery }) {
   const [text, setText] = useState(initialQuery.slice(0, 100));
   const [channel, setChannel] = useState("");
   const [found, setFound] = useState(null);
@@ -119,6 +121,9 @@ export function EsportsSearch({ esports, onClose, onSelect, onOpen, initialQuery
           <button type="button" class="btn" disabled=${!!busy} onClick=${() => follow({ proposal: preview.proposal, follow: true })}>${label("add")}</button>`}
       </section>`}
       ${result?.items?.map((item) => html`<${Hit} item=${item} onOpen=${onOpen} onSelect=${onSelect} />`)}
+      ${onChannels && query.length >= 2 && html`<button type="button" class="cr-check" disabled=${!!busy} onClick=${() => onChannels(query)}>
+        <${Icon} name="user" /><span><b>${t("esports.find.channels", { q: query })}</b><small>${t("creators.add.hint")}</small></span><${Icon} name="chevron" />
+      </button>`}
     </div>
   <//>`;
 }

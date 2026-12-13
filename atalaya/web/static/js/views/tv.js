@@ -19,6 +19,7 @@ import { post } from "../assistant.js";
 import { hasEsports, matchesNow } from "../esports-model.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
+import { Avatar } from "../people.js";
 import { call, effectiveLang, readPref, refresh, store, toast, writePref } from "../store.js";
 import { Bar } from "../ui.js";
 import "../strings-esports.js";
@@ -507,21 +508,6 @@ function ShowCard({ show, playing, opening, onResume, onInfo, pick = null }) {
       <${Icon} name="play" />
     </button>`}
   </div>`;
-}
-
-// A colour for each person, from their id, so the same person always looks the same.
-const PERSON_COLOURS = ["#3b82c4", "#d9774a", "#2f9e78", "#c4508e", "#b8902a", "#4f9bb0"];
-function personColour(id = "") {
-  let sum = 0;
-  for (const char of id) sum = (sum * 31 + char.charCodeAt(0)) >>> 0;
-  return PERSON_COLOURS[sum % PERSON_COLOURS.length];
-}
-
-/** Who saved or followed something: their initial in their colour. */
-function Avatar({ id, name, label }) {
-  if (!id) return null;
-  const shown = name || id.replace(/^person\./, "");
-  return html`<span class="tv-avatar" style=${{ "--who": personColour(id) }} title=${label || shown} aria-label=${label || shown}>${shown.slice(0, 1).toUpperCase()}</span>`;
 }
 
 /** One title of «Mi lista»: its poster and name; a tap shows its card, where it is started or taken off. */
