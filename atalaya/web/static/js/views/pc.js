@@ -22,6 +22,7 @@ import { t } from "../i18n.js";
 import { effectiveLang, store, toast } from "../store.js";
 import "../strings-pc.js";
 import { Chapters, LangTag, chaptersShown, clockLabel, languageName } from "./esports-tournaments.js";
+import { FloatingMenu, useHoldMenu } from "./quick-actions.js";
 import { PcBoards } from "./watch-boards.js";
 
 export const pcsOf = () => store.pc?.pcs || [];
@@ -507,24 +508,78 @@ const Tile = ({ icon, label, pressed, title, onClick, disabled = false }) =>
     <${Icon} name=${icon} /><span>${label}</span>
   </button>`;
 
-/**
- * What upscaling does to the video on screen, when it is wanted and the PC has an NVIDIA card:
- * NVIDIA's driver upscales sources from 360p to 1440p that are smaller than the screen.
- */
+const SCALERS = { auto: "sparkles", performance: "bolt", vsr: "monitor", natural: "power" };
+
+/** A tap toggles the last choice. Hold and slide, like the TV sound output. */
+function UpscaleButton({ pc, settings = false }) {
+  const [busy, setBusy] = useState(false);
+  const state = pc.state?.upscale;
+  const enabled = pc.upscale !== false;
+  const selected = enabled ? pc.scaler || "auto" : "natural";
+  const waiting = busy || state?.moving || state?.restarting;
+  const apply = (body) => {
+    if (waiting) return;
+    setBusy(true);
+    post(`api/pc/${encodeURIComponent(pc.id)}`, body, "PUT")
+      .catch((error) => toast(error.message))
+      .finally(() => setBusy(false));
+  };
+  const pick = (id) => apply(id === "natural" ? { upscale: false } : { upscale: true, scaler: id });
+  const [menu, hold, close, show] = useHoldMenu(pick, !waiting);
+  const actions = Object.entries(SCALERS)
+    .filter(([id]) => id !== "performance" || pc.state?.player?.mpv)
+    .map(([id, icon]) => ({
+      id, icon, kind: `scaler ${id}`, checked: selected === id,
+      label: t(`pc.upscale.${id}`), place: t(`pc.upscale.${id}.hint`),
+    }));
+  const title = t("pc.upscale.hint");
+  const mode = t(`pc.upscale.${selected}`);
+  return html`<button
+    type="button" class=${`${settings ? "chip" : "pc-tile"} pc-scaler`}
+    aria-pressed=${String(enabled)} aria-haspopup="menu" aria-expanded=${String(!!menu)}
+    aria-label=${`${t("pc.upscale")} · ${mode}`} title=${title} disabled=${waiting}
+    ...${hold}
+    onKeyDown=${(event) => {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        event.stopPropagation();
+        show(event.currentTarget);
+      }
+    }}
+    onClick=${() => apply({ upscale: !enabled })}
+  >
+    <${Icon} name="sparkles" /><span>${t("pc.upscale")}${settings ? ` · ${mode}` : ""}</span>
+  </button>
+  ${menu && html`<${FloatingMenu}
+    actions=${actions} anchor=${menu.anchor} active=${menu.active} held=${menu.held}
+    label=${t("pc.upscale")} width=${Math.min(300, innerWidth - 24)}
+    onPick=${(id) => { close(); pick(id); }} onClose=${close}
+  />`}`;
+}
+
+/** Keep the requested preference separate from the filter mpv kept after watching dropped frames. */
 export function upscaleSaid(pc, video) {
-  const upscaling = pc.state?.upscale;
-  if (pc.upscale === false || !upscaling?.nvidia) return null;
+  const state = pc.state?.upscale;
+  if (!state?.nvidia) return null;
+  if (state.moving || state.restarting) return t("pc.upscale.changing");
+  if (pc.upscale === false) return t("pc.upscale.natural.hint");
   const from = video?.height;
   const to = video?.screen;
-  if (pc.state?.page?.player === "mpv") {
-    if (!from || !to) return null;
-    return from >= to || from > 1080 ? t("pc.upscale.native", { from }) : t("pc.upscale.span", { from, to });
-  }
-  if (upscaling.driver === 0) return t("pc.upscale.driver_off");
   if (!from || !to || video.ad) return null;
-  if (from >= to || from > 1440) return t("pc.upscale.native", { from });
-  if (from < 360) return t("pc.upscale.small", { from });
-  return t("pc.upscale.on", { from, to });
+  if (from >= to) return t("pc.upscale.native", { from });
+  const mpv = pc.state?.page?.player === "mpv";
+  const mode = mpv ? state.applied || (pc.scaler === "auto" ? "performance" : pc.scaler) : "vsr";
+  if (mpv && state.limited && (!state.applied || mode === "natural")) return t("pc.upscale.limited");
+  if (mode === "natural") return t("pc.upscale.natural.hint");
+  if (mpv && state.applied === null) return t("pc.upscale.changing");
+  if (mode === "vsr") {
+    if (state.driver === 0) return t("pc.upscale.driver_off");
+    if (from > 1440) return t("pc.upscale.native", { from });
+    if (from < 360) return t("pc.upscale.small", { from });
+    if (!mpv && state.chrome === false) return t("pc.upscale.inactive");
+  }
+  if (!mode) return null;
+  return t("pc.upscale.output", { mode: t(`pc.upscale.${mode}`), from, to });
 }
 
 /**
@@ -546,9 +601,8 @@ export function PcRemote({ pc }) {
   const seekable = !(video?.live && site === "Twitch");
   const skipAds = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { skip_ads: on }, "PUT").catch((error) => toast(error.message));
   const upscaling = pc.state?.upscale;
-  const upscale = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { upscale: on }, "PUT").catch((error) => toast(error.message));
   const player = (name) => post(`api/pc/${encodeURIComponent(pc.id)}`, { player: name }, "PUT").catch((error) => toast(error.message));
-  const upscaleNote = upscaling?.restarting ? t("pc.upscale.changing") : upscaleSaid(pc, video);
+  const upscaleNote = upscaleSaid(pc, video);
   const jump = (url, at) => {
     if (jumping) return;
     setJumping(true);
@@ -639,7 +693,7 @@ export function PcRemote({ pc }) {
             ${video?.live && html`<${Tile} icon="antenna" label=${t("pc.key.live")} onClick=${() => orders.media("live")} />`}
             ${!inMpv && html`<${Tile} icon="trophy" label=${t("pc.board.table")} onClick=${() => setBoard("table")} />`}
             ${!inMpv && html`<${Tile} icon="calendar" label=${t("pc.board.today")} onClick=${() => setBoard("today")} />`}
-            ${upscaling?.nvidia && html`<${Tile} icon="sparkles" label=${t("pc.upscale")} title=${t("pc.upscale.hint")} pressed=${pc.upscale !== false} onClick=${() => upscale(pc.upscale === false)} />`}
+            ${upscaling?.nvidia && html`<${UpscaleButton} pc=${pc} />`}
             ${inMpv && html`<${Tile} icon="monitor" label=${t("pc.player.to_chrome")} title=${t("pc.player.to_chrome.hint")} onClick=${() => player("chrome")} />`}
             ${!inMpv && pc.state?.player?.mpv && (site === "YouTube" || site === "Twitch") && html`<${Tile} icon="sparkles" label=${t("pc.player.to_mpv")} title=${t("pc.player.mpv.hint")} onClick=${() => player("mpv")} />`}
           </div>
@@ -704,7 +758,7 @@ export function PcSettings({ pc }) {
     ${card?.nvidia &&
     html`<div class="group-title"><span>${t("pc.picture")}</span></div>
       <div class="chips">
-        <button type="button" class="chip" aria-pressed=${String(pc.upscale !== false)} title=${t("pc.upscale.hint")} onClick=${() => settle({ upscale: pc.upscale === false })}><${Icon} name="sparkles" />${t("pc.upscale")}</button>
+        <${UpscaleButton} pc=${pc} settings />
       </div>
       ${player &&
       html`<div class="chips" role="group" aria-label=${t("pc.player")}>

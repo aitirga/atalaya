@@ -1328,7 +1328,7 @@ async def test_in_mpv_mode_youtube_and_twitch_open_in_mpv_and_the_remote_follows
     assert ("quit", chrome.PORT) in browser.done  # Chrome goes away: one player on screen
     assert any(arg.startswith("--ytdl-format=") and "1080" in arg for arg in started[0][1])
     await agent._slot  # noqa: SLF001
-    assert ["script-message", "aji-slot", "1"] in fake.commands  # the SPAN slot, upscaling being on
+    assert ["script-message", "aji-slot", "1011"] in fake.commands  # the Performance slot, upscaling being on
     state = await agent.state()
     assert state["page"]["player"] == "mpv" and state["player"] == {"wanted": "mpv", "mpv": True}
 
@@ -1426,7 +1426,7 @@ async def test_an_upscaler_the_card_cannot_keep_up_with_is_turned_off_and_not_as
     monkeypatch.setattr(agent_mod, "GUARD_SETTLE_SECONDS", 0)
     monkeypatch.setattr(agent_mod, "GUARD_SECONDS", 0.05)
     await agent._mpv_upscale(True)  # noqa: SLF001
-    assert ["script-message", "aji-slot", "1"] in fake.commands
+    assert ["script-message", "aji-slot", "1011"] in fake.commands
     await asyncio.wait_for(agent._guard, 5)  # noqa: SLF001
     assert fake.commands[-1] == ["script-message", "aji-slot", "0"]
     assert shown and "no llega" in shown[-1]["text"]
@@ -1437,7 +1437,7 @@ async def test_an_upscaler_the_card_cannot_keep_up_with_is_turned_off_and_not_as
     assert fake.commands[-1] == ["script-message", "aji-slot", "0"]
     assert agent._guard.done()  # nothing to watch  # noqa: SLF001
     await agent._mpv_upscale(True, by_hand=True)  # turned on by hand: tried again  # noqa: SLF001
-    assert fake.commands[-1] == ["script-message", "aji-slot", "1"]
+    assert fake.commands[-1] == ["script-message", "aji-slot", "1011"]
     agent._guard.cancel()  # noqa: SLF001
 
     # One that keeps up loses nothing and is left on.
@@ -1473,3 +1473,111 @@ def test_twitchs_gates_are_pressed_and_a_channel_not_live_is_said():
     assert "content-classification-gate-overlay-start-watching-button" in chrome.GATE_JS
     assert "player-overlay-mature-accept" in chrome.GATE_JS
     assert "home-offline-carousel" in chrome._BLOCKED and "'offline'" in chrome._BLOCKED  # noqa: SLF001
+
+
+async def test_scaler_persists_across_taps_and_reconnect_and_switches_to_mpv_in_one_order(world):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    path = f"/api/pc/{pc_id}"
+    assert pcs.describe()["pcs"][0]["scaler"] == "auto"
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    hello = {"type": "hello", "version": pc.agent_version(), "state": {}}
+    await ws.send_json(hello)
+    agent = FakeAgent(ws)
+    task = asyncio.create_task(agent.run())
+    try:
+        put = await client.put(path, json={"scaler": "performance", "upscale": True}, headers=origin(client))
+        assert put.status == 200
+        assert {"op": "upscale", "mode": "performance", "player": "mpv", "now": True}.items() <= agent.orders[
+            -1
+        ].items()
+        assert pcs.describe()["pcs"][0]["player"] == "mpv"
+        off = await client.put(path, json={"upscale": False}, headers=origin(client))
+        assert off.status == 200
+        assert agent.orders[-1]["mode"] == "performance" and not agent.orders[-1]["on"]
+        bad = await client.put(path, json={"scaler": "foo", "upscale": True}, headers=origin(client))
+        assert bad.status == 400
+        assert not pcs.paired[pc_id].upscale and '"scaler": "performance"' in pcs.path.read_text()
+    finally:
+        task.cancel()
+        await ws.close()
+    async with client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"}) as ws:
+        await ws.send_json(hello)
+        orders = [await ws.receive_json(timeout=3) for _ in range(3)]
+        assert {"op": "upscale", "mode": "performance", "on": False}.items() <= orders[1].items()
+        assert orders[2]["name"] == "mpv"
+
+
+async def test_auto_steps_down_from_balanced_to_performance_then_reports_natural(tmp_path, short_socket, monkeypatch):
+    from atalaya_pc import agent as agent_mod
+    from atalaya_pc.mpv import Mpv
+
+    fake = DroppingMpv(short_socket, lost_each_look=20)
+    fake.props["container-fps"] = 25.0
+    await fake.start()
+    agent = Agent(Config("http://x", "t"), OpeningChrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    agent.mpv = Mpv(short_socket)
+    agent.mpv.url = "https://www.youtube.com/watch?v=abc"
+    agent.player = "mpv"
+
+    async def show(data):
+        return True
+
+    monkeypatch.setattr(agent.painter, "show", show)
+    monkeypatch.setattr(agent_mod, "GUARD_SETTLE_SECONDS", 0)
+    monkeypatch.setattr(agent_mod, "GUARD_SECONDS", 0.025)
+    await agent.handle({"op": "upscale", "on": True, "mode": "auto", "now": True})
+    await asyncio.wait_for(agent._guard, 4)
+    assert [cmd[2] for cmd in fake.commands if cmd[0] == "script-message"] == ["1010", "1011", "0"]
+    status = await agent.upscaling()
+    assert status["applied"] == "natural" and status["limited"] and status["mode"] == "auto"
+    with pytest.raises(ValueError):
+        await agent.handle({"op": "upscale", "on": True, "mode": "other"})
+    await agent.mpv.quit()
+
+
+async def test_mpv_switch_to_vsr_reopens_on_d3d11_at_same_position_and_tap_clears_filter(
+    tmp_path, short_socket, monkeypatch
+):
+    from atalaya_pc import agent as agent_mod
+    from atalaya_pc.mpv import Mpv
+
+    fake = FakeMpv(short_socket)
+    fake.props.update({"video-params/h": 720, "pause": True, "mute": True, "speed": 1.5})
+    await fake.start()
+    agent = Agent(Config("http://x", "t"), OpeningChrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    agent.mpv = Mpv(short_socket)
+    agent.player = "mpv"
+    agent.mpv.url = "https://www.youtube.com/watch?v=abc"
+    started = []
+
+    def start(exe, args, url):
+        started.append(args)
+        agent.mpv.url = url
+        asyncio.get_running_loop().create_task(fake.start())
+
+    async def warm():
+        return None
+
+    monkeypatch.setattr(agent.painter, "warm", warm)
+    monkeypatch.setattr(agent.mpv, "start", start)
+    monkeypatch.setattr(agent_mod, "mpv_exe", lambda: Path("C:/mpv/mpv.exe"))
+    assert (await agent.handle({"op": "upscale", "on": True, "mode": "vsr", "now": True}))["restarting"]
+    await agent._moving
+    await agent._slot
+    assert {
+        "--start=75.5",
+        "--mute=yes",
+        "--pause",
+        "--speed=1.5",
+        "--gpu-api=d3d11",
+        "--hwdec=d3d11va",
+        "--no-config",
+    } <= set(started[0])
+    assert ["vf", "set", "@vsr:d3d11vpp=scale=3.000000:scaling-mode=nvidia"] in fake.commands
+    assert not any(cmd[0] == "script-message" for cmd in fake.commands)
+    await agent.handle({"op": "upscale", "on": False, "now": True})
+    assert len(started) == 1 and fake.commands[-1] == ["vf", "set", ""]
+    assert (await agent.upscaling())["applied"] == "natural"
+    await agent.mpv.quit()
+    await agent.painter.chrome.close_session()

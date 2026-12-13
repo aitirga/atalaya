@@ -559,39 +559,31 @@ touched: open YouTube and Twitch once in it to accept their cookies or sign in.
 The PC must be signed in (not at the lock screen) to show anything; for it to
 work after a restart without touching it, Windows' automatic sign-in is needed.
 
-**4K upscaling.** On a PC with an NVIDIA RTX card the remote has **4K
-upscaling** (on by default): the card upscales the video to the screen with its
-neural network (RTX Video Super Resolution), which helps most on 720p and on
-Twitch's low bitrates, little on a good 1080p. Off, Chrome shows the video as
-it comes: no Super Resolution and no RTX Video HDR (`--disable_vp_super_resolution`
-and `--disable_vp_auto_hdr`). Turning it off or on has a second Chrome, with a
-profile of its own and the first one's sign-ins, get ready behind the one on
-screen without a sound; in a recorded video it waits paused a few seconds ahead
-and starts when the one on screen gets there, then takes the sound and the old
-one closes over it, so the video does not stop. Under the remote a line says what it
-does to the video on screen (1080p → 2160p), or that there is nothing to upscale:
-NVIDIA only upscales sources from 360p to 1440p smaller than the screen, so the
-PC must send 4K to the TV. It also needs Super Resolution on in the NVIDIA app
-(System › Video, Auto), once: the agent reads that setting and says so when it
-is off.
+**4K upscaling.** On NVIDIA PCs, hold **4K upscaling** on the remote or in
+PC settings. Slide to a choice and release, or lift your finger and tap. A
+short tap disables AI upscaling and another restores your choice on this PC.
 
-**mpv mode (an experiment).** Under the PC's settings, **Player** can be **mpv**
-instead of Chrome: YouTube and Twitch links then open in mpv-AnimeJaNai at full
-screen, upscaled by the neural model 2xLiveActionV1_SPAN (trained on compressed
-live action and on-screen text), and **4K upscaling** turns that model on and off
-at once, to compare. mpv shows nothing but the video (no length, no site), so
-there is no shield and no chat; Atalaya's boards and notices (**Hoy**, the
-table, a jump's «→ 1:23:00») are drawn as in Chrome, by a Chrome with no window,
-and laid over mpv's picture. The model is heavy: on an RTX 5070 Ti it draws
-1080p60 at about 9 frames a second. When mpv loses that many frames with the
-upscaler on, the agent turns it off, the TV says «Escalado apagado: la tarjeta no
-llega», and videos as heavy are not upscaled again until **4K upscaling** is
-turned on by hand. For 4K on this card Chrome (RTX VSR) is the one to use. It is installed by hand on
-the PC, following [docs/modo-mpv.md](../docs/modo-mpv.md); until it is, Chrome
-opens as before and the settings say so. Changing the player moves what is on
-screen at once, to the same moment of a recorded video: the remote shows **Back
-to Chrome** while mpv plays (Chrome gets the shield it was opened with) and
-**Watch in mpv** on YouTube or Twitch in Chrome; what opens next follows it.
+- **Automatic** (default) asks Chrome for NVIDIA RTX VSR. In mpv it uses
+  AnimeJaNai HD Performance for streams above 30 fps and HD Balanced at up to
+  30 fps. It steps down to Performance if Balanced falls behind.
+- **AI Performance** opens YouTube and Twitch in mpv and uses Performance at
+  any frame rate. This choice appears when mpv-AnimeJaNai is installed.
+- **NVIDIA RTX VSR** keeps the player you chose. In the NVIDIA app enable
+  System › Video › Super Resolution (Auto). Its indicator shows whether the
+  driver is enhancing a particular video. In mpv switching to or from RTX
+  reopens the video with a different graphics backend. Recorded video resumes
+  near the same position.
+- **Natural** leaves scaling to the player. In Chrome this also disables RTX
+  Video HDR. When changing Chrome's setting, another Chrome prepares the same
+  video behind it and takes over when ready.
+
+**mpv mode.** Install [mpv-AnimeJaNai](../docs/modo-mpv.md) on Windows and
+select **mpv** in PC settings. YouTube and Twitch open full screen with
+Atalaya's boards and notices over the picture, without the site's controls,
+duration or chat. **Back to Chrome** restores the shield if it was in use.
+Other sites stay in Chrome. In mpv the agent checks for dropped frames and
+filters that did not upscale the image. Persistent trouble returns playback
+to Natural and the remote reports the fallback. Select the mode again to retry.
 
 The TV's input for the PC is guessed when the TV has a single input named after
 its port (`HDMI 1`) or after a PC; otherwise choose it in the PC's settings.

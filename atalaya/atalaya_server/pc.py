@@ -207,6 +207,7 @@ class Paired:
     before: dict[str, Any] | None = None  # what the TV showed before the PC was put on it
     skip_ads: bool = True  # YouTube's «Skip» pressed by itself on this PC
     upscale: bool = True  # Chrome may have NVIDIA's driver upscale its videos to the screen (RTX Video)
+    scaler: str = "auto"  # remembered while upscale is off
     player: str = "chrome"  # what plays YouTube and Twitch: Chrome, or mpv with a neural upscaler (an experiment)
     slept: float | None = None  # when it was put to sleep from here, until it connects again
     power: dict[str, Any] | None = None  # how it sleeps and its network cards, as its agent last said
@@ -322,6 +323,7 @@ class Pcs:
                     "power": item.power,
                     "skip_ads": item.skip_ads,
                     "upscale": item.upscale,
+                    "scaler": item.scaler,
                     "player": item.player,
                 }
             )
@@ -383,15 +385,22 @@ class Pcs:
     def settle(self, pc_id: str, body: dict[str, Any]) -> Paired:
         """Change what the page may change: its name, its TV, that TV's input for it, skipping ads, upscaling."""
         item = self.get(pc_id)
-        if "player" in body:
-            if body["player"] not in PLAYERS:
-                raise PcError(f"the player is one of {sorted(PLAYERS)}")
-            item.player = body["player"]
+        player = body.get("player", item.player)
+        mode = body.get("scaler", item.scaler)
+        if not isinstance(player, str) or player not in PLAYERS:
+            raise PcError(f"the player is one of {sorted(PLAYERS)}")
+        if mode not in ("auto", "performance", "vsr"):
+            raise PcError("unknown scaler")
         for key in ("skip_ads", "upscale"):
-            if key in body:
-                if not isinstance(body[key], bool):
-                    raise PcError(f"{key} must be true or false")
-                setattr(item, key, body[key])
+            if key in body and not isinstance(body[key], bool):
+                raise PcError(f"{key} must be true or false")
+        if "scaler" in body and mode == "performance":
+            player = "mpv"
+        elif player == "chrome" and mode == "performance":
+            mode = "auto"
+        item.player, item.scaler = player, mode
+        item.skip_ads = body.get("skip_ads", item.skip_ads)
+        item.upscale = body.get("upscale", item.upscale)
         if isinstance(body.get("name"), str) and body["name"].strip():
             item.name = " ".join(body["name"].split())[:MAX_NAME]
         if "tv" in body:
@@ -864,7 +873,7 @@ class Pcs:
             with contextlib.suppress(ConnectionError):
                 await link.ws.send_json({"id": 0, "op": "ads", "skip": item.skip_ads})
                 # For the next Chrome it starts: the one on screen is left as it is.
-                await link.ws.send_json({"id": 0, "op": "upscale", "on": item.upscale})
+                await link.ws.send_json({"id": 0, "op": "upscale", "on": item.upscale, "mode": item.scaler})
                 await link.ws.send_json({"id": 0, "op": "player", "name": item.player})
         elif link.version:
             package = f"{request.scheme}://{request.host}/pc/{agent_package()[0]}"
@@ -999,12 +1008,12 @@ async def _settle(request: web.Request) -> web.Response:
         if "skip_ads" in body and item.id in pcs.links:  # a PC that is off is told when it connects
             with contextlib.suppress(PcError):
                 await pcs.order(item.id, "ads", skip=item.skip_ads)
-        if "upscale" in body and item.id in pcs.links:  # Chrome is started again now if it does otherwise
-            with contextlib.suppress(PcError):
-                await pcs.order(item.id, "upscale", on=item.upscale, now=True)
-        if "player" in body and item.id in pcs.links:  # what is on screen moves to it now, at the same moment
-            with contextlib.suppress(PcError):
-                await pcs.order(item.id, "player", name=item.player, now=True)
+        if item.id in pcs.links:
+            if "upscale" in body or "scaler" in body:
+                # A switch from Chrome to Performance is a single order. Do not start a twin Chrome too.
+                await pcs.order(item.id, "upscale", on=item.upscale, mode=item.scaler, player=item.player, now=True)
+            elif "player" in body:
+                await pcs.order(item.id, "player", name=item.player, mode=item.scaler, now=True)
         return {"ok": True, "pc": pcs.describe()}
 
     return await _run(request, job)
@@ -1195,10 +1204,15 @@ class DemoLink(Link):
             return dict(moved)
         elif op == "shield" and page:
             self.state = {**self.state, "page": {**page, "shield": args.get("on") is True}}
-        elif op == "upscale":
-            self.state = {**self.state, "upscale": {**DEMO_UPSCALE, "wanted": args.get("on") is True}}
-        elif op == "player":
-            self.state = {**self.state, "player": {"wanted": args.get("name"), "mpv": True}}
+        elif op in ("upscale", "player"):
+            if op == "upscale":
+                on = args.get("on") is True
+                self.state["upscale"] = {**DEMO_UPSCALE, "wanted": on, "chrome": on}
+            name = args.get("player") or args.get("name")
+            self.state["player"] = {"wanted": name, "mpv": True}
+            if page:
+                self.state["page"] = {**page, "player": name}
+            self.state["upscale"]["mode"] = args.get("mode")
         elif op in ("restore", "close"):
             stashed = 0 if op == "restore" else self.state.get("stashed", 0)
             self.state = {**self.state, "page": None, "stashed": stashed}
@@ -1251,7 +1265,12 @@ def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
     item.power = DEMO_POWER
     pcs.paired[item.id] = item
     link = DemoLink(lambda: pcs.changed(save=False), gone=lambda: pcs.gone(item.id))
-    link.state = {"page": None, "stashed": 0, "upscale": DEMO_UPSCALE, "player": {"wanted": "chrome", "mpv": True}}
+    link.state = {
+        "page": None,
+        "stashed": 0,
+        "upscale": dict(DEMO_UPSCALE),
+        "player": {"wanted": "chrome", "mpv": True},
+    }
     link.state["power"] = DEMO_POWER
     pcs.links[item.id] = link
     return pcs

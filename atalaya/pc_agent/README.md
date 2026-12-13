@@ -28,6 +28,9 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   Chrome (profile `chrome-2`, port 9230, and back) signed in with the cookies of the one on screen
   gets ready behind it without a sound, lines its video up and takes over without a cut;
   it reports the card, what the Chrome running does and the NVIDIA app's setting (read only).
+  In mpv, `auto` chooses HD Balanced or Performance according to frame rate, `performance`
+  requests the fast model and `vsr` uses D3D11 video processing. The agent reports the applied
+  filter separately from the saved preference. See [the setup guide](../../docs/modo-mpv.md).
 
 Install it from Atalaya (Casa › PC › Añadir el PC), which shows the one line to paste in PowerShell.
 It installs [uv](https://docs.astral.sh/uv/) if missing, this package, pairs with a one-time code

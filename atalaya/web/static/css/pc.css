@@ -76,3 +76,13 @@
 .pc-ad, .pc-upscale { display: flex; align-items: center; gap: 6px; justify-content: center; }
 .pc-ad .icon, .pc-upscale .icon { width: 15px; height: 15px; flex: none; }
 .pc-board-again { justify-content: center; margin: -2px 0 4px; }
+
+/* Same press, slide and release gesture as the TV sound selector. */
+.pc-scaler { position: relative; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.pc-scaler::after { content: ""; position: absolute; right: 9px; top: 9px; width: 4px; height: 4px; border-radius: 50%; background: currentColor; opacity: .6; }
+.pc-scaler.chip { padding-right: 20px; }
+.pc-scaler:disabled { opacity: .65; }
+.quick-icon.scaler.auto { background: linear-gradient(140deg, #1648c4, #3f8cf2); }
+.quick-icon.scaler.performance { background: linear-gradient(140deg, #6d28d9, #a78bfa); }
+.quick-icon.scaler.vsr { background: linear-gradient(140deg, #097358, #3bb67d); }
+.quick-icon.scaler.natural { background: linear-gradient(140deg, #4b5563, #8996a9); }

@@ -54,20 +54,16 @@ PAGE_SECONDS = 3.0  # a page without a video: how long it is given to draw
 POLL_SECONDS = 0.5
 SCOUT_IDLE_SECONDS = 120.0  # the scout closes when nobody asked it for a frame this long
 UPDATING_EXIT = 3  # the code it leaves with to update: not 0, so the task starts it again even if the update failed
-# The experimental player: mpv-AnimeJaNai (docs/modo-mpv.md), where its installer puts it, with the
-# upscaler's slot 1 (the LiveAction SPAN model) on or 0 (off). It never needs more than a 1080p source.
+# AnimeJaNai 3.13: the benchmark slots use the bundled HD models without the 31 fps preset cap.
 MPV_HOMES = ("Programs/mpv-AnimeJaNai", "atalaya-pc/mpv-AnimeJaNai")
-MPV_ARGS = (
-    "--ytdl-format=bv*[height<=1080]+ba/b[height<=1080]",
-    "--script-opts=animejanai_engine_monitor-auto_pause=no",
-)
+MPV_FORMAT = "--ytdl-format=bv*[height<=1080]+ba/b[height<=1080]"
 MPV_SITES = ("youtube.com", "youtu.be", "twitch.tv")
-# mpv's upscaler watched: more than GUARD_LOST of the frames lost in GUARD_STRIKES looks in a row (one every
-# GUARD_SECONDS) and the card does not keep up with it (2xLiveActionV1_SPAN drew 1080p60 at about 9 frames a
-# second on the RTX 5070 Ti, on 2026-12-13): it is turned off.
+SLOTS = {"natural": "0", "balanced": "1010", "performance": "1011"}
+# RTX requires a D3D11 context. Keep the CUDA filter and the portable profile's Lua scripts out of it.
+D3D_ARGS = ("--no-config", "--load-scripts=no", "--vo=gpu-next", "--gpu-api=d3d11", "--hwdec=d3d11va")
 GUARD_SETTLE_SECONDS = 6.0
 GUARD_SECONDS = 4.0
-GUARD_LOST = 0.2
+GUARD_LOST = 0.05
 GUARD_STRIKES = 2
 MPV_LOAD_SECONDS = 45.0  # yt-dlp and the stream may take a while before the video is there
 PLAYERS = ("chrome", "mpv")
@@ -196,6 +192,10 @@ class Agent:
         self._driver_read: tuple[float, tuple[int | None, str | None]] | None = None  # when read, and what
         self.mpv = Mpv()
         self.player = "chrome"  # what opens YouTube and Twitch (Atalaya says): Chrome, or mpv when installed
+        self.scaler = "auto"
+        self._d3d = False
+        self._applied: str | None = None
+        self._limited = False
         self._slot: asyncio.Task[None] | None = None  # putting mpv's upscaler as asked once the video is there
         self._mpv_shield = False  # what mpv shows was asked with the shield: Chrome gets it back with it
         self._moving: asyncio.Task[None] | None = None  # what is on screen going to the player now wanted
@@ -234,6 +234,10 @@ class Agent:
         level, card = await self._driver()
         return {
             "wanted": self.chrome.upscale,
+            "mode": self.scaler,
+            "applied": self._applied,
+            "limited": self._limited,
+            "moving": bool(self._moving and not self._moving.done()),
             "chrome": gpu["upscaling"] if gpu else None,
             "gpu": gpu["name"] if gpu else card,
             "nvidia": gpu["nvidia"] if gpu else card is not None,  # with Chrome closed, from the registry
@@ -338,23 +342,31 @@ class Agent:
         if self._moving and not self._moving.done():
             return False
         in_mpv = await self.mpv.running()
+        change_backend = in_mpv and self.player == "mpv" and (self.scaler == "vsr") != self._d3d
+        if not change_backend and in_mpv == (self.player == "mpv"):
+            return False
         page = None
         with contextlib.suppress(MpvError, ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
             page = await (self.mpv.state() if in_mpv else self.chrome.state())
         url = str((page or {}).get("url") or "")
-        if not url or in_mpv == (self.player == "mpv"):
+        if not url:
             return False
         if self.player == "mpv" and (mpv_exe() is None or not for_mpv(url)):
             return False
         video = (page or {}).get("video") or {}
         at = video.get("time") if not video.get("live") and not video.get("ended") else None
         shield = self._mpv_shield if in_mpv else bool((page or {}).get("shield"))
-        self._moving = asyncio.create_task(self._move(url, shield, at))
+        self._moving = asyncio.create_task(self._move(url, shield, at, video))
         return True
 
-    async def _move(self, url: str, shield: bool, at: float | None) -> None:
+    async def _move(self, url: str, shield: bool, at: float | None, video: dict[str, Any]) -> None:
         try:
-            await self.open(url, stash=False, shield=shield, start=at)
+            exe = mpv_exe() if self.player == "mpv" else None
+            if exe is not None:
+                self._mpv_shield = shield
+                await self._open_mpv(exe, url, at, video)
+            else:
+                await self.open(url, stash=False, shield=shield, start=at)
             if self.player != "mpv" and isinstance(at, int | float) and at > 5:
                 await self.chrome.evaluate(resume_script(at))
             log.info("moved what was on screen to %s", self.player)
@@ -371,13 +383,24 @@ class Agent:
             self._driver_read = (now, (max(levels) if levels else None, card))
         return self._driver_read[1]
 
-    async def _open_mpv(self, exe: Path, url: str, start: float | None = None) -> dict[str, Any]:
+    async def _open_mpv(
+        self, exe: Path, url: str, start: float | None = None, video: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """Play `url` in mpv at full screen instead of Chrome, which is closed; its upscaler as asked."""
         await self.chrome.quit()
         if await self._quit_mpv():
             await asyncio.sleep(1.0)  # its pipe goes away with it
         at = [f"--start={start:.1f}"] if isinstance(start, int | float) and start > 5 else []
-        self.mpv.start(exe, [*MPV_ARGS, *at], url)
+        self._d3d = self.scaler == "vsr"
+        args = list(D3D_ARGS) if self._d3d else ["--script-opts=animejanai_engine_monitor-auto_pause=no"]
+        if video:
+            if video.get("paused"):
+                args.append("--pause")
+            if video.get("muted"):
+                args.append("--mute=yes")
+            if video.get("rate") in (1.25, 1.5, 2.0, 4.0):
+                args.append(f"--speed={video['rate']}")
+        self.mpv.start(exe, [MPV_FORMAT, *args, *at], url)
         ready = await self.mpv.wait_ready()
         if not ready:
             raise MpvError("mpv did not start")
@@ -385,14 +408,16 @@ class Agent:
             windows = self.api.windows_of({self.mpv.process.pid})
             if windows:
                 self.api.focus(windows[0])
-        if self._slot and not self._slot.done():
-            self._slot.cancel()
         self._slot = asyncio.create_task(self._mpv_slot())
         self._warming = asyncio.create_task(self.painter.warm())  # the layer's Chrome, ready for the first toast
         return {"url": url, "started": True, "fullscreen": True, "shield": False, "player": "mpv"}
 
     async def _quit_mpv(self) -> bool:
         """Close mpv, and what was drawn for it."""
+        self._applied = None
+        self._limited = False
+        if self._slot and not self._slot.done():
+            self._slot.cancel()
         if self._guard and not self._guard.done():
             self._guard.cancel()
         closed = await self.mpv.quit()
@@ -415,26 +440,56 @@ class Agent:
             return None
         return float(width) * float(height) * float(fps)
 
+    async def _filter(self, mode: str) -> None:
+        """Switch one filter only. D3D11 and CUDA live in separate mpv launches."""
+        if self._d3d:
+            filters = []
+            if mode == "vsr":
+                height, screen = await self.mpv.get("video-params/h"), await self.mpv.get("display-height")
+                if isinstance(height, int) and isinstance(screen, int) and 360 <= height < screen:
+                    filters.append(f"@vsr:d3d11vpp=scale={screen / height:.6f}:scaling-mode=nvidia")
+                else:
+                    mode = "natural"
+            await self.mpv.call("vf", "set", ",".join(filters))
+        else:
+            await self.mpv.call("script-message", "aji-slot", SLOTS[mode])
+        self._applied = mode
+
     async def _mpv_upscale(self, on: bool, by_hand: bool = False) -> None:
-        """mpv's upscaler on or off; on only where it keeps up (what it could not, it is not asked again)."""
-        if by_hand:
-            self._too_much = None  # asked for again: it is tried again
-        rate = await self._mpv_rate() if on else None
-        if on and rate is not None and self._too_much is not None and rate >= self._too_much:
-            on = False
-            log.info("mpv: not upscaling %.0f Mpx/s, more than the card kept up with", rate / 1e6)
-        with contextlib.suppress(MpvError):
-            await self.mpv.call("script-message", "aji-slot", "1" if on else "0")
+        """Auto prioritises throughput for 60 fps and tries Balanced for slower material."""
         if self._guard and not self._guard.done():
             self._guard.cancel()
-        if on:
+        if by_hand:
+            self._too_much = None
+        rate = await self._mpv_rate() if on else None
+        self._limited = bool(on and rate and self._too_much and rate >= self._too_much)
+        mode = "natural"
+        if on and not self._limited:
+            height, screen = await self.mpv.get("video-params/h"), await self.mpv.get("display-height")
+            if isinstance(height, int) and isinstance(screen, int) and height < screen:
+                fps = await self.mpv.get("container-fps")
+                if self._d3d:
+                    mode = "vsr"
+                elif self.scaler == "auto" and isinstance(fps, int | float) and 0 < fps <= 30:
+                    mode = "balanced"
+                else:
+                    mode = "performance"
+        try:
+            await self._filter(mode)
+        except MpvError as error:
+            log.warning("mpv: cannot enable %s: %s", mode, error)
+            self._limited = True
+            self._applied = None
+            with contextlib.suppress(MpvError):
+                await self._filter("natural")
+            return
+        if self._applied != "natural":
             self._guard = asyncio.create_task(self._watch_upscaler(self.mpv.url))
 
     async def _watch_upscaler(self, url: str | None) -> None:
-        """While mpv upscales, count the frames it loses: an upscaler the card cannot keep up with is turned off
-        (a picture at 10 frames a second is worse than one not upscaled), and the TV says so."""
+        """A stalled filter or repeated drops step down to Performance, then to natural playback."""
         loop = asyncio.get_running_loop()
-        await asyncio.sleep(GUARD_SETTLE_SECONDS)  # the start and a seek lose a few
+        await asyncio.sleep(GUARD_SETTLE_SECONDS)
         strikes, last = 0, None
         while self.mpv.url == url and self.chrome.upscale:
             drops, fps = await self.mpv.get("frame-drop-count"), await self.mpv.get("container-fps")
@@ -443,17 +498,25 @@ class Agent:
             if isinstance(drops, int) and isinstance(fps, int | float) and fps > 0 and not paused:
                 if last is not None:
                     share = (drops - last[0]) / max(1.0, fps * (now - last[1]))
-                    strikes = strikes + 1 if share > GUARD_LOST else 0
+                    height = await self.mpv.get("video-params/h")
+                    out = await self.mpv.get("video-out-params/h")
+                    bypassed = isinstance(height, int) and isinstance(out, int) and out <= height
+                    strikes = strikes + 1 if bypassed or share > GUARD_LOST else 0
                     if strikes >= GUARD_STRIKES:
+                        self._limited = True
+                        if self._applied == "balanced":
+                            await self._filter("performance")
+                            strikes, last = 0, None
+                            await asyncio.sleep(GUARD_SETTLE_SECONDS)
+                            continue
                         self._too_much = await self._mpv_rate()
-                        log.warning("mpv: the upscaler lost %.0f%% of the frames: turned off", share * 100)
-                        with contextlib.suppress(MpvError):
-                            await self.mpv.call("script-message", "aji-slot", "0")
+                        log.warning("mpv: %s bypassed or too slow (%.0f%% lost)", self._applied, share * 100)
+                        await self._filter("natural")
                         await self.painter.show({"view": "toast", "text": "Escalado apagado: la tarjeta no llega"})
                         return
                 last = (drops, now)
             else:
-                last = None
+                strikes, last = 0, None
             await asyncio.sleep(GUARD_SECONDS)
 
     async def _mpv_slot(self) -> None:
@@ -495,8 +558,17 @@ class Agent:
         It answers at once and the twin takes over behind (that takes a while): the state says when.
         """
         self.chrome.upscale = on
+        if not now and self.mpv.process is None and await self.mpv.running():
+            # A running player can outlive an agent update. Recover its URL and rendering context.
+            path = await self.mpv.get("path")
+            if isinstance(path, str) and path.startswith(("https://", "http://")) and for_mpv(path):
+                self.mpv.url = path
+            self._d3d = await self.mpv.get("options/gpu-api") == "d3d11"
+        if now and await self.move_to_player():
+            return {"upscale": on, "restarting": True}
         if await self.mpv.running():  # mpv's upscaler changes at once, nothing is started again
-            await self._mpv_upscale(on, by_hand=True)
+            if now or self._applied is None:
+                await self._mpv_upscale(on, by_hand=now)
             return {"upscale": on, "restarting": False}
         gpu = await self.chrome.gpu()
         busy = bool(self._restarting and not self._restarting.done())
@@ -696,20 +768,24 @@ class Agent:
                 return {"shield": False}
             await self.chrome.set_shield(on)
             return {"shield": on}
-        if op == "player":
-            name = order.get("name")
+        if op in ("upscale", "player"):
+            name = order.get("name") if op == "player" else order.get("player", self.player)
+            mode = order.get("mode", self.scaler)
+            if mode not in ("auto", "performance", "vsr"):
+                raise ValueError("unknown scaler")
+            if op == "upscale" and not isinstance(order.get("on"), bool):
+                raise ValueError("on must be true or false")
             if name not in PLAYERS:
                 raise ValueError(f"the player is one of {PLAYERS}")
-            self.player = name
+            if self.scaler != mode:
+                self._too_much = None
+            self.scaler, self.player = mode, name
+            if op == "upscale":
+                return await self.set_upscale(order["on"], now=order.get("now") is True)
             moving = order.get("now") is True and await self.move_to_player()
             return {"player": name, "mpv": mpv_exe() is not None, "moving": moving}
         if op == "ads":
             return await self.chrome.ads(order.get("skip"))  # checked there: true or false
-        if op == "upscale":
-            on = order.get("on")
-            if not isinstance(on, bool):
-                raise ValueError("on must be true or false")
-            return await self.set_upscale(on, now=order.get("now") is True)
         if op == "layer":  # drawn over Chrome's page, or painted and laid over mpv's picture
             data = order.get("data") or {}
             if not mpv:
