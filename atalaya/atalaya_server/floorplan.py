@@ -9,7 +9,9 @@ A plan is a grid of cells, each about `cell` metres wide, drawn as text rows:
 Rooms are rectangles of floor cells, each tied to a Home Assistant area when it
 has one (a hallway or a bathroom without devices may have none). Lights and other
 things (an air conditioner, a TV, a blind, the robot) sit at cell coordinates,
-fractions allowed, and follow their entity's state live. `bearing` is the compass
+fractions allowed, and follow their entity's state live. `furniture`, when a plan
+lists it, draws each piece as what it is (a sofa, a bed, a wardrobe) instead of
+the grid's `o` blocks, which then only mark where the robot cannot go. `bearing` is the compass
 direction the top of the grid faces (0 when north is up), so the sun lights the
 rooms from where it really is.
 
@@ -37,8 +39,14 @@ MAX_SIDE = 80  # cells on a side
 MAX_ITEMS = 80  # rooms, lights or things
 GLYPHS = frozenset("#.o+DWG= ")
 FLOORS = ("wood", "tile", "terracotta", "stone", "deck", "grass")
-LIGHT_KINDS = ("ceiling", "pendant", "lamp", "wall")
+LIGHT_KINDS = ("ceiling", "pendant", "lamp", "wall", "table", "oval", "arc")
 THING_KINDS = ("ac", "tv", "blind", "robot", "speaker", "presence", "door")
+FURNITURE_KINDS = (
+    "sofa", "bed", "wardrobe", "table", "round_table", "desk", "chair", "counter", "fridge", "cabinet",
+    "shelf", "drawers", "tv_unit", "bath", "toilet", "vanity", "washer", "plant", "rug", "piano", "bench",
+    "rack", "box",
+)  # fmt: skip
+FACINGS = ("north", "south", "east", "west")
 _ENTITY = re.compile(r"^[a-z_]+\.[a-z0-9_]+$")
 _AREA = re.compile(r"^[a-z0-9_]+$")
 
@@ -127,6 +135,13 @@ def validate(raw: Any) -> dict[str, Any]:
         }
         if item.get("y") is not None:
             light["y"] = _number(item.get("y"), f"{what} y", 0, 4)
+        # An oval ceiling light's size, in cells; where an arc lamp stands, its head reaching over (x, z).
+        for key in ("w", "d"):
+            if item.get(key) is not None:
+                light[key] = _number(item.get(key), f"{what} {key}", 0.1, 4)
+        if item.get("bx") is not None or item.get("bz") is not None:
+            light["bx"] = x_of({"x": item.get("bx")}, f"{what} base")
+            light["bz"] = z_of({"z": item.get("bz")}, f"{what} base")
         lights.append(light)
 
     things = []
@@ -141,11 +156,36 @@ def validate(raw: Any) -> dict[str, Any]:
             "x": x_of(item, what),
             "z": z_of(item, what),
         }
-        if item.get("facing") in ("north", "south", "east", "west"):
+        if item.get("facing") in FACINGS:
             thing["facing"] = item["facing"]
         if item.get("w") is not None:
             thing["w"] = _number(item.get("w"), f"{what} w", 0.2, MAX_SIDE)
         things.append(thing)
+
+    furniture = []
+    for index, item in enumerate(_items(raw, "furniture")):
+        what = f"furniture {index + 1}"
+        kind = item.get("kind")
+        if kind not in FURNITURE_KINDS:
+            raise FloorPlanError(f"{what} kind must be one of {', '.join(FURNITURE_KINDS)}")
+        # (x, z): its centre in cells; w across its front and d from front to back, in cells.
+        piece = {
+            "kind": kind,
+            "x": x_of(item, what),
+            "z": z_of(item, what),
+            "w": _number(item.get("w", 1), f"{what} w", 0.1, MAX_SIDE),
+            "d": _number(item.get("d", 1), f"{what} d", 0.1, MAX_SIDE),
+        }
+        if item.get("facing") in FACINGS:
+            piece["facing"] = item["facing"]
+        # Its height and lift in metres; where a counter's sink and hob are, in cells from its middle.
+        bounds = (("h", 0.02, 3), ("y", 0, 3), ("sink", -MAX_SIDE, MAX_SIDE), ("hob", -MAX_SIDE, MAX_SIDE))
+        for key, low, high in bounds:
+            if item.get(key) is not None:
+                piece[key] = _number(item.get(key), f"{what} {key}", low, high)
+        if item.get("n") is not None:
+            piece["n"] = int(_number(item.get("n"), f"{what} n", 1, 12))
+        furniture.append(piece)
 
     plan = {
         "cell": _number(raw.get("cell", 0.8), "cell", 0.2, 2),
@@ -154,6 +194,8 @@ def validate(raw: Any) -> dict[str, Any]:
         "lights": lights,
         "things": things,
     }
+    if furniture:
+        plan["furniture"] = furniture
     # The compass bearing the top of the grid points to (0: north is up), so the sun comes in where it does.
     plan["bearing"] = _number(raw.get("bearing", 0), "bearing", 0, 360)
     if isinstance(raw.get("name"), str) and raw["name"].strip():

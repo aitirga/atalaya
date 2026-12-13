@@ -39,11 +39,40 @@ def test_validate_returns_the_canonical_plan():
         ({"things": [{"entity": "light.a", "kind": "rocket", "x": 1, "z": 1}]}, "kind"),
         ({"lights": [{"entity": "light.a", "x": 99, "z": 1}]}, "between"),
         ({"bearing": "north"}, "bearing"),
+        ({"furniture": [{"kind": "spaceship", "x": 1, "z": 1}]}, "kind"),
+        ({"furniture": [{"kind": "sofa", "x": 1, "z": 1, "h": 9}]}, "h must be between"),
+        ({"lights": [{"entity": "light.a", "x": 1, "z": 1, "kind": "arc", "bx": 2}]}, "base z"),
     ],
 )
 def test_validate_says_what_is_wrong(change, message):
     with pytest.raises(FloorPlanError, match=message):
         validate({**SMALL, **change})
+
+
+def test_furniture_and_shaped_lights_keep_what_draws_them():
+    plan = validate(
+        {
+            **SMALL,
+            "lights": [
+                {"entity": "light.sofa", "x": 2, "z": 1, "kind": "oval", "w": 0.84, "d": 0.42},
+                {"entity": "light.mesa", "x": 2, "z": 2, "kind": "arc", "y": 1.3, "bx": 3, "bz": 2},
+                {"entity": "light.luna", "x": 1, "z": 2, "kind": "table", "y": 0.67},
+            ],
+            "furniture": [
+                {"kind": "sofa", "x": 2, "z": 2, "w": 3, "d": 1.1, "facing": "north", "extra": "dropped"},
+                {"kind": "counter", "x": 2, "z": 1, "w": 3, "d": 0.7, "h": 0.9, "sink": -1, "hob": 0.7, "facing": "up"},
+                {"kind": "wardrobe", "x": 2, "z": 1, "w": 3, "d": 0.6, "n": 3.4},
+            ],
+        }
+    )
+    assert [light["kind"] for light in plan["lights"]] == ["oval", "arc", "table"]
+    assert plan["lights"][0] | {} == {"entity": "light.sofa", "x": 2, "z": 1, "kind": "oval", "w": 0.84, "d": 0.42}
+    assert (plan["lights"][1]["bx"], plan["lights"][1]["bz"]) == (3, 2)
+    sofa, counter, wardrobe = plan["furniture"]
+    assert sofa == {"kind": "sofa", "x": 2, "z": 2, "w": 3, "d": 1.1, "facing": "north"}
+    assert "facing" not in counter and (counter["sink"], counter["hob"]) == (-1, 0.7)
+    assert wardrobe["n"] == 3
+    assert "furniture" not in validate(SMALL)  # a plan without it stays as it was
 
 
 def test_the_demo_plan_names_the_demo_house_entities():
@@ -100,3 +129,11 @@ async def test_a_bad_plan_is_refused_with_the_reason(client):
 async def test_another_website_cannot_change_the_plan(client):
     response = await client.put("/api/floorplan", data=json.dumps(SMALL), headers={"Origin": "https://evil.example"})
     assert response.status == 403
+
+
+def test_the_model_sees_the_sun_from_the_town_and_never_the_address():
+    from atalaya_server.ha import _town
+
+    assert _town(41.43219, 2.18766) == {"latitude": 41.4, "longitude": 2.2}
+    assert _town(None, 2.1) is None
+    assert _town(True, 2.1) is None

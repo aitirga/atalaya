@@ -156,6 +156,8 @@ class HAHub(Hub):
             "temperature_unit": (config.get("unit_system") or {}).get("temperature", "°C"),
             # Where a browser on the home network finds Home Assistant itself, when it is set.
             "url": (config.get("internal_url") or config.get("external_url") or "").rstrip("/") or None,
+            # Where the sun is seen from, for the 3D model's replay of the day: the town, not the house.
+            "sun_at": _town(config.get("latitude"), config.get("longitude")),
         }
         await self._subscribe(self._on_state_changed, "subscribe_events", event_type="state_changed")
         await self._subscribe(self._on_announce_event, "subscribe_events", event_type=ANNOUNCE_EVENT)
@@ -758,3 +760,10 @@ def _lan_name(entity: dict[str, Any], device: dict[str, Any]) -> str:
         or entity.get("original_name")
         or entity["entity_id"].split(".", 1)[1]
     )
+
+
+def _town(latitude: Any, longitude: Any) -> dict[str, float] | None:
+    """A place rounded to a tenth of a degree (about ten kilometres): enough for the sun's path, not an address."""
+    if not all(isinstance(value, int | float) and not isinstance(value, bool) for value in (latitude, longitude)):
+        return None
+    return {"latitude": round(float(latitude), 1), "longitude": round(float(longitude), 1)}

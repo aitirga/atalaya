@@ -5,6 +5,8 @@
 // Coordinates come in plan cells (floorplan.py) and are turned into metres here.
 
 import * as T from "../../vendor/three/three-casa.js";
+import { buildPiece, furnitureMaterials } from "./furniture.js";
+import { heatHex } from "./heat.js";
 
 const WALL = 1.05; // the cut height of the walls: low enough to look into every room
 const SILL = 0.38;
@@ -92,7 +94,35 @@ function radialTexture(stops) {
   return texture;
 }
 
-export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = () => {} } = {}) {
+/** A pill: a rectangle with a half circle at each end, `w` by `d`, flat in the xz plane. */
+function stadiumShape(w, d) {
+  const r = Math.min(w, d) / 2;
+  const half = Math.max(0, Math.max(w, d) / 2 - r);
+  const shape = new T.Shape();
+  shape.moveTo(-half, -r);
+  shape.lineTo(half, -r);
+  shape.absarc(half, 0, r, -Math.PI / 2, Math.PI / 2, false);
+  shape.lineTo(-half, r);
+  shape.absarc(-half, 0, r, Math.PI / 2, (3 * Math.PI) / 2, false);
+  return shape;
+}
+
+/** Where a thing on a wall really goes: its back against the face of the wall behind it, if there is one. */
+export function againstWall(grid, spec, thick, cell) {
+  const back = { north: [0, 1], south: [0, -1], east: [-1, 0], west: [1, 0] }[spec.facing || "south"];
+  let { x, z } = spec;
+  for (let k = 0; k <= 2; k++) {
+    const cx = back[0] ? Math.round(x + back[0] * k) : Math.round(x);
+    const cz = back[1] ? Math.round(z + back[1] * k) : Math.round(z);
+    if (!WALLISH.has(grid[cz]?.[cx] ?? " ")) continue;
+    if (back[0]) x = cx - (back[0] * thick) / 2 / cell;
+    else z = cz - (back[1] * thick) / 2 / cell;
+    return { x, z, wall: true };
+  }
+  return { x, z, wall: false };
+}
+
+export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = () => {}, onPickDevice = () => {}, onZoom = () => {} } = {}) {
   const cell = plan.cell || 0.8;
   const grid = plan.grid;
   const width = Math.max(...grid.map((row) => row.length));
@@ -259,19 +289,48 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   }
 
   // ---- furniture ---------------------------------------------------------------------------
-  for (const block of furnitureBlocks(grid)) {
-    const big = block.w * block.d;
-    const h = big >= 6 ? 0.42 : big >= 3 ? 0.5 : 0.56;
-    const inset = cell * 0.12;
-    const sx = block.w * cell - inset;
-    const sz = block.d * cell - inset;
-    const geometry = keep(new T.RoundedBoxGeometry(sx, h, sz, 3, Math.min(0.08, sx / 4, sz / 4)));
-    const mesh = new T.Mesh(geometry, mats.furniture);
-    const [x, z] = at(block.x + (block.w - 1) / 2, block.z + (block.d - 1) / 2);
-    mesh.position.set(x, h / 2, z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    home.add(mesh);
+  // A plan that lists its furniture gets each piece drawn as what it is; otherwise the grid's o cells
+  // stand for it, joined into soft blocks.
+  const furnitureMats = furnitureMaterials(keep);
+  const cylinderGeometry = keep(new T.CylinderGeometry(0.5, 0.5, 1, 28));
+  const shapes = new Map();
+  const cached = (key, make) => {
+    if (!shapes.has(key)) shapes.set(key, keep(make()));
+    return shapes.get(key);
+  };
+  const pieceKit = {
+    cell,
+    cut: WALL,
+    mats: furnitureMats,
+    unit,
+    cylinder: cylinderGeometry,
+    sphere: keep(new T.SphereGeometry(0.5, 18, 12)),
+    taper: (ratio) => cached(`taper:${ratio.toFixed(2)}`, () => new T.CylinderGeometry(0.5 * ratio, 0.5, 1, 28)),
+    rounded: (sx, sy, sz, radius) => {
+      const r = Math.max(0.002, Math.min(radius, sx / 2 - 0.001, sy / 2 - 0.001, sz / 2 - 0.001));
+      return cached(`round:${sx.toFixed(3)}:${sy.toFixed(3)}:${sz.toFixed(3)}:${r.toFixed(3)}`, () => new T.RoundedBoxGeometry(sx, sy, sz, 2, r));
+    },
+  };
+  if (plan.furniture?.length) {
+    for (const spec of plan.furniture) {
+      const [x, z] = at(spec.x, spec.z);
+      home.add(buildPiece(spec, { ...pieceKit, x, z }));
+    }
+  } else {
+    for (const block of furnitureBlocks(grid)) {
+      const big = block.w * block.d;
+      const h = big >= 6 ? 0.42 : big >= 3 ? 0.5 : 0.56;
+      const inset = cell * 0.12;
+      const sx = block.w * cell - inset;
+      const sz = block.d * cell - inset;
+      const geometry = keep(new T.RoundedBoxGeometry(sx, h, sz, 3, Math.min(0.08, sx / 4, sz / 4)));
+      const mesh = new T.Mesh(geometry, mats.furniture);
+      const [x, z] = at(block.x + (block.w - 1) / 2, block.z + (block.d - 1) / 2);
+      mesh.position.set(x, h / 2, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      home.add(mesh);
+    }
   }
 
   // ---- lights ------------------------------------------------------------------------------
@@ -282,44 +341,123 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   const shadeGeometry = keep(new T.CylinderGeometry(0.08, 0.2, 0.16, 24, 1, false));
   const poolGeometry = keep(new T.CircleGeometry(1, 48));
 
+  const cordMaterial = keep(new T.MeshStandardMaterial({ color: "#2b2f37", roughness: 0.6 }));
+  const brass = keep(new T.MeshStandardMaterial({ color: "#c9a55a", roughness: 0.35, metalness: 0.6 }));
+  const lampShade = () => keep(new T.MeshStandardMaterial({ color: "#efe9de", roughness: 0.7, emissive: "#000000" }));
+  /** A thin bar from one point to another in the house's frame, for cords and lamp arms. */
+  const bar = (material, from, to, thickness = 0.022) => {
+    const mesh = new T.Mesh(unit, material);
+    mesh.scale.set(thickness, thickness, from.distanceTo(to));
+    mesh.position.copy(from).add(to).multiplyScalar(0.5);
+    mesh.lookAt(to);
+    mesh.castShadow = true;
+    home.add(mesh);
+    return mesh;
+  };
+
   const lamps = plan.lights.map((spec) => {
     const [x, z] = at(spec.x, spec.z);
     const kind = spec.kind || "ceiling";
-    const y = kind === "ceiling" || kind === "pendant" ? LAMP_FLOAT : Math.min(spec.y ?? 1, WALL + 0.15);
+    const overhead = kind === "ceiling" || kind === "pendant" || kind === "oval";
+    const y = overhead ? LAMP_FLOAT : kind === "table" ? (spec.y ?? 0.7) : Math.min(spec.y ?? 1, kind === "arc" ? 2 : WALL + 0.15);
     const group = new T.Group();
     group.position.set(x, y, z);
     const bulbMaterial = keep(new T.MeshBasicMaterial({ color: "#555a63" }));
-    const bulb = new T.Mesh(kind === "ceiling" ? discGeometry : bulbGeometry, bulbMaterial);
-    group.add(bulb);
     let shadeMaterial = null;
-    if (kind === "pendant" || kind === "lamp") {
-      // A fabric shade: lit from inside when the lamp is on.
-      shadeMaterial = keep(new T.MeshStandardMaterial({ color: "#efe9de", roughness: 0.7, emissive: "#000000" }));
+    let glowAt = 0;
+    if (kind === "oval") {
+      // A flush mount shaped like a pill: a white rim, and the face the camera sees from above glowing.
+      const w = (spec.w || 0.85) * cell;
+      const d = (spec.d || 0.42) * cell;
+      const rim = new T.Mesh(keep(new T.ExtrudeGeometry(stadiumShape(w + 0.05, d + 0.05), { depth: 0.035, bevelEnabled: false })), mats.white);
+      rim.rotation.x = -Math.PI / 2;
+      const face = new T.Mesh(keep(new T.ExtrudeGeometry(stadiumShape(w, d), { depth: 0.04, bevelEnabled: false })), bulbMaterial);
+      face.rotation.x = -Math.PI / 2;
+      face.position.y = 0.004;
+      group.add(rim, face);
+    } else if (kind === "table") {
+      // A linen cylinder on three little brass feet, standing on whatever is under it.
+      shadeMaterial = lampShade();
+      for (let i = 0; i < 3; i++) {
+        const foot = new T.Mesh(bulbGeometry, brass);
+        const angle = (i / 3) * Math.PI * 2;
+        foot.scale.setScalar(0.22);
+        foot.position.set(Math.cos(angle) * 0.05, 0.012, Math.sin(angle) * 0.05);
+        group.add(foot);
+      }
+      const shade = new T.Mesh(cylinderGeometry, shadeMaterial);
+      shade.scale.set(0.17, 0.24, 0.17);
+      shade.position.y = 0.025 + 0.12;
+      shade.castShadow = false;
+      const cap = new T.Mesh(cylinderGeometry, bulbMaterial);
+      cap.scale.set(0.15, 0.004, 0.15);
+      cap.position.y = 0.025 + 0.242;
+      group.add(shade, cap);
+      glowAt = 0.15;
+    } else if (kind === "arc") {
+      // A floor lamp whose arm arches from its marble base over the table.
+      const [bx, bz] = at(spec.bx ?? spec.x, spec.bz ?? spec.z);
+      const foot = new T.Mesh(cylinderGeometry, mats.white);
+      foot.scale.set(0.3, 0.04, 0.3);
+      foot.position.set(bx, 0.02, bz);
+      foot.castShadow = true;
+      home.add(foot);
+      const base = new T.Vector3(bx, 0.04, bz);
+      const pole = new T.Vector3(bx, y + 0.25, bz);
+      const head = new T.Vector3(x, y + 0.2, z);
+      const crest = new T.Vector3((bx * 2 + x) / 3, y + 0.4, (bz * 2 + z) / 3);
+      bar(cordMaterial, base, pole);
+      bar(cordMaterial, pole, crest);
+      bar(cordMaterial, crest, head);
+      shadeMaterial = lampShade();
       const shade = new T.Mesh(shadeGeometry, shadeMaterial);
-      shade.position.y = 0.07;
-      group.add(shade);
+      shade.scale.set(1.35, 1.1, 1.35);
+      shade.position.y = 0.1;
+      group.add(new T.Mesh(bulbGeometry, bulbMaterial), shade);
+    } else {
+      const bulb = new T.Mesh(kind === "ceiling" ? discGeometry : bulbGeometry, bulbMaterial);
+      group.add(bulb);
+      if (kind === "pendant" || kind === "lamp") {
+        // A fabric shade: lit from inside when the lamp is on.
+        shadeMaterial = lampShade();
+        const shade = new T.Mesh(shadeGeometry, shadeMaterial);
+        shade.position.y = 0.07;
+        group.add(shade);
+      }
+      if (kind === "pendant") bar(cordMaterial, new T.Vector3(x, y + 0.15, z), new T.Vector3(x, y + 0.75, z), 0.012);
+      if (kind === "lamp") {
+        // A floor lamp: its stand comes down to the floor.
+        bar(cordMaterial, new T.Vector3(x, 0.02, z), new T.Vector3(x, y - 0.02, z), 0.025);
+        const foot = new T.Mesh(cylinderGeometry, cordMaterial);
+        foot.scale.set(0.24, 0.025, 0.24);
+        foot.position.set(x, 0.012, z);
+        home.add(foot);
+      }
     }
     const glowMaterial = keep(new T.SpriteMaterial({ map: glowTexture, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
     const glow = new T.Sprite(glowMaterial);
-    glow.scale.setScalar(kind === "ceiling" ? 1.4 : 0.9);
+    glow.scale.setScalar(kind === "ceiling" || kind === "oval" ? 1.4 : kind === "table" ? 0.75 : 0.9);
+    glow.position.y = glowAt;
     group.add(glow);
-    const light = new T.PointLight("#ffffff", 0, kind === "ceiling" ? 10 : 7.5, 1.4);
-    light.position.y = kind === "ceiling" || kind === "pendant" ? -0.25 : 0.05;
+    const light = new T.PointLight("#ffffff", 0, kind === "ceiling" || kind === "oval" ? 10 : 7.5, 1.4);
+    light.position.y = overhead ? -0.25 : kind === "table" ? 0.15 : 0.05;
     group.add(light);
     const poolMaterial = keep(new T.MeshBasicMaterial({ map: poolTexture, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0 }));
     const pool = new T.Mesh(poolGeometry, poolMaterial);
     pool.rotation.x = -Math.PI / 2;
     pool.position.set(x, 0.012, z);
-    const reach = kind === "ceiling" ? 1.9 : kind === "pendant" ? 1.25 : 1.0;
+    const reach = kind === "ceiling" || kind === "oval" ? 1.9 : kind === "pendant" ? 1.25 : 1.0;
     pool.scale.setScalar(reach);
     home.add(group, pool);
     return {
       spec,
+      group,
       light,
       glow,
       pool,
       bulbMaterial,
       shadeMaterial,
+      overhead: overhead || kind === "arc",
       level: 0,
       target: 0,
       color: new T.Color(1, 0.85, 0.65),
@@ -329,20 +467,34 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
 
   // ---- things: air conditioners, TV, blinds, the robot, speakers, doors ---------------------
   const FACING = { north: Math.PI, south: 0, east: Math.PI / 2, west: -Math.PI / 2 };
+  // Air conditioners hang high on a wall, over the walls' cut: they keep to the wall behind them and a
+  // stub of it rises to hold them, so one over a door leaves the doorway open.
+  const AC_Y = WALL + 0.2;
   const things = plan.things.filter((spec) => spec.kind !== "presence").map((spec) => {
-    const [x, z] = at(spec.x, spec.z);
+    const placed = spec.kind === "ac" ? againstWall(grid, spec, thick, cell) : spec;
+    const [x, z] = at(placed.x, placed.z);
     const group = new T.Group();
     group.position.set(x, 0, z);
     group.rotation.y = FACING[spec.facing || "south"] ?? 0;
     const thing = { spec, group, value: 0, target: 0, active: false };
     if (spec.kind === "ac") {
       const body = new T.Mesh(keep(new T.RoundedBoxGeometry(0.86, 0.26, 0.2, 2, 0.05)), mats.white);
-      body.position.set(0, WALL - 0.12, 0.1);
+      body.position.set(0, AC_Y, 0.1);
       body.castShadow = true;
+      if (placed.wall) {
+        const stub = new T.Mesh(unit, mats.wall);
+        stub.scale.set(1.0, AC_Y + 0.17 - WALL, thick);
+        stub.position.set(0, (AC_Y + 0.17 + WALL) / 2, -thick / 2);
+        const cap = new T.Mesh(unit, mats.cap);
+        cap.scale.set(1.0, 0.02, thick);
+        cap.position.set(0, AC_Y + 0.18, -thick / 2);
+        stub.castShadow = true;
+        group.add(stub, cap);
+      }
       const stripMaterial = keep(new T.MeshBasicMaterial({ color: "#333944" }));
       const strip = new T.Mesh(unit, stripMaterial);
       strip.scale.set(0.7, 0.025, 0.02);
-      strip.position.set(0, WALL - 0.2, 0.205);
+      strip.position.set(0, AC_Y - 0.08, 0.205);
       const count = 42;
       const positions = new Float32Array(count * 3);
       const geometry = keep(new T.BufferGeometry());
@@ -541,6 +693,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     mats.glass.color.set(palette.glass);
     mats.rail.color.set(isDark ? "#8d97a8" : "#b9c0cc");
     mats.furniture.color.set(palette.furniture);
+    furnitureMats.setTheme(isDark);
     mats.door.color.set(palette.door);
     mats.subfloor.color.set(palette.floors.wood);
     base = BASE[isDark ? "dark" : "light"];
@@ -566,9 +719,15 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     }
   });
   let userMoved = false;
-  controls.addEventListener("start", () => (userMoved = true));
+  let homeCloseness = Infinity; // how far the first view stands, its zoom counted in
+  let flight = null; // the camera on its way into a room
+  controls.addEventListener("start", () => {
+    userMoved = true;
+    flight = null;
+  });
   /** The first view: from the south-east, the whole house in the frame (turned on a tall phone). */
   function resetView() {
+    flight = null;
     camera.clearViewOffset();
     camera.zoom = 1;
     camera.updateProjectionMatrix();
@@ -583,6 +742,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     controls.maxDistance = Math.max(span * 2.4, distance * 1.4);
     controls.update();
     camera.updateMatrixWorld();
+    homeCloseness = controls.getDistance();
     if (outline.length && viewWidth > 100 && viewHeight > 160) {
       const points = outline.map((point) => point.clone().project(camera));
       const xs = points.map((point) => point.x);
@@ -594,6 +754,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
       const head = viewWidth < 640 ? 60 : 12;
       const zoom = Math.min(1.6, (2 - 68 / viewWidth) / (right - left), (2 - (96 + head * 2) / viewHeight) / (top - bottom));
       camera.zoom = zoom;
+      homeCloseness = controls.getDistance() / zoom;
       const dx = (left + right) * zoom * viewWidth / 4;
       const dy = -(top + bottom) * zoom * viewHeight / 4 - head / 2;
       camera.setViewOffset(viewWidth, viewHeight, dx, dy, viewWidth, viewHeight);
@@ -602,11 +763,67 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     dirty = true;
   }
 
+  /** Flies the camera into a room, from the side it is seen from now, close enough to tell its things apart. */
+  function focusRoom(area) {
+    const parts = (plan.rooms || []).filter((room) => room.area === area);
+    if (!parts.length) return;
+    const x0 = Math.min(...parts.map((room) => room.x));
+    const z0 = Math.min(...parts.map((room) => room.z));
+    const x1 = Math.max(...parts.map((room) => room.x + room.w));
+    const z1 = Math.max(...parts.map((room) => room.z + room.d));
+    const [x, z] = at((x0 + x1 - 1) / 2, (z0 + z1 - 1) / 2);
+    const extent = ((x1 - x0 + z1 - z0) / 2) * cell + 1.8;
+    const half = Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * Math.min(1, camera.aspect);
+    // Close enough that its things answer a tap (see `zoomed` below), however big the room.
+    const distance = Math.max(controls.minDistance, Math.min((extent * camera.zoom) / (2 * half), homeCloseness * camera.zoom * 0.55));
+    const target = new T.Vector3(x, 0.3, z);
+    const direction = camera.position.clone().sub(controls.target).normalize();
+    if (direction.y < 0.55) direction.setY(0.55).normalize(); // from above enough to see over the walls
+    camera.clearViewOffset();
+    flight = {
+      t: 0,
+      fromTarget: controls.target.clone(),
+      fromPosition: camera.position.clone(),
+      toTarget: target,
+      toPosition: target.clone().add(direction.multiplyScalar(distance)),
+    };
+    userMoved = true;
+    dirty = true;
+  }
+
   // ---- picking ------------------------------------------------------------------------------------
+  // A tap on a room opens it; a double tap flies into it. Close enough in, a tap on an air conditioner
+  // or a lamp picks that one instead.
   const raycaster = new T.Raycaster();
   const pointer = new T.Vector2();
   let downAt = null;
+  let pendingTap = null;
+  let lastTap = null;
+  let zoomed = false;
   const pickables = floors.filter((floor) => floor.userData.area);
+  const screenOf = (object, offset = 0) => {
+    object.getWorldPosition(projected);
+    projected.y += offset;
+    projected.project(camera);
+    return { x: ((projected.x + 1) / 2) * viewWidth, y: ((1 - projected.y) / 2) * viewHeight, front: projected.z < 1 };
+  };
+  /** The device nearest the tap on the screen, if the view is close enough and one is near it. */
+  function deviceAt(px, py) {
+    if (!zoomed) return null;
+    let best = null;
+    let reach = 34;
+    const consider = (kind, entity, object, offset) => {
+      const point = screenOf(object, offset);
+      const distance = Math.hypot(point.x - px, point.y - py);
+      if (point.front && distance < reach) {
+        reach = distance;
+        best = { kind, entity };
+      }
+    };
+    for (const thing of things) if (thing.spec.kind === "ac") consider("climate", thing.spec.entity, thing.group, AC_Y);
+    for (const lamp of lamps) consider("light", lamp.spec.entity, lamp.group, 0);
+    return best;
+  }
   const onDown = (event) => {
     downAt = { x: event.clientX, y: event.clientY, t: performance.now() };
   };
@@ -617,18 +834,56 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     downAt = null;
     if (moved > 8 || !quick) return;
     const rect = canvas.getBoundingClientRect();
-    pointer.set(((event.clientX - rect.left) / rect.width) * 2 - 1, -((event.clientY - rect.top) / rect.height) * 2 + 1);
+    const px = event.clientX - rect.left;
+    const py = event.clientY - rect.top;
+    const device = deviceAt(px, py);
+    if (device) {
+      clearTimeout(pendingTap);
+      onPickDevice(device);
+      return;
+    }
+    pointer.set((px / rect.width) * 2 - 1, -(py / rect.height) * 2 + 1);
     raycaster.setFromCamera(pointer, camera);
-    const hit = raycaster.intersectObjects(pickables, false)[0];
-    if (hit) onPickRoom(hit.object.userData.area);
+    const area = raycaster.intersectObjects(pickables, false)[0]?.object.userData.area;
+    if (!area) return;
+    const now = performance.now();
+    if (lastTap && now - lastTap.t < 320 && lastTap.area === area) {
+      clearTimeout(pendingTap);
+      lastTap = null;
+      focusRoom(area);
+      return;
+    }
+    lastTap = { t: now, area };
+    clearTimeout(pendingTap);
+    pendingTap = setTimeout(() => onPickRoom(area), 300);
   };
   canvas.addEventListener("pointerdown", onDown);
   canvas.addEventListener("pointerup", onUp);
 
+  // Air conditioners get a marker once the view is close: their target and what they do, to tap.
+  const acPins = things.filter((thing) => thing.spec.kind === "ac").map((thing) => {
+    const el = document.createElement("button");
+    el.type = "button";
+    el.className = "h3-device";
+    el.addEventListener("click", () => onPickDevice({ kind: "climate", entity: thing.spec.entity }));
+    overlay.appendChild(el);
+    thing.acPin = el;
+    return thing;
+  });
+  function placePins() {
+    for (const thing of acPins) {
+      const el = thing.acPin;
+      const point = screenOf(thing.group, AC_Y + 0.32);
+      const visible = zoomed && point.front && point.x > 0 && point.x < viewWidth && point.y > 0 && point.y < viewHeight;
+      el.classList.toggle("shown", visible);
+      if (visible) el.style.transform = `translate(${point.x}px, ${point.y}px) translate(-50%, -100%)`;
+    }
+  }
+
   // ---- state ----------------------------------------------------------------------------------------
 
   /** Feed it the house: Home Assistant's states, the labels, which areas have someone in them. */
-  function update({ states, labels: labelItems, occupied, robots }) {
+  function update({ states, labels: labelItems, occupied, robots, heat = null, names = null }) {
     for (const lamp of lamps) {
       const state = states[lamp.spec.entity];
       const on = state?.s === "on";
@@ -645,6 +900,14 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
         thing.active = !!mode && action !== "idle" && action !== "off";
         thing.mode = mode === "heat" || action === "heating" ? "heat" : mode === "dry" || mode === "fan_only" ? "fan" : mode === "auto" ? "auto" : "cool";
         thing.target = mode ? 1 : 0;
+        const goal = state?.a?.temperature;
+        const text = mode ? (goal != null ? `${Math.round(goal * 2) / 2}°` : "·") : "";
+        if (thing.acPin && thing.acPin.dataset.text !== `${text}|${thing.mode}|${!!mode}`) {
+          thing.acPin.dataset.text = `${text}|${thing.mode}|${!!mode}`;
+          thing.acPin.dataset.mode = mode ? thing.mode : "off";
+          thing.acPin.textContent = text;
+          thing.acPin.setAttribute("aria-label", thing.spec.entity);
+        }
       } else if (thing.spec.kind === "tv") {
         thing.target = ["on", "playing", "paused", "idle", "buffering"].includes(s) ? 1 : 0;
         thing.active = thing.target > 0;
@@ -669,7 +932,12 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
         thing.target = s === "on" || s === "open" ? 1 : 0;
       }
     }
-    for (const floor of floors) floor.userData.target = floor.userData.area && occupied?.has(floor.userData.area) ? 1 : 0;
+    for (const floor of floors) {
+      floor.userData.target = floor.userData.area && occupied?.has(floor.userData.area) ? 1 : 0;
+      const degrees = heat?.get(floor.userData.area);
+      floor.userData.heat = degrees == null ? null : new T.Color(heatHex(degrees));
+    }
+    if (names) for (const thing of acPins) thing.acPin.title = names.get(thing.spec.entity) || "";
     if (labelItems) setLabels(labelItems);
     dirty = true;
   }
@@ -696,6 +964,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   let frame = 0;
   let viewWidth = 0;
   let viewHeight = 0;
+  const heatMix = new T.Color();
   const airColors = { heat: new T.Color("#ffab66"), cool: new T.Color("#8cd3ff"), fan: new T.Color("#dfe8f2"), auto: new T.Color("#b9f0d6") };
 
   function step(timestamp) {
@@ -703,8 +972,22 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     const dt = Math.max(0, Math.min(0.05, (timestamp - previous) / 1000));
     previous = timestamp;
     const time = timestamp / 1000;
-    const moved = controls.update();
     let busy = false;
+    if (flight) {
+      flight.t = Math.min(1, flight.t + dt / 0.75);
+      const ease = 1 - (1 - flight.t) ** 3;
+      controls.target.lerpVectors(flight.fromTarget, flight.toTarget, ease);
+      camera.position.lerpVectors(flight.fromPosition, flight.toPosition, ease);
+      busy = true;
+      if (flight.t >= 1) flight = null;
+    }
+    const moved = controls.update();
+    const closer = controls.getDistance() / camera.zoom < homeCloseness * 0.62;
+    if (closer !== zoomed) {
+      zoomed = closer;
+      onZoom(zoomed);
+      dirty = true;
+    }
 
     sky.daylight = approach(sky.daylight, sky.target, 2, dt);
     if (Math.abs(sky.daylight - sky.target) > 0.002) busy = true;
@@ -750,7 +1033,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
           thing.seeds.forEach(([offset, spread, lift], index) => {
             const t = (time * 0.32 + offset) % 1;
             positions[index * 3] = spread * (0.75 + t * 0.8);
-            positions[index * 3 + 1] = WALL - 0.22 - t * (0.55 + lift * 0.25) + (thing.mode === "heat" ? t * t * 0.3 : 0);
+            positions[index * 3 + 1] = AC_Y - 0.1 - t * (0.75 + lift * 0.3) + (thing.mode === "heat" ? t * t * 0.3 : 0);
             positions[index * 3 + 2] = 0.22 + t * 1.6;
           });
           thing.air.geometry.attributes.position.needsUpdate = true;
@@ -781,6 +1064,14 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
       data.glow = approach(data.glow, data.target, 3, dt);
       if (Math.abs(data.glow - data.target) > 0.002) busy = true;
       floor.material.emissive.setRGB(0.25 * data.glow, 0.4 * data.glow, 0.85 * data.glow);
+      // The temperature map tints each floor towards the colour of its temperature.
+      heatMix.copy(data.base);
+      if (data.heat) heatMix.lerp(data.heat, 0.62);
+      if (!floor.material.color.equals(heatMix)) {
+        floor.material.color.lerp(heatMix, 1 - Math.exp(-5 * dt));
+        if (Math.abs(floor.material.color.r - heatMix.r) + Math.abs(floor.material.color.g - heatMix.g) + Math.abs(floor.material.color.b - heatMix.b) > 0.004) busy = true;
+        else floor.material.color.copy(heatMix);
+      }
       floor.material.emissiveIntensity = data.glow > 0 ? 0.18 + 0.06 * Math.sin(time * 2) : 0;
       if (data.target > 0) busy = true;
     }
@@ -788,6 +1079,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     if (moved || busy || dirty) {
       renderer.render(scene, camera);
       placeLabels(viewWidth, viewHeight);
+      placePins();
       dirty = false;
     }
   }
@@ -829,8 +1121,11 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     setSky,
     setTheme,
     resetView,
+    focusRoom,
     dispose() {
       stop();
+      clearTimeout(pendingTap);
+      for (const thing of acPins) thing.acPin.remove();
       observer.disconnect();
       document.removeEventListener("visibilitychange", onVisibility);
       canvas.removeEventListener("pointerdown", onDown);

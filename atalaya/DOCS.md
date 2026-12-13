@@ -1158,7 +1158,21 @@ light their rooms in their real colour and brightness, the air conditioners blow
 warm or cool air while they run, the TV glows, blinds come down as far as they
 are, and an occupied room glows softly and shows a person by its name. The sun lights it from where it really is (Home Assistant's
 `sun.sun`), and at night only the lamps do. Each room shows its temperature;
-tap it, or its floor, to open its panel. Drag to turn, pinch to zoom.
+tap it, or its floor, to open its panel. Drag to turn, pinch to zoom, and
+double-tap a room to fly into it.
+
+Close in, the devices answer a tap: each air conditioner carries a marker with
+its target temperature, in the colour of what it is doing, and a tap on it or
+on a lamp opens its own control (mode and temperature, or brightness and
+colour) without leaving the model.
+
+Two tools sit along the bottom:
+
+- **Sun** replays today's sun: drag through the day, from sunrise to sunset,
+  to see which rooms it reaches and when, with the shadows it casts. The model
+  takes the sun's path from Home Assistant's location, rounded to the town.
+- **Temperatures** paints each room's floor in the colour of its temperature,
+  from cold blue to warm orange, with the range beside it.
 
 Tap the robot marker to open its panel. While docked it sits at the coordinates
 of its base in the plan. Away from the base, the marker estimates its position
@@ -1182,7 +1196,8 @@ the app), never in Atalaya's repository. It is JSON:
   "grid": ["#####W####", "#........#", "D...o....+", "##########"],
   "rooms": [{"name": "Salón", "area": "living_room", "x": 1, "z": 1, "w": 8, "d": 2, "floor": "wood"}],
   "lights": [{"entity": "light.salon_sofa", "x": 4, "z": 1.5, "kind": "ceiling"}],
-  "things": [{"entity": "climate.aire_salon", "kind": "ac", "x": 1.2, "z": 1, "facing": "east"}]
+  "things": [{"entity": "climate.aire_salon", "kind": "ac", "x": 1.2, "z": 1, "facing": "east"}],
+  "furniture": [{"kind": "sofa", "x": 4, "z": 2, "w": 3, "d": 1.1, "facing": "north"}]
 }
 ```
 
@@ -1193,10 +1208,23 @@ the app), never in Atalaya's repository. It is JSON:
   in cells); `area` ties one to a Home Assistant area. `floor`: `wood`, `tile`,
   `terracotta`, `stone`, `deck` or `grass`.
 - `lights`: where each light hangs, in cells (fractions allowed); `kind` is
-  `ceiling`, `pendant`, `lamp` or `wall`, and `y` the height in metres of a lamp.
+  `ceiling`, `pendant`, `lamp` (a floor lamp), `wall`, `table` (a lamp
+  standing on furniture `y` metres high), `oval` (a pill-shaped ceiling light,
+  `w` by `d` cells) or `arc` (an arc floor lamp standing at `bx`, `bz` whose
+  head hangs over `x`, `z` at `y` metres).
 - `things`: `ac`, `tv`, `blind` (`w`: its width in cells), `robot`, `speaker`,
   `presence` or `door` (a door contact), each with its entity, its cell and
   where it faces.
+- `furniture` (optional): each piece drawn as what it is. `kind` is `sofa`,
+  `bed`, `wardrobe`, `table`, `round_table`, `desk`, `chair`, `counter`,
+  `fridge`, `cabinet`, `shelf`, `drawers`, `tv_unit`, `bath`, `toilet`,
+  `vanity`, `washer`, `plant`, `rug`, `piano`, `bench`, `rack` or `box`. `x`,
+  `z` is its middle in cells, `w` its width across the front and `d` its depth
+  in cells, `facing` where its front looks (a bed: where its foot points), `h`
+  its height in metres, `n` how many seats, doors, bays or drawers it has, and
+  a counter's `sink` and `hob` how many cells from its middle they are. Pieces
+  taller than the cut walls are cut with them. When a plan lists its
+  furniture, the grid's `o` cells only mark where the robot cannot go.
 - `bearing`: the compass direction the top of the grid points to (0 when north
   is up), so the sun comes in through the right windows.
 

@@ -23,6 +23,14 @@ addStrings("es", {
   "house.cancel": "Cancelar",
   "house.remove": "Quitar el plano",
   "house.saved": "Plano guardado",
+  "house.tap_devices": "Toca un aire o una luz para ajustarlo",
+  "house.sun": "Sol",
+  "house.sun_hint": "Mira por dónde entra el sol a cada hora de hoy",
+  "house.sun_height": "sol a {deg}°",
+  "house.sun_down": "de noche",
+  "house.sun_live": "Volver al sol de ahora",
+  "house.heat": "Temperaturas",
+  "house.heat_hint": "Pinta cada habitación del color de su temperatura",
 });
 
 addStrings("en", {
@@ -46,4 +54,12 @@ addStrings("en", {
   "house.cancel": "Cancel",
   "house.remove": "Remove the plan",
   "house.saved": "Floor plan saved",
+  "house.tap_devices": "Tap an air conditioner or a light to adjust it",
+  "house.sun": "Sun",
+  "house.sun_hint": "See where the sun comes in at each hour today",
+  "house.sun_height": "sun at {deg}°",
+  "house.sun_down": "night",
+  "house.sun_live": "Back to the sun as it is now",
+  "house.heat": "Temperatures",
+  "house.heat_hint": "Colour each room by its temperature",
 });

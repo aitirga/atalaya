@@ -9,6 +9,8 @@ const load = (file) => {
 };
 const { buildHome } = await load("model");
 const { robotPosition } = await load("house3d/robot");
+const { daylight, solarPosition } = await load("house3d/sun");
+const { heatGradient, heatHex } = await load("house3d/heat");
 
 const plan = {
   grid: ["...#...", "...#...", "...#..."],
@@ -66,4 +68,25 @@ test("rotated coordinates follow the robot and fall back to the reported room", 
   assert.deepEqual(locate("paused", vacuum, { ...map, vacuum_position: { x: -100, y: 200 } }), { x: 4, z: 2, room: "Comedor" });
   assert.deepEqual(locate("cleaning", vacuum, { ...map, vacuum_position: { x: 300, y: 50 } }), { x: 5, z: 1, room: "Comedor" });
   assert.deepEqual(locate("returning", {}, null, "Living Room"), { x: 1, z: 1, room: "Salón" });
+});
+
+test("the sun is where the almanac puts it, and the day has a sunrise and a sunset", () => {
+  // Madrid, the June solstice at 12:00 UTC: high in the south; at 20:00 UTC low in the west.
+  const noon = solarPosition(new Date("2026-06-21T12:00:00Z"), 40.4, -3.7);
+  assert.ok(Math.abs(noon.elevation - 72.5) < 1.2, `elevation ${noon.elevation}`);
+  assert.ok(noon.azimuth > 140 && noon.azimuth < 200, `azimuth ${noon.azimuth}`);
+  const evening = solarPosition(new Date("2026-06-21T20:00:00Z"), 40.4, -3.7);
+  assert.ok(evening.azimuth > 280 && evening.azimuth < 310 && evening.elevation < 8);
+  const day = daylight(new Date("2026-12-13T12:00:00"), 41.4, 2.2);
+  assert.ok(day.rise < day.set);
+  assert.ok((day.set - day.rise) / 3600000 > 8.5 && (day.set - day.rise) / 3600000 < 9.5);
+  assert.equal(daylight(new Date("2026-12-21T12:00:00"), 80, 15), null); // the polar night has no sunrise
+});
+
+test("the temperature map goes from cold blue to hot red", () => {
+  assert.equal(heatHex(10), "#4f8dff");
+  assert.equal(heatHex(30), "#ff5f4f");
+  assert.equal(heatHex(16), "#4f8dff");
+  assert.notEqual(heatHex(20), heatHex(23));
+  assert.match(heatGradient(18, 22), /^linear-gradient\(90deg, #[0-9a-f]{6}(, #[0-9a-f]{6}){6}\)$/);
 });

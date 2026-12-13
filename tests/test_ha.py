@@ -113,6 +113,8 @@ class FakeHA:
                 "language": "es",
                 "unit_system": {"temperature": "°C"},
                 "internal_url": "http://192.168.1.10:8123/",
+                "latitude": 41.40321,
+                "longitude": 2.18677,
                 "external_url": None,
             },
             "config/area_registry/list": AREAS,
@@ -198,6 +200,7 @@ async def test_loads_the_home(connected):
         "language": "es",
         "temperature_unit": "°C",
         "url": "http://192.168.1.10:8123",
+        "sun_at": {"latitude": 41.4, "longitude": 2.2},  # the town, not the house
     }
     assert hub.areas == [{"id": "salon", "name": "Salón", "floor": "casa"}]
     assert hub.floors == [{"id": "casa", "name": "Casa", "level": 0}]

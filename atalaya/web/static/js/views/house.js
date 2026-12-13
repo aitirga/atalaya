@@ -7,8 +7,12 @@ import { html, useEffect, useMemo, useRef, useState } from "../../vendor/preact-
 import { Icon } from "../icons.js";
 import { num, t } from "../i18n.js";
 import { robotPosition } from "../house3d/robot.js";
+import { daylight, solarPosition } from "../house3d/sun.js";
+import { heatGradient } from "../house3d/heat.js";
 import { isOn } from "../model.js";
 import { isDark, store } from "../store.js";
+import { Sheet } from "../sheet.js";
+import { ClimateControl, LightControl } from "../ui.js";
 
 const OCCUPANCY = new Set(["occupancy", "presence", "motion"]);
 
@@ -44,6 +48,7 @@ export function houseReadings(plan, home, states, entities) {
       area,
       title: name,
       detail: temperature != null ? `${num(temperature, 1)}°` : "",
+      degrees: Number.isFinite(temperature) ? temperature : null,
       lit: lit.has(area),
       presence: occupied.has(area) ? t("radar.title") : "",
       busy: cooling.has(area),
@@ -52,11 +57,49 @@ export function houseReadings(plan, home, states, entities) {
   return { labels, occupied };
 }
 
-function useHouse(canvasRef, overlayRef, plan, onPickRoom) {
+/** A device of the plan as the rooms hold it (name, state, room), to show its control. */
+function deviceItem(home, { kind, entity }) {
+  for (const room of home.rooms) {
+    const item = (kind === "climate" ? room.climates : room.lights).find((candidate) => candidate.id === entity);
+    if (item) return { item, room };
+  }
+  return null;
+}
+
+/** The hour a minute of the day reads as. */
+const clock = (minutes) => `${String(Math.floor(minutes / 60) % 24).padStart(2, "0")}:${String(Math.round(minutes) % 60).padStart(2, "0")}`;
+const minutesOf = (date) => date.getHours() * 60 + date.getMinutes();
+
+/** Replay today's sun: a slider from sunrise to sunset that moves the light through the house. */
+function SunReplay({ day, minutes, onChange, onClose }) {
+  const from = minutesOf(day.rise) - 30;
+  const to = minutesOf(day.set) + 30;
+  const now = minutesOf(new Date());
+  const position = solarPosition(atMinute(minutes), day.latitude, day.longitude);
+  return html`<div class="house3d-sun" role="group" aria-label=${t("house.sun")}>
+    <span class="house3d-sun-time"><b>${clock(minutes)}</b><small>${position.elevation > 0 ? t("house.sun_height", { deg: num(Math.round(position.elevation)) }) : t("house.sun_down")}</small></span>
+    <input type="range" min=${from} max=${to} step="5" value=${minutes} aria-label=${t("house.sun")}
+      onInput=${(event) => onChange(Number(event.currentTarget.value))} style=${`--now:${((now - from) / (to - from)) * 100}%`} />
+    <span class="house3d-sun-ends"><span>${clock(minutesOf(day.rise))}</span><span>${clock(minutesOf(day.set))}</span></span>
+    <button type="button" class="iconbtn" aria-label=${t("house.sun_live")} title=${t("house.sun_live")} onClick=${onClose}><${Icon} name="x" /></button>
+  </div>`;
+}
+
+function atMinute(minutes) {
+  const date = new Date();
+  date.setHours(0, 0, 0, 0);
+  return new Date(date.getTime() + minutes * 60000);
+}
+
+function useHouse(canvasRef, overlayRef, plan, onPickRoom, onPickDevice, onZoom) {
   const [house, setHouse] = useState(null);
   const [problem, setProblem] = useState(null);
   const pick = useRef(onPickRoom);
   pick.current = onPickRoom;
+  const device = useRef(onPickDevice);
+  device.current = onPickDevice;
+  const zoom = useRef(onZoom);
+  zoom.current = onZoom;
 
   useEffect(() => {
     if (!plan || !canvasRef.current) return undefined;
@@ -69,6 +112,8 @@ function useHouse(canvasRef, overlayRef, plan, onPickRoom) {
         made = createHouse(canvasRef.current, overlayRef.current, plan, {
           dark: isDark(),
           onPickRoom: (area) => pick.current(area),
+          onPickDevice: (picked) => device.current(picked),
+          onZoom: (close) => zoom.current(close),
         });
         setHouse(made);
       })
@@ -91,10 +136,31 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
   const plan = useMemo(() => (planText ? JSON.parse(planText) : null), [planText]);
   const canvasRef = useRef(null);
   const overlayRef = useRef(null);
-  const [house, problem] = useHouse(canvasRef, overlayRef, plan, (area) => {
-    const room = roomOfArea(home, area);
-    if (room) onOpenRoom(room.id || "other");
-  });
+  const [picked, setPicked] = useState(null);
+  const [zoomed, setZoomed] = useState(false);
+  const [hinted, setHinted] = useState(false);
+  const [heatMap, setHeatMap] = useState(false);
+  const [sunAt, setSunAt] = useState(null); // minutes into today while replaying the sun
+  const [house, problem] = useHouse(
+    canvasRef,
+    overlayRef,
+    plan,
+    (area) => {
+      const room = roomOfArea(home, area);
+      if (room) onOpenRoom(room.id || "other");
+    },
+    setPicked,
+    (close) => {
+      setZoomed(close);
+      if (close) setHinted(true);
+    },
+  );
+  // The hint says once, for a few seconds, that close in the devices answer a tap.
+  useEffect(() => {
+    if (!hinted || !zoomed) return undefined;
+    const timer = setTimeout(() => setHinted("seen"), 4200);
+    return () => clearTimeout(timer);
+  }, [hinted === true && zoomed]);
 
   // The states change in place, so this is read again on every render (a handful of rooms).
   const { labels, occupied } = plan ? houseReadings(plan, home, store.states, store.entities) : { labels: [], occupied: new Set() };
@@ -109,9 +175,19 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
   }
   const sun = store.states["sun.sun"]?.a;
   const dark = isDark();
+  const place = store.home?.sun_at; // the town, rounded: enough for the sun's path
+  const day = useMemo(() => {
+    if (!Number.isFinite(place?.latitude) || !Number.isFinite(place?.longitude)) return null;
+    const times = daylight(new Date(), place.latitude, place.longitude);
+    return times && { ...times, latitude: place.latitude, longitude: place.longitude };
+  }, [place?.latitude, place?.longitude, new Date().toDateString()]);
+  const replay = sunAt != null && day ? solarPosition(atMinute(sunAt), day.latitude, day.longitude) : null;
+  const heat = heatMap ? new Map(labels.filter((item) => item.degrees != null).map((item) => [item.area, item.degrees])) : null;
+  const names = new Map(home.rooms.flatMap((room) => room.climates.map((item) => [item.id, item.name])));
 
-  useEffect(() => house?.update({ states: store.states, labels, occupied, robots }));
-  useEffect(() => house?.setSky({ azimuth: sun?.azimuth, elevation: sun?.elevation }), [house, sun?.azimuth, sun?.elevation]);
+  useEffect(() => house?.update({ states: store.states, labels, occupied, robots, heat, names }));
+  const sky = replay || { azimuth: sun?.azimuth, elevation: sun?.elevation };
+  useEffect(() => house?.setSky(sky), [house, sky.azimuth, sky.elevation]);
   useEffect(() => house?.setTheme(dark), [house, dark]);
 
   if (!plan) {
@@ -123,10 +199,12 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
     </div>`;
   }
 
-  const elevation = sun?.elevation;
-  const sky = elevation == null ? "day" : elevation > 6 ? "day" : elevation > -6 ? "twilight" : "night";
+  const elevation = sky.elevation;
+  const tone = elevation == null ? "day" : elevation > 6 ? "day" : elevation > -6 ? "twilight" : "night";
   const lightsOn = home.lightsOn.length;
-  return html`<section class=${`house3d sky-${sky}${compact ? " compact" : ""}`}>
+  const chosen = picked && deviceItem(home, picked);
+  const temperatures = labels.map((item) => item.degrees).filter((value) => value != null);
+  return html`<section class=${`house3d sky-${tone}${compact ? " compact" : ""}${zoomed ? " zoomed" : ""}`}>
     <canvas ref=${canvasRef} class="house3d-canvas" aria-label=${t("house.title")}></canvas>
     <div ref=${overlayRef} class="house3d-labels"></div>
     ${house && [...robots].map(([entity, { position, name, where }]) => html`
@@ -148,6 +226,24 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
     <button type="button" class="iconbtn house3d-reset" title=${t("house.reset")} aria-label=${t("house.reset")} onClick=${() => house?.resetView()}>
       <${Icon} name="refresh" />
     </button>
+    ${house && hinted === true && zoomed && html`<div class="house3d-hint" role="status"><${Icon} name="sparkles" />${t("house.tap_devices")}</div>`}
+    ${house && html`<div class="house3d-tools">
+      ${sunAt != null && day
+        ? html`<${SunReplay} day=${day} minutes=${sunAt} onChange=${setSunAt} onClose=${() => setSunAt(null)} />`
+        : html`
+          ${day && html`<button type="button" class="house3d-tool" onClick=${() => setSunAt(Math.min(minutesOf(day.set) + 30, Math.max(minutesOf(day.rise) - 30, minutesOf(new Date()))))}
+            title=${t("house.sun_hint")}><${Icon} name="sun" /><span>${t("house.sun")}</span></button>`}
+          ${temperatures.length > 1 && html`<button type="button" class=${`house3d-tool${heatMap ? " on" : ""}`} aria-pressed=${String(heatMap)}
+            onClick=${() => setHeatMap(!heatMap)} title=${t("house.heat_hint")}><${Icon} name="thermo" /><span>${t("house.heat")}</span></button>`}
+          ${heatMap && html`<span class="house3d-heat-scale" aria-hidden="true"><span>${num(Math.floor(Math.min(...temperatures)))}°</span><i style=${`background:${heatGradient(Math.min(...temperatures), Math.max(...temperatures))}`}></i><span>${num(Math.ceil(Math.max(...temperatures)))}°</span></span>`}
+        `}
+    </div>`}
+    ${chosen &&
+    html`<${Sheet} label=${chosen.item.name} title=${chosen.item.name} subtitle=${chosen.room.name} onClose=${() => setPicked(null)}>
+      ${picked.kind === "climate"
+        ? html`<${ClimateControl} item=${chosen.item} roomName=${chosen.room.name} />`
+        : html`<${LightControl} item=${chosen.item} roomName=${chosen.room.name} />`}
+    <//>`}
     ${!house && !problem && html`<div class="house3d-loading"><span class="logo"><${Icon} name="cube" /></span></div>`}
     ${problem && html`<div class="house3d-loading"><span>${t("house.no_webgl")}</span></div>`}
   </section>`;
