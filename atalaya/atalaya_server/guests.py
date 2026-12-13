@@ -252,22 +252,26 @@ def may_call(guest: Viewer, domain: str, service: str, target: Mapping[str, list
     )
 
 
-# The printed QR: a small PDF, «Atalaya» above the code and nothing else.
-_PAGE_WIDTH, _PAGE_HEIGHT = 419.53, 595.28  # A5 portrait, in points
+# The printed QR: an A4 page, «Atalaya» above the code and nothing else, the two in its middle.
+_PAGE_WIDTH, _PAGE_HEIGHT = 595.28, 841.89  # A4 portrait, in points
+_QR_SIDE = _PAGE_WIDTH / 4  # a quarter of the page's width: about 5 cm, scanned from a table
 _TITLE = "Atalaya"
-_TITLE_SIZE = 40
+_TITLE_SIZE = 22
+_TITLE_GAP = 16  # from the title's baseline to the code
 # Helvetica-Bold's widths (thousandths of the type size) for the title's letters, to centre it.
 _TITLE_WIDTHS = {"A": 722, "t": 333, "a": 556, "l": 278, "y": 556}
 
 
 def qr_pdf(url: str) -> bytes:
-    """The party QR as a one-page A5 PDF with «Atalaya» on top, drawn in vectors so it prints sharp at any size."""
+    """The party QR as a one-page A4 PDF with «Atalaya» on top, drawn in vectors so it prints sharp at any size."""
     matrix = segno.make_qr(url, error="m").matrix
     size = len(matrix)
-    side = _PAGE_WIDTH - 2 * 48  # the code's width, with a 48 pt margin each side
+    side = _QR_SIDE
     module = side / size
     left = (_PAGE_WIDTH - side) / 2
-    top = _PAGE_HEIGHT / 2 + side / 2 - 30  # a little under the middle, leaving room for the title
+    # The title's capitals and the code, as one block in the middle of the page.
+    block = _TITLE_SIZE * 0.72 + _TITLE_GAP + side
+    top = (_PAGE_HEIGHT + block) / 2 - _TITLE_SIZE * 0.72 - _TITLE_GAP
     squares = []
     for row, cells in enumerate(matrix):
         column = 0
@@ -285,7 +289,7 @@ def qr_pdf(url: str) -> bytes:
     content = "\n".join(
         [
             "0 g",
-            f"BT /F1 {_TITLE_SIZE} Tf {(_PAGE_WIDTH - title_width) / 2:.2f} {top + 44:.2f} Td ({_TITLE}) Tj ET",
+            f"BT /F1 {_TITLE_SIZE} Tf {(_PAGE_WIDTH - title_width) / 2:.2f} {top + _TITLE_GAP:.2f} Td ({_TITLE}) Tj ET",
             *squares,
             "f",
         ]

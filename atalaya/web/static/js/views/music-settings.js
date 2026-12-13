@@ -41,6 +41,22 @@ function useSettings(path) {
 
 const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
 
+/** Print the QR from this page: a sheet with «Atalaya» and the code, which alone prints (spotify.css). */
+function printPage(qr) {
+  document.getElementById("qr-print")?.remove();
+  const sheet = document.createElement("div");
+  sheet.id = "qr-print";
+  const title = document.createElement("h1");
+  title.textContent = "Atalaya";
+  const code = new Image();
+  code.src = qr;
+  code.alt = "QR";
+  sheet.append(title, code);
+  document.body.append(sheet);
+  window.addEventListener("afterprint", () => sheet.remove(), { once: true });
+  window.print();
+}
+
 /** The printable QR (a PDF), fetched by the app itself, which holds the key the server asks for. */
 function usePrintable(link) {
   const [pdf, setPdf] = useState(null);
@@ -67,11 +83,11 @@ function EventSettings({ lang }) {
   if (!data) return null;
   const event = data.event;
   const print = (e) => {
-    // On a phone's home screen a new tab is the browser, which lacks this app's key: share the PDF instead.
-    if (standalone() && pdf && navigator.canShare?.({ files: [pdf] })) {
-      e.preventDefault();
-      navigator.share({ files: [pdf], title: "Atalaya · QR" }).catch(() => {});
-    }
+    e.preventDefault();
+    // An app on a phone's home screen cannot print: its share sheet can, given the PDF alone (with a
+    // title beside it, iOS leaves Print out). Everywhere else the browser prints this page, QR only.
+    if (standalone() && pdf && navigator.canShare?.({ files: [pdf] })) navigator.share({ files: [pdf] }).catch(() => {});
+    else printPage(event.qr);
   };
   const when = seconds => new Date(seconds * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
   const create = () => {
@@ -95,7 +111,7 @@ function EventSettings({ lang }) {
           </div>
           ${event.name !== data.name && html`<p>${en ? "Guests can't add songs until this playlist is selected again." : "Los invitados no podrán añadir canciones hasta que vuelvas a elegir esta lista."}</p>`}
           <div class="sp-flex sp-wrap">
-            <a class="sp-primary sp-button" href="./evento/qr" target="_blank" rel="noopener" onClick=${print}>${en ? "Print QR" : "Imprimir QR"}</a>
+            <button class="sp-primary" onClick=${print}>${en ? "Print QR" : "Imprimir QR"}</button>
             <button onClick=${async () => {
               try { await navigator.clipboard.writeText(event.url); setCopied(true); }
               catch { window.prompt(en ? "Event link" : "Enlace del evento", event.url); }

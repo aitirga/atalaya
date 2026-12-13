@@ -371,6 +371,21 @@
 .sp-badge { color: var(--ok); }
 .sp-pass { display: grid; justify-items: center; text-align: center; gap: 8px; overflow-wrap: anywhere; }
 .sp-pass img { width: min(100%, 235px); border-radius: 12px; }
+/* Settings › Party QR › Print: the page prints only «Atalaya» and the code, a quarter of an A4's width
+   (the quiet zone around the code included, as in the PDF of /evento/qr), in the middle of the page. */
+#qr-print { display: none; }
+@media print {
+  @page { size: A4 portrait; margin: 0; }
+  html:has(#qr-print), body:has(#qr-print) { margin: 0; padding: 0; background: #fff; overflow: visible; height: auto; }
+  body:has(#qr-print)::before { display: none; }
+  body:has(#qr-print) > :not(#qr-print) { display: none !important; }
+  #qr-print {
+    position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 4mm;
+    background: #fff; color: #000; print-color-adjust: exact; -webkit-print-color-adjust: exact;
+  }
+  #qr-print h1 { margin: 0; font: 700 22pt/1 Helvetica, Arial, sans-serif; }
+  #qr-print img { width: 63mm; height: auto; }
+}
 @media (prefers-reduced-motion: reduce) {
   .sp-eq i, .sp-wave i, .sp-hero.on .sp-disc::after, .sp-spin { animation: none; }
   .sp-disc { transition: none; }

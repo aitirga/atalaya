@@ -85,10 +85,11 @@ already played, to a new private playlist. Automatic suggestions stay out of it.
 
 Configure [public HTTPS access](#from-outside). On a recognised household device,
 choose the playlist, then go to **Settings › System › Party QR**. Check the start and
-end in the browser's local time and generate the QR. **Print QR** opens a small
-PDF (A5, one page) with «Atalaya» on top and the QR below, to print or share; so does a tap on
-the QR. In Atalaya added to an iPhone's home screen it opens the share sheet, with **Print**
-and **Save to Files**. **Copy link** gives the same address for a chat. One QR serves
+end in the browser's local time and generate the QR. **Print QR**, or a tap on the QR, opens the
+print dialog with one A4 page: «Atalaya» and the QR below it, a quarter of the page's width, in
+the middle. Atalaya added to an iPhone's home screen cannot print by itself, so there it opens the
+share sheet with that page as a PDF: choose **Print** or **Save to Files**. The same PDF is at
+`/evento/qr`. **Copy link** gives the same address for a chat. One QR serves
 every guest. Settings shows the scheduled or active QR until it ends or
 **End access** closes it.
 

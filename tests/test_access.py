@@ -16,7 +16,7 @@ from atalaya_server.app import create_app
 from atalaya_server.demo import DemoHub
 from atalaya_server.floorplan import FloorPlan, demo_plan
 from atalaya_server.floorplan import setup as floorplan_setup
-from atalaya_server.guests import MAP_CLASSES, MAP_DOMAINS, PASS, placed
+from atalaya_server.guests import MAP_CLASSES, MAP_DOMAINS, PASS, placed, qr_pdf
 
 WEB = Path(__file__).resolve().parent.parent / "atalaya" / "web"
 NAME = "casa.example.com"
@@ -670,6 +670,18 @@ async def test_the_party_qr_gives_a_pass_to_three_things_and_nothing_else(house)
         assert "Secret" not in await response.text()
     async with _guest(house, "GET", "/", token) as response:
         assert response.status == 200
+
+
+def test_the_printed_qr_is_a_quarter_of_an_a4_page_in_its_middle():
+    pdf = qr_pdf("https://casa.example/evento#" + "x" * 43).decode("latin-1")
+    assert "/MediaBox [0 0 595.28 841.89]" in pdf
+    boxes = [tuple(map(float, m)) for m in re.findall(r"([\d.]+) ([\d.]+) ([\d.]+) ([\d.]+) re", pdf)]
+    left, right = min(x for x, *_ in boxes), max(x + w for x, _, w, _ in boxes)
+    bottom, top = min(y for _, y, *_ in boxes), max(y + h for _, y, _, h in boxes)
+    assert right - left == pytest.approx(595.28 / 4, abs=0.1) and top - bottom == pytest.approx(595.28 / 4, abs=0.1)
+    assert (left + right) / 2 == pytest.approx(595.28 / 2, abs=0.1)
+    title = float(re.search(r"([\d.]+) Td \(Atalaya\)", pdf).group(1))  # the title's baseline
+    assert top < title and abs((title + 16 + bottom) / 2 - 841.89 / 2) < 20  # title and code, in the middle
 
 
 async def test_a_house_device_that_follows_the_qr_sees_the_guest_page_until_it_leaves(house):
