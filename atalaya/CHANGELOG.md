@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.4
+
+- Esports se puede ver en el móvil, dentro de Atalaya: «Dónde se ve: En la tele · En el móvil». YouTube en su reproductor (sin spoilers, con pausa y saltos de Atalaya); Twitch dentro cuando Atalaya va por https, y si no se abre en Twitch.
+
 ## 0.10.3
 
 - El buscador de partidos espera a que acabe el anuncio del vídeo y ya no da por corta una emisión larga.
