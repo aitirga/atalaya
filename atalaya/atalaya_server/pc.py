@@ -1184,7 +1184,7 @@ class DemoLink(Link):
             video |= {"height": 1080, "screen": 2160}
             page = {"title": f"{name} - {site}", "url": url, "video": video, "shield": args.get("shield") is True}
             if (self.state.get("player") or {}).get("wanted") == "mpv":
-                page |= {"player": "mpv", "shield": False}
+                page |= {"player": "mpv"}  # the shield it was opened with stays, as the agent says it
             self.state = {**self.state, "page": page, "stashed": 3}
         elif op == "media" and args.get("action") == "state":
             return dict(video) if page else None

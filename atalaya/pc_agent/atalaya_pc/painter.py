@@ -8,6 +8,9 @@ a page as wide as Chrome's on the TV (1920 CSS pixels) and drawn at the screen's
 behind it. The shot is cut to what the layer shows (and its shadow) and turned into mpv's format in the
 page itself (a PNG decoded in Python would take seconds), then handed to mpv. A toast goes away by itself:
 the painter draws the layer again once it has.
+
+The same Chrome makes the snapshot the AI reads for «Tabla» and «Hoy» (Chrome's is of its page, closed
+while mpv plays): mpv's own screenshot of the video, without the layer, shrunk to Chrome's snapshot size.
 """
 
 from __future__ import annotations
@@ -23,7 +26,7 @@ from typing import Any
 
 import aiohttp
 
-from .chrome import Chrome, ChromeError, layer_script
+from .chrome import MAX_SNAPSHOT, SNAPSHOT_QUALITIES, SNAPSHOT_WIDTH, Chrome, ChromeError, layer_script
 from .mpv import Mpv, MpvError
 
 log = logging.getLogger("atalaya-pc")
@@ -34,6 +37,7 @@ SCREEN = (3840, 2160)  # when mpv does not say its own
 FADE_SECONDS = 0.35  # the layer's fade-in (.25 s), finished
 TOAST_SECONDS = 2.2  # a toast goes after 1.8 s, and its fade-out
 OVERLAY = 7  # the id of Atalaya's picture among mpv's overlays (0–63)
+SHOT_SECONDS = 10.0  # mpv writing a frame (4K once upscaled) while its GPU is busy; Atalaya waits 15 s in all
 # An empty page in standards mode, as the sites are (about:blank's quirks keep tables from taking the text's colour).
 PAGE = "data:text/html,<!doctype html><meta charset=utf-8><title>Atalaya</title>"
 
@@ -77,6 +81,26 @@ BGRA_JS = """async (png) => {
   let s = '';
   for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
   return {width: bitmap.width, height: bitmap.height, data: btoa(s)};
+}"""
+# mpv's frame (a JPEG, base64) as the snapshot Chrome's is: at most `widest` pixels wide and `most` characters
+# of base64, a lower quality and a smaller size each time it does not fit; null when none does.
+SHRINK_JS = """async (jpeg, widest, most, qualities) => {
+  const bitmap = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + jpeg)).blob());
+  let scale = Math.min(1, widest / bitmap.width);
+  for (const quality of qualities) {
+    const width = Math.max(1, Math.round(bitmap.width * scale));
+    const height = Math.max(1, Math.round(bitmap.height * scale));
+    const canvas = new OffscreenCanvas(width, height);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, width, height);
+    const blob = await canvas.convertToBlob({type: 'image/jpeg', quality: quality / 100});
+    const out = new Uint8Array(await blob.arrayBuffer());
+    let s = '';
+    for (let i = 0; i < out.length; i += 0x8000) s += String.fromCharCode.apply(null, out.subarray(i, i + 0x8000));
+    const data = btoa(s);
+    if (data.length <= most) return data;
+    scale *= 0.75;
+  }
+  return null;
 }"""
 
 
@@ -186,6 +210,30 @@ class Painter:
         await self.mpv.call(
             "overlay-add", OVERLAY, picture["x"], picture["y"], str(path), 0, "bgra", width, height, width * 4
         )
+
+    async def snapshot(self) -> str | None:
+        """What mpv shows, as the small JPEG in base64 Chrome's snapshot is, for the AI to read the broadcast's own
+        graphics: mpv's screenshot of the video alone (never the layer laid over it), shrunk by this Chrome.
+        None when there is no picture (nothing playing yet) or it cannot be made."""
+        path = self.folder / "atalaya-snapshot.jpg"
+        try:
+            await self.mpv.call("screenshot-to-file", str(path), "video", seconds=SHOT_SECONDS)
+            frame = base64.b64encode(await asyncio.to_thread(path.read_bytes)).decode()
+            async with self._lock:
+                await self._ready(await self._screen_size())
+                page = await self.chrome._page()  # noqa: SLF001
+                if page is None:
+                    raise ChromeError("the painter has no page")
+                async with self.chrome._session(page["webSocketDebuggerUrl"]) as tab:  # noqa: SLF001
+                    asked = [frame, SNAPSHOT_WIDTH, MAX_SNAPSHOT, list(SNAPSHOT_QUALITIES)]
+                    jpeg = await _evaluate(tab, f"({SHRINK_JS})(...{json.dumps(asked)})")
+        except (ChromeError, aiohttp.ClientError, TimeoutError, OSError, MpvError, KeyError) as error:
+            log.info("no snapshot of mpv's picture: %s", error)
+            return None
+        finally:
+            with contextlib.suppress(OSError):
+                path.unlink()
+        return jpeg if isinstance(jpeg, str) and jpeg else None
 
     async def close(self) -> None:
         """mpv is gone (or going): its Chrome is closed too."""

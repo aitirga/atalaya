@@ -1279,6 +1279,7 @@ async def test_changing_the_player_moves_what_is_on_screen_there_at_the_same_mom
     await agent.open(url, stash=False, shield=True)  # a match without spoilers, in mpv
     assert not any(arg.startswith("--start=") for arg in started[0][1])
     await agent._slot  # noqa: SLF001
+    assert (await agent.state())["page"]["shield"] is True  # still without spoilers: the phone and «Hoy» know it
 
     moved = await agent.handle({"op": "player", "name": "chrome", "now": True})
     assert moved == {"player": "chrome", "mpv": True, "moving": True}
@@ -1349,6 +1350,12 @@ async def test_in_mpv_mode_youtube_and_twitch_open_in_mpv_and_the_remote_follows
     assert await agent.handle({"op": "layer", "data": {"view": "hide"}}) == {"shown": False}
     with pytest.raises(ValueError):
         await agent.handle({"op": "layer", "data": {"view": "page"}})  # what Chrome would refuse
+
+    async def snapshot():
+        return "frame"
+
+    monkeypatch.setattr(agent.painter, "snapshot", snapshot)
+    assert await agent.handle({"op": "snapshot"}) == {"jpeg": "frame"}  # mpv's picture for the AI: Chrome is closed
     assert await agent.handle({"op": "upscale", "on": False, "now": True}) == {"upscale": False, "restarting": False}
     assert fake.commands[-1] == ["script-message", "aji-slot", "0"]  # at once, nothing started again
 
@@ -1467,6 +1474,20 @@ async def test_the_layer_is_laid_over_mpv_as_a_picture_and_taken_away(tmp_path, 
     assert Path(add[4]).read_bytes() == bgra
     await painter._lay(None)  # nothing shows: taken away  # noqa: SLF001
     assert fake.commands[-1] == ["overlay-remove", OVERLAY]
+
+
+async def test_the_snapshot_in_mpv_is_of_its_video_alone_and_none_without_a_picture(tmp_path, short_socket):
+    from atalaya_pc.mpv import Mpv
+    from atalaya_pc.painter import Painter
+
+    fake = FakeMpv(short_socket)
+    await fake.start()
+    painter = Painter(tmp_path / "chrome-layer", Mpv(short_socket))
+    painter.folder = tmp_path
+    assert await painter.snapshot() is None  # mpv wrote no frame (nothing playing yet): no snapshot, and no error
+    shot = fake.commands[-1]
+    assert shot[0] == "screenshot-to-file" and shot[2] == "video"  # the video alone, never the layer laid over it
+    assert not list(tmp_path.glob("atalaya-snapshot*"))
 
 
 def test_twitchs_gates_are_pressed_and_a_channel_not_live_is_said():

@@ -220,7 +220,11 @@ class Agent:
         page = None
         with contextlib.suppress(MpvError):
             page = await self.mpv.state()
-        if page is None:
+        if page is not None:
+            # mpv shows the video alone, but what was opened without spoilers stays so: the phone hides its title
+            # and «Hoy» keeps quiet about what comes after, as with Chrome's shield.
+            page["shield"] = self._mpv_shield
+        else:
             with contextlib.suppress(ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
                 page = await self.chrome.state()
         stashed = len(self.stash.windows) if self.stash else 0
@@ -752,7 +756,7 @@ class Agent:
         if op == "open":
             url = str(order.get("url") or "")
             return await self.open(url, stash=bool(order.get("stash", True)), shield=order.get("shield") is True)
-        mpv = await self.mpv.running() if op in ("media", "seek", "speed", "shield", "layer") else False
+        mpv = await self.mpv.running() if op in ("media", "seek", "speed", "shield", "layer", "snapshot") else False
         if op == "media":
             action = str(order.get("action") or "")
             return await (self.mpv.media(action) if mpv else self.chrome.media(action))
@@ -794,8 +798,8 @@ class Agent:
             if isinstance(data, dict) and data.get("view") in ("table", "board"):
                 data = {**data, "quality": await self._mpv_quality()}
             return {"shown": await self.painter.show(data)}
-        if op == "snapshot":
-            return {"jpeg": await self.chrome.snapshot()}
+        if op == "snapshot":  # for «Tabla» and «Hoy»: mpv's picture (Chrome is closed then), or Chrome's page
+            return {"jpeg": await (self.painter.snapshot() if mpv else self.chrome.snapshot())}
         if op == "scout":
             url, reload = str(order.get("url") or ""), order.get("reload") is True
             return await self.scout_frame(url, order.get("at"), reload=reload)

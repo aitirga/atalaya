@@ -691,8 +691,8 @@ export function PcRemote({ pc }) {
             <${Tile} icon=${video?.muted ? "mute" : "volume"} label=${t("pc.key.mute")} pressed=${!!video?.muted} onClick=${() => orders.media("mute")} />
             ${!shielded && !inMpv && html`<${Tile} icon="monitor" label=${t("pc.key.fullscreen")} onClick=${() => orders.media("fullscreen")} />`}
             ${video?.live && html`<${Tile} icon="antenna" label=${t("pc.key.live")} onClick=${() => orders.media("live")} />`}
-            ${!inMpv && html`<${Tile} icon="trophy" label=${t("pc.board.table")} onClick=${() => setBoard("table")} />`}
-            ${!inMpv && html`<${Tile} icon="calendar" label=${t("pc.board.today")} onClick=${() => setBoard("today")} />`}
+            <${Tile} icon="trophy" label=${t("pc.board.table")} onClick=${() => setBoard("table")} />
+            <${Tile} icon="calendar" label=${t("pc.board.today")} onClick=${() => setBoard("today")} />
             ${upscaling?.nvidia && html`<${UpscaleButton} pc=${pc} />`}
             ${inMpv && html`<${Tile} icon="monitor" label=${t("pc.player.to_chrome")} title=${t("pc.player.to_chrome.hint")} onClick=${() => player("chrome")} />`}
             ${!inMpv && pc.state?.player?.mpv && (site === "YouTube" || site === "Twitch") && html`<${Tile} icon="sparkles" label=${t("pc.player.to_mpv")} title=${t("pc.player.mpv.hint")} onClick=${() => player("mpv")} />`}
