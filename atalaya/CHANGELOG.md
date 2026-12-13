@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.15
+
+- Avisos de partidos: mantén pulsado un partido de la agenda de Esports para que te avise el móvil o Alexa, y Life muestra los próximos. El modo cine baja al final del Mando con una barra para la luz del sofá, junto a Despejar la pantalla, Cerrar Chrome y Volver como estaba.
+
 ## 0.10.14
 
 - Mantén pulsado el botón del volumen de la tele para elegir dónde suena: altavoces de la TV, eARC o auriculares Bluetooth. La TDT ya no aparece entre las entradas de la tele.
