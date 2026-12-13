@@ -562,7 +562,13 @@ instead of Chrome: YouTube and Twitch links then open in mpv-AnimeJaNai at full
 screen, upscaled by the neural model 2xLiveActionV1_SPAN (trained on compressed
 live action and on-screen text), and **4K upscaling** turns that model on and off
 at once, to compare. mpv shows nothing but the video (no length, no site), so
-there is no shield, no boards over it and no chat. It is installed by hand on
+there is no shield and no chat; Atalaya's boards and notices (**Hoy**, the
+table, a jump's «→ 1:23:00») are drawn as in Chrome, by a Chrome with no window,
+and laid over mpv's picture. The model is heavy: on an RTX 5070 Ti it draws
+1080p60 at about 9 frames a second. When mpv loses that many frames with the
+upscaler on, the agent turns it off, the TV says «Escalado apagado: la tarjeta no
+llega», and videos as heavy are not upscaled again until **4K upscaling** is
+turned on by hand. For 4K on this card Chrome (RTX VSR) is the one to use. It is installed by hand on
 the PC, following [docs/modo-mpv.md](../docs/modo-mpv.md); until it is, Chrome
 opens as before and the settings say so. Changing the player moves what is on
 screen at once, to the same moment of a recorded video: the remote shows **Back

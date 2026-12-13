@@ -29,6 +29,7 @@ PIPE = r"\\.\pipe\atalaya-mpv"
 CALL_SECONDS = 5.0
 START_SECONDS = 30.0  # mpv answers on its pipe at once; the video takes longer (yt-dlp, the upscaler's engine)
 MAX_JUMP = 3600
+QUIT_SECONDS = 3.0  # how long mpv has to close when asked before it is ended
 RATES = (1.0, 1.25, 1.5, 2.0, 4.0)
 
 
@@ -168,11 +169,25 @@ class Mpv:
         return False
 
     async def quit(self) -> bool:
-        if not await self.running():
+        """Close it, and make sure it goes: an mpv busy upscaling may not answer on its pipe in time
+        (that left it playing behind Chrome, both heard at once), so the one started here is ended then."""
+        process = self.process
+        alive = process is not None and process.poll() is None
+        if not await self.running() and not alive:
             self.url = None
             return False
         with contextlib.suppress(MpvError):
-            await self.call("quit")
+            await self.call("quit", seconds=QUIT_SECONDS)
+        if process is not None:
+            for _ in range(int(QUIT_SECONDS / 0.25)):
+                if process.poll() is not None:
+                    break
+                await asyncio.sleep(0.25)
+            else:
+                log.warning("mpv did not close when asked: ended")
+                with contextlib.suppress(OSError):
+                    process.kill()
+            self.process = None
         self.url = None
         return True
 

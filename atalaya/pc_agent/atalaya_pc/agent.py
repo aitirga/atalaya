@@ -28,9 +28,10 @@ from urllib.parse import urlsplit
 import aiohttp
 
 from . import __version__, desktop, keys, nvidia
-from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, resume_script
+from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
 from .config import Config
 from .mpv import Mpv, MpvError
+from .painter import Painter
 
 log = logging.getLogger("atalaya-pc")
 
@@ -56,6 +57,13 @@ MPV_ARGS = (
     "--script-opts=animejanai_engine_monitor-auto_pause=no",
 )
 MPV_SITES = ("youtube.com", "youtu.be", "twitch.tv")
+# mpv's upscaler watched: more than GUARD_LOST of the frames lost in GUARD_STRIKES looks in a row (one every
+# GUARD_SECONDS) and the card does not keep up with it (2xLiveActionV1_SPAN drew 1080p60 at about 9 frames a
+# second on the RTX 5070 Ti, on 2026-12-13): it is turned off.
+GUARD_SETTLE_SECONDS = 6.0
+GUARD_SECONDS = 4.0
+GUARD_LOST = 0.2
+GUARD_STRIKES = 2
 MPV_LOAD_SECONDS = 45.0  # yt-dlp and the stream may take a while before the video is there
 PLAYERS = ("chrome", "mpv")
 _MAC = re.compile(r"^([0-9A-F]{2}-){5}[0-9A-F]{2}$", re.I)
@@ -186,6 +194,10 @@ class Agent:
         self._slot: asyncio.Task[None] | None = None  # putting mpv's upscaler as asked once the video is there
         self._mpv_shield = False  # what mpv shows was asked with the shield: Chrome gets it back with it
         self._moving: asyncio.Task[None] | None = None  # what is on screen going to the player now wanted
+        self.painter = Painter(chrome.profile.with_name("chrome-layer"), self.mpv)  # Atalaya's layer over mpv
+        self._guard: asyncio.Task[None] | None = None  # watching whether mpv's upscaler keeps up
+        self._warming: asyncio.Task[None] | None = None  # the painter's Chrome starting with mpv
+        self._too_much: float | None = None  # the pixels a second mpv's upscaler could not keep up with
         self.scout = Scout(chrome.profile.with_name("chrome-scout"))  # other moments of the video, unseen
         self._scout_lock = asyncio.Lock()
         self._scout_closer: asyncio.Task[None] | None = None
@@ -238,7 +250,7 @@ class Agent:
     async def put_back(self, close_chrome: bool = True) -> dict[str, Any]:
         closed = False
         if close_chrome:
-            closed = await self.mpv.quit()
+            closed = await self._quit_mpv()
             closed = await self.chrome.quit() or closed
         if closed:
             await asyncio.sleep(0.8)  # Chrome's window goes away before the others come back over it
@@ -258,7 +270,7 @@ class Agent:
         if exe is not None:
             self._mpv_shield = shield
             return {**await self._open_mpv(exe, url, start), "stashed": stashed}
-        await self.mpv.quit()
+        await self._quit_mpv()
         opened = await self.chrome.open(url, shield=shield)
         if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
             self._focus(await self.chrome.pids())
@@ -349,7 +361,7 @@ class Agent:
     async def _open_mpv(self, exe: Path, url: str, start: float | None = None) -> dict[str, Any]:
         """Play `url` in mpv at full screen instead of Chrome, which is closed; its upscaler as asked."""
         await self.chrome.quit()
-        if await self.mpv.quit():
+        if await self._quit_mpv():
             await asyncio.sleep(1.0)  # its pipe goes away with it
         at = [f"--start={start:.1f}"] if isinstance(start, int | float) and start > 5 else []
         self.mpv.start(exe, [*MPV_ARGS, *at], url)
@@ -363,7 +375,73 @@ class Agent:
         if self._slot and not self._slot.done():
             self._slot.cancel()
         self._slot = asyncio.create_task(self._mpv_slot())
+        self._warming = asyncio.create_task(self.painter.warm())  # the layer's Chrome, ready for the first toast
         return {"url": url, "started": True, "fullscreen": True, "shield": False, "player": "mpv"}
+
+    async def _quit_mpv(self) -> bool:
+        """Close mpv, and what was drawn for it."""
+        if self._guard and not self._guard.done():
+            self._guard.cancel()
+        closed = await self.mpv.quit()
+        await self.painter.close()
+        return closed
+
+    async def _mpv_quality(self) -> str:
+        """What mpv plays, as the boards say it of Chrome's player: «1080p60»."""
+        height, fps = await self.mpv.get("video-params/h"), await self.mpv.get("container-fps")
+        if not isinstance(height, int):
+            return ""
+        return f"{height}p{round(fps) if isinstance(fps, int | float) and fps > 31 else ''}"  # noqa: PLR2004
+
+    async def _mpv_rate(self) -> float | None:
+        """The pixels a second mpv's upscaler has to draw for what it plays now."""
+        width, height = await self.mpv.get("video-params/w"), await self.mpv.get("video-params/h")
+        fps = await self.mpv.get("container-fps")
+        numbers = (width, height, fps)
+        if not all(isinstance(n, int | float) and not isinstance(n, bool) and n > 0 for n in numbers):
+            return None
+        return float(width) * float(height) * float(fps)
+
+    async def _mpv_upscale(self, on: bool, by_hand: bool = False) -> None:
+        """mpv's upscaler on or off; on only where it keeps up (what it could not, it is not asked again)."""
+        if by_hand:
+            self._too_much = None  # asked for again: it is tried again
+        rate = await self._mpv_rate() if on else None
+        if on and rate is not None and self._too_much is not None and rate >= self._too_much:
+            on = False
+            log.info("mpv: not upscaling %.0f Mpx/s, more than the card kept up with", rate / 1e6)
+        with contextlib.suppress(MpvError):
+            await self.mpv.call("script-message", "aji-slot", "1" if on else "0")
+        if self._guard and not self._guard.done():
+            self._guard.cancel()
+        if on:
+            self._guard = asyncio.create_task(self._watch_upscaler(self.mpv.url))
+
+    async def _watch_upscaler(self, url: str | None) -> None:
+        """While mpv upscales, count the frames it loses: an upscaler the card cannot keep up with is turned off
+        (a picture at 10 frames a second is worse than one not upscaled), and the TV says so."""
+        loop = asyncio.get_running_loop()
+        await asyncio.sleep(GUARD_SETTLE_SECONDS)  # the start and a seek lose a few
+        strikes, last = 0, None
+        while self.mpv.url == url and self.chrome.upscale:
+            drops, fps = await self.mpv.get("frame-drop-count"), await self.mpv.get("container-fps")
+            paused = await self.mpv.get("pause")
+            now = loop.time()
+            if isinstance(drops, int) and isinstance(fps, int | float) and fps > 0 and not paused:
+                if last is not None:
+                    share = (drops - last[0]) / max(1.0, fps * (now - last[1]))
+                    strikes = strikes + 1 if share > GUARD_LOST else 0
+                    if strikes >= GUARD_STRIKES:
+                        self._too_much = await self._mpv_rate()
+                        log.warning("mpv: the upscaler lost %.0f%% of the frames: turned off", share * 100)
+                        with contextlib.suppress(MpvError):
+                            await self.mpv.call("script-message", "aji-slot", "0")
+                        await self.painter.show({"view": "toast", "text": "Escalado apagado: la tarjeta no llega"})
+                        return
+                last = (drops, now)
+            else:
+                last = None
+            await asyncio.sleep(GUARD_SECONDS)
 
     async def _mpv_slot(self) -> None:
         """Once the video is there (mpv-AnimeJaNai sets its default slot as it loads), put the upscaler as asked."""
@@ -372,8 +450,7 @@ class Agent:
         while loop.time() < end:
             if await self.mpv.get("video-params/h") is not None:
                 await asyncio.sleep(1.0)
-                with contextlib.suppress(MpvError):
-                    await self.mpv.call("script-message", "aji-slot", "1" if self.chrome.upscale else "0")
+                await self._mpv_upscale(self.chrome.upscale)
                 return
             await asyncio.sleep(1.0)
 
@@ -406,8 +483,7 @@ class Agent:
         """
         self.chrome.upscale = on
         if await self.mpv.running():  # mpv's upscaler changes at once, nothing is started again
-            with contextlib.suppress(MpvError):
-                await self.mpv.call("script-message", "aji-slot", "1" if on else "0")
+            await self._mpv_upscale(on, by_hand=True)
             return {"upscale": on, "restarting": False}
         gpu = await self.chrome.gpu()
         busy = bool(self._restarting and not self._restarting.done())
@@ -590,8 +666,14 @@ class Agent:
             if not isinstance(on, bool):
                 raise ValueError("on must be true or false")
             return await self.set_upscale(on, now=order.get("now") is True)
-        if op == "layer":  # drawn over Chrome's page: mpv has none
-            return {"shown": False if mpv else await self.chrome.layer(order.get("data") or {})}
+        if op == "layer":  # drawn over Chrome's page, or painted and laid over mpv's picture
+            data = order.get("data") or {}
+            if not mpv:
+                return {"shown": await self.chrome.layer(data)}
+            layer_script(data)  # an order Chrome would refuse is refused here too
+            if isinstance(data, dict) and data.get("view") in ("table", "board"):
+                data = {**data, "quality": await self._mpv_quality()}
+            return {"shown": await self.painter.show(data)}
         if op == "snapshot":
             return {"jpeg": await self.chrome.snapshot()}
         if op == "scout":
@@ -609,7 +691,7 @@ class Agent:
         if op == "restore":
             return await self.put_back(bool(order.get("close_chrome", True)))
         if op == "close":
-            closed = await self.mpv.quit()
+            closed = await self._quit_mpv()
             return {"closed": await self.chrome.quit() or closed}
         if op == "update":
             package = str(order.get("package") or "")

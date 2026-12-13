@@ -850,6 +850,7 @@ class Chrome:
         self.skip_ads = True  # YouTube's «Skip» pressed by itself (Atalaya says what the house wants)
         self.upscale = True  # Chrome may ask NVIDIA's driver to upscale its videos (Atalaya says)
         self.headless = False  # the scout: no window, no sound, a fixed size (see Scout)
+        self.extra: tuple[str, ...] = ()  # more switches, after the rest (the painter's size, painter.py)
         self._gpu: tuple[str, dict[str, Any]] | None = None  # what the Chrome running said of its GPU
         self._hush: asyncio.Task[None] | None = None  # the connection that keeps it silent, getting ready
         self._keeper: asyncio.Task[None] | None = None
@@ -909,6 +910,7 @@ class Chrome:
             *(SCOUT_SWITCHES if self.headless else ("--start-fullscreen", "--new-window")),
             *KEEP_DRAWING,
             *([] if self.upscale else [f"--{switch}" for switch in NO_UPSCALING]),
+            *self.extra,
             url,
         ]
         flags = 0

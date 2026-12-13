@@ -1140,13 +1140,138 @@ async def test_in_mpv_mode_youtube_and_twitch_open_in_mpv_and_the_remote_follows
     await agent.handle({"op": "media", "action": "play_pause"})
     assert fake.props["pause"] is True
     assert await agent.handle({"op": "shield", "on": True}) == {"shield": False}
+    shown = []
+
+    async def show(data):
+        shown.append(data)
+        return data.get("view") != "hide"
+
+    monkeypatch.setattr(agent.painter, "show", show)
+    fake.props["container-fps"] = 60.0
+    assert await agent.handle({"op": "layer", "data": {"view": "toast", "text": "→ 1:23:00"}}) == {"shown": True}
+    await agent.handle({"op": "layer", "data": {"view": "table", "title": "LEC", "rows": [["1", "G2"]]}})
+    assert shown[-1]["quality"] == "1080p60"  # what mpv plays, as Chrome's boards say it
     assert await agent.handle({"op": "layer", "data": {"view": "hide"}}) == {"shown": False}
+    with pytest.raises(ValueError):
+        await agent.handle({"op": "layer", "data": {"view": "page"}})  # what Chrome would refuse
     assert await agent.handle({"op": "upscale", "on": False, "now": True}) == {"upscale": False, "restarting": False}
     assert fake.commands[-1] == ["script-message", "aji-slot", "0"]  # at once, nothing started again
 
     browser.done.clear()
     await agent.open("https://example.com/page", stash=False)  # not YouTube or Twitch: Chrome, and mpv goes
     assert ["quit"] in fake.commands and ("open", "https://example.com/page", False) in browser.done
+
+
+class Process:
+    """A started mpv's process: it goes only when ended, or when told to quit if it listens."""
+
+    def __init__(self):
+        self.code = None
+        self.pid = 4242
+
+    def poll(self):
+        return self.code
+
+    def kill(self):
+        self.code = 1
+
+
+async def test_an_mpv_too_busy_to_answer_is_ended_when_closed(short_socket, monkeypatch):
+    # Upscaling at full tilt, mpv did not answer on its pipe in time: it was taken for closed and played on
+    # behind Chrome, both heard at once. The mpv started here is ended when it does not go.
+    from atalaya_pc import mpv as mpv_mod
+
+    async def silent(reader, writer):
+        await asyncio.sleep(5)
+
+    server = await asyncio.start_unix_server(silent, path=short_socket)
+    monkeypatch.setattr(mpv_mod, "QUIT_SECONDS", 0.3)
+    player = mpv_mod.Mpv(short_socket)
+    player.process, player.url = Process(), "https://www.youtube.com/watch?v=abc"
+    process = player.process
+    assert await player.quit() is True
+    assert process.code == 1 and player.process is None and player.url is None
+    server.close()
+
+
+class DroppingMpv(FakeMpv):
+    """An mpv whose upscaler does not keep up: it loses most of its frames."""
+
+    def __init__(self, path, lost_each_look):
+        super().__init__(path)
+        self.lost = 0
+        self.lost_each_look = lost_each_look
+        self.props.update({"video-params/w": 1920, "container-fps": 60.0, "frame-drop-count": 0})
+
+    async def _client(self, reader, writer):
+        self.lost += self.lost_each_look
+        self.props["frame-drop-count"] = self.lost
+        await super()._client(reader, writer)
+
+
+async def test_an_upscaler_the_card_cannot_keep_up_with_is_turned_off_and_not_asked_again(
+    tmp_path, short_socket, monkeypatch
+):
+    from atalaya_pc import agent as agent_mod
+    from atalaya_pc.mpv import Mpv
+
+    fake = DroppingMpv(short_socket, lost_each_look=20)
+    await fake.start()
+    agent = Agent(Config("http://x", "t"), OpeningChrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    agent.mpv = Mpv(short_socket)
+    agent.painter.mpv = agent.mpv
+    agent.mpv.url = "https://www.youtube.com/watch?v=abc"
+    shown = []
+
+    async def show(data):
+        shown.append(data)
+        return True
+
+    monkeypatch.setattr(agent.painter, "show", show)
+    monkeypatch.setattr(agent_mod, "GUARD_SETTLE_SECONDS", 0)
+    monkeypatch.setattr(agent_mod, "GUARD_SECONDS", 0.05)
+    await agent._mpv_upscale(True)  # noqa: SLF001
+    assert ["script-message", "aji-slot", "1"] in fake.commands
+    await asyncio.wait_for(agent._guard, 5)  # noqa: SLF001
+    assert fake.commands[-1] == ["script-message", "aji-slot", "0"]
+    assert shown and "no llega" in shown[-1]["text"]
+    assert agent._too_much == 1920 * 1080 * 60.0  # noqa: SLF001
+
+    fake.commands.clear()
+    await agent._mpv_upscale(True)  # the next video, as heavy: not asked again  # noqa: SLF001
+    assert fake.commands[-1] == ["script-message", "aji-slot", "0"]
+    assert agent._guard.done()  # nothing to watch  # noqa: SLF001
+    await agent._mpv_upscale(True, by_hand=True)  # turned on by hand: tried again  # noqa: SLF001
+    assert fake.commands[-1] == ["script-message", "aji-slot", "1"]
+    agent._guard.cancel()  # noqa: SLF001
+
+    # One that keeps up loses nothing and is left on.
+    steady = DroppingMpv(short_socket + "2", lost_each_look=0)
+    await steady.start()
+    agent.mpv = Mpv(short_socket + "2")
+    agent.mpv.url = "https://www.youtube.com/watch?v=abc"
+    agent._too_much = None  # noqa: SLF001
+    await agent._mpv_upscale(True)  # noqa: SLF001
+    await asyncio.sleep(0.4)
+    assert not agent._guard.done() and ["script-message", "aji-slot", "0"] not in steady.commands  # noqa: SLF001
+    agent._guard.cancel()  # noqa: SLF001
+
+
+async def test_the_layer_is_laid_over_mpv_as_a_picture_and_taken_away(tmp_path, short_socket):
+    from atalaya_pc.mpv import Mpv
+    from atalaya_pc.painter import OVERLAY, Painter
+
+    fake = FakeMpv(short_socket)
+    await fake.start()
+    painter = Painter(tmp_path / "chrome-layer", Mpv(short_socket))
+    painter.folder = tmp_path
+    bgra = bytes((0, 0, 80, 80)) * (4 * 2)
+    await painter._lay({"x": 10, "y": 20, "width": 4, "height": 2, "bgra": bgra})  # noqa: SLF001
+    add = fake.commands[-1]
+    assert add[:4] == ["overlay-add", OVERLAY, 10, 20] and add[5:] == [0, "bgra", 4, 2, 16]
+    assert Path(add[4]).read_bytes() == bgra
+    await painter._lay(None)  # nothing shows: taken away  # noqa: SLF001
+    assert fake.commands[-1] == ["overlay-remove", OVERLAY]
 
 
 def test_twitchs_gates_are_pressed_and_a_channel_not_live_is_said():
