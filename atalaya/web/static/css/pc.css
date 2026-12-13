@@ -48,6 +48,14 @@
 .pc-settings summary .icon { width: 16px; height: 16px; }
 .pc-settings .pc-row { justify-content: space-between; margin-top: 12px; }
 .pc-settings .btn.danger { color: var(--warn); }
+/* Switching it on and putting it to sleep, in its settings: what it is doing, the button, and whether it can be woken. */
+.pc-settings .pc-row.pc-power { justify-content: flex-start; }
+.pc-power-state { display: inline-flex; align-items: center; gap: 7px; margin-right: auto; font-size: 13.5px; font-weight: 600; }
+.pc-power-state .icon { width: 16px; height: 16px; }
+.pc-power-state.on .icon { color: var(--ok); }
+.pc-wake-hint { display: block; margin-top: 8px; line-height: 1.45; }
+.pc-wake-hint.warn { color: var(--warn); }
+.tv-remote-off.waking .appliance-icon .icon { animation: pulse 1.2s ease-in-out infinite; }
 
 /* ---- without spoilers: jumps, speeds and the boards (watch-boards.js) -------------------------- */
 

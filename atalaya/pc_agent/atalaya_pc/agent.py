@@ -3,9 +3,11 @@
 The PC dials out, so nothing has to be opened in its firewall, and Atalaya knows it is there while
 the socket is up. It first says hello (its version, its name, its network cards' MAC addresses so
 Atalaya can wake it with Wake-on-LAN, and what it shows); then each order {id, op, ...} gets one
-answer {id, ok, result | error}, and every few seconds what it shows is sent when it changed.
+answer {id, ok, result | error}, and every few seconds what it shows is sent when it changed, with
+how it sleeps and whether its network cards can wake it (power.py, read once per connection).
 
-A dropped connection is dialled again, waiting longer each time, up to a minute.
+A dropped connection is dialled again, waiting longer each time, up to a minute. Put to sleep, it
+answers, hangs up (so Atalaya sees it go at once) and dials again only once it is awake.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from . import __version__, desktop, keys, nvidia
+from . import __version__, desktop, keys, nvidia, power
 from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
 from .config import Config
 from .mpv import Mpv, MpvError
@@ -37,6 +39,9 @@ log = logging.getLogger("atalaya-pc")
 
 STATE_EVERY_SECONDS = 4.0
 RETRY_MIN_SECONDS, RETRY_MAX_SECONDS = 2.0, 60.0
+SLEEP_AFTER_SECONDS = 1.0  # put to sleep: the answer goes first
+RESUME_SECONDS = 5.0  # awake again: the network comes back before Atalaya is dialled
+POWER_EVERY_SECONDS = 600.0  # how it sleeps and wakes is read again on a new connection after this long
 MAX_URL = 2048
 TASK_NAME = "Atalaya PC"
 DRIVER_EVERY_SECONDS = 60.0  # the driver's upscaling setting changes only in the NVIDIA app: read it now and then
@@ -201,6 +206,13 @@ class Agent:
         self.scout = Scout(chrome.profile.with_name("chrome-scout"))  # other moments of the video, unseen
         self._scout_lock = asyncio.Lock()
         self._scout_closer: asyncio.Task[None] | None = None
+        self.power: dict[str, Any] | None = None  # how it sleeps and its network cards (power.report)
+        self._power_read: asyncio.Task[None] | None = None
+        self._power_at = float("-inf")  # when it was last read (monotonic)
+        self.awake = asyncio.Event()  # cleared while it goes to sleep and sleeps: nothing is dialled
+        self.awake.set()
+        self._sleeping: asyncio.Task[None] | None = None
+        self._ws: aiohttp.ClientWebSocketResponse | None = None
 
     # --- what it shows ---------------------------------------------------------------------------
 
@@ -213,7 +225,8 @@ class Agent:
                 page = await self.chrome.state()
         stashed = len(self.stash.windows) if self.stash else 0
         player = {"wanted": self.player, "mpv": mpv_exe() is not None}
-        return {"page": page, "stashed": stashed, "upscale": await self.upscaling(), "player": player}
+        upscale = await self.upscaling()
+        return {"page": page, "stashed": stashed, "upscale": upscale, "player": player, "power": self.power}
 
     async def upscaling(self) -> dict[str, Any]:
         """Upscaling as asked, as the Chrome running does it (None when closed), its card and the driver's setting."""
@@ -614,6 +627,37 @@ class Agent:
             if windows:
                 self.api.focus(windows[0])
 
+    async def go_to_sleep(self) -> dict[str, Any]:
+        """Sleep in a moment: the answer goes now, then the connection is closed and Windows sleeps."""
+        power.can_sleep()
+        if self._sleeping is None or self._sleeping.done():
+            self._sleeping = asyncio.create_task(self._sleep())
+        return {"sleeping": True}
+
+    async def _sleep(self) -> None:
+        await asyncio.sleep(SLEEP_AFTER_SECONDS)
+        self.awake.clear()
+        try:
+            if self._ws is not None and not self._ws.closed:
+                with contextlib.suppress(ConnectionError, aiohttp.ClientError, asyncio.TimeoutError):
+                    await asyncio.wait_for(self._ws.close(), 5.0)
+            started = time.time()
+            try:
+                await asyncio.to_thread(power.sleep)
+            except Exception as error:  # noqa: BLE001 - whatever Windows says, it dials Atalaya again
+                log.warning("could not sleep: %s", error)
+            else:
+                log.info("awake again after %.0f s", time.time() - started)
+            await asyncio.sleep(RESUME_SECONDS)
+        finally:
+            self.awake.set()
+
+    async def _read_power(self) -> None:
+        try:
+            self.power = await asyncio.wait_for(asyncio.to_thread(power.report), power.REPORT_SECONDS + 5.0)
+        except Exception as error:  # noqa: BLE001 - what it cannot read must never keep it from connecting
+            log.info("could not read how this PC sleeps and wakes: %s", error)
+
     async def update(self, package: str) -> None:
         """Install the newer version Atalaya serves and start again, from a process that outlives this one."""
         # Only quit once Windows has actually created the independent updater.
@@ -693,6 +737,8 @@ class Agent:
         if op == "close":
             closed = await self._quit_mpv()
             return {"closed": await self.chrome.quit() or closed}
+        if op == "sleep":
+            return await self.go_to_sleep()
         if op == "update":
             package = str(order.get("package") or "")
             if not re.match(r"^https?://[^'\s]+$", package):
@@ -741,6 +787,11 @@ class Agent:
             }
             await ws.send_json(hello)
             log.info("connected to %s", self.config.server)
+            self._ws = ws
+            idle = self._power_read is None or self._power_read.done()
+            if idle and time.monotonic() - self._power_at > POWER_EVERY_SECONDS:
+                self._power_at = time.monotonic()
+                self._power_read = asyncio.create_task(self._read_power())
             reporter = asyncio.create_task(self._report(ws))
             running: set[asyncio.Task[None]] = set()
             try:
@@ -756,12 +807,17 @@ class Agent:
                         break
             finally:
                 reporter.cancel()
+                self._ws = None
 
     async def run(self) -> None:
         self.chrome = await self.chrome.current()  # the twin, if it took over last time
         wait = RETRY_MIN_SECONDS
         async with aiohttp.ClientSession() as http:
             while not self.quit.is_set():
+                while not self.awake.is_set() and not self.quit.is_set():  # asleep, or about to be
+                    await asyncio.sleep(1.0)
+                if self.quit.is_set():
+                    break
                 try:
                     await self.session(http)
                     wait = RETRY_MIN_SECONDS

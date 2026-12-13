@@ -12,8 +12,10 @@ the device it saw on it, or else the only one named by its port, «HDMI 1»; lea
 once seen, like tv.py does for the Apple TV) and, at the same time, the PC puts away what it had on
 screen and opens the link in Chrome at full screen. What the TV showed before is remembered, and
 «back as it was» puts it back (its input, or off) while the PC closes Chrome and brings its windows
-back. A PC that is off is woken with Wake-on-LAN through Home Assistant, at the MAC addresses its
-agent reported.
+back. A PC that is off or asleep is woken with Wake-on-LAN through Home Assistant, at the MAC
+addresses its agent reported, when something is opened on it or its input is put on the TV; the page
+can also wake it, and put it to sleep (Windows' own sleep: its agent answers, hangs up and sleeps).
+Its agent says how it sleeps and whether its network cards can wake it, which the page explains.
 
 On the page the PC is part of its TV (Casa › TV): the TV's remote drives it while the TV shows its
 input, and the esports of the TV's «Esports» tab (esports.py, esports_brief.py) are opened on it.
@@ -204,6 +206,8 @@ class Paired:
     skip_ads: bool = True  # YouTube's «Skip» pressed by itself on this PC
     upscale: bool = True  # Chrome may have NVIDIA's driver upscale its videos to the screen (RTX Video)
     player: str = "chrome"  # what plays YouTube and Twitch: Chrome, or mpv with a neural upscaler (an experiment)
+    slept: float | None = None  # when it was put to sleep from here, until it connects again
+    power: dict[str, Any] | None = None  # how it sleeps and its network cards, as its agent last said
 
 
 class Link:
@@ -256,6 +260,7 @@ class Pcs:
         self.code: tuple[str, float, int] | None = None  # the one-time code, until when, tries left
         self.on_change: Callable[[], None] = lambda: None
         self._holds: dict[str, asyncio.Task[None]] = {}  # PC id -> keeping the TV on its input a while
+        self._waking: dict[str, float] = {}  # PC id -> until when a PC just woken is waited for
         # What the layer's boards show ({view, game, tournament} -> {title, rows}), from the esports
         # briefing; built here, so the phone never sends text of its own to the TV.
         self.boards: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None
@@ -309,6 +314,9 @@ class Pcs:
                     "on_tv": bool(tv and self._shows_pc(item, tv)),
                     "before": bool(item.before),
                     "wakes": bool(item.macs),
+                    "asleep": link is None and item.slept is not None,
+                    "waking": link is None and self._waking.get(item.id, 0.0) > time.time(),
+                    "power": item.power,
                     "skip_ads": item.skip_ads,
                     "upscale": item.upscale,
                     "player": item.player,
@@ -535,11 +543,28 @@ class Pcs:
         return link
 
     async def wake(self, pc_id: str) -> bool:
-        """Wake-on-LAN at each of its cards, through Home Assistant; True when a packet went."""
+        """Wake-on-LAN at each of its cards, through Home Assistant; True when a packet went.
+
+        The page says it is waking until it connects, or for WAKE_SECONDS.
+        """
         item = self.get(pc_id)
         for mac in item.macs:
             await self.hub.call_service("wake_on_lan", "send_magic_packet", {}, {"mac": mac})
+        if item.macs and pc_id not in self.links:
+            self._waking[pc_id] = time.time() + WAKE_SECONDS
+            asyncio.get_running_loop().call_later(WAKE_SECONDS + 1.0, self.changed, False)
+            self.changed(save=False)
         return bool(item.macs)
+
+    async def sleep(self, pc_id: str, actor: str = "") -> dict[str, Any]:
+        """Put the PC to sleep: its agent answers, hangs up and sleeps; Wake-on-LAN wakes it again."""
+        item = self.get(pc_id)
+        await self.link(pc_id).ask("sleep")
+        item.slept = time.time()
+        self._waking.pop(pc_id, None)
+        log.info("%s put the PC %s to sleep", actor or "someone", item.name)
+        self.changed()
+        return {"ok": True, "wakes": bool(item.macs)}
 
     async def _connected(self, pc_id: str) -> Link:
         if pc_id in self.links:
@@ -584,11 +609,17 @@ class Pcs:
         return {"ok": True, **tv_result, "opened": opened}
 
     async def show(self, pc_id: str) -> dict[str, Any]:
-        """The TV on the PC's input, as it is: nothing is opened or put away on the PC."""
+        """The TV on the PC's input, as it is: nothing is opened or put away on the PC, which is woken when off."""
         item = self.get(pc_id)
+        woke = False
+        if pc_id not in self.links:
+            try:
+                woke = await self.wake(pc_id)
+            except HubError as error:  # the TV still goes to its input
+                log.warning("could not wake the PC %s: %s", item.name, error)
         result = await self._put_tv(item)
         self.changed()
-        return {"ok": True, **result}
+        return {"ok": True, "woke": woke, **result}
 
     def first(self) -> str | None:
         """The PC things are put on when nobody says which: the first paired."""
@@ -757,7 +788,7 @@ class Pcs:
                     await self._hello(item, link, data, request)
                 elif kind == "state" and isinstance(data.get("state"), dict):
                     link.state = data["state"]
-                    self.changed(save=False)
+                    self.changed(save=self._keep_power(item, link.state))
         finally:
             link.drop()
             if self.links.get(item.id) is link:
@@ -766,6 +797,15 @@ class Pcs:
                 self.changed(save=False)
         return ws
 
+    @staticmethod
+    def _keep_power(item: Paired, state: dict[str, Any]) -> bool:
+        """Keep what the agent says about sleeping and waking, to explain it while the PC is off; True if new."""
+        power = state.get("power")
+        if not isinstance(power, dict) or power == item.power:
+            return False
+        item.power = power
+        return True
+
     async def _hello(self, item: Paired, link: Link, data: dict[str, Any], request: web.Request) -> None:
         link.version = str(data.get("version") or "")
         if isinstance(data.get("state"), dict):
@@ -773,6 +813,9 @@ class Pcs:
         macs = [str(mac) for mac in data.get("macs") or [] if isinstance(mac, str)][:8]
         if macs and macs != item.macs:
             item.macs = macs
+        item.slept = None
+        self._waking.pop(item.id, None)
+        self._keep_power(item, link.state)
         self.changed()
         wanted = agent_version()
         if link.version == wanted:  # an agent about to update is told once it comes back new
@@ -824,6 +867,7 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_post("/api/pc/{id}/stash", _stash)
     app.router.add_post("/api/pc/{id}/close", _close)
     app.router.add_post("/api/pc/{id}/wake", _wake)
+    app.router.add_post("/api/pc/{id}/sleep", _sleep)
     app.router.add_post("/api/pc/{id}/diagnose", _diagnose)
 
     async def close(_app: web.Application) -> None:
@@ -1039,6 +1083,12 @@ async def _wake(request: web.Request) -> web.Response:
     return await _run(request, job)
 
 
+async def _sleep(request: web.Request) -> web.Response:
+    """Put the PC to sleep (the remote's «Suspender»)."""
+    actor = normalize_address(request.remote)
+    return await _run(request, lambda pcs, _body: pcs.sleep(request.match_info["id"], actor))
+
+
 def create(hub: Hub, toolbox: Any, folder: Path) -> Pcs:
     return Pcs(hub, toolbox.appliances, folder / "pcs.json")
 
@@ -1048,6 +1098,10 @@ def create(hub: Hub, toolbox: Any, folder: Path) -> Pcs:
 
 # The demo PC's card: an NVIDIA one, upscaling as asked.
 DEMO_UPSCALE = {"wanted": True, "chrome": True, "gpu": "NVIDIA GeForce RTX 4080", "nvidia": True, "driver": 5}
+# It sleeps, and its network card, on a cable, can wake it.
+DEMO_CARD = {"name": "Realtek PCIe 2.5GbE Family Controller", "mac": "00:11:22:33:44:55", "up": True, "wired": True}
+DEMO_POWER = {"sleep": "s3", "cards": [{**DEMO_CARD, "armed": True, "magic": True}]}
+DEMO_WAKE_SECONDS = 4.0
 
 
 class _NoSocket:
@@ -1058,10 +1112,11 @@ class _NoSocket:
 class DemoLink(Link):
     """The demo house's PC: nothing is there, so it says it did what it was asked and shows it."""
 
-    def __init__(self, changed: Callable[[], None]) -> None:
+    def __init__(self, changed: Callable[[], None], gone: Callable[[], None] | None = None) -> None:
         super().__init__(_NoSocket())  # type: ignore[arg-type]
         self.version = agent_version()
         self.changed = changed
+        self.gone = gone  # put to sleep: it goes away a moment after answering
 
     async def ask(self, op: str, seconds: float = ORDER_SECONDS, **args: Any) -> Any:
         page = self.state.get("page")
@@ -1107,16 +1162,54 @@ class DemoLink(Link):
             self.state = {**self.state, "page": None, "stashed": stashed}
         elif op == "stash":
             self.state = {**self.state, "stashed": 3}
+        elif op == "sleep":
+            if self.gone is not None:
+                asyncio.get_running_loop().call_later(1.0, self.gone)
+            return {"sleeping": True}
         self.changed()
         return {"ok": True}
 
 
+class DemoPcs(Pcs):
+    """The demo house's PCs: one put to sleep goes away, and comes back a few seconds after it is woken."""
+
+    def __init__(self, hub: Hub, appliances: Callable[[], list[Appliance]]) -> None:
+        super().__init__(hub, appliances, None)
+        self.asleep: dict[str, Link] = {}
+
+    def gone(self, pc_id: str) -> None:
+        link = self.links.pop(pc_id, None)
+        if link is not None:
+            self.asleep[pc_id] = link
+            self.changed(save=False)
+
+    async def wake(self, pc_id: str) -> bool:
+        item = self.get(pc_id)
+        link = self.asleep.get(pc_id)
+        if link is None or pc_id in self.links:
+            return False
+        self._waking[pc_id] = time.time() + WAKE_SECONDS
+        self.changed(save=False)
+
+        def back() -> None:
+            if self.asleep.pop(pc_id, None) is not None:
+                self.links[pc_id] = link
+                item.slept = None
+                self._waking.pop(pc_id, None)
+                self.changed(save=False)
+
+        asyncio.get_running_loop().call_later(DEMO_WAKE_SECONDS, back)
+        return True
+
+
 def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
     """A PC already paired and on, for the demo house: the TV's «Esports» and its remote have something to drive."""
-    pcs = Pcs(hub, appliances, None)
+    pcs = DemoPcs(hub, appliances)
     item = Paired("demo", "PC del salón", _hash(secrets.token_urlsafe(8)), time.time(), macs=["00:11:22:33:44:55"])
+    item.power = DEMO_POWER
     pcs.paired[item.id] = item
-    link = DemoLink(lambda: pcs.changed(save=False))
+    link = DemoLink(lambda: pcs.changed(save=False), gone=lambda: pcs.gone(item.id))
     link.state = {"page": None, "stashed": 0, "upscale": DEMO_UPSCALE, "player": {"wanted": "chrome", "mpv": True}}
+    link.state["power"] = DEMO_POWER
     pcs.links[item.id] = link
     return pcs

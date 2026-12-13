@@ -18,6 +18,11 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
 - **stash** and **restore**: minimise the windows on screen, remembering where each one was, its
   size, whether it was maximised, their order and which had the focus, and put them back;
 - **keys**: volume, mute and the media keys of Windows.
+- **sleep**: put the PC to sleep (Windows' own sleep, never hibernation, with wake events allowed): it
+  answers, hangs up and sleeps, and dials Atalaya again once awake. Atalaya wakes it with
+  Wake-on-LAN through Home Assistant. With what it shows it also says how it sleeps and whether its
+  network cards can wake it (on a cable, allowed to wake the PC, waking on a magic packet), read
+  once per connection (`power.py`).
 - **upscale**: let Chrome have the NVIDIA card upscale its videos (RTX Video Super Resolution and
   RTX Video HDR) or not, with or without `--disable_vp_super_resolution --disable_vp_auto_hdr`: a twin
   Chrome (profile `chrome-2`, port 9230, and back) signed in with the cookies of the one on screen
