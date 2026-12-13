@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.9
+
+- El plano 3D separa el comedor con su luz y detector, encuadra mejor la casa y muestra la posición aproximada del robot. Toca su icono para abrir el panel.
+
 ## 0.10.8
 
 - El asistente usa el modelo gpt-6.1-terra.
