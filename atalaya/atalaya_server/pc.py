@@ -102,6 +102,8 @@ COVER_URLS = (
     "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/{name}",
     "https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/{name}",
 )
+STORE_DETAILS = "https://store.steampowered.com/api/appdetails?appids={appid}&filters=basic"
+STEAM_IMAGES = re.compile(r"^https://[a-z0-9.-]+\.(steamstatic\.com|akamaihd\.net)/")
 MAX_COVER = 2_000_000
 COVER_RETRY_SECONDS = 86400.0  # a game with no cover anywhere is looked for again after a day
 _IMAGE_MAGIC = (b"\xff\xd8\xff", b"\x89PNG")
@@ -230,6 +232,27 @@ async def _steam_cover(appid: int, name: str) -> bytes | None:
     return None
 
 
+async def _store_header(appid: int) -> bytes | None:
+    """A newer game's wide header, whose address has a hash in it: the Steam store says where it is."""
+    timeout = aiohttp.ClientTimeout(total=10)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "Atalaya"}) as http:
+            async with http.get(STORE_DETAILS.format(appid=appid)) as answer:
+                found = await answer.json(content_type=None) if answer.status == 200 else None
+            data = ((found or {}).get(str(appid)) or {}).get("data") if isinstance(found, dict) else None
+            url = data.get("header_image") if isinstance(data, dict) else None
+            if not isinstance(url, str) or not STEAM_IMAGES.match(url):
+                return None
+            async with http.get(url) as answer:
+                if answer.status != 200 or (answer.content_length or 0) > MAX_COVER:
+                    return None
+                image = await answer.read()
+                return image if _is_image(image) else None
+    except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+        log.info("could not ask the Steam store about %d: %s", appid, error)
+    return None
+
+
 def library(item: Any) -> list[dict[str, Any]]:
     """The games the TV's library shows: those being played first, then the rest, the ones played last first."""
     known = {game["appid"]: game for game in item.games}
@@ -340,6 +363,7 @@ class Pcs:
         self.on_state: list[Callable[[dict[str, Any] | None], None]] = []
         self.on_open: list[Callable[[str, str | None], None]] = []
         self._covers: dict[str, tuple[float, bytes]] = {}  # with nowhere to keep them (the demo house)
+        self._started = time.time()  # a cover missing before a restart (a new version) is looked for again
         self._reading: dict[str, asyncio.Future[Any]] = {}  # PC id -> asking its agent for its games
         self._background: set[asyncio.Task[Any]] = set()
         self._load()
@@ -1096,6 +1120,8 @@ class Pcs:
                 data = base64.b64decode(jpeg, validate=True) if isinstance(jpeg, str) else None
         if not _is_image(data):
             data = await _steam_cover(appid, "header.jpg" if wide else "library_600x900.jpg")
+        if not _is_image(data) and wide:
+            data = await _store_header(appid)
         data = data if _is_image(data) else b""
         if not data and link is None:
             return None  # the PC may have it once it is on: not kept as missing
@@ -1119,7 +1145,7 @@ class Pcs:
                 when, data = path.stat().st_mtime, path.read_bytes()
             except OSError:
                 return None
-        if data is None or (not data and time.time() - when > COVER_RETRY_SECONDS):
+        if data is None or (not data and (time.time() - when > COVER_RETRY_SECONDS or when < self._started)):
             return None
         return data
 

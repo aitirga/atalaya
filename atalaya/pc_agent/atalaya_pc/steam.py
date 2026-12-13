@@ -204,19 +204,30 @@ def played(root: Path, user: int | None) -> dict[int, tuple[int, int]]:
     return found
 
 
+# The pictures the client keeps, by name: «library_600x900» (and the newer «library_capsule») is the tall
+# cover, «header» the wide one. Newer clients keep them in folders named after a hash, older ones flat.
+TALL_COVER = re.compile(r"library_600x900|library_capsule", re.I)
+WIDE_COVER = re.compile(r"^header", re.I)
+PICTURES = frozenset({".jpg", ".jpeg", ".png"})
+
+
 def cover_file(root: Path, appid: int, wide: bool = False) -> Path | None:
     """The cover the Steam client shows for a game: the tall one (600×900), or its wide header."""
     cache = root / "appcache" / "librarycache"
-    names = ("header.jpg",) if wide else ("library_600x900.jpg", "library_600x900_2x.jpg")
-    for name in names:
-        for path in (cache / str(appid) / name, cache / f"{appid}_{name}"):
-            if path.is_file():
-                return path
+    pattern = WIDE_COVER if wide else TALL_COVER
+    found: list[Path] = []
+    with contextlib.suppress(OSError):
+        found += [path for path in cache.glob(f"{appid}_*") if pattern.search(path.name.split("_", 1)[1])]
+    with contextlib.suppress(OSError):
+        found += [path for path in (cache / str(appid)).rglob("*") if pattern.search(path.name)]
+    found = [path for path in found if path.suffix.lower() in PICTURES and path.is_file()]
+
+    def rank(path: Path) -> tuple[bool, int]:
         with contextlib.suppress(OSError):
-            # Newer clients keep each picture in a folder named after its hash.
-            for path in sorted((cache / str(appid)).glob(f"*/{name}")):
-                return path
-    return None
+            return ("600x900" in path.name or wide, path.stat().st_size)
+        return (False, 0)
+
+    return max(found, key=rank, default=None)
 
 
 # --- Windows ----------------------------------------------------------------------------------------

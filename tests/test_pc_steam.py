@@ -161,9 +161,13 @@ def test_the_cover_is_the_one_the_steam_client_keeps(steam_root):
     (cache / "620" / "a1b2").mkdir(parents=True)
     (cache / "620" / "a1b2" / "library_600x900.jpg").write_bytes(JPEG)
     cache.joinpath("1145360_header.jpg").write_bytes(JPEG + b"wide")
+    (cache / "413150" / "f00d").mkdir(parents=True)  # a newer client's name for the tall cover
+    (cache / "413150" / "f00d" / "library_capsule.jpg").write_bytes(JPEG + b"tall")
+    (cache / "413150" / "f00d" / "library_hero.jpg").write_bytes(JPEG + b"hero, much bigger" * 9)
     found = steam.Steam(FakeSteam(steam_root))
     assert base64.b64decode(found.cover(620)) == JPEG
     assert found.cover(1145360) is None and base64.b64decode(found.cover(1145360, wide=True)) == JPEG + b"wide"
+    assert base64.b64decode(found.cover(413150)) == JPEG + b"tall" and found.cover(413150, wide=True) is None
 
 
 async def test_a_game_is_started_through_steam_and_closed_as_a_person_would(steam_root):
@@ -354,7 +358,12 @@ async def test_a_cover_comes_from_the_pc_once_and_is_kept(world, monkeypatch):  
         asked_steam.append((appid, name))
         return None
 
+    async def from_store(appid):
+        asked_steam.append((appid, "store"))
+        return None
+
     monkeypatch.setattr(pc, "_steam_cover", from_steam)
+    monkeypatch.setattr(pc, "_store_header", from_store)
     first = await client.get(f"/api/pc/{pc_id}/games/620/cover")
     assert first.status == 200 and await first.read() == JPEG and first.headers["Content-Type"] == "image/jpeg"
     covers = [order for order in agent.orders if order["op"] == "game_cover"]
@@ -363,9 +372,12 @@ async def test_a_cover_comes_from_the_pc_once_and_is_kept(world, monkeypatch):  
     assert (pcs.path.parent / "steam-covers" / "620.jpg").read_bytes() == JPEG
     # None at the PC nor at Steam's: a 404 (the page shows the name), kept as missing for a day.
     assert (await client.get(f"/api/pc/{pc_id}/games/1145360/cover?wide=1")).status == 404
-    assert asked_steam == [(1145360, "header.jpg")]
+    assert asked_steam == [(1145360, "header.jpg"), (1145360, "store")]
     assert (await client.get(f"/api/pc/{pc_id}/games/1145360/cover?wide=1")).status == 404
-    assert len(asked_steam) == 1
+    assert len(asked_steam) == 2
+    pcs._started = time.time() + 1  # noqa: SLF001 - Atalaya restarted (a new version): looked for again
+    assert (await client.get(f"/api/pc/{pc_id}/games/1145360/cover?wide=1")).status == 404
+    assert len(asked_steam) == 4
     assert (await client.get(f"/api/pc/{pc_id}/games/999/cover")).status == 404  # not one of its games
     assert (await client.get(f"/api/pc/{pc_id}/games/abc/cover")).status == 404
     task.cancel()
