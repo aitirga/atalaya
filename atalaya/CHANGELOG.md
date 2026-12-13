@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.36
+
+- El plano puede adelantar el sol de la maqueta 3D (sun_ahead, en minutos): con 60, la maqueta enseña a las 13:00 la luz de las 14:00, en vivo y al repetir el día.
+
 ## 0.10.35
 
 - El Endless Mix que Music Assistant tarda en arrancar ya no deja la música sonando con Atalaya diciendo «apagada»: se espera a que suene, y leer el estado no se queda colgado mientras tanto.
