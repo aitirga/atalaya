@@ -59,12 +59,12 @@ MPV_HOMES = ("Programs/mpv-AnimeJaNai", "atalaya-pc/mpv-AnimeJaNai")
 MPV_FORMAT = "--ytdl-format=bv*[height<=1080]+ba/b[height<=1080]"
 MPV_SITES = ("youtube.com", "youtu.be", "twitch.tv")
 STEP_DOWN = {
+    "detail": "performance_sharp",
+    "temporal": "performance_sharp",
     "balanced_sharp": "performance_sharp",
     "performance_sharp": "performance",
-    "gameup": "performance",
     "balanced": "performance",
 }
-GAMEUP_BUILD_SECONDS = 600
 # RTX requires a D3D11 context. Keep the CUDA filter and the portable profile's Lua scripts out of it.
 D3D_ARGS = ("--no-config", "--load-scripts=no", "--vo=gpu-next", "--gpu-api=d3d11", "--hwdec=d3d11va")
 GUARD_SETTLE_SECONDS = 6.0
@@ -135,6 +135,7 @@ MPV_PROPERTIES = (
     "video-out-params",
     "container-fps",
     "estimated-vf-fps",
+    "glsl-shaders",
     "display-fps",
     "frame-drop-count",
     "decoder-frame-drop-count",
@@ -199,8 +200,8 @@ class Agent:
         self.mpv = Mpv()
         self.player = "chrome"  # what opens YouTube and Twitch (Atalaya says): Chrome, or mpv when installed
         self.scaler = "auto"
-        self._preparing: str | None = None
         self._d3d = False
+        self._drops: int | None = None
         self._applied: str | None = None
         self._limited = False
         self._slot: asyncio.Task[None] | None = None  # putting mpv's upscaler as asked once the video is there
@@ -248,8 +249,8 @@ class Agent:
             "wanted": self.chrome.upscale,
             "mode": self.scaler,
             "applied": self._applied,
+            "recent_drops": self._drops,
             "models": scalers.available(mpv_exe()),
-            "preparing": self._preparing,
             "limited": self._limited,
             "moving": bool(self._moving and not self._moving.done()),
             "chrome": gpu["upscaling"] if gpu else None,
@@ -428,7 +429,8 @@ class Agent:
 
     async def _quit_mpv(self) -> bool:
         """Close mpv, and what was drawn for it."""
-        self._applied = self._preparing = None
+        self._applied = None
+        self._drops = None
         self._limited = False
         if self._slot and not self._slot.done():
             self._slot.cancel()
@@ -468,10 +470,10 @@ class Agent:
         else:
             await scalers.select(self.mpv, mpv_exe(), mode)
         self._applied = mode
+        self._drops = None
 
     async def _mpv_upscale(self, on: bool, by_hand: bool = False) -> None:
         """Use the best available Sharp profile in Auto, with the original presets on older installs."""
-        self._preparing = None
         if self._guard and not self._guard.done():
             self._guard.cancel()
         if by_hand:
@@ -493,10 +495,6 @@ class Agent:
                     mode = "balanced"
                 else:
                     mode = "performance"
-        if mode == "gameup":
-            self._preparing = "download"
-            self._guard = asyncio.create_task(self._gameup(self.mpv.url))
-            return
         await self._try_filter(mode)
         if self._applied and self._applied != "natural":
             self._guard = asyncio.create_task(self._watch_upscaler(self.mpv.url))
@@ -514,41 +512,6 @@ class Agent:
                     return
                 mode = STEP_DOWN.get(mode, "natural")
 
-    async def _gameup(self, url: str | None) -> None:
-        """Keep playback and the remote responsive while the first TensorRT build runs."""
-        try:
-            exe = mpv_exe()
-            if not exe or "gameup" not in scalers.available(exe):
-                raise MpvError("GameUp needs TensorRT")
-            home = exe.parent / "animejanai"
-            await scalers.install_gameup(home)
-            if self.mpv.url != url:
-                return
-            self._preparing = "build"
-            await scalers.select(self.mpv, exe, "gameup")
-            self._applied = None
-            # The filter passes the source through during compilation. Do not count this as dropped frames.
-            async with asyncio.timeout(GAMEUP_BUILD_SECONDS):
-                while True:
-                    await asyncio.sleep(1)
-                    if self.mpv.url != url:
-                        return
-                    lines = _tail(home / "currentanimejanai.log", LOG_LINES) or []
-                    if any("Applied Temporal Model: " + scalers.CUSTOM["gameup"] in line for line in lines):
-                        height = await self.mpv.get("video-params/h")
-                        if height and await self.mpv.get("video-out-params/h") == 2 * height:
-                            self._applied = "gameup"
-                            break
-                    if any(re.search("error|failed|not applied:", line, re.I) for line in lines):
-                        raise MpvError("GameUp engine failed")
-        except (MpvError, OSError, TimeoutError, aiohttp.ClientError) as error:
-            log.warning("mpv: GameUp unavailable: %s", error)
-            self._limited = True
-            await self._try_filter("performance")
-        self._preparing = None
-        if self._applied and self._applied != "natural":
-            await self._watch_upscaler(url)
-
     async def _watch_upscaler(self, url: str | None) -> None:
         """A stalled filter or repeated drops step down to Performance, then to natural playback."""
         loop = asyncio.get_running_loop()
@@ -560,7 +523,8 @@ class Agent:
             now = loop.time()
             if isinstance(drops, int) and isinstance(fps, int | float) and fps > 0 and not paused:
                 if last is not None:
-                    share = (drops - last[0]) / max(1.0, fps * (now - last[1]))
+                    self._drops = max(0, drops - last[0])
+                    share = self._drops / max(1.0, fps * (now - last[1]))
                     height = await self.mpv.get("video-params/h")
                     out = await self.mpv.get("video-out-params/h")
                     bypassed = isinstance(height, int) and isinstance(out, int) and out <= height
@@ -581,6 +545,7 @@ class Agent:
                         return
                 last = (drops, now)
             else:
+                self._drops = None
                 strikes, last = 0, None
             await asyncio.sleep(GUARD_SECONDS)
 
@@ -608,11 +573,6 @@ class Agent:
                 found["animejanai"] = sorted(item.name for item in home.iterdir())
                 models = home / "onnx"
                 found["onnx"] = sorted(item.name for item in models.iterdir())
-                # Only this model's TensorRT diagnostics, to tell a failed build from slow playback.
-                builds = models.glob(scalers.CUSTOM["gameup"] + "*.build.log")
-                last = max(builds, key=lambda path: path.stat().st_mtime, default=None)
-                if last:
-                    found["gameup_build"] = _tail(last, 24)
         if await self.mpv.running():
             before = {name: await self.mpv.get(name) for name in MPV_PROPERTIES}
             await asyncio.sleep(DIAGNOSE_SECONDS)
@@ -957,6 +917,7 @@ class Agent:
                 self._ws = None
 
     async def run(self) -> None:
+        await asyncio.to_thread(scalers.retire_gameup, mpv_exe())
         self.chrome = await self.chrome.current()  # the twin, if it took over last time
         wait = RETRY_MIN_SECONDS
         async with aiohttp.ClientSession() as http:

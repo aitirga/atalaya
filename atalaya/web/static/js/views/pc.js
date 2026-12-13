@@ -511,7 +511,7 @@ const Tile = ({ icon, label, pressed, title, onClick, disabled = false }) =>
 
 const SCALERS = {
   auto: "sparkles", balanced_sharp: "star", performance_sharp: "eye", balanced: "layers",
-  performance: "bolt", gameup: "gamepad", vsr: "monitor", natural: "power",
+  performance: "bolt", detail: "sparkles", temporal: "layers", vsr: "monitor", natural: "power",
 };
 
 /** A tap toggles the last choice. Hold and slide, like the TV sound output. */
@@ -568,7 +568,6 @@ export function upscaleSaid(pc, video) {
   const state = pc.state?.upscale;
   if (!state?.nvidia) return null;
   if (state.moving || state.restarting) return t("pc.upscale.changing");
-  if (state.preparing) return t(`pc.upscale.${state.preparing}`);
   if (pc.upscale === false) return t("pc.upscale.natural.hint");
   const from = video?.height;
   const to = video?.screen;
@@ -586,8 +585,9 @@ export function upscaleSaid(pc, video) {
     if (!mpv && state.chrome === false) return t("pc.upscale.inactive");
   }
   if (!mode) return null;
-  if (mpv && state.limited) return t("pc.upscale.fallback", { mode: t(`pc.upscale.${mode}`) });
-  return t("pc.upscale.output", { mode: t(`pc.upscale.${mode}`), from, to });
+  const info = t(mpv && state.limited ? "pc.upscale.fallback" : "pc.upscale.output", { mode: t(`pc.upscale.${mode}`), from, to });
+  if (!mpv || video.paused || !Number.isInteger(state.recent_drops)) return info;
+  return info + " · " + t("pc.upscale.drops", { count: state.recent_drops });
 }
 
 /**

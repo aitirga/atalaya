@@ -76,7 +76,7 @@ JUMPS = frozenset({-600, -120, -30, -10, 10, 30, 120, 600})
 RATES = (1.0, 1.25, 1.5, 2.0, 4.0)
 MAX_AT = 24 * 3600  # a moment inside a video, for jumping to a match in a whole day's broadcast
 AGENT_JUMP = 3600  # the most the agent moves a video in one go: farther, it is moved in several
-MPV_SCALERS = ("performance", "balanced", "performance_sharp", "balanced_sharp", "gameup")
+MPV_SCALERS = ("performance", "balanced", "performance_sharp", "balanced_sharp", "detail", "temporal")
 PLAYERS = frozenset({"chrome", "mpv"})  # what may play YouTube and Twitch on the PC
 BOARDS = frozenset({"now", "table", "today", "hide"})  # what Atalaya's layer on the TV can show
 PLAIN_INPUT = tv_mod._PLAIN_INPUT  # noqa: SLF001 - «HDMI 1»: an input named only by its port
@@ -279,6 +279,9 @@ class Pcs:
         try:
             raw = json.loads(self.path.read_text())
             self.paired = {item["id"]: Paired(**item) for item in raw.get("pcs") or []}
+            for item in self.paired.values():
+                if item.scaler == "gameup":  # retired, including a remembered choice while disabled
+                    item.scaler = "auto"
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError, KeyError) as error:

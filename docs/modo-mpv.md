@@ -1,6 +1,6 @@
 # Escalado en el PC de la tele
 
-Con el agente 0.9.0, mantén pulsado **Escalado 4K** en el Mando o en Ajustes
+Con el agente 0.9.3, mantén pulsado **Escalado 4K** en el Mando o en Ajustes
 del PC y desliza hasta el modo que quieres. También puedes levantar el dedo
 y tocar una opción. Un toque corto desactiva o recupera el último modo.
 
@@ -12,7 +12,14 @@ Pausa un vídeo y cambia de modelo para comparar la misma imagen.
   Sharp, usa Balanced hasta 30 fps y Performance para el resto.
 - **Balanced Sharp**, **Performance Sharp**, **IA Balanced** e **IA Performance**
   abren YouTube y Twitch en mpv. Puedes pasar de uno a otro sin reabrir el vídeo.
-- **GameUp 2×** se ofrece cuando está instalado TensorRT. Es experimental.
+- **Sharp + Detalle** aplica Performance Sharp y refuerza los contornos en la salida.
+  Puede acentuar la compresión. Prueba con las letras y las barras de vida.
+- **Sharp + TemporalFix** usa siete fotogramas para estabilizar la imagen antes de
+  Performance Sharp. Comprueba en movimiento si reduce el parpadeo. Consume más GPU
+  y puede perder detalle en texturas. Requiere el modelo TemporalFix S1 instalado.
+- Las dos opciones adicionales son manuales. Si no mantienen el ritmo vuelven a
+  Performance Sharp. El mando indica el perfil activo y los descartes de mpv
+  en el último intervalo de unos cuatro segundos mientras se reproduce el vídeo.
 
 - **NVIDIA RTX VSR** funciona en Chrome y se solicita en mpv mediante Direct3D 11.
   Cambiar entre CUDA y Direct3D 11 vuelve a abrir el vídeo. Activa Superresolución
@@ -68,27 +75,11 @@ evitar el límite de 31 fps de los perfiles normales 1003 y 1002. El perfil 0
 desactiva el filtro. En RTX VSR, mpv se inicia sin el perfil CUDA y el filtro
 `d3d11vpp` se ajusta al tamaño de la pantalla.
 
-El agente usa un archivo aparte, `animejanai/atalaya-v1.conf`, para los perfiles
-21 (Balanced Sharp), 22 (Performance Sharp) y 23 (GameUp). Conserva el archivo
+El agente usa un archivo aparte, `animejanai/atalaya-v2.conf`, para los perfiles
+21 (Balanced Sharp), 22 (Performance Sharp) y 24 (TemporalFix con Performance Sharp). Conserva el archivo
 `animejanai.conf` del usuario.
 
 Tras seis segundos de margen, dos intervalos seguidos de cuatro segundos con
 más del 5 % de descartes o sin aumento de resolución hacen que el agente baje
-al siguiente modo. Si fallan Balanced o GameUp, prueba Performance. El mando
+al siguiente modo. Si falla Balanced, prueba Performance. El mando
 muestra el modo aplicado y conserva la selección. Vuelve a elegirla para reintentar.
-
-## GameUp
-
-Al seleccionarlo por primera vez, el agente descarga en el PC el modelo
-[2x GameUp-TSCUNet de Kim2091](https://github.com/Kim2091/Kim2091-Models/releases/tag/2x-GameUp_TSCUNet)
-(66 MB). El modelo y su adaptación para uso no comercial mantienen la licencia
-[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/).
-El agente verifica el SHA-256 del original y de la copia adaptada. Cambia la
-entrada, la salida y la conversión final de FP32 a FP16 para el filtro temporal
-de cinco fotogramas de AnimeJaNai. Los pesos se conservan.
-
-La primera compilación de TensorRT para cada resolución puede tardar varios
-minutos. Puedes cambiar de modo mientras tanto. El mando solo confirma GameUp
-cuando el registro del motor identifica el modelo y mpv indica el doble de
-altura. Si la preparación falla o tarda más de diez minutos, prueba Performance.
-La velocidad depende de la tarjeta y la resolución. Automático nunca descarga GameUp.

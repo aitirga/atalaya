@@ -1470,6 +1470,7 @@ async def test_an_upscaler_the_card_cannot_keep_up_with_is_turned_off_and_not_as
     agent._too_much = None  # noqa: SLF001
     await agent._mpv_upscale(True)  # noqa: SLF001
     await asyncio.sleep(0.4)
+    assert (await agent.upscaling())["recent_drops"] == 0
     assert not agent._guard.done() and ["script-message", "aji-slot", "0"] not in steady.commands  # noqa: SLF001
     agent._guard.cancel()  # noqa: SLF001
 
@@ -1661,9 +1662,7 @@ def model_home(monkeypatch, tmp_path):
 
     home = tmp_path / "animejanai"
     (home / "onnx").mkdir(parents=True)
-    (home / "inference").mkdir()
-    (home / "inference/trtexec.exe").touch()
-    for name in scalers.CUSTOM.values():
+    for name in (*scalers.CUSTOM.values(), scalers.TEMPORAL):
         (home / "onnx" / (name + ".onnx")).touch()
     (home / "animejanai.conf").write_text("[slot_1]\nprofile_name=Personal\n")
     monkeypatch.setattr(agent_mod, "mpv_exe", lambda: tmp_path / "mpv.exe")
@@ -1679,6 +1678,7 @@ async def test_remote_models_at_60_switch_in_place_and_leave_personal_profiles_a
 
     fake = DroppingMpv(short_socket, lost_each_look=0)
     fake.props["pause"] = True
+    fake.props["glsl-shaders"] = ["personal.glsl"]
     fake.props["vf"] = [{"name": "animejanai", "label": "aji", "params": {"slot": "1002"}}, {"name": "other"}]
     await fake.start()
     agent = Agent(Config("http://x", "t"), OpeningChrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
@@ -1694,11 +1694,18 @@ async def test_remote_models_at_60_switch_in_place_and_leave_personal_profiles_a
         ("auto", "21"),
         ("balanced", "1010"),
         ("performance_sharp", "22"),
+        ("detail", "22"),
+        ("temporal", "24"),
         ("performance", "1011"),
         ("balanced_sharp", "21"),
     ]:
         await choose(mode)
         assert fake.commands[-1] == ["script-message", "aji-slot", slot]
+        expected = ["personal.glsl"]
+        if mode == "detail":
+            assert (model_home / scalers.SHADER).read_bytes() == scalers.DETAIL
+            expected.append(str(model_home / scalers.SHADER))
+        assert fake.props["glsl-shaders"] == expected
         assert (await agent.upscaling())["applied"] == ("balanced_sharp" if mode == "auto" else mode)
     assert fake.props["vf"][1] == {"name": "other"}
     assert fake.props["pause"] and fake.props["time-pos"] == 75.5
@@ -1707,7 +1714,10 @@ async def test_remote_models_at_60_switch_in_place_and_leave_personal_profiles_a
     conf = (model_home / scalers.PROFILE).read_text()
     for mode, model in scalers.CUSTOM.items():
         assert f"[slot_{scalers.SLOTS[mode]}]" in conf and f"chain_1_model_1_name={model}" in conf
-    assert "chain_1_model_1_frames=5" in conf
+    assert "gameup" not in conf.lower()
+    assert "chain_1_temporal_fix_before_upscale=yes" in conf
+    assert f"chain_1_temporal_fix_model={scalers.TEMPORAL}" in conf
+    assert f"chain_1_model_1_name={scalers.CUSTOM['performance_sharp']}" in conf.split("[slot_24]")[1]
 
     async def show(data):
         return True
@@ -1718,60 +1728,15 @@ async def test_remote_models_at_60_switch_in_place_and_leave_personal_profiles_a
     fake.props["pause"] = False
     fake.lost_each_look = 20
     fake.commands.clear()
-    await choose("auto")
-    await asyncio.wait_for(agent._guard, 5)
-    assert [cmd[2] for cmd in fake.commands if cmd[0] == "script-message"] == ["21", "22", "1011", "0"]
+    for mode, first in [("auto", "21"), ("detail", "22"), ("temporal", "24")]:
+        fake.commands.clear()
+        await choose(mode)
+        await asyncio.wait_for(agent._guard, 5)
+        assert [cmd[2] for cmd in fake.commands if cmd[0] == "script-message"] == [first, "22", "1011", "0"]
+        assert fake.props["glsl-shaders"] == ["personal.glsl"]
+    (model_home / "onnx" / (scalers.TEMPORAL + ".onnx")).unlink()
+    assert "temporal" not in (await agent.upscaling())["models"]
     await agent.mpv.quit()
-
-
-async def test_gameup_can_be_cancelled_and_only_reports_active_after_verified_output(
-    tmp_path, model_home, short_socket, monkeypatch
-):
-    from atalaya_pc import scalers
-    from atalaya_pc.mpv import Mpv, MpvError
-
-    with pytest.raises(MpvError, match="verification"):
-        scalers._convert(bytearray(b"wrong file"))
-    fake = DroppingMpv(short_socket, lost_each_look=0)
-    fake.props["vf"] = [{"name": "animejanai", "label": "aji", "params": {}}]
-    await fake.start()
-    agent = Agent(Config("http://x", "t"), OpeningChrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
-    agent.mpv = Mpv(short_socket)
-    agent.mpv.url = "https://www.youtube.com/watch?v=abc"
-    agent.player = "mpv"
-    release = asyncio.Event()
-
-    async def install(home):
-        assert home == model_home
-        await release.wait()
-
-    async def choose(mode):
-        await agent.handle({"op": "upscale", "on": True, "mode": mode, "now": True})
-
-    monkeypatch.setattr(scalers, "install_gameup", install)
-    await choose("gameup")
-    assert (await agent.upscaling())["preparing"] == "download"
-    download = agent._guard
-    await choose("balanced")
-    assert download.cancelled() and (await agent.upscaling())["applied"] == "balanced"
-    release.set()
-    await choose("gameup")
-    await asyncio.sleep(0.1)
-    state = await agent.upscaling()
-    assert state["preparing"] == "build" and state["applied"] is None
-    assert fake.commands[-1] == ["script-message", "aji-slot", "23"]
-    (model_home / "currentanimejanai.log").write_text("1. Applied Temporal Model: " + scalers.CUSTOM["gameup"])
-    fake.props["video-out-params/h"] = 2160
-    async with asyncio.timeout(4):
-        while (await agent.upscaling())["preparing"]:
-            await asyncio.sleep(0.05)
-    assert (await agent.upscaling())["applied"] == "gameup"
-    (model_home / "inference/trtexec.exe").unlink()
-    await choose("gameup")
-    await asyncio.sleep(0.1)
-    state = await agent.upscaling()
-    assert "gameup" not in state["models"] and state["limited"] and state["applied"] == "performance"
-    await agent._quit_mpv()
 
 
 @pytest.mark.parametrize("mode", pc.MPV_SCALERS)
@@ -1784,23 +1749,50 @@ async def test_each_remote_model_selects_mpv_and_chrome_clears_the_choice(world,
     assert (item.player, item.scaler) == ("chrome", "auto")
 
 
-def test_shared_tensorrt_pack_enables_gameup(model_home, monkeypatch):
+async def test_retired_upscaler_preferences_migrate_without_enabling_upscaling(world):
+    client, pcs = world
+    pc_id, _ = await paired(client)
+    item = pcs.paired[pc_id]
+    item.upscale, item.scaler, item.player = False, "gameup", "mpv"
+    pcs.changed()
+    pcs._load()
+    restored = pcs.paired[pc_id]
+    assert (restored.upscale, restored.scaler, restored.player) == (False, "auto", "mpv")
+    with pytest.raises(pc.PcError, match="unknown scaler"):
+        pcs.settle(pc_id, {"scaler": "gameup"})
+
+
+def test_retire_gameup_keeps_custom_models_and_settings(model_home, monkeypatch):
     from atalaya_pc import scalers
 
-    monkeypatch.delenv("AJI_RUNTIME_JSON", raising=False)
     exe = model_home.parent / "mpv.exe"
-    inference = model_home / "inference"
-    shared = model_home / "shared"
-    shared.mkdir()
-    (inference / "trtexec.exe").rename(shared / "trtexec.exe")
-    manifest = inference / "aji-runtime.json"
-    manifest.write_text(json.dumps({"format": 1, "trt": "../shared"}), encoding="utf-8-sig")
-    assert "gameup" in scalers.available(exe)
-    manifest.write_text("invalid")
+    model = model_home / "onnx/2x-GameUp_TSCUNET_Atalaya_fp16io.onnx"
+    old = model_home / "atalaya-v1.conf"
+    old.write_text(f"[slot_23]\nchain_1_model_1_name={model.stem}\n[slot_25]\nprofile_name=Personal\n")
+    model.write_bytes(b"custom weights")
+    cache = model.with_suffix(".timing.cache")
+    cache.touch()
+    scalers.retire_gameup(exe)
+    assert model.exists() and cache.exists() and old.exists()
     assert "gameup" not in scalers.available(exe)
-    override = model_home / "override.json"
-    monkeypatch.setenv("AJI_RUNTIME_JSON", str(override))
-    override.write_text(json.dumps({"format": 1, "trt": str(shared)}))
-    assert "gameup" in scalers.available(exe)
-    (shared / "trtexec.exe").unlink()
-    assert "gameup" not in scalers.available(exe)
+    from unittest.mock import Mock
+
+    digest = Mock()
+    digest.hexdigest.return_value = "c9bd986b260bc77427ce4a5648d4b6c5066de7b93b98b76806bb9095361c2a2a"
+    monkeypatch.setattr(scalers.hashlib, "file_digest", lambda *_: digest)
+    scalers.retire_gameup(exe)
+    scalers.retire_gameup(exe)
+    assert not model.exists() and not cache.exists() and old.exists()
+    # The unmodified file generated by 0.9.2 is disposable.
+    ini = "[global]\nconfig_version=3\nbackend=CUDA\nlogging=yes\nnative=yes\n"
+    for key, name in scalers.CUSTOM.items():
+        ini += f"\n[slot_{scalers.SLOTS[key]}]\nprofile_name=Atalaya {key}\nchain_1_model_1_name={name}\n"
+    old.write_bytes(
+        (
+            ini
+            + f"\n[slot_23]\nprofile_name=Atalaya gameup\nchain_1_model_1_name={model.stem}\nchain_1_model_1_frames=5\n"
+        ).encode()
+    )
+    scalers.retire_gameup(exe)
+    assert not old.exists()
+    assert (model_home / "animejanai.conf").exists()

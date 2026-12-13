@@ -29,7 +29,7 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   gets ready behind it without a sound, lines its video up and takes over without a cut;
   it reports the card, what the Chrome running does and the NVIDIA app's setting (read only).
   In mpv, `auto` prefers Balanced Sharp. The remote can also select `balanced_sharp`,
-  `performance_sharp`, `balanced`, `performance` or the experimental `gameup` individually.
+  `performance_sharp`, `balanced`, `performance`, `detail` or `temporal` individually.
   `vsr` uses D3D11 video processing. The agent reports the applied
   filter separately from the saved preference. See [the setup guide](../../docs/modo-mpv.md).
 

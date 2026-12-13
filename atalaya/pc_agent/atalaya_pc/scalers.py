@@ -2,14 +2,10 @@
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
-import json
-import os
+import logging
 from pathlib import Path
 from tempfile import NamedTemporaryFile
-
-import aiohttp
 
 from .mpv import Mpv, MpvError
 
@@ -19,46 +15,74 @@ SLOTS = {
     "performance": "1011",
     "balanced_sharp": "21",
     "performance_sharp": "22",
-    "gameup": "23",
+    "detail": "22",  # the same ONNX, then the detail shader at output resolution
+    "temporal": "24",
 }
 CUSTOM = {
     "balanced_sharp": "2x_AnimeJaNai_HD_V3.1Sharp1_Balanced_SPANF3_b8f64_unshuffle_fp16",
     "performance_sharp": "2x_AnimeJaNai_HD_V3.1Sharp1_Performance_SPANF3_b5f48_unshuffle_fp16",
-    "gameup": "2x-GameUp_TSCUNET_Atalaya_fp16io",
 }
-PROFILE = "atalaya-v1.conf"
-# Kim2091, CC BY-NC-SA 4.0. Download on explicit selection only. See docs/modo-mpv.md.
-GAMEUP_URL = (
-    "https://github.com/Kim2091/Kim2091-Models/releases/download/2x-GameUp_TSCUNet/2x-GameUp_TSCUNET_fp16_op17.onnx"
-)
-SOURCE_HASH = "bf563a8799f375cb704567e4b0237ed9cf40a0b2f2acd7130f6f832a166250d1"
-MODEL_HASH = "c9bd986b260bc77427ce4a5648d4b6c5066de7b93b98b76806bb9095361c2a2a"
-MODEL_SIZE = 66_373_648
+PROFILE = "atalaya-v2.conf"
+TEMPORAL = "temporalfix_s1_v1.1_op18_fp16"
+SHADER = "atalaya-detail-v1.glsl"
+# A bounded luma high-pass after 2x inference. Ease off in flat patches, near clipping and at hard edges.
+DETAIL = b"""//!HOOK MAIN
+//!BIND HOOKED
+//!DESC Atalaya detail
+vec4 hook() {
+    vec4 c = HOOKED_tex(HOOKED_pos);
+    const vec3 luma = vec3(0.2126, 0.7152, 0.0722);
+    float y = dot(c.rgb, luma);
+    vec4 n = vec4(dot(HOOKED_texOff(vec2(-1, 0)).rgb, luma),
+                  dot(HOOKED_texOff(vec2( 1, 0)).rgb, luma),
+                  dot(HOOKED_texOff(vec2(0, -1)).rgb, luma),
+                  dot(HOOKED_texOff(vec2(0,  1)).rgb, luma));
+    float low = min(min(n.x, n.y), min(n.z, n.w));
+    float high = max(max(n.x, n.y), max(n.z, n.w));
+    float rangeY = max(high, y) - min(low, y);
+    float gain = smoothstep(0.008, 0.055, rangeY) * (1.0 - smoothstep(0.35, 0.80, rangeY));
+    float lift = clamp(0.85 * (y - dot(n, vec4(0.25))), -0.045, 0.045);
+    float floorY = max(low - 0.012, 0.0);
+    float ceilY = min(high + 0.012, 1.0);
+    c.rgb += gain * clamp(lift, min(floorY - y, 0.0), max(ceilY - y, 0.0));
+    return c;
+}
+"""
 
 
-def _tensorrt(inference: Path) -> bool:
-    """Match libaji's bundled and shared runtime layouts, including the 3.13 Windows installer."""
-    manifest = Path(os.environ.get("AJI_RUNTIME_JSON") or inference / "aji-runtime.json")
-    if not manifest.is_file():
-        return (inference / "trtexec.exe").is_file()
+def retire_gameup(exe: Path | None) -> None:
+    """Only remove Atalaya 0.9’s own model, cache and unedited generated profile."""
+    if not exe:
+        return
+    home = exe.parent / "animejanai"
+    stem = "2x-GameUp_TSCUNET_Atalaya_fp16io"
+    model = home / "onnx" / (stem + ".onnx")
     try:
-        config = json.loads(manifest.read_text(encoding="utf-8-sig"))
-    except (ValueError, OSError):
-        return False
-    if not isinstance(config, dict) or config.get("format") != 1:
-        return False
-    folder = config.get("trt")
-    return isinstance(folder, str) and bool(folder) and (manifest.parent / folder / "trtexec.exe").is_file()
+        if model.is_file() and not model.is_symlink():
+            with model.open("rb") as source:
+                digest = hashlib.file_digest(source, "sha256").hexdigest()
+            if digest == "c9bd986b260bc77427ce4a5648d4b6c5066de7b93b98b76806bb9095361c2a2a":
+                for suffix in (".timing.cache.lock", ".timing.cache", ".onnx"):
+                    model.with_name(stem + suffix).unlink(missing_ok=True)
+        old = home / "atalaya-v1.conf"
+        if old.is_file() and not old.is_symlink():
+            digest = hashlib.sha256(old.read_bytes()).hexdigest()
+            if digest == "179755e19f1e9577f2610de8516d7d699251147d35d5c5ba5b766f0bdb08637b":
+                old.unlink()
+    except OSError as error:
+        logging.getLogger("atalaya-pc").warning("Could not retire GameUp: %s", error)
 
 
 def available(exe: Path | None) -> list[str]:
     if not exe:
         return []
-    home = exe.parent / "animejanai"
+    models = exe.parent / "animejanai" / "onnx"
     modes = ["performance", "balanced"]
-    modes.extend(k for k, name in CUSTOM.items() if k != "gameup" and (home / "onnx" / f"{name}.onnx").is_file())
-    if _tensorrt(home / "inference"):
-        modes.append("gameup")
+    modes.extend(k for k, name in CUSTOM.items() if (models / f"{name}.onnx").is_file())
+    if "performance_sharp" in modes:
+        modes.append("detail")
+        if (models / f"{TEMPORAL}.onnx").is_file():
+            modes.append("temporal")
     return modes
 
 
@@ -72,45 +96,26 @@ def _write(path: Path, data: bytes | bytearray) -> None:
         temp.unlink(missing_ok=True)
 
 
-def _convert(data: bytearray) -> None:
-    """Apply the exact three-byte diff from ONNX ModelProto, only to the pinned release.
-
-    TensorRT's temporal path requires half I/O. The original weights and inner graph are
-    already half. The only changes are graph_output_cast0.to and the input and output
-    tensor_type.elem_type, from FLOAT (1) to FLOAT16 (10). Check both files so the PC
-    needs neither a protobuf parser nor ONNX installed.
-    """
-    if hashlib.sha256(data).hexdigest() != SOURCE_HASH:
-        raise MpvError("GameUp download failed verification")
-    for offset in (5_699_382, 64_080_194, 64_080_253):
-        data[offset] = 10
-    if hashlib.sha256(data).hexdigest() != MODEL_HASH:
-        raise MpvError("GameUp conversion failed verification")
-
-
-async def install_gameup(home: Path) -> None:
-    path = home / "onnx" / (CUSTOM["gameup"] + ".onnx")
-    if path.is_file() and await asyncio.to_thread(lambda: hashlib.sha256(path.read_bytes()).hexdigest() == MODEL_HASH):
-        return
-    async with (
-        aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=150)) as http,
-        http.get(GAMEUP_URL) as response,
-    ):
-        response.raise_for_status()
-        data = bytearray()
-        async for part in response.content.iter_chunked(262144):
-            data.extend(part)
-            if len(data) > MODEL_SIZE:
-                raise MpvError("unexpected GameUp download size")
-    await asyncio.to_thread(_convert, data)
-    await asyncio.to_thread(_write, path, data)
-
-
 async def select(mpv: Mpv, exe: Path | None, mode: str) -> None:
     """Point the running filter at a separate INI once. The Lua switch refreshes paused frames too."""
-    if mode in CUSTOM:
-        if not exe or mode not in available(exe):
-            raise MpvError(f"{mode} unavailable")
+    custom = mode in (*CUSTOM, "detail", "temporal")
+    if custom and mode not in available(exe):
+        raise MpvError(f"{mode} unavailable")
+    if exe:
+        # Keep other shaders intact, including after an agent restart while mpv stays open.
+        path = exe.parent / "animejanai" / SHADER
+        shaders = await mpv.get("glsl-shaders")
+        if isinstance(shaders, list):
+            wanted = [s for s in shaders if Path(s) != path]
+            if mode == "detail":
+                if not path.exists() or path.read_bytes() != DETAIL:
+                    _write(path, DETAIL)
+                wanted.append(str(path))
+            if wanted != shaders:
+                await mpv.call("set_property", "glsl-shaders", wanted)
+        elif mode == "detail":
+            raise MpvError("mpv shader list unavailable")
+    if exe and custom:
         home = exe.parent / "animejanai"
         vf = await mpv.get("vf") or []
         aji = next((f for f in vf if f.get("label") == "aji" and f.get("name") == "animejanai"), None)
@@ -122,8 +127,11 @@ async def select(mpv: Mpv, exe: Path | None, mode: str) -> None:
             ini = "[global]\nconfig_version=3\nbackend=CUDA\nlogging=yes\nnative=yes\n"
             for key, name in CUSTOM.items():
                 ini += f"\n[slot_{SLOTS[key]}]\nprofile_name=Atalaya {key}\nchain_1_model_1_name={name}\n"
-                if key == "gameup":
-                    ini += "chain_1_model_1_frames=5\n"
+            ini += (
+                f"\n[slot_{SLOTS['temporal']}]\nprofile_name=Atalaya temporal\n"
+                f"chain_1_model_1_name={CUSTOM['performance_sharp']}\n"
+                f"chain_1_temporal_fix_model={TEMPORAL}\nchain_1_temporal_fix_before_upscale=yes\n"
+            )
             _write(home / PROFILE, ini.encode())
             params.update(conf=conf, slot=SLOTS[mode])
             await mpv.call("set_property", "vf", vf)
