@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.26
+
+- Con el PC suspendido, el Mando ya deja ir al Apple TV y muestra su mando (lee de la tele si está en el PC). Si el PC no despierta con Wake-on-LAN en 90 s, deja de poner «Encendiendo…» y dice qué revisar. El cursor ya no se queda sobre el vídeo en Chrome ni en mpv (agente 0.9.4).
+
 ## 0.10.25
 
 - Añadir Spotify a Casa › Tools con búsqueda, listas compartidas y acceso por QR para eventos con horario y revocación.
