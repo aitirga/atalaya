@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.11
+
+- El Mando empieza por las entradas y debajo un reproductor con lo que está puesto, el modo cine y el mando. Saltar a un partido a más de una hora ya no vuelve a cargar el vídeo, y el agente del PC (0.6.4) ya no se atasca si mpv no contesta.
+
 ## 0.10.10
 
 - El PC puede decir cómo va su escalador, para encontrar por qué va lento.
