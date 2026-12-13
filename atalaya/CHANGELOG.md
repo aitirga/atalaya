@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.50
+
+- Podcasts: elige dónde suenan (este móvil o cualquier altavoz de la casa), con su volumen; pásalos de uno a otro; «Ahora suena»; y Podcasts en Casa › Tools
+
 ## 0.10.49
 
 - Juegos de Steam: también salen las carátulas de los juegos recientes (las busca en la caché del PC y, si no, la cabecera en la tienda de Steam).
