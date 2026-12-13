@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.46
+
+- El plano del radar del salón enseña las zonas que cambias, aunque Zigbee2MQTT no consiga leerlas del sensor.
+
 ## 0.10.45
 
 - Juegos de Steam del PC en la Biblioteca de la tele: elige cuáles se ven y a cuáles estáis jugando, tócalos para jugar en la tele, y desde el mando cierra el juego o abre Big Picture.
