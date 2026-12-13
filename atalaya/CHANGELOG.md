@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.45
+
+- Juegos de Steam del PC en la Biblioteca de la tele: elige cuáles se ven y a cuáles estáis jugando, tócalos para jugar en la tele, y desde el mando cierra el juego o abre Big Picture.
+
 ## 0.10.44
 
 - Podcasts: si Podimo no da el audio por la web, se busca por la vía de la app
