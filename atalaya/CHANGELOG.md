@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.40
+
+- Canales: directos con su categoría y desde cuándo, próximo directo, directos anteriores y vídeos por separado, capítulos con por dónde vas, resumen con IA, estrellas, gustos y «Para ti» puntuado. Podcasts de Podimo en la tele, para escuchar en el móvil o en el salón.
+
 ## 0.10.39
 
 - Atalaya libera las conexiones interrumpidas y limita la espera al enviar órdenes a Home Assistant, incluso si se corta la red.
