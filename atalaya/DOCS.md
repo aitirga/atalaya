@@ -659,7 +659,12 @@ the TV). **Where it plays**, at the top of the tab, switches each device between
 always plays on the device. On the device it plays inside Atalaya, over the whole
 page: YouTube in its own player and, without spoilers, without its bar (Atalaya's
 pause and ±10 s / ±30 s jumps instead, and the end covered); Twitch in its own
-player. Turn the phone sideways to fill the screen. YouTube zooms a 16:9
+player. On iPhone, tap play in YouTube to use the iPhone's fullscreen player.
+Spread two fingers to zoom in or pinch to fit. The iPhone controls can show
+the duration of a match. To hide it, choose **No spoilers** before playing.
+**Use iPhone** switches back. Atalaya remembers that choice for matches.
+
+On other phones, turn sideways to fill the screen. YouTube zooms a 16:9
 broadcast to the edges. Tap **Fit video** to see all of it, including a score
 near the edge, or **Fill screen** to zoom back in. The phone remembers the
 choice. The fullscreen button hides the browser bars where supported.

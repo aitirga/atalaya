@@ -52,7 +52,12 @@ html.playing, html.playing body { overflow: hidden; }
 .player-btn:hover { background: rgb(255 255 255 / 0.2); text-decoration: none; }
 .player-btn:active { transform: scale(0.92); }
 .player-btn .icon { width: 20px; height: 20px; color: #fff; }
-.player-bar .player-btn { width: 44px; padding: 0; }
+.player-bar .player-btn:not(.player-mode) { width: 44px; padding: 0; }
+.player-mode { font-size: 13px; padding: 0 10px; }
+@media (max-width: 380px) {
+  .player-bar { gap: 6px; padding-inline: 6px; }
+  .player-bar:has(.player-mode) .player-mark { display: none; }
+}
 
 .player-stage { position: relative; display: grid; place-items: center; flex: auto; min-height: 0; }
 .player-stage iframe {
@@ -98,14 +103,12 @@ html.playing, html.playing body { overflow: hidden; }
    playing, and center any crop inside the actual stage, including in fullscreen. */
 .player-float { display: none; }
 @media (orientation: landscape) and (max-height: 560px) and (max-width: 1024px), (orientation: landscape) and (pointer: coarse) {
-  .player { padding: 0; height: 100dvh; }
+  .player { padding: 0; }
   .player-bar, .player-controls { display: none; }
   .player-stage { flex: 1 1 0; min-width: 0; overflow: hidden; container-type: size; }
   .player-stage iframe, .player.twitch .player-stage iframe {
     position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -50%);
+    inset: 0;
     width: 100%;
     height: 100%;
     aspect-ratio: auto;
@@ -113,6 +116,8 @@ html.playing, html.playing body { overflow: hidden; }
   /* A 16:9 broadcast covers a wider phone by losing some top and bottom.
      Fit restores all four edges. Twitch needs its native controls in view. */
   .player.youtube.fill .player-stage iframe {
+    inset: 50% auto auto 50%;
+    transform: translate(-50%, -50%);
     width: max(100%, 177.7778dvh);
     height: max(100%, 56.25dvw);
     width: max(100%, 177.7778cqh);

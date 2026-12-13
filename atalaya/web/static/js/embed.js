@@ -55,14 +55,18 @@ export function linkOf(url) {
  * scheme says whether Twitch will play at all. `shield` hides YouTube's own bar, so nothing says how
  * long the video is; `at` starts it at that moment (seconds), over the link's own.
  */
-export function embedOf(url, { page, at = null, shield = false, lang = "es" } = {}) {
+export function embedOf(url, { page, at = null, shield = false, lang = "es", userAgent = "", inline = false } = {}) {
   const found = linkOf(url);
   if (!found) return null;
   const start = Math.max(0, Math.round(at ?? found.at ?? 0));
   if (found.site === "youtube") {
+    // Let iOS take the video fullscreen on play, including in the installed
+    // app. Enlarging the iframe itself clips the player under Safari's bars.
+    const iphone = /\b(iPhone|iPod)\b/i.test(userAgent);
+    const native = iphone && !inline;
     const query = new URLSearchParams({
       autoplay: "1",
-      playsinline: "1",
+      playsinline: native ? "0" : "1",
       rel: "0",
       enablejsapi: "1",
       origin: page.origin,
@@ -70,7 +74,7 @@ export function embedOf(url, { page, at = null, shield = false, lang = "es" } = 
       hl: lang,
     });
     if (start) query.set("start", String(start));
-    return { site: "youtube", video: found.video, live: false, src: `https://www.youtube-nocookie.com/embed/${found.video}?${query}` };
+    return { site: "youtube", video: found.video, live: false, iphone, native, src: `https://www.youtube-nocookie.com/embed/${found.video}?${query}` };
   }
   const secure = page.protocol === "https:" || page.hostname === "localhost" || /^127\./.test(page.hostname);
   const query = new URLSearchParams({ parent: page.hostname, autoplay: "true", muted: "false" });

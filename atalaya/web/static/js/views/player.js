@@ -17,6 +17,7 @@ import { effectiveLang, readPref, refresh, store, writePref } from "../store.js"
 import "../strings-player.js";
 
 const WHERE_PREF = "watch.where"; // "tv" or "here", for this device
+const INLINE_PREF = "watch.iphone.inline";
 const SIZE_PREF = "watch.youtube.size";
 const YOUTUBE_ORIGIN = "https://www.youtube-nocookie.com";
 const JUMPS = [-30, -10, 10, 30];
@@ -41,12 +42,15 @@ let active = null; // the open player's controls, for seekHere
  * another site) or when Twitch will not play on this page. Says whether it plays here.
  */
 export function playHere(url, { at = null, shield = false, link = url } = {}) {
-  const embed = embedOf(url, { page: location, at, shield, lang: effectiveLang() });
+  const embed = embedOf(url, {
+    page: location, at, shield, lang: effectiveLang(), userAgent: navigator.userAgent,
+    inline: shield && readPref(INLINE_PREF) === "yes",
+  });
   if (!embed) {
     window.open(link, "_blank", "noopener");
     return false;
   }
-  store.player = { key: Date.now(), url, link, embed, shield };
+  store.player = { key: Date.now(), url, link, embed, shield, at };
   refresh();
   return true;
 }
@@ -80,7 +84,8 @@ function PlayerLayer({ player }) {
   const youtube = embed.site === "youtube";
   const layer = useRef(null);
   const frame = useRef(null);
-  const [fill, setFill] = useState(() => youtube && readPref(SIZE_PREF) !== "fit");
+  const canZoom = youtube && !embed.iphone;
+  const [fill, setFill] = useState(() => canZoom && readPref(SIZE_PREF) !== "fit");
   const [fullscreen, setFullscreen] = useState(false);
   const [canFullscreen, setCanFullscreen] = useState(!!document.fullscreenEnabled);
   const toggleSize = () => {
@@ -96,7 +101,13 @@ function PlayerLayer({ player }) {
       setCanFullscreen(false);
     }
   };
-  const time = useRef(0);
+  const time = useRef(player.at ?? linkOf(player.url)?.at ?? 0);
+  // iOS may show the remaining time. Keep the in-page controls available
+  // for matches and carry the current position across an explicit switch.
+  const switchPlayer = () => {
+    writePref(INLINE_PREF, embed.native ? "yes" : null);
+    playHere(player.url, { at: time.current, shield, link });
+  };
   const heardOnce = useRef(false);
   const [state, setState] = useState(-1); // YouTube's: -1 not started, 0 ended, 1 playing, 2 paused, 3 loading
   const site = youtube ? "YouTube" : "Twitch";
@@ -159,8 +170,12 @@ function PlayerLayer({ player }) {
   };
 
   const playing = state === 1 || state === 3;
+  const modeButton = () => embed.iphone && shield && html`<button type="button" class="player-btn player-mode" onClick=${switchPlayer}>
+    <${Icon} name=${embed.native ? "eyeoff" : "expand"} />
+    ${t(embed.native ? "player.shield" : "player.iphone")}
+  </button>`;
   const screenLabel = t(fullscreen ? "player.window" : "player.fullscreen");
-  const screenButton = () => embed.src && canFullscreen && html`<button type="button" class="player-btn player-screen" onClick=${toggleFullscreen}
+  const screenButton = () => embed.src && !embed.native && canFullscreen && html`<button type="button" class="player-btn player-screen" onClick=${toggleFullscreen}
     aria-label=${screenLabel} title=${screenLabel}>
     <${Icon} name=${fullscreen ? "shrink" : "expand"} />
   </button>`;
@@ -174,8 +189,9 @@ function PlayerLayer({ player }) {
       <span class=${`player-mark ${embed.site}`} aria-hidden="true"><${Icon} name=${youtube ? "play" : "gamepad"} /></span>
       <span class="player-title">
         <b>${title}</b>
-        ${shield && youtube && html`<small><${Icon} name="eyeoff" />${t("player.shield")}</small>`}
+        ${shield && youtube && !embed.native && html`<small><${Icon} name="eyeoff" />${t("player.shield")}</small>`}
       </span>
+      ${modeButton()}
       ${screenButton()}
       ${outside}
     </header>
@@ -204,7 +220,8 @@ function PlayerLayer({ player }) {
       </div>`}
       <div class=${`player-float${playing ? " playing" : ""}`}>
         <button type="button" class="player-btn" aria-label=${t("player.close")} title=${t("player.close")} onClick=${closePlayer}><${Icon} name="x" /></button>
-        ${youtube && state !== 0 && html`<button type="button" class="player-btn" onClick=${toggleSize}>${t(fill ? "player.fit" : "player.fill")}</button>`}
+        ${modeButton()}
+        ${canZoom && state !== 0 && html`<button type="button" class="player-btn" onClick=${toggleSize}>${t(fill ? "player.fit" : "player.fill")}</button>`}
         ${screenButton()}
       </div>
     </div>

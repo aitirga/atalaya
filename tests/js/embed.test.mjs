@@ -77,3 +77,23 @@ test("a link without a player here has no embed", () => {
   assert.equal(embedOf("https://www.youtube.com/@lolesports", { page: home }), null);
   assert.equal(embedOf("https://kick.com/someone", { page: home }), null);
 });
+
+test("iPhone opens YouTube in the system player without losing a match's start or the shield", () => {
+  const userAgent = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148";
+  const url = "https://youtu.be/aqz-KE-bpKQ?t=90s";
+  const options = { page: home, userAgent, shield: true };
+  const native = embedOf(url, options);
+  assert.equal(native.native, true);
+  assert.equal(query(native.src).playsinline, "0");
+  assert.equal(query(native.src).controls, "0");
+  assert.equal(query(native.src).start, "90");
+  const inline = embedOf(url, { ...options, inline: true, at: 324 });
+  assert.equal(inline.iphone, true);
+  assert.equal(inline.native, false);
+  assert.equal(query(inline.src).playsinline, "1");
+  assert.equal(query(inline.src).start, "324");
+  assert.equal(query(embedOf(url, { ...options, shield: false }).src).controls, "1");
+  assert.equal(query(embedOf(url, { ...options, userAgent: "Mozilla/5.0 (Linux; Android 15)" }).src).playsinline, "1");
+  const twitch = "https://www.twitch.tv/lvpes";
+  assert.deepEqual(embedOf(twitch, { page: outside, userAgent }), embedOf(twitch, { page: outside }));
+});
