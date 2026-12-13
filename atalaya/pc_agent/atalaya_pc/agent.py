@@ -114,6 +114,50 @@ def mpv_exe() -> Path | None:
     return None
 
 
+# What mpv says of how the video goes, read twice a few seconds apart to know the frames it drops.
+MPV_PROPERTIES = (
+    "video-params",
+    "video-out-params",
+    "container-fps",
+    "estimated-vf-fps",
+    "display-fps",
+    "frame-drop-count",
+    "decoder-frame-drop-count",
+    "mistimed-frame-count",
+    "vo-delayed-frame-count",
+    "hwdec-current",
+    "vf",
+    "speed",
+    "paused-for-cache",
+    "demuxer-cache-duration",
+)
+DIAGNOSE_SECONDS = 5.0
+LOG_LINES = 150
+
+
+def _tail(path: Path, lines: int) -> list[str] | None:
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    return text.splitlines()[-lines:]
+
+
+def _nvidia_smi(*query: str) -> list[str] | None:
+    try:
+        done = subprocess.run(  # noqa: S603 - NVIDIA's own tool, fixed arguments
+            ["nvidia-smi", *query, "--format=csv,noheader"],  # noqa: S607
+            capture_output=True,
+            text=True,
+            timeout=10,
+            creationflags=_NO_WINDOW,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip().splitlines()
+
+
 def for_mpv(url: str) -> bool:
     """A YouTube or Twitch link: what mpv (through yt-dlp) plays; anything else stays in Chrome."""
     host = (urlsplit(url).hostname or "").lower()
@@ -333,6 +377,28 @@ class Agent:
                 return
             await asyncio.sleep(1.0)
 
+    async def diagnose(self) -> dict[str, Any]:
+        """How the upscaler goes: mpv's counters a few seconds apart, mpv-AnimeJaNai's log and settings, the GPU."""
+        exe = mpv_exe()
+        found: dict[str, Any] = {"mpv": str(exe) if exe else None, "scout": self.scout.url}
+        if exe is not None:
+            home = exe.parent / "animejanai"
+            found["conf"] = _tail(home / "animejanai.conf", 80)
+            found["log"] = _tail(home / "currentanimejanai.log", LOG_LINES)
+            with contextlib.suppress(OSError):
+                found["files"] = sorted(item.name for item in exe.parent.iterdir())
+                found["animejanai"] = sorted(item.name for item in home.iterdir())
+                found["onnx"] = sorted(item.name for item in (home / "onnx").iterdir())
+        if await self.mpv.running():
+            before = {name: await self.mpv.get(name) for name in MPV_PROPERTIES}
+            await asyncio.sleep(DIAGNOSE_SECONDS)
+            after = {name: await self.mpv.get(name) for name in MPV_PROPERTIES}
+            found["mpv_before"], found["mpv_after"] = before, after
+        gpu = "name,driver_version,utilization.gpu,memory.used,memory.total,clocks.gr,power.draw,temperature.gpu,pstate"
+        found["gpu"] = await asyncio.to_thread(_nvidia_smi, f"--query-gpu={gpu}")
+        found["gpu_apps"] = await asyncio.to_thread(_nvidia_smi, "--query-compute-apps=pid,process_name,used_memory")
+        return found
+
     async def set_upscale(self, on: bool, now: bool) -> dict[str, Any]:
         """Let Chrome upscale with NVIDIA's driver or not; `now` has a Chrome that does otherwise replaced.
 
@@ -533,6 +599,8 @@ class Agent:
             return await self.scout_frame(url, order.get("at"), reload=reload)
         if op == "scout_recording":
             return {"url": await self.scout_recording(str(order.get("channel") or ""))}
+        if op == "diagnose":
+            return await self.diagnose()
         if op == "keys":
             keys.press(str(order.get("key") or ""), int(order.get("times") or 1))
             return {}

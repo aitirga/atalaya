@@ -820,6 +820,7 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_post("/api/pc/{id}/stash", _stash)
     app.router.add_post("/api/pc/{id}/close", _close)
     app.router.add_post("/api/pc/{id}/wake", _wake)
+    app.router.add_post("/api/pc/{id}/diagnose", _diagnose)
 
     async def close(_app: web.Application) -> None:
         for held in list(pcs._holds.values()):  # noqa: SLF001
@@ -1010,6 +1011,11 @@ async def _key(request: web.Request) -> web.Response:
         return await pcs.order(request.match_info["id"], "keys", key=key)
 
     return await _run(request, job)
+
+
+async def _diagnose(request: web.Request) -> web.Response:
+    """How the PC's player and upscaler go (mpv's counters, mpv-AnimeJaNai's log, the GPU): to find what is slow."""
+    return await _run(request, lambda pcs, _body: pcs.order(request.match_info["id"], "diagnose", seconds=30))
 
 
 async def _stash(request: web.Request) -> web.Response:
