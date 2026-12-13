@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.21
+
+- Comparar los cuatro modelos de escalado 4K desde el mando, probar GameUp y usar Balanced Sharp en Automático cuando esté disponible.
+
 ## 0.10.20
 
 - Con el PC en mpv, el Mando vuelve a tener Tabla y Hoy: se pintan sobre el vídeo y la IA ve la imagen de la tele. Un partido abierto sin spoilers sigue sin ellos en mpv (agente 0.8.1).
