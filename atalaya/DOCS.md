@@ -995,10 +995,19 @@ does not go back, the episode is put back where it was.
 The top of Casa's **Clima** panel shows the house as a cut-away 3D model: its lamps
 light their rooms in their real colour and brightness, the air conditioners blow
 warm or cool air while they run, the TV glows, blinds come down as far as they
-are, the robot moves while it cleans, and a room with a presence sensor on
-glows softly. The sun lights it from where it really is (Home Assistant's
+are, and an occupied room glows softly and shows a person by its name. The sun lights it from where it really is (Home Assistant's
 `sun.sun`), and at night only the lamps do. Each room shows its temperature;
 tap it, or its floor, to open its panel. Drag to turn, pinch to zoom.
+
+Tap the robot marker to open its panel. While docked it sits at the coordinates
+of its base in the plan. Away from the base, the marker estimates its position
+from the current room and, when available, the coordinates on the robot’s map.
+Without a matching room, the link stays in the corner marked “Location unknown”.
+
+To give a dining space its own tile and panel while keeping Home Assistant’s
+areas and automations, give its rectangle a new `area` ID such as `dining`.
+Place a `presence` item with its occupancy entity inside that rectangle.
+The tile takes the lights drawn inside it and the matching presence sensor.
 
 The model appears once there is a floor plan. Paste it in **Settings › System ›
 Floor plan**: it is kept in the app's data (and in Home Assistant's backups of

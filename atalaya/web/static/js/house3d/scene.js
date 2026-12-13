@@ -19,7 +19,6 @@ const PALETTE = {
     glass: "#a9d2f5",
     furniture: "#ece5da",
     furnitureTop: "#f7f3ec",
-    ground: "#dfe5ee",
     floors: { wood: "#e3d2b8", tile: "#e6e7e3", terracotta: "#dba586", stone: "#d8d4cc", deck: "#c19f78", grass: "#afc897" },
     door: "#b48a5c",
   },
@@ -29,7 +28,6 @@ const PALETTE = {
     glass: "#7fb1e6",
     furniture: "#3d4352",
     furnitureTop: "#474e5f",
-    ground: "#0f1522",
     floors: { wood: "#3b342c", tile: "#30343b", terracotta: "#4b3326", stone: "#38383a", deck: "#3f3427", grass: "#2c3b29" },
     door: "#6b5238",
   },
@@ -111,7 +109,6 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   renderer.toneMapping = T.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = T.PCFSoftShadowMap;
 
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(34, 1, 0.1, 200);
@@ -140,7 +137,6 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     glass: keep(new T.MeshStandardMaterial({ transparent: true, opacity: 0.28, roughness: 0.05, metalness: 0.1, depthWrite: false })),
     rail: keep(new T.MeshStandardMaterial({ roughness: 0.4, metalness: 0.5 })),
     furniture: keep(new T.MeshStandardMaterial({ roughness: 0.85 })),
-    ground: keep(new T.MeshStandardMaterial({ roughness: 1 })),
     door: keep(new T.MeshStandardMaterial({ roughness: 0.7 })),
     dark: keep(new T.MeshStandardMaterial({ color: "#20242c", roughness: 0.35, metalness: 0.2 })),
     white: keep(new T.MeshStandardMaterial({ color: "#f3f4f6", roughness: 0.5 })),
@@ -152,12 +148,6 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   };
 
   // ---- ground, floors -------------------------------------------------------------------
-  const ground = new T.Mesh(keep(new T.CircleGeometry(span * 4, 64)), mats.ground);
-  ground.rotation.x = -Math.PI / 2;
-  ground.position.y = -0.06;
-  ground.receiveShadow = true;
-  home.add(ground);
-
   const floors = [];
   // Each floor reaches half a cell past its room to run under the walls, so two rooms with no wall between them
   // (an open kitchen, a living room that opens onto the hall) overlap in the same plane and the GPU flickers
@@ -177,7 +167,16 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   }
 
   // ---- walls: a post on each wall cell and an arm towards each wall neighbour -------------
-  const parts = { wall: [], cap: [], glass: [], rail: [] };
+  // Keep a subfloor under doorways and open passages between room rectangles.
+  const parts = { wall: [], cap: [], glass: [], rail: [], subfloor: [] };
+  mats.subfloor = keep(new T.MeshStandardMaterial({ roughness: 0.85 }));
+  grid.forEach((row, z) => {
+    for (const run of row.matchAll(/[.o+D]+/g)) {
+      const length = run[0].length;
+      const [x, depthAtRow] = at(run.index + (length - 1) / 2, z);
+      parts.subfloor.push([x, -0.035, depthAtRow, length * cell, 0.05, cell]);
+    }
+  });
   const thick = Math.min(0.16, cell * 0.2);
   const addBox = (kind, x, y, z, sx, sy, sz) => parts[kind].push([x, y, z, sx, sy, sz]);
   const segment = (kind, x0, z0, x1, z1) => {
@@ -221,15 +220,15 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   const dummy = new T.Object3D();
   for (const [kind, boxes] of Object.entries(parts)) {
     if (!boxes.length) continue;
-    const mesh = new T.InstancedMesh(unit, mats[kind], boxes.length);
+    const mesh = keep(new T.InstancedMesh(unit, mats[kind], boxes.length));
     boxes.forEach(([x, y, z, sx, sy, sz], index) => {
       dummy.position.set(x, y, z);
       dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       mesh.setMatrixAt(index, dummy.matrix);
     });
-    mesh.castShadow = kind !== "glass";
-    mesh.receiveShadow = kind === "wall" || kind === "cap";
+    mesh.castShadow = kind !== "glass" && kind !== "subfloor";
+    mesh.receiveShadow = kind !== "glass" && kind !== "rail";
     home.add(mesh);
   }
 
@@ -330,12 +329,12 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
 
   // ---- things: air conditioners, TV, blinds, the robot, speakers, doors ---------------------
   const FACING = { north: Math.PI, south: 0, east: Math.PI / 2, west: -Math.PI / 2 };
-  const things = plan.things.map((spec) => {
+  const things = plan.things.filter((spec) => spec.kind !== "presence").map((spec) => {
     const [x, z] = at(spec.x, spec.z);
     const group = new T.Group();
     group.position.set(x, 0, z);
     group.rotation.y = FACING[spec.facing || "south"] ?? 0;
-    const thing = { spec, group, value: 0, target: 0, active: false, phase: Math.random() * 10 };
+    const thing = { spec, group, value: 0, target: 0, active: false };
     if (spec.kind === "ac") {
       const body = new T.Mesh(keep(new T.RoundedBoxGeometry(0.86, 0.26, 0.2, 2, 0.05)), mats.white);
       body.position.set(0, WALL - 0.12, 0.1);
@@ -429,6 +428,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   let base = BASE.light;
 
   // ---- labels ----------------------------------------------------------------------------------
+  let measureLabels = true;
   const labels = new Map(); // area -> { el, position }
   const areaCenters = new Map();
   for (const room of plan.rooms || []) {
@@ -455,12 +455,22 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
         label = { el, position: center.position, key: "" };
         labels.set(item.area, label);
       }
-      const key = `${item.title}|${item.detail || ""}|${item.lit ? 1 : 0}|${item.busy ? 1 : 0}`;
+      const key = `${item.title}|${item.detail || ""}|${item.lit ? 1 : 0}|${item.busy ? 1 : 0}|${item.presence}`;
       if (key !== label.key) {
+        measureLabels = true;
         label.key = key;
         label.el.classList.toggle("lit", !!item.lit);
         label.el.classList.toggle("busy", !!item.busy);
+        label.el.classList.toggle("occupied", !!item.presence);
         label.el.replaceChildren();
+        if (item.presence) {
+          const badge = document.createElement("span");
+          badge.className = "h3-person";
+          badge.setAttribute("role", "img");
+          badge.setAttribute("aria-label", item.presence);
+          badge.title = item.presence;
+          label.el.appendChild(badge);
+        }
         const title = document.createElement("span");
         title.className = "h3-name";
         title.textContent = item.title;
@@ -483,11 +493,43 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
 
   const projected = new T.Vector3();
   function placeLabels(viewWidth, viewHeight) {
+    if (measureLabels) {
+      for (const label of labels.values()) {
+        label.width = label.el.offsetWidth;
+        label.height = label.el.offsetHeight;
+      }
+      measureLabels = false;
+    }
+    const placed = [];
+    for (const thing of things) {
+      if (!thing.pin || !thing.group.visible) continue;
+      projected.copy(thing.group.position).project(camera);
+      const x = ((projected.x + 1) / 2) * viewWidth;
+      const y = ((1 - projected.y) / 2) * viewHeight;
+      thing.pin.style.visibility = projected.z < 1 && projected.z > -1 && x >= 0 && x <= viewWidth && y >= 0 && y <= viewHeight ? "" : "hidden";
+      thing.pin.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      placed.push({ x, y, w: 36, h: 36 });
+    }
+    // Reserve the robot's tap target first. Nudge overlapping room names vertically.
     for (const label of labels.values()) {
       projected.copy(label.position).project(camera);
-      const visible = projected.z < 1 && Math.abs(projected.x) < 1.1 && Math.abs(projected.y) < 1.1;
-      label.el.style.opacity = visible ? "" : "0";
-      label.el.style.transform = `translate(-50%, -100%) translate(${((projected.x + 1) / 2) * viewWidth}px, ${((1 - projected.y) / 2) * viewHeight}px)`;
+      const visible = Math.abs(projected.z) < 1 && Math.abs(projected.x) < 1 && Math.abs(projected.y) < 1;
+      label.el.style.visibility = visible ? "" : "hidden";
+      if (!visible) continue;
+      const w = label.width;
+      const h = label.height;
+      const x = Math.max(w / 2 + 4, Math.min(viewWidth - w / 2 - 4, ((projected.x + 1) / 2) * viewWidth));
+      const top = ((1 - projected.y) / 2) * viewHeight - h / 2;
+      const y = [0, -1, 1, -2, 2, -3, 3].map((step) => top + step * (h + 3)).find((cy) =>
+        cy >= h / 2 && cy <= viewHeight - h / 2 &&
+        placed.every((p) => Math.abs(x - p.x) >= (w + p.w) / 2 + 3 || Math.abs(cy - p.y) >= (h + p.h) / 2 + 2)
+      );
+      if (y == null) {
+        label.el.style.visibility = "hidden";
+        continue;
+      }
+      placed.push({ x, y, w, h });
+      label.el.style.transform = `translate(-50%, -50%) translate(${x}px, ${y}px)`;
     }
   }
 
@@ -499,8 +541,8 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     mats.glass.color.set(palette.glass);
     mats.rail.color.set(isDark ? "#8d97a8" : "#b9c0cc");
     mats.furniture.color.set(palette.furniture);
-    mats.ground.color.set(palette.ground);
     mats.door.color.set(palette.door);
+    mats.subfloor.color.set(palette.floors.wood);
     base = BASE[isDark ? "dark" : "light"];
     for (const floor of floors) {
       floor.userData.base.set(palette.floors[floor.userData.kind] || palette.floors.wood);
@@ -512,20 +554,50 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
 
   // ---- view ------------------------------------------------------------------------------------
   const center = new T.Vector3(0, 0.3, 0);
+  // Project the outermost occupied cells of each row. Empty corners of an
+  // irregular plan should not shrink the model or push the balcony off screen.
+  const outline = [];
+  grid.forEach((row, z) => {
+    const first = row.search(/\S/);
+    if (first < 0) return;
+    for (const x of [first, row.trimEnd().length - 1]) {
+      const [px, pz] = at(x, z);
+      outline.push(new T.Vector3(px, 0, pz), new T.Vector3(px, WALL, pz));
+    }
+  });
   let userMoved = false;
   controls.addEventListener("start", () => (userMoved = true));
   /** The first view: from the south-east, the whole house in the frame (turned on a tall phone). */
   function resetView() {
-    const tall = camera.aspect < 0.9;
+    camera.clearViewOffset();
+    camera.zoom = 1;
+    camera.updateProjectionMatrix();
+    const tall = camera.aspect < 0.95;
     const turn = tall && width > depth; // the long side of the house along the screen's long side
     const across = (turn ? depth : width) * cell; // what has to fit side to side
     const halfWide = Math.atan(Math.tan(T.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
     const distance = Math.max(span * 1.18, (across * 0.54) / Math.tan(halfWide));
-    const [sx, sz] = turn ? [0.72, -0.3] : [0.42, 0.72];
+    const [sx, sz] = turn ? [0.76, -0.23] : [0.35, 0.76];
     camera.position.set(center.x + distance * sx, distance * 0.78, center.z + distance * sz);
     controls.target.copy(center);
     controls.maxDistance = Math.max(span * 2.4, distance * 1.4);
     controls.update();
+    camera.updateMatrixWorld();
+    if (outline.length && viewWidth > 100 && viewHeight > 160) {
+      const points = outline.map((point) => point.clone().project(camera));
+      const xs = points.map((point) => point.x);
+      const ys = points.map((point) => point.y);
+      const left = Math.min(...xs);
+      const right = Math.max(...xs);
+      const bottom = Math.min(...ys);
+      const top = Math.max(...ys);
+      const head = viewWidth < 640 ? 60 : 12;
+      const zoom = Math.min(1.6, (2 - 68 / viewWidth) / (right - left), (2 - (96 + head * 2) / viewHeight) / (top - bottom));
+      camera.zoom = zoom;
+      const dx = (left + right) * zoom * viewWidth / 4;
+      const dy = -(top + bottom) * zoom * viewHeight / 4 - head / 2;
+      camera.setViewOffset(viewWidth, viewHeight, dx, dy, viewWidth, viewHeight);
+    }
     userMoved = false;
     dirty = true;
   }
@@ -556,7 +628,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   // ---- state ----------------------------------------------------------------------------------------
 
   /** Feed it the house: Home Assistant's states, the labels, which areas have someone in them. */
-  function update({ states, labels: labelItems, occupied }) {
+  function update({ states, labels: labelItems, occupied, robots }) {
     for (const lamp of lamps) {
       const state = states[lamp.spec.entity];
       const on = state?.s === "on";
@@ -580,6 +652,13 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
         const position = state?.a?.current_position;
         thing.target = position != null ? 1 - position / 100 : s === "closed" ? 1 : 0;
       } else if (thing.spec.kind === "robot") {
+        const position = robots.get(thing.spec.entity)?.position;
+        thing.pin = overlay.parentElement.querySelector(`[data-robot="${thing.spec.entity}"]`);
+        thing.group.visible = !!position;
+        if (position) {
+          const [x, z] = at(position.x, position.z);
+          thing.group.position.set(x, 0, z);
+        } else thing.pin?.removeAttribute("style");
         thing.active = s === "cleaning" || s === "returning";
         thing.target = thing.active ? 1 : 0;
         thing.error = s === "error";
@@ -612,17 +691,18 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   }
 
   const approach = (value, target, rate, dt) => value + (target - value) * (1 - Math.exp(-rate * dt));
-  const clock = new T.Clock();
+  let previous = 0;
   let running = false;
   let frame = 0;
   let viewWidth = 0;
   let viewHeight = 0;
   const airColors = { heat: new T.Color("#ffab66"), cool: new T.Color("#8cd3ff"), fan: new T.Color("#dfe8f2"), auto: new T.Color("#b9f0d6") };
 
-  function step() {
+  function step(timestamp) {
     frame = requestAnimationFrame(step);
-    const dt = Math.min(0.05, clock.getDelta());
-    const time = clock.elapsedTime;
+    const dt = Math.max(0, Math.min(0.05, (timestamp - previous) / 1000));
+    previous = timestamp;
+    const time = timestamp / 1000;
     const moved = controls.update();
     let busy = false;
 
@@ -685,15 +765,6 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
         thing.fabric.scale.set(thing.along, drop, 0.03);
         thing.fabric.position.set(0, WALL - drop / 2, 0);
       } else if (thing.spec.kind === "robot") {
-        if (thing.active) {
-          busy = true;
-          thing.phase += dt * 0.5;
-          const radius = 0.9 + 0.4 * Math.sin(thing.phase * 0.37);
-          thing.group.position.set(thing.home.x + Math.cos(thing.phase) * radius, 0, thing.home.z + Math.sin(thing.phase * 1.3) * radius * 0.6);
-          thing.group.rotation.y = -thing.phase;
-        } else {
-          thing.group.position.lerp(thing.home, 1 - Math.exp(-3 * dt));
-        }
         thing.ledMaterial.color.set(thing.error ? "#ff6b6b" : thing.active ? "#7fd3ff" : "#5ad19a");
       } else if (thing.spec.kind === "speaker") {
         const pulse = (time * 0.8) % 1;
@@ -722,6 +793,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   }
 
   function resize() {
+    measureLabels = true;
     const rect = canvas.parentElement.getBoundingClientRect();
     viewWidth = Math.max(1, rect.width);
     viewHeight = Math.max(1, rect.height);
@@ -731,6 +803,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     camera.fov = viewWidth < viewHeight ? 46 : 34;
     camera.updateProjectionMatrix();
     if (!userMoved) resetView();
+    else camera.clearViewOffset();
     dirty = true;
   }
   const observer = new ResizeObserver(resize);
@@ -740,7 +813,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   function start() {
     if (running) return;
     running = true;
-    clock.getDelta();
+    previous = performance.now();
     frame = requestAnimationFrame(step);
   }
   function stop() {

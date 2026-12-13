@@ -6,6 +6,7 @@
 import { html, useEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { num, t } from "../i18n.js";
+import { robotPosition } from "../house3d/robot.js";
 import { isOn } from "../model.js";
 import { isDark, store } from "../store.js";
 
@@ -27,7 +28,7 @@ export function houseReadings(plan, home, states, entities) {
   const cooling = new Set();
   const occupied = new Set();
   for (const [id, state] of Object.entries(states)) {
-    const area = entities[id]?.area;
+    const area = home.zones.byEntity.get(id) || entities[id]?.area;
     if (!area) continue;
     if (id.startsWith("light.") && isOn(state)) lit.add(area);
     else if (id.startsWith("climate.") && state.s !== "off" && state.s !== "unavailable") cooling.add(area);
@@ -44,6 +45,7 @@ export function houseReadings(plan, home, states, entities) {
       title: name,
       detail: temperature != null ? `${num(temperature, 1)}°` : "",
       lit: lit.has(area),
+      presence: occupied.has(area) ? t("radar.title") : "",
       busy: cooling.has(area),
     };
   });
@@ -96,10 +98,19 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
 
   // The states change in place, so this is read again on every render (a handful of rooms).
   const { labels, occupied } = plan ? houseReadings(plan, home, store.states, store.entities) : { labels: [], occupied: new Set() };
+  const robots = new Map();
+  for (const spec of plan?.things || []) {
+    if (spec.kind !== "robot") continue;
+    const robot = store.vacuums.find((item) => item.entity === spec.entity);
+    if (!robot) continue;
+    const position = robotPosition(plan, spec, robot, store.states);
+    const where = !position ? t("house.unlocated") : position.docked ? t("robot.phase.docked") : t("house.near", { room: position.room });
+    robots.set(spec.entity, { position, name: robot.name, where });
+  }
   const sun = store.states["sun.sun"]?.a;
   const dark = isDark();
 
-  useEffect(() => house?.update({ states: store.states, labels, occupied }));
+  useEffect(() => house?.update({ states: store.states, labels, occupied, robots }));
   useEffect(() => house?.setSky({ azimuth: sun?.azimuth, elevation: sun?.elevation }), [house, sun?.azimuth, sun?.elevation]);
   useEffect(() => house?.setTheme(dark), [house, dark]);
 
@@ -118,11 +129,21 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
   return html`<section class=${`house3d sky-${sky}${compact ? " compact" : ""}`}>
     <canvas ref=${canvasRef} class="house3d-canvas" aria-label=${t("house.title")}></canvas>
     <div ref=${overlayRef} class="house3d-labels"></div>
+    ${house && [...robots].map(([entity, { position, name, where }]) => html`
+      <a key=${entity} data-robot=${entity} class="h3-robot" href="#/casa/aparatos/robot"
+        aria-label=${`${name} · ${where}`} title=${`${name} · ${where}`}>
+        <${Icon} name="robot" />
+        ${!position && html`<span>${where}</span>`}
+      </a>
+    `)}
     <div class="house3d-head">
       <span class="house3d-title">${plan.name || store.home.name || t("house.title")}</span>
       <span class="house3d-sub">
         ${lightsOn ? t("house.lights_on", { n: lightsOn }) : t("house.lights_off")}${home.climatesActive.length ? ` · ${t("house.climate_on", { n: home.climatesActive.length })}` : ""}
       </span>
+      ${[...robots.values()].filter(({ position }) => position?.room).map(({ name, where }) =>
+        html`<a class="house3d-location" href="#/casa/aparatos/robot"><${Icon} name="robot" />${name} · ${where}</a>`
+      )}
     </div>
     <button type="button" class="iconbtn house3d-reset" title=${t("house.reset")} aria-label=${t("house.reset")} onClick=${() => house?.resetView()}>
       <${Icon} name="refresh" />

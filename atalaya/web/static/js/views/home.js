@@ -152,9 +152,9 @@ export function scenesNow(runnables, now) {
     .map(({ item }) => item);
 }
 
-/** A room is busy when a light is on, its climate runs or it is being boosted. */
+/** A room is busy when its zone detects presence, a light is on, its climate runs or it is being boosted. */
 const busyRoom = (room) =>
-  room.lights.some((light) => isOn(light.state)) || room.climates.some((climate) => !["off", "down"].includes(climateTone(climate.state))) || !!boostOf(room.climates);
+  room.occupied || room.lights.some((light) => isOn(light.state)) || room.climates.some((climate) => !["off", "down"].includes(climateTone(climate.state))) || !!boostOf(room.climates);
 
 /** How long a room that has just gone quiet keeps its tile (fading at the end), so the page does not jump under the finger. */
 export const QUIET_GRACE_MS = 1600;
@@ -277,6 +277,7 @@ function RoomTile({ room, onOpen, onOpenAppliance, compact = false, leaving = fa
         ${room.humidity != null && html`<small><${Icon} name="drop" />${num(room.humidity)} %</small>`}
       </div>
       <div class="tile-chips">
+        ${room.occupied && html`<span class="tag accent"><${Icon} name="user" />${t("radar.title")}</span>`}
         ${room.climates.map((climate) => {
           const tone = climateTone(climate.state);
           if (tone === "off" || tone === "down") return null;

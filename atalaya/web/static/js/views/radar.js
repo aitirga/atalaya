@@ -10,6 +10,7 @@ import { html, useEffect, useMemo, useRef, useState } from "../../vendor/preact-
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { request, store, toast } from "../store.js";
+import { planZones } from "../model.js";
 import { Sheet } from "../sheet.js";
 import { BandsCard, BandsEditor, BandsView, bandsSummary } from "./radar-bands.js";
 
@@ -247,7 +248,14 @@ export function RadarCard({ radar, onOpen }) {
   </button>`;
 }
 
-export const radarsIn = (areas) => (store.radars || []).filter((radar) => radar.area && areas.includes(radar.area));
+function roomRadars(zones) {
+  return (store.radars || []).map((radar) => {
+    const area = zones.byEntity.get(radar.entity);
+    return area ? { ...radar, area } : radar;
+  });
+}
+
+export const radarsIn = (areas) => roomRadars(planZones(store)).filter((radar) => radar.area && areas.includes(radar.area));
 
 /** One tab per sensor, lit while it sees someone. */
 function RadarTabs({ radars, shown, onShow }) {
@@ -406,7 +414,8 @@ function Editor({ radar, onDone }) {
 }
 
 export function RadarSheet({ radarId, onClose }) {
-  const all = store.radars || [];
+  const zones = planZones(store);
+  const all = roomRadars(zones);
   const [shownId, setShownId] = useState(radarId);
   const [editing, setEditing] = useState(false);
   const opened = all.find((candidate) => candidate.id === radarId);
@@ -415,7 +424,7 @@ export function RadarSheet({ radarId, onClose }) {
   const radar = siblings.find((candidate) => candidate.id === shownId) || opened;
   useWatch(radar?.kind === "map" ? radar.id : null);
   if (!radar) return null;
-  const area = store.areas.find((candidate) => candidate.id === radar.area);
+  const areaName = zones.names.get(radar.area) || store.areas.find((candidate) => candidate.id === radar.area)?.name;
   const show = (id) => {
     setShownId(id);
     setEditing(false);
@@ -424,7 +433,7 @@ export function RadarSheet({ radarId, onClose }) {
   if (radar.kind === "bands") {
     return html`<${Sheet}
       label=${t("radar.title")}
-      title=${area ? t("radar.title_in", { room: area.name }) : t("radar.title")}
+      title=${areaName ? t("radar.title_in", { room: areaName }) : t("radar.title")}
       subtitle=${`${radar.label} · ${bandsSummary(radar)}`}
       onClose=${onClose}
       className="radar-sheet"
@@ -441,7 +450,7 @@ export function RadarSheet({ radarId, onClose }) {
   ].filter(Boolean);
   return html`<${Sheet}
     label=${t("radar.title")}
-    title=${area ? t("radar.title_in", { room: area.name }) : t("radar.title")}
+    title=${areaName ? t("radar.title_in", { room: areaName }) : t("radar.title")}
     subtitle=${siblings.length > 1 ? `${radar.label} · ${summary(radar)}` : summary(radar)}
     onClose=${onClose}
     className="radar-sheet"

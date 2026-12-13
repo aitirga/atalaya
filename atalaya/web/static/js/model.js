@@ -48,8 +48,27 @@ function emptyRoom(id, name, floor) {
   return { id, name, floor, lights: [], climates: [], covers: [], switches: [], sensors: [] };
 }
 
+// An area drawn only in Atalaya can separate a table from the living room without
+// moving devices in Home Assistant. Require a placed presence sensor to opt in.
+export function planZones(store) {
+  const plan = store.floorplan?.plan;
+  const byEntity = new Map();
+  const names = new Map();
+  for (const room of plan?.rooms || []) {
+    if (!room.area || store.areas.some((area) => area.id === room.area)) continue;
+    const inside = ({ x, z }) => x >= room.x - 0.5 && x < room.x + room.w - 0.5 && z >= room.z - 0.5 && z < room.z + room.d - 0.5;
+    const sensors = plan.things.filter((item) => item.kind === "presence" && inside(item));
+    if (!sensors.length) continue;
+    names.set(room.area, room.name);
+    for (const item of [...sensors, ...plan.lights.filter(inside)]) byEntity.set(item.entity, room.area);
+  }
+  return { names, byEntity };
+}
+
 export function buildHome(store) {
   const rooms = new Map(store.areas.map((area) => [area.id, emptyRoom(area.id, area.name, area.floor)]));
+  const zones = planZones(store);
+  for (const [id, name] of zones.names) rooms.set(id, emptyRoom(id, name, null));
   const other = emptyRoom(null, null, null);
   const people = [];
   const automations = [];
@@ -65,7 +84,9 @@ export function buildHome(store) {
     const entry = store.entities[id];
     if (entry?.hidden) continue;
     const item = { id, state, name: nameOf(store, id), category: entry?.category || null, device: entry?.device || null };
-    const room = rooms.get(entry?.area) || other;
+    const zone = zones.byEntity.get(id);
+    const room = rooms.get(zone || entry?.area) || other;
+    if (zone && domain === "binary_sensor" && isOn(state)) room.occupied = true;
     const deviceClass = state.a.device_class;
 
     // An appliance that is switched off drops off the network: its own section says so, not a warning.
@@ -143,6 +164,7 @@ export function buildHome(store) {
 
   return {
     rooms: list,
+    zones,
     lights,
     lightsOn: lights.filter((light) => isOn(light.state)),
     climates,
