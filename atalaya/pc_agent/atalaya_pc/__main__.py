@@ -12,7 +12,7 @@ import urllib.error
 import urllib.request
 from logging.handlers import RotatingFileHandler
 
-from . import __version__, desktop, pointer
+from . import __version__, desktop, pointer, steam
 from .agent import UPDATING_EXIT, Agent
 from .chrome import Chrome
 from .config import Config, config_dir, data_dir
@@ -57,7 +57,7 @@ def run() -> int:
     except OSError:
         api = None
     stash_file = desktop.StashFile(data_dir() / "stash.json")
-    agent = Agent(config, Chrome(data_dir() / "chrome"), api, stash_file, pointer.api())
+    agent = Agent(config, Chrome(data_dir() / "chrome"), api, stash_file, pointer.api(), steam.system())
     logging.info("atalaya-pc %s starting", __version__)
     asyncio.run(agent.run())
     if agent.updating:

@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from . import __version__, desktop, keys, nvidia, pointer, power, scalers
+from . import __version__, desktop, keys, nvidia, pointer, power, scalers, steam
 from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
 from .config import Config
 from .mpv import Mpv, MpvError
@@ -181,6 +181,10 @@ def for_mpv(url: str) -> bool:
     return any(host == site or host.endswith("." + site) for site in MPV_SITES)
 
 
+def valid_appid(appid: Any) -> bool:
+    return type(appid) is int and 0 < appid < 2**32
+
+
 def http_to_ws(server: str) -> str:
     return re.sub(r"^http", "ws", server.rstrip("/")) + "/api/pc/agent"
 
@@ -193,8 +197,10 @@ class Agent:
         api: desktop.Api | None,
         stash_file: desktop.StashFile,
         pointer_api: pointer.Api | None = None,
+        steam_system: steam.System | None = None,
     ) -> None:
         self.config = config
+        self.steam = steam.Steam(steam_system)  # its games, the one running, Big Picture (steam.py)
         self.pointer_api = pointer_api  # the mouse pointer, kept off the video (pointer.py); None: left as it is
         self.chrome = chrome
         self.api = api
@@ -248,7 +254,19 @@ class Agent:
         stashed = len(self.stash.windows) if self.stash else 0
         player = {"wanted": self.player, "mpv": mpv_exe() is not None}
         upscale = await self.upscaling()
-        return {"page": page, "stashed": stashed, "upscale": upscale, "player": player, "power": self.power}
+        state = {"page": page, "stashed": stashed, "upscale": upscale, "player": player, "power": self.power}
+        return state | {"steam": await asyncio.to_thread(self._steam_status)}
+
+    def _steam_status(self) -> dict[str, Any] | None:
+        titles: list[str] = []
+        if self.api is not None:
+            with contextlib.suppress(OSError):
+                titles = [window.title for window in self.api.windows()]
+        try:
+            return self.steam.status(titles)
+        except OSError as error:
+            log.debug("could not read Steam: %s", error)
+            return None
 
     async def upscaling(self) -> dict[str, Any]:
         """Upscaling as asked, as the Chrome running does it (None when closed), its card and the driver's setting."""
@@ -316,6 +334,33 @@ class Agent:
         if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
             self._focus(await self.chrome.pids())
         return {**opened, "stashed": stashed}
+
+    async def steam_order(self, order: dict[str, Any]) -> dict[str, Any]:
+        """Steam as Atalaya asks: a game or Big Picture started on a clear screen (Chrome and mpv closed, the
+        windows put away to come back with «back as it was»), Big Picture left, the game closed, Steam itself."""
+        action = order.get("action")
+        if action not in steam.ACTIONS:
+            raise ValueError(f"unknown Steam action {action!r}")
+        appid = order.get("appid")
+        if action == "launch" and not valid_appid(appid):
+            raise ValueError("a game is a Steam app id")
+        if action == "quit_game":
+            return await self.steam.quit_game()
+        if action in ("launch", "bigpicture"):
+            self.steam.require()  # refused before anything on screen changes
+            await self._quit_mpv()
+            await self.chrome.quit()
+            stashed = await self.put_away() if self.api is not None and order.get("stash", True) else 0
+            if action == "launch":
+                done = await asyncio.to_thread(self.steam.launch, appid)
+            else:
+                done = self.steam.big_picture(True)
+            return {**done, "stashed": stashed}
+        if action == "close_bigpicture":
+            return self.steam.big_picture(False)
+        if action == "start":
+            return self.steam.start()
+        return self.steam.shutdown()
 
     async def scout_frame(self, url: str, at: Any, reload: bool = False) -> dict[str, Any]:
         """A frame of `url` at `at` from the scout (chrome.Scout), signed in with the cookies of the Chrome on the TV.
@@ -843,6 +888,15 @@ class Agent:
             return {"url": await self.scout_recording(str(order.get("channel") or ""))}
         if op == "diagnose":
             return await self.diagnose()
+        if op == "games":
+            games = await asyncio.to_thread(self.steam.games)
+            return {"steam": self.steam.root is not None, "games": [game.said() for game in games]}
+        if op == "game_cover":
+            if not valid_appid(order.get("appid")):
+                raise ValueError("a game is a Steam app id")
+            return {"jpeg": await asyncio.to_thread(self.steam.cover, order["appid"], order.get("wide") is True)}
+        if op == "steam":
+            return await self.steam_order(order)
         if op == "keys":
             keys.press(str(order.get("key") or ""), int(order.get("times") or 1))
             return {}

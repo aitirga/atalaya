@@ -691,6 +691,18 @@ to Natural and the remote reports the fallback. Select the mode again to retry.
 The TV's input for the PC is guessed when the TV has a single input named after
 its port (`HDMI 1`) or after a PC; otherwise choose it in the PC's settings.
 
+**Steam games.** When the PC has Steam, its games appear in the TV's **Library**
+tab: **Playing** first, then the other games you chose to show. Tap a game to
+switch the TV to the PC and start it, after Chrome closes and the open windows
+are put away (**Back as it was** brings them back). **Choose** lists every game
+installed on the PC, with when it was last played, the hours played and its size.
+Mark the ones the library shows and the ones you are playing. While a game runs,
+the **Remote** names it and offers **Close the game** (tap twice: what is not
+saved is lost). **Big Picture** opens Steam's controller view on the TV and
+closes it again. The PC reads all of this from Steam's own files, with no Steam
+account or key. Covers come from the PC's Steam or from Steam's servers and are
+kept in Atalaya. A game started on the PC by hand also counts as played last.
+
 ## Esports
 
 The TV's **Esports** tab, next to **Library**, is the day in the games the house

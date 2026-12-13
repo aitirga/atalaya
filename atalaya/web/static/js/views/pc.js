@@ -23,6 +23,7 @@ import { t } from "../i18n.js";
 import { effectiveLang, store, toast } from "../store.js";
 import "../strings-pc.js";
 import { Chapters, LangTag, chaptersShown, clockLabel, languageName } from "./esports-tournaments.js";
+import { SteamRemote, gameName } from "./games.js";
 import { FloatingMenu, useHoldMenu } from "./quick-actions.js";
 import { PcBoards } from "./watch-boards.js";
 
@@ -92,6 +93,8 @@ export function pcSummary(pc) {
   if (!pc.online) return offLabel(pc);
   const title = pcTitle(pc);
   if (title && pcShown(pc)) return t("pc.playing", { title });
+  const game = gameName(pc);
+  if (game) return t("pc.gaming", { name: game });
   return pcShown(pc) ? t("pc.on_tv") : t("pc.online");
 }
 
@@ -730,7 +733,8 @@ export function PcRemote({ pc }) {
           ${upscaleNote && html`<div role="status"><${UpscaleButton} pc=${pc} note=${upscaleNote} /></div>`}
           <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>
           ${board && html`<${PcBoards} pc=${pc} view=${board} onClose=${() => setBoard(null)} />`}`
-      : html`<small class="hint pc-note">${t(upscaling?.restarting ? "pc.upscale.restarting" : "pc.nothing")}</small>`}
+      : html`${!pc.state?.steam?.game && html`<small class="hint pc-note">${t(upscaling?.restarting ? "pc.upscale.restarting" : pc.steam ? "pc.nothing.games" : "pc.nothing")}</small>`}
+          <${SteamRemote} pc=${pc} />`}
   </div>`;
 }
 

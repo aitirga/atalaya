@@ -2,7 +2,7 @@
 // strip: what is on (with its cover), the inputs, the apps in one tap (which also turn everything
 // on), the volume and the series to go on with. In the TV's sheet and its page in Casa, its tabs
 // first, a pill of liquid glass whose tabs each say one live thing (TvTabs): «Biblioteca» (the series
-// watched, the ones saved for later and the apps), «Esports» (the day's briefing, what is live and the
+// watched, the ones saved for later, the PC's Steam games (games.js) and the apps), «Esports» (the day's briefing, what is live and the
 // agenda: esports.js), «Mando» (the tiles of what the TV can show, which also switch it on, and under
 // them one card, TvPlayer: the cinema mode, the bar to drag through the episode, and the remote of what
 // is on screen, the Apple TV's pad, the PC's video (pc.js) or the TV's own keys; then its volume
@@ -24,6 +24,7 @@ import { call, effectiveLang, readPref, refresh, store, toast, writePref } from 
 import { Bar } from "../ui.js";
 import "../strings-esports.js";
 import { EsportsPane } from "./esports.js";
+import { GamesPicker, GamesRows, gameName, hasGames } from "./games.js";
 import { PcRemote, PcScreen, PcSettings, offLabel, pcOf, pcShown, pcSite, pcTitle, usePc } from "./pc.js";
 import { FloatingMenu, useHoldMenu } from "./quick-actions.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
@@ -944,7 +945,7 @@ function esportsHint(live) {
 /** What the remote drives now, for its tab: the Apple TV, the PC (and its site), another input, or nothing. */
 function remoteHint(now) {
   if (!now.on) return t("tv.tab.off");
-  if (now.onPc) return [t("pc.short"), pcSite(now.pc)].filter(Boolean).join(" · ");
+  if (now.onPc) return [t("pc.short"), pcSite(now.pc) || gameName(now.pc)].filter(Boolean).join(" · ");
   if (now.onBox) return t("tv.box");
   return now.media.source ? sourceLabel(now.media.source, now.boxInput) : t("appliance.state.on");
 }
@@ -1056,7 +1057,7 @@ function SourceRail({ appliance, now, launcher, pcOrders }) {
             : !pc.online && (pc.waking || pc.asleep)
               ? offLabel(pc)
               : now.onPc
-                ? pcSite(pc) || t("tv.src.on_screen")
+                ? pcSite(pc) || gameName(pc) || t("tv.src.on_screen")
                 : pc.online
                   ? t("tv.src.put")
                   : t("tv.src.pc_off"),
@@ -1286,7 +1287,7 @@ function WantedList({ onInfo, onFind, pickFor, action }) {
  * shows its ficha; holding one starts choosing in its row, and a bar then takes the chosen off their row,
  * gives them to somebody or puts them first («Mi lista»), or follows them.
  */
-function Library({ appliance, now, launcher, onInfo, onResumed, onFind }) {
+function Library({ appliance, now, launcher, onInfo, onResumed, onFind, onPickGames }) {
   const [picking, setPicking] = useState(null); // { row, keys }
   const [busy, setBusy] = useState(false);
   const mine = (store.watched || []).filter((item) => !item.tv || item.tv === appliance.id);
@@ -1367,6 +1368,8 @@ function Library({ appliance, now, launcher, onInfo, onResumed, onFind }) {
     html`<span class="tv-group-actions">
       <button type="button" class="chip small quiet" onClick=${() => setPicking({ row, keys: [] })}><${Icon} name="check" />${t("tv.pick.start")}</button>
     </span>`;
+  const games = hasGames(now.pc) && !store.guest && html`<${GamesRows} pc=${now.pc} onPick=${onPickGames} onPlayed=${onResumed} />`;
+  if (!now.hasBox) return html`<div class="tv-library">${games}</div>`;
   return html`<div class=${`tv-library${picking ? " picking" : ""}`}>
     ${mine.length > 0
       ? html`<div class="group-title tv-group"><span>${t("tv.continue")}</span>${choose("watched")}</div>
@@ -1374,6 +1377,7 @@ function Library({ appliance, now, launcher, onInfo, onResumed, onFind }) {
       : html`<p class="hint">${t("tv.library.empty")}</p>`}
     ${mine.length + wanted.length > 0 && !picking && html`<small class="hint tv-library-hint">${t("tv.library.hint")}</small>`}
     <${WantedList} onInfo=${(picked) => onInfo({ result: picked })} onFind=${onFind} pickFor=${pickFor("wanted")} action=${wanted.length > 0 && choose("wanted")} />
+    ${games}
     ${followed.length > 0 &&
     html`<div class="group-title tv-group"><span>${t("tv.tracked")}</span>${choose("tracked")}</div>
       <div class="tv-continue big"><div class="tv-shows" role="list">
@@ -1410,11 +1414,11 @@ export function TvControls({ appliance, energy }) {
   const pc = now.pc;
   const connected = now.on && now.onBox && !!appliance.roles.streamer_remote;
   // A party guest (guest.js) gets the remote alone.
-  const panes = store.guest ? ["remote"] : [now.hasBox && "library", hasEsports() && "esports", "remote", now.hasBox && "find"].filter(Boolean);
+  const panes = store.guest ? ["remote"] : [(now.hasBox || hasGames(pc)) && "library", hasEsports() && "esports", "remote", now.hasBox && "find"].filter(Boolean);
   // What was asked for from the room's block (a series' card), or the remote, which says what is on,
   // when something is on or the TV is off (it switches it on).
   const [info, setInfo] = useState(() => takeInfo(appliance.id));
-  const [asked, setPane] = useState(() => takePane(appliance.id) || (info ? "library" : !now.on || (connected && hasMedia(now.playing)) || (now.onPc && pc.state?.page) ? "remote" : null));
+  const [asked, setPane] = useState(() => takePane(appliance.id) || (info ? "library" : !now.on || (connected && hasMedia(now.playing)) || (now.onPc && (pc.state?.page || pc.state?.steam?.game)) ? "remote" : null));
   const pane = panes.includes(asked) ? asked : !now.hasBox && !pc ? "remote" : panes[0];
   // Which way the last switch went, so the new tab slides in from that side.
   const [step, setStep] = useState(0);
@@ -1422,8 +1426,10 @@ export function TvControls({ appliance, energy }) {
     setStep(Math.sign(panes.indexOf(name) - panes.indexOf(pane)));
     setPane(name);
   };
+  const [pickingGames, setPickingGames] = useState(false); // every Steam game of the PC, to choose from
   const toRemote = () => {
     setInfo(null);
+    setPickingGames(false);
     go("remote");
   };
   const launcher = useLauncher(appliance, toRemote);
@@ -1432,6 +1438,7 @@ export function TvControls({ appliance, energy }) {
   const show = (name, query = "") => {
     setGameQuery(query);
     setInfo(null);
+    setPickingGames(false);
     go(name);
   };
   const card = info && html`<${ShowInfo} key=${info.result?.key || info.show?.id || info.name} appliance=${appliance} target=${info} canSearch=${hasSearchApp(now.box.source_list)} onBack=${() => setInfo(null)} onStarted=${toRemote} />`;
@@ -1440,8 +1447,20 @@ export function TvControls({ appliance, energy }) {
   const live = panes.includes("esports") ? matchesNow().length : 0;
   const halfway = (store.watched || []).filter((item) => !item.tv || item.tv === appliance.id).length;
   const listed = (store.wanted || []).length;
+  const playingGame = now.onPc && gameName(pc);
+  const games = (pc?.games || []).length;
   const hints = {
-    library: fresh ? t(fresh === 1 ? "tv.tab.fresh_one" : "tv.tab.fresh", { n: fresh }) : halfway ? t("tv.tab.halfway", { n: halfway }) : listed ? t("tv.tab.listed", { n: listed }) : "",
+    library: playingGame
+      ? t("pc.gaming", { name: playingGame })
+      : fresh
+        ? t(fresh === 1 ? "tv.tab.fresh_one" : "tv.tab.fresh", { n: fresh })
+        : halfway
+          ? t("tv.tab.halfway", { n: halfway })
+          : listed
+            ? t("tv.tab.listed", { n: listed })
+            : games
+              ? t("tv.tab.games", { n: games })
+              : "",
     esports: panes.includes("esports") ? esportsHint(live) : "",
     remote: remoteHint(now),
     find: t(store.assistant?.enabled ? "tv.tab.find_ai" : "tv.tab.find"),
@@ -1454,7 +1473,10 @@ export function TvControls({ appliance, energy }) {
   return html`${panes.length > 1 && html`<${TvTabs} panes=${panes} pane=${pane} hints=${hints} badges=${badges} onPick=${(name) => show(name)} />`}
     ${pane === "library" &&
     html`<section class=${`tv-pane${slide}`} role="tabpanel">
-      ${card || html`<${Library} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${setInfo} onResumed=${toRemote} onFind=${() => show("find")} />`}
+      ${card ||
+      (pickingGames && pc
+        ? html`<${GamesPicker} pc=${pc} onBack=${() => setPickingGames(false)} />`
+        : html`<${Library} appliance=${appliance} now=${now} launcher=${launcher} onInfo=${setInfo} onResumed=${toRemote} onFind=${() => show("find")} onPickGames=${() => setPickingGames(true)} />`)}
     </section>`}
     ${pane === "esports" && html`<section class=${`tv-pane${slide}`} role="tabpanel"><${EsportsPane} initialQuery=${gameQuery} pc=${pc} onOpened=${toRemote} /></section>`}
     ${pane === "find" &&

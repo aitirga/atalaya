@@ -18,6 +18,14 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
 - **stash** and **restore**: minimise the windows on screen, remembering where each one was, its
   size, whether it was maximised, their order and which had the focus, and put them back;
 - **keys**: volume, mute and the media keys of Windows.
+- **games**, **game_cover** and **steam** (`steam.py`): the Steam games installed (from each library's
+  `appmanifest_*.acf` and the account's `localconfig.vdf`: name, size, last played, hours played), a
+  game's cover from the pictures the Steam client keeps, and Steam driven through its own links: a game
+  started (`steam://rungameid/<id>`, after closing Chrome and mpv and putting the windows away), Big
+  Picture opened or closed, the running game closed (its windows asked to close, then whatever still runs
+  from its folder ended) and Steam started or shut down. The links are opened by Windows' shell, so a
+  Steam started from here does not belong to this program's task. What it shows also says the game
+  running (the registry's `RunningAppID`) and whether Big Picture is on screen.
 - **sleep**: put the PC to sleep (Windows' own sleep, never hibernation, with wake events allowed): it
   answers, hangs up and sleeps, and dials Atalaya again once awake. Atalaya wakes it with
   Wake-on-LAN through Home Assistant. With what it shows it also says how it sleeps and whether its

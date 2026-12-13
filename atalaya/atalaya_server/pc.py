@@ -20,12 +20,20 @@ Its agent says how it sleeps and whether its network cards can wake it, which th
 On the page the PC is part of its TV (Casa › TV): the TV's remote drives it while the TV shows its
 input, and the esports of the TV's «Esports» tab (esports.py, esports_brief.py) are opened on it.
 
+Steam (atalaya-pc 0.10 on, its steam.py): the agent says which games are installed and which one runs.
+The house picks, from all of them, the ones the TV's «Biblioteca» shows and the ones it is playing now
+(kept here, per PC); a tap there puts the TV on the PC and starts the game, on a clear screen like a
+stream. The remote then says what is being played and can close it, and opens or leaves Big Picture.
+Covers come from the PC's own Steam (the pictures its client keeps) or else Steam's servers, and are
+kept here.
+
 None of this answers from outside the house (the public door): neither the pairing nor the agent.
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import gzip
 import hashlib
@@ -43,6 +51,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 
+import aiohttp
 from aiohttp import WSMsgType, web
 
 from . import tv as tv_mod
@@ -83,6 +92,18 @@ PLAIN_INPUT = tv_mod._PLAIN_INPUT  # noqa: SLF001 - «HDMI 1»: an input named o
 # An HDMI input webOS names after the kind of device it saw on it: «PC», «PlayStation», «Switch2 Game Console».
 DEVICE_INPUT = re.compile(r"^\s*(pc|computer|playstation|xbox)\b|console", re.I)
 PC_INPUT = re.compile(r"^\s*(pc|computer)\s*$", re.I)
+# Steam (atalaya-pc 0.10 on).
+GAMES_VERSION = (0, 10)
+GAMES_FRESH_SECONDS = 120.0  # the games the agent said are asked again when the page wants them after this long
+MAX_GAMES = 3000
+STEAM_ACTIONS = frozenset({"bigpicture", "close_bigpicture", "quit_game", "start", "shutdown"})
+COVER_URLS = (
+    "https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/{appid}/{name}",
+    "https://cdn.cloudflare.steamstatic.com/steam/apps/{appid}/{name}",
+)
+MAX_COVER = 2_000_000
+COVER_RETRY_SECONDS = 86400.0  # a game with no cover anywhere is looked for again after a day
+_IMAGE_MAGIC = (b"\xff\xd8\xff", b"\x89PNG")
 
 
 class PcError(ValueError):
@@ -179,6 +200,44 @@ def _hash(token: str) -> str:
     return hashlib.sha256(token.encode()).hexdigest()
 
 
+def _appid(value: Any) -> bool:
+    """A Steam app id: a whole number, never a bool or a string."""
+    return type(value) is int and 0 < value < 2**32
+
+
+def _is_image(data: bytes | None) -> bool:
+    return bool(data) and len(data) <= MAX_COVER and data.startswith(_IMAGE_MAGIC)
+
+
+async def _steam_cover(appid: int, name: str) -> bytes | None:
+    """A game's picture from Steam's servers, None when they have none."""
+    timeout = aiohttp.ClientTimeout(total=10)
+    try:
+        async with aiohttp.ClientSession(timeout=timeout, headers={"User-Agent": "Atalaya"}) as http:
+            for url in COVER_URLS:
+                async with http.get(url.format(appid=appid, name=name)) as answer:
+                    if answer.status == 200 and (answer.content_length or 0) <= MAX_COVER:
+                        data = bytearray()
+                        async for chunk in answer.content.iter_chunked(65536):
+                            data += chunk
+                            if len(data) > MAX_COVER:
+                                break
+                        if _is_image(bytes(data)):
+                            return bytes(data)
+    except (aiohttp.ClientError, TimeoutError) as error:
+        log.info("could not get the cover of Steam's %d: %s", appid, error)
+    return None
+
+
+def library(item: Any) -> list[dict[str, Any]]:
+    """The games the TV's library shows: those being played first, then the rest, the ones played last first."""
+    known = {game["appid"]: game for game in item.games}
+    chosen = [appid for appid in dict.fromkeys([*item.playing, *item.shown]) if appid in known]
+    games = [{**known[appid], "playing": appid in item.playing} for appid in chosen]
+    games.sort(key=lambda game: (not game["playing"], -game.get("last_played", 0), game["name"].lower()))
+    return games
+
+
 def guess_input(tv: Appliance, states: dict[str, Any]) -> str | None:
     """The PC's input: the one the TV names «PC», or else the only one named after its port and not the Apple TV's."""
     sources = [str(s) for s in ((states.get(tv.roles.get("media", "")) or {}).get("a") or {}).get("source_list") or []]
@@ -212,6 +271,10 @@ class Paired:
     player: str = "chrome"  # what plays YouTube and Twitch: Chrome, or mpv with a neural upscaler (an experiment)
     slept: float | None = None  # when it was put to sleep from here, until it connects again
     power: dict[str, Any] | None = None  # how it sleeps and its network cards, as its agent last said
+    games: list[dict[str, Any]] = field(default_factory=list)  # its Steam games, as its agent last said
+    games_read: float | None = None  # when
+    shown: list[int] = field(default_factory=list)  # the games the TV's library shows
+    playing: list[int] = field(default_factory=list)  # the ones the house is playing now (shown first)
 
 
 class Link:
@@ -274,6 +337,9 @@ class Pcs:
         # reports it, and every address opened with the person who asked (None: not known).
         self.on_state: list[Callable[[dict[str, Any] | None], None]] = []
         self.on_open: list[Callable[[str, str | None], None]] = []
+        self._covers: dict[str, tuple[float, bytes]] = {}  # with nowhere to keep them (the demo house)
+        self._reading: dict[str, asyncio.Future[Any]] = {}  # PC id -> asking its agent for its games
+        self._background: set[asyncio.Task[Any]] = set()
         self._load()
 
     # --- what is kept ----------------------------------------------------------------------------
@@ -339,6 +405,8 @@ class Pcs:
                     "upscale": item.upscale,
                     "scaler": item.scaler,
                     "player": item.player,
+                    "games": library(item),
+                    "steam": bool(item.games) or bool((link.state if link else {}).get("steam")),
                 }
             )
         return {"pcs": pcs, "pairing": {"code": code[0], "until": code[1]} if code else None}
@@ -861,6 +929,186 @@ class Pcs:
         data["board"] = "today" if view == "today" else "now"
         return await self.order(pc_id, "layer", data=data)
 
+    # --- Steam ---------------------------------------------------------------------------------------
+
+    def _games_link(self, pc_id: str) -> Link | None:
+        link = self.links.get(pc_id)
+        return link if link is not None and at_least(link.version, GAMES_VERSION) else None
+
+    async def read_games(self, pc_id: str, fresh: bool = False) -> dict[str, Any]:
+        """All the PC's Steam games, each saying whether the library shows it and whether it is being played.
+
+        They are asked of its agent when it is on and what it said is old (or `fresh`); otherwise what it
+        said last.
+        """
+        item = self.get(pc_id)
+        link = self._games_link(pc_id)
+        old = item.games_read is None or time.time() - item.games_read > GAMES_FRESH_SECONDS
+        if link is not None and (fresh or old):
+            running = self._reading.get(pc_id)
+            if running is None or running.done():
+                running = self._reading[pc_id] = asyncio.ensure_future(link.ask("games", seconds=30))
+            answer = await asyncio.shield(running)
+            self._keep_games(item, answer.get("games") if isinstance(answer, dict) else None)
+            self.changed()
+        chosen = set(item.shown) | set(item.playing)
+        games = [
+            {**game, "shown": game["appid"] in chosen, "playing": game["appid"] in item.playing} for game in item.games
+        ]
+        return {
+            "ok": True,
+            "games": games,
+            "read": item.games_read,
+            "online": pc_id in self.links,
+            "can": link is not None,  # an agent that knows Steam (0.10 on)
+        }
+
+    @staticmethod
+    def _keep_games(item: Paired, said: Any) -> None:
+        """What the agent said of its games, checked; one the house picked and is gone stays, as not installed."""
+        games: list[dict[str, Any]] = []
+        for raw in said if isinstance(said, list) else []:
+            if not isinstance(raw, dict) or not _appid(raw.get("appid")):
+                continue
+            name = " ".join(str(raw.get("name") or "").split())[:120]
+            if not name:
+                continue
+            numbers = {key: raw[key] if type(raw.get(key)) is int else 0 for key in ("size", "last_played", "playtime")}
+            installed = raw.get("installed") is not False
+            games.append({"appid": raw["appid"], "name": name, **numbers, "installed": installed})
+            if len(games) >= MAX_GAMES:
+                break
+        seen = {game["appid"] for game in games}
+        chosen = set(item.shown) | set(item.playing)
+        gone = [{**game, "installed": False} for game in item.games if game["appid"] in chosen - seen]
+        item.games = games + gone
+        item.games_read = time.time()
+
+    async def _read_games_quietly(self, pc_id: str) -> None:
+        try:
+            await self.read_games(pc_id, fresh=True)
+        except PcError as error:
+            log.info("could not read the PC's Steam games: %s", error)
+
+    def choose_game(self, pc_id: str, appid: Any, body: dict[str, Any]) -> dict[str, Any]:
+        """{shown, playing}: whether the library shows a game, and whether it is being played (which shows it)."""
+        item = self.get(pc_id)
+        if not _appid(appid) or not any(game["appid"] == appid for game in item.games):
+            raise PcError("no such game on this PC")
+        for key in ("shown", "playing"):
+            if key in body and not isinstance(body[key], bool):
+                raise PcError(f"{key} must be true or false")
+        shown = body.get("shown", appid in item.shown or appid in item.playing)
+        playing = body.get("playing", appid in item.playing)
+        if body.get("shown") is False:
+            playing = False
+        elif playing:
+            shown = True
+        item.shown = [a for a in item.shown if a != appid] + ([appid] if shown else [])
+        item.playing = [a for a in item.playing if a != appid] + ([appid] if playing else [])
+        self.changed()
+        return {"ok": True, "shown": shown, "playing": playing}
+
+    async def play(self, pc_id: str, appid: Any, actor: str = "") -> dict[str, Any]:
+        """The TV on the PC's input and the game started by Steam, what was on screen put away."""
+        item = self.get(pc_id)
+        game = next((game for game in item.games if game["appid"] == appid), None) if _appid(appid) else None
+        if game is None:
+            raise PcError("no such game on this PC")
+        link = await self._connected(pc_id)
+        if not at_least(link.version, GAMES_VERSION):
+            raise PcError("the PC needs to finish updating before it can start games")
+
+        async def pc_side() -> Any:
+            return await link.ask("steam", seconds=60, action="launch", appid=appid)
+
+        tv_result, started = await asyncio.gather(self._put_tv(item), pc_side(), return_exceptions=True)
+        if isinstance(started, BaseException):
+            raise started if isinstance(started, PcError | HubError) else PcError(str(started))
+        if isinstance(tv_result, BaseException):
+            log.warning("could not put the PC on the TV: %s", tv_result)
+            tv_result = {"tv_on": None, "error": str(tv_result)}
+        game["last_played"] = int(time.time())
+        log.info("%s started %s on the PC %s", actor or "someone", game["name"], item.name)
+        self.changed()
+        return {"ok": True, **tv_result, "started": started}
+
+    async def steam(self, pc_id: str, action: Any) -> dict[str, Any]:
+        """Steam's own buttons: Big Picture on (on the TV) or off, the game closed, Steam started or quit."""
+        if not isinstance(action, str) or action not in STEAM_ACTIONS:
+            raise PcError(f"the Steam actions are {sorted(STEAM_ACTIONS)}")
+        item = self.get(pc_id)
+        link = await self._connected(pc_id) if action == "bigpicture" else self.link(pc_id)
+        if not at_least(link.version, GAMES_VERSION):
+            raise PcError("the PC needs to finish updating before it can drive Steam")
+        if action != "bigpicture":
+            return {"ok": True, "result": await link.ask("steam", seconds=30, action=action)}
+        tv_result, done = await asyncio.gather(
+            self._put_tv(item), link.ask("steam", seconds=60, action=action), return_exceptions=True
+        )
+        if isinstance(done, BaseException):
+            raise done if isinstance(done, PcError | HubError) else PcError(str(done))
+        if isinstance(tv_result, BaseException):
+            tv_result = {"tv_on": None, "error": str(tv_result)}
+        self.changed()
+        return {"ok": True, **tv_result, "result": done}
+
+    async def cover(self, pc_id: str, appid: Any, wide: bool = False) -> bytes | None:
+        """A game's cover (tall, or its wide header): kept here, or from the PC's Steam, or from Steam's servers."""
+        item = self.get(pc_id)
+        if not _appid(appid) or not any(game["appid"] == appid for game in item.games):
+            raise PcError("no such game on this PC")
+        name = f"{appid}{'-wide' if wide else ''}.jpg"
+        folder = self.path.parent / "steam-covers" if self.path is not None else None
+        kept = self._kept_cover(folder, name)
+        if kept is not None:
+            return kept or None
+        data = None
+        link = self._games_link(pc_id)
+        if link is not None:
+            with contextlib.suppress(PcError, ValueError):
+                said = await link.ask("game_cover", seconds=15, appid=appid, wide=wide)
+                jpeg = said.get("jpeg") if isinstance(said, dict) else None
+                data = base64.b64decode(jpeg, validate=True) if isinstance(jpeg, str) else None
+        if not _is_image(data):
+            data = await _steam_cover(appid, "header.jpg" if wide else "library_600x900.jpg")
+        data = data if _is_image(data) else b""
+        if not data and link is None:
+            return None  # the PC may have it once it is on: not kept as missing
+        if folder is not None:
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                (folder / name).write_bytes(data)
+            except OSError as error:
+                log.warning("could not keep a game's cover: %s", error)
+        else:
+            self._covers[name] = (time.time(), data)
+        return data or None
+
+    def _kept_cover(self, folder: Path | None, name: str) -> bytes | None:
+        """A cover kept here; b"" when there was none anywhere lately; None when it has to be looked for."""
+        if folder is None:
+            when, data = self._covers.get(name, (0.0, None))
+        else:
+            path = folder / name
+            try:
+                when, data = path.stat().st_mtime, path.read_bytes()
+            except OSError:
+                return None
+        if data is None or (not data and time.time() - when > COVER_RETRY_SECONDS):
+            return None
+        return data
+
+    def _game_running(self, item: Paired, before: dict[str, Any], state: dict[str, Any]) -> None:
+        """A game that starts on the PC (from here or by hand) is the one played last from now."""
+        now = (state.get("steam") or {}).get("game") if isinstance(state.get("steam"), dict) else None
+        was = (before.get("steam") or {}).get("game") if isinstance(before.get("steam"), dict) else None
+        if now and now != was:
+            for game in item.games:
+                if game["appid"] == now:
+                    game["last_played"] = int(time.time())
+                    self._save()
+
     # --- the agent's socket ----------------------------------------------------------------------
 
     async def serve(self, request: web.Request) -> web.WebSocketResponse:
@@ -868,7 +1116,7 @@ class Pcs:
         item = self.by_token(token) if token else None
         if item is None:
             raise web.HTTPUnauthorized(text="unknown PC")
-        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=256 * 1024)
+        ws = web.WebSocketResponse(heartbeat=30, max_msg_size=1024 * 1024)  # a game's cover fits
         await ws.prepare(request)
         link = Link(ws)
         if (old := self.links.get(item.id)) is not None:
@@ -892,6 +1140,7 @@ class Pcs:
                 elif kind == "hello":
                     await self._hello(item, link, data, request)
                 elif kind == "state" and isinstance(data.get("state"), dict):
+                    self._game_running(item, link.state, data["state"])
                     link.state = data["state"]
                     self._observe(link)
                     self.changed(save=self._keep_power(item, link.state))
@@ -939,6 +1188,10 @@ class Pcs:
                 # For the next Chrome it starts: the one on screen is left as it is.
                 await link.ws.send_json({"id": 0, "op": "upscale", "on": item.upscale, "mode": item.scaler})
                 await link.ws.send_json({"id": 0, "op": "player", "name": item.player})
+            if at_least(link.version, GAMES_VERSION):  # its games, read again each time it connects
+                task = asyncio.ensure_future(self._read_games_quietly(item.id))
+                self._background.add(task)
+                task.add_done_callback(self._background.discard)
         elif link.version:
             package = f"{request.scheme}://{request.host}/pc/{agent_package()[0]}"
             log.info("the PC %s runs atalaya-pc %s: asking it to update to %s", item.name, link.version, wanted)
@@ -984,6 +1237,11 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_post("/api/pc/{id}/wake", _wake)
     app.router.add_post("/api/pc/{id}/sleep", _sleep)
     app.router.add_post("/api/pc/{id}/diagnose", _diagnose)
+    app.router.add_get("/api/pc/{id}/games", _games)
+    app.router.add_put("/api/pc/{id}/games/{appid}", _choose_game)
+    app.router.add_get("/api/pc/{id}/games/{appid}/cover", _cover)
+    app.router.add_post("/api/pc/{id}/play", _play)
+    app.router.add_post("/api/pc/{id}/steam", _steam)
 
     async def close(_app: web.Application) -> None:
         for held in [*pcs._holds.values(), *pcs._late.values()]:  # noqa: SLF001
@@ -1216,6 +1474,58 @@ async def _sleep(request: web.Request) -> web.Response:
     return await _run(request, lambda pcs, _body: pcs.sleep(request.match_info["id"], actor))
 
 
+def _appid_in(request: web.Request) -> int:
+    value = request.match_info["appid"]
+    if not value.isdigit() or len(value) > 10:
+        raise web.HTTPNotFound(text="no such game")
+    return int(value)
+
+
+async def _games(request: web.Request) -> web.Response:
+    """All the PC's Steam games, each saying whether the library shows it ({?fresh=1}: asked of the PC now)."""
+    _same_origin(request)
+    try:
+        answer = await request.app[PCS].read_games(request.match_info["id"], fresh=request.query.get("fresh") == "1")
+    except PcError as error:
+        return _fail(str(error))
+    return web.json_response(answer)
+
+
+async def _choose_game(request: web.Request) -> web.Response:
+    """{shown?, playing?}: the game in the TV's library or not, being played or not."""
+    appid = _appid_in(request)
+    return await _run(request, lambda pcs, body: _now(pcs.choose_game(request.match_info["id"], appid, body)))
+
+
+async def _now(value: Any) -> Any:
+    return value
+
+
+async def _cover(request: web.Request) -> web.Response:
+    """A game's cover ({?wide=1}: its wide header), kept for a week by the browser."""
+    _same_origin(request)
+    appid = _appid_in(request)
+    try:
+        data = await request.app[PCS].cover(request.match_info["id"], appid, wide=request.query.get("wide") == "1")
+    except PcError as error:
+        raise web.HTTPNotFound(text=str(error)) from None
+    if not data:
+        raise web.HTTPNotFound(text="this game has no cover")
+    kind = "image/png" if data.startswith(b"\x89PNG") else "image/jpeg"
+    return web.Response(body=data, content_type=kind, headers={"Cache-Control": "private, max-age=604800"})
+
+
+async def _play(request: web.Request) -> web.Response:
+    """{appid}: the TV on the PC and that Steam game started."""
+    actor = normalize_address(request.remote)
+    return await _run(request, lambda pcs, body: pcs.play(request.match_info["id"], body.get("appid"), actor))
+
+
+async def _steam(request: web.Request) -> web.Response:
+    """{action}: bigpicture, close_bigpicture, quit_game, start or shutdown."""
+    return await _run(request, lambda pcs, body: pcs.steam(request.match_info["id"], body.get("action")))
+
+
 def create(hub: Hub, toolbox: Any, folder: Path) -> Pcs:
     return Pcs(hub, toolbox.appliances, folder / "pcs.json")
 
@@ -1236,6 +1546,28 @@ DEMO_UPSCALE = {
 DEMO_CARD = {"name": "Realtek PCIe 2.5GbE Family Controller", "mac": "00:11:22:33:44:55", "up": True, "wired": True}
 DEMO_POWER = {"sleep": "s3", "cards": [{**DEMO_CARD, "armed": True, "magic": True}]}
 DEMO_WAKE_SECONDS = 4.0
+# Its Steam games (real ids, so their covers come from Steam's servers): name, GB, hours, days since played.
+DEMO_GAMES = [
+    (1426210, "It Takes Two", 45, 31, 2),
+    (1086940, "Baldur's Gate 3", 122, 148, 5),
+    (413150, "Stardew Valley", 1, 64, 12),
+    (1145360, "Hades", 15, 41, 40),
+    (620, "Portal 2", 13, 22, 90),
+    (504230, "Celeste", 1, 9, 200),
+    (268910, "Cuphead", 4, 12, 260),
+    (1245620, "ELDEN RING", 60, 87, 300),
+    (367520, "Hollow Knight", 9, 30, 400),
+    (730, "Counter-Strike 2", 35, 210, 15),
+]
+
+
+def demo_games() -> list[dict[str, Any]]:
+    now = int(time.time())
+    return [
+        {"appid": appid, "name": name, "size": gb << 30, "last_played": now - days * 86400, "playtime": hours * 60}
+        | {"installed": True}
+        for appid, name, gb, hours, days in DEMO_GAMES
+    ]
 
 
 class _NoSocket:
@@ -1307,6 +1639,26 @@ class DemoLink(Link):
             self.state = {**self.state, "page": None, "stashed": stashed}
         elif op == "stash":
             self.state = {**self.state, "stashed": 3}
+        elif op == "games":
+            return {"steam": True, "games": demo_games()}
+        elif op == "game_cover":
+            return {"jpeg": None}
+        elif op == "steam":
+            steam = dict(self.state.get("steam") or {"running": True, "game": None, "name": None, "bigpicture": False})
+            action = args.get("action")
+            if action == "launch":
+                name = next((name for appid, name, *_ in DEMO_GAMES if appid == args.get("appid")), None)
+                steam |= {"running": True, "game": args.get("appid"), "name": name}
+                self.state = {**self.state, "page": None, "stashed": 3}
+            elif action == "quit_game":
+                steam |= {"game": None, "name": None}
+            elif action in ("bigpicture", "close_bigpicture"):
+                steam |= {"running": True, "bigpicture": action == "bigpicture"}
+                if action == "bigpicture":
+                    self.state = {**self.state, "page": None}
+            elif action == "shutdown":
+                steam = {"running": False, "game": None, "name": None, "bigpicture": False}
+            self.state = {**self.state, "steam": steam}
         elif op == "sleep":
             if self.gone is not None:
                 asyncio.get_running_loop().call_later(1.0, self.gone)
@@ -1352,6 +1704,8 @@ def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
     pcs = DemoPcs(hub, appliances)
     item = Paired("demo", "PC del salón", _hash(secrets.token_urlsafe(8)), time.time(), macs=["00:11:22:33:44:55"])
     item.power = DEMO_POWER
+    item.games, item.games_read = demo_games(), time.time()
+    item.shown, item.playing = [1086940, 413150, 1145360, 620, 504230], [1426210, 1086940]
     pcs.paired[item.id] = item
     link = DemoLink(lambda: pcs.changed(save=False), gone=lambda: pcs.gone(item.id))
     link.state = {
@@ -1361,5 +1715,6 @@ def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
         "player": {"wanted": "chrome", "mpv": True},
     }
     link.state["power"] = DEMO_POWER
+    link.state["steam"] = {"running": True, "game": None, "name": None, "bigpicture": False, "closing": False}
     pcs.links[item.id] = link
     return pcs
