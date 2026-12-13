@@ -1174,10 +1174,15 @@ Two tools sit along the bottom:
 - **Temperatures** paints each room's floor in the colour of its temperature,
   from cold blue to warm orange, with the range beside it.
 
-Tap the robot marker to open its panel. While docked it sits at the coordinates
-of its base in the plan. Away from the base, the marker estimates its position
-from the current room and, when available, the coordinates on the robot’s map.
-Without a matching room, the link stays in the corner marked “Location unknown”.
+While either is on, the names and markers step aside and the house is shown alone.
+
+The robot is part of the model: a small puck on the floor with a ring of light
+in the colour of what it is doing, and its base against the nearest wall of the
+plan's coordinates for it. Tap it to open its panel. While docked it sits on its
+base; away from it, the model estimates its position from the current room and,
+when available, the coordinates on the robot’s map, and a ring spreads around it
+while it cleans. Without a matching room, a link stays in the corner marked
+“Location unknown”.
 
 To give a dining space its own tile and panel while keeping Home Assistant’s
 areas and automations, give its rectangle a new `area` ID such as `dining`.

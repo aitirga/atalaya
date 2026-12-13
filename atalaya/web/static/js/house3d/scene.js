@@ -122,6 +122,19 @@ export function againstWall(grid, spec, thick, cell) {
   return { x, z, wall: false };
 }
 
+/** Where a robot's base goes: against the wall nearest its resting cell, facing the room; null with no wall near. */
+export function dockAgainstWall(grid, spec, thick, cell) {
+  const sides = spec.facing ? [spec.facing] : ["south", "west", "north", "east"];
+  let best = null;
+  for (const facing of sides) {
+    const placed = againstWall(grid, { ...spec, facing }, thick, cell);
+    if (!placed.wall) continue;
+    const distance = Math.abs(placed.x - spec.x) + Math.abs(placed.z - spec.z);
+    if (!best || distance < best.distance) best = { x: placed.x, z: placed.z, facing, distance };
+  }
+  return best;
+}
+
 export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = () => {}, onPickDevice = () => {}, onZoom = () => {} } = {}) {
   const cell = plan.cell || 0.8;
   const grid = plan.grid;
@@ -525,14 +538,54 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
       group.add(fabric, bar);
       Object.assign(thing, { fabric, along });
     } else if (spec.kind === "robot") {
-      const body = new T.Mesh(keep(new T.CylinderGeometry(0.17, 0.17, 0.08, 32)), mats.dark);
-      body.position.y = 0.05;
+      // A robot vacuum as it is: a low white puck with a darker bumper, its lidar turret, and a thin
+      // ring of light in the colour of what it is doing. Part of the room, not a marker over it.
+      const body = new T.Mesh(cylinderGeometry, mats.white);
+      body.scale.set(0.35, 0.075, 0.35);
+      body.position.y = 0.052;
       body.castShadow = true;
+      const bumper = new T.Mesh(cylinderGeometry, mats.dark);
+      bumper.scale.set(0.362, 0.04, 0.362);
+      bumper.position.y = 0.04;
+      const turret = new T.Mesh(cylinderGeometry, mats.dark);
+      turret.scale.set(0.1, 0.03, 0.1);
+      turret.position.set(0, 0.104, -0.03);
       const ledMaterial = keep(new T.MeshBasicMaterial({ color: "#5ad19a" }));
-      const led = new T.Mesh(keep(new T.SphereGeometry(0.03, 10, 8)), ledMaterial);
-      led.position.set(0, 0.1, 0.1);
-      group.add(body, led);
-      Object.assign(thing, { body, led, ledMaterial, home: new T.Vector3(x, 0, z) });
+      const led = new T.Mesh(keep(new T.RingGeometry(0.058, 0.07, 28)), ledMaterial);
+      led.rotation.x = -Math.PI / 2;
+      led.position.set(0, 0.0915, -0.03);
+      // While it cleans, a soft ring spreads on the floor around it.
+      const wakeMaterial = keep(new T.MeshBasicMaterial({ color: "#7fd3ff", transparent: true, opacity: 0, depthWrite: false, side: T.DoubleSide }));
+      const wake = new T.Mesh(keep(new T.RingGeometry(0.2, 0.225, 40)), wakeMaterial);
+      wake.rotation.x = -Math.PI / 2;
+      wake.position.y = 0.014;
+      group.add(body, bumper, turret, led, wake);
+      // Its base stands against the nearest wall of where it rests, the ramp towards the room.
+      const dock = dockAgainstWall(grid, spec, thick, cell);
+      if (dock) {
+        const [dx, dz] = at(dock.x, dock.z);
+        const station = new T.Group();
+        station.position.set(dx, 0, dz);
+        station.rotation.y = FACING[dock.facing];
+        const tower = new T.Mesh(keep(new T.RoundedBoxGeometry(0.4, 0.46, 0.3, 2, 0.04)), mats.white);
+        tower.position.set(0, 0.23, 0.15);
+        tower.castShadow = true;
+        const ramp = new T.Mesh(unit, mats.white);
+        ramp.scale.set(0.4, 0.02, 0.26);
+        ramp.position.set(0, 0.01, 0.42);
+        const mouth = new T.Mesh(unit, mats.dark);
+        mouth.scale.set(0.34, 0.1, 0.012);
+        mouth.position.set(0, 0.07, 0.302);
+        const lid = new T.Mesh(unit, mats.dark);
+        lid.scale.set(0.3, 0.008, 0.2);
+        lid.position.set(0, 0.461, 0.15);
+        station.add(tower, ramp, mouth, lid);
+        home.add(station);
+        // Docked, the robot sits on the ramp with its back in the base.
+        const rest = new T.Vector3(0, 0, 0.44).applyAxisAngle(new T.Vector3(0, 1, 0), station.rotation.y).add(station.position);
+        Object.assign(thing, { rest, restTurn: station.rotation.y });
+      }
+      Object.assign(thing, { body, led, ledMaterial, wake, wakeMaterial, home: new T.Vector3(x, 0, z) });
     } else if (spec.kind === "speaker") {
       const body = new T.Mesh(keep(new T.CylinderGeometry(0.07, 0.07, 0.15, 24)), mats.white);
       body.position.y = 0.6;
@@ -660,7 +713,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
       const y = ((1 - projected.y) / 2) * viewHeight;
       thing.pin.style.visibility = projected.z < 1 && projected.z > -1 && x >= 0 && x <= viewWidth && y >= 0 && y <= viewHeight ? "" : "hidden";
       thing.pin.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
-      placed.push({ x, y, w: 36, h: 36 });
+      placed.push({ x, y, w: 26, h: 26 });
     }
     // Reserve the robot's tap target first. Nudge overlapping room names vertically.
     for (const label of labels.values()) {
@@ -918,7 +971,10 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
         const position = robots.get(thing.spec.entity)?.position;
         thing.pin = overlay.parentElement.querySelector(`[data-robot="${thing.spec.entity}"]`);
         thing.group.visible = !!position;
-        if (position) {
+        if (position?.docked && thing.rest) {
+          thing.group.position.copy(thing.rest);
+          thing.group.rotation.y = thing.restTurn;
+        } else if (position) {
           const [x, z] = at(position.x, position.z);
           thing.group.position.set(x, 0, z);
         } else thing.pin?.removeAttribute("style");
@@ -1049,6 +1105,10 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
         thing.fabric.position.set(0, WALL - drop / 2, 0);
       } else if (thing.spec.kind === "robot") {
         thing.ledMaterial.color.set(thing.error ? "#ff6b6b" : thing.active ? "#7fd3ff" : "#5ad19a");
+        const pulse = (time * 0.55) % 1;
+        thing.wake.scale.setScalar(1 + pulse * 1.6);
+        thing.wakeMaterial.opacity = thing.value * (1 - pulse) * 0.5;
+        if (thing.active && thing.group.visible) busy = true;
       } else if (thing.spec.kind === "speaker") {
         const pulse = (time * 0.8) % 1;
         thing.ring.scale.setScalar(1 + pulse * 2.2);

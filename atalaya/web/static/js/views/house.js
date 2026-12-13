@@ -204,7 +204,9 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
   const lightsOn = home.lightsOn.length;
   const chosen = picked && deviceItem(home, picked);
   const temperatures = labels.map((item) => item.degrees).filter((value) => value != null);
-  return html`<section class=${`house3d sky-${tone}${compact ? " compact" : ""}${zoomed ? " zoomed" : ""}`}>
+  // Replaying the sun or reading the temperatures, the house is shown alone: no names over it.
+  const bare = heatMap || sunAt != null;
+  return html`<section class=${`house3d sky-${tone}${compact ? " compact" : ""}${zoomed ? " zoomed" : ""}${bare ? " bare" : ""}`}>
     <canvas ref=${canvasRef} class="house3d-canvas" aria-label=${t("house.title")}></canvas>
     <div ref=${overlayRef} class="house3d-labels"></div>
     ${house && [...robots].map(([entity, { position, name, where }]) => html`
@@ -226,7 +228,7 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
     <button type="button" class="iconbtn house3d-reset" title=${t("house.reset")} aria-label=${t("house.reset")} onClick=${() => house?.resetView()}>
       <${Icon} name="refresh" />
     </button>
-    ${house && hinted === true && zoomed && html`<div class="house3d-hint" role="status"><${Icon} name="sparkles" />${t("house.tap_devices")}</div>`}
+    ${house && hinted === true && zoomed && !bare && html`<div class="house3d-hint" role="status"><${Icon} name="sparkles" />${t("house.tap_devices")}</div>`}
     ${house && html`<div class="house3d-tools">
       ${sunAt != null && day
         ? html`<${SunReplay} day=${day} minutes=${sunAt} onChange=${setSunAt} onClose=${() => setSunAt(null)} />`
