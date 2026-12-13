@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.39
+
+- Atalaya libera las conexiones interrumpidas y limita la espera al enviar órdenes a Home Assistant, incluso si se corta la red.
+
 ## 0.10.38
 
 - Las bolitas del radar del salón se mueven todo el rato que el plano está abierto, no solo los 3 primeros minutos
