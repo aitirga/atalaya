@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.14
+
+- Mantén pulsado el botón del volumen de la tele para elegir dónde suena: altavoces de la TV, eARC o auriculares Bluetooth. La TDT ya no aparece entre las entradas de la tele.
+
 ## 0.10.13
 
 - YouTube en iPhone abre el reproductor de iOS a pantalla completa. Separa dos dedos para ampliar o júntalos para ajustar. En partidos, «Sin spoilers» permite reproducir dentro de Atalaya sin mostrar la duración.

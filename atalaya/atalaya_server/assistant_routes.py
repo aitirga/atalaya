@@ -82,6 +82,7 @@ def setup(
     app.router.add_post("/api/tv/{id}/seek", _tv_seek)
     app.router.add_post("/api/tv/{id}/episode", _tv_episode)
     app.router.add_post("/api/tv/{id}/sleep", _tv_sleep)
+    app.router.add_post("/api/tv/{id}/sound", _tv_sound)
     app.router.add_post("/api/oven/{id}", _oven)
     app.router.add_post("/api/tv/wanted", _tv_want)
     app.router.add_delete("/api/tv/wanted/{key}", _tv_unwant)
@@ -564,6 +565,21 @@ async def _tv_sleep(request: web.Request) -> web.Response:
     except tv.TvError as error:
         return _fail(str(error))
     return web.json_response({"ok": True, "tv_sleep": toolbox.sleep.describe()})
+
+
+async def _tv_sound(request: web.Request) -> web.Response:
+    """Send the TV's sound to {output}: tv_speaker, external_arc (its eARC) or bt_soundbar (Bluetooth)."""
+    body = await _body(request)
+    toolbox = request.app[TOOLBOX]
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        output = str(body.get("output") or "")
+        result = await tv.sound_output(toolbox.hub, item, output, normalize_address(request.remote))
+    except tv.TvError as error:
+        return _fail(str(error))
+    except HubError as error:
+        return _fail(str(error), 502)
+    return web.json_response(result)
 
 
 async def _oven(request: web.Request) -> web.Response:

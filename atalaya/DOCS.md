@@ -368,7 +368,7 @@ when there are several; the last one chosen is remembered):
 | --- | --- | --- |
 | Bosch oven, hob, dishwasher | Home Connect | state, program, time left, door; start a program, pause, stop, oven temperature. The hob is read-only. |
 | LG washer | LG ThinQ | state, time left and when it ends, how far along and which phase (wash, rinse, spin); start and stop the course chosen on the machine (ThinQ cannot choose the course remotely). Off the cloud reads as off. |
-| LG TV | LG webOS TV | power, volume slider (0–100 %, reached step by step on a soundbar), mute, input, play/pause |
+| LG TV | LG webOS TV | power, volume slider (0–100 %, reached step by step on a soundbar), mute, where the sound goes (hold the volume button), input (the TV's own tuner is not offered), play/pause |
 | Thermomix | Cookidoo | the shopping list (the machine itself reports nothing) |
 
 Starting remotely needs **remote start** enabled on the appliance itself (and
@@ -466,6 +466,15 @@ stay below either one. The PC's settings (its input on the TV, forgetting it) ar
 folded at the end of its remote. A PC that is off is woken with Wake-on-LAN
 (enable it in the PC's BIOS and network card); Atalaya learns its MAC addresses
 the first time it connects.
+
+**Where the sound goes.** Tapping the button beside an LG's volume mutes it; holding
+it opens a small menu of the TV's sound outputs: **TV speakers**, **eARC** (the
+soundbar or amplifier on its HDMI eARC) and **Bluetooth headphones**. Slide onto
+one and lift, or lift and tap it; a right click opens it too. The volume bar names
+the output in use. On Bluetooth the TV joins the headphones it was last paired
+with, so pair them once from the TV (Settings › Sound › Sound out › Bluetooth);
+AirPods must be out of their case and free, not playing on a phone. If the TV does
+not get there, Atalaya says so.
 
 **Without spoilers.** What Esports opens on the PC (a match, a replay) is shown
 with the site hidden: the TV shows the video alone, with none of YouTube's or

@@ -23,6 +23,11 @@ Sleep turns a TV off later: after some minutes, or when the episode on its Apple
 TV ends (its title changes, or the Apple TV goes back to a menu). Then what plays
 is paused, so the series stays where it was left, and the TV and the Apple TV are
 turned off. What is pending is kept in a file: a restart does not forget it.
+
+The sound goes where it is asked (sound_output): the TV's own speakers, the
+soundbar on its HDMI eARC, or Bluetooth headphones. An LG on Bluetooth joins the
+headphones it was last paired with, so they have to be paired with the TV once
+(and free: AirPods busy with a phone may not come).
 """
 
 from __future__ import annotations
@@ -747,6 +752,34 @@ async def _steps(hub: Hub, tv: Appliance, direction: str, fallback: Callable[[],
         await fallback()
         how = "page"
     return how
+
+
+# Where an LG can send its sound, by webOS's names: its own speakers, what is on its HDMI eARC (a soundbar,
+# an amplifier) and Bluetooth (the headphones it was last paired with).
+SOUND_OUTPUTS = ("tv_speaker", "external_arc", "bt_soundbar")
+SOUND_WAIT_SECONDS = 8.0  # Bluetooth headphones take a few seconds to join
+
+
+async def sound_output(hub: Hub, tv: Appliance, output: str, actor: str = "") -> dict[str, Any]:
+    """Send the TV's sound to `output` (one of SOUND_OUTPUTS); `took` says whether the TV reports it there."""
+    if output not in SOUND_OUTPUTS:
+        raise TvError(f"unknown sound output {output!r}")
+    media = tv.roles["media"]
+    state = hub.states.get(media) or {}
+    if "sound_output" not in (state.get("a") or {}):
+        raise TvError(f"{tv.name} does not say where its sound goes")
+    if state.get("s") not in TV_ON_STATES:
+        raise TvError(f"{tv.name} is off")
+    await hub.call_service("webostv", "select_sound_output", {"entity_id": [media]}, {"sound_output": output})
+
+    def there(_state: Any, attributes: dict[str, Any]) -> bool:
+        return attributes.get("sound_output") == output
+
+    took = await _wait(hub, media, there, SOUND_WAIT_SECONDS)
+    now = ((hub.states.get(media) or {}).get("a") or {}).get("sound_output")
+    stayed = "" if took else f" (it stayed on {now})"
+    log.info("%s sent the sound of %s to %s%s", actor or "someone", tv.name, output, stayed)
+    return {"ok": True, "sound_output": now, "took": took}
 
 
 class Sleep:

@@ -475,3 +475,53 @@ async def test_a_stale_connection_to_the_apple_tv_is_made_again(hub, monkeypatch
     assert calls.index(("remote", "turn_off", "remote.apple_tv_salon", {})) < calls.index(
         ("remote", "turn_on", "remote.apple_tv_salon", {})
     )
+
+
+async def test_the_sound_goes_to_the_tv_its_earc_or_bluetooth(hub, monkeypatch):
+    monkeypatch.setattr(tv, "SOUND_WAIT_SECONDS", 0.2)
+    hub.states["media_player.tv_salon"]["s"] = "on"
+    calls = record_calls(hub, monkeypatch)
+    item = the_tv(hub)
+    result = await tv.sound_output(hub, item, "bt_soundbar")
+    assert result == {"ok": True, "sound_output": "bt_soundbar", "took": True}
+    assert calls == [("webostv", "select_sound_output", "media_player.tv_salon", {"sound_output": "bt_soundbar"})]
+    # Off its eARC an LG takes a level, and back on it only steps (volume.py).
+    assert hub.states["media_player.tv_salon"]["a"]["supported_features"] & 4
+    await tv.sound_output(hub, item, "external_arc")
+    assert not hub.states["media_player.tv_salon"]["a"]["supported_features"] & 4
+
+
+async def test_headphones_that_do_not_come_are_said(hub, monkeypatch):
+    monkeypatch.setattr(tv, "SOUND_WAIT_SECONDS", 0.1)
+    hub.states["media_player.tv_salon"]["s"] = "on"
+    monkeypatch.setattr(hub, "_call_webostv", lambda *_args: None)  # the TV found no headphones
+    result = await tv.sound_output(hub, the_tv(hub), "bt_soundbar")
+    assert result == {"ok": True, "sound_output": "external_arc", "took": False}
+
+
+async def test_only_the_known_outputs_of_a_tv_that_is_on_and_says_where_its_sound_goes(hub):
+    item = the_tv(hub)
+    hub.states["media_player.tv_salon"]["s"] = "on"
+    with pytest.raises(tv.TvError, match="unknown sound output"):
+        await tv.sound_output(hub, item, "lineout")
+    hub.states["media_player.tv_salon"]["s"] = "off"
+    with pytest.raises(tv.TvError, match="is off"):
+        await tv.sound_output(hub, item, "tv_speaker")
+    hub.states["media_player.tv_salon"]["s"] = "on"
+    del hub.states["media_player.tv_salon"]["a"]["sound_output"]  # not an LG
+    with pytest.raises(tv.TvError, match="where its sound goes"):
+        await tv.sound_output(hub, item, "tv_speaker")
+
+
+async def test_the_page_chooses_where_the_sound_goes(aiohttp_client, hub, monkeypatch):
+    monkeypatch.setattr(tv, "SOUND_WAIT_SECONDS", 0.2)
+    hub.states["media_player.tv_salon"]["s"] = "on"
+    client = await make_client(aiohttp_client, hub)
+    sent = await client.post("/api/tv/tv_salon/sound", json={"output": "tv_speaker"}, headers=origin(client))
+    assert (await sent.json())["took"] and hub.states["media_player.tv_salon"]["a"]["sound_output"] == "tv_speaker"
+    bad = await client.post("/api/tv/tv_salon/sound", json={"output": "mobile_phone"}, headers=origin(client))
+    assert bad.status == 400
+    refused = await client.post(
+        "/api/tv/tv_salon/sound", json={"output": "tv_speaker"}, headers={"Origin": "https://evil.example"}
+    )
+    assert refused.status == 403

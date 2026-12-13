@@ -58,6 +58,10 @@ const PATHS = {
   minus: ["M5 12h14"],
   volume: ["M4 9h4l5-4v14l-5-4H4z", "M16.5 8.5a5 5 0 0 1 0 7", "M19 6a8.5 8.5 0 0 1 0 12"],
   mute: ["M4 9h4l5-4v14l-5-4H4z", "M17 9.5l5 5", "M22 9.5l-5 5"],
+  // Over-ear headphones: the band and the two cups.
+  headphones: ["M4 15v-3a8 8 0 0 1 16 0v3", "M4 14.5h2.5a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5H5.5A1.5 1.5 0 0 1 4 19z", "M20 14.5h-2.5a1.5 1.5 0 0 0-1.5 1.5v3a1.5 1.5 0 0 0 1.5 1.5h1A1.5 1.5 0 0 0 20 19z"],
+  // A soundbar under the line of a screen.
+  soundbar: ["M5 6h14", "M3.5 11h17a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 15.5v-3A1.5 1.5 0 0 1 3.5 11z", "M7 14h.01", "M12 14h.01", "M17 14h.01"],
   up: ["M6 15l6-6 6 6"],
   down: ["M6 9l6 6 6-6"],
   left: ["M15 6l-6 6 6 6"],
