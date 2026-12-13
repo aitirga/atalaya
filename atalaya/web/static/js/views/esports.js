@@ -3,8 +3,9 @@
 // (esports_brief.py); then what is being played now, the streams live (esports.py), the agenda of
 // the coming days, the tournaments to explore (esports-tournaments.js: their whole sessions with the
 // casters in Spanish or English, and a jump to each match), the last results, what was already broadcast and the news. A
-// tap on anything that is broadcast, now or before, puts it on the TV through its PC (views/pc.js);
-// without a PC it opens on this device.
+// tap on anything that is broadcast, now or before, puts it on the TV through its PC (views/pc.js), or
+// plays it on this device inside the page (views/player.js) when this device chose «En el móvil» or the
+// TV has no PC.
 // No spoilers unless the house asks for them: the briefing is written without results, and the
 // scores, what happened and the news that give one away stay hidden until somebody taps them
 // («Sin spoilers» turns that off for the whole house). A result with a replay has its play button.
@@ -22,6 +23,7 @@ import "../strings-esports.js";
 import { EsportsSearch, gameName } from "./esports-search.js";
 import { TournamentExplorer, TournamentShelf, atLink } from "./esports-tournaments.js";
 import { seekOnPc, watchOnPc } from "./pc.js";
+import { hereName, playHere, seekHere, setWhereToWatch, whereToWatch } from "./player.js";
 
 const GAME_PREF = "esports.game"; // the game this device last looked at, or "all"
 const ALL = "all";
@@ -326,8 +328,19 @@ function Following({ esports, game, onSearch }) {
 
 // ---- the tab ------------------------------------------------------------------------------------
 
+/** «En la tele · En el móvil»: where this device plays what Esports opens, when the TV has a PC. */
+function WhereToWatch({ where, onChange }) {
+  return html`<div class="es-where">
+    <span>${t("player.where")}</span>
+    <span class="seg" role="group" aria-label=${t("player.where")}>
+      <button type="button" aria-pressed=${String(where === "tv")} onClick=${() => onChange("tv")}><${Icon} name="tv" />${t("player.where.tv")}</button>
+      <button type="button" aria-pressed=${String(where === "here")} onClick=${() => onChange("here")}><${Icon} name="phone" />${hereName()}</button>
+    </span>
+  </div>`;
+}
+
 /**
- * Everything about the day's esports. `pc` is the PC on this TV (or null: links open here);
+ * Everything about the day's esports. `pc` is the PC on this TV (or null: links play here);
  * `onOpened` is told when something was put on the TV, so the remote can come up.
  */
 export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
@@ -338,6 +351,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const [opening, setOpening] = useState(null);
   const [link, setLink] = useState("");
   const [exploring, setExploring] = useState(null);
+  const [where, setWhere] = useState(whereToWatch);
   const now = useNow();
   const live = useAsked("live", games, REFRESH_MS);
   const past = useAsked("past", games, PAST_MS);
@@ -350,12 +364,16 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
     writePref(GAME_PREF, key);
     setChosen(key);
   };
-  const canWatch = !!pc;
+  const canWatch = !!pc && where === "tv"; // on the TV; else here
+  const chooseWhere = (value) => {
+    setWhereToWatch(value);
+    setWhere(value);
+  };
   // What Esports opens goes on the TV without spoilers (the video alone); a pasted link, as it is.
   const open = (url, shield = true) => {
     if (opening) return;
-    if (!pc) {
-      window.open(url, "_blank", "noopener");
+    if (!canWatch) {
+      playHere(url, { shield });
       return;
     }
     setOpening(url);
@@ -365,11 +383,11 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
       .finally(() => setOpening(null));
   };
   // A moment inside a whole broadcast: the match it begins with. On the PC the video moves there when it is
-  // the one on (no reload), else it is opened there; without a PC it opens here at that moment.
+  // the one on (no reload), else it is opened there; here, the same in the page's player.
   const seek = (url, at) => {
     if (opening) return;
-    if (!pc) {
-      window.open(atLink(url, at), "_blank", "noopener");
+    if (!canWatch) {
+      seekHere(url, at, { shield: true, link: atLink(url, at) });
       return;
     }
     setOpening(url);
@@ -427,6 +445,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const noTwitch = esports.all_games.some((g) => keys.includes(g.key) && g.twitch.length && live[g.key]?.twitch === false);
 
   return html`<div class="es">
+    ${pc && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}
     <button type="button" class="tv-field es-find" onClick=${() => setSearch("")}><${Icon} name="search" />${t("esports.find.title")}<${Icon} name="plus" /></button>
     ${search !== null && html`<${EsportsSearch} initialQuery=${search} esports=${esports} onClose=${() => setSearch(null)}
       onSelect=${(key) => { choose(key); setSearch(null); }} onOpen=${(url) => { open(url); setSearch(null); }} />`}
@@ -467,7 +486,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
     <div class="group-title"><span>${t("esports.events")}</span></div>
     <${TournamentShelf} key=${game} keys=${keys} gameName=${gameName} now=${now} onExplore=${setExploring} />
     ${exploring &&
-    html`<${TournamentExplorer} item=${exploring} gameName=${gameName} pc=${pc} opening=${opening} onOpen=${open} onSeek=${seek} onClose=${() => setExploring(null)} />`}
+    html`<${TournamentExplorer} item=${exploring} gameName=${gameName} pc=${canWatch ? pc : null} opening=${opening} onOpen=${open} onSeek=${seek} onClose=${() => setExploring(null)} />`}
 
     ${results.length > 0 &&
     html`<div class="group-title">
@@ -493,7 +512,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
       </label>
       <button type="submit" class="btn small" disabled=${!link.trim() || !!opening}><${Icon} name="play" />${t("esports.open")}</button>
     </form>
-    ${pc && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
+    ${canWatch && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
     <${Following} esports=${esports} game=${game} onSearch=${() => setSearch("")} />
   </div>`;
 }

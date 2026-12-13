@@ -1,0 +1,90 @@
+// What a YouTube or Twitch link is as a player inside the page (views/player.js), without imports so
+// that Node can test it (tests/js/embed.test.mjs).
+//
+// YouTube plays in its no-cookie player anywhere. Twitch's player only opens on a page served over
+// HTTPS (or on localhost): it names the page that holds it (`parent`) and refuses plain http, which is
+// how Atalaya is reached at home. There the answer says so (`blocked`) and the link is opened in Twitch.
+
+const YOUTUBE = /^(?:www\.|m\.|music\.)?youtube\.com$/;
+const YOUTUBE_ID = /^[\w-]{11}$/;
+const TWITCH_LOGIN = /^[a-z0-9_]{2,25}$/i;
+// A Twitch address of one word that is a page of the site, not a channel.
+const TWITCH_PAGES = new Set(["directory", "search", "videos", "settings", "subscriptions", "downloads", "jobs", "p", "turbo", "wallet", "inventory", "drops", "friends", "messages"]);
+
+/** «1h2m3s», «90s», «90»: a moment in a video as seconds (0 when it says nothing). */
+export function secondsOf(text) {
+  if (!text) return 0;
+  if (/^\d+$/.test(text)) return Number(text);
+  const parts = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(text);
+  return parts ? Number(parts[1] || 0) * 3600 + Number(parts[2] || 0) * 60 + Number(parts[3] || 0) : 0;
+}
+
+/** Seconds as Twitch writes them: 1h2m3s. */
+export const twitchTime = (seconds) => {
+  const s = Math.max(0, Math.round(seconds));
+  return `${Math.floor(s / 3600)}h${Math.floor((s % 3600) / 60)}m${s % 60}s`;
+};
+
+/** The video or channel a link names: { site, video } / { site, channel }, or null for anything else. */
+export function linkOf(url) {
+  let link;
+  try {
+    link = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(link.protocol)) return null;
+  const host = link.hostname.toLowerCase();
+  const path = link.pathname.split("/").filter(Boolean);
+  const at = secondsOf(link.searchParams.get("t") || link.searchParams.get("start") || link.searchParams.get("time"));
+  if (host === "youtu.be") return YOUTUBE_ID.test(path[0] || "") ? { site: "youtube", video: path[0], at } : null;
+  if (YOUTUBE.test(host)) {
+    const video = path[0] === "watch" ? link.searchParams.get("v") : ["live", "shorts", "embed"].includes(path[0]) ? path[1] : null;
+    return YOUTUBE_ID.test(video || "") ? { site: "youtube", video, at } : null;
+  }
+  if (host === "twitch.tv" || host === "www.twitch.tv" || host === "m.twitch.tv") {
+    if (path[0] === "videos" && /^\d+$/.test(path[1] || "")) return { site: "twitch", video: path[1], at };
+    if (path.length === 1 && TWITCH_LOGIN.test(path[0]) && !TWITCH_PAGES.has(path[0].toLowerCase())) return { site: "twitch", channel: path[0].toLowerCase(), at: 0 };
+  }
+  return null;
+}
+
+/**
+ * The player for a link, or null when it has none (a YouTube channel, another site): then it is opened
+ * as a link. `page` is where the page is (location): its host is the one Twitch is told, and its
+ * scheme says whether Twitch will play at all. `shield` hides YouTube's own bar, so nothing says how
+ * long the video is; `at` starts it at that moment (seconds), over the link's own.
+ */
+export function embedOf(url, { page, at = null, shield = false, lang = "es" } = {}) {
+  const found = linkOf(url);
+  if (!found) return null;
+  const start = Math.max(0, Math.round(at ?? found.at ?? 0));
+  if (found.site === "youtube") {
+    const query = new URLSearchParams({
+      autoplay: "1",
+      playsinline: "1",
+      rel: "0",
+      enablejsapi: "1",
+      origin: page.origin,
+      controls: shield ? "0" : "1",
+      hl: lang,
+    });
+    if (start) query.set("start", String(start));
+    return { site: "youtube", video: found.video, live: false, src: `https://www.youtube-nocookie.com/embed/${found.video}?${query}` };
+  }
+  const secure = page.protocol === "https:" || page.hostname === "localhost" || /^127\./.test(page.hostname);
+  const query = new URLSearchParams({ parent: page.hostname, autoplay: "true", muted: "false" });
+  if (found.channel) query.set("channel", found.channel);
+  else {
+    query.set("video", `v${found.video}`);
+    if (start) query.set("time", twitchTime(start));
+  }
+  return {
+    site: "twitch",
+    channel: found.channel || null,
+    video: found.video || null,
+    live: !!found.channel,
+    blocked: !secure,
+    src: secure ? `https://player.twitch.tv/?${query}` : null,
+  };
+}

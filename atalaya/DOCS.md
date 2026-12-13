@@ -640,9 +640,18 @@ VALORANT, Counter-Strike 2, Dota 2 and Rocket League are available in the catalo
 - **What I follow**, at the end: the games, and in each the teams and players.
 
 A tap on anything that is broadcast puts it on the TV through its PC (see PC on
-the TV); without a PC it opens on the device in your hand. A jump to a match opens
-the session at that moment; when the session is already on the TV the video moves
-there without loading again (up to an hour away; farther, it is opened there).
+the TV). **Where it plays**, at the top of the tab, switches each device between
+**On the TV** and **On the phone** (**Here** on a computer); without a PC it
+always plays on the device. On the device it plays inside Atalaya, over the whole
+page: YouTube in its own player and, without spoilers, without its bar (Atalaya's
+pause and ±10 s / ±30 s jumps instead, and the end covered); Twitch in its own
+player. Turn the phone sideways for the video alone. Twitch only lets its player
+into a page opened over **https**, so at home (`http://…:8099`) a Twitch stream
+offers to open in Twitch instead; at Atalaya's public address it plays inside. A
+link with no player (a YouTube channel, another site) opens as a link. A jump to a
+match opens the session at that moment; when the session is already on the TV, or
+on YouTube in the device's player, the video moves there without loading again (on
+the TV up to an hour away; farther, it is opened there).
 
 While a session of an explored tournament is on the TV, the PC's remote shows its
 name, its casters and how far into it the video is (never how much is left), the

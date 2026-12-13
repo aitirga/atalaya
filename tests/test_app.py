@@ -30,7 +30,10 @@ async def request(ws, **message):
 async def test_serves_the_page_with_security_headers(client):
     response = await client.get("/")
     assert response.status == 200
-    assert "frame-ancestors 'none'" in response.headers["Content-Security-Policy"]
+    policy = response.headers["Content-Security-Policy"]
+    assert "frame-ancestors 'none'" in policy
+    # Only YouTube's and Twitch's players may be framed (what Esports plays on the phone, views/player.js).
+    assert "frame-src https://www.youtube-nocookie.com https://player.twitch.tv;" in policy
     assert (await client.get("/static/js/main.js")).status == 200
     manifest = await client.get("/static/manifest.json")
     assert manifest.status == 200

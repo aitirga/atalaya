@@ -1,0 +1,111 @@
+/* The player inside the page (views/player.js): a dark layer over the whole app with the video, its
+   bar on top and, for YouTube, the remote's jumps below. A phone turned sideways gives the video the
+   whole screen. And the choice of where Esports plays (views/esports.js). */
+
+html.playing, html.playing body { overflow: hidden; }
+
+.player {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  background: #000;
+  color: #fff;
+  animation: fade 0.2s ease-out;
+}
+
+.player-bar { display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-width: 0; }
+.player-title { display: grid; flex: auto; min-width: 0; line-height: 1.25; }
+.player-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 650 16px var(--display); }
+.player-title small { display: inline-flex; align-items: center; gap: 5px; color: rgb(255 255 255 / 0.62); font-size: 12.5px; }
+.player-title small .icon { width: 14px; height: 14px; }
+
+.player-mark { display: inline-grid; place-items: center; flex: none; width: 34px; height: 34px; border-radius: 11px; background: #3b4a6b; color: #fff; }
+.player-mark .icon { width: 19px; height: 19px; }
+.player-mark.youtube { background: linear-gradient(150deg, #ff4b4b, #d61f1f); }
+.player-mark.youtube .icon { fill: currentColor; }
+.player-mark.twitch { background: linear-gradient(150deg, #a970ff, #772ce8); }
+.player-mark.big { width: 64px; height: 64px; border-radius: 20px; }
+.player-mark.big .icon { width: 34px; height: 34px; }
+
+.player-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.12);
+  color: #fff;
+  font: 600 14px var(--font, inherit);
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.12s, background 0.15s;
+}
+.player-btn:hover { background: rgb(255 255 255 / 0.2); text-decoration: none; }
+.player-btn:active { transform: scale(0.92); }
+.player-btn .icon { width: 20px; height: 20px; color: #fff; }
+.player-bar .player-btn { width: 44px; padding: 0; }
+
+.player-stage { position: relative; display: grid; place-items: center; flex: auto; min-height: 0; }
+.player-stage iframe {
+  display: block;
+  width: min(100%, calc((100dvh - 190px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9));
+  aspect-ratio: 16 / 9;
+  border: 0;
+  background: #000;
+}
+.player.twitch .player-stage iframe { width: min(100%, calc((100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9)); }
+
+.player-ended, .player-blocked {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 14px;
+  padding: 24px;
+  text-align: center;
+}
+.player-ended { position: absolute; inset: 0; background: #000; }
+.player-ended b { font: 650 22px var(--display); }
+.player-blocked { max-width: 440px; }
+.player-blocked p { margin: 0; color: rgb(255 255 255 / 0.85); line-height: 1.45; }
+.player-blocked small { color: rgb(255 255 255 / 0.55); line-height: 1.4; }
+
+.player-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto repeat(2, minmax(0, 1fr));
+  align-items: center;
+  gap: 8px;
+  width: min(100%, 440px);
+  box-sizing: border-box;
+  margin: 0 auto;
+  padding: 16px 12px 22px;
+}
+.player-controls .jump { min-width: 0; padding: 0 8px; gap: 4px; font-size: 13.5px; }
+.player-controls .jump .icon { width: 17px; height: 17px; }
+.player-controls .main { width: 64px; height: 64px; background: #fff; }
+.player-controls .main .icon { width: 28px; height: 28px; color: #000; fill: currentColor; }
+.player-controls .jump span { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* Only seen with the video taking the whole screen, where the bar is not. */
+.player-float { display: none; position: absolute; top: 10px; left: 10px; width: 40px; min-width: 40px; height: 40px; padding: 0; background: rgb(0 0 0 / 0.45); }
+
+/* A phone sideways: the video alone, as big as the screen lets it. */
+@media (orientation: landscape) and (max-height: 560px) {
+  .player-bar, .player-controls { display: none; }
+  .player-stage iframe { width: min(100%, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9)); }
+  .player-float { display: inline-flex; }
+}
+
+/* ---- where Esports plays ----------------------------------------------------------------------- */
+
+.es-where { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 0 4px; color: var(--text-2); font-size: 14px; }
+.es-where .seg button { gap: 7px; }
+.es-where .seg .icon { width: 16px; height: 16px; }

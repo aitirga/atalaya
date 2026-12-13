@@ -30,6 +30,7 @@ import "./strings-autopilot.js";
 import "./strings-zigbee.js";
 import { ZigbeeBanner } from "./views/zigbee.js";
 import { CheckupButton, CheckupSheet, useCheckup, useCheckupWatch } from "./views/checkup.js";
+import { Player } from "./views/player.js";
 import "./strings-casa.js";
 import { CasaView, casaPanels, devicePages, freshShows, openTv, robotNeeds as robotNeedsNow } from "./views/casa.js";
 
@@ -274,6 +275,7 @@ function App() {
     ${assistantOpen && html`<${AssistantPanel} onClose=${closeAssistant} />`}
     <${CheckupSheet} />
     ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick.anchor} active=${quick.active} held=${quick.held} onPick=${pickQuick} onClose=${closeQuick} />`}
+    <${Player} />
     ${store.toast && html`<div class="toast" role="alert">${store.toast}</div>`}
   `;
 }

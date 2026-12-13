@@ -42,6 +42,8 @@ _LAST_RUNS = web.AppKey("last_runs", dict)  # robot -> (its state's last change,
 _CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
     "connect-src 'self' ws: wss:; media-src 'self' blob:; "
+    # What Esports plays on this device instead of on the TV: YouTube's and Twitch's own players.
+    "frame-src https://www.youtube-nocookie.com https://player.twitch.tv; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 MAX_BROWSER_MESSAGE = 16 * 1024
