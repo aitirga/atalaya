@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.52
+
+- Mandos y teclado de VirtualHere conectados y mantenidos al abrir algo en el PC; la tele se apaga al suspender el PC; Atalaya dice por qué no despierta el PC (Wake on Magic Packet y ahorro de energía de la tarjeta).
+
 ## 0.10.51
 
 - Podcasts: la tele sale como tele en «¿Dónde suena?», y un grupo de altavoces vacío lo dice en vez de fallar
