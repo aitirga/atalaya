@@ -40,7 +40,7 @@ class FakeAssistant(Assistant):
 async def test_a_picture_goes_to_the_model_after_the_text():
     """structured() with an image (the PC's screen for the board): one user message, the text, then the picture."""
     answer = {"output": [{"type": "message", "content": [{"type": "output_text", "text": '{"ok": true}'}]}]}
-    assistant = FakeAssistant(Toolbox(DemoHub()), [answer, answer])
+    assistant = FakeAssistant(Toolbox(DemoHub()), [answer, answer, answer])
 
     async def post(path, body, seconds=None):
         assistant.sent.append((path, body))
@@ -63,8 +63,12 @@ async def test_a_picture_goes_to_the_model_after_the_text():
     assert message["role"] == "user" and text == {"type": "input_text", "text": "x" * MAX_MESSAGE_CHARS}
     assert image == {"type": "input_image", "image_url": picture, "detail": "high"}
     assert body["tools"] == [{"type": "web_search"}]
+    assert "tool_choice" not in body
     await assistant.structured("No picture.", "hello", schema)
     assert assistant.sent[1][1]["input"] == "hello"  # without one, the text alone as before
+    await assistant.structured("Check the web.", "GSL", schema, web="required")
+    assert assistant.sent[2][1]["tool_choice"] == "required"
+    assert assistant.sent[2][1]["tools"] == [{"type": "web_search"}]
 
 
 def function_call(name, arguments, call_id="c1"):

@@ -1,23 +1,11 @@
 // What the day's esports briefing (store.esports, from esports_brief.py) says, read for the views:
 // what is being played now, which match an address broadcasts. No drawing here.
 
+import { channelOf } from "./esports-streams.js";
+export { channelOf };
 import { store } from "./store.js";
 
 const EARLY_MS = 15 * 60_000; // a broadcast opens a while before its match
-
-/** What names a broadcast's channel in its address: «lvpes» of twitch.tv/lvpes, «@chess» of YouTube's. */
-export function channelOf(url) {
-  try {
-    const target = new URL(url);
-    const path = target.pathname.split("/").filter(Boolean);
-    if (path[0] === "watch") return target.searchParams.get("v") ? "video:" + target.searchParams.get("v") : "";
-    if (target.hostname === "youtu.be") return "video:" + path[0];
-    if (["videos", "channel", "live", "shorts"].includes(path[0])) return path.slice(0, 2).join("/");
-    return path[0]?.toLowerCase() || "";
-  } catch {
-    return "";
-  }
-}
 
 /** «T1 vs Gen.G», or the round's own name. */
 export const versus = (match) => (match.a && match.b ? `${match.a} vs ${match.b}` : match.title || match.event || "");
@@ -41,7 +29,7 @@ export function matchesNow(now = Date.now(), game = null) {
 export function matchOnAir(url, now = Date.now()) {
   const channel = channelOf(url);
   if (!channel) return null;
-  return matchesNow(now).find(({ match }) => match.channel && channelOf(match.channel) === channel) || null;
+  return matchesNow(now).find(({ match }) => channelOf(match.channel) === channel || match.streams?.some((s) => channelOf(s.url) === channel)) || null;
 }
 
 /** A household can start with just the catalog and watch on this device. */

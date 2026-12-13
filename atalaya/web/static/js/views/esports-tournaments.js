@@ -16,6 +16,7 @@
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
 import { DaysBar, LiveMark, compactNumber, dayLabel, daysAway, durationLabel, hourLabel, localDay, shortDate, useNow } from "../blocks.js";
+import { streamChoices, tournamentMatches } from "../esports-streams.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
@@ -103,31 +104,35 @@ export function useTournaments(keys) {
     const timer = setInterval(() => keys.forEach(load), SHELF_MS);
     return () => clearInterval(timer);
   }, [wanted]);
-  const find = (key) => {
+  const [result, setResult] = useState(null);
+  const find = (key, query) => {
     if (finding) return;
     setFinding(key);
-    toast(t("esports.tn.finding"));
-    post("api/esports/tournaments/find", { game: key })
-      .then((answer) => setFound((all) => ({ ...all, [key]: answer })))
+    setResult(null);
+    post("api/esports/tournaments/find", { game: key, query })
+      .then((answer) => {
+        setFound((all) => ({ ...all, [key]: answer }));
+        setResult({ key, query, hits: answer.hits, cached: answer.cached });
+      })
       .catch((error) => toast(guideError(error.message)))
       .finally(() => setFinding(null));
   };
-  return { found, finding, find, loading: keys.some((key) => !found[key]) };
+  return { found, finding, find, result, loading: keys.some((key) => !found[key]) };
 }
 
-function Poster({ item, showGame, gameName, now, onExplore }) {
-  const meta = [showGame ? gameName(item.game) : null, item.place, item.prize].filter(Boolean).join(" · ");
+function Poster({ item, gameName, now, onExplore }) {
+  const meta = [item.stage, item.place, item.prize].filter(Boolean).join(" · ");
   const guide = item.guide;
   return html`<button type="button" class=${`tn-poster ${item.tier || "minor"} ${item.status}`} onClick=${() => onExplore(item)} aria-label=${t("esports.tn.open", { name: item.name })}>
     <span class="tn-art" aria-hidden="true">
-      <span class="tn-glyph"><${Icon} name="trophy" /></span>
+      <span class="tn-game">${gameName(item.game)}</span>
       <span class="tn-ribbon">${tierName(item.tier)}</span>
     </span>
     <span class="tn-status">
-      ${item.status === "live" ? html`<${LiveMark} label=${t("esports.tn.live")} />` : html`<small>${statusLine(item, now)}</small>`}
+      <small>${[statusLine(item, now), item.status !== "live" && span(item)].filter(Boolean).join(" · ")}</small>
     </span>
     <b class="tn-name">${item.name}</b>
-    <small class="tn-meta">${[span(item), meta].filter(Boolean).join(" · ")}</small>
+    <small class="tn-meta">${meta}</small>
     ${item.status === "live" && html`<${DaysBar} start=${item.start} end=${item.end} status="live" progress=${item.progress} days=${item.days} tone="ok" />`}
     <span class="tn-foot">
       ${guide
@@ -143,42 +148,66 @@ function Poster({ item, showGame, gameName, now, onExplore }) {
  * The tournaments of the games in `keys` as posters in a row that swipes. `onExplore(item)` opens one;
  * `smart` says whether the AI can look for more.
  */
-export function TournamentShelf({ keys, gameName, now, onExplore }) {
-  const { found, finding, find, loading } = useTournaments(keys);
+export function TournamentShelf({ keys, gameName, now, onExplore, feeds, opening, onOpen }) {
+  const { found, finding, find, result, loading } = useTournaments(keys);
+  const [query, setQuery] = useState("");
+  const [target, setTarget] = useState(keys[0]);
+  const lookFor = keys.includes(target) ? target : keys[0];
+  const last = result?.key === lookFor && result.query === query.trim() ? result : null;
   const [filter, setFilter] = useState("all");
   const several = keys.length > 1;
-  const items = keys.flatMap((key) => found[key]?.tournaments || []);
+  const catalog = keys.flatMap((key) => found[key]?.tournaments || []);
+  const items = catalog.filter((item) => query.trim() && last?.hits?.length
+    ? last.hits.includes(item.id)
+    : tournamentMatches(item, query));
   const order = { live: 0, soon: 1, over: 2 };
-  items.sort((a, b) => order[a.status] - order[b.status] || (a.status === "over" ? (a.end < b.end ? 1 : -1) : a.start < b.start ? -1 : 1));
+  items.sort((a, b) => Number(!!last?.hits?.includes(b.id)) - Number(!!last?.hits?.includes(a.id)) ||
+    order[a.status] - order[b.status] || (a.status === "over" ? b.end.localeCompare(a.end) : a.status === "soon" ? a.start.localeCompare(b.start) : 0));
   const counts = { live: 0, soon: 0, over: 0 };
   for (const item of items) counts[item.status] += 1;
-  const shown = filter === "all" ? items : items.filter((item) => item.status === filter);
-  const smart = keys.some((key) => found[key]?.smart);
-  const lookFor = keys.length === 1 ? keys[0] : null;
-  if (!items.length && loading) return html`<small class="hint es-note">${t("esports.loading")}</small>`;
+  const active = counts[filter] ? filter : "all";
+  const shown = active === "all" ? items : items.filter((item) => item.status === active);
+  const smart = found[lookFor]?.smart;
+  if (!catalog.length && loading) return html`<small class="hint es-note">${t("esports.loading")}</small>`;
   return html`<div class="tn-shelf">
+    <form class="tn-search" onSubmit=${(e) => { e.preventDefault(); if (smart && !finding) { setFilter("all"); find(lookFor, query.trim()); } }}>
+      <input type="search" maxlength="80" placeholder=${t("esports.tn.query")} aria-label=${t("esports.tn.query")}
+        value=${query} onInput=${(e) => { setQuery(e.target.value); setFilter("all"); }} />
+      ${smart && several && html`<select class="es-select" aria-label=${t("esports.tn.target")} value=${lookFor} disabled=${!!finding}
+        onChange=${(e) => setTarget(e.target.value)}>
+        ${keys.map((key) => html`<option value=${key} key=${key}>${gameName(key)}</option>`)}
+      </select>`}
+      ${smart && html`<button class="btn small" type="submit" disabled=${!!finding}>
+        <${Icon} name="sparkles" />${t(finding ? "esports.tn.finding" : "esports.tn.find")}
+      </button>`}
+    </form>
+    <small class="hint" role="status">
+      ${last?.hits ? t(last.cached ? "esports.tn.cached" : "esports.tn.hits", { n: last.hits.length, game: gameName(lookFor) })
+        : !items.length && query ? t("esports.find.empty") : smart && t("esports.tn.find.hint")}
+    </small>
     ${items.length > 0 &&
     html`<div class="chips tn-filter" role="group" aria-label=${t("esports.events")}>
       ${["all", "live", "soon", "over"]
         .filter((key) => key === "all" || counts[key] > 0)
         .map(
-          (key) => html`<button type="button" key=${key} class="chip small" aria-pressed=${String(filter === key)} onClick=${() => setFilter(key)}>
+          (key) => html`<button type="button" key=${key} class="chip small" aria-pressed=${String(active === key)} onClick=${() => setFilter(key)}>
             ${key === "live" && html`<i class="es-dot" aria-hidden="true"></i>`}${t(`esports.tn.filter.${key}`)}${key !== "all" && html`<span class="tn-count">${counts[key]}</span>`}
           </button>`,
         )}
     </div>`}
-    <div class="tn-row" role="list">
-      ${shown.map((item) => html`<div role="listitem" key=${item.id}><${Poster} item=${item} showGame=${several} gameName=${gameName} now=${now} onExplore=${onExplore} /></div>`)}
-      ${smart &&
-      html`<div role="listitem">
-        <button type="button" class=${`tn-poster tn-more${finding ? " busy" : ""}`} disabled=${!!finding || !lookFor} onClick=${() => lookFor && find(lookFor)}>
-          <span class="tn-art" aria-hidden="true"><span class="tn-glyph"><${Icon} name=${finding ? "refresh" : "sparkles"} /></span></span>
-          <b class="tn-name">${t(finding ? "esports.tn.finding" : "esports.tn.find")}</b>
-          <small class="tn-meta">${t(lookFor ? "esports.tn.find.hint" : "esports.tn.find.pick")}</small>
-        </button>
-      </div>`}
-    </div>
-    ${!items.length && !smart && html`<small class="hint es-note">${t("esports.tn.none")}</small>`}
+    ${shown.length > 0 && html`<div class="tn-row" role="list" key=${active + query + (last?.key || "")}>
+      ${shown.map((item) => {
+        const channels = [...(item.guide?.broadcasts || [])];
+        if (item.channel) channels.push({ url: item.channel });
+        const choices = item.status === "live" ? streamChoices(channels, feeds[item.game]?.items || []).filter((s) => s.live) : [];
+        return html`<div role="listitem" key=${item.id}>
+          <${Poster} item=${item} gameName=${gameName} now=${now} onExplore=${onExplore} />
+          ${choices.length > 0 && html`<button type="button" class="chip small tn-direct" disabled=${!!opening}
+            onClick=${() => choices.length === 1 ? onOpen(choices[0].url) : onExplore(item)}><${Icon} name="play" />${t("esports.live")} · ${choices.length === 1 ? choices[0].name : choices.length}</button>`}
+        </div>`;
+      })}
+    </div>`}
+    ${!catalog.length && !smart && html`<small class="hint es-note">${t("esports.tn.none")}</small>`}
   </div>`;
 }
 
@@ -187,20 +216,21 @@ export function TournamentShelf({ keys, gameName, now, onExplore }) {
 const ERRORS = ["no_ai", "no_guide", "unavailable", "not_found"];
 export const guideError = (code) => (ERRORS.includes(code) ? t(`esports.tn.error.${code}`) : /limit|budget|tomorrow/i.test(code || "") ? t("esports.tn.error.budget") : t("esports.tn.error.unavailable"));
 
-function useGuide(id) {
+function useGuide(id, demoWithoutGuide) {
   const [state, setState] = useState({ guide: null, busy: true, error: null });
   const ask = (fresh = false) => {
     setState((now) => ({ ...now, busy: true, error: null }));
     return post("api/esports/tournament", { id, fresh })
       .then((answer) => {
         setState({ guide: answer.guide, busy: false, error: null });
-        if (answer.stale) toast(t("esports.tn.error.budget"));
+        if (answer.stale) toast(guideError(answer.reason || "budget"));
       })
       .catch((error) => setState((now) => ({ ...now, busy: false, error: error.message })));
   };
   useEffect(() => {
-    ask(false);
-  }, [id]);
+    if (demoWithoutGuide) setState({ guide: null, busy: false, error: "no_guide" });
+    else ask(false);
+  }, [id, demoWithoutGuide]);
   return { ...state, ask };
 }
 
@@ -358,16 +388,18 @@ function MatchRow({ match, sessions, lang, hidden, revealed, onReveal, opening, 
 
 function Broadcasts({ items, lang, opening, onOpen }) {
   if (!items.length) return null;
-  return html`<div class="tn-broadcasts" role="list">
-    ${inLanguage(items, lang).map(
-      (item) => html`<button type="button" role="listitem" key=${item.id} class=${`tn-broadcast ${item.platform}${item.live ? " live" : ""}${opening === item.url ? " busy" : ""}`} disabled=${!!opening} onClick=${() => onOpen(item.url)}>
+  return html`<div class="tn-broadcasts">
+    ${inLanguage(items, lang).sort((a, b) => Number(b.live) - Number(a.live)).map(
+      (item) => html`<button type="button" key=${item.id} class=${`tn-broadcast ${item.platform}${item.live ? " live" : ""}${opening === item.url ? " busy" : ""}`} disabled=${!!opening} onClick=${() => onOpen(item.url)}>
         <span class="tn-broadcast-top">
           <${LangTag} code=${item.language} on />
-          ${item.live ? html`<${LiveMark} label=${item.viewers ? compactNumber(item.viewers) : undefined} />` : html`<small>${item.platform === "twitch" ? "Twitch" : "YouTube"}</small>`}
+          <small>${item.platform === "twitch" ? "Twitch" : "YouTube"}</small>
+          ${item.live && html`<${LiveMark} label=${item.viewers ? compactNumber(item.viewers) : undefined} />`}
           ${item.official && html`<span class="tn-official" title=${t("esports.tn.official")}><${Icon} name="check" /></span>`}
         </span>
         <b>${item.name}</b>
-        <small><${Icon} name="mic" />${item.casters.length ? item.casters.join(", ") : languageName(item.language)}</small>
+        ${item.variant && html`<small>${store.esports?.spoilers ? item.variant : item.variantNumber}</small>`}
+        ${item.language && html`<small><${Icon} name="mic" />${item.casters?.length ? item.casters.join(", ") : languageName(item.language)}</small>`}
       </button>`,
     )}
   </div>`;
@@ -377,8 +409,8 @@ function Broadcasts({ items, lang, opening, onOpen }) {
  * A tournament opened: `item` is the shelf's poster. `onOpen(url)` puts a video or a channel on (the TV
  * through its PC, or this device), `onSeek(url, at)` a video from a moment.
  */
-export function TournamentExplorer({ item, gameName, pc, opening, onOpen, onSeek, onClose }) {
-  const { guide, busy, error, ask } = useGuide(item.id);
+export function TournamentExplorer({ item, streams, gameName, pc, opening, onOpen, onSeek, onClose }) {
+  const { guide, busy, error, ask } = useGuide(item.id, store.esports?.demo && !item.guide);
   const now = useNow();
   const hidden = !store.esports?.spoilers;
   const [tab, setTab] = useState("sessions");
@@ -409,12 +441,15 @@ export function TournamentExplorer({ item, gameName, pc, opening, onOpen, onSeek
     else stages.push({ name, matches: [match] });
   }
   const live = info.status === "live" || info.status === "soon";
+  const options = [...(guide?.broadcasts || item.guide?.broadcasts || [])];
+  if (info.channel || item.channel) options.push({ url: info.channel || item.channel });
+  const broadcasts = streamChoices(options, streams);
   const hasSessions = days.length > 0;
   const hasMatches = stages.length > 0;
   const shownTab = tab === "sessions" && !hasSessions && hasMatches ? "matches" : tab;
   const refresh = html`<button type="button" class="round" aria-label=${t("esports.tn.refresh")} title=${t("esports.tn.refresh")} disabled=${busy} onClick=${() => ask(true)}><${Icon} name="refresh" /></button>`;
 
-  return html`<${Sheet} className=${`tn-panel ${info.tier || "minor"}`} title=${info.name} subtitle=${[gameName(info.game), span(info), info.place].filter(Boolean).join(" · ")} label=${info.name} actions=${refresh} onClose=${onClose}>
+  return html`<${Sheet} className=${`tn-panel ${info.tier || "minor"}`} title=${info.name} subtitle=${[gameName(info.game), span(info), info.place].filter(Boolean).join(" · ")} label=${info.name} actions=${!store.esports?.demo && refresh} onClose=${onClose}>
     <div class="tn-explorer">
       <section class=${`tn-hero ${info.tier || "minor"} ${info.status}`}>
         <span class="tn-hero-art" aria-hidden="true"><${Icon} name="trophy" /></span>
@@ -430,14 +465,6 @@ export function TournamentExplorer({ item, gameName, pc, opening, onOpen, onSeek
         ${info.status === "live" && html`<${DaysBar} start=${info.start} end=${info.end} status="live" progress=${info.progress} days=${info.days} tone="ok" />`}
       </section>
 
-      ${busy && !guide && html`<${GuideWaiting} />`}
-      ${error && !guide && html`<div class="tn-error">
-        <small class="hint">${guideError(error)}</small>
-        ${error !== "no_ai" && html`<button type="button" class="btn small" onClick=${() => ask(false)}><${Icon} name="refresh" />${t("esports.tn.retry")}</button>`}
-      </div>`}
-
-      ${guide &&
-      html`
         ${languages.length > 1 &&
         html`<div class="tn-langs" role="group" aria-label=${t("esports.tn.casters")}>
           <${Icon} name="mic" />
@@ -446,10 +473,19 @@ export function TournamentExplorer({ item, gameName, pc, opening, onOpen, onSeek
           )}
         </div>`}
 
-        ${live && guide.broadcasts.length > 0 &&
-        html`<div class="group-title"><span>${t(info.status === "live" ? "esports.tn.watch_live" : "esports.tn.where_live")}</span>${guide.broadcasts.some((row) => row.live) && html`<span class="count">${guide.broadcasts.filter((row) => row.live).length}</span>`}</div>
-          <${Broadcasts} items=${guide.broadcasts} lang=${current} opening=${opening} onOpen=${onOpen} />`}
+        ${live && broadcasts.length > 0 &&
+        html`<div class="group-title"><span>${t(broadcasts.some((row) => row.live) ? "esports.tn.watch_live" : "esports.tn.where_live")}</span>${broadcasts.some((row) => row.live) && html`<span class="count">${broadcasts.filter((row) => row.live).length}</span>`}</div>
+          <${Broadcasts} items=${broadcasts} lang=${current} opening=${opening} onOpen=${onOpen} />`}
 
+      ${!guide && info.url && html`<a class="chip small" href=${info.url} target="_blank" rel="noopener noreferrer"><${Icon} name="external" />${t("esports.event.page")}</a>`}
+      ${busy && !guide && html`<${GuideWaiting} />`}
+      ${error && !guide && html`<div class="tn-error">
+        <small class="hint">${guideError(error)}</small>
+        ${!store.esports?.demo && error !== "no_ai" && html`<button type="button" class="btn small" onClick=${() => ask(false)}><${Icon} name="refresh" />${t("esports.tn.retry")}</button>`}
+      </div>`}
+
+      ${guide &&
+      html`
         ${(hasSessions || hasMatches) &&
         html`<div class="tn-tabs" role="tablist">
           <button type="button" role="tab" aria-selected=${String(shownTab === "sessions")} disabled=${!hasSessions} onClick=${() => setTab("sessions")}>

@@ -342,6 +342,8 @@ async def test_the_match_on_air_is_the_one_put_on(tmp_path):
         "url": "https://twitch.tv/lvpes",
         "match": True,
     }
+    alternatives = [{"url": "https://www.twitch.tv/lec"}]
+    assert (await Live().pick("lol", {**match, "streams": alternatives}))["url"] == "https://twitch.tv/lec"
     assert await Live().pick("lol") == {"name": "LEC", "url": "https://twitch.tv/lec", "match": False}
 
 

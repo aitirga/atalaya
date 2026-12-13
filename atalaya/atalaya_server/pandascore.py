@@ -69,20 +69,31 @@ def event_of(match: dict[str, Any]) -> str:
     return f"{league} {serie}".strip() if serie and serie.casefold() not in league.casefold() else league
 
 
-def channel_of(match: dict[str, Any], language: str) -> str | None:
-    """Where it is broadcast: the official stream in the house's language, else the main one, else any."""
-    streams = [s for s in match.get("streams_list") or [] if stream_link(s.get("raw_url"))]
+def broadcasts(match: dict[str, Any], language: str) -> list[dict[str, Any]]:
+    """Keep alternatives in preference order for the player, with the original default first."""
     lang = "es" if language == "Spanish" else "en"
-    for pick in (
-        lambda s: s.get("official") and s.get("language") == lang,
-        lambda s: s.get("main"),
-        lambda s: s.get("official"),
-        lambda s: True,
-    ):
-        found = next((s for s in streams if pick(s)), None)
-        if found:
-            return stream_link(found.get("raw_url"))
-    return None
+
+    def rank(row: dict[str, Any]) -> int:
+        if row.get("official") and row.get("language") == lang:
+            return 0
+        if row.get("main"):
+            return 1
+        return 2 if row.get("official") else 3
+
+    options = {}
+    for stream in sorted((s for s in match.get("streams_list") or [] if isinstance(s, dict)), key=rank):
+        url = stream_link(stream.get("raw_url"))
+        if url:
+            code = str(stream.get("language") or "").lower()
+            options.setdefault(
+                url,
+                {
+                    "url": url,
+                    "language": code if len(code) == 2 and code.isalpha() else "",
+                    "official": bool(stream.get("official")),
+                },
+            )
+    return list(options.values())[:10]
 
 
 def match_row(match: dict[str, Any], language: str) -> dict[str, Any] | None:
@@ -91,6 +102,7 @@ def match_row(match: dict[str, Any], language: str) -> dict[str, Any] | None:
     a, b = (side_name(o) for o in _sides(match)) if len(_sides(match)) == 2 else ("", "")
     if not (start and a and b):
         return None
+    streams = broadcasts(match, language)
     games = match.get("number_of_games")
     return {
         "start": start,
@@ -100,7 +112,8 @@ def match_row(match: dict[str, Any], language: str) -> dict[str, Any] | None:
         "event": event_of(match),
         "stage": str((match.get("tournament") or {}).get("name") or "").strip() or None,
         "format": f"Bo{games}" if match.get("match_type") == "best_of" and games else None,
-        "channel": channel_of(match, language),
+        "channel": streams[0]["url"] if streams else None,
+        "streams": streams,
         "big": str((match.get("tournament") or {}).get("tier") or "").lower() == "s",
     }
 

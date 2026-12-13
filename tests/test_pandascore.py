@@ -61,6 +61,11 @@ def test_a_match_is_written_as_the_model_would():
         "stage": "Playoffs",
         "format": "Bo5",
         "channel": "https://www.twitch.tv/lvpes",  # the official one in the house's language
+        "streams": [
+            {"url": "https://www.twitch.tv/lvpes", "language": "es", "official": True},
+            {"url": "https://www.twitch.tv/lec", "language": "en", "official": True},
+            {"url": "https://www.twitch.tv/lvpes2", "language": "es", "official": False},
+        ],
         "big": False,
     }
     assert match_row(match(), "English")["channel"] == "https://www.twitch.tv/lec"
@@ -246,3 +251,26 @@ async def test_the_tvs_boards_are_text_the_server_writes(tmp_path):
     assert await brief.board({"view": "table", "game": "fifa"}) is None
     assert await brief.board({"view": "table", "game": "lol", "tournament": 999}) is None
     assert await brief.board({"view": "today", "game": ["lol"]}) is None
+
+
+async def test_empty_official_calendar_uses_web_matches_and_keeps_official_results(tmp_path):
+    class EmptyCalendar(FakePanda):
+        async def facts(self, *args, **kwargs):
+            return {**await super().facts(*args, **kwargs), "matches": []}
+
+    assistant = FakeAssistant()
+    brief = Briefing(assistant, tmp_path, lambda: MADRID, clock=Clock(), pandascore=EmptyCalendar())
+    assert await brief.refresh(["lol"])
+    schedule = brief.briefs["lol"]
+    assert schedule["matches"] and schedule["source"] == "web"
+    assert [r["score"] for r in schedule["results"]] == ["3-1"]
+    assert "no scheduled matches" in assistant.asked[0][0]
+
+
+def test_broadcasts_drop_unsafe_and_duplicate_links():
+    rows = match()["streams_list"]
+    options = pandascore.broadcasts(
+        match(streams_list=[*rows, *rows, {"raw_url": "https://evil.example/lec"}]), "English"
+    )
+    assert len(options) == 3
+    assert options[0]["url"] == "https://www.twitch.tv/lec"

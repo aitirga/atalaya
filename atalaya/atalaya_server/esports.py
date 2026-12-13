@@ -98,19 +98,30 @@ GAMES: dict[str, Game] = {
     "lol": Game(
         "League of Legends",
         "21779",
-        ("lolesports", "lec", "lvpes", "caedrel"),
-        ("@lolesports",),
-        archives=(("@lolesports", "UCvqRdlKsE5Q8mf8YXbdIJLw"), ("@LEC", "UCWWZjhmokTbezUQr1kbbEYQ")),
-        broadcasters=("lvpes",),
+        ("les", "lec", "lck", "riotgames", "lolesports", "lvpes", "caedrel"),
+        ("@LESESPORTS", "@LEC", "@LCKglobal", "@lolesports"),
+        archives=(
+            ("@LESESPORTS", "UCREdaAMF06mp7bNjNmUrLqA"),
+            ("@LCKglobal", "UCKVlixycWmapnGQ_wht4cHQ"),
+            ("@lolesports", "UCvqRdlKsE5Q8mf8YXbdIJLw"),
+            ("@LEC", "UCWWZjhmokTbezUQr1kbbEYQ"),
+        ),
+        broadcasters=("les", "lec", "lck", "lvpes"),
         follows=("G2 Esports", "Movistar KOI", "T1"),
-        sources="lolesports.com, Liquipedia (liquipedia.net/leagueoflegends), Leaguepedia, lvp.global",
+        sources=(
+            "lolesports.com/schedule (LEC, LCK, LPL, LCS, international), LES, regional cups and "
+            "off-season events, Liquipedia (liquipedia.net/leagueoflegends), Leaguepedia, lvp.global"
+        ),
     ),
     "chess": Game(
         "Ajedrez",
         "743",
-        ("chess", "gmhikaru", "gothamchess", "botezlive"),
-        ("@chess", "@GMHikaru"),
-        archives=(("@chess", "UC5kS0l76kC0xOzMPtOmSFGw"),),
+        ("chess", "chesscomes", "gmhikaru", "gothamchess", "botezlive"),
+        ("@chess", "@ChesscomES", "@GMHikaru"),
+        archives=(
+            ("@ChesscomES", "UC3Pi-wg_YPjnd3RSEDQ2V8w"),
+            ("@chess", "UC5kS0l76kC0xOzMPtOmSFGw"),
+        ),
         follows=("Magnus Carlsen", "Hikaru Nakamura", "Gukesh"),
         sources="chess.com/events, fide.com, lichess.org/broadcast, theweekinchess.com, chessbase.com",
         hours=4.0,
@@ -118,11 +129,15 @@ GAMES: dict[str, Game] = {
     "sc2": Game(
         "StarCraft II",
         "490422",
-        ("esl_sc2", "wardiii", "harstem", "starcraft"),
+        ("esl_sc2", "wardiii", "harstem", "rotterdam08", "starcraft"),
+        ("@WardiTV", "@StarCraft"),
         archives=(("@WardiTV", "UC-kJ4M7QkznEU9nUDepR1Lw"),),
-        broadcasters=("esl_sc2",),
+        broadcasters=("esl_sc2", "wardiii"),
         follows=("Serral", "Clem", "Maru"),
-        sources="Liquipedia (liquipedia.net/starcraft2), ESL Pro Tour (pro.eslgaming.com), tl.net",
+        sources=(
+            "Liquipedia (liquipedia.net/starcraft2), tl.net calendar, SOOP GSL, WardiTV, "
+            "weekly cups, sc2tools.com/live, ESL Pro Tour"
+        ),
         hours=2.0,
     ),
     "valorant": Game(
@@ -137,11 +152,14 @@ GAMES: dict[str, Game] = {
     "cs2": Game(
         "Counter-Strike 2",
         "32399",
-        ("eslcs",),
-        ("@ESLCS",),
-        archives=(("@ESLCS", "UCPq2ETz4aAGo2Z-8JisDPIA"),),
-        broadcasters=("eslcs",),
-        sources="hltv.org, pro.eslgaming.com",
+        ("eslcs", "blastpremier"),
+        ("@ESLCS", "@BLASTPremier"),
+        archives=(
+            ("@BLASTPremier", "UC9k--dE_UE0Faxzgb_DDkYQ"),
+            ("@ESLCS", "UCPq2ETz4aAGo2Z-8JisDPIA"),
+        ),
+        broadcasters=("eslcs", "blastpremier"),
+        sources="hltv.org, blast.tv/cs/tournaments, pro.eslgaming.com",
     ),
     "dota2": Game(
         "Dota 2",
@@ -707,8 +725,17 @@ class Esports:
             for user in users
             if user.get("id")
         ]
-        found = await asyncio.gather(*asked)
-        return [item for videos in found for video in videos if (item := twitch_video(video)) and item["title"]]
+        found = await asyncio.gather(*asked, return_exceptions=True)
+        items = [
+            item
+            for videos in found
+            if isinstance(videos, list)
+            for video in videos
+            if (item := twitch_video(video)) and item["title"]
+        ]
+        if not items and any(isinstance(v, BaseException) for v in found):
+            raise EsportsError("Twitch archives unavailable")
+        return sorted(items, key=lambda item: -item["start"])
 
     async def past(self, key: str) -> dict[str, Any]:
         """{game, name, items, errors}: what the game's official channels broadcast these weeks, the newest first."""
@@ -755,10 +782,12 @@ class Esports:
         live = [item for item in found.get("items") or [] if item.get("live")]
         if match and match.get("channel"):
             versus = f"{match['a']} contra {match['b']}" if match.get("a") and match.get("b") else match.get("title")
-            wanted = channel_of(match["channel"])
+            channels = [match["channel"], *(s["url"] for s in match.get("streams", []))]
+            wanted_channels = dict.fromkeys(channel_of(url) for url in channels)
             same = next(
                 (
                     item
+                    for wanted in wanted_channels
                     for item in live
                     if wanted and wanted in (channel_of(item.get("url")), str(item.get("channel") or "").casefold())
                 ),

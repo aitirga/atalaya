@@ -30,7 +30,7 @@ from collections import deque
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 import aiohttp
 
@@ -396,14 +396,14 @@ class Assistant:
         *,
         model: str | None = None,
         effort: str = "none",
-        web: bool = False,
+        web: bool | Literal["required"] = False,
         seconds: float | None = None,
         image: str | None = None,
     ) -> Any:
         """One JSON answer from the cheap model, shaped by `schema`. No reasoning: these are small jobs.
 
         A job that needs knowledge or taste (what to watch, guide.py) names the main `model` and an `effort`;
-        one that needs a fact the model may not hold lets it search the `web`, and one that reads a lot
+        one that needs current facts can require a search with web="required", and one that reads a lot
         of it says how many `seconds` it may take. One that must see something gives an `image` (a data: URL),
         which goes after the text.
         The caller counts it against the budget (kind "quick"), per device.
@@ -429,6 +429,7 @@ class Assistant:
                 "reasoning": {"effort": effort},
                 "text": {"format": {"type": "json_schema", "name": "answer", "schema": schema, "strict": True}},
                 **({"tools": [{"type": "web_search"}]} if web else {}),
+                **({"tool_choice": "required"} if web == "required" else {}),
             },
             seconds,
         )

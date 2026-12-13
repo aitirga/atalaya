@@ -460,3 +460,47 @@ async def test_the_pc_moves_to_a_match_without_loading_again(monkeypatch):
         await pcs.seek_to("demo", "https://www.twitch.tv/lvpes", 10)
     with pytest.raises(pc.PcError):
         await pcs.seek_to("demo", url, -5)
+
+
+async def test_targeted_search_shares_budget_and_preserves_a_newer_schedule(tmp_path):
+    row = {"name": "Winter Cup", "start": "2026-12-11", "end": "2026-12-16", "channel": "twitch.tv/lec"}
+    assistant = GuideAssistant([{"tournaments": [row]}, {"tournaments": []}])
+    kept = briefing(tmp_path, assistant)
+    kept.briefs = {"lol": {"at": kept.clock() - 100, "events": [{**row, "end": "2026-12-14"}]}}
+    tournaments = Tournaments(kept)
+    first, other = await asyncio.gather(tournaments.find("lol", query=" G2 "), tournaments.find("lol", query="g2"))
+    assert first["hits"] == other["hits"] == [tournament_id("lol", "Winter Cup")]
+    assert first["tournaments"][0]["end"] == "2026-12-16"
+    assert (await tournaments.find("lol", query="G2"))["cached"]
+    assert assistant.asked[0][1]["search"] == "G2"
+    assert "@LESESPORTS" in assistant.asked[0][1]["candidate_channels"]
+    assert (await tournaments.find("lol", query="T1"))["hits"] == []
+    with pytest.raises(EsportsError, match="invalid_query"):
+        await tournaments.find("lol", query="x" * 81)
+    assert len(assistant.budget.taken) == 2
+
+
+async def test_failed_search_is_not_a_cached_success(tmp_path):
+    assistant = GuideAssistant([RuntimeError("down"), {"tournaments": []}])
+    tournaments = Tournaments(briefing(tmp_path, assistant))
+    with pytest.raises(EsportsError, match="unavailable"):
+        await tournaments.find("sc2")
+    assert not (await tournaments.find("sc2"))["cached"]
+    assert len(assistant.asked) == 2
+
+
+def test_duplicate_titles_keep_the_guide_without_merging_distinct_events(tmp_path):
+    kept = briefing(tmp_path)
+    row = {"start": "2026-12-12", "end": "2026-12-22"}
+    names = ["Sunway Sitges", "XIII Sunway Sitges International Chess Festival 2026", "Sunway Sitges Junior"]
+    kept.briefs = {"chess": {"events": [{**row, "name": name} for name in names]}}
+    tournaments = Tournaments(kept)
+    key = tournament_id("chess", names[1])
+    tournaments.guides[key] = {"at": kept.clock()}
+    items = tournaments.listed("chess")["tournaments"]
+    assert {item["name"] for item in items} == set(names[1:])
+    assert tournaments.described(key)["tournament"]["name"] == names[1]
+    assert esports_tournaments.same_edition(
+        {**row, "name": "Mundial FIDE de Rápidas y Blitz 2026"},
+        {**row, "start": "2026-12-13", "name": "Mundiales FIDE de rápidas y blitz"},
+    )

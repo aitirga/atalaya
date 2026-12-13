@@ -158,7 +158,8 @@ _OFFICIAL = """
 
 The request carries official_matches and official_results, from the official data feed of this game: \
 they ARE the schedule and the results. Write the headline, summary, spoken, recap and events from them \
-and never contradict them (hours, sides, scores). Your matches are replaced by official_matches, so give \
+and never contradict them (hours, sides, scores). Independently check the web for tournaments even when
+the feed only covers part of the season. Your matches are replaced by official_matches, so give \
 an empty list. In results give the official results, the same rows, only adding `broadcast` where one \
 of previous_broadcasts is that match."""
 
@@ -1112,7 +1113,14 @@ class Briefing:
                 log.info("esports: no past broadcasts of %s: %s", key, error)
         facts = await self._facts(key, now, zone)
         if facts is not None:
-            instructions += _OFFICIAL
+            instructions += (
+                _OFFICIAL
+                if facts["matches"]
+                else """
+The feed has no scheduled matches. Look up matches and events independently on the web,
+including regional, off-season and community tournaments. Only include confirmed dates and
+broadcasts. Use official_results for the results and add replay IDs as usual."""
+            )
         asked = {
             "game": game.name,
             "today": today.strftime("%Y-%m-%d %H:%M"),
@@ -1123,7 +1131,7 @@ class Briefing:
             "previous_broadcasts": offered(past, zone),
         }
         if facts is not None:
-            asked["official_matches"] = list(facts["matches"])
+            asked["official_matches"] = [{k: v for k, v in row.items() if k != "streams"} for row in facts["matches"]]
             asked["official_results"] = list(facts["results"])
 
         # Keep the JSON valid even when a busy week exceeds the assistant's input limit.
@@ -1143,7 +1151,7 @@ class Briefing:
                     _SCHEMA,
                     model=self.assistant.model,
                     effort="low",
-                    web=True,
+                    web="required",
                     seconds=ASK_SECONDS,
                 )
                 if not isinstance(answer, dict) or not str(answer.get("headline") or "").strip():
@@ -1161,12 +1169,24 @@ class Briefing:
                 "summary": "Agenda de PandaScore" if self.language == "Spanish" else "PandaScore schedule",
             }
         if facts is not None:
+            web_matches = answer.get("matches", [])
             answer = official(answer, facts)
+            if not facts["matches"]:
+                answer["matches"] = web_matches
         brief = clean(answer, key, self.follows.get(key) or [], now, zone, past[: len(asked["previous_broadcasts"])])
         brief["game_name"] = game.name
-        brief["source"] = "pandascore" if facts is not None else "web"
+        brief["source"] = "pandascore" if facts is not None and (facts["matches"] or not brief["matches"]) else "web"
         brief["ai"] = has_ai
         if facts is not None:
+            # Only the provider can supply alternatives. Match by time and sides after validation and sorting.
+            options = {
+                (moment(m["start"], zone), _name(m["a"]), _name(m["b"])): m["streams"]
+                for m in facts["matches"]
+                if m.get("streams")
+            }
+            for match in brief["matches"]:
+                if streams := options.get((match["start"], match["a"], match["b"])):
+                    match["streams"] = streams
             with_logos(brief, facts["logos"])
             # Keep full names alongside short scoreboard labels (MKOI / Movistar KOI).
             names = facts.get("names", {})

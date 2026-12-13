@@ -736,10 +736,16 @@ Atalaya was restarting is not given more than ten minutes late. `GET
   favourite Twitch channels, live or not (from the picture Twitch publishes of
   each channel, which needs no key), and every live Twitch stream with a Twitch
   app's `twitch_client_id` and `twitch_client_secret` (free at dev.twitch.tv).
+  Filter by platform or **Live only**. When PandaScore lists several streams,
+  select the broadcaster and language above the match's play button. A live
+  badge means the channel is broadcasting. It may be showing a different match.
 - **Tournaments to explore.** A poster per tournament, the ones on now first, then
   those coming and those already played (the list keeps every tournament the
-  briefing named for five months; **Find more tournaments** asks the AI for the
-  game's current and recent ones). Opening one asks the AI once where it can be
+  briefing named for five months). Typing filters saved tournaments locally.
+  Choose a game and use **Search with AI** to look up a tournament, team or
+  player, or leave the field blank for a general search. Identical searches
+  share one request for ten minutes. A single live channel opens directly from
+  the poster. Opening a tournament asks the AI once where it can be
   watched, and keeps the answer: the channels that broadcast it live, each with its
   language and casters; the **whole sessions** already broadcast (a day or a block,
   with their casters), grouped by day with a version per language; and the
@@ -763,11 +769,12 @@ Atalaya was restarting is not given more than ten minutes late. `GET
   `pandascore_token`, League of Legends, StarCraft II, VALORANT, Counter-Strike 2
   and Dota 2 use the available PandaScore data, with each team's logo and the
   channel that broadcasts it, and the assistant writes the briefing around them
-  instead of looking them up.
+  when available. If there are no scheduled matches in the feed, the assistant
+  checks the web for announced matches while keeping PandaScore results.
 - **Earlier broadcasts.** What the official channels already broadcast these
   weeks, to watch a match later: whole broadcasts from YouTube (LoL Esports,
-  LEC, Chess.com, WardiTV; no key needed) and, with the Twitch app's key, the
-  archives of LVP and ESL SC2. A result whose broadcast the briefing recognises
+  LES, LEC, LCK Global, Chess.com, Chess.com ES, BLAST Premier and WardiTV
+  without a key) and Twitch archives including LES, LCK and ESL SC2 with a key. A result whose broadcast the briefing recognises
   among them has a play button for its replay.
 - **No spoilers.** The briefing is written without results: its headline, its
   sentences and what Alexa says tell what is played and what is at stake, never
