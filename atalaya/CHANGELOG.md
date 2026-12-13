@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.49
+
+- Juegos de Steam: también salen las carátulas de los juegos recientes (las busca en la caché del PC y, si no, la cabecera en la tienda de Steam).
+
 ## 0.10.48
 
 - Al ver el PC en la tele, la barra de volumen también ajusta Windows entre el 80 y el 100 % y el vídeo de Chrome o mpv al 100 %. Respeta el silencio y solo ajusta la salida de pantalla HDMI o DisplayPort.
