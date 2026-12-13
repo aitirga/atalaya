@@ -1796,3 +1796,70 @@ def test_retire_gameup_keeps_custom_models_and_settings(model_home, monkeypatch)
     scalers.retire_gameup(exe)
     assert not old.exists()
     assert (model_home / "animejanai.conf").exists()
+
+
+# --- the pointer, kept off the video ---------------------------------------------------------------
+
+
+def test_a_pointer_left_still_over_the_video_goes_to_the_corner_and_a_moving_one_is_left_alone():
+    from atalaya_pc.pointer import Keeper, Look
+
+    corner = (3839, 2159)
+    keeper = Keeper(still_seconds=3)
+    assert keeper.steps(0, Look((1920, 1080), True, corner)) == []  # just seen: it may be someone's
+    assert keeper.steps(2, Look((1920, 1080), True, corner)) == []
+    assert keeper.steps(4, Look((1920, 1080), True, corner)) == [corner]  # still for 4 s: put away
+    assert keeper.steps(6, Look(corner, False, corner)) == []  # hidden there by the player: done
+
+    keeper = Keeper(still_seconds=3)
+    for second, x in enumerate(range(100, 1100, 100)):  # someone moving the mouse
+        assert keeper.steps(second * 2, Look((x, 500), True, corner)) == []
+    assert keeper.steps(30, Look((900, 500), True, corner)) == []  # it was moved at 18 s, then rested
+    assert keeper.steps(40, Look((900, 500), False, corner)) == []  # the player hid it by itself: left there
+
+
+def test_a_pointer_still_drawn_in_the_corner_is_nudged_once():
+    from atalaya_pc.pointer import Keeper, Look
+
+    corner = (1919, 1079)
+    keeper = Keeper(still_seconds=3)
+    keeper.steps(0, Look((10, 10), True, corner))
+    assert keeper.steps(4, Look((10, 10), True, corner)) == [corner]
+    assert keeper.steps(6, Look(corner, True, corner)) == [(1918, 1079), corner]  # moved, so it is redrawn
+    assert keeper.steps(8, Look(corner, True, corner)) == []  # something there draws it: only its tip shows
+
+
+class FakePointer:
+    def __init__(self, at, shown=True, corner=(3839, 2159)):
+        self.at, self.shown, self.corner, self.put_at = at, shown, corner, []
+
+    def look(self):
+        from atalaya_pc.pointer import Look
+
+        return Look(self.at, self.shown and self.at != self.corner, self.corner)
+
+    def put(self, at):
+        self.put_at.append(at)
+        self.at = at
+
+
+class RunningChrome(TwinChrome):
+    def __init__(self, profile, on):
+        super().__init__(profile)
+        self.on = on
+
+    async def running(self):
+        return self.on
+
+
+@pytest.mark.parametrize("on_tv", [True, False])
+async def test_the_agent_puts_the_pointer_away_only_while_its_player_is_on_the_tv(tmp_path, on_tv):
+    mouse = FakePointer((1920, 1080))
+    agent = Agent(
+        Config("http://x", "t"), RunningChrome(tmp_path, on_tv), None, desktop.StashFile(tmp_path / "s.json"), mouse
+    )
+    keeping = asyncio.create_task(agent.keep_pointer(every=0.01, still=0.0))
+    await asyncio.sleep(0.1)
+    agent.quit.set()
+    await keeping
+    assert mouse.put_at == ([(3839, 2159)] if on_tv else [])  # and once there, hidden, it is left alone

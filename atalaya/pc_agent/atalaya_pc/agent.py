@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from . import __version__, desktop, keys, nvidia, power, scalers
+from . import __version__, desktop, keys, nvidia, pointer, power, scalers
 from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
 from .config import Config
 from .mpv import Mpv, MpvError
@@ -38,6 +38,7 @@ from .painter import Painter
 log = logging.getLogger("atalaya-pc")
 
 STATE_EVERY_SECONDS = 4.0
+POINTER_EVERY_SECONDS = 2.0  # how often the pointer is looked at while the player is on the TV
 RETRY_MIN_SECONDS, RETRY_MAX_SECONDS = 2.0, 60.0
 SLEEP_AFTER_SECONDS = 1.0  # put to sleep: the answer goes first
 RESUME_SECONDS = 5.0  # awake again: the network comes back before Atalaya is dialled
@@ -185,8 +186,16 @@ def http_to_ws(server: str) -> str:
 
 
 class Agent:
-    def __init__(self, config: Config, chrome: Chrome, api: desktop.Api | None, stash_file: desktop.StashFile) -> None:
+    def __init__(
+        self,
+        config: Config,
+        chrome: Chrome,
+        api: desktop.Api | None,
+        stash_file: desktop.StashFile,
+        pointer_api: pointer.Api | None = None,
+    ) -> None:
         self.config = config
+        self.pointer_api = pointer_api  # the mouse pointer, kept off the video (pointer.py); None: left as it is
         self.chrome = chrome
         self.api = api
         self.stash_file = stash_file
@@ -916,9 +925,38 @@ class Agent:
                 reporter.cancel()
                 self._ws = None
 
+    async def _on_tv(self) -> bool:
+        """Whether Atalaya's player is on screen: mpv, or its Chrome (always at full screen)."""
+        if self.mpv.process is not None and self.mpv.process.poll() is None:
+            return True
+        return await self.chrome.running()
+
+    async def keep_pointer(self, every: float = POINTER_EVERY_SECONDS, still: float = pointer.STILL_SECONDS) -> None:
+        """While the player is on the TV, look at the pointer now and then and put it away when it shows."""
+        if self.pointer_api is None:
+            return
+        keeper = pointer.Keeper(still)
+        while not self.quit.is_set():
+            await asyncio.sleep(every)
+            try:
+                if self.awake.is_set() and await self._on_tv():
+                    pointer.keep(keeper, self.pointer_api)
+            except (TimeoutError, OSError, ChromeError, aiohttp.ClientError) as error:
+                log.debug("could not look at the pointer: %s", error)
+
     async def run(self) -> None:
         await asyncio.to_thread(scalers.retire_gameup, mpv_exe())
         self.chrome = await self.chrome.current()  # the twin, if it took over last time
+        pointer_keeper = asyncio.create_task(self.keep_pointer())
+        try:
+            await self._connect()
+        finally:
+            pointer_keeper.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await pointer_keeper
+
+    async def _connect(self) -> None:
+        """Stay connected to Atalaya until told to quit, dialling again ever more slowly when it cannot."""
         wait = RETRY_MIN_SECONDS
         async with aiohttp.ClientSession() as http:
             while not self.quit.is_set():

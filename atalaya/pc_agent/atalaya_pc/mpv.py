@@ -142,6 +142,7 @@ class Mpv:
             "--keep-open=yes",  # a video that ends stays on its last frame: nothing else starts
             "--osc=no",  # no on-screen controller: nothing on screen says how long the video is
             "--osd-level=0",
+            "--cursor-autohide=always",  # never a pointer over the video, moved or not (pointer.py puts it away too)
             "--no-terminal",
             "--idle=no",
             *args,
