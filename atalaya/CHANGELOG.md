@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.8
+
+- El asistente usa el modelo gpt-6.1-terra.
+
 ## 0.10.7
 
 - La tele empieza por sus pestañas (Biblioteca, Esports, Mando, Buscar) y el Mando dice lo que está puesto, con el modo cine; con la tele apagada se abre en el Mando para encenderla.
