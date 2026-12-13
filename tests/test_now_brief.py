@@ -186,6 +186,7 @@ async def test_today_on_the_pc_goes_to_the_phone_and_on_the_tv_only_when_asked(p
     assert shown["shown"] is True and len(briefing.assistant.asked) == 1  # the same summary, now on the TV
     layer = next(order for order in reversed(agent.orders) if order["op"] == "layer")["data"]
     assert layer["view"] == "board" and layer["blocks"][0]["text"] == answer["board"]["summary"]
+    assert layer["board"] == "today"  # named for «Hoy»'s tile, which the phone presses while it is on the TV
     task.cancel()
     await ws.close()
 

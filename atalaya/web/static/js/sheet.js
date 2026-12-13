@@ -3,7 +3,7 @@
 // The sheet's position is set on the element directly, outside Preact: style is passed as an
 // object so a re-render (a light changing colour) only touches its own properties.
 
-import { html, useCallback, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
+import { html, render, useCallback, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import { Icon } from "./icons.js";
 import { t } from "./i18n.js";
 
@@ -11,6 +11,28 @@ const PHONE = "(max-width: 760px)";
 const HALF = 0.62; // a tall sheet opens to this share of the screen, and expands when pulled up
 const EASE = "transform 0.34s cubic-bezier(0.2, 0.85, 0.25, 1)";
 const START = 6; // px a finger travels before the gesture is decided
+
+/**
+ * Its children drawn at the end of the page, out of whatever holds the button that opened them: a sheet whose
+ * blur would keep a fixed box inside it, or a card that is a layer of its own (.tv-player), under which the
+ * bars that come after it on the page would be drawn over a sheet opened from it.
+ */
+export function Portal({ children }) {
+  const host = useRef(null);
+  useLayoutEffect(() => {
+    const box = document.createElement("div");
+    document.body.append(box);
+    host.current = box;
+    return () => {
+      render(null, box);
+      box.remove();
+    };
+  }, []);
+  useLayoutEffect(() => {
+    if (host.current) render(children, host.current);
+  });
+  return null;
+}
 
 /**
  * On a phone the sheet follows the finger:

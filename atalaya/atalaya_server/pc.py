@@ -780,7 +780,7 @@ class Pcs:
             shown = False
             if show and found.get("blocks"):
                 try:
-                    shown = bool(await self._show_board(pc_id, found))
+                    shown = bool(await self._show_board(pc_id, found, view))
                 except PcError as error:
                     log.info("«Hoy» did not reach the TV: %s", error)
             return {"ok": True, "board": found["board"], "error": found.get("error"), "shown": shown}
@@ -790,14 +790,16 @@ class Pcs:
             raise PcError("there is nothing to show on that board")
         if view == "now":
             try:
-                shown = await self._show_board(pc_id, found)
+                shown = await self._show_board(pc_id, found, view)
             except PcError as error:  # the phone still gets the board
                 log.info("the board did not reach the TV: %s", error)
                 shown = False
             return {"ok": True, "board": found["board"], "shown": bool(shown)}
-        return await self._show_board(pc_id, found)
+        return await self._show_board(pc_id, found, view)
 
-    async def _show_board(self, pc_id: str, found: dict[str, Any]) -> Any:
+    async def _show_board(self, pc_id: str, found: dict[str, Any], view: str) -> Any:
+        """Put a board on the TV's layer, named for the remote's tile it belongs to («now»: «Tabla», «today»: «Hoy»):
+        the agent says which one the TV shows while it is there (its page's `layer`, from atalaya-pc 0.9.2)."""
         data = {"view": "table", "title": found["title"], "rows": found.get("rows") or []}
         if found.get("blocks"):
             # The AI's board (esports_board.py): drawn block by block from atalaya-pc 0.3, else as its plain table.
@@ -806,6 +808,7 @@ class Pcs:
                 data = {"view": "board", "title": found["title"], "blocks": found["blocks"]}
             elif not data["rows"]:
                 raise PcError("the PC needs to finish updating before it can show this board")
+        data["board"] = "today" if view == "today" else "now"
         return await self.order(pc_id, "layer", data=data)
 
     # --- the agent's socket ----------------------------------------------------------------------
@@ -1212,6 +1215,10 @@ class DemoLink(Link):
             return dict(moved)
         elif op == "shield" and page:
             self.state = {**self.state, "page": {**page, "shield": args.get("on") is True}}
+        elif op == "layer" and page and (args.get("data") or {}).get("view") in ("table", "board", "hide", "end"):
+            data = args["data"]  # the board on the TV, as the agent says it: «Tabla» («now») or «Hoy» («today»)
+            shown = data.get("board") if data["view"] in ("table", "board") else None
+            self.state = {**self.state, "page": {**page, "layer": shown}}
         elif op in ("upscale", "player"):
             if op == "upscale":
                 on = args.get("on") is True

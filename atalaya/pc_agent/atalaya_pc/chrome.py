@@ -473,6 +473,7 @@ LAYER_JS = """
       if (data.quality) panel.append(node('small', 'q', '▶ ' + data.quality));
       fit();
       panel.classList.add('on');
+      window.__atalayaBoard = data.board || null;
     } else if (view === 'board') {
       panel.replaceChildren(node('h2', '', data.title));
       for (const block of (data.blocks || []).slice(0, 4)) {
@@ -489,12 +490,15 @@ LAYER_JS = """
       if (data.quality) panel.append(node('small', 'q', '▶ ' + data.quality));
       fit();
       panel.classList.add('on');
+      window.__atalayaBoard = data.board || null;
     } else if (view === 'end') {
       panel.classList.remove('on'); toast.classList.remove('on');
+      window.__atalayaBoard = null;
       end.textContent = text(data.text || 'Fin');
       end.classList.add('on');
     } else {
       panel.classList.remove('on'); end.classList.remove('on'); toast.classList.remove('on');
+      window.__atalayaBoard = null;
     }
     if (view !== 'end' && !window.__atalayaEnded) end.classList.remove('on');
     return true;
@@ -503,6 +507,10 @@ LAYER_JS = """
 })()
 """
 VIEWS = frozenset({"toast", "table", "board", "end", "hide"})
+# Which of the remote's boards the layer shows («now»: «Tabla», «today»: «Hoy»), as Atalaya named it: the phone
+# presses that tile while it is on the TV. Read by the state; the page drops it with the layer (a new page).
+LAYER_BOARDS = frozenset({"now", "today"})
+SHOWN_JS = "(() => { const b = window.__atalayaBoard; return b === 'now' || b === 'today' ? b : null; })()"
 # The snapshot for the AI: wide enough to read a scoreboard, small enough for Atalaya's socket (256 KiB).
 SNAPSHOT_WIDTH = 1280
 SNAPSHOT_QUALITIES = (70, 55, 40)
@@ -751,6 +759,7 @@ def layer_script(data: dict[str, Any]) -> str:
         "rows": [[str(cell)[:40] for cell in row[:6]] for row in rows[:24] if isinstance(row, list)],
         "blocks": [block for raw in _items(data.get("blocks"))[:4] if (block := _block(raw))],
         "quality": str(data.get("quality") or "")[:40],
+        "board": data.get("board") if data.get("board") in LAYER_BOARDS else None,
     }
     return f"{LAYER_JS}; window.__atalayaLayer({json.dumps(clean)})"
 
@@ -1317,7 +1326,9 @@ class Chrome:
                 await self.set_shield(True, page)
         video = None
         blocked = None
+        layer = None
         with contextlib.suppress(ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
+            layer = await self.evaluate(SHOWN_JS)
             video = await self.evaluate(media_script("state"))
             if not video or video.get("paused") or not video.get("height"):  # nothing on screen: why
                 if await self.evaluate(GATE_JS):
@@ -1342,6 +1353,7 @@ class Chrome:
             "shield": self.shield,
             "blocked": blocked,
             "skip_ads": self.skip_ads,
+            "layer": layer if layer in LAYER_BOARDS else None,  # the board on the TV: «Tabla» or «Hoy»
         }
 
     async def quit(self) -> bool:

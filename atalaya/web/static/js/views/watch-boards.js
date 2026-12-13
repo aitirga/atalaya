@@ -11,7 +11,7 @@ import { post } from "../assistant.js";
 import { Board, BoardWaiting, boardError, useAiBoard } from "../board.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { Sheet } from "../sheet.js";
+import { Portal, Sheet } from "../sheet.js";
 import { toast } from "../store.js";
 import "../strings-board.js";
 import "../strings-pc.js";
@@ -49,7 +49,9 @@ export function WatchBoard({ path, view, title, onTv = false, onClose }) {
   const empty = board && !board.summary && !board.blocks.length;
   const why = whyNot(ai.answer?.error || ai.error, view);
   const notOnTv = onTv && !ai.busy && (tv.missed || (view === "now" && board && !ai.answer?.shown));
-  return html`<${Sheet} label=${t("pc.board.title")} title=${title} subtitle=${board?.title && board.title !== title ? board.title : view === "now" ? t("pc.board.now") : null} className="pc-boards" onClose=${onClose}>
+  // At the end of the page: opened from «Mando»'s card (.tv-player, a layer of its own), the volume and cinema bars
+  // under it would be drawn over the sheet.
+  return html`<${Portal}><${Sheet} label=${t("pc.board.title")} title=${title} subtitle=${board?.title && board.title !== title ? board.title : view === "now" ? t("pc.board.now") : null} className="pc-boards" onClose=${onClose}>
     ${board && !empty && html`<${Board} board=${board} />`}
     ${ai.busy && !board && html`<${BoardWaiting} text=${view === "today" ? t("board.today.waiting") : null} />`}
     ${why && !ai.busy && html`<small class="hint pc-board-note">${why}</small>`}
@@ -63,7 +65,7 @@ export function WatchBoard({ path, view, title, onTv = false, onClose }) {
       html`<button type="button" class="btn small" disabled=${tv.busy || ai.busy || !board || empty} onClick=${() => tv.send({ view, show: true })}><${Icon} name="tv" />${t("pc.board.on_tv")}</button>
         <button type="button" class="btn small quiet" disabled=${tv.busy} onClick=${() => tv.send({ view: "hide" })}><${Icon} name="x" />${t("pc.board.off_tv")}</button>`}
     </div>
-  <//>`;
+  <//><//>`;
 }
 
 /** The PC's boards: «table» (the standings) or «today», each also on the TV. */

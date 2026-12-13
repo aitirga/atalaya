@@ -5,9 +5,10 @@
 // having moved leaves the menu open to be tapped; a right click opens it like that too.
 // Any button can hold a menu the same way (useHoldMenu, FloatingMenu): the TV's volume, its sound outputs.
 
-import { html, render, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { addStrings, t } from "../i18n.js";
+import { Portal } from "../sheet.js";
 
 export const GO = "go:"; // a shortcut that is a place in the app: "go:compra/gastos" opens #/compra/gastos
 
@@ -245,24 +246,6 @@ export function useHoldMenu(onPick, enabled = true) {
     },
   };
   return [menu, handlers, close, show];
-}
-
-/** Its children drawn at the end of the page, out of any sheet whose blur would hold a fixed box inside it. */
-function Portal({ children }) {
-  const host = useRef(null);
-  useLayoutEffect(() => {
-    const box = document.createElement("div");
-    document.body.append(box);
-    host.current = box;
-    return () => {
-      render(null, box);
-      box.remove();
-    };
-  }, []);
-  useLayoutEffect(() => {
-    if (host.current) render(children, host.current);
-  });
-  return null;
 }
 
 /** A QuickMenu out of a button anywhere (useHoldMenu), over the sheet the button may be in. */

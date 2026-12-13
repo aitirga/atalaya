@@ -443,7 +443,7 @@ async def test_without_spoilers_the_remote_sends_only_known_jumps_speeds_and_boa
 
     pcs.boards = boards
     assert (await post("board", {"view": "table", "game": "lol", "text": "<b>hi</b>"})).status == 200
-    assert agent.orders[-1]["data"] == {"view": "table", "title": "LEC", "rows": [["1", "G2", "6-1"]]}
+    assert agent.orders[-1]["data"] == {"view": "table", "title": "LEC", "rows": [["1", "G2", "6-1"]], "board": "now"}
     assert (await post("board", {"view": "hide"})).status == 200 and agent.orders[-1]["data"] == {"view": "hide"}
     task.cancel()
     await ws.close()
@@ -485,9 +485,9 @@ async def test_the_board_of_what_is_on_screen_goes_to_the_tv_and_the_phone(world
     else:
         assert answer["board"]["shot"] is None and not any(order["op"] == "snapshot" for order in agent.orders)
     if version == "0.2.2":  # an agent still updating draws only tables
-        assert layer == {"view": "table", "title": "Superliga", "rows": [["1", "KOI", "6-1"]]}
+        assert layer == {"view": "table", "title": "Superliga", "rows": [["1", "KOI", "6-1"]], "board": "now"}
     else:
-        assert layer == {"view": "board", "title": "Superliga", "blocks": blocks}
+        assert layer == {"view": "board", "title": "Superliga", "blocks": blocks, "board": "now"}  # «Tabla»'s
 
     async def refused(body):
         return {"error": "no_ai"}
@@ -556,6 +556,12 @@ def test_the_demo_pc_follows_the_speed_and_the_shield(hub):
     asyncio.run(link.ask("speed", rate=2.0))
     page = pcs.describe()["pcs"][0]["state"]["page"]
     assert page["shield"] and page["video"]["rate"] == 2.0 and "duration" not in page["video"]
+    asyncio.run(link.ask("layer", data={"view": "board", "title": "LEC", "blocks": [], "board": "today"}))
+    assert pcs.describe()["pcs"][0]["state"]["page"]["layer"] == "today"  # «Hoy» on the TV: its tile pressed
+    asyncio.run(link.ask("layer", data={"view": "toast", "text": "→ 1:00"}))
+    assert pcs.describe()["pcs"][0]["state"]["page"]["layer"] == "today"  # a toast leaves the board where it is
+    asyncio.run(link.ask("layer", data={"view": "hide"}))
+    assert pcs.describe()["pcs"][0]["state"]["page"]["layer"] is None
 
 
 async def test_only_web_links_and_known_orders(world):
@@ -704,6 +710,13 @@ def test_the_shield_and_the_layer_are_fixed_scripts_that_take_only_data():
     data = json.loads(script.rsplit("window.__atalayaLayer(", 1)[1].removesuffix(")"))
     assert len(data["rows"]) == 24 and len(data["rows"][0]) == 6 and len(data["rows"][0][0]) == 40
     assert len(data["title"]) == 60 and "innerHTML" not in chrome.LAYER_JS.split("//", 1)[1].split("\n", 1)[1]
+    # Which of the remote's boards it is: «now» («Tabla») or «today» («Hoy»), kept by the page for the state.
+    assert data["board"] is None
+    named = chrome.layer_script({"view": "board", "title": "LEC", "board": "today"})
+    assert '"board": "today"' in named and '"board": null' in chrome.layer_script({"view": "board", "board": "<x>"})
+    assert chrome.LAYER_JS.count("window.__atalayaBoard = data.board || null") == 2  # «table» and «board»
+    assert chrome.LAYER_JS.count("window.__atalayaBoard = null") == 2  # the end, and hiding
+    assert "__atalayaBoard" in chrome.SHOWN_JS
     # The shield hides everything but the marked video, whatever the site calls its parts.
     shield = chrome.shield_script()
     assert "body * { visibility: hidden !important; }" in chrome.SHIELD_CSS and json.dumps(chrome.SHIELD_CSS) in shield
@@ -1356,6 +1369,8 @@ async def test_in_mpv_mode_youtube_and_twitch_open_in_mpv_and_the_remote_follows
 
     monkeypatch.setattr(agent.painter, "snapshot", snapshot)
     assert await agent.handle({"op": "snapshot"}) == {"jpeg": "frame"}  # mpv's picture for the AI: Chrome is closed
+    agent.painter.board = "today"
+    assert (await agent.state())["page"]["layer"] == "today"  # «Hoy» over mpv: the phone presses its tile
     assert await agent.handle({"op": "upscale", "on": False, "now": True}) == {"upscale": False, "restarting": False}
     assert fake.commands[-1] == ["script-message", "aji-slot", "0"]  # at once, nothing started again
 
@@ -1488,6 +1503,41 @@ async def test_the_snapshot_in_mpv_is_of_its_video_alone_and_none_without_a_pict
     shot = fake.commands[-1]
     assert shot[0] == "screenshot-to-file" and shot[2] == "video"  # the video alone, never the layer laid over it
     assert not list(tmp_path.glob("atalaya-snapshot*"))
+
+
+async def test_the_painter_says_which_board_it_laid_over_mpv(tmp_path, short_socket, monkeypatch):
+    from atalaya_pc.mpv import Mpv
+    from atalaya_pc.painter import OVERLAY, Painter
+
+    fake = FakeMpv(short_socket)
+    await fake.start()
+    painter = Painter(tmp_path / "chrome-layer", Mpv(short_socket))
+    painter.folder = tmp_path
+    drawn = []
+
+    async def ready(screen):
+        return None
+
+    async def draw(data, scale):  # what the painter's page shows once `data` is drawn, as _draw reads it
+        drawn.append(data)
+        view = (data or {}).get("view")
+        if view == "hide":
+            return None
+        board = data.get("board") if view == "board" else painter.board
+        return {"x": 0, "y": 0, "width": 1, "height": 1, "bgra": bytes(4), "board": board}
+
+    monkeypatch.setattr(painter, "_ready", ready)
+    monkeypatch.setattr(painter, "_draw", draw)
+    assert await painter.show({"view": "board", "title": "LEC", "blocks": [], "board": "now"})
+    assert painter.board == "now"  # «Tabla» on the TV
+    await painter.show({"view": "toast", "text": "→ 1:00"})
+    assert painter.board == "now"  # a toast over it changes nothing
+    painter._later.cancel()  # noqa: SLF001
+    await painter.show({"view": "hide"})
+    assert painter.board is None and fake.commands[-1] == ["overlay-remove", OVERLAY]
+    await painter.show({"view": "board", "title": "Hoy", "blocks": [], "board": "today"})
+    await painter.close()  # mpv gone: nothing on the TV
+    assert painter.board is None
 
 
 def test_twitchs_gates_are_pressed_and_a_channel_not_live_is_said():

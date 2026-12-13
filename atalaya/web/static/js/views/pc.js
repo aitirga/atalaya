@@ -7,7 +7,8 @@
 // Without spoilers (the shield, on for what Esports opens): the TV shows the video alone, none of the
 // site's bar, length or suggestions, and the remote's jumps and speeds never say how much is left.
 // «Tabla» shows where the competition of what is on screen stands, here and on the TV at once, and «Hoy»
-// today's matches with a summary of what is on (watch-boards.js, shared with the Apple TV).
+// today's matches with a summary of what is on (watch-boards.js, shared with the Apple TV). While one of
+// them is on the TV its tile is pressed, and a tap takes it off the TV.
 // When what is on is a session of a tournament the house explored (esports-tournaments.js), the remote
 // lists its matches to jump to (the video moves there without loading again) and the same day with
 // other casters, in Spanish or English. Any other long broadcast gets its matches found by the PC while it
@@ -610,6 +611,12 @@ export function PcRemote({ pc }) {
   const upscaling = pc.state?.upscale;
   const player = (name) => post(`api/pc/${encodeURIComponent(pc.id)}`, { player: name }, "PUT").catch((error) => toast(error.message));
   const upscaleNote = upscaleSaid(pc, video);
+  // The board on the TV now, as the PC says it (agent 0.9.2): its tile is pressed, and a tap takes it off the TV.
+  const boardTile = (name, icon, view) => {
+    const shown = page?.layer === view;
+    const hide = () => post(api(pc, "board"), { view: "hide" }).catch((error) => toast(error.message));
+    return html`<${Tile} icon=${icon} label=${t(`pc.board.${name}`)} title=${shown ? t("pc.board.off_tv") : null} pressed=${shown} onClick=${() => (shown ? hide() : setBoard(name))} />`;
+  };
   const jump = (url, at) => {
     if (jumping) return;
     setJumping(true);
@@ -698,8 +705,8 @@ export function PcRemote({ pc }) {
             <${Tile} icon=${video?.muted ? "mute" : "volume"} label=${t("pc.key.mute")} pressed=${!!video?.muted} onClick=${() => orders.media("mute")} />
             ${!shielded && !inMpv && html`<${Tile} icon="monitor" label=${t("pc.key.fullscreen")} onClick=${() => orders.media("fullscreen")} />`}
             ${video?.live && html`<${Tile} icon="antenna" label=${t("pc.key.live")} onClick=${() => orders.media("live")} />`}
-            <${Tile} icon="trophy" label=${t("pc.board.table")} onClick=${() => setBoard("table")} />
-            <${Tile} icon="calendar" label=${t("pc.board.today")} onClick=${() => setBoard("today")} />
+            ${boardTile("table", "trophy", "now")}
+            ${boardTile("today", "calendar", "today")}
             ${upscaling?.nvidia && html`<${UpscaleButton} pc=${pc} />`}
             ${inMpv && html`<${Tile} icon="monitor" label=${t("pc.player.to_chrome")} title=${t("pc.player.to_chrome.hint")} onClick=${() => player("chrome")} />`}
             ${!inMpv && pc.state?.player?.mpv && (site === "YouTube" || site === "Twitch") && html`<${Tile} icon="sparkles" label=${t("pc.player.to_mpv")} title=${t("pc.player.mpv.hint")} onClick=${() => player("mpv")} />`}

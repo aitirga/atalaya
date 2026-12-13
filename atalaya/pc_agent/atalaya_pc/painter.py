@@ -26,7 +26,16 @@ from typing import Any
 
 import aiohttp
 
-from .chrome import MAX_SNAPSHOT, SNAPSHOT_QUALITIES, SNAPSHOT_WIDTH, Chrome, ChromeError, layer_script
+from .chrome import (
+    LAYER_BOARDS,
+    MAX_SNAPSHOT,
+    SHOWN_JS,
+    SNAPSHOT_QUALITIES,
+    SNAPSHOT_WIDTH,
+    Chrome,
+    ChromeError,
+    layer_script,
+)
 from .mpv import Mpv, MpvError
 
 log = logging.getLogger("atalaya-pc")
@@ -124,6 +133,7 @@ class Painter:
         self._lock = asyncio.Lock()
         self._later: asyncio.Task[None] | None = None  # the drawing again once a toast has gone
         self._turn = 0  # two files in turn: mpv may still be reading the last one
+        self.board: str | None = None  # the remote's board laid over mpv now («now»: «Tabla», «today»: «Hoy»)
 
     async def _ready(self, screen: tuple[int, int]) -> None:
         if self._screen == screen and await self.chrome.running():
@@ -163,6 +173,7 @@ class Painter:
                 await self._ready(screen)
                 picture = await self._draw(data, screen[0] / CSS_WIDTH)
                 await self._lay(picture)
+                self.board = picture["board"] if picture else None
         except (ChromeError, aiohttp.ClientError, TimeoutError, OSError, MpvError, KeyError) as error:
             log.info("the layer could not be drawn over mpv: %s", error)
             return False
@@ -187,6 +198,7 @@ class Painter:
             box = await _evaluate(tab, BOX_JS)
             if not box or box["width"] <= 0 or box["height"] <= 0:
                 return None
+            board = await _evaluate(tab, SHOWN_JS)
             await tab.call("Emulation.setDefaultBackgroundColorOverride", {"color": {"r": 0, "g": 0, "b": 0, "a": 0}})
             shot = await tab.call("Page.captureScreenshot", {"format": "png", "clip": {**box, "scale": 1}})
             pixels = await _evaluate(tab, f"({BGRA_JS})({json.dumps(shot['data'])})")
@@ -196,6 +208,7 @@ class Painter:
             "width": int(pixels["width"]),
             "height": int(pixels["height"]),
             "bgra": base64.b64decode(pixels["data"]),
+            "board": board if board in LAYER_BOARDS else None,
         }
 
     async def _lay(self, picture: dict[str, Any] | None) -> None:
@@ -237,6 +250,7 @@ class Painter:
 
     async def close(self) -> None:
         """mpv is gone (or going): its Chrome is closed too."""
+        self.board = None
         later, self._later = self._later, None
         if later is not None and not later.done():
             later.cancel()

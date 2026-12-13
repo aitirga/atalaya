@@ -231,6 +231,7 @@ class Agent:
             # mpv shows the video alone, but what was opened without spoilers stays so: the phone hides its title
             # and «Hoy» keeps quiet about what comes after, as with Chrome's shield.
             page["shield"] = self._mpv_shield
+            page["layer"] = self.painter.board  # the board laid over mpv, as Chrome's page says its own
         else:
             with contextlib.suppress(ChromeError, aiohttp.ClientError, asyncio.TimeoutError):
                 page = await self.chrome.state()
