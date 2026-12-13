@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.48
+
+- Al ver el PC en la tele, la barra de volumen también ajusta Windows entre el 80 y el 100 % y el vídeo de Chrome o mpv al 100 %. Respeta el silencio y solo ajusta la salida de pantalla HDMI o DisplayPort.
+
 ## 0.10.47
 
 - Podcasts: el audio de Podimo se pide como lo pide su reproductor web; los capítulos ya no salen todos como Premium
