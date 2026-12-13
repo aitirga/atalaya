@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.6
+
+- Si el PC se está actualizando, el buscador de partidos vuelve a intentarlo en vez de rendirse.
+
 ## 0.10.5
 
 - Atalaya apunta cuánto pide a la IA cada parte, para seguir el gasto, y el buscador de partidos manda imágenes la mitad de caras.
