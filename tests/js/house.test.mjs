@@ -44,6 +44,26 @@ test("a dining zone gets only its own light and occupancy, without changing Home
   assert.equal(store.entities["light.table"].area, "living");
 });
 
+test("a thermometer placed in a dining zone gives it its own temperature, and the room's average steps aside", () => {
+  const states = {
+    "light.table": { s: "off", a: {} },
+    "binary_sensor.table": { s: "off", a: { device_class: "occupancy" } },
+    "sensor.thermo_t": { s: "19.4", a: { device_class: "temperature" } },
+    "sensor.thermo_h": { s: "48", a: { device_class: "humidity" } },
+    "sensor.mean": { s: "20.4", a: { device_class: "temperature", entity_id: ["sensor.thermo_t", "sensor.tado_t"] } },
+    "sensor.tado_t": { s: "21.3", a: { device_class: "temperature" } },
+  };
+  const entities = Object.fromEntries(Object.keys(states).map((id) => [id, { area: "living" }]));
+  entities["sensor.thermo_t"].device = entities["sensor.thermo_h"].device = "thermo";
+  const placed = { ...plan, things: [...plan.things, { entity: "sensor.thermo_t", kind: "sensor", x: 5, z: 2 }] };
+  const store = { viewer: {}, areas: [{ id: "living", name: "Salón" }], floorplan: { plan: placed }, states, entities };
+  const [living, dining] = buildHome(store).rooms;
+  assert.deepEqual([dining.temperature, dining.humidity], [19.4, 48]);
+  assert.equal(living.temperature, 21.3);
+  store.floorplan = { plan };
+  assert.equal(buildHome(store).rooms[0].temperature, 20.4);
+});
+
 const spec = { entity: "vacuum.robot", x: 6, z: 2 };
 const robot = { roles: { map: "camera.map", room: "sensor.room" } };
 function locate(s, a, map, room) {

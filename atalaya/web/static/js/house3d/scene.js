@@ -229,6 +229,18 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     return outside.length > 0 && !outside.some(([side]) => sunSides.has(side));
   };
   const shadeBox = (cx, cz, sx, sz, from, to) => to - from > 0.01 && parts.shade.push([cx, (from + to) / 2, cz, sx, to - from, sz]);
+  // The building across the street (or the courtyard): a long wall facing each side the sun comes in
+  // from, `distance` metres out and `height` metres over this floor. Low suns go behind it.
+  const opposite = plan.opposite;
+  if (opposite?.height > 0) {
+    const [halfX, halfZ] = [(width * cell) / 2, (depth * cell) / 2];
+    const long = span * 6;
+    for (const [side, dx, dz] of [["north", 0, -1], ["south", 0, 1], ["east", 1, 0], ["west", -1, 0]]) {
+      if (sunSides && !sunSides.has(side)) continue;
+      const out = (dx ? halfX : halfZ) + opposite.distance + 0.5;
+      shadeBox(dx * out, dz * out, dx ? 1 : long, dz ? 1 : long, -0.1, opposite.height);
+    }
+  }
   for (const room of plan.rooms || []) {
     if (OPEN_AIR.has(room.floor)) continue;
     const [x, z] = at(room.x + (room.w - 1) / 2, room.z + (room.d - 1) / 2);
@@ -522,7 +534,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   // Air conditioners hang high on a wall, over the walls' cut: they keep to the wall behind them and a
   // stub of it rises to hold them, so one over a door leaves the doorway open.
   const AC_Y = WALL + 0.2;
-  const things = plan.things.filter((spec) => spec.kind !== "presence").map((spec) => {
+  const things = plan.things.filter((spec) => spec.kind !== "presence" && spec.kind !== "sensor").map((spec) => {
     const placed = spec.kind === "ac" ? againstWall(grid, spec, thick, cell) : spec;
     const [x, z] = at(placed.x, placed.z);
     const group = new T.Group();
@@ -656,7 +668,9 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   sun.castShadow = true;
   sun.shadow.mapSize.set(2048, 2048);
   const shade = span * 0.8;
-  Object.assign(sun.shadow.camera, { left: -shade, right: shade, top: shade, bottom: -shade, near: 0.5, far: span * 4 });
+  // Far enough out for the light to start beyond the building across, when the plan has one.
+  const sunReach = span * 1.6 + (plan.opposite?.distance || 0) + 2;
+  Object.assign(sun.shadow.camera, { left: -shade, right: shade, top: shade, bottom: -shade, near: 0.5, far: sunReach + span * 2.5 });
   sun.shadow.bias = -0.0004;
   sun.shadow.normalBias = 0.02;
   // The moon: from overhead, so it fills the floors of the rooms when the sun is gone.
@@ -1101,7 +1115,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     layBeams(direction);
     sky.target = direction ? clamp01(0.25 + elevation / 25) : 0;
     if (direction) {
-      sun.position.copy(direction).multiplyScalar(span * 1.6);
+      sun.position.copy(direction).multiplyScalar(sunReach);
       sun.target.position.set(0, 0, 0);
       const low = clamp01(1 - elevation / 30);
       sun.color.setRGB(1, 0.93 - 0.18 * low, 0.84 - 0.34 * low);

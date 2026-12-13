@@ -1235,6 +1235,10 @@ To give a dining space its own tile and panel while keeping Home Assistant’s
 areas and automations, give its rectangle a new `area` ID such as `dining`.
 Place a `presence` item with its occupancy entity inside that rectangle.
 The tile takes the lights drawn inside it and the matching presence sensor.
+A `sensor` item placed inside it (a thermometer's temperature entity) gives it
+that device's temperature and humidity, on the tile, in the model and on its
+temperature map; an average helper that includes it then stops counting as
+the temperature of the area it is in.
 
 The model appears once there is a floor plan. Paste it in **Settings › System ›
 Floor plan**: it is kept in the app's data (and in Home Assistant's backups of
@@ -1265,8 +1269,8 @@ the app), never in Atalaya's repository. It is JSON:
   `w` by `d` cells) or `arc` (an arc floor lamp standing at `bx`, `bz` whose
   head hangs over `x`, `z` at `y` metres).
 - `things`: `ac`, `tv`, `blind` (`w`: its width in cells), `robot`, `speaker`,
-  `presence` or `door` (a door contact), each with its entity, its cell and
-  where it faces.
+  `presence`, `door` (a door contact) or `sensor` (a thermometer, not drawn),
+  each with its entity, its cell and where it faces.
 - `furniture` (optional): each piece drawn as what it is. `kind` is `sofa`,
   `bed`, `wardrobe`, `table`, `round_table`, `desk`, `chair`, `counter`,
   `fridge`, `cabinet`, `shelf`, `drawers`, `tv_unit`, `bath`, `toilet`,
@@ -1279,6 +1283,10 @@ the app), never in Atalaya's repository. It is JSON:
   furniture, the grid's `o` cells only mark where the robot cannot go.
 - `bearing`: the compass direction the top of the grid points to (0 when north
   is up), so the sun comes in through the right windows.
+- `opposite` (optional): the building across from the sides the sun comes in
+  from, as `{"distance": metres, "height": metres}`: how far it stands from the
+  outer wall and how high its roof rises over this floor. A sun lower than its
+  roof goes behind it, first for the lower part of each window and then whole.
 - `sun_sides`: the sides of the grid (`north` is its top, then `south`, `east`,
   `west`) the sun can come in from. Leave it out when every outer window sees
   the sky; list the open sides when the others give onto a light well or a

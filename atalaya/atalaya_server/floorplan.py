@@ -40,7 +40,7 @@ MAX_ITEMS = 80  # rooms, lights or things
 GLYPHS = frozenset("#.o+DWG= ")
 FLOORS = ("wood", "tile", "terracotta", "stone", "deck", "grass")
 LIGHT_KINDS = ("ceiling", "pendant", "lamp", "wall", "table", "oval", "arc")
-THING_KINDS = ("ac", "tv", "blind", "robot", "speaker", "presence", "door")
+THING_KINDS = ("ac", "tv", "blind", "robot", "speaker", "presence", "door", "sensor")
 FURNITURE_KINDS = (
     "sofa", "bed", "wardrobe", "table", "round_table", "desk", "chair", "counter", "fridge", "cabinet",
     "shelf", "drawers", "tv_unit", "bath", "toilet", "vanity", "washer", "plant", "rug", "piano", "bench",
@@ -207,6 +207,14 @@ def validate(raw: Any) -> dict[str, Any]:
     # Minutes the model's sun runs ahead of the real one (behind, when negative), live and replayed.
     if raw.get("sun_ahead") is not None and (ahead := _number(raw["sun_ahead"], "sun_ahead", -180, 180)):
         plan["sun_ahead"] = ahead
+    if raw.get("opposite") is not None:
+        opposite = raw["opposite"]
+        if not isinstance(opposite, dict):
+            raise FloorPlanError("opposite must be an object with distance and height")
+        plan["opposite"] = {
+            "distance": _number(opposite.get("distance"), "opposite distance", 1, 500),
+            "height": _number(opposite.get("height"), "opposite height", 0, 300),
+        }
     if isinstance(raw.get("name"), str) and raw["name"].strip():
         plan["name"] = raw["name"].strip()[:60]
     if len(json.dumps(plan)) > MAX_PLAN_BYTES:

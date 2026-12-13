@@ -153,3 +153,18 @@ def test_the_sun_can_run_ahead_of_the_real_one():
 def test_sun_sides_say_where_the_sun_can_come_in():
     assert validate({**SMALL, "sun_sides": ["west", "north"]})["sun_sides"] == ["north", "west"]
     assert "sun_sides" not in validate(SMALL)  # every outer window sees the sky
+
+
+def test_a_building_across_hides_the_low_sun():
+    assert validate({**SMALL, "opposite": {"distance": 100, "height": 13.6}})["opposite"] == {
+        "distance": 100,
+        "height": 13.6,
+    }
+    assert "opposite" not in validate(SMALL)
+    with pytest.raises(FloorPlanError, match="opposite"):
+        validate({**SMALL, "opposite": {"distance": 0, "height": 4}})
+
+
+def test_a_thermometer_can_be_placed_without_being_drawn():
+    thermometer = {"entity": "sensor.termometro_comedor_temperature", "kind": "sensor", "x": 2, "z": 2}
+    assert validate({**SMALL, "things": [*SMALL["things"], thermometer]})["things"][-1] == thermometer

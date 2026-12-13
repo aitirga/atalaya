@@ -49,7 +49,8 @@ function emptyRoom(id, name, floor) {
 }
 
 // An area drawn only in Atalaya can separate a table from the living room without
-// moving devices in Home Assistant. Require a placed presence sensor to opt in.
+// moving devices in Home Assistant. Require a placed presence sensor to opt in. A `sensor` placed
+// in it (a thermometer) brings its whole device along: its temperature and its humidity.
 export function planZones(store) {
   const plan = store.floorplan?.plan;
   const byEntity = new Map();
@@ -61,6 +62,12 @@ export function planZones(store) {
     if (!sensors.length) continue;
     names.set(room.area, room.name);
     for (const item of [...sensors, ...plan.lights.filter(inside)]) byEntity.set(item.entity, room.area);
+    for (const item of plan.things.filter((thing) => thing.kind === "sensor" && inside(thing))) {
+      byEntity.set(item.entity, room.area);
+      const device = store.entities?.[item.entity]?.device;
+      if (!device) continue;
+      for (const [id, entry] of Object.entries(store.entities)) if (entry?.device === device) byEntity.set(id, room.area);
+    }
   }
   return { names, byEntity };
 }
@@ -146,10 +153,10 @@ export function buildHome(store) {
     .filter((room) => room.lights.length || room.climates.length || room.covers.length || room.sensors.length || (room.id && room.switches.length))
     .map((room) => {
       for (const key of ["lights", "climates", "covers", "switches", "sensors"]) room[key].sort(byName);
-      return { ...room, ...readings(room) };
+      return { ...room, ...readings(room, zones) };
     });
   // Each room carries the appliances in it; a joined room carries those of all its areas.
-  const list = grouped(separate, store.roomGroups || []).map((room) => {
+  const list = grouped(separate, store.roomGroups || [], zones).map((room) => {
     const areas = room.parts ? room.parts.map((part) => part.id) : [room.id];
     return { ...room, appliances: (store.appliances || []).filter((appliance) => appliance.area && areas.includes(appliance.area)) };
   });
@@ -198,7 +205,7 @@ const KINDS = ["lights", "climates", "covers", "switches", "sensors"];
  * Areas that are one space ("Living room + Kitchen", from the app's room_groups option) become one
  * wide room, in the place of its first area. Each device remembers its own area, for its short name.
  */
-function grouped(rooms, groups) {
+function grouped(rooms, groups, zones) {
   const taken = new Set();
   const merged = new Map();
   for (const names of groups) {
@@ -217,7 +224,7 @@ function grouped(rooms, groups) {
     for (const kind of KINDS) {
       room[kind] = parts.flatMap((part) => part[kind].map((item) => ({ ...item, areaName: part.name })));
     }
-    merged.set(parts[0], { ...room, ...readings(room) });
+    merged.set(parts[0], { ...room, ...readings(room, zones) });
   }
   return rooms.flatMap((room) => (merged.has(room) ? [merged.get(room)] : taken.has(room) ? [] : [room]));
 }
@@ -233,12 +240,18 @@ const isThermostat = (climate) => {
  * Preference: an average of several of the room's sensors (a Home Assistant helper that combines
  * them lists their ids), then a heating thermostat, then a sensor of its own, then an air
  * conditioner's reading (they sit high on the wall and read warm). The chart follows the same choice, through the
- * device's own sensor when it has one, since sensors keep the longest history.
+ * device's own sensor when it has one, since sensors keep the longest history. An average that takes in
+ * a sensor the plan has placed in another room (a thermometer by the dining table) no longer stands for this one.
  */
-function readings(room) {
+function readings(room, zones = null) {
+  const here = (id) => !zones?.byEntity.has(id) || room.sensors.some((sensor) => sensor.id === id);
   const sensors = (deviceClass) =>
     room.sensors.filter(
-      (sensor) => sensor.state.a.device_class === deviceClass && numeric(sensor.state.s) != null && !OUTDOOR.test(`${sensor.id} ${sensor.name}`),
+      (sensor) =>
+        sensor.state.a.device_class === deviceClass &&
+        numeric(sensor.state.s) != null &&
+        !OUTDOOR.test(`${sensor.id} ${sensor.name}`) &&
+        (!isAverage(sensor.state) || sensor.state.a.entity_id.every(here)),
     );
   const temperatures = sensors("temperature");
   const humidities = sensors("humidity");
