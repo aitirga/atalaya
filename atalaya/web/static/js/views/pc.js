@@ -581,7 +581,7 @@ export function PcRemote({ pc }) {
     ${page
       ? html`<${NowPlaying} pc=${pc} page=${page} video=${video} site=${site} playing=${playing} now=${now} />
           ${page.blocked === "consent" && html`<small class="hint pc-note" role="status">${t("pc.consent")}</small>`}
-          ${page.blocked === "offline" && html`<small class="hint pc-note" role="status">${t("pc.offline")}</small>`}
+          ${page.blocked === "offline" && html`<small class="hint pc-note" role="status">${t("pc.channel_offline")}</small>`}
           ${page.blocked === "error" && html`<div class="pc-row">
             <small class="hint pc-note" role="status">${t("pc.not_started")}</small>
             <button type="button" class="btn small" disabled=${!!orders.busy} onClick=${() => orders.retry(page.url)}><${Icon} name="refresh" />${t("pc.retry")}</button>
