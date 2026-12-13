@@ -621,9 +621,11 @@ class Pcs:
 
     def _wake_over(self, pc_id: str) -> None:
         """The time a woken PC is given is over: if it did not connect, the page says it did not wake."""
-        if self._waking.get(pc_id, 0.0) > time.time():
-            return  # woken again meanwhile: that wake's own timer decides
-        self._waking.pop(pc_id, None)
+        until = self._waking.get(pc_id)
+        if until is None or until > time.time():
+            # It connected or was put to sleep meanwhile, or was woken again (that wake's own timer decides).
+            return
+        del self._waking[pc_id]
         item = self.paired.get(pc_id)
         if item is not None and pc_id not in self.links:
             log.warning(
@@ -646,16 +648,24 @@ class Pcs:
         return {"ok": True, "wakes": bool(item.macs)}
 
     async def _connected(self, pc_id: str) -> Link:
-        if pc_id in self.links:
-            return self.links[pc_id]
-        if not await self.wake(pc_id):
-            raise PcError("the PC is not connected, and I do not know how to wake it")
-        log.info("woke the PC %s: waiting for it to connect", self.get(pc_id).name)
+        """The PC's link once it has said hello (its version and state are known then), waking it if it is off.
+
+        A PC that wakes connects a moment before its hello: taken then, it would look like an agent
+        too old to hide spoilers, and an order would reach it before its settings do.
+        """
+        link = self.links.get(pc_id)
+        if link is not None and link.version:
+            return link
+        if link is None:
+            if not await self.wake(pc_id):
+                raise PcError("the PC is not connected, and I do not know how to wake it")
+            log.info("woke the PC %s: waiting for it to connect", self.get(pc_id).name)
         end = time.monotonic() + WAKE_SECONDS
         while time.monotonic() < end:
-            await asyncio.sleep(1.0)
-            if pc_id in self.links:
-                return self.links[pc_id]
+            await asyncio.sleep(1.0 if link is None else 0.2)
+            link = self.links.get(pc_id)
+            if link is not None and link.version:
+                return link
         raise PcError("the PC did not wake up")
 
     async def watch(self, pc_id: str, url: str, actor: str = "", shield: bool = False) -> dict[str, Any]:
@@ -742,7 +752,9 @@ class Pcs:
         mark = video_mark(url)
         if mark is None:
             raise PcError("only a video has moments to jump to")
-        page = self.link(pc_id).state.get("page") or {}
+        self.get(pc_id)
+        link = self.links.get(pc_id)  # off or asleep: nothing is on it, so watch() below wakes it and opens there
+        page = (link.state.get("page") if link else None) or {}
         if video_mark(page.get("url")) == mark:
             state = await self.order(pc_id, "media", action="state")
             now = state.get("time") if isinstance(state, dict) else None

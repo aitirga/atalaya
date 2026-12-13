@@ -1894,3 +1894,86 @@ async def test_the_agent_puts_the_pointer_away_only_while_its_player_is_on_the_t
     agent.quit.set()
     await keeping
     assert mouse.put_at == ([(3839, 2159)] if on_tv else [])  # and once there, hidden, it is left alone
+
+
+# ---- waking: the hello comes a moment after the connection, and old timers do not speak -----------
+
+
+async def _asleep(client, pcs, hub, monkeypatch, seconds):
+    """A paired PC that is asleep and wakes by network; the magic packets sent to it."""
+    monkeypatch.setattr(pc, "WAKE_SECONDS", seconds)
+    pc_id, token = await paired(client)
+    item = pcs.paired[pc_id]
+    item.macs, item.slept = ["AA:BB:CC:DD:EE:FF"], 1.0
+    hub.states["media_player.tv_salon"]["s"] = "on"
+    real, sent = hub.call_service, []
+
+    async def through(domain, service, target, data):
+        if domain == "wake_on_lan":
+            sent.append(data["mac"])
+            return None
+        return await real(domain, service, target, data)
+
+    monkeypatch.setattr(hub, "call_service", through)
+    return pc_id, token, item, sent
+
+
+async def test_a_woken_pc_is_given_orders_only_once_it_has_said_hello(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, token, item, _ = await _asleep(client, pcs, hub, monkeypatch, 8.0)
+    agents = []
+
+    async def agent_wakes():
+        await asyncio.sleep(0.2)
+        ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+        await asyncio.sleep(1.2)  # the agent reads its cards and its state before it says hello
+        await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": item.macs, "state": {}})
+        agents.append(FakeAgent(ws))
+        await agents[0].run()
+
+    waking = asyncio.create_task(agent_wakes())
+    try:
+        # Without spoilers: connected but not yet heard, it looked like an agent too old to hide them.
+        assert (await pcs.watch(pc_id, "https://www.twitch.tv/lec", shield=True))["ok"]
+        assert [order["op"] for order in agents[0].orders if order["op"] == "open"] == ["open"]
+    finally:
+        waking.cancel()
+
+
+async def test_a_moment_of_a_video_wakes_a_pc_that_is_asleep(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, token, item, sent = await _asleep(client, pcs, hub, monkeypatch, 8.0)
+
+    async def agent_wakes():
+        await asyncio.sleep(0.2)
+        ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+        await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": item.macs, "state": {}})
+        await FakeAgent(ws).run()
+
+    waking = asyncio.create_task(agent_wakes())
+    try:
+        answer = await client.post(
+            f"/api/pc/{pc_id}/seek_to",
+            json={"url": "https://www.youtube.com/watch?v=abc", "at": 3600},
+            headers=origin(client),
+        )
+        assert answer.status == 200 and sent == item.macs
+    finally:
+        waking.cancel()
+
+
+async def test_a_pc_that_woke_and_was_put_to_sleep_again_is_not_said_to_have_missed_its_wake(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, token, item, _ = await _asleep(client, pcs, hub, monkeypatch, 0.3)
+    assert await pcs.wake(pc_id)  # its timer speaks at 1.3 s
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "macs": item.macs, "state": {}})
+    agent = asyncio.create_task(FakeAgent(ws).run())
+    await asyncio.sleep(0.1)
+    assert pcs.describe()["pcs"][0]["online"]
+    assert (await (await client.post(f"/api/pc/{pc_id}/sleep", json={}, headers=origin(client))).json())["ok"]
+    agent.cancel()
+    await ws.close()
+    await asyncio.sleep(1.5)
+    seen = pcs.describe()["pcs"][0]
+    assert seen["asleep"] and not seen["missed"]
