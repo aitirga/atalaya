@@ -56,6 +56,8 @@ def test_the_manifest_is_installable():
             "voice_notices",
             "cinema_mode",
             "alexa_remote",
+            "spotify_player",
+            "spotify_moderators",
             "public_host",
             "public_port",
             "public_http_port",

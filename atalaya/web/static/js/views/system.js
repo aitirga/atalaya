@@ -6,6 +6,7 @@ import { Icon } from "../icons.js";
 import { ago, num, t } from "../i18n.js";
 import { effectiveLang, isDark, setLang, setTheme } from "../store.js";
 import { SectionHead, useFold } from "../ui.js";
+import { MusicSettings } from "./music-settings.js";
 import { AccessSettings } from "./access-settings.js";
 import { AssistantSettings } from "./assistant-settings.js";
 import { AutopilotCard } from "./autopilot.js";
@@ -122,6 +123,7 @@ export function SystemView({ home, store }) {
     <${CheckupCard} />
     <${AutopilotCard} />
     <div class="two-col">
+      <${MusicSettings} lang=${effectiveLang()} />
       <${ThisDevice} home=${home} store=${store} />
       <${Installation} home=${home} store=${store} />
 

@@ -59,12 +59,19 @@ REQUESTS = (6, 600)
 JOINS = (10, 600)
 KNOCKS = (240, 60)
 
-# What a device without a key may fetch: the page that asks to be let in, and nothing of the house.
+# What a device without a key may fetch: the gate and the isolated event page, without any house data.
 OPEN_FILES = ("/static/gate/", "/static/icon.svg", "/static/icons/")
+EVENT_FILES = (
+    "/evento",
+    "/static/js/spotify.js",
+    "/static/js/event.js",
+    "/static/css/spotify.css",
+    "/static/vendor/preact-htm.js",
+)
 OPEN_CALLS = ("/api/access/request", "/api/access/wait", "/api/access/join")
 # Calls that are not a device's: they carry a secret of their own and are judged where they are answered
-# (the house's Alexa skill, alexa_skill.py).
-OWN_KEY_CALLS = ("/api/alexa-skill",)
+# (alexa_skill.py and music_routes.py). A party can have dozens of guests polling from the same IP.
+OWN_KEY_CALLS = ("/api/alexa-skill", "/api/event/spotify")
 
 
 _HOST = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
@@ -233,7 +240,9 @@ class Access:
         """What a device without a key may ask for."""
         path = request.path
         if request.method == "GET":
-            return path.startswith(OPEN_FILES) and ".." not in path
+            return (
+                path == "/spotify/callback" or path in EVENT_FILES or (path.startswith(OPEN_FILES) and ".." not in path)
+            )
         return request.method == "POST" and path in OPEN_CALLS
 
     def device_of(self, request: web.Request) -> Device | None:

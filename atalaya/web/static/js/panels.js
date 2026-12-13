@@ -40,7 +40,7 @@ export function usePanel(panels) {
  * Four panels or more stack each icon over its name on a phone, so they still fit side by side.
  *
  * `holds` ({ [panel id]: shortcuts }) gives a panel a menu on a long press, as the navigation's tabs
- * have (quick-actions.js): Casa's Aparatos goes straight to the robot and the intercom.
+ * have (quick-actions.js): Casa's Tools goes straight to the robot and the intercom.
  */
 export function PanelSwitch({ route, panels, current, label, holds = null }) {
   const nav = useRef(null);
@@ -114,11 +114,11 @@ export function PanelBody({ id, step, children }) {
 
 // ---- a panel's own sub-blocks ---------------------------------------------------------------------
 //
-// A panel can gather several things in a hub of tiles (Casa › Aparatos: the robot, the intercom, the
-// oven…). A tile that is a page of its own is the third part of the address, #/casa/aparatos/robot, so
+// A panel can gather several things in a hub of tiles (Casa › Tools: the robot, the intercom, the
+// oven…). A tile that is a page of its own is the third part of the address, #/casa/tools/robot, so
 // a link or the back button lands on it; one that is a sheet just opens it over the hub.
 
-/** The sub-block the address asks for (#/casa/aparatos/robot → "robot"), or "" for the hub. */
+/** The sub-block the address asks for (#/casa/tools/robot → "robot"), or "" for the hub. */
 const subOf = () => location.hash.replace(/^#\/?/, "").split("/")[2] || "";
 
 let fromHub = false; // the sub-block was opened from its hub, so going back is a step back
@@ -134,7 +134,7 @@ export function useSubpanel() {
   return sub;
 }
 
-/** Open a sub-block of the hub at `base` ("casa/aparatos"). */
+/** Open a sub-block of the hub at `base` ("casa/tools"). */
 export function openSubpanel(base, id) {
   fromHub = true;
   location.hash = `#/${base}/${id}`;

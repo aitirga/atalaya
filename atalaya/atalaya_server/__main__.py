@@ -337,6 +337,9 @@ def main() -> None:
         language=language if language in LANGUAGES else None,
         room_groups=room_groups,
         access=access,
+        music_dir=access_dir if hub.mode != "demo" else None,
+        spotify_player=str(options.get("spotify_player") or os.environ.get("ATALAYA_SPOTIFY_PLAYER") or ""),
+        spotify_moderators=tuple(options.get("spotify_moderators") or ()),
     )
     settings = Settings(
         price_per_kwh=float(options.get("energy_price") or os.environ.get("ATALAYA_ENERGY_PRICE") or 0.15)

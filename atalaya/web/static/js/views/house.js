@@ -130,7 +130,7 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
     <canvas ref=${canvasRef} class="house3d-canvas" aria-label=${t("house.title")}></canvas>
     <div ref=${overlayRef} class="house3d-labels"></div>
     ${house && [...robots].map(([entity, { position, name, where }]) => html`
-      <a key=${entity} data-robot=${entity} class="h3-robot" href="#/casa/aparatos/robot"
+      <a key=${entity} data-robot=${entity} class="h3-robot" href="#/casa/tools/robot"
         aria-label=${`${name} · ${where}`} title=${`${name} · ${where}`}>
         <${Icon} name="robot" />
         ${!position && html`<span>${where}</span>`}
@@ -142,7 +142,7 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
         ${lightsOn ? t("house.lights_on", { n: lightsOn }) : t("house.lights_off")}${home.climatesActive.length ? ` · ${t("house.climate_on", { n: home.climatesActive.length })}` : ""}
       </span>
       ${[...robots.values()].filter(({ position }) => position?.room).map(({ name, where }) =>
-        html`<a class="house3d-location" href="#/casa/aparatos/robot"><${Icon} name="robot" />${name} · ${where}</a>`
+        html`<a class="house3d-location" href="#/casa/tools/robot"><${Icon} name="robot" />${name} · ${where}</a>`
       )}
     </div>
     <button type="button" class="iconbtn house3d-reset" title=${t("house.reset")} aria-label=${t("house.reset")} onClick=${() => house?.resetView()}>

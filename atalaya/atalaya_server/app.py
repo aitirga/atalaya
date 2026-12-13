@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import __version__
+from . import __version__, music_routes
 from . import access as door
 from .access import ACCESS, DEVICE, Access
 from .assistant_routes import snapshot_extras
@@ -108,12 +108,17 @@ def create_app(
     language: str | None = None,
     room_groups: Collection[str] = (),
     access: Access | None = None,
+    music_dir: Path | None = None,
+    spotify_player: str = "",
+    spotify_moderators: tuple[str, ...] = (),
 ) -> web.Application:
     """Build the app. `extra_hosts` are further names it may be reached by; `access` opens it to the internet."""
 
     @web.middleware
     async def guard(request: web.Request, handler: Any) -> web.StreamResponse:
         hostname = urlsplit(f"//{request.host}").hostname or ""
+        if "X-Atalaya-Event" in request.headers and request.path != "/api/event/spotify":
+            raise web.HTTPForbidden()
         outside = access is not None and access.outside(request)
         if outside:
             # From the internet: only the public name, and only devices that were let in (access.py).
@@ -158,6 +163,7 @@ def create_app(
     app.router.add_get("/api/vacuum/last/{entity_id}", _vacuum_last)
     app.router.add_static("/static", static_dir / "static")
     door.setup(app, access)
+    music_routes.setup(app, hub, static_dir, access, music_dir, spotify_player, spotify_moderators)
     app.cleanup_ctx.append(_run_hub)
     return app
 

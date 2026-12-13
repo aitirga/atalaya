@@ -61,6 +61,8 @@ options:
   voice_notices: true
   cinema_mode: true
   alexa_remote: true
+  spotify_player: ""
+  spotify_moderators: []
   public_host: ""
   public_port: 8444
   public_http_port: 8098
@@ -138,6 +140,10 @@ schema:
   # «Alexa, pausa / sigue / siguiente capítulo / sube el volumen» said to an Echo that is not playing
   # itself: done on what plays in its room (the Apple TV first), from the Echo's voice events.
   alexa_remote: bool?
+  # The living room HomePods as a Music Assistant group, and the people allowed to manage playlists.
+  spotify_player: str?
+  spotify_moderators:
+    - str
   # Open Atalaya on the internet at this name (a DDNS name such as casa.asuscomm.com), only to the
   # devices you let in. The router must forward its port 443 to public_port and its port 80 to
   # public_http_port on this machine; the certificate comes from Let's Encrypt. Empty: closed.

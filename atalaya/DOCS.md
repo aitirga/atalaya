@@ -19,14 +19,70 @@ shopping list while it has something), the few scenes of this time of day
 (their names say when: «Buenas noches» at night, «Cena» in the evening) and the
 rooms in use as tiles, the quiet ones as small chips. **Casa** holds the house's
 own things in panels chosen at the top: **Clima** (the 3D model, temperatures,
-units and schedule), **TV** and **Aparatos**, each only when the house has
-one. **Aparatos** is a hub of tiles: **Robot** and **Interfono** open their page
-under it (`#/casa/aparatos/robot`), with a button back to the hub, and the oven,
+units and schedule), **TV** and **Tools**, each only when the house has
+one. **Tools** is a hub of tiles: **Spotify**, **Robot** and **Interfono** open their page
+under it (`#/casa/tools/robot`), with a button back to the hub, and the oven,
 the washer and every other appliance open their sheet. Holding **Casa** in the
-bottom bar lists the panels and those two pages to jump to one, and so does
-holding **Aparatos** in Casa's own switch. Then **Compra**
+bottom bar lists the panels and those three pages to jump to one, and so does
+holding **Tools** in Casa's own switch. Then **Compra**
 and **Gasto**. Old addresses (`#/climate`, `#/robot`, `#/casa/robot`,
 `#/casa/interfono`) open their place in Casa.
+
+## Spotify and event guests
+
+### Connect the catalog
+
+1. On a device recognised as the Home Assistant owner, open **Settings › System › Spotify**.
+   Use the configured public HTTPS name, another trusted HTTPS address, or
+   `http://127.0.0.1:8099` when running locally.
+2. Create a Web API app in the [Spotify dashboard](https://developer.spotify.com/dashboard).
+   Copy the **Redirect URI** shown in Atalaya into its settings and save.
+   Paste the **Client ID** in Atalaya. Keep the client secret out of Atalaya.
+3. Choose **Connect Spotify** and sign in. The server uses
+   [PKCE](https://developer.spotify.com/documentation/web-api/tutorials/code-pkce-flow)
+   and keeps the tokens in the app's private data. **Disconnect** removes them.
+   Searches go directly to the [Spotify catalog](https://developer.spotify.com/documentation/web-api/reference/search).
+   Without a linked account, the tool can search Spotify tracks through Music Assistant.
+
+### Play on the living room HomePods
+
+Install [Music Assistant](https://www.home-assistant.io/integrations/music_assistant/)
+in Home Assistant. Set up its [Spotify Premium provider](https://www.music-assistant.io/music-providers/spotify/)
+and [AirPlay](https://www.music-assistant.io/player-support/airplay/). Expose the
+living room HomePods together as one player or group in Music Assistant.
+Set `spotify_player` to that group's Music Assistant entity, e.g.
+`media_player.homepods_salon`. Leave it empty to detect a single living room
+HomePod or a group named HomePods. The Apple TV integration's entities cannot
+play Spotify URIs directly. Catalog access is independent of audio setup.
+
+In **Casa › Tools › Spotify**, everyone can see the queue, search and add songs.
+The Home Assistant owner and Gerard can manage lists from their recognised devices. To change
+these identities, set `spotify_moderators` to the full `person.*` IDs.
+When the last request ends, [Endless Mix](https://www.music-assistant.io/faq/massplaymedia/)
+uses the last song as a seed. An empty new list starts from Spotify's Today's Top Hits.
+A new request takes priority at the next track change. **Stop** ends playback.
+Switch playlists while stopped, or use **From the start** to replay the list.
+**Save private copy to Spotify** exports the requested tracks, including those
+already played, to a new private playlist. Automatic suggestions stay out of it.
+
+### Print a temporary QR
+
+Configure [public HTTPS access](#from-outside). On a recognised household device,
+choose the playlist, then **Settings › System › Event QR**. Check the start and
+end in the browser's local time, generate the QR and print or copy its link.
+One QR can serve multiple guests. Settings shows the scheduled or active
+invitation until expiry or **End access**. Selecting a different playlist
+suspends guest access until the original list is selected again.
+
+Anyone holding the link can see that queue, search and add tracks during
+the chosen hours. The server checks the window on every request. Guests
+receive no device key, house feed, shopping, expenses or settings. The link
+can be forwarded. Closing it leaves the music and existing requests intact.
+The local network still has its usual access to the full dashboard. Use an
+isolated guest network or cellular data for visitors who should only see Spotify.
+
+`just demo` simulates playback with a small catalog and a local QR preview.
+Demo lists and QR codes disappear when the server restarts.
 
 ## Access
 
@@ -895,7 +951,7 @@ doorbell chime for `timbre` and most others, a doorbell for `puerta`, an alarm
 for `alarma`). A **recorded** message only plays on a speaker: a room with only
 an Echo is left out of it.
 
-- **The page, the intercom**: Casa › Aparatos › **Interfono** (also from holding
+- **The page, the intercom**: Casa › Tools › **Interfono** (also from holding
   **Casa** in the bottom bar) and each room's sheet let you choose the rooms (or the whole house), then either **record** the message with the microphone (up to
   60 seconds; listen to it before sending) or **type** it (with a few quick
   phrases), pick the sound before it and a volume. Every room with a speaker
@@ -1275,6 +1331,8 @@ data. Whoever holds it can save automations, so keep it like a password.
   Assistant follows. `person` is the person's entity (`ana` or
   `person.ana`) and `device` an IP address (for example the device's tailnet
   address) or a MAC address (a computer on the home network).
+- `spotify_player`: Music Assistant player or group entity for the living room.
+- `spotify_moderators`: list of person entity IDs. Empty allows the Home Assistant owner and `person.gerard`.
 - `openai_api_key`: your OpenAI key for the assistant; empty turns it off.
 - `ai_model`, `voice_model`, `voice`: the chat model (`gpt-6.1-terra`), the
   Realtime voice model (`gpt-realtime-2.1`) and its voice (`marin`).

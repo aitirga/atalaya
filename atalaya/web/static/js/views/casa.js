@@ -1,15 +1,16 @@
 // Casa: the house's own things, in panels behind a glass switch at the top (panels.js). «Clima» is
 // the 3D model, the temperatures, the units and the plan; «TV» the whole TV, as its sheet has it,
 // with the PC plugged into it and the esports to watch on it (tv.js, pc.js, esports.js);
-// «Aparatos» a hub of tiles for everything else: the robot and the intercom open their page under it
-// (#/casa/aparatos/robot), the oven, the washer and the rest their sheet. A panel shows up only when
+// «Tools» a hub of tiles for everything else: the robot and the intercom open their page under it
+// (#/casa/tools/robot), the oven, the washer and the rest their sheet. A panel shows up only when
 // the house has what it is about. Life (home.js) keeps a glance of each, and its glances lead here.
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
+import { Spotify } from "../spotify.js";
 import { Icon } from "../icons.js";
 import { degrees, t } from "../i18n.js";
 import { PanelBody, PanelHub, PanelSwitch, SubpanelBack, openSubpanel, usePanel, useSubpanel } from "../panels.js";
-import { readPref, store, writePref } from "../store.js";
+import { effectiveLang, readPref, store, writePref } from "../store.js";
 import "../strings-casa.js";
 import { IntercomPage } from "./announce.js";
 import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } from "./appliances.js";
@@ -24,9 +25,9 @@ const TV_PREF = "casa.tv"; // the TV last chosen, when there is more than one
 const PANELS = [
   { id: "", title: "casa.climate", icon: "thermo", tone: "heat" },
   { id: "tv", title: "casa.tv", icon: "tv" },
-  { id: "aparatos", title: "casa.devices", icon: "grid" },
+  { id: "tools", title: "casa.devices", icon: "grid" },
 ];
-const HUB = "casa/aparatos";
+const HUB = "casa/tools";
 
 // The glow of a busy tile, as "r g b": the robot cleaning, something that heats, anything else running.
 const GLOW = { ok: "23 153 106", warn: "226 85 43", heat: "232 89 31", run: "37 99 235" };
@@ -109,13 +110,13 @@ function climateHint(home) {
   return running ? `${deg} · ${t("casa.hint.running", { n: running })}` : t("casa.hint.inside", { deg });
 }
 
-/** What Aparatos says in the switch: what is running, else what the robot is up to, else how many there are. */
+/** What Tools says in the switch: what is running, else what the robot is up to, else how many there are. */
 function devicesHint(robots, others, speakers) {
   const running = others.filter((item) => applianceNow(item).running).length;
   if (running) return t("casa.hint.running", { n: running });
   const busy = robots.find((robot) => robotNow(robot).busy);
   if (busy) return robotSummary(busy);
-  const n = robots.length + others.length + (speakers ? 1 : 0);
+  const n = 1 + robots.length + others.length + (speakers ? 1 : 0);
   return n === 1 ? t("casa.hint.devices.one") : t("casa.hint.devices", { n });
 }
 
@@ -128,37 +129,38 @@ export function casaPanels(home) {
   const others = othersOf();
   const robots = store.vacuums || [];
   const speakers = store.announce.rooms.length;
-  const has = { "": true, tv: tvs.length > 0, aparatos: robots.length > 0 || speakers > 0 || others.length > 0 };
+  const has = { "": true, tv: tvs.length > 0, tools: true };
   const needs = robotNeeds();
   const fresh = tvs.length ? freshShows().length : 0;
   const tvOn = tvs.find((item) => tvNow(item).on);
   const hints = {
     "": climateHint(home),
     tv: tvs.length ? tvSummary(tvOn || tvs[0]) : "",
-    aparatos: has.aparatos ? devicesHint(robots, others, speakers) : "",
+    tools: devicesHint(robots, others, speakers),
   };
   const badges = {
     tv: fresh > 0 ? { tone: "ok", label: t("casa.fresh") } : null,
-    aparatos: needs > 0 ? { text: count(needs), tone: "warn", label: t("robot.needs", { n: needs }) } : null,
+    tools: needs > 0 ? { text: count(needs), tone: "warn", label: t("robot.needs", { n: needs }) } : null,
   };
   return PANELS.filter((item) => has[item.id]).map((item) => ({ ...item, title: t(item.title), hint: hints[item.id], badge: badges[item.id] }));
 }
 
-/** The pages under Aparatos, as holding Casa lists them too: the robot and the intercom. */
+/** The pages under Tools, as holding Casa lists them too: the robot and the intercom. */
 export function devicePages() {
   const robots = store.vacuums || [];
   const speakers = store.announce.rooms.length;
   const needs = robotNeeds();
   return [
+    { id: "tools/spotify", title: "Spotify", icon: "spotify", hint: t("casa.spotify") },
     robots.length > 0 && {
-      id: "aparatos/robot",
+      id: "tools/robot",
       title: robots.length === 1 ? robots[0].name : t("casa.robot"),
       icon: "robot",
       hint: robotNotice(robots[0]) || robotSummary(robots[0]),
       badge: needs > 0 ? { text: count(needs), tone: "warn", label: t("robot.needs", { n: needs }) } : null,
     },
     speakers > 0 && {
-      id: "aparatos/interfono",
+      id: "tools/interfono",
       title: t("casa.intercom"),
       icon: "speaker",
       hint: speakers === 1 ? t("casa.hint.speakers.one") : t("casa.hint.speakers", { n: speakers }),
@@ -166,7 +168,7 @@ export function devicePages() {
   ].filter(Boolean);
 }
 
-/** Aparatos' hub: a tile for the robot and the intercom (a page each), then one per appliance (its sheet). */
+/** Tools' hub: a tile for the robot and the intercom (a page each), then one per appliance (its sheet). */
 function DevicesHub({ home, onOpenAppliance }) {
   const robots = store.vacuums || [];
   const placeOf = new Map(appliancesByRoom(home.rooms).flatMap((group) => group.items.map((item) => [item.id, group.name])));
@@ -202,10 +204,11 @@ function DevicesHub({ home, onOpenAppliance }) {
   return html`<${PanelHub} tiles=${tiles} label=${t("casa.devices")} />`;
 }
 
-/** Aparatos: its hub, or the page of one of its tiles with a way back to the hub. */
+/** Tools: its hub, or the page of one of its tiles with a way back to the hub. */
 function DevicesPanel({ home, onOpenAppliance }) {
   const sub = useSubpanel();
   const page =
+    sub === "spotify" ? html`<${Spotify} lang=${effectiveLang()} />` :
     sub === "robot" && (store.vacuums || []).length
       ? html`<${RobotView} />`
       : sub === "interfono" && store.announce.rooms.length
@@ -230,13 +233,13 @@ export function CasaView({ home, onOpenRoom, onOpenAppliance }) {
   const body =
     id === "tv"
       ? html`<${TvPanel} tvs=${tvs} />`
-      : id === "aparatos"
+      : id === "tools"
         ? html`<${DevicesPanel} home=${home} onOpenAppliance=${onOpenAppliance} />`
         : html`<${ClimateView} home=${home} onOpenRoom=${onOpenRoom} />`;
   // A house with nothing but its climate needs no switch.
   if (panels.length === 1) return body;
-  // Holding Aparatos goes straight to the robot or the intercom, from any of Casa's panels.
-  const holds = { aparatos: casaActions(devicePages()) };
+  // Holding Tools goes straight to the robot or the intercom, from any of Casa's panels.
+  const holds = { tools: casaActions(devicePages()) };
   return html`
     <${PanelSwitch} route="casa" panels=${panels} current=${id} label=${t("tab.home")} holds=${holds} />
     <${PanelBody} id=${id} step=${panel.step}>${body}<//>

@@ -571,3 +571,159 @@ def test_names():
         "casa.com:443",
     ):
         assert clean_host(bad) == "", bad
+
+
+async def test_event_qr_is_not_a_device_or_a_household_invite(house):
+    now = int(house.access.clock())
+    async with house.home(
+        "POST", "/api/event", json={"action": "create", "id": "home", "start": now, "end": now + 60}
+    ) as response:
+        event = (await response.json())["event"]
+        assert event["active"] and event["url"].startswith(f"https://{NAME}/evento#")
+        assert event["qr"].startswith("data:image/svg+xml")
+    headers = {"X-Atalaya-Event": event["url"].split("#")[1]}
+    async with house.outside("GET", "/evento") as response:
+        page = await response.text()
+        assert response.status == 200 and "/event.js" in page and "main.js" not in page
+        assert not response.cookies
+    for path in (
+        "/static/js/event.js",
+        "/static/js/spotify.js",
+        "/static/vendor/preact-htm.js",
+        "/static/css/spotify.css",
+    ):
+        async with house.outside("GET", path) as response:
+            assert response.status == 200
+    for path in (
+        "/api/access",
+        "/api/ws",
+        "/api/shopping",
+        "/api/split",
+        "/api/health",
+        "/mcp",
+        "/api/event",
+        "/api/spotify",
+        "/api/spotify/account",
+    ):
+        for method in ("GET", "POST"):
+            async with house.outside(method, path, headers=headers) as response:
+                assert response.status == 403
+    async with house.outside("POST", "/api/event/spotify", json={}) as response:
+        assert response.status == 410
+    async with house.outside(
+        "POST", "/api/event/spotify", headers=headers, origin="https://elsewhere.test", json={}
+    ) as response:
+        assert response.status == 403
+    for action in ("play", "stop", "remove", "up", "down", "create", "select", "export", "skip", "replay", "revoke"):
+        async with house.outside(
+            "POST", "/api/event/spotify", headers=headers, json={"action": action, "id": "home", "moderator": True}
+        ) as response:
+            assert response.status == 403
+    async with house.outside(
+        "POST", "/api/event/spotify", headers=headers, json={"action": "search", "query": "Daft Punk"}
+    ) as response:
+        track = (await response.json())["results"][0]
+    async with house.outside(
+        "POST",
+        "/api/event/spotify",
+        headers=headers,
+        json={"action": "add", "id": "home", "uri": track["uri"], "name": "forged"},
+    ) as response:
+        state = await response.json()
+        assert state["queue"][0]["name"] == track["name"]
+        assert not state["moderator"]
+        assert not {"lists", "played", "people", "token", "client", "connected", "devices"} & state.keys()
+        assert not response.cookies and response.headers["Cache-Control"] == "no-store"
+    assert not house.access.devices and not house.access.invites
+    async with house.home("POST", "/api/spotify", json={}) as response:
+        assert (await response.json())["queue"] == state["queue"]
+    async with house.home(
+        "POST", "/api/spotify", json={"action": "create", "id": "home", "name": "Secret"}
+    ) as response:
+        assert response.status == 200
+    async with house.outside("POST", "/api/event/spotify", headers=headers, json={}) as response:
+        assert response.status == 410 and "Secret" not in await response.text()
+    async with house.home("POST", "/api/event", json={"action": "revoke"}) as response:
+        assert not (await response.json())["event"]
+    async with house.outside("POST", "/api/event/spotify", headers=headers, json={}) as response:
+        assert (await response.json())["error"] == "closed"
+
+
+async def test_scheduled_event_uses_server_clock_and_expires_on_every_call(house):
+    now = int(house.access.clock())
+    path = "/api/event/spotify"
+    async with house.home(
+        "POST", "/api/event", json={"action": "create", "id": "home", "start": now + 10, "end": now + 20}
+    ) as response:
+        event = (await response.json())["event"]
+        assert not event["active"]
+    headers = {"X-Atalaya-Event": event["url"].split("#")[1]}
+    async with house.outside("POST", path, headers=headers, json={}) as response:
+        assert response.status == 410 and (await response.json())["error"] == "early"
+    house.access.clock = lambda: now + 10
+    async with house.outside("POST", path, headers=headers, json={}) as response:
+        assert (await response.json())["remaining"] == 10
+    house.access.clock = lambda: now + 20
+    for action in ("state", "add", "search"):
+        async with house.outside("POST", path, headers=headers, json={"action": action}) as response:
+            assert response.status == 410 and (await response.json())["error"] == "closed"
+    async with house.home("POST", "/api/event", json={}) as response:
+        assert not (await response.json())["event"]
+
+
+async def test_event_and_account_administration_require_identity(house):
+    guest = await house.let_in()
+    for path in ("/api/event", "/api/spotify/account"):
+        async with house.outside("POST", path, cookie=guest, json={}) as response:
+            assert response.status == 403
+    async with house.outside(
+        "POST", "/api/spotify", cookie=guest, json={"action": "play", "id": "home", "person": "person.gerard"}
+    ) as response:
+        assert response.status == 403
+    async with house.home("POST", "/api/spotify/account", json={}) as response:
+        assert (await response.json())["redirect"] == f"https://{NAME}/spotify/callback"
+    async with house.home(
+        "POST", "/api/event", json={"action": "create", "id": "home", "start": 100, "end": 10}
+    ) as response:
+        assert response.status == 400
+
+
+@pytest.mark.parametrize("person,allowed", [("person.ana", True), ("person.gerard", True), ("person.leo", False)])
+async def test_music_moderation_uses_device_identity(house, person, allowed):
+    house.hub.states[person] = {"s": "home", "a": {}}
+    cookie = await house.let_in(person)
+    async with house.outside(
+        "POST", "/api/spotify", cookie=cookie, json={"action": "create", "name": "Fiesta", "id": "home"}
+    ) as response:
+        assert response.status == (200 if allowed else 403)
+    async with house.outside("POST", "/api/spotify", cookie=cookie, json={}) as response:
+        assert (await response.json())["moderator"] is allowed
+    async with house.outside("POST", "/api/spotify/account", cookie=cookie, json={"action": "disconnect"}) as response:
+        assert response.status == (200 if person == "person.ana" else 403)
+
+
+async def test_public_callback_has_no_device_or_token_and_search_stays_server_side(house, monkeypatch):
+    from urllib.parse import parse_qs, urlsplit
+
+    from atalaya_server.spotify_api import SpotifyAPI
+
+    async def play(self, method, url, **kwargs):
+        if method == "POST":
+            assert kwargs["data"]["redirect_uri"] == f"https://{NAME}/spotify/callback"
+            return {"refresh_token": "private-refresh", "access_token": "private-access", "expires_in": 3600}
+        assert kwargs["headers"]["Authorization"] == "Bearer private-access"
+        assert kwargs["params"]["q"] == "artist"
+        return {"tracks": {"items": [{"name": "Song", "id": "a" * 22, "artists": [{"name": "Artist"}]}]}}
+
+    monkeypatch.setattr(SpotifyAPI, "_request", play)
+    path = "/api/spotify/account"
+    async with house.home("POST", path, json={"action": "connect", "client": "a" * 32}) as response:
+        state = parse_qs(urlsplit((await response.json())["url"]).query)["state"][0]
+    async with house.outside("GET", f"/spotify/callback?state={state}&code=abc", origin=None) as response:
+        assert not response.cookies and "conectado" in await response.text()
+    async with house.home("POST", path, json={}) as response:
+        assert (await response.json())["connected"] and "private-" not in await response.text()
+    async with house.home("POST", "/api/spotify", json={"action": "search", "query": "artist"}) as response:
+        assert (await response.json())["results"][0]["name"] == "Song" and "private-" not in await response.text()
+    async with house.home("POST", path, json={"action": "disconnect"}) as response:
+        assert not (await response.json())["connected"]

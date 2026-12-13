@@ -53,13 +53,16 @@ const SETTINGS = [
 const ROUTES = [...TABS, ...SETTINGS].map(([path]) => path);
 
 // Tabs that became a panel of another: the model headed Clima, and Clima and Robot are now in Casa.
-const MOVED = { maqueta: "#/casa", climate: "#/casa", robot: "#/casa/aparatos/robot" };
+const MOVED = { maqueta: "#/casa", climate: "#/casa", robot: "#/casa/tools/robot" };
 // Whole addresses that moved: the shared expenses were a panel of Gasto before they went to Compra,
-// and the robot and the intercom were panels of Casa before they went under its Aparatos.
+// and the robot and the intercom were panels of Casa before they went under its Tools.
 const MOVED_PANELS = {
   "gasto/compartidos": "#/compra/gastos",
-  "casa/robot": "#/casa/aparatos/robot",
-  "casa/interfono": "#/casa/aparatos/interfono",
+  "casa/aparatos": "#/casa/tools",
+  "casa/aparatos/robot": "#/casa/tools/robot",
+  "casa/aparatos/interfono": "#/casa/tools/interfono",
+  "casa/robot": "#/casa/tools/robot",
+  "casa/interfono": "#/casa/tools/interfono",
 };
 const followMoved = () => {
   const asked = location.hash.replace(/^#\/?/, "");

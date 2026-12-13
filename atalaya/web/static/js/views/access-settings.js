@@ -299,7 +299,7 @@ export function AccessSettings({ home }) {
   const online = devices.filter((device) => device.online).length;
   // Everybody the viewer may give devices to, then anybody else a device is said to be of, then nobody's.
   const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), effectiveLang());
-  const owners = [...new Set([...info.people, ...devices.map((device) => device.person).filter(Boolean)])].sort(byName);
+  const owners = [...new Set([...(info.people || []), ...devices.map((device) => device.person).filter(Boolean)])].sort(byName);
   if (info.me && owners.includes(info.me)) owners.splice(0, 0, ...owners.splice(owners.indexOf(info.me), 1));
   const devicesOf = (person) => devices.filter((device) => device.person === person);
   const loose = devicesOf(null);
