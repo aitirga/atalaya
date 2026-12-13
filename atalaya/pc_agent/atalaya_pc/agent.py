@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from . import __version__, desktop, keys, nvidia, pointer, power, scalers, steam
+from . import __version__, desktop, keys, nvidia, pointer, power, scalers, steam, virtualhere
 from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
 from .config import Config
 from .mpv import Mpv, MpvError
@@ -198,9 +198,13 @@ class Agent:
         stash_file: desktop.StashFile,
         pointer_api: pointer.Api | None = None,
         steam_system: steam.System | None = None,
+        usb_system: virtualhere.System | None = None,
     ) -> None:
         self.config = config
         self.steam = steam.Steam(steam_system)  # its games, the one running, Big Picture (steam.py)
+        self.usb = virtualhere.VirtualHere(usb_system)  # the controllers and keyboard of a VirtualHere hub
+        self._usb_lock = asyncio.Lock()
+        self._usb_tasks: set[asyncio.Task[Any]] = set()
         self.pointer_api = pointer_api  # the mouse pointer, kept off the video (pointer.py); None: left as it is
         self.chrome = chrome
         self.api = api
@@ -255,7 +259,7 @@ class Agent:
         player = {"wanted": self.player, "mpv": mpv_exe() is not None}
         upscale = await self.upscaling()
         state = {"page": page, "stashed": stashed, "upscale": upscale, "player": player, "power": self.power}
-        return state | {"steam": await asyncio.to_thread(self._steam_status)}
+        return state | {"steam": await asyncio.to_thread(self._steam_status), "usb": self.usb.state}
 
     def _steam_status(self) -> dict[str, Any] | None:
         titles: list[str] = []
@@ -325,6 +329,7 @@ class Agent:
         if not re.match(r"^https?://", url) or len(url) > MAX_URL:
             raise ValueError("only web links can be opened")
         stashed = await self.put_away() if stash and self.api is not None else 0
+        self._usb_later()  # the controllers too, kept from now on (not waited for: the video goes first)
         exe = mpv_exe() if self.player == "mpv" and for_mpv(url) else None
         if exe is not None:
             self._mpv_shield = shield
@@ -348,6 +353,7 @@ class Agent:
             return await self.steam.quit_game()
         if action in ("launch", "bigpicture"):
             self.steam.require()  # refused before anything on screen changes
+            await self.usb_connect()  # before the game starts, so it sees the controller
             await self._quit_mpv()
             await self.chrome.quit()
             stashed = await self.put_away() if self.api is not None and order.get("stash", True) else 0
@@ -361,6 +367,74 @@ class Agent:
         if action == "start":
             return self.steam.start()
         return self.steam.shutdown()
+
+    async def usb_connect(self, wait: float = 25.0) -> dict[str, Any] | None:
+        """Take the VirtualHere devices wanted (when the house keeps them) and keep them from now on."""
+        if self.usb.system is None or not self.usb.keep:
+            return self.usb.state
+        self.usb.active = True
+        try:
+            async with self._usb_lock:
+                state = await asyncio.wait_for(asyncio.to_thread(self.usb.check, True), wait)
+        except TimeoutError:
+            log.warning("VirtualHere took too long")
+            return self.usb.state
+        self._hide_usb_client()
+        return state
+
+    def _usb_later(self) -> None:
+        if self.usb.system is not None and self.usb.keep:
+            task = asyncio.create_task(self.usb_connect())
+            self._usb_tasks.add(task)
+            task.add_done_callback(self._usb_tasks.discard)
+
+    def _hide_usb_client(self) -> None:
+        """A VirtualHere client just started shows its window: it goes to the taskbar, off the TV."""
+        if self.api is None or not hasattr(self.api, "windows"):
+            return
+        with contextlib.suppress(OSError):
+            for window in self.api.windows():
+                if window.title.strip().lower().startswith("virtualhere") and not window.minimized:
+                    self.api.minimize(window.hwnd)
+
+    async def keep_usb(self) -> None:
+        """Look at the VirtualHere devices now and then; while they are kept, take back any that dropped."""
+        while not self.quit.is_set():
+            await asyncio.sleep(5.0)
+            if not self.awake.is_set() or not self.usb.due() or self._usb_lock.locked():
+                continue
+            connect = self.usb.keep and self.usb.active
+            try:
+                async with self._usb_lock:
+                    before = (self.usb.state or {}).get("mine")
+                    await asyncio.to_thread(self.usb.check, connect)
+                if connect and (self.usb.state or {}).get("mine") != before:
+                    self._hide_usb_client()
+            except Exception as error:  # noqa: BLE001 - whatever the client does, the agent goes on
+                log.info("could not look at VirtualHere: %s", error)
+
+    async def usb_order(self, order: dict[str, Any]) -> Any:
+        """{keep, skip}: the house's setting; {action}: connect now, let go, or just look."""
+        if "keep" in order or "skip" in order:
+            keep, skip = order.get("keep", self.usb.keep), order.get("skip", sorted(self.usb.skip))
+            if not isinstance(keep, bool) or not isinstance(skip, list) or not all(isinstance(n, str) for n in skip):
+                raise ValueError("keep is true or false, skip a list of names")
+            self.usb.keep, self.usb.skip = keep, set(skip[:20])
+            if not keep:
+                self.usb.active = False
+            self.usb.looked = float("-inf")  # looked at again soon
+            return {"keep": keep, "skip": sorted(self.usb.skip)}
+        action = order.get("action")
+        if action == "connect":
+            self.usb.keep = True
+            return await self.usb_connect()
+        if action == "release":
+            async with self._usb_lock:
+                return await asyncio.to_thread(self.usb.release)
+        if action == "check":
+            async with self._usb_lock:
+                return await asyncio.to_thread(self.usb.check, False)
+        raise ValueError(f"unknown VirtualHere action {action!r}")
 
     async def scout_frame(self, url: str, at: Any, reload: bool = False) -> dict[str, Any]:
         """A frame of `url` at `at` from the scout (chrome.Scout), signed in with the cookies of the Chrome on the TV.
@@ -901,6 +975,8 @@ class Agent:
             return {"jpeg": await asyncio.to_thread(self.steam.cover, order["appid"], order.get("wide") is True)}
         if op == "steam":
             return await self.steam_order(order)
+        if op == "usb":
+            return await self.usb_order(order)
         if op == "volume":
             level = order.get("level")
             if type(level) is not int or not 0 <= level <= 100:
@@ -1018,9 +1094,11 @@ class Agent:
         await asyncio.to_thread(scalers.retire_gameup, mpv_exe())
         self.chrome = await self.chrome.current()  # the twin, if it took over last time
         pointer_keeper = asyncio.create_task(self.keep_pointer())
+        usb_keeper = asyncio.create_task(self.keep_usb())
         try:
             await self._connect()
         finally:
+            usb_keeper.cancel()
             pointer_keeper.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await pointer_keeper

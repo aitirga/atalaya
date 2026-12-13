@@ -703,6 +703,16 @@ closes it again. The PC reads all of this from Steam's own files, with no Steam
 account or key. Covers come from the PC's Steam or from Steam's servers and are
 kept in Atalaya. A game started on the PC by hand also counts as played last.
 
+**Controllers over VirtualHere.** If the PC runs the VirtualHere USB client, Atalaya
+connects the hub's devices (a Steam Controller, a gamepad, a keyboard) to the PC whenever
+something opens on it. For a game this happens before it starts, so the game sees the
+controller. From then on the devices are kept: every 20 seconds the PC checks them and
+reconnects any that dropped (after sleep, or a hub restart). A device someone else is
+using is left alone. The PC starts the VirtualHere client if it is closed, and adds the hub
+back if the client has forgotten it. The remote shows whether they are all with the PC
+(**Controllers · 3 with the PC**); tap it to connect the missing ones. The PC's settings
+can leave devices out, turn off keeping them, or **Let go** of them.
+
 ## Esports
 
 The TV's **Esports** tab, next to **Library**, is the day in the games the house

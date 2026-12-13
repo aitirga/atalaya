@@ -374,9 +374,10 @@ if sys.platform == "win32":
     import winreg
     from ctypes import wintypes
 
+    from .procs import images
+
     _kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     _user32 = ctypes.WinDLL("user32", use_last_error=True)
-    _psapi = ctypes.WinDLL("psapi")
     _QUERY = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
     _TERMINATE = 0x0001
     _STILL_ACTIVE = 259
@@ -435,31 +436,9 @@ if sys.platform == "win32":
             flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
             subprocess.Popen(args, creationflags=flags, close_fds=True)  # noqa: S603 - Steam, fixed arguments
 
-        def _image(self, pid: int) -> str | None:
-            handle = _kernel32.OpenProcess(_QUERY, False, pid)
-            if not handle:
-                return None
-            try:
-                size = wintypes.DWORD(1024)
-                buffer = ctypes.create_unicode_buffer(size.value)
-                if _kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
-                    return buffer.value
-                return None
-            finally:
-                _kernel32.CloseHandle(handle)
-
         def processes_in(self, folder: str) -> list[int]:
-            pids = (wintypes.DWORD * 4096)()
-            needed = wintypes.DWORD()
-            if not _psapi.EnumProcesses(ctypes.byref(pids), ctypes.sizeof(pids), ctypes.byref(needed)):
-                return []
             inside = os.path.normcase(os.path.abspath(folder)).rstrip("\\") + "\\"
-            found = []
-            for pid in list(pids)[: needed.value // ctypes.sizeof(wintypes.DWORD)]:
-                image = self._image(pid) if pid else None
-                if image and os.path.normcase(image).startswith(inside):
-                    found.append(int(pid))
-            return found
+            return [pid for pid, path in images().items() if os.path.normcase(path).startswith(inside)]
 
         def ask_to_close(self, pids: set[int]) -> int:
             windows: list[int] = []

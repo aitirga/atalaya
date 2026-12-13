@@ -27,6 +27,10 @@ stream. The remote then says what is being played and can close it, and opens or
 Covers come from the PC's own Steam (the pictures its client keeps) or else Steam's servers, and are
 kept here.
 
+VirtualHere (atalaya-pc 0.11 on, its virtualhere.py): the controllers and keyboard of a VirtualHere hub
+are taken by the PC when anything is opened on it (a game before it starts) and kept from then on; the
+page says whether they are all with the PC and can leave some out (by name), take them now or let go.
+
 None of this answers from outside the house (the public door): neither the pairing nor the agent.
 """
 
@@ -95,6 +99,9 @@ DEVICE_INPUT = re.compile(r"^\s*(pc|computer|playstation|xbox)\b|console", re.I)
 PC_INPUT = re.compile(r"^\s*(pc|computer)\s*$", re.I)
 # Steam (atalaya-pc 0.10 on).
 GAMES_VERSION = (0, 10)
+USB_VERSION = (0, 11)  # VirtualHere
+USB_ACTIONS = frozenset({"connect", "release", "check"})
+MAX_USB_SKIP = 20
 GAMES_FRESH_SECONDS = 120.0  # the games the agent said are asked again when the page wants them after this long
 MAX_GAMES = 3000
 STEAM_ACTIONS = frozenset({"bigpicture", "close_bigpicture", "quit_game", "start", "shutdown"})
@@ -299,6 +306,8 @@ class Paired:
     games_read: float | None = None  # when
     shown: list[int] = field(default_factory=list)  # the games the TV's library shows
     playing: list[int] = field(default_factory=list)  # the ones the house is playing now (shown first)
+    usb_keep: bool = True  # VirtualHere's devices taken when something is opened, and kept
+    usb_skip: list[str] = field(default_factory=list)  # those left out, by name
 
 
 class Link:
@@ -431,6 +440,8 @@ class Pcs:
                     "upscale": item.upscale,
                     "scaler": item.scaler,
                     "player": item.player,
+                    "usb_keep": item.usb_keep,
+                    "usb_skip": item.usb_skip,
                     "games": library(item),
                     "steam": bool(item.games) or bool((link.state if link else {}).get("steam")),
                 }
@@ -499,7 +510,12 @@ class Pcs:
             raise PcError(f"the player is one of {sorted(PLAYERS)}")
         if mode not in ("auto", "vsr", *MPV_SCALERS):
             raise PcError("unknown scaler")
-        for key in ("skip_ads", "upscale"):
+        if "usb_skip" in body:
+            skip = body["usb_skip"]
+            if not isinstance(skip, list) or len(skip) > MAX_USB_SKIP or not all(isinstance(n, str) for n in skip):
+                raise PcError("usb_skip is a list of device names")
+            item.usb_skip = [" ".join(name.split())[:80] for name in skip if name.strip()]
+        for key in ("skip_ads", "upscale", "usb_keep"):
             if key in body and not isinstance(body[key], bool):
                 raise PcError(f"{key} must be true or false")
         if "scaler" in body and mode in MPV_SCALERS:
@@ -508,6 +524,7 @@ class Pcs:
             mode = "auto"
         item.player, item.scaler = player, mode
         item.skip_ads = body.get("skip_ads", item.skip_ads)
+        item.usb_keep = body.get("usb_keep", item.usb_keep)
         item.upscale = body.get("upscale", item.upscale)
         if isinstance(body.get("name"), str) and body["name"].strip():
             item.name = " ".join(body["name"].split())[:MAX_NAME]
@@ -1238,6 +1255,8 @@ class Pcs:
                 # For the next Chrome it starts: the one on screen is left as it is.
                 await link.ws.send_json({"id": 0, "op": "upscale", "on": item.upscale, "mode": item.scaler})
                 await link.ws.send_json({"id": 0, "op": "player", "name": item.player})
+            if at_least(link.version, USB_VERSION):
+                await link.ws.send_json({"id": 0, "op": "usb", "keep": item.usb_keep, "skip": item.usb_skip})
             if at_least(link.version, GAMES_VERSION):  # its games, read again each time it connects
                 task = asyncio.ensure_future(self._read_games_quietly(item.id))
                 self._background.add(task)
@@ -1293,6 +1312,7 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_get("/api/pc/{id}/games/{appid}/cover", _cover)
     app.router.add_post("/api/pc/{id}/play", _play)
     app.router.add_post("/api/pc/{id}/steam", _steam)
+    app.router.add_post("/api/pc/{id}/usb", _usb)
 
     async def close(_app: web.Application) -> None:
         for held in [*pcs._holds.values(), *pcs._late.values()]:  # noqa: SLF001
@@ -1387,6 +1407,9 @@ async def _settle(request: web.Request) -> web.Response:
                 await pcs.order(item.id, "upscale", on=item.upscale, mode=item.scaler, player=item.player, now=True)
             elif "player" in body:
                 await pcs.order(item.id, "player", name=item.player, mode=item.scaler, now=True)
+            link = pcs.links[item.id]
+            if ("usb_keep" in body or "usb_skip" in body) and at_least(link.version, USB_VERSION):
+                await pcs.order(item.id, "usb", keep=item.usb_keep, skip=item.usb_skip)
         return {"ok": True, "pc": pcs.describe()}
 
     return await _run(request, job)
@@ -1583,6 +1606,21 @@ async def _steam(request: web.Request) -> web.Response:
     return await _run(request, lambda pcs, body: pcs.steam(request.match_info["id"], body.get("action")))
 
 
+async def _usb(request: web.Request) -> web.Response:
+    """{action}: connect (take VirtualHere's devices now, and keep them), release (let go) or check."""
+
+    async def job(pcs: Pcs, body: dict[str, Any]) -> Any:
+        action = body.get("action")
+        if not isinstance(action, str) or action not in USB_ACTIONS:
+            raise PcError(f"the VirtualHere actions are {sorted(USB_ACTIONS)}")
+        link = pcs.link(request.match_info["id"])
+        if not at_least(link.version, USB_VERSION):
+            raise PcError("the PC needs to finish updating before it can drive VirtualHere")
+        return {"ok": True, "usb": await link.ask("usb", seconds=40, action=action)}
+
+    return await _run(request, job)
+
+
 def create(hub: Hub, toolbox: Any, folder: Path) -> Pcs:
     return Pcs(hub, toolbox.appliances, folder / "pcs.json")
 
@@ -1618,6 +1656,26 @@ DEMO_GAMES = [
 ]
 
 
+DEMO_USB_DEVICES = ("Steam Controller", "Xbox Wireless Controller", "Logitech K400 Plus")
+
+
+def demo_usb(mine: bool, skip: list[str] = ()) -> dict[str, Any]:
+    """The demo house's VirtualHere hub by the sofa, with its three devices."""
+    hub = {"name": "Hub del salón", "address": "salon-hub:7575"}
+    devices = [
+        {"address": f"salon-hub.{111 + n}", "name": name, "hub": hub["address"], "mine": mine and name not in skip}
+        | {"other": None, "auto": False, "skipped": name in skip}
+        for n, name in enumerate(DEMO_USB_DEVICES)
+    ]
+    wanted = [device for device in devices if not device["skipped"]]
+    mine_n = sum(device["mine"] for device in wanted)
+    return {"client": True, "running": True, "hubs": [hub], "devices": devices, "error": None} | {
+        "wanted": len(wanted),
+        "mine": mine_n,
+        "synced": bool(wanted) and mine_n == len(wanted),
+    }
+
+
 def demo_games() -> list[dict[str, Any]]:
     now = int(time.time())
     return [
@@ -1640,6 +1698,7 @@ class DemoLink(Link):
         self.version = agent_version()
         self.changed = changed
         self.gone = gone  # put to sleep: it goes away a moment after answering
+        self.skip_usb: list[str] = []
 
     async def ask(self, op: str, seconds: float = ORDER_SECONDS, **args: Any) -> Any:
         page = self.state.get("page")
@@ -1716,6 +1775,14 @@ class DemoLink(Link):
             elif action == "shutdown":
                 steam = {"running": False, "game": None, "name": None, "bigpicture": False}
             self.state = {**self.state, "steam": steam}
+        elif op == "usb":
+            skip = args.get("skip", self.skip_usb)
+            self.skip_usb = skip if isinstance(skip, list) else []
+            usb = self.state.get("usb") or demo_usb(True)
+            mine = args.get("action") != "release" and (args.get("action") == "connect" or usb["mine"] > 0)
+            self.state = {**self.state, "usb": demo_usb(mine, self.skip_usb)}
+            self.changed()
+            return self.state["usb"]
         elif op == "sleep":
             if self.gone is not None:
                 asyncio.get_running_loop().call_later(1.0, self.gone)
@@ -1773,5 +1840,6 @@ def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
     }
     link.state["power"] = DEMO_POWER
     link.state["steam"] = {"running": True, "game": None, "name": None, "bigpicture": False, "closing": False}
+    link.state["usb"] = demo_usb(True)
     pcs.links[item.id] = link
     return pcs

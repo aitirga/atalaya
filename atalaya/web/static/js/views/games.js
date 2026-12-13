@@ -11,6 +11,7 @@ import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { effectiveLang, toast } from "../store.js";
 import "../strings-games.js";
+import { UsbChip } from "./usb.js";
 
 const api = (pc, what) => `api/pc/${encodeURIComponent(pc.id)}/${what}`;
 const coverUrl = (pc, appid, wide = false) => api(pc, `games/${appid}/cover${wide ? "?wide=1" : ""}`);
@@ -147,6 +148,7 @@ export function GamesRows({ pc, onPick, onPlayed }) {
       <button type="button" class="chip" aria-pressed=${String(big.on)} disabled=${big.busy} title=${t("games.bigpicture.hint")} onClick=${big.toggle}>
         <${Icon} name="gamepad" />${t(big.on ? "games.bigpicture.off" : "games.bigpicture")}
       </button>
+      <${UsbChip} pc=${pc} />
     </div>`}
   </div>`;
 }

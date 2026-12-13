@@ -142,3 +142,13 @@ button.pc-upscale:hover { color: var(--accent); }
 .game-now-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
 .game-now-text small { color: var(--text-2); font-size: 12px; }
 .game-now-text b { overflow: hidden; font: 700 16px var(--display); text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---- VirtualHere's controllers (views/usb.js) ---- */
+.usb-chip.ok .icon { color: var(--ok); }
+.usb-chip.warn { color: var(--warn); }
+.usb-chip.busy { opacity: 0.7; }
+.pc-usb { display: flex; justify-content: flex-start; }
+.usb-device .usb-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3, #8a8f98); }
+.usb-device.mine .usb-dot { background: var(--ok); }
+.usb-device.busy .usb-dot { background: var(--warn); }
+.pc-settings .hint.warn { color: var(--warn); }

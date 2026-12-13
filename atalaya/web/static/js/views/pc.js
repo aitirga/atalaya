@@ -24,6 +24,7 @@ import { effectiveLang, store, toast } from "../store.js";
 import "../strings-pc.js";
 import { Chapters, LangTag, chaptersShown, clockLabel, languageName } from "./esports-tournaments.js";
 import { SteamRemote, gameName } from "./games.js";
+import { UsbChip, UsbSettings, usbOf } from "./usb.js";
 import { FloatingMenu, useHoldMenu } from "./quick-actions.js";
 import { PcBoards } from "./watch-boards.js";
 
@@ -681,6 +682,7 @@ export function PcRemote({ pc }) {
     </div>`;
   }
   return html`<div class="pc-remote">
+    ${usbOf(pc) && pc.usb_keep !== false && html`<div class="pc-usb"><${UsbChip} pc=${pc} /></div>`}
     ${!pcShown(pc) &&
     html`<div class="tv-remote-off">
       <span class="appliance-icon"><${Icon} name="monitor" /></span>
@@ -809,6 +811,7 @@ export function PcSettings({ pc }) {
         </div>`
       : html`<small class="hint">${t("pc.input.none")}</small>`}
     <${PcPower} pc=${pc} />
+    <${UsbSettings} pc=${pc} />
     <div class="pc-row">
       ${pc.version && html`<small class="hint">${t("pc.version", { version: pc.version })}</small>`}
       <button type="button" class=${`btn small quiet${sure ? " danger" : ""}`} onClick=${forget}><${Icon} name="trash" />${t(sure ? "pc.forget.confirm" : "pc.forget")}</button>

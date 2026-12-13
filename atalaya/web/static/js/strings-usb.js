@@ -1,0 +1,53 @@
+// Strings for the PC's VirtualHere devices (views/usb.js), kept apart from i18n.js.
+
+import { addStrings } from "./i18n.js";
+
+addStrings("es", {
+  "usb.title": "Mandos y teclado (VirtualHere)",
+  "usb.title.short": "Mandos",
+  "usb.keep": "Conectarlos al abrir algo y mantenerlos",
+  "usb.keep.hint": "Al abrir un juego o un vídeo en el PC, VirtualHere le da los mandos y el teclado, y si se caen los vuelve a conectar",
+  "usb.devices": "Dispositivos del hub",
+  "usb.synced": "{n} con el PC",
+  "usb.missing": "{n} de {of} con el PC",
+  "usb.closed": "VirtualHere está cerrado en el PC",
+  "usb.no_hub": "VirtualHere no ve el hub",
+  "usb.none": "Ningún dispositivo elegido",
+  "usb.error": "VirtualHere no contesta",
+  "usb.mine": "Conectado a este PC",
+  "usb.free": "Libre: sin conectar",
+  "usb.other": "Lo está usando {who}",
+  "usb.connect": "Conectar ahora",
+  "usb.connecting": "Conectando…",
+  "usb.release": "Soltar",
+  "usb.connected": "{n} dispositivos conectados al PC",
+  "usb.partly": "Solo {n} de {of} conectados al PC",
+  "usb.released": "Mandos soltados",
+  "usb.chip.ok": "Los mandos y el teclado están con el PC",
+  "usb.chip.fix": "Conectar los que faltan",
+});
+
+addStrings("en", {
+  "usb.title": "Controllers and keyboard (VirtualHere)",
+  "usb.title.short": "Controllers",
+  "usb.keep": "Connect them when something opens, and keep them",
+  "usb.keep.hint": "When a game or a video opens on the PC, VirtualHere gives it the controllers and keyboard, and connects them again if they drop",
+  "usb.devices": "The hub's devices",
+  "usb.synced": "{n} with the PC",
+  "usb.missing": "{n} of {of} with the PC",
+  "usb.closed": "VirtualHere is closed on the PC",
+  "usb.no_hub": "VirtualHere does not see the hub",
+  "usb.none": "No device chosen",
+  "usb.error": "VirtualHere does not answer",
+  "usb.mine": "Connected to this PC",
+  "usb.free": "Free: not connected",
+  "usb.other": "{who} is using it",
+  "usb.connect": "Connect now",
+  "usb.connecting": "Connecting…",
+  "usb.release": "Let go",
+  "usb.connected": "{n} devices connected to the PC",
+  "usb.partly": "Only {n} of {of} connected to the PC",
+  "usb.released": "Controllers let go",
+  "usb.chip.ok": "The controllers and keyboard are with the PC",
+  "usb.chip.fix": "Connect the missing ones",
+});

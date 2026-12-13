@@ -28,6 +28,11 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   from its folder ended) and Steam started or shut down. The links are opened by Windows' shell, so a
   Steam started from here does not belong to this program's task. What it shows also says the game
   running (the registry's `RunningAppID`) and whether Big Picture is on screen.
+- **usb** (`virtualhere.py`): the devices of a VirtualHere hub (controllers, keyboard), taken with the
+  client's own command line (`vhui64.exe -t "LIST"`, `"USE,<address>"`) when anything is opened (a game
+  before it starts) and kept: every 20 s any that dropped is taken again, unless someone else uses it.
+  The client is started if closed (through the shell) and a hub it forgot is added back. Atalaya says
+  whether to keep them and which ones to leave out, by name; what it shows says how they are.
 - **sleep**: put the PC to sleep (Windows' own sleep, never hibernation, with wake events allowed): it
   answers, hangs up and sleeps, and dials Atalaya again once awake. Atalaya wakes it with
   Wake-on-LAN through Home Assistant. With what it shows it also says how it sleeps and whether its
