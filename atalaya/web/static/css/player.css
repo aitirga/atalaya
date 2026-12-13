@@ -94,14 +94,51 @@ html.playing, html.playing body { overflow: hidden; }
 .player-controls .main .icon { width: 28px; height: 28px; color: #000; fill: currentColor; }
 .player-controls .jump span { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-/* Only seen with the video taking the whole screen, where the bar is not. */
-.player-float { display: none; position: absolute; top: 10px; left: 10px; width: 40px; min-width: 40px; height: 40px; padding: 0; background: rgb(0 0 0 / 0.45); }
-
-/* A phone sideways: the video alone, as big as the screen lets it. */
-@media (orientation: landscape) and (max-height: 560px) {
+/* On rotation only the controls need the safe insets. Keep the same iframe
+   playing, and center any crop inside the actual stage, including in fullscreen. */
+.player-float { display: none; }
+@media (orientation: landscape) and (max-height: 560px) and (max-width: 1024px), (orientation: landscape) and (pointer: coarse) {
+  .player { padding: 0; height: 100dvh; }
   .player-bar, .player-controls { display: none; }
-  .player-stage iframe { width: min(100%, calc((100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9)); }
-  .player-float { display: inline-flex; }
+  .player-stage { flex: 1 1 0; min-width: 0; overflow: hidden; container-type: size; }
+  .player-stage iframe, .player.twitch .player-stage iframe {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    width: 100%;
+    height: 100%;
+    aspect-ratio: auto;
+  }
+  /* A 16:9 broadcast covers a wider phone by losing some top and bottom.
+     Fit restores all four edges. Twitch needs its native controls in view. */
+  .player.youtube.fill .player-stage iframe {
+    width: max(100%, 177.7778dvh);
+    height: max(100%, 56.25dvw);
+    width: max(100%, 177.7778cqh);
+    height: max(100%, 56.25cqw);
+  }
+  .player-float {
+    position: absolute;
+    top: calc(8px + env(safe-area-inset-top));
+    left: calc(8px + env(safe-area-inset-left));
+    right: calc(8px + env(safe-area-inset-right));
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: none;
+  }
+  @keyframes player-dim { from { opacity: 1; } to { opacity: 0.24; } }
+  .player-float.playing { animation: player-dim 0.35s 2.5s both; }
+  .player-float.playing:has(:focus-visible), .player-float.playing:active { animation: none; }
+  .player-float .player-btn {
+    pointer-events: auto;
+    background: rgb(0 0 0 / 48%);
+    text-shadow: 0 1px 3px #000;
+  }
+  .player-float .player-btn:first-child { margin-right: auto; }
+  .player-float .player-btn:first-child, .player-float .player-screen { padding: 0; }
+  .player-blocked { overflow-y: auto; max-height: 100%; padding: 52px 24px 12px; align-content: safe center; }
 }
 
 /* ---- where Esports plays ----------------------------------------------------------------------- */

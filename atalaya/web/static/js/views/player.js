@@ -17,6 +17,7 @@ import { effectiveLang, readPref, refresh, store, writePref } from "../store.js"
 import "../strings-player.js";
 
 const WHERE_PREF = "watch.where"; // "tv" or "here", for this device
+const SIZE_PREF = "watch.youtube.size";
 const YOUTUBE_ORIGIN = "https://www.youtube-nocookie.com";
 const JUMPS = [-30, -10, 10, 30];
 const LISTEN_MS = 250; // YouTube's player starts telling its state once asked; asked again until it does
@@ -77,7 +78,24 @@ const jumpLabel = (seconds) => `${Math.abs(seconds)} s`;
 function PlayerLayer({ player }) {
   const { embed, shield, link } = player;
   const youtube = embed.site === "youtube";
+  const layer = useRef(null);
   const frame = useRef(null);
+  const [fill, setFill] = useState(() => youtube && readPref(SIZE_PREF) !== "fit");
+  const [fullscreen, setFullscreen] = useState(false);
+  const [canFullscreen, setCanFullscreen] = useState(!!document.fullscreenEnabled);
+  const toggleSize = () => {
+    writePref(SIZE_PREF, fill ? "fit" : null);
+    setFill(!fill);
+  };
+  const toggleFullscreen = async () => {
+    try {
+      if (document.fullscreenElement === layer.current) await document.exitFullscreen();
+      else await layer.current.requestFullscreen();
+    } catch {
+      // The browser can decline fullscreen even when the API is present.
+      setCanFullscreen(false);
+    }
+  };
   const time = useRef(0);
   const heardOnce = useRef(false);
   const [state, setState] = useState(-1); // YouTube's: -1 not started, 0 ended, 1 playing, 2 paused, 3 loading
@@ -93,11 +111,14 @@ function PlayerLayer({ player }) {
 
   useEffect(() => {
     document.documentElement.classList.add("playing");
-    const key = (event) => event.key === "Escape" && closePlayer();
+    const key = (event) => event.key === "Escape" && !document.fullscreenElement && closePlayer();
+    const screenChanged = () => setFullscreen(document.fullscreenElement === layer.current);
+    document.addEventListener("fullscreenchange", screenChanged);
     addEventListener("keydown", key);
     return () => {
       document.documentElement.classList.remove("playing");
       removeEventListener("keydown", key);
+      document.removeEventListener("fullscreenchange", screenChanged);
     };
   }, []);
 
@@ -138,11 +159,16 @@ function PlayerLayer({ player }) {
   };
 
   const playing = state === 1 || state === 3;
+  const screenLabel = t(fullscreen ? "player.window" : "player.fullscreen");
+  const screenButton = () => embed.src && canFullscreen && html`<button type="button" class="player-btn player-screen" onClick=${toggleFullscreen}
+    aria-label=${screenLabel} title=${screenLabel}>
+    <${Icon} name=${fullscreen ? "shrink" : "expand"} />
+  </button>`;
   const outside = html`<a class="player-btn" href=${link} target="_blank" rel="noopener" aria-label=${t("player.outside", { site })} title=${t("player.outside", { site })}>
     <${Icon} name="external" />
   </a>`;
 
-  return html`<div class=${`player ${embed.site}`} role="dialog" aria-modal="true" aria-label=${title}>
+  return html`<div ref=${layer} class=${`player ${embed.site}${fill ? " fill" : ""}`} role="dialog" aria-modal="true" aria-label=${title}>
     <header class="player-bar">
       <button type="button" class="player-btn" aria-label=${t("player.close")} title=${t("player.close")} onClick=${closePlayer}><${Icon} name="down" /></button>
       <span class=${`player-mark ${embed.site}`} aria-hidden="true"><${Icon} name=${youtube ? "play" : "gamepad"} /></span>
@@ -150,6 +176,7 @@ function PlayerLayer({ player }) {
         <b>${title}</b>
         ${shield && youtube && html`<small><${Icon} name="eyeoff" />${t("player.shield")}</small>`}
       </span>
+      ${screenButton()}
       ${outside}
     </header>
     <div class="player-stage">
@@ -159,7 +186,6 @@ function PlayerLayer({ player }) {
             src=${embed.src}
             title=${title}
             allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
-            allowfullscreen
             referrerpolicy="strict-origin-when-cross-origin"
             onLoad=${loaded}
           ></iframe>`
@@ -176,7 +202,11 @@ function PlayerLayer({ player }) {
         <b>${t("player.ended")}</b>
         <button type="button" class="btn" onClick=${() => seek(0)}><${Icon} name="repeat" />${t("player.again")}</button>
       </div>`}
-      <button type="button" class="player-btn player-float" aria-label=${t("player.close")} title=${t("player.close")} onClick=${closePlayer}><${Icon} name="x" /></button>
+      <div class=${`player-float${playing ? " playing" : ""}`}>
+        <button type="button" class="player-btn" aria-label=${t("player.close")} title=${t("player.close")} onClick=${closePlayer}><${Icon} name="x" /></button>
+        ${youtube && state !== 0 && html`<button type="button" class="player-btn" onClick=${toggleSize}>${t(fill ? "player.fit" : "player.fill")}</button>`}
+        ${screenButton()}
+      </div>
     </div>
     ${youtube &&
     html`<div class="player-controls" role="group" aria-label=${title}>
