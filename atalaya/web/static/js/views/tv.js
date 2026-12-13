@@ -24,7 +24,7 @@ import { call, effectiveLang, readPref, refresh, store, toast, writePref } from 
 import { Bar } from "../ui.js";
 import "../strings-esports.js";
 import { EsportsPane } from "./esports.js";
-import { PcRemote, PcScreen, PcSettings, pcOf, pcSite, pcTitle, usePc } from "./pc.js";
+import { PcRemote, PcScreen, PcSettings, offLabel, pcOf, pcSite, pcTitle, usePc } from "./pc.js";
 import { FloatingMenu, useHoldMenu } from "./quick-actions.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
 import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, sayIfTvAsleep, shortDay, showLine, takeInfo, takePane, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
@@ -1047,8 +1047,20 @@ function SourceRail({ appliance, now, launcher, pcOrders }) {
       id: "pc",
       icon: "monitor",
       name: pc.name || t("pc.short"),
-      hint: pcOrders.busy === "show" ? t("tv.src.opening") : now.onPc ? pcSite(pc) || t("tv.src.on_screen") : !now.on ? t("tv.src.turn_on") : pc.online ? t("tv.src.put") : t("tv.src.pc_off"),
+      hint:
+        pcOrders.busy === "show"
+          ? t("tv.src.opening")
+          : !now.on
+            ? t("tv.src.turn_on")
+            : !pc.online && (pc.waking || pc.asleep)
+              ? offLabel(pc)
+              : now.onPc
+                ? pcSite(pc) || t("tv.src.on_screen")
+                : pc.online
+                  ? t("tv.src.put")
+                  : t("tv.src.pc_off"),
       busy: pcOrders.busy === "show",
+      again: !pc.online && pc.wakes && !pc.waking, // on screen but off or asleep: tapped again, it wakes
       go: pcOrders.show,
     });
   }
@@ -1085,7 +1097,7 @@ function SourceRail({ appliance, now, launcher, pcOrders }) {
           class=${`tv-src${tile.busy ? " busy" : ""}`}
           aria-pressed=${String(lit === tile.id)}
           onClick=${() => {
-            if (tile.id === current) return;
+            if (tile.id === current && !tile.again) return;
             navigator.vibrate?.(8);
             setAsked(tile.id);
             tile.go();

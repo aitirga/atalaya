@@ -49,10 +49,30 @@ export function pcTitle(pc) {
   return (page.title || "").replace(/\s*[-–|]\s*(Twitch|YouTube)\s*$/i, "").replace(/^\(\d+\)\s*/, "").trim() || page.url || null;
 }
 
+/** A PC that is not connected: waking up, asleep (put to sleep from here), or off or out of reach. */
+export const offLabel = (pc) => t(pc.waking ? "pc.state.waking" : pc.asleep ? "pc.asleep" : "pc.offline");
+
+/**
+ * Whether Atalaya can switch the PC on from the network, and what is missing when it cannot, from what
+ * its agent read (power.py): a card on a cable, allowed to wake it, waking on a magic packet.
+ */
+export function wakeHint(pc) {
+  const cards = pc.power?.cards;
+  if (!Array.isArray(cards)) return { ok: null, text: t("pc.wake.unread") };
+  const wired = cards.find((card) => card.wired && card.up);
+  if (!wired) return { ok: false, text: t("pc.wake.wifi") };
+  if (!wired.armed) return { ok: false, text: t("pc.wake.armed", { card: wired.name }) };
+  if (wired.magic === false) return { ok: false, text: t("pc.wake.magic", { card: wired.name }) };
+  return { ok: true, text: t("pc.wake.ready", { card: wired.name }) };
+}
+
+/** Whether the PC can be put to sleep: Windows did not say it cannot. */
+const sleeps = (pc) => pc.power?.sleep !== "none";
+
 /** What the PC is up to in a few words, for the TV's line: the stream on the TV, on, or off. */
 export function pcSummary(pc) {
   if (!pc) return "";
-  if (!pc.online) return t("pc.offline");
+  if (!pc.online) return offLabel(pc);
   const title = pcTitle(pc);
   if (title && pc.on_tv) return t("pc.playing", { title });
   return pc.on_tv ? t("pc.on_tv") : t("pc.online");
@@ -168,9 +188,11 @@ export function usePc(pc) {
     key: (key) => post(api(pc, "key"), { key }).catch((error) => toast(error.message)),
     back: () => run("back", {}, t("pc.back.done")),
     wake: () => run("wake", {}, t("pc.waking")),
+    sleep: () => run("sleep", {}, t("pc.sleeping")),
     show: () =>
       run("show").then((answer) => {
-        if (answer?.tv_on === false) toast(t("pc.tv_off"));
+        if (answer?.woke) toast(t("pc.waking"));
+        else if (answer?.tv_on === false) toast(t("pc.tv_off"));
         else if (answer?.tv_on && !answer.input) toast(t("pc.no_input"));
       }),
     stash: () => run("stash"),
@@ -565,10 +587,10 @@ export function PcRemote({ pc }) {
   const step = (seconds, icon, label) =>
     html`<button type="button" class="pad-key round" aria-label=${label} title=${label} onClick=${() => orders.seek(seconds)}><${Icon} name=${icon} /></button>`;
   if (!pc.online) {
-    return html`<div class="tv-remote-off">
-      <span class="appliance-icon"><${Icon} name="monitor" /></span>
-      <small>${t("pc.offline")}</small>
-      ${pc.wakes && html`<button type="button" class="btn small" disabled=${orders.busy === "wake"} onClick=${orders.wake}><${Icon} name="power" />${t("pc.wake")}</button>`}
+    return html`<div class=${`tv-remote-off${pc.waking ? " waking" : ""}`}>
+      <span class="appliance-icon"><${Icon} name=${pc.asleep && !pc.waking ? "moon" : "monitor"} /></span>
+      <small>${offLabel(pc)}</small>
+      ${pc.wakes && !pc.waking && html`<button type="button" class="btn small" disabled=${orders.busy === "wake"} onClick=${orders.wake}><${Icon} name="power" />${t("pc.wake")}</button>`}
     </div>`;
   }
   return html`<div class="pc-remote">
@@ -581,7 +603,7 @@ export function PcRemote({ pc }) {
     ${page
       ? html`<${NowPlaying} pc=${pc} page=${page} video=${video} site=${site} playing=${playing} now=${now} />
           ${page.blocked === "consent" && html`<small class="hint pc-note" role="status">${t("pc.consent")}</small>`}
-          ${page.blocked === "offline" && html`<small class="hint pc-note" role="status">${t("pc.offline")}</small>`}
+          ${page.blocked === "offline" && html`<small class="hint pc-note" role="status">${t("pc.channel_offline")}</small>`}
           ${page.blocked === "error" && html`<div class="pc-row">
             <small class="hint pc-note" role="status">${t("pc.not_started")}</small>
             <button type="button" class="btn small" disabled=${!!orders.busy} onClick=${() => orders.retry(page.url)}><${Icon} name="refresh" />${t("pc.retry")}</button>
@@ -636,10 +658,29 @@ export function PcScreen({ pc }) {
   const orders = usePc(pc);
   const page = pc.state?.page;
   return html`<div class="pc-row pc-screen">
-    <button type="button" class="btn small" disabled=${orders.busy === "stash"} onClick=${orders.stash}><${Icon} name="layers" />${t("pc.desktop")}</button>
+    ${pc.online && html`<button type="button" class="btn small" disabled=${orders.busy === "stash"} onClick=${orders.stash}><${Icon} name="layers" />${t("pc.desktop")}</button>`}
     ${page && html`<button type="button" class="btn small quiet" disabled=${orders.busy === "close"} onClick=${orders.close}><${Icon} name="x" />${t(page.player === "mpv" ? "pc.close.mpv" : "pc.close")}</button>`}
     <${BackButton} pc=${pc} orders=${orders} small />
+    ${pc.online && sleeps(pc) && html`<${SleepButton} orders=${orders} />`}
   </div>`;
+}
+
+function SleepButton({ orders }) {
+  return html`<button type="button" class="btn small quiet pc-sleep" disabled=${orders.busy === "sleep"} onClick=${orders.sleep}><${Icon} name="moon" />${t("pc.sleep")}</button>`;
+}
+
+/** In the PC's settings: switching it on and putting it to sleep from here, and whether it can be woken. */
+function PcPower({ pc }) {
+  const orders = usePc(pc);
+  const hint = wakeHint(pc);
+  return html`<div class="group-title"><span>${t("pc.power")}</span></div>
+    <div class="pc-row pc-power">
+      <span class=${`pc-power-state${pc.online ? " on" : ""}`}><${Icon} name=${pc.online ? "power" : pc.asleep ? "moon" : "monitor"} />${pc.online ? t("pc.online") : offLabel(pc)}</span>
+      ${pc.online && sleeps(pc) && html`<${SleepButton} orders=${orders} />`}
+      ${!pc.online && pc.wakes && !pc.waking && html`<button type="button" class="btn small" disabled=${orders.busy === "wake"} onClick=${orders.wake}><${Icon} name="power" />${t("pc.wake")}</button>`}
+    </div>
+    <small class=${`hint pc-wake-hint${hint.ok === false ? " warn" : ""}`}>${hint.text}</small>
+    ${!sleeps(pc) && html`<small class="hint">${t("pc.cannot_sleep")}</small>`}`;
 }
 
 /** The PC's own settings, folded under its remote: its input on the TV, its version, forgetting it. */
@@ -679,6 +720,7 @@ export function PcSettings({ pc }) {
           ${pc.inputs.map((name) => html`<button type="button" class="chip" aria-pressed=${String(name === pc.input)} onClick=${() => settle({ input: name })}><${Icon} name="input" />${name}</button>`)}
         </div>`
       : html`<small class="hint">${t("pc.input.none")}</small>`}
+    <${PcPower} pc=${pc} />
     <div class="pc-row">
       ${pc.version && html`<small class="hint">${t("pc.version", { version: pc.version })}</small>`}
       <button type="button" class=${`btn small quiet${sure ? " danger" : ""}`} onClick=${forget}><${Icon} name="trash" />${t(sure ? "pc.forget.confirm" : "pc.forget")}</button>

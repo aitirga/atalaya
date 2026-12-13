@@ -17,7 +17,7 @@ from atalaya_server.tools import Toolbox
 from test_assistant import WEB, origin
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "atalaya" / "pc_agent"))
-from atalaya_pc import chrome, desktop  # noqa: E402
+from atalaya_pc import chrome, desktop, power  # noqa: E402
 from atalaya_pc.agent import Agent, http_to_ws, update_command  # noqa: E402
 from atalaya_pc.config import Config  # noqa: E402
 
@@ -232,6 +232,82 @@ async def test_going_back_stops_waiting_for_a_tv_that_stayed_off(world, hub, mon
     assert not pcs._late
     task.cancel()
     await ws.close()
+
+
+async def test_the_pc_is_put_to_sleep_and_woken_again_when_it_is_put_on_the_tv(world, hub, tmp_path, monkeypatch):
+    client, pcs = world
+    monkeypatch.setattr(pc, "WAKE_SECONDS", 5.0)
+    pc_id, token = await paired(client)
+    hub.states[TV_ENTITY]["s"] = "on"
+    sent = []
+    call_service = hub.call_service
+
+    async def through_home_assistant(domain, service, target, data):
+        if domain == "wake_on_lan":
+            sent.append((service, data["mac"]))
+            return
+        await call_service(domain, service, target, data)
+
+    monkeypatch.setattr(hub, "call_service", through_home_assistant)
+    card = {"name": "Realtek PCIe 2.5GbE", "mac": "AA:BB:CC:DD:EE:FF", "up": True, "wired": True}
+    power_said = {"sleep": "s3", "cards": [{**card, "armed": True, "magic": True}]}
+    hello = {
+        "type": "hello",
+        "version": pc.agent_version(),
+        "macs": ["AA:BB:CC:DD:EE:FF"],
+        "state": {"power": power_said},
+    }
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json(hello)
+    agent = FakeAgent(ws)
+    task = asyncio.create_task(agent.run())
+    await asyncio.sleep(0.05)
+    assert json.loads((tmp_path / "pcs.json").read_text())["pcs"][0]["power"] == power_said
+
+    answer = await (await client.post(f"/api/pc/{pc_id}/sleep", json={}, headers=origin(client))).json()
+    assert answer["ok"] and answer["wakes"] and agent.orders[-1]["op"] == "sleep"
+    task.cancel()
+    await ws.close()  # its agent hangs up and sleeps
+    await asyncio.sleep(0.05)
+    seen = pcs.describe()["pcs"][0]
+    assert not seen["online"] and seen["asleep"] and not seen["waking"] and seen["power"] == power_said
+    refused = await client.post(f"/api/pc/{pc_id}/sleep", json={}, headers=origin(client))
+    assert refused.status == 400
+
+    # Putting it on the TV wakes it, and the page says it is waking until it connects.
+    answer = await (await client.post(f"/api/pc/{pc_id}/show", json={}, headers=origin(client))).json()
+    assert answer["ok"] and answer["woke"] and answer["input"] == "HDMI 1"
+    assert sent == [("send_magic_packet", "AA:BB:CC:DD:EE:FF")]
+    assert pcs.describe()["pcs"][0]["waking"]
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json(hello)
+    await asyncio.sleep(0.05)
+    seen = pcs.describe()["pcs"][0]
+    assert seen["online"] and not seen["asleep"] and not seen["waking"]
+    await ws.close()
+
+
+async def test_a_pc_that_cannot_be_woken_is_still_put_on_the_tv(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, _token = await paired(client)
+    pcs.paired[pc_id].macs = ["AA:BB:CC:DD:EE:FF"]
+    hub.states[TV_ENTITY]["s"] = "on"
+    hub.states[TV_ENTITY]["a"]["source"] = "Netflix"  # the demo has no wake_on_lan: Home Assistant refuses
+    answer = await (await client.post(f"/api/pc/{pc_id}/show", json={}, headers=origin(client))).json()
+    assert answer["ok"] and not answer["woke"] and hub.states[TV_ENTITY]["a"]["source"] == "HDMI 1"
+
+
+async def test_the_demo_pc_goes_to_sleep_and_comes_back_when_woken(hub, monkeypatch):
+    monkeypatch.setattr(pc, "DEMO_WAKE_SECONDS", 0.05)
+    pcs = pc.demo_pcs(hub, Toolbox(hub).appliances)
+    await pcs.sleep("demo")
+    await asyncio.sleep(1.1)
+    seen = pcs.describe()["pcs"][0]
+    assert not seen["online"] and seen["asleep"] and seen["power"]["cards"][0]["wired"]
+    assert await pcs.wake("demo") and pcs.describe()["pcs"][0]["waking"]
+    await asyncio.sleep(0.1)
+    seen = pcs.describe()["pcs"][0]
+    assert seen["online"] and not seen["asleep"] and not seen["waking"]
 
 
 async def test_watching_puts_the_tv_on_the_pc_and_back_puts_it_as_it_was(world, hub):
@@ -656,6 +732,51 @@ def test_the_updater_is_started_by_windows_not_as_a_child_of_the_agent():
     assert "tool install --force 'http://ha.local:8099/pc/atalaya_pc-0.2.0.tar.gz'" in script
     assert script.endswith("Start-ScheduledTask -TaskName 'Atalaya PC'")
     assert "$p.ReturnValue" in command[-1] and "$p.ProcessId" in command[-1]
+
+
+async def test_the_agent_answers_then_hangs_up_sleeps_and_dials_again_once_awake(tmp_path, monkeypatch):
+    agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    monkeypatch.setattr("atalaya_pc.agent.SLEEP_AFTER_SECONDS", 0.01)
+    monkeypatch.setattr("atalaya_pc.agent.RESUME_SECONDS", 0.01)
+    if sys.platform != "win32":
+        with pytest.raises(OSError, match="Windows"):
+            await agent.handle({"op": "sleep"})
+    slept = []
+
+    def sleep():
+        slept.append(agent.awake.is_set())  # nothing is dialled while it sleeps
+
+    monkeypatch.setattr(power, "can_sleep", lambda: None)
+    monkeypatch.setattr(power, "sleep", sleep)
+
+    class Socket:
+        closed = False
+
+        async def close(self):
+            self.closed = True
+
+    agent._ws = socket = Socket()  # noqa: SLF001
+    assert await agent.handle({"op": "sleep"}) == {"sleeping": True}
+    assert not slept and not socket.closed  # the answer goes first
+    await asyncio.wait_for(agent._sleeping, 2)  # noqa: SLF001
+    assert socket.closed and slept == [False] and agent.awake.is_set()
+
+
+def test_the_network_cards_that_can_wake_the_pc_come_first():
+    out = (
+        '\ufeff[{"name":"Intel Wi-Fi 6E AX211","mac":"11-22-33-44-55-66","up":true,"wired":false,"magic":"Enabled",'
+        '"armed":false},{"name":"Realtek PCIe 2.5GbE","mac":"AA-BB-CC-DD-EE-FF","up":true,"wired":true,'
+        '"magic":"Disabled","armed":true}]'
+    )
+    cards = power.parse_cards(out)
+    wired = {"name": "Realtek PCIe 2.5GbE", "mac": "AA:BB:CC:DD:EE:FF", "up": True, "wired": True, "armed": True}
+    assert cards[0] == {**wired, "magic": False}
+    assert cards[1]["magic"] is True and not cards[1]["wired"]
+    alone = power.parse_cards('{"name":"One","mac":"x","up":true,"wired":true,"magic":null,"armed":true}')
+    assert alone[0]["magic"] is None
+    assert power.parse_cards("not json") == [] and power.parse_cards("") == [] and power.parse_cards("[1]") == []
+    if sys.platform != "win32":
+        assert power.report() is None and power.sleep_kind() is None
 
 
 async def test_failed_updater_keeps_the_agent_connected(tmp_path, monkeypatch):

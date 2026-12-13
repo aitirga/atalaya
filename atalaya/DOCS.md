@@ -464,9 +464,15 @@ full screen, back to live, clearing the screen and closing Chrome. With both, a
 switch at the top chooses the other by hand until the TV changes input. The
 volume is one bar, the TV's, for both; its inputs, **Off** and the sleep timer
 stay below either one. The PC's settings (its input on the TV, forgetting it) are
-folded at the end of its remote. A PC that is off is woken with Wake-on-LAN
-(enable it in the PC's BIOS and network card); Atalaya learns its MAC addresses
-the first time it connects.
+folded at the end of its remote. **Sleep** (under the remote, and in the PC's
+settings) puts it to sleep. A PC that is off or asleep is woken with
+Wake-on-LAN through Home Assistant (its **Wake on LAN** integration) when its
+tile is tapped, when something is opened on it, or with **Switch on**; Atalaya
+learns its MAC addresses the first time it connects. The PC's settings say
+whether it can be woken from here and, when not, what to turn on in Windows:
+a network card on a cable (Wi-Fi hardly ever wakes a PC), allowed to wake the
+computer by a magic packet. Switched off altogether, it also needs Wake-on-LAN
+in its BIOS.
 
 **Where the sound goes.** Tapping the button beside an LG's volume mutes it; holding
 it opens a small menu of the TV's sound outputs: **TV speakers**, **eARC** (the
