@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.10
+
+- El PC puede decir cómo va su escalador, para encontrar por qué va lento.
+
 ## 0.10.9
 
 - El plano 3D separa el comedor con su luz y detector, encuadra mejor la casa y muestra la posición aproximada del robot. Toca su icono para abrir el panel.
