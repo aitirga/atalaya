@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.25
+
+- Añadir Spotify a Casa › Tools con búsqueda, listas compartidas y acceso por QR para eventos con horario y revocación.
+
 ## 0.10.24
 
 - Retirar GameUp y añadir Sharp + Detalle y Sharp + TemporalFix al mando. Mostrar los descartes recientes y volver a Performance Sharp si el PC pierde fluidez.
