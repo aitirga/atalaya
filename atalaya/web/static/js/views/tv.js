@@ -24,7 +24,7 @@ import { call, effectiveLang, readPref, refresh, store, toast, writePref } from 
 import { Bar } from "../ui.js";
 import "../strings-esports.js";
 import { EsportsPane } from "./esports.js";
-import { PcRemote, PcScreen, PcSettings, offLabel, pcOf, pcSite, pcTitle, usePc } from "./pc.js";
+import { PcRemote, PcScreen, PcSettings, offLabel, pcOf, pcShown, pcSite, pcTitle, usePc } from "./pc.js";
 import { FloatingMenu, useHoldMenu } from "./quick-actions.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
 import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, sayIfTvAsleep, shortDay, showLine, takeInfo, takePane, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
@@ -239,7 +239,7 @@ export function tvNow(appliance) {
   }
   // The PC plugged into this TV (pc.js) and whether the TV shows it now.
   const pc = pcOf(appliance);
-  return { on, media, box: b, hasBox: !!box, boxInput, onBox, playing, pc, onPc: on && !!pc?.on_tv };
+  return { on, media, box: b, hasBox: !!box, boxInput, onBox, playing, pc, onPc: on && pcShown(pc) };
 }
 
 /**

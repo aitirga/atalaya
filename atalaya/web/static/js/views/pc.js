@@ -29,6 +29,20 @@ import { PcBoards } from "./watch-boards.js";
 export const pcsOf = () => store.pc?.pcs || [];
 /** The PC plugged into this TV, if one is paired. */
 export const pcOf = (appliance) => pcsOf().find((pc) => pc.tv === appliance.id) || null;
+
+const TV_ON = new Set(["on", "playing", "paused", "idle", "buffering"]);
+/**
+ * Whether the TV shows the PC now, read from the TV's live state as the Apple TV's is: Atalaya's own
+ * word (on_tv) comes only when the PC changes, and a PC asleep says nothing, so it would stay where it was.
+ */
+export function pcShown(pc) {
+  if (!pc) return false;
+  const tv = pc.media ? store.states?.[pc.media] : null;
+  if (!tv) return !!pc.on_tv; // an Atalaya that does not say its TV
+  if (!TV_ON.has(tv.s)) return false;
+  const a = tv.a || {};
+  return !!((pc.input_app && a.app_id === pc.input_app) || (pc.input && a.source === pc.input));
+}
 const api = (pc, what) => `api/pc/${encodeURIComponent(pc.id)}/${what}`;
 
 /** Where what Chrome shows comes from: «Twitch», «YouTube», or its host. */
@@ -52,7 +66,8 @@ export function pcTitle(pc) {
 }
 
 /** A PC that is not connected: waking up, asleep (put to sleep from here), or off or out of reach. */
-export const offLabel = (pc) => t(pc.waking ? "pc.state.waking" : pc.asleep ? "pc.asleep" : "pc.offline");
+export const offLabel = (pc) =>
+  t(pc.waking ? "pc.state.waking" : pc.missed ? "pc.state.missed" : pc.asleep ? "pc.asleep" : "pc.offline");
 
 /**
  * Whether Atalaya can switch the PC on from the network, and what is missing when it cannot, from what
@@ -76,8 +91,8 @@ export function pcSummary(pc) {
   if (!pc) return "";
   if (!pc.online) return offLabel(pc);
   const title = pcTitle(pc);
-  if (title && pc.on_tv) return t("pc.playing", { title });
-  return pc.on_tv ? t("pc.on_tv") : t("pc.online");
+  if (title && pcShown(pc)) return t("pc.playing", { title });
+  return pcShown(pc) ? t("pc.on_tv") : t("pc.online");
 }
 
 /** Put an address on the TV through its PC: the TV on the PC's input, Chrome at full screen (`shield`: the video alone). */
@@ -658,11 +673,12 @@ export function PcRemote({ pc }) {
     return html`<div class=${`tv-remote-off${pc.waking ? " waking" : ""}`}>
       <span class="appliance-icon"><${Icon} name=${pc.asleep && !pc.waking ? "moon" : "monitor"} /></span>
       <small>${offLabel(pc)}</small>
+      ${pc.missed && html`<small class="hint">${wakeHint(pc).ok === false ? wakeHint(pc).text : t("pc.wake.missed")}</small>`}
       ${pc.wakes && !pc.waking && html`<button type="button" class="btn small" disabled=${orders.busy === "wake"} onClick=${orders.wake}><${Icon} name="power" />${t("pc.wake")}</button>`}
     </div>`;
   }
   return html`<div class="pc-remote">
-    ${!pc.on_tv &&
+    ${!pcShown(pc) &&
     html`<div class="tv-remote-off">
       <span class="appliance-icon"><${Icon} name="monitor" /></span>
       <small>${t("pc.not_on_tv")}</small>

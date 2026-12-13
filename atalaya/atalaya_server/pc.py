@@ -266,6 +266,7 @@ class Pcs:
         self._holds: dict[str, asyncio.Task[None]] = {}  # PC id -> keeping the TV on its input a while
         self._late: dict[str, asyncio.Task[None]] = {}  # PC id -> waiting for a TV that did not switch on
         self._waking: dict[str, float] = {}  # PC id -> until when a PC just woken is waited for
+        self._missed: set[str] = set()  # PCs woken that did not connect in time: the page says so
         # What the layer's boards show ({view, game, tournament} -> {title, rows}), from the esports
         # briefing; built here, so the phone never sends text of its own to the TV.
         self.boards: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None
@@ -319,11 +320,16 @@ class Pcs:
                     "tv": tv.id if tv else None,
                     "input": self._input(item, tv) if tv else None,
                     "inputs": inputs_of(tv, self.hub.states) if tv else [],
+                    # The page reads it again from the TV's own state (media, input, input_app) as that
+                    # changes: this one is sent only when the PC changes, and an asleep PC says nothing.
                     "on_tv": bool(tv and self._shows_pc(item, tv)),
+                    "media": tv.roles["media"] if tv else None,
+                    "input_app": item.input_app,
                     "before": bool(item.before),
                     "wakes": bool(item.macs),
                     "asleep": link is None and item.slept is not None,
                     "waking": link is None and self._waking.get(item.id, 0.0) > time.time(),
+                    "missed": link is None and item.id in self._missed,
                     "power": item.power,
                     "skip_ads": item.skip_ads,
                     "upscale": item.upscale,
@@ -606,10 +612,27 @@ class Pcs:
         for mac in item.macs:
             await self.hub.call_service("wake_on_lan", "send_magic_packet", {}, {"mac": mac})
         if item.macs and pc_id not in self.links:
+            log.info("sent Wake-on-LAN to the PC %s (%s)", item.name, ", ".join(item.macs))
+            self._missed.discard(pc_id)
             self._waking[pc_id] = time.time() + WAKE_SECONDS
-            asyncio.get_running_loop().call_later(WAKE_SECONDS + 1.0, self.changed, False)
+            asyncio.get_running_loop().call_later(WAKE_SECONDS + 1.0, self._wake_over, pc_id)
             self.changed(save=False)
         return bool(item.macs)
+
+    def _wake_over(self, pc_id: str) -> None:
+        """The time a woken PC is given is over: if it did not connect, the page says it did not wake."""
+        if self._waking.get(pc_id, 0.0) > time.time():
+            return  # woken again meanwhile: that wake's own timer decides
+        self._waking.pop(pc_id, None)
+        item = self.paired.get(pc_id)
+        if item is not None and pc_id not in self.links:
+            log.warning(
+                "the PC %s did not wake in %.0f s: Wake-on-LAN does not reach it (its card, Windows or the BIOS)",
+                item.name,
+                WAKE_SECONDS,
+            )
+            self._missed.add(pc_id)
+        self.changed(save=False)
 
     async def sleep(self, pc_id: str, actor: str = "") -> dict[str, Any]:
         """Put the PC to sleep: its agent answers, hangs up and sleeps; Wake-on-LAN wakes it again."""
@@ -617,6 +640,7 @@ class Pcs:
         await self.link(pc_id).ask("sleep")
         item.slept = time.time()
         self._waking.pop(pc_id, None)
+        self._missed.discard(pc_id)
         log.info("%s put the PC %s to sleep", actor or "someone", item.name)
         self.changed()
         return {"ok": True, "wakes": bool(item.macs)}
@@ -873,6 +897,7 @@ class Pcs:
             item.macs = macs
         item.slept = None
         self._waking.pop(item.id, None)
+        self._missed.discard(item.id)
         self._keep_power(item, link.state)
         self.changed()
         wanted = agent_version()

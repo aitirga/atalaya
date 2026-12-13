@@ -287,6 +287,37 @@ async def test_the_pc_is_put_to_sleep_and_woken_again_when_it_is_put_on_the_tv(w
     await ws.close()
 
 
+async def test_a_pc_that_does_not_wake_is_said_so_and_the_page_can_read_its_input_on_the_tv(world, hub, monkeypatch):
+    client, pcs = world
+    monkeypatch.setattr(pc, "WAKE_SECONDS", 0.05)
+    pc_id, token = await paired(client)
+    item = pcs.paired[pc_id]
+    item.macs, item.slept, item.input_app = ["AA:BB:CC:DD:EE:FF"], 1.0, "com.webos.app.hdmi1"
+
+    async def through_home_assistant(domain, service, target, data):
+        return None
+
+    monkeypatch.setattr(hub, "call_service", through_home_assistant)
+    seen = pcs.describe()["pcs"][0]
+    # The TV's entity and the PC's input on it: the page reads from the TV's live state whether it shows the PC,
+    # since an asleep PC sends nothing that would refresh on_tv.
+    assert seen["media"] == TV_ENTITY and seen["input_app"] == "com.webos.app.hdmi1" and not seen["missed"]
+
+    assert await pcs.wake(pc_id)
+    assert pcs.describe()["pcs"][0]["waking"]
+    await asyncio.sleep(1.2)  # looked at a second after its time is over
+    seen = pcs.describe()["pcs"][0]
+    assert not seen["waking"] and seen["missed"] and seen["asleep"]  # no more «Encendiendo…»: it did not wake
+
+    hello = {"type": "hello", "version": pc.agent_version(), "macs": item.macs, "state": {}}
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json(hello)
+    await asyncio.sleep(0.05)
+    seen = pcs.describe()["pcs"][0]
+    assert seen["online"] and not seen["missed"]
+    await ws.close()
+
+
 async def test_a_pc_that_cannot_be_woken_is_still_put_on_the_tv(world, hub, monkeypatch):
     client, pcs = world
     pc_id, _token = await paired(client)
