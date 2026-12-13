@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.13
+
+- YouTube en iPhone abre el reproductor de iOS a pantalla completa. Separa dos dedos para ampliar o júntalos para ajustar. En partidos, «Sin spoilers» permite reproducir dentro de Atalaya sin mostrar la duración.
+
 ## 0.10.12
 
 - Los tableros y avisos salen también sobre mpv; mpv se cierra aunque esté atascado, y si el escalado no llega se apaga solo en vez de ir a 10 fps.
