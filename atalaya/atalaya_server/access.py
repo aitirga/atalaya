@@ -472,15 +472,17 @@ async def outside(
     if request.method not in ("GET", "HEAD") and not same_origin(request):
         # A key travels with whatever the browser sends here; only our own page may make it change things.
         raise web.HTTPForbidden(text="cross-origin request refused")
+    # A party's QR opens its guest page on whatever device follows it, one of the house's too: the pass
+    # comes before the device's own key until the device leaves the party or the party ends (guests.py).
+    event = guests.holder(request, secure=True) if guests is not None else None
+    if event is not None:
+        return await guest_serve(request, handler, event)
     device = access.device_of(request)
     if device is not None:
         request[DEVICE] = device
         response = await handler(request)
         access.renew(request, response, device)
         return response
-    event = guests.holder(request, secure=True) if guests is not None else None
-    if event is not None:
-        return await guest_serve(request, handler, event)
     access.knock(request)
     if access.is_open(request):
         return await handler(request)

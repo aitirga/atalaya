@@ -672,6 +672,27 @@ async def test_the_party_qr_gives_a_pass_to_three_things_and_nothing_else(house)
         assert response.status == 200
 
 
+async def test_a_house_device_that_follows_the_qr_sees_the_guest_page_until_it_leaves(house):
+    key = await house.let_in("person.ana")
+    now = int(house.access.clock())
+    token = await _pass(house, await _party(house, now, now + 3600))
+    both = {"Cookie": f"{COOKIE}={key}; {PASS}={token}"}
+    async with house.outside("GET", "/evento/qr", cookie=key) as response:
+        assert response.status == 200 and response.content_type == "application/pdf"
+        assert (await response.read()).startswith(b"%PDF")
+    # The pass comes first: the same phone, with the QR's pass, gets what a guest gets.
+    async with house.outside("GET", "/evento/qr", headers=both) as response:
+        assert response.status == 403
+    headers = {"Host": NAME, "Origin": f"https://{NAME}", **both}
+    async with house.session.ws_connect(house.public_url + "/api/ws", headers=headers) as ws:
+        snapshot = await ws.receive_json()
+        assert snapshot["viewer"]["guest"] and snapshot["guest"]["leave"] is True
+    async with _guest(house, "POST", "/api/event/leave", token, json={}) as response:
+        assert response.status == 200 and not response.cookies[PASS].value
+    async with house.outside("GET", "/evento/qr", cookie=key) as response:
+        assert response.status == 200
+
+
 async def test_a_guest_sees_the_map_and_works_only_lights_and_tvs(house):
     now = int(house.access.clock())
     token = await _pass(house, await _party(house, now, now + 3600))
@@ -679,7 +700,7 @@ async def test_a_guest_sees_the_map_and_works_only_lights_and_tvs(house):
     async with house.session.ws_connect(house.public_url + "/api/ws", headers=headers) as ws:
         snapshot = await ws.receive_json()
         assert snapshot["viewer"] == {"address": "127.0.0.1", "person": None, "everyone": False, "guest": True}
-        assert snapshot["guest"]["end"] == now + 3600
+        assert snapshot["guest"]["end"] == now + 3600 and "leave" not in snapshot["guest"]
         states = snapshot["states"]
         for domain in ("light.", "climate.", "cover.", "media_player.", "sensor.", "sun."):
             assert any(e.startswith(domain) for e in states), domain

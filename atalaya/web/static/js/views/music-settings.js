@@ -39,14 +39,40 @@ function useSettings(path) {
   return { data, error, busy, send };
 }
 
+const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+/** The printable QR (a PDF), fetched by the app itself, which holds the key the server asks for. */
+function usePrintable(link) {
+  const [pdf, setPdf] = useState(null);
+  useEffect(() => {
+    setPdf(null);
+    if (!link) return;
+    let alive = true;
+    fetch("./evento/qr", { credentials: "same-origin", cache: "no-store" })
+      .then((response) => (response.ok ? response.blob() : null))
+      .then((blob) => alive && blob && setPdf(new File([blob], "Atalaya-QR.pdf", { type: "application/pdf" })))
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [link]);
+  return pdf;
+}
+
 function EventSettings({ lang }) {
   const { data, error, busy, send } = useSettings("event");
   const [start, setStart] = useState(() => localTime(new Date()));
   const [end, setEnd] = useState(() => localTime(new Date(Date.now() + 4 * 3600000)));
   const [copied, setCopied] = useState(false);
+  const pdf = usePrintable(data?.event?.url);
   const en = lang === "en";
   if (!data) return null;
   const event = data.event;
+  const print = (e) => {
+    // On a phone's home screen a new tab is the browser, which lacks this app's key: share the PDF instead.
+    if (standalone() && pdf && navigator.canShare?.({ files: [pdf] })) {
+      e.preventDefault();
+      navigator.share({ files: [pdf], title: "Atalaya · QR" }).catch(() => {});
+    }
+  };
   const when = seconds => new Date(seconds * 1000).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
   const create = () => {
     setCopied(false);
@@ -61,13 +87,15 @@ function EventSettings({ lang }) {
         ${event ? html`
           <strong class="sp-badge">${event.active ? en ? "● QR active" : "● QR activo" : en ? "QR scheduled" : "QR programado"}</strong>
           <div class="sp-pass">
-            <img src=${event.qr} alt="QR" />
+            <a href="./evento/qr" target="_blank" rel="noopener" onClick=${print} title=${en ? "Print QR" : "Imprimir QR"}>
+              <img src=${event.qr} alt="QR" />
+            </a>
             <b>Spotify · ${event.name}</b>
             <div>${when(event.start)} – ${when(event.end)}</div>
           </div>
           ${event.name !== data.name && html`<p>${en ? "Guests can't add songs until this playlist is selected again." : "Los invitados no podrán añadir canciones hasta que vuelvas a elegir esta lista."}</p>`}
           <div class="sp-flex sp-wrap">
-            <a class="sp-primary sp-button" href="./evento/qr" target="_blank" rel="noopener">${en ? "Print QR" : "Imprimir QR"}</a>
+            <a class="sp-primary sp-button" href="./evento/qr" target="_blank" rel="noopener" onClick=${print}>${en ? "Print QR" : "Imprimir QR"}</a>
             <button onClick=${async () => {
               try { await navigator.clipboard.writeText(event.url); setCopied(true); }
               catch { window.prompt(en ? "Event link" : "Enlace del evento", event.url); }

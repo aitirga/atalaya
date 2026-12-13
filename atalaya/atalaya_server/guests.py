@@ -6,7 +6,8 @@ the event's token, which runs out when the event does. With it the page shows th
 lights, the TV's remote and the shared Spotify list, and nothing else. The server sends a guest no
 presence, notifications, shopping, expenses or settings, answers only the calls those three need,
 and lets them switch only lights and drive only the TVs. Ending the event, or its end time, closes
-every pass at once. A device that was let in keeps its own key, which comes first.
+every pass at once. The QR shows the guest page on any device, one that was let in too: its key
+waits under the pass, and «Leave guest mode» gives it back its own page.
 """
 
 from __future__ import annotations

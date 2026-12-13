@@ -40,7 +40,7 @@ function Status() {
   </span>`;
 }
 
-/** The demo hands its pass to this very browser: a way back to the house's own app. */
+/** A device of the house that followed the QR (or the demo's own browser): the way back to its own app. */
 async function leave() {
   await fetch("api/event/leave", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}", credentials: "same-origin" }).catch(() => {});
   location.reload();
@@ -126,9 +126,9 @@ export function GuestApp() {
     <header class="topbar">
       <a class="brand" href="#/"><span class="logo"><${Icon} name="tower" /></span><span>Atalaya</span></a>
       <span class="spacer"></span>
-      ${store.mode === "demo" &&
-      html`<span class="tag accent" title=${t("status.demo")}>Demo</span>
-        <button type="button" class="btn small" onClick=${leave}>${t("guest.leave")}</button>`}
+      ${store.mode === "demo" && html`<span class="tag accent" title=${t("status.demo")}>Demo</span>`}
+      ${(store.mode === "demo" || store.guest.leave) &&
+      html`<button type="button" class="btn small" onClick=${leave}>${t("guest.leave")}</button>`}
       <${Status} />
     </header>
     <nav class="nav lg lg-tabbar lg-tabbar--inline" aria-label="Atalaya" ref=${navRef}>

@@ -226,6 +226,13 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             return guests.viewer(address, hub.entities, hub.states, plan)
         return await access.viewer(request) if access is not None else await hub.identify(address)
 
+    def party() -> dict[str, Any] | None:
+        public = invited.public()
+        # A device of the house that followed the QR may go back to its own page: its key is still there.
+        if public and access is not None and access.device_of(request) is not None:
+            public["leave"] = True
+        return public
+
     def extras() -> dict[str, Any]:
         if guest is not None:
             return {
@@ -235,7 +242,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
                 "floorplan": request.app[FLOORPLAN].describe() if FLOORPLAN in request.app else None,
                 "vacuums": [robot.describe() for robot in find_vacuums(hub.entities, hub.states)],
                 "appliances": [tv.describe() for tv in guests.tvs(hub.entities, hub.states)],
-                "guest": invited.public(),
+                "guest": party(),
             }
         return {
             "app_version": __version__,

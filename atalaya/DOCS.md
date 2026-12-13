@@ -86,15 +86,18 @@ already played, to a new private playlist. Automatic suggestions stay out of it.
 Configure [public HTTPS access](#from-outside). On a recognised household device,
 choose the playlist, then go to **Settings › System › Party QR**. Check the start and
 end in the browser's local time and generate the QR. **Print QR** opens a small
-PDF (A5, one page) with «Atalaya» on top and the QR below, to print or share. **Copy link** gives the same address for a chat. One QR serves
+PDF (A5, one page) with «Atalaya» on top and the QR below, to print or share; so does a tap on
+the QR. In Atalaya added to an iPhone's home screen it opens the share sheet, with **Print**
+and **Save to Files**. **Copy link** gives the same address for a chat. One QR serves
 every guest. Settings shows the scheduled or active QR until it ends or
 **End access** closes it.
 
 Scanning the QR opens `/evento`, which hands in the token from the link. Before
 the start time, the page says when the party starts and joins by itself then.
 During the party, the browser gets a pass: a cookie that ends with the party.
-The pass is not a device key and does not appear among the devices let in. The guest then
-sees Atalaya with three tabs:
+The pass is not a device key and does not appear among the devices let in. It comes first on
+any device that follows the link, one of the house's too: that device sees the guest page,
+with **Leave guest mode** to go back to its own. The guest then sees Atalaya with three tabs:
 
 - **House**: the 3D map, the same one **Casa › Clima** shows, and the
   temperature chart under it (a day or a week, humidity, heating). Then the rooms
