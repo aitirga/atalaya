@@ -88,6 +88,10 @@ OPTION_GAP_SECONDS = 5
 # this house resets its link under heavy traffic (2026-12-03: every minute while positions flowed),
 # and a Zigbee2MQTT that restarts every minute never runs the polls that keep the zones reporting.
 PAUSE_SECONDS = 600
+# While tracking, Atalaya asks again this often. Zigbee2MQTT's own poll is meant to do it every minute,
+# but it did not (2026-12-13: positions stopped 3 minutes after the first ask, with the map still open).
+RESUBSCRIBE_SECONDS = 60
+SUBSCRIPTION_SECONDS = 180  # how long one ask lasts
 # Zigbee2MQTT's generic command: the sensor sends positions for the next 3 minutes.
 SUBSCRIBE = {
     "command": {"cluster": "aqaraFp400Location", "command": "subscribeLocationData", "payload": {"timeout": 180}}
@@ -124,6 +128,12 @@ class Radar:
         self.history: list[tuple[float, bool]] = []  # (when, occupied) at each change, oldest first
         self.targets: list[dict[str, Any]] = []
         self.targets_at = 0.0
+        # The positions in the last message, shown or not. Zigbee2MQTT repeats the last ones it had in every
+        # message of the sensor (a zone that empties, a new count), long after the sensor stopped sending them:
+        # once Atalaya's last ask has run out, only a list that differs from this one is news. While it lasts,
+        # the same list is too: people sitting still keep the same positions.
+        self.seen: list[dict[str, Any]] | None = None
+        self.subscribed_at = 0.0
         # The device option as Atalaya last set it; None until then (Zigbee2MQTT's device list leaves options out).
         self.tracking: bool | None = None
         self.tracking_sent = 0.0  # when Atalaya last set it
@@ -213,13 +223,16 @@ class Radars:
         radar.state.update(state)
         radar.note(time.time())
         if isinstance(targets, list):
-            radar.targets = [
+            fresh = [
                 {"id": t.get("id"), "x": t.get("x"), "y": t.get("y"), "zone": t.get("zone") or 0}
                 for t in targets
                 if isinstance(t, dict) and isinstance(t.get("x"), (int, float)) and isinstance(t.get("y"), (int, float))
             ]
-            radar.targets_at = time.time()
-            changed = True
+            if fresh != radar.seen or time.time() - radar.subscribed_at < SUBSCRIPTION_SECONDS:
+                radar.targets = fresh
+                radar.targets_at = time.time()
+                changed = True
+            radar.seen = fresh
         if changed:
             self.broadcast({"type": "radar", "radar": self.describe_one(radar)})
 
@@ -615,10 +628,16 @@ class Radars:
                         if wanted:
                             await asyncio.sleep(SUBSCRIBE_DELAY_SECONDS)
                             await self.publish(f"{self.base}/{radar.name}/set", SUBSCRIBE)
+                            radar.subscribed_at = time.time()
                         else:
                             radar.targets = []
                     except Exception as error:  # noqa: BLE001 - tried again on the next round
                         log.warning("Could not set tracking on %s: %s", radar.name, error)
+                elif wanted and radar.tracking and now - radar.subscribed_at >= RESUBSCRIBE_SECONDS:
+                    # Each ask lasts 3 minutes: ask again before it runs out, for as long as someone watches.
+                    radar.subscribed_at = now
+                    with contextlib.suppress(Exception):
+                        await self.publish(f"{self.base}/{radar.name}/set", SUBSCRIBE)
             self._wake.clear()
             with contextlib.suppress(TimeoutError):
                 await asyncio.wait_for(self._wake.wait(), 10)

@@ -8,6 +8,7 @@ from atalaya_server.radar import (
     EMPTY_MASK,
     PAUSE_SECONDS,
     RADARS,
+    RESUBSCRIBE_SECONDS,
     SUBSCRIBE,
     RadarError,
     Radars,
@@ -366,3 +367,52 @@ async def test_a_band_the_sensor_does_not_confirm_is_an_error(monkeypatch):
     with pytest.raises(RadarError):
         await radars.handle({"action": "bands", "radar": BANDS_IEEE, "bands": [1]})
     assert len(published) == 1  # it stops at the first one
+
+
+async def test_positions_are_asked_for_again_while_someone_watches(monkeypatch):
+    published = []
+    radars = radars_with(published)
+    clock = [1000.0]
+    monkeypatch.setattr("atalaya_server.radar.time.time", lambda: clock[0])
+    monkeypatch.setattr("atalaya_server.radar.SUBSCRIBE_DELAY_SECONDS", 0)
+    subscribe = ("zigbee2mqtt/presencia_salon/set", SUBSCRIBE)
+    radars.watch(IEEE)
+    task = asyncio.create_task(radars.run())
+    await asyncio.sleep(0.01)
+    assert published.count(subscribe) == 1
+    for _ in range(3):  # the map stays open, renewing its watch: each ask lasts 3 minutes, so it is repeated
+        clock[0] += RESUBSCRIBE_SECONDS
+        radars.watch(IEEE)
+        await asyncio.sleep(0.01)
+    assert published.count(subscribe) == 4
+    clock[0] += 200  # nobody watches any more: tracking goes off and the asking stops
+    radars._wake.set()
+    await asyncio.sleep(0.01)
+    clock[0] += RESUBSCRIBE_SECONDS
+    radars._wake.set()
+    await asyncio.sleep(0.01)
+    assert published.count(subscribe) == 4
+    task.cancel()
+
+
+def test_positions_zigbee2mqtt_repeats_are_not_shown_as_live(monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr("atalaya_server.radar.time.time", lambda: clock[0])
+    radars = radars_with([])
+    frozen = [{"id": 1, "x": -11, "y": 448, "zone": 1}]
+    radars.feed("zigbee2mqtt/presencia_salon", json.dumps({"occupancy_1": True, "targets": frozen}))
+    assert radars.describe()[0]["targets"] == frozen
+    # The sensor stopped sending positions; Zigbee2MQTT keeps repeating the last ones with each zone change.
+    for seconds in range(10, 70, 10):
+        clock[0] = 1000.0 + seconds
+        radars.feed("zigbee2mqtt/presencia_salon", json.dumps({"occupancy_3": seconds % 20 == 0, "targets": frozen}))
+    assert radars.describe()[0]["targets"] == []
+    moved = [{"id": 1, "x": -14, "y": 450, "zone": 1}]
+    radars.feed("zigbee2mqtt/presencia_salon", json.dumps({"targets": moved}))
+    assert radars.describe()[0]["targets"] == moved
+    # While an ask lasts, the same positions are live: someone sitting still.
+    radars.radars[IEEE].subscribed_at = clock[0]
+    for _ in range(6):
+        clock[0] += 10
+        radars.feed("zigbee2mqtt/presencia_salon", json.dumps({"targets": moved}))
+    assert radars.describe()[0]["targets"] == moved
