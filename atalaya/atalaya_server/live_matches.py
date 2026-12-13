@@ -266,7 +266,8 @@ class LiveMatches:
         found["live"] = bool(found.get("channel")) and seen < LIVE_KEPT_SECONDS
         task = self.running.get(key)
         stale = time.time() - float(found.get("at") or 0) > RESCAN_SECONDS
-        if (task is None or task.done()) and (not found.get("state") or (found["live"] and stale)):
+        unseen = found.get("state") in ("done", "failed") and not found["looks"]  # nothing was ever seen
+        if (task is None or task.done()) and (not found.get("state") or unseen or (found["live"] and stale)):
             self.running[key] = asyncio.create_task(self._look(pc_id, key))
         looking = key in self.running and not self.running[key].done()
         return {
@@ -307,9 +308,9 @@ class LiveMatches:
         found["state"] = None
         try:
             found["state"] = await self._find(pc_id, found)
-        except PcError as error:
+        except PcError as error:  # the PC away or restarting (updating itself): asked again on the next look
             log.info("live matches: the PC could not look at %s: %s", found["url"], error)
-            found["state"] = found.get("state") or "done"
+            found["state"] = None
         except Exception:
             log.exception("live matches: looking at %s failed", found["url"])
             found["state"] = "done"
