@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.43
+
+- El log dice por qué Podimo no da audio a los capítulos
+
 ## 0.10.42
 
 - Esports permite buscar torneos con IA por equipo o jugador, filtrar directos, elegir emisión e idioma y acceder a más canales de LoL, StarCraft II, ajedrez y CS2.
