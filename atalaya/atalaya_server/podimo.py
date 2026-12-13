@@ -239,6 +239,16 @@ def _shape(value: Any) -> str:
     return f"{parts.scheme}://{parts.hostname}/{first}…"
 
 
+def _audible(data: dict[str, Any]) -> bool:
+    """Whether any episode of an answer has an address to play."""
+    for raw in data.get("episodes") or []:
+        if isinstance(raw, dict):
+            for key in ("streamMedia", "audio"):
+                if podimo_url((raw.get(key) or {}).get("url")):
+                    return True
+    return False
+
+
 def why_silent(raw: list[Any], podimo: Any) -> str:
     """Why a page of episodes has nothing to play, said without anything signed: the shapes Podimo gave
     (audio and streamMedia), the endpoint asked and the errors that came with the answer."""
@@ -316,6 +326,10 @@ class Podimo:
         self._locks: dict[str, asyncio.Lock] = {}
         self._errors_seen: list[str] = []  # the last answer's GraphQL errors, short, for the log only
         self._silent: set[str] = set()  # podcasts whose missing audio was already told to the log
+        # The way (endpoint, headers) whose answers carry the audio, when it is not the login's: the website's
+        # login answers the episodes with their addresses empty, the apps' ways may not (found by trying).
+        self._media: tuple[str, str] | None = None
+        self._media_tried = -1e9  # when the other ways were last tried (once an hour at most)
         self._read_token()
 
     @property
@@ -468,8 +482,9 @@ class Podimo:
             raise PodimoError("login_failed")  # an answer about the account: the next way would say the same
         raise PodimoError("unavailable" if not reached else "login_failed")
 
-    async def ask(self, query: str, variables: dict[str, Any]) -> dict[str, Any]:
-        """A question that needs the account: logs in when needed, and once more when the token is refused."""
+    async def ask(self, query: str, variables: dict[str, Any], way: tuple[str, str] | None = None) -> dict[str, Any]:
+        """A question that needs the account: logs in when needed, and once more when the token is refused.
+        `way` (endpoint, headers) asks somewhere other than where the login was."""
         if not self.account:
             raise PodimoError("no_account")
         for attempt in (1, 2):
@@ -480,7 +495,8 @@ class Podimo:
                     await self.login()
                 token = self._token
             try:
-                return await self._answer(self._url, self._client, query, variables, token)
+                url, client = way or (self._url, self._client)
+                return await self._answer(url, client, query, variables, token)
             except _Refused:
                 if attempt == 2:
                     raise PodimoError("login_failed") from None
@@ -564,7 +580,12 @@ class Podimo:
             if kept and kept[0] > time.monotonic() and not fresh:
                 return kept[1], kept[2]
             variables = {"podcastId": podcast_id, "limit": PAGE, "offset": offset, "sorting": "PUBLISHED_DESCENDING"}
-            data = await self.ask(_EPISODES, variables)
+            data = await self.ask(_EPISODES, variables, self._media)
+            if self._media is not None and not _audible(data):
+                self._media = None  # that way stopped giving it: back to the login's
+                data = await self.ask(_EPISODES, variables)
+            if data.get("episodes") and not _audible(data):
+                data = await self._audio_elsewhere(variables) or data
             raw = data.get("podcast")
             if not isinstance(raw, dict) and not data.get("episodes"):
                 raise PodimoError("not_found")
@@ -583,6 +604,33 @@ class Podimo:
                 log.info("podimo: no audio for %s: %s", podcast_id, why_silent(data.get("episodes") or [], self))
             self._episodes[key] = (time.monotonic() + EPISODES_SECONDS, podcast, episodes)
             return podcast, episodes
+
+    async def _audio_elsewhere(self, variables: dict[str, Any]) -> dict[str, Any] | None:
+        """The same page asked with the same token the other ways, for one whose episodes carry their audio.
+        Each way's outcome goes to the log (its shape, never an address). Tried once an hour at most."""
+        token = self._token
+        if token is None or time.monotonic() - self._media_tried < 3600:
+            return None
+        self._media_tried = time.monotonic()
+        here = (self._url, self._client)
+        for way in ((WEBSITE, "app"), (GATEWAY, "app"), (OLD, "app"), (GATEWAY, "web"), (OLD, "web"), (WEBSITE, "web")):
+            if way == here:
+                continue
+            name = f"{urlsplit(way[0]).hostname}/{way[1]}"
+            try:
+                data = await self._answer(way[0], way[1], _EPISODES, variables, token)
+            except _Refused:
+                log.info("podimo: audio via %s: the token was refused", name)
+                continue
+            except PodimoError as error:
+                log.info("podimo: audio via %s: %s", name, error)
+                continue
+            if _audible(data):
+                log.info("podimo: the audio comes from %s", name)
+                self._media = way
+                return data
+            log.info("podimo: audio via %s: %s", name, why_silent(data.get("episodes") or [], self))
+        return None
 
     async def episodes(self, podcast_id: str, offset: int = 0) -> tuple[dict[str, Any], list[dict[str, Any]], bool]:
         """A page of episodes and whether there are more. A page that repeats the one before ends the list:

@@ -439,3 +439,20 @@ def test_the_shape_of_an_address_keeps_its_host_and_drops_its_signature():
 
     assert _shape({"url": HLS}) == "https://media-cdn-episodes.podimo.com/hls…"
     assert _shape(None) == "no-field" and _shape({"url": None}) == "no-url"
+
+
+async def test_the_websites_login_finds_the_audio_on_the_apps_way_and_keeps_asking_there(tmp_path):
+    def respond(url, body, headers):
+        if "tokenWithCredentials" in body["query"]:
+            return (200, token("t")) if url == WEBSITE else (403, {})
+        app = headers.get("user-os") == "android"
+        return 200, page(0, 3, url=HLS if (app and url == WEBSITE) else None)
+
+    podimo, session = client(tmp_path, respond)
+    _, found = await podimo.page(PODCAST)
+    assert all(not one["premium"] and one["_audio"] == HLS for one in found)
+    asked = len(session.sent)
+    await podimo.page(PODCAST, 20)
+    url, _, headers = session.sent[-1]
+    assert len(session.sent) == asked + 1 and url == WEBSITE and headers["user-os"] == "android"
+    assert headers["authorization"] == "t"
