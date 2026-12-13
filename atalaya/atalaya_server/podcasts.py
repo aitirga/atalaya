@@ -355,7 +355,8 @@ class Podcasts:
         found = []
         for key, info in self.hub.entities.items():
             if key.startswith("media_player.") and info.get("platform") == "music_assistant" and info.get("entry"):
-                name = info.get("name") or rooms.get(info.get("area")) or key
+                named = (self.hub.states.get(key) or {}).get("a", {}).get("friendly_name")
+                name = info.get("name") or named or rooms.get(info.get("area")) or key
                 found.append({"id": key, "name": name})
         default = living_room(self.hub, self.configured) or None
         if default:
