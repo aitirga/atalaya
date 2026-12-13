@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.35
+
+- El Endless Mix que Music Assistant tarda en arrancar ya no deja la música sonando con Atalaya diciendo «apagada»: se espera a que suene, y leer el estado no se queda colgado mientras tanto.
+
 ## 0.10.34
 
 - Revisión de errores: la música sigue tras reiniciar Atalaya y el estudio de Spotify dice si no pudo sonar; el PC que despierta recibe órdenes cuando ya ha saludado y un momento de un vídeo también lo despierta; en la maqueta 3D la hoja de una luz o un aire ya no queda bajo la navegación, un invitado no abre los aires y el sol se repite bien el día del cambio de hora.
