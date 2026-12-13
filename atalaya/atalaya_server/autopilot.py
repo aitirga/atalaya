@@ -7,8 +7,10 @@ The house's automations step aside when a person does something by hand, each in
   helper can be left on «Manual»; and an air conditioner turned on by hand is not the controller's
   to turn off (its «puesto por el sistema» flag is off).
 - Pushes (boost.py): a room's climate at full power for an hour, asked for from the page.
-- Living-room lights. «Salón · luz que sigue a las personas» keeps a person's order 2 h, and a light
-  it turned off with somebody's settings is lit again as it was if they come back soon (its memory).
+- Living-room lights. «Salón · luz que sigue a las personas» keeps a person's order 2 h (a light turned
+  off with people in the room, only while anybody is there: «Alexa, apaga las luces» before bed does
+  not leave the room dark for whoever comes in later), and a light it turned off with somebody's
+  settings is lit again as it was if they come back soon (its memory).
 - Living-room blind. «Persiana salón · protección solar SO» leaves a blind moved by hand alone for
   its pause: it tells by the blind being away from the last position it set.
 - Cinema mode undone from the page: held off until the TV goes off or the sofa is empty (cinema.py).
