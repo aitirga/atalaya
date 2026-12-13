@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.34
+
+- Revisión de errores: la música sigue tras reiniciar Atalaya y el estudio de Spotify dice si no pudo sonar; el PC que despierta recibe órdenes cuando ya ha saludado y un momento de un vídeo también lo despierta; en la maqueta 3D la hoja de una luz o un aire ya no queda bajo la navegación, un invitado no abre los aires y el sol se repite bien el día del cambio de hora.
+
 ## 0.10.33
 
 - Imprimir QR (o tocar el QR) abre el diálogo de impresión con una página A4: «Atalaya» y el QR a un cuarto del ancho, en el centro. En la app instalada en el iPhone abre el menú de compartir con Imprimir.
