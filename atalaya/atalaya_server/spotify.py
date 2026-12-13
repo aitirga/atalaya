@@ -24,6 +24,9 @@ from typing import Any
 from .hub import Hub, HubError, log
 from .spotify_api import LIKED, MusicError, SpotifyAPI, image_of
 
+# After a restart, how long what was playing may take to show up again (the house connects first).
+RESUME_SECONDS = 120
+
 URI = re.compile(r"spotify(?:--[A-Za-z0-9]+)?://(track|album|artist|playlist)/([A-Za-z0-9]{22})")
 BROWSE = re.compile(r"spotify://(album|artist|playlist)/[A-Za-z0-9]{22}")
 KINDS = ("track", "artist", "album", "playlist")
@@ -255,9 +258,14 @@ class Music:
         self.catalog: dict[str, dict] = {}
         self.active = "home"
         self.lists = {"home": {"name": "Atalaya", "tracks": [], "cursor": 0}}
+        # What was playing when the app last stopped ({player, radio}), to go on with it (resume).
+        self.resumable: dict | None = None
+        self.born = time.monotonic()
         if path and path.exists():
             stored = json.loads(path.read_text())
             self.active, self.lists = stored["active"], stored["lists"]
+            if isinstance(stored.get("playing"), dict):
+                self.resumable = stored["playing"]
         for key, playlist in self.lists.items():
             for song in playlist["tracks"]:
                 self.catalog.setdefault(song["uri"], {k: v for k, v in song.items() if k != "id"})
@@ -283,8 +291,13 @@ class Music:
 
     def save(self) -> None:
         if self.path:
+            stored: dict = {"active": self.active, "lists": self.lists}
+            if self.player:
+                stored["playing"] = {"player": self.player, "radio": self.radio}
+            elif self.resumable:
+                stored["playing"] = self.resumable  # not looked at yet: a second restart finds it too
             tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps({"active": self.active, "lists": self.lists}))
+            tmp.write_text(json.dumps(stored))
             tmp.replace(self.path)
 
     def target(self) -> str:
@@ -668,10 +681,14 @@ class Music:
         await self.hub.call_service("media_player", "volume_set", {"entity_id": [entity]}, {"volume_level": level})
 
     def reset(self, error: str = "") -> None:
+        was = bool(self.player or self.resumable)
         self.player = ""
+        self.resumable = None
         self.current = self.suggestion = None
         self.radio = False
         self.error = error
+        if was:
+            self.save()  # nothing plays now: a restart has nothing to go on with
 
     async def stop(self) -> None:
         if self.player and not self.demo:
@@ -705,6 +722,7 @@ class Music:
                 },
             )
         self.player = player
+        self.resumable = None
         self.radio_item = ""
         self.radio = track is None
         previous = self.current
@@ -712,12 +730,46 @@ class Music:
         self.started, self.seen_playing, self.error = time.monotonic(), False, ""
         if track:
             self.playlist["cursor"] += 1
-            self.save()
-        elif self.demo:
+        self.save()
+        if track is None and self.demo:
             index = next((i + 1 for i, t in enumerate(DEMO) if t["uri"] == (previous or last or {}).get("uri")), 0)
             self.current, self.suggestion = DEMO[index % len(DEMO)], DEMO[(index + 1) % len(DEMO)]
 
+    def resume(self) -> None:
+        """After a restart, go on with what still plays: its song is the list's last one played, or its mix.
+
+        Without this the speakers would be left on their own: the list would stop at this song's end,
+        and an Endless Mix could not be stopped from here.
+        """
+        wanted, player = self.resumable or {}, self.target()
+        state = self.hub.states.get(player) if player else None
+        if state is None:
+            if time.monotonic() - self.born > RESUME_SECONDS:
+                self.reset()
+            return  # the house is not connected yet
+        attrs = state.get("a") or {}
+        tracks, cursor = self.playlist["tracks"], self.playlist["cursor"]
+        track = tracks[cursor - 1] if not wanted.get("radio") and 0 < cursor <= len(tracks) else None
+        playing = spotify_uri(attrs.get("media_content_id"), "track")
+        if (
+            player != wanted.get("player")
+            or state.get("s") != "playing"
+            or attrs.get("app_id") not in (None, "music_assistant")
+            or not (track or wanted.get("radio"))
+            # Another Spotify song than the list's: somebody plays their own music there now.
+            or (track and playing and playing != track["uri"])
+        ):
+            self.reset()
+            return
+        self.resumable = None
+        self.player, self.radio, self.radio_item = player, track is None, ""
+        self.current, self.suggestion = track, None
+        self.started, self.seen_playing, self.error = time.monotonic(), True, ""
+        log.info("Spotify: going on with what was playing on %s", player)
+
     async def tick(self) -> None:
+        if not self.player and self.resumable and not self.demo:
+            self.resume()
         if not self.player:
             return
         elapsed = time.monotonic() - self.started

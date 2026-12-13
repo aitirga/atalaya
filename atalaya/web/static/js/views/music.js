@@ -88,6 +88,7 @@ export function MusicStudio() {
   const searching = query.trim().length >= 2;
   return html`<div class="sp sp-studio">
     <${Stage} ctx=${ctx} />
+    ${data.error && html`<p class="sp-alert" role="alert">${message(data.error, en)}</p>`}
     ${!data.ready && html`<p class="sp-box sp-note">${t("music.setup")}</p>`}
     ${!data.connected && !data.demo && html`<a class="sp-link" href="#/system">${t("music.connect")} ↗</a>`}
     <${Search} ctx=${ctx} query=${query} setQuery=${setQuery} inputRef=${searchRef} />

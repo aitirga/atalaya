@@ -106,10 +106,10 @@ function EventSettings({ lang }) {
             <a href="./evento/qr" target="_blank" rel="noopener" onClick=${print} title=${en ? "Print QR" : "Imprimir QR"}>
               <img src=${event.qr} alt="QR" />
             </a>
-            <b>Spotify · ${event.name}</b>
+            <b>Spotify · ${event.id === data.id ? data.name : event.name}</b>
             <div>${when(event.start)} – ${when(event.end)}</div>
           </div>
-          ${event.name !== data.name && html`<p>${en ? "Guests can't add songs until this playlist is selected again." : "Los invitados no podrán añadir canciones hasta que vuelvas a elegir esta lista."}</p>`}
+          ${event.id !== data.id && html`<p>${en ? "Guests can't add songs until this playlist is selected again." : "Los invitados no podrán añadir canciones hasta que vuelvas a elegir esta lista."}</p>`}
           <div class="sp-flex sp-wrap">
             <button class="sp-primary" onClick=${print}>${en ? "Print QR" : "Imprimir QR"}</button>
             <button onClick=${async () => {

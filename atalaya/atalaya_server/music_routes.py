@@ -221,6 +221,12 @@ def setup(
             async with music.lock:
                 key = music.adopt(found, found.get("name") or liked)
                 return reply(created=key, **household(request, music.snapshot(moderator, guest)))
+        if action == "export":
+            # A copy of the list as it is now goes to Spotify, a hundred songs a call: not while holding it either.
+            if music.demo:
+                return reply(403, error="denied")
+            playlist = music.lists[music._key(body, limited)]
+            return reply(url=await music.api.export({**playlist, "tracks": list(playlist["tracks"])}))
         async with music.lock:
             event = guest_event(request) if guest else None
             extra: dict = {}
@@ -229,16 +235,14 @@ def setup(
                 named = not limited and ("list" in body or action == "create")
                 if not named and body.get("id") != music.active:
                     raise MusicError("changed")
-                if action == "export":
-                    if music.demo:
-                        return reply(403, error="denied")
-                    return reply(url=await music.api.export(music.lists[music._key(body, limited)]))
                 if action == "stop":
                     await music.stop()
                 elif action == "play":
                     await music.play(str(body.get("list") or "") if named else "", str(body.get("track") or ""))
-                elif action == "skip" and music.player:
-                    await music.skip()
+                elif action == "skip":
+                    # Pressed as the music went off (its last song failed, somebody stopped it): nothing to skip.
+                    if music.player:
+                        await music.skip()
                 elif action == "volume":
                     await music.set_volume(body.get("level"), str(body.get("speaker") or ""))
                 else:

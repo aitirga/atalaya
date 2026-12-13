@@ -366,3 +366,71 @@ async def test_reprint_event_after_restart_and_revoke(tmp_path):
     await guests.revoke()
     assert not Guests(path, lambda: 15).present()
     assert not Guests(path, lambda: 25).present()
+
+
+async def test_a_restart_goes_on_with_what_was_playing(tmp_path):
+    hub = House()
+    path = tmp_path / "music.json"
+    music = Music(hub, path)
+    songs = (await music.search("x"))["tracks"]
+    music.edit("add_many", {"uris": [s["uri"] for s in songs[:2]]})
+    first, second = music.pending
+    await music.play()
+    playing = {
+        "s": "playing",
+        "a": {"app_id": "music_assistant", "media_content_id": "spotify--LWUyNM7b" + first["uri"][7:]},
+    }
+    hub.states[PLAYER] = playing
+
+    # The app restarts while the first song plays: it is still the one playing, and the second follows it.
+    music = Music(hub, path)
+    assert not music.player and not music.snapshot(True, False)["on"]
+    await music.tick()
+    assert music.player == PLAYER and music.current == first and music.pending == [second]
+    hub.states[PLAYER] = {"s": "idle", "a": {"app_id": "music_assistant"}}
+    await music.tick()
+    assert music.current == second and hub.calls[-1][-1]["media_id"] == second["uri"]
+
+    # The same with the Endless Mix, which has to be stoppable from here.
+    hub.states[PLAYER] = playing
+    await music.tick()
+    hub.states[PLAYER] = {"s": "idle", "a": {}}
+    await music.tick()
+    assert music.radio
+    hub.queue = {"current_item": {"queue_item_id": "q1", "media_item": DEMO[5]}}
+    hub.states[PLAYER] = {"s": "playing", "a": {"app_id": "music_assistant"}}
+    music = Music(hub, path)
+    await music.tick()
+    assert music.radio and music.current["uri"] == DEMO[5]["uri"]
+    await music.stop()
+    assert hub.calls[-1][1] == "media_stop" and not Music(hub, path).resumable
+
+    # Nothing is taken over when the speakers play something else, are silent, or the music was stopped.
+    for state in (
+        {"s": "playing", "a": {"app_id": "music_assistant", "media_content_id": "spotify--x" + second["uri"][7:]}},
+        {"s": "playing", "a": {"app_id": "com.apple.tvairplayd"}},
+        {"s": "idle", "a": {"app_id": "music_assistant"}},
+    ):
+        music.edit("replay", {})
+        await music.play()
+        hub.states[PLAYER] = state
+        music = Music(hub, path)
+        assert music.resumable and music.playlist["cursor"] == 1
+        await music.tick()
+        assert not music.player and not music.resumable and not Music(hub, path).resumable
+
+    # A house that is not connected yet is waited for, but not for ever.
+    await music.play()
+    del hub.states[PLAYER]
+    music = Music(hub, path)
+    await music.tick()
+    assert music.resumable and Music(hub, path).resumable
+    music.born -= 600
+    await music.tick()
+    assert not music.resumable and not Music(hub, path).resumable
+
+
+def test_the_party_qr_knows_its_list_by_id(tmp_path):
+    guests = Guests(tmp_path / "event.json", lambda: 100)
+    guests.create(50, 200, "abc", "Cena")
+    assert guests.describe("https://casa.example")["id"] == "abc"

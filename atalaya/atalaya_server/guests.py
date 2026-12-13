@@ -123,6 +123,7 @@ class Guests:
             return None
         url = self.link(base)
         return {
+            "id": event["id"],
             "name": event["name"],
             "start": event["start"],
             "end": event["end"],
