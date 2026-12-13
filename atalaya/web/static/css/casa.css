@@ -11,9 +11,6 @@
 
 .casa-tv { display: grid; gap: 14px; justify-self: center; width: min(100%, 720px); grid-template-columns: minmax(0, 1fr); }
 .casa-tv-body { display: grid; grid-auto-rows: max-content; gap: 10px; padding: 18px; min-width: 0; }
-.casa-head { display: grid; gap: 2px; padding: 0 4px; }
-.casa-head h2 { font: 650 22px var(--display); letter-spacing: -0.015em; }
-.casa-head small { color: var(--text-2); font-size: 14px; }
 .casa-tv-pick { justify-content: flex-start; }
 .casa-tv-pick .chip { height: 40px; padding: 0 16px; font-size: 14.5px; }
 /* A wider column than the sheet's: the library takes a fourth poster per row. */

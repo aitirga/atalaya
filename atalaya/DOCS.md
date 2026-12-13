@@ -374,6 +374,13 @@ when there are several; the last one chosen is remembered):
 Starting remotely needs **remote start** enabled on the appliance itself (and
 the door closed), which Bosch and LG require after every load.
 
+The TV's sheet (and Casa's TV panel) starts with its tabs: **Library**,
+**Esports**, **Remote** and **Search**. What is on now heads the **Remote** tab
+(its cover, play and pause, the bar to drag through the episode, or **On** when
+the TV is off; holding it opens the series' card in the Library), and the sheet
+opens on that tab when the TV is off, plays something or shows the PC. The room's
+block in Life keeps its own TV strip.
+
 With an Apple TV joined to the TV, the TV's sheet (and Casa's TV panel) has a
 **Library**. A tap on a card shows its card (the ficha), where it starts; the
 ▶ on a poster's corner goes on watching at once. Holding a card (or **Choose**
@@ -442,7 +449,7 @@ Esports below) or from a pasted YouTube or Twitch link.
 Tapping a stream switches the TV on and puts the PC's input, while the PC puts
 away what it had on screen (minimised, each window's place, size and order
 remembered) and opens the stream in Chrome at full screen. While the TV shows
-the PC, the TV's header is the stream (with its match, when the day's briefing
+the PC, the top of the **Remote** tab is the stream (with its match, when the day's briefing
 knows the broadcast), play and pause, and **Back as it was**, which closes that
 Chrome, puts every window back where it was, with the focus where it was, and
 returns the TV to what it showed before (its input, or off).
@@ -913,7 +920,7 @@ light-follows-people automation leads (it is found by its variables `luces` and
 and runs it, so it puts its usual brightness for the hour (or off, with nobody
 there); the others, with somebody still in the room, come back as they were.
 
-The TV's block and its sheet show «Modo cine» whenever the TV is on, whatever
+The TV's block and its sheet's **Remote** tab show «Modo cine» whenever the TV is on, whatever
 it shows (the Apple TV, the PC or the TV's own apps). A tap puts it on, or undoes
 it: the lights go back, and it waits for the TV off or the sofa empty before it
 starts by itself again. **Held**, a bar shows over it with the sofa's light:

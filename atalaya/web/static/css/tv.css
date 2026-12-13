@@ -185,6 +185,7 @@
 /* The tabs are Casa's switch (app.css, .panel-switch): a pill of liquid glass, each tab with its icon,
    its name and one live line. Inside the TV's card it does not stick to the top as Casa's does. */
 .panel-switch.tv-tabs { --lg-tabbar-h: 62px; position: relative; top: auto; z-index: 1; width: 100%; margin: 10px 0 4px; }
+.panel-switch.tv-tabs:first-child { margin-top: 0; }
 .panel-switch.tv-tabs.many { width: 100%; }
 .tv-tab { cursor: pointer; }
 @media (max-width: 760px) {

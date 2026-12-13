@@ -77,7 +77,7 @@ function useChosenTv(tvs) {
   return [tv, choose];
 }
 
-/** The TV as a page: its name (or a chip per TV, when there are several) and everything its sheet has. */
+/** The TV as a page: everything its sheet has, its tabs first (a chip per TV above them when there are several). */
 function TvPanel({ tvs }) {
   const [tv, choose] = useChosenTv(tvs);
   if (!tv) return html`<div class="card empty casa-empty"><${Icon} name="tv" /><span>${t("casa.tv.none")}</span></div>`;
@@ -90,7 +90,7 @@ function TvPanel({ tvs }) {
             </button>`,
           )}
         </div>`
-      : html`<header class="casa-head"><h2>${tv.name}</h2></header>`}
+      : null}
     <div class="card casa-tv-body">
       <${TvControls} key=${tv.id} appliance=${tv} energy=${html`<${ApplianceEnergy} appliance=${tv} />`} />
     </div>
