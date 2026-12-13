@@ -21,9 +21,11 @@ from difflib import SequenceMatcher
 from pathlib import Path
 from typing import Any
 
-from .hub import Hub, HubError, log
+from .hub import Hub, HubError, HubTimeout, log
 from .spotify_api import LIKED, MusicError, SpotifyAPI, image_of
 
+# How long a song may take to sound once asked for, and once Home Assistant gave up waiting for the answer.
+START_SECONDS, LATE_START_SECONDS = 40, 90
 # After a restart, how long what was playing may take to show up again (the house connects first).
 RESUME_SECONDS = 120
 
@@ -276,6 +278,7 @@ class Music:
         self.radio = False
         self.radio_item = ""
         self.started = 0.0
+        self.patience = START_SECONDS
         self.seen_playing = False
         self.error = ""
         # The demo's two speakers, so that their volumes can be tried.
@@ -709,19 +712,28 @@ class Music:
         track = self.pending[0] if self.pending else None
         last = self.playlist["tracks"][-1] if self.playlist["tracks"] else None
         uri = (track or last or {}).get("uri", DEFAULT_SEED)
+        patience = START_SECONDS
         if not self.demo:
-            await self.hub.call_service(
-                "music_assistant",
-                "play_media",
-                {"entity_id": [player]},
-                {
-                    "media_id": uri,
-                    "enqueue": "replace",
-                    "radio_mode": track is None,
-                    "shuffle": False,
-                },
-            )
+            try:
+                await self.hub.call_service(
+                    "music_assistant",
+                    "play_media",
+                    {"entity_id": [player]},
+                    {
+                        "media_id": uri,
+                        "enqueue": "replace",
+                        "radio_mode": track is None,
+                        "shuffle": False,
+                    },
+                )
+            except HubTimeout:
+                # Music Assistant can take over half a minute to gather an Endless Mix, and starts it all the
+                # same (seen at home): it is taken as asked for, and tick() says whether it came to sound.
+                # Giving up here left the speakers playing with nothing in Atalaya to stop them.
+                log.info("Spotify: no answer yet from Music Assistant for %s: waiting for it to sound", uri)
+                patience = LATE_START_SECONDS
         self.player = player
+        self.patience = patience
         self.resumable = None
         self.radio_item = ""
         self.radio = track is None
@@ -800,7 +812,7 @@ class Music:
                 self.error = ""
         elif status == "idle" and self.seen_playing:
             await self.advance()
-        elif not self.seen_playing and elapsed > 40:
+        elif not self.seen_playing and elapsed > self.patience:
             self.reset("playback")
         elif status == "off":
             self.reset()

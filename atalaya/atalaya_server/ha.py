@@ -13,7 +13,7 @@ from typing import Any
 
 import aiohttp
 
-from .hub import Hub, HubError, buckets_for, log, notification, resample, slim_state
+from .hub import Hub, HubError, HubTimeout, buckets_for, log, notification, resample, slim_state
 from .viewer import normalize_mac
 
 COMMAND_TIMEOUT = 30
@@ -137,7 +137,7 @@ class HAHub(Hub):
             return await asyncio.wait_for(future, COMMAND_TIMEOUT)
         except TimeoutError:
             self._results.pop(ident, None)
-            raise HubError(f"{type_} timed out") from None
+            raise HubTimeout(f"{type_} timed out") from None
 
     async def _subscribe(self, handler: Callable[[dict[str, Any]], None], type_: str, **fields: Any) -> None:
         # The id is known before the command is sent, so no event can slip past.

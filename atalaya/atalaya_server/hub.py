@@ -129,6 +129,10 @@ class HubError(RuntimeError):
     """A request to the backend failed; the message is safe to show."""
 
 
+class HubTimeout(HubError):
+    """The backend did not answer in time: what was asked may still be done, or come to be."""
+
+
 class Hub:
     mode = "base"
 

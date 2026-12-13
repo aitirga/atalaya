@@ -227,6 +227,12 @@ def setup(
                 return reply(403, error="denied")
             playlist = music.lists[music._key(body, limited)]
             return reply(url=await music.api.export({**playlist, "tracks": list(playlist["tracks"])}))
+        if action == "state":
+            # Only read: it does not wait for a song that is being started (an Endless Mix takes its time).
+            state = music.snapshot(moderator, guest)
+            if guest:
+                state["remaining"] = guest_event(request)["end"] - guests.clock()
+            return reply(**(state if guest else household(request, state)))
         async with music.lock:
             event = guest_event(request) if guest else None
             extra: dict = {}

@@ -7,7 +7,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from atalaya_server import spotify_ai
 from atalaya_server.guests import Guests
-from atalaya_server.hub import Hub, HubError
+from atalaya_server.hub import Hub, HubError, HubTimeout
 from atalaya_server.spotify import DEMO, Music, best_match, living_room, spotify_track
 from atalaya_server.spotify_api import API, LIKED, SCOPES, MusicError, SpotifyAPI, image_of
 
@@ -30,11 +30,14 @@ class House(Hub):
         self.calls = []
         self.queue = {}
         self.fail = False
+        self.slow = False
 
     async def _call_service(self, domain, service, target, data):
         if self.fail:
             raise HubError("offline")
         self.calls.append((domain, service, target, data))
+        if self.slow:
+            raise HubTimeout("call_service timed out")
 
     async def ask(self, type_, **fields):
         assert type_ == "call_service" and fields["return_response"]
@@ -434,3 +437,35 @@ def test_the_party_qr_knows_its_list_by_id(tmp_path):
     guests = Guests(tmp_path / "event.json", lambda: 100)
     guests.create(50, 200, "abc", "Cena")
     assert guests.describe("https://casa.example")["id"] == "abc"
+
+
+async def test_a_mix_that_music_assistant_is_slow_to_start_is_waited_for(tmp_path):
+    hub = House()
+    music = Music(hub, tmp_path / "music.json")
+    song = (await music.search("x"))["tracks"][0]
+    music.edit("add", {"uri": song["uri"]})
+    await music.play()
+    hub.states[PLAYER] = {"s": "playing"}
+    await music.tick()
+    # The list is over. Home Assistant gives up waiting for the Endless Mix, which starts a moment later.
+    hub.slow = True
+    hub.states[PLAYER] = {"s": "idle"}
+    await music.tick()
+    assert music.player == PLAYER and music.radio and not music.error and hub.calls[-1][-1]["radio_mode"]
+    music.started -= 60  # longer than a song asked for in time is given
+    await music.tick()
+    assert music.snapshot(True, False)["on"]  # it can be stopped from here
+    hub.states[PLAYER] = {"s": "playing"}
+    hub.queue = {"current_item": {"queue_item_id": "q1", "media_item": DEMO[4]}}
+    await music.tick()
+    assert music.current["uri"] == DEMO[4]["uri"] and not music.error
+
+    # One that never comes to sound is said to have failed, a little later.
+    hub.slow = False
+    await music.stop()
+    hub.slow = True
+    hub.states[PLAYER] = {"s": "idle"}
+    await music.play()
+    music.started -= 100
+    await music.tick()
+    assert not music.player and music.error == "playback"
