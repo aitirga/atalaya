@@ -29,6 +29,7 @@ from .pc import PCS
 from .policy import PolicyError, check_scope, validate_call, validate_dismiss, validate_history, validate_location
 from .presence import distance_m
 from .radar import RADARS, RadarError
+from .reminders import REMINDERS
 from .robot_keeper import KEEPER
 from .vacuums import LAST_RUN_DAYS, find_vacuums, last_run, map_camera
 from .viewer import Viewer, normalize_address
@@ -218,6 +219,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             "pc": request.app[PCS].describe() if PCS in request.app else None,
             "esports": request.app[BRIEFING].describe() if BRIEFING in request.app else None,
             "cinema": request.app[CINEMA].state() if request.app.get(CINEMA) else None,
+            "reminders": request.app[REMINDERS].describe() if REMINDERS in request.app else None,
             **snapshot_extras(request.app, viewer),
         }
 

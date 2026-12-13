@@ -50,6 +50,7 @@ export const store = {
   pc: null, // the Windows PC on the TV: { pcs: [...], pairing } (see pc.py)
   esports: null, // the day's esports briefing, the games and who is followed (see esports_brief.py)
   cinema: null, // { active: {tv id: {since, paused}}, held: [tv ids] }: the cinema mode (cinema.py)
+  reminders: null, // { items: [{ key, title, line, start, end, lead, phone, voice, by, done }] }: «Avísame» (reminders.py)
   tvSleep: {}, // TV id -> { until } or { after: "episode" }: when it turns itself off (tv.py)
   radars: [], // presence radars: where people are and the zones (see radar.py)
   robotKeeper: {}, // by robot: when today's clean is due and what needs somebody (see robot_keeper.py)
@@ -245,6 +246,7 @@ function receive(message) {
       store.pc = message.pc || null;
       store.esports = message.esports || null;
       store.cinema = message.cinema || null;
+      store.reminders = message.reminders || null;
       document.documentElement.lang = effectiveLang();
       break;
     case "states":
@@ -301,6 +303,9 @@ function receive(message) {
       break;
     case "cinema":
       store.cinema = message.cinema || null;
+      break;
+    case "reminders":
+      store.reminders = message.reminders || null;
       break;
     case "tv_sleep":
       store.tvSleep = message.tv_sleep || {};

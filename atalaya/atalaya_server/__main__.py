@@ -63,6 +63,7 @@ from . import (
     pc,
     plug_blocks,
     radar,
+    reminders,
     robot_keeper,
     shopping_routes,
     split_routes,
@@ -446,6 +447,10 @@ def main() -> None:
     # A Windows PC on the TV, driven from the TV's own block (pc.py, and its agent in pc_agent/).
     pcs = pc.demo_pcs(hub, toolbox.appliances) if hub.mode == "demo" else pc.create(hub, toolbox, pc_dir)
     pc.setup(app, pcs)
+    # The phones told about esports: the morning's briefing, and the reminders of who has no phone of their own.
+    esports_notify = [str(name) for name in options.get("esports_notify") or []]
+    esports_notify += [n.strip() for n in os.environ.get("ATALAYA_ESPORTS_NOTIFY", "").split(",") if n.strip()]
+    phones = [name.removeprefix("notify.") for name in esports_notify if name.strip()]
     # The TV's «Esports»: what is live now (esports.py) and the day's briefing, made each morning by the
     # assistant's model with a look at the web (esports_brief.py).
     if hub.mode == "demo":
@@ -456,9 +461,6 @@ def main() -> None:
             str(options.get("twitch_client_id") or os.environ.get("TWITCH_CLIENT_ID") or ""),
             str(options.get("twitch_client_secret") or os.environ.get("TWITCH_CLIENT_SECRET") or ""),
         )
-        esports_notify = [str(name) for name in options.get("esports_notify") or []]
-        esports_notify += [n.strip() for n in os.environ.get("ATALAYA_ESPORTS_NOTIFY", "").split(",") if n.strip()]
-        phones = [name.removeprefix("notify.") for name in esports_notify if name.strip()]
 
         async def tell_phones(title: str, message: str) -> None:
             for service in phones:
@@ -484,6 +486,19 @@ def main() -> None:
     pcs.boards = now.answer  # what the TV's layer shows: the standings, «Hoy»
     # The matches inside the long broadcast on the PC's TV, found by the PC's scout and the cheap model.
     live_matches.setup(app, live_matches.LiveMatches(pcs, assistant, esports_dir if hub.mode != "demo" else None))
+    # «Avísame» on a match to come: on the phone of who asked, or said by Alexa (reminders.py).
+    reminders.setup(
+        app,
+        reminders.create(
+            hub,
+            toolbox.announcer,
+            esports_dir / "reminders.json",
+            phones=phones,
+            occupied=lambda: voice_notices.occupied_areas(hub.entities, hub.states),
+            language=language if language in LANGUAGES else None,
+        ),
+        hub,
+    )
 
     # Inside Home Assistant the app reads the Supervisor itself; outside, an administrator's token does.
     supervisor_reader = checkup.from_inside(supervisor_token) if supervisor_token else None

@@ -1,7 +1,7 @@
 // Life's glances: what is going on in the house right now, one strip each, and only while it is worth
 // a look. The robot while it cleans or needs somebody, an appliance while it runs, the TV while it is
 // on, the lights or the heating left on with nobody at home, the series with a new episode once the
-// day's work is done, and the shopping list while it has something. Each leads to its place in Casa
+// day's work is done, the matches one asked to be reminded of, and the shopping list while it has something. Each leads to its place in Casa
 // (or Compra), where all of it is; nothing here shows when it would only say that all is quiet.
 
 import { html } from "../../vendor/preact-htm.js";
@@ -11,9 +11,11 @@ import { call, store } from "../store.js";
 import { applianceNow, applianceSummary } from "./appliances.js";
 import "../strings-casa.js";
 import { freshShows, openTv, tvsOf } from "./casa.js";
+import { remindersAhead, reminderSub } from "./reminders.js";
 import { RobotStrip, robotNow } from "./robot.js";
 import { ShoppingGlance } from "./shopping.js";
 import { tvNow, tvSummary } from "./tv.js";
+import { askPane } from "./tv-guide.js";
 import { appLabel } from "./tv-brands.js";
 
 /** The cover of what plays: the app's own picture, else the series' poster (as tv.js draws it). */
@@ -114,6 +116,25 @@ function FreshGlance({ shows }) {
   />`;
 }
 
+/** A match one asked to be reminded of (reminders.js): when it is, and a tap opens «Esports» to watch it. */
+function ReminderGlance({ item, now }) {
+  const live = item.start * 1000 <= now;
+  return html`<${Strip}
+    tone=${live ? "remind live" : "remind"}
+    icon="bell"
+    title=${item.title}
+    sub=${reminderSub(item, now)}
+    label=${t("remind.open")}
+    onClick=${() => {
+      const tvs = tvsOf();
+      const tv = tvs.find((one) => tvNow(one).on) || tvs[0];
+      if (!tv) return;
+      askPane(tv.id, "esports");
+      openTv(tv.id);
+    }}
+  />`;
+}
+
 /** Nobody at home, as far as Atalaya can tell: the count of people (owners see it), else nobody known at home. */
 export function nobodyHome(home) {
   if (home.household) return home.household.total === 0;
@@ -134,15 +155,17 @@ export function NowGlances({ home, now, onOpenAppliance }) {
   const tvs = tvsOf().filter((tv) => tvNow(tv).on);
   const fresh = tvsOf().length && !tvs.length && tvTime(now) ? freshShows() : [];
   const away = nobodyHome(home);
+  const reminders = remindersAhead(now.getTime()).slice(0, 2);
   // The list keeps a row of its own, wide enough for its emojis; the others share theirs.
   return html`<div class="life-glances">
-    ${(robots.length > 0 || busy.length > 0 || tvs.length > 0 || fresh.length > 0 || away) &&
+    ${(robots.length > 0 || busy.length > 0 || tvs.length > 0 || fresh.length > 0 || reminders.length > 0 || away) &&
     html`<div class="life-now">
       ${away && html`<${AwayGlance} home=${home} />`}
       ${robots.map((robot) => html`<${RobotStrip} key=${robot.id} robot=${robot} />`)}
       ${busy.map((item) => html`<${ApplianceGlance} key=${item.id} appliance=${item} onOpen=${onOpenAppliance} />`)}
       ${tvs.map((tv) => html`<${TvGlance} key=${tv.id} tv=${tv} />`)}
       ${fresh.length > 0 && html`<${FreshGlance} shows=${fresh} />`}
+      ${reminders.map((item) => html`<${ReminderGlance} key=${item.key} item=${item} now=${now.getTime()} />`)}
     </div>`}
     <${ShoppingGlance} />
   </div>`;

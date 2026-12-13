@@ -24,6 +24,7 @@ import { EsportsSearch, gameName } from "./esports-search.js";
 import { TournamentExplorer, TournamentShelf, atLink } from "./esports-tournaments.js";
 import { seekOnPc, watchOnPc } from "./pc.js";
 import { hereName, playHere, seekHere, setWhereToWatch, whereToWatch } from "./player.js";
+import { RemindSheet, reminderLine, reminderOf } from "./reminders.js";
 
 const GAME_PREF = "esports.game"; // the game this device last looked at, or "all"
 const ALL = "all";
@@ -351,6 +352,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const [opening, setOpening] = useState(null);
   const [link, setLink] = useState("");
   const [exploring, setExploring] = useState(null);
+  const [reminding, setReminding] = useState(null); // the match a hold asked to be reminded of (reminders.js)
   const [where, setWhere] = useState(whereToWatch);
   const now = useNow();
   const live = useAsked("live", games, REFRESH_MS);
@@ -428,7 +430,18 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
         store.esports = answer;
       })
       .catch((error) => toast(error.message));
+  const remindable = (match, key) => ({
+    key: match.id,
+    title: versus(match),
+    line: matchLine(match, several ? gameName(key) : null),
+    start: match.start * 1000,
+    end: match.until * 1000,
+    url: match.channel || null,
+    kind: "match",
+  });
   const agenda = matches.map(({ game: key, row: match }) => ({
+    bell: reminderOf(match.id) ? reminderLine(reminderOf(match.id)) : null,
+    onHold: match.until * 1000 > now ? () => setReminding(remindable(match, key)) : null,
     key: match.id,
     start: match.start * 1000,
     end: match.until * 1000,
@@ -481,7 +494,9 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
 
     ${matches.length > 0 &&
     html`<div class="group-title"><span>${t("esports.agenda")}</span></div>
-      <${Agenda} key=${game} items=${agenda} now=${now} limit=${several ? 6 : 5} empty=${html`<small class="hint es-note">${t("esports.agenda.none")}</small>`} />`}
+      <${Agenda} key=${game} items=${agenda} now=${now} limit=${several ? 6 : 5} empty=${html`<small class="hint es-note">${t("esports.agenda.none")}</small>`} />
+      ${agenda.some((item) => item.onHold) && html`<small class="hint es-note"><${Icon} name="bell" /> ${t("remind.hint")}</small>`}`}
+    ${reminding && html`<${RemindSheet} event=${reminding} onClose=${() => setReminding(null)} />`}
 
     <div class="group-title"><span>${t("esports.events")}</span></div>
     <${TournamentShelf} key=${game} keys=${keys} gameName=${gameName} now=${now} onExplore=${setExploring} />

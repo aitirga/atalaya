@@ -1,0 +1,30 @@
+/* «Avísame» (views/reminders.js): the sheet a hold on a match opens, and Life's strip of what is to come. */
+
+.remind { display: grid; gap: 12px; padding-bottom: 8px; }
+.remind .group-title { margin: 4px 0 0; }
+.remind-hows { display: grid; gap: 8px; }
+.remind-how {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 14px;
+  border: 0; border-radius: var(--r-m); background: var(--surface-2); color: var(--text); text-align: left; cursor: pointer;
+  transition: background 0.2s, box-shadow 0.2s;
+}
+.remind-how[aria-pressed="true"] { background: color-mix(in srgb, var(--accent) 16%, var(--surface-2)); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 55%, transparent); }
+.remind-how-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: color-mix(in srgb, var(--text) 9%, transparent); }
+.remind-how[aria-pressed="true"] .remind-how-icon { background: var(--accent); color: var(--on-accent); }
+.remind-how-icon .icon { width: 22px; height: 22px; }
+.remind-how-text { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.remind-how-text b { font-size: 15.5px; font-weight: 650; }
+.remind-how-text small { color: var(--muted); font-size: 13px; }
+.remind-check { display: grid; flex: none; place-items: center; width: 24px; height: 24px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--text) 25%, transparent); }
+.remind-how[aria-pressed="true"] .remind-check { background: var(--accent); box-shadow: none; color: var(--on-accent); }
+.remind-check .icon { width: 15px; height: 15px; }
+.remind-leads { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); justify-self: stretch; }
+.remind-leads button { padding-inline: 6px; white-space: nowrap; font-size: 14px; }
+.remind-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.remind-actions .btn.primary { flex: 1; justify-content: center; min-height: 48px; }
+
+.now-strip.remind { background: linear-gradient(100deg, color-mix(in srgb, #f5b642 16%, var(--surface)), var(--surface) 70%); }
+.now-strip.remind .now-strip-icon { background: #e09b1d; color: #fff; }
+.now-strip.remind.live { background: linear-gradient(100deg, color-mix(in srgb, var(--bad) 16%, var(--surface)), var(--surface) 70%); }
+.now-strip.remind.live .now-strip-icon { background: var(--bad); }
+.es-note .icon { width: 13px; height: 13px; vertical-align: -2px; }

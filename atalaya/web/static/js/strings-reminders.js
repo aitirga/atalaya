@@ -1,0 +1,51 @@
+// Strings for the reminders of what starts later (views/reminders.js), kept apart from i18n.js.
+
+import { addStrings } from "./i18n.js";
+
+addStrings("es", {
+  "remind.title": "Avísame",
+  "remind.how": "Cómo",
+  "remind.when": "Cuándo",
+  "remind.phone": "En mi móvil",
+  "remind.phone.sub": "Una notificación, aunque esté bloqueado",
+  "remind.voice": "Que lo diga Alexa",
+  "remind.voice.sub": "Un timbre y la voz, donde haya alguien",
+  "remind.both": "Móvil y Alexa",
+  "remind.lead_0": "Al empezar",
+  "remind.lead_n": "{n} min antes",
+  "remind.lead_short": "{n} min antes",
+  "remind.keep": "Avisarme",
+  "remind.change": "Guardar el aviso",
+  "remind.drop": "Quitar el aviso",
+  "remind.none": "Elige el móvil, Alexa o los dos.",
+  "remind.kept_0": "Te avisaré cuando empiece",
+  "remind.kept_n": "Te avisaré {n} min antes",
+  "remind.dropped": "Aviso quitado",
+  "remind.live": "Ya ha empezado",
+  "remind.open": "Abrir en Esports",
+  "remind.hint": "Mantén pulsado un partido para que te avise",
+});
+
+addStrings("en", {
+  "remind.title": "Remind me",
+  "remind.how": "How",
+  "remind.when": "When",
+  "remind.phone": "On my phone",
+  "remind.phone.sub": "A notification, even when it is locked",
+  "remind.voice": "Alexa says it",
+  "remind.voice.sub": "A chime and the words, where somebody is",
+  "remind.both": "Phone and Alexa",
+  "remind.lead_0": "When it starts",
+  "remind.lead_n": "{n} min before",
+  "remind.lead_short": "{n} min before",
+  "remind.keep": "Remind me",
+  "remind.change": "Save the reminder",
+  "remind.drop": "Remove the reminder",
+  "remind.none": "Choose the phone, Alexa or both.",
+  "remind.kept_0": "I will remind you when it starts",
+  "remind.kept_n": "I will remind you {n} min before",
+  "remind.dropped": "Reminder removed",
+  "remind.live": "It has started",
+  "remind.open": "Open in Esports",
+  "remind.hint": "Hold a match to be reminded",
+});

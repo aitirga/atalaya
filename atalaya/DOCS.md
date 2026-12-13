@@ -377,9 +377,11 @@ the door closed), which Bosch and LG require after every load.
 The TV's sheet (and Casa's TV panel) starts with its tabs: **Library**,
 **Esports**, **Remote** and **Search**. The **Remote** tab starts with the tiles
 of what the TV can show (each says what is on it, and switches the TV on with
-it), and under them one card: «Modo cine», the bar to drag through the episode
-while the Apple TV plays (lit with the cover's colours), and the remote of what is
-on screen. The sheet opens on that tab when the TV is off, plays something or
+it), and under them one card: the bar to drag through the episode while the
+Apple TV plays (lit with the cover's colours), and the remote of what is on
+screen. Under everything, after the volume and **Turn off later**, one block keeps
+«Modo cine» and, while the TV shows the PC, **Clear the screen**, **Close Chrome**
+and **Back as it was**. The sheet opens on that tab when the TV is off, plays something or
 shows the PC. The room's block in Life keeps its own TV strip.
 
 With an Apple TV joined to the TV, the TV's sheet (and Casa's TV panel) has a
@@ -583,6 +585,17 @@ its port (`HDMI 1`) or after a PC; otherwise choose it in the PC's settings.
 The TV's **Esports** tab, next to **Library**, is the day in the games the house
 follows. League of Legends, chess and StarCraft II are the starting selection.
 VALORANT, Counter-Strike 2, Dota 2 and Rocket League are available in the catalog.
+
+**Remind me.** Hold a match of the agenda (or right-click it) to be reminded of
+it: **On my phone** (a notification to the phone of whoever asked, through their
+person's Home Assistant app; else the phones in `esports_notify`; else every
+phone), **Alexa says it** (a chime and «T1 contra GEN empieza en 5 minutos», on
+the Echo of each room where somebody is seen, or in every room when nobody is),
+or both; when it starts, or 5, 15 or 30 minutes before. A bell marks the match,
+and the same hold changes or removes it. Life shows the next two as strips until
+the match ends; a tap opens the TV's **Esports** tab. A reminder missed while
+Atalaya was restarting is not given more than ten minutes late. `GET
+/api/reminders` lists them.
 
 - **Find or add a game.** Start in Esports or carry the text over from the TV
   search with **Search Esports**. Typing searches the local catalog, teams,
@@ -936,10 +949,12 @@ light-follows-people automation leads (it is found by its variables `luces` and
 and runs it, so it puts its usual brightness for the hour (or off, with nobody
 there); the others, with somebody still in the room, come back as they were.
 
-The TV's block and its sheet's **Remote** tab show «Modo cine» whenever the TV is on, whatever
-it shows (the Apple TV, the PC or the TV's own apps). A tap puts it on, or undoes
-it: the lights go back, and it waits for the TV off or the sofa empty before it
-starts by itself again. **Held**, a bar shows over it with the sofa's light:
+The bottom of the sheet's **Remote** tab shows «Modo cine» whenever the TV is on, whatever
+it shows (the Apple TV, the PC or the TV's own apps), like the volume: the round
+sofa button puts it on, or undoes it (the lights go back, and it waits for the TV
+off or the sofa empty before it starts by itself again), and the bar next to it
+sets the sofa's light, putting the mode on at that light. The TV's block keeps a
+chip: a tap puts it on or undoes it, and **held**, a bar shows over it with the sofa's light:
 slide the finger to set it, and let go to put the mode on at that light (or to
 move the sofa there if the mode is on already). The sofa goes to that light even
 if it was off, and goes off again when the mode is undone. Paused, it comes up

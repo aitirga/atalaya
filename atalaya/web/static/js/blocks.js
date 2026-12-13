@@ -10,7 +10,7 @@
 //
 // They know nothing of what they show: esports are their first tenant (views/esports.js).
 
-import { html, useEffect, useState } from "../vendor/preact-htm.js";
+import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { Icon } from "./icons.js";
 import { addStrings, t } from "./i18n.js";
 import { effectiveLang } from "./store.js";
@@ -150,12 +150,62 @@ export function BriefGhost({ tone = "ai", eyebrow }) {
   </section>`;
 }
 
+// ---- hold to choose ----------------------------------------------------------------------------------
+
+const LONG_PRESS_MS = 480;
+const MOVED_PX = 9;
+
+/**
+ * Props that call `onLong` when the element is held (or right-clicked), and swallow the
+ * click that follows: a tap does one thing and a hold shows the card.
+ */
+export function useLongPress(onLong) {
+  const held = useRef({ timer: null, fired: false, x: 0, y: 0 });
+  const cancel = () => {
+    clearTimeout(held.current.timer);
+    held.current.timer = null;
+  };
+  useEffect(() => cancel, []);
+  if (!onLong) return {};
+  return {
+    onPointerDown: (event) => {
+      if (event.button) return;
+      cancel();
+      held.current = { ...held.current, fired: false, x: event.clientX, y: event.clientY };
+      held.current.timer = setTimeout(() => {
+        held.current.fired = true;
+        navigator.vibrate?.(12);
+        onLong();
+      }, LONG_PRESS_MS);
+    },
+    onPointerMove: (event) => {
+      if (Math.hypot(event.clientX - held.current.x, event.clientY - held.current.y) > MOVED_PX) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerLeave: cancel,
+    onPointerCancel: cancel,
+    onContextMenu: (event) => {
+      event.preventDefault();
+      cancel();
+      if (!held.current.fired) onLong();
+      held.current.fired = true;
+    },
+    onClickCapture: (event) => {
+      if (!held.current.fired) return;
+      held.current.fired = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+  };
+}
+
 // ---- an agenda ----------------------------------------------------------------------------------
 
 /**
  * One thing with an hour. item: { key, start, end, title, subtitle, tags: [{ text, tone }], starred,
- * big, action: { icon, label, onClick, disabled, busy } }. `start` and `end` are moments (ms, or a
- * Date); between them it is «now» and wears the live mark. `title` may be anything to draw.
+ * big, action: { icon, label, onClick, disabled, busy }, bell, onHold }. `start` and `end` are moments
+ * (ms, or a Date); between them it is «now» and wears the live mark. `title` may be anything to draw.
+ * `bell` marks one with a reminder; `onHold` is what a hold (or a right click) on the row does.
  */
 function AgendaRow({ item, now }) {
   const start = new Date(item.start).getTime();
@@ -164,7 +214,8 @@ function AgendaRow({ item, now }) {
   const past = !live && end <= now;
   const soon = !live && !past ? untilLabel(start, now) : null;
   const action = item.action;
-  return html`<li class=${`agenda-row${live ? " live" : ""}${past ? " past" : ""}${item.starred ? " starred" : ""}${item.big ? " big" : ""}`}>
+  const hold = useLongPress(item.onHold || null);
+  return html`<li class=${`agenda-row${live ? " live" : ""}${past ? " past" : ""}${item.starred ? " starred" : ""}${item.big ? " big" : ""}${item.onHold ? " holdable" : ""}`} ...${hold}>
     <span class="agenda-time">
       <b>${live ? t("blocks.now") : hourLabel(start)}</b>
       ${soon && html`<small>${soon}</small>`}
@@ -173,6 +224,7 @@ function AgendaRow({ item, now }) {
       <span class="agenda-title">
         ${item.starred && html`<${Icon} name="star" />`}
         <b>${item.title}</b>
+        ${item.bell && html`<span class="agenda-bell" title=${item.bell}><${Icon} name="bell" /></span>`}
       </span>
       ${item.subtitle && html`<small>${item.subtitle}</small>`}
       ${item.tags?.length > 0 && html`<span class="agenda-tags">${item.tags.map((tag) => html`<span class=${`tag ${tag.tone || ""}`}>${tag.text}</span>`)}</span>`}

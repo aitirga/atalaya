@@ -625,11 +625,20 @@ export function PcRemote({ pc }) {
           <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>
           ${board && html`<${PcBoards} pc=${pc} view=${board} onClose=${() => setBoard(null)} />`}`
       : html`<small class="hint pc-note">${t(upscaling?.restarting ? "pc.upscale.restarting" : "pc.nothing")}</small>`}
-    <div class="pc-row pc-screen">
-      <button type="button" class="btn small" disabled=${orders.busy === "stash"} onClick=${orders.stash}><${Icon} name="layers" />${t("pc.desktop")}</button>
-      ${page && html`<button type="button" class="btn small quiet" disabled=${orders.busy === "close"} onClick=${orders.close}><${Icon} name="x" />${t(inMpv ? "pc.close.mpv" : "pc.close")}</button>`}
-      <${BackButton} pc=${pc} orders=${orders} small />
-    </div>
+  </div>`;
+}
+
+/**
+ * The PC's screen, at the bottom of «Mando» with the cinema mode (tv.js): clear the screen, close
+ * Chrome (or mpv), and «Volver como estaba».
+ */
+export function PcScreen({ pc }) {
+  const orders = usePc(pc);
+  const page = pc.state?.page;
+  return html`<div class="pc-row pc-screen">
+    <button type="button" class="btn small" disabled=${orders.busy === "stash"} onClick=${orders.stash}><${Icon} name="layers" />${t("pc.desktop")}</button>
+    ${page && html`<button type="button" class="btn small quiet" disabled=${orders.busy === "close"} onClick=${orders.close}><${Icon} name="x" />${t(page.player === "mpv" ? "pc.close.mpv" : "pc.close")}</button>`}
+    <${BackButton} pc=${pc} orders=${orders} small />
   </div>`;
 }
 

@@ -22,9 +22,9 @@ import { call, effectiveLang, readPref, refresh, store, toast, writePref } from 
 import { Bar } from "../ui.js";
 import "../strings-esports.js";
 import { EsportsPane } from "./esports.js";
-import { PcRemote, PcSettings, pcOf, pcSite, pcTitle, usePc } from "./pc.js";
+import { PcRemote, PcScreen, PcSettings, pcOf, pcSite, pcTitle, usePc } from "./pc.js";
 import { AppMark, appLabel, brandOf, hasSearchApp, streamerApps } from "./tv-brands.js";
-import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, sayIfTvAsleep, shortDay, showLine, takeInfo, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
+import { FreshDot, Finder, ShowInfo, askInfo, episodeAt, sayIfTvAsleep, shortDay, showLine, takeInfo, takePane, trackedOf, useFinder, useLongPress } from "./tv-guide.js";
 import { Remote, SleepTimer } from "./tv-remote.js";
 
 export { streamerApps };
@@ -712,6 +712,54 @@ export function CinemaChip({ appliance, now }) {
   </span>`;
 }
 
+/**
+ * The cinema mode at the bottom of «Mando», like the volume: the round button puts it on or undoes it
+ * (the lights back), and the bar sets the sofa's light, putting it on at that light. What is chosen is
+ * for this time only: the next mode starts at the house's (cinema.py).
+ */
+function CinemaRow({ appliance }) {
+  const [busy, setBusy] = useState(false);
+  const mode = store.cinema?.active?.[appliance.id];
+  const on = !!mode;
+  const level = mode?.level ?? store.cinema?.level ?? 20;
+  const send = async (body) => {
+    setBusy(true);
+    try {
+      store.cinema = await post("api/cinema", { tv: appliance.id, ...body });
+    } catch (error) {
+      toast(error.message || String(error));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const title = t(on ? "tv.cinema.undo" : "tv.cinema.start");
+  return html`<div class=${`tv-volume-group tv-cinema-row${on ? " on" : ""}`}>
+    <button type="button" class=${`round tv-cinema-switch${on ? " on" : ""}${busy ? " busy" : ""}`} aria-pressed=${String(on)} aria-label=${title} title=${title} disabled=${busy} onClick=${() => send({ on: !on })}>
+      <${Icon} name="sofa" />
+    </button>
+    <${Bar}
+      className=${`tv-cinema-bar${on ? "" : " off"}`}
+      value=${level}
+      min=${1}
+      max=${100}
+      name=${on ? `${t("tv.cinema")} · ${t("tv.cinema.sofa_light")}` : t("tv.cinema")}
+      label=${t("tv.cinema.sofa_light")}
+      idle=${on ? null : t("tv.cinema.off")}
+      onCommit=${(value) => send({ on: true, level: value })}
+    />
+  </div>`;
+}
+
+/** Under everything in «Mando»: the cinema mode, and the PC's screen while the TV shows it. */
+function RoomBlock({ appliance, now }) {
+  const cinema = !!store.cinema;
+  if (!now.on || (!cinema && !now.onPc)) return null;
+  return html`<section class="tv-room" aria-label=${t("tv.room")}>
+    ${cinema && html`<${CinemaRow} appliance=${appliance} />`}
+    ${now.onPc && html`<${PcScreen} pc=${now.pc} />`}
+  </section>`;
+}
+
 function PowerButton({ appliance, now }) {
   return html`<button
     type="button"
@@ -771,7 +819,7 @@ export function TvStrip({ appliance, onOpen }) {
 
 /** The big card at the top of the sheet: the cover, the series and episode, the progress and the controls. */
 /**
- * «Mando»'s player, one card: the cinema mode, the bar to drag through the episode (and the next one,
+ * «Mando»'s player, one card: the bar to drag through the episode (and the next one,
  * near the end) while the Apple TV plays, and the remote of what is on screen (`remote`), which says
  * what it is: the rail above says which input. The cover's colours light the card while it plays.
  * With the TV off it says so: the rail's tiles switch it on with what to watch.
@@ -789,7 +837,6 @@ function TvPlayer({ appliance, now, remote }) {
   const live = (playing && isPlaying(playing)) || (now.onPc && now.pc?.state?.page?.video && !now.pc.state.page.video.paused);
   return html`<section class=${`tv-player${playing || now.onPc ? " playing" : ""}${live ? " live" : ""}`} aria-label=${t("tv.player")}>
     ${playing?.picture && html`<div class="tv-hero-glow" aria-hidden="true"><${Art} playing=${playing} /></div>`}
-    ${store.cinema && html`<div class="tv-player-top"><${CinemaChip} appliance=${appliance} now=${now} /></div>`}
     ${playing && html`<${Scrubber} appliance=${appliance} playing=${playing} now=${tick} />`}
     <${NextEpisode} appliance=${appliance} now=${now} tick=${tick} />
     ${remote && html`<div class="tv-player-remote" key=${now.onPc ? "pc" : now.onBox ? "box" : "tv"}>${remote}</div>`}
@@ -1063,6 +1110,7 @@ function RemotePane({ appliance, now, launcher, energy }) {
       episode=${connected && hasMedia(now.playing)}
       action=${html`<button type="button" class="chip small tv-off" onClick=${() => call("media_player", "turn_off", entity)}><${Icon} name="power" />${t("tv.off_now")}</button>`}
     />`}
+    <${RoomBlock} appliance=${appliance} now=${now} />
     ${pc && html`<${PcSettings} pc=${pc} />`}
     ${energy}`;
 }
@@ -1277,7 +1325,7 @@ export function TvControls({ appliance, energy }) {
   // What was asked for from the room's block (a series' card), or the remote, which says what is on,
   // when something is on or the TV is off (it switches it on).
   const [info, setInfo] = useState(() => takeInfo(appliance.id));
-  const [asked, setPane] = useState(() => (info ? "library" : !now.on || (connected && hasMedia(now.playing)) || (now.onPc && pc.state?.page) ? "remote" : null));
+  const [asked, setPane] = useState(() => takePane(appliance.id) || (info ? "library" : !now.on || (connected && hasMedia(now.playing)) || (now.onPc && pc.state?.page) ? "remote" : null));
   const pane = panes.includes(asked) ? asked : !now.hasBox && !pc ? "remote" : panes[0];
   // Which way the last switch went, so the new tab slides in from that side.
   const [step, setStep] = useState(0);

@@ -20,52 +20,8 @@ export function sayIfTvAsleep(done, app) {
   else if (done?.box_shown === false) toast(t("tv.no_picture"));
 }
 
-const LONG_PRESS_MS = 480;
-const MOVED_PX = 9;
-
-/**
- * Props that call `onLong` when the element is held (or right-clicked), and swallow the
- * click that follows: a tap does one thing and a hold shows the card.
- */
-export function useLongPress(onLong) {
-  const held = useRef({ timer: null, fired: false, x: 0, y: 0 });
-  const cancel = () => {
-    clearTimeout(held.current.timer);
-    held.current.timer = null;
-  };
-  useEffect(() => cancel, []);
-  if (!onLong) return {};
-  return {
-    onPointerDown: (event) => {
-      if (event.button) return;
-      cancel();
-      held.current = { ...held.current, fired: false, x: event.clientX, y: event.clientY };
-      held.current.timer = setTimeout(() => {
-        held.current.fired = true;
-        navigator.vibrate?.(12);
-        onLong();
-      }, LONG_PRESS_MS);
-    },
-    onPointerMove: (event) => {
-      if (Math.hypot(event.clientX - held.current.x, event.clientY - held.current.y) > MOVED_PX) cancel();
-    },
-    onPointerUp: cancel,
-    onPointerLeave: cancel,
-    onPointerCancel: cancel,
-    onContextMenu: (event) => {
-      event.preventDefault();
-      cancel();
-      if (!held.current.fired) onLong();
-      held.current.fired = true;
-    },
-    onClickCapture: (event) => {
-      if (!held.current.fired) return;
-      held.current.fired = false;
-      event.preventDefault();
-      event.stopPropagation();
-    },
-  };
-}
+// Hold to choose (moved to blocks.js, where the agenda's rows use it too).
+export { useLongPress } from "../blocks.js";
 
 // A card asked for from a room's block: the TV's sheet shows it when it opens.
 let pending = null;
@@ -76,6 +32,17 @@ export const takeInfo = (applianceId) => {
   const target = pending?.applianceId === applianceId ? pending.target : null;
   pending = null;
   return target;
+};
+
+// A tab asked for from elsewhere (Life's reminder leads to «Esports»): the TV's sheet opens on it.
+let paneAsked = null;
+export const askPane = (applianceId, pane) => {
+  paneAsked = { applianceId, pane };
+};
+export const takePane = (applianceId) => {
+  const pane = paneAsked?.applianceId === applianceId ? paneAsked.pane : null;
+  paneAsked = null;
+  return pane;
 };
 
 const votes = (n) => (n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)} M` : n >= 1000 ? `${Math.round(n / 1000)} k` : String(n));
