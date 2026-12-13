@@ -951,7 +951,10 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
     }
     lastTap = { t: now, area };
     clearTimeout(pendingTap);
-    pendingTap = setTimeout(() => onPickRoom(area), 300);
+    pendingTap = setTimeout(() => {
+      lastTap = null; // answered as one tap: a later one starts again, and does not fly in under the room's sheet
+      onPickRoom(area);
+    }, 300);
   };
   canvas.addEventListener("pointerdown", onDown);
   canvas.addEventListener("pointerup", onUp);

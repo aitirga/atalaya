@@ -11,7 +11,7 @@ import { daylight, solarPosition } from "../house3d/sun.js";
 import { heatGradient } from "../house3d/heat.js";
 import { isOn } from "../model.js";
 import { isDark, store } from "../store.js";
-import { Sheet } from "../sheet.js";
+import { Portal, Sheet } from "../sheet.js";
 import { ClimateControl, LightControl } from "../ui.js";
 
 const OCCUPANCY = new Set(["occupancy", "presence", "motion"]);
@@ -87,8 +87,8 @@ function SunReplay({ day, minutes, onChange, onClose }) {
 
 function atMinute(minutes) {
   const date = new Date();
-  date.setHours(0, 0, 0, 0);
-  return new Date(date.getTime() + minutes * 60000);
+  date.setHours(0, minutes, 0, 0); // minutes of the clock, as minutesOf reads them: right on a clock-change day too
+  return date;
 }
 
 function useHouse(canvasRef, overlayRef, plan, onPickRoom, onPickDevice, onZoom) {
@@ -149,10 +149,13 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
       const room = roomOfArea(home, area);
       if (room) onOpenRoom(room.id || "other");
     },
-    setPicked,
+    // A party guest works lights only (guests.py): an air conditioner is not theirs to open.
+    (device) => {
+      if (!(store.guest && device.kind === "climate")) setPicked(device);
+    },
     (close) => {
       setZoomed(close);
-      if (close) setHinted(true);
+      if (close) setHinted((seen) => seen || true); // said once: zooming in again does not bring it back
     },
   );
   // The hint says once, for a few seconds, that close in the devices answer a tap.
@@ -186,7 +189,15 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
   const names = new Map(home.rooms.flatMap((room) => room.climates.map((item) => [item.id, item.name])));
 
   useEffect(() => house?.update({ states: store.states, labels, occupied, robots, heat, names }));
-  const sky = replay || { azimuth: sun?.azimuth, elevation: sun?.elevation };
+  // Without Home Assistant's sun (or with the demo's, which has no azimuth), the almanac's from the town:
+  // half a sun would light the house as night under a day sky.
+  const live =
+    sun?.azimuth != null && sun?.elevation != null
+      ? { azimuth: sun.azimuth, elevation: sun.elevation }
+      : day
+        ? solarPosition(new Date(Math.floor(Date.now() / 60000) * 60000), day.latitude, day.longitude) // by the minute
+        : { azimuth: undefined, elevation: sun?.elevation };
+  const sky = replay || live;
   useEffect(() => house?.setSky(sky), [house, sky.azimuth, sky.elevation]);
   useEffect(() => house?.setTheme(dark), [house, dark]);
 
@@ -210,7 +221,7 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
     <canvas ref=${canvasRef} class="house3d-canvas" aria-label=${t("house.title")}></canvas>
     <div ref=${overlayRef} class="house3d-labels"></div>
     ${house && [...robots].map(([entity, { position, name, where }]) => html`
-      <a key=${entity} data-robot=${entity} class="h3-robot" href="#/casa/tools/robot"
+      <a key=${entity} data-robot=${entity} class="h3-robot" href=${store.guest ? null : "#/casa/tools/robot"}
         aria-label=${`${name} · ${where}`} title=${`${name} · ${where}`}>
         <${Icon} name="robot" />
         ${!position && html`<span>${where}</span>`}
@@ -222,7 +233,7 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
         ${lightsOn ? t("house.lights_on", { n: lightsOn }) : t("house.lights_off")}${home.climatesActive.length ? ` · ${t("house.climate_on", { n: home.climatesActive.length })}` : ""}
       </span>
       ${[...robots.values()].filter(({ position }) => position?.room).map(({ name, where }) =>
-        html`<a class="house3d-location" href="#/casa/tools/robot"><${Icon} name="robot" />${name} · ${where}</a>`
+        html`<a class="house3d-location" href=${store.guest ? null : "#/casa/tools/robot"}><${Icon} name="robot" />${name} · ${where}</a>`
       )}
     </div>
     <button type="button" class="iconbtn house3d-reset" title=${t("house.reset")} aria-label=${t("house.reset")} onClick=${() => house?.resetView()}>
@@ -235,17 +246,17 @@ export function HouseView({ home, onOpenRoom, compact = false }) {
         : html`
           ${day && html`<button type="button" class="house3d-tool" onClick=${() => setSunAt(Math.min(minutesOf(day.set) + 30, Math.max(minutesOf(day.rise) - 30, minutesOf(new Date()))))}
             title=${t("house.sun_hint")}><${Icon} name="sun" /><span>${t("house.sun")}</span></button>`}
-          ${temperatures.length > 1 && html`<button type="button" class=${`house3d-tool${heatMap ? " on" : ""}`} aria-pressed=${String(heatMap)}
+          ${(heatMap || temperatures.length > 1) && html`<button type="button" class=${`house3d-tool${heatMap ? " on" : ""}`} aria-pressed=${String(heatMap)}
             onClick=${() => setHeatMap(!heatMap)} title=${t("house.heat_hint")}><${Icon} name="thermo" /><span>${t("house.heat")}</span></button>`}
-          ${heatMap && html`<span class="house3d-heat-scale" aria-hidden="true"><span>${num(Math.floor(Math.min(...temperatures)))}°</span><i style=${`background:${heatGradient(Math.min(...temperatures), Math.max(...temperatures))}`}></i><span>${num(Math.ceil(Math.max(...temperatures)))}°</span></span>`}
+          ${heatMap && temperatures.length > 0 && html`<span class="house3d-heat-scale" aria-hidden="true"><span>${num(Math.floor(Math.min(...temperatures)))}°</span><i style=${`background:${heatGradient(Math.min(...temperatures), Math.max(...temperatures))}`}></i><span>${num(Math.ceil(Math.max(...temperatures)))}°</span></span>`}
         `}
     </div>`}
     ${chosen &&
-    html`<${Sheet} label=${chosen.item.name} title=${chosen.item.name} subtitle=${chosen.room.name} onClose=${() => setPicked(null)}>
+    html`<${Portal}><${Sheet} label=${chosen.item.name} title=${chosen.item.name} subtitle=${chosen.room.name} onClose=${() => setPicked(null)}>
       ${picked.kind === "climate"
         ? html`<${ClimateControl} item=${chosen.item} roomName=${chosen.room.name} />`
         : html`<${LightControl} item=${chosen.item} roomName=${chosen.room.name} />`}
-    <//>`}
+    <//><//>`}
     ${!house && !problem && html`<div class="house3d-loading"><span class="logo"><${Icon} name="cube" /></span></div>`}
     ${problem && html`<div class="house3d-loading"><span>${t("house.no_webgl")}</span></div>`}
   </section>`;
