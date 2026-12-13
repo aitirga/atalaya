@@ -43,7 +43,7 @@ from .tools import CHAT, VOICE, Context, Toolbox, ToolError, strict_schema
 from .viewer import Viewer
 
 OPENAI_URL = "https://api.openai.com/v1"
-DEFAULT_MODEL = "gpt-5.6-terra"
+DEFAULT_MODEL = "gpt-6.1-terra"
 DEFAULT_QUICK_MODEL = "gpt-6-luna"
 DEFAULT_VOICE_MODEL = "gpt-realtime-2.1"
 DEFAULT_VOICE = "marin"

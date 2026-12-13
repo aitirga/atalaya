@@ -1162,7 +1162,7 @@ data. Whoever holds it can save automations, so keep it like a password.
   `person.ana`) and `device` an IP address (for example the device's tailnet
   address) or a MAC address (a computer on the home network).
 - `openai_api_key`: your OpenAI key for the assistant; empty turns it off.
-- `ai_model`, `voice_model`, `voice`: the chat model (`gpt-5.6-terra`), the
+- `ai_model`, `voice_model`, `voice`: the chat model (`gpt-6.1-terra`), the
   Realtime voice model (`gpt-realtime-2.1`) and its voice (`marin`).
 - `quick_model`: the cheap model that sorts typed and spoken shopping items
   (`gpt-6-luna`).
