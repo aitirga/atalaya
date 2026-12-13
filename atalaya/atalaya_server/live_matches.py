@@ -57,7 +57,8 @@ BUSY_SECONDS = 60.0  # the budget is spent for now: wait
 KEPT = 40  # videos remembered
 LIVE_KEPT_SECONDS = 6 * 3600  # a live stream's recording, after the TV left the live page for it
 MAX_NAME = 24
-FINDER = 2  # what was found by an older way of finding is found again
+FINDER = 3  # what was found by an older way of finding is found again
+MISSES = 2  # a moment that would not show this many times is taken as showing nothing
 OPEN_TRIES = 3  # first looks at a video that would not show
 
 PROMPT = """You see one frame of a video, most often an esports broadcast, and say which match it belongs to.
@@ -355,10 +356,16 @@ class LiveMatches:
         shot = await self.pcs.link(pc_id).ask("scout", seconds=FRAME_SECONDS, url=found["url"], at=at, reload=reload)
         shot = shot if isinstance(shot, dict) else {}
         end = shot.get("end")
-        if isinstance(end, int | float) and not isinstance(end, bool) and end > 0:
+        # The length only from a moment reached and drawn: an ad before the video has its own.
+        if shot.get("jpeg") and isinstance(end, int | float) and not isinstance(end, bool) and end > 0:
             found["end"] = float(end)
         look: dict[str, Any] = {"teams": [], "game": "", "esports": True}  # not seen: nothing said
-        if shot.get("jpeg"):
+        if not shot.get("jpeg"):
+            misses = found.setdefault("misses", {})
+            misses[str(round(at, 1))] = misses.get(str(round(at, 1)), 0) + 1
+            if misses[str(round(at, 1))] < MISSES:
+                return True  # asked again next time round
+        else:
             answer = await self.assistant.structured(
                 PROMPT, f"A frame at {int(at)} s.", SCHEMA, image=f"data:image/jpeg;base64,{shot['jpeg']}"
             )

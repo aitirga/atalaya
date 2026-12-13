@@ -57,6 +57,7 @@ SCOUT_WIDTH, SCOUT_HEIGHT = 1280, 720
 SCOUT_SHOT_WIDTH, SCOUT_SHOT_QUALITY = 960, 60  # a frame for the AI to read the teams on: big enough, small to send
 SCOUT_SEEK_SECONDS = 20.0  # for a moment to be loaded and drawn
 SCOUT_OPEN_SECONDS = 40.0  # more for the page's first load
+SCOUT_AD_SECONDS = 90.0  # ads before a moment are waited out this long at most
 SCOUT_NEAR = 15.0  # a frame this close to the moment asked is that moment
 START_SECONDS = 20.0
 VIDEO_WAIT_SECONDS = 25.0
@@ -628,7 +629,13 @@ _AT = (
     "({time: v.currentTime, ready: v.readyState >= 2 && !v.seeking, live: !isFinite(v.duration),"
     " end: isFinite(v.duration) ? v.duration : (v.seekable.length ? v.seekable.end(v.seekable.length - 1) : 0)})"
 )
-AT_JS = f"(() => {{ const v = {_VIDEO}; return v ? {_AT} : null; }})()"
+# An ad playing in the video's place (YouTube's player says so, Twitch shows its label): its time and length
+# are the ad's, not the video's.
+_AD = (
+    "!!document.querySelector('#movie_player.ad-showing, .html5-video-player.ad-showing,"
+    ' [data-a-target="video-ad-label"], [data-a-target="video-ad-countdown"]\')'
+)
+AT_JS = f"(() => {{ const v = {_VIDEO}; return v ? {{...{_AT}, ad: {_AD}}} : null; }})()"
 # Where the picture is drawn on the page: the video's box without its black bands.
 PICTURE_JS = f"""(() => {{
   const v = {_VIDEO};
@@ -1398,16 +1405,21 @@ class Scout:
         await self.chrome.evaluate(GATE_JS)
         await self.chrome.evaluate(resume_script(max(0.0, float(at))))
         where = None
+        ads_end = loop.time() + SCOUT_AD_SECONDS
         while loop.time() < end:
             await asyncio.sleep(0.5)
             with contextlib.suppress(ChromeError, aiohttp.ClientError, TimeoutError):
                 where = await self.chrome.evaluate(AT_JS)
+                if where and where.get("ad"):  # waited out: its time and length are not the video's
+                    end = max(end, min(loop.time() + 2, ads_end))
+                    continue
                 if where and where["ready"] and abs(where["time"] - at) < SCOUT_NEAR:
                     break
                 if where and where["ready"] and not where["live"] and where["end"] > at:  # after an ad: again
                     await self.chrome.evaluate(resume_script(max(0.0, float(at))))
         else:
-            return {"at": at, "end": (where or {}).get("end"), "live": (where or {}).get("live"), "jpeg": None}
+            # Not reached: nothing said of the video's length (what played may have been an ad).
+            return {"at": at, "end": None, "live": None, "jpeg": None}
         await asyncio.sleep(0.8)  # the frame after the seek is drawn
         jpeg = await self._shot()
         return {"at": round(where["time"], 1), "end": round(where["end"] or 0, 1), "live": where["live"], "jpeg": jpeg}
