@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.37
+
+- Maqueta 3D: los haces de sol se ven en el aire (también los de la ventana del comedor), el edificio de enfrente tapa el sol bajo, y el termómetro del comedor da la temperatura del comedor.
+
 ## 0.10.36
 
 - El plano puede adelantar el sol de la maqueta 3D (sun_ahead, en minutos): con 60, la maqueta enseña a las 13:00 la luz de las 14:00, en vivo y al repetir el día.
