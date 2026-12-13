@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.31
+
+- Spotify: listas propias con portada, crear y ampliar listas con IA, importar listas y canciones que te gustan de Spotify, buscar artistas, álbumes y listas, y volumen del salón por grupo o por HomePod. Hay que volver a conectar Spotify para leer las listas.
+
 ## 0.10.30
 
 - El QR de la fiesta abre Atalaya: mapa 3D con gráficas de temperatura, mando de la tele y Spotify. Imprimir QR da un PDF pequeño con «Atalaya» y el QR.
