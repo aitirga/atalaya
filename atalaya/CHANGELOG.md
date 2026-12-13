@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.32
+
+- El QR de la fiesta abre la vista de invitado en cualquier dispositivo, también en los de casa, que pueden volver con «Salir del modo invitado». Imprimir QR (o tocar el QR) en la app instalada en el iPhone abre el menú de compartir con Imprimir.
+
 ## 0.10.31
 
 - Spotify: listas propias con portada, crear y ampliar listas con IA, importar listas y canciones que te gustan de Spotify, buscar artistas, álbumes y listas, y volumen del salón por grupo o por HomePod. Hay que volver a conectar Spotify para leer las listas.
