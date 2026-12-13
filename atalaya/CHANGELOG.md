@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.47
+
+- Podcasts: el audio de Podimo se pide como lo pide su reproductor web; los capítulos ya no salen todos como Premium
+
 ## 0.10.46
 
 - El plano del radar del salón enseña las zonas que cambias, aunque Zigbee2MQTT no consiga leerlas del sensor.
