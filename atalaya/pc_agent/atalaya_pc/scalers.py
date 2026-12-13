@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import json
+import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -34,13 +36,28 @@ MODEL_HASH = "c9bd986b260bc77427ce4a5648d4b6c5066de7b93b98b76806bb9095361c2a2a"
 MODEL_SIZE = 66_373_648
 
 
+def _tensorrt(inference: Path) -> bool:
+    """Match libaji's bundled and shared runtime layouts, including the 3.13 Windows installer."""
+    manifest = Path(os.environ.get("AJI_RUNTIME_JSON") or inference / "aji-runtime.json")
+    if not manifest.is_file():
+        return (inference / "trtexec.exe").is_file()
+    try:
+        config = json.loads(manifest.read_text(encoding="utf-8-sig"))
+    except (ValueError, OSError):
+        return False
+    if not isinstance(config, dict) or config.get("format") != 1:
+        return False
+    folder = config.get("trt")
+    return isinstance(folder, str) and bool(folder) and (manifest.parent / folder / "trtexec.exe").is_file()
+
+
 def available(exe: Path | None) -> list[str]:
     if not exe:
         return []
     home = exe.parent / "animejanai"
     modes = ["performance", "balanced"]
     modes.extend(k for k, name in CUSTOM.items() if k != "gameup" and (home / "onnx" / f"{name}.onnx").is_file())
-    if (home / "inference" / "trtexec.exe").is_file():
+    if _tensorrt(home / "inference"):
         modes.append("gameup")
     return modes
 

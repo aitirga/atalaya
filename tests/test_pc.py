@@ -1732,3 +1732,25 @@ async def test_each_remote_model_selects_mpv_and_chrome_clears_the_choice(world,
     assert (item.player, item.scaler) == ("mpv", mode)
     pcs.settle(pc_id, {"player": "chrome"})
     assert (item.player, item.scaler) == ("chrome", "auto")
+
+
+def test_shared_tensorrt_pack_enables_gameup(model_home, monkeypatch):
+    from atalaya_pc import scalers
+
+    monkeypatch.delenv("AJI_RUNTIME_JSON", raising=False)
+    exe = model_home.parent / "mpv.exe"
+    inference = model_home / "inference"
+    shared = model_home / "shared"
+    shared.mkdir()
+    (inference / "trtexec.exe").rename(shared / "trtexec.exe")
+    manifest = inference / "aji-runtime.json"
+    manifest.write_text(json.dumps({"format": 1, "trt": "../shared"}), encoding="utf-8-sig")
+    assert "gameup" in scalers.available(exe)
+    manifest.write_text("invalid")
+    assert "gameup" not in scalers.available(exe)
+    override = model_home / "override.json"
+    monkeypatch.setenv("AJI_RUNTIME_JSON", str(override))
+    override.write_text(json.dumps({"format": 1, "trt": str(shared)}))
+    assert "gameup" in scalers.available(exe)
+    (shared / "trtexec.exe").unlink()
+    assert "gameup" not in scalers.available(exe)

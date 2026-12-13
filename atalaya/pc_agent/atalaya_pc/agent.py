@@ -538,7 +538,7 @@ class Agent:
                         if height and await self.mpv.get("video-out-params/h") == 2 * height:
                             self._applied = "gameup"
                             break
-                    if any("error" in line.lower() or "failed" in line.lower() for line in lines):
+                    if any(re.search("error|failed|not applied:", line, re.I) for line in lines):
                         raise MpvError("GameUp engine failed")
         except (MpvError, OSError, TimeoutError, aiohttp.ClientError) as error:
             log.warning("mpv: GameUp unavailable: %s", error)
@@ -605,7 +605,13 @@ class Agent:
             with contextlib.suppress(OSError):
                 found["files"] = sorted(item.name for item in exe.parent.iterdir())
                 found["animejanai"] = sorted(item.name for item in home.iterdir())
-                found["onnx"] = sorted(item.name for item in (home / "onnx").iterdir())
+                models = home / "onnx"
+                found["onnx"] = sorted(item.name for item in models.iterdir())
+                # Only this model's TensorRT diagnostics, to tell a failed build from slow playback.
+                builds = models.glob(scalers.CUSTOM["gameup"] + "*.build.log")
+                last = max(builds, key=lambda path: path.stat().st_mtime, default=None)
+                if last:
+                    found["gameup_build"] = _tail(last, 24)
         if await self.mpv.running():
             before = {name: await self.mpv.get(name) for name in MPV_PROPERTIES}
             await asyncio.sleep(DIAGNOSE_SECONDS)
