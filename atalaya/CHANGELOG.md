@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.38
+
+- Las bolitas del radar del salón se mueven todo el rato que el plano está abierto, no solo los 3 primeros minutos
+
 ## 0.10.37
 
 - Maqueta 3D: los haces de sol se ven en el aire (también los de la ventana del comedor), el edificio de enfrente tapa el sol bajo, y el termómetro del comedor da la temperatura del comedor.
