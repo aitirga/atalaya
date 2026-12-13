@@ -287,6 +287,38 @@ async def test_the_pc_is_put_to_sleep_and_woken_again_when_it_is_put_on_the_tv(w
     await ws.close()
 
 
+async def test_putting_the_pc_to_sleep_switches_off_the_tv_showing_it_unless_told_not_to(world, hub):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    hello = {"type": "hello", "version": pc.agent_version(), "macs": [], "state": {}}
+
+    async def asleep():
+        ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+        await ws.send_json(hello)
+        task = asyncio.create_task(FakeAgent(ws).run())
+        await asyncio.sleep(0.05)
+        answer = await (await client.post(f"/api/pc/{pc_id}/sleep", json={}, headers=origin(client))).json()
+        task.cancel()
+        await ws.close()
+        await asyncio.sleep(0.05)
+        return answer
+
+    hub.states[TV_ENTITY]["s"] = "on"
+    hub.states[TV_ENTITY]["a"]["source"] = "HDMI 1"  # showing the PC
+    assert pcs.describe()["pcs"][0]["sleep_tv"]
+    assert (await asleep())["tv"] == "off" and hub.states[TV_ENTITY]["s"] == "off"
+
+    hub.states[TV_ENTITY]["s"] = "on"
+    hub.states[TV_ENTITY]["a"]["source"] = "Netflix"  # somebody turned it to something else: left alone
+    assert (await asleep())["tv"] is None and hub.states[TV_ENTITY]["s"] == "on"
+
+    hub.states[TV_ENTITY]["a"]["source"] = "HDMI 1"
+    settled = await client.put(f"/api/pc/{pc_id}", json={"sleep_tv": False}, headers=origin(client))
+    assert settled.status == 200 and not pcs.paired[pc_id].sleep_tv
+    assert (await asleep())["tv"] is None and hub.states[TV_ENTITY]["s"] == "on"
+    assert (await client.put(f"/api/pc/{pc_id}", json={"sleep_tv": "no"}, headers=origin(client))).status == 400
+
+
 async def test_a_pc_that_does_not_wake_is_said_so_and_the_page_can_read_its_input_on_the_tv(world, hub, monkeypatch):
     client, pcs = world
     monkeypatch.setattr(pc, "WAKE_SECONDS", 0.05)
@@ -814,10 +846,17 @@ def test_the_network_cards_that_can_wake_the_pc_come_first():
     )
     cards = power.parse_cards(out)
     wired = {"name": "Realtek PCIe 2.5GbE", "mac": "AA:BB:CC:DD:EE:FF", "up": True, "wired": True, "armed": True}
-    assert cards[0] == {**wired, "magic": False}
+    assert cards[0] == {**wired, "magic": False, "saving": []}
     assert cards[1]["magic"] is True and not cards[1]["wired"]
     alone = power.parse_cards('{"name":"One","mac":"x","up":true,"wired":true,"magic":null,"armed":true}')
     assert alone[0]["magic"] is None
+    # Read from the driver's registry when PowerShell may not ask the card (no administrator).
+    registry = power.parse_cards(
+        '{"name":"R","mac":"x","up":true,"wired":true,"magic":"1","armed":true,"saving":"*EEE"}'
+    )
+    assert registry[0]["magic"] is True and registry[0]["saving"] == ["EEE"]
+    off = power.parse_cards('[{"name":"R","mac":"x","magic":"0","saving":["*EEE","EnableGreenEthernet"]}]')[0]
+    assert off["magic"] is False and off["saving"] == ["EEE", "EnableGreenEthernet"]
     assert power.parse_cards("not json") == [] and power.parse_cards("") == [] and power.parse_cards("[1]") == []
     if sys.platform != "win32":
         assert power.report() is None and power.sleep_kind() is None

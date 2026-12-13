@@ -82,6 +82,8 @@ export function wakeHint(pc) {
   if (!wired) return { ok: false, text: t("pc.wake.wifi") };
   if (!wired.armed) return { ok: false, text: t("pc.wake.armed", { card: wired.name }) };
   if (wired.magic === false) return { ok: false, text: t("pc.wake.magic", { card: wired.name }) };
+  if (wired.saving?.length) return { ok: false, text: t("pc.wake.saving", { card: wired.name, saving: wired.saving.join(", ") }) };
+  if (pc.missed) return { ok: false, text: t("pc.wake.missed") };
   return { ok: true, text: t("pc.wake.ready", { card: wired.name }) };
 }
 
@@ -770,7 +772,13 @@ function PcPower({ pc }) {
       ${!pc.online && pc.wakes && !pc.waking && html`<button type="button" class="btn small" disabled=${orders.busy === "wake"} onClick=${orders.wake}><${Icon} name="power" />${t("pc.wake")}</button>`}
     </div>
     <small class=${`hint pc-wake-hint${hint.ok === false ? " warn" : ""}`}>${hint.text}</small>
-    ${!sleeps(pc) && html`<small class="hint">${t("pc.cannot_sleep")}</small>`}`;
+    ${!sleeps(pc) && html`<small class="hint">${t("pc.cannot_sleep")}</small>`}
+    ${sleeps(pc) &&
+    html`<div class="chips">
+      <button type="button" class="chip" aria-pressed=${String(pc.sleep_tv !== false)} title=${t("pc.sleep_tv.hint")} onClick=${() => post(`api/pc/${encodeURIComponent(pc.id)}`, { sleep_tv: pc.sleep_tv === false }, "PUT").catch((error) => toast(error.message))}>
+        <${Icon} name="tv" />${t("pc.sleep_tv")}
+      </button>
+    </div>`}`;
 }
 
 /** The PC's own settings, folded under its remote: its input on the TV, its version, forgetting it. */

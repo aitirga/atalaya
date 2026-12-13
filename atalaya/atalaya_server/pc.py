@@ -307,6 +307,7 @@ class Paired:
     shown: list[int] = field(default_factory=list)  # the games the TV's library shows
     playing: list[int] = field(default_factory=list)  # the ones the house is playing now (shown first)
     usb_keep: bool = True  # VirtualHere's devices taken when something is opened, and kept
+    sleep_tv: bool = True  # putting the PC to sleep switches off the TV showing it
     usb_skip: list[str] = field(default_factory=list)  # those left out, by name
 
 
@@ -441,6 +442,7 @@ class Pcs:
                     "scaler": item.scaler,
                     "player": item.player,
                     "usb_keep": item.usb_keep,
+                    "sleep_tv": item.sleep_tv,
                     "usb_skip": item.usb_skip,
                     "games": library(item),
                     "steam": bool(item.games) or bool((link.state if link else {}).get("steam")),
@@ -515,7 +517,7 @@ class Pcs:
             if not isinstance(skip, list) or len(skip) > MAX_USB_SKIP or not all(isinstance(n, str) for n in skip):
                 raise PcError("usb_skip is a list of device names")
             item.usb_skip = [" ".join(name.split())[:80] for name in skip if name.strip()]
-        for key in ("skip_ads", "upscale", "usb_keep"):
+        for key in ("skip_ads", "upscale", "usb_keep", "sleep_tv"):
             if key in body and not isinstance(body[key], bool):
                 raise PcError(f"{key} must be true or false")
         if "scaler" in body and mode in MPV_SCALERS:
@@ -525,6 +527,7 @@ class Pcs:
         item.player, item.scaler = player, mode
         item.skip_ads = body.get("skip_ads", item.skip_ads)
         item.usb_keep = body.get("usb_keep", item.usb_keep)
+        item.sleep_tv = body.get("sleep_tv", item.sleep_tv)
         item.upscale = body.get("upscale", item.upscale)
         if isinstance(body.get("name"), str) and body["name"].strip():
             item.name = " ".join(body["name"].split())[:MAX_NAME]
@@ -752,15 +755,36 @@ class Pcs:
         self.changed(save=False)
 
     async def sleep(self, pc_id: str, actor: str = "") -> dict[str, Any]:
-        """Put the PC to sleep: its agent answers, hangs up and sleeps; Wake-on-LAN wakes it again."""
+        """Put the PC to sleep: its agent answers, hangs up and sleeps; Wake-on-LAN wakes it again.
+
+        The TV goes off with it (unless the house said not to), when it was showing the PC: a TV
+        somebody turned to another input is left alone."""
         item = self.get(pc_id)
         await self.link(pc_id).ask("sleep")
         item.slept = time.time()
         self._waking.pop(pc_id, None)
         self._missed.discard(pc_id)
         log.info("%s put the PC %s to sleep", actor or "someone", item.name)
+        tv = await self._tv_off(item) if item.sleep_tv else None
         self.changed()
-        return {"ok": True, "wakes": bool(item.macs)}
+        return {"ok": True, "wakes": bool(item.macs), "tv": tv}
+
+    async def _tv_off(self, item: Paired) -> str | None:
+        """Switch off the TV showing the PC, and forget what it showed before: "off", or None when left on."""
+        for tasks in (self._holds, self._late):
+            if (task := tasks.pop(item.id, None)) is not None:
+                task.cancel()
+        tv = self._tv(item)
+        if tv is None or not self._shows_pc(item, tv):
+            return None
+        item.before = None
+        try:
+            await self.hub.call_service("media_player", "turn_off", {"entity_id": [tv.roles["media"]]}, {})
+        except HubError as error:
+            log.warning("could not switch off the TV with the PC %s: %s", item.name, error)
+            return None
+        log.info("switched off the TV with the PC %s", item.name)
+        return "off"
 
     async def _connected(self, pc_id: str) -> Link:
         """The PC's link once it has said hello (its version and state are known then), waking it if it is off.

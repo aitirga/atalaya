@@ -32,20 +32,31 @@ _S3, _AOAC = 5, 20
 _ERROR_NOT_ALL_ASSIGNED = 1300
 
 # The physical network cards, as JSON: whether each is up, on a cable, allowed to wake the PC and set
-# to wake on a magic packet. Get-NetAdapterPowerManagement may need an administrator: then «magic» is null.
+# to wake on a magic packet. Get-NetAdapterPowerManagement may need an administrator: «magic» is then read
+# from the driver's own settings in the registry, which any user can read, as are the power savings that
+# can drop the cable's link while the PC sleeps (and with it the magic packet).
 REPORT_SCRIPT = r"""
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $armed = @(powercfg /devicequery wake_armed | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$class = 'HKLM:\SYSTEM\CurrentControlSet\Control\Class\{4d36e972-e325-11ce-bfc1-08002be10318}'
+$drivers = @(Get-ChildItem $class | ForEach-Object { Get-ItemProperty $_.PSPath })
 $cards = @(Get-NetAdapter -Physical | ForEach-Object {
   $pm = Get-NetAdapterPowerManagement -Name $_.Name
+  $guid = $_.InterfaceGuid
+  $driver = $drivers | Where-Object { $_.NetCfgInstanceId -eq $guid } | Select-Object -First 1
+  $wol = if ($driver) { $driver.'*WakeOnMagicPacket' } else { $null }
+  $saving = @('*EEE', 'EEE', 'AdvancedEEE', 'EnableGreenEthernet', 'PowerSavingMode', 'GigaLite', 'EnableGigaLite' |
+    Where-Object { $driver -and [string]$driver.$_ -eq '1' })
+  $magic = if ($pm) { [string]$pm.WakeOnMagicPacket } elseif ($null -ne $wol) { "$wol" } else { $null }
   [pscustomobject]@{
     name = $_.InterfaceDescription
     mac = $_.MacAddress
     up = ($_.Status -eq 'Up')
     wired = ($_.PhysicalMediaType -eq '802.3')
-    magic = if ($pm) { [string]$pm.WakeOnMagicPacket } else { $null }
+    magic = $magic
     armed = ($armed -contains $_.InterfaceDescription)
+    saving = $saving
   }
 })
 ConvertTo-Json -InputObject $cards -Compress
@@ -145,9 +156,10 @@ def sleep() -> None:
 
 
 def _magic(value: Any) -> bool | None:
-    if not isinstance(value, str) or not value:
+    """Get-NetAdapterPowerManagement's «Enabled»/«Disabled», or the driver's registry value «1»/«0»."""
+    if not isinstance(value, str) or not value.strip():
         return None
-    return value.strip().lower() == "enabled"
+    return value.strip().lower() in ("enabled", "1")
 
 
 def parse_cards(out: str) -> list[dict[str, Any]]:
@@ -163,6 +175,9 @@ def parse_cards(out: str) -> list[dict[str, Any]]:
         if not isinstance(card, dict):
             continue
         mac = str(card.get("mac") or "").upper().replace("-", ":")
+        saving = card.get("saving")
+        if isinstance(saving, str):  # PowerShell's JSON makes a list of one a lone string
+            saving = [saving]
         cards.append(
             {
                 "name": str(card.get("name") or "")[:80],
@@ -171,6 +186,7 @@ def parse_cards(out: str) -> list[dict[str, Any]]:
                 "wired": card.get("wired") is True,
                 "armed": card.get("armed") is True,
                 "magic": _magic(card.get("magic")),
+                "saving": [str(name).lstrip("*")[:24] for name in saving][:8] if isinstance(saving, list) else [],
             }
         )
     # The cards on a cable that are up first: those are the ones that can wake it.
