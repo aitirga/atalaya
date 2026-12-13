@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.28
+
+- El robot es parte de la maqueta 3D, con su base; el sol y las temperaturas muestran la casa sola
+
 ## 0.10.27
 
 - Maqueta 3D con muebles reconocibles, aires y luces que se tocan de cerca, el sol del día y mapa de temperaturas
