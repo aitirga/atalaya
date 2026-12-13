@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.51
+
+- Podcasts: la tele sale como tele en «¿Dónde suena?», y un grupo de altavoces vacío lo dice en vez de fallar
+
 ## 0.10.50
 
 - Podcasts: elige dónde suenan (este móvil o cualquier altavoz de la casa), con su volumen; pásalos de uno a otro; «Ahora suena»; y Podcasts en Casa › Tools
