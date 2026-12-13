@@ -39,6 +39,8 @@ def test_validate_returns_the_canonical_plan():
         ({"things": [{"entity": "light.a", "kind": "rocket", "x": 1, "z": 1}]}, "kind"),
         ({"lights": [{"entity": "light.a", "x": 99, "z": 1}]}, "between"),
         ({"bearing": "north"}, "bearing"),
+        ({"sun_sides": ["up"]}, "sun_sides"),
+        ({"sun_sides": []}, "sun_sides"),
         ({"furniture": [{"kind": "spaceship", "x": 1, "z": 1}]}, "kind"),
         ({"furniture": [{"kind": "sofa", "x": 1, "z": 1, "h": 9}]}, "h must be between"),
         ({"lights": [{"entity": "light.a", "x": 1, "z": 1, "kind": "arc", "bx": 2}]}, "base z"),
@@ -137,3 +139,8 @@ def test_the_model_sees_the_sun_from_the_town_and_never_the_address():
     assert _town(41.43219, 2.18766) == {"latitude": 41.4, "longitude": 2.2}
     assert _town(None, 2.1) is None
     assert _town(True, 2.1) is None
+
+
+def test_sun_sides_say_where_the_sun_can_come_in():
+    assert validate({**SMALL, "sun_sides": ["west", "north"]})["sun_sides"] == ["north", "west"]
+    assert "sun_sides" not in validate(SMALL)  # every outer window sees the sky

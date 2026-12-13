@@ -196,6 +196,12 @@ def validate(raw: Any) -> dict[str, Any]:
     }
     if furniture:
         plan["furniture"] = furniture
+    # The sides of the grid (north: its top) the sun can come in from; the others give onto light wells or party walls.
+    sides = raw.get("sun_sides")
+    if sides is not None:
+        if not isinstance(sides, list) or not sides or any(side not in FACINGS for side in sides):
+            raise FloorPlanError(f"sun_sides must list some of {', '.join(FACINGS)}")
+        plan["sun_sides"] = [side for side in FACINGS if side in sides]
     # The compass bearing the top of the grid points to (0: north is up), so the sun comes in where it does.
     plan["bearing"] = _number(raw.get("bearing", 0), "bearing", 0, 360)
     if isinstance(raw.get("name"), str) and raw["name"].strip():

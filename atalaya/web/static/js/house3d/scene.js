@@ -11,6 +11,13 @@ import { heatHex } from "./heat.js";
 const WALL = 1.05; // the cut height of the walls: low enough to look into every room
 const SILL = 0.38;
 const LAMP_FLOAT = WALL + 0.32; // ceiling lights float over the cut walls
+// The house as the sun meets it, whole: the model is cut low to look in, but the sun only comes in
+// where the real house lets it, through its windows and glass doors, under its ceilings.
+const CEILING = 2.5;
+const WINDOW_SILL = 0.9;
+const WINDOW_HEAD = 2.1;
+const DOOR_HEAD = 2.15;
+const OPEN_AIR = new Set(["grass", "deck"]); // floors with the sky over them
 const WALLISH = new Set(["#", "W", "G", "=", "+", "D"]);
 const SOLID = new Set(["#", "W", "G", "="]);
 
@@ -211,8 +218,24 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
 
   // ---- walls: a post on each wall cell and an arm towards each wall neighbour -------------
   // Keep a subfloor under doorways and open passages between room rectangles.
-  const parts = { wall: [], cap: [], glass: [], rail: [], subfloor: [] };
+  const parts = { wall: [], cap: [], glass: [], rail: [], subfloor: [], shade: [] };
   mats.subfloor = keep(new T.MeshStandardMaterial({ roughness: 0.85 }));
+  // What stands over the cut: the rest of each wall up to the ceiling, the lintels, the ceilings. Never
+  // drawn, it only casts the sun's shadow, so the light falls where it really gets in.
+  mats.shade = keep(new T.MeshBasicMaterial({ colorWrite: false, depthWrite: false }));
+  const sunSides = plan.sun_sides?.length ? new Set(plan.sun_sides) : null;
+  /** An opening the sun cannot use: it gives onto a side of the plan that is closed to the sky (a light well, a party wall). */
+  const shutToSun = (px, pz) => {
+    if (!sunSides) return false;
+    const outside = [["north", 0, -1], ["south", 0, 1], ["east", 1, 0], ["west", -1, 0]].filter(([, dx, dz]) => glyph(px + dx, pz + dz) === " ");
+    return outside.length > 0 && !outside.some(([side]) => sunSides.has(side));
+  };
+  const shadeBox = (cx, cz, sx, sz, from, to) => to - from > 0.01 && parts.shade.push([cx, (from + to) / 2, cz, sx, to - from, sz]);
+  for (const room of plan.rooms || []) {
+    if (OPEN_AIR.has(room.floor)) continue;
+    const [x, z] = at(room.x + (room.w - 1) / 2, room.z + (room.d - 1) / 2);
+    shadeBox(x, z, (room.w + 1) * cell, (room.d + 1) * cell, CEILING, CEILING + 0.06);
+  }
   grid.forEach((row, z) => {
     for (const run of row.matchAll(/[.o+D]+/g)) {
       const length = run[0].length;
@@ -222,7 +245,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
   });
   const thick = Math.min(0.16, cell * 0.2);
   const addBox = (kind, x, y, z, sx, sy, sz) => parts[kind].push([x, y, z, sx, sy, sz]);
-  const segment = (kind, x0, z0, x1, z1) => {
+  const segment = (kind, x0, z0, x1, z1, shut = false) => {
     // A piece of wall from one point to another (axis-aligned), drawn the way its cell is.
     const cx = (x0 + x1) / 2;
     const cz = (z0 + z1) / 2;
@@ -244,19 +267,37 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
       addBox("glass", cx, 0.45, cz, sx, 0.9, sz * 0.3);
       addBox("rail", cx, 0.92, cz, sx, 0.04, sz * 0.5);
     }
+    // The same piece up to the ceiling, for the sun: solid over a wall, open in a window or a glass door.
+    if (kind === "#") shadeBox(cx, cz, sx, sz, WALL, CEILING);
+    else if (shut) shadeBox(cx, cz, sx, sz, kind === "W" ? SILL : 0, CEILING);
+    else if (kind === "W") {
+      shadeBox(cx, cz, sx, sz, SILL, WINDOW_SILL);
+      shadeBox(cx, cz, sx, sz, WINDOW_HEAD, CEILING);
+    } else if (kind === "G") shadeBox(cx, cz, sx, sz, DOOR_HEAD, CEILING);
   };
   for (let pz = 0; pz < depth; pz++) {
     for (let px = 0; px < width; px++) {
       const kind = glyph(px, pz);
       if (!SOLID.has(kind)) continue;
       const [x, z] = at(px, pz);
+      const shut = kind !== "#" && shutToSun(px, pz);
       let arms = 0;
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
         if (!WALLISH.has(glyph(px + dx, pz + dz))) continue;
         arms++;
-        segment(kind, x, z, x + (dx * cell) / 2, z + (dz * cell) / 2);
+        segment(kind, x, z, x + (dx * cell) / 2, z + (dz * cell) / 2, shut);
       }
-      if (!arms) segment(kind, x, z, x, z);
+      if (!arms) segment(kind, x, z, x, z, shut);
+    }
+  }
+  // Doorways keep their lintel; the front door is shut to the sun.
+  for (let pz = 0; pz < depth; pz++) {
+    for (let px = 0; px < width; px++) {
+      const kind = glyph(px, pz);
+      if (kind !== "+" && kind !== "D") continue;
+      const [x, z] = at(px, pz);
+      const alongX = WALLISH.has(glyph(px - 1, pz)) || WALLISH.has(glyph(px + 1, pz));
+      shadeBox(x, z, alongX ? cell : thick, alongX ? thick : cell, kind === "D" ? 0 : DOOR_HEAD, CEILING);
     }
   }
   const unit = keep(new T.BoxGeometry(1, 1, 1));
@@ -271,7 +312,7 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
       mesh.setMatrixAt(index, dummy.matrix);
     });
     mesh.castShadow = kind !== "glass" && kind !== "subfloor";
-    mesh.receiveShadow = kind !== "glass" && kind !== "rail";
+    mesh.receiveShadow = kind !== "glass" && kind !== "rail" && kind !== "shade";
     home.add(mesh);
   }
 
@@ -534,9 +575,11 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
       const bar = new T.Mesh(unit, mats.rail);
       bar.scale.set(along, 0.05, 0.06);
       bar.position.set(0, WALL + 0.02, 0);
-      fabric.castShadow = true;
-      group.add(fabric, bar);
-      Object.assign(thing, { fabric, along });
+      // The drawn fabric stops at the cut; the one the sun meets hangs from the head of the real window.
+      const shade = new T.Mesh(unit, mats.shade);
+      shade.castShadow = true;
+      group.add(fabric, bar, shade);
+      Object.assign(thing, { fabric, along, shade });
     } else if (spec.kind === "robot") {
       // A robot vacuum as it is: a low white puck with a darker bumper, its lidar turret, and a thin
       // ring of light in the colour of what it is doing. Part of the room, not a marker over it.
@@ -1007,7 +1050,8 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
       sun.target.position.set(0, 0, 0);
       const low = clamp01(1 - elevation / 30);
       sun.color.setRGB(1, 0.93 - 0.18 * low, 0.84 - 0.34 * low);
-      sky.sunTarget = 2.4 * clamp01(elevation / 12);
+      // Strong enough for the patches it leaves indoors to read against the light of the sky.
+      sky.sunTarget = 5 * clamp01(elevation / 10);
     } else {
       sky.sunTarget = 0;
     }
@@ -1103,6 +1147,9 @@ export function createHouse(canvas, overlay, plan, { dark = false, onPickRoom = 
         const drop = Math.max(0.02, thing.value * WALL);
         thing.fabric.scale.set(thing.along, drop, 0.03);
         thing.fabric.position.set(0, WALL - drop / 2, 0);
+        const real = Math.max(0.02, thing.value * DOOR_HEAD);
+        thing.shade.scale.set(thing.along, real, 0.03);
+        thing.shade.position.set(0, DOOR_HEAD - real / 2, 0);
       } else if (thing.spec.kind === "robot") {
         thing.ledMaterial.color.set(thing.error ? "#ff6b6b" : thing.active ? "#7fd3ff" : "#5ad19a");
         const pulse = (time * 0.55) % 1;

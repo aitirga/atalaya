@@ -1171,6 +1171,10 @@ Two tools sit along the bottom:
 - **Sun** replays today's sun: drag through the day, from sunrise to sunset,
   to see which rooms it reaches and when, with the shadows it casts. The model
   takes the sun's path from Home Assistant's location, rounded to the town.
+  The sun only comes in where the real house lets it: through its windows,
+  glass doors and railings, under the ceilings the model leaves out, and past
+  the blinds as far as they are raised. Buildings around the house are not
+  counted.
 - **Temperatures** paints each room's floor in the colour of its temperature,
   from cold blue to warm orange, with the range beside it.
 
@@ -1232,6 +1236,10 @@ the app), never in Atalaya's repository. It is JSON:
   furniture, the grid's `o` cells only mark where the robot cannot go.
 - `bearing`: the compass direction the top of the grid points to (0 when north
   is up), so the sun comes in through the right windows.
+- `sun_sides`: the sides of the grid (`north` is its top, then `south`, `east`,
+  `west`) the sun can come in from. Leave it out when every outer window sees
+  the sky; list the open sides when the others give onto a light well or a
+  party wall, and their windows, glass doors and railings stay dark.
 
 ## Zigbee guard
 
