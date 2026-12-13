@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.42
+
+- Esports permite buscar torneos con IA por equipo o jugador, filtrar directos, elegir emisión e idioma y acceder a más canales de LoL, StarCraft II, ajedrez y CS2.
+
 ## 0.10.41
 
 - Los altavoces de Podcasts se llaman por su nombre.
