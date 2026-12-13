@@ -1007,6 +1007,43 @@ async def test_mpv_is_driven_through_its_ipc_and_never_says_how_long_a_video_is(
     assert await player.quit() is True and ["quit"] in fake.commands
 
 
+async def test_an_mpv_that_does_not_answer_ties_up_nothing(short_socket, monkeypatch):
+    # mpv busy opening a video (yt-dlp, the upscaler) can take its time to answer: each question gives up
+    # whole after its seconds, without a thread left reading, so the agent can still reconnect and work.
+    from atalaya_pc import mpv as mpv_mod
+
+    held = []
+
+    async def silent(reader, writer):
+        held.append(writer)  # listens, never answers
+
+    server = await asyncio.start_unix_server(silent, path=short_socket)
+
+    def no_threads(*_args, **_kwargs):
+        raise AssertionError("mpv's IPC must not block a thread")
+
+    monkeypatch.setattr(asyncio, "to_thread", no_threads)
+    player = mpv_mod.Mpv(short_socket)
+    started = asyncio.get_running_loop().time()
+    for _ in range(40):  # more than a thread pool holds
+        with pytest.raises(mpv_mod.MpvError, match="not answering"):
+            await player.call("get_property", "time-pos", seconds=0.05)
+    assert asyncio.get_running_loop().time() - started < 10
+    server.close()
+
+    # Windows: the same conversation over a named pipe, through the event loop's pipe connection.
+    fake = FakeMpv(short_socket)
+    await fake.start()
+    loop = asyncio.get_running_loop()
+
+    async def pipe_connection(factory, path):
+        return await loop.create_unix_connection(factory, path)
+
+    monkeypatch.setattr(mpv_mod.sys, "platform", "win32")
+    monkeypatch.setattr(loop, "create_pipe_connection", pipe_connection, raising=False)
+    assert await mpv_mod.Mpv(short_socket).get("media-title") == "LVP Superliga"
+
+
 class OpeningChrome(TwinChrome):
     """Atalaya's Chrome, writing down the links it is asked to open."""
 
