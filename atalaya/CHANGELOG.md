@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.22
+
+- Detectar el motor TensorRT compartido de mpv-AnimeJaNai para ofrecer GameUp en el mando.
+
 ## 0.10.21
 
 - Comparar los cuatro modelos de escalado 4K desde el mando, probar GameUp y usar Balanced Sharp en Automático cuando esté disponible.
