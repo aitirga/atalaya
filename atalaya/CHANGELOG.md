@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.16
+
+- El Mando tiene su tecla de apagar la tele, al final de la fila del volumen, como en el mando de la propia tele.
+
 ## 0.10.15
 
 - Avisos de partidos: mantén pulsado un partido de la agenda de Esports para que te avise el móvil o Alexa, y Life muestra los próximos. El modo cine baja al final del Mando con una barra para la luz del sofá, junto a Despejar la pantalla, Cerrar Chrome y Volver como estaba.
