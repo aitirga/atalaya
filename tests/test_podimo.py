@@ -411,3 +411,31 @@ async def test_the_demo_house_finds_follows_lists_and_plays_without_network(worl
     assert first["id"] not in [p["id"] for p in (await gone.json())["podcasts"]]
     missing = await client.get("/api/podcasts/pdp:nope/episodes", headers=origin(client))
     assert missing.status == 404
+
+
+async def test_a_page_with_nothing_to_play_tells_the_log_its_shape_without_anything_signed(tmp_path, caplog):
+    def respond(url, body, headers):
+        if "tokenWithCredentials" in body["query"]:
+            return 200, token("t")
+        found = page(0, 3, url=None)
+        found["errors"] = [
+            {"message": "Not allowed", "path": ["episodes", 0, "streamMedia"], "extensions": {"code": "FORBIDDEN"}}
+        ]
+        return 200, found
+
+    podimo, _ = client(tmp_path, respond)
+    caplog.set_level("INFO", logger="atalaya")
+    _, found = await podimo.page(PODCAST)
+    assert found and all(one["premium"] for one in found)
+    told = [r.getMessage() for r in caplog.records if "no audio" in r.getMessage()]
+    assert len(told) == 1
+    assert "3× audio=no-url stream=no-url" in told[0] and "forbidden:Not allowed@episodes.0.streamMedia" in told[0]
+    await podimo.page(PODCAST, fresh=True)  # told once per podcast
+    assert len([r for r in caplog.records if "no audio" in r.getMessage()]) == 1
+
+
+def test_the_shape_of_an_address_keeps_its_host_and_drops_its_signature():
+    from atalaya_server.podimo import _shape
+
+    assert _shape({"url": HLS}) == "https://media-cdn-episodes.podimo.com/hls…"
+    assert _shape(None) == "no-field" and _shape({"url": None}) == "no-url"

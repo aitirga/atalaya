@@ -224,6 +224,34 @@ def episode_of(raw: Any, podcast_id: str, podcast: dict[str, Any]) -> dict[str, 
     }
 
 
+def _shape(value: Any) -> str:
+    """What an audio address looks like, for the log: missing, or its host and the first part of its path."""
+    if not isinstance(value, dict):
+        return "no-field" if value is None else type(value).__name__
+    url = value.get("url")
+    if not isinstance(url, str) or not url:
+        return "no-url"
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return "bad-url"
+    first = parts.path.strip("/").split("/", 1)[0][:20]
+    return f"{parts.scheme}://{parts.hostname}/{first}…"
+
+
+def why_silent(raw: list[Any], podimo: Any) -> str:
+    """Why a page of episodes has nothing to play, said without anything signed: the shapes Podimo gave
+    (audio and streamMedia), the endpoint asked and the errors that came with the answer."""
+    shapes: dict[str, int] = {}
+    for item in raw[:40]:
+        if isinstance(item, dict):
+            key = f"audio={_shape(item.get('audio'))} stream={_shape(item.get('streamMedia'))}"
+            shapes[key] = shapes.get(key, 0) + 1
+    asked = f"{urlsplit(podimo._url).hostname}/{podimo._client}"  # noqa: SLF001
+    errors = "; ".join(podimo._errors_seen) or "none"  # noqa: SLF001
+    return f"asked {asked}; {', '.join(f'{n}× {k}' for k, n in shapes.items())}; errors: {errors}"
+
+
 def public(item: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in item.items() if not k.startswith("_")}
 
@@ -286,6 +314,8 @@ class Podimo:
         self._episodes: dict[tuple[str, int], tuple[float, dict[str, Any], list[dict[str, Any]]]] = {}
         self._searches: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
+        self._errors_seen: list[str] = []  # the last answer's GraphQL errors, short, for the log only
+        self._silent: set[str] = set()  # podcasts whose missing audio was already told to the log
         self._read_token()
 
     @property
@@ -470,6 +500,10 @@ class Podimo:
             log.info("podimo: %s answered %s", urlsplit(url).hostname, status)
             raise PodimoError("unavailable")
         data = found.get("data")
+        self._errors_seen = [
+            f"{self._code(e) or '-'}:{str(e.get('message'))[:80]}@{'.'.join(map(str, e.get('path') or []))}"
+            for e in self._errors(found)[:3]
+        ]
         if self._errors(found):
             messages = " ".join(str(e.get("message")) for e in self._errors(found)).lower()
             if "not found" in messages or "not_found" in messages:
@@ -544,6 +578,9 @@ class Podimo:
                 "web": podimo_url(raw.get("webAddress")),
             }
             episodes = [one for item in data.get("episodes") or [] if (one := episode_of(item, podcast_id, podcast))]
+            if episodes and not any(one.get("_audio") for one in episodes) and podcast_id not in self._silent:
+                self._silent.add(podcast_id)
+                log.info("podimo: no audio for %s: %s", podcast_id, why_silent(data.get("episodes") or [], self))
             self._episodes[key] = (time.monotonic() + EPISODES_SECONDS, podcast, episodes)
             return podcast, episodes
 
