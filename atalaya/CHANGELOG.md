@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.17
+
+- Modo automático por voz: «Alexa, dile a Atalaya que active el modo automático» (o «modo Atalaya») devuelve a las automatizaciones todo lo que estaba en manual; y la acción modo_automatico del puente de Alexa para un script de Home Assistant.
+
 ## 0.10.16
 
 - El Mando tiene su tecla de apagar la tele, al final de la fila del volumen, como en el mando de la propia tele.
