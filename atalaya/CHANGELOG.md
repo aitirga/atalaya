@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.23
+
+- Tabla y Hoy salen pulsados en el Mando mientras están en la tele, y un toque los quita de ella. Su hoja ya no queda bajo las barras del volumen y del modo cine (agente 0.9.2).
+
 ## 0.10.22
 
 - Detectar el motor TensorRT compartido de mpv-AnimeJaNai para ofrecer GameUp en el mando.
