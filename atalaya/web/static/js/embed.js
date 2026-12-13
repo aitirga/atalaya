@@ -49,6 +49,13 @@ export function linkOf(url) {
   return null;
 }
 
+/** The episode a link plays, as episodes.py names it (pc.py's video_mark): «yt:<id>», «tv:<digits>», or null. */
+export function episodeOf(url) {
+  const found = linkOf(url);
+  if (!found?.video) return null;
+  return found.site === "youtube" ? `yt:${found.video}` : `tv:${found.video}`;
+}
+
 /**
  * The player for a link, or null when it has none (a YouTube channel, another site): then it is opened
  * as a link. `page` is where the page is (location): its host is the one Twitch is told, and its

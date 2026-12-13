@@ -25,6 +25,7 @@ import { CreatorsPane, SharedChannel, creatorLives, creatorsLiveCount, creatorsO
 import { EsportsSearch, gameName } from "./esports-search.js";
 import { TournamentExplorer, TournamentShelf, atLink } from "./esports-tournaments.js";
 import { seekOnPc, watchOnPc } from "./pc.js";
+import { PodcastsPane } from "./podcasts.js";
 import { hereName, playHere, seekHere, setWhereToWatch, whereToWatch } from "./player.js";
 import { RemindSheet, reminderLine, reminderOf } from "./reminders.js";
 
@@ -357,7 +358,10 @@ function WhereToWatch({ where, onChange }) {
 export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const esports = store.esports;
   const games = (esports?.games || []).map((item) => item.key);
-  const [view, setView] = useState(() => (readPref(VIEW_PREF) === "channels" && store.creators ? "channels" : "games"));
+  const [view, setView] = useState(() => {
+    const kept = readPref(VIEW_PREF);
+    return kept === "podcasts" || (kept === "channels" && store.creators) ? kept : "games";
+  });
   const [askChannels, setAskChannels] = useState(null); // { q }: a search handed over to the channels
   const [shared, setShared] = useState(takeShared);
   useEffect(() => {
@@ -503,20 +507,27 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   };
   const closeShared = () => setShared(null);
   const onNow = creatorsLiveCount();
-  const switcher =
-    store.creators &&
-    html`<div class="seg es-view" role="group" aria-label=${t("esports.view")}>
-      <button type="button" aria-pressed=${String(!channels)} onClick=${() => pickView("games")}><${Icon} name="trophy" />${t("esports.view.games")}</button>
-      <button type="button" aria-pressed=${String(channels)} onClick=${() => pickView("channels")}>
+  const podcasts = view === "podcasts";
+  const switcher = html`<div class=${`seg es-view${store.creators ? " three" : ""}`} role="group" aria-label=${t("esports.view")}>
+      <button type="button" aria-pressed=${String(!channels && !podcasts)} onClick=${() => pickView("games")}><${Icon} name="trophy" />${t("esports.view.games")}</button>
+      ${store.creators && html`<button type="button" aria-pressed=${String(channels)} onClick=${() => pickView("channels")}>
         <${Icon} name="user" />${t("esports.view.channels")}${onNow > 0 && html`<i class="es-dot" role="status" aria-label=${t("creators.on", { n: onNow })}></i>`}
-      </button>
+      </button>`}
+      <button type="button" aria-pressed=${String(podcasts)} onClick=${() => pickView("podcasts")}><${Icon} name="headphones" />${t("esports.view.podcasts")}</button>
     </div>`;
   const sharedSheet = shared && store.creators && html`<${SharedChannel} platform=${shared.platform} id=${shared.id} onClose=${closeShared} />`;
+  if (podcasts) {
+    return html`<div class="es">
+      ${switcher}
+      <${PodcastsPane} active />
+      ${sharedSheet}
+    </div>`;
+  }
   if (channels) {
     return html`<div class="es">
       ${pc && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}
       ${switcher}
-      <${CreatorsPane} open=${open} opening=${opening} canWatch=${canWatch} ask=${askChannels} />
+      <${CreatorsPane} open=${open} seek=${seek} opening=${opening} canWatch=${canWatch} ask=${askChannels} />
       ${canWatch && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
       ${sharedSheet}
     </div>`;

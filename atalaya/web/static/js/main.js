@@ -31,6 +31,7 @@ import "./strings-zigbee.js";
 import { ZigbeeBanner } from "./views/zigbee.js";
 import { CheckupButton, CheckupSheet, useCheckup, useCheckupWatch } from "./views/checkup.js";
 import { Player } from "./views/player.js";
+import { PlayerBar } from "./views/podcasts.js";
 import "./strings-casa.js";
 import { CasaView, casaPanels, devicePages, freshShows, openTv, robotNeeds as robotNeedsNow, tvsOf } from "./views/casa.js";
 import { askShared, sharedFromHash } from "./views/creators.js";
@@ -276,6 +277,7 @@ function App() {
     <${CheckupSheet} />
     ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick.anchor} active=${quick.active} held=${quick.held} onPick=${pickQuick} onClose=${closeQuick} />`}
     <${Player} />
+    <${PlayerBar} />
     ${store.toast && html`<div class="toast" role="alert">${store.toast}</div>`}
   `;
 }

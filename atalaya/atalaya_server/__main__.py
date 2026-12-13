@@ -56,6 +56,7 @@ from . import (
     checkup,
     cinema,
     creators,
+    episodes,
     esports_brief,
     estimates,
     floorplan,
@@ -63,6 +64,7 @@ from . import (
     now_brief,
     pc,
     plug_blocks,
+    podcasts,
     radar,
     reminders,
     robot_keeper,
@@ -241,6 +243,9 @@ def main() -> None:
     # The YouTube and Twitch channels each person follows, and the house's (creators.py).
     creators_dir = data / "creators"
     creators_dir.mkdir(exist_ok=True)
+    # The podcasts each person follows on Podimo, and the account's token (podcasts.py, podimo.py).
+    podimo_dir = data / "podimo"
+    podimo_dir.mkdir(exist_ok=True)
     # The gas meter's readings (gas.py), typed or read from photos.
     gas_dir = data / "gas"
     gas_dir.mkdir(exist_ok=True)
@@ -491,6 +496,20 @@ def main() -> None:
     toolbox.pcs, toolbox.esports, toolbox.briefing = pcs, esports, briefing
     # The channels each person follows (creators on YouTube and Twitch): what they have live and new,
     # found with or without the AI, shared with the house or somebody, «Para ti» and the alerts (creators.py).
+    # What was watched and where it was left (the house's), and what each person liked, starred and wrote of
+    # their taste: it scores their channels' items (episodes.py). The PC says where its video is.
+    house_episodes = episodes.create(
+        hub,
+        esports,
+        creators_dir / "episodes.json",
+        assistant=assistant,
+        briefing=briefing,
+        language=language if language in LANGUAGES else None,
+        zone=toolbox.time_zone,
+    )
+    episodes.setup(app, house_episodes, hub)
+    pcs.on_state.append(house_episodes.pc_state)
+    pcs.on_open.append(lambda url, person: house_episodes.opened(person, url))
     toolbox.creators = creators.create(
         hub,
         esports,
@@ -499,8 +518,22 @@ def main() -> None:
         briefing=briefing,
         language=language if language in LANGUAGES else None,
         zone=toolbox.time_zone,
+        rank=house_episodes.rank,
+        taste=house_episodes.taste,
     )
     creators.setup(app, toolbox.creators, hub)
+    house_episodes.channels = lambda person: {c.id: c.describe() for c in toolbox.creators.visible(person)}
+    # The podcasts of Podimo each person follows: their newest episodes, played here or on the music's
+    # speaker, where each was left kept with the videos' (podcasts.py).
+    toolbox.podcasts = podcasts.create(
+        hub,
+        podimo_dir,
+        email=str(options.get("podimo_email") or os.environ.get("ATALAYA_PODIMO_EMAIL") or ""),
+        password=str(options.get("podimo_password") or os.environ.get("ATALAYA_PODIMO_PASSWORD") or ""),
+        player=str(options.get("spotify_player") or os.environ.get("ATALAYA_SPOTIFY_PLAYER") or ""),
+        report=house_episodes.report,
+    )
+    podcasts.setup(app, toolbox.podcasts, hub)
     # «Hoy»: what is on (the PC's page or the Apple TV's show) summed up, and today's matches (now_brief.py).
     now = now_brief.NowBrief(briefing, esports_dir if hub.mode != "demo" else None)
     now_brief.setup(app, now, toolbox)

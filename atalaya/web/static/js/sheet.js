@@ -11,6 +11,7 @@ const PHONE = "(max-width: 760px)";
 const HALF = 0.62; // a tall sheet opens to this share of the screen, and expands when pulled up
 const EASE = "transform 0.34s cubic-bezier(0.2, 0.85, 0.25, 1)";
 const START = 6; // px a finger travels before the gesture is decided
+const OPEN = []; // the sheets open, the newest last: Escape closes only the one on top
 
 /**
  * Its children drawn at the end of the page, out of whatever holds the button that opened them: a sheet whose
@@ -73,11 +74,18 @@ export function Sheet({ label, onClose, className = "", glow = null, title, subt
     setTimeout(onClose, 260);
   }, [onClose]);
 
+  const closeNow = useRef(close);
+  closeNow.current = close;
   useEffect(() => {
-    const onKey = (event) => event.key === "Escape" && close();
+    const mine = {}; // kept in its place from opening to closing, whatever re-renders
+    OPEN.push(mine);
+    const onKey = (event) => event.key === "Escape" && OPEN.at(-1) === mine && closeNow.current();
     addEventListener("keydown", onKey);
-    return () => removeEventListener("keydown", onKey);
-  }, [close]);
+    return () => {
+      OPEN.splice(OPEN.indexOf(mine), 1);
+      removeEventListener("keydown", onKey);
+    };
+  }, []);
 
   // Open from below, to half height when the content is tall.
   useLayoutEffect(() => {

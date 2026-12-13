@@ -46,7 +46,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 from aiohttp import WSMsgType, web
 
 from . import tv as tv_mod
-from .access import DEVICE
+from .access import ACCESS, DEVICE
 from .appliances import Appliance, is_streamer_input
 from .assistant_routes import _body, _fail, _same_origin
 from .hub import Hub, HubError, log
@@ -270,6 +270,10 @@ class Pcs:
         # What the layer's boards show ({view, game, tournament} -> {title, rows}), from the esports
         # briefing; built here, so the phone never sends text of its own to the TV.
         self.boards: Callable[[dict[str, Any]], Awaitable[dict[str, Any] | None]] | None = None
+        # Who wants to know what the PCs play (episodes.py, where a video was left): each PC's page as it
+        # reports it, and every address opened with the person who asked (None: not known).
+        self.on_state: list[Callable[[dict[str, Any] | None], None]] = []
+        self.on_open: list[Callable[[str, str | None], None]] = []
         self._load()
 
     # --- what is kept ----------------------------------------------------------------------------
@@ -668,7 +672,9 @@ class Pcs:
                 return link
         raise PcError("the PC did not wake up")
 
-    async def watch(self, pc_id: str, url: str, actor: str = "", shield: bool = False) -> dict[str, Any]:
+    async def watch(
+        self, pc_id: str, url: str, actor: str = "", shield: bool = False, person: str | None = None
+    ) -> dict[str, Any]:
         """The TV on the PC's input and `url` in Chrome at full screen, what was on screen put away.
 
         With the shield, the TV shows the video alone: none of the site's bars, lengths or suggestions.
@@ -694,6 +700,11 @@ class Pcs:
             log.warning("could not put the PC on the TV: %s", tv_result)
             tv_result = {"tv_on": None, "error": str(tv_result)}
         log.info("%s opened %s on the PC %s", actor or "someone", url, item.name)
+        for observer in self.on_open:
+            try:
+                observer(url, person)
+            except Exception:  # noqa: BLE001 - an observer never stops what was opened
+                log.exception("an observer of what the PC opens failed")
         self.changed()
         return {"ok": True, **tv_result, "opened": opened}
 
@@ -882,6 +893,7 @@ class Pcs:
                     await self._hello(item, link, data, request)
                 elif kind == "state" and isinstance(data.get("state"), dict):
                     link.state = data["state"]
+                    self._observe(link)
                     self.changed(save=self._keep_power(item, link.state))
         finally:
             link.drop()
@@ -890,6 +902,13 @@ class Pcs:
                 log.info("the PC %s went away", item.name)
                 self.changed(save=False)
         return ws
+
+    def _observe(self, link: Link) -> None:
+        for observer in self.on_state:
+            try:
+                observer(link.state.get("page"))
+            except Exception:  # noqa: BLE001 - an observer never stops the PC's socket
+                log.exception("an observer of the PC's state failed")
 
     @staticmethod
     def _keep_power(item: Paired, state: dict[str, Any]) -> bool:
@@ -904,6 +923,7 @@ class Pcs:
         link.version = str(data.get("version") or "")
         if isinstance(data.get("state"), dict):
             link.state = data["state"]
+            self._observe(link)
         macs = [str(mac) for mac in data.get("macs") or [] if isinstance(mac, str)][:8]
         if macs and macs != item.macs:
             item.macs = macs
@@ -1073,11 +1093,23 @@ async def _watch(request: web.Request) -> web.Response:
     """Put {url} on the TV through the PC (a stream, a video); {shield: true} shows the video alone."""
     actor = normalize_address(request.remote)
 
-    def job(pcs: Pcs, body: dict[str, Any]) -> Any:
+    async def job(pcs: Pcs, body: dict[str, Any]) -> Any:
         url = str(body.get("url") or "")
-        return pcs.watch(request.match_info["id"], url, actor, shield=body.get("shield") is True)
+        person = await _person(request, pcs)
+        return await pcs.watch(request.match_info["id"], url, actor, shield=body.get("shield") is True, person=person)
 
     return await _run(request, job)
+
+
+async def _person(request: web.Request, pcs: Pcs) -> str | None:
+    """Who asked, as creators.py tells: what they watch is theirs (episodes.py). Not known: None."""
+    try:
+        access = request.app.get(ACCESS)
+        if access is not None:
+            return (await access.viewer(request)).person
+        return (await pcs.hub.identify(normalize_address(request.remote))).person
+    except Exception:  # noqa: BLE001 - not knowing who asked never stops what they asked for
+        return None
 
 
 def _number(body: dict[str, Any], key: str) -> float:

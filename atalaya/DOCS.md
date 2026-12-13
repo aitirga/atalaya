@@ -870,14 +870,77 @@ like Lofi Girl runs several at once). Esports' own live row now does the same.
   Twitch channel's live stream comes from the picture Twitch publishes, and its
   past videos are not listed.
 
-The channels are kept in `creators/channels.json` in the app's data. A tap plays
-as anywhere in Esports: on the TV through its PC, or on this device.
+- **Live, before and next.** A live card says how many watch, what is being
+  played (Twitch's category) and since when. A channel's card says what it is
+  doing: live for how long, its next stream («Próximo: hoy 20:00», from Twitch's
+  schedule or YouTube's announced streams, read from the video's own page so the
+  hour is the house's) or when it last streamed, and how many of its new items
+  this person has not seen. Past live streams («Directo anterior») and videos are
+  told apart: YouTube's are read from the channel's two lists, and a video in
+  both counts once.
+- **Episodes.** A past stream or a video opens its own sheet: **Continue at
+  12:34** when it was left half way (on the TV or on a phone), **From the
+  start**, **Mark as seen**, **I liked it** / **Not for me**, its chapters (from
+  the description's timestamps, or YouTube's own) and, on Twitch, its moments
+  (its most watched clips), each a tap away from that second on the TV or here.
+  The cards show the length, how far along it was left and a tick once seen.
+  Where a video was left is the house's (the TV's PC reports it every few
+  seconds); seen, liked, stars and tastes are each person's. A video counts as
+  seen at 92 %, for whoever put it on.
+- **Summary with AI.** An episode's sheet, and the channel's last stream («the
+  one before»), have **Summary with AI**: the cheap model reads the title, the
+  description, the chapters and the clips (no web) and writes a headline, a few
+  sentences and up to five moments to jump to, only among the real ones. One
+  request of the budget, kept for good. An esports channel's keeps the
+  no-spoilers rule.
+- **Earlier episodes.** A channel's sheet lists its earlier streams and videos
+  (All · Streams · Videos · Not seen), page by page on Twitch.
+- **Scores and tastes.** Each person gives a channel one to five stars and
+  likes or dislikes episodes, and writes their tastes in their own words in
+  **Your tastes** (which also shows the topics Atalaya learned from them). Each
+  item gets a score from 0 to 100 for that person (stars, their topics, a
+  channel they follow themselves, live or new, half-watched; seen or disliked
+  goes down), and **For you** ranks the best with the reason in words («Porque
+  te gusta el ajedrez»). The AI's card reads the scores and tastes too.
+  **Continue watching** comes first.
+
+The channels are kept in `creators/channels.json` in the app's data, and what
+was watched and each person's ratings in `creators/episodes.json`. A tap plays
+as anywhere in Esports: on the TV through its PC, or on this device. Without the
+Twitch app's key, Twitch's past streams, moments, schedule and categories are
+not available.
 
 By voice and chat, the assistant's `creators_feed` (what is on now), `creators_discover`
 (the AI's search, checked) and `creators_follow` (follow or leave, for yourself
 or the house) tools: «¿qué tienen en directo mis canales?», «sígueme a
 GothamChess en Twitch», «busca canales de cocina rápida». Over MCP there is no
 person, so they see and change the house's channels.
+
+### Podcasts
+
+The third side of the switch, **Podcasts**, holds the Podimo podcasts each
+person follows, with the house's Podimo account (`podimo_email`,
+`podimo_password` in the options). Podimo has no public API: Atalaya speaks to
+it as its app does, so a change on their side can stop it until Atalaya is
+updated.
+
+- Podimo keeps no list Atalaya could read of what one follows, so Atalaya keeps
+  its own, as with channels: yours, the house's, or both. **Add podcast**
+  searches Podimo (no account needed) or takes a link to its page
+  (`podimo.com/es/shows/…`).
+- **New episodes** of what you follow, and each podcast's earlier episodes page
+  by page. An episode's sheet: **Listen here** (iPhones and Safari play
+  Podimo's audio themselves; a browser that cannot says so), **On the living
+  room** (the Music Assistant speaker of `spotify_player`), **Continue at …**,
+  **Mark as heard**, I liked it / not for me. Stars for a podcast, as for a
+  channel.
+- A bar at the foot of every page plays, pauses, goes back 15 s and forward
+  30 s, and changes the speed, while an episode plays here or on the speaker.
+  Where it was left is kept as for videos (the speaker's position is read
+  every 15 s).
+
+Kept in `podimo/` in the app's data (the podcasts followed, and the account's
+token, readable only by Atalaya).
 
 ## Assistant
 
@@ -1478,6 +1541,9 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `twitch_client_id`, `twitch_client_secret`: a Twitch app's id and secret, so
   the TV's Esports tab lists what is live on Twitch (see Esports); empty shows
   only the favourite channels, and whether each is live.
+- `podimo_email`, `podimo_password`: the house's Podimo account, for the
+  Podcasts side of the TV's Esports tab. Kept by Home Assistant; Atalaya keeps
+  only the token Podimo gives it.
 - `pandascore_token`: the token of a free PandaScore account (pandascore.co),
   for the official schedules, results and logos of supported games (see Esports).
   Without a token the assistant can look them up on the web.

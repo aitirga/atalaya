@@ -3,20 +3,28 @@
 // on their own:
 //
 //   ForYou         this device's person's own card, in their colour: what is live and new for them, and on
-//                  request the AI's few lines and its picks («Para ti»)
-//   CreatorCard    a channel, ringed in red while it is live, with who follows it; a tap opens its sheet
-//   ChannelSheet   what it has on and its latest, «Avísame», for the whole house or for somebody, a link to
-//                  send, what it is about and its esports game, and leaving it
+//                  request the AI's few lines and its picks («Para ti»); «Tus gustos» opens what they like
+//   CreatorCard    a channel, ringed in red while it is live, with what it is doing (live since, its next
+//                  stream, its last one), how many of its videos are new to this person, their stars, and
+//                  who follows it; a tap opens its sheet
+//   ChannelSheet   its stars, what it is doing, its live streams, its last broadcast and the recap of it, its
+//                  earlier episodes (seen or not, half watched), «Avísame», for the whole house or for
+//                  somebody, a link to send, what it is about and its esports game, and leaving it
 //   CreatorFinder  adding channels: what is followed already (no AI), a channel or a link checked as it is
 //                  (no AI), and the AI's search of the web, every channel checked on its site first
 //   SharedChannel  what a link sent from another device opens (#/canal/youtube/UC…): checked again, then asked
 //
 // Each browser is sent only the house's channels and its own person's (the server cuts them); «Míos» and «De
 // la casa» narrow that down. What is played goes where Esports plays: on the TV through its PC, or here.
+// The pane reads, top to bottom: what was left half watched («Seguir viendo»), what the house thinks this
+// person will like most («Para ti», scored by episodes.py with the reason in words), what is live, what is
+// new (not seen first), and the channels. A live stream plays at a tap; anything else opens its sheet
+// (episode.js), where it is continued, marked, rated, jumped along and recapped.
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
-import { ChannelFace, LiveMark, MediaCard, MediaRow, compactNumber, dayLabel, daysAway, hourLabel, seedColour, shortDate } from "../blocks.js";
+import { ChannelFace, LiveMark, MediaRow, hourLabel, seedColour, useNow } from "../blocks.js";
+import { channelStatus, continueItems, filterEpisodes, itemFromDetails, since, uniqueById, unseenCount, unseenFirst } from "../episodes-model.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { Avatar, AvatarStack, WhoseChips, household, me, personColour, personName } from "../people.js";
@@ -25,7 +33,9 @@ import { Sheet } from "../sheet.js";
 import { readPref, refresh, store, toast, writePref } from "../store.js";
 import "../strings-creators.js";
 import { Toggle } from "../ui.js";
+import { EpisodeCard, EpisodeRow, EpisodeSheet, RecapCard, Stars, TastesSheet, agoWords, episodeState, nextWords, shieldFor, spanWords, starChannel, useEpisodes, useLooked, useRecap } from "./episode.js";
 import { gameName } from "./esports-search.js";
+import { seekHere } from "./player.js";
 
 const FEED_MS = 90_000;
 const FRESH_MS = 20_000; // another view asking within this reads what was just asked
@@ -38,8 +48,6 @@ export const failure = (error) => t(`creators.error.${KNOWN_ERRORS.includes(erro
 const siteName = (platform) => t(`creators.platform.${platform}`);
 const channelsSeen = () => store.creators?.channels || [];
 const isMine = (channel, person) => !!person && channel.people.includes(person);
-/** An esports channel opens with the site hidden while the house hides results; anything else, as it is. */
-const shieldFor = (item) => !!item.game && !store.esports?.spoilers;
 const rgbOf = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(" ");
 
 /** What the server answered, kept as the store's: the channels this device sees. */
@@ -118,7 +126,7 @@ function counts(live, videos) {
  * many of their channels are live and how many videos are new, and on request the AI's few lines with
  * its picks, each a tap away from playing.
  */
-export function ForYou({ live, videos, channels, opening, onPlay, onFind }) {
+export function ForYou({ live, videos, channels, opening, onPlay, onFind, onTastes = null }) {
   const person = me();
   const smart = !!store.creators?.smart;
   const [digest, setDigest] = useState(null);
@@ -153,16 +161,19 @@ export function ForYou({ live, videos, channels, opening, onPlay, onFind }) {
     ${digest?.picks?.length > 0 && html`<div class="cr-picks">
       <small>${t("creators.for.picks")}</small>
       ${digest.picks.map(
-        (pick) => html`<button type="button" key=${pick.id} class=${`cr-pick${opening === pick.url ? " busy" : ""}`} disabled=${!!opening} onClick=${() => onPlay(pick)}>
+        (pick) => html`<button type="button" key=${pick.id} class=${`cr-pick${opening === pick.url ? " busy" : ""}${!pick.live && episodeState(pick).seen ? " seen" : ""}`} disabled=${!!opening} onClick=${() => onPlay(pick)}>
           <${ChannelFace} picture=${pick.avatar} name=${pick.name} seed=${pick.source} live=${!!pick.live} size="s" />
-          <span><b>${pick.title || pick.name}</b><small>${pick.live ? t("blocks.live") : pick.name}</small></span>
-          <${Icon} name="play" />
+          <span><b>${pick.title || pick.name}</b><small>${pick.live ? t("blocks.live") : !pick.live && episodeState(pick).seen ? `${pick.name} · ${t("creators.seen")}` : pick.name}</small></span>
+          <${Icon} name=${pick.live ? "play" : "chevron"} />
         </button>`,
       )}
     </div>`}
     ${empty
       ? html`<button type="button" class="btn cr-start" onClick=${onFind}><${Icon} name="plus" />${t("creators.add")}</button>`
-      : smart && !digest && html`<button type="button" class="chip cr-ask" disabled=${busy} onClick=${() => ask()}><${Icon} name="sparkles" />${t(busy ? "creators.for.writing" : "creators.for.ask")}</button>`}
+      : html`<div class="cr-for-actions">
+          ${smart && !digest && html`<button type="button" class="chip cr-ask" disabled=${busy} onClick=${() => ask()}><${Icon} name="sparkles" />${t(busy ? "creators.for.writing" : "creators.for.ask")}</button>`}
+          ${onTastes && html`<button type="button" class="chip cr-tastes" onClick=${onTastes}><${Icon} name="star" />${t("creators.taste")}</button>`}
+        </div>`}
     ${!person && html`<small class="cr-nobody">${t("creators.for.nobody")}</small>`}
     ${digest && html`<footer><${Icon} name="sparkles" />${t("creators.for.made", { time: hourLabel(digest.at * 1000) })}</footer>`}
   </section>`;
@@ -170,51 +181,48 @@ export function ForYou({ live, videos, channels, opening, onPlay, onFind }) {
 
 // ---- what is on, what is new ------------------------------------------------------------------------------
 
-/** A live video or a new one, as a card with its channel's face. */
-function ItemCard({ item, live, opening, canWatch, onPlay }) {
-  const now = Date.now();
-  const when = !live && item.start && (daysAway(item.start * 1000, now) >= -1 ? dayLabel(item.start * 1000, now) : shortDate(item.start * 1000));
-  return html`<${MediaCard}
-    picture=${item.thumb}
-    icon=${item.platform === "twitch" ? "gamepad" : "play"}
-    badge=${live ? html`<${LiveMark} label=${item.viewers ? compactNumber(item.viewers) : undefined} />` : when}
-    corner=${{ text: siteName(item.platform), tone: item.platform }}
-    face=${{ picture: item.avatar, name: item.name, seed: item.source }}
-    title=${live ? item.name : item.title}
-    subtitle=${live ? item.title : item.name}
-    wrap=${!live}
-    busy=${opening === item.url}
-    disabled=${!!opening && opening !== item.url}
-    label=${t(canWatch ? "creators.watch_tv" : "creators.watch", { name: [item.name, item.title].filter(Boolean).join(" · ") })}
-    onClick=${() => onPlay(item)}
-  />`;
-}
-
-/** Cards of `items`, `shown` at first and the rest a tap away. */
-function ItemRow({ items, live, shown, label, ...rest }) {
+/** Cards of `items`, `shown` at first and the rest a tap away: live ones play, the others open their sheet. */
+function ItemRow({ items, shown, label, ...rest }) {
   const [all, setAll] = useState(false);
   if (!items.length) return null;
   const visible = all ? items : items.slice(0, shown);
   return html`<${MediaRow} label=${label}>
-      ${visible.map((item) => html`<${ItemCard} key=${item.id} item=${item} live=${live} ...${rest} />`)}
+      ${visible.map((item) => html`<${EpisodeCard} key=${item.id} item=${item} ...${rest} />`)}
     <//>
     ${items.length > visible.length && html`<button type="button" class="chip small quiet es-more" onClick=${() => setAll(true)}>${t("blocks.show_all", { n: items.length - visible.length })}</button>`}`;
 }
 
 // ---- a channel ------------------------------------------------------------------------------------------
 
-/** A channel: its face, name, site and topic; ringed in red while it is live; who follows it in a corner. */
-export function CreatorCard({ channel, on = 0, onOpen }) {
+/** What a channel is doing, in a few words: «En directo · 1 h 20», «Próximo: hoy 20:00», «Último directo: hace 2 días». */
+export function statusWords(status, now = Date.now()) {
+  if (!status) return "";
+  if (status.kind === "live") {
+    const uptime = since(status.started, now);
+    return uptime ? t("creators.status.live", { time: spanWords(uptime) }) : t("creators.status.live_now");
+  }
+  if (status.kind === "next") return t("creators.status.next", { when: nextWords(status.start, now) });
+  return t("creators.status.last", { when: agoWords(status.start, now) });
+}
+
+/**
+ * A channel: its face, name, site and topic; what it is doing now; ringed in red while it is live; how many
+ * of its videos are new to this person and the stars they gave it; who follows it in a corner.
+ */
+export function CreatorCard({ channel, on = 0, status = null, unseen = 0, stars = 0, onOpen, now = Date.now() }) {
   const person = me();
+  const said = statusWords(status, now);
   return html`<button type="button" class=${`cr-card${on ? " live" : ""}`} style=${{ "--face": seedColour(channel.id) }} onClick=${() => onOpen(channel)}
-    aria-label=${[channel.name, siteName(channel.platform), on ? t("blocks.live") : null].filter(Boolean).join(" · ")}>
+    aria-label=${[channel.name, siteName(channel.platform), said, unseen ? t("creators.new_count", { n: unseen }) : null].filter(Boolean).join(" · ")}>
     <${ChannelFace} picture=${channel.avatar} name=${channel.name} seed=${channel.id} live=${on > 0} size="l" />
     <span class="cr-card-text">
       <b>${channel.name}</b>
       <small>${[siteName(channel.platform), channel.topic].filter(Boolean).join(" · ")}</small>
+      ${stars > 0 && html`<${Stars} value=${stars} />`}
     </span>
+    ${said && html`<span class=${`cr-status ${status.kind}`}>${status.kind === "live" ? html`<${LiveMark} label=${said} />` : said}</span>`}
     <span class="cr-card-foot">
-      ${on > 0 ? html`<${LiveMark} label=${on > 1 ? t("creators.on", { n: on }) : t("creators.on.one")} />` : html`<span></span>`}
+      ${unseen > 0 ? html`<span class="cr-unseen">${unseen === 1 ? t("creators.new_count.one") : t("creators.new_count", { n: unseen })}</span>` : html`<span></span>`}
       <span class="cr-card-who">
         ${person && channel.alerts.includes(person) && html`<span class="cr-bell" title=${t("creators.alert_on")}><${Icon} name="bell" /></span>`}
         <${AvatarStack} ids=${channel.people} house=${channel.house} />
@@ -223,12 +231,48 @@ export function CreatorCard({ channel, on = 0, onOpen }) {
   </button>`;
 }
 
-/** Everything about one channel: what it has on, its latest, and what this person can do with it. */
-export function ChannelSheet({ channelId, live, videos, opening, canWatch, onPlay, onClose }) {
+const FILTERS = ["all", "streams", "videos", "unseen"];
+const PAST_SHOWN = 8;
+
+/** A channel's earlier broadcasts and videos beyond the feed's few (GET /api/creators/{id}/episodes), page by page. */
+function usePast(channelId) {
+  const [state, setState] = useState({ items: [], more: true, cursor: null, busy: false, error: "" });
+  const load = (from = state) => {
+    if (from.busy || !from.more) return;
+    setState({ ...from, busy: true, error: "" });
+    const oldest = from.items.reduce((low, item) => Math.min(low, item.start || Infinity), Infinity);
+    const query = new URLSearchParams();
+    if (Number.isFinite(oldest)) query.set("before", String(oldest));
+    if (from.cursor) query.set("cursor", from.cursor);
+    getJson(`api/creators/${encodeURIComponent(channelId)}/episodes${String(query) ? `?${query}` : ""}`)
+      .then((answer) => setState({ items: uniqueById(from.items, answer.items), more: !!answer.more, cursor: answer.cursor || null, busy: false, error: "" }))
+      .catch((error) => setState({ ...from, busy: false, more: false, error: /HTTP 404/.test(error.message) ? "" : failure(error) }));
+  };
+  useEffect(() => load({ items: [], more: true, cursor: null, busy: false, error: "" }), [channelId]);
+  return { ...state, load: () => load() };
+}
+
+/**
+ * Everything about one channel: the stars this person gives it, what it is doing, what it has live, its
+ * last broadcast with its recap («resumen anterior»), its earlier episodes to pick from, and what this
+ * person can do with it.
+ */
+export function ChannelSheet({ channelId, live, videos, info = {}, opening, canWatch, onPlay, onEpisode, onSeek, onClose }) {
   const person = me();
+  const now = useNow(60_000);
   const channel = channelsSeen().find((item) => item.id === channelId);
   const [topic, setTopic] = useState(channel?.topic || "");
   const [busy, setBusy] = useState(false);
+  const [filter, setFilter] = useState("all");
+  const [shown, setShown] = useState(PAST_SHOWN);
+  const past = usePast(channelId);
+  const lives = live.filter((item) => item.source === channelId);
+  const last = info.last ? { ...info.last, source: info.last.source || channelId, name: info.last.name || channel?.name, avatar: info.last.avatar || channel?.avatar } : null;
+  const earlier = uniqueById(videos.filter((item) => item.source === channelId), last ? [last] : [], past.items.map((item) => ({ ...item, source: item.source || channelId, name: item.name || channel?.name })))
+    .filter((item) => !item.live && item.kind !== "live")
+    .sort((a, b) => (b.start || 0) - (a.start || 0));
+  const known = useEpisodes(earlier.map((item) => item.id));
+  const recap = useRecap(last?.id || "");
   useEffect(() => {
     if (!channel) onClose(); // dropped here or elsewhere: nothing left to show
   }, [!!channel]);
@@ -244,29 +288,55 @@ export function ChannelSheet({ channelId, live, videos, opening, canWatch, onPla
   const leave = (house) => change(null, "DELETE", house ? "?from=house" : "").then(() => toast(t("creators.sheet.gone")));
   const others = household().filter((one) => one.id !== person && !channel.people.includes(one.id));
   const games = store.esports?.games || [];
-  const lives = live.filter((item) => item.source === channel.id);
-  const latest = videos.filter((item) => item.source === channel.id);
+  const status = channelStatus(info, lives, now);
   const colour = lives.length ? "#e5484d" : seedColour(channel.id);
   const sharePath = `canal/${channel.platform}/${channel.platform === "youtube" ? channel.channel_id : channel.handle}`;
+  const before = earlier.filter((item) => item.id !== last?.id); // the last one has its own place above
+  const filtered = filterEpisodes(before, filter, known.items);
+  const stars = known.stars[channel.id] || 0;
+  const said = statusWords(status, now);
   return html`<${Sheet} className="lit cr-sheet" glow=${[rgbOf(colour)]} label=${channel.name} title=${channel.name}
     subtitle=${[siteName(channel.platform), channel.handle].filter(Boolean).join(" · ")} onClose=${onClose}>
     <div class="cr-sheet-head">
       <${ChannelFace} picture=${channel.avatar} name=${channel.name} seed=${channel.id} live=${lives.length > 0} size="xl" />
       <div class="grow">
-        ${channel.topic && html`<span class="tag">${channel.topic}</span>`}
-        ${channel.note ? html`<p class="cr-note"><${Icon} name="sparkles" />${channel.note}</p>` : channel.about && html`<p>${channel.about}</p>`}
-        <a class="cr-site" href=${channel.url} target="_blank" rel="noopener noreferrer">${t("creators.sheet.open", { site: siteName(channel.platform) })}<${Icon} name="external" /></a>
+        ${said && html`<span class=${`cr-status big ${status.kind}`}>${status.kind === "live" ? html`<${LiveMark} label=${said} />` : said}</span>`}
+        ${status?.kind === "next" && status.title && html`<small class="cr-next">${status.title}</small>`}
+        <div class="cr-rate">
+          <small>${t(stars ? "creators.stars.yours" : "creators.stars.ask")}</small>
+          <${Stars} value=${stars} label=${t("creators.stars.ask")} onPick=${(n) => starChannel(channel.id, n)} />
+        </div>
       </div>
     </div>
+    <div class="cr-about">
+      ${channel.topic && html`<span class="tag">${channel.topic}</span>`}
+      ${channel.note ? html`<p class="cr-note"><${Icon} name="sparkles" />${channel.note}</p>` : channel.about && html`<p>${channel.about}</p>`}
+      <a class="cr-site" href=${channel.url} target="_blank" rel="noopener noreferrer">${t("creators.sheet.open", { site: siteName(channel.platform) })}<${Icon} name="external" /></a>
+    </div>
 
-    <div class="group-title"><span>${t("creators.sheet.live")}</span>${lives.length > 0 && html`<span class="count">${lives.length}</span>`}</div>
-    ${lives.length
-      ? html`<${ItemRow} items=${lives} live shown=${4} label=${t("creators.sheet.live")} opening=${opening} canWatch=${canWatch} onPlay=${onPlay} />`
-      : html`<small class="hint es-note">${t("creators.sheet.offline")}</small>`}
-    <div class="group-title"><span>${t("creators.sheet.videos")}</span></div>
-    ${latest.length
-      ? html`<${ItemRow} items=${latest} shown=${4} label=${t("creators.sheet.videos")} opening=${opening} canWatch=${canWatch} onPlay=${onPlay} />`
-      : html`<small class="hint es-note">${t("creators.sheet.no_videos")}</small>`}
+    ${lives.length > 0 && html`<div class="group-title"><span>${t("creators.sheet.live")}</span><span class="count">${lives.length}</span></div>
+      <${ItemRow} items=${lives} shown=${4} label=${t("creators.sheet.live")} opening=${opening} canWatch=${canWatch} onPlay=${onPlay} onOpen=${onEpisode} now=${now} />`}
+
+    ${last && html`<div class="group-title"><span>${t("creators.sheet.last")}</span></div>
+      <div class="cr-last">
+        <${EpisodeRow} item=${last} onOpen=${onEpisode} now=${now} />
+        ${!recap.answer && !recap.busy && store.creators?.smart && html`<button type="button" class="chip cr-ask cr-recap-ask" onClick=${recap.ask}><${Icon} name="sparkles" />${t("creators.sheet.recap")}</button>`}
+        ${recap.error && html`<button type="button" class="chip small" onClick=${recap.ask}><${Icon} name="refresh" />${t("creators.recap.again")}</button>`}
+      </div>
+      <${RecapCard} recap=${recap.answer} busy=${recap.busy} error=${recap.error} onSeek=${(at) => onSeek(last, at)} />`}
+
+    <div class="group-title"><span>${t("creators.sheet.past")}</span>${before.length > 0 && html`<span class="count">${before.length}${past.more ? "+" : ""}</span>`}</div>
+    ${before.length > 0 && html`<div class="chips cr-filter" role="group" aria-label=${t("creators.sheet.past")}>
+      ${FILTERS.map((key) => html`<button type="button" class="chip small" key=${key} aria-pressed=${String(filter === key)} onClick=${() => setFilter(key)}>${t(`creators.filter.${key}`)}</button>`)}
+    </div>`}
+    ${filtered.length > 0
+      ? html`<div class="cr-episodes">${filtered.slice(0, shown).map((item) => html`<${EpisodeRow} key=${item.id} item=${item} onOpen=${onEpisode} now=${now} />`)}</div>`
+      : past.busy
+        ? html`<small class="hint es-note" role="status">${t("creators.sheet.loading")}</small>`
+        : html`<small class="hint es-note">${t(before.length ? "creators.filter.none" : "creators.sheet.no_videos")}</small>`}
+    ${past.error && html`<small class="es-error" role="alert">${past.error}</small>`}
+    ${(filtered.length > shown || past.more) && before.length > 0 && html`<button type="button" class="chip small quiet es-more" disabled=${past.busy}
+      onClick=${() => (filtered.length > shown ? setShown(shown + PAST_SHOWN) : past.load())}>${t(past.busy ? "creators.sheet.loading" : "creators.sheet.more")}</button>`}
 
     <div class="cr-sheet-controls">
       <div class="switch-row">
@@ -527,49 +597,82 @@ function scopes(person) {
 const inScope = (channel, scope, person) => (scope === "mine" ? isMine(channel, person) : scope === "house" ? channel.house : true);
 
 /**
- * «Canales»: this person's card, what their channels and the house's have live and new, and the channels
- * themselves. `open(url, shield)` plays as Esports does (the TV through its PC, or here); `ask` ({ q }) opens
- * the finder with that text (Esports' search hands it over).
+ * «Canales»: this person's card, what they left half watched, what the house thinks they will like most, what
+ * their channels and the house's have live and new, and the channels themselves. `open(url, shield)` plays
+ * as Esports does (the TV through its PC, or here) and `seek(url, at)` at a moment; `ask` ({ q }) opens the
+ * finder with that text (Esports' search hands it over).
  */
-export function CreatorsPane({ open, opening, canWatch, ask = null }) {
+export function CreatorsPane({ open, seek = null, opening, canWatch, ask = null }) {
   const found = useCreatorsFeed();
   const person = me();
+  const now = useNow(60_000);
   const [scope, setScope] = useState(() => readPref(SCOPE_PREF) || "all");
   const [finding, setFinding] = useState(ask ? ask.q : null);
   const [sheet, setSheet] = useState(null);
+  const [episode, setEpisode] = useState(null);
+  const [tastes, setTastes] = useState(false);
   useEffect(() => {
     if (ask) setFinding(ask.q);
   }, [ask]);
-  if (!store.creators) return null;
   const options = scopes(person);
   const chosen = options.some((option) => option.id === scope) ? scope : "all";
+  const channels = channelsSeen().filter((channel) => inScope(channel, chosen, person));
+  const ids = new Set(channels.map((channel) => channel.id));
+  const data = found.data || {};
+  const info = data.channels || {};
+  const live = (data.live || []).filter((item) => ids.has(item.source));
+  const videos = (data.videos || []).filter((item) => ids.has(item.source));
+  const forYou = (data.for_you || []).filter((item) => ids.has(item.source));
+  const lasts = Object.entries(info).filter(([id, one]) => ids.has(id) && one?.last).map(([id, one]) => ({ ...one.last, source: one.last.source || id }));
+  const held = uniqueById(forYou, videos, lasts).filter((item) => !item.live);
+  const known = useEpisodes(held.map((item) => item.id));
+  const heldIds = new Set(held.map((item) => item.id));
+  const away = Object.entries(known.progress).filter(([id, one]) => one && !one.done && !heldIds.has(id)).map(([id]) => id);
+  const looked = useLooked(away).map((found) => itemFromDetails(found, known.progress[found.id]));
+  if (!store.creators) return null;
   const pick = (id) => {
     writePref(SCOPE_PREF, id);
     setScope(id);
   };
-  const channels = channelsSeen().filter((channel) => inScope(channel, chosen, person));
-  const ids = new Set(channels.map((channel) => channel.id));
-  const live = (found.data?.live || []).filter((item) => ids.has(item.source));
-  const videos = (found.data?.videos || []).filter((item) => ids.has(item.source));
-  const on = found.data?.on || {};
+  const on = data.on || {};
   const play = (item) => open(item.url, shieldFor(item));
+  // A moment inside it: where Esports jumps (the TV's PC, or here without the site's bar for an esports
+  // channel); anything else here keeps the site's own bar.
+  const seekTo = (item, at) => {
+    const shield = shieldFor(item);
+    if (seek && (canWatch || shield)) return seek(item.url, at);
+    if (!canWatch) return seekHere(item.url, at, { shield });
+    return open(item.url, shield);
+  };
+  const going = continueItems(known.progress, uniqueById(held, looked.filter(Boolean))).filter((item) => ids.has(item.source) || !item.source);
+  const goingIds = new Set(going.map((item) => item.id));
+  const picks = forYou.filter((item) => !goingIds.has(item.id) && (item.live || !episodeState(item).seen));
+  const fresh = unseenFirst(videos.filter((item) => !goingIds.has(item.id)), known.items);
+  const itemsOf = (channel) => uniqueById(data.videos || [], lasts).filter((item) => item.source === channel.id);
   // Live ones first, then one's own, then the newest followed.
   const ordered = [...channels].sort((a, b) => Number(!!on[b.id]) - Number(!!on[a.id]) || Number(isMine(b, person)) - Number(isMine(a, person)));
-  const rest = { opening, canWatch, onPlay: play };
+  const rest = { opening, canWatch, onPlay: play, onOpen: setEpisode, now };
   return html`<div class="cr">
-    <${ForYou} live=${live} videos=${videos} channels=${channels} opening=${opening} onPlay=${play} onFind=${() => setFinding("")} />
+    <${ForYou} live=${live} videos=${videos} channels=${channels} opening=${opening} onPlay=${(item) => (item.live ? play(item) : setEpisode(item))}
+      onFind=${() => setFinding("")} onTastes=${channels.length ? () => setTastes(true) : null} />
     <${WhoseChips} options=${options} chosen=${chosen} onPick=${pick} label=${t("creators.scope")} />
+
+    ${going.length > 0 && html`<div class="group-title"><span>${t("creators.continue")}</span><span class="count">${going.length}</span></div>
+      <${ItemRow} key=${`c${chosen}`} items=${going} shown=${6} label=${t("creators.continue")} ...${rest} />`}
+
+    ${picks.length > 0 && html`<div class="group-title"><span>${t("creators.picks")}</span><small class="cr-picks-hint">${t("creators.picks.hint")}</small></div>
+      <${ItemRow} key=${`p${chosen}`} items=${picks} shown=${8} label=${t("creators.picks")} score reason ...${rest} />`}
 
     ${(live.length > 0 || (found.loading && !found.data && channels.length > 0)) &&
     html`<div class="group-title"><span>${t("creators.live")}</span>${live.length > 0 && html`<span class="count">${live.length}</span>`}</div>`}
     ${live.length > 0
-      ? html`<${ItemRow} key=${chosen} items=${live} live shown=${LIVE_SHOWN} label=${t("creators.live")} ...${rest} />`
+      ? html`<${ItemRow} key=${chosen} items=${live} shown=${LIVE_SHOWN} label=${t("creators.live")} score ...${rest} />`
       : found.loading && !found.data && channels.length > 0 && html`<small class="hint es-note">${t("creators.loading")}</small>`}
-    ${found.data?.failed?.some((id) => ids.has(id)) && html`<small class="hint es-note">${t("creators.partial")}</small>`}
+    ${data.failed?.some((id) => ids.has(id)) && html`<small class="hint es-note">${t("creators.partial")}</small>`}
 
-    ${videos.length > 0 &&
-    html`<div class="group-title"><span>${t("creators.new")}</span></div>
-      <${ItemRow} key=${chosen} items=${videos} shown=${NEW_SHOWN} label=${t("creators.new")} ...${rest} />`}
+    ${fresh.length > 0 &&
+    html`<div class="group-title"><span>${t("creators.new")}</span>${fresh.some((item) => !episodeState(item).seen) && html`<span class="count">${fresh.filter((item) => !episodeState(item).seen).length}</span>`}</div>
+      <${ItemRow} key=${`n${chosen}`} items=${fresh} shown=${NEW_SHOWN} label=${t("creators.new")} ...${rest} />`}
 
     <div class="group-title">
       <span>${t("creators.channels")}</span>${channels.length > 0 && html`<span class="count">${channels.length}</span>`}
@@ -577,7 +680,12 @@ export function CreatorsPane({ open, opening, canWatch, ask = null }) {
       <button type="button" class="chip small" onClick=${() => setFinding("")}><${Icon} name="plus" />${t("creators.add")}</button>
     </div>
     <div class="cr-grid">
-      ${ordered.map((channel) => html`<${CreatorCard} key=${channel.id} channel=${channel} on=${on[channel.id] || 0} onOpen=${(item) => setSheet(item.id)} />`)}
+      ${ordered.map((channel) => {
+        const lives = live.filter((item) => item.source === channel.id);
+        return html`<${CreatorCard} key=${channel.id} channel=${channel} on=${on[channel.id] || 0} now=${now}
+          status=${channelStatus(info[channel.id], lives, now)} unseen=${unseenCount(itemsOf(channel), info[channel.id], known.items)}
+          stars=${known.stars[channel.id] || 0} onOpen=${(item) => setSheet(item.id)} />`;
+      })}
       <button type="button" class="cr-card cr-add" onClick=${() => setFinding("")}>
         <span class="cr-add-icon"><${Icon} name="plus" /></span>
         <span class="cr-card-text"><b>${t("creators.add")}</b><small>${t("creators.add.hint")}</small></span>
@@ -585,6 +693,10 @@ export function CreatorsPane({ open, opening, canWatch, ask = null }) {
     </div>
 
     ${finding !== null && html`<${CreatorFinder} initialQuery=${finding} onClose=${() => setFinding(null)} onOpenChannel=${(id) => { setFinding(null); setSheet(id); }} />`}
-    ${sheet && html`<${ChannelSheet} channelId=${sheet} live=${found.data?.live || []} videos=${found.data?.videos || []} ...${rest} onClose=${() => setSheet(null)} />`}
+    ${sheet && html`<${ChannelSheet} channelId=${sheet} live=${data.live || []} videos=${data.videos || []} info=${info[sheet] || {}} ...${rest}
+      onEpisode=${setEpisode} onSeek=${seekTo} onClose=${() => setSheet(null)} />`}
+    ${tastes && html`<${TastesSheet} channels=${channelsSeen()} onClose=${() => setTastes(false)} onOpenChannel=${(id) => { setTastes(false); setSheet(id); }} />`}
+    ${episode && html`<${EpisodeSheet} key=${episode.id} item=${episode} opening=${opening} canWatch=${canWatch} now=${now} onPlay=${play} onSeek=${seekTo}
+      onChannel=${sheet === episode.source ? null : () => { setEpisode(null); setSheet(episode.source); }} onClose=${() => setEpisode(null)} />`}
   </div>`;
 }

@@ -2,28 +2,47 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime
 
 import pytest
 from atalaya_server import creators as creators_mod
 from atalaya_server.app import create_app
-from atalaya_server.creators import Channel, Creators, CreatorsError, DemoCreators, checked, sources
+from atalaya_server.creators import (
+    Channel,
+    Creators,
+    CreatorsError,
+    DemoCreators,
+    channel_key,
+    checked,
+    sources,
+    upcoming_start,
+)
 from atalaya_server.demo import DemoHub
-from atalaya_server.esports import DemoEsports, Esports, count_of, parse_youtube_streams
+from atalaya_server.esports import (
+    DemoEsports,
+    Esports,
+    count_of,
+    parse_youtube_streams,
+    read_youtube_streams,
+    youtube_data,
+    youtube_upcoming,
+)
 from atalaya_server.hub import Hub
 from atalaya_server.tools import CHAT, Context, Toolbox, ToolError
 from atalaya_server.viewer import Viewer, channels_seen
 from test_assistant import WEB, origin
-from test_esports import NOW, Clock, FakeBudget
+from test_esports import MADRID, NOW, Clock, FakeBudget
 
 LOFI = "UCSJ4gkVC6NrvII8umztf0Ow"
 KURZ = "UCsXVk37bltHxD1rDPwtNM8Q"
 ANA, LEO = "person.ana", "person.leo"
 
 
-def lockup(video, title, badge, text):
+def lockup(video, title, badge, text, *more, label=None):
     """One video card of a channel's streams tab, as YouTube draws it."""
-    overlay = {"thumbnailBottomOverlayViewModel": {"badges": [{"thumbnailBadgeViewModel": {"badgeStyle": badge}}]}}
-    rows = [{"metadataParts": [{"text": {"content": text}}]}]
+    shown = {"badgeStyle": badge, **({"text": label} if label else {})}
+    overlay = {"thumbnailBottomOverlayViewModel": {"badges": [{"thumbnailBadgeViewModel": shown}]}}
+    rows = [{"metadataParts": [{"text": {"content": part}} for part in (text, *more)]}]
     return {
         "richItemRenderer": {
             "content": {
@@ -147,6 +166,64 @@ def test_every_live_video_of_a_channel_is_read_from_its_streams_tab():
         2000000,
         None,
     )
+
+
+# An announced stream on NASASpaceflight's streams tab (2026-12-13, hl=en), trimmed: «Upcoming» on its picture
+# in the same style as a finished one's length, and «Scheduled for» an hour in YouTube's own zone (Pacific).
+UPCOMING = lockup(
+    "xLMwPl33QMU",
+    "SpaceX Launches Falcon 9 with USSF-321",
+    ENDED,
+    "17 waiting",
+    "Scheduled for 12/13/26, 5:11\u202fPM",
+    label="Upcoming",
+)
+# The player data of that video's own page, trimmed: the hour as an instant and as epoch seconds.
+WATCH_UPCOMING = (
+    "<script>var ytInitialPlayerResponse = "
+    + json.dumps(
+        {
+            "playabilityStatus": {
+                "status": "LIVE_STREAM_OFFLINE",
+                "liveStreamability": {
+                    "liveStreamabilityRenderer": {
+                        "videoId": "xLMwPl33QMU",
+                        "offlineSlate": {
+                            "liveStreamOfflineSlateRenderer": {
+                                "scheduledStartTime": "1797210660",
+                                "subtitleText": {"simpleText": "December 13 at 8:11\u202fPM GMT-5"},
+                            }
+                        },
+                    }
+                },
+            },
+            "videoDetails": {"videoId": "xLMwPl33QMU", "isUpcoming": True, "isLiveContent": True, "lengthSeconds": "0"},
+            "microformat": {
+                "playerMicroformatRenderer": {
+                    "liveBroadcastDetails": {"isLiveNow": False, "startTimestamp": "2026-12-14T01:11:00+00:00"}
+                }
+            },
+        }
+    )
+    + ";var meta = {};</script>"
+)
+
+
+def test_the_streams_a_channel_announces_are_read_from_its_tab_and_their_hour_from_their_page():
+    page = streams_page(
+        lockup("rFZHOHl-L8A", "lofi hip hop radio", LIVE, "7.8K watching", label="LIVE"),
+        UPCOMING,
+        lockup("aaaaaaaaaaa", "last week's stream", ENDED, "927K views", "Streamed 4 days ago", label="2:01:33"),
+    )
+    data = youtube_data(page)
+    assert youtube_upcoming(data) == [{"id": "yt:xLMwPl33QMU", "title": "SpaceX Launches Falcon 9 with USSF-321"}]
+    assert [one["id"] for one in read_youtube_streams(data, "@x")[0]] == ["yt:rFZHOHl-L8A"]  # still only lives
+    assert upcoming_start(WATCH_UPCOMING, "xLMwPl33QMU") == 1797210660  # 2026-12-14 01:11 UTC, not 5:11 PM
+    assert upcoming_start(WATCH_UPCOMING, "someoneelse") is None  # the page of another video
+    began = WATCH_UPCOMING.replace('"isUpcoming": true', '"isUpcoming": false')
+    assert upcoming_start(began, "xLMwPl33QMU") is None and upcoming_start("<html></html>", "x") is None
+    only_slate = WATCH_UPCOMING.replace('"startTimestamp": "2026-12-14T01:11:00+00:00"', '"x": 1')
+    assert upcoming_start(only_slate, "xLMwPl33QMU") == 1797210660
 
 
 async def test_a_game_shows_every_live_video_of_its_youtube_channels(monkeypatch):
@@ -378,6 +455,284 @@ async def test_the_feed_puts_ones_own_first_and_keeps_what_it_knew_when_a_site_f
     assert creators.search("goth", LEO)["channels"] == []  # what Leo does not see is not found either
 
 
+def own(creators, platform, handle, uid=None, name="X", people=(ANA,)):
+    """A channel followed straight away, as if checked."""
+    record = {"platform": platform, "handle": handle, "channel_id": uid, "name": name}
+    item = Channel(id=channel_key(record), **record, people=list(people), added=NOW)
+    creators.channels[item.id] = item
+    return item
+
+
+def watch(video):
+    return f"https://www.youtube.com/watch?v={video}"
+
+
+def feed_entry(video, title, hours_ago):
+    return {"id": f"yt:{video}", "title": title, "start": int(NOW - hours_ago * 3600), "url": watch(video)}
+
+
+def scored(person, items, channels):
+    """episodes.py's rank, as a fake: Ana loves chess and has seen one stream; the rest scores by age."""
+    for one in items:
+        one["score"] = 90 if "chess" in str(one.get("title")).lower() else 40 + (10 if one.get("live") else 0)
+        one["seen"] = one["id"] == "yt:seenseen01"
+        one["rating"] = -1 if "boring" in str(one.get("title")) else 0
+        assert one["source"] in channels and person == ANA
+    return items
+
+
+async def test_youtube_past_streams_and_videos_come_once_and_never_while_on(monkeypatch):
+    creators = Creators(None, Esports(), clock=Clock(), rank=scored)
+    lofi = own(creators, "youtube", "@LofiGirl", LOFI, "Lofi Girl")
+    lives = [{"id": "yt:livelivel01", "url": watch("livelivel01"), "title": "radio", "viewers": 9, "live": True}]
+    meta = {
+        "name": "Lofi Girl",
+        "lives": ["yt:livelivel01", "yt:alsoonair1"],  # more on than shown
+        "upcoming": [{"id": "yt:xLMwPl33QMU", "title": "Christmas live"}],
+    }
+
+    async def streams(path):
+        assert path == f"channel/{LOFI}"
+        return lives, meta
+
+    asked = []
+
+    async def feed(item, playlist):
+        asked.append(playlist)
+        if playlist.startswith("UULV"):
+            return [
+                feed_entry("livelivel01", "radio", 2000),  # on now: only live
+                feed_entry("alsoonair1", "another radio", 3000),  # on now too, beyond the ones shown
+                feed_entry("chesschess1", "Chess night stream", 30),
+                feed_entry("premiere001", "Premiere", 50),
+                *(feed_entry(f"oldstream{n:02d}", f"old stream {n}", 60 + n) for n in range(5)),
+                feed_entry("ancient0001", "ancient stream", 24 * 40),
+            ]
+        return [
+            feed_entry("premiere001", "Premiere", 50),  # a premiere is both: told once, as a stream
+            feed_entry("seenseen01", "seen video", 3),
+            feed_entry("boring00001", "boring video", 4),
+            *(feed_entry(f"video{n:06d}", f"video {n}", 5 + n) for n in range(5)),
+        ]
+
+    async def start(video):
+        assert video == "xLMwPl33QMU"
+        return int(NOW + 7200)
+
+    monkeypatch.setattr(creators.esports, "youtube_streams", streams)
+    monkeypatch.setattr(creators, "_youtube_feed", feed)
+    monkeypatch.setattr(creators, "_youtube_start", start)
+    found = await creators.feed(ANA)
+    assert sorted(asked) == ["UULF" + LOFI[2:], "UULV" + LOFI[2:]]  # both feeds, in the one look
+    assert [(one["id"], one["kind"]) for one in found["live"]] == [("yt:livelivel01", "live")]
+    kinds = [(one["title"], one["kind"]) for one in found["videos"]]
+    assert kinds[:3] == [("seen video", "video"), ("boring video", "video"), ("video 0", "video")]
+    assert [title for title, kind in kinds if kind == "stream"] == [
+        "Chess night stream",
+        "Premiere",
+        "old stream 0",
+        "old stream 1",
+    ]  # four streams and four videos of a channel, newest first, nothing on now
+    assert len([kind for _, kind in kinds if kind == "video"]) == 4
+    row = found["channels"][lofi.id]
+    assert row["live"] == 1 and row["last"]["title"] == "Chess night stream" and row["last"]["score"] == 90
+    assert row["new"] == 14  # out in the last two weeks, beyond the ones shown
+    assert row["next"] == {
+        "id": "yt:xLMwPl33QMU",
+        "start": int(NOW + 7200),
+        "title": "Christmas live",
+        "url": watch("xLMwPl33QMU"),
+    }
+    assert [one["title"] for one in found["for_you"]][:2] == ["Chess night stream", "radio"]
+    assert len(found["for_you"]) == 7 and not {"seen video", "boring video"} & {o["title"] for o in found["for_you"]}
+    assert "score" not in creators._videos[lofi.id][1][2]  # noqa: SLF001 - one person's scores stay theirs
+    older = await creators.episodes(lofi.id, ANA, before=int(NOW - 55 * 3600))
+    assert [one["title"] for one in older["items"]][:3] == ["old stream 0", "old stream 1", "old stream 2"]
+    assert (
+        older["more"] is False and older["cursor"] is None and "ancient stream" in {o["title"] for o in older["items"]}
+    )
+    with pytest.raises(CreatorsError, match="not_found"):
+        await creators.episodes(lofi.id, LEO)  # Leo does not see Ana's own channel
+
+
+class Page:
+    """What YouTube answers, as aiohttp gives it."""
+
+    def __init__(self, text, status=200):
+        self.status, self._text = status, text
+
+    async def text(self):
+        return self._text
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+
+def xml_feed(*entries):
+    """A YouTube playlist feed (videos.xml), trimmed to what is read: (video, title, published, views)."""
+    rows = "".join(
+        f"<entry><yt:videoId>{video}</yt:videoId><title>{title}</title><published>{when}</published>"
+        f'<media:group><media:statistics views="{views}"/></media:group></entry>'
+        for video, title, when, views in entries
+    )
+    return f"<feed><author><name>Lofi Girl</name></author>{rows}</feed>"
+
+
+class YouTube:
+    closed = False
+
+    def __init__(self):
+        self.asked = []
+
+    def get(self, url, params=None, **_options):
+        self.asked.append((url, dict(params or {})))
+        if url.endswith("/streams"):
+            live = lockup("rFZHOHl-L8A", "lofi hip hop radio", LIVE, "7.8K watching", label="LIVE")
+            return Page(streams_page(live, UPCOMING))
+        if url.endswith("/watch"):
+            return Page(WATCH_UPCOMING)
+        playlist = params["playlist_id"]
+        if playlist.startswith("UULV"):
+            return Page(
+                xml_feed(
+                    ("rFZHOHl-L8A", "lofi hip hop radio", "2026-12-11T07:31:51+00:00", 31133912),  # still on
+                    ("xLMwPl33QMU", "SpaceX Launches", "2026-12-11T01:14:37+00:00", 0),  # announced: not past
+                    ("4t4AQ15yj1M", "christmas lofi radio", "2026-12-10T09:54:25+00:00", 4556084),
+                )
+            )
+        return Page(xml_feed(("1rL3Fj80pCY", "TFT x Lofi Girl", "2026-12-07T16:00:12+00:00", 161933)))
+
+
+async def test_a_youtube_channel_is_read_from_its_tab_its_two_feeds_and_its_announced_streams_page():
+    esports = Esports()
+    esports._session = web = YouTube()  # noqa: SLF001
+    creators = Creators(None, esports, clock=Clock())
+    lofi = own(creators, "youtube", "@LofiGirl", LOFI, "Lofi Girl")
+    found = await creators.feed(ANA)
+    assert [one["id"] for one in found["live"]] == ["yt:rFZHOHl-L8A"]
+    assert [(one["id"], one["kind"]) for one in found["videos"]] == [
+        ("yt:4t4AQ15yj1M", "stream"),
+        ("yt:1rL3Fj80pCY", "video"),
+    ]
+    assert found["channels"][lofi.id]["next"]["start"] == 1797210660
+    watched = [params for url, params in web.asked if url.endswith("/watch")]
+    assert watched == [{"v": "xLMwPl33QMU", "hl": "en"}]
+    await creators.feed(ANA)
+    assert len([1 for url, _ in web.asked if url.endswith("/watch")]) == 1  # its hour is kept
+
+
+class Helix:
+    """Twitch's Helix as the house's app key would get it: a dict of what each endpoint answers."""
+
+    def __init__(self):
+        self.asked = []
+        self.streams = [
+            {
+                "id": "315000000001",
+                "user_login": "gothamchess",
+                "user_name": "GothamChess",
+                "title": "Blitz",
+                "viewer_count": 2100,
+                "started_at": "2026-12-12T08:30:00Z",
+                "game_name": "Chess",
+                "thumbnail_url": "https://static-cdn.jtvnw.net/previews-ttv/live_user_gothamchess-{width}x{height}.jpg",
+            }
+        ]
+
+    def video(self, n, stream=None):
+        return {
+            "id": str(2300000000 + n),
+            "stream_id": stream,
+            "user_login": "gothamchess",
+            "user_name": "GothamChess",
+            "title": f"Stream {n}",
+            "created_at": datetime.fromtimestamp(NOW - n * 86400, tz=UTC).isoformat().replace("+00:00", "Z"),
+            "duration": "3h1m",
+            "view_count": 100,
+            "thumbnail_url": "",
+        }
+
+    async def helix(self, params, what="streams"):
+        self.asked.append((what, params))
+        if what == "users":
+            return [{"id": "4242", "login": "gothamchess"}]
+        if what == "streams":
+            return self.streams
+        if what == "videos":
+            first = int(dict(params)["first"])
+            return [self.video(0, "315000000001"), *(self.video(n) for n in range(1, first))]
+        raise AssertionError(what)
+
+    async def body(self, params, what):
+        self.asked.append((what, params))
+        asked = dict(params)
+        if what == "schedule":
+            assert asked["broadcaster_id"] == "4242"
+            segment = {"start_time": "2026-12-12T19:00:00Z", "title": "Torneo", "category": {"name": "Chess"}}
+            gone = {**segment, "start_time": "2026-12-12T12:00:00Z", "canceled_until": "2026-12-12T13:00:00Z"}
+            return {"data": {"segments": [gone, segment], "vacation": None}}
+        if what == "videos":
+            start = int(asked.get("after") or 0)
+            videos = [self.video(n, "315000000001" if n == 0 else None) for n in range(start, start + 20)]
+            return {"data": videos, "pagination": {"cursor": "20"} if not start else {}}
+        raise AssertionError(what)
+
+
+async def test_twitch_with_the_houses_key_gives_category_uptime_archives_and_the_next_stream(monkeypatch):
+    esports = Esports("id", "secret")
+    helix = Helix()
+    monkeypatch.setattr(esports, "_helix", helix.helix)
+    monkeypatch.setattr(esports, "_helix_body", helix.body)
+    creators = Creators(None, esports, clock=Clock())
+    chess = own(creators, "twitch", "gothamchess", name="GothamChess")
+    found = await creators.feed(ANA)
+    live = found["live"][0]
+    assert (live["kind"], live["category"], live["started"]) == ("live", "Chess", int(NOW - 1800))
+    streams = [(one["id"], one["kind"], one["seconds"]) for one in found["videos"]]
+    assert streams[0] == ("tv:2300000001", "stream", 10860) and len(streams) == 4  # the one still on is left out
+    row = found["channels"][chess.id]
+    assert row["next"] == {
+        "start": int(NOW + 10 * 3600),  # 19:00 UTC, eight in the evening in Madrid
+        "title": "Torneo",
+        "category": "Chess",
+        "url": "https://www.twitch.tv/gothamchess",
+    }  # the cancelled one is skipped
+    assert row["last"]["id"] == "tv:2300000001" and row["live"] == 1
+    first = await creators.episodes(chess.id, ANA)
+    assert len(first["items"]) == 19 and first["more"] and first["cursor"] == "20"  # the one on now is not past
+    again = await creators.episodes(chess.id, ANA, cursor="20")
+    assert again["items"][0]["id"] == "tv:2300000020" and not again["more"]
+    asked = len(helix.asked)
+    await creators.episodes(chess.id, ANA, cursor="20")
+    await creators.feed(ANA)
+    assert len(helix.asked) == asked  # pages kept half an hour, the schedule an hour
+    with pytest.raises(CreatorsError, match="invalid_cursor"):
+        await creators.episodes(chess.id, ANA, cursor="../../x?y")
+
+
+async def test_twitch_without_a_key_quietly_has_no_next_stream_and_no_archives(monkeypatch):
+    esports = Esports()
+
+    async def never(*_args, **_kwargs):
+        raise AssertionError("Helix asked without a key")
+
+    async def preview(login):
+        return {"id": f"tw:{login}", "platform": "twitch", "live": True, "url": f"https://www.twitch.tv/{login}"}
+
+    monkeypatch.setattr(esports, "_helix", never)
+    monkeypatch.setattr(esports, "_helix_body", never)
+    monkeypatch.setattr(esports, "_twitch_preview", preview)
+    creators = Creators(None, esports, clock=Clock())
+    chess = own(creators, "twitch", "gothamchess", name="GothamChess")
+    found = await creators.feed(ANA)
+    assert found["channels"][chess.id] == {"live": 1, "last": None, "next": None, "new": 0}
+    assert found["videos"] == [] and found["failed"] == [] and found["live"][0]["kind"] == "live"
+    assert await creators.episodes(chess.id, ANA) == {"items": [], "more": False, "cursor": None}
+
+
 async def test_who_asked_is_told_once_when_a_channel_goes_live():
     told = []
 
@@ -484,12 +839,71 @@ async def test_for_you_picks_only_what_is_there_and_keeps_results_hidden():
     assert found["headline"] == "GothamChess, en directo" and [pick["id"] for pick in found["picks"]] == ["tw:1"]
     instructions, said, _ = assistant.asked[0]
     assert "Ana" in instructions and "never say, hint or guess a result" in instructions
-    assert said["live"] == [{"id": "tw:1", "channel": "GothamChess", "topic": None, "title": "Blitz", "viewers": None}]
+    assert said["live"] == [
+        {
+            "id": "tw:1",
+            "channel": "GothamChess",
+            "topic": None,
+            "title": "Blitz",
+            "viewers": None,
+            "category": None,
+            "score": None,
+        }
+    ]
+    assert "taste" not in said and "next" not in said  # nothing known of either
     await creators.digest(ANA, "1.2.3.4")
     assert len(assistant.asked) == 1  # kept while the same things are on
     with_spoilers = Sites(assistant=FakeAssistant({"headline": "", "text": "", "picks": []}), spoilers=lambda: True)
     await with_spoilers.digest(LEO, "x")
     assert "never say, hint" not in with_spoilers.assistant.asked[0][0]
+
+
+async def test_for_you_reads_the_scores_the_taste_and_whats_announced():
+    assistant = FakeAssistant({"headline": "Ajedrez ahora", "text": "Porque te gusta el ajedrez.", "picks": ["tw:1"]})
+    taste = {
+        "text": "Me gusta el ajedrez rápido; nada de cocina",
+        "topics": [{"topic": "Ajedrez", "weight": 0.8}],
+        "stars": {"tw:gothamchess": 5, "yt:unknown": 2},
+        "liked": ["Blitz con suscriptores"],
+        "disliked": [],
+    }
+
+    def rank(person, items, channels):
+        for one in items:
+            one["score"] = 88
+        return items
+
+    creators = Sites(
+        assistant=assistant, clock=Clock(), zone=lambda: MADRID, taste=lambda person: dict(taste), rank=rank
+    )
+    item = creators.follow(ANA, proposal=await proposal(creators, "twitch.tv/gothamchess"))
+    creators.on_air = {item.id: [{"id": "tw:1", "title": "Blitz", "url": item.url, "category": "Chess"}]}
+    creators._next[item.id] = (float("inf"), {"start": int(NOW + 3600), "title": "Torneo", "url": item.url}, ())  # noqa: SLF001
+    await creators.digest(ANA, "x")
+    instructions, said, _ = assistant.asked[0]
+    assert "score from 0 to 100" in instructions and "taste" in instructions
+    assert said["live"][0]["score"] == 88 and said["live"][0]["category"] == "Chess"
+    assert said["taste"] == {
+        "text": "Me gusta el ajedrez rápido; nada de cocina",
+        "topics": [{"topic": "Ajedrez", "weight": 0.8}],
+        "stars": {"GothamChess": 5},  # by name, only the channels there are
+        "liked": ["Blitz con suscriptores"],
+    }
+    assert said["next"] == [{"channel": "GothamChess", "title": "Torneo", "at": "2026-12-12 11:00"}]
+    taste["text"] = "Ahora me gusta la cocina"
+    await creators.digest(ANA, "x")
+    assert len(assistant.asked) == 2  # a new taste is a new card
+
+
+async def test_a_rank_that_fails_leaves_the_channels_unscored():
+    def broken(person, items, channels):
+        raise KeyError("episodes")
+
+    creators = Sites(clock=Clock(), rank=broken)
+    item = creators.follow(ANA, proposal=await proposal(creators, "twitch.tv/gothamchess"))
+    creators.on_air = {item.id: [{"id": "tw:1", "title": "Blitz", "url": item.url}]}
+    found = await creators.feed(ANA)
+    assert [one["id"] for one in found["for_you"]] == ["tw:1"] and "score" not in found["live"][0]
 
 
 # -- the page, the assistant -------------------------------------------------------------------------
@@ -525,6 +939,20 @@ async def test_the_page_follows_shares_and_drops_through_its_routes(world):
     assert gone.status == 200 and not item.house
     feed = await (await client.get("/api/creators/feed", headers=origin(client))).json()
     assert feed["ok"] and feed["live"][0]["name"] in ("GothamChess", "Lofi Girl")
+    assert feed["for_you"] and feed["channels"]["tw:gothamchess"]["last"]["kind"] == "stream"
+    older = await (await client.get("/api/creators/tw:gothamchess/episodes", headers=origin(client))).json()
+    assert older["ok"] and older["more"] and older["cursor"] == "20" and len(older["items"]) == 20
+    rest = await client.get("/api/creators/tw:gothamchess/episodes?cursor=20", headers=origin(client))
+    assert not (await rest.json())["more"]
+    before = older["items"][2]["start"]
+    some = await client.get(f"/api/creators/tw:gothamchess/episodes?before={before}", headers=origin(client))
+    assert all(one["start"] < before for one in (await some.json())["items"])
+    assert (await client.get("/api/creators/tw:caedrel/episodes", headers=origin(client))).status == 404  # Leo's
+    assert (await client.get("/api/creators/tw:gothamchess/episodes?before=ayer", headers=origin(client))).status == 400
+    bad = await client.get("/api/creators/tw:gothamchess/episodes?cursor=a%20b", headers=origin(client))
+    assert bad.status == 400 and (await bad.json())["error"] == "invalid_cursor"
+    youtube = await client.get(f"/api/creators/yt:{KURZ}/episodes", headers=origin(client))
+    assert [one["kind"] for one in (await youtube.json())["items"]] == ["video", "video"]
     hub_message = {"type": "creators", "creators": demo.describe()}
     assert "tw:caedrel" not in [c["id"] for c in hub.view(hub_message, Viewer(person=ANA))["creators"]["channels"]]
 
@@ -555,7 +983,17 @@ async def test_the_assistant_says_whats_on_and_follows_for_whoever_talks():
         "tw:ibai": [{"id": "tw:ibai", "title": "Velada", "viewers": 3, "url": "https://www.twitch.tv/ibai"}]
     }
     feed = await box.run("creators_feed", {}, leo)
-    assert feed["live"] == [{"channel": "Ibai", "title": "Velada", "viewers": 3, "url": "https://www.twitch.tv/ibai"}]
+    assert feed["live"] == [
+        {
+            "channel": "Ibai",
+            "title": "Velada",
+            "viewers": 3,
+            "category": None,
+            "since": None,
+            "url": "https://www.twitch.tv/ibai",
+        }
+    ]
+    assert feed["following"][0]["next_stream"] is None and feed["following"][0]["last_broadcast"] is None
     assert (
         feed["following"][0]["theirs"]
         and (await box.run("creators_feed", {}, Context(hub, Viewer(person=ANA), CHAT, "t")))["following"] == []
@@ -573,5 +1011,14 @@ async def test_the_demo_house_has_everyones_channels_and_says_whats_on():
     assert {one["name"] for one in feed["live"]} == {"GothamChess", "Lofi Girl"}
     digest = await demo.digest(ANA, "x")
     assert digest["picks"] and "en directo" in digest["text"]
+    leo = await demo.feed(LEO)
+    caedrel = leo["channels"]["tw:caedrel"]
+    assert caedrel["next"]["title"] and datetime.fromtimestamp(caedrel["next"]["start"]).hour == 20
+    assert caedrel["last"]["seconds"] and caedrel["live"] == 1 and caedrel["new"] == 2
+    on = next(one for one in leo["live"] if one["source"] == "tw:caedrel")
+    assert on["category"] == "League of Legends" and on["started"] < demo.clock()
+    assert {one["kind"] for one in leo["videos"]} == {"stream", "video"}
+    tasteful = DemoCreators(DemoEsports(), taste=lambda person: {"topics": [{"topic": "Ajedrez", "weight": 0.5}]})
+    assert "Como te gusta ajedrez" in (await tasteful.digest(ANA, "x"))["text"]
     assert isinstance(Channel(id="x", platform="twitch", name="x", handle="x").describe()["url"], str)
     await asyncio.sleep(0)

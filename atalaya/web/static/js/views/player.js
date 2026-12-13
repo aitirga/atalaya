@@ -8,9 +8,15 @@
 // its messages (enablejsapi, no script of theirs on the page), and covers the end, where YouTube
 // suggests other videos. Twitch shows its own player as it is. On a phone turned sideways the video
 // takes the whole screen.
+//
+// While a YouTube video plays here the layer tells the house where it is (episodes.py), every quarter
+// of a minute and when it pauses, ends or closes, so it can be resumed later here or on the TV. A live
+// stream is not told, nor Twitch, whose player says nothing of where it is.
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
-import { embedOf, linkOf } from "../embed.js";
+import { post } from "../assistant.js";
+import { embedOf, episodeOf, linkOf } from "../embed.js";
+import { shouldReport } from "../episodes-model.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { effectiveLang, readPref, refresh, store, writePref } from "../store.js";
@@ -23,6 +29,7 @@ const YOUTUBE_ORIGIN = "https://www.youtube-nocookie.com";
 const JUMPS = [-30, -10, 10, 30];
 const LISTEN_MS = 250; // YouTube's player starts telling its state once asked; asked again until it does
 const LISTEN_TRIES = 40;
+const REPORT_MS = 15_000; // how often a playing video tells the house where it is
 
 /** Where this device plays what Esports opens: "tv" (through the TV's PC) or "here". */
 export const whereToWatch = () => (readPref(WHERE_PREF) === "here" ? "here" : "tv");
@@ -113,6 +120,20 @@ function PlayerLayer({ player }) {
   const site = youtube ? "YouTube" : "Twitch";
   const title = [site, embed.channel].filter(Boolean).join(" · ");
 
+  // Where it is, for the house (episodes.py): the length and whether it is live come with YouTube's state.
+  const episode = youtube ? episodeOf(player.url) : null;
+  const told = useRef({ length: 0, live: false, sentAt: null, state: -1 });
+  const report = (now = false, ended = false) => {
+    const known = told.current;
+    if (!episode || known.live || !(known.length > 0)) return;
+    const at = ended ? known.length : time.current;
+    if (!shouldReport({ at, last: known.sentAt, sentAt: known.sentAt, now: now || ended })) return;
+    known.sentAt = at;
+    post("api/episodes/progress", { id: episode, url: player.url, at: Math.round(at), length: Math.round(known.length), ended })
+      .then(() => dispatchEvent(new Event("atalaya:episodes")))
+      .catch(() => {}); // a place not kept is no reason to bother whoever watches
+  };
+
   const send = (func, ...args) => frame.current?.contentWindow?.postMessage(JSON.stringify({ event: "command", func, args }), YOUTUBE_ORIGIN);
   const seek = (at) => {
     time.current = Math.max(0, at);
@@ -147,13 +168,23 @@ function PlayerLayer({ player }) {
       const info = data?.info;
       if (!info || typeof info !== "object") return;
       if (typeof info.currentTime === "number") time.current = info.currentTime;
-      if (typeof info.playerState === "number") setState(info.playerState);
+      if (typeof info.duration === "number" && info.duration > 0) told.current.length = info.duration;
+      if (info.videoData && typeof info.videoData.isLive === "boolean") told.current.live = info.videoData.isLive;
+      if (typeof info.playerState === "number" && info.playerState !== told.current.state) {
+        told.current.state = info.playerState;
+        if (info.playerState === 2) report(true);
+        if (info.playerState === 0) report(true, true);
+        setState(info.playerState);
+      }
     };
     addEventListener("message", heard);
     active = { seek };
+    const timer = setInterval(() => told.current.state === 1 && report(), REPORT_MS);
     return () => {
       removeEventListener("message", heard);
+      clearInterval(timer);
       active = null;
+      if (told.current.state !== 0) report(true); // closed: where it was left
     };
   }, []);
 

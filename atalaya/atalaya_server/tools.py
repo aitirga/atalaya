@@ -759,6 +759,22 @@ async def _creators_feed(box: Toolbox, ctx: Context, _args: dict[str, Any]) -> A
     person = ctx.viewer.person
     found = await creators.feed(person)
     zone = box.time_zone()
+
+    def hour(value: Any) -> str | None:
+        return datetime.fromtimestamp(value, zone).strftime("%Y-%m-%d %H:%M") if value else None
+
+    def broadcast(one: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not one:
+            return None
+        minutes = round(one["seconds"] / 60) if one.get("seconds") else None
+        return {"title": one.get("title"), "when": hour(one.get("start")), "minutes": minutes, "url": one["url"]}
+
+    def coming(one: dict[str, Any] | None) -> dict[str, Any] | None:
+        if not one:
+            return None
+        return {"title": one.get("title"), "when": hour(one["start"]), "category": one.get("category")}
+
+    rows = found.get("channels") or {}
     return {
         "for": person or "the house",
         "following": [
@@ -771,24 +787,40 @@ async def _creators_feed(box: Toolbox, ctx: Context, _args: dict[str, Any]) -> A
                 "house": item.house,
                 "alert": bool(person and person in item.alerts),
                 "url": item.url,
+                "next_stream": coming((rows.get(item.id) or {}).get("next")),
+                "last_broadcast": broadcast((rows.get(item.id) or {}).get("last")),
             }
             for item in creators.visible(person)
         ],
         "live": [
-            {"channel": one["name"], "title": one.get("title"), "viewers": one.get("viewers"), "url": one["url"]}
+            {
+                "channel": one["name"],
+                "title": one.get("title"),
+                "viewers": one.get("viewers"),
+                "category": one.get("category"),
+                "since": hour(one.get("started")),
+                "url": one["url"],
+            }
             for one in found["live"]
         ],
         "new_videos": [
             {
                 "channel": one["name"],
                 "title": one.get("title"),
-                "published": datetime.fromtimestamp(one["start"], zone).strftime("%Y-%m-%d %H:%M"),
+                "kind": "past live stream" if one.get("kind") == "stream" else "video",
+                "published": hour(one["start"]),
                 "url": one["url"],
             }
             for one in found["videos"][:12]
         ],
-        "note": "The channels this person follows and the house's, with what is live now and their newest videos. "
-        "Use esports_watch with a url to put one on the TV. Never give away an esports result a title may hold.",
+        "best_for_them": [
+            {"channel": one["name"], "title": one.get("title"), "score": one.get("score"), "url": one["url"]}
+            for one in (found.get("for_you") or [])[:5]
+        ],
+        "note": "The channels this person follows and the house's, with what is live now, their newest videos "
+        "and past live streams, each channel's next announced stream and last broadcast, and what fits them best "
+        "(scored by what they rated and like). Use esports_watch with a url to put one on the TV. Never give away an "
+        "esports result a title may hold.",
     }
 
 
@@ -1498,8 +1530,9 @@ _TOOLS: list[Tool] = [
     Tool(
         "creators_feed",
         "The YouTube and Twitch channels (creators, streamers) the person talking follows and the house's, with what "
-        "each has live now and its newest videos: for «¿qué directos hay?», «¿ha subido algo Kurzgesagt?», «pon a "
-        "Ibai» (then esports_watch with the url).",
+        "each has live now, its newest videos and past live streams, when it streams next and its last broadcast: "
+        "for «¿qué directos hay?», «¿ha subido algo Kurzgesagt?», «¿cuándo hace directo Caedrel?», «pon el último "
+        "directo de Ibai» (then esports_watch with the url).",
         _object(),
         _creators_feed,
     ),

@@ -72,6 +72,8 @@ options:
   esports_briefing: true
   esports_time: "08:00"
   esports_notify: []
+  podimo_email: ""
+  podimo_password: ""
 schema:
   language: list(auto|es|en)
   allowed_hosts:
@@ -166,3 +168,8 @@ schema:
   # Phones told after the briefing when a followed team or a big match plays today (notify services).
   esports_notify:
     - str?
+  # The house's Podimo account, for the TV's «Podcasts»: the newest episodes of the podcasts each person
+  # follows, played on the phone or on the music's speaker. Podimo has no public API: Atalaya logs in as
+  # its app does and keeps the token in its data folder. Empty: podcasts can be found and followed only.
+  podimo_email: str?
+  podimo_password: password?

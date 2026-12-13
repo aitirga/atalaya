@@ -8,7 +8,9 @@ public preview is used to check favourite channels.
 YouTube: each favourite channel's streams tab lists every live video it has on at once (LoL Esports
 often streams two leagues, a radio channel several moods), each marked live (no key needed); a page
 that does not read as one falls back to the channel's /live address, which leads to one live video.
-Its consent page is skipped with the cookie a «reject all» leaves.
+Its consent page is skipped with the cookie a «reject all» leaves. The same tab shows the streams a
+channel has announced («Upcoming», «Scheduled for …»): their ids are given to whoever wants to know
+when (creators.py, which reads the hour from each one's own page).
 
 Answers are kept for a minute and a half: the page asks each time it is opened. Thumbnails are
 fetched by the server (thumb), from Twitch's and YouTube's image hosts only, so the page loads
@@ -336,38 +338,49 @@ def youtube_channel(data: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _badges(lockup: dict[str, Any]) -> list[dict[str, Any]]:
+    """The badges on a card's picture: {badgeStyle, text}, «LIVE», «1:02:03», «Upcoming»."""
+    image = (lockup.get("contentImage") or {}).get("thumbnailViewModel") or {}
+    return [
+        badge.get("thumbnailBadgeViewModel") or {}
+        for overlay in image.get("overlays") or []
+        for kind in overlay.values()
+        if isinstance(kind, dict)
+        for badge in [*(kind.get("badges") or []), *(kind.get("thumbnailBadges") or [])]
+        if isinstance(badge, dict)
+    ]
+
+
+def _lockup_text(lockup: dict[str, Any]) -> tuple[dict[str, Any], list[str]]:
+    """A card's metadata and the parts of its lines under the title («7.8K watching», «Scheduled for …»)."""
+    meta = (lockup.get("metadata") or {}).get("lockupMetadataViewModel") or {}
+    rows = ((meta.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or []
+    parts = [
+        str(((part.get("text") or {}).get("content")) or "") for row in rows for part in row.get("metadataParts") or []
+    ]
+    return meta, parts
+
+
 def parse_youtube_streams(page: str, handle: str) -> tuple[list[dict[str, Any]], dict[str, Any]] | None:
     """Every live video a channel's streams tab shows, and the channel; None when the page is not one.
 
     A card is live when its picture carries the live badge; the ones that ended carry their length.
     """
     data = youtube_data(page)
-    if data is None:
-        return None
+    return None if data is None else read_youtube_streams(data, handle)
+
+
+def read_youtube_streams(data: dict[str, Any], handle: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """parse_youtube_streams, from the page's data already read."""
     channel = youtube_channel(data)
     lives: dict[str, dict[str, Any]] = {}
     for lockup in _lockups(data):
         video = str(lockup.get("contentId") or "")
         if not re.fullmatch(r"[\w-]{11}", video, re.ASCII) or f"yt:{video}" in lives:
             continue
-        image = (lockup.get("contentImage") or {}).get("thumbnailViewModel") or {}
-        styles = {
-            str((badge.get("thumbnailBadgeViewModel") or {}).get("badgeStyle"))
-            for overlay in image.get("overlays") or []
-            for kind in overlay.values()
-            if isinstance(kind, dict)
-            for badge in [*(kind.get("badges") or []), *(kind.get("thumbnailBadges") or [])]
-            if isinstance(badge, dict)
-        }
-        if YOUTUBE_LIVE_BADGE not in styles:
+        if YOUTUBE_LIVE_BADGE not in {str(badge.get("badgeStyle")) for badge in _badges(lockup)}:
             continue
-        meta = (lockup.get("metadata") or {}).get("lockupMetadataViewModel") or {}
-        rows = ((meta.get("metadata") or {}).get("contentMetadataViewModel") or {}).get("metadataRows") or []
-        parts = [
-            str(((part.get("text") or {}).get("content")) or "")
-            for row in rows
-            for part in row.get("metadataParts") or []
-        ]
+        meta, parts = _lockup_text(lockup)
         watching = next((part for part in parts if "watching" in part), parts[0] if parts else "")
         lives[f"yt:{video}"] = {
             "id": f"yt:{video}",
@@ -382,6 +395,30 @@ def parse_youtube_streams(page: str, handle: str) -> tuple[list[dict[str, Any]],
             "featured": True,
         }
     return sorted(lives.values(), key=lambda item: -(item["viewers"] or 0)), channel
+
+
+def youtube_upcoming(data: dict[str, Any]) -> list[dict[str, Any]]:
+    """The streams a channel's tab announces and has not begun: [{id, title}], in the tab's order.
+
+    Such a card says «Upcoming» on its picture and «Scheduled for …» under its title (asked with hl=en); the
+    hour it gives is in YouTube's own zone, not the house's, so it is read from each video's page instead.
+    """
+    found: dict[str, dict[str, Any]] = {}
+    for lockup in _lockups(data):
+        video = str(lockup.get("contentId") or "")
+        if not re.fullmatch(r"[\w-]{11}", video, re.ASCII) or f"yt:{video}" in found:
+            continue
+        badges = _badges(lockup)
+        if YOUTUBE_LIVE_BADGE in {str(badge.get("badgeStyle")) for badge in badges}:
+            continue
+        meta, parts = _lockup_text(lockup)
+        if not any(str(badge.get("text")) == "Upcoming" for badge in badges) and not any(
+            part.startswith("Scheduled for") for part in parts
+        ):
+            continue
+        title = html.unescape(str((meta.get("title") or {}).get("content") or ""))
+        found[f"yt:{video}"] = {"id": f"yt:{video}", "title": title}
+    return list(found.values())
 
 
 def _instant(value: Any) -> int | None:
@@ -458,6 +495,7 @@ def twitch_video(video: dict[str, Any]) -> dict[str, Any] | None:
         "start": start,
         "seconds": twitch_seconds(video.get("duration")),
         "views": video.get("view_count"),
+        "stream_id": str(video.get("stream_id") or "") or None,  # the broadcast it records: still on, maybe
         "thumb": thumb_path(thumb) if urlsplit(thumb).hostname in THUMB_HOSTS else "",
         "url": f"https://www.twitch.tv/videos/{mark}",
     }
@@ -467,6 +505,8 @@ def twitch_item(stream: dict[str, Any], featured: set[str]) -> dict[str, Any]:
     login = str(stream.get("user_login") or "")
     thumb = str(stream.get("thumbnail_url") or "").replace("{width}", "1280").replace("{height}", "720")
     return {
+        "started": _instant(stream.get("started_at")),  # when it went live
+        "category": str(stream.get("game_name") or "") or None,  # what is streamed: a game, «Just Chatting»
         "id": f"tw:{login}",
         "platform": "twitch",
         "channel": login,
@@ -550,13 +590,24 @@ class Esports:
         return self._token[0]
 
     async def _helix(self, params: list[tuple[str, str]], what: str = "streams") -> list[dict[str, Any]]:
+        body = await self._helix_body(params, what)
+        if body is None:
+            raise EsportsError("Twitch answered 404")
+        return list(body.get("data") or [])
+
+    async def _helix_body(self, params: list[tuple[str, str]], what: str) -> dict[str, Any] | None:
+        """Helix's whole answer (its data and its pagination cursor); None when Twitch has nothing there (404),
+        as a channel without a schedule."""
         headers = {"Client-Id": self.client_id, "Authorization": f"Bearer {await self._twitch_token()}"}
         async with self.session().get(f"https://api.twitch.tv/helix/{what}", params=params, headers=headers) as answer:
             if answer.status == 401:
                 self._token = None
+            if answer.status == 404:
+                return None
             if answer.status != 200:
                 raise EsportsError(f"Twitch answered {answer.status}")
-            return list((await answer.json()).get("data") or [])
+            body = await answer.json()
+            return body if isinstance(body, dict) else {}
 
     async def _twitch_live(self, game: Game) -> list[dict[str, Any]]:
         featured = {login.lower() for login in game.channels}
@@ -585,7 +636,10 @@ class Esports:
 
     async def youtube_streams(self, handle: str) -> tuple[list[dict[str, Any]], dict[str, Any]]:
         """Every live video of a channel (its streams tab), and who the channel is; ([], {}) when the tab
-        does not read and its /live address leads nowhere. `handle` is an @handle or channel/UC…"""
+        does not read and its /live address leads nowhere. `handle` is an @handle or channel/UC…
+
+        With the tab read, who the channel is also says `lives`, the ids of every video it has on (more than
+        the ones given), and `upcoming`, the streams it announces (youtube_upcoming)."""
         headers = {"Accept-Language": "en-US,en;q=0.9"}
         url = f"https://www.youtube.com/{handle}/streams"
         async with self.session().get(url, params={"hl": "en"}, cookies=YOUTUBE_COOKIES, headers=headers) as answer:
@@ -593,9 +647,11 @@ class Esports:
                 return [], {}  # no such channel
             if answer.status != 200:
                 raise EsportsError(f"YouTube answered {answer.status}")
-            found = parse_youtube_streams(await answer.text(), handle)
-        if found is not None:
-            return found[0][:MAX_LIVES_PER_CHANNEL], found[1]
+            data = youtube_data(await answer.text())
+        if data is not None:
+            lives, channel = read_youtube_streams(data, handle)
+            extra = {"lives": [one["id"] for one in lives], "upcoming": youtube_upcoming(data)}
+            return lives[:MAX_LIVES_PER_CHANNEL], {**channel, **extra}
         async with self.session().get(f"https://www.youtube.com/{handle}/live", cookies=YOUTUBE_COOKIES) as answer:
             if answer.status != 200:
                 raise EsportsError(f"YouTube answered {answer.status}")

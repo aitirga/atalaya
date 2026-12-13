@@ -45,8 +45,9 @@ _LAST_RUNS = web.AppKey("last_runs", dict)  # robot -> (its state's last change,
 _CONTENT_SECURITY_POLICY = (
     # Covers of songs and playlists come from Spotify's image servers (spotify_api.IMAGE).
     "default-src 'self'; style-src 'self' 'unsafe-inline'; "
-    "img-src 'self' data: https://*.scdn.co https://*.spotifycdn.com; "
-    "connect-src 'self' ws: wss:; media-src 'self' blob:; "
+    # Podcasts' covers and their audio (HLS, played by Safari itself) come from Podimo (podcasts.py).
+    "img-src 'self' data: https://*.scdn.co https://*.spotifycdn.com https://*.podimo.com; "
+    "connect-src 'self' ws: wss:; media-src 'self' blob: https://*.podimo.com; "
     # What Esports plays on this device instead of on the TV: YouTube's and Twitch's own players.
     "frame-src https://www.youtube-nocookie.com https://player.twitch.tv; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"

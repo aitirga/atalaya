@@ -271,21 +271,27 @@ export function Agenda({ items, now = Date.now(), limit = 6, keepPast = false, e
  * A picture sixteen by nine with what it is under it. `badge` sits on its top left (a LiveMark, a
  * word), `corner` on its bottom right ({ text, tone }: where it comes from), `face` on its bottom left
  * (who it is from: a ChannelFace's { picture, name, seed }); `icon` stands in for a picture that is
- * missing or fails. `busy` dims it while it is being opened.
+ * missing or fails. `busy` dims it while it is being opened. For what can be watched in parts: `progress`
+ * (0–1) draws how far along it is along the picture's foot, `seen` dims it under a «✓ `seen`» mark,
+ * `mark` sits on its top right (a score, a thumb) and `meta` is a quiet third line (its date, its kind).
  */
-export function MediaCard({ picture, icon = "play", badge, corner, face, title, subtitle, busy = false, disabled = false, featured = false, wrap = false, onClick, label }) {
+export function MediaCard({ picture, icon = "play", badge, corner, face, title, subtitle, busy = false, disabled = false, featured = false, wrap = false, onClick, label, progress = null, seen = null, mark = null, meta = null }) {
   const [broken, setBroken] = useState(false);
-  return html`<button type="button" class=${`media-card${busy ? " busy" : ""}${featured ? " featured" : ""}${wrap ? " wrap" : ""}`} disabled=${disabled || busy} aria-label=${label} onClick=${onClick}>
+  return html`<button type="button" class=${`media-card${busy ? " busy" : ""}${featured ? " featured" : ""}${wrap ? " wrap" : ""}${seen ? " seen" : ""}`} disabled=${disabled || busy} aria-label=${label} onClick=${onClick}>
     <span class="media-picture" style=${face?.seed ? { "--face": seedColour(face.seed) } : null}>
       ${picture && !broken ? html`<img src=${picture} alt="" loading="lazy" draggable=${false} onError=${() => setBroken(true)} />` : html`<${Icon} name=${icon} />`}
       ${badge && html`<span class="media-badge">${badge}</span>`}
+      ${seen && html`<span class="media-seen"><${Icon} name="check" />${seen}</span>`}
+      ${!seen && mark && html`<span class="media-mark">${mark}</span>`}
       ${corner && html`<span class=${`media-corner ${corner.tone || ""}`}>${corner.text}</span>`}
       ${face && html`<span class="media-face"><${ChannelFace} ...${face} size="s" /></span>`}
+      ${progress != null && html`<span class="media-progress" aria-hidden="true"><i style=${{ width: `${Math.round(Math.min(1, Math.max(0.02, progress)) * 100)}%` }}></i></span>`}
       <span class="media-play" aria-hidden="true"><${Icon} name="play" /></span>
     </span>
     <span class="media-text">
       <b>${title}</b>
       ${subtitle && html`<small>${subtitle}</small>`}
+      ${meta && html`<small class="media-meta">${meta}</small>`}
     </span>
   </button>`;
 }
