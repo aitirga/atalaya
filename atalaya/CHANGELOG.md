@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.29
+
+- El sol de la maqueta 3D entra solo por las ventanas, las cristaleras y el balcón, y cuenta con las persianas
+
 ## 0.10.28
 
 - El robot es parte de la maqueta 3D, con su base; el sol y las temperaturas muestran la casa sola
