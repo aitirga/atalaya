@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.20
+
+- Con el PC en mpv, el Mando vuelve a tener Tabla y Hoy: se pintan sobre el vídeo y la IA ve la imagen de la tele. Un partido abierto sin spoilers sigue sin ellos en mpv (agente 0.8.1).
+
 ## 0.10.19
 
 - Mantén pulsado Escalado 4K para elegir Automático, IA Performance, NVIDIA RTX VSR o Natural. Un toque recupera el último modo. mpv reduce el escalado si pierde fotogramas.
