@@ -19,7 +19,10 @@ with short timeouts. Cloudflare in front of Podimo turns away datacentres; the h
 
 An episode's audio is a signed HLS playlist on media-cdn-episodes.podimo.com that expires (`Expires=` in it):
 it is asked again just before playing when the kept one is about to run out. Only https addresses on
-podimo.com hosts are ever handed to a player.
+podimo.com hosts are ever handed to a player. The only login Podimo lets through today is the website's
+(Cloudflare turns away the apps' headers with a 403, which is left as it is), and its episode lists come
+with their addresses empty, Premium or not: then each episode's audio is asked as Podimo's own web player
+(open.podimo.com) asks it, `playbackByPodcastEpisode`, on the same endpoint and with the same token.
 
 Errors are short codes the page says in words: no_account, login_failed, unavailable, not_found, premium.
 """
@@ -115,6 +118,13 @@ _EPISODES = """query ChannelEpisodesQuery($podcastId: String!, $limit: Int!, $of
     images { coverImageUrl } } }
 fragment EpisodeBase on PodcastEpisode { id artist podcastName imageUrl description datetime publishDatetime
   title audio { url duration } streamMedia { duration url } }"""
+
+
+# What Podimo's own web player (open.podimo.com) asks to play an episode, on the website's endpoint: the
+# episode lists asked with the website's headers come with their audio addresses empty.
+_PLAYBACK = """query PlaybackByPodcastEpisodeQuery($podcastId: ID!, $episodeId: ID!) {
+  playbackByPodcastEpisode(podcastId: $podcastId, episodeId: $episodeId) {
+    duration track { __typename ... on MediaTrack { url } } } }"""
 
 
 class PodimoError(ValueError):
@@ -249,19 +259,6 @@ def _audible(data: dict[str, Any]) -> bool:
     return False
 
 
-def why_silent(raw: list[Any], podimo: Any) -> str:
-    """Why a page of episodes has nothing to play, said without anything signed: the shapes Podimo gave
-    (audio and streamMedia), the endpoint asked and the errors that came with the answer."""
-    shapes: dict[str, int] = {}
-    for item in raw[:40]:
-        if isinstance(item, dict):
-            key = f"audio={_shape(item.get('audio'))} stream={_shape(item.get('streamMedia'))}"
-            shapes[key] = shapes.get(key, 0) + 1
-    asked = f"{urlsplit(podimo._url).hostname}/{podimo._client}"  # noqa: SLF001
-    errors = "; ".join(podimo._errors_seen) or "none"  # noqa: SLF001
-    return f"asked {asked}; {', '.join(f'{n}× {k}' for k, n in shapes.items())}; errors: {errors}"
-
-
 def public(item: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in item.items() if not k.startswith("_")}
 
@@ -325,11 +322,7 @@ class Podimo:
         self._searches: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._errors_seen: list[str] = []  # the last answer's GraphQL errors, short, for the log only
-        self._silent: set[str] = set()  # podcasts whose missing audio was already told to the log
-        # The way (endpoint, headers) whose answers carry the audio, when it is not the login's: the website's
-        # login answers the episodes with their addresses empty, the apps' ways may not (found by trying).
-        self._media: tuple[str, str] | None = None
-        self._media_tried = -1e9  # when the other ways were last tried (once an hour at most)
+        self._playback: dict[str, tuple[float, str | None, float | None]] = {}  # episode -> (until, url, seconds)
         self._read_token()
 
     @property
@@ -580,12 +573,7 @@ class Podimo:
             if kept and kept[0] > time.monotonic() and not fresh:
                 return kept[1], kept[2]
             variables = {"podcastId": podcast_id, "limit": PAGE, "offset": offset, "sorting": "PUBLISHED_DESCENDING"}
-            data = await self.ask(_EPISODES, variables, self._media)
-            if self._media is not None and not _audible(data):
-                self._media = None  # that way stopped giving it: back to the login's
-                data = await self.ask(_EPISODES, variables)
-            if data.get("episodes") and not _audible(data):
-                data = await self._audio_elsewhere(variables) or data
+            data = await self.ask(_EPISODES, variables)
             raw = data.get("podcast")
             if not isinstance(raw, dict) and not data.get("episodes"):
                 raise PodimoError("not_found")
@@ -599,38 +587,13 @@ class Podimo:
                 "web": podimo_url(raw.get("webAddress")),
             }
             episodes = [one for item in data.get("episodes") or [] if (one := episode_of(item, podcast_id, podcast))]
-            if episodes and not any(one.get("_audio") for one in episodes) and podcast_id not in self._silent:
-                self._silent.add(podcast_id)
-                log.info("podimo: no audio for %s: %s", podcast_id, why_silent(data.get("episodes") or [], self))
+            if episodes and not _audible(data):
+                # The website's login (the one Podimo lets in) lists the episodes with their addresses empty,
+                # Premium or not: each one's audio is asked when it is played (playbackByPodcastEpisode).
+                for one in episodes:
+                    one["premium"] = False
             self._episodes[key] = (time.monotonic() + EPISODES_SECONDS, podcast, episodes)
             return podcast, episodes
-
-    async def _audio_elsewhere(self, variables: dict[str, Any]) -> dict[str, Any] | None:
-        """The same page asked with the same token the other ways, for one whose episodes carry their audio.
-        Each way's outcome goes to the log (its shape, never an address). Tried once an hour at most."""
-        token = self._token
-        if token is None or time.monotonic() - self._media_tried < 3600:
-            return None
-        self._media_tried = time.monotonic()
-        here = (self._url, self._client)
-        for way in ((WEBSITE, "app"), (GATEWAY, "app"), (OLD, "app"), (GATEWAY, "web"), (OLD, "web"), (WEBSITE, "web")):
-            if way == here:
-                continue
-            name = f"{urlsplit(way[0]).hostname}/{way[1]}"
-            try:
-                data = await self._answer(way[0], way[1], _EPISODES, variables, token)
-            except _Refused:
-                log.info("podimo: audio via %s: the token was refused", name)
-                continue
-            except PodimoError as error:
-                log.info("podimo: audio via %s: %s", name, error)
-                continue
-            if _audible(data):
-                log.info("podimo: the audio comes from %s", name)
-                self._media = way
-                return data
-            log.info("podimo: audio via %s: %s", name, why_silent(data.get("episodes") or [], self))
-        return None
 
     async def episodes(self, podcast_id: str, offset: int = 0) -> tuple[dict[str, Any], list[dict[str, Any]], bool]:
         """A page of episodes and whether there are more. A page that repeats the one before ends the list:
@@ -645,7 +608,8 @@ class Podimo:
     async def audio(self, podcast_id: str, episode: str, offset: int | None = None) -> dict[str, Any]:
         """The episode (with `_audio`, an address that lasts a while yet), asked again when the kept one runs out.
 
-        `offset` is the page it was seen on; without it the first five pages are looked through.
+        `offset` is the page it was seen on; without it the first five pages are looked through. When the list
+        gave no address (the website's login), the episode's playback is asked for it.
         """
         wanted = f"pd:{episode}"
         for at in [offset] if offset is not None else range(0, PAGE * 5, PAGE):
@@ -656,8 +620,10 @@ class Podimo:
                     break
                 continue
             url = item.get("_audio")
-            end = expires(url) if url else None
-            if url and (end is None or end - self.clock() > EXPIRY_MARGIN):
+            if url is None:
+                return {**item, **await self.playback(podcast_id, episode)}
+            end = expires(url)
+            if end is None or end - self.clock() > EXPIRY_MARGIN:
                 return item
             _, found = await self.page(podcast_id, at, fresh=True)
             item = next((one for one in found if one["id"] == wanted), None)
@@ -665,6 +631,38 @@ class Podimo:
                 return item
             raise PodimoError("premium" if item is not None else "not_found")
         raise PodimoError("not_found")
+
+    async def playback(self, podcast_id: str, episode: str) -> dict[str, Any]:
+        """{"_audio", "seconds"?} of one episode as Podimo's web player asks it; kept until it runs out.
+        Nothing to play (the account cannot, or an address on a host that is not Podimo's) is «premium»."""
+        if not ID.fullmatch(podcast_id) or not ID.fullmatch(episode):
+            raise PodimoError("not_found")
+        kept = self._playback.get(episode)
+        if kept and kept[0] > self.clock():
+            if kept[1] is None:
+                raise PodimoError("premium")
+            return {"_audio": kept[1], **({"seconds": kept[2]} if kept[2] else {})}
+        async with self._lock(f"playback:{episode}"):
+            data = await self.ask(_PLAYBACK, {"podcastId": podcast_id, "episodeId": episode})
+            raw = data.get("playbackByPodcastEpisode") or {}
+            track = raw.get("track") if isinstance(raw, dict) else None
+            url = podimo_url((track or {}).get("url")) if isinstance(track, dict) else None
+            length = seconds(raw.get("duration")) if isinstance(raw, dict) else None
+            if url is None:
+                log.info(
+                    "podimo: no playback for %s: %s; errors: %s",
+                    episode,
+                    _shape(track),
+                    "; ".join(self._errors_seen) or "none",
+                )
+                self._playback[episode] = (self.clock() + 600, None, None)
+                raise PodimoError("premium")
+            end = expires(url)
+            until = min(end - EXPIRY_MARGIN, self.clock() + 3600) if end else self.clock() + 1800
+            while len(self._playback) >= 256:
+                self._playback.pop(next(iter(self._playback)))
+            self._playback[episode] = (until, url, length)
+            return {"_audio": url, **({"seconds": length} if length else {})}
 
 
 # -- the demo house ----------------------------------------------------------------------------------

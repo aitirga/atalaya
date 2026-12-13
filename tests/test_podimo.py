@@ -413,25 +413,47 @@ async def test_the_demo_house_finds_follows_lists_and_plays_without_network(worl
     assert missing.status == 404
 
 
-async def test_a_page_with_nothing_to_play_tells_the_log_its_shape_without_anything_signed(tmp_path, caplog):
+def playback(url=HLS, duration=1834):
+    return {
+        "data": {"playbackByPodcastEpisode": {"duration": duration, "track": {"__typename": "MediaTrack", "url": url}}}
+    }
+
+
+async def test_a_list_without_addresses_is_not_premium_and_each_episode_asks_its_playback(tmp_path):
+    def respond(url, body, headers):
+        if "tokenWithCredentials" in body["query"]:
+            return (200, token("t")) if url == WEBSITE else (403, {})
+        if "playbackByPodcastEpisode" in body["query"]:
+            assert body["variables"] == {"podcastId": PODCAST, "episodeId": "ep-1"}
+            return 200, playback()
+        return 200, page(0, 3, url=None)
+
+    podimo, session = client(tmp_path, respond)
+    _, found = await podimo.page(PODCAST)
+    assert found and not any(one["premium"] for one in found) and not any(one["_audio"] for one in found)
+    item = await podimo.audio(PODCAST, "ep-1", 0)
+    assert item["_audio"] == HLS and item["seconds"] == 1834 and item["title"] == "Capítulo 1"
+    url, _, headers = session.sent[-1]
+    assert url == WEBSITE and headers["authorization"] == "t" and headers["user-os"] == "web"
+    asked = len(session.sent)
+    await podimo.audio(PODCAST, "ep-1", 0)  # kept until it runs out
+    assert len(session.sent) == asked
+
+
+async def test_a_playback_without_an_address_on_podimo_is_premium(tmp_path, caplog):
     def respond(url, body, headers):
         if "tokenWithCredentials" in body["query"]:
             return 200, token("t")
-        found = page(0, 3, url=None)
-        found["errors"] = [
-            {"message": "Not allowed", "path": ["episodes", 0, "streamMedia"], "extensions": {"code": "FORBIDDEN"}}
-        ]
-        return 200, found
+        if "playbackByPodcastEpisode" in body["query"]:
+            return 200, playback(url="https://elsewhere.example/a.mp3?sig=secret")
+        return 200, page(0, 3, url=None)
 
     podimo, _ = client(tmp_path, respond)
     caplog.set_level("INFO", logger="atalaya")
-    _, found = await podimo.page(PODCAST)
-    assert found and all(one["premium"] for one in found)
-    told = [r.getMessage() for r in caplog.records if "no audio" in r.getMessage()]
-    assert len(told) == 1
-    assert "3× audio=no-url stream=no-url" in told[0] and "forbidden:Not allowed@episodes.0.streamMedia" in told[0]
-    await podimo.page(PODCAST, fresh=True)  # told once per podcast
-    assert len([r for r in caplog.records if "no audio" in r.getMessage()]) == 1
+    with pytest.raises(PodimoError, match="premium"):
+        await podimo.audio(PODCAST, "ep-1", 0)
+    told = " ".join(r.getMessage() for r in caplog.records)
+    assert "https://elsewhere.example/a.mp3…" in told and "secret" not in told
 
 
 def test_the_shape_of_an_address_keeps_its_host_and_drops_its_signature():
@@ -439,20 +461,3 @@ def test_the_shape_of_an_address_keeps_its_host_and_drops_its_signature():
 
     assert _shape({"url": HLS}) == "https://media-cdn-episodes.podimo.com/hls…"
     assert _shape(None) == "no-field" and _shape({"url": None}) == "no-url"
-
-
-async def test_the_websites_login_finds_the_audio_on_the_apps_way_and_keeps_asking_there(tmp_path):
-    def respond(url, body, headers):
-        if "tokenWithCredentials" in body["query"]:
-            return (200, token("t")) if url == WEBSITE else (403, {})
-        app = headers.get("user-os") == "android"
-        return 200, page(0, 3, url=HLS if (app and url == WEBSITE) else None)
-
-    podimo, session = client(tmp_path, respond)
-    _, found = await podimo.page(PODCAST)
-    assert all(not one["premium"] and one["_audio"] == HLS for one in found)
-    asked = len(session.sent)
-    await podimo.page(PODCAST, 20)
-    url, _, headers = session.sent[-1]
-    assert len(session.sent) == asked + 1 and url == WEBSITE and headers["user-os"] == "android"
-    assert headers["authorization"] == "t"
