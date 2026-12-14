@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.57
+
+- La revisión del sistema ya no avisa por reproductores que se han ido (Macs dormidos, receptores AirPlay apagados), también los de Music Assistant con botones.
+
 ## 0.10.56
 
 - La revisión del sistema ya no avisa por reproductores que se han ido (Macs dormidos, receptores AirPlay apagados): salen como apagados, sin restar puntos.
