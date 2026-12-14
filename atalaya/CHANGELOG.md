@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.58
+
+- El mando separa el volumen de TV, Windows y Chrome o mpv, añade controles de Apple TV y confirma la salida de audio. Los canales de YouTube comprueban sus directos y ofrecen repeticiones.
+
 ## 0.10.57
 
 - La revisión del sistema ya no avisa por reproductores que se han ido (Macs dormidos, receptores AirPlay apagados), también los de Music Assistant con botones.
