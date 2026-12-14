@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.60
+
+- Una barra ajusta la TV junto con Windows y el vídeo del PC o con Apple TV. Los controles individuales siguen disponibles. Cambiar de entrada a mano libera la del PC.
+
 ## 0.10.59
 
 - El mando permite ajustar el volumen de Windows también cuando su salida activa no se identifica como HDMI. El volumen de la TV sigue siendo independiente.
