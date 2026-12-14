@@ -32,7 +32,10 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   client's own command line (`vhui64.exe -t "LIST"`, `"USE,<address>"`) when anything is opened (a game
   before it starts) and kept: every 20 s any that dropped is taken again, unless someone else uses it.
   The client is started if closed (through the shell) and a hub it forgot is added back. Atalaya says
-  whether to keep them and which ones to leave out, by name; what it shows says how they are.
+  whether to keep them and which ones to leave out, by name; what it shows says how they are. The client's window is
+  hidden (`ShowWindow(SW_HIDE)`, it stays in the tray), and its `-t` commands run hidden.
+- **idle** (in what it shows): whole minutes since the last key or mouse movement (`GetLastInputInfo`),
+  for Atalaya to put the PC to sleep when nobody uses it.
 - **sleep**: put the PC to sleep (Windows' own sleep, never hibernation, with wake events allowed): it
   answers, hangs up and sleeps, and dials Atalaya again once awake. Atalaya wakes it with
   Wake-on-LAN through Home Assistant. With what it shows it also says how it sleeps and whether its

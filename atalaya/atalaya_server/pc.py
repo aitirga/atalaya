@@ -27,6 +27,12 @@ stream. The remote then says what is being played and can close it, and opens or
 Covers come from the PC's own Steam (the pictures its client keeps) or else Steam's servers, and are
 kept here.
 
+Sleeping by itself (atalaya-pc 0.12 on, which says how long nobody touched its keyboard or mouse):
+a PC nobody uses is put to sleep by Atalaya, after a while of nothing (30 minutes, the house's choice),
+sooner once a game was closed and nobody touched it since, or once its TV was switched off. A game
+running, Big Picture or a video playing is using it, and so is anything asked from here. Switching its
+TV on wakes it.
+
 VirtualHere (atalaya-pc 0.11 on, its virtualhere.py): the controllers and keyboard of a VirtualHere hub
 are taken by the PC when anything is opened on it (a game before it starts) and kept from then on; the
 page says whether they are all with the PC and can leave some out (by name), take them now or let go.
@@ -49,7 +55,7 @@ import secrets
 import tarfile
 import time
 import tomllib
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -102,6 +108,13 @@ GAMES_VERSION = (0, 10)
 USB_VERSION = (0, 11)  # VirtualHere
 USB_ACTIONS = frozenset({"connect", "release", "check"})
 MAX_USB_SKIP = 20
+AUTO_SLEEP_VERSION = (0, 12)  # the agent says how many minutes nobody touched the PC
+IDLE_CHOICES = (15, 30, 60, 120)  # minutes of nothing before it is put to sleep
+GAME_CLOSED_MINUTES = 5  # after a game closes, with nobody touching it since
+TV_OFF_MINUTES = 3  # after its TV was switched off, with nobody touching it
+KEEP_EVERY_SECONDS = 20.0  # how often the PCs and their TVs are looked at
+# What Atalaya asks by itself (reading games, covers, the controllers, sleeping…): not somebody using the PC.
+QUIET_OPS = frozenset({"games", "game_cover", "usb", "sleep", "diagnose", "snapshot", "scout", "scout_recording"})
 GAMES_FRESH_SECONDS = 120.0  # the games the agent said are asked again when the page wants them after this long
 MAX_GAMES = 3000
 STEAM_ACTIONS = frozenset({"bigpicture", "close_bigpicture", "quit_game", "start", "shutdown"})
@@ -118,6 +131,20 @@ _IMAGE_MAGIC = (b"\xff\xd8\xff", b"\x89PNG")
 
 class PcError(ValueError):
     """The PC cannot do what was asked (not paired, not connected, refused)."""
+
+
+def in_use(state: dict[str, Any]) -> str | None:
+    """What keeps the PC in use, as its agent says: a game, Big Picture, a video playing; None when nothing."""
+    steam = state.get("steam") if isinstance(state.get("steam"), dict) else {}
+    if steam.get("game") or steam.get("closing"):
+        return "game"
+    if steam.get("bigpicture"):
+        return "bigpicture"
+    page = state.get("page") if isinstance(state.get("page"), dict) else {}
+    video = page.get("video") if isinstance(page.get("video"), dict) else None
+    if video and not video.get("paused") and not video.get("ended"):
+        return "video"
+    return None
 
 
 def at_least(version: str | None, wanted: tuple[int, int]) -> bool:
@@ -309,6 +336,9 @@ class Paired:
     usb_keep: bool = True  # VirtualHere's devices taken when something is opened, and kept
     sleep_tv: bool = True  # putting the PC to sleep switches off the TV showing it
     usb_skip: list[str] = field(default_factory=list)  # those left out, by name
+    auto_sleep: bool = True  # put to sleep when nobody uses it
+    idle_minutes: int = 30  # after this long
+    wake_with_tv: bool = True  # woken when its TV is switched on
 
 
 class Link:
@@ -319,6 +349,9 @@ class Link:
         self.version = ""
         self.state: dict[str, Any] = {}
         self.since = time.time()
+        self.used = time.monotonic()  # when it was last seen in use, or asked something from here
+        self.game: int | None = None  # the game running, as last looked at
+        self.game_closed: float | None = None  # when the last one closed (monotonic)
         self.volume_revision = 0
         self._ids = itertools.count(1)
         self._waiting: dict[int, asyncio.Future[Any]] = {}
@@ -327,6 +360,8 @@ class Link:
         number = next(self._ids)
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._waiting[number] = future
+        if op not in QUIET_OPS:  # somebody is using it: not put to sleep for a while
+            self.used = time.monotonic()
         try:
             await self.ws.send_json({"id": number, "op": op, **args})
             return await asyncio.wait_for(future, seconds)
@@ -376,6 +411,8 @@ class Pcs:
         self._started = time.time()  # a cover missing before a restart (a new version) is looked for again
         self._reading: dict[str, asyncio.Future[Any]] = {}  # PC id -> asking its agent for its games
         self._background: set[asyncio.Task[Any]] = set()
+        self._tv_seen: dict[str, bool | None] = {}  # PC id -> whether its TV was on, last looked at
+        self._tv_off_at: dict[str, float] = {}  # PC id -> since when its TV is off (monotonic)
         self._load()
 
     # --- what is kept ----------------------------------------------------------------------------
@@ -443,6 +480,9 @@ class Pcs:
                     "player": item.player,
                     "usb_keep": item.usb_keep,
                     "sleep_tv": item.sleep_tv,
+                    "auto_sleep": item.auto_sleep,
+                    "idle_minutes": item.idle_minutes,
+                    "wake_with_tv": item.wake_with_tv,
                     "usb_skip": item.usb_skip,
                     "games": library(item),
                     "steam": bool(item.games) or bool((link.state if link else {}).get("steam")),
@@ -517,7 +557,10 @@ class Pcs:
             if not isinstance(skip, list) or len(skip) > MAX_USB_SKIP or not all(isinstance(n, str) for n in skip):
                 raise PcError("usb_skip is a list of device names")
             item.usb_skip = [" ".join(name.split())[:80] for name in skip if name.strip()]
-        for key in ("skip_ads", "upscale", "usb_keep", "sleep_tv"):
+        minutes = body.get("idle_minutes", item.idle_minutes)
+        if isinstance(minutes, bool) or minutes not in IDLE_CHOICES:
+            raise PcError(f"idle_minutes is one of {list(IDLE_CHOICES)}")
+        for key in ("skip_ads", "upscale", "usb_keep", "sleep_tv", "auto_sleep", "wake_with_tv"):
             if key in body and not isinstance(body[key], bool):
                 raise PcError(f"{key} must be true or false")
         if "scaler" in body and mode in MPV_SCALERS:
@@ -528,6 +571,9 @@ class Pcs:
         item.skip_ads = body.get("skip_ads", item.skip_ads)
         item.usb_keep = body.get("usb_keep", item.usb_keep)
         item.sleep_tv = body.get("sleep_tv", item.sleep_tv)
+        item.auto_sleep = body.get("auto_sleep", item.auto_sleep)
+        item.idle_minutes = minutes
+        item.wake_with_tv = body.get("wake_with_tv", item.wake_with_tv)
         item.upscale = body.get("upscale", item.upscale)
         if isinstance(body.get("name"), str) and body["name"].strip():
             item.name = " ".join(body["name"].split())[:MAX_NAME]
@@ -768,6 +814,83 @@ class Pcs:
         tv = await self._tv_off(item) if item.sleep_tv else None
         self.changed()
         return {"ok": True, "wakes": bool(item.macs), "tv": tv}
+
+    # --- sleeping by itself, and waking with its TV -----------------------------------------------
+
+    async def keep(self) -> None:
+        """Look at the PCs and their TVs now and then, for as long as Atalaya runs."""
+        while True:
+            await asyncio.sleep(KEEP_EVERY_SECONDS)
+            try:
+                await self.look()
+            except Exception:  # noqa: BLE001 - one bad look never stops the next
+                log.exception("could not look at the PCs")
+
+    def _tv_on(self, item: Paired) -> bool | None:
+        tv = self._tv(item)
+        if tv is None or (state := self.hub.states.get(tv.roles["media"])) is None:
+            return None
+        return state.get("s") in tv_mod.TV_ON_STATES
+
+    async def look(self) -> None:
+        """Wake a PC asleep whose TV was just switched on; put to sleep one nobody uses."""
+        now = time.monotonic()
+        for item in list(self.paired.values()):
+            on, was = self._tv_on(item), self._tv_seen.get(item.id)
+            self._tv_seen[item.id] = on
+            if on is False and was is not False:
+                self._tv_off_at[item.id] = now
+            elif on is not False:
+                self._tv_off_at.pop(item.id, None)
+            link = self.links.get(item.id)
+            if link is None:
+                if on and was is False and item.wake_with_tv and item.macs and item.id not in self._waking:
+                    log.info("its TV was switched on: waking the PC %s", item.name)
+                    try:
+                        await self.wake(item.id)
+                    except HubError as error:
+                        log.warning("could not wake the PC %s with its TV: %s", item.name, error)
+                continue
+            why = self._sleep_due(item, link, now)
+            if why is None:
+                continue
+            log.info("the PC %s is not in use (%s): putting it to sleep", item.name, why)
+            link.used = now  # should it stay awake after all, asked again only after another while
+            try:
+                await self.sleep(item.id, actor=f"Atalaya ({why})")
+            except PcError as error:
+                log.warning("could not put the PC %s to sleep: %s", item.name, error)
+
+    def _sleep_due(self, item: Paired, link: Link, now: float) -> str | None:
+        """Why the PC should go to sleep now, None while it is in use (or Atalaya may not tell)."""
+        state = link.state
+        steam = state.get("steam") if isinstance(state.get("steam"), dict) else {}
+        game = steam.get("game") or None
+        if game:
+            link.game = game
+        elif link.game:
+            link.game, link.game_closed = None, now
+        if in_use(state):
+            link.used = now
+            return None
+        idle = state.get("idle")
+        if not item.auto_sleep or not at_least(link.version, AUTO_SLEEP_VERSION):
+            return None
+        if isinstance(idle, bool) or not isinstance(idle, int) or (item.power or {}).get("sleep") == "none":
+            return None
+        quiet = min(idle * 60, now - link.used)  # nobody touched it, nor asked it anything from here
+        if quiet >= item.idle_minutes * 60:
+            return f"{item.idle_minutes} min without use"
+        closed = link.game_closed
+        # Nobody touched it, nor asked it anything, since the game closed (the minutes are whole: one of leeway).
+        since = now - closed if closed is not None else 0.0
+        after_game = GAME_CLOSED_MINUTES * 60
+        if since >= after_game and idle * 60 + 60 >= since and now - link.used >= after_game:
+            return "game closed"
+        off = self._tv_off_at.get(item.id)
+        if off is not None and min(quiet, now - off) >= TV_OFF_MINUTES * 60:
+            return "TV off"
+        return None
 
     async def _tv_off(self, item: Paired) -> str | None:
         """Switch off the TV showing the PC, and forget what it showed before: "off", or None when left on."""
@@ -1307,6 +1430,15 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app[PCS] = pcs
     hub = pcs.hub
     pcs.on_change = lambda: hub.broadcast({"type": "pc", "pc": pcs.describe()})
+
+    async def keeper(_app: web.Application) -> AsyncIterator[None]:
+        task = asyncio.create_task(pcs.keep())
+        yield
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+    app.cleanup_ctx.append(keeper)
     app.router.add_get("/pc/install.ps1", _install)
     app.router.add_get("/pc/{file}", _package)
     app.router.add_post("/api/pc/pair", _pair)

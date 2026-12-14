@@ -84,6 +84,30 @@ def sleep_kind() -> str | None:
     return "modern" if caps[_AOAC] else "none"
 
 
+def idle_minutes() -> int | None:
+    """Whole minutes since the last key or mouse movement on this PC (GetLastInputInfo); None off Windows.
+
+    A gamepad does not count (XInput is not input to Windows): a game running says it is in use instead.
+    Windows' tick count goes on while it sleeps, so just after waking this is the time since before it slept:
+    Atalaya counts from when the agent connected, too."""
+    if sys.platform != "win32":
+        return None
+    import ctypes  # noqa: PLC0415 - Windows only
+    from ctypes import wintypes  # noqa: PLC0415
+
+    class LastInput(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+
+    info = LastInput(ctypes.sizeof(LastInput), 0)
+    try:
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return None
+        now = ctypes.windll.kernel32.GetTickCount() & 0xFFFFFFFF
+    except OSError:
+        return None
+    return ((now - info.dwTime) & 0xFFFFFFFF) // 60_000
+
+
 def can_sleep() -> None:
     """Raise OSError when this PC cannot be put to sleep from here."""
     if sys.platform != "win32":

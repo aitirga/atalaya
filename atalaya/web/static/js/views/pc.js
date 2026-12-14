@@ -773,12 +773,32 @@ function PcPower({ pc }) {
     </div>
     <small class=${`hint pc-wake-hint${hint.ok === false ? " warn" : ""}`}>${hint.text}</small>
     ${!sleeps(pc) && html`<small class="hint">${t("pc.cannot_sleep")}</small>`}
-    ${sleeps(pc) &&
-    html`<div class="chips">
-      <button type="button" class="chip" aria-pressed=${String(pc.sleep_tv !== false)} title=${t("pc.sleep_tv.hint")} onClick=${() => post(`api/pc/${encodeURIComponent(pc.id)}`, { sleep_tv: pc.sleep_tv === false }, "PUT").catch((error) => toast(error.message))}>
+    ${sleeps(pc) && html`<${PcSleepSettings} pc=${pc} />`}`;
+}
+
+/** When Atalaya puts the PC to sleep by itself and wakes it: nobody using it, its TV off or on. */
+function PcSleepSettings({ pc }) {
+  const settle = (body) => post(`api/pc/${encodeURIComponent(pc.id)}`, body, "PUT").catch((error) => toast(error.message));
+  const auto = pc.auto_sleep !== false;
+  const minutes = pc.idle_minutes || 30;
+  return html`<div class="chips">
+      <button type="button" class="chip" aria-pressed=${String(auto)} title=${t("pc.auto_sleep.hint")} onClick=${() => settle({ auto_sleep: !auto })}>
+        <${Icon} name="moon" />${t("pc.auto_sleep")}
+      </button>
+      <button type="button" class="chip" aria-pressed=${String(pc.sleep_tv !== false)} title=${t("pc.sleep_tv.hint")} onClick=${() => settle({ sleep_tv: pc.sleep_tv === false })}>
         <${Icon} name="tv" />${t("pc.sleep_tv")}
       </button>
-    </div>`}`;
+      ${pc.wakes &&
+      html`<button type="button" class="chip" aria-pressed=${String(pc.wake_with_tv !== false)} title=${t("pc.wake_with_tv.hint")} onClick=${() => settle({ wake_with_tv: pc.wake_with_tv === false })}>
+        <${Icon} name="power" />${t("pc.wake_with_tv")}
+      </button>`}
+    </div>
+    ${auto &&
+    html`<div class="chips" role="group" aria-label=${t("pc.auto_sleep.after")}>
+        <small>${t("pc.auto_sleep.after")}</small>
+        ${[15, 30, 60, 120].map((n) => html`<button type="button" key=${n} class="chip small" aria-pressed=${String(n === minutes)} onClick=${() => settle({ idle_minutes: n })}>${n < 60 ? t("pc.minutes", { n }) : t("pc.hours", { n: n / 60 })}</button>`)}
+      </div>
+      <small class="hint">${t("pc.auto_sleep.rules", { minutes })}</small>`}`;
 }
 
 /** The PC's own settings, folded under its remote: its input on the TV, its version, forgetting it. */

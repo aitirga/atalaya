@@ -259,6 +259,7 @@ class Agent:
         player = {"wanted": self.player, "mpv": mpv_exe() is not None}
         upscale = await self.upscaling()
         state = {"page": page, "stashed": stashed, "upscale": upscale, "player": player, "power": self.power}
+        state["idle"] = power.idle_minutes()  # minutes without a key or the mouse: Atalaya puts it to sleep
         return state | {"steam": await asyncio.to_thread(self._steam_status), "usb": self.usb.state}
 
     def _steam_status(self) -> dict[str, Any] | None:
@@ -379,7 +380,6 @@ class Agent:
         except TimeoutError:
             log.warning("VirtualHere took too long")
             return self.usb.state
-        self._hide_usb_client()
         return state
 
     def _usb_later(self) -> None:
@@ -387,15 +387,6 @@ class Agent:
             task = asyncio.create_task(self.usb_connect())
             self._usb_tasks.add(task)
             task.add_done_callback(self._usb_tasks.discard)
-
-    def _hide_usb_client(self) -> None:
-        """A VirtualHere client just started shows its window: it goes to the taskbar, off the TV."""
-        if self.api is None or not hasattr(self.api, "windows"):
-            return
-        with contextlib.suppress(OSError):
-            for window in self.api.windows():
-                if window.title.strip().lower().startswith("virtualhere") and not window.minimized:
-                    self.api.minimize(window.hwnd)
 
     async def keep_usb(self) -> None:
         """Look at the VirtualHere devices now and then; while they are kept, take back any that dropped."""
@@ -406,10 +397,7 @@ class Agent:
             connect = self.usb.keep and self.usb.active
             try:
                 async with self._usb_lock:
-                    before = (self.usb.state or {}).get("mine")
                     await asyncio.to_thread(self.usb.check, connect)
-                if connect and (self.usb.state or {}).get("mine") != before:
-                    self._hide_usb_client()
             except Exception as error:  # noqa: BLE001 - whatever the client does, the agent goes on
                 log.info("could not look at VirtualHere: %s", error)
 

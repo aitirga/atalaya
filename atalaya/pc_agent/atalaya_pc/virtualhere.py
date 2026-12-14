@@ -13,7 +13,10 @@ little while the devices are looked at and any that dropped (the PC slept, the h
 again. One somebody else uses is left to them, and said.
 
 A client that is not running is started (through the shell, so it does not belong to this program's
-task), and a hub it no longer sees but this PC used before is added back by hand.
+task), and a hub it no longer sees but this PC used before is added back by hand. Its window is hidden
+(it lives on in the tray): when the client is started, when it takes devices, the first time the agent
+looks, and whenever it is left minimised (a window with no taskbar button minimises to a little bar in
+a corner of the screen, on the TV). A window somebody opened from the tray is left alone.
 """
 
 from __future__ import annotations
@@ -87,6 +90,7 @@ class System(Protocol):
     def running(self) -> bool: ...
     def start(self, exe: Path) -> None: ...
     def command(self, exe: Path, command: str) -> tuple[int, str]: ...  # exit code and answer
+    def hide(self, minimized_only: bool = False) -> int: ...  # the client's windows hidden; how many
 
 
 class VirtualHere:
@@ -98,6 +102,20 @@ class VirtualHere:
         self.hubs: list[str] = []  # hubs this PC used, to add back when the client forgets them
         self.state: dict[str, Any] | None = None  # how they were last time they were looked at
         self.looked = float("-inf")  # when (monotonic)
+        self._hidden = False  # its window was hidden once since the agent started
+
+    def _hide(self, everything: bool) -> None:
+        hide = getattr(self.system, "hide", None)
+        if hide is None:
+            return
+        try:
+            hidden = hide(minimized_only=not everything)
+        except OSError as error:
+            log.debug("could not hide VirtualHere's window: %s", error)
+            return
+        self._hidden = True
+        if hidden:
+            log.info("hid %d VirtualHere window(s)", hidden)
 
     def due(self) -> bool:
         every = KEEP_EVERY_SECONDS if self.keep and self.active else LOOK_EVERY_SECONDS
@@ -117,11 +135,13 @@ class VirtualHere:
         if exe is None:
             self.state = state
             return state
+        started = False
         if not self.system.running():
             if not connect:
                 self.state = state
                 return state
             log.info("starting the VirtualHere client")
+            started = True
             self.system.start(exe)
             end = time.monotonic() + START_SECONDS
             while time.monotonic() < end and not self.system.running():
@@ -149,8 +169,8 @@ class VirtualHere:
             if hub["address"] not in self.hubs:
                 self.hubs.append(hub["address"])
         wanted = [device for device in devices if device.name not in self.skip]
+        taken: list[str] = []
         if connect:
-            taken = []
             for device in wanted:
                 if device.mine or device.other:
                     continue
@@ -163,6 +183,7 @@ class VirtualHere:
                 log.info("VirtualHere: using %s", ", ".join(taken))
                 hubs, devices = self._list(exe) or (hubs, devices)
                 wanted = [device for device in devices if device.name not in self.skip]
+        self._hide(everything=started or bool(taken) or not self._hidden)
         state |= {
             "hubs": hubs,
             "devices": [asdict(device) | {"skipped": device.name in self.skip} for device in devices],
@@ -187,7 +208,25 @@ class VirtualHere:
 
 
 if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
+
     from .procs import images
+
+    _user32 = ctypes.WinDLL("user32", use_last_error=True)
+    _ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    _user32.EnumWindows.argtypes = [_ENUM, wintypes.LPARAM]
+    _user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    _user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    _user32.IsIconic.argtypes = [wintypes.HWND]
+    _user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    _SW_HIDE = 0
+
+    def _hidden_start() -> subprocess.STARTUPINFO:
+        info = subprocess.STARTUPINFO()
+        info.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+        info.wShowWindow = _SW_HIDE
+        return info
 
     def _known_places() -> list[Path]:
         places = []
@@ -234,6 +273,29 @@ if sys.platform == "win32":
             # Through the shell: what starts belongs to it, not to this program's job.
             subprocess.Popen(["explorer.exe", str(exe)], creationflags=_NO_WINDOW, close_fds=True)  # noqa: S603, S607
 
+        def hide(self, minimized_only: bool = False) -> int:
+            pids = {pid for pid, path in images().items() if Path(path).name.lower() in CLIENTS}
+            if not pids:
+                return 0
+            found: list[int] = []
+
+            def collect(hwnd: int, _lparam: int) -> bool:
+                found.append(hwnd)
+                return True
+
+            _user32.EnumWindows(_ENUM(collect), 0)
+            hidden = 0
+            for hwnd in found:
+                pid = wintypes.DWORD()
+                _user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+                if pid.value not in pids or not _user32.IsWindowVisible(hwnd):
+                    continue
+                if minimized_only and not _user32.IsIconic(hwnd):
+                    continue
+                _user32.ShowWindow(hwnd, _SW_HIDE)
+                hidden += 1
+            return hidden
+
         def command(self, exe: Path, command: str) -> tuple[int, str]:
             handle, name = tempfile.mkstemp(prefix="vh-", suffix=".txt")
             os.close(handle)
@@ -244,6 +306,7 @@ if sys.platform == "win32":
                     capture_output=True,
                     timeout=20,
                     creationflags=_NO_WINDOW,
+                    startupinfo=_hidden_start(),  # vhui64 is a windowed program: this one never shows
                     check=False,
                 )
                 raw = out.read_bytes() if out.exists() else b""

@@ -703,6 +703,13 @@ closes it again. The PC reads all of this from Steam's own files, with no Steam
 account or key. Covers come from the PC's Steam or from Steam's servers and are
 kept in Atalaya. A game started on the PC by hand also counts as played last.
 
+**Sleeping by itself.** Atalaya puts the PC to sleep when nobody is using it: after
+30 minutes of nothing (15 min, 1 h or 2 h in the PC's settings), 5 minutes after a game
+closes, or 3 minutes after its TV is switched off, as long as nobody touches the keyboard
+or mouse. A game, Big Picture or a video playing counts as using it, and so does anything
+asked from Atalaya. The TV showing the PC goes off with it. Switching the TV on wakes the
+PC (**Wake it when the TV goes on**). Each of these can be turned off in the PC's settings.
+
 **Controllers over VirtualHere.** If the PC runs the VirtualHere USB client, Atalaya
 connects the hub's devices (a Steam Controller, a gamepad, a keyboard) to the PC whenever
 something opens on it. For a game this happens before it starts, so the game sees the
@@ -711,7 +718,8 @@ reconnects any that dropped (after sleep, or a hub restart). A device someone el
 using is left alone. The PC starts the VirtualHere client if it is closed, and adds the hub
 back if the client has forgotten it. The remote shows whether they are all with the PC
 (**Controllers · 3 with the PC**); tap it to connect the missing ones. The PC's settings
-can leave devices out, turn off keeping them, or **Let go** of them.
+can leave devices out, turn off keeping them, or **Let go** of them. VirtualHere's own window stays
+hidden (it lives in the tray).
 
 ## Esports
 
