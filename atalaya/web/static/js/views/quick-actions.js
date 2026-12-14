@@ -262,7 +262,7 @@ export function FloatingMenu(props) {
 export function QuickMenu({ actions, anchor, active, held, onPick, onClose, label = t("quick.title"), className = "", width = WIDTH }) {
   const menu = useRef(null);
   // The release of the finger that opened the menu may be followed by a click: it must not count.
-  const [armed, setArmed] = useState(false);
+  const [armed, setArmed] = useState(!held);
   useEffect(() => {
     if (held) return undefined;
     const timer = setTimeout(() => setArmed(true), 250);
@@ -303,7 +303,8 @@ export function QuickMenu({ actions, anchor, active, held, onPick, onClose, labe
           key=${action.id}
           data-id=${action.id}
           style=${{ "--i": below ? i : actions.length - 1 - i }}
-          onClick=${() => armed && onPick(action.id)}
+          onPointerDown=${() => { if (!held) setArmed(true); }}
+          onClick=${(event) => !held && (armed || event.detail === 0) && onPick(action.id)}
         >
           <span class=${`quick-icon ${action.kind || action.icon}`}>
             <${Icon} name=${action.icon} />

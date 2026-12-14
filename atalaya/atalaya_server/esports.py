@@ -748,6 +748,19 @@ class Esports:
             one = parse_youtube_live(await answer.text(), handle)
         return ([one] if one else []), {}
 
+    async def channel_videos(self, handle: str) -> list[dict[str, Any]]:
+        """Resolve a YouTube channel on demand, including live videos missed by the streams tab."""
+        if not isinstance(handle, str) or not re.fullmatch(r"@[\w.-]{1,60}|channel/UC[\w-]{22}", handle):
+            raise EsportsError("invalid_channel")
+        items, meta = await self.youtube_streams(handle)
+        if items or not meta:
+            return items
+        async with self.session().get(f"https://www.youtube.com/{handle}/live", cookies=YOUTUBE_COOKIES) as response:
+            if response.status != 200:
+                raise EsportsError("provider_unavailable")
+            one = parse_youtube_live(await response.text(), handle)
+            return [one] if one else []
+
     async def _youtube_live(self, handle: str) -> list[dict[str, Any]]:
         return (await self.youtube_streams(handle))[0]
 

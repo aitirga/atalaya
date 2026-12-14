@@ -379,3 +379,20 @@ async def test_interrupted_subscription_releases_pending_work(monkeypatch, failu
             with pytest.raises(HubError, match="timed out" if failure == "timeout" else "not connected"):
                 await task
     assert not hub._results and not hub._handlers
+
+
+async def test_webos_output_addresses_one_tv(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    hub = HAHub("ws://test", "", "test")
+    command = AsyncMock()
+    monkeypatch.setattr(hub, "_command", command)
+    await hub.call_service(
+        "webostv", "select_sound_output", {"entity_id": ["media_player.lg"]}, {"sound_output": "tv_speaker"}
+    )
+    command.assert_awaited_once_with(
+        "call_service",
+        domain="webostv",
+        service="select_sound_output",
+        service_data={"entity_id": "media_player.lg", "sound_output": "tv_speaker"},
+    )

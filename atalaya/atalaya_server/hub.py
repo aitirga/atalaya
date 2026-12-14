@@ -188,6 +188,13 @@ class Hub:
         reached step by step in the background (see volume.py). An always-on switch is never
         turned off: it is left out of the call, and a call only for it is refused."""
         target = self._spare_always_on(domain, service, target)
+        if (domain, service) in {
+            ("webostv", "select_sound_output"),
+            ("media_player", "volume_up"),
+            ("media_player", "volume_down"),
+        }:
+            for entity_id in target.get("entity_id", []):
+                self._volume.cancel(entity_id)
         if domain == "media_player" and service == "volume_set" and isinstance(data.get("volume_level"), (int, float)):
             stepped = [e for e in target.get("entity_id", []) if steps_only(self.states.get(e))]
             for entity_id in stepped:

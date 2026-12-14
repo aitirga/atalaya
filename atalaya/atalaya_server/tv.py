@@ -770,12 +770,21 @@ async def sound_output(hub: Hub, tv: Appliance, output: str, actor: str = "") ->
         raise TvError(f"{tv.name} does not say where its sound goes")
     if state.get("s") not in TV_ON_STATES:
         raise TvError(f"{tv.name} is off")
-    await hub.call_service("webostv", "select_sound_output", {"entity_id": [media]}, {"sound_output": output})
 
     def there(_state: Any, attributes: dict[str, Any]) -> bool:
         return attributes.get("sound_output") == output
 
-    took = await _wait(hub, media, there, SOUND_WAIT_SECONDS)
+    took = False
+    for _ in range(1 if output == "bt_soundbar" else 2):
+        if (hub.states.get(media) or {}).get("s") not in TV_ON_STATES:
+            break
+        await hub.call_service("webostv", "select_sound_output", {"entity_id": [media]}, {"sound_output": output})
+        if await _wait(hub, media, there, SOUND_WAIT_SECONDS):
+            # ARC can reclaim the output immediately after webOS reports the requested speaker.
+            await asyncio.sleep(0.6)
+            if there(None, (hub.states.get(media) or {}).get("a", {})):
+                took = True
+                break
     now = ((hub.states.get(media) or {}).get("a") or {}).get("sound_output")
     stayed = "" if took else f" (it stayed on {now})"
     log.info("%s sent the sound of %s to %s%s", actor or "someone", tv.name, output, stayed)

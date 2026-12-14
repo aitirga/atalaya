@@ -53,10 +53,12 @@ class Stepper:
         self._send = send
         self._runs: dict[str, asyncio.Task[None]] = {}
 
+    def cancel(self, entity_id: str) -> None:
+        if task := self._runs.pop(entity_id, None):
+            task.cancel()
+
     def start(self, entity_id: str, level: float) -> None:
-        previous = self._runs.pop(entity_id, None)
-        if previous:
-            previous.cancel()
+        self.cancel(entity_id)
         target = max(0, min(100, round(level * 100)))
         task = asyncio.create_task(self._reach(entity_id, target))
         self._runs[entity_id] = task
@@ -77,12 +79,15 @@ class Stepper:
         self._runs.clear()
 
     async def _reach(self, entity_id: str, target: int) -> None:
+        output = ((self._state(entity_id) or {}).get("a") or {}).get("sound_output")
         for _ in range(ROUNDS):
             now = percent(self._state(entity_id))
             if now is None or now == target:
                 return
             service = "volume_up" if target > now else "volume_down"
             for _ in range(abs(target - now)):
+                if ((self._state(entity_id) or {}).get("a") or {}).get("sound_output") != output:
+                    return
                 await self._send(entity_id, service)
             await self._landed(entity_id, target)
 

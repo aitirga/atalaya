@@ -1007,6 +1007,19 @@ class Pcs:
     async def order(self, pc_id: str, op: str, **args: Any) -> Any:
         return await self.link(pc_id).ask(op, **args)
 
+    async def audio(self, pc_id: str, target: str, level: int) -> Any:
+        if target not in ("windows", "player") or type(level) is not int or not 0 <= level <= 100:
+            raise PcError("invalid audio target or volume")
+        item = self.get(pc_id)
+        tv = self._tv(item)
+        if not tv or not self._shows_pc(item, tv):
+            raise PcError("El PC no está en la pantalla de la tele")
+        link = self.link(pc_id)
+        if not at_least(link.version, (0, 13)):
+            raise PcError("El agente del PC se está actualizando")
+        link.volume_revision += 1
+        return await link.ask("audio", target=target, level=level)
+
     async def volume(self, pc_id: str, level: int) -> Any:
         if type(level) is not int or not 0 <= level <= 100:
             raise PcError("expected a TV volume from 0 to 100")
@@ -1679,7 +1692,13 @@ async def _media(request: web.Request) -> web.Response:
 async def _volume(request: web.Request) -> web.Response:
     """Follow the TV slider only while this PC is the visible input."""
 
-    return await _run(request, lambda pcs, body: pcs.volume(request.match_info["id"], body.get("level")))
+    async def job(pcs: Pcs, body: dict[str, Any]) -> Any:
+        pc_id = request.match_info["id"]
+        if "target" in body:
+            return await pcs.audio(pc_id, body["target"], body.get("level"))
+        return await pcs.volume(pc_id, body.get("level"))
+
+    return await _run(request, job)
 
 
 async def _key(request: web.Request) -> web.Response:
@@ -1880,11 +1899,16 @@ class DemoLink(Link):
             at = sum(int(n or 0) * k for n, k in zip(found.groups(), (3600, 60, 1), strict=True)) if found else 0
             live = video_mark(url) is None and "youtu" not in url
             video = {"paused": False, "muted": False, "live": live, "rate": 1, "ended": False, "time": at}
-            video |= {"height": 1080, "screen": 2160}
+            video |= {"height": 1080, "screen": 2160, "volume": 75}
             page = {"title": f"{name} - {site}", "url": url, "video": video, "shield": args.get("shield") is True}
             if (self.state.get("player") or {}).get("wanted") == "mpv":
                 page |= {"player": "mpv"}  # the shield it was opened with stays, as the agent says it
             self.state = {**self.state, "page": page, "stashed": 3}
+        elif op == "audio":
+            if args["target"] == "windows":
+                self.state["audio"]["windows"] = args["level"]
+            elif video:
+                video["volume"] = args["level"]
         elif op == "media" and args.get("action") == "state":
             return dict(video) if page else None
         elif op == "media" and page:
@@ -2007,6 +2031,7 @@ def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
         "upscale": dict(DEMO_UPSCALE),
         "player": {"wanted": "chrome", "mpv": True},
     }
+    link.state["audio"] = {"windows": 65, "muted": False, "display": True}
     link.state["power"] = DEMO_POWER
     link.state["steam"] = {"running": True, "game": None, "name": None, "bigpicture": False, "closing": False}
     link.state["usb"] = demo_usb(True)

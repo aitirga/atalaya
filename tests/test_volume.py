@@ -70,3 +70,12 @@ async def test_steps_that_overshoot_are_corrected():
     stepper.start(TV, 0.36)
     assert await until(lambda: volume["level"] == 36 and not stepper._runs)
     await stepper.stop()
+
+
+async def test_switching_audio_output_cancels_pending_volume_steps():
+    hub = DemoHub()
+    target = {"entity_id": [TV]}
+    await hub.call_service("media_player", "volume_set", target, {"volume_level": 0.95})
+    await hub.call_service("webostv", "select_sound_output", target, {"sound_output": "bt_soundbar"})
+    await asyncio.sleep(0)
+    assert percent(hub.states[TV]) == 18

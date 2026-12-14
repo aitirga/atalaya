@@ -1374,6 +1374,24 @@ async def _live(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, **found}, headers={"Cache-Control": "no-store"})
 
 
+async def _channel_videos(request: web.Request) -> web.Response:
+    body = await _body(request)
+    handle = body.get("handle")
+    try:
+        if request.app[BRIEFING].demo:
+            items = [
+                row
+                for key in request.app[BRIEFING].games
+                for row in request.app[ESPORTS].cached(key, "live")
+                if row.get("channel") == handle and row.get("live") and row["platform"] == "youtube"
+            ]
+        else:
+            items = await request.app[ESPORTS].channel_videos(handle)
+    except (EsportsError, aiohttp.ClientError, TimeoutError):
+        return _fail("provider_unavailable", 503)
+    return web.json_response({"ok": True, "items": items}, headers={"Cache-Control": "no-store"})
+
+
 async def _past(request: web.Request) -> web.Response:
     _same_origin(request)
     try:
@@ -1508,6 +1526,7 @@ def setup(app: web.Application, esports: Esports, briefing: Briefing) -> None:
     app.router.add_post("/api/esports/discover", _discover)
     app.router.add_post("/api/esports/follow", _follow)
     app.router.add_get("/api/esports/live", _live)
+    app.router.add_post("/api/esports/channel-videos", _channel_videos)
     app.router.add_get("/api/esports/past", _past)
     app.router.add_get("/api/esports/thumb", _thumb)
     app.router.add_get("/api/esports/standings", _standings)

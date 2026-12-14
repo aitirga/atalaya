@@ -3,6 +3,7 @@
 import { addStrings } from "./i18n.js";
 
 addStrings("es", {
+  "esports.channel.offline": "Este canal no tiene un directo disponible ahora.",
   "esports.lang.es": "Castellano",
   "esports.lang.en": "English",
   "esports.tn.lang.all": "Todos",
@@ -197,6 +198,7 @@ addStrings("es", {
 });
 
 addStrings("en", {
+  "esports.channel.offline": "This channel has no live stream available right now.",
   "esports.lang.es": "Spanish",
   "esports.lang.en": "English",
   "esports.tn.lang.all": "All",

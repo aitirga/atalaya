@@ -153,7 +153,8 @@ _BLOCKED = """
 # carries its length (only whether it is live, which a length cannot be).
 # Also how tall the video is and the screen in its own pixels, to say what upscaling turns it into.
 _STATE = (
-    "({paused: v.paused, muted: v.muted, time: v.currentTime, live: !isFinite(v.duration),"
+    "({paused: v.paused, muted: v.muted, volume: Math.round(v.volume*100), time: v.currentTime,"
+    " live: !isFinite(v.duration),"
     " rate: v.playbackRate, ended: !!window.__atalayaEnded, height: v.videoHeight,"
     " screen: Math.round((globalThis.screen?.height || 0) * (globalThis.devicePixelRatio || 1))})"
 )
@@ -1303,6 +1304,14 @@ class Chrome:
                 continue  # the page is still navigating
         log.info("no video showed up on the page")
         return False
+
+    async def volume(self, level: int) -> dict[str, Any] | None:
+        if type(level) is not int or not 0 <= level <= 100:
+            raise ValueError("invalid volume")
+        return await self.evaluate(
+            f"(() => {{ const v = {_VIDEO}; if (!v) return null; v.volume = {level}/100; return {_STATE}; }})()",
+            gesture=True,
+        )
 
     async def media(self, action: str) -> dict[str, Any] | None:
         if action == "fullscreen" and self.shield:

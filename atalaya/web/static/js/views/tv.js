@@ -142,16 +142,11 @@ export function TvVolume({ appliance, entity, media }) {
   const [joining, choose] = useSoundOutput(appliance || { id: "" }, media);
   const [menu, hold, close, show] = useHoldMenu(choose, outputs);
   const level = media.volume_level != null && !!(features & (VOLUME_SET | VOLUME_STEP));
-  if (!level && !outputs) return null;
-  const pc = appliance && !store.guest ? pcOf(appliance) : null;
-  const linked = pc?.online && pcShown(pc);
-  const setVolume = (value) => {
-    call("media_player", "volume_set", entity, { volume_level: value / 100 });
-    if (linked) post(`api/pc/${encodeURIComponent(pc.id)}/volume`, { level: value }).catch((error) => toast(error.message));
-  };
+  if (!level && !outputs && !(features & VOLUME_STEP)) return null;
+  const setVolume = (value) => call("media_player", "volume_set", entity, { volume_level: value / 100 });
   const muted = !!media.is_volume_muted;
   const canMute = !!(features & VOLUME_MUTE);
-  const sound = SOUND_OUTPUTS.find((output) => output.id === (joining || media.sound_output)) || null;
+  const sound = SOUND_OUTPUTS.find((output) => output.id === media.sound_output) || null;
   const where = sound ? t(`tv.sound.${sound.id}.short`) : media.sound_output || "";
   const name = outputs && where ? `${t("tv.volume")} · ${where}` : t("tv.volume");
   const mute = t(muted ? "tv.unmute" : "tv.mute");
@@ -162,7 +157,7 @@ export function TvVolume({ appliance, entity, media }) {
     icon: output.icon,
     kind: `sound ${output.id}`,
     place: output.id === joining ? t("tv.sound.going") : output.id === media.sound_output ? t("tv.sound.now") : t(`tv.sound.${output.id}.hint`),
-    checked: output.id === (joining || media.sound_output),
+    checked: output.id === media.sound_output,
   }));
   return html`<div class="tv-volume-group" onClick=${stop}>
     ${canMute || outputs
@@ -186,11 +181,14 @@ export function TvVolume({ appliance, entity, media }) {
           min=${0}
           max=${100}
           name=${name}
-          label=${linked ? `${t("tv.volume")} · TV + PC` : t("tv.volume")}
+          label=${name}
           idle=${muted ? t("tv.muted") : null}
+          disabled=${!!joining}
           onCommit=${setVolume}
         />`
-      : html`<small class="tv-sound-now">${where}</small>`}
+      : features & VOLUME_STEP ? html`<${VolumeSteps} entity=${entity} name=${name} />` : html`<small class="tv-sound-now">${where}</small>`}
+    ${outputs && html`<button type="button" class="round" aria-label=${t("tv.sound")} title=${t("tv.sound")}
+      disabled=${!!joining} onClick=${(event) => show(event.currentTarget)}><${Icon} name=${sound?.icon || "soundbar"} /></button>`}
     ${menu &&
     html`<${FloatingMenu}
       actions=${actions}
@@ -1160,6 +1158,37 @@ function TvOwnRemote({ appliance, now }) {
   </div>`;
 }
 
+function VolumeSteps({ entity, name }) {
+  return html`<div class="tv-volume-group">
+    <span>${name}</span>
+    ${["down", "up"].map((direction) => html`<button type="button" class="round" key=${direction}
+      aria-label=${name + (direction === "up" ? " +" : " −")} onClick=${() => call("media_player", "volume_" + direction, entity, {})}>
+      ${direction === "up" ? "+" : "−"}
+    </button>`)}
+  </div>`;
+}
+
+function SourceVolume({ appliance, now }) {
+  const { pc, box } = now;
+  if (now.onBox && appliance.roles.streamer) {
+    const entity = appliance.roles.streamer;
+    const features = box.supported_features || 0;
+    if (box.volume_level != null && features & (VOLUME_SET | VOLUME_STEP))
+      return html`<${Bar} name="Apple TV" label="Apple TV" className="tv-volume" value=${Math.round(box.volume_level * 100)}
+        onCommit=${(level) => call("media_player", "volume_set", entity, { volume_level: level / 100 })} />`;
+    return features & VOLUME_STEP ? html`<${VolumeSteps} name="Apple TV" entity=${entity} />` : null;
+  }
+  if (!now.onPc || !pc?.online) return null;
+  const { audio, page } = pc.state || {};
+  const send = (target, level) => post(`api/pc/${encodeURIComponent(pc.id)}/volume`, { target, level }).catch((e) => toast(e.message));
+  return html`${[
+    ["windows", "Windows · HDMI", audio?.display ? audio.windows : null, audio?.muted],
+    ["player", page?.player === "mpv" ? "mpv" : "Chrome", page?.video?.volume, page?.video?.muted],
+  ].map(([target, name, value, muted]) => Number.isFinite(value) && html`<${Bar} key=${target} className="tv-volume"
+    name=${name} label=${name} value=${Math.min(100, Math.round(value))} idle=${muted ? t("tv.muted") : null}
+    onCommit=${(level) => send(target, level)} />`)}`;
+}
+
 /**
  * The «Mando» tab, one remote for whatever the TV shows: the tiles of what it can show at the top, and
  * under them the remote of the one on screen (the Apple TV's pad, the PC's video, or the TV's own
@@ -1185,6 +1214,7 @@ function RemotePane({ appliance, now, launcher, energy }) {
   return html`<${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
     <${TvPlayer} appliance=${appliance} now=${now} remote=${body} />
     ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} /><${OffKey} entity=${entity} /></div>`}
+    ${now.on && !store.guest && html`<${SourceVolume} appliance=${appliance} now=${now} />`}
     ${now.on && !store.guest && html`<${SleepTimer} appliance=${appliance} episode=${connected && hasMedia(now.playing)} />`}
     ${!store.guest && html`<${RoomBlock} appliance=${appliance} now=${now} />`}
     ${pc && !store.guest && html`<${PcSettings} pc=${pc} />`}

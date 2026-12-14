@@ -334,6 +334,13 @@ class HAHub(Hub):
     async def _call_service(
         self, domain: str, service: str, target: dict[str, list[str]], data: dict[str, Any]
     ) -> None:
+        if domain == "webostv" and service == "select_sound_output":
+            # The webOS action takes one entity in its service schema, not a list of targets.
+            (media,) = target["entity_id"]
+            await self._command(
+                "call_service", domain=domain, service=service, service_data={**data, "entity_id": media}
+            )
+            return
         await self._command("call_service", domain=domain, service=service, target=target, service_data=data)
 
     async def type_text(self, entity_id: str, text: str) -> None:

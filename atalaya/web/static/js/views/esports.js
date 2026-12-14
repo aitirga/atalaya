@@ -17,7 +17,8 @@ import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
 import { Agenda, Brief, BriefGhost, LiveMark, MediaCard, MediaRow, Notes, compactNumber, dayLabel, daysAway, durationLabel, hourLabel, localDay, shortDate, useNow } from "../blocks.js";
 import { channelOf, isOn, matchLine, matchesNow, versus } from "../esports-model.js";
-import { streamChoices } from "../esports-streams.js";
+import { Sheet } from "../sheet.js";
+import { streamChoices, youtubeChannel } from "../esports-streams.js";
 import { Icon } from "../icons.js";
 import { longDate, t } from "../i18n.js";
 import { readPref, store, toast, writePref } from "../store.js";
@@ -403,6 +404,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const [picking, setPicking] = useState(false); // the list of games (esports-games.js) is open
   const [chosen, setChosen] = useState(() => readPref(GAME_PREF) || ALL);
   const [opening, setOpening] = useState(null);
+  const [channel, setChannel] = useState(null);
   const [link, setLink] = useState("");
   const [exploring, setExploring] = useState(null);
   const [reminding, setReminding] = useState(null); // the match a hold asked to be reminded of (reminders.js)
@@ -425,17 +427,31 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
     setWhere(value);
   };
   // What Esports opens goes on the TV without spoilers (the video alone); a pasted link, as it is.
-  const open = (url, shield = true) => {
-    if (opening) return;
+  const play = (url, shield) => {
     if (!canWatch) {
       playHere(url, { shield });
       return;
     }
     setOpening(url);
     watchOnPc(pc, url, { shield })
-      .then(() => onOpened?.())
+      .then((answer) => { if (!shield || answer.opened?.fullscreen !== false) onOpened?.(); })
       .catch((error) => toast(error.message))
       .finally(() => setOpening(null));
+  };
+  const open = async (url, shield = true) => {
+    if (opening) return;
+    const handle = youtubeChannel(url);
+    if (!handle) return play(url, shield);
+    setOpening(url);
+    let videos;
+    try {
+      videos = (await post("api/esports/channel-videos", { handle })).items;
+    } catch {
+      videos = null;
+    }
+    setOpening(null);
+    if (videos?.length === 1) return play(videos[0].url, shield);
+    setChannel({ handle, videos, shield, url });
   };
   // A moment inside a whole broadcast: the match it begins with. On the PC the video moves there when it is
   // the one on (no reload), else it is opened there; here, the same in the page's player.
@@ -549,11 +565,24 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
       <button type="button" aria-pressed=${String(podcasts)} onClick=${() => pickView("podcasts")}><${Icon} name="headphones" />${t("esports.view.podcasts")}</button>
     </div>`;
   const sharedSheet = shared && store.creators && html`<${SharedChannel} platform=${shared.platform} id=${shared.id} onClose=${closeShared} />`;
+  const replays = channel && Object.values(past).flatMap((feed) => feed.items || []).filter((row) =>
+    row.platform === "youtube" && row.channel?.toLowerCase() === channel.handle.toLowerCase() && !youtubeChannel(row.url));
+  const options = channel && html`<${Sheet} title=${channel.handle} label=${channel.handle} onClose=${() => setChannel(null)}>
+    <div class="es">
+      <small class="hint">${t(!channel.videos ? "esports.find.partial" : channel.videos.length ? "esports.live" : "esports.channel.offline")}</small>
+      ${(channel.videos?.length ? channel.videos : replays).map((row, i) => html`<button class="btn" type="button" key=${row.id}
+        onClick=${() => { setChannel(null); play(row.url, channel.shield); }}>
+        <${Icon} name="play" />${!hidden && row.title ? row.title : row.start ? [t("esports.replay"), shortDate(row.start * 1000), hourLabel(row.start * 1000)].join(" · ") : row.name + " #" + (i + 1)}
+      </button>`)}
+      <a class="chip" href=${channel.url} target="_blank" rel="noopener noreferrer">YouTube · ${channel.handle} <${Icon} name="external" /></a>
+    </div>
+  <//>`;
   if (podcasts) {
     return html`<div class="es">
       ${switcher}
       <${PodcastsPane} active />
       ${sharedSheet}
+      ${options}
     </div>`;
   }
   if (channels) {
@@ -563,6 +592,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
       <${CreatorsPane} open=${open} seek=${seek} opening=${opening} canWatch=${canWatch} ask=${askChannels} />
       ${canWatch && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
       ${sharedSheet}
+      ${options}
     </div>`;
   }
 
@@ -575,6 +605,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
     ${search !== null && html`<${EsportsSearch} initialQuery=${search} esports=${esports} onClose=${() => setSearch(null)} onChannels=${store.creators ? toChannels : null}
       onSelect=${(key) => { choose(key); setSearch(null); }} onOpen=${(url) => { open(url); setSearch(null); }} />`}
     ${sharedSheet}
+    ${options}
     <${TheBrief} esports=${esports} game=${game} games=${games} now=${now} onGame=${choose} />
     <div class="chips es-games" role="group" aria-label=${t("esports.games")}>
       ${games.length > 1 && html`<button type="button" class="chip" aria-pressed=${String(game === ALL)} onClick=${() => choose(ALL)}>${t("esports.all")}</button>`}

@@ -205,6 +205,7 @@ class Mpv:
             video = {
                 "paused": bool(await self.get("pause")),
                 "muted": bool(await self.get("mute")),
+                "volume": await self.get("volume"),
                 "time": await self.get("time-pos") or 0,
                 # A live stream has no length (or a moving window of one): a Twitch channel is always live.
                 "live": not isinstance(duration, int | float) or duration <= 0 or is_channel(self.url or ""),

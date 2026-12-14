@@ -41,3 +41,14 @@ export function tournamentMatches(item, query) {
   const haystack = fold([item.name, item.stage, item.place, item.note].join(" "));
   return fold(query).trim().split(/\s+/).every((term) => haystack.includes(term));
 }
+
+/** Only channel pages need resolving. /live/VIDEO, watch and short links are already playable. */
+export function youtubeChannel(raw) {
+  try {
+    const url = new URL(raw);
+    if (!/^https?:$/.test(url.protocol) || !/^(?:www\.|m\.)?youtube\.com$/.test(url.hostname)) return null;
+    return /^\/(?:(@[\p{L}\p{N}_.-]{1,60}|channel\/UC[\w-]{22}))(?:\/(?:live|streams|videos|featured))?\/?$/u.exec(decodeURIComponent(url.pathname))?.[1] || null;
+  } catch {
+    return null;
+  }
+}

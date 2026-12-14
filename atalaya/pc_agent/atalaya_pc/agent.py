@@ -178,6 +178,9 @@ def _nvidia_smi(*query: str) -> list[str] | None:
 def for_mpv(url: str) -> bool:
     """A YouTube or Twitch link: what mpv (through yt-dlp) plays; anything else stays in Chrome."""
     host = (urlsplit(url).hostname or "").lower()
+    if host == "youtube.com" or host.endswith(".youtube.com"):
+        # A channel can expand into a playlist of unrelated uploads in yt-dlp.
+        return urlsplit(url).path.lstrip("/").split("/")[0] in ("watch", "live", "shorts", "embed")
     return any(host == site or host.endswith("." + site) for site in MPV_SITES)
 
 
@@ -259,6 +262,8 @@ class Agent:
         player = {"wanted": self.player, "mpv": mpv_exe() is not None}
         upscale = await self.upscaling()
         state = {"page": page, "stashed": stashed, "upscale": upscale, "player": player, "power": self.power}
+        with contextlib.suppress(OSError):
+            state["audio"] = keys.display_volume()
         state["idle"] = power.idle_minutes()  # minutes without a key or the mouse: Atalaya puts it to sleep
         return state | {"steam": await asyncio.to_thread(self._steam_status), "usb": self.usb.state}
 
@@ -334,7 +339,16 @@ class Agent:
         exe = mpv_exe() if self.player == "mpv" and for_mpv(url) else None
         if exe is not None:
             self._mpv_shield = shield
-            return {**await self._open_mpv(exe, url, start), "stashed": stashed}
+            try:
+                opened = await self._open_mpv(exe, url, start)
+                async with asyncio.timeout(16):
+                    while await self.mpv.get("video-params/h") is None:
+                        if not await self.mpv.running():
+                            raise MpvError("mpv exited before playback")
+                        await asyncio.sleep(0.5)
+                return {**opened, "stashed": stashed}
+            except (MpvError, OSError, TimeoutError) as error:
+                log.info("mpv could not load the video, trying Chrome: %s", error)
         await self._quit_mpv()
         opened = await self.chrome.open(url, shield=shield)
         if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
@@ -965,6 +979,20 @@ class Agent:
             return await self.steam_order(order)
         if op == "usb":
             return await self.usb_order(order)
+        if op == "audio":
+            level = order.get("level")
+            if type(level) is not int or not 0 <= level <= 100:
+                raise ValueError("invalid volume")
+            if order.get("target") == "windows":
+                return keys.display_volume(level)
+            if order.get("target") == "player":
+                if await self.mpv.running():
+                    await self.mpv.call("set_property", "volume", level)
+                    return {"volume": level}
+                if await self.chrome.running() and (video := await self.chrome.volume(level)):
+                    return video
+                raise ValueError("No hay vídeo activo en el PC")
+            raise ValueError("invalid audio target")
         if op == "volume":
             level = order.get("level")
             if type(level) is not int or not 0 <= level <= 100:

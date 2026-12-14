@@ -684,3 +684,24 @@ async def test_the_games_followed_are_the_houses_list_in_its_order(world):
     refused = await put(many)
     assert refused.status == 400 and (await refused.json())["error"] == "too_many"
     assert kept.games == ["sc2", "verses", "lol"]
+
+
+async def test_channel_video_lookup_rechecks_live_and_rejects_paths(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    e = Esports()
+    tab = AsyncMock(return_value=([], {"name": "Chess"}))
+    monkeypatch.setattr(e, "youtube_streams", tab)
+    response = FakeAnswer(200)
+    response.text = AsyncMock(return_value=LIVE_PAGE)
+    web = Mock()
+    web.get.return_value = response
+    monkeypatch.setattr(e, "session", lambda: web)
+    with pytest.raises(ValueError):
+        await e.channel_videos("@chess/../watch")
+    tab.assert_not_awaited()
+    videos = await e.channel_videos("@chess")
+    assert videos[0]["url"] == "https://www.youtube.com/watch?v=_nmV_lN4Ohw"
+    tab.return_value = (videos * 2, {"name": "Chess"})
+    assert len(await e.channel_videos("@chess")) == 2
+    web.get.assert_called_once()

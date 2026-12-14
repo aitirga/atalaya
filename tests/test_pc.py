@@ -2115,3 +2115,48 @@ async def test_quiet_pc_waits_for_the_soundbar_to_step_down_and_ignores_old_leve
     finally:
         task.cancel()
         await ws.close()
+
+
+async def test_separate_audio_commands_require_visible_pc(world, hub):
+    client, pcs = world
+    pc_id, (agent, task, ws), _ = await watching(client, hub)
+    try:
+        for target in ("windows", "player"):
+            response = await client.post(
+                f"/api/pc/{pc_id}/volume", json={"target": target, "level": 17}, headers=origin(client)
+            )
+            assert (await response.json())["ok"]
+        assert [(o["target"], o["level"]) for o in agent.orders if o["op"] == "audio"] == [
+            ("windows", 17),
+            ("player", 17),
+        ]
+        for target, level in (("bad", 10), ("windows", False), ("player", 101)):
+            with pytest.raises(pc.PcError):
+                await pcs.audio(pc_id, target, level)
+        hub.states[TV_ENTITY]["a"].update(source="Apple OTT", app_id="com.webos.app.hdmi2")
+        with pytest.raises(pc.PcError):
+            await pcs.audio(pc_id, "player", 20)
+    finally:
+        task.cancel()
+        await ws.close()
+
+
+async def test_player_volume_leaves_windows_untouched(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    from atalaya_pc import agent as agent_mod
+    from atalaya_pc import keys
+
+    agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    levels = []
+    monkeypatch.setattr(keys, "display_volume", levels.append)
+    monkeypatch.setattr(agent.mpv, "running", AsyncMock(return_value=False))
+    monkeypatch.setattr(agent.chrome, "running", AsyncMock(return_value=True))
+    monkeypatch.setattr(agent.chrome, "volume", AsyncMock(return_value={"volume": 38}))
+    await agent.handle({"op": "audio", "target": "player", "level": 38})
+    agent.chrome.volume.assert_awaited_once_with(38)
+    assert not levels
+    await agent.handle({"op": "audio", "target": "windows", "level": 41})
+    assert levels == [41]
+    assert not agent_mod.for_mpv("https://www.youtube.com/@chess")
+    assert agent_mod.for_mpv("https://www.youtube.com/watch?v=abcdefghijk")
