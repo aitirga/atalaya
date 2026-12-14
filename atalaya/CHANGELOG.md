@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.56
+
+- La revisión del sistema ya no avisa por reproductores que se han ido (Macs dormidos, receptores AirPlay apagados): salen como apagados, sin restar puntos.
+
 ## 0.10.55
 
 - Bertsolaritza en Esports: el Euskal Herriko Bertsolari Txapelketa 2026 con la final del domingo y las 7 semifinales para ver enteras (bertsoa.eus) o en EITB y Tartalo, con fases y versos detectados por IA para saltar. Nuevo selector «Juegos que sigo»: qué juegos salen como pestañas y en qué orden, al momento.
