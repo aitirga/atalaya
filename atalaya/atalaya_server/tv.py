@@ -355,6 +355,8 @@ async def wake(hub: Hub, tv: Appliance, then: Callable[[], Any] | None = None) -
     streamer, remote, media = tv.roles.get("streamer"), tv.roles.get("streamer_remote"), tv.roles["media"]
     if not streamer:
         raise TvError(f"{tv.name} has no Apple TV")
+    if hub.on_source_choice:
+        hub.on_source_choice(media)
     if (pending := _late.pop(tv.id, None)) is not None:
         pending.cancel()
     learning = None if learn(hub, tv) else asyncio.create_task(_learn_from_history(hub, tv))

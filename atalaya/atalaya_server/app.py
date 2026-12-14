@@ -391,6 +391,9 @@ async def _answer(
             if guest and not guests.may_call(viewer, domain, service, target):
                 raise PolicyError("not for guests")
             check_scope(domain, target, hub.entities)
+            if domain == "media_player" and service == "select_source" and hub.on_source_choice:
+                for entity_id in target.get("entity_id", []):
+                    hub.on_source_choice(entity_id)
             await hub.call_service(domain, service, target, data)
             # There is no login, so the device's address is the only record of who did it.
             log.info("%s called %s.%s on %s", remote or "unknown", domain, service, target)

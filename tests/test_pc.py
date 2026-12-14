@@ -2163,3 +2163,15 @@ async def test_player_volume_leaves_windows_untouched(tmp_path, monkeypatch):
     assert levels == [(41, True)]
     assert not agent_mod.for_mpv("https://www.youtube.com/@chess")
     assert agent_mod.for_mpv("https://www.youtube.com/watch?v=abcdefghijk")
+
+
+async def test_an_explicit_source_change_releases_the_pc_input(world, hub):
+    client, pcs = world
+    pc_id, (_, task, ws), _ = await watching(client, hub)
+    try:
+        assert pc_id in pcs._holds  # noqa: SLF001
+        hub.on_source_choice(TV_ENTITY)
+        assert not pcs._holds  # noqa: SLF001
+    finally:
+        task.cancel()
+        await ws.close()

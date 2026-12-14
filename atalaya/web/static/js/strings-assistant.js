@@ -4,6 +4,7 @@ import { addStrings } from "./i18n.js";
 
 addStrings("es", {
   "tv.live": "TV",
+  "tv.fine_volume": "Ajustar por separado",
   "tv.volume": "Volumen",
   "tv.mute": "Silenciar",
   "tv.unmute": "Quitar el silencio",
@@ -379,6 +380,7 @@ addStrings("es", {
 
 addStrings("en", {
   "tv.live": "TV",
+  "tv.fine_volume": "Adjust separately",
   "tv.volume": "Volume",
   "tv.mute": "Mute",
   "tv.unmute": "Unmute",

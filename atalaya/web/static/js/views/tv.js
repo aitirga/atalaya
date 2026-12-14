@@ -21,6 +21,7 @@ import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { Avatar } from "../people.js";
 import { call, effectiveLang, readPref, refresh, store, toast, writePref } from "../store.js";
+import { volumeTargets } from "../tv-volume.js";
 import { Bar } from "../ui.js";
 import "../strings-esports.js";
 import { EsportsPane } from "./esports.js";
@@ -136,19 +137,30 @@ function useSoundOutput(appliance, media) {
  * says where its sound goes (an LG), the bar names it, and holding the button opens a small menu of
  * the outputs: the TV's speakers, its eARC and Bluetooth headphones (the tabs' gesture: quick-actions.js).
  */
-export function TvVolume({ appliance, entity, media }) {
+function pcLevel(pc, target, level) {
+  return post(`api/pc/${encodeURIComponent(pc.id)}/volume`, { target, level }).catch((e) => toast(e.message));
+}
+
+export function TvVolume({ appliance, entity, media, now }) {
   const features = media.supported_features ?? VOLUME_SET | VOLUME_MUTE;
   const outputs = !!appliance && media.sound_output != null;
   const [joining, choose] = useSoundOutput(appliance || { id: "" }, media);
   const [menu, hold, close, show] = useHoldMenu(choose, outputs);
   const level = media.volume_level != null && !!(features & (VOLUME_SET | VOLUME_STEP));
   if (!level && !outputs && !(features & VOLUME_STEP)) return null;
-  const setVolume = (value) => call("media_player", "volume_set", entity, { volume_level: value / 100 });
+  const targets = volumeTargets(store.guest ? null : now, appliance?.roles || { media: entity });
+  const setVolume = (value) => {
+    for (const output of targets) {
+      if (output.entity) call("media_player", "volume_set", output.entity, { volume_level: value / 100 });
+      else pcLevel(now.pc, output.target, value);
+    }
+  };
   const muted = !!media.is_volume_muted;
   const canMute = !!(features & VOLUME_MUTE);
   const sound = SOUND_OUTPUTS.find((output) => output.id === media.sound_output) || null;
   const where = sound ? t(`tv.sound.${sound.id}.short`) : media.sound_output || "";
-  const name = outputs && where ? `${t("tv.volume")} · ${where}` : t("tv.volume");
+  const group = targets.map((out) => out.name).join(" + ");
+  const name = targets.length > 1 ? (now.onPc ? "TV + PC" : group) : outputs && where ? `${t("tv.volume")} · ${where}` : t("tv.volume");
   const mute = t(muted ? "tv.unmute" : "tv.mute");
   const tip = outputs ? (canMute ? `${mute} · ${t("tv.sound.hold")}` : t("tv.sound")) : mute;
   const actions = SOUND_OUTPUTS.map((output) => ({
@@ -181,7 +193,7 @@ export function TvVolume({ appliance, entity, media }) {
           min=${0}
           max=${100}
           name=${name}
-          label=${name}
+          label=${targets.length > 1 ? group : name}
           idle=${muted ? t("tv.muted") : null}
           disabled=${!!joining}
           onCommit=${setVolume}
@@ -867,7 +879,7 @@ export function TvStrip({ appliance, onOpen }) {
       <${PowerButton} appliance=${appliance} now=${now} />
     </div>
     ${now.on && now.media.source_list?.length > 0 && html`<div class="tv-sources"><${SourceChips} entity=${entity} media=${now.media} boxInput=${now.boxInput} /></div>`}
-    ${now.on && html`<${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} />`}
+    ${now.on && html`<${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} now=${now} />`}
     ${now.hasBox && html`<${AppTiles} appliance=${appliance} now=${now} launcher=${launcher} />`}
     ${now.hasBox &&
     html`<${ContinueRow}
@@ -1180,13 +1192,12 @@ function SourceVolume({ appliance, now }) {
   }
   if (!now.onPc || !pc?.online) return null;
   const { audio, page } = pc.state || {};
-  const send = (target, level) => post(`api/pc/${encodeURIComponent(pc.id)}/volume`, { target, level }).catch((e) => toast(e.message));
   return html`${[
     ["windows", audio?.display ? "Windows · HDMI" : "Windows", audio?.windows, audio?.muted],
     ["player", page?.player === "mpv" ? "mpv" : "Chrome", page?.video?.volume, page?.video?.muted],
   ].map(([target, name, value, muted]) => Number.isFinite(value) && html`<${Bar} key=${target} className="tv-volume"
     name=${name} label=${name} value=${Math.min(100, Math.round(value))} idle=${muted ? t("tv.muted") : null}
-    onCommit=${(level) => send(target, level)} />`)}`;
+    onCommit=${(level) => pcLevel(pc, target, level)} />`)}`;
 }
 
 /**
@@ -1213,8 +1224,14 @@ function RemotePane({ appliance, now, launcher, energy }) {
   else if (now.on) body = html`<${TvOwnRemote} appliance=${appliance} now=${now} />`;
   return html`<${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
     <${TvPlayer} appliance=${appliance} now=${now} remote=${body} />
-    ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} /><${OffKey} entity=${entity} /></div>`}
-    ${now.on && !store.guest && html`<${SourceVolume} appliance=${appliance} now=${now} />`}
+    ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} now=${now} /><${OffKey} entity=${entity} /></div>`}
+    ${now.on && !store.guest && (now.onPc && pc?.online || now.onBox && now.hasBox) && html`
+      <details class="tv-fine-volume">
+        <summary>${t("tv.fine_volume")}</summary>
+        ${now.media.volume_level != null && html`<${Bar} name="TV" label="TV" className="tv-volume" value=${Math.round(now.media.volume_level * 100)}
+          onCommit=${(level) => call("media_player", "volume_set", entity, { volume_level: level / 100 })} />`}
+        <${SourceVolume} appliance=${appliance} now=${now} />
+      </details>`}
     ${now.on && !store.guest && html`<${SleepTimer} appliance=${appliance} episode=${connected && hasMedia(now.playing)} />`}
     ${!store.guest && html`<${RoomBlock} appliance=${appliance} now=${now} />`}
     ${pc && !store.guest && html`<${PcSettings} pc=${pc} />`}

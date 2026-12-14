@@ -169,6 +169,7 @@ class Hub:
         self._pending: dict[str, dict[str, Any] | None] = {}
         self._flush_handle: asyncio.TimerHandle | None = None
         # Called with the data of each "atalaya_announce" event fired in Home Assistant (see announce.py).
+        self.on_source_choice: Callable[[str], None] | None = None
         self.on_announce: Callable[[dict[str, Any]], None] | None = None
         # Called with the data of each "atalaya_alexa" event: what Alexa asks of Atalaya (see alexa_bridge.py).
         self.on_alexa: Callable[[dict[str, Any]], None] | None = None

@@ -559,7 +559,9 @@ returns the TV to what it showed before (its input, or off).
 tab is the Apple TV's; on the PC's input it is the PC's: pause, jump 10 s, mute,
 full screen, back to live, clearing the screen and closing Chrome. With both, a
 switch at the top chooses the other by hand until the TV changes input. The
-TV volume works independently of the source. Use the speaker button to switch
+main volume slider sets the TV and the active source to the same percentage.
+On the PC this includes Windows and the playing video. Apple TV receives an
+absolute level when it supports one. **Adjust separately** opens individual controls. Use the speaker button to switch
 between TV speakers, eARC and paired Bluetooth headphones. The remote also
 shows the volume of the current Windows output and the active Chrome or
 mpv video level. Apple TV has its own slider when it reports a level, or

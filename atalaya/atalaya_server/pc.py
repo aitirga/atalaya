@@ -620,6 +620,15 @@ class Pcs:
             or (label and attributes.get("source") == label)
         )
 
+    def release_input(self, media: str) -> None:
+        """A deliberate source selection overrides the temporary HDMI-CEC guard."""
+        for item in self.paired.values():
+            tv = self._tv(item)
+            if tv and tv.roles.get("media") == media:
+                for tasks in (self._holds, self._late):
+                    if task := tasks.pop(item.id, None):
+                        task.cancel()
+
     async def _put_tv(self, item: Paired) -> dict[str, Any]:
         """Turn the TV on and put the PC's input; remember what it showed, the first time."""
         tv = self._tv(item)
@@ -1454,6 +1463,7 @@ def _inside(request: web.Request) -> None:
 def setup(app: web.Application, pcs: Pcs) -> None:
     app[PCS] = pcs
     hub = pcs.hub
+    hub.on_source_choice = pcs.release_input
     pcs.on_change = lambda: hub.broadcast({"type": "pc", "pc": pcs.describe()})
 
     async def keeper(_app: web.Application) -> AsyncIterator[None]:

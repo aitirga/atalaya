@@ -669,3 +669,6 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
 .tv-cinema-slider-house { position: absolute; top: -4px; bottom: -4px; left: var(--house); width: 2px; border-radius: 1px; background: rgb(255 255 255 / 0.55); transform: translateX(-50%); }
 @keyframes tv-cinema-pop { from { opacity: 0; transform: translateY(6px); } }
 .tv-strip .tv-cinema { height: 38px; padding: 0 10px; }
+
+.tv-fine-volume summary { cursor: pointer; color: var(--text-2); padding: 8px 4px; font-size: 14px; }
+.tv-fine-volume > div { margin-top: 8px; }
