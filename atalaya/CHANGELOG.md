@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.54
+
+- El PC se suspende solo cuando nadie lo usa (30 min, 5 min tras cerrar un juego o 3 min tras apagar la tele), se despierta al encender la tele, y la ventana de VirtualHere ya no se ve.
+
 ## 0.10.53
 
 - VirtualHere: el nombre de un mando es el mismo conectado o no, para poder dejarlo fuera.
