@@ -1,0 +1,1320 @@
+{
+ "video": null,
+ "session": "2026-11-07-gernika-lumo",
+ "title": "bertsoa.eus 2026-11-07-gernika-lumo",
+ "duration": 5968.7,
+ "generated": "2026-12-14T11:06:17+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)"
+ },
+ "phases": [
+  {
+   "start": 0.0,
+   "end": 75.05,
+   "kind": "agurra",
+   "label": "Agurra · Agin Laburu",
+   "singers": [
+    "Agin Laburu"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 0.0,
+     "end": 62.0,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "clip": 0
+  },
+  {
+   "start": 75.05,
+   "end": 149.56,
+   "kind": "agurra",
+   "label": "Agurra · Aner Peritz",
+   "singers": [
+    "Aner Peritz"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 75.5,
+     "end": 135.5,
+     "singer": "Aner Peritz"
+    }
+   ],
+   "clip": 1
+  },
+  {
+   "start": 149.56,
+   "end": 245.88,
+   "kind": "agurra",
+   "label": "Agurra · Aitor Bizkarra",
+   "singers": [
+    "Aitor Bizkarra"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 150.0,
+     "end": 233.0,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "clip": 2
+  },
+  {
+   "start": 245.88,
+   "end": 609.66,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Agin Laburu",
+    "Joanes Illarregi"
+   ],
+   "topic": "Dos estudiantes hablan del bombardeo de Gernika.",
+   "topic_eu": "Ikasleak zarete. Azken aldian, Gernikako bonbardaketa landu duzue historia klaseetan. Gaurko atsedenaldian, gaiaz berbetan hasi zarete.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 279.5,
+     "end": 317.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 328.0,
+     "end": 376.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 383.5,
+     "end": 427.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 435.5,
+     "end": 482.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 493.5,
+     "end": 537.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 549.5,
+     "end": 596.0,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "clip": 3
+  },
+  {
+   "start": 609.66,
+   "end": 956.55,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Ane Labaka",
+    "Aitor Mendiluze"
+   ],
+   "topic": "El banco vende la vivienda alquilada de una pareja.",
+   "topic_eu": "Bikotea zarete, eta alokairuan bizi zarete elkarrekin. Jakin berri duzue etxearen jabe den bankuak zuen bizilekua putre funts bati saldu diola.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 630.5,
+     "end": 683.5,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 690.0,
+     "end": 737.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 744.5,
+     "end": 791.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 797.0,
+     "end": 840.0,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 848.5,
+     "end": 894.5,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 901.0,
+     "end": 942.0,
+     "singer": "Aitor Mendiluze"
+    }
+   ],
+   "clip": 4
+  },
+  {
+   "start": 956.55,
+   "end": 1338.07,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Aner Peritz",
+    "Aitor Bizkarra"
+   ],
+   "topic": "Dos compañeros de baja por agotamiento laboral salen a pasear.",
+   "topic_eu": "Enpresa handi bateko bulegariak zarete. Baja hartu zenuten biek neke profesionala eta gainkarga handia sentitzen zenutelako; hobeto zaudeten arren, oraindik ez zarete lanera bueltatu, eta elkarrekin ostera bat egiteko gelditu zarete.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 978.5,
+     "end": 1024.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1035.5,
+     "end": 1083.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 1097.5,
+     "end": 1142.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1154.0,
+     "end": 1205.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 1218.0,
+     "end": 1262.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1275.0,
+     "end": 1322.5,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "clip": 5
+  },
+  {
+   "start": 1338.07,
+   "end": 1613.46,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Agin Laburu",
+    "Ane Labaka"
+   ],
+   "topic": "Una persona vuelve a la autoescuela tras perder el carné.",
+   "topic_eu": "Autoeskolako irakaslea zara. Gidabaimena galdu ondoren, berriz klaseak hartzeko izena ematera agertu zaizu gaur.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 1358.5,
+     "end": 1394.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 1399.0,
+     "end": 1434.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 1441.5,
+     "end": 1474.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 1479.0,
+     "end": 1512.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 1523.5,
+     "end": 1557.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 1564.5,
+     "end": 1598.0,
+     "singer": "Ane Labaka"
+    }
+   ],
+   "clip": 6
+  },
+  {
+   "start": 1613.46,
+   "end": 1922.08,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Joanes Illarregi",
+    "Aner Peritz"
+   ],
+   "topic": "Una abuela pregunta por su solicitud en una red social.",
+   "topic_eu": "Hemezortzi urteko gaztea zara, eta Aner zure amama. Sare sozial batean jarraitzeko eskaera egin zizun duela aste batzuk, eta gaur familia bazkari batean galdetu dizu ea ez duzun mezua ikusi.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 1640.5,
+     "end": 1681.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 1689.5,
+     "end": 1726.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1735.5,
+     "end": 1774.0,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 1781.0,
+     "end": 1815.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1823.5,
+     "end": 1862.0,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 1876.0,
+     "end": 1910.0,
+     "singer": "Aner Peritz"
+    }
+   ],
+   "clip": 7
+  },
+  {
+   "start": 1922.08,
+   "end": 2185.07,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Aitor Mendiluze",
+    "Aitor Bizkarra"
+   ],
+   "topic": "Dos concejales tienen promesas electorales sin cumplir.",
+   "topic_eu": "Udal talde bereko zinegotzi bi zarete. Agintaldia bukatzen ari zaizue eta programan hitzemandako hainbat puntu bete gabe dituzue; Bizkarrak esan dizu azken hilabeteetan egoerari buelta eman behar diozuela.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 1948.5,
+     "end": 1979.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 1989.0,
+     "end": 2023.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2028.0,
+     "end": 2057.0,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2065.5,
+     "end": 2098.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2102.0,
+     "end": 2129.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2139.5,
+     "end": 2172.0,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "clip": 8
+  },
+  {
+   "start": 2185.07,
+   "end": 2429.27,
+   "kind": "puntuka",
+   "label": "Puntuka · Aner Peritz eta Agin Laburu",
+   "singers": [
+    "Aner Peritz",
+    "Agin Laburu"
+   ],
+   "topic": "Dos amigos se reúnen para pintar grafitis en un puente.",
+   "topic_eu": "Grafitiak egiten dituzten lagun bi zarete. Zubi berri bat eraiki dute zuen herrian; gaua da, eta grafitiak egiteko elkartu berri zarete.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2206.4,
+     "end": 2212.9,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2212.9,
+     "end": 2220.6,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2220.6,
+     "end": 2227.9,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2227.9,
+     "end": 2234.9,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2234.9,
+     "end": 2242.9,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2242.9,
+     "end": 2249.9,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2249.9,
+     "end": 2256.4,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2256.4,
+     "end": 2263.1,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2263.1,
+     "end": 2269.4,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2269.4,
+     "end": 2277.9,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2277.9,
+     "end": 2290.1,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2290.1,
+     "end": 2297.1,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2297.1,
+     "end": 2303.6,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2303.6,
+     "end": 2310.1,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2310.1,
+     "end": 2316.6,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2316.6,
+     "end": 2323.6,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2323.6,
+     "end": 2329.9,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2329.9,
+     "end": 2336.1,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2336.1,
+     "end": 2342.4,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2342.4,
+     "end": 2349.4,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2349.4,
+     "end": 2355.6,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2355.6,
+     "end": 2366.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2368.0,
+     "end": 2414.5,
+     "singer": "Aner Peritz"
+    }
+   ],
+   "clip": 9
+  },
+  {
+   "start": 2429.27,
+   "end": 2682.58,
+   "kind": "puntuka",
+   "label": "Puntuka · Joanes Illarregi eta Aitor Mendiluze",
+   "singers": [
+    "Joanes Illarregi",
+    "Aitor Mendiluze"
+   ],
+   "topic": "Dos desconocidos coinciden en una cita rápida.",
+   "topic_eu": "Bikotekidea bilatzeko zita azkarren topagune batean izena eman duzue bakoitzak bere aldetik. Mahai berean elkar ezagutu berri duzue, eta hamar minutu dituzue elkarrekin hitz egiteko mahaiz aldatu aurretik.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2452.5,
+     "end": 2461.1,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2461.1,
+     "end": 2467.4,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2467.4,
+     "end": 2478.1,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2478.1,
+     "end": 2485.9,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2485.9,
+     "end": 2492.6,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2492.6,
+     "end": 2499.6,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2499.6,
+     "end": 2506.1,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2506.1,
+     "end": 2514.6,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2514.6,
+     "end": 2532.9,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2532.9,
+     "end": 2541.1,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2541.1,
+     "end": 2551.1,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2551.1,
+     "end": 2560.6,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2560.6,
+     "end": 2568.1,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2568.1,
+     "end": 2574.4,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2574.4,
+     "end": 2587.4,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2587.4,
+     "end": 2594.4,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2594.4,
+     "end": 2607.4,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2607.4,
+     "end": 2613.6,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2613.6,
+     "end": 2621.1,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2621.1,
+     "end": 2627.4,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2627.4,
+     "end": 2634.1,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2634.1,
+     "end": 2640.4,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2640.4,
+     "end": 2647.6,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2647.6,
+     "end": 2654.1,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2654.1,
+     "end": 2661.1,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2661.1,
+     "end": 2668.0,
+     "singer": "Aitor Mendiluze"
+    }
+   ],
+   "clip": 10
+  },
+  {
+   "start": 2682.58,
+   "end": 2926.43,
+   "kind": "puntuka",
+   "label": "Puntuka · Aitor Bizkarra eta Ane Labaka.",
+   "singers": [
+    "Aitor Bizkarra",
+    "Ane Labaka."
+   ],
+   "topic": "Dos compañeros de piso recogen la casa tras una fiesta.",
+   "topic_eu": "Pisukideak zarete. Festa bat egin duzue bart etxean, esnatu berri zarete eta dena hankaz gora dago; guztia jasotzen hasi behar duzue.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2698.0,
+     "end": 2722.4,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2722.4,
+     "end": 2729.4,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2729.4,
+     "end": 2738.1,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2738.1,
+     "end": 2744.4,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2744.4,
+     "end": 2755.4,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2755.4,
+     "end": 2764.1,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2764.1,
+     "end": 2771.9,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2771.9,
+     "end": 2780.6,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2780.6,
+     "end": 2787.4,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2787.4,
+     "end": 2797.6,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2797.6,
+     "end": 2810.1,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2810.1,
+     "end": 2816.4,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2816.4,
+     "end": 2829.6,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2829.6,
+     "end": 2841.4,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2841.4,
+     "end": 2856.4,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2856.4,
+     "end": 2863.9,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2863.9,
+     "end": 2870.1,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2870.1,
+     "end": 2882.9,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2882.9,
+     "end": 2894.9,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2894.9,
+     "end": 2902.4,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2902.4,
+     "end": 2910.5,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "clip": 11
+  },
+  {
+   "start": 2926.43,
+   "end": 3175.05,
+   "kind": "bakarka",
+   "label": "Bakarka · Agin Laburu",
+   "singers": [
+    "Agin Laburu"
+   ],
+   "topic": "Recibes fotos íntimas de una chica de tu pueblo.",
+   "topic_eu": "Bazenekien zure herriko neska baten argazki intimoak zabaltzen ari zirela. Gaur, zure sakelako telefonoan jaso dituzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 2939.0,
+     "end": 3016.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 3018.5,
+     "end": 3084.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 3088.5,
+     "end": 3161.5,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "clip": 12
+  },
+  {
+   "start": 3175.05,
+   "end": 3514.95,
+   "kind": "bakarka",
+   "label": "Bakarka · Joanes Illarregi",
+   "singers": [
+    "Joanes Illarregi"
+   ],
+   "topic": "Un técnico de prevención detecta graves riesgos en una empresa.",
+   "topic_eu": "Laneko arriskuen prebentzio teknikaria zara. Enpresa batean arriskuen ebaluazioa egin duzu, eta hainbat arazo larri aurkitu dituzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3189.5,
+     "end": 3295.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 3300.5,
+     "end": 3399.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 3404.5,
+     "end": 3500.5,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "clip": 13
+  },
+  {
+   "start": 3514.95,
+   "end": 3855.72,
+   "kind": "bakarka",
+   "label": "Bakarka · Ane Labaka",
+   "singers": [
+    "Ane Labaka"
+   ],
+   "topic": "A una estudiante de Iparralde le dicen que es francesa.",
+   "topic_eu": "Euskal Herriko Unibertsitatean ikasten duen Ipar Euskal Herriko ikaslea zara. Gaur ere, zure klasekideek iradoki dizute frantsesa zarela.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3529.0,
+     "end": 3634.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 3638.0,
+     "end": 3736.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 3741.0,
+     "end": 3839.5,
+     "singer": "Ane Labaka"
+    }
+   ],
+   "clip": 14
+  },
+  {
+   "start": 3855.72,
+   "end": 4145.62,
+   "kind": "bakarka",
+   "label": "Bakarka · Aitor Mendiluze",
+   "singers": [
+    "Aitor Mendiluze"
+   ],
+   "topic": "Una niña no quiere terminar de comer por miedo a engordar.",
+   "topic_eu": "Eskola jantoki bateko begiralea zara. Hiru urteko ikasle batek esan dizu ez duela platera bukatu nahi, bestela gizendu egingo delako.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3870.5,
+     "end": 3955.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 3959.5,
+     "end": 4043.0,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 4048.5,
+     "end": 4130.0,
+     "singer": "Aitor Mendiluze"
+    }
+   ],
+   "clip": 15
+  },
+  {
+   "start": 4145.62,
+   "end": 4409.03,
+   "kind": "bakarka",
+   "label": "Bakarka · Aner Peritz",
+   "singers": [
+    "Aner Peritz"
+   ],
+   "topic": "Te ofrecen acoger a un niño tras inscribirte como familia acogedora.",
+   "topic_eu": "Harrera familia izateko izena eman zenuen. Oraintxe deitu dizute haur bat harreran hartzeko aukera daukazula esateko.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4159.5,
+     "end": 4234.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 4241.5,
+     "end": 4314.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 4321.0,
+     "end": 4393.5,
+     "singer": "Aner Peritz"
+    }
+   ],
+   "clip": 16
+  },
+  {
+   "start": 4409.03,
+   "end": 4717.55,
+   "kind": "bakarka",
+   "label": "Bakarka · Aitor Bizkarra",
+   "singers": [
+    "Aitor Bizkarra"
+   ],
+   "topic": "Un expelotari de cesta punta regresa a Gernika desde Estados Unidos.",
+   "topic_eu": "Zesta puntako pilotari ohia zara. Duela urte asko joan zinen Estatu Batuetara jokatzera, eta han bizi izan zara azkenengo hamarkadetan; Gernikara bueltatu zara aurten.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4425.5,
+     "end": 4520.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 4526.0,
+     "end": 4611.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 4618.0,
+     "end": 4702.0,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "clip": 17
+  },
+  {
+   "start": 4717.55,
+   "end": 5033.49,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Ane Labaka",
+    "Aner Peritz"
+   ],
+   "topic": "Una carnicera atiende a su cliente habitual de comida preparada.",
+   "topic_eu": "Ane harakina eta Aner bezeroa zarete. Urteak daramatzazu harategian, eta azken urteetan aurrez prestatutako jakiak ere saltzen dituzue; Aner egunero etortzen da horiek erostera, eta heldu da gaur ere.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 4754.5,
+     "end": 4793.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 4802.5,
+     "end": 4842.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 4847.5,
+     "end": 4889.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 4897.5,
+     "end": 4935.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 4940.5,
+     "end": 4977.5,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 4984.5,
+     "end": 5020.5,
+     "singer": "Aner Peritz"
+    }
+   ],
+   "clip": 18
+  },
+  {
+   "start": 5033.49,
+   "end": 5345.38,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Aitor Mendiluze",
+    "Agin Laburu"
+   ],
+   "topic": "Dos actores deben grabar una serie en euskera y castellano.",
+   "topic_eu": "Aktoreak zarete. Telesail bat grabatzeko proposamena jaso duzue, eta baldintza gisa jarri dizuete eszena bakoitza euskaraz eta gaztelaniaz grabatzea; zu, Aitor, prest zaude.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 5058.5,
+     "end": 5098.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 5107.5,
+     "end": 5148.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 5153.5,
+     "end": 5191.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 5200.0,
+     "end": 5239.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 5245.5,
+     "end": 5283.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 5291.5,
+     "end": 5331.0,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "clip": 19
+  },
+  {
+   "start": 5345.38,
+   "end": 5716.2,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Joanes Illarregi",
+    "Aitor Bizkarra"
+   ],
+   "topic": "Dos progenitores discrepan sobre ponerle un GPS a su hijo.",
+   "topic_eu": "Haur beraren gurasoak zarete. Gero eta guraso gehiagok GPS jarraitzaileak ezartzen dituzte euren haurren ordulari adimendunean; Aitorrek haurrari GPSa jarri nahi dio, baina Joanes ez dago ados.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 5373.0,
+     "end": 5419.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 5426.0,
+     "end": 5479.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 5490.5,
+     "end": 5534.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 5542.0,
+     "end": 5589.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 5601.5,
+     "end": 5641.5,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 5652.0,
+     "end": 5699.0,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "clip": 20
+  },
+  {
+   "start": 5716.2,
+   "end": 5820.25,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Ane Labaka",
+   "singers": [
+    "Ane Labaka"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5717.0,
+     "end": 5807.0,
+     "singer": "Ane Labaka"
+    }
+   ],
+   "clip": 21
+  },
+  {
+   "start": 5820.25,
+   "end": 5895.22,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Joanes Illarregi.",
+   "singers": [
+    "Joanes Illarregi."
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5821.0,
+     "end": 5882.5,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "clip": 22
+  },
+  {
+   "start": 5895.22,
+   "end": 5968.72,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Aitor Mendiluze",
+   "singers": [
+    "Aitor Mendiluze"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5896.5,
+     "end": 5954.0,
+     "singer": "Aitor Mendiluze"
+    }
+   ],
+   "clip": 23
+  }
+ ],
+ "clips": [
+  {
+   "title": "Hasierako agurra. Agin Laburu",
+   "start": 0.0,
+   "end": 75.05,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_01_agurra_laburu.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_01_agurra_laburu.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27439-hasierako-agurra-agin-laburu"
+  },
+  {
+   "title": "Hasierako agurra. Aner Peritz",
+   "start": 75.05,
+   "end": 149.56,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_02_agurra_peritz.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_02_agurra_peritz.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27440-hasierako-agurra-aner-peritz"
+  },
+  {
+   "title": "Hasierako agurra. Aitor Bizkarra",
+   "start": 149.56,
+   "end": 245.88,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_03_agurra_bizkarra.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_03_agurra_bizkarra.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27441-hasierako-agurra-aitor-bizkarra"
+  },
+  {
+   "title": "Zortziko handia. Agin Laburu eta Joanes Illarregi",
+   "start": 245.88,
+   "end": 609.66,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_04_8h_laburu_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_04_8h_laburu_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27442-zortziko-handia-agin-laburu-eta-joanes-illarregi"
+  },
+  {
+   "title": "Zortziko handia. Ane Labaka eta Aitor Mendiluze",
+   "start": 609.66,
+   "end": 956.55,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_05_8h_labaka_mendiluze.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_05_8h_labaka_mendiluze.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27443-zortziko-handia-ane-labaka-eta-aitor-mendiluze"
+  },
+  {
+   "title": "Zortziko handia. Aner Peritz eta Aitor Bizkarra",
+   "start": 956.55,
+   "end": 1338.07,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_06_8h_peritz_bizkarra.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_06_8h_peritz_bizkarra.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27444-zortziko-handia-aner-peritz-eta-aitor-bizkarra"
+  },
+  {
+   "title": "Zortziko txikia. Agin Laburu eta Ane Labaka",
+   "start": 1338.07,
+   "end": 1613.46,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_07_8tx_laburu_labaka.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_07_8tx_laburu_labaka.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27445-zortziko-txikia-agin-laburu-eta-ane-labaka"
+  },
+  {
+   "title": "Zortziko txikia. Joanes Illarregi eta Aner Peritz",
+   "start": 1613.46,
+   "end": 1922.08,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_08_8tx_illarregi_peritz.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_08_8tx_illarregi_peritz.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27446-zortziko-txikia-joanes-illarregi-eta-aner-peritz"
+  },
+  {
+   "title": "Zortziko txikia. Aitor Mendiluze eta Aitor Bizkarra",
+   "start": 1922.08,
+   "end": 2185.07,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_09_8tx_mendiluze_bizkarra.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_09_8tx_mendiluze_bizkarra.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27447-zortziko-txikia-aitor-mendiluze-eta-aitor-bizkarra"
+  },
+  {
+   "title": "Puntuka. Aner Peritz eta Agin Laburu",
+   "start": 2185.07,
+   "end": 2429.27,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_10_puntuka_peritz_laburu.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_10_puntuka_peritz_laburu.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27448-puntuka-aner-peritz-eta-agin-laburu"
+  },
+  {
+   "title": "Puntuka. Joanes Illarregi eta Aitor Mendiluze",
+   "start": 2429.27,
+   "end": 2682.58,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_11_puntuka_illarregi_mendiluze.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_11_puntuka_illarregi_mendiluze.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27449-puntuka-joanes-illarregi-eta-aitor-mendiluze"
+  },
+  {
+   "title": "Puntuka. Aitor Bizkarra eta Ane Labaka.",
+   "start": 2682.58,
+   "end": 2926.43,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_12_puntuka_bizkarra_labaka.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_12_puntuka_bizkarra_labaka.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27450-puntuka-aitor-bizkarra-eta-ane-labaka"
+  },
+  {
+   "title": "Bakarka. Agin Laburu",
+   "start": 2926.43,
+   "end": 3175.05,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_13_bakarka_laburu.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_13_bakarka_laburu.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27451-bakarka-agin-laburu"
+  },
+  {
+   "title": "Bakarka. Joanes Illarregi",
+   "start": 3175.05,
+   "end": 3514.95,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_14_bakarka_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_14_bakarka_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27452-bakarka-joanes-illarregi"
+  },
+  {
+   "title": "Bakarka. Ane Labaka",
+   "start": 3514.95,
+   "end": 3855.72,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_15_bakarka_labaka.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_15_bakarka_labaka.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27453-bakarka-ane-labaka"
+  },
+  {
+   "title": "Bakarka. Aitor Mendiluze",
+   "start": 3855.72,
+   "end": 4145.62,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_16_bakarka_mendiluze.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_16_bakarka_mendiluze.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27454-bakarka-aitor-mendiluze"
+  },
+  {
+   "title": "Bakarka. Aner Peritz",
+   "start": 4145.62,
+   "end": 4409.03,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_17_bakarka_peritz.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_17_bakarka_peritz.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27455-bakarka-aner-peritz"
+  },
+  {
+   "title": "Bakarka. Aitor Bizkarra",
+   "start": 4409.03,
+   "end": 4717.55,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_18_bakarka_bizkarra.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_18_bakarka_bizkarra.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27456-bakarka-aitor-bizkarra"
+  },
+  {
+   "title": "Hamarreko txikia. Ane Labaka eta Aner Peritz",
+   "start": 4717.55,
+   "end": 5033.49,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_19_10tx_labaka_peritz.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_19_10tx_labaka_peritz.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27457-hamarreko-txikia-ane-labaka-eta-aner-peritz"
+  },
+  {
+   "title": "Hamarreko txikia. Aitor Mendiluze eta Agin Laburu",
+   "start": 5033.49,
+   "end": 5345.38,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_20_10tx_mendiluze_laburu.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_20_10tx_mendiluze_laburu.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27458-hamarreko-txikia-aitor-mendiluze-eta-agin-laburu"
+  },
+  {
+   "title": "Hamarreko txikia. Joanes Illarregi eta Aitor Bizkarra",
+   "start": 5345.38,
+   "end": 5716.2,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_21_10tx_illarregi_bizkarra.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_21_10tx_illarregi_bizkarra.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27459-hamarreko-txikia-joanes-illarregi-eta-aitor-bizkarra"
+  },
+  {
+   "title": "Bukaerako agurra. Ane Labaka",
+   "start": 5716.2,
+   "end": 5820.25,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_22_bukaerakoagurra_labaka.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_22_bukaerakoagurra_labaka.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27460-bukaerako-agurra-ane-labaka"
+  },
+  {
+   "title": "Bukaerako agurra. Joanes Illarregi.",
+   "start": 5820.25,
+   "end": 5895.22,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_23_bukaerakoagurra_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_23_bukaerakoagurra_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27461-bukaerako-agurra-joanes-illarregi"
+  },
+  {
+   "title": "Bukaerako agurra. Aitor Mendiluze",
+   "start": 5895.22,
+   "end": 5968.72,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_24_bukaerakoagurra_mendiluze.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_24_bukaerakoagurra_mendiluze.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27462-bukaerako-agurra-aitor-mendiluze"
+  }
+ ]
+}

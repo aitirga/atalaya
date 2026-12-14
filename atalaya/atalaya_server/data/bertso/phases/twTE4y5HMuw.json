@@ -1,0 +1,313 @@
+{
+ "video": "twTE4y5HMuw",
+ "title": "Donostiako BERTSO ONENAK (Finalaurrekoa, BTN 2026)",
+ "duration": 1479.0,
+ "generated": "2026-12-14T11:07:22+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)",
+  "match": "band-envelope cross-correlation against bertsoa.eus session 2026-11-21-donostia"
+ },
+ "phases": [
+  {
+   "kind": "agurra",
+   "label": "Agurra · Agin Laburu",
+   "singers": [
+    "Agin Laburu"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 0.0,
+   "end": 42.0,
+   "verses": [
+    {
+     "start": 0.3,
+     "end": 40.3,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "source": "match",
+   "clip": 2,
+   "session_start": 135.2
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Aitor Mendiluze",
+    "Aner Peritz"
+   ],
+   "topic": "Reparten comida a personas sin hogar pese a la prohibición municipal.",
+   "topic_eu": "Donostian, kalean bizi den jendeari janaria eskaintzen dion talde batean hartzen duzue parte. Udalak kaleko afari solidarioak debekatu arren, gaur ere ogitartekoak orgatxoan sartu eta banaketa egitera atera zarete.",
+   "meter": "Hamarreko txikia",
+   "start": 42.1,
+   "end": 332.5,
+   "verses": [
+    {
+     "start": 70.7,
+     "end": 108.2,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 116.2,
+     "end": 156.2,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 161.2,
+     "end": 196.7,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 204.7,
+     "end": 242.2,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 250.2,
+     "end": 281.6,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 289.1,
+     "end": 329.1,
+     "singer": "Aner Peritz"
+    }
+   ],
+   "source": "match",
+   "clip": 3,
+   "session_start": 190.0
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Aner Peritz",
+    "Joanes Illarregi"
+   ],
+   "topic": "Dos cicatrices: una de la infancia y otra de cirugía cardíaca.",
+   "topic_eu": "Pertsona beraren bi orbain zarete: Aner, txikitan jolasean egindako zauri batek sortua; Joanes, berriz, bihotzeko ebakuntza batek eragindakoa.",
+   "meter": "Zortziko handia",
+   "start": 332.7,
+   "end": 682.9,
+   "verses": [
+    {
+     "start": 354.4,
+     "end": 402.9,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 411.9,
+     "end": 462.4,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 468.4,
+     "end": 513.9,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 523.4,
+     "end": 573.9,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 585.4,
+     "end": 629.4,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 638.9,
+     "end": 682.9,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "source": "match",
+   "clip": 6,
+   "session_start": 1198.8
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Aitor Mendiluze",
+    "Joanes Illarregi"
+   ],
+   "topic": "Un policía para a un cura que supera la tasa de alcoholemia.",
+   "topic_eu": "Aitor, polizia zara, eta herri txiki bateko irteeran alkoholemia kontrola jarri duzu. Joanes abadea gelditu eta putz egin duenean, askotik gainditu du alkohol tasa.",
+   "meter": "Zortziko txikia",
+   "start": 692.5,
+   "end": 937.5,
+   "verses": [
+    {
+     "start": 713.2,
+     "end": 743.7,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 752.7,
+     "end": 787.2,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 792.7,
+     "end": 821.7,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 829.7,
+     "end": 864.7,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 869.7,
+     "end": 897.7,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 905.7,
+     "end": 937.5,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "source": "match",
+   "clip": 9,
+   "session_start": 2274.3
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntua emanda · Saioa Alkaiza",
+   "singers": [
+    "Saioa Alkaiza"
+   ],
+   "topic": "Llegaste hace seis años y ahora puedes hablar euskera cotidianamente.",
+   "topic_eu": "Duela sei urte etorri zinen Euskal Herrira. Geroztik euskara ikasten aritu zara, eta egunerokoan euskaraz egiteko gai zara orain.",
+   "meter": null,
+   "start": 943.0,
+   "end": 1072.0,
+   "verses": [
+    {
+     "start": 969.2,
+     "end": 992.8,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 1012.2,
+     "end": 1032.8,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 1043.8,
+     "end": 1072.0,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "source": "match",
+   "clip": 15,
+   "session_start": 3500.8
+  },
+  {
+   "kind": "kartzela",
+   "label": "Ganbara · Joanes Illarregi",
+   "singers": [
+    "Joanes Illarregi"
+   ],
+   "topic": "Has decidido romper el silencio que se ha creado.",
+   "topic_eu": "Sortu den isiltasuna apurtzea erabaki duzu.",
+   "meter": null,
+   "start": 1078.1,
+   "end": 1414.2,
+   "verses": [
+    {
+     "start": 1084.2,
+     "end": 1192.8,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 1197.8,
+     "end": 1299.2,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 1305.2,
+     "end": 1407.2,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "source": "match",
+   "clip": 20,
+   "session_start": 4577.4
+  },
+  {
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Aitor Mendiluze",
+   "singers": [
+    "Aitor Mendiluze"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 1414.9,
+   "end": 1475.0,
+   "verses": [
+    {
+     "start": 1415.2,
+     "end": 1461.2,
+     "singer": "Aitor Mendiluze"
+    }
+   ],
+   "source": "match",
+   "clip": 26,
+   "session_start": 6100.7
+  }
+ ],
+ "match": {
+  "session": "2026-11-21-donostia",
+  "runs": [
+   {
+    "start": 0.0,
+    "end": 42.0,
+    "offset": 135.15,
+    "score": 0.932
+   },
+   {
+    "start": 42.0,
+    "end": 332.5,
+    "offset": 147.85,
+    "score": 0.969
+   },
+   {
+    "start": 332.5,
+    "end": 682.9,
+    "offset": 866.15,
+    "score": 0.979
+   },
+   {
+    "start": 682.9,
+    "end": 937.5,
+    "offset": 1581.85,
+    "score": 0.879
+   },
+   {
+    "start": 937.5,
+    "end": 1072.0,
+    "offset": 2557.75,
+    "score": 0.937
+   },
+   {
+    "start": 1072.0,
+    "end": 1414.2,
+    "offset": 3499.25,
+    "score": 0.77
+   },
+   {
+    "start": 1414.2,
+    "end": 1475.0,
+    "offset": 4685.75,
+    "score": 0.82
+   }
+  ]
+ }
+}

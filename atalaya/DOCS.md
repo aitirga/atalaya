@@ -725,7 +725,8 @@ hidden (it lives in the tray).
 
 The TV's **Esports** tab, next to **Library**, is the day in the games the house
 follows. League of Legends, chess and StarCraft II are the starting selection.
-VALORANT, Counter-Strike 2, Dota 2 and Rocket League are available in the catalog.
+VALORANT, Counter-Strike 2, Dota 2 and Rocket League are available in the catalog,
+and so is **Bertsolaritza**, which is not a videogame (see below).
 
 **Remind me.** Hold a match of the agenda (or right-click it) to be reminded of
 it: **On my phone** (a notification to the phone of whoever asked, through their
@@ -813,6 +814,23 @@ Atalaya was restarting is not given more than ten minutes late. `GET
   had before they began. The **No spoilers** chip next to Results turns this off
   for the whole house; the assistant then stops holding results back too.
 - **What I follow**, at the end: the games, and in each the teams and players.
+- **Bertsolaritza.** Basque improvised sung verse, on YouTube only: EITB's
+  channel (only its bertso videos: the news and football are left out), Tartalo,
+  bertsoa.eus and Berria for earlier videos. The briefing knows a saio has several
+  bertsolaris, not two sides. The **Euskal Herriko Bertsolari Txapelketa 2026** is
+  always among its tournaments, kept by hand and never asked of the AI: its
+  phases, the final (Sunday 20 December, 11:00, Nafarroa Arena, on ETB1, with
+  where to watch it live) and the seven semifinals. Each semifinal comes in up to
+  three versions: **Saio osoa · bertsoa.eus**, the whole session (bertsoa.eus keeps
+  one clip per exercise; Atalaya plays them back to back as one, straight from
+  bertsoa.eus), **Hitzetik Hortzera · EITB** (ETB1's hour on it) and **Onenak ·
+  Tartalo** (an unofficial best-of). Its chapters are its phases: each exercise
+  with its pair or singer, its topic and meter, and inside, each verse («1º», «2º»)
+  to jump to. Phases marked **detected by AI** come from
+  `tools/bertso_phases.py` (`just bertso-phases <folder>` copies them in); without
+  them, each clip is a phase. Without spoilers there are no points, winners,
+  finalists or YouTube titles. On the TV, the PC's Chrome opens Atalaya's own
+  player page with the same clips, so the remote's pause and jumps work.
 
 A tap on anything that is broadcast puts it on the TV through its PC (see PC on
 the TV). **Where it plays**, at the top of the tab, switches each device between

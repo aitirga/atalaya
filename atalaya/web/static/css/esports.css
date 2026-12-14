@@ -14,6 +14,28 @@
 .es-games .chip { flex: none; white-space: nowrap; }
 .es-dot { flex: none; width: 7px; height: 7px; margin-left: 2px; border-radius: 50%; background: var(--bad); box-shadow: 0 0 0 0 color-mix(in srgb, var(--bad) 60%, transparent); animation: live-beat 1.8s ease-out infinite; }
 .chip[aria-pressed="true"] .es-dot { background: currentColor; }
+.es-games .es-edit { gap: 6px; color: var(--text-2); }
+.es-games .es-edit .icon { width: 14px; height: 14px; }
+
+/* The list of games (esports-games.js): one row each with its mark, what it has today and its switch. */
+.es-games-sheet .panel-body { gap: 8px; }
+.es-games-sheet .group-title { gap: 7px; min-height: 26px; margin-top: 8px; }
+.es-game-list .row { min-height: 60px; }
+.es-mono { font: 680 13.5px/1 var(--display); letter-spacing: -0.01em; }
+.es-game.live .es-mono { background: color-mix(in srgb, var(--bad) 14%, transparent); color: var(--bad); }
+.es-game .es-open { display: grid; gap: 2px; align-content: center; min-height: 44px; cursor: pointer; }
+.es-game .es-open:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.es-glance { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+.es-glance.on { color: var(--bad); font-weight: 600; }
+.es-glance.on { align-items: flex-start; }
+.es-glance.on .es-dot { margin: 5px 0 0; }
+.es-glance.today { color: var(--accent); font-weight: 560; }
+.es-glance .icon { width: 13px; height: 13px; flex: none; }
+.es-game .row-end { gap: 6px; }
+.es-add { margin-top: 6px; }
+.es-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.es-follow .es-add { margin-top: 0; }
+.es-follow-find { justify-self: start; }
 
 /* Every game's headline inside the briefing of them all: a tap goes to that game. */
 .es-headlines { display: grid; gap: 2px; margin: 2px -6px 0; padding: 0; list-style: none; }

@@ -1,0 +1,351 @@
+{
+ "video": "brqLhvdD0RI",
+ "title": "Bilboko BERTSO ONENAK (Finalaurrekoa, BTN 2026)",
+ "duration": 1731.0,
+ "generated": "2026-12-14T11:07:23+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)",
+  "match": "band-envelope cross-correlation against bertsoa.eus session 2026-12-05-bilbo"
+ },
+ "phases": [
+  {
+   "kind": "agurra",
+   "label": "Agurra · Alaia Martin",
+   "singers": [
+    "Alaia Martin"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 0.0,
+   "end": 90.0,
+   "verses": [
+    {
+     "start": 0.2,
+     "end": 85.2,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "source": "match",
+   "clip": 2,
+   "session_start": 162.8
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Amets Arzallus",
+    "Alaia Martin"
+   ],
+   "topic": "Educadores que cuestionan constantemente sus decisiones con los niños.",
+   "topic_eu": "Amets eta Alaia, aisialdiko hezitzaileak zarete. Igarri duzue umeekin duzuen harremanean guztia etengabe neurtzen eta erabaki bakoitza zalantzan ipintzen ari zaretela.",
+   "meter": "Hamarreko txikia",
+   "start": 90.6,
+   "end": 366.2,
+   "verses": [
+    {
+     "start": 113.7,
+     "end": 149.2,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 155.7,
+     "end": 192.2,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 198.7,
+     "end": 232.7,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 242.7,
+     "end": 280.7,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 288.2,
+     "end": 321.7,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 328.7,
+     "end": 362.2,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "source": "match",
+   "clip": 5,
+   "session_start": 917.9
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Alaia Martin",
+    "Xabat Illarregi"
+   ],
+   "topic": "La grúa del antiguo astillero y el Palacio Euskalduna.",
+   "topic_eu": "Alaia eta Xabat, Bilboko itsasadarrean zaudete. Alaia, Euskalduna ontziola zaharretik zutik dirauen garabia zara; Xabat, Euskalduna jauregia.",
+   "meter": "Zortziko handia",
+   "start": 366.4,
+   "end": 691.0,
+   "verses": [
+    {
+     "start": 387.8,
+     "end": 437.2,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 443.8,
+     "end": 490.8,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 496.2,
+     "end": 537.2,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 545.2,
+     "end": 588.2,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 596.2,
+     "end": 636.2,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 642.8,
+     "end": 688.2,
+     "singer": "Xabat Illarregi"
+    }
+   ],
+   "source": "match",
+   "clip": 7,
+   "session_start": 1513.2
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Xabat Illarregi",
+    "Miren Artetxe"
+   ],
+   "topic": "El coche reparado por Miren vuelve a averiarse.",
+   "topic_eu": "Xabat, autoa matxuratu zitzaizun duela astebete. Miren mekanikariak konpondu zuen, baina berriz hondatu da, eta oraintxe sartu zara haren tailerrean.",
+   "meter": "Zortziko txikia",
+   "start": 691.0,
+   "end": 934.4,
+   "verses": [
+    {
+     "start": 717.0,
+     "end": 751.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 760.0,
+     "end": 786.5,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 792.5,
+     "end": 825.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 834.5,
+     "end": 860.5,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 867.5,
+     "end": 899.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 905.0,
+     "end": 929.5,
+     "singer": "Miren Artetxe"
+    }
+   ],
+   "source": "match",
+   "clip": 9,
+   "session_start": 2148.4
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntua emanda · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "Vas a comprar ropa para una boda.",
+   "topic_eu": "Ezkontza baterako arropa erostera joan zara.",
+   "meter": null,
+   "start": 934.5,
+   "end": 1037.8,
+   "verses": [
+    {
+     "start": 943.5,
+     "end": 969.5,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 978.5,
+     "end": 1003.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1011.0,
+     "end": 1037.5,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "source": "match",
+   "clip": 16,
+   "session_start": 3378.5
+  },
+  {
+   "kind": "kartzela",
+   "label": "Ganbara · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "Sin decir nada, le has agarrado del brazo.",
+   "topic_eu": "Ezer esan barik, besotik heldu diozu.",
+   "meter": null,
+   "start": 1040.1,
+   "end": 1301.5,
+   "verses": [
+    {
+     "start": 1046.4,
+     "end": 1135.4,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1141.4,
+     "end": 1219.4,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1225.9,
+     "end": 1300.9,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "source": "match",
+   "clip": 22,
+   "session_start": 4848.7
+  },
+  {
+   "kind": "kartzela",
+   "label": "Ganbara · Alaia Martin",
+   "singers": [
+    "Alaia Martin"
+   ],
+   "topic": "Sin decir nada, le has agarrado del brazo.",
+   "topic_eu": "Ezer esan barik, besotik heldu diozu.",
+   "meter": null,
+   "start": 1307.8,
+   "end": 1616.5,
+   "verses": [
+    {
+     "start": 1314.6,
+     "end": 1418.6,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 1427.1,
+     "end": 1519.6,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 1526.6,
+     "end": 1616.5,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "source": "match",
+   "clip": 23,
+   "session_start": 5127.2
+  },
+  {
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Xabat Illarregi",
+   "singers": [
+    "Xabat Illarregi"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 1622.7,
+   "end": 1725.0,
+   "verses": [
+    {
+     "start": 1623.3,
+     "end": 1713.3,
+     "singer": "Xabat Illarregi"
+    }
+   ],
+   "source": "match",
+   "clip": 24,
+   "session_start": 5451.4
+  }
+ ],
+ "match": {
+  "session": "2026-12-05-bilbo",
+  "runs": [
+   {
+    "start": 0.0,
+    "end": 90.0,
+    "offset": 162.75,
+    "score": 0.732
+   },
+   {
+    "start": 90.0,
+    "end": 366.2,
+    "offset": 827.3,
+    "score": 0.938
+   },
+   {
+    "start": 366.2,
+    "end": 691.0,
+    "offset": 1146.75,
+    "score": 0.944
+   },
+   {
+    "start": 691.0,
+    "end": 934.4,
+    "offset": 1457.45,
+    "score": 0.612
+   },
+   {
+    "start": 934.4,
+    "end": 1037.8,
+    "offset": 2444.0,
+    "score": 0.621
+   },
+   {
+    "start": 1037.8,
+    "end": 1301.5,
+    "offset": 3808.6,
+    "score": 0.794
+   },
+   {
+    "start": 1301.5,
+    "end": 1616.5,
+    "offset": 3819.4,
+    "score": 0.971
+   },
+   {
+    "start": 1616.5,
+    "end": 1725.0,
+    "offset": 3828.7,
+    "score": 0.968
+   }
+  ]
+ }
+}

@@ -9,7 +9,8 @@
 // No spoilers unless the house asks for them: the briefing is written without results, and the
 // scores, what happened and the news that give one away stay hidden until somebody taps them
 // («Sin spoilers» turns that off for the whole house). A result with a replay has its play button.
-// «Qué sigo» chooses the games and, in each, the teams and players whose matches are marked.
+// «Qué sigo» chooses the games and, in each, the teams and players whose matches are marked. The games, and the
+// order of their tabs, are chosen in one list (esports-games.js), also open from the «Editar» at the end of the tabs.
 // Drawn with the blocks of blocks.js.
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
@@ -23,6 +24,7 @@ import { readPref, store, toast, writePref } from "../store.js";
 import "../strings-creators.js";
 import "../strings-esports.js";
 import { CreatorsPane, SharedChannel, creatorLives, creatorsLiveCount, creatorsOfGames, takeShared, useCreatorsFeed } from "./creators.js";
+import { GamesSheet, followedKeys } from "./esports-games.js";
 import { EsportsSearch, gameName } from "./esports-search.js";
 import { TournamentExplorer, TournamentShelf, atLink } from "./esports-tournaments.js";
 import { seekOnPc, watchOnPc } from "./pc.js";
@@ -294,10 +296,10 @@ function News({ items, hidden }) {
 
 // ---- what the house follows ---------------------------------------------------------------------
 
-function Following({ esports, game, onSearch }) {
+function Following({ esports, game, games, onGames, onSearch }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
-  const keys = game === ALL ? esports.games.map((item) => item.key) : [game];
+  const keys = game === ALL ? games : [game];
   const [at, setAt] = useState(keys[0]);
   const key = keys.includes(at) ? at : keys[0];
   const save = (body) => {
@@ -324,7 +326,11 @@ function Following({ esports, game, onSearch }) {
   };
   return html`<details class="es-follow">
     <summary><${Icon} name="star" />${t("esports.follow")}</summary>
-    <button type="button" class="chip" onClick=${onSearch}><${Icon} name="search" />${t("esports.find.title")}</button>
+    <div class="group-title"><span>${t("esports.follow.games")}</span></div>
+    <button type="button" class="cr-check es-add" onClick=${onGames}>
+      <${Icon} name="gamepad" /><span><b>${t("esports.games.edit")}</b><small>${games.map(gameName).join(" · ")}</small></span><${Icon} name="chevron" />
+    </button>
+    <button type="button" class="chip es-follow-find" onClick=${onSearch}><${Icon} name="search" />${t("esports.find.title")}</button>
     <div class="group-title"><span>${t("esports.follow.who")}</span></div>
     ${keys.length > 1 &&
     html`<div class="chips es-follow-game" role="group">
@@ -374,7 +380,7 @@ function WhereToWatch({ where, onChange }) {
  */
 export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const esports = store.esports;
-  const games = (esports?.games || []).map((item) => item.key);
+  const games = followedKeys(esports); // in the order of the tabs, with a change being saved already in
   const [view, setView] = useState(() => {
     const kept = readPref(VIEW_PREF);
     return kept === "podcasts" || (kept === "channels" && store.creators) ? kept : "games";
@@ -394,6 +400,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const channels = view === "channels" && !!store.creators;
   useCreatorsFeed(channels || creatorsOfGames(games));
   const [search, setSearch] = useState(initialQuery || null);
+  const [picking, setPicking] = useState(false); // the list of games (esports-games.js) is open
   const [chosen, setChosen] = useState(() => readPref(GAME_PREF) || ALL);
   const [opening, setOpening] = useState(null);
   const [link, setLink] = useState("");
@@ -563,19 +570,23 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
     ${pc && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}
     ${switcher}
     <button type="button" class="tv-field es-find" onClick=${() => setSearch("")}><${Icon} name="search" />${t("esports.find.title")}<${Icon} name="plus" /></button>
+    ${picking && html`<${GamesSheet} esports=${esports} live=${live} now=${now} onClose=${() => setPicking(false)} onOpen=${choose}
+      onDiscover=${(q) => { setPicking(false); setSearch(q); }} />`}
     ${search !== null && html`<${EsportsSearch} initialQuery=${search} esports=${esports} onClose=${() => setSearch(null)} onChannels=${store.creators ? toChannels : null}
       onSelect=${(key) => { choose(key); setSearch(null); }} onOpen=${(url) => { open(url); setSearch(null); }} />`}
     ${sharedSheet}
     <${TheBrief} esports=${esports} game=${game} games=${games} now=${now} onGame=${choose} />
-    ${games.length > 1 &&
-    html`<div class="chips es-games" role="group" aria-label=${t("esports.games")}>
-      <button type="button" class="chip" aria-pressed=${String(game === ALL)} onClick=${() => choose(ALL)}>${t("esports.all")}</button>
+    <div class="chips es-games" role="group" aria-label=${t("esports.games")}>
+      ${games.length > 1 && html`<button type="button" class="chip" aria-pressed=${String(game === ALL)} onClick=${() => choose(ALL)}>${t("esports.all")}</button>`}
       ${games.map(
         (key) => html`<button type="button" class="chip" key=${key} aria-pressed=${String(game === key)} onClick=${() => choose(key)}>
           ${gameName(key)}${matchesNow(now, key).length > 0 && html`<i class="es-dot" role="status" aria-label=${t("blocks.live")}></i>`}
         </button>`,
       )}
-    </div>`}
+      <button type="button" class="chip quiet es-edit" aria-label=${t("esports.games.edit")} title=${t("esports.games.edit")} onClick=${() => setPicking(true)}>
+        <${Icon} name="pen" />${t("esports.games.edit_short")}
+      </button>
+    </div>
 
     ${onAir.slice(0, 2).map(
       ({ game: key, match }) => html`<${NowCard} key=${match.id} game=${key} match=${match} streams=${live[key]?.items || []} showGame=${several} opening=${opening} canWatch=${canWatch} onOpen=${open} />`,
@@ -628,6 +639,6 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
       <button type="submit" class="btn small" disabled=${!link.trim() || !!opening}><${Icon} name="play" />${t("esports.open")}</button>
     </form>
     ${canWatch && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
-    <${Following} esports=${esports} game=${game} onSearch=${() => setSearch("")} />
+    <${Following} esports=${esports} game=${game} games=${games} onGames=${() => setPicking(true)} onSearch=${() => setSearch("")} />
   </div>`;
 }

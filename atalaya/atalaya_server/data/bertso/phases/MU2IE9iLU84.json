@@ -1,0 +1,339 @@
+{
+ "video": "MU2IE9iLU84",
+ "title": "Bigarren fasea: Lekunberri (BTN 2026)",
+ "duration": 1485.0,
+ "generated": "2026-12-14T11:07:18+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)",
+  "match": "band-envelope cross-correlation against bertsoa.eus session 2026-10-24-lekunberri-n"
+ },
+ "phases": [
+  {
+   "kind": "agurra",
+   "label": "Agurra · Saioa Alkaiza",
+   "singers": [
+    "Saioa Alkaiza"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 0.0,
+   "end": 80.0,
+   "verses": [
+    {
+     "start": 0.6,
+     "end": 77.1,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "source": "match",
+   "clip": 1,
+   "session_start": 69.9
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Beñat Gaztelumendi",
+    "Xabat Illarregi"
+   ],
+   "topic": "Rescatadores regresan de auxiliar a montañeros pese al mal tiempo.",
+   "topic_eu": "Erreskate talde bereko bi kide zarete. Mendira joateko baldintza desegokiak iragarri arren, mendizale talde batek gailurrera igo nahi izan du; haien erreskatetik bueltan zatozte.",
+   "meter": "Zortziko handia",
+   "start": 80.4,
+   "end": 390.9,
+   "verses": [
+    {
+     "start": 111.0,
+     "end": 152.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 159.5,
+     "end": 204.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 210.5,
+     "end": 251.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 257.5,
+     "end": 300.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 308.0,
+     "end": 346.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 353.0,
+     "end": 390.9,
+     "singer": "Xabat Illarregi"
+    }
+   ],
+   "source": "match",
+   "clip": 4,
+   "session_start": 558.9
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Amets Arzallus",
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "Un compañero del gaztetxe no responde a la petición de hacer una pancarta.",
+   "topic_eu": "Lagunak zarete, eta herriko gaztetxean militatzen duzue biek. Amets, duela bi aste mezu bat bidali zenion Beñati pankarta bat egiteko eskatuz, baina oraindik ez duzu erantzunik jaso; kalean topo egin berri duzue.",
+   "meter": "Zortziko txikia",
+   "start": 398.1,
+   "end": 637.9,
+   "verses": [
+    {
+     "start": 426.4,
+     "end": 452.9,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 459.4,
+     "end": 493.4,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 498.9,
+     "end": 526.9,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 533.9,
+     "end": 564.4,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 571.4,
+     "end": 600.4,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 606.9,
+     "end": 637.9,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "source": "match",
+   "clip": 6,
+   "session_start": 1256.2
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntuka · Saioa Alkaiza eta Amets Arzallus",
+   "singers": [
+    "Saioa Alkaiza",
+    "Amets Arzallus"
+   ],
+   "topic": "Se estrenan en clases de gimnasia acuática.",
+   "topic_eu": "Aurten lehenbizikoz aquagym edo ur-gimnastika klaseetan eman duzue izena. Oraintxe sartu berri zarete igerilekura.",
+   "meter": "Zortziko txikia",
+   "start": 641.5,
+   "end": 834.5,
+   "verses": [
+    {
+     "start": 665.2,
+     "end": 675.8,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 675.8,
+     "end": 693.6,
+     "singer": null
+    },
+    {
+     "start": 693.6,
+     "end": 720.1,
+     "singer": null
+    },
+    {
+     "start": 720.1,
+     "end": 734.1,
+     "singer": null
+    },
+    {
+     "start": 734.1,
+     "end": 759.2,
+     "singer": null
+    },
+    {
+     "start": 759.2,
+     "end": 782.1,
+     "singer": null
+    },
+    {
+     "start": 782.1,
+     "end": 812.6,
+     "singer": null
+    },
+    {
+     "start": 812.6,
+     "end": 827.2,
+     "singer": null
+    }
+   ],
+   "source": "match",
+   "clip": 9,
+   "session_start": 2064.8
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Beñat Gaztelumendi",
+    "Saioa Alkaiza"
+   ],
+   "topic": "Dos albañiles discrepan sobre subir el precio de su trabajo.",
+   "topic_eu": "Igeltseroak zarete, eta lanez gainezka zabiltzate, eskari guztiei erantzun ezinik. Beñat, zuen lanaren prezioa igotzeko unea dela uste duzu; Saioak ez du nahi.",
+   "meter": "Hamarreko txikia",
+   "start": 835.2,
+   "end": 1150.0,
+   "verses": [
+    {
+     "start": 858.2,
+     "end": 903.2,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 914.2,
+     "end": 955.2,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 962.2,
+     "end": 1004.7,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 1015.2,
+     "end": 1053.7,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 1065.2,
+     "end": 1104.2,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 1119.2,
+     "end": 1150.0,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "source": "match",
+   "clip": 18,
+   "session_start": 4550.6
+  },
+  {
+   "kind": "bakarka",
+   "label": "Bakarka · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "Una dependienta retira la decoración rosa del escaparate.",
+   "topic_eu": "Denda bateko langilea zara. Duela astebete, bularreko minbiziaren aurkako eguna zela eta, nagusiak erakusleihoa arrosaz apaintzeko eskatu zizun; gaur hasi zara dena jasotzen.",
+   "meter": null,
+   "start": 1159.9,
+   "end": 1419.5,
+   "verses": [
+    {
+     "start": 1160.8,
+     "end": 1257.2,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1264.8,
+     "end": 1341.2,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1349.8,
+     "end": 1419.5,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "source": "match",
+   "clip": 12,
+   "session_start": 2695.7
+  },
+  {
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Gorka Pagonabarraga",
+   "singers": [
+    "Gorka Pagonabarraga"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 1429.2,
+   "end": 1480.0,
+   "verses": [
+    {
+     "start": 1431.2,
+     "end": 1470.2,
+     "singer": "Gorka Pagonabarraga"
+    }
+   ],
+   "source": "match",
+   "clip": 21,
+   "session_start": 5539.0
+  }
+ ],
+ "match": {
+  "session": "2026-10-24-lekunberri-n",
+  "runs": [
+   {
+    "start": 0.0,
+    "end": 80.0,
+    "offset": 69.9,
+    "score": 0.773
+   },
+   {
+    "start": 80.0,
+    "end": 390.9,
+    "offset": 478.5,
+    "score": 0.842
+   },
+   {
+    "start": 390.9,
+    "end": 637.9,
+    "offset": 858.1,
+    "score": 0.759
+   },
+   {
+    "start": 637.9,
+    "end": 834.5,
+    "offset": 1423.35,
+    "score": 0.892
+   },
+   {
+    "start": 834.5,
+    "end": 1150.0,
+    "offset": 3715.35,
+    "score": 0.849
+   },
+   {
+    "start": 1150.0,
+    "end": 1419.5,
+    "offset": 1535.75,
+    "score": 0.644
+   },
+   {
+    "start": 1419.5,
+    "end": 1480.0,
+    "offset": 4109.8,
+    "score": 0.954
+   }
+  ]
+ }
+}

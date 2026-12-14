@@ -431,6 +431,20 @@ def event_status(event: dict[str, Any], today: date) -> dict[str, Any]:
     return {"status": "live", "days": (end - today).days, "progress": round(((today - start).days + 0.5) / span, 3)}
 
 
+def glance(brief: dict[str, Any], streams: list[dict[str, Any]], now: float, zone: tzinfo) -> dict[str, Any]:
+    """What a game has at a glance, for the list of games: {live: a match on now or a favourite channel live,
+    today: the matches of today still to end}. From what is already known; nothing is asked for it."""
+    matches = [row for row in brief.get("matches") or [] if row.get("start") and row.get("until")]
+    today = datetime.fromtimestamp(now, zone).date()
+    on = any(row["start"] - 900 <= now < row["until"] for row in matches)
+    return {
+        "live": on or any(item.get("live") and item.get("featured") for item in streams),
+        "today": sum(
+            1 for row in matches if row["until"] > now and datetime.fromtimestamp(row["start"], zone).date() == today
+        ),
+    }
+
+
 def clock_time(value: str) -> tuple[int, int]:
     """«08:00» as hour and minute; the default when it is not a time."""
     found = re.fullmatch(r"\s*(\d{1,2})[:.h](\d{2})\s*", value or "")
@@ -765,12 +779,16 @@ class Briefing:
         return {key: self.briefs[key] for key in (keys or self.games) if key in self.briefs}
 
     def describe(self) -> dict[str, Any]:
-        now = self.clock()
-        today = datetime.fromtimestamp(now, self.zone()).date()
+        now, zone = self.clock(), self.zone()
+        today = datetime.fromtimestamp(now, zone).date()
         briefs = {
             key: {**brief, "events": [{**event, **event_status(event, today)} for event in brief.get("events") or []]}
             for key, brief in self.current().items()
         }
+
+        def streams(key: str) -> list[dict[str, Any]]:
+            return self.esports.cached(key, "live") if self.esports else []
+
         return {
             "smart": self.smart,
             "demo": self.demo,
@@ -785,11 +803,13 @@ class Briefing:
                 {
                     "key": key,
                     "name": game.name,
+                    **glance(self.briefs.get(key) or {}, streams(key), now, zone),
                     "custom": key in self.custom,
                     "schedule": bool(self.pandascore and key in VIDEOGAMES),
                     "standings": key in (DEMO_STANDINGS if self.demo else VIDEOGAMES)
                     and (self.demo or bool(self.pandascore)),
                     "twitch": list(game.channels),
+                    "on_twitch": game.on_twitch,
                     "youtube": list(game.youtube),
                     "archives": bool(game.archives or (game.broadcasters and self.esports and self.esports.twitch)),
                 }
@@ -1105,6 +1125,8 @@ class Briefing:
             results=MAX_RESULTS,
             news=MAX_NEWS,
         )
+        if game.about:  # not a videogame (bertsolaritza): what its matches and results are
+            instructions += "\n\n" + game.about
         past: list[dict[str, Any]] = []
         if self.smart and self.esports is not None:
             try:
@@ -1394,18 +1416,26 @@ async def _refresh(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, **briefing.describe()})
 
 
+async def _brief_new(briefing: Briefing, key: str) -> None:
+    """A game just followed gets its briefing now when it has none of today (and the cooldown allows it)."""
+    if briefing.available(key) and not briefing.demo and (key not in briefing.briefs or key in briefing.due()):
+        with contextlib.suppress(EsportsError):  # re-following within the cooldown starts nothing
+            await briefing.ask_again([key])
+
+
 async def _prefs(request: web.Request) -> web.Response:
+    """{games, follows, spoilers}: `games` is the whole list followed, in the order of the page's tabs."""
     body = await _body(request)
     briefing = request.app[BRIEFING]
+    before = list(briefing.games)
     if "games" in body:
         games = body["games"]
-        if (
-            not isinstance(games, list)
-            or not games
-            or len(games) > catalog.MAX_ACTIVE
-            or any(not isinstance(k, str) or k not in briefing.catalog for k in games)
-        ):
+        if not isinstance(games, list) or any(not isinstance(k, str) or k not in briefing.catalog for k in games):
             return _fail("invalid_games")
+        if not games:
+            return _fail("last_game")
+        if len(set(games)) > catalog.MAX_ACTIVE:
+            return _fail("too_many")
     if "follows" in body:
         follows = body["follows"]
         if not isinstance(follows, dict) or any(
@@ -1420,6 +1450,9 @@ async def _prefs(request: web.Request) -> web.Response:
         briefing.set_prefs(body)
     except EsportsError as error:
         return _fail(str(error), 503)
+    for key in briefing.games:
+        if key not in before:
+            await _brief_new(briefing, key)
     return web.json_response({"ok": True, **briefing.describe()})
 
 
@@ -1456,15 +1489,8 @@ async def _follow(request: web.Request) -> web.Response:
         return _fail("invalid_selection")
     try:
         key = briefing.follow_game(body.get("key"), body.get("proposal"), body["follow"])
-        if (
-            body["follow"]
-            and briefing.available(key)
-            and not briefing.demo
-            and (key not in briefing.briefs or key in briefing.due())
-        ):
-            # Re-following within the cooldown must not start another request.
-            with contextlib.suppress(EsportsError):
-                await briefing.ask_again([key])
+        if body["follow"]:
+            await _brief_new(briefing, key)
     except EsportsError as error:
         return _fail(str(error))
     return web.json_response({"ok": True, "key": key, **briefing.describe()})

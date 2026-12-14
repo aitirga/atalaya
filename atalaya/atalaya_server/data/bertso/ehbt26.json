@@ -1,0 +1,1879 @@
+{
+ "id": "ehbt26",
+ "game": "bertso",
+ "name": "Euskal Herriko Bertsolari Txapelketa 2026",
+ "short": "EHBT26",
+ "aliases": [
+  "euskal herriko bertsolari txapelketa",
+  "bertsolari txapelketa nagusia",
+  "ehbt",
+  "btn",
+  "campeonato de bertsolaris"
+ ],
+ "start": "2026-09-19",
+ "end": "2026-12-20",
+ "place": "Euskal Herria",
+ "tier": "major",
+ "channel": "https://www.youtube.com/@EitbEus",
+ "url": "https://bertsoa.eus/bereziak/euskal-herriko-bertsolari-txapelketa-19-2026",
+ "texts": {
+  "es": {
+   "summary": "El campeonato absoluto de bertsolaris, cada cuatro años: 24 bertsolaris en siete semifinales y ocho en la final de Iruñea, donde se juega la txapela. Lo organiza Bertsozale Elkartea.",
+   "format": "Eliminatorias, semifinales en dos vueltas y final",
+   "note": "La txapela de los bertsolaris, cada cuatro años; la final, el 20 de diciembre en Iruñea.",
+   "stage": "Final, 20 de diciembre"
+  },
+  "en": {
+   "summary": "The Basque Country's bertsolari championship, every four years: 24 bertsolaris in seven semifinals and eight in the final in Pamplona, where the txapela is at stake. Run by Bertsozale Elkartea.",
+   "format": "Qualifiers, semifinals in two rounds and a final",
+   "note": "The bertsolaris' txapela, every four years; the final is on 20 December in Pamplona.",
+   "stage": "Final, 20 December"
+  }
+ },
+ "phases": [
+  {
+   "key": "lehen_fasea",
+   "eu": "Lehen fasea",
+   "es": "Eliminatorias",
+   "en": "Qualifiers",
+   "start": "2026-09-19",
+   "end": "2026-10-11",
+   "sessions": 7
+  },
+  {
+   "key": "finalaurrekoak_1",
+   "eu": "Finalaurrekoak, 1. itzulia",
+   "es": "Semifinales, 1.ª vuelta",
+   "en": "Semifinals, round 1",
+   "start": "2026-10-24",
+   "end": "2026-11-14",
+   "sessions": 4
+  },
+  {
+   "key": "finalaurrekoak_2",
+   "eu": "Finalaurrekoak, 2. itzulia",
+   "es": "Semifinales, 2.ª vuelta",
+   "en": "Semifinals, round 2",
+   "start": "2026-11-21",
+   "end": "2026-12-05",
+   "sessions": 3
+  },
+  {
+   "key": "finala",
+   "eu": "Finala",
+   "es": "Final",
+   "en": "Final",
+   "start": "2026-12-20",
+   "end": "2026-12-20",
+   "sessions": 1
+  }
+ ],
+ "final": {
+  "date": "2026-12-20",
+  "time": "11:00",
+  "venue": "Nafarroa Arena, Iruñea",
+  "tv": "ETB1",
+  "champion": "Maialen Lujanbio",
+  "finalists": [
+   "Maialen Lujanbio",
+   "Nerea Ibarzabal",
+   "Amets Arzallus",
+   "Aitor Mendiluze",
+   "Alaia Martin",
+   "Beñat Gaztelumendi",
+   "Sustrai Colina",
+   "Joanes Illarregi"
+  ],
+  "watch": [
+   {
+    "name": "YouTube · EITB",
+    "url": "https://www.youtube.com/@EitbEus/live",
+    "note": "probable"
+   },
+   {
+    "name": "orain.eus",
+    "url": "https://orain.eus/eu/kultura/bertsolaritza/"
+   },
+   {
+    "name": "bertsoa.eus",
+    "url": "https://bertsoa.eus/bereziak/euskal-herriko-bertsolari-txapelketa-19-2026"
+   }
+  ]
+ },
+ "standings": {
+  "title": "Finalaurrekoak · bi itzulien puntuak",
+  "rows": [
+   {
+    "rank": 1,
+    "name": "Nerea Ibarzabal",
+    "points": 1500.5
+   },
+   {
+    "rank": 2,
+    "name": "Amets Arzallus",
+    "points": 1496.5
+   },
+   {
+    "rank": 3,
+    "name": "Aitor Mendiluze",
+    "points": 1473
+   },
+   {
+    "rank": 4,
+    "name": "Alaia Martin",
+    "points": 1468
+   },
+   {
+    "rank": 5,
+    "name": "Beñat Gaztelumendi",
+    "points": 1467
+   },
+   {
+    "rank": 6,
+    "name": "Sustrai Colina",
+    "points": 1448
+   },
+   {
+    "rank": 7,
+    "name": "Joanes Illarregi",
+    "points": 1436.5
+   }
+  ],
+  "note": "Las siete mejores sumas van a la final con la campeona, Maialen Lujanbio."
+ },
+ "sources": [
+  "https://bertsoa.eus/bereziak/euskal-herriko-bertsolari-txapelketa-19-2026",
+  "https://orain.eus/eu/kultura/bertsolaritza/",
+  "https://www.bertsozale.eus"
+ ],
+ "sessions": [
+  {
+   "slug": "2026-10-24-lekunberri-n",
+   "n": 1,
+   "round": 1,
+   "date": "2026-10-24",
+   "time": "17:00",
+   "place": "Lekunberri",
+   "venue": "Plazaola kirolgunea, Larraun-Lekunberri (Nafarroa)",
+   "singers": [
+    "Amets Arzallus",
+    "Beñat Gaztelumendi",
+    "Gorka Pagonabarraga",
+    "Saioa Alkaiza",
+    "Xabat Galletebeitia",
+    "Xabat Illarregi"
+   ],
+   "gai_jartzailea": null,
+   "page": "https://bertsoa.eus/saioak/2026-10-24-lekunberri-n",
+   "clips": [
+    {
+     "title": "Hasierako Agurra. Xabat Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_01_bi_agurra_illarregi.mp4.mp4",
+     "start": 0.0,
+     "seconds": 69.92,
+     "page": "https://bertsoa.eus/bertsoak/27385-hasierako-agurra-xabat-illarregi"
+    },
+    {
+     "title": "Hasierako agurra. Saioa Alkaiza",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_02_bi_agurra_alkaiza.mp4.mp4",
+     "start": 69.92,
+     "seconds": 94.52,
+     "page": "https://bertsoa.eus/bertsoak/27386-hasierako-agurra-saioa-alkaiza"
+    },
+    {
+     "title": "Hasierako agurra. Xabat Galletebeitia",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_03_bi_agurra_galletebeitia.mp4.mp4",
+     "start": 164.44,
+     "seconds": 85.48,
+     "page": "https://bertsoa.eus/bertsoak/27387-hasierako-agurra-xabat-galletebeitia"
+    },
+    {
+     "title": "Zortziko handia. Amets Arzallus eta Gorka Pagonabarraga",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_04_bi_8h_arzallus_pagonabarraga.mp4.mp4",
+     "start": 249.92,
+     "seconds": 309.12,
+     "page": "https://bertsoa.eus/bertsoak/27388-zortziko-handia-amets-arzallus-eta-gorka-pagonabarraga"
+    },
+    {
+     "title": "Zortziko handia. Beñat Gaztelumendi eta Xabat Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_05_bi_8h_gaztelumendi_illarregi.mp4.mp4",
+     "start": 559.04,
+     "seconds": 330.32,
+     "page": "https://bertsoa.eus/bertsoak/27389-zortziko-handia-benat-gaztelumendi-eta-xabat-illarregi"
+    },
+    {
+     "title": "Zortziko handia. Saioa Alkaiza eta Xabat Galletebeitia",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_06_bi_8h_alkaiza_galletebeitia.mp4.mp4",
+     "start": 889.36,
+     "seconds": 367.04,
+     "page": "https://bertsoa.eus/bertsoak/27390-zortziko-handia-saioa-alkaiza-eta-xabat-galletebeitia"
+    },
+    {
+     "title": "Zortziko txikia. Amets Arzallus eta Beñat Gaztelumendi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_07_bi_8tx_arzallus_gaztelumendi.mp4.mp4",
+     "start": 1256.4,
+     "seconds": 254.04,
+     "page": "https://bertsoa.eus/bertsoak/27391-zortziko-txikia-amets-arzallus-eta-benat-gaztelumendi"
+    },
+    {
+     "title": "Zortziko txikia. Gorka Pagonabarraga eta Saioa Alkaiza",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_08_bi_8tx_pagonabarraga_alkaiza.mp4.mp4",
+     "start": 1510.44,
+     "seconds": 272.32,
+     "page": "https://bertsoa.eus/bertsoak/27392-zortziko-txikia-gorka-pagonabarraga-eta-saioa-alkaiza"
+    },
+    {
+     "title": "Zortziko txikia. Xabat Illarregi eta Xabat Galletebeitia",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_09_bi_8tx_illarregi_galletebeitia.mp4.mp4",
+     "start": 1782.76,
+     "seconds": 282.32,
+     "page": "https://bertsoa.eus/bertsoak/27393-zortziko-txikia-xabat-illarregi-eta-xabat-galletebeitia"
+    },
+    {
+     "title": "Puntuka. Saioa Alkaiza eta Amets Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_10_bi_puntuka_alkaiza_arzallus.mp4.mp4",
+     "start": 2065.08,
+     "seconds": 203.56,
+     "page": "https://bertsoa.eus/bertsoak/27394-puntuka-saioa-alkaiza-eta-amets-arzallus"
+    },
+    {
+     "title": "Puntuka. Gorka Pagonabarraga eta Xabat Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_11_bi_puntuka_pagonabarraga_illarregi.mp4.mp4",
+     "start": 2268.64,
+     "seconds": 203.0,
+     "page": "https://bertsoa.eus/bertsoak/27395-puntuka-gorka-pagonabarraga-eta-xabat-illarregi"
+    },
+    {
+     "title": "Puntuka. Xabat Galletebeitia eta Beñat Gaztelumendi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_12_bi_puntuka_galletebeitia_gaztelumendi.mp4.mp4",
+     "start": 2471.64,
+     "seconds": 224.4,
+     "page": "https://bertsoa.eus/bertsoak/27396-puntuka-xabat-galletebeitia-eta-benat-gaztelumendi"
+    },
+    {
+     "title": "Bakarka. Amets Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_13_bi_bakarka_arzallus.mp4.mp4",
+     "start": 2696.04,
+     "seconds": 281.36,
+     "page": "https://bertsoa.eus/bertsoak/27397-bakarka-amets-arzallus"
+    },
+    {
+     "title": "Bakarka. Gorka Pagonabarraga",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_14_bi_bakarka_pagonabarraga.mp4.mp4",
+     "start": 2977.4,
+     "seconds": 278.76,
+     "page": "https://bertsoa.eus/bertsoak/27398-bakarka-gorka-pagonabarraga"
+    },
+    {
+     "title": "Bakarka. Beñat Gaztelumendi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_15_bi_bakarka_gaztelumendi.mp4.mp4",
+     "start": 3256.16,
+     "seconds": 342.8,
+     "page": "https://bertsoa.eus/bertsoak/27399-bakarka-benat-gaztelumendi"
+    },
+    {
+     "title": "Bakarka. Xabat Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_16_bi_bakarka_illarregi.mp4.mp4",
+     "start": 3598.96,
+     "seconds": 308.68,
+     "page": "https://bertsoa.eus/bertsoak/27400-bakarka-xabat-illarregi"
+    },
+    {
+     "title": "Bakarka. Saioa Alkaiza",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_17_bi_bakarka_alkaiza.mp4.mp4",
+     "start": 3907.64,
+     "seconds": 332.24,
+     "page": "https://bertsoa.eus/bertsoak/27401-bakarka-saioa-alkaiza"
+    },
+    {
+     "title": "Bakarka. Xabat Galletebeitia",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_18_bi_bakarka_galletebeitia.mp4.mp4",
+     "start": 4239.88,
+     "seconds": 311.2,
+     "page": "https://bertsoa.eus/bertsoak/27402-bakarka-xabat-galletebeitia"
+    },
+    {
+     "title": "Hamarreko txikia. Beñat Gaztelumendi eta Saioa Alkaiza",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_19_bi_10tx_gaztelumendi_alkaiza.mp4.mp4",
+     "start": 4551.08,
+     "seconds": 336.56,
+     "page": "https://bertsoa.eus/bertsoak/27403-hamarreko-txikia-benat-gaztelumendi-eta-saioa-alkaiza"
+    },
+    {
+     "title": "Hamarreko txikia. Xabat Illarregi eta Amets Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_20_bi_10tx_arzallus_illarregi.mp4.mp4",
+     "start": 4887.64,
+     "seconds": 299.6,
+     "page": "https://bertsoa.eus/bertsoak/27404-hamarreko-txikia-xabat-illarregi-eta-amets-arzallus"
+    },
+    {
+     "title": "Hamarreko txikia. Gorka Pagonabarraga eta Xabat Galletebeitia",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_21_bi_10tx_pagonabarraga_galletebeitia.mp4.mp4",
+     "start": 5187.24,
+     "seconds": 352.28,
+     "page": "https://bertsoa.eus/bertsoak/27405-hamarreko-txikia-gorka-pagonabarraga-eta-xabat-galletebeitia"
+    },
+    {
+     "title": "Bukaerako agurra. Gorka Pagonabarraga",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_22_bi_agurra_pagonabarraga.mp4.mp4",
+     "start": 5539.52,
+     "seconds": 55.96,
+     "page": "https://bertsoa.eus/bertsoak/27406-bukaerako-agurra-gorka-pagonabarraga"
+    },
+    {
+     "title": "Bukaerako agurra. Beñat Gaztelumendi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_23_bi_agurra_gaztelumendi.mp4.mp4",
+     "start": 5595.48,
+     "seconds": 81.16,
+     "page": "https://bertsoa.eus/bertsoak/27407-bukaerako-agurra-benat-gaztelumendi"
+    },
+    {
+     "title": "Bukaerako agurra. Amets Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_24_bi_agurra_arzallus.mp4.mp4",
+     "start": 5676.64,
+     "seconds": 54.88,
+     "page": "https://bertsoa.eus/bertsoak/27408-bukaerako-agurra-amets-arzallus"
+    }
+   ],
+   "videos": [
+    {
+     "id": "7ordmRP2jDE",
+     "kind": "hitzetik",
+     "channel": "@EitbEus",
+     "title": "HITZETIK HORTZERA: Euskal Herriko Bertsolari Txapelketa (1. finalaurrekoa)",
+     "seconds": 3590,
+     "official": true
+    },
+    {
+     "id": "MU2IE9iLU84",
+     "kind": "onenak",
+     "channel": "@Tartalorentxokoa",
+     "title": "Bigarren fasea: Lekunberri (BTN 2026)",
+     "seconds": 1485,
+     "official": false
+    }
+   ],
+   "results": {
+    "winner": "Amets Arzallus",
+    "points": [
+     {
+      "name": "Amets Arzallus",
+      "points": 746.5
+     },
+     {
+      "name": "Beñat Gaztelumendi",
+      "points": 733
+     },
+     {
+      "name": "Saioa Alkaiza",
+      "points": 689.5
+     },
+     {
+      "name": "Xabat Illarregi",
+      "points": 674.5
+     },
+     {
+      "name": "Xabat Galletebeitia",
+      "points": 664
+     },
+     {
+      "name": "Gorka Pagonabarraga",
+      "points": 624
+     }
+    ]
+   }
+  },
+  {
+   "slug": "2026-10-31-eibar",
+   "n": 2,
+   "round": 1,
+   "date": "2026-10-31",
+   "time": "17:00",
+   "place": "Eibar",
+   "venue": "Ipurua kiroldegia, Eibar (Gipuzkoa)",
+   "singers": [
+    "Alaia Martin",
+    "Asier Azpiroz",
+    "Miren Artetxe",
+    "Nerea Elustondo",
+    "Nerea Ibarzabal",
+    "Oihana Iguaran"
+   ],
+   "gai_jartzailea": null,
+   "page": "https://bertsoa.eus/saioak/2026-10-31-eibar",
+   "clips": [
+    {
+     "title": "Hasierako agurra. Alaia Martin",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_01_bi_martin_agurra.mp4.mp4",
+     "start": 0.0,
+     "seconds": 88.4,
+     "page": "https://bertsoa.eus/bertsoak/27409-hasierako-agurra-alaia-martin"
+    },
+    {
+     "title": "Hasierako agurra. Oihana Iguaran",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_02_bi_iguaran_agurra.mp4.mp4",
+     "start": 88.4,
+     "seconds": 68.0,
+     "page": "https://bertsoa.eus/bertsoak/27410-hasierako-agurra-oihana-iguaran"
+    },
+    {
+     "title": "Hasierako agurra. Nerea Ibarzabal",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_03_bi_ibarzabal_agurra.mp4.mp4",
+     "start": 156.4,
+     "seconds": 98.8,
+     "page": "https://bertsoa.eus/bertsoak/27411-hasierako-agurra-nerea-ibarzabal"
+    },
+    {
+     "title": "Hasierako agurra. Nerea Elustondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_04_bi_elustondo_agurra.mp4.mp4",
+     "start": 255.2,
+     "seconds": 76.84,
+     "page": "https://bertsoa.eus/bertsoak/27414-hasierako-agurra-nerea-elustondo"
+    },
+    {
+     "title": "Zortziko Handia. Alaia Martin eta Oihana Iguaran",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_05_bi_8h_martin_iguaran.mp4.mp4",
+     "start": 332.04,
+     "seconds": 316.28,
+     "page": "https://bertsoa.eus/bertsoak/27415-zortziko-handia-alaia-martin-eta-oihana-iguaran"
+    },
+    {
+     "title": "Zortziko Handia. Nerea Ibarzabal eta Miren Artetxe",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_06_bi_8h_ibarzabal_artetxe.mp4.mp4",
+     "start": 648.32,
+     "seconds": 341.2,
+     "page": "https://bertsoa.eus/bertsoak/27416-zortziko-handia-nerea-ibarzabal-eta-miren-artetxe"
+    },
+    {
+     "title": "Zortziko Handia. Asier Azpiroz eta Nerea Elustondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_07_bi_8h_azpiroz_elustondo.mp4.mp4",
+     "start": 989.52,
+     "seconds": 337.68,
+     "page": "https://bertsoa.eus/bertsoak/27417-zortziko-handia-asier-azpiroz-eta-nerea-elustondo"
+    },
+    {
+     "title": "Zortziko Txikia. Alaia Martin eta Nerea Ibarzabal",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_08_bi_8tx_martin_ibarzabal.mp4.mp4",
+     "start": 1327.2,
+     "seconds": 266.48,
+     "page": "https://bertsoa.eus/bertsoak/27418-zortziko-txikia-alaia-martin-eta-nerea-ibarzabal"
+    },
+    {
+     "title": "Zortziko Txikia. Oihana Iguaran eta Asier Azpiroz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_09_bi_8tx_iguaran_azpiroz.mp4.mp4",
+     "start": 1593.68,
+     "seconds": 272.68,
+     "page": "https://bertsoa.eus/bertsoak/27419-zortziko-txikia-oihana-iguaran-eta-asier-azpiroz"
+    },
+    {
+     "title": "Zortziko Txikia. Miren Artetxe eta Nerea Elustondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_10_bi_8tx_artetxe_elustondo.mp4.mp4",
+     "start": 1866.36,
+     "seconds": 257.88,
+     "page": "https://bertsoa.eus/bertsoak/27420-zortziko-txikia-miren-artetxe-eta-nerea-elustondo"
+    },
+    {
+     "title": "Puntuka. Asier Azpiroz eta Alaia Martin",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_11_bi_puntuka_azpiroz_martin.mp4.mp4",
+     "start": 2124.24,
+     "seconds": 221.4,
+     "page": "https://bertsoa.eus/bertsoak/27421-puntuka-asier-azpiroz-eta-alaia-martin"
+    },
+    {
+     "title": "Puntuka. Oihana Iguaran eta Miren Artetxe",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_12_bi_puntuka_iguaran_artetxe.mp4.mp4",
+     "start": 2345.64,
+     "seconds": 237.6,
+     "page": "https://bertsoa.eus/bertsoak/27422-puntuka-oihana-iguaran-eta-miren-artetxe"
+    },
+    {
+     "title": "Puntuka. Nerea Elustondo eta Nerea Ibarzabal",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_13_bi_puntuka_elustondo_ibarzabal.mp4.mp4",
+     "start": 2583.24,
+     "seconds": 239.04,
+     "page": "https://bertsoa.eus/bertsoak/27423-puntuka-nerea-elustondo-eta-nerea-ibarzabal"
+    },
+    {
+     "title": "Bakarka. Alaia Martin",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_14_bi_bakarka_martin.mp4.mp4",
+     "start": 2822.28,
+     "seconds": 288.12,
+     "page": "https://bertsoa.eus/bertsoak/27424-gaia-emanda-alaia-martin"
+    },
+    {
+     "title": "Bakarka. Oihana Iguaran",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_15_bi_bakarka_iguaran.mp4.mp4",
+     "start": 3110.4,
+     "seconds": 333.08,
+     "page": "https://bertsoa.eus/bertsoak/27425-gaia-emanda-oihana-iguaran"
+    },
+    {
+     "title": "Bakarka. Nerea Ibarzabal",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_16_bi_bakarka_ibarzabal.mp4.mp4",
+     "start": 3443.48,
+     "seconds": 386.36,
+     "page": "https://bertsoa.eus/bertsoak/27426-gaia-emanda-nerea-ibarzabal"
+    },
+    {
+     "title": "Bakarka Miren Artetxe",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_17_bi_bakarka_artetxe.mp4.mp4",
+     "start": 3829.84,
+     "seconds": 283.16,
+     "page": "https://bertsoa.eus/bertsoak/27427-gaia-emanda-miren-artetxe"
+    },
+    {
+     "title": "Bakarka. Asier Azpiroz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_18_bi_bakarka_azpiroz.mp4.mp4",
+     "start": 4113.0,
+     "seconds": 281.68,
+     "page": "https://bertsoa.eus/bertsoak/27428-gaia-emanda-asier-azpiroz"
+    },
+    {
+     "title": "Bakarka. Nerea Elustondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_19_bi_bakarka_elustondo.mp4.mp4",
+     "start": 4394.68,
+     "seconds": 318.0,
+     "page": "https://bertsoa.eus/bertsoak/27429-gaia-emanda-nerea-elustondo"
+    },
+    {
+     "title": "Hamarreko Txikia. Nerea Ibarzabal eta Asier Azpiroz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_20_bi_10tx_ibarzabal_azpiroz.mp4.mp4",
+     "start": 4712.68,
+     "seconds": 338.52,
+     "page": "https://bertsoa.eus/bertsoak/27430-hamarreko-txikia-nerea-ibarzabal-eta-asier-azpiroz"
+    },
+    {
+     "title": "Hamarreko Txikia. Miren Artetxe eta Alaia Martin",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_21_bi_10tx_artetxe_martin.mp4.mp4",
+     "start": 5051.2,
+     "seconds": 298.24,
+     "page": "https://bertsoa.eus/bertsoak/27431-hamarreko-txikia-miren-artetxe-eta-alaia-martin"
+    },
+    {
+     "title": "Hamarreko Txikia. Oihana Iguaran eta Nerea Elustondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_22_bi_10tx_iguaran_elustondo.mp4.mp4",
+     "start": 5349.44,
+     "seconds": 378.4,
+     "page": "https://bertsoa.eus/bertsoak/27432-hamarreko-txikia-oihana-iguaran-eta-nerea-elustondo"
+    },
+    {
+     "title": "Bukaerako agurra. Asier Azpiroz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_23_bi_agurra_azpiroz.mp4.mp4",
+     "start": 5727.84,
+     "seconds": 65.44,
+     "page": "https://bertsoa.eus/bertsoak/27433-bukaerako-agurra-asier-azpiroz"
+    },
+    {
+     "title": "Bukaerako agurra. Miren Artetxe",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_24_bi_agurra_artetxe.mp4.mp4",
+     "start": 5793.28,
+     "seconds": 78.52,
+     "page": "https://bertsoa.eus/bertsoak/27436-bukaerako-agurra-miren-artetxe"
+    },
+    {
+     "title": "Bukaerako agurra. Nerea Ibarzabal",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261031eibar_25_bi_agurra_ibarzabal.mp4.mp4",
+     "start": 5871.8,
+     "seconds": 61.04,
+     "page": "https://bertsoa.eus/bertsoak/27438-bukaerako-agurra-nerea-ibarzabal"
+    }
+   ],
+   "videos": [
+    {
+     "id": "h_a6IDl46zo",
+     "kind": "hitzetik",
+     "channel": "@EitbEus",
+     "title": "HITZETIK HORTZERA: Euskal Herriko Bertsolari Txapelketa (2. finalaurrekoa)",
+     "seconds": 3489,
+     "official": true
+    },
+    {
+     "id": "viK9I2qwmRY",
+     "kind": "onenak",
+     "channel": "@Tartalorentxokoa",
+     "title": "Bigarren fasea: Eibar (BTN 2026)",
+     "seconds": 1677,
+     "official": false
+    }
+   ],
+   "results": {
+    "winner": "Nerea Ibarzabal",
+    "points": [
+     {
+      "name": "Nerea Ibarzabal",
+      "points": 740
+     },
+     {
+      "name": "Alaia Martin",
+      "points": 722
+     },
+     {
+      "name": "Miren Artetxe",
+      "points": 713.5
+     },
+     {
+      "name": "Oihana Iguaran",
+      "points": 701.5
+     },
+     {
+      "name": "Nerea Elustondo",
+      "points": 696
+     },
+     {
+      "name": "Asier Azpiroz",
+      "points": 642.5
+     }
+    ]
+   }
+  },
+  {
+   "slug": "2026-11-07-gernika-lumo",
+   "n": 3,
+   "round": 1,
+   "date": "2026-11-07",
+   "time": "17:00",
+   "place": "Gernika-Lumo",
+   "venue": "Jai Alai pilotalekua, Gernika-Lumo (Bizkaia)",
+   "singers": [
+    "Agin Laburu",
+    "Aitor Bizkarra",
+    "Aitor Mendiluze",
+    "Ane Labaka",
+    "Aner Peritz",
+    "Joanes Illarregi"
+   ],
+   "gai_jartzailea": "Igor Menika Bengoetxea",
+   "page": "https://bertsoa.eus/saioak/2026-11-07-gernika-lumo",
+   "clips": [
+    {
+     "title": "Hasierako agurra. Agin Laburu",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_01_agurra_laburu.mp4.mp4",
+     "start": 0.0,
+     "seconds": 75.08,
+     "page": "https://bertsoa.eus/bertsoak/27439-hasierako-agurra-agin-laburu"
+    },
+    {
+     "title": "Hasierako agurra. Aner Peritz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_02_agurra_peritz.mp4.mp4",
+     "start": 75.08,
+     "seconds": 74.52,
+     "page": "https://bertsoa.eus/bertsoak/27440-hasierako-agurra-aner-peritz"
+    },
+    {
+     "title": "Hasierako agurra. Aitor Bizkarra",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_03_agurra_bizkarra.mp4.mp4",
+     "start": 149.6,
+     "seconds": 96.32,
+     "page": "https://bertsoa.eus/bertsoak/27441-hasierako-agurra-aitor-bizkarra"
+    },
+    {
+     "title": "Zortziko handia. Agin Laburu eta Joanes Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_04_8h_laburu_illarregi.mp4.mp4",
+     "start": 245.92,
+     "seconds": 363.8,
+     "page": "https://bertsoa.eus/bertsoak/27442-zortziko-handia-agin-laburu-eta-joanes-illarregi"
+    },
+    {
+     "title": "Zortziko handia. Ane Labaka eta Aitor Mendiluze",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_05_8h_labaka_mendiluze.mp4.mp4",
+     "start": 609.72,
+     "seconds": 346.92,
+     "page": "https://bertsoa.eus/bertsoak/27443-zortziko-handia-ane-labaka-eta-aitor-mendiluze"
+    },
+    {
+     "title": "Zortziko handia. Aner Peritz eta Aitor Bizkarra",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_06_8h_peritz_bizkarra.mp4.mp4",
+     "start": 956.64,
+     "seconds": 381.56,
+     "page": "https://bertsoa.eus/bertsoak/27444-zortziko-handia-aner-peritz-eta-aitor-bizkarra"
+    },
+    {
+     "title": "Zortziko txikia. Agin Laburu eta Ane Labaka",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_07_8tx_laburu_labaka.mp4.mp4",
+     "start": 1338.2,
+     "seconds": 275.4,
+     "page": "https://bertsoa.eus/bertsoak/27445-zortziko-txikia-agin-laburu-eta-ane-labaka"
+    },
+    {
+     "title": "Zortziko txikia. Joanes Illarregi eta Aner Peritz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_08_8tx_illarregi_peritz.mp4.mp4",
+     "start": 1613.6,
+     "seconds": 308.64,
+     "page": "https://bertsoa.eus/bertsoak/27446-zortziko-txikia-joanes-illarregi-eta-aner-peritz"
+    },
+    {
+     "title": "Zortziko txikia. Aitor Mendiluze eta Aitor Bizkarra",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_09_8tx_mendiluze_bizkarra.mp4.mp4",
+     "start": 1922.24,
+     "seconds": 263.0,
+     "page": "https://bertsoa.eus/bertsoak/27447-zortziko-txikia-aitor-mendiluze-eta-aitor-bizkarra"
+    },
+    {
+     "title": "Puntuka. Aner Peritz eta Agin Laburu",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_10_puntuka_peritz_laburu.mp4.mp4",
+     "start": 2185.24,
+     "seconds": 244.24,
+     "page": "https://bertsoa.eus/bertsoak/27448-puntuka-aner-peritz-eta-agin-laburu"
+    },
+    {
+     "title": "Puntuka. Joanes Illarregi eta Aitor Mendiluze",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_11_puntuka_illarregi_mendiluze.mp4.mp4",
+     "start": 2429.48,
+     "seconds": 253.32,
+     "page": "https://bertsoa.eus/bertsoak/27449-puntuka-joanes-illarregi-eta-aitor-mendiluze"
+    },
+    {
+     "title": "Puntuka. Aitor Bizkarra eta Ane Labaka.",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_12_puntuka_bizkarra_labaka.mp4.mp4",
+     "start": 2682.8,
+     "seconds": 243.88,
+     "page": "https://bertsoa.eus/bertsoak/27450-puntuka-aitor-bizkarra-eta-ane-labaka"
+    },
+    {
+     "title": "Bakarka. Agin Laburu",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_13_bakarka_laburu.mp4.mp4",
+     "start": 2926.68,
+     "seconds": 248.64,
+     "page": "https://bertsoa.eus/bertsoak/27451-bakarka-agin-laburu"
+    },
+    {
+     "title": "Bakarka. Joanes Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_14_bakarka_illarregi.mp4.mp4",
+     "start": 3175.32,
+     "seconds": 339.92,
+     "page": "https://bertsoa.eus/bertsoak/27452-bakarka-joanes-illarregi"
+    },
+    {
+     "title": "Bakarka. Ane Labaka",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_15_bakarka_labaka.mp4.mp4",
+     "start": 3515.24,
+     "seconds": 340.8,
+     "page": "https://bertsoa.eus/bertsoak/27453-bakarka-ane-labaka"
+    },
+    {
+     "title": "Bakarka. Aitor Mendiluze",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_16_bakarka_mendiluze.mp4.mp4",
+     "start": 3856.04,
+     "seconds": 289.92,
+     "page": "https://bertsoa.eus/bertsoak/27454-bakarka-aitor-mendiluze"
+    },
+    {
+     "title": "Bakarka. Aner Peritz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_17_bakarka_peritz.mp4.mp4",
+     "start": 4145.96,
+     "seconds": 263.44,
+     "page": "https://bertsoa.eus/bertsoak/27455-bakarka-aner-peritz"
+    },
+    {
+     "title": "Bakarka. Aitor Bizkarra",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_18_bakarka_bizkarra.mp4.mp4",
+     "start": 4409.4,
+     "seconds": 308.56,
+     "page": "https://bertsoa.eus/bertsoak/27456-bakarka-aitor-bizkarra"
+    },
+    {
+     "title": "Hamarreko txikia. Ane Labaka eta Aner Peritz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_19_10tx_labaka_peritz.mp4.mp4",
+     "start": 4717.96,
+     "seconds": 315.96,
+     "page": "https://bertsoa.eus/bertsoak/27457-hamarreko-txikia-ane-labaka-eta-aner-peritz"
+    },
+    {
+     "title": "Hamarreko txikia. Aitor Mendiluze eta Agin Laburu",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_20_10tx_mendiluze_laburu.mp4.mp4",
+     "start": 5033.92,
+     "seconds": 311.92,
+     "page": "https://bertsoa.eus/bertsoak/27458-hamarreko-txikia-aitor-mendiluze-eta-agin-laburu"
+    },
+    {
+     "title": "Hamarreko txikia. Joanes Illarregi eta Aitor Bizkarra",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_21_10tx_illarregi_bizkarra.mp4.mp4",
+     "start": 5345.84,
+     "seconds": 370.84,
+     "page": "https://bertsoa.eus/bertsoak/27459-hamarreko-txikia-joanes-illarregi-eta-aitor-bizkarra"
+    },
+    {
+     "title": "Bukaerako agurra. Ane Labaka",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_22_bukaerakoagurra_labaka.mp4.mp4",
+     "start": 5716.68,
+     "seconds": 104.08,
+     "page": "https://bertsoa.eus/bertsoak/27460-bukaerako-agurra-ane-labaka"
+    },
+    {
+     "title": "Bukaerako agurra. Joanes Illarregi.",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_23_bukaerakoagurra_illarregi.mp4.mp4",
+     "start": 5820.76,
+     "seconds": 75.0,
+     "page": "https://bertsoa.eus/bertsoak/27461-bukaerako-agurra-joanes-illarregi"
+    },
+    {
+     "title": "Bukaerako agurra. Aitor Mendiluze",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261107gernika_bi_24_bukaerakoagurra_mendiluze.mp4.mp4",
+     "start": 5895.76,
+     "seconds": 73.52,
+     "page": "https://bertsoa.eus/bertsoak/27462-bukaerako-agurra-aitor-mendiluze"
+    }
+   ],
+   "videos": [
+    {
+     "id": "zHiEix-5PG8",
+     "kind": "hitzetik",
+     "channel": "@EitbEus",
+     "title": "HITZETIK HORTZERA: Euskal Herriko Bertsolari Txapelketa (3. finalaurrekoa)",
+     "seconds": 3461,
+     "official": true
+    },
+    {
+     "id": "Vq1ytvWe30M",
+     "kind": "onenak",
+     "channel": "@Tartalorentxokoa",
+     "title": "Gernikako BERTSO ONENAK  (BTN 2026, bigarren fasea)",
+     "seconds": 1678,
+     "official": false
+    }
+   ],
+   "results": {
+    "winner": "Aitor Mendiluze",
+    "points": [
+     {
+      "name": "Aitor Mendiluze",
+      "points": 713
+     },
+     {
+      "name": "Aner Peritz",
+      "points": 707
+     },
+     {
+      "name": "Joanes Illarregi",
+      "points": 707
+     },
+     {
+      "name": "Ane Labaka",
+      "points": 703.5
+     },
+     {
+      "name": "Aitor Bizkarra",
+      "points": 694
+     },
+     {
+      "name": "Agin Laburu",
+      "points": 687
+     }
+    ]
+   }
+  },
+  {
+   "slug": "2026-11-14-biarritz",
+   "n": 4,
+   "round": 1,
+   "date": "2026-11-14",
+   "time": "17:00",
+   "place": "Biarritz",
+   "venue": "Jai Alai pilotalekua, Biarritz (Lapurdi)",
+   "singers": [
+    "Andoni Rekondo",
+    "Julio Soto",
+    "Maddalen Arzallus",
+    "Maddi Ane Txoperena",
+    "Oier Etxeberria",
+    "Sustrai Colina"
+   ],
+   "gai_jartzailea": "Ekhi Erremundegi Beloki",
+   "page": "https://bertsoa.eus/saioak/2026-11-14-biarritz",
+   "clips": [
+    {
+     "title": "Hasierako agurra. Maddi Ane Txoperena",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_01_agurra_txoperena.mp4.mp4",
+     "start": 0.0,
+     "seconds": 59.96,
+     "page": "https://bertsoa.eus/bertsoak/27475-hasierako-agurra-maddi-ane-txoperena"
+    },
+    {
+     "title": "Hasierako agurra. Maddalen Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_02_agurra_arzallus.mp4.mp4",
+     "start": 59.96,
+     "seconds": 100.04,
+     "page": "https://bertsoa.eus/bertsoak/27476-hasierako-agurra-maddalen-arzallus"
+    },
+    {
+     "title": "Hasierako agurra. Julio Soto",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_03_agurra_soto.mp4.mp4",
+     "start": 160.0,
+     "seconds": 56.48,
+     "page": "https://bertsoa.eus/bertsoak/27477-hasierako-agurra-julio-soto"
+    },
+    {
+     "title": "Zortziko handia. Maddi Ane Txoperena eta Andoni Rekondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_04_8h_txoperena_rekondo.mp4.mp4",
+     "start": 216.48,
+     "seconds": 338.24,
+     "page": "https://bertsoa.eus/bertsoak/27478-zortziko-handia-maddi-ane-txoperena-eta-andoni-rekondo"
+    },
+    {
+     "title": "Zortziko handia. Maddalen Arzallus eta Julio Soto",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_05_8h_arzallus_soto.mp4.mp4",
+     "start": 554.72,
+     "seconds": 387.88,
+     "page": "https://bertsoa.eus/bertsoak/27479-zortziko-handia-maddalen-arzallus-eta-julio-soto"
+    },
+    {
+     "title": "Zortziko handia. Oier Etxeberria eta Sustrai Colina",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_06_8h_etxeberria_colina.mp4.mp4",
+     "start": 942.6,
+     "seconds": 375.56,
+     "page": "https://bertsoa.eus/bertsoak/27480-zortziko-handia-oier-etxeberria-eta-sustrai-colina"
+    },
+    {
+     "title": "Zortziko txikia. Maddi Ane Txoperena eta Maddalen Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_07_8tx_txoperena_arzallus.mp4.mp4",
+     "start": 1318.16,
+     "seconds": 279.92,
+     "page": "https://bertsoa.eus/bertsoak/27481-zortziko-txikia-maddi-ane-txoperena-eta-maddalen-arzallus"
+    },
+    {
+     "title": "Zortziko txikia. Andoni Rekondo eta Oier Etxeberria",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_08_8tx_rekondo_soto.mp4.mp4",
+     "start": 1598.08,
+     "seconds": 315.88,
+     "page": "https://bertsoa.eus/bertsoak/27482-zortziko-txikia-andoni-rekondo-eta-oier-etxeberria"
+    },
+    {
+     "title": "Zortziko txikia. Julio Soto eta Sustrai Colina",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_09_8tx_arzallus_colina.mp4.mp4",
+     "start": 1913.96,
+     "seconds": 286.04,
+     "page": "https://bertsoa.eus/bertsoak/27483-zortziko-txikia-julio-soto-eta-sustrai-colina"
+    },
+    {
+     "title": "Puntuka. Oier Etxeberria eta Maddi Ane Txoperena",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_10_puntuka_etxeberria_txoperena.mp4.mp4",
+     "start": 2200.0,
+     "seconds": 255.28,
+     "page": "https://bertsoa.eus/bertsoak/27484-puntuka-oier-etxeberria-eta-maddi-ane-txoperena"
+    },
+    {
+     "title": "Puntuka. Andoni Rekondo eta Julio Soto",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_11_puntuka_rekondo_soto.mp4.mp4",
+     "start": 2455.28,
+     "seconds": 225.28,
+     "page": "https://bertsoa.eus/bertsoak/27485-puntuka-andoni-rekondo-eta-julio-soto"
+    },
+    {
+     "title": "Puntuka. Maddalen Arzallus eta Sustrai Colina",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_12_puntuka_arzallus_colina.mp4.mp4",
+     "start": 2680.56,
+     "seconds": 235.68,
+     "page": "https://bertsoa.eus/bertsoak/27486-puntuka-maddalen-arzallus-eta-sustrai-colina"
+    },
+    {
+     "title": "Bakarka. Maddi Ane Txoperena",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_13_bakarka_txoperena.mp4.mp4",
+     "start": 2916.24,
+     "seconds": 335.16,
+     "page": "https://bertsoa.eus/bertsoak/27487-bakarka-maddi-ane-txoperena"
+    },
+    {
+     "title": "Bakarka. Andoni Rekondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_14_bakarka_rekondo.mp4.mp4",
+     "start": 3251.4,
+     "seconds": 315.84,
+     "page": "https://bertsoa.eus/bertsoak/27488-bakarka-andoni-rekondo"
+    },
+    {
+     "title": "Bakarka. Maddalen Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_15_bakarka_arzallus.mp4.mp4",
+     "start": 3567.24,
+     "seconds": 315.92,
+     "page": "https://bertsoa.eus/bertsoak/27489-bakarka-maddalen-arzallus"
+    },
+    {
+     "title": "Bakarka. Julio Soto",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_16_bakarka_soto.mp4.mp4",
+     "start": 3883.16,
+     "seconds": 387.88,
+     "page": "https://bertsoa.eus/bertsoak/27490-bakarka-julio-soto"
+    },
+    {
+     "title": "Bakarka. Oier Etxeberria",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_17_bakarka_etxeberria.mp4.mp4",
+     "start": 4271.04,
+     "seconds": 336.52,
+     "page": "https://bertsoa.eus/bertsoak/27491-bakarka-oier-etxeberria"
+    },
+    {
+     "title": "Bakarka. Sustrai Colina",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bakarka_sustrai.mp4.mp4",
+     "start": 4607.56,
+     "seconds": 351.2,
+     "page": "https://bertsoa.eus/bertsoak/27492-bakarka-sustrai-colina"
+    },
+    {
+     "title": "Hamarreko txikia. Maddalen Arzallus eta Oier Etxeberria",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_18_10tx_arzallus_etxeberria.mp4.mp4",
+     "start": 4958.76,
+     "seconds": 370.6,
+     "page": "https://bertsoa.eus/bertsoak/27493-hamarreko-txikia-maddalen-arzallus-eta-oier-etxeberria"
+    },
+    {
+     "title": "Hamarreko txikia. Julio Soto eta Maddi Ane Txoperena",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_19_10tx_soto_txoperena.mp4.mp4",
+     "start": 5329.36,
+     "seconds": 362.0,
+     "page": "https://bertsoa.eus/bertsoak/27494-hamarreko-txikia-julio-soto-eta-maddi-ane-txoperena"
+    },
+    {
+     "title": "Hamarreko txikia. Sustrai Colina eta Andoni Rekondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_20_10tx_colina_rekondo.mp4.mp4",
+     "start": 5691.36,
+     "seconds": 365.92,
+     "page": "https://bertsoa.eus/bertsoak/27495-hamarreko-txikia-sustrai-colina-eta-andoni-rekondo"
+    },
+    {
+     "title": "Bukaerako agurra. Andoni Rekondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_21_bukaerakoagurra_rekondo.mp4.mp4",
+     "start": 6057.28,
+     "seconds": 106.24,
+     "page": "https://bertsoa.eus/bertsoak/27496-bukaerako-agurra-andoni-rekondo"
+    },
+    {
+     "title": "Bukaerako agurra. Oier Etxeberria",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_22_bukaerakoagurra_etxeberria.mp4.mp4",
+     "start": 6163.52,
+     "seconds": 89.36,
+     "page": "https://bertsoa.eus/bertsoak/27497-bukaerako-agurra-oier-etxeberria"
+    },
+    {
+     "title": "Bukaerako agurra. Sustrai Colina",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_23_bukaerakoagurra_Colina.mp4.mp4",
+     "start": 6252.88,
+     "seconds": 68.76,
+     "page": "https://bertsoa.eus/bertsoak/27498-bukaerako-agurra-sustrai-colina"
+    },
+    {
+     "title": "Bukaerako agurra. Julio Soto",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_24_bukaerakoagurra_Soto.mp4.mp4",
+     "start": 6321.64,
+     "seconds": 62.4,
+     "page": "https://bertsoa.eus/bertsoak/27499-bukaerako-agurra-julio-soto"
+    }
+   ],
+   "videos": [
+    {
+     "id": "H2Zg56xdrJ0",
+     "kind": "hitzetik",
+     "channel": "@EitbEus",
+     "title": "HITZETIK HORTZERA: Euskal Herriko Bertsolari Txapelketa (4. finalaurrekoa)",
+     "seconds": 3349,
+     "official": true
+    },
+    {
+     "id": "Ldt0pIcmy5U",
+     "kind": "onenak",
+     "channel": "@Tartalorentxokoa",
+     "title": "Miarritzeko BERTSO ONENAK  (BTN 2026, bigarren fasea)",
+     "seconds": 1693,
+     "official": false
+    }
+   ],
+   "results": {
+    "winner": "Julio Soto",
+    "points": [
+     {
+      "name": "Julio Soto",
+      "points": 733.5
+     },
+     {
+      "name": "Sustrai Colina",
+      "points": 713
+     },
+     {
+      "name": "Maddi Ane Txoperena",
+      "points": 682
+     },
+     {
+      "name": "Oier Etxeberria",
+      "points": 672.5
+     },
+     {
+      "name": "Maddalen Arzallus",
+      "points": 672.5
+     },
+     {
+      "name": "Andoni Rekondo",
+      "points": 660
+     }
+    ]
+   }
+  },
+  {
+   "slug": "2026-11-21-donostia",
+   "n": 5,
+   "round": 2,
+   "date": "2026-11-21",
+   "time": "17:00",
+   "place": "Donostia",
+   "venue": "Donostia Arena (Illunbe), Donostia (Gipuzkoa)",
+   "singers": [
+    "Agin Laburu",
+    "Aitor Mendiluze",
+    "Aner Peritz",
+    "Joanes Illarregi",
+    "Julio Soto",
+    "Saioa Alkaiza"
+   ],
+   "gai_jartzailea": "Ander Aranburu Arriola",
+   "page": "https://bertsoa.eus/saioak/2026-11-21-donostia",
+   "clips": [
+    {
+     "title": "Hasierako agurra. Saioa Alkaiza",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_01_agurra_alkaiza.mp4.mp4",
+     "start": 0.0,
+     "seconds": 81.12,
+     "page": "https://bertsoa.eus/bertsoak/27500-hasierako-agurra-saioa-alkaiza"
+    },
+    {
+     "title": "Hasierako agurra. Julio Soto",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_02_agurra_soto.mp4.mp4",
+     "start": 81.12,
+     "seconds": 54.04,
+     "page": "https://bertsoa.eus/bertsoak/27501-hasierako-agurra-julio-soto"
+    },
+    {
+     "title": "Hasierako agurra. Agin Laburu",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_03_agurra_laburu.mp4.mp4",
+     "start": 135.16,
+     "seconds": 54.88,
+     "page": "https://bertsoa.eus/bertsoak/27502-hasierako-agurra-agin-laburu"
+    },
+    {
+     "title": "Hamarreko txikia. Aitor Mendiluze eta Aner Peritz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_04_10tx_mendiluze_peritz.mp4.mp4",
+     "start": 190.04,
+     "seconds": 302.6,
+     "page": "https://bertsoa.eus/bertsoak/27503-hamarreko-txikia-aitor-mendiluze-eta-aner-peritz"
+    },
+    {
+     "title": "Hamarreko txikia. Joanes Illarregi eta Saioa Alkaiza",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_05_10tx_illarregi_alkaiza.mp4.mp4",
+     "start": 492.64,
+     "seconds": 348.92,
+     "page": "https://bertsoa.eus/bertsoak/27504-hamarreko-txikia-joanes-illarregi-eta-saioa-alkaiza"
+    },
+    {
+     "title": "Hamarreko txikia. Julio Soto eta Agin Laburu",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_06_10tx_soto_laburu.mp4.mp4",
+     "start": 841.56,
+     "seconds": 357.4,
+     "page": "https://bertsoa.eus/bertsoak/27505-hamarreko-txikia-julio-soto-eta-agin-laburu"
+    },
+    {
+     "title": "Zortziko handia. Aner Peritz eta Joanes Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_07_8h_peritz_illarregi.mp4.mp4",
+     "start": 1198.96,
+     "seconds": 371.4,
+     "page": "https://bertsoa.eus/bertsoak/27506-zortziko-handia-aner-peritz-eta-joanes-illarregi"
+    },
+    {
+     "title": "Zortziko handia. Agin Laburu eta Aitor Mendiluze",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_08_8h_laburu_mendiluze.mp4.mp4",
+     "start": 1570.36,
+     "seconds": 351.4,
+     "page": "https://bertsoa.eus/bertsoak/27507-zortziko-handia-agin-laburu-eta-aitor-mendiluze"
+    },
+    {
+     "title": "Zortziko handia. Saioa Alkaiza eta Julio Soto",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_09_8h_alkaiza_soto.mp4.mp4",
+     "start": 1921.76,
+     "seconds": 352.76,
+     "page": "https://bertsoa.eus/bertsoak/27508-zortziko-handia-saioa-alkaiza-eta-julio-soto"
+    },
+    {
+     "title": "Zortziko txikia. Aitor Mendiluze eta Joanes Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_10_8tx_mendiluze_illarregi.mp4.mp4",
+     "start": 2274.52,
+     "seconds": 261.6,
+     "page": "https://bertsoa.eus/bertsoak/27509-zortziko-txikia-aitor-mendiluze-eta-joanes-illarregi"
+    },
+    {
+     "title": "Zortziko txikia. Aner Peritz eta Julio Soto",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_11_8tx_peritz_soto.mp4.mp4",
+     "start": 2536.12,
+     "seconds": 297.64,
+     "page": "https://bertsoa.eus/bertsoak/27510-zortziko-txikia-aner-peritz-eta-julio-soto"
+    },
+    {
+     "title": "Zortziko txikia. Saioa Alkaiza eta Agin Laburu",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_12_8tx_alkaiza_laburu.mp4.mp4",
+     "start": 2833.76,
+     "seconds": 254.32,
+     "page": "https://bertsoa.eus/bertsoak/27511-zortziko-txikia-saioa-alkaiza-eta-agin-laburu"
+    },
+    {
+     "title": "Puntua emanda. Aitor Mendiluze",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_13_pe_mendiluze.mp4.mp4",
+     "start": 3088.08,
+     "seconds": 130.16,
+     "page": "https://bertsoa.eus/bertsoak/27512-puntua-emanda-aitor-mendiluze"
+    },
+    {
+     "title": "Puntua emanda. Aner Peritz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_14_pe_peritz.mp4.mp4",
+     "start": 3218.24,
+     "seconds": 138.92,
+     "page": "https://bertsoa.eus/bertsoak/27513-puntua-emanda-aner-peritz"
+    },
+    {
+     "title": "Puntua emanda. Joanes Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_15_pe_illarregi.mp4.mp4",
+     "start": 3357.16,
+     "seconds": 143.96,
+     "page": "https://bertsoa.eus/bertsoak/27514-puntua-emanda-joanes-illarregi"
+    },
+    {
+     "title": "Puntua emanda. Saioa Alkaiza",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_16_pe_alkaiza.mp4.mp4",
+     "start": 3501.12,
+     "seconds": 146.28,
+     "page": "https://bertsoa.eus/bertsoak/27515-puntua-emanda-saioa-alkaiza"
+    },
+    {
+     "title": "Puntua emanda. Julio Soto",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_17_pe_soto.mp4.mp4",
+     "start": 3647.4,
+     "seconds": 138.92,
+     "page": "https://bertsoa.eus/bertsoak/27516-puntua-emanda-julio-soto"
+    },
+    {
+     "title": "Puntua emanda. Agin Laburu",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_18_pe_laburu.mp4.mp4",
+     "start": 3786.32,
+     "seconds": 131.4,
+     "page": "https://bertsoa.eus/bertsoak/27517-puntua-emanda-agin-la"
+    },
+    {
+     "title": "Ganbara. Aitor Mendiluze",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_19_ganbara_mendiluze.mp4.mp4",
+     "start": 3917.72,
+     "seconds": 294.4,
+     "page": "https://bertsoa.eus/bertsoak/27518-ganbara-aitor-mendiluze"
+    },
+    {
+     "title": "Ganbara. Aner Peritz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_20_ganbara_peritz.mp4.mp4",
+     "start": 4212.12,
+     "seconds": 365.76,
+     "page": "https://bertsoa.eus/bertsoak/27519-ganbara-aner-peritz"
+    },
+    {
+     "title": "Ganbara. Joanes Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_21_ganbara_illarregi.mp4.mp4",
+     "start": 4577.88,
+     "seconds": 346.16,
+     "page": "https://bertsoa.eus/bertsoak/27520-ganbara-joanes-illarregi"
+    },
+    {
+     "title": "Ganbara. Saioa Alkaiza",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_22_ganbara_alkaiza.mp4.mp4",
+     "start": 4924.04,
+     "seconds": 313.28,
+     "page": "https://bertsoa.eus/bertsoak/27521-ganbara-saioa-alkaiza"
+    },
+    {
+     "title": "Ganbara. Julio Soto",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_23_ganbara_soto.mp4.mp4",
+     "start": 5237.32,
+     "seconds": 380.84,
+     "page": "https://bertsoa.eus/bertsoak/27522-ganbara-julio-soto"
+    },
+    {
+     "title": "Ganbara. Agin Laburu",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_24_ganbara_laburu.mp4.mp4",
+     "start": 5618.16,
+     "seconds": 296.04,
+     "page": "https://bertsoa.eus/bertsoak/27523-ganbara-agin-laburu"
+    },
+    {
+     "title": "Bukaerako agurra. Aner Peritz",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_25_bukaerakoagurra_peritz.mp4.mp4",
+     "start": 5914.2,
+     "seconds": 86.88,
+     "page": "https://bertsoa.eus/bertsoak/27524-bukaerako-agurra-aner-peritz"
+    },
+    {
+     "title": "Bukaerako agurra. Joanes Illarregi.",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_26_bukaerakoagurra_illarregi.mp4.mp4",
+     "start": 6001.08,
+     "seconds": 100.24,
+     "page": "https://bertsoa.eus/bertsoak/27525-bukaerako-agurra-joanes-illarregi"
+    },
+    {
+     "title": "Bukaerako agurra. Aitor Mendiluze",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_27_bukaerakoagurra_mendiluze.mp4.mp4",
+     "start": 6101.32,
+     "seconds": 64.44,
+     "page": "https://bertsoa.eus/bertsoak/27526-bukaerako-agurra-aitor-mendiluze"
+    }
+   ],
+   "videos": [
+    {
+     "id": "9rX0JbT8cLw",
+     "kind": "hitzetik",
+     "channel": "@EitbEus",
+     "title": "HITZETIK HORTZERA: Euskal Herriko Bertsolari Txapelketa (finalaurrekoen bigarren itzuliko 1. saioa)",
+     "seconds": 3632,
+     "official": true
+    },
+    {
+     "id": "twTE4y5HMuw",
+     "kind": "onenak",
+     "channel": "@Tartalorentxokoa",
+     "title": "Donostiako BERTSO ONENAK (Finalaurrekoa, BTN 2026)",
+     "seconds": 1479,
+     "official": false
+    }
+   ],
+   "results": {
+    "winner": "Aitor Mendiluze",
+    "points": [
+     {
+      "name": "Aitor Mendiluze",
+      "points": 760
+     },
+     {
+      "name": "Joanes Illarregi",
+      "points": 729.5
+     },
+     {
+      "name": "Aner Peritz",
+      "points": 719
+     },
+     {
+      "name": "Julio Soto",
+      "points": 696.5
+     },
+     {
+      "name": "Agin Laburu",
+      "points": 695.5
+     },
+     {
+      "name": "Saioa Alkaiza",
+      "points": 670
+     }
+    ]
+   }
+  },
+  {
+   "slug": "2026-11-28-gasteiz",
+   "n": 6,
+   "round": 2,
+   "date": "2026-11-28",
+   "time": "17:00",
+   "place": "Gasteiz",
+   "venue": "Mendizorrotza kiroldegia, Vitoria-Gasteiz (Araba)",
+   "singers": [
+    "Aitor Bizkarra",
+    "Ane Labaka",
+    "Beñat Gaztelumendi",
+    "Maddi Ane Txoperena",
+    "Nerea Ibarzabal",
+    "Sustrai Colina"
+   ],
+   "gai_jartzailea": "Lierni Altuna Ugarte",
+   "page": "https://bertsoa.eus/saioak/2026-11-28-gasteiz",
+   "clips": [
+    {
+     "title": "Hasierako agurra. Nerea Ibarzabal",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_01_agurra_ibarzabal.mp4.mp4",
+     "start": 0.0,
+     "seconds": 84.4,
+     "page": "https://bertsoa.eus/bertsoak/27578-hasierako-agurra-nerea-ibarzabal"
+    },
+    {
+     "title": "Hasierako agurra. Aitor Bizkarra",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_02_agurra_bizkarra.mp4.mp4",
+     "start": 84.4,
+     "seconds": 101.0,
+     "page": "https://bertsoa.eus/bertsoak/27548-hasierako-agurra-aitor-bizkarra"
+    },
+    {
+     "title": "Hasierako agurra. Maddi Ane Txoperena",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_03_agurra_txoperena.mp4.mp4",
+     "start": 185.4,
+     "seconds": 79.52,
+     "page": "https://bertsoa.eus/bertsoak/27549-hasierako-agurra-maddi-ane-txoperena"
+    },
+    {
+     "title": "Hasierako agurra. Sustrai Colina",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_04_agurra_colina.mp4.mp4",
+     "start": 264.92,
+     "seconds": 103.24,
+     "page": "https://bertsoa.eus/bertsoak/27550-hasierako-agurra-sustrai-colina"
+    },
+    {
+     "title": "Hamarreko txikia. Nerea Ibarzabal eta Aitor Bizkarra",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_05_10tx_ibarzabal_bizkarra.mp4.mp4",
+     "start": 368.16,
+     "seconds": 342.0,
+     "page": "https://bertsoa.eus/bertsoak/27551-hamarreko-txikia-nerea-ibarzabal-eta-aitor-bizkarra"
+    },
+    {
+     "title": "Hamarreko txikia. Beñat Gaztelumendi eta Maddi Ane Txoperena",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_06_10tx_gaztelumendi_txoperena.mp4.mp4",
+     "start": 710.16,
+     "seconds": 359.84,
+     "page": "https://bertsoa.eus/bertsoak/27552-hamarreko-txikia-benat-gaztelumendi-eta-maddi-ane-txoperena"
+    },
+    {
+     "title": "Hamarreko txikia. Sustrai Colina eta Ane Labaka",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_07_10tx_labaka_colina.mp4.mp4",
+     "start": 1070.0,
+     "seconds": 358.68,
+     "page": "https://bertsoa.eus/bertsoak/27553-hamarreko-txikia-sustrai-colina-eta-ane-labaka"
+    },
+    {
+     "title": "Zortziko handia. Aitor Bizkarra eta Beñat Gaztelumendi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_08_8h_bizkarra_gaztelumendi.mp4.mp4",
+     "start": 1428.68,
+     "seconds": 358.28,
+     "page": "https://bertsoa.eus/bertsoak/27554-zortziko-handia-aitor-bizkarra-eta-benat-gaztelumendi"
+    },
+    {
+     "title": "Zortziko handia. Ane Labaka eta Nerea Ibarzabal",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_09_8h_labaka_ibarzabal.mp4.mp4",
+     "start": 1786.96,
+     "seconds": 377.88,
+     "page": "https://bertsoa.eus/bertsoak/27555-zortziko-handia-ane-labaka-eta-nerea-ibarzabal"
+    },
+    {
+     "title": "Zortziko handia. Maddi Ane Txoperena eta Sustrai Colina",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_10_8h_txoperena_colina.mp4.mp4",
+     "start": 2164.84,
+     "seconds": 389.56,
+     "page": "https://bertsoa.eus/bertsoak/27556-zortziko-handia-maddi-ane-txoperena-eta-sustrai-colina"
+    },
+    {
+     "title": "Zortziko txikia. Nerea Ibarzabal eta Beñat Gaztelumendi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_11_8tx_ibarzabal_gaztelumendi.mp4.mp4",
+     "start": 2554.4,
+     "seconds": 281.04,
+     "page": "https://bertsoa.eus/bertsoak/27557-zortziko-txikia-nerea-ibarzabal-eta-benat-gaztelumendi"
+    },
+    {
+     "title": "Zortziko txikia. Aitor Bizkarra eta Sustrai Colina",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_12_8tx_bizkarra_colina.mp4.mp4",
+     "start": 2835.44,
+     "seconds": 325.92,
+     "page": "https://bertsoa.eus/bertsoak/27558-zortziko-txikia-aitor-bizkarra-eta-sustrai-colina"
+    },
+    {
+     "title": "Zortziko txikia. Maddi Ane Txoperena eta Ane Labaka",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_13_8tx_txoperena_labaka.mp4.mp4",
+     "start": 3161.36,
+     "seconds": 282.64,
+     "page": "https://bertsoa.eus/bertsoak/27559-zortziko-txikia-maddi-ane-txoperena-eta-ane-labaka"
+    },
+    {
+     "title": "Puntua emanda. Nerea Ibarzabal",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_14_pe_ibarzabal.mp4.mp4",
+     "start": 3444.0,
+     "seconds": 133.72,
+     "page": "https://bertsoa.eus/bertsoak/27560-puntua-emanda-nerea-ibarzabal"
+    },
+    {
+     "title": "Puntua emanda. Aitor Bizkarra",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_15_pe_bizkarra.mp4.mp4",
+     "start": 3577.72,
+     "seconds": 133.72,
+     "page": "https://bertsoa.eus/bertsoak/27561-puntua-emanda-aitor-bizkarra"
+    },
+    {
+     "title": "Puntua emanda. Beñat Gaztelumendi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_16_pe_gaztelumendi.mp4.mp4",
+     "start": 3711.44,
+     "seconds": 128.32,
+     "page": "https://bertsoa.eus/bertsoak/27562-puntua-emanda-benat-gaztelumendi"
+    },
+    {
+     "title": "Puntua emanda. Maddi Ane Txoperena",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_17_pe_txoperena.mp4.mp4",
+     "start": 3839.76,
+     "seconds": 149.8,
+     "page": "https://bertsoa.eus/bertsoak/27563-puntua-emanda-maddi-ane-txoperena"
+    },
+    {
+     "title": "Puntua emanda. Sustrai Colina",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_18_pe_colina.mp4.mp4",
+     "start": 3989.56,
+     "seconds": 135.08,
+     "page": "https://bertsoa.eus/bertsoak/27565-puntua-emanda-sustrai-colina"
+    },
+    {
+     "title": "Puntua emanda. Ane Labaka",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_20_pe_labaka.mp4.mp4",
+     "start": 4124.64,
+     "seconds": 131.52,
+     "page": "https://bertsoa.eus/bertsoak/27566-puntua-emanda-ane-labaka"
+    },
+    {
+     "title": "Ganbara. Nerea Ibarzabal",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_21_ganbara_ibarzabal.mp4.mp4",
+     "start": 4256.16,
+     "seconds": 357.6,
+     "page": "https://bertsoa.eus/bertsoak/27568-ganbara-nerea-ibarzabal"
+    },
+    {
+     "title": "Ganbara. Aitor Bizkarra",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_22_ganbara_bizkarra.mp4.mp4",
+     "start": 4613.76,
+     "seconds": 319.0,
+     "page": "https://bertsoa.eus/bertsoak/27569-ganbara-aitor-bizkarra"
+    },
+    {
+     "title": "Ganbara. Beñat Gaztelumendi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_23_ganbara_gaztelumendi.mp4.mp4",
+     "start": 4932.76,
+     "seconds": 337.56,
+     "page": "https://bertsoa.eus/bertsoak/27570-ganbara-benat-gaztelumendi"
+    },
+    {
+     "title": "Ganbara. Maddi Ane Txoperena",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_24_ganbara_txoperena.mp4.mp4",
+     "start": 5270.32,
+     "seconds": 337.44,
+     "page": "https://bertsoa.eus/bertsoak/27571-ganbara-maddi-ane-txoperena"
+    },
+    {
+     "title": "Ganbara. Sustrai Colina",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_25_ganbara_colina.mp4.mp4",
+     "start": 5607.76,
+     "seconds": 346.6,
+     "page": "https://bertsoa.eus/bertsoak/27572-ganbara-sustrai-colina"
+    },
+    {
+     "title": "Ganbara. Ane Labaka",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_26_ganbara_labaka.mp4.mp4",
+     "start": 5954.36,
+     "seconds": 334.96,
+     "page": "https://bertsoa.eus/bertsoak/27573-ganbara-ane-labaka"
+    },
+    {
+     "title": "Bukaerako agurra. Ane Labaka",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_27_bukaerakoagurra_labaka.mp4.mp4",
+     "start": 6289.32,
+     "seconds": 103.32,
+     "page": "https://bertsoa.eus/bertsoak/27575-bukaerako-agurra-ane-labaka"
+    },
+    {
+     "title": "Bukaerako agurra. Beñat Gaztelumendi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bukaerako_agurra_gaztelumendi_ona.mp4.mp4",
+     "start": 6392.64,
+     "seconds": 92.44,
+     "page": "https://bertsoa.eus/bertsoak/27576-bukaerako-agurra-benat-gaztelumendi"
+    },
+    {
+     "title": "Bukaerako agurra. Nerea Ibarzabal",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_29_bukaerakoagurra_ibarzabal.mp4.mp4",
+     "start": 6485.08,
+     "seconds": 81.16,
+     "page": "https://bertsoa.eus/bertsoak/27577-bukaerako-agurra-nerea-ibarzabal"
+    }
+   ],
+   "videos": [
+    {
+     "id": "WQIdybBv2jU",
+     "kind": "onenak",
+     "channel": "@Tartalorentxokoa",
+     "title": "Gasteizko BERTSO ONENAK (Finalaurrekoa, BTN 2026)",
+     "seconds": 1888,
+     "official": false
+    }
+   ],
+   "results": {
+    "winner": "Nerea Ibarzabal",
+    "points": [
+     {
+      "name": "Nerea Ibarzabal",
+      "points": 760.5
+     },
+     {
+      "name": "Sustrai Colina",
+      "points": 735
+     },
+     {
+      "name": "Beñat Gaztelumendi",
+      "points": 734
+     },
+     {
+      "name": "Ane Labaka",
+      "points": 714.5
+     },
+     {
+      "name": "Aitor Bizkarra",
+      "points": 714
+     },
+     {
+      "name": "Maddi Ane Txoperena",
+      "points": 702.5
+     }
+    ]
+   }
+  },
+  {
+   "slug": "2026-12-05-bilbo",
+   "n": 7,
+   "round": 2,
+   "date": "2026-12-05",
+   "time": "17:00",
+   "place": "Bilbo",
+   "venue": "Bilbao Arena, Miribilla, Bilbao (Bizkaia)",
+   "singers": [
+    "Alaia Martin",
+    "Amets Arzallus",
+    "Miren Artetxe",
+    "Nerea Elustondo",
+    "Oihana Iguaran",
+    "Xabat Illarregi"
+   ],
+   "gai_jartzailea": "Beñat Vidal Gurrutxaga",
+   "page": "https://bertsoa.eus/saioak/2026-12-05-bilbo",
+   "clips": [
+    {
+     "title": "Hasierako agurra. Nerea Elustondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_01_agurra_elustondo.mp4.mp4",
+     "start": 0.0,
+     "seconds": 85.04,
+     "page": "https://bertsoa.eus/bertsoak/27579-hasierako-agurra-nerea-elustondo"
+    },
+    {
+     "title": "Hasierako agurra. Oihana Iguaran",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_02_agurra_iguaran.mp4.mp4",
+     "start": 85.04,
+     "seconds": 77.72,
+     "page": "https://bertsoa.eus/bertsoak/27580-hasierako-agurra-oihana-iguaran"
+    },
+    {
+     "title": "Hasierako agurra. Alaia Martin",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_03_agurra_martin.mp4.mp4",
+     "start": 162.76,
+     "seconds": 100.56,
+     "page": "https://bertsoa.eus/bertsoak/27581-hasierako-agurra-alaia-martin"
+    },
+    {
+     "title": "Hamarreko txikia. Xabat Illarregi eta Nerea Elustondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_04_10tx_illarregi_elustondo.mp4.mp4",
+     "start": 263.32,
+     "seconds": 324.32,
+     "page": "https://bertsoa.eus/bertsoak/27582-hamarreko-txikia-xabat-illarregi-eta-nerea-elustondo"
+    },
+    {
+     "title": "Hamarreko txikia. Miren Artetxe eta Oihana Iguaran",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_05_10tx_artetxe_iguaran.mp4.mp4",
+     "start": 587.64,
+     "seconds": 330.44,
+     "page": "https://bertsoa.eus/bertsoak/27583-hamarreko-txikia-miren-artetxe-eta-oihana-iguaran"
+    },
+    {
+     "title": "Hamarreko txikia. Amets Arzallus eta Alaia Martin",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_06_10tx_arzallus_martin.mp4.mp4",
+     "start": 918.08,
+     "seconds": 285.44,
+     "page": "https://bertsoa.eus/bertsoak/27584-hamarreko-txikia-amets-arzallus-eta-alaia-martin"
+    },
+    {
+     "title": "Zortziko handia. Nerea Elustondo eta Miren Artetxe",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_07_8h_elustondo_artetxe.mp4.mp4",
+     "start": 1203.52,
+     "seconds": 309.84,
+     "page": "https://bertsoa.eus/bertsoak/27585-zortziko-handia-nerea-elustondo-eta-miren-artetxe"
+    },
+    {
+     "title": "Zortziko handia. Alaia Martin eta Xabat Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_08_8h_martin_illarregi.mp4.mp4",
+     "start": 1513.36,
+     "seconds": 336.4,
+     "page": "https://bertsoa.eus/bertsoak/27586-zortziko-handia-alaia-martin-eta-xabat-illarregi"
+    },
+    {
+     "title": "Zortziko handia. Oihana Iguaran eta Amets Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_09_8h_iguaran_arzallus.mp4.mp4",
+     "start": 1849.76,
+     "seconds": 298.88,
+     "page": "https://bertsoa.eus/bertsoak/27587-zortziko-handia-amets-arzallus-eta-oihana-iguaran"
+    },
+    {
+     "title": "Zortziko txikia. Xabat Illarregi eta Miren Artetxe",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_10_8tx_illarregi_artetxe.mp4.mp4",
+     "start": 2148.64,
+     "seconds": 253.2,
+     "page": "https://bertsoa.eus/bertsoak/27588-zortziko-txikia-xabat-illarregi-eta-miren-artetxe"
+    },
+    {
+     "title": "Zortziko txikia. Nerea Elustondo eta Amets Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_11_8tx_elustondo_arzallus.mp4.mp4",
+     "start": 2401.84,
+     "seconds": 241.32,
+     "page": "https://bertsoa.eus/bertsoak/27589-zortziko-txikia-nerea-elustondo-eta-amets-arzallus"
+    },
+    {
+     "title": "Zortziko txikia. Oihana Iguaran eta Alaia Martin",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_12_8tx_iguaran_martin.mp4.mp4",
+     "start": 2643.16,
+     "seconds": 261.24,
+     "page": "https://bertsoa.eus/bertsoak/27590-zortziko-txikia-oihana-iguaran-eta-alaia-martin"
+    },
+    {
+     "title": "Puntua emanda. Xabat Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_13_pe_illarregi.mp4.mp4",
+     "start": 2904.4,
+     "seconds": 117.28,
+     "page": "https://bertsoa.eus/bertsoak/27591-puntua-emanda-xabat-illarregi"
+    },
+    {
+     "title": "Puntua emanda. Nerea Elustondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_14_pe_elustondo.mp4.mp4",
+     "start": 3021.68,
+     "seconds": 120.36,
+     "page": "https://bertsoa.eus/bertsoak/27592-puntua-emanda-nerea-elustondo"
+    },
+    {
+     "title": "Puntua emanda. Miren Artetxe",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_15_pe_artetxe.mp4.mp4",
+     "start": 3142.04,
+     "seconds": 121.28,
+     "page": "https://bertsoa.eus/bertsoak/27593-puntua-emanda-miren-artetxe"
+    },
+    {
+     "title": "Puntua emanda. Oihana Iguaran",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_16_pe_iguaran.mp4.mp4",
+     "start": 3263.32,
+     "seconds": 115.64,
+     "page": "https://bertsoa.eus/bertsoak/27594-puntua-emanda-oihana-iguaran"
+    },
+    {
+     "title": "Puntua emanda. Amets Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_17_pe_arzallus.mp4.mp4",
+     "start": 3378.96,
+     "seconds": 115.4,
+     "page": "https://bertsoa.eus/bertsoak/27595-puntua-emanda-amets-arzallus"
+    },
+    {
+     "title": "Puntua emanda. Alaia Martin",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_18_pe_martin.mp4.mp4",
+     "start": 3494.36,
+     "seconds": 118.88,
+     "page": "https://bertsoa.eus/bertsoak/27596-puntua-emanda-alaia-martin"
+    },
+    {
+     "title": "Ganbara. Xabat Illlarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_19_ganbara_illarregi.mp4.mp4",
+     "start": 3613.24,
+     "seconds": 334.0,
+     "page": "https://bertsoa.eus/bertsoak/27597-ganbara-xabat-illlarregi"
+    },
+    {
+     "title": "Ganbara. Nerea Elustondo",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_20_ganbara_elustondo.mp4.mp4",
+     "start": 3947.24,
+     "seconds": 299.12,
+     "page": "https://bertsoa.eus/bertsoak/27598-ganbara-nerea-elustondo"
+    },
+    {
+     "title": "Ganbara. Miren Artetxe",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_21_ganbara_artetxe.mp4.mp4",
+     "start": 4246.36,
+     "seconds": 279.08,
+     "page": "https://bertsoa.eus/bertsoak/27599-ganbara-miren-artetxe"
+    },
+    {
+     "title": "Ganbara. Oihana Iguaran",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_22_ganbara_iguaran.mp4.mp4",
+     "start": 4525.44,
+     "seconds": 323.84,
+     "page": "https://bertsoa.eus/bertsoak/27600-ganbara-oihana-iguaran"
+    },
+    {
+     "title": "Ganbara. Amets Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_23_ganbara_arzallus.mp4.mp4",
+     "start": 4849.28,
+     "seconds": 278.52,
+     "page": "https://bertsoa.eus/bertsoak/27601-ganbara-amets-arzallus"
+    },
+    {
+     "title": "Ganbara. Alaia Martin",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_24_ganbara_martin.mp4.mp4",
+     "start": 5127.8,
+     "seconds": 324.24,
+     "page": "https://bertsoa.eus/bertsoak/27602-ganbara-alaia-martin"
+    },
+    {
+     "title": "Bukaerako agurra. Xabat Illarregi",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_25_bukaerakoagurra_illarregi.mp4.mp4",
+     "start": 5452.04,
+     "seconds": 103.2,
+     "page": "https://bertsoa.eus/bertsoak/27603-bukaerako-agurra-xabat-illarregi"
+    },
+    {
+     "title": "Bukaerako agurra. Miren Artetxe",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_26_bukaerakoagurra_artetxe.mp4.mp4",
+     "start": 5555.24,
+     "seconds": 75.6,
+     "page": "https://bertsoa.eus/bertsoak/27604-bukaerako-agurra-miren-artetxe"
+    },
+    {
+     "title": "Bukaerako agurra. Amets Arzallus",
+     "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_27_bukaerakoagurra_arzallus.mp4.mp4",
+     "start": 5630.84,
+     "seconds": 102.4,
+     "page": "https://bertsoa.eus/bertsoak/27605-bukaerako-agurra-amets-arzallus"
+    }
+   ],
+   "videos": [
+    {
+     "id": "mn11NIMMMTo",
+     "kind": "hitzetik",
+     "channel": "@EitbEus",
+     "title": "HITZETIK HORTZERA: Euskal Herriko Bertsolari Txapelketa (finalaurrekoen bigarren itzuliko 3. saioa)",
+     "seconds": 3636,
+     "official": true
+    },
+    {
+     "id": "brqLhvdD0RI",
+     "kind": "onenak",
+     "channel": "@Tartalorentxokoa",
+     "title": "Bilboko BERTSO ONENAK (Finalaurrekoa, BTN 2026)",
+     "seconds": 1731,
+     "official": false
+    }
+   ],
+   "results": {
+    "winner": "Amets Arzallus",
+    "points": [
+     {
+      "name": "Amets Arzallus",
+      "points": 750
+     },
+     {
+      "name": "Alaia Martin",
+      "points": 746
+     },
+     {
+      "name": "Miren Artetxe",
+      "points": 696
+     },
+     {
+      "name": "Nerea Elustondo",
+      "points": 690.5
+     },
+     {
+      "name": "Xabat Illarregi",
+      "points": 684
+     },
+     {
+      "name": "Oihana Iguaran",
+      "points": 674
+     }
+    ]
+   }
+  }
+ ]
+}

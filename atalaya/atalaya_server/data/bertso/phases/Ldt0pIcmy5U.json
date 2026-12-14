@@ -1,0 +1,384 @@
+{
+ "video": "Ldt0pIcmy5U",
+ "title": "Miarritzeko BERTSO ONENAK  (BTN 2026, bigarren fasea)",
+ "duration": 1693.0,
+ "generated": "2026-12-14T11:07:21+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)",
+  "match": "band-envelope cross-correlation against bertsoa.eus session 2026-11-14-biarritz"
+ },
+ "phases": [
+  {
+   "kind": "agurra",
+   "label": "Agurra · Julio Soto",
+   "singers": [
+    "Julio Soto"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 0.0,
+   "end": 43.4,
+   "verses": [
+    {
+     "start": 1.1,
+     "end": 43.4,
+     "singer": "Julio Soto"
+    }
+   ],
+   "source": "match",
+   "clip": 2,
+   "session_start": 159.9
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Oier Etxeberria",
+    "Sustrai Colina"
+   ],
+   "topic": "Dos surfistas veteranos están hartos de la masificación.",
+   "topic_eu": "Oier eta Sustrai, adinean goiti doazen surflariak zarete. Zuek surfean hasi zinetenean ez zen jende anitzik ibiltzen, baina urtetik urtera zuen inguruan sortzen ari den masifikazioarekin nazkatzen hasiak zarete.",
+   "meter": "Zortziko handia",
+   "start": 43.4,
+   "end": 395.0,
+   "verses": [
+    {
+     "start": 65.6,
+     "end": 117.6,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 121.1,
+     "end": 176.6,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 183.6,
+     "end": 231.6,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 239.6,
+     "end": 291.6,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 296.1,
+     "end": 349.1,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 350.1,
+     "end": 395.0,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "source": "match",
+   "clip": 5,
+   "session_start": 942.8
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Julio Soto",
+    "Sustrai Colina"
+   ],
+   "topic": "De caza, Sustrai dispara a un dron.",
+   "topic_eu": "Julio eta Sustrai, ehiztariak zarete. Gaur ere elkarrekin joan zarete ehizara; Julio, zeruan zerbait mugitu da eta Sustraik tiro egin dio: drone bat zen.",
+   "meter": "Zortziko txikia",
+   "start": 405.4,
+   "end": 674.0,
+   "verses": [
+    {
+     "start": 426.7,
+     "end": 460.2,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 466.2,
+     "end": 500.2,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 510.7,
+     "end": 540.7,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 554.2,
+     "end": 587.2,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 596.2,
+     "end": 626.7,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 640.7,
+     "end": 674.0,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "source": "match",
+   "clip": 8,
+   "session_start": 1913.7
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntuka · Andoni Rekondo eta Julio Soto",
+   "singers": [
+    "Andoni Rekondo",
+    "Julio Soto"
+   ],
+   "topic": "Dos amigos cuidan al hijo de dos años de otra persona.",
+   "topic_eu": "Andoni eta Julio, lagunak zarete. Beste lagun baten bi urteko umea zaintzera engaiatu zarete gaur; laguna etxetik atera da, eta umeari begira zaudete.",
+   "meter": "Zortziko txikia",
+   "start": 678.8,
+   "end": 891.8,
+   "verses": [
+    {
+     "start": 718.2,
+     "end": 725.7,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 725.7,
+     "end": 731.8,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 731.8,
+     "end": 741.7,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 741.7,
+     "end": 749.2,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 749.2,
+     "end": 759.8,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 759.8,
+     "end": 766.2,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 766.2,
+     "end": 776.7,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 776.7,
+     "end": 786.3,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 786.3,
+     "end": 796.7,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 796.7,
+     "end": 803.7,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 803.7,
+     "end": 809.8,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 809.8,
+     "end": 827.2,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 827.2,
+     "end": 833.8,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 833.8,
+     "end": 848.2,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 848.2,
+     "end": 858.7,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 858.7,
+     "end": 867.8,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 868.8,
+     "end": 888.8,
+     "singer": null
+    }
+   ],
+   "source": "match",
+   "clip": 10,
+   "session_start": 2455.0
+  },
+  {
+   "kind": "bakarka",
+   "label": "Bakarka · Julio Soto",
+   "singers": [
+    "Julio Soto"
+   ],
+   "topic": "Su hija lleva comida a un compañero que no tiene.",
+   "topic_eu": "Gaur zure alaba txikia ikusi duzu sukaldean janaria eskolako motxilan sartzen. Bere ikaskide batentzat omen da, honek jateko ezer ekartzen ez duelako.",
+   "meter": null,
+   "start": 892.1,
+   "end": 1270.0,
+   "verses": [
+    {
+     "start": 908.3,
+     "end": 1027.3,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1031.3,
+     "end": 1144.3,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1150.8,
+     "end": 1266.8,
+     "singer": "Julio Soto"
+    }
+   ],
+   "source": "match",
+   "clip": 15,
+   "session_start": 3882.8
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Julio Soto",
+    "Maddi Ane Txoperena"
+   ],
+   "topic": "Uno viaja al sur para ver estrenos vascos; la otra espera.",
+   "topic_eu": "Julio eta Maddi Ane, Ipar Euskal Herriko bi lagun zarete. Euskal film gehienak Hegoaldean estreinatu eta handik hilabete batzuetara ekartzen dituzte Iparraldeko zinema aretoetara; Julio Hegoaldera joaten da filmak ikustera, eta Maddi Anek Iparraldera iritsi arte itxaroten du.",
+   "meter": "Hamarreko txikia",
+   "start": 1270.5,
+   "end": 1615.0,
+   "verses": [
+    {
+     "start": 1299.7,
+     "end": 1341.2,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1349.7,
+     "end": 1395.7,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 1410.2,
+     "end": 1450.7,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1462.7,
+     "end": 1507.7,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 1520.2,
+     "end": 1564.2,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1575.7,
+     "end": 1615.0,
+     "singer": "Maddi Ane Txoperena"
+    }
+   ],
+   "source": "match",
+   "clip": 19,
+   "session_start": 5328.8
+  },
+  {
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Julio Soto",
+   "singers": [
+    "Julio Soto"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 1620.6,
+   "end": 1680.0,
+   "verses": [
+    {
+     "start": 1621.6,
+     "end": 1667.1,
+     "singer": "Julio Soto"
+    }
+   ],
+   "source": "match",
+   "clip": 24,
+   "session_start": 6321.0
+  }
+ ],
+ "match": {
+  "session": "2026-11-14-biarritz",
+  "runs": [
+   {
+    "start": 0.0,
+    "end": 43.4,
+    "offset": 159.95,
+    "score": 0.716
+   },
+   {
+    "start": 43.4,
+    "end": 395.0,
+    "offset": 899.35,
+    "score": 0.635
+   },
+   {
+    "start": 395.0,
+    "end": 674.0,
+    "offset": 1508.3,
+    "score": 0.955
+   },
+   {
+    "start": 674.0,
+    "end": 891.8,
+    "offset": 1776.25,
+    "score": 0.937
+   },
+   {
+    "start": 891.8,
+    "end": 1270.0,
+    "offset": 2990.65,
+    "score": 0.913
+   },
+   {
+    "start": 1270.0,
+    "end": 1615.0,
+    "offset": 4058.35,
+    "score": 0.777
+   },
+   {
+    "start": 1615.0,
+    "end": 1680.0,
+    "offset": 4700.45,
+    "score": 0.774
+   }
+  ]
+ }
+}

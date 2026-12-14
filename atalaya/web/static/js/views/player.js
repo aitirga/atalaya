@@ -7,7 +7,8 @@
 // video is: the layer has the remote's jumps and pause instead, talking to YouTube's player through
 // its messages (enablejsapi, no script of theirs on the page), and covers the end, where YouTube
 // suggests other videos. Twitch shows its own player as it is. On a phone turned sideways the video
-// takes the whole screen.
+// takes the whole screen. A whole bertso session of bertsoa.eus plays its clips back to back in a
+// <video> of the page's own (views/bertso-player.js).
 //
 // While a YouTube video plays here the layer tells the house where it is (episodes.py), every quarter
 // of a minute and when it pauses, ends or closes, so it can be resumed later here or on the TV. A live
@@ -18,6 +19,7 @@ import { post } from "../assistant.js";
 import { embedOf, episodeOf, linkOf } from "../embed.js";
 import { shouldReport } from "../episodes-model.js";
 import { Icon } from "../icons.js";
+import { BertsoPlayer } from "./bertso-player.js";
 import { t } from "../i18n.js";
 import { effectiveLang, readPref, refresh, store, writePref } from "../store.js";
 import "../strings-player.js";
@@ -66,7 +68,7 @@ export function playHere(url, { at = null, shield = false, link = url } = {}) {
 export function seekHere(url, at, options = {}) {
   const now = store.player && linkOf(store.player.url);
   const wanted = linkOf(url);
-  if (active && now && wanted && now.site === "youtube" && now.video === wanted.video) {
+  if (active && now && wanted && ["youtube", "bertso"].includes(now.site) && now.site === wanted.site && now.video === wanted.video) {
     active.seek(at);
     return true;
   }
@@ -81,6 +83,9 @@ export function closePlayer() {
 /** The layer, while something plays here (drawn once by main.js). */
 export function Player() {
   const player = store.player;
+  if (player?.embed.site === "bertso") {
+    return html`<${BertsoPlayer} key=${player.key} player=${player} onClose=${closePlayer} register=${(controls) => (active = controls)} />`;
+  }
   return player ? html`<${PlayerLayer} key=${player.key} player=${player} />` : null;
 }
 

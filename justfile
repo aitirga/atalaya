@@ -40,6 +40,11 @@ format:
 catalog:
     uv run python tools/build_catalog.py
 
+# Copy in the AI's phases of bertso sessions (tools/bertso_phases.py: <youtube id>.json or <session>.json), checked first
+[group('Data')]
+bertso-phases folder:
+    PYTHONPATH=atalaya uv run python -c 'import shutil, sys; from pathlib import Path; from atalaya_server import bertso; [print(p.name, "skipped" if not bertso.ai_phases(p.stem, p.parent) else shutil.copy(p, bertso.PHASES)) for p in sorted(Path(sys.argv[1]).glob("*.json"))]' {{quote(folder)}}
+
 # Make the Siri shortcuts for the shopping list, one per phrase, signed on a Mac (just siri-shortcut http://homeassistant.local:8099)
 [group('Data')]
 siri-shortcut address:

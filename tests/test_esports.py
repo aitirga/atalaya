@@ -12,8 +12,10 @@ from atalaya_server import esports_brief
 from atalaya_server.app import create_app
 from atalaya_server.demo import DemoHub
 from atalaya_server.esports import (
+    GAMES,
     DemoEsports,
     Esports,
+    Game,
     arrange,
     channel_item,
     parse_youtube_feed,
@@ -24,7 +26,7 @@ from atalaya_server.esports import (
     twitch_seconds,
     twitch_video,
 )
-from atalaya_server.esports_brief import Briefing, clean, clock_time, event_status
+from atalaya_server.esports_brief import Briefing, clean, clock_time, event_status, glance
 from atalaya_server.tools import MCP, Context, Toolbox, ToolError
 from atalaya_server.viewer import Viewer
 from test_assistant import WEB, origin
@@ -592,3 +594,93 @@ def test_the_demo_house_has_a_day_of_esports():
     described = kept.describe()
     assert described["demo"] and set(described["briefs"]) == {"lol", "chess", "sc2"}
     assert kept.on_air("lol") and "De League of Legends, hoy" in esports_brief.today_said(kept.current(), NOW, MADRID)
+
+
+# -- a competition without Twitch, and the list of games ---------------------------------------------
+
+VERSES = Game("Verses", "", (), ("@verses",), archives=(("@verses", "UC" + "v" * 22),))
+
+
+class Helix(Esports):
+    """Esports with a Twitch key whose providers are written down instead of asked."""
+
+    def __init__(self):
+        super().__init__("id", "secret")
+        self.helix, self.youtube = [], []
+
+    async def _helix(self, params, what="streams"):
+        self.helix.append((what, params))
+        return []
+
+    async def _youtube_live(self, handle):
+        self.youtube.append(("live", handle))
+        return []
+
+    async def _youtube_past(self, handle, channel):
+        self.youtube.append(("past", handle))
+        return []
+
+    async def _twitch_preview(self, login):
+        raise AssertionError(f"no preview of {login} was due")
+
+
+async def test_a_competition_without_twitch_is_asked_only_on_youtube():
+    found = Helix()
+    found.catalog["verses"] = VERSES
+    assert not VERSES.on_twitch and GAMES["lol"].on_twitch
+    live = await found.live("verses")
+    assert live["items"] == [] and live["twitch"] is False and not live["errors"]
+    past = await found.past("verses")
+    assert past["items"] == [] and not past["errors"]
+    assert found.helix == [] and found.youtube == [("live", "@verses"), ("past", "@verses")]
+    # Without a key either, nothing of Twitch is offered for it.
+    plain = Esports()
+    plain.catalog["verses"] = VERSES
+    plain._youtube_live = found._youtube_live  # noqa: SLF001
+    assert (await plain.live("verses"))["items"] == []
+
+
+async def test_a_game_without_favourites_never_asks_twitch_for_everybody():
+    found = Helix()
+    found.catalog["quiet"] = Game("Quiet", "123", ())
+    await found.live("quiet")
+    assert found.helix == [("streams", [("game_id", "123"), ("first", "24"), ("language", "es"), ("language", "en")])]
+
+
+def test_a_game_at_a_glance_says_what_is_on_and_what_is_left_today():
+    match = {"start": NOW + 3600, "until": NOW + 3 * 3600}
+    over = {"start": NOW - 4 * 3600, "until": NOW - 3600}
+    tomorrow = {"start": NOW + 86400, "until": NOW + 90000}
+    assert glance({"matches": [match, over, tomorrow]}, [], NOW, MADRID) == {"live": False, "today": 1}
+    on = {"start": NOW + 600, "until": NOW + 7200}  # a broadcast opens a while before its match
+    assert glance({"matches": [on]}, [], NOW, MADRID) == {"live": True, "today": 1}
+    favourite = {"live": True, "featured": True}
+    assert glance({}, [favourite], NOW, MADRID)["live"]
+    assert not glance({"matches": [{"start": None}]}, [{"live": True, "featured": False}], NOW, MADRID)["live"]
+
+
+async def test_the_games_followed_are_the_houses_list_in_its_order(world):
+    client, kept = world
+    kept.catalog["verses"] = VERSES
+    header = origin(client)
+    put = lambda games: client.put("/api/esports/prefs", json={"games": games}, headers=header)  # noqa: E731
+    told = await (await put(["sc2", "verses", "lol"])).json()
+    assert [game["key"] for game in told["games"]] == ["sc2", "verses", "lol"] == kept.games
+    assert json.loads((kept.folder / "prefs.json").read_text())["games"] == ["sc2", "verses", "lol"]
+    verses = next(game for game in told["all_games"] if game["key"] == "verses")
+    assert verses["on_twitch"] is False and verses["twitch"] == [] and verses["youtube"] == ["@verses"]
+    assert {"live", "today"} <= set(verses)
+    # A game just followed has its briefing asked at once; one already followed is not asked again.
+    for _ in range(50):
+        if "verses" in kept.briefs:
+            break
+        await asyncio.sleep(0.01)
+    assert set(kept.briefs) == {"verses"}
+    refused = await put([])
+    assert refused.status == 400 and (await refused.json())["error"] == "last_game"
+    many = list(GAMES)[:7] + [f"c{n}" for n in range(6)]
+    for key in many[7:]:
+        kept.catalog[key] = VERSES
+    refused = await put(many)
+    assert refused.status == 400 and (await refused.json())["error"] == "too_many"
+    assert kept.games == ["sc2", "verses", "lol"]

@@ -1,0 +1,1298 @@
+{
+ "video": null,
+ "session": "2026-11-14-biarritz",
+ "title": "bertsoa.eus 2026-11-14-biarritz",
+ "duration": 6383.4,
+ "generated": "2026-12-14T11:06:18+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)"
+ },
+ "phases": [
+  {
+   "start": 0.0,
+   "end": 59.93,
+   "kind": "agurra",
+   "label": "Agurra · Maddi Ane Txoperena",
+   "singers": [
+    "Maddi Ane Txoperena"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 1.0,
+     "end": 47.0,
+     "singer": "Maddi Ane Txoperena"
+    }
+   ],
+   "clip": 0
+  },
+  {
+   "start": 59.93,
+   "end": 159.94,
+   "kind": "agurra",
+   "label": "Agurra · Maddalen Arzallus",
+   "singers": [
+    "Maddalen Arzallus"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 60.0,
+     "end": 146.0,
+     "singer": "Maddalen Arzallus"
+    }
+   ],
+   "clip": 1
+  },
+  {
+   "start": 159.94,
+   "end": 216.39,
+   "kind": "agurra",
+   "label": "Agurra · Julio Soto",
+   "singers": [
+    "Julio Soto"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 161.0,
+     "end": 206.5,
+     "singer": "Julio Soto"
+    }
+   ],
+   "clip": 2
+  },
+  {
+   "start": 216.39,
+   "end": 554.61,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Maddi Ane Txoperena",
+    "Andoni Rekondo"
+   ],
+   "topic": "A dos jóvenes deportistas les recomiendan proteínas y creatina.",
+   "topic_eu": "Maddi Ane eta Andoni, hamasei urteko bi gazte zarete. EHUko biak biziki ongi zabiltzate, eta proteina gehiago eta kreatina hartu behar dituzuela esan dizuete klubean.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 235.5,
+     "end": 293.5,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 295.0,
+     "end": 347.1,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 347.1,
+     "end": 398.4,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 398.4,
+     "end": 449.5,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 451.0,
+     "end": 500.5,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 502.5,
+     "end": 544.0,
+     "singer": "Andoni Rekondo"
+    }
+   ],
+   "clip": 3
+  },
+  {
+   "start": 554.61,
+   "end": 942.45,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Maddalen Arzallus",
+    "Julio Soto"
+   ],
+   "topic": "Dos militantes organizan una respuesta a un encuentro ultraderechista en Biarritz.",
+   "topic_eu": "Maddalen eta Julio, bi militante zarete. Frantses eskuin muturreko enpresa faxistak hemen berean, Miarritzen, bankete erraldoi bat eginen du azaro bukaeran; erantzuna antolatzen ari zarete.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 576.5,
+     "end": 635.0,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 646.5,
+     "end": 701.9,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 701.9,
+     "end": 764.5,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 769.5,
+     "end": 817.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 819.0,
+     "end": 876.5,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 883.0,
+     "end": 932.0,
+     "singer": "Julio Soto"
+    }
+   ],
+   "clip": 4
+  },
+  {
+   "start": 942.45,
+   "end": 1317.99,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Oier Etxeberria",
+    "Sustrai Colina"
+   ],
+   "topic": "Dos surfistas veteranos están hartos de la masificación.",
+   "topic_eu": "Oier eta Sustrai, adinean goiti doazen surflariak zarete. Zuek surfean hasi zinetenean ez zen jende anitzik ibiltzen, baina urtetik urtera zuen inguruan sortzen ari den masifikazioarekin nazkatzen hasiak zarete.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 965.0,
+     "end": 1017.0,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 1020.5,
+     "end": 1076.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 1083.0,
+     "end": 1131.0,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 1139.0,
+     "end": 1191.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 1195.5,
+     "end": 1248.5,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 1249.5,
+     "end": 1305.0,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "clip": 5
+  },
+  {
+   "start": 1317.99,
+   "end": 1597.88,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Maddi Ane Txoperena",
+    "Maddalen Arzallus"
+   ],
+   "topic": "Dos compañeras de piso pasan frío tras acordar no encender la calefacción.",
+   "topic_eu": "Maddi Ane eta Maddalen, pisukideak zarete. Etxean gastuak murrizteko asmoz berogailua ez piztea adostu zenuten; Maddi Ane, egongelara sartu zara eta Maddalen ikusi duzu beroki lodia jantzita eta mantarekin bilduta telebistaren aitzinean.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 1343.0,
+     "end": 1382.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 1388.5,
+     "end": 1424.0,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 1430.0,
+     "end": 1465.5,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 1472.0,
+     "end": 1504.5,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 1510.5,
+     "end": 1542.5,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 1551.5,
+     "end": 1584.0,
+     "singer": "Maddalen Arzallus"
+    }
+   ],
+   "clip": 6
+  },
+  {
+   "start": 1597.88,
+   "end": 1913.72,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Andoni Rekondo",
+    "Oier Etxeberria"
+   ],
+   "topic": "Oier llega una hora tarde a una cena con Andoni.",
+   "topic_eu": "Andoni eta Oier, lagunak zarete; elkarrekin afaltzera joateko gelditu zarete. Andoni, gaur ere etxetik irten baino lehen Oierrek esan dizu bost minutuan prest egongo zela; ordu egin duzu haren zain, eta orain iritsi da.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 1626.0,
+     "end": 1656.5,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 1667.0,
+     "end": 1714.5,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 1718.0,
+     "end": 1753.0,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 1766.0,
+     "end": 1808.5,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 1816.5,
+     "end": 1852.5,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 1860.5,
+     "end": 1900.5,
+     "singer": "Oier Etxeberria"
+    }
+   ],
+   "clip": 7
+  },
+  {
+   "start": 1913.72,
+   "end": 2199.74,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Julio Soto",
+    "Sustrai Colina"
+   ],
+   "topic": "De caza, Sustrai dispara a un dron.",
+   "topic_eu": "Julio eta Sustrai, ehiztariak zarete. Gaur ere elkarrekin joan zarete ehizara; Julio, zeruan zerbait mugitu da eta Sustraik tiro egin dio: drone bat zen.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 1935.0,
+     "end": 1968.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1974.5,
+     "end": 2008.5,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2019.0,
+     "end": 2049.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2062.5,
+     "end": 2095.5,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2104.5,
+     "end": 2135.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2149.0,
+     "end": 2185.5,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "clip": 8
+  },
+  {
+   "start": 2199.74,
+   "end": 2455.0,
+   "kind": "puntuka",
+   "label": "Puntuka · Oier Etxeberria eta Maddi Ane Txoperena",
+   "singers": [
+    "Oier Etxeberria",
+    "Maddi Ane Txoperena"
+   ],
+   "topic": "Dos camareros trabajan en una boda.",
+   "topic_eu": "Oier eta Maddi Ane, zerbitzariak zarete. Ezkontza batean lan egiteko kontratatu zaituztete; aitzina doa eguna.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2216.4,
+     "end": 2223.9,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 2223.9,
+     "end": 2248.1,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2248.1,
+     "end": 2255.1,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2255.1,
+     "end": 2261.9,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 2261.9,
+     "end": 2268.4,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2268.4,
+     "end": 2275.1,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 2275.1,
+     "end": 2283.6,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 2283.6,
+     "end": 2290.6,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2290.6,
+     "end": 2298.4,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 2298.4,
+     "end": 2304.9,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2304.9,
+     "end": 2312.9,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2312.9,
+     "end": 2319.6,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 2319.6,
+     "end": 2329.4,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2329.4,
+     "end": 2340.9,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 2340.9,
+     "end": 2361.6,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2361.6,
+     "end": 2368.1,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2368.1,
+     "end": 2374.9,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 2374.9,
+     "end": 2387.4,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2387.4,
+     "end": 2395.1,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 2395.1,
+     "end": 2401.6,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2401.6,
+     "end": 2408.6,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 2408.6,
+     "end": 2414.9,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2414.9,
+     "end": 2424.6,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2424.6,
+     "end": 2440.0,
+     "singer": "Oier Etxeberria"
+    }
+   ],
+   "clip": 9
+  },
+  {
+   "start": 2455.0,
+   "end": 2680.26,
+   "kind": "puntuka",
+   "label": "Puntuka · Andoni Rekondo eta Julio Soto",
+   "singers": [
+    "Andoni Rekondo",
+    "Julio Soto"
+   ],
+   "topic": "Dos amigos cuidan al hijo de dos años de otra persona.",
+   "topic_eu": "Andoni eta Julio, lagunak zarete. Beste lagun baten bi urteko umea zaintzera engaiatu zarete gaur; laguna etxetik atera da, eta umeari begira zaudete.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2494.5,
+     "end": 2501.9,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 2501.9,
+     "end": 2508.1,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2508.1,
+     "end": 2517.9,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 2517.9,
+     "end": 2525.4,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2525.4,
+     "end": 2536.1,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 2536.1,
+     "end": 2542.4,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2542.4,
+     "end": 2552.9,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 2552.9,
+     "end": 2562.6,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2562.6,
+     "end": 2572.9,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 2572.9,
+     "end": 2579.9,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2579.9,
+     "end": 2586.1,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 2586.1,
+     "end": 2603.4,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2603.4,
+     "end": 2610.1,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 2610.1,
+     "end": 2624.4,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2624.4,
+     "end": 2634.9,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 2634.9,
+     "end": 2644.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2645.0,
+     "end": 2665.0,
+     "singer": null
+    }
+   ],
+   "clip": 10
+  },
+  {
+   "start": 2680.26,
+   "end": 2915.92,
+   "kind": "puntuka",
+   "label": "Puntuka · Maddalen Arzallus eta Sustrai Colina",
+   "singers": [
+    "Maddalen Arzallus",
+    "Sustrai Colina"
+   ],
+   "topic": "Dos adolescentes hacen novillos y se esconden del profesor en el baño.",
+   "topic_eu": "Sustrai eta Maddalen, nerabeak zarete. Gaur ikastetxean azterketa bukatuta, ondoko klasera ez joatea erabaki duzue; denbora bidean irakaslea agertu da, eta komunean gorde zarete.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2697.5,
+     "end": 2709.9,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2709.9,
+     "end": 2728.6,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 2728.6,
+     "end": 2747.6,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 2747.6,
+     "end": 2754.1,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2754.1,
+     "end": 2761.4,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2761.4,
+     "end": 2779.1,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 2779.1,
+     "end": 2786.1,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 2786.1,
+     "end": 2792.6,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2792.6,
+     "end": 2798.9,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 2798.9,
+     "end": 2805.1,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2805.1,
+     "end": 2828.6,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 2828.6,
+     "end": 2834.9,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 2834.9,
+     "end": 2841.9,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2841.9,
+     "end": 2848.1,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 2848.1,
+     "end": 2856.1,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2856.1,
+     "end": 2868.6,
+     "singer": null
+    },
+    {
+     "start": 2868.6,
+     "end": 2882.9,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 2882.9,
+     "end": 2889.4,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2889.4,
+     "end": 2901.5,
+     "singer": "Maddalen Arzallus"
+    }
+   ],
+   "clip": 11
+  },
+  {
+   "start": 2915.92,
+   "end": 3251.05,
+   "kind": "bakarka",
+   "label": "Bakarka · Maddi Ane Txoperena",
+   "singers": [
+    "Maddi Ane Txoperena"
+   ],
+   "topic": "Se mudó con su pareja y aún no tiene círculo social propio.",
+   "topic_eu": "Bikotekidearen herrira joan zinen bizitzera, eta oraindik ez duzu zirkulu sozial propiorik.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 2938.0,
+     "end": 3035.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 3036.5,
+     "end": 3134.5,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 3139.0,
+     "end": 3236.0,
+     "singer": "Maddi Ane Txoperena"
+    }
+   ],
+   "clip": 12
+  },
+  {
+   "start": 3251.05,
+   "end": 3566.86,
+   "kind": "bakarka",
+   "label": "Bakarka · Andoni Rekondo",
+   "singers": [
+    "Andoni Rekondo"
+   ],
+   "topic": "Arregla ropa y tiene cada vez más trabajo.",
+   "topic_eu": "Urteak daramatzazu jendearen arropa konpontzen; gero eta lan gehiago daukazu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3263.0,
+     "end": 3359.5,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 3372.5,
+     "end": 3459.0,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 3470.5,
+     "end": 3553.5,
+     "singer": "Andoni Rekondo"
+    }
+   ],
+   "clip": 13
+  },
+  {
+   "start": 3566.86,
+   "end": 3882.75,
+   "kind": "bakarka",
+   "label": "Bakarka · Maddalen Arzallus",
+   "singers": [
+    "Maddalen Arzallus"
+   ],
+   "topic": "Tras dos años de tratamiento para la depresión, toma su última pastilla.",
+   "topic_eu": "Depresioa diagnostikatu zizuten duela bi urte. Geroztik tratamendu farmakologikoan egon zara; gaur hartu duzu zure azken pilula.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3583.0,
+     "end": 3674.5,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 3681.0,
+     "end": 3771.0,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 3777.5,
+     "end": 3864.5,
+     "singer": "Maddalen Arzallus"
+    }
+   ],
+   "clip": 14
+  },
+  {
+   "start": 3882.75,
+   "end": 4270.59,
+   "kind": "bakarka",
+   "label": "Bakarka · Julio Soto",
+   "singers": [
+    "Julio Soto"
+   ],
+   "topic": "Su hija lleva comida a un compañero que no tiene.",
+   "topic_eu": "Gaur zure alaba txikia ikusi duzu sukaldean janaria eskolako motxilan sartzen. Bere ikaskide batentzat omen da, honek jateko ezer ekartzen ez duelako.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3899.0,
+     "end": 4018.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 4022.0,
+     "end": 4135.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 4141.5,
+     "end": 4257.5,
+     "singer": "Julio Soto"
+    }
+   ],
+   "clip": 15
+  },
+  {
+   "start": 4270.59,
+   "end": 4607.1,
+   "kind": "bakarka",
+   "label": "Bakarka · Oier Etxeberria",
+   "singers": [
+    "Oier Etxeberria"
+   ],
+   "topic": "Un espectáculo drag en euskera le abre un mundo nuevo.",
+   "topic_eu": "Zure herrian lehen aldiz egin duten euskarazko drag ikuskizun batera joan zara. Mundu berri bat zabaldu zaizula sentitu duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4284.0,
+     "end": 4385.0,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 4389.5,
+     "end": 4487.5,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 4493.0,
+     "end": 4590.5,
+     "singer": "Oier Etxeberria"
+    }
+   ],
+   "clip": 16
+  },
+  {
+   "start": 4607.1,
+   "end": 4958.27,
+   "kind": "bakarka",
+   "label": "Bakarka · Sustrai Colina",
+   "singers": [
+    "Sustrai Colina"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4615.0,
+     "end": 4727.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 4734.0,
+     "end": 4835.5,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 4843.5,
+     "end": 4944.5,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "clip": 17
+  },
+  {
+   "start": 4958.27,
+   "end": 5328.84,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Maddalen Arzallus",
+    "Oier Etxeberria"
+   ],
+   "topic": "Oier fotografía constantemente a su bebé y comparte las imágenes.",
+   "topic_eu": "Maddalen eta Oier, bikotea zarete; guraso izan zarete. Maddalen, haurra sortu zenetik Oierrek egun osoa pasatzen du haurrari argazkiak ateratzen eta senide hurbilei eta lagunei bidaltzen.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 4985.0,
+     "end": 5031.0,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 5041.5,
+     "end": 5087.5,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 5094.5,
+     "end": 5139.5,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 5151.5,
+     "end": 5200.0,
+     "singer": "Oier Etxeberria"
+    },
+    {
+     "start": 5208.5,
+     "end": 5254.0,
+     "singer": "Maddalen Arzallus"
+    },
+    {
+     "start": 5265.5,
+     "end": 5313.5,
+     "singer": "Oier Etxeberria"
+    }
+   ],
+   "clip": 18
+  },
+  {
+   "start": 5328.84,
+   "end": 5690.82,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Julio Soto",
+    "Maddi Ane Txoperena"
+   ],
+   "topic": "Uno viaja al sur para ver estrenos vascos; la otra espera.",
+   "topic_eu": "Julio eta Maddi Ane, Ipar Euskal Herriko bi lagun zarete. Euskal film gehienak Hegoaldean estreinatu eta handik hilabete batzuetara ekartzen dituzte Iparraldeko zinema aretoetara; Julio Hegoaldera joaten da filmak ikustera, eta Maddi Anek Iparraldera iritsi arte itxaroten du.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 5358.0,
+     "end": 5399.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 5408.0,
+     "end": 5454.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 5468.5,
+     "end": 5509.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 5521.0,
+     "end": 5566.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 5578.5,
+     "end": 5622.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 5634.0,
+     "end": 5678.0,
+     "singer": "Maddi Ane Txoperena"
+    }
+   ],
+   "clip": 19
+  },
+  {
+   "start": 5690.82,
+   "end": 6056.72,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Sustrai Colina",
+    "Andoni Rekondo"
+   ],
+   "topic": "Un joven acude a un sindicato para afiliarse por primera vez.",
+   "topic_eu": "Sustrai, sindikatu bateko langilea zara. Gaur Andoni gaztea etorri da zuen bulegora, lehenengoz sindikatu nahi duela esanez.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 5708.0,
+     "end": 5760.5,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 5766.5,
+     "end": 5814.0,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 5821.5,
+     "end": 5873.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 5884.5,
+     "end": 5929.0,
+     "singer": "Andoni Rekondo"
+    },
+    {
+     "start": 5937.0,
+     "end": 5989.5,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 5998.0,
+     "end": 6041.5,
+     "singer": "Andoni Rekondo"
+    }
+   ],
+   "clip": 20
+  },
+  {
+   "start": 6056.72,
+   "end": 6162.95,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Andoni Rekondo",
+   "singers": [
+    "Andoni Rekondo"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 6057.0,
+     "end": 6150.0,
+     "singer": "Andoni Rekondo"
+    }
+   ],
+   "clip": 21
+  },
+  {
+   "start": 6162.95,
+   "end": 6252.28,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Oier Etxeberria",
+   "singers": [
+    "Oier Etxeberria"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 6163.0,
+     "end": 6239.5,
+     "singer": "Oier Etxeberria"
+    }
+   ],
+   "clip": 22
+  },
+  {
+   "start": 6252.28,
+   "end": 6321.01,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Sustrai Colina",
+   "singers": [
+    "Sustrai Colina"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 6252.5,
+     "end": 6307.5,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "clip": 23
+  },
+  {
+   "start": 6321.01,
+   "end": 6383.4,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Julio Soto",
+   "singers": [
+    "Julio Soto"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 6322.0,
+     "end": 6367.5,
+     "singer": "Julio Soto"
+    }
+   ],
+   "clip": 24
+  }
+ ],
+ "clips": [
+  {
+   "title": "Hasierako agurra. Maddi Ane Txoperena",
+   "start": 0.0,
+   "end": 59.93,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_01_agurra_txoperena.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_01_agurra_txoperena.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27475-hasierako-agurra-maddi-ane-txoperena"
+  },
+  {
+   "title": "Hasierako agurra. Maddalen Arzallus",
+   "start": 59.93,
+   "end": 159.94,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_02_agurra_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_02_agurra_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27476-hasierako-agurra-maddalen-arzallus"
+  },
+  {
+   "title": "Hasierako agurra. Julio Soto",
+   "start": 159.94,
+   "end": 216.39,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_03_agurra_soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_03_agurra_soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27477-hasierako-agurra-julio-soto"
+  },
+  {
+   "title": "Zortziko handia. Maddi Ane Txoperena eta Andoni Rekondo",
+   "start": 216.39,
+   "end": 554.61,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_04_8h_txoperena_rekondo.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_04_8h_txoperena_rekondo.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27478-zortziko-handia-maddi-ane-txoperena-eta-andoni-rekondo"
+  },
+  {
+   "title": "Zortziko handia. Maddalen Arzallus eta Julio Soto",
+   "start": 554.61,
+   "end": 942.45,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_05_8h_arzallus_soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_05_8h_arzallus_soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27479-zortziko-handia-maddalen-arzallus-eta-julio-soto"
+  },
+  {
+   "title": "Zortziko handia. Oier Etxeberria eta Sustrai Colina",
+   "start": 942.45,
+   "end": 1317.99,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_06_8h_etxeberria_colina.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_06_8h_etxeberria_colina.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27480-zortziko-handia-oier-etxeberria-eta-sustrai-colina"
+  },
+  {
+   "title": "Zortziko txikia. Maddi Ane Txoperena eta Maddalen Arzallus",
+   "start": 1317.99,
+   "end": 1597.88,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_07_8tx_txoperena_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_07_8tx_txoperena_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27481-zortziko-txikia-maddi-ane-txoperena-eta-maddalen-arzallus"
+  },
+  {
+   "title": "Zortziko txikia. Andoni Rekondo eta Oier Etxeberria",
+   "start": 1597.88,
+   "end": 1913.72,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_08_8tx_rekondo_soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_08_8tx_rekondo_soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27482-zortziko-txikia-andoni-rekondo-eta-oier-etxeberria"
+  },
+  {
+   "title": "Zortziko txikia. Julio Soto eta Sustrai Colina",
+   "start": 1913.72,
+   "end": 2199.74,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_09_8tx_arzallus_colina.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_09_8tx_arzallus_colina.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27483-zortziko-txikia-julio-soto-eta-sustrai-colina"
+  },
+  {
+   "title": "Puntuka. Oier Etxeberria eta Maddi Ane Txoperena",
+   "start": 2199.74,
+   "end": 2455.0,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_10_puntuka_etxeberria_txoperena.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_10_puntuka_etxeberria_txoperena.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27484-puntuka-oier-etxeberria-eta-maddi-ane-txoperena"
+  },
+  {
+   "title": "Puntuka. Andoni Rekondo eta Julio Soto",
+   "start": 2455.0,
+   "end": 2680.26,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_11_puntuka_rekondo_soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_11_puntuka_rekondo_soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27485-puntuka-andoni-rekondo-eta-julio-soto"
+  },
+  {
+   "title": "Puntuka. Maddalen Arzallus eta Sustrai Colina",
+   "start": 2680.26,
+   "end": 2915.92,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_12_puntuka_arzallus_colina.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_12_puntuka_arzallus_colina.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27486-puntuka-maddalen-arzallus-eta-sustrai-colina"
+  },
+  {
+   "title": "Bakarka. Maddi Ane Txoperena",
+   "start": 2915.92,
+   "end": 3251.05,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_13_bakarka_txoperena.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_13_bakarka_txoperena.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27487-bakarka-maddi-ane-txoperena"
+  },
+  {
+   "title": "Bakarka. Andoni Rekondo",
+   "start": 3251.05,
+   "end": 3566.86,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_14_bakarka_rekondo.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_14_bakarka_rekondo.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27488-bakarka-andoni-rekondo"
+  },
+  {
+   "title": "Bakarka. Maddalen Arzallus",
+   "start": 3566.86,
+   "end": 3882.75,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_15_bakarka_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_15_bakarka_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27489-bakarka-maddalen-arzallus"
+  },
+  {
+   "title": "Bakarka. Julio Soto",
+   "start": 3882.75,
+   "end": 4270.59,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_16_bakarka_soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_16_bakarka_soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27490-bakarka-julio-soto"
+  },
+  {
+   "title": "Bakarka. Oier Etxeberria",
+   "start": 4270.59,
+   "end": 4607.1,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_17_bakarka_etxeberria.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_17_bakarka_etxeberria.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27491-bakarka-oier-etxeberria"
+  },
+  {
+   "title": "Bakarka. Sustrai Colina",
+   "start": 4607.1,
+   "end": 4958.27,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bakarka_sustrai.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bakarka_sustrai.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27492-bakarka-sustrai-colina"
+  },
+  {
+   "title": "Hamarreko txikia. Maddalen Arzallus eta Oier Etxeberria",
+   "start": 4958.27,
+   "end": 5328.84,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_18_10tx_arzallus_etxeberria.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_18_10tx_arzallus_etxeberria.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27493-hamarreko-txikia-maddalen-arzallus-eta-oier-etxeberria"
+  },
+  {
+   "title": "Hamarreko txikia. Julio Soto eta Maddi Ane Txoperena",
+   "start": 5328.84,
+   "end": 5690.82,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_19_10tx_soto_txoperena.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_19_10tx_soto_txoperena.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27494-hamarreko-txikia-julio-soto-eta-maddi-ane-txoperena"
+  },
+  {
+   "title": "Hamarreko txikia. Sustrai Colina eta Andoni Rekondo",
+   "start": 5690.82,
+   "end": 6056.72,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_20_10tx_colina_rekondo.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_20_10tx_colina_rekondo.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27495-hamarreko-txikia-sustrai-colina-eta-andoni-rekondo"
+  },
+  {
+   "title": "Bukaerako agurra. Andoni Rekondo",
+   "start": 6056.72,
+   "end": 6162.95,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_21_bukaerakoagurra_rekondo.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_21_bukaerakoagurra_rekondo.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27496-bukaerako-agurra-andoni-rekondo"
+  },
+  {
+   "title": "Bukaerako agurra. Oier Etxeberria",
+   "start": 6162.95,
+   "end": 6252.28,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_22_bukaerakoagurra_etxeberria.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_22_bukaerakoagurra_etxeberria.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27497-bukaerako-agurra-oier-etxeberria"
+  },
+  {
+   "title": "Bukaerako agurra. Sustrai Colina",
+   "start": 6252.28,
+   "end": 6321.01,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_23_bukaerakoagurra_Colina.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_23_bukaerakoagurra_Colina.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27498-bukaerako-agurra-sustrai-colina"
+  },
+  {
+   "title": "Bukaerako agurra. Julio Soto",
+   "start": 6321.01,
+   "end": 6383.4,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_24_bukaerakoagurra_Soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261114miarritze_bi_24_bukaerakoagurra_Soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27499-bukaerako-agurra-julio-soto"
+  }
+ ]
+}

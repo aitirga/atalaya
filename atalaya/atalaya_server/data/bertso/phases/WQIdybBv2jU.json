@@ -1,0 +1,351 @@
+{
+ "video": "WQIdybBv2jU",
+ "title": "Gasteizko BERTSO ONENAK (Finalaurrekoa, BTN 2026)",
+ "duration": 1888.0,
+ "generated": "2026-12-14T11:07:22+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)",
+  "match": "band-envelope cross-correlation against bertsoa.eus session 2026-11-28-gasteiz"
+ },
+ "phases": [
+  {
+   "kind": "agurra",
+   "label": "Agurra · Nerea Ibarzabal",
+   "singers": [
+    "Nerea Ibarzabal"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 0.0,
+   "end": 70.0,
+   "verses": [
+    {
+     "start": 0.0,
+     "end": 69.5,
+     "singer": "Nerea Ibarzabal"
+    }
+   ],
+   "source": "match",
+   "clip": 0,
+   "session_start": 0.1
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Nerea Ibarzabal",
+    "Aitor Bizkarra"
+   ],
+   "topic": "Nutricionistas preocupados por pacientes que quieren adelgazar rápidamente.",
+   "topic_eu": "Nerea eta Aitor nutrizionistak zarete. Kontsultara datozen hainbat pazientek denbora gutxian argaldu nahi dute, eta kezkatuta zaudete.",
+   "meter": "Hamarreko txikia",
+   "start": 71.1,
+   "end": 395.0,
+   "verses": [
+    {
+     "start": 98.0,
+     "end": 143.5,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 155.0,
+     "end": 195.5,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 204.0,
+     "end": 246.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 257.5,
+     "end": 299.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 308.0,
+     "end": 350.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 361.0,
+     "end": 395.0,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "source": "match",
+   "clip": 4,
+   "session_start": 368.1
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Ane Labaka",
+    "Nerea Ibarzabal"
+   ],
+   "topic": "La iglesia de la masacre del 3 de marzo y la escuela vecina.",
+   "topic_eu": "Ane eta Nerea, Gasteizen elkarren ondoan dauden bi eraikin zarete. Ane, martxoaren hiruko sarraskia gertatu zen eliza zara, eta Nerea, alboan dagoen ikastetxea.",
+   "meter": "Zortziko handia",
+   "start": 402.7,
+   "end": 769.3,
+   "verses": [
+    {
+     "start": 422.9,
+     "end": 476.4,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 484.9,
+     "end": 532.9,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 540.4,
+     "end": 591.9,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 600.4,
+     "end": 648.4,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 658.4,
+     "end": 708.4,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 718.4,
+     "end": 765.4,
+     "singer": "Nerea Ibarzabal"
+    }
+   ],
+   "source": "match",
+   "clip": 8,
+   "session_start": 1786.8
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Nerea Ibarzabal",
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "Una tía pregunta a su sobrino por sus visitas nocturnas.",
+   "topic_eu": "Nerea izeba eta Beñat iloba zarete. Beñat Gasteizen ikasten ari da eta Nerearekin bizi da; hirugarren astez jarraian lagun bat ekarri du etxera ostegun gauez, eta Nereak gosarian gaia atera du.",
+   "meter": "Zortziko txikia",
+   "start": 769.7,
+   "end": 1038.3,
+   "verses": [
+    {
+     "start": 798.5,
+     "end": 834.5,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 842.5,
+     "end": 877.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 883.5,
+     "end": 917.5,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 925.0,
+     "end": 958.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 965.0,
+     "end": 996.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 1005.5,
+     "end": 1037.5,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "source": "match",
+   "clip": 10,
+   "session_start": 2554.2
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntua emanda · Beñat Gaztelumendi",
+   "singers": [
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "Te ofrecen un ascenso y tienes dudas.",
+   "topic_eu": "Lanean kargu altuagoa eskaini dizute, eta zalantzan zaude.",
+   "meter": null,
+   "start": 1038.7,
+   "end": 1155.0,
+   "verses": [
+    {
+     "start": 1048.1,
+     "end": 1078.6,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 1096.1,
+     "end": 1116.6,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 1133.6,
+     "end": 1155.0,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "source": "match",
+   "clip": 15,
+   "session_start": 3711.1
+  },
+  {
+   "kind": "kartzela",
+   "label": "Ganbara · Sustrai Colina",
+   "singers": [
+    "Sustrai Colina"
+   ],
+   "topic": "Has respondido con una sonrisa falsa.",
+   "topic_eu": "Benetakoa ez den irribarrez erantzun duzu.",
+   "meter": null,
+   "start": 1156.9,
+   "end": 1481.4,
+   "verses": [
+    {
+     "start": 1166.2,
+     "end": 1269.7,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 1272.7,
+     "end": 1375.2,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 1383.2,
+     "end": 1481.4,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "source": "match",
+   "clip": 23,
+   "session_start": 5607.2
+  },
+  {
+   "kind": "kartzela",
+   "label": "Ganbara · Aitor Bizkarra",
+   "singers": [
+    "Aitor Bizkarra"
+   ],
+   "topic": "Has respondido con una sonrisa falsa.",
+   "topic_eu": "Benetakoa ez den irribarrez erantzun duzu.",
+   "meter": null,
+   "start": 1491.1,
+   "end": 1786.8,
+   "verses": [
+    {
+     "start": 1501.3,
+     "end": 1594.8,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 1602.3,
+     "end": 1692.8,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 1698.3,
+     "end": 1786.8,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "source": "match",
+   "clip": 20,
+   "session_start": 4613.3
+  },
+  {
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Beñat Gaztelumendi",
+   "singers": [
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 1795.6,
+   "end": 1885.0,
+   "verses": [
+    {
+     "start": 1796.6,
+     "end": 1874.1,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "source": "match",
+   "clip": 26,
+   "session_start": 6392.0
+  }
+ ],
+ "match": {
+  "session": "2026-11-28-gasteiz",
+  "runs": [
+   {
+    "start": 0.0,
+    "end": 70.0,
+    "offset": 0.05,
+    "score": 0.655
+   },
+   {
+    "start": 70.0,
+    "end": 395.0,
+    "offset": 297.0,
+    "score": 0.614
+   },
+   {
+    "start": 395.0,
+    "end": 769.3,
+    "offset": 1384.1,
+    "score": 0.614
+   },
+   {
+    "start": 769.3,
+    "end": 1038.3,
+    "offset": 1784.45,
+    "score": 0.882
+   },
+   {
+    "start": 1038.3,
+    "end": 1155.0,
+    "offset": 2672.4,
+    "score": 0.778
+   },
+   {
+    "start": 1155.0,
+    "end": 1481.4,
+    "offset": 4450.3,
+    "score": 0.82
+   },
+   {
+    "start": 1481.4,
+    "end": 1786.8,
+    "offset": 3122.2,
+    "score": 0.966
+   },
+   {
+    "start": 1786.8,
+    "end": 1885.0,
+    "offset": 4596.4,
+    "score": 0.847
+   }
+  ]
+ }
+}

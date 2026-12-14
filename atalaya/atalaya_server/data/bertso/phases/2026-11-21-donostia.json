@@ -1,0 +1,1126 @@
+{
+ "video": null,
+ "session": "2026-11-21-donostia",
+ "title": "bertsoa.eus 2026-11-21-donostia",
+ "duration": 6165.1,
+ "generated": "2026-12-14T11:06:18+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)"
+ },
+ "phases": [
+  {
+   "start": 0.0,
+   "end": 81.08,
+   "kind": "agurra",
+   "label": "Agurra · Saioa Alkaiza",
+   "singers": [
+    "Saioa Alkaiza"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 0.0,
+     "end": 67.0,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "clip": 0
+  },
+  {
+   "start": 81.08,
+   "end": 135.12,
+   "kind": "agurra",
+   "label": "Agurra · Julio Soto",
+   "singers": [
+    "Julio Soto"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 81.5,
+     "end": 121.0,
+     "singer": "Julio Soto"
+    }
+   ],
+   "clip": 1
+  },
+  {
+   "start": 135.12,
+   "end": 189.96,
+   "kind": "agurra",
+   "label": "Agurra · Agin Laburu",
+   "singers": [
+    "Agin Laburu"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 135.5,
+     "end": 175.5,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "clip": 2
+  },
+  {
+   "start": 189.96,
+   "end": 492.54,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Aitor Mendiluze",
+    "Aner Peritz"
+   ],
+   "topic": "Reparten comida a personas sin hogar pese a la prohibición municipal.",
+   "topic_eu": "Donostian, kalean bizi den jendeari janaria eskaintzen dion talde batean hartzen duzue parte. Udalak kaleko afari solidarioak debekatu arren, gaur ere ogitartekoak orgatxoan sartu eta banaketa egitera atera zarete.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 218.5,
+     "end": 256.0,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 264.0,
+     "end": 304.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 309.0,
+     "end": 344.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 352.5,
+     "end": 390.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 398.0,
+     "end": 429.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 437.0,
+     "end": 477.0,
+     "singer": "Aner Peritz"
+    }
+   ],
+   "clip": 3
+  },
+  {
+   "start": 492.54,
+   "end": 841.44,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Joanes Illarregi",
+    "Saioa Alkaiza"
+   ],
+   "topic": "Oceanógrafos registran el deterioro y calentamiento del agua marina.",
+   "topic_eu": "Joanes eta Saioa, ozeanografoak zarete. Azken urteetan itsasoko uraren kalitateak behera eta tenperaturak gora egiten dutela ikusten ari zarete, eta gaurko datuak erregistratu behar dituzue.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 519.0,
+     "end": 567.0,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 575.0,
+     "end": 618.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 628.5,
+     "end": 674.0,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 681.0,
+     "end": 722.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 733.0,
+     "end": 777.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 785.5,
+     "end": 825.0,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "clip": 4
+  },
+  {
+   "start": 841.44,
+   "end": 1198.82,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Julio Soto",
+    "Agin Laburu"
+   ],
+   "topic": "Exrefugiados políticos agradecen a una familia que les acogió.",
+   "topic_eu": "Julio eta Agin, euskal iheslari politiko ohiak zarete. Ihesean egon zinetenean babestu zintuzten etxeetako batera joan zarete familiari eskerrak ematera, eta oraintxe atera zarete handik.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 869.5,
+     "end": 913.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 921.0,
+     "end": 967.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 977.0,
+     "end": 1018.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1029.5,
+     "end": 1074.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 1090.5,
+     "end": 1134.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1143.0,
+     "end": 1185.5,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "clip": 5
+  },
+  {
+   "start": 1198.82,
+   "end": 1570.2,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Aner Peritz",
+    "Joanes Illarregi"
+   ],
+   "topic": "Dos cicatrices: una de la infancia y otra de cirugía cardíaca.",
+   "topic_eu": "Pertsona beraren bi orbain zarete: Aner, txikitan jolasean egindako zauri batek sortua; Joanes, berriz, bihotzeko ebakuntza batek eragindakoa.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 1220.5,
+     "end": 1269.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1278.0,
+     "end": 1328.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 1334.5,
+     "end": 1380.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1389.5,
+     "end": 1440.0,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 1451.5,
+     "end": 1495.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1505.0,
+     "end": 1554.0,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "clip": 6
+  },
+  {
+   "start": 1570.2,
+   "end": 1921.57,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Agin Laburu",
+    "Aitor Mendiluze"
+   ],
+   "topic": "Un puente romano y otro construido para el tren de alta velocidad.",
+   "topic_eu": "Elkarren ondoan dauden bi zubi zarete: Agin, erromatarren garaikoa; Aitor, duela gutxi abiadura handiko trenarentzat eraikitakoa.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 1589.5,
+     "end": 1643.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 1650.5,
+     "end": 1694.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 1704.5,
+     "end": 1754.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 1759.5,
+     "end": 1802.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 1811.0,
+     "end": 1859.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 1863.5,
+     "end": 1908.5,
+     "singer": "Aitor Mendiluze"
+    }
+   ],
+   "clip": 7
+  },
+  {
+   "start": 1921.57,
+   "end": 2274.3,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Saioa Alkaiza",
+    "Julio Soto"
+   ],
+   "topic": "Una caja de herramientas y un maletín viajan en autobús.",
+   "topic_eu": "Saioa, langile baten erreminta kutxa zara; Julio, berriz, enpresari baten eskuko maleta. Autobus berean zoazte.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 1938.0,
+     "end": 1983.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 1995.0,
+     "end": 2041.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2052.5,
+     "end": 2092.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 2107.0,
+     "end": 2150.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2159.0,
+     "end": 2199.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 2213.0,
+     "end": 2258.0,
+     "singer": "Julio Soto"
+    }
+   ],
+   "clip": 8
+  },
+  {
+   "start": 2274.3,
+   "end": 2535.87,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Aitor Mendiluze",
+    "Joanes Illarregi"
+   ],
+   "topic": "Un policía para a un cura que supera la tasa de alcoholemia.",
+   "topic_eu": "Aitor, polizia zara, eta herri txiki bateko irteeran alkoholemia kontrola jarri duzu. Joanes abadea gelditu eta putz egin duenean, askotik gainditu du alkohol tasa.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2295.0,
+     "end": 2325.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2334.5,
+     "end": 2369.0,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2374.5,
+     "end": 2403.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2411.5,
+     "end": 2446.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2451.5,
+     "end": 2479.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 2487.5,
+     "end": 2520.0,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "clip": 9
+  },
+  {
+   "start": 2535.87,
+   "end": 2833.48,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Aner Peritz",
+    "Julio Soto"
+   ],
+   "topic": "Dos amigos pasan dos veces por la misma ermita en bicicleta.",
+   "topic_eu": "Aner eta Julio, lagunak zarete. Juliok proposatutako bizikleta ibilbidea egiten ari zarete, eta ermita beretik pasatzen ari zareten bigarren aldia da.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2558.0,
+     "end": 2592.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2606.5,
+     "end": 2640.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2649.0,
+     "end": 2681.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2693.0,
+     "end": 2724.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 2738.5,
+     "end": 2772.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 2787.5,
+     "end": 2819.0,
+     "singer": "Julio Soto"
+    }
+   ],
+   "clip": 10
+  },
+  {
+   "start": 2833.48,
+   "end": 3087.79,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Saioa Alkaiza",
+    "Agin Laburu"
+   ],
+   "topic": "Una compañera de piso espera mientras el otro ocupa el baño.",
+   "topic_eu": "Saioa eta Agin, pisukideak zarete. Aginek ordu erdi baino gehiago pasatzen du goizero komunean, eta Saioa gaur ere ate aurrean dago zain.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2851.0,
+     "end": 2885.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 2893.5,
+     "end": 2921.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2929.5,
+     "end": 2963.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 2972.0,
+     "end": 3003.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 3009.0,
+     "end": 3041.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 3047.0,
+     "end": 3075.0,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "clip": 11
+  },
+  {
+   "start": 3087.79,
+   "end": 3217.94,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Aitor Mendiluze",
+   "singers": [
+    "Aitor Mendiluze"
+   ],
+   "topic": "Vuelves al escenario tras mucho tiempo sin actuar en público.",
+   "topic_eu": "Aspaldian ez duzu jendearen aurrean antzeztu, baina oholtzan zaude berriro ere.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3096.0,
+     "end": 3128.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 3136.0,
+     "end": 3168.0,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 3175.0,
+     "end": 3206.0,
+     "singer": "Aitor Mendiluze"
+    }
+   ],
+   "clip": 12
+  },
+  {
+   "start": 3217.94,
+   "end": 3356.82,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Aner Peritz",
+   "singers": [
+    "Aner Peritz"
+   ],
+   "topic": "Eres camionero y pasas muchos días fuera de casa.",
+   "topic_eu": "Kamioilaria zara. Egun asko igarotzen duzu etxetik kanpo.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3237.5,
+     "end": 3258.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 3279.0,
+     "end": 3300.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 3320.5,
+     "end": 3341.0,
+     "singer": "Aner Peritz"
+    }
+   ],
+   "clip": 13
+  },
+  {
+   "start": 3356.82,
+   "end": 3500.76,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Joanes Illarregi",
+   "singers": [
+    "Joanes Illarregi"
+   ],
+   "topic": "Olvidaste el teléfono en casa y ya es por la tarde.",
+   "topic_eu": "Telefonoa etxean ahaztu duzu goizean, eta dagoeneko arratsaldea da.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3367.0,
+     "end": 3399.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 3420.0,
+     "end": 3442.0,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 3454.0,
+     "end": 3486.0,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "clip": 14
+  },
+  {
+   "start": 3500.76,
+   "end": 3647.0,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Saioa Alkaiza",
+   "singers": [
+    "Saioa Alkaiza"
+   ],
+   "topic": "Llegaste hace seis años y ahora puedes hablar euskera cotidianamente.",
+   "topic_eu": "Duela sei urte etorri zinen Euskal Herrira. Geroztik euskara ikasten aritu zara, eta egunerokoan euskaraz egiteko gai zara orain.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3527.0,
+     "end": 3550.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 3570.0,
+     "end": 3590.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 3601.5,
+     "end": 3631.5,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "clip": 15
+  },
+  {
+   "start": 3647.0,
+   "end": 3785.87,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Julio Soto",
+   "singers": [
+    "Julio Soto"
+   ],
+   "topic": "Paseas por Donostia.",
+   "topic_eu": "Donostian zabiltza paseoan.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3657.0,
+     "end": 3688.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 3697.5,
+     "end": 3728.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 3749.0,
+     "end": 3770.5,
+     "singer": "Julio Soto"
+    }
+   ],
+   "clip": 16
+  },
+  {
+   "start": 3785.87,
+   "end": 3917.25,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Agin Laburu",
+   "singers": [
+    "Agin Laburu"
+   ],
+   "topic": "El amanecer te ha sorprendido de fiesta.",
+   "topic_eu": "Egunsentiak parrandan harrapatu zaitu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3796.0,
+     "end": 3827.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 3833.5,
+     "end": 3864.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 3879.0,
+     "end": 3901.0,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "clip": 17
+  },
+  {
+   "start": 3917.25,
+   "end": 4211.64,
+   "kind": "kartzela",
+   "label": "Ganbara · Aitor Mendiluze",
+   "singers": [
+    "Aitor Mendiluze"
+   ],
+   "topic": "Has decidido romper el silencio que se ha creado.",
+   "topic_eu": "Sortu den isiltasuna apurtzea erabaki duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3933.5,
+     "end": 4016.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 4027.5,
+     "end": 4104.5,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 4122.5,
+     "end": 4194.5,
+     "singer": "Aitor Mendiluze"
+    }
+   ],
+   "clip": 18
+  },
+  {
+   "start": 4211.64,
+   "end": 4577.37,
+   "kind": "kartzela",
+   "label": "Ganbara · Aner Peritz",
+   "singers": [
+    "Aner Peritz"
+   ],
+   "topic": "Has decidido romper el silencio que se ha creado.",
+   "topic_eu": "Sortu den isiltasuna apurtzea erabaki duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4227.0,
+     "end": 4336.5,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 4342.5,
+     "end": 4451.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 4456.5,
+     "end": 4557.0,
+     "singer": "Aner Peritz"
+    }
+   ],
+   "clip": 19
+  },
+  {
+   "start": 4577.37,
+   "end": 4923.51,
+   "kind": "kartzela",
+   "label": "Ganbara · Joanes Illarregi",
+   "singers": [
+    "Joanes Illarregi"
+   ],
+   "topic": "Has decidido romper el silencio que se ha creado.",
+   "topic_eu": "Sortu den isiltasuna apurtzea erabaki duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4583.5,
+     "end": 4692.0,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 4697.0,
+     "end": 4798.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 4804.5,
+     "end": 4906.5,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "clip": 20
+  },
+  {
+   "start": 4923.51,
+   "end": 5236.77,
+   "kind": "kartzela",
+   "label": "Ganbara · Saioa Alkaiza",
+   "singers": [
+    "Saioa Alkaiza"
+   ],
+   "topic": "Has decidido romper el silencio que se ha creado.",
+   "topic_eu": "Sortu den isiltasuna apurtzea erabaki duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4932.4,
+     "end": 5030.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 5035.0,
+     "end": 5128.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 5135.0,
+     "end": 5219.5,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "clip": 21
+  },
+  {
+   "start": 5236.77,
+   "end": 5617.58,
+   "kind": "kartzela",
+   "label": "Ganbara · Julio Soto",
+   "singers": [
+    "Julio Soto"
+   ],
+   "topic": "Has decidido romper el silencio que se ha creado.",
+   "topic_eu": "Sortu den isiltasuna apurtzea erabaki duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5242.5,
+     "end": 5363.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 5368.5,
+     "end": 5483.0,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 5489.0,
+     "end": 5601.0,
+     "singer": "Julio Soto"
+    }
+   ],
+   "clip": 22
+  },
+  {
+   "start": 5617.58,
+   "end": 5913.59,
+   "kind": "kartzela",
+   "label": "Ganbara · Agin Laburu",
+   "singers": [
+    "Agin Laburu"
+   ],
+   "topic": "Has decidido romper el silencio que se ha creado.",
+   "topic_eu": "Sortu den isiltasuna apurtzea erabaki duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5624.0,
+     "end": 5721.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 5726.0,
+     "end": 5810.0,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 5818.0,
+     "end": 5896.5,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "clip": 23
+  },
+  {
+   "start": 5913.59,
+   "end": 6000.45,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Aner Peritz",
+   "singers": [
+    "Aner Peritz"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5914.0,
+     "end": 5986.0,
+     "singer": "Aner Peritz"
+    }
+   ],
+   "clip": 24
+  },
+  {
+   "start": 6000.45,
+   "end": 6100.67,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Joanes Illarregi.",
+   "singers": [
+    "Joanes Illarregi."
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 6001.0,
+     "end": 6087.5,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "clip": 25
+  },
+  {
+   "start": 6100.67,
+   "end": 6165.08,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Aitor Mendiluze",
+   "singers": [
+    "Aitor Mendiluze"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 6101.0,
+     "end": 6147.0,
+     "singer": "Aitor Mendiluze"
+    }
+   ],
+   "clip": 26
+  }
+ ],
+ "clips": [
+  {
+   "title": "Hasierako agurra. Saioa Alkaiza",
+   "start": 0.0,
+   "end": 81.08,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_01_agurra_alkaiza.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_01_agurra_alkaiza.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27500-hasierako-agurra-saioa-alkaiza"
+  },
+  {
+   "title": "Hasierako agurra. Julio Soto",
+   "start": 81.08,
+   "end": 135.12,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_02_agurra_soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_02_agurra_soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27501-hasierako-agurra-julio-soto"
+  },
+  {
+   "title": "Hasierako agurra. Agin Laburu",
+   "start": 135.12,
+   "end": 189.96,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_03_agurra_laburu.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_03_agurra_laburu.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27502-hasierako-agurra-agin-laburu"
+  },
+  {
+   "title": "Hamarreko txikia. Aitor Mendiluze eta Aner Peritz",
+   "start": 189.96,
+   "end": 492.54,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_04_10tx_mendiluze_peritz.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_04_10tx_mendiluze_peritz.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27503-hamarreko-txikia-aitor-mendiluze-eta-aner-peritz"
+  },
+  {
+   "title": "Hamarreko txikia. Joanes Illarregi eta Saioa Alkaiza",
+   "start": 492.54,
+   "end": 841.44,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_05_10tx_illarregi_alkaiza.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_05_10tx_illarregi_alkaiza.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27504-hamarreko-txikia-joanes-illarregi-eta-saioa-alkaiza"
+  },
+  {
+   "title": "Hamarreko txikia. Julio Soto eta Agin Laburu",
+   "start": 841.44,
+   "end": 1198.82,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_06_10tx_soto_laburu.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_06_10tx_soto_laburu.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27505-hamarreko-txikia-julio-soto-eta-agin-laburu"
+  },
+  {
+   "title": "Zortziko handia. Aner Peritz eta Joanes Illarregi",
+   "start": 1198.82,
+   "end": 1570.2,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_07_8h_peritz_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_07_8h_peritz_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27506-zortziko-handia-aner-peritz-eta-joanes-illarregi"
+  },
+  {
+   "title": "Zortziko handia. Agin Laburu eta Aitor Mendiluze",
+   "start": 1570.2,
+   "end": 1921.57,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_08_8h_laburu_mendiluze.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_08_8h_laburu_mendiluze.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27507-zortziko-handia-agin-laburu-eta-aitor-mendiluze"
+  },
+  {
+   "title": "Zortziko handia. Saioa Alkaiza eta Julio Soto",
+   "start": 1921.57,
+   "end": 2274.3,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_09_8h_alkaiza_soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_09_8h_alkaiza_soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27508-zortziko-handia-saioa-alkaiza-eta-julio-soto"
+  },
+  {
+   "title": "Zortziko txikia. Aitor Mendiluze eta Joanes Illarregi",
+   "start": 2274.3,
+   "end": 2535.87,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_10_8tx_mendiluze_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_10_8tx_mendiluze_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27509-zortziko-txikia-aitor-mendiluze-eta-joanes-illarregi"
+  },
+  {
+   "title": "Zortziko txikia. Aner Peritz eta Julio Soto",
+   "start": 2535.87,
+   "end": 2833.48,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_11_8tx_peritz_soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_11_8tx_peritz_soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27510-zortziko-txikia-aner-peritz-eta-julio-soto"
+  },
+  {
+   "title": "Zortziko txikia. Saioa Alkaiza eta Agin Laburu",
+   "start": 2833.48,
+   "end": 3087.79,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_12_8tx_alkaiza_laburu.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_12_8tx_alkaiza_laburu.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27511-zortziko-txikia-saioa-alkaiza-eta-agin-laburu"
+  },
+  {
+   "title": "Puntua emanda. Aitor Mendiluze",
+   "start": 3087.79,
+   "end": 3217.94,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_13_pe_mendiluze.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_13_pe_mendiluze.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27512-puntua-emanda-aitor-mendiluze"
+  },
+  {
+   "title": "Puntua emanda. Aner Peritz",
+   "start": 3217.94,
+   "end": 3356.82,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_14_pe_peritz.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_14_pe_peritz.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27513-puntua-emanda-aner-peritz"
+  },
+  {
+   "title": "Puntua emanda. Joanes Illarregi",
+   "start": 3356.82,
+   "end": 3500.76,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_15_pe_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_15_pe_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27514-puntua-emanda-joanes-illarregi"
+  },
+  {
+   "title": "Puntua emanda. Saioa Alkaiza",
+   "start": 3500.76,
+   "end": 3647.0,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_16_pe_alkaiza.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_16_pe_alkaiza.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27515-puntua-emanda-saioa-alkaiza"
+  },
+  {
+   "title": "Puntua emanda. Julio Soto",
+   "start": 3647.0,
+   "end": 3785.87,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_17_pe_soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_17_pe_soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27516-puntua-emanda-julio-soto"
+  },
+  {
+   "title": "Puntua emanda. Agin Laburu",
+   "start": 3785.87,
+   "end": 3917.25,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_18_pe_laburu.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_18_pe_laburu.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27517-puntua-emanda-agin-la"
+  },
+  {
+   "title": "Ganbara. Aitor Mendiluze",
+   "start": 3917.25,
+   "end": 4211.64,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_19_ganbara_mendiluze.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_19_ganbara_mendiluze.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27518-ganbara-aitor-mendiluze"
+  },
+  {
+   "title": "Ganbara. Aner Peritz",
+   "start": 4211.64,
+   "end": 4577.37,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_20_ganbara_peritz.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_20_ganbara_peritz.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27519-ganbara-aner-peritz"
+  },
+  {
+   "title": "Ganbara. Joanes Illarregi",
+   "start": 4577.37,
+   "end": 4923.51,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_21_ganbara_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_21_ganbara_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27520-ganbara-joanes-illarregi"
+  },
+  {
+   "title": "Ganbara. Saioa Alkaiza",
+   "start": 4923.51,
+   "end": 5236.77,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_22_ganbara_alkaiza.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_22_ganbara_alkaiza.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27521-ganbara-saioa-alkaiza"
+  },
+  {
+   "title": "Ganbara. Julio Soto",
+   "start": 5236.77,
+   "end": 5617.58,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_23_ganbara_soto.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_23_ganbara_soto.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27522-ganbara-julio-soto"
+  },
+  {
+   "title": "Ganbara. Agin Laburu",
+   "start": 5617.58,
+   "end": 5913.59,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_24_ganbara_laburu.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_24_ganbara_laburu.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27523-ganbara-agin-laburu"
+  },
+  {
+   "title": "Bukaerako agurra. Aner Peritz",
+   "start": 5913.59,
+   "end": 6000.45,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_25_bukaerakoagurra_peritz.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_25_bukaerakoagurra_peritz.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27524-bukaerako-agurra-aner-peritz"
+  },
+  {
+   "title": "Bukaerako agurra. Joanes Illarregi.",
+   "start": 6000.45,
+   "end": 6100.67,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_26_bukaerakoagurra_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_26_bukaerakoagurra_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27525-bukaerako-agurra-joanes-illarregi"
+  },
+  {
+   "title": "Bukaerako agurra. Aitor Mendiluze",
+   "start": 6100.67,
+   "end": 6165.08,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_27_bukaerakoagurra_mendiluze.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261121donostia_bi_27_bukaerakoagurra_mendiluze.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27526-bukaerako-agurra-aitor-mendiluze"
+  }
+ ]
+}

@@ -1,0 +1,749 @@
+{
+ "video": "mn11NIMMMTo",
+ "title": "HITZETIK HORTZERA: Euskal Herriko Bertsolari Txapelketa (finalaurrekoen bigarren itzuliko 3. saioa)",
+ "duration": 3636.0,
+ "generated": "2026-12-14T11:07:22+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)",
+  "match": "band-envelope cross-correlation against bertsoa.eus session 2026-12-05-bilbo"
+ },
+ "phases": [
+  {
+   "kind": "presentation",
+   "label": "Aurkezpena",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 0.0,
+   "end": 74.5,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "agurra",
+   "label": "Agurra",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 74.5,
+   "end": 157.0,
+   "verses": [
+    {
+     "start": 74.5,
+     "end": 153.0,
+     "singer": null
+    }
+   ],
+   "source": "ai"
+  },
+  {
+   "kind": "report",
+   "label": "Bilboko saioaren emaitza",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 157.0,
+   "end": 178.4,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 178.4,
+   "end": 391.4,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Amets Arzallus",
+    "Alaia Martin"
+   ],
+   "topic": "Educadores que cuestionan constantemente sus decisiones con los niños.",
+   "topic_eu": "Amets eta Alaia, aisialdiko hezitzaileak zarete. Igarri duzue umeekin duzuen harremanean guztia etengabe neurtzen eta erabaki bakoitza zalantzan ipintzen ari zaretela.",
+   "meter": "Hamarreko txikia",
+   "start": 391.4,
+   "end": 631.2,
+   "verses": [
+    {
+     "start": 393.5,
+     "end": 429.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 435.5,
+     "end": 472.0,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 478.5,
+     "end": 512.5,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 518.2,
+     "end": 556.2,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 563.8,
+     "end": 597.2,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 604.2,
+     "end": 631.2,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "source": "match",
+   "clip": 5,
+   "session_start": 938.9
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Miren Artetxe",
+    "Oihana Iguaran"
+   ],
+   "topic": "Bira suspende su actividad cultural por falta de ayudas públicas.",
+   "topic_eu": "Miren eta Oihana, Bilboko bi gazte euskaltzale zarete. Jakin duzue Birak bere kultur jarduna eten egingo duela diru laguntza publiko faltagatik.",
+   "meter": "Hamarreko txikia",
+   "start": 660.6,
+   "end": 959.9,
+   "verses": [
+    {
+     "start": 667.3,
+     "end": 707.3,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 713.8,
+     "end": 759.8,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 765.9,
+     "end": 802.9,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 809.4,
+     "end": 851.9,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 858.7,
+     "end": 900.7,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 908.2,
+     "end": 946.7,
+     "singer": "Oihana Iguaran"
+    }
+   ],
+   "source": "match",
+   "clip": 4,
+   "session_start": 609.3
+  },
+  {
+   "kind": "presentation",
+   "label": "Koldo Tapiaren aurkezpena",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 959.9,
+   "end": 977.4,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Koldo Tapia",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 977.4,
+   "end": 1085.2,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Nerea Elustondo",
+    "Miren Artetxe"
+   ],
+   "topic": "Dos viviendas enfrentadas: en una vive una persona, en otra dos familias.",
+   "topic_eu": "Nerea eta Miren, solairu berean parez pare dauden bi etxebizitza zarete. Nerearen barruan pertsona bakarra bizi da; Mirenenean, bi familia batera.",
+   "meter": "Zortziko handia",
+   "start": 1085.2,
+   "end": 1375.0,
+   "verses": [
+    {
+     "start": 1106.2,
+     "end": 1153.8,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 1160.1,
+     "end": 1195.1,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 1204.6,
+     "end": 1242.8,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 1250.2,
+     "end": 1284.2,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 1292.7,
+     "end": 1327.2,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 1336.7,
+     "end": 1369.7,
+     "singer": "Miren Artetxe"
+    }
+   ],
+   "source": "match",
+   "clip": 6,
+   "session_start": 1203.3
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Oihana Iguaran",
+    "Amets Arzallus"
+   ],
+   "topic": "Dos tumbas vecinas, una adornada y otra con flores marchitas.",
+   "topic_eu": "Oihana eta Amets, ilerrian elkarren ondoan dauden bi hilobi zarete. Oihana lorez betea zaude; Ametsek lore zimel batzuk besterik ez dauzka gainean.",
+   "meter": "Zortziko handia",
+   "start": 1392.7,
+   "end": 1663.5,
+   "verses": [
+    {
+     "start": 1395.3,
+     "end": 1437.3,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 1444.8,
+     "end": 1479.8,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1489.8,
+     "end": 1526.3,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 1533.8,
+     "end": 1567.3,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1576.8,
+     "end": 1615.3,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 1621.8,
+     "end": 1656.3,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "source": "match",
+   "clip": 8,
+   "session_start": 1870.4
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Koldo Tapia",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 1663.5,
+   "end": 1821.7,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Xabat Illarregi",
+    "Miren Artetxe"
+   ],
+   "topic": "El coche reparado por Miren vuelve a averiarse.",
+   "topic_eu": "Xabat, autoa matxuratu zitzaizun duela astebete. Miren mekanikariak konpondu zuen, baina berriz hondatu da, eta oraintxe sartu zara haren tailerrean.",
+   "meter": "Zortziko txikia",
+   "start": 1821.7,
+   "end": 2055.6,
+   "verses": [
+    {
+     "start": 1844.5,
+     "end": 1879.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 1884.7,
+     "end": 1911.2,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 1917.2,
+     "end": 1949.7,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 1957.0,
+     "end": 1983.0,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 1990.0,
+     "end": 2021.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 2027.5,
+     "end": 2051.9,
+     "singer": "Miren Artetxe"
+    }
+   ],
+   "source": "match",
+   "clip": 9,
+   "session_start": 2148.4
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Oihana Iguaran",
+    "Alaia Martin"
+   ],
+   "topic": "Una madre trae seis táperes de comida a su hija.",
+   "topic_eu": "Oihana alaba eta Alaia gurasoa zarete. Oihana erosketak etxean hustutzen ari zela, Alaia etorri zaio janariz betetako sei tuperrekin.",
+   "meter": "Zortziko txikia",
+   "start": 2075.4,
+   "end": 2310.0,
+   "verses": [
+    {
+     "start": 2078.7,
+     "end": 2115.2,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 2120.3,
+     "end": 2149.3,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 2154.8,
+     "end": 2186.3,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 2192.3,
+     "end": 2221.8,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 2227.8,
+     "end": 2259.8,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 2267.3,
+     "end": 2298.3,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "source": "match",
+   "clip": 11,
+   "session_start": 2663.2
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Koldo Tapia",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 2310.1,
+   "end": 2561.9,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntua emanda · Nerea Elustondo",
+   "singers": [
+    "Nerea Elustondo"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 2561.9,
+   "end": 2675.0,
+   "verses": [
+    {
+     "start": 2569.7,
+     "end": 2597.7,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 2605.2,
+     "end": 2632.7,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 2638.7,
+     "end": 2668.7,
+     "singer": "Nerea Elustondo"
+    }
+   ],
+   "source": "match",
+   "clip": 13,
+   "session_start": 3021.3
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntua emanda · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "Vas a comprar ropa para una boda.",
+   "topic_eu": "Ezkontza baterako arropa erostera joan zara.",
+   "meter": null,
+   "start": 2675.0,
+   "end": 2780.2,
+   "verses": [
+    {
+     "start": 2683.9,
+     "end": 2709.9,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 2718.9,
+     "end": 2743.4,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 2751.4,
+     "end": 2777.9,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "source": "match",
+   "clip": 16,
+   "session_start": 3378.6
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntua emanda · Alaia Martin",
+   "singers": [
+    "Alaia Martin"
+   ],
+   "topic": "Hoy es el concierto para el que compraste entradas hace casi un año.",
+   "topic_eu": "Duela ia urtebete erosi zenituen kontzerturako sarrerak, eta gaur da eguna.",
+   "meter": null,
+   "start": 2785.4,
+   "end": 2904.2,
+   "verses": [
+    {
+     "start": 2804.0,
+     "end": 2823.5,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 2839.0,
+     "end": 2856.5,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 2873.0,
+     "end": 2892.0,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "source": "match",
+   "clip": 17,
+   "session_start": 3493.9
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Koldo Tapia",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 2908.1,
+   "end": 3120.0,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "kartzela",
+   "label": "Ganbara · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "Sin decir nada, le has agarrado del brazo.",
+   "topic_eu": "Ezer esan barik, besotik heldu diozu.",
+   "meter": null,
+   "start": 3120.0,
+   "end": 3385.0,
+   "verses": [
+    {
+     "start": 3124.6,
+     "end": 3213.6,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 3219.6,
+     "end": 3297.6,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 3304.1,
+     "end": 3379.1,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "source": "match",
+   "clip": 22,
+   "session_start": 4850.4
+  },
+  {
+   "kind": "presentation",
+   "label": "Finalari buruzko informazioa",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 3389.0,
+   "end": 3420.5,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "scoring",
+   "label": "Puntuazioa",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 3420.5,
+   "end": 3440.0,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 3440.0,
+   "end": 3502.0,
+   "verses": [
+    {
+     "start": 3440.0,
+     "end": 3495.0,
+     "singer": null
+    }
+   ],
+   "source": "ai"
+  },
+  {
+   "kind": "other",
+   "label": "Amaierako musika",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 3502.0,
+   "end": 3636.0,
+   "verses": [],
+   "source": "ai"
+  }
+ ],
+ "match": {
+  "session": "2026-12-05-bilbo",
+  "runs": [
+   {
+    "start": 360.0,
+    "end": 391.4,
+    "offset": 544.1,
+    "score": 0.736
+   },
+   {
+    "start": 391.4,
+    "end": 518.0,
+    "offset": 547.55,
+    "score": 0.802
+   },
+   {
+    "start": 518.0,
+    "end": 631.2,
+    "offset": 551.75,
+    "score": 0.614
+   },
+   {
+    "start": 631.2,
+    "end": 660.6,
+    "offset": -55.3,
+    "score": 0.642
+   },
+   {
+    "start": 660.6,
+    "end": 765.2,
+    "offset": -51.3,
+    "score": 0.79
+   },
+   {
+    "start": 765.2,
+    "end": 858.4,
+    "offset": -48.85,
+    "score": 0.607
+   },
+   {
+    "start": 858.4,
+    "end": 960.0,
+    "offset": -46.2,
+    "score": 0.924
+   },
+   {
+    "start": 1070.0,
+    "end": 1105.8,
+    "offset": 118.15,
+    "score": 0.777
+   },
+   {
+    "start": 1105.8,
+    "end": 1159.0,
+    "offset": 121.25,
+    "score": 0.786
+   },
+   {
+    "start": 1159.0,
+    "end": 1242.8,
+    "offset": 125.4,
+    "score": 0.919
+   },
+   {
+    "start": 1242.8,
+    "end": 1375.0,
+    "offset": 129.3,
+    "score": 0.803
+   },
+   {
+    "start": 1375.0,
+    "end": 1392.7,
+    "offset": 474.45,
+    "score": 0.717
+   },
+   {
+    "start": 1392.7,
+    "end": 1665.0,
+    "offset": 477.7,
+    "score": 0.711
+   },
+   {
+    "start": 1805.0,
+    "end": 1843.8,
+    "offset": 326.65,
+    "score": 0.599
+   },
+   {
+    "start": 1843.8,
+    "end": 1884.0,
+    "offset": 330.05,
+    "score": 0.743
+   },
+   {
+    "start": 1884.0,
+    "end": 1956.4,
+    "offset": 332.85,
+    "score": 0.776
+   },
+   {
+    "start": 1956.4,
+    "end": 2055.6,
+    "offset": 335.05,
+    "score": 0.603
+   },
+   {
+    "start": 2055.6,
+    "end": 2075.4,
+    "offset": 585.5,
+    "score": 0.765
+   },
+   {
+    "start": 2075.4,
+    "end": 2119.7,
+    "offset": 587.85,
+    "score": 0.658
+   },
+   {
+    "start": 2119.7,
+    "end": 2310.0,
+    "offset": 591.15,
+    "score": 0.98
+   },
+   {
+    "start": 2550.0,
+    "end": 2675.0,
+    "offset": 459.35,
+    "score": 0.758
+   },
+   {
+    "start": 2675.0,
+    "end": 2780.2,
+    "offset": 703.6,
+    "score": 0.962
+   },
+   {
+    "start": 2780.2,
+    "end": 2905.0,
+    "offset": 708.5,
+    "score": 0.936
+   },
+   {
+    "start": 3120.0,
+    "end": 3385.0,
+    "offset": 1730.4,
+    "score": 0.742
+   }
+  ]
+ }
+}

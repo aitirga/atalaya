@@ -1,0 +1,404 @@
+{
+ "video": "viK9I2qwmRY",
+ "title": "Bigarren fasea: Eibar (BTN 2026)",
+ "duration": 1677.0,
+ "generated": "2026-12-14T11:07:19+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)",
+  "match": "band-envelope cross-correlation against bertsoa.eus session 2026-10-31-eibar"
+ },
+ "phases": [
+  {
+   "kind": "agurra",
+   "label": "Agurra · Nerea Ibarzabal",
+   "singers": [
+    "Nerea Ibarzabal"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 0.0,
+   "end": 87.5,
+   "verses": [
+    {
+     "start": 0.2,
+     "end": 85.2,
+     "singer": "Nerea Ibarzabal"
+    }
+   ],
+   "source": "match",
+   "clip": 2,
+   "session_start": 156.3
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Nerea Ibarzabal",
+    "Miren Artetxe"
+   ],
+   "topic": "Extrabrabajadoras de armamento hablan del rearme europeo.",
+   "topic_eu": "Armagintzan lan egin eta erretiratuta dauden lankide ohiak zarete. Gaur taberna batean topo egin duzue; Mirenek erakutsitako egunkariak dio Europak defentsa industria indartu nahi duela.",
+   "meter": "Zortziko handia",
+   "start": 87.6,
+   "end": 418.9,
+   "verses": [
+    {
+     "start": 112.4,
+     "end": 161.4,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 171.9,
+     "end": 212.9,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 221.4,
+     "end": 266.9,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 277.4,
+     "end": 315.4,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 324.4,
+     "end": 368.4,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 378.4,
+     "end": 415.4,
+     "singer": "Miren Artetxe"
+    }
+   ],
+   "source": "match",
+   "clip": 5,
+   "session_start": 648.2
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Alaia Martin",
+    "Nerea Ibarzabal"
+   ],
+   "topic": "Dos jóvenes preparan sus currículos; uno está demasiado inflado.",
+   "topic_eu": "Alaia eta Nerea, hogeita bost urteko gazteak zarete, eta lan bila zuen curriculumak prestatzen ari zarete. Nereak esan dizu, Alaia, zure curriculuma gehiegi puztu duzula.",
+   "meter": "Zortziko txikia",
+   "start": 418.9,
+   "end": 665.0,
+   "verses": [
+    {
+     "start": 440.2,
+     "end": 472.2,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 480.7,
+     "end": 513.2,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 521.7,
+     "end": 548.7,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 558.2,
+     "end": 591.7,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 599.7,
+     "end": 629.2,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 636.7,
+     "end": 665.0,
+     "singer": "Nerea Ibarzabal"
+    }
+   ],
+   "source": "match",
+   "clip": 7,
+   "session_start": 1327.2
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntuka · Oihana Iguaran eta Miren Artetxe",
+   "singers": [
+    "Oihana Iguaran",
+    "Miren Artetxe"
+   ],
+   "topic": "Preparan un pasaje del terror para recuperar la tradición de Gau Beltza.",
+   "topic_eu": "Oihana eta Miren, kultur elkarte bateko kideak zarete. Halloweenen indarraren aurrean, gaubeltzaren tradizioa berreskuratzeko beldurraren pasabide bat egitea otu zaizue, eta zer elementu sartu pentsatzen ari zarete.",
+   "meter": "Zortziko txikia",
+   "start": 675.6,
+   "end": 895.0,
+   "verses": [
+    {
+     "start": 701.2,
+     "end": 707.7,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 707.7,
+     "end": 716.2,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 716.2,
+     "end": 724.2,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 724.2,
+     "end": 730.3,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 730.3,
+     "end": 737.2,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 737.2,
+     "end": 752.8,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 752.8,
+     "end": 759.2,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 759.2,
+     "end": 769.7,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 769.7,
+     "end": 775.8,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 775.8,
+     "end": 782.2,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 782.2,
+     "end": 788.8,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 788.8,
+     "end": 803.7,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 803.7,
+     "end": 809.8,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 809.8,
+     "end": 818.2,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 818.2,
+     "end": 828.8,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 828.8,
+     "end": 835.8,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 835.8,
+     "end": 845.7,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 845.7,
+     "end": 860.7,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 860.7,
+     "end": 874.2,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 874.2,
+     "end": 880.3,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 880.3,
+     "end": 895.0,
+     "singer": "Oihana Iguaran"
+    }
+   ],
+   "source": "match",
+   "clip": 11,
+   "session_start": 2345.3
+  },
+  {
+   "kind": "bakarka",
+   "label": "Bakarka · Nerea Ibarzabal",
+   "singers": [
+    "Nerea Ibarzabal"
+   ],
+   "topic": "Ve un accidente grave camino al trabajo.",
+   "topic_eu": "Egunero ordu erditik gora gidatu behar izaten duzu lanera joateko. Gaur ere, bidean zoazela, istripu larri bat izan dela ikusi duzu.",
+   "meter": null,
+   "start": 901.7,
+   "end": 1275.0,
+   "verses": [
+    {
+     "start": 917.6,
+     "end": 1036.6,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 1041.6,
+     "end": 1153.6,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 1169.6,
+     "end": 1272.6,
+     "singer": "Nerea Ibarzabal"
+    }
+   ],
+   "source": "match",
+   "clip": 15,
+   "session_start": 3443.1
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Nerea Ibarzabal",
+    "Asier Azpiroz"
+   ],
+   "topic": "Una pareja debate pasar el invierno fuera o quedarse en Bilbao.",
+   "topic_eu": "Nerea eta Asier, bikotea zarete. Nereak negu osoa leku beroago batean pasatzea proposatu du, baina Asierrek Bilborekin lagundu behar dutela eta ezin direla joan erantzun dio.",
+   "meter": "Hamarreko txikia",
+   "start": 1276.5,
+   "end": 1595.0,
+   "verses": [
+    {
+     "start": 1297.8,
+     "end": 1344.3,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 1354.3,
+     "end": 1397.8,
+     "singer": "Asier Azpiroz"
+    },
+    {
+     "start": 1407.8,
+     "end": 1449.3,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 1456.8,
+     "end": 1496.8,
+     "singer": "Asier Azpiroz"
+    },
+    {
+     "start": 1508.3,
+     "end": 1547.8,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 1562.8,
+     "end": 1595.0,
+     "singer": "Asier Azpiroz"
+    }
+   ],
+   "source": "match",
+   "clip": 19,
+   "session_start": 4712.2
+  },
+  {
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Asier Azpiroz",
+   "singers": [
+    "Asier Azpiroz"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 1604.8,
+   "end": 1670.0,
+   "verses": [
+    {
+     "start": 1606.0,
+     "end": 1657.0,
+     "singer": "Asier Azpiroz"
+    }
+   ],
+   "source": "match",
+   "clip": 22,
+   "session_start": 5727.3
+  }
+ ],
+ "match": {
+  "session": "2026-10-31-eibar",
+  "runs": [
+   {
+    "start": 0.0,
+    "end": 87.5,
+    "offset": 156.35,
+    "score": 0.781
+   },
+   {
+    "start": 87.5,
+    "end": 418.9,
+    "offset": 560.6,
+    "score": 0.963
+   },
+   {
+    "start": 418.9,
+    "end": 665.0,
+    "offset": 908.3,
+    "score": 0.631
+   },
+   {
+    "start": 665.0,
+    "end": 895.0,
+    "offset": 1669.75,
+    "score": 0.94
+   },
+   {
+    "start": 895.0,
+    "end": 1275.0,
+    "offset": 2541.4,
+    "score": 0.946
+   },
+   {
+    "start": 1275.0,
+    "end": 1595.0,
+    "offset": 3435.65,
+    "score": 0.706
+   },
+   {
+    "start": 1595.0,
+    "end": 1670.0,
+    "offset": 4122.5,
+    "score": 0.828
+   }
+  ]
+ }
+}

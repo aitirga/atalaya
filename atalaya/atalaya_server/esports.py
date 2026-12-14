@@ -82,8 +82,11 @@ USER_AGENT = (
 
 @dataclass(frozen=True)
 class Game:
+    """A competition the house can follow. Not every one is a videogame: one without a Twitch category
+    (`twitch_id` "") and no Twitch channels lives on YouTube alone, and Twitch is never asked about it."""
+
     name: str
-    twitch_id: str  # Twitch's id of the game (category)
+    twitch_id: str  # Twitch's id of the game (category); "" when it has none
     channels: tuple[str, ...]  # favourite Twitch channels, shown first
     youtube: tuple[str, ...] = ()  # favourite YouTube channels, by their @handle
     archives: tuple[tuple[str, str], ...] = ()  # YouTube channels whose past broadcasts are offered: (@handle, id)
@@ -91,6 +94,23 @@ class Game:
     follows: tuple[str, ...] = ()  # the teams or players followed until the house says its own (esports_brief.py)
     sources: str = ""  # where the day's briefing is told to look
     hours: float = 3.0  # how long a match of it lasts when its format does not say
+    # Words one of its videos' titles must have (any of them, accents and case aside), for channels that also
+    # broadcast other things (EITB: the news, football): what is live and what was broadcast keep only those.
+    keywords: tuple[str, ...] = ()
+    uploads: bool = False  # its archives are the channels' uploads, not only their finished live streams
+    about: str = ""  # what the day's briefing is told of it when it is not a videogame (esports_brief.py)
+
+    @property
+    def on_twitch(self) -> bool:
+        """Whether Twitch has anything of it: a category or a favourite channel."""
+        return bool(self.twitch_id or self.channels)
+
+    def about_it(self, title: Any) -> bool:
+        """Whether a video's title is of this game: always, for a game without keywords."""
+        if not self.keywords:
+            return True
+        said = words(str(title or ""))
+        return any(words(word) in said for word in self.keywords)
 
 
 DEFAULT_GAMES = ("lol", "chess", "sc2")
@@ -179,6 +199,42 @@ GAMES: dict[str, Game] = {
         broadcasters=("rocketleague",),
         sources="rocketleague.com, Liquipedia Rocket League",
     ),
+    # Not a videogame: Basque improvised sung verse, on YouTube only. The championship (bertso.py) is kept by hand.
+    "bertso": Game(
+        "Bertsolaritza",
+        "",
+        (),
+        ("@EitbEus",),
+        archives=(
+            ("@Tartalorentxokoa", "UCBFcadn9GMcGy2hOrdrZsMw"),
+            ("@EitbEus", "UCOHCRQDAr9HC5d59XvziJFQ"),
+            ("@bertsolaritza", "UCYgqqaJXzI-ZokBrMjkydbQ"),
+            ("@berriatb", "UC2hbw0O8Z6v0KHjVcT0XfsQ"),
+        ),
+        follows=(
+            "Maialen Lujanbio",
+            "Nerea Ibarzabal",
+            "Amets Arzallus",
+            "Aitor Mendiluze",
+            "Alaia Martin",
+            "Beñat Gaztelumendi",
+            "Sustrai Colina",
+            "Joanes Illarregi",
+        ),
+        sources="bertsoa.eus, orain.eus/eu/kultura/bertsolaritza, bertsozale.eus, eitb.eus (Hitzetik Hortzera)",
+        hours=3.5,
+        keywords=("bertso", "txapelket", "finalaurreko", "hitzetik hortzera"),
+        uploads=True,
+        about=(
+            "Bertsolaritza is not a videogame: it is Basque improvised sung verse, judged by a jury. A match is a "
+            "saio (a session: a semifinal, a final, a provincial championship's day) where several bertsolaris "
+            'sing, never two sides. Give each saio with `title` its phase and place ("Finala · Iruñea"), `a` and '
+            '`b` null, `stage` the phase and `format` "Saioa"; name its bertsolaris in the summary. In results, '
+            '`a` is the saio\'s winner and `b` the runner-up, `score` their points ("750-746"), `winner` "a". '
+            "The Euskal Herriko Bertsolari Txapelketa, every four years, is the top tier; the provincial "
+            "championships (Bizkaia, Gipuzkoa, Nafarroa, Araba, Xilaba) are major."
+        ),
+    ),
 }
 
 
@@ -207,6 +263,15 @@ SAID_GAMES = {
     "vct": "valorant",
     "valo": "valorant",
     "rlcs": "rl",
+    "bertsolaritza": "bertso",
+    "bertsoak": "bertso",
+    "bertsos": "bertso",
+    "bertsolaris": "bertso",
+    "bertsolariak": "bertso",
+    "bertsolari": "bertso",
+    "bertso txapelketa": "bertso",
+    "txapelketa nagusia": "bertso",
+    "bertsolari txapelketa": "bertso",
 }
 
 
@@ -631,11 +696,18 @@ class Esports:
         featured = {login.lower() for login in game.channels}
         top = [("game_id", game.twitch_id), ("first", str(MAX_STREAMS)), *(("language", lang) for lang in LANGUAGES)]
         mine = [("user_login", login) for login in game.channels]
+
+        async def none() -> list[dict[str, Any]]:
+            return []
+
+        # Helix asked with no channel at all lists the whole of Twitch: each half is asked only when it has something.
+        favourites, category = await asyncio.gather(
+            self._helix(mine) if mine else none(), self._helix(top) if game.twitch_id else none()
+        )
         if not game.twitch_id:
-            return [twitch_item(s, featured) for s in await self._helix(mine)] if mine else []
-        found = await asyncio.gather(self._helix(top), self._helix(mine))
+            return [twitch_item(s, featured) for s in favourites]
         # A favourite channel counts here only while it streams this game.
-        streams = [s for s in found[1] if str(s.get("game_id")) == game.twitch_id] + found[0]
+        streams = [s for s in favourites if str(s.get("game_id")) == game.twitch_id] + category
         return [twitch_item(stream, featured) for stream in streams]
 
     async def _twitch_preview(self, login: str) -> dict[str, Any]:
@@ -689,7 +761,8 @@ class Esports:
             if kept and kept[0] > time.monotonic():
                 return kept[1]
             jobs: list[Any] = [self._youtube_live(handle) for handle in game.youtube]
-            if self.twitch:
+            asks_twitch = self.twitch and game.on_twitch
+            if asks_twitch:
                 jobs.append(self._twitch_live(game))
             else:
                 jobs.extend(self._twitch_preview(login) for login in game.channels)
@@ -701,19 +774,25 @@ class Esports:
                     log.info("esports %s: %s", key, result)
                     errors.append("provider_unavailable")
                 elif isinstance(result, list):
-                    items.extend(result)
+                    # A broad YouTube channel (EITB) is live with other things too: only this game's are kept.
+                    items.extend(
+                        item for item in result if item["platform"] != "youtube" or game.about_it(item["title"])
+                    )
                 elif result:
                     items.append(result)
             if not self.twitch or errors:  # a favourite whose preview could not be asked is still offered
                 found = {item["id"] for item in items}
                 items.extend(channel_item(login) for login in game.channels if f"tw:{login}" not in found)
-            answer = {"game": key, "name": game.name, "items": arrange(items), "twitch": self.twitch, "errors": errors}
+            answer = {"game": key, "name": game.name, "items": arrange(items), "twitch": asks_twitch, "errors": errors}
             self._cache[key] = (time.monotonic() + CACHE_SECONDS, answer)
             return answer
 
-    async def _youtube_past(self, handle: str, channel: str) -> list[dict[str, Any]]:
+    async def _youtube_past(self, handle: str, channel: str, uploads: bool = False) -> list[dict[str, Any]]:
         url = "https://www.youtube.com/feeds/videos.xml"
-        async with self.session().get(url, params={"playlist_id": "UULV" + channel.removeprefix("UC")}) as response:
+        # The channel's finished live streams (UULV…); for a game kept in uploads (EITB's programmes), all of them.
+        lives = {"playlist_id": "UULV" + channel.removeprefix("UC")}
+        params = {"channel_id": channel} if uploads else lives
+        async with self.session().get(url, params=params) as response:
             if response.status != 200:
                 raise EsportsError(f"YouTube answered {response.status} for {handle}'s broadcasts")
             return parse_youtube_feed(await response.text(), handle)
@@ -746,7 +825,12 @@ class Esports:
             kept = self._cache.get(f"past:{key}")
             if kept and kept[0] > time.monotonic():
                 return kept[1]
-            jobs: list[Any] = [self._youtube_past(handle, channel) for handle, channel in game.archives]
+            jobs: list[Any] = [
+                self._youtube_past(handle, channel, uploads=True)
+                if game.uploads
+                else self._youtube_past(handle, channel)
+                for handle, channel in game.archives
+            ]
             if self.twitch and game.broadcasters:
                 jobs.append(self._twitch_past(game.broadcasters))
             results = await asyncio.gather(*jobs, return_exceptions=True)
@@ -757,7 +841,7 @@ class Esports:
                     log.info("esports %s, past broadcasts: %s", key, result)
                     errors.append("provider_unavailable")
                 else:
-                    items.extend(result[:PAST_PER_CHANNEL])
+                    items.extend([item for item in result if game.about_it(item["title"])][:PAST_PER_CHANNEL])
             # What is on now is not past yet: the live list has it.
             on_now = {item["url"] for item in (self._cache.get(key) or (0, {}))[1].get("items") or [] if item["live"]}
             since = time.time() - PAST_DAYS * 86400
@@ -867,6 +951,10 @@ class DemoEsports(Esports):
         "sc2": (
             ("twitch", "esl_sc2", "ESL SC2", "ESL Winter Championship · Semifinales", 1, 5.0),
             ("youtube", "@WardiTV", "WardiTV", "Copa de Naciones · Clasificatorio europeo", 2, 6.5),
+        ),
+        "bertso": (
+            ("youtube", "@Tartalorentxokoa", "Tartalo", "Bilboko BERTSO ONENAK (Finalaurrekoa, EHBT 2026)", 6, 0.5),
+            ("youtube", "@EitbEus", "eitb", "HITZETIK HORTZERA: Euskal Herriko Bertsolari Txapelketa", 7, 1.0),
         ),
     }
 

@@ -12,6 +12,9 @@
 // Without spoilers (the house's «Sin spoilers»): no lengths, no pictures, no titles of the sites' own,
 // only the chapters that give nothing away, and the sides of a match that an earlier result decided
 // covered until somebody taps them. Scores only with spoilers on.
+//
+// A tournament kept by hand that is not a videogame (the bertsolari championship) brings more of its own:
+// its phases and its final, and sessions whose chapters are phases with verses (views/esports-bertso.js).
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
@@ -20,6 +23,7 @@ import { streamChoices, tournamentMatches } from "../esports-streams.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
+import { BertsoChampionship, BertsoStandings, PhaseList, Points } from "./esports-bertso.js";
 import { effectiveLang, readPref, store, toast, writePref } from "../store.js";
 import "../strings-esports.js";
 
@@ -53,7 +57,7 @@ export function atLink(url, seconds) {
 }
 
 /** «Castellano», «English», or the code of any other language. */
-export const languageName = (code) => (code === "es" || code === "en" ? t(`esports.lang.${code}`) : (code || "?").toUpperCase());
+export const languageName = (code) => (["es", "en", "eu"].includes(code) ? t(`esports.lang.${code}`) : (code || "?").toUpperCase());
 
 /** A small pill with the language's code: ES, EN. */
 export const LangTag = ({ code, on = false }) => (code ? html`<span class=${`tn-lang${on ? " on" : ""}`}>${code.toUpperCase()}</span>` : null);
@@ -332,21 +336,32 @@ function SessionDay({ day, versions, lang, hidden, revealed, onReveal, playing, 
     html`<div class="chips tn-versions" role="group" aria-label=${t("esports.tn.casters")}>
       ${ordered.map(
         (item) => html`<button type="button" key=${item.id} class="chip small" aria-pressed=${String(item.id === session.id)} onClick=${() => setPicked(item.id)}>
-          <${LangTag} code=${item.language} on=${item.id === session.id} />${item.channel || languageName(item.language)}
+          ${!item.version && html`<${LangTag} code=${item.language} on=${item.id === session.id} />`}${item.version || item.channel || languageName(item.language)}
         </button>`,
       )}
     </div>`}
-    <div class="tn-who">
-      <${Icon} name="mic" />
-      <span>${session.casters.length ? session.casters.join(", ") : t("esports.tn.casters.unknown")}</span>
-      <small>${[languageName(session.language), session.channel, session.platform === "twitch" ? "Twitch" : "YouTube"].filter(Boolean).join(" · ")}</small>
-    </div>
+    ${session.singers
+      ? html`<div class="tn-who">
+          <${Icon} name="users" />
+          <span>${session.singers.join(", ")}</span>
+          <small>${[session.gai_jartzailea ? t("bertso.gai", { name: session.gai_jartzailea }) : null, session.platform === "bertsoa" ? t("bertso.clips", { n: session.clips }) : session.channel].filter(Boolean).join(" · ")}</small>
+        </div>`
+      : html`<div class="tn-who">
+          <${Icon} name="mic" />
+          <span>${session.casters.length ? session.casters.join(", ") : t("esports.tn.casters.unknown")}</span>
+          <small>${[languageName(session.language), session.channel, session.platform === "twitch" ? "Twitch" : "YouTube"].filter(Boolean).join(" · ")}</small>
+        </div>`}
     ${!hidden && session.thumb && html`<img class="tn-thumb" src=${session.thumb} alt="" loading="lazy" />`}
     <button type="button" class=${`btn tn-watch${opening === session.url ? " busy" : ""}`} disabled=${!!opening} onClick=${() => onOpen(session.url)}>
-      <${Icon} name="play" />${t("esports.tn.watch_all")}
+      <${Icon} name="play" />${t(session.platform === "bertsoa" ? "bertso.watch" : "esports.tn.watch_all")}
     </button>
-    <${Chapters} chapters=${session.chapters} hidden=${hidden} revealed=${revealed} onReveal=${onReveal} busy=${!!opening} onJump=${(at) => onSeek(session.url, at)} />
-    ${session.chapters.length === 0 && html`<small class="hint">${t("esports.tn.no_chapters")}</small>`}
+    ${session.phases
+      ? session.phases.length
+        ? html`<${PhaseList} session=${session} hidden=${hidden} busy=${!!opening} onJump=${(at) => onSeek(session.url, at)} />`
+        : html`<small class="hint">${t("bertso.no_phases")}</small>`
+      : html`<${Chapters} chapters=${session.chapters} hidden=${hidden} revealed=${revealed} onReveal=${onReveal} busy=${!!opening} onJump=${(at) => onSeek(session.url, at)} />
+        ${session.chapters.length === 0 && html`<small class="hint">${t("esports.tn.no_chapters")}</small>`}`}
+    ${!hidden && session.results && html`<${Points} title=${t("bertso.results")} rows=${session.results.rows} />`}
   </article>`;
 }
 
@@ -424,8 +439,9 @@ export function TournamentExplorer({ item, streams, gameName, pc, opening, onOpe
   };
   const reveal = (id) => setRevealed((all) => new Set(all).add(id));
   const info = guide?.tournament || item;
-  const playing = pc?.state?.page?.url && /[?&]v=([\w-]{11})|videos\/(\d+)/.exec(pc.state.page.url);
-  const playingVideo = playing ? playing[1] || playing[2] : null;
+  // The video on the TV: YouTube's, Twitch's, or a bertso session on Atalaya's own player page.
+  const playing = pc?.state?.page?.url && /[?&]v=([\w-]{11})|videos\/(\d+)|bertso\.html\?s=([\w-]+)/.exec(pc.state.page.url);
+  const playingVideo = playing ? playing[1] || playing[2] || playing[3] : null;
 
   const days = [];
   for (const session of guide?.sessions || []) {
@@ -486,6 +502,7 @@ export function TournamentExplorer({ item, streams, gameName, pc, opening, onOpe
 
       ${guide &&
       html`
+        ${guide.bertso && html`<${BertsoChampionship} bertso=${guide.bertso} hidden=${hidden} now=${now} opening=${opening} onOpen=${onOpen} />`}
         ${(hasSessions || hasMatches) &&
         html`<div class="tn-tabs" role="tablist">
           <button type="button" role="tab" aria-selected=${String(shownTab === "sessions")} disabled=${!hasSessions} onClick=${() => setTab("sessions")}>
@@ -504,7 +521,8 @@ export function TournamentExplorer({ item, streams, gameName, pc, opening, onOpe
               playing=${playingVideo} opening=${opening} now=${now} onOpen=${onOpen} onSeek=${onSeek} />`,
           )}
         </div>
-        ${hidden && html`<small class="hint es-note">${t("esports.tn.hidden_hint")}</small>`}`}
+        ${hidden && html`<small class="hint es-note">${t(guide.bertso ? "bertso.hidden_hint" : "esports.tn.hidden_hint")}</small>`}`}
+        ${guide.bertso && html`<${BertsoStandings} bertso=${guide.bertso} hidden=${hidden} />`}
 
         ${shownTab === "matches" &&
         hasMatches &&

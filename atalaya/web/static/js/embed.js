@@ -4,10 +4,14 @@
 // YouTube plays in its no-cookie player anywhere. Twitch's player only opens on a page served over
 // HTTPS (or on localhost): it names the page that holds it (`parent`) and refuses plain http, which is
 // how Atalaya is reached at home. There the answer says so (`blocked`) and the link is opened in Twitch.
+//
+// A bertso session of bertsoa.eus (bertsoa.eus/saioak/<slug>) has no embed of its own: its clips play one
+// after the other in the page's own <video> (views/player.js), straight from bertsoa.eus's video host.
 
 const YOUTUBE = /^(?:www\.|m\.|music\.)?youtube\.com$/;
 const YOUTUBE_ID = /^[\w-]{11}$/;
 const TWITCH_LOGIN = /^[a-z0-9_]{2,25}$/i;
+const BERTSO_SESSION = /^[\w-]{1,80}$/;
 // A Twitch address of one word that is a page of the site, not a channel.
 const TWITCH_PAGES = new Set(["directory", "search", "videos", "settings", "subscriptions", "downloads", "jobs", "p", "turbo", "wallet", "inventory", "drops", "friends", "messages"]);
 
@@ -37,6 +41,9 @@ export function linkOf(url) {
   const host = link.hostname.toLowerCase();
   const path = link.pathname.split("/").filter(Boolean);
   const at = secondsOf(link.searchParams.get("t") || link.searchParams.get("start") || link.searchParams.get("time"));
+  if ((host === "bertsoa.eus" || host === "www.bertsoa.eus") && path[0] === "saioak") {
+    return BERTSO_SESSION.test(path[1] || "") && path.length === 2 ? { site: "bertso", video: path[1], at } : null;
+  }
   if (host === "youtu.be") return YOUTUBE_ID.test(path[0] || "") ? { site: "youtube", video: path[0], at } : null;
   if (YOUTUBE.test(host)) {
     const video = path[0] === "watch" ? link.searchParams.get("v") : ["live", "shorts", "embed"].includes(path[0]) ? path[1] : null;
@@ -66,6 +73,7 @@ export function embedOf(url, { page, at = null, shield = false, lang = "es", use
   const found = linkOf(url);
   if (!found) return null;
   const start = Math.max(0, Math.round(at ?? found.at ?? 0));
+  if (found.site === "bertso") return { site: "bertso", video: found.video, live: false, start, src: null };
   if (found.site === "youtube") {
     // Let iOS take the video fullscreen on play, including in the installed
     // app. Enlarging the iframe itself clips the player under Safari's bars.

@@ -1,0 +1,1126 @@
+{
+ "video": null,
+ "session": "2026-12-05-bilbo",
+ "title": "bertsoa.eus 2026-12-05-bilbo",
+ "duration": 5732.5,
+ "generated": "2026-12-14T11:07:17+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)"
+ },
+ "phases": [
+  {
+   "start": 0.0,
+   "end": 85.01,
+   "kind": "agurra",
+   "label": "Agurra · Nerea Elustondo",
+   "singers": [
+    "Nerea Elustondo"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 0.0,
+     "end": 71.0,
+     "singer": "Nerea Elustondo"
+    }
+   ],
+   "clip": 0
+  },
+  {
+   "start": 85.01,
+   "end": 162.7,
+   "kind": "agurra",
+   "label": "Agurra · Oihana Iguaran",
+   "singers": [
+    "Oihana Iguaran"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 85.5,
+     "end": 148.5,
+     "singer": "Oihana Iguaran"
+    }
+   ],
+   "clip": 1
+  },
+  {
+   "start": 162.7,
+   "end": 263.22,
+   "kind": "agurra",
+   "label": "Agurra · Alaia Martin",
+   "singers": [
+    "Alaia Martin"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 163.0,
+     "end": 248.0,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "clip": 2
+  },
+  {
+   "start": 263.22,
+   "end": 587.51,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Xabat Illarregi",
+    "Nerea Elustondo"
+   ],
+   "topic": "Turistas os insultan en una concentración por Palestina.",
+   "topic_eu": "Xabat eta Nerea, Palestinaren aldeko elkarretaratze batean zaudete. Turista batzuk iraintzen hasi zaizkizue.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 280.5,
+     "end": 326.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 331.5,
+     "end": 374.0,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 379.5,
+     "end": 423.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 431.5,
+     "end": 473.0,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 480.5,
+     "end": 521.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 528.5,
+     "end": 571.5,
+     "singer": "Nerea Elustondo"
+    }
+   ],
+   "clip": 3
+  },
+  {
+   "start": 587.51,
+   "end": 917.93,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Miren Artetxe",
+    "Oihana Iguaran"
+   ],
+   "topic": "Bira suspende su actividad cultural por falta de ayudas públicas.",
+   "topic_eu": "Miren eta Oihana, Bilboko bi gazte euskaltzale zarete. Jakin duzue Birak bere kultur jarduna eten egingo duela diru laguntza publiko faltagatik.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 616.0,
+     "end": 656.0,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 662.5,
+     "end": 708.5,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 717.0,
+     "end": 754.0,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 760.5,
+     "end": 803.0,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 812.5,
+     "end": 854.5,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 862.0,
+     "end": 900.5,
+     "singer": "Oihana Iguaran"
+    }
+   ],
+   "clip": 4
+  },
+  {
+   "start": 917.93,
+   "end": 1203.35,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Amets Arzallus",
+    "Alaia Martin"
+   ],
+   "topic": "Educadores que cuestionan constantemente sus decisiones con los niños.",
+   "topic_eu": "Amets eta Alaia, aisialdiko hezitzaileak zarete. Igarri duzue umeekin duzuen harremanean guztia etengabe neurtzen eta erabaki bakoitza zalantzan ipintzen ari zaretela.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 941.0,
+     "end": 976.5,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 983.0,
+     "end": 1019.5,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 1026.0,
+     "end": 1060.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1070.0,
+     "end": 1108.0,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 1115.5,
+     "end": 1149.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1156.0,
+     "end": 1189.5,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "clip": 5
+  },
+  {
+   "start": 1203.35,
+   "end": 1513.15,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Nerea Elustondo",
+    "Miren Artetxe"
+   ],
+   "topic": "Dos viviendas enfrentadas: en una vive una persona, en otra dos familias.",
+   "topic_eu": "Nerea eta Miren, solairu berean parez pare dauden bi etxebizitza zarete. Nerearen barruan pertsona bakarra bizi da; Mirenenean, bi familia batera.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 1227.5,
+     "end": 1275.0,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 1285.5,
+     "end": 1320.5,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 1330.0,
+     "end": 1368.5,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 1379.5,
+     "end": 1413.5,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 1422.0,
+     "end": 1456.5,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 1466.0,
+     "end": 1499.0,
+     "singer": "Miren Artetxe"
+    }
+   ],
+   "clip": 6
+  },
+  {
+   "start": 1513.15,
+   "end": 1849.52,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Alaia Martin",
+    "Xabat Illarregi"
+   ],
+   "topic": "La grúa del antiguo astillero y el Palacio Euskalduna.",
+   "topic_eu": "Alaia eta Xabat, Bilboko itsasadarrean zaudete. Alaia, Euskalduna ontziola zaharretik zutik dirauen garabia zara; Xabat, Euskalduna jauregia.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 1534.5,
+     "end": 1584.0,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 1590.5,
+     "end": 1637.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 1643.0,
+     "end": 1684.0,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 1692.0,
+     "end": 1735.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 1743.0,
+     "end": 1783.0,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 1789.5,
+     "end": 1835.0,
+     "singer": "Xabat Illarregi"
+    }
+   ],
+   "clip": 7
+  },
+  {
+   "start": 1849.52,
+   "end": 2148.38,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Oihana Iguaran",
+    "Amets Arzallus"
+   ],
+   "topic": "Dos tumbas vecinas, una adornada y otra con flores marchitas.",
+   "topic_eu": "Oihana eta Amets, ilerrian elkarren ondoan dauden bi hilobi zarete. Oihana lorez betea zaude; Ametsek lore zimel batzuk besterik ez dauzka gainean.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 1873.0,
+     "end": 1915.0,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 1922.5,
+     "end": 1957.5,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1967.5,
+     "end": 2004.0,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 2011.5,
+     "end": 2045.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 2054.5,
+     "end": 2093.0,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 2099.5,
+     "end": 2134.0,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "clip": 8
+  },
+  {
+   "start": 2148.38,
+   "end": 2401.55,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Xabat Illarregi",
+    "Miren Artetxe"
+   ],
+   "topic": "El coche reparado por Miren vuelve a averiarse.",
+   "topic_eu": "Xabat, autoa matxuratu zitzaizun duela astebete. Miren mekanikariak konpondu zuen, baina berriz hondatu da, eta oraintxe sartu zara haren tailerrean.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2174.5,
+     "end": 2209.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 2217.5,
+     "end": 2244.0,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 2250.0,
+     "end": 2282.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 2292.0,
+     "end": 2318.0,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 2325.0,
+     "end": 2356.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 2362.5,
+     "end": 2387.0,
+     "singer": "Miren Artetxe"
+    }
+   ],
+   "clip": 9
+  },
+  {
+   "start": 2401.55,
+   "end": 2642.83,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Nerea Elustondo",
+    "Amets Arzallus"
+   ],
+   "topic": "Amets pasa la txapela mientras canta el grupo del barrio.",
+   "topic_eu": "Nerea eta Amets, zuen auzoko kantu taldearekin irten zarete kalerik kale. Nerea, konturatu zara Amets ingurukoen artean txapela pasatzen ari dela.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2430.5,
+     "end": 2460.5,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 2465.5,
+     "end": 2494.5,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 2502.0,
+     "end": 2530.0,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 2536.0,
+     "end": 2562.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 2569.5,
+     "end": 2597.0,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 2603.0,
+     "end": 2630.0,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "clip": 10
+  },
+  {
+   "start": 2642.83,
+   "end": 2904.03,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Oihana Iguaran",
+    "Alaia Martin"
+   ],
+   "topic": "Una madre trae seis táperes de comida a su hija.",
+   "topic_eu": "Oihana alaba eta Alaia gurasoa zarete. Oihana erosketak etxean hustutzen ari zela, Alaia etorri zaio janariz betetako sei tuperrekin.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2666.5,
+     "end": 2703.0,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 2711.5,
+     "end": 2740.5,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 2746.0,
+     "end": 2777.5,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 2783.5,
+     "end": 2813.0,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 2819.0,
+     "end": 2851.0,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 2858.5,
+     "end": 2889.5,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "clip": 11
+  },
+  {
+   "start": 2904.03,
+   "end": 3021.29,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Xabat Illarregi",
+   "singers": [
+    "Xabat Illarregi"
+   ],
+   "topic": "Una tarde en la Feria de Durango.",
+   "topic_eu": "Durangoko Azokara joan zara arratsalde pasa.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 2912.0,
+     "end": 2940.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 2949.5,
+     "end": 2976.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 2981.5,
+     "end": 3009.0,
+     "singer": "Xabat Illarregi"
+    }
+   ],
+   "clip": 12
+  },
+  {
+   "start": 3021.29,
+   "end": 3141.61,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Nerea Elustondo",
+   "singers": [
+    "Nerea Elustondo"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3029.0,
+     "end": 3057.0,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 3064.5,
+     "end": 3092.0,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 3098.0,
+     "end": 3128.0,
+     "singer": "Nerea Elustondo"
+    }
+   ],
+   "clip": 13
+  },
+  {
+   "start": 3141.61,
+   "end": 3262.87,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Miren Artetxe",
+   "singers": [
+    "Miren Artetxe"
+   ],
+   "topic": "Una llamada publicitaria interrumpe tu siesta.",
+   "topic_eu": "Lokuluxka egiteko etzan zara. Lo hartu orduko telefonoak jo dizu: publizitatea da.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3162.0,
+     "end": 3181.0,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 3188.5,
+     "end": 3214.0,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 3230.0,
+     "end": 3249.0,
+     "singer": "Miren Artetxe"
+    }
+   ],
+   "clip": 14
+  },
+  {
+   "start": 3262.87,
+   "end": 3378.48,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Oihana Iguaran",
+   "singers": [
+    "Oihana Iguaran"
+   ],
+   "topic": "Llega el fin de semana tras una semana intensa de trabajo.",
+   "topic_eu": "Astelehenetik ostiralera arte lanean gogor egon eta gero, asteburua heldu da.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3273.0,
+     "end": 3298.5,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 3306.0,
+     "end": 3332.0,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 3339.5,
+     "end": 3366.5,
+     "singer": "Oihana Iguaran"
+    }
+   ],
+   "clip": 15
+  },
+  {
+   "start": 3378.48,
+   "end": 3493.86,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "Vas a comprar ropa para una boda.",
+   "topic_eu": "Ezkontza baterako arropa erostera joan zara.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3387.5,
+     "end": 3413.5,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 3422.5,
+     "end": 3447.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 3455.0,
+     "end": 3481.5,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "clip": 16
+  },
+  {
+   "start": 3493.86,
+   "end": 3612.72,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Alaia Martin",
+   "singers": [
+    "Alaia Martin"
+   ],
+   "topic": "Hoy es el concierto para el que compraste entradas hace casi un año.",
+   "topic_eu": "Duela ia urtebete erosi zenituen kontzerturako sarrerak, eta gaur da eguna.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3512.5,
+     "end": 3532.0,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 3547.5,
+     "end": 3565.0,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 3581.5,
+     "end": 3600.5,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "clip": 17
+  },
+  {
+   "start": 3612.72,
+   "end": 3946.7,
+   "kind": "kartzela",
+   "label": "Ganbara · Xabat Illlarregi",
+   "singers": [
+    "Xabat Illlarregi"
+   ],
+   "topic": "Sin decir nada, le has agarrado del brazo.",
+   "topic_eu": "Ezer esan barik, besotik heldu diozu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3619.0,
+     "end": 3725.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 3729.0,
+     "end": 3829.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 3833.5,
+     "end": 3930.5,
+     "singer": "Xabat Illarregi"
+    }
+   ],
+   "clip": 18
+  },
+  {
+   "start": 3946.7,
+   "end": 4245.79,
+   "kind": "kartzela",
+   "label": "Ganbara · Nerea Elustondo",
+   "singers": [
+    "Nerea Elustondo"
+   ],
+   "topic": "Sin decir nada, le has agarrado del brazo.",
+   "topic_eu": "Ezer esan barik, besotik heldu diozu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3952.5,
+     "end": 4051.0,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 4056.5,
+     "end": 4139.5,
+     "singer": "Nerea Elustondo"
+    },
+    {
+     "start": 4146.0,
+     "end": 4228.5,
+     "singer": "Nerea Elustondo"
+    }
+   ],
+   "clip": 19
+  },
+  {
+   "start": 4245.79,
+   "end": 4524.85,
+   "kind": "kartzela",
+   "label": "Ganbara · Miren Artetxe",
+   "singers": [
+    "Miren Artetxe"
+   ],
+   "topic": "Sin decir nada, le has agarrado del brazo.",
+   "topic_eu": "Ezer esan barik, besotik heldu diozu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4252.0,
+     "end": 4344.5,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 4349.0,
+     "end": 4428.5,
+     "singer": "Miren Artetxe"
+    },
+    {
+     "start": 4434.0,
+     "end": 4510.5,
+     "singer": "Miren Artetxe"
+    }
+   ],
+   "clip": 20
+  },
+  {
+   "start": 4524.85,
+   "end": 4848.68,
+   "kind": "kartzela",
+   "label": "Ganbara · Oihana Iguaran",
+   "singers": [
+    "Oihana Iguaran"
+   ],
+   "topic": "Sin decir nada, le has agarrado del brazo.",
+   "topic_eu": "Ezer esan barik, besotik heldu diozu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4531.0,
+     "end": 4636.5,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 4640.5,
+     "end": 4738.5,
+     "singer": "Oihana Iguaran"
+    },
+    {
+     "start": 4745.0,
+     "end": 4837.5,
+     "singer": "Oihana Iguaran"
+    }
+   ],
+   "clip": 21
+  },
+  {
+   "start": 4848.68,
+   "end": 5127.18,
+   "kind": "kartzela",
+   "label": "Ganbara · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "Sin decir nada, le has agarrado del brazo.",
+   "topic_eu": "Ezer esan barik, besotik heldu diozu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4855.0,
+     "end": 4944.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 4950.0,
+     "end": 5028.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 5034.5,
+     "end": 5109.5,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "clip": 22
+  },
+  {
+   "start": 5127.18,
+   "end": 5451.4,
+   "kind": "kartzela",
+   "label": "Ganbara · Alaia Martin",
+   "singers": [
+    "Alaia Martin"
+   ],
+   "topic": "Sin decir nada, le has agarrado del brazo.",
+   "topic_eu": "Ezer esan barik, besotik heldu diozu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5134.0,
+     "end": 5238.0,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 5246.5,
+     "end": 5339.0,
+     "singer": "Alaia Martin"
+    },
+    {
+     "start": 5346.0,
+     "end": 5437.5,
+     "singer": "Alaia Martin"
+    }
+   ],
+   "clip": 23
+  },
+  {
+   "start": 5451.4,
+   "end": 5554.56,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Xabat Illarregi",
+   "singers": [
+    "Xabat Illarregi"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5452.0,
+     "end": 5542.0,
+     "singer": "Xabat Illarregi"
+    }
+   ],
+   "clip": 24
+  },
+  {
+   "start": 5554.56,
+   "end": 5630.12,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Miren Artetxe",
+   "singers": [
+    "Miren Artetxe"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5555.0,
+     "end": 5617.0,
+     "singer": "Miren Artetxe"
+    }
+   ],
+   "clip": 25
+  },
+  {
+   "start": 5630.12,
+   "end": 5732.5,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5630.5,
+     "end": 5716.0,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "clip": 26
+  }
+ ],
+ "clips": [
+  {
+   "title": "Hasierako agurra. Nerea Elustondo",
+   "start": 0.0,
+   "end": 85.01,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_01_agurra_elustondo.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_01_agurra_elustondo.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27579-hasierako-agurra-nerea-elustondo"
+  },
+  {
+   "title": "Hasierako agurra. Oihana Iguaran",
+   "start": 85.01,
+   "end": 162.7,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_02_agurra_iguaran.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_02_agurra_iguaran.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27580-hasierako-agurra-oihana-iguaran"
+  },
+  {
+   "title": "Hasierako agurra. Alaia Martin",
+   "start": 162.7,
+   "end": 263.22,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_03_agurra_martin.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_03_agurra_martin.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27581-hasierako-agurra-alaia-martin"
+  },
+  {
+   "title": "Hamarreko txikia. Xabat Illarregi eta Nerea Elustondo",
+   "start": 263.22,
+   "end": 587.51,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_04_10tx_illarregi_elustondo.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_04_10tx_illarregi_elustondo.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27582-hamarreko-txikia-xabat-illarregi-eta-nerea-elustondo"
+  },
+  {
+   "title": "Hamarreko txikia. Miren Artetxe eta Oihana Iguaran",
+   "start": 587.51,
+   "end": 917.93,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_05_10tx_artetxe_iguaran.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_05_10tx_artetxe_iguaran.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27583-hamarreko-txikia-miren-artetxe-eta-oihana-iguaran"
+  },
+  {
+   "title": "Hamarreko txikia. Amets Arzallus eta Alaia Martin",
+   "start": 917.93,
+   "end": 1203.35,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_06_10tx_arzallus_martin.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_06_10tx_arzallus_martin.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27584-hamarreko-txikia-amets-arzallus-eta-alaia-martin"
+  },
+  {
+   "title": "Zortziko handia. Nerea Elustondo eta Miren Artetxe",
+   "start": 1203.35,
+   "end": 1513.15,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_07_8h_elustondo_artetxe.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_07_8h_elustondo_artetxe.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27585-zortziko-handia-nerea-elustondo-eta-miren-artetxe"
+  },
+  {
+   "title": "Zortziko handia. Alaia Martin eta Xabat Illarregi",
+   "start": 1513.15,
+   "end": 1849.52,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_08_8h_martin_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_08_8h_martin_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27586-zortziko-handia-alaia-martin-eta-xabat-illarregi"
+  },
+  {
+   "title": "Zortziko handia. Oihana Iguaran eta Amets Arzallus",
+   "start": 1849.52,
+   "end": 2148.38,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_09_8h_iguaran_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_09_8h_iguaran_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27587-zortziko-handia-amets-arzallus-eta-oihana-iguaran"
+  },
+  {
+   "title": "Zortziko txikia. Xabat Illarregi eta Miren Artetxe",
+   "start": 2148.38,
+   "end": 2401.55,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_10_8tx_illarregi_artetxe.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_10_8tx_illarregi_artetxe.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27588-zortziko-txikia-xabat-illarregi-eta-miren-artetxe"
+  },
+  {
+   "title": "Zortziko txikia. Nerea Elustondo eta Amets Arzallus",
+   "start": 2401.55,
+   "end": 2642.83,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_11_8tx_elustondo_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_11_8tx_elustondo_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27589-zortziko-txikia-nerea-elustondo-eta-amets-arzallus"
+  },
+  {
+   "title": "Zortziko txikia. Oihana Iguaran eta Alaia Martin",
+   "start": 2642.83,
+   "end": 2904.03,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_12_8tx_iguaran_martin.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_12_8tx_iguaran_martin.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27590-zortziko-txikia-oihana-iguaran-eta-alaia-martin"
+  },
+  {
+   "title": "Puntua emanda. Xabat Illarregi",
+   "start": 2904.03,
+   "end": 3021.29,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_13_pe_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_13_pe_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27591-puntua-emanda-xabat-illarregi"
+  },
+  {
+   "title": "Puntua emanda. Nerea Elustondo",
+   "start": 3021.29,
+   "end": 3141.61,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_14_pe_elustondo.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_14_pe_elustondo.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27592-puntua-emanda-nerea-elustondo"
+  },
+  {
+   "title": "Puntua emanda. Miren Artetxe",
+   "start": 3141.61,
+   "end": 3262.87,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_15_pe_artetxe.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_15_pe_artetxe.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27593-puntua-emanda-miren-artetxe"
+  },
+  {
+   "title": "Puntua emanda. Oihana Iguaran",
+   "start": 3262.87,
+   "end": 3378.48,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_16_pe_iguaran.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_16_pe_iguaran.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27594-puntua-emanda-oihana-iguaran"
+  },
+  {
+   "title": "Puntua emanda. Amets Arzallus",
+   "start": 3378.48,
+   "end": 3493.86,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_17_pe_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_17_pe_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27595-puntua-emanda-amets-arzallus"
+  },
+  {
+   "title": "Puntua emanda. Alaia Martin",
+   "start": 3493.86,
+   "end": 3612.72,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_18_pe_martin.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_18_pe_martin.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27596-puntua-emanda-alaia-martin"
+  },
+  {
+   "title": "Ganbara. Xabat Illlarregi",
+   "start": 3612.72,
+   "end": 3946.7,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_19_ganbara_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_19_ganbara_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27597-ganbara-xabat-illlarregi"
+  },
+  {
+   "title": "Ganbara. Nerea Elustondo",
+   "start": 3946.7,
+   "end": 4245.79,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_20_ganbara_elustondo.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_20_ganbara_elustondo.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27598-ganbara-nerea-elustondo"
+  },
+  {
+   "title": "Ganbara. Miren Artetxe",
+   "start": 4245.79,
+   "end": 4524.85,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_21_ganbara_artetxe.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_21_ganbara_artetxe.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27599-ganbara-miren-artetxe"
+  },
+  {
+   "title": "Ganbara. Oihana Iguaran",
+   "start": 4524.85,
+   "end": 4848.68,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_22_ganbara_iguaran.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_22_ganbara_iguaran.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27600-ganbara-oihana-iguaran"
+  },
+  {
+   "title": "Ganbara. Amets Arzallus",
+   "start": 4848.68,
+   "end": 5127.18,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_23_ganbara_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_23_ganbara_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27601-ganbara-amets-arzallus"
+  },
+  {
+   "title": "Ganbara. Alaia Martin",
+   "start": 5127.18,
+   "end": 5451.4,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_24_ganbara_martin.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_24_ganbara_martin.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27602-ganbara-alaia-martin"
+  },
+  {
+   "title": "Bukaerako agurra. Xabat Illarregi",
+   "start": 5451.4,
+   "end": 5554.56,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_25_bukaerakoagurra_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_25_bukaerakoagurra_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27603-bukaerako-agurra-xabat-illarregi"
+  },
+  {
+   "title": "Bukaerako agurra. Miren Artetxe",
+   "start": 5554.56,
+   "end": 5630.12,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_26_bukaerakoagurra_artetxe.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_26_bukaerakoagurra_artetxe.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27604-bukaerako-agurra-miren-artetxe"
+  },
+  {
+   "title": "Bukaerako agurra. Amets Arzallus",
+   "start": 5630.12,
+   "end": 5732.5,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_27_bukaerakoagurra_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261205bilbo_bi_27_bukaerakoagurra_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27605-bukaerako-agurra-amets-arzallus"
+  }
+ ]
+}

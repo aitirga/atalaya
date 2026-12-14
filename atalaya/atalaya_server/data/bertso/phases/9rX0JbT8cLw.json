@@ -1,0 +1,654 @@
+{
+ "video": "9rX0JbT8cLw",
+ "title": "HITZETIK HORTZERA: Euskal Herriko Bertsolari Txapelketa (finalaurrekoen bigarren itzuliko 1. saioa)",
+ "duration": 3632.0,
+ "generated": "2026-12-14T11:07:21+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)",
+  "match": "band-envelope cross-correlation against bertsoa.eus session 2026-11-21-donostia"
+ },
+ "phases": [
+  {
+   "kind": "presentation",
+   "label": "Aurkezpena",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 0.0,
+   "end": 50.6,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "agurra",
+   "label": "Agurra · Agin Laburu",
+   "singers": [
+    "Agin Laburu"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 50.6,
+   "end": 95.5,
+   "verses": [
+    {
+     "start": 51.0,
+     "end": 91.0,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "source": "match",
+   "clip": 2,
+   "session_start": 135.1
+  },
+  {
+   "kind": "report",
+   "label": "Donostiako saioko emaitzak",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 95.5,
+   "end": 124.0,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Aitor Mendiluze",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 124.0,
+   "end": 215.0,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntua emanda · Aitor Mendiluze",
+   "singers": [
+    "Aitor Mendiluze"
+   ],
+   "topic": "Vuelves al escenario tras mucho tiempo sin actuar en público.",
+   "topic_eu": "Aspaldian ez duzu jendearen aurrean antzeztu, baina oholtzan zaude berriro ere.",
+   "meter": null,
+   "start": 215.0,
+   "end": 300.0,
+   "verses": [
+    {
+     "start": 219.1,
+     "end": 251.6,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 259.1,
+     "end": 291.1,
+     "singer": "Aitor Mendiluze"
+    }
+   ],
+   "source": "match",
+   "clip": 12,
+   "session_start": 3091.9
+  },
+  {
+   "kind": "report",
+   "label": "Bortzirietako bertso eskola",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 303.6,
+   "end": 311.4,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Bortzirietako bertso eskola",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 311.4,
+   "end": 529.0,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Aitor Mendiluze",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 529.0,
+   "end": 650.2,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Aitor Mendiluze",
+    "Joanes Illarregi"
+   ],
+   "topic": "Un policía para a un cura que supera la tasa de alcoholemia.",
+   "topic_eu": "Aitor, polizia zara, eta herri txiki bateko irteeran alkoholemia kontrola jarri duzu. Joanes abadea gelditu eta putz egin duenean, askotik gainditu du alkohol tasa.",
+   "meter": "Zortziko txikia",
+   "start": 650.2,
+   "end": 905.0,
+   "verses": [
+    {
+     "start": 670.8,
+     "end": 701.3,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 707.0,
+     "end": 741.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 747.0,
+     "end": 776.0,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 784.0,
+     "end": 819.0,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 824.0,
+     "end": 852.0,
+     "singer": "Aitor Mendiluze"
+    },
+    {
+     "start": 860.0,
+     "end": 892.5,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "source": "match",
+   "clip": 9,
+   "session_start": 2274.3
+  },
+  {
+   "kind": "report",
+   "label": "Bertsolaritza ikasgeletan",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 906.4,
+   "end": 921.1,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Koldo Gezuraga",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 921.1,
+   "end": 1132.4,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Julio Soto",
+    "Agin Laburu"
+   ],
+   "topic": "Exrefugiados políticos agradecen a una familia que les acogió.",
+   "topic_eu": "Julio eta Agin, euskal iheslari politiko ohiak zarete. Ihesean egon zinetenean babestu zintuzten etxeetako batera joan zarete familiari eskerrak ematera, eta oraintxe atera zarete handik.",
+   "meter": "Hamarreko txikia",
+   "start": 1132.4,
+   "end": 1465.0,
+   "verses": [
+    {
+     "start": 1160.5,
+     "end": 1204.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1212.0,
+     "end": 1253.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 1263.5,
+     "end": 1304.5,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1312.4,
+     "end": 1356.9,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 1365.9,
+     "end": 1409.4,
+     "singer": "Julio Soto"
+    },
+    {
+     "start": 1418.4,
+     "end": 1460.9,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "source": "match",
+   "clip": 5,
+   "session_start": 841.4
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Aner Peritz",
+    "Joanes Illarregi"
+   ],
+   "topic": "Dos cicatrices: una de la infancia y otra de cirugía cardíaca.",
+   "topic_eu": "Pertsona beraren bi orbain zarete: Aner, txikitan jolasean egindako zauri batek sortua; Joanes, berriz, bihotzeko ebakuntza batek eragindakoa.",
+   "meter": "Zortziko handia",
+   "start": 1484.1,
+   "end": 1825.0,
+   "verses": [
+    {
+     "start": 1485.5,
+     "end": 1534.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1543.0,
+     "end": 1593.5,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 1599.5,
+     "end": 1645.0,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1654.5,
+     "end": 1705.0,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 1711.9,
+     "end": 1755.9,
+     "singer": "Aner Peritz"
+    },
+    {
+     "start": 1765.4,
+     "end": 1814.4,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "source": "match",
+   "clip": 6,
+   "session_start": 1219.1
+  },
+  {
+   "kind": "report",
+   "label": "Txapelketako ariketen historia",
+   "singers": [
+    "Andoni Egaña"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 1825.4,
+   "end": 1943.0,
+   "verses": [
+    {
+     "start": 1886.4,
+     "end": 1937.0,
+     "singer": "Andoni Egaña"
+    }
+   ],
+   "source": "ai"
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Aitor Mendiluze",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 1943.0,
+   "end": 2006.5,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Saioa Alkaiza",
+    "Agin Laburu"
+   ],
+   "topic": "Una compañera de piso espera mientras el otro ocupa el baño.",
+   "topic_eu": "Saioa eta Agin, pisukideak zarete. Aginek ordu erdi baino gehiago pasatzen du goizero komunean, eta Saioa gaur ere ate aurrean dago zain.",
+   "meter": "Zortziko txikia",
+   "start": 2006.5,
+   "end": 2244.6,
+   "verses": [
+    {
+     "start": 2011.0,
+     "end": 2045.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 2053.5,
+     "end": 2081.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2089.5,
+     "end": 2123.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 2132.0,
+     "end": 2163.5,
+     "singer": "Agin Laburu"
+    },
+    {
+     "start": 2169.0,
+     "end": 2201.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 2207.0,
+     "end": 2235.0,
+     "singer": "Agin Laburu"
+    }
+   ],
+   "source": "match",
+   "clip": 11,
+   "session_start": 2846.5
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Bortzirietako bertso eskola",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 2244.6,
+   "end": 2400.0,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "puntuka",
+   "label": "Puntua emanda · Saioa Alkaiza",
+   "singers": [
+    "Saioa Alkaiza"
+   ],
+   "topic": "Llegaste hace seis años y ahora puedes hablar euskera cotidianamente.",
+   "topic_eu": "Duela sei urte etorri zinen Euskal Herrira. Geroztik euskara ikasten aritu zara, eta egunerokoan euskaraz egiteko gai zara orain.",
+   "meter": null,
+   "start": 2400.0,
+   "end": 2535.0,
+   "verses": [
+    {
+     "start": 2418.5,
+     "end": 2442.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 2461.5,
+     "end": 2482.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 2493.0,
+     "end": 2523.0,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "source": "match",
+   "clip": 15,
+   "session_start": 3508.5
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Koldo Gezuraga",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 2536.9,
+   "end": 2778.6,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "kartzela",
+   "label": "Ganbara · Joanes Illarregi",
+   "singers": [
+    "Joanes Illarregi"
+   ],
+   "topic": "Has decidido romper el silencio que se ha creado.",
+   "topic_eu": "Sortu den isiltasuna apurtzea erabaki duzu.",
+   "meter": null,
+   "start": 2778.6,
+   "end": 3114.0,
+   "verses": [
+    {
+     "start": 2781.7,
+     "end": 2890.2,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 2895.2,
+     "end": 2996.7,
+     "singer": "Joanes Illarregi"
+    },
+    {
+     "start": 3005.6,
+     "end": 3107.6,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "source": "match",
+   "clip": 20,
+   "session_start": 4580.4
+  },
+  {
+   "kind": "report",
+   "label": "Txapelketako hurrengo saioa",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 3114.0,
+   "end": 3141.5,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "interview",
+   "label": "Elkarrizketa · Bortzirietako bertso eskola",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 3141.5,
+   "end": 3282.9,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "report",
+   "label": "Bertso eskolen inguruko testigantzak",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 3282.9,
+   "end": 3422.8,
+   "verses": [],
+   "source": "ai"
+  },
+  {
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Joanes Illarregi.",
+   "singers": [
+    "Joanes Illarregi."
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 3422.8,
+   "end": 3520.0,
+   "verses": [
+    {
+     "start": 3423.3,
+     "end": 3509.8,
+     "singer": "Joanes Illarregi"
+    }
+   ],
+   "source": "match",
+   "clip": 25,
+   "session_start": 6000.4
+  },
+  {
+   "kind": "other",
+   "label": "Amaiera",
+   "singers": [],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "start": 3523.5,
+   "end": 3632.0,
+   "verses": [],
+   "source": "ai"
+  }
+ ],
+ "match": {
+  "session": "2026-11-21-donostia",
+  "runs": [
+   {
+    "start": 40.0,
+    "end": 100.0,
+    "offset": 84.5,
+    "score": 0.785
+   },
+   {
+    "start": 215.0,
+    "end": 300.0,
+    "offset": 2876.9,
+    "score": 0.807
+   },
+   {
+    "start": 635.0,
+    "end": 706.2,
+    "offset": 1624.15,
+    "score": 0.714
+   },
+   {
+    "start": 706.2,
+    "end": 905.0,
+    "offset": 1627.5,
+    "score": 0.903
+   },
+   {
+    "start": 1120.0,
+    "end": 1250.0,
+    "offset": -290.95,
+    "score": 0.812
+   },
+   {
+    "start": 1250.0,
+    "end": 1312.0,
+    "offset": -286.5,
+    "score": 0.898
+   },
+   {
+    "start": 1312.0,
+    "end": 1364.7,
+    "offset": -282.9,
+    "score": 0.91
+   },
+   {
+    "start": 1364.7,
+    "end": 1465.0,
+    "offset": -275.4,
+    "score": 0.866
+   },
+   {
+    "start": 1465.0,
+    "end": 1484.1,
+    "offset": -266.85,
+    "score": 0.681
+   },
+   {
+    "start": 1484.1,
+    "end": 1711.2,
+    "offset": -264.95,
+    "score": 0.83
+   },
+   {
+    "start": 1711.2,
+    "end": 1825.0,
+    "offset": -260.4,
+    "score": 0.883
+   },
+   {
+    "start": 1980.0,
+    "end": 2006.5,
+    "offset": 839.0,
+    "score": 0.561
+   },
+   {
+    "start": 2006.5,
+    "end": 2245.0,
+    "offset": 840.0,
+    "score": 0.901
+   },
+   {
+    "start": 2400.0,
+    "end": 2535.0,
+    "offset": 1108.5,
+    "score": 0.648
+   },
+   {
+    "start": 2760.0,
+    "end": 2778.6,
+    "offset": 1803.45,
+    "score": 0.457
+   },
+   {
+    "start": 2778.6,
+    "end": 3004.6,
+    "offset": 1801.85,
+    "score": 0.76
+   },
+   {
+    "start": 3004.6,
+    "end": 3115.0,
+    "offset": 1798.9,
+    "score": 0.63
+   },
+   {
+    "start": 3410.0,
+    "end": 3520.0,
+    "offset": 2577.7,
+    "score": 0.896
+   }
+  ]
+ }
+}

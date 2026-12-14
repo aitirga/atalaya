@@ -1,0 +1,1154 @@
+{
+ "video": null,
+ "session": "2026-11-28-gasteiz",
+ "title": "bertsoa.eus 2026-11-28-gasteiz",
+ "duration": 6565.6,
+ "generated": "2026-12-14T11:07:17+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)"
+ },
+ "phases": [
+  {
+   "start": 0.0,
+   "end": 84.38,
+   "kind": "agurra",
+   "label": "Agurra · Nerea Ibarzabal",
+   "singers": [
+    "Nerea Ibarzabal"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 0.0,
+     "end": 69.5,
+     "singer": "Nerea Ibarzabal"
+    }
+   ],
+   "clip": 0
+  },
+  {
+   "start": 84.38,
+   "end": 185.36,
+   "kind": "agurra",
+   "label": "Agurra · Aitor Bizkarra",
+   "singers": [
+    "Aitor Bizkarra"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 85.0,
+     "end": 171.0,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "clip": 1
+  },
+  {
+   "start": 185.36,
+   "end": 264.87,
+   "kind": "agurra",
+   "label": "Agurra · Maddi Ane Txoperena",
+   "singers": [
+    "Maddi Ane Txoperena"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 185.5,
+     "end": 251.0,
+     "singer": "Maddi Ane Txoperena"
+    }
+   ],
+   "clip": 2
+  },
+  {
+   "start": 264.87,
+   "end": 368.08,
+   "kind": "agurra",
+   "label": "Agurra · Sustrai Colina",
+   "singers": [
+    "Sustrai Colina"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 265.0,
+     "end": 353.5,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "clip": 3
+  },
+  {
+   "start": 368.08,
+   "end": 710.07,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Nerea Ibarzabal",
+    "Aitor Bizkarra"
+   ],
+   "topic": "Nutricionistas preocupados por pacientes que quieren adelgazar rápidamente.",
+   "topic_eu": "Nerea eta Aitor nutrizionistak zarete. Kontsultara datozen hainbat pazientek denbora gutxian argaldu nahi dute, eta kezkatuta zaudete.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 395.0,
+     "end": 440.5,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 452.0,
+     "end": 492.5,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 501.0,
+     "end": 543.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 554.5,
+     "end": 596.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 605.0,
+     "end": 647.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 658.0,
+     "end": 695.0,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "clip": 4
+  },
+  {
+   "start": 710.07,
+   "end": 1069.88,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Beñat Gaztelumendi",
+    "Maddi Ane Txoperena"
+   ],
+   "topic": "Su hijo adolescente ha tenido actitudes xenófobas en el instituto.",
+   "topic_eu": "Beñat eta Maddi Ane nerabe baten gurasoak zarete. Institututik deitu dizuete zuen semeak jarrera xenofoboak izan dituela esateko, eta nola jokatu pentsatzen ari zarete.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 738.5,
+     "end": 782.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 791.0,
+     "end": 842.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 849.5,
+     "end": 895.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 903.5,
+     "end": 952.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 960.0,
+     "end": 1005.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 1013.0,
+     "end": 1060.5,
+     "singer": "Maddi Ane Txoperena"
+    }
+   ],
+   "clip": 5
+  },
+  {
+   "start": 1069.88,
+   "end": 1428.54,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Sustrai Colina",
+    "Ane Labaka"
+   ],
+   "topic": "Primera noche en casa tras sufrir un robo.",
+   "topic_eu": "Sustrai eta Ane elkarrekin bizi den bikotea zarete. Asteburuan etxean lapurtzera sartu dira, eta gaur etxean pasako duzuen lehen gaua da; lotara joan berri zarete.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 1095.0,
+     "end": 1141.5,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 1149.0,
+     "end": 1200.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 1205.5,
+     "end": 1251.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 1257.5,
+     "end": 1305.5,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 1311.5,
+     "end": 1358.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 1364.5,
+     "end": 1415.5,
+     "singer": "Ane Labaka"
+    }
+   ],
+   "clip": 6
+  },
+  {
+   "start": 1428.54,
+   "end": 1786.8,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Aitor Bizkarra",
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "Dos tests de embarazo, uno positivo y otro negativo.",
+   "topic_eu": "Aitor eta Beñat, haurdunaldi testak zarete. Aitor, zu positibo eman duen testa zara, eta Beñat, negatibo eman duena; tristuraz begiratu dizuete biei.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 1448.0,
+     "end": 1497.5,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 1507.0,
+     "end": 1557.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 1566.0,
+     "end": 1614.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 1622.5,
+     "end": 1668.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 1678.0,
+     "end": 1722.5,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 1731.0,
+     "end": 1772.5,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "clip": 7
+  },
+  {
+   "start": 1786.8,
+   "end": 2164.66,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Ane Labaka",
+    "Nerea Ibarzabal"
+   ],
+   "topic": "La iglesia de la masacre del 3 de marzo y la escuela vecina.",
+   "topic_eu": "Ane eta Nerea, Gasteizen elkarren ondoan dauden bi eraikin zarete. Ane, martxoaren hiruko sarraskia gertatu zen eliza zara, eta Nerea, alboan dagoen ikastetxea.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 1807.0,
+     "end": 1860.5,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 1869.0,
+     "end": 1917.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 1924.5,
+     "end": 1976.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 1984.5,
+     "end": 2032.5,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 2042.5,
+     "end": 2092.5,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 2102.5,
+     "end": 2149.5,
+     "singer": "Nerea Ibarzabal"
+    }
+   ],
+   "clip": 8
+  },
+  {
+   "start": 2164.66,
+   "end": 2554.2,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Maddi Ane Txoperena",
+    "Sustrai Colina"
+   ],
+   "topic": "Maquinilla de afeitar y pintalabios de una persona trans.",
+   "topic_eu": "Maddi Ane eta Sustrai, pertsona trans baten komuneko armairuko bi objektu zarete. Maddi Ane, bizarra egiteko makina zara; Sustrai, ezpainetakoa.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 2186.0,
+     "end": 2243.5,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2252.5,
+     "end": 2304.5,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2315.5,
+     "end": 2367.5,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2377.0,
+     "end": 2427.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2435.0,
+     "end": 2484.5,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 2492.0,
+     "end": 2540.5,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "clip": 9
+  },
+  {
+   "start": 2554.2,
+   "end": 2835.2,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Nerea Ibarzabal",
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "Una tía pregunta a su sobrino por sus visitas nocturnas.",
+   "topic_eu": "Nerea izeba eta Beñat iloba zarete. Beñat Gasteizen ikasten ari da eta Nerearekin bizi da; hirugarren astez jarraian lagun bat ekarri du etxera ostegun gauez, eta Nereak gosarian gaia atera du.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2583.0,
+     "end": 2619.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 2627.0,
+     "end": 2662.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 2668.0,
+     "end": 2702.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 2709.5,
+     "end": 2742.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 2749.5,
+     "end": 2780.5,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 2790.0,
+     "end": 2822.0,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "clip": 10
+  },
+  {
+   "start": 2835.2,
+   "end": 3161.1,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Aitor Bizkarra",
+    "Sustrai Colina"
+   ],
+   "topic": "El suplente busca al titular ausente de una mesa electoral.",
+   "topic_eu": "Aitor eta Sustrai herrikideak zarete. Sustrairi hauteskunde mahaian egotea egokitu zaio eta Aitor ordezkoa da; Sustrai azaldu ez denez, Aitor haren etxeko tinbrea jotzera joan da.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2859.0,
+     "end": 2896.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 2905.0,
+     "end": 2947.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 2963.5,
+     "end": 3000.5,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 3008.0,
+     "end": 3049.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 3064.5,
+     "end": 3097.5,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 3105.5,
+     "end": 3140.5,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "clip": 11
+  },
+  {
+   "start": 3161.1,
+   "end": 3443.71,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Maddi Ane Txoperena",
+    "Ane Labaka"
+   ],
+   "topic": "Cómo celebrar los cuarenta: viajar a México o cenar.",
+   "topic_eu": "Maddi Ane eta Ane lagunak zarete, eta berrogei urteak nola ospatu hizketan ari zarete. Anek Mexikora joatea proposatu du; Maddi Anerentzat afari bat nahikoa da.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 3189.5,
+     "end": 3225.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 3229.5,
+     "end": 3263.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 3270.5,
+     "end": 3307.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 3312.5,
+     "end": 3346.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 3353.0,
+     "end": 3388.5,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 3394.5,
+     "end": 3429.5,
+     "singer": "Ane Labaka"
+    }
+   ],
+   "clip": 12
+  },
+  {
+   "start": 3443.71,
+   "end": 3577.41,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Nerea Ibarzabal",
+   "singers": [
+    "Nerea Ibarzabal"
+   ],
+   "topic": "Has ido a comprar un coche nuevo.",
+   "topic_eu": "Auto berria erostera joan zara.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3460.0,
+     "end": 3484.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 3501.0,
+     "end": 3523.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 3541.0,
+     "end": 3562.5,
+     "singer": "Nerea Ibarzabal"
+    }
+   ],
+   "clip": 13
+  },
+  {
+   "start": 3577.41,
+   "end": 3711.11,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Aitor Bizkarra",
+   "singers": [
+    "Aitor Bizkarra"
+   ],
+   "topic": "Has salido a dar una vuelta por el monte.",
+   "topic_eu": "Mendi buelta bat ematera atera zara.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3595.5,
+     "end": 3618.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 3634.5,
+     "end": 3657.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 3675.0,
+     "end": 3696.0,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "clip": 14
+  },
+  {
+   "start": 3711.11,
+   "end": 3839.42,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Beñat Gaztelumendi",
+   "singers": [
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "Te ofrecen un ascenso y tienes dudas.",
+   "topic_eu": "Lanean kargu altuagoa eskaini dizute, eta zalantzan zaude.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3720.5,
+     "end": 3751.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 3768.5,
+     "end": 3789.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 3806.0,
+     "end": 3827.5,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "clip": 15
+  },
+  {
+   "start": 3839.42,
+   "end": 3989.19,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Maddi Ane Txoperena",
+   "singers": [
+    "Maddi Ane Txoperena"
+   ],
+   "topic": "Vuelves a tu pueblo alavés tras pasar el día en Vitoria.",
+   "topic_eu": "Arabako herri txiki batean bizi zara, eta eguna Gasteizen pasa ondoren etxera bueltan zoaz.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3860.5,
+     "end": 3888.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 3906.0,
+     "end": 3932.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 3949.5,
+     "end": 3974.5,
+     "singer": "Maddi Ane Txoperena"
+    }
+   ],
+   "clip": 16
+  },
+  {
+   "start": 3989.19,
+   "end": 4124.24,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Sustrai Colina",
+   "singers": [
+    "Sustrai Colina"
+   ],
+   "topic": "Enganchado a una serie, has visto tres capítulos seguidos.",
+   "topic_eu": "Telesail batera engantxatuta zaude; hiru atal ikusi dituzu jarraian.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4008.5,
+     "end": 4029.5,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 4047.5,
+     "end": 4071.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 4088.5,
+     "end": 4109.5,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "clip": 17
+  },
+  {
+   "start": 4124.24,
+   "end": 4255.73,
+   "kind": "puntuka",
+   "label": "Puntua emanda · Ane Labaka",
+   "singers": [
+    "Ane Labaka"
+   ],
+   "topic": "Ha pasado el Black Friday y has visto mucha gente comprando.",
+   "topic_eu": "Black Friday igaro berri da, eta jende asko ikusi duzu erosketak egiten.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4144.0,
+     "end": 4169.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 4174.5,
+     "end": 4204.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 4220.5,
+     "end": 4243.0,
+     "singer": "Ane Labaka"
+    }
+   ],
+   "clip": 18
+  },
+  {
+   "start": 4255.73,
+   "end": 4613.29,
+   "kind": "kartzela",
+   "label": "Ganbara · Nerea Ibarzabal",
+   "singers": [
+    "Nerea Ibarzabal"
+   ],
+   "topic": "Has respondido con una sonrisa falsa.",
+   "topic_eu": "Benetakoa ez den irribarrez erantzun duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4261.5,
+     "end": 4379.5,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 4384.5,
+     "end": 4489.0,
+     "singer": "Nerea Ibarzabal"
+    },
+    {
+     "start": 4493.5,
+     "end": 4593.0,
+     "singer": "Nerea Ibarzabal"
+    }
+   ],
+   "clip": 19
+  },
+  {
+   "start": 4613.29,
+   "end": 4932.27,
+   "kind": "kartzela",
+   "label": "Ganbara · Aitor Bizkarra",
+   "singers": [
+    "Aitor Bizkarra"
+   ],
+   "topic": "Has respondido con una sonrisa falsa.",
+   "topic_eu": "Benetakoa ez den irribarrez erantzun duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4623.5,
+     "end": 4717.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 4724.5,
+     "end": 4815.0,
+     "singer": "Aitor Bizkarra"
+    },
+    {
+     "start": 4820.5,
+     "end": 4911.5,
+     "singer": "Aitor Bizkarra"
+    }
+   ],
+   "clip": 20
+  },
+  {
+   "start": 4932.27,
+   "end": 5269.82,
+   "kind": "kartzela",
+   "label": "Ganbara · Beñat Gaztelumendi",
+   "singers": [
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "Has respondido con una sonrisa falsa.",
+   "topic_eu": "Benetakoa ez den irribarrez erantzun duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4953.5,
+     "end": 5046.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 5057.5,
+     "end": 5154.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 5165.5,
+     "end": 5258.5,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "clip": 21
+  },
+  {
+   "start": 5269.82,
+   "end": 5607.22,
+   "kind": "kartzela",
+   "label": "Ganbara · Maddi Ane Txoperena",
+   "singers": [
+    "Maddi Ane Txoperena"
+   ],
+   "topic": "Has respondido con una sonrisa falsa.",
+   "topic_eu": "Benetakoa ez den irribarrez erantzun duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5282.5,
+     "end": 5381.0,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 5389.5,
+     "end": 5487.5,
+     "singer": "Maddi Ane Txoperena"
+    },
+    {
+     "start": 5495.0,
+     "end": 5590.5,
+     "singer": "Maddi Ane Txoperena"
+    }
+   ],
+   "clip": 22
+  },
+  {
+   "start": 5607.22,
+   "end": 5953.78,
+   "kind": "kartzela",
+   "label": "Ganbara · Sustrai Colina",
+   "singers": [
+    "Sustrai Colina"
+   ],
+   "topic": "Has respondido con una sonrisa falsa.",
+   "topic_eu": "Benetakoa ez den irribarrez erantzun duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5616.5,
+     "end": 5720.0,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 5723.0,
+     "end": 5825.5,
+     "singer": "Sustrai Colina"
+    },
+    {
+     "start": 5833.5,
+     "end": 5934.5,
+     "singer": "Sustrai Colina"
+    }
+   ],
+   "clip": 23
+  },
+  {
+   "start": 5953.78,
+   "end": 6288.73,
+   "kind": "kartzela",
+   "label": "Ganbara · Ane Labaka",
+   "singers": [
+    "Ane Labaka"
+   ],
+   "topic": "Has respondido con una sonrisa falsa.",
+   "topic_eu": "Benetakoa ez den irribarrez erantzun duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5959.0,
+     "end": 6067.5,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 6070.5,
+     "end": 6166.0,
+     "singer": "Ane Labaka"
+    },
+    {
+     "start": 6172.0,
+     "end": 6272.0,
+     "singer": "Ane Labaka"
+    }
+   ],
+   "clip": 24
+  },
+  {
+   "start": 6288.73,
+   "end": 6392.04,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Ane Labaka",
+   "singers": [
+    "Ane Labaka"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 6289.0,
+     "end": 6376.0,
+     "singer": "Ane Labaka"
+    }
+   ],
+   "clip": 25
+  },
+  {
+   "start": 6392.04,
+   "end": 6484.45,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Beñat Gaztelumendi",
+   "singers": [
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 6393.0,
+     "end": 6470.5,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "clip": 26
+  },
+  {
+   "start": 6484.45,
+   "end": 6565.58,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Nerea Ibarzabal",
+   "singers": [
+    "Nerea Ibarzabal"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 6485.0,
+     "end": 6547.5,
+     "singer": "Nerea Ibarzabal"
+    }
+   ],
+   "clip": 27
+  }
+ ],
+ "clips": [
+  {
+   "title": "Hasierako agurra. Nerea Ibarzabal",
+   "start": 0.0,
+   "end": 84.38,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_01_agurra_ibarzabal.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_01_agurra_ibarzabal.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27578-hasierako-agurra-nerea-ibarzabal"
+  },
+  {
+   "title": "Hasierako agurra. Aitor Bizkarra",
+   "start": 84.38,
+   "end": 185.36,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_02_agurra_bizkarra.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_02_agurra_bizkarra.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27548-hasierako-agurra-aitor-bizkarra"
+  },
+  {
+   "title": "Hasierako agurra. Maddi Ane Txoperena",
+   "start": 185.36,
+   "end": 264.87,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_03_agurra_txoperena.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_03_agurra_txoperena.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27549-hasierako-agurra-maddi-ane-txoperena"
+  },
+  {
+   "title": "Hasierako agurra. Sustrai Colina",
+   "start": 264.87,
+   "end": 368.08,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_04_agurra_colina.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_04_agurra_colina.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27550-hasierako-agurra-sustrai-colina"
+  },
+  {
+   "title": "Hamarreko txikia. Nerea Ibarzabal eta Aitor Bizkarra",
+   "start": 368.08,
+   "end": 710.07,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_05_10tx_ibarzabal_bizkarra.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_05_10tx_ibarzabal_bizkarra.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27551-hamarreko-txikia-nerea-ibarzabal-eta-aitor-bizkarra"
+  },
+  {
+   "title": "Hamarreko txikia. Beñat Gaztelumendi eta Maddi Ane Txoperena",
+   "start": 710.07,
+   "end": 1069.88,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_06_10tx_gaztelumendi_txoperena.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_06_10tx_gaztelumendi_txoperena.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27552-hamarreko-txikia-benat-gaztelumendi-eta-maddi-ane-txoperena"
+  },
+  {
+   "title": "Hamarreko txikia. Sustrai Colina eta Ane Labaka",
+   "start": 1069.88,
+   "end": 1428.54,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_07_10tx_labaka_colina.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_07_10tx_labaka_colina.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27553-hamarreko-txikia-sustrai-colina-eta-ane-labaka"
+  },
+  {
+   "title": "Zortziko handia. Aitor Bizkarra eta Beñat Gaztelumendi",
+   "start": 1428.54,
+   "end": 1786.8,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_08_8h_bizkarra_gaztelumendi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_08_8h_bizkarra_gaztelumendi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27554-zortziko-handia-aitor-bizkarra-eta-benat-gaztelumendi"
+  },
+  {
+   "title": "Zortziko handia. Ane Labaka eta Nerea Ibarzabal",
+   "start": 1786.8,
+   "end": 2164.66,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_09_8h_labaka_ibarzabal.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_09_8h_labaka_ibarzabal.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27555-zortziko-handia-ane-labaka-eta-nerea-ibarzabal"
+  },
+  {
+   "title": "Zortziko handia. Maddi Ane Txoperena eta Sustrai Colina",
+   "start": 2164.66,
+   "end": 2554.2,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_10_8h_txoperena_colina.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_10_8h_txoperena_colina.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27556-zortziko-handia-maddi-ane-txoperena-eta-sustrai-colina"
+  },
+  {
+   "title": "Zortziko txikia. Nerea Ibarzabal eta Beñat Gaztelumendi",
+   "start": 2554.2,
+   "end": 2835.2,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_11_8tx_ibarzabal_gaztelumendi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_11_8tx_ibarzabal_gaztelumendi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27557-zortziko-txikia-nerea-ibarzabal-eta-benat-gaztelumendi"
+  },
+  {
+   "title": "Zortziko txikia. Aitor Bizkarra eta Sustrai Colina",
+   "start": 2835.2,
+   "end": 3161.1,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_12_8tx_bizkarra_colina.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_12_8tx_bizkarra_colina.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27558-zortziko-txikia-aitor-bizkarra-eta-sustrai-colina"
+  },
+  {
+   "title": "Zortziko txikia. Maddi Ane Txoperena eta Ane Labaka",
+   "start": 3161.1,
+   "end": 3443.71,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_13_8tx_txoperena_labaka.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_13_8tx_txoperena_labaka.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27559-zortziko-txikia-maddi-ane-txoperena-eta-ane-labaka"
+  },
+  {
+   "title": "Puntua emanda. Nerea Ibarzabal",
+   "start": 3443.71,
+   "end": 3577.41,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_14_pe_ibarzabal.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_14_pe_ibarzabal.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27560-puntua-emanda-nerea-ibarzabal"
+  },
+  {
+   "title": "Puntua emanda. Aitor Bizkarra",
+   "start": 3577.41,
+   "end": 3711.11,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_15_pe_bizkarra.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_15_pe_bizkarra.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27561-puntua-emanda-aitor-bizkarra"
+  },
+  {
+   "title": "Puntua emanda. Beñat Gaztelumendi",
+   "start": 3711.11,
+   "end": 3839.42,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_16_pe_gaztelumendi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_16_pe_gaztelumendi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27562-puntua-emanda-benat-gaztelumendi"
+  },
+  {
+   "title": "Puntua emanda. Maddi Ane Txoperena",
+   "start": 3839.42,
+   "end": 3989.19,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_17_pe_txoperena.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_17_pe_txoperena.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27563-puntua-emanda-maddi-ane-txoperena"
+  },
+  {
+   "title": "Puntua emanda. Sustrai Colina",
+   "start": 3989.19,
+   "end": 4124.24,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_18_pe_colina.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_18_pe_colina.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27565-puntua-emanda-sustrai-colina"
+  },
+  {
+   "title": "Puntua emanda. Ane Labaka",
+   "start": 4124.24,
+   "end": 4255.73,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_20_pe_labaka.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_20_pe_labaka.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27566-puntua-emanda-ane-labaka"
+  },
+  {
+   "title": "Ganbara. Nerea Ibarzabal",
+   "start": 4255.73,
+   "end": 4613.29,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_21_ganbara_ibarzabal.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_21_ganbara_ibarzabal.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27568-ganbara-nerea-ibarzabal"
+  },
+  {
+   "title": "Ganbara. Aitor Bizkarra",
+   "start": 4613.29,
+   "end": 4932.27,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_22_ganbara_bizkarra.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_22_ganbara_bizkarra.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27569-ganbara-aitor-bizkarra"
+  },
+  {
+   "title": "Ganbara. Beñat Gaztelumendi",
+   "start": 4932.27,
+   "end": 5269.82,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_23_ganbara_gaztelumendi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_23_ganbara_gaztelumendi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27570-ganbara-benat-gaztelumendi"
+  },
+  {
+   "title": "Ganbara. Maddi Ane Txoperena",
+   "start": 5269.82,
+   "end": 5607.22,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_24_ganbara_txoperena.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_24_ganbara_txoperena.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27571-ganbara-maddi-ane-txoperena"
+  },
+  {
+   "title": "Ganbara. Sustrai Colina",
+   "start": 5607.22,
+   "end": 5953.78,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_25_ganbara_colina.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_25_ganbara_colina.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27572-ganbara-sustrai-colina"
+  },
+  {
+   "title": "Ganbara. Ane Labaka",
+   "start": 5953.78,
+   "end": 6288.73,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_26_ganbara_labaka.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_26_ganbara_labaka.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27573-ganbara-ane-labaka"
+  },
+  {
+   "title": "Bukaerako agurra. Ane Labaka",
+   "start": 6288.73,
+   "end": 6392.04,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_27_bukaerakoagurra_labaka.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_27_bukaerakoagurra_labaka.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27575-bukaerako-agurra-ane-labaka"
+  },
+  {
+   "title": "Bukaerako agurra. Beñat Gaztelumendi",
+   "start": 6392.04,
+   "end": 6484.45,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bukaerako_agurra_gaztelumendi_ona.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bukaerako_agurra_gaztelumendi_ona.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27576-bukaerako-agurra-benat-gaztelumendi"
+  },
+  {
+   "title": "Bukaerako agurra. Nerea Ibarzabal",
+   "start": 6484.45,
+   "end": 6565.58,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_29_bukaerakoagurra_ibarzabal.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261128gasteiz_bi_29_bukaerakoagurra_ibarzabal.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27577-bukaerako-agurra-nerea-ibarzabal"
+  }
+ ]
+}

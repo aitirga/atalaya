@@ -218,6 +218,46 @@ def answers(local: datetime) -> dict[str, dict[str, Any]]:
             ],
             "news": [],
         },
+        # Not a videogame: a saio has several bertsolaris, so it is a `title`, never two sides (esports.py).
+        "bertso": {
+            "headline": "Ocho bertsolaris y una txapela: la final, el domingo en Iruñea",
+            "summary": (
+                "El Campeonato de Bertsolaris de Euskal Herria llega a su final el domingo en el Nafarroa Arena, "
+                "con Maialen Lujanbio defendiendo la txapela ante siete finalistas. ETB1 la da en directo desde "
+                "las once. Las siete semifinales se pueden ver enteras en bertsoa.eus."
+            ),
+            "spoken": "El domingo a las once es la final del Campeonato de Bertsolaris, en Iruñea, en directo en ETB1.",
+            "recap": "Nerea Ibarzabal y Amets Arzallus ganaron dos semifinales cada uno y llegan en cabeza a la final.",
+            "matches": [
+                rounds(
+                    at(6, 11),
+                    "Finala · Iruñea",
+                    "Euskal Herriko Bertsolari Txapelketa",
+                    "Finala",
+                    "Saioa",
+                    "youtube.com/@EitbEus",
+                    True,
+                ),
+            ],
+            "events": [
+                event(
+                    "Euskal Herriko Bertsolari Txapelketa 2026",
+                    "Finala",
+                    "2026-09-19",
+                    "2026-12-20",
+                    "Euskal Herria",
+                    "top",
+                ),
+            ],
+            "results": [],
+            "news": [
+                story(
+                    "Beñat Vidal: «Queremos una final vistosa»",
+                    "El gai-jartzaile habla de cómo prepara los temas para que los bertsolaris luzcan en la final.",
+                    "orain.eus",
+                ),
+            ],
+        },
     }
 
 

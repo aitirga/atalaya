@@ -27,6 +27,9 @@ known through an earlier result (a final, a later knockout round) is marked `spo
 covers its sides until somebody asks. Chapters whose titles are not a pairing are only shown with
 spoilers on. Scores come only when the house asks for them.
 
+Some tournaments are kept by hand instead (bertso.py: the bertsolari championship, which is not a
+videogame): always on the list, with a guide of their own that never asks the model.
+
 The PC's remote asks /api/esports/playing which session or broadcast is on the TV, to list its matches
 to jump to and the same moment with other casters (views/pc.js).
 """
@@ -46,6 +49,7 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 from aiohttp import web
 
+from . import bertso
 from . import esports_brief as brief_mod
 from .ai import BudgetError
 from .assistant_routes import _body, _fail, _same_origin
@@ -715,22 +719,47 @@ class Tournaments:
             for event in tournaments(today):
                 self.history.setdefault(event["game"], {})[event["id"]] = event
             self.guides = guides(today, self.clock())
+            self._seed()
             return
         kept = self.briefing._read("tournaments.json")  # noqa: SLF001 - the briefing's own folder
-        if not isinstance(kept, dict):
-            return
-        for game, items in (kept.get("history") or {}).items():
-            if game in self.briefing.catalog and isinstance(items, dict):
-                self.history[game] = {key: item for key, item in items.items() if isinstance(item, dict)}
-        self.guides = {key: guide for key, guide in (kept.get("guides") or {}).items() if isinstance(guide, dict)}
-        self.found = {key: float(at) for key, at in (kept.get("found") or {}).items() if isinstance(at, int | float)}
+        if isinstance(kept, dict):
+            for game, items in (kept.get("history") or {}).items():
+                if game in self.briefing.catalog and isinstance(items, dict):
+                    self.history[game] = {key: item for key, item in items.items() if isinstance(item, dict)}
+            self.guides = {key: guide for key, guide in (kept.get("guides") or {}).items() if isinstance(guide, dict)}
+            self.found = {
+                key: float(at) for key, at in (kept.get("found") or {}).items() if isinstance(at, int | float)
+            }
+        self._seed()
+
+    @property
+    def _language(self) -> str:
+        return "en" if self.briefing.language == "English" else "es"
+
+    def _seed(self) -> None:
+        """The tournaments kept by hand (bertso.py), on the list of their game whatever the briefings say."""
+        for seed in bertso.seeds().values():
+            if seed["game"] in self.briefing.catalog:
+                self.history.setdefault(seed["game"], {})[seed["id"]] = bertso.tournament(seed, self._language)
+                self.guides.pop(seed["id"], None)  # its guide is made from the seed each time
+
+    def _guide_of(self, key: str) -> dict[str, Any] | None:
+        """The guide kept of a tournament, or the one made from its seed."""
+        seed = bertso.seed_of(key)
+        if seed is not None:
+            return {**bertso.guide(seed, self._language, self._today()), "id": key, "game": seed["game"], "at": None}
+        return self.guides.get(key)
 
     def _save(self) -> None:
         if self.briefing.demo:
             return
         try:
+            history = {
+                game: {key: item for key, item in items.items() if bertso.seed_of(key) is None}
+                for game, items in self.history.items()
+            }
             self.briefing._write(  # noqa: SLF001
-                "tournaments.json", {"history": self.history, "guides": self.guides, "found": self.found}
+                "tournaments.json", {"history": history, "guides": self.guides, "found": self.found}
             )
         except EsportsError:
             log.warning("esports: could not keep the tournaments")
@@ -743,6 +772,8 @@ class Tournaments:
         kept = self.history.setdefault(game, {})
         changed = False
         for event in events:
+            if bertso.same_event(game, event.get("name") or ""):
+                continue  # the one kept by hand already is it
             key = event.get("id") or tournament_id(game, event["name"])
             fresh = {k: v for k, v in event.items() if v is not None and k not in ("status", "days", "progress")}
             previous = kept.get(key, {})
@@ -753,12 +784,13 @@ class Tournaments:
                 kept[key] = row
                 changed = True
         limit = (self._today() - timedelta(days=HISTORY_DAYS)).isoformat()
-        for key in [key for key, item in kept.items() if (item.get("end") or "") < limit]:
+        for key in [key for key, item in kept.items() if (item.get("end") or "") < limit and not bertso.seed_of(key)]:
             del kept[key]
             self.guides.pop(key, None)
             changed = True
         if len(kept) > MAX_KEPT:
-            for key in sorted(kept, key=lambda k: kept[k].get("end") or "")[: len(kept) - MAX_KEPT]:
+            dated = [key for key in kept if not bertso.seed_of(key)]
+            for key in sorted(dated, key=lambda k: kept[k].get("end") or "")[: len(kept) - MAX_KEPT]:
                 del kept[key]
                 self.guides.pop(key, None)
             changed = True
@@ -782,7 +814,7 @@ class Tournaments:
         today = self._today()
         items = []
         for item in (self.history.get(game) or {}).values():
-            guide = self.guides.get(item["id"])
+            guide = self._guide_of(item["id"])
             status = brief_mod.event_status(item, today)
             items.append(
                 {
@@ -836,7 +868,7 @@ class Tournaments:
 
     def described(self, key: str) -> dict[str, Any] | None:
         """The guide as the page gets it, with which of its broadcasts are live now."""
-        guide = self.guides.get(key)
+        guide = self._guide_of(key)
         item = self.tournament(key)
         if guide is None or item is None:
             return None
@@ -957,6 +989,8 @@ class Tournaments:
         if item is None:
             raise EsportsError("not_found")
         kept = self.guides.get(key)
+        if bertso.seed_of(key) is not None:  # kept by hand: never asks the model
+            return self.described(key) or {}
         if self.briefing.demo:
             if kept is None:
                 raise EsportsError("no_guide")
@@ -1136,8 +1170,12 @@ class Tournaments:
     def playing(self, url: str) -> dict[str, Any] | None:
         """The session or broadcast of a kept guide that `url` is, with the guide's other sessions of that day."""
         video = video_of(url)
+        slug = bertso.session_of(url)
+        if slug is not None:
+            video = ("bertsoa", slug)
         channel = channel_of(url)
-        for key, guide in self.guides.items():
+        guides = {**self.guides, **{key: self._guide_of(key) or {} for key in bertso.seeds()}}
+        for key, guide in guides.items():
             item = self.tournament(key)
             if item is None:
                 continue
@@ -1239,6 +1277,7 @@ def setup(app: web.Application, briefing: Any) -> Tournaments:
     app.router.add_post("/api/esports/tournaments/find", _find)
     app.router.add_post("/api/esports/tournament", _guide)
     app.router.add_get("/api/esports/playing", _playing)
+    bertso.setup(app)
 
     async def stop(_app: web.Application) -> None:
         running = list(tournaments._making.values())  # noqa: SLF001

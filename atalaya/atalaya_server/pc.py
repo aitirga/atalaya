@@ -64,6 +64,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 import aiohttp
 from aiohttp import WSMsgType, web
 
+from . import bertso
 from . import tv as tv_mod
 from .access import ACCESS, DEVICE
 from .appliances import Appliance, is_streamer_input
@@ -205,7 +206,9 @@ def clock_said(seconds: int) -> str:
 
 
 def video_mark(url: str | None) -> str | None:
-    """What names one video in its address (YouTube's v=…, Twitch's videos/…), None for anything else."""
+    """What names one video in its address (YouTube's v=…, Twitch's videos/…, a bertso session), else None."""
+    if slug := bertso.session_of(url):
+        return "bz:" + slug
     parts = urlsplit(url or "")
     host = (parts.hostname or "").lower().removeprefix("www.").removeprefix("m.")
     path = parts.path.strip("/").split("/")
@@ -344,8 +347,9 @@ class Paired:
 class Link:
     """One connected agent: its socket, the orders waiting for an answer and what it last showed."""
 
-    def __init__(self, ws: web.WebSocketResponse) -> None:
+    def __init__(self, ws: web.WebSocketResponse, base: str = "") -> None:
         self.ws = ws
+        self.base = base  # how the agent reached Atalaya («http://192.168.1.10:8099»): Atalaya's pages it opens
         self.version = ""
         self.state: dict[str, Any] = {}
         self.since = time.time()
@@ -944,6 +948,13 @@ class Pcs:
 
         # Older agents ignore the flag. Check before switching inputs or showing their desktop.
         link = await self._connected(pc_id)
+        if slug := bertso.session_of(url):
+            # A whole bertso session is many clips: Atalaya's own player page plays them as one, in the PC's
+            # Chrome (the remote's jumps and pause work on its one video). Nothing to hide there, and the shield
+            # would stop it at the end of each clip. Without Atalaya's address, bertsoa.eus's page of it.
+            moment = bertso.moment_of(url)
+            url = bertso.tv_link(link.base, slug, moment) if link.base else bertso.page_of(slug)
+            shield = False
         if shield and (not link.version or link.version.startswith(("0.0.", "0.1."))):
             raise PcError("the PC needs to finish updating before it can hide spoilers")
 
@@ -1046,7 +1057,8 @@ class Pcs:
         self.get(pc_id)
         link = self.links.get(pc_id)  # off or asleep: nothing is on it, so watch() below wakes it and opens there
         page = (link.state.get("page") if link else None) or {}
-        if video_mark(page.get("url")) == mark:
+        # A bertso session is moved by its own page (a new moment in its address), not by jumps inside a clip.
+        if video_mark(page.get("url")) == mark and not mark.startswith("bz:"):
             state = await self.order(pc_id, "media", action="state")
             now = state.get("time") if isinstance(state, dict) else None
             if isinstance(now, int | float) and not isinstance(now, bool) and not state.get("live"):
@@ -1332,7 +1344,7 @@ class Pcs:
             raise web.HTTPUnauthorized(text="unknown PC")
         ws = web.WebSocketResponse(heartbeat=30, max_msg_size=1024 * 1024)  # a game's cover fits
         await ws.prepare(request)
-        link = Link(ws)
+        link = Link(ws, f"{request.scheme}://{request.host}")
         if (old := self.links.get(item.id)) is not None:
             old.drop()
             await old.ws.close()
@@ -1988,6 +2000,7 @@ def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
     item.shown, item.playing = [1086940, 413150, 1145360, 620, 504230], [1426210, 1086940]
     pcs.paired[item.id] = item
     link = DemoLink(lambda: pcs.changed(save=False), gone=lambda: pcs.gone(item.id))
+    link.base = "http://127.0.0.1:8099"  # the demo's own address, for Atalaya's pages (a bertso session)
     link.state = {
         "page": None,
         "stashed": 0,

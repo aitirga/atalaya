@@ -47,6 +47,7 @@ _CONTENT_SECURITY_POLICY = (
     "default-src 'self'; style-src 'self' 'unsafe-inline'; "
     # Podcasts' covers come from Podimo; their audio from Podimo or the podcast's publisher (any https, podcasts.py).
     "img-src 'self' data: https://*.scdn.co https://*.spotifycdn.com https://*.podimo.com; "
+    # Bertso sessions play straight from bertsoa.eus's video host (bertso.py), never through Atalaya.
     "connect-src 'self' ws: wss:; media-src 'self' blob: https:; "
     # What Esports plays on this device instead of on the TV: YouTube's and Twitch's own players.
     "frame-src https://www.youtube-nocookie.com https://player.twitch.tv; "

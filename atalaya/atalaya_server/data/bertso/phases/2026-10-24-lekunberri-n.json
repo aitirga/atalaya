@@ -1,0 +1,1090 @@
+{
+ "video": null,
+ "session": "2026-10-24-lekunberri-n",
+ "title": "bertsoa.eus 2026-10-24-lekunberri-n",
+ "duration": 5730.9,
+ "generated": "2026-12-14T11:06:17+00:00",
+ "method": {
+  "asr": "gpt-transcribe",
+  "segmenter": "applause/silence/voice by flatness+loudness, sung-vs-spoken by YIN note ratio (0.5 s steps)",
+  "labeller": "gpt-6.1-terra (reasoning medium)"
+ },
+ "phases": [
+  {
+   "start": 0.0,
+   "end": 69.89,
+   "kind": "agurra",
+   "label": "Agurra · Xabat Illarregi",
+   "singers": [
+    "Xabat Illarregi"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 1.5,
+     "end": 54.5,
+     "singer": "Xabat Illarregi"
+    }
+   ],
+   "clip": 0
+  },
+  {
+   "start": 69.89,
+   "end": 164.37,
+   "kind": "agurra",
+   "label": "Agurra · Saioa Alkaiza",
+   "singers": [
+    "Saioa Alkaiza"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 70.5,
+     "end": 147.0,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "clip": 1
+  },
+  {
+   "start": 164.37,
+   "end": 249.82,
+   "kind": "agurra",
+   "label": "Agurra · Xabat Galletebeitia",
+   "singers": [
+    "Xabat Galletebeitia"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 164.5,
+     "end": 234.0,
+     "singer": "Xabat Galletebeitia"
+    }
+   ],
+   "clip": 2
+  },
+  {
+   "start": 249.82,
+   "end": 558.93,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Amets Arzallus",
+    "Gorka Pagonabarraga"
+   ],
+   "topic": "Ganaderos que han gastado las reservas por la sequía.",
+   "topic_eu": "Abeltzainak zarete. Aurtengo lehorteak eta belar eskasiak eragin zuzena izan dute zuen jardunean; urrian gaude, eta dagoeneko neguko erreserben erdia gastatu duzue.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 271.0,
+     "end": 309.5,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 317.0,
+     "end": 357.0,
+     "singer": "Gorka Pagonabarraga"
+    },
+    {
+     "start": 364.0,
+     "end": 400.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 408.5,
+     "end": 445.0,
+     "singer": "Gorka Pagonabarraga"
+    },
+    {
+     "start": 456.5,
+     "end": 493.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 501.5,
+     "end": 539.0,
+     "singer": "Gorka Pagonabarraga"
+    }
+   ],
+   "clip": 3
+  },
+  {
+   "start": 558.93,
+   "end": 889.21,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Beñat Gaztelumendi",
+    "Xabat Illarregi"
+   ],
+   "topic": "Rescatadores regresan de auxiliar a montañeros pese al mal tiempo.",
+   "topic_eu": "Erreskate talde bereko bi kide zarete. Mendira joateko baldintza desegokiak iragarri arren, mendizale talde batek gailurrera igo nahi izan du; haien erreskatetik bueltan zatozte.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 589.5,
+     "end": 631.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 638.0,
+     "end": 682.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 689.0,
+     "end": 729.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 736.0,
+     "end": 778.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 786.5,
+     "end": 824.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 831.5,
+     "end": 874.0,
+     "singer": "Xabat Illarregi"
+    }
+   ],
+   "clip": 4
+  },
+  {
+   "start": 889.21,
+   "end": 1256.22,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko handia",
+   "singers": [
+    "Saioa Alkaiza",
+    "Xabat Galletebeitia"
+   ],
+   "topic": "Voluntarios humanitarios en Ceuta reciben nuevas amenazas.",
+   "topic_eu": "Gobernuz kanpoko erakunde bateko boluntarioak zarete. Asteak daramatzazue Ceutan laguntza humanitarioa ematen, eta berriro ere mehatxuak jaso dituzue.",
+   "meter": "Zortziko handia",
+   "verses": [
+    {
+     "start": 909.5,
+     "end": 957.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 965.0,
+     "end": 1015.0,
+     "singer": "Xabat Galletebeitia"
+    },
+    {
+     "start": 1025.0,
+     "end": 1070.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 1080.0,
+     "end": 1130.0,
+     "singer": "Xabat Galletebeitia"
+    },
+    {
+     "start": 1143.0,
+     "end": 1184.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 1193.0,
+     "end": 1242.5,
+     "singer": "Xabat Galletebeitia"
+    }
+   ],
+   "clip": 5
+  },
+  {
+   "start": 1256.22,
+   "end": 1510.25,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Amets Arzallus",
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "Un compañero del gaztetxe no responde a la petición de hacer una pancarta.",
+   "topic_eu": "Lagunak zarete, eta herriko gaztetxean militatzen duzue biek. Amets, duela bi aste mezu bat bidali zenion Beñati pankarta bat egiteko eskatuz, baina oraindik ez duzu erantzunik jaso; kalean topo egin berri duzue.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 1284.5,
+     "end": 1311.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1317.5,
+     "end": 1351.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 1357.0,
+     "end": 1385.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1392.0,
+     "end": 1422.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 1429.5,
+     "end": 1458.5,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 1465.0,
+     "end": 1496.0,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "clip": 6
+  },
+  {
+   "start": 1510.25,
+   "end": 1782.55,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Gorka Pagonabarraga",
+    "Saioa Alkaiza"
+   ],
+   "topic": "Compañeros comparten coche; Saioa pide dejar de conducir por las multas.",
+   "topic_eu": "Lanera joateko autoa partekatzen duten bi lankide zarete, eta egunero pasatzen zarete Lekunberriko radarretik. Gorka, Saioari azken aldian isun asko iritsi zaizkio, eta hemendik aurrera autoa beti zuk eramateko eskatu dizu.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 1542.0,
+     "end": 1571.0,
+     "singer": "Gorka Pagonabarraga"
+    },
+    {
+     "start": 1578.0,
+     "end": 1608.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 1617.0,
+     "end": 1648.0,
+     "singer": "Gorka Pagonabarraga"
+    },
+    {
+     "start": 1657.0,
+     "end": 1690.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 1697.5,
+     "end": 1727.0,
+     "singer": "Gorka Pagonabarraga"
+    },
+    {
+     "start": 1733.5,
+     "end": 1767.0,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "clip": 7
+  },
+  {
+   "start": 1782.55,
+   "end": 2064.83,
+   "kind": "binaka",
+   "label": "Binaka · Zortziko txikia",
+   "singers": [
+    "Xabat Illarregi",
+    "Xabat Galletebeitia"
+   ],
+   "topic": "Al comprar ropa, un amigo elige prendas ajenas al estilo del otro.",
+   "topic_eu": "Lagunak zarete. Illarregi, Galletebeitiarekin joan zara arropa erostera, zuk hala eskatuta, baina ohartu zara zure estilotik oso urruti dagoen arropa bakarrik aukeratzen dizula.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 1804.5,
+     "end": 1837.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 1846.0,
+     "end": 1882.5,
+     "singer": "Xabat Galletebeitia"
+    },
+    {
+     "start": 1888.5,
+     "end": 1923.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 1932.0,
+     "end": 1970.0,
+     "singer": "Xabat Galletebeitia"
+    },
+    {
+     "start": 1975.0,
+     "end": 2005.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 2013.5,
+     "end": 2052.5,
+     "singer": "Xabat Galletebeitia"
+    }
+   ],
+   "clip": 8
+  },
+  {
+   "start": 2064.83,
+   "end": 2268.36,
+   "kind": "puntuka",
+   "label": "Puntuka · Saioa Alkaiza eta Amets Arzallus",
+   "singers": [
+    "Saioa Alkaiza",
+    "Amets Arzallus"
+   ],
+   "topic": "Se estrenan en clases de gimnasia acuática.",
+   "topic_eu": "Aurten lehenbizikoz aquagym edo ur-gimnastika klaseetan eman duzue izena. Oraintxe sartu berri zarete igerilekura.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2088.6,
+     "end": 2099.1,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 2099.1,
+     "end": 2116.9,
+     "singer": null
+    },
+    {
+     "start": 2116.9,
+     "end": 2143.4,
+     "singer": null
+    },
+    {
+     "start": 2143.4,
+     "end": 2157.4,
+     "singer": null
+    },
+    {
+     "start": 2157.4,
+     "end": 2182.6,
+     "singer": null
+    },
+    {
+     "start": 2182.6,
+     "end": 2205.4,
+     "singer": null
+    },
+    {
+     "start": 2205.4,
+     "end": 2235.9,
+     "singer": null
+    },
+    {
+     "start": 2235.9,
+     "end": 2250.5,
+     "singer": null
+    }
+   ],
+   "clip": 9
+  },
+  {
+   "start": 2268.36,
+   "end": 2471.32,
+   "kind": "puntuka",
+   "label": "Puntuka · Gorka Pagonabarraga eta Xabat Illarregi",
+   "singers": [
+    "Gorka Pagonabarraga",
+    "Xabat Illarregi"
+   ],
+   "topic": "Una pareja decide qué tatuaje hacerse para celebrar su relación.",
+   "topic_eu": "Bikotea zarete. Elkarrekin tatuaje bat egitea erabaki duzue zuen arteko harremana ospatzeko, eta tatuatzailearen aurrean zaudete zer tatuatu adosten.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2290.5,
+     "end": 2333.0,
+     "singer": null
+    },
+    {
+     "start": 2290.5,
+     "end": 2340.9,
+     "singer": null
+    },
+    {
+     "start": 2340.9,
+     "end": 2358.6,
+     "singer": null
+    },
+    {
+     "start": 2358.6,
+     "end": 2379.1,
+     "singer": null
+    },
+    {
+     "start": 2379.1,
+     "end": 2396.9,
+     "singer": null
+    },
+    {
+     "start": 2396.9,
+     "end": 2417.9,
+     "singer": null
+    },
+    {
+     "start": 2417.9,
+     "end": 2436.1,
+     "singer": null
+    },
+    {
+     "start": 2436.1,
+     "end": 2456.0,
+     "singer": null
+    }
+   ],
+   "clip": 10
+  },
+  {
+   "start": 2471.32,
+   "end": 2695.7,
+   "kind": "puntuka",
+   "label": "Puntuka · Xabat Galletebeitia eta Beñat Gaztelumendi",
+   "singers": [
+    "Xabat Galletebeitia",
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "Se quema la cena poco antes de llegar los invitados.",
+   "topic_eu": "Pisukideak zarete, eta gaur lagunak gonbidatu dituzue zuen etxean afaltzera. Prestaketetan zabiltzatela, konturatu zarete plater nagusia erretzen ari zaizuela labean; lagunak hamar minutu barru iritsiko dira.",
+   "meter": "Zortziko txikia",
+   "verses": [
+    {
+     "start": 2494.9,
+     "end": 2516.4,
+     "singer": null
+    },
+    {
+     "start": 2516.4,
+     "end": 2538.1,
+     "singer": null
+    },
+    {
+     "start": 2538.1,
+     "end": 2566.1,
+     "singer": null
+    },
+    {
+     "start": 2566.1,
+     "end": 2589.1,
+     "singer": null
+    },
+    {
+     "start": 2589.1,
+     "end": 2612.9,
+     "singer": null
+    },
+    {
+     "start": 2612.9,
+     "end": 2637.6,
+     "singer": null
+    },
+    {
+     "start": 2637.6,
+     "end": 2657.6,
+     "singer": null
+    },
+    {
+     "start": 2657.6,
+     "end": 2681.0,
+     "singer": null
+    }
+   ],
+   "clip": 11
+  },
+  {
+   "start": 2695.7,
+   "end": 2977.03,
+   "kind": "bakarka",
+   "label": "Bakarka · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "Una dependienta retira la decoración rosa del escaparate.",
+   "topic_eu": "Denda bateko langilea zara. Duela astebete, bularreko minbiziaren aurkako eguna zela eta, nagusiak erakusleihoa arrosaz apaintzeko eskatu zizun; gaur hasi zara dena jasotzen.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 2696.5,
+     "end": 2793.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 2800.5,
+     "end": 2877.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 2885.5,
+     "end": 2959.5,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "clip": 12
+  },
+  {
+   "start": 2977.03,
+   "end": 3255.76,
+   "kind": "bakarka",
+   "label": "Bakarka · Gorka Pagonabarraga",
+   "singers": [
+    "Gorka Pagonabarraga"
+   ],
+   "topic": "Un expreso encuentra las cartas que recibió en prisión.",
+   "topic_eu": "Preso ohia zara. Hamar urte igaro dira espetxetik atera zinenetik, eta gaur, etxean garbiketa egiten ari zinela, espetxean jasotako eskutitzak aurkitu dituzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3000.5,
+     "end": 3055.0,
+     "singer": "Gorka Pagonabarraga"
+    },
+    {
+     "start": 3056.5,
+     "end": 3158.0,
+     "singer": "Gorka Pagonabarraga"
+    },
+    {
+     "start": 3162.5,
+     "end": 3238.0,
+     "singer": "Gorka Pagonabarraga"
+    }
+   ],
+   "clip": 13
+  },
+  {
+   "start": 3255.76,
+   "end": 3598.54,
+   "kind": "bakarka",
+   "label": "Bakarka · Beñat Gaztelumendi",
+   "singers": [
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "Músico recién convertido en progenitor rechaza conciertos por los cuidados.",
+   "topic_eu": "Guraso izan berri den musikaria zara. Proposatzen dizkizuten kontzertu askori ezezkoa ematen hasi behar izan duzu, zaintza kontuengatik.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3277.0,
+     "end": 3368.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 3379.0,
+     "end": 3475.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 3488.0,
+     "end": 3583.5,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "clip": 14
+  },
+  {
+   "start": 3598.54,
+   "end": 3907.2,
+   "kind": "bakarka",
+   "label": "Bakarka · Xabat Illarregi",
+   "singers": [
+    "Xabat Illarregi"
+   ],
+   "topic": "Paga la última cuota de su casa tras treinta años.",
+   "topic_eu": "Gaur ordaindu duzu duela hogeita hamar urte erosi zenuen etxearen azkeneko kuota.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3610.0,
+     "end": 3705.5,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 3711.0,
+     "end": 3801.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 3807.5,
+     "end": 3891.0,
+     "singer": "Xabat Illarregi"
+    }
+   ],
+   "clip": 15
+  },
+  {
+   "start": 3907.2,
+   "end": 4239.41,
+   "kind": "bakarka",
+   "label": "Bakarka · Saioa Alkaiza",
+   "singers": [
+    "Saioa Alkaiza"
+   ],
+   "topic": "Le ofrecen presidir el club deportivo, pero quiere negarse.",
+   "topic_eu": "Bizitza guztia daramazu zure herriko kirol klubean sartuta, hainbat zereginetan laguntzen. Lehendakari izateko eskatu dizute, eta ezetz esan nahi duzu.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 3923.5,
+     "end": 4034.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 4038.5,
+     "end": 4130.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 4136.0,
+     "end": 4224.5,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "clip": 16
+  },
+  {
+   "start": 4239.41,
+   "end": 4550.58,
+   "kind": "bakarka",
+   "label": "Bakarka · Xabat Galletebeitia",
+   "singers": [
+    "Xabat Galletebeitia"
+   ],
+   "topic": "Con cuarenta años acude a su primera manifestación.",
+   "topic_eu": "Berrogei urte inguru dituzu eta ez duzu sekula manifestazio batean parte hartu. Bizitzaren garestitzearen kontra eta justizia sozialaren alde egin duten deiari erantzunez, Baionako mobilizazioan parte hartzea erabaki duzu gaur.",
+   "meter": null,
+   "verses": [
+    {
+     "start": 4262.5,
+     "end": 4358.5,
+     "singer": "Xabat Galletebeitia"
+    },
+    {
+     "start": 4362.5,
+     "end": 4452.0,
+     "singer": "Xabat Galletebeitia"
+    },
+    {
+     "start": 4455.5,
+     "end": 4534.5,
+     "singer": "Xabat Galletebeitia"
+    }
+   ],
+   "clip": 17
+  },
+  {
+   "start": 4550.58,
+   "end": 4887.13,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Beñat Gaztelumendi",
+    "Saioa Alkaiza"
+   ],
+   "topic": "Dos albañiles discrepan sobre subir el precio de su trabajo.",
+   "topic_eu": "Igeltseroak zarete, eta lanez gainezka zabiltzate, eskari guztiei erantzun ezinik. Beñat, zuen lanaren prezioa igotzeko unea dela uste duzu; Saioak ez du nahi.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 4573.5,
+     "end": 4618.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 4629.5,
+     "end": 4670.5,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 4677.5,
+     "end": 4720.0,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 4730.5,
+     "end": 4769.0,
+     "singer": "Saioa Alkaiza"
+    },
+    {
+     "start": 4780.5,
+     "end": 4819.5,
+     "singer": "Beñat Gaztelumendi"
+    },
+    {
+     "start": 4834.5,
+     "end": 4872.0,
+     "singer": "Saioa Alkaiza"
+    }
+   ],
+   "clip": 18
+  },
+  {
+   "start": 4887.13,
+   "end": 5186.69,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Xabat Illarregi",
+    "Amets Arzallus"
+   ],
+   "topic": "Su hija de ocho años quiere hacerse vegetariana.",
+   "topic_eu": "Gurasoak zarete. Zuen zortzi urteko haurrak begetarianoa izan nahi duela esan dizue, animaliek pena ematen diotela eta; Xabat prest dago otorduak egokitzeko, baina Ametsek zalantzak ditu.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 4912.0,
+     "end": 4951.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 4958.5,
+     "end": 4994.0,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 5000.5,
+     "end": 5038.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 5045.0,
+     "end": 5081.5,
+     "singer": "Amets Arzallus"
+    },
+    {
+     "start": 5088.0,
+     "end": 5125.0,
+     "singer": "Xabat Illarregi"
+    },
+    {
+     "start": 5132.5,
+     "end": 5170.0,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "clip": 19
+  },
+  {
+   "start": 5186.69,
+   "end": 5538.96,
+   "kind": "binaka",
+   "label": "Binaka · Hamarreko txikia",
+   "singers": [
+    "Gorka Pagonabarraga",
+    "Xabat Galletebeitia"
+   ],
+   "topic": "Compañeros de Psicología: uno recién graduado, el otro jubilado.",
+   "topic_eu": "Ikaskideak zarete, eta unibertsitateko psikologia graduko lehen maila hasi berri duzue. Xabat batxilergoa bukatu berritan hasi da; Gorkak, berriz, lanetik erretiratu ondoren egin du ikasteko hautua.",
+   "meter": "Hamarreko txikia",
+   "verses": [
+    {
+     "start": 5225.0,
+     "end": 5264.0,
+     "singer": "Xabat Galletebeitia"
+    },
+    {
+     "start": 5272.0,
+     "end": 5306.0,
+     "singer": "Gorka Pagonabarraga"
+    },
+    {
+     "start": 5318.0,
+     "end": 5364.5,
+     "singer": "Xabat Galletebeitia"
+    },
+    {
+     "start": 5378.5,
+     "end": 5421.0,
+     "singer": "Gorka Pagonabarraga"
+    },
+    {
+     "start": 5429.5,
+     "end": 5476.0,
+     "singer": "Xabat Galletebeitia"
+    },
+    {
+     "start": 5486.0,
+     "end": 5525.0,
+     "singer": "Gorka Pagonabarraga"
+    }
+   ],
+   "clip": 20
+  },
+  {
+   "start": 5538.96,
+   "end": 5594.89,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Gorka Pagonabarraga",
+   "singers": [
+    "Gorka Pagonabarraga"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5541.0,
+     "end": 5580.0,
+     "singer": "Gorka Pagonabarraga"
+    }
+   ],
+   "clip": 21
+  },
+  {
+   "start": 5594.89,
+   "end": 5676.03,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Beñat Gaztelumendi",
+   "singers": [
+    "Beñat Gaztelumendi"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5596.5,
+     "end": 5661.5,
+     "singer": "Beñat Gaztelumendi"
+    }
+   ],
+   "clip": 22
+  },
+  {
+   "start": 5676.03,
+   "end": 5730.87,
+   "kind": "final_agurrak",
+   "label": "Bukaerako agurra · Amets Arzallus",
+   "singers": [
+    "Amets Arzallus"
+   ],
+   "topic": "",
+   "topic_eu": "",
+   "meter": null,
+   "verses": [
+    {
+     "start": 5677.0,
+     "end": 5716.0,
+     "singer": "Amets Arzallus"
+    }
+   ],
+   "clip": 23
+  }
+ ],
+ "clips": [
+  {
+   "title": "Hasierako Agurra. Xabat Illarregi",
+   "start": 0.0,
+   "end": 69.89,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_01_bi_agurra_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_01_bi_agurra_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27385-hasierako-agurra-xabat-illarregi"
+  },
+  {
+   "title": "Hasierako agurra. Saioa Alkaiza",
+   "start": 69.89,
+   "end": 164.37,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_02_bi_agurra_alkaiza.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_02_bi_agurra_alkaiza.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27386-hasierako-agurra-saioa-alkaiza"
+  },
+  {
+   "title": "Hasierako agurra. Xabat Galletebeitia",
+   "start": 164.37,
+   "end": 249.82,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_03_bi_agurra_galletebeitia.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_03_bi_agurra_galletebeitia.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27387-hasierako-agurra-xabat-galletebeitia"
+  },
+  {
+   "title": "Zortziko handia. Amets Arzallus eta Gorka Pagonabarraga",
+   "start": 249.82,
+   "end": 558.93,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_04_bi_8h_arzallus_pagonabarraga.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_04_bi_8h_arzallus_pagonabarraga.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27388-zortziko-handia-amets-arzallus-eta-gorka-pagonabarraga"
+  },
+  {
+   "title": "Zortziko handia. Beñat Gaztelumendi eta Xabat Illarregi",
+   "start": 558.93,
+   "end": 889.21,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_05_bi_8h_gaztelumendi_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_05_bi_8h_gaztelumendi_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27389-zortziko-handia-benat-gaztelumendi-eta-xabat-illarregi"
+  },
+  {
+   "title": "Zortziko handia. Saioa Alkaiza eta Xabat Galletebeitia",
+   "start": 889.21,
+   "end": 1256.22,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_06_bi_8h_alkaiza_galletebeitia.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_06_bi_8h_alkaiza_galletebeitia.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27390-zortziko-handia-saioa-alkaiza-eta-xabat-galletebeitia"
+  },
+  {
+   "title": "Zortziko txikia. Amets Arzallus eta Beñat Gaztelumendi",
+   "start": 1256.22,
+   "end": 1510.25,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_07_bi_8tx_arzallus_gaztelumendi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_07_bi_8tx_arzallus_gaztelumendi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27391-zortziko-txikia-amets-arzallus-eta-benat-gaztelumendi"
+  },
+  {
+   "title": "Zortziko txikia. Gorka Pagonabarraga eta Saioa Alkaiza",
+   "start": 1510.25,
+   "end": 1782.55,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_08_bi_8tx_pagonabarraga_alkaiza.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_08_bi_8tx_pagonabarraga_alkaiza.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27392-zortziko-txikia-gorka-pagonabarraga-eta-saioa-alkaiza"
+  },
+  {
+   "title": "Zortziko txikia. Xabat Illarregi eta Xabat Galletebeitia",
+   "start": 1782.55,
+   "end": 2064.83,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_09_bi_8tx_illarregi_galletebeitia.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_09_bi_8tx_illarregi_galletebeitia.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27393-zortziko-txikia-xabat-illarregi-eta-xabat-galletebeitia"
+  },
+  {
+   "title": "Puntuka. Saioa Alkaiza eta Amets Arzallus",
+   "start": 2064.83,
+   "end": 2268.36,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_10_bi_puntuka_alkaiza_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_10_bi_puntuka_alkaiza_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27394-puntuka-saioa-alkaiza-eta-amets-arzallus"
+  },
+  {
+   "title": "Puntuka. Gorka Pagonabarraga eta Xabat Illarregi",
+   "start": 2268.36,
+   "end": 2471.32,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_11_bi_puntuka_pagonabarraga_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_11_bi_puntuka_pagonabarraga_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27395-puntuka-gorka-pagonabarraga-eta-xabat-illarregi"
+  },
+  {
+   "title": "Puntuka. Xabat Galletebeitia eta Beñat Gaztelumendi",
+   "start": 2471.32,
+   "end": 2695.7,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_12_bi_puntuka_galletebeitia_gaztelumendi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_12_bi_puntuka_galletebeitia_gaztelumendi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27396-puntuka-xabat-galletebeitia-eta-benat-gaztelumendi"
+  },
+  {
+   "title": "Bakarka. Amets Arzallus",
+   "start": 2695.7,
+   "end": 2977.03,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_13_bi_bakarka_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_13_bi_bakarka_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27397-bakarka-amets-arzallus"
+  },
+  {
+   "title": "Bakarka. Gorka Pagonabarraga",
+   "start": 2977.03,
+   "end": 3255.76,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_14_bi_bakarka_pagonabarraga.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_14_bi_bakarka_pagonabarraga.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27398-bakarka-gorka-pagonabarraga"
+  },
+  {
+   "title": "Bakarka. Beñat Gaztelumendi",
+   "start": 3255.76,
+   "end": 3598.54,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_15_bi_bakarka_gaztelumendi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_15_bi_bakarka_gaztelumendi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27399-bakarka-benat-gaztelumendi"
+  },
+  {
+   "title": "Bakarka. Xabat Illarregi",
+   "start": 3598.54,
+   "end": 3907.2,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_16_bi_bakarka_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_16_bi_bakarka_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27400-bakarka-xabat-illarregi"
+  },
+  {
+   "title": "Bakarka. Saioa Alkaiza",
+   "start": 3907.2,
+   "end": 4239.41,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_17_bi_bakarka_alkaiza.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_17_bi_bakarka_alkaiza.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27401-bakarka-saioa-alkaiza"
+  },
+  {
+   "title": "Bakarka. Xabat Galletebeitia",
+   "start": 4239.41,
+   "end": 4550.58,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_18_bi_bakarka_galletebeitia.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_18_bi_bakarka_galletebeitia.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27402-bakarka-xabat-galletebeitia"
+  },
+  {
+   "title": "Hamarreko txikia. Beñat Gaztelumendi eta Saioa Alkaiza",
+   "start": 4550.58,
+   "end": 4887.13,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_19_bi_10tx_gaztelumendi_alkaiza.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_19_bi_10tx_gaztelumendi_alkaiza.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27403-hamarreko-txikia-benat-gaztelumendi-eta-saioa-alkaiza"
+  },
+  {
+   "title": "Hamarreko txikia. Xabat Illarregi eta Amets Arzallus",
+   "start": 4887.13,
+   "end": 5186.69,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_20_bi_10tx_arzallus_illarregi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_20_bi_10tx_arzallus_illarregi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27404-hamarreko-txikia-xabat-illarregi-eta-amets-arzallus"
+  },
+  {
+   "title": "Hamarreko txikia. Gorka Pagonabarraga eta Xabat Galletebeitia",
+   "start": 5186.69,
+   "end": 5538.96,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_21_bi_10tx_pagonabarraga_galletebeitia.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_21_bi_10tx_pagonabarraga_galletebeitia.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27405-hamarreko-txikia-gorka-pagonabarraga-eta-xabat-galletebeitia"
+  },
+  {
+   "title": "Bukaerako agurra. Gorka Pagonabarraga",
+   "start": 5538.96,
+   "end": 5594.89,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_22_bi_agurra_pagonabarraga.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_22_bi_agurra_pagonabarraga.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27406-bukaerako-agurra-gorka-pagonabarraga"
+  },
+  {
+   "title": "Bukaerako agurra. Beñat Gaztelumendi",
+   "start": 5594.89,
+   "end": 5676.03,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_23_bi_agurra_gaztelumendi.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_23_bi_agurra_gaztelumendi.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27407-bukaerako-agurra-benat-gaztelumendi"
+  },
+  {
+   "title": "Bukaerako agurra. Amets Arzallus",
+   "start": 5676.03,
+   "end": 5730.87,
+   "mp3": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_24_bi_agurra_arzallus.mp4.mp3",
+   "mp4": "https://bideoak-bertsoaeus.nr-md.com/xdz4_gra_20261024lekunberri_24_bi_agurra_arzallus.mp4.mp4",
+   "url": "https://bertsoa.eus/bertsoak/27408-bukaerako-agurra-amets-arzallus"
+  }
+ ]
+}
