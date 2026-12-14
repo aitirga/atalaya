@@ -34,8 +34,8 @@ def press(name: str, times: int = 1) -> None:
         user32.keybd_event(code, 0, _KEYEVENTF_EXTENDEDKEY | _KEYEVENTF_KEYUP, 0)
 
 
-def display_volume(percent: float | None = None) -> dict[str, float | bool]:
-    """Read the multimedia endpoint. Only set it for display audio (HDMI/DP)."""
+def display_volume(percent: float | None = None, *, manual: bool = False) -> dict[str, float | bool]:
+    """Read the multimedia endpoint. Only link TV changes to display audio (HDMI/DP)."""
     if sys.platform != "win32":
         raise OSError("requires Windows audio")
     try:
@@ -47,7 +47,7 @@ def display_volume(percent: float | None = None) -> dict[str, float | bool]:
         if not device:
             raise ValueError("PC: no hay salida de audio en Windows")
         display = device.properties.get(form_factor) == 9
-        if percent is not None and not display:
+        if percent is not None and not display and not manual:
             raise ValueError("PC: la salida de audio de Windows no es una pantalla HDMI o DisplayPort")
         endpoint = device.EndpointVolume
         if percent is not None:

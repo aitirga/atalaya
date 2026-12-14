@@ -984,7 +984,7 @@ class Agent:
             if type(level) is not int or not 0 <= level <= 100:
                 raise ValueError("invalid volume")
             if order.get("target") == "windows":
-                return keys.display_volume(level)
+                return keys.display_volume(level, manual=True)
             if order.get("target") == "player":
                 if await self.mpv.running():
                     await self.mpv.call("set_property", "volume", level)

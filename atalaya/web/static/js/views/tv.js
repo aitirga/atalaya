@@ -1182,7 +1182,7 @@ function SourceVolume({ appliance, now }) {
   const { audio, page } = pc.state || {};
   const send = (target, level) => post(`api/pc/${encodeURIComponent(pc.id)}/volume`, { target, level }).catch((e) => toast(e.message));
   return html`${[
-    ["windows", "Windows · HDMI", audio?.display ? audio.windows : null, audio?.muted],
+    ["windows", audio?.display ? "Windows · HDMI" : "Windows", audio?.windows, audio?.muted],
     ["player", page?.player === "mpv" ? "mpv" : "Chrome", page?.video?.volume, page?.video?.muted],
   ].map(([target, name, value, muted]) => Number.isFinite(value) && html`<${Bar} key=${target} className="tv-volume"
     name=${name} label=${name} value=${Math.min(100, Math.round(value))} idle=${muted ? t("tv.muted") : null}

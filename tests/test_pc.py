@@ -2089,6 +2089,9 @@ def test_display_volume_leaves_headphones_and_unknown_outputs_alone(monkeypatch)
         with pytest.raises(OSError):
             keys.display_volume(85)
     endpoint.SetMasterVolumeLevelScalar.assert_not_called()
+    keys.display_volume(30, manual=True)
+    endpoint.SetMasterVolumeLevelScalar.assert_called_once_with(0.30, None)
+    endpoint.reset_mock()
     device.properties[factor] = 9
     assert keys.display_volume() == {"display": True, "windows": 85, "muted": True}
     endpoint.SetMasterVolumeLevelScalar.assert_not_called()
@@ -2149,7 +2152,7 @@ async def test_player_volume_leaves_windows_untouched(tmp_path, monkeypatch):
 
     agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
     levels = []
-    monkeypatch.setattr(keys, "display_volume", levels.append)
+    monkeypatch.setattr(keys, "display_volume", lambda level, manual=False: levels.append((level, manual)))
     monkeypatch.setattr(agent.mpv, "running", AsyncMock(return_value=False))
     monkeypatch.setattr(agent.chrome, "running", AsyncMock(return_value=True))
     monkeypatch.setattr(agent.chrome, "volume", AsyncMock(return_value={"volume": 38}))
@@ -2157,6 +2160,6 @@ async def test_player_volume_leaves_windows_untouched(tmp_path, monkeypatch):
     agent.chrome.volume.assert_awaited_once_with(38)
     assert not levels
     await agent.handle({"op": "audio", "target": "windows", "level": 41})
-    assert levels == [41]
+    assert levels == [(41, True)]
     assert not agent_mod.for_mpv("https://www.youtube.com/@chess")
     assert agent_mod.for_mpv("https://www.youtube.com/watch?v=abcdefghijk")

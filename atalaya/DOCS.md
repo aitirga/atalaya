@@ -561,7 +561,7 @@ full screen, back to live, clearing the screen and closing Chrome. With both, a
 switch at the top chooses the other by hand until the TV changes input. The
 TV volume works independently of the source. Use the speaker button to switch
 between TV speakers, eARC and paired Bluetooth headphones. The remote also
-shows Windows volume for HDMI or DisplayPort audio and the active Chrome or
+shows the volume of the current Windows output and the active Chrome or
 mpv video level. Apple TV has its own slider when it reports a level, or
 step buttons when it only reports support for volume changes. Its commands
 may control the same receiver as the TV through HDMI. The PC's settings (its input on the TV, forgetting it) are
