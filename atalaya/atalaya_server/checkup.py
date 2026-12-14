@@ -250,7 +250,9 @@ def _devices(sources: Sources) -> tuple[list[Finding], set[str]]:
                 "zigbee"
                 if platform in ZIGBEE_PLATFORMS
                 else "cloud"
-                if iot.get(platform, "").startswith("cloud")
+                # A player is a speaker or a computer that comes and goes (a Mac asleep, an AirPlay
+                # receiver switched off): Music Assistant keeps one for each it has ever seen.
+                if iot.get(platform, "").startswith("cloud") or all(e.startswith("media_player.") for e in members)
                 else "local"
             )
             offline[kind].append(item)

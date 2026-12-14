@@ -82,6 +82,18 @@ def test_a_zigbee_device_that_stopped_answering_is_the_worst_kind_of_offline():
     assert "battery_low" not in found  # a dead device's battery says nothing
 
 
+def test_a_player_that_went_away_is_only_off_not_a_warning():
+    sources = house()
+    sources.entities["media_player.macbook"] = {"device": "MacBook", "platform": "music_assistant"}
+    sources.states["media_player.macbook"] = {"s": "unavailable", "a": {}, "lc": iso(86400)}
+    report = evaluate(sources)
+    found = findings(report)
+    assert "device_offline" not in found
+    assert found["device_off"]["level"] == "info"
+    assert report["level"] == "ok"
+    assert report["score"] == 100
+
+
 def test_a_cloud_appliance_switched_off_is_only_off_and_half_a_device_is_info():
     sources = house()
     sources.states["sensor.horno_program"]["s"] = "unavailable"
