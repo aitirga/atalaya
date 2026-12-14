@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.55
+
+- Bertsolaritza en Esports: el Euskal Herriko Bertsolari Txapelketa 2026 con la final del domingo y las 7 semifinales para ver enteras (bertsoa.eus) o en EITB y Tartalo, con fases y versos detectados por IA para saltar. Nuevo selector «Juegos que sigo»: qué juegos salen como pestañas y en qué orden, al momento.
+
 ## 0.10.54
 
 - El PC se suspende solo cuando nadie lo usa (30 min, 5 min tras cerrar un juego o 3 min tras apagar la tele), se despierta al encender la tele, y la ventana de VirtualHere ya no se ve.
