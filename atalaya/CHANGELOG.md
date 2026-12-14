@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.59
+
+- El mando permite ajustar el volumen de Windows también cuando su salida activa no se identifica como HDMI. El volumen de la TV sigue siendo independiente.
+
 ## 0.10.58
 
 - El mando separa el volumen de TV, Windows y Chrome o mpv, añade controles de Apple TV y confirma la salida de audio. Los canales de YouTube comprueban sus directos y ofrecen repeticiones.
