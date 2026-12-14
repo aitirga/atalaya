@@ -86,6 +86,8 @@ def test_a_player_that_went_away_is_only_off_not_a_warning():
     sources = house()
     sources.entities["media_player.macbook"] = {"device": "MacBook", "platform": "music_assistant"}
     sources.states["media_player.macbook"] = {"s": "unavailable", "a": {}, "lc": iso(86400)}
+    sources.entities["button.macbook_favorite_current_song"] = {"device": "MacBook", "platform": "music_assistant"}
+    sources.states["button.macbook_favorite_current_song"] = {"s": "unavailable", "a": {}, "lc": iso(86400)}
     report = evaluate(sources)
     found = findings(report)
     assert "device_offline" not in found
