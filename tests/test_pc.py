@@ -2175,3 +2175,245 @@ async def test_an_explicit_source_change_releases_the_pc_input(world, hub):
     finally:
         task.cancel()
         await ws.close()
+
+
+async def test_lost_wake_packets_retry_until_hello_without_extending_the_deadline(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, token, item, sent = await _asleep(client, pcs, hub, monkeypatch, 3.0)
+    monkeypatch.setattr(pc, "WAKE_RETRY_DELAYS", (0.02, 0.2))
+    assert await pcs.wake(pc_id)
+    until = pcs._waking[pc_id]
+    assert await pcs.wake(pc_id)
+    assert pcs._waking[pc_id] == until and sent == item.macs
+    async with asyncio.timeout(1):
+        while len(sent) < 2:
+            await asyncio.sleep(0.005)
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "state": {}})
+    await ws.receive_json()
+    await asyncio.sleep(0.25)
+    assert sent == item.macs * 2 and not pcs._wake_retries
+    await ws.close()
+
+
+async def test_one_unusable_card_does_not_prevent_waking_on_the_next_one(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, _, item, sent = await _asleep(client, pcs, hub, monkeypatch, 3.0)
+    item.macs.insert(0, "00:00:00:00:00:00")
+    original = hub.call_service
+
+    async def send(domain, service, target, data):
+        if data.get("mac") == item.macs[0]:
+            raise pc.HubError("adapter unavailable")
+        await original(domain, service, target, data)
+
+    monkeypatch.setattr(hub, "call_service", send)
+    assert await pcs.wake(pc_id)
+    assert sent == item.macs[1:]
+
+
+async def test_input_list_arrives_after_power_on_and_first_selection_is_rejected(world, hub, monkeypatch):
+    client, pcs = world
+    state = hub.states[TV_ENTITY]
+    state["s"] = "off"
+    state["a"].update(source=None, source_list=[], app_id=None)
+    pc_id, _ = await paired(client)
+    assert pcs.paired[pc_id].input is None
+    plain = hub._call_media_player
+    attempts = []
+
+    def lg(entity, service, data):
+        if service == "turn_on":
+            state["a"]["source_list"] = ["HDMI 1", "Apple OTT"]
+        if service == "select_source":
+            attempts.append(data["source"])
+            if len(attempts) == 1:
+                raise pc.HubError("not ready")
+        plain(entity, service, data)
+
+    monkeypatch.setattr(hub, "_call_media_player", lg)
+    assert (await pcs.show(pc_id))["shown"]
+    assert attempts == ["HDMI 1", "HDMI 1"]
+    assert pcs.paired[pc_id].input_app == "com.webos.app.hdmi1"
+
+
+async def test_reselecting_the_active_pc_refreshes_the_port_and_prevents_idle_sleep(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, (agent, task, ws), _ = await watching(client, hub)
+    try:
+        link = pcs.links[pc_id]
+        link.used -= 3600
+        link.state = {"idle": 60}
+        hub.states[TV_ENTITY]["a"]["source"] = "PC"
+        calls = []
+        plain = hub._call_webostv
+
+        def lg(entity, service, data):
+            calls.append(data["payload"]["id"])
+            plain(entity, service, data)
+
+        monkeypatch.setattr(hub, "_call_webostv", lg)
+        assert (await pcs.show(pc_id))["shown"]
+        await pcs.look()
+        assert calls == ["com.webos.app.hdmi1"]
+        assert not any(order["op"] == "sleep" for order in agent.orders)
+    finally:
+        task.cancel()
+        await ws.close()
+
+
+async def test_apple_tv_takeovers_and_an_explicit_change_during_startup(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, _ = await paired(client)
+    hub.states[TV_ENTITY]["s"] = "on"
+    assert (await pcs.show(pc_id))["shown"]
+    for _ in range(3):
+        hub._update(TV_ENTITY, "on", source="Apple OTT", app_id="com.webos.app.hdmi2")
+        async with asyncio.timeout(1):
+            while hub.states[TV_ENTITY]["a"]["app_id"] != "com.webos.app.hdmi1":
+                await asyncio.sleep(0.01)
+    monkeypatch.setattr(tv, "BOX_SETTLE_SECONDS", 0.0)
+    item = pcs._tv(pcs.paired[pc_id])
+    assert (await tv.open_app(hub, item, None))["box_shown"]
+    assert not pcs._holds and not pcs.describe()["pcs"][0]["on_tv"]
+
+
+async def test_a_new_source_choice_cancels_the_pc_while_the_tv_is_still_waking(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, _ = await paired(client)
+    hub.states[TV_ENTITY]["s"] = "off"
+    turning_on = asyncio.Event()
+
+    async def slow(tv):
+        turning_on.set()
+        await asyncio.sleep(10)
+        return True
+
+    monkeypatch.setattr(pcs, "_wake_tv", slow)
+    pc_request = asyncio.create_task(pcs.show(pc_id))
+    await asyncio.wait_for(turning_on.wait(), 1)
+    hub._update(TV_ENTITY, "on", source="Apple OTT", app_id="com.webos.app.hdmi2")
+    monkeypatch.setattr(tv, "BOX_SETTLE_SECONDS", 0.0)
+    await tv.open_app(hub, pcs._tv(pcs.paired[pc_id]), None)
+    assert (await asyncio.wait_for(pc_request, 1))["superseded"]
+    assert not pcs._late and not pcs._holds
+    assert hub.states[TV_ENTITY]["a"]["source"] == "Apple OTT"
+
+
+async def test_pc_selection_cancels_a_late_apple_tv_switch(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, _ = await paired(client)
+    hub.states[TV_ENTITY]["s"] = "off"
+    monkeypatch.setattr(tv, "BOX_SETTLE_SECONDS", 0.0)
+    plain = hub._call_media_player
+    monkeypatch.setattr(
+        hub, "_call_media_player", lambda e, s, d: None if (e, s) == (TV_ENTITY, "turn_on") else plain(e, s, d)
+    )
+    item = pcs._tv(pcs.paired[pc_id])
+    assert not (await tv.open_app(hub, item, None))["tv_on"]
+    assert item.id in tv._late
+    monkeypatch.setattr(hub, "_call_media_player", plain)
+    assert (await pcs.show(pc_id))["shown"]
+    assert item.id not in tv._late
+
+
+async def test_unconfirmed_input_is_reported_without_holding_the_wrong_source(world, hub, monkeypatch):
+    client, pcs = world
+    pc_id, _ = await paired(client)
+    pcs.paired[pc_id].input_app = "com.webos.app.hdmi1"
+    hub._update(TV_ENTITY, "on", source="HDMI 1", app_id="com.webos.app.hdmi2")
+    monkeypatch.setattr(hub, "call_service", _ignore_service)
+    assert not (await pcs.show(pc_id))["shown"]
+    assert pcs.paired[pc_id].input_app == "com.webos.app.hdmi1"
+    assert not pcs._holds and not pcs.describe()["pcs"][0]["on_tv"]
+
+
+async def _ignore_service(*args):
+    pass
+
+
+@pytest.mark.parametrize("display", ["off", "dim"])
+async def test_display_sleep_turns_off_only_the_pc_input_after_continuous_loss(world, hub, display):
+    client, pcs = world
+    pc_id, (agent, task, ws), _ = await watching(client, hub)
+    try:
+        item, link = pcs.paired[pc_id], pcs.links[pc_id]
+        item.auto_sleep = False
+        link.state = {"display": display, "idle": 0}
+        await pcs.look()
+        assert hub.states[TV_ENTITY]["s"] == "on"
+        pcs._dark_since[pc_id] -= pc.DARK_SECONDS
+        link.state["display"] = "on"
+        await pcs.look()
+        assert not pcs._dark_since and hub.states[TV_ENTITY]["s"] == "on"
+
+        link.state["display"] = display
+        await pcs.look()
+        pcs._dark_since[pc_id] -= pc.DARK_SECONDS
+        hub._update(TV_ENTITY, "on", source="Apple OTT", app_id="com.webos.app.hdmi2")
+        await pcs.look()
+        assert hub.states[TV_ENTITY]["s"] == "on" and not pcs._dark_since
+
+        await pcs.show(pc_id)
+        assert any(order["op"] == "display" for order in agent.orders)
+        item.sleep_tv = False
+        await pcs.look()
+        assert not pcs._dark_since
+        item.sleep_tv = True
+        await pcs.look()
+        pcs._dark_since[pc_id] -= pc.DARK_SECONDS
+        await pcs.look()
+        assert hub.states[TV_ENTITY]["s"] == "off"
+        assert not pcs._holds and not item.before
+        assert not any(order["op"] == "sleep" for order in agent.orders)
+    finally:
+        task.cancel()
+        await ws.close()
+
+
+async def test_an_lg_losing_the_named_pc_signal_can_turn_off_even_without_an_agent(world, hub):
+    client, pcs = world
+    pc_id, _ = await paired(client)
+    item = pcs.paired[pc_id]
+    item.input_app = "com.webos.app.hdmi1"
+    hub._update(TV_ENTITY, "on", source="HDMI 1", app_id=item.input_app)
+    await pcs.look()
+    assert not pcs._dark_since  # a TV configured by port name alone
+    item.input = "PC"
+    hub._update(TV_ENTITY, "on", source="PC")
+    await pcs.look()
+    assert not pcs._dark_since  # agent unreachable, but a picture
+    hub._update(TV_ENTITY, "on", source="HDMI 1")
+    pcs._waking[pc_id] = 1e12
+    await pcs.look()
+    assert not pcs._dark_since  # starting up
+    pcs._waking.clear()
+    await pcs.look()
+    pcs._dark_since[pc_id] -= pc.DARK_SECONDS
+    hub.connected = False
+    await pcs.look()
+    assert hub.states[TV_ENTITY]["s"] == "on" and not pcs._dark_since
+    hub.connected = True
+    await pcs.look()
+    pcs._dark_since[pc_id] -= pc.DARK_SECONDS
+    await pcs.look()
+    assert hub.states[TV_ENTITY]["s"] == "off"
+
+
+async def test_windows_display_notifications_and_one_shot_wake(tmp_path, monkeypatch):
+    import ctypes
+
+    agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), None, desktop.StashFile(tmp_path / "s.json"))
+    setting = power._DisplaySetting()
+    setting.guid[:] = power._DISPLAY
+    setting.size = 4
+    for value, expected in [(0, "off"), (1, "on"), (2, "dim"), (3, None)]:
+        setting.value = value
+        assert agent.display._changed(None, 0x8013, ctypes.pointer(setting)) == 0
+        assert agent.display.state == expected
+    setting.size = 0
+    setting.value = 0
+    agent.display._changed(None, 0x8013, ctypes.pointer(setting))
+    assert agent.display.state is None
+    monkeypatch.setattr(power, "wake_display", lambda: True)
+    assert await agent.handle({"op": "display"}) == {"requested": True}

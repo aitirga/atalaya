@@ -21,6 +21,7 @@ import { matchLine, matchOnAir, versus } from "../esports-model.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { effectiveLang, store, toast } from "../store.js";
+import { pcInputNotice, showsPc } from "../pc-input.js";
 import "../strings-pc.js";
 import { Chapters, LangTag, chaptersShown, clockLabel, languageName } from "./esports-tournaments.js";
 import { SteamRemote, gameName } from "./games.js";
@@ -32,18 +33,9 @@ export const pcsOf = () => store.pc?.pcs || [];
 /** The PC plugged into this TV, if one is paired. */
 export const pcOf = (appliance) => pcsOf().find((pc) => pc.tv === appliance.id) || null;
 
-const TV_ON = new Set(["on", "playing", "paused", "idle", "buffering"]);
-/**
- * Whether the TV shows the PC now, read from the TV's live state as the Apple TV's is: Atalaya's own
- * word (on_tv) comes only when the PC changes, and a PC asleep says nothing, so it would stay where it was.
- */
+/** The TV keeps sending live input changes even while its PC sleeps. */
 export function pcShown(pc) {
-  if (!pc) return false;
-  const tv = pc.media ? store.states?.[pc.media] : null;
-  if (!tv) return !!pc.on_tv; // an Atalaya that does not say its TV
-  if (!TV_ON.has(tv.s)) return false;
-  const a = tv.a || {};
-  return !!((pc.input_app && a.app_id === pc.input_app) || (pc.input && a.source === pc.input));
+  return showsPc(pc, pc?.media && store.states?.[pc.media]);
 }
 const api = (pc, what) => `api/pc/${encodeURIComponent(pc.id)}/${what}`;
 
@@ -105,8 +97,8 @@ export function pcSummary(pc) {
 export async function watchOnPc(pc, url, { shield = false } = {}) {
   toast(t("pc.opening"));
   const answer = await post(api(pc, "watch"), { url, shield });
-  if (answer.tv_on === false) toast(t("pc.tv_off"));
-  else if (answer.tv_on && !answer.input) toast(t("pc.no_input"));
+  const notice = pcInputNotice(answer);
+  if (notice) toast(t(notice));
   else if (shield && answer.opened?.fullscreen === false) toast(t("pc.not_started"));
   return answer;
 }
@@ -114,7 +106,8 @@ export async function watchOnPc(pc, url, { shield = false } = {}) {
 /** A video on the TV from a moment (a match inside a whole broadcast): moved there when it is on, else opened there. */
 export async function seekOnPc(pc, url, at) {
   const answer = await post(api(pc, "seek_to"), { url, at });
-  if (answer.tv_on === false) toast(t("pc.tv_off"));
+  const notice = pcInputNotice(answer);
+  if (notice) toast(t(notice));
   return answer;
 }
 
@@ -195,7 +188,9 @@ export function usePc(pc) {
     setBusy(path);
     return post(api(pc, path), body)
       .then((answer) => {
-        if (done) toast(done);
+        const notice = pcInputNotice(answer);
+        if (notice) toast(t(notice));
+        else if (done) toast(done);
         return answer;
       })
       .catch((error) => toast(error.message))
@@ -212,12 +207,7 @@ export function usePc(pc) {
     back: () => run("back", {}, t("pc.back.done")),
     wake: () => run("wake", {}, t("pc.waking")),
     sleep: () => run("sleep", {}, t("pc.sleeping")),
-    show: () =>
-      run("show").then((answer) => {
-        if (answer?.woke) toast(t("pc.waking"));
-        else if (answer?.tv_on === false) toast(t("pc.tv_off"));
-        else if (answer?.tv_on && !answer.input) toast(t("pc.no_input"));
-      }),
+    show: () => run("show"),
     stash: () => run("stash"),
     close: () => run("close"),
   };

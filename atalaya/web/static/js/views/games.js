@@ -10,6 +10,7 @@ import { getJson, post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { effectiveLang, toast } from "../store.js";
+import { pcInputNotice } from "../pc-input.js";
 import "../strings-games.js";
 import { UsbChip } from "./usb.js";
 
@@ -73,8 +74,9 @@ function usePlay(pc, onPlayed) {
     if (!running) toast(t("games.starting", { name: game.name }));
     try {
       const answer = await post(api(pc, running ? "show" : "play"), running ? {} : { appid: game.appid });
-      if (answer.tv_on === false) toast(t("pc.tv_off"));
-      else if (answer.tv_on && !answer.input) toast(t("pc.no_input"));
+      const notice = pcInputNotice(answer);
+      if (notice) toast(t(notice));
+      if (answer.superseded) return;
       onPlayed?.(game);
     } catch (error) {
       toast(error.message);
@@ -111,7 +113,8 @@ function useBigPicture(pc) {
     setBusy(true);
     post(api(pc, "steam"), { action: on ? "close_bigpicture" : "bigpicture" })
       .then((answer) => {
-        if (answer.tv_on === false) toast(t("pc.tv_off"));
+        const notice = pcInputNotice(answer);
+        if (notice) toast(t(notice));
       })
       .catch((error) => toast(error.message))
       .finally(() => setBusy(false));

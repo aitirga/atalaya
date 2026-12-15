@@ -143,6 +143,47 @@ _late: dict[str, asyncio.Task[None]] = {}  # TV id -> waiting for a TV that did 
 _locks: dict[str, asyncio.Lock] = {}  # TV id -> one thing put on it at a time
 
 
+_choices: dict[str, SourceChoice] = {}
+
+
+def cancel_choice(media: str) -> None:
+    """Stop a previous switch, including one still waiting for the TV to power up."""
+    if choice := _choices.pop(media, None):
+        for task in (choice.task, _late.pop(choice.tv.id, None), _starting.pop(choice.tv.id, None)):
+            if task:
+                task.cancel()
+
+
+class SourceChoice:
+    """Reserve the input before waiting for a PC or a TV. A newer tap wins on this TV only."""
+
+    def __init__(self, hub: Hub, tv: Appliance) -> None:
+        self.tv = tv
+        self.media = tv.roles["media"]
+        self.task: asyncio.Task | None = None
+        cancel_choice(self.media)
+        if hub.on_source_choice:
+            hub.on_source_choice(self.media)
+        _choices[self.media] = self
+
+    @property
+    def current(self) -> bool:
+        return _choices.get(self.media) is self
+
+    async def run(self, switch: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
+        # Only the TV work is cancellable. Never cancel the HTTP handler or replay a PC order.
+        if self.current:
+            self.task = asyncio.create_task(switch())
+            try:
+                return await self.task
+            except asyncio.CancelledError:
+                if self.current or asyncio.current_task().cancelling():
+                    raise
+            finally:
+                self.task = None
+        return {"superseded": True}
+
+
 def keep_inputs(path: Path) -> None:
     """Keep the inputs learnt in `path`, and take back those kept there before."""
     global _inputs_file
@@ -340,6 +381,13 @@ async def _finish_late(hub: Hub, tv: Appliance, then: Callable[[], Any] | None) 
 
 
 async def wake(hub: Hub, tv: Appliance, then: Callable[[], Any] | None = None) -> dict[str, Any]:
+    if not tv.roles.get("streamer"):
+        raise TvError(f"{tv.name} has no Apple TV")
+    choice = SourceChoice(hub, tv)
+    return await choice.run(lambda: _wake_box(hub, tv, then))
+
+
+async def _wake_box(hub: Hub, tv: Appliance, then: Callable[[], Any] | None = None) -> dict[str, Any]:
     """Turn the Apple TV and the TV on and put the Apple TV's input; wait until both answer.
 
     The Apple TV is woken with its media player's turn_on (pyatv powers it on over
@@ -353,12 +401,6 @@ async def wake(hub: Hub, tv: Appliance, then: Callable[[], Any] | None = None) -
     the next minutes, the input is put then and `then` called (the app opened again).
     """
     streamer, remote, media = tv.roles.get("streamer"), tv.roles.get("streamer_remote"), tv.roles["media"]
-    if not streamer:
-        raise TvError(f"{tv.name} has no Apple TV")
-    if hub.on_source_choice:
-        hub.on_source_choice(media)
-    if (pending := _late.pop(tv.id, None)) is not None:
-        pending.cancel()
     learning = None if learn(hub, tv) else asyncio.create_task(_learn_from_history(hub, tv))
     box_was_awake = (hub.states.get(streamer) or {}).get("s") not in BOX_ASLEEP
     if remote and (hub.states.get(streamer) or {}).get("s") == "unavailable":
@@ -432,6 +474,8 @@ async def open_app(hub: Hub, tv: Appliance, app: str | None, actor: str = "") ->
         return await _launch(hub, tv, app)
 
     woke = await wake(hub, tv, launch if app is not None else None)
+    if woke.get("superseded"):
+        return {"ok": True, **woke}
     app_open = None
     if app is not None and woke["tv_on"] and not woke["box_shown"]:
         # No picture: the app is asked for once, not waited for (an Apple TV that gives no picture
@@ -462,6 +506,8 @@ async def open_link(
     the background, until the app plays. A link the Apple TV refuses falls back to opening the app.
     """
     woke = await wake(hub, tv)
+    if woke.get("superseded"):
+        return {"ok": True, **woke}
     streamer = tv.roles["streamer"]
     if (pending := _starting.pop(tv.id, None)) is not None:
         pending.cancel()  # a tap on something else: the keys of the one before stop
@@ -546,6 +592,8 @@ async def search_on_box(hub: Hub, tv: Appliance, text: str, actor: str = "") -> 
     if app is None:
         raise TvError("the Apple TV has no Search app")
     woke = await wake(hub, tv)
+    if woke.get("superseded"):
+        return {"ok": True, **woke}
     streamer = tv.roles["streamer"]
     await _launch(hub, tv, app)
     typed = False

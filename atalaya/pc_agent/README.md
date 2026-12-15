@@ -34,6 +34,10 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   The client is started if closed (through the shell) and a hub it forgot is added back. Atalaya says
   whether to keep them and which ones to leave out, by name; what it shows says how they are. The client's window is
   hidden (`ShowWindow(SW_HIDE)`, it stays in the tray), and its `-t` commands run hidden.
+- **display** reports Windows display power changes (on, dim, off). Selecting the PC requests
+  display power once. The existing TV sleep setting also turns the TV off after a minute of
+  sustained display sleep or loss of the PC signal on its known LG input. Changing sources or
+  recovering the picture cancels this. A lost agent connection alone leaves the TV on.
 - **idle** (in what it shows): whole minutes since the last key or mouse movement (`GetLastInputInfo`),
   for Atalaya to put the PC to sleep when nobody uses it.
 - **sleep**: put the PC to sleep (Windows' own sleep, never hibernation, with wake events allowed): it

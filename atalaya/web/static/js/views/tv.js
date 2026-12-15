@@ -1078,7 +1078,7 @@ function SourceRail({ appliance, now, launcher, pcOrders }) {
                   ? t("tv.src.put")
                   : t("tv.src.pc_off"),
       busy: pcOrders.busy === "show",
-      again: !pc.online && pc.wakes && !pc.waking, // on screen but off or asleep: tapped again, it wakes
+      again: true, // reselect HDMI if the TV reports the right input but has no picture
       go: pcOrders.show,
     });
   }
@@ -1115,10 +1115,11 @@ function SourceRail({ appliance, now, launcher, pcOrders }) {
           class=${`tv-src${tile.busy ? " busy" : ""}`}
           aria-pressed=${String(lit === tile.id)}
           onClick=${() => {
-            if (tile.id === current && !tile.again) return;
+            if (tile.busy || (tile.id === current && !tile.again && !asked)) return;
             navigator.vibrate?.(8);
             setAsked(tile.id);
-            tile.go();
+            const result = tile.go();
+            if (tile.id === "pc") result.then(() => setAsked((id) => (id === "pc" ? null : id)));
           }}
         >
           <span class="tv-src-icon"><${Icon} name=${tile.icon} /></span>

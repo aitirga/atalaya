@@ -39,7 +39,7 @@ log = logging.getLogger("atalaya-pc")
 
 STATE_EVERY_SECONDS = 4.0
 POINTER_EVERY_SECONDS = 2.0  # how often the pointer is looked at while the player is on the TV
-RETRY_MIN_SECONDS, RETRY_MAX_SECONDS = 2.0, 60.0
+RETRY_MIN_SECONDS, RETRY_MAX_SECONDS = 2.0, 12.0
 SLEEP_AFTER_SECONDS = 1.0  # put to sleep: the answer goes first
 RESUME_SECONDS = 5.0  # awake again: the network comes back before Atalaya is dialled
 POWER_EVERY_SECONDS = 600.0  # how it sleeps and wakes is read again on a new connection after this long
@@ -236,6 +236,7 @@ class Agent:
         self.scout = Scout(chrome.profile.with_name("chrome-scout"))  # other moments of the video, unseen
         self._scout_lock = asyncio.Lock()
         self._scout_closer: asyncio.Task[None] | None = None
+        self.display = power.Display()
         self.power: dict[str, Any] | None = None  # how it sleeps and its network cards (power.report)
         self._power_read: asyncio.Task[None] | None = None
         self._power_at = float("-inf")  # when it was last read (monotonic)
@@ -264,6 +265,7 @@ class Agent:
         state = {"page": page, "stashed": stashed, "upscale": upscale, "player": player, "power": self.power}
         with contextlib.suppress(OSError):
             state["audio"] = keys.display_volume()
+        state["display"] = self.display.state
         state["idle"] = power.idle_minutes()  # minutes without a key or the mouse: Atalaya puts it to sleep
         return state | {"steam": await asyncio.to_thread(self._steam_status), "usb": self.usb.state}
 
@@ -912,6 +914,10 @@ class Agent:
         op = order.get("op")
         if op == "ping":
             return {}
+        if op == "display":
+            return {"requested": power.wake_display()}
+        if op == "open" or (op == "steam" and order.get("action") in ("launch", "bigpicture")):
+            power.wake_display()
         if op == "status":
             return await self.state()
         if op == "open":
@@ -1060,7 +1066,7 @@ class Agent:
                 "type": "hello",
                 "version": __version__,
                 "name": self.config.name or platform.node(),
-                "macs": mac_addresses(),
+                "macs": await asyncio.to_thread(mac_addresses),
                 "state": await self.state(),
             }
             await ws.send_json(hello)
@@ -1111,9 +1117,11 @@ class Agent:
         self.chrome = await self.chrome.current()  # the twin, if it took over last time
         pointer_keeper = asyncio.create_task(self.keep_pointer())
         usb_keeper = asyncio.create_task(self.keep_usb())
+        self.display.start()
         try:
             await self._connect()
         finally:
+            self.display.close()
             usb_keeper.cancel()
             pointer_keeper.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -1122,7 +1130,10 @@ class Agent:
     async def _connect(self) -> None:
         """Stay connected to Atalaya until told to quit, dialling again ever more slowly when it cannot."""
         wait = RETRY_MIN_SECONDS
-        async with aiohttp.ClientSession() as http:
+        # On resume the route may exist before the network is usable. Bound the handshake
+        # so a single half-open connection cannot consume the whole server wake window.
+        timeout = aiohttp.ClientTimeout(total=12, connect=8)
+        async with aiohttp.ClientSession(timeout=timeout) as http:
             while not self.quit.is_set():
                 while not self.awake.is_set() and not self.quit.is_set():  # asleep, or about to be
                     await asyncio.sleep(1.0)

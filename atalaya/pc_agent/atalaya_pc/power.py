@@ -16,11 +16,13 @@ would keep the agent from connecting.
 
 from __future__ import annotations
 
+import ctypes
 import json
 import logging
 import subprocess
 import sys
 from typing import Any
+from uuid import UUID
 
 log = logging.getLogger("atalaya-pc")
 
@@ -63,13 +65,76 @@ ConvertTo-Json -InputObject $cards -Compress
 """
 
 
+# GUID_SESSION_DISPLAY_STATUS, sent to applications in the interactive user's session.
+_DISPLAY = UUID("2b84c20e-ad23-4ddf-93db-05ffbd7efca5").bytes_le
+_POWER_SETTING_CHANGE = 0x8013
+_NOTIFY_CALLBACK = 2
+
+
+class _DisplaySetting(ctypes.Structure):
+    """POWERBROADCAST_SETTING carrying one MONITOR_DISPLAY_STATE DWORD."""
+
+    _fields_ = [("guid", ctypes.c_ubyte * 16), ("size", ctypes.c_uint32), ("value", ctypes.c_uint32)]
+
+
+class Display:
+    """The last Windows display power notification, including the initial value on registration."""
+
+    def __init__(self) -> None:
+        self.state: str | None = None
+        self._handle = ctypes.c_void_p()
+
+    def _changed(self, _context, event, setting) -> int:
+        if event == _POWER_SETTING_CHANGE and setting:
+            info = setting.contents
+            if bytes(info.guid) == _DISPLAY and info.size == 4:
+                self.state = {0: "off", 1: "on", 2: "dim"}.get(info.value)
+        return 0
+
+    def start(self) -> None:
+        if sys.platform != "win32":
+            return
+        try:
+            callback = ctypes.WINFUNCTYPE(
+                ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(_DisplaySetting)
+            )
+
+            class Subscription(ctypes.Structure):
+                _fields_ = [("callback", callback), ("context", ctypes.c_void_p)]
+
+            self._subscription = Subscription(callback(self._changed), None)  # keep the native callback alive
+            self._power = ctypes.WinDLL("powrprof")
+            register = self._power.PowerSettingRegisterNotification
+            register.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+            register.restype = ctypes.c_uint32
+            guid = (ctypes.c_ubyte * 16).from_buffer_copy(_DISPLAY)
+            result = register(guid, _NOTIFY_CALLBACK, ctypes.byref(self._subscription), ctypes.byref(self._handle))
+            if result:
+                log.warning("could not watch the Windows display: %s", result)
+        except (AttributeError, OSError, ctypes.ArgumentError) as error:
+            log.warning("could not watch the Windows display: %s", error)
+
+    def close(self) -> None:
+        if self._handle.value:
+            self._power.PowerSettingUnregisterNotification(self._handle)
+            self._handle.value = None
+
+
+def wake_display() -> bool:
+    """Reset the Windows display timer once, without changing the power plan or moving the mouse."""
+    if sys.platform != "win32":
+        return False
+    try:
+        return bool(ctypes.windll.kernel32.SetThreadExecutionState(0x00000002))  # ES_DISPLAY_REQUIRED
+    except OSError:
+        return False
+
+
 def sleep_kind() -> str | None:
     """«s3» when the PC can sleep, «modern» with Modern Standby alone, «none» without either; None unread."""
     if sys.platform != "win32":
         return None
     try:
-        import ctypes  # noqa: PLC0415 - Windows only
-
         powrprof = ctypes.WinDLL("powrprof")
         powrprof.GetPwrCapabilities.argtypes = [ctypes.c_void_p]
         powrprof.GetPwrCapabilities.restype = ctypes.c_ubyte
@@ -92,7 +157,6 @@ def idle_minutes() -> int | None:
     Atalaya counts from when the agent connected, too."""
     if sys.platform != "win32":
         return None
-    import ctypes  # noqa: PLC0415 - Windows only
     from ctypes import wintypes  # noqa: PLC0415
 
     class LastInput(ctypes.Structure):
@@ -118,7 +182,6 @@ def can_sleep() -> None:
 
 def _allow_shutdown() -> None:
     """Enable the shutdown privilege in this program's token: a user holds it, disabled, and sleeping needs it."""
-    import ctypes  # noqa: PLC0415 - Windows only
     from ctypes import wintypes  # noqa: PLC0415
 
     class Luid(ctypes.Structure):
@@ -165,7 +228,6 @@ def _allow_shutdown() -> None:
 def sleep() -> None:
     """Sleep now (not hibernate), wake events allowed. Windows returns from here once the PC is awake again."""
     can_sleep()
-    import ctypes  # noqa: PLC0415 - Windows only
     from ctypes import wintypes  # noqa: PLC0415
 
     try:

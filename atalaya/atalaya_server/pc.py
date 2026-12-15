@@ -80,14 +80,15 @@ CODE_TRIES = 10
 ORDER_SECONDS = 45.0
 SNAPSHOT_SECONDS = 15.0  # the PC hides the layer and takes the screen
 WAKE_SECONDS = 90.0  # how long a PC woken by Wake-on-LAN may take to connect
+WAKE_RETRY_DELAYS = (4.0, 12.0, 24.0)  # intervals between packets while still offline
 INPUT_WAIT_SECONDS = 6.0
 INPUT_TRIES = 2
 NETWORK_WAKE_SECONDS = 10.0  # Wake-on-LAN alone first: it leaves the TV's input alone
 LATE_SECONDS = 300.0  # a TV switched on by hand within this long still gets the PC's input
 # A console woken over HDMI-CEC with the TV (a PlayStation) can take the TV to its input a second or two
 # after it reached the PC's: for a while the PC's input is watched and put back when that happens.
-HOLD_SECONDS = 15.0
-HOLD_TRIES = 2
+HOLD_SECONDS = 25.0  # one fixed window, including all corrections
+HOLD_TRIES = 4
 MAX_URL = 2048
 MAX_NAME = 60
 MEDIA = frozenset({"play_pause", "play", "pause", "mute", "back10", "fwd10", "live", "fullscreen"})
@@ -113,6 +114,7 @@ AUTO_SLEEP_VERSION = (0, 12)  # the agent says how many minutes nobody touched t
 IDLE_CHOICES = (15, 30, 60, 120)  # minutes of nothing before it is put to sleep
 GAME_CLOSED_MINUTES = 5  # after a game closes, with nobody touching it since
 TV_OFF_MINUTES = 3  # after its TV was switched off, with nobody touching it
+DARK_SECONDS = 60.0  # tolerate display mode changes, HDMI renegotiation and brief dimming
 KEEP_EVERY_SECONDS = 20.0  # how often the PCs and their TVs are looked at
 # What Atalaya asks by itself (reading games, covers, the controllers, sleeping…): not somebody using the PC.
 QUIET_OPS = frozenset({"games", "game_cover", "usb", "sleep", "diagnose", "snapshot", "scout", "scout_recording"})
@@ -400,9 +402,11 @@ class Pcs:
         self.links: dict[str, Link] = {}
         self.code: tuple[str, float, int] | None = None  # the one-time code, until when, tries left
         self.on_change: Callable[[], None] = lambda: None
+        self._choices: dict[str, tv_mod.SourceChoice] = {}
         self._holds: dict[str, asyncio.Task[None]] = {}  # PC id -> keeping the TV on its input a while
         self._late: dict[str, asyncio.Task[None]] = {}  # PC id -> waiting for a TV that did not switch on
         self._waking: dict[str, float] = {}  # PC id -> until when a PC just woken is waited for
+        self._wake_retries: dict[str, asyncio.Task[None]] = {}
         self._missed: set[str] = set()  # PCs woken that did not connect in time: the page says so
         # What the layer's boards show ({view, game, tournament} -> {title, rows}), from the esports
         # briefing; built here, so the phone never sends text of its own to the TV.
@@ -417,6 +421,7 @@ class Pcs:
         self._background: set[asyncio.Task[Any]] = set()
         self._tv_seen: dict[str, bool | None] = {}  # PC id -> whether its TV was on, last looked at
         self._tv_off_at: dict[str, float] = {}  # PC id -> since when its TV is off (monotonic)
+        self._dark_since: dict[str, float] = {}
         self._load()
 
     # --- what is kept ----------------------------------------------------------------------------
@@ -542,6 +547,8 @@ class Pcs:
         return next((item for item in self.paired.values() if secrets.compare_digest(item.token, hashed)), None)
 
     def forget(self, pc_id: str) -> None:
+        self._stop_wake(pc_id)
+        self._cancel_input(pc_id)
         self.paired.pop(pc_id, None)
         if (link := self.links.pop(pc_id, None)) is not None:
             asyncio.ensure_future(link.ws.close())
@@ -592,6 +599,11 @@ class Pcs:
             if value and value not in inputs_of(tv, self.hub.states):
                 raise PcError(f"the TV has no input {value!r}")
             item.input, item.input_app = value or None, None
+        if "tv" in body or "input" in body:
+            self._cancel_input(pc_id)
+            item.before = None
+        if "sleep_tv" in body:
+            self._dark_since.pop(pc_id, None)
         self.changed()
         return item
 
@@ -611,33 +623,56 @@ class Pcs:
         return item.input or guess_input(tv, self.hub.states)
 
     def _shows_pc(self, item: Paired, tv: Appliance) -> bool:
-        attributes = (self.hub.states.get(tv.roles["media"]) or {}).get("a") or {}
-        if (self.hub.states.get(tv.roles["media"]) or {}).get("s") not in tv_mod.TV_ON_STATES:
+        state = self.hub.states.get(tv.roles["media"]) or {}
+        if state.get("s") not in tv_mod.TV_ON_STATES:
             return False
-        label = self._input(item, tv)
-        return bool(
-            (item.input_app and attributes.get("app_id") == item.input_app)
-            or (label and attributes.get("source") == label)
-        )
+        return self._matches(item, self._input(item, tv), state.get("a") or {})
+
+    @staticmethod
+    def _matches(item: Paired, label: str | None, attributes: dict[str, Any]) -> bool:
+        if item.input_app and attributes.get("app_id"):
+            return attributes["app_id"] == item.input_app
+        return bool(label and attributes.get("source") == label)
 
     def release_input(self, media: str) -> None:
         """A deliberate source selection overrides the temporary HDMI-CEC guard."""
         for item in self.paired.values():
             tv = self._tv(item)
             if tv and tv.roles.get("media") == media:
-                for tasks in (self._holds, self._late):
-                    if task := tasks.pop(item.id, None):
-                        task.cancel()
+                self._cancel_input(item.id)
 
-    async def _put_tv(self, item: Paired) -> dict[str, Any]:
-        """Turn the TV on and put the PC's input; remember what it showed, the first time."""
+    def _cancel_input(self, pc_id: str) -> None:
+        self._dark_since.pop(pc_id, None)
+        choice = self._choices.pop(pc_id, None)
+        if choice and choice.current:
+            tv_mod.cancel_choice(choice.media)
+        for tasks in (self._holds, self._late):
+            if task := tasks.pop(pc_id, None):
+                task.cancel()
+
+    def _choose(self, item: Paired) -> tv_mod.SourceChoice | None:
         tv = self._tv(item)
-        if tv is None:
+        if not tv:
+            return None
+        self._cancel_input(item.id)
+        choice = tv_mod.SourceChoice(self.hub, tv)
+        self._choices[item.id] = choice
+        return choice
+
+    async def _put_tv(
+        self, item: Paired, choice: tv_mod.SourceChoice | None, *, refresh: bool = False
+    ) -> dict[str, Any]:
+        if choice is None:
             return {"tv_on": None, "input": None}
+        return await choice.run(lambda: self._switch_tv(item, choice.tv, refresh))
+
+    async def _switch_tv(self, item: Paired, tv: Appliance, refresh: bool) -> dict[str, Any]:
+        """Turn the TV on and put the PC's input; remember what it showed, the first time."""
         media = tv.roles["media"]
         label = self._input(item, tv)
         state = self.hub.states.get(media) or {}
-        if item.before is None and not self._shows_pc(item, tv):
+        already = self._shows_pc(item, tv)
+        if not already:
             attributes = state.get("a") or {}
             item.before = {
                 "on": state.get("s") in tv_mod.TV_ON_STATES,
@@ -645,23 +680,24 @@ class Pcs:
                 "app_id": attributes.get("app_id"),
             }
             self._save()
-        if (late := self._late.pop(item.id, None)) is not None:
-            late.cancel()
         if state.get("s") not in tv_mod.TV_ON_STATES and not await self._wake_tv(tv):
             log.warning("the TV did not switch on for the PC %s: its input goes on when it does", item.name)
-            task = self._late[item.id] = asyncio.ensure_future(self._put_late(item, tv, label))
+            task = self._late[item.id] = asyncio.ensure_future(self._put_late(item, tv))
             task.add_done_callback(
                 lambda done: self._late.pop(item.id, None) if self._late.get(item.id) is done else None
             )
             return {"tv_on": False, "input": label, "late": True}
-        return await self._put_input(item, tv, label)
+        return await self._put_input(item, tv, refresh=refresh and already)
 
     async def _wake_tv(self, tv: Appliance) -> bool:
         """Switch the TV on. Wake-on-LAN first, which leaves its input alone; but an LG just switched off
         ignores it for a minute or two, so then the Apple TV of the same TV too: woken, it switches the TV
         on over HDMI-CEC (to its own input: the PC's is put right after, and held there)."""
         media = tv.roles["media"]
-        await self.hub.call_service("media_player", "turn_on", {"entity_id": [media]}, {})
+        try:
+            await self.hub.call_service("media_player", "turn_on", {"entity_id": [media]}, {})
+        except HubError as error:
+            log.warning("could not wake %s by network: %s", tv.name, error)
         on = lambda state, _attributes: state in tv_mod.TV_ON_STATES  # noqa: E731
         if await tv_mod._wait(self.hub, media, on, NETWORK_WAKE_SECONDS):  # noqa: SLF001
             return True
@@ -673,84 +709,95 @@ class Pcs:
             await self.hub.call_service("media_player", "turn_on", {"entity_id": [streamer]}, {})
         return await tv_mod._tv_wakes(self.hub, media, remote if streamer else None)  # noqa: SLF001
 
-    async def _put_late(self, item: Paired, tv: Appliance, label: str | None) -> None:
+    async def _put_late(self, item: Paired, tv: Appliance) -> None:
         """A TV that did not switch on in time: when somebody does switch it on, the PC's input goes on."""
         media = tv.roles["media"]
         on = lambda state, _attributes: state in tv_mod.TV_ON_STATES  # noqa: E731
         try:
             if await tv_mod._wait(self.hub, media, on, LATE_SECONDS):  # noqa: SLF001
                 log.info("the TV switched on at last: putting the PC %s's input", item.name)
-                await self._put_input(item, tv, label)
+                await self._put_input(item, tv)
+                self.changed()
         except HubError as error:
             log.warning("could not put the PC %s's input on the TV: %s", item.name, error)
 
-    async def _put_input(self, item: Paired, tv: Appliance, label: str | None) -> dict[str, Any]:
-        """The PC's input on a TV that is on, checked, and held a while against HDMI-CEC."""
+    async def _select(self, item: Paired, tv: Appliance, *, refresh: bool = False) -> bool:
+        """Check the live input after each command. A booting LG may initially reject or ignore it."""
         media = tv.roles["media"]
-        if not label and not item.input_app:
-            return {"tv_on": True, "input": None}
+        target = {"entity_id": [media]}
 
-        def there(_state: Any, attributes: dict[str, Any]) -> bool:
-            return bool(item.input_app and attributes.get("app_id") == item.input_app) or (
-                bool(label) and attributes.get("source") == label
-            )
+        def there(state: Any, attributes: dict[str, Any]) -> bool:
+            return state in tv_mod.TV_ON_STATES and self._matches(item, self._input(item, tv), attributes)
 
-        for _ in range(INPUT_TRIES):
-            if there(None, (self.hub.states.get(media) or {}).get("a") or {}):
-                break
-            if item.input_app:
-                data = {"command": "system.launcher/launch", "payload": {"id": item.input_app}}
-                await self.hub.call_service("webostv", "command", {"entity_id": [media]}, data)
-            else:
-                await self.hub.call_service("media_player", "select_source", {"entity_id": [media]}, {"source": label})
-            if await tv_mod._wait(self.hub, media, there, INPUT_WAIT_SECONDS):  # noqa: SLF001
-                break
-        attributes = (self.hub.states.get(media) or {}).get("a") or {}
-        app_id = str(attributes.get("app_id") or "")
-        if tv_mod.HDMI_APP.match(app_id) and attributes.get("source") == label and item.input_app != app_id:
-            item.input_app = app_id  # its input by id from now on, whatever name the TV gives it
-            self._save()
-        shown = there(None, attributes)
-        if shown:
-            if (held := self._holds.pop(item.id, None)) is not None:
-                held.cancel()
-            self._holds[item.id] = asyncio.ensure_future(self._hold(item, media, label, there))
-        return {"tv_on": True, "input": label, "shown": shown}
-
-    async def _hold(self, item: Paired, media: str, label: str | None, there: Callable[..., bool]) -> None:
-        """Put the PC's input back when something takes the TV away from it just after (HDMI-CEC)."""
-        try:
-            for _ in range(HOLD_TRIES):
-                if not await tv_mod._wait(self.hub, media, lambda s, a: not there(s, a), HOLD_SECONDS):  # noqa: SLF001
-                    return
-                state = self.hub.states.get(media) or {}
-                if state.get("s") not in tv_mod.TV_ON_STATES:
-                    return  # turned off: somebody meant it
-                log.info(
-                    "the TV left the PC %s's input for %s: putting it back",
-                    item.name,
-                    (state.get("a") or {}).get("source"),
-                )
-                if item.input_app:
+        for attempt in range(INPUT_TRIES):
+            state = self.hub.states.get(media) or {}
+            attributes = state.get("a") or {}
+            if state.get("s") not in tv_mod.TV_ON_STATES:
+                return False
+            if there(state["s"], attributes) and not (refresh and attempt == 0):
+                return True
+            label = self._input(item, tv)
+            listed = attributes.get("source_list") or []
+            if not label and not item.input_app and listed:
+                return False
+            # Select by the stable port first. If that did not work, try its current name.
+            try:
+                if item.input_app and not (attempt and label and label in listed):
                     data = {"command": "system.launcher/launch", "payload": {"id": item.input_app}}
-                    await self.hub.call_service("webostv", "command", {"entity_id": [media]}, data)
+                    await self.hub.call_service("webostv", "command", target, data)
                 elif label:
-                    await self.hub.call_service(
-                        "media_player", "select_source", {"entity_id": [media]}, {"source": label}
-                    )
-                await tv_mod._wait(self.hub, media, there, INPUT_WAIT_SECONDS)  # noqa: SLF001
-        except HubError as error:
-            log.warning("could not keep the TV on the PC %s: %s", item.name, error)
+                    await self.hub.call_service("media_player", "select_source", target, {"source": label})
+            except HubError as error:
+                log.warning("could not select the input for %s (attempt %s): %s", item.name, attempt + 1, error)
+            if await tv_mod._wait(self.hub, media, there, INPUT_WAIT_SECONDS):  # noqa: SLF001
+                return True
+        return self._shows_pc(item, tv)
+
+    async def _put_input(self, item: Paired, tv: Appliance, *, refresh: bool = False) -> dict[str, Any]:
+        """Resolve the source after wake, when the TV has its list of inputs again."""
+        media = tv.roles["media"]
+        shown = await self._select(item, tv, refresh=refresh)
+        label = self._input(item, tv)
+        state = self.hub.states.get(media) or {}
+        attributes = state.get("a") or {}
+        app_id = str(attributes.get("app_id") or "")
+        if shown:
+            if not item.input_app and tv_mod.HDMI_APP.match(app_id) and attributes.get("source") == label:
+                item.input_app = app_id
+                self._save()
+            self._holds[item.id] = asyncio.create_task(self._hold(item, tv))
+        else:
+            log.warning("TV did not switch to %s (wanted %s, got %s)", item.name, item.input_app or label, app_id)
+        return {"tv_on": state.get("s") in tv_mod.TV_ON_STATES, "input": label or item.input_app, "shown": shown}
+
+    async def _hold(self, item: Paired, tv: Appliance) -> None:
+        """Correct repeated HDMI-CEC takeovers during startup, never extending the original deadline."""
+        media = tv.roles["media"]
+        try:
+            async with asyncio.timeout(HOLD_SECONDS):
+                for _ in range(HOLD_TRIES):
+                    while self._shows_pc(item, tv):
+                        await asyncio.sleep(tv_mod.POLL_SECONDS)
+                    state = self.hub.states.get(media) or {}
+                    if state.get("s") not in tv_mod.TV_ON_STATES:
+                        return
+                    source = (state.get("a") or {}).get("source")
+                    if not source:  # webOS also clears the source just before going off
+                        await asyncio.sleep(tv_mod.POLL_SECONDS)
+                        continue
+                    log.info("the TV left the PC %s's input for %s: putting it back", item.name, source)
+                    if not await self._select(item, tv):
+                        log.warning("the TV did not return to the PC %s", item.name)
+                        return
+        except TimeoutError:
+            pass
         finally:
             if self._holds.get(item.id) is asyncio.current_task():
                 del self._holds[item.id]
 
     async def _tv_back(self, item: Paired) -> dict[str, Any]:
         """Put the TV back as it was before the PC: its input, or off."""
-        if (held := self._holds.pop(item.id, None)) is not None:
-            held.cancel()
-        if (late := self._late.pop(item.id, None)) is not None:
-            late.cancel()
+        self._cancel_input(item.id)
         before, item.before = item.before, None
         self._save()
         tv = self._tv(item)
@@ -780,21 +827,57 @@ class Pcs:
             raise PcError("the PC is off or not connected")
         return link
 
-    async def wake(self, pc_id: str) -> bool:
-        """Wake-on-LAN at each of its cards, through Home Assistant; True when a packet went.
+    async def _packets(self, item: Paired) -> None:
+        sent = False
+        for mac in dict.fromkeys(item.macs):
+            try:
+                await self.hub.call_service("wake_on_lan", "send_magic_packet", {}, {"mac": mac})
+                sent = True
+            except HubError as error:
+                log.warning("could not send a wake packet for %s: %s", item.name, error)
+        if not sent:
+            raise HubError("could not send Wake-on-LAN to the PC")
 
-        The page says it is waking until it connects, or for WAKE_SECONDS.
-        """
+    async def wake(self, pc_id: str) -> bool:
+        """One bounded wake per PC, even when the TV and the phone ask together."""
         item = self.get(pc_id)
-        for mac in item.macs:
-            await self.hub.call_service("wake_on_lan", "send_magic_packet", {}, {"mac": mac})
-        if item.macs and pc_id not in self.links:
-            log.info("sent Wake-on-LAN to the PC %s (%s)", item.name, ", ".join(item.macs))
-            self._missed.discard(pc_id)
-            self._waking[pc_id] = time.time() + WAKE_SECONDS
-            asyncio.get_running_loop().call_later(WAKE_SECONDS + 1.0, self._wake_over, pc_id)
-            self.changed(save=False)
-        return bool(item.macs)
+        if not item.macs:
+            return False
+        if self._waking.get(pc_id, 0) > time.time():
+            return True
+        self._stop_wake(pc_id)
+        self._dark_since.pop(pc_id, None)
+        until = self._waking[pc_id] = time.time() + WAKE_SECONDS
+        try:
+            await self._packets(item)
+        except (HubError, asyncio.CancelledError):
+            if self._waking.get(pc_id) == until:
+                self._stop_wake(pc_id)
+            raise
+        if self._waking.get(pc_id) != until:  # connected or cancelled during the first round
+            return True
+        log.info("sent Wake-on-LAN to the PC %s", item.name)
+        self._missed.discard(pc_id)
+        self._wake_retries[pc_id] = asyncio.create_task(self._retry_wake(item, until))
+        asyncio.get_running_loop().call_later(WAKE_SECONDS + 1.0, self._wake_over, pc_id)
+        self.changed(save=False)
+        return True
+
+    async def _retry_wake(self, item: Paired, until: float) -> None:
+        for delay in WAKE_RETRY_DELAYS:
+            await asyncio.sleep(delay)
+            if time.time() >= until or self._waking.get(item.id) != until:
+                return
+            if item.id in self.links and item.slept is None:
+                continue
+            log.info("still waiting for the PC %s: retrying Wake-on-LAN", item.name)
+            with contextlib.suppress(HubError):
+                await self._packets(item)
+
+    def _stop_wake(self, pc_id: str) -> None:
+        self._waking.pop(pc_id, None)
+        if task := self._wake_retries.pop(pc_id, None):
+            task.cancel()
 
     def _wake_over(self, pc_id: str) -> None:
         """The time a woken PC is given is over: if it did not connect, the page says it did not wake."""
@@ -802,11 +885,11 @@ class Pcs:
         if until is None or until > time.time():
             # It connected or was put to sleep meanwhile, or was woken again (that wake's own timer decides).
             return
-        del self._waking[pc_id]
+        self._stop_wake(pc_id)
         item = self.paired.get(pc_id)
         if item is not None and pc_id not in self.links:
             log.warning(
-                "the PC %s did not wake in %.0f s: Wake-on-LAN does not reach it (its card, Windows or the BIOS)",
+                "the agent on %s did not connect within %.0f s of Wake-on-LAN",
                 item.name,
                 WAKE_SECONDS,
             )
@@ -821,7 +904,8 @@ class Pcs:
         item = self.get(pc_id)
         await self.link(pc_id).ask("sleep")
         item.slept = time.time()
-        self._waking.pop(pc_id, None)
+        self._cancel_input(pc_id)
+        self._stop_wake(pc_id)
         self._missed.discard(pc_id)
         log.info("%s put the PC %s to sleep", actor or "someone", item.name)
         tv = await self._tv_off(item) if item.sleep_tv else None
@@ -845,6 +929,37 @@ class Pcs:
             return None
         return state.get("s") in tv_mod.TV_ON_STATES
 
+    def _dark(self, item: Paired, link: Link | None) -> str | None:
+        """Only positive display evidence counts. Neither network loss nor an idle keyboard is enough."""
+        if not item.sleep_tv or not self.hub.connected or item.id in self._waking:
+            return None
+        tv = self._tv(item)
+        if not tv or not self._shows_pc(item, tv):
+            return None
+        attrs = self.hub.states[tv.roles["media"]].get("a") or {}
+        source = str(attrs.get("source") or "")
+        if not source or (item.input_app and attrs.get("app_id") != item.input_app):
+            return None
+        # The LG renames this specific port from PC to HDMI 1 when the signal disappears.
+        # A TV that always calls its input HDMI 1 offers no such evidence.
+        if item.input_app and PC_INPUT.match(item.input or "") and PLAIN_INPUT.match(source):
+            return "lost HDMI signal"
+        if link and link.state.get("display") in ("dim", "off") and (item.input_app or item.input):
+            return "Windows display " + link.state["display"]
+        return None
+
+    async def _check_display(self, item: Paired, link: Link | None, now: float) -> None:
+        reason = self._dark(item, link)
+        if reason is None:
+            self._dark_since.pop(item.id, None)
+            return
+        if now - self._dark_since.setdefault(item.id, now) < DARK_SECONDS:
+            return
+        self._dark_since.pop(item.id)
+        log.info("the PC %s has had no picture for %.0f s (%s)", item.name, DARK_SECONDS, reason)
+        if await self._tv_off(item):
+            self.changed()
+
     async def look(self) -> None:
         """Wake a PC asleep whose TV was just switched on; put to sleep one nobody uses."""
         now = time.monotonic()
@@ -856,6 +971,15 @@ class Pcs:
             elif on is not False:
                 self._tv_off_at.pop(item.id, None)
             link = self.links.get(item.id)
+            if on and was is False:
+                self._dark_since.pop(item.id, None)
+                tv = self._tv(item)
+                if link and tv and self._shows_pc(item, tv) and item.wake_with_tv:
+                    link.used = now
+                    if link.state.get("display") in ("dim", "off"):
+                        with contextlib.suppress(PcError):
+                            await link.ask("display", seconds=3)
+            await self._check_display(item, link, now)
             if link is None:
                 if on and was is False and item.wake_with_tv and item.macs and item.id not in self._waking:
                     log.info("its TV was switched on: waking the PC %s", item.name)
@@ -907,18 +1031,16 @@ class Pcs:
 
     async def _tv_off(self, item: Paired) -> str | None:
         """Switch off the TV showing the PC, and forget what it showed before: "off", or None when left on."""
-        for tasks in (self._holds, self._late):
-            if (task := tasks.pop(item.id, None)) is not None:
-                task.cancel()
+        self._cancel_input(item.id)
         tv = self._tv(item)
         if tv is None or not self._shows_pc(item, tv):
             return None
-        item.before = None
         try:
             await self.hub.call_service("media_player", "turn_off", {"entity_id": [tv.roles["media"]]}, {})
         except HubError as error:
             log.warning("could not switch off the TV with the PC %s: %s", item.name, error)
             return None
+        item.before = None
         log.info("switched off the TV with the PC %s", item.name)
         return "off"
 
@@ -928,18 +1050,19 @@ class Pcs:
         A PC that wakes connects a moment before its hello: taken then, it would look like an agent
         too old to hide spoilers, and an order would reach it before its settings do.
         """
+        item = self.get(pc_id)
         link = self.links.get(pc_id)
-        if link is not None and link.version:
+        if link is not None and link.version and item.slept is None:
             return link
-        if link is None:
+        if link is None or item.slept is not None:
             if not await self.wake(pc_id):
                 raise PcError("the PC is not connected, and I do not know how to wake it")
             log.info("woke the PC %s: waiting for it to connect", self.get(pc_id).name)
         end = time.monotonic() + WAKE_SECONDS
         while time.monotonic() < end:
-            await asyncio.sleep(1.0 if link is None else 0.2)
+            await asyncio.sleep(0.2)
             link = self.links.get(pc_id)
-            if link is not None and link.version:
+            if link is not None and link.version and item.slept is None:
                 return link
         raise PcError("the PC did not wake up")
 
@@ -956,7 +1079,10 @@ class Pcs:
         item = self.get(pc_id)
 
         # Older agents ignore the flag. Check before switching inputs or showing their desktop.
+        choice = self._choose(item)
         link = await self._connected(pc_id)
+        if choice and not choice.current:
+            return {"ok": True, "superseded": True}
         if slug := bertso.session_of(url):
             # A whole bertso session is many clips: Atalaya's own player page plays them as one, in the PC's
             # Chrome (the remote's jumps and pause work on its one video). Nothing to hide there, and the shield
@@ -971,7 +1097,7 @@ class Pcs:
             # A cold start can take 20 s before the 25 s wait for the video even begins.
             return await link.ask("open", seconds=90, url=url, stash=True, **({"shield": True} if shield else {}))
 
-        tv_result, opened = await asyncio.gather(self._put_tv(item), pc_side(), return_exceptions=True)
+        tv_result, opened = await asyncio.gather(self._put_tv(item, choice), pc_side(), return_exceptions=True)
         if isinstance(opened, BaseException):
             raise opened if isinstance(opened, PcError | HubError) else PcError(str(opened))
         if isinstance(tv_result, BaseException):
@@ -989,15 +1115,26 @@ class Pcs:
     async def show(self, pc_id: str) -> dict[str, Any]:
         """The TV on the PC's input, as it is: nothing is opened or put away on the PC, which is woken when off."""
         item = self.get(pc_id)
+        choice = self._choose(item)
         woke = False
-        if pc_id not in self.links:
+        wake_failed = False
+        if (link := self.links.get(pc_id)) and item.slept is None:
+            link.used = time.monotonic()  # choosing the PC also counts as use when no player opens
+            if "display" in link.state:
+                try:
+                    await link.ask("display", seconds=3)
+                except PcError as error:
+                    log.warning("could not wake the display on %s: %s", item.name, error)
+        else:
             try:
                 woke = await self.wake(pc_id)
             except HubError as error:  # the TV still goes to its input
+                wake_failed = True
                 log.warning("could not wake the PC %s: %s", item.name, error)
-        result = await self._put_tv(item)
+        result = await self._put_tv(item, choice, refresh=True)
         self.changed()
-        return {"ok": True, "woke": woke, **result}
+        offline = pc_id not in self.links
+        return {"ok": True, "woke": woke and offline, "wake_failed": wake_failed and offline, **result}
 
     def first(self) -> str | None:
         """The PC things are put on when nobody says which: the first paired."""
@@ -1006,6 +1143,7 @@ class Pcs:
     async def back(self, pc_id: str) -> dict[str, Any]:
         """Back as it was: Chrome closed, the windows where they were, the TV on what it showed."""
         item = self.get(pc_id)
+        self._cancel_input(pc_id)
         restored = None
         if pc_id in self.links:
             restored = await self.links[pc_id].ask("restore", close_chrome=True)
@@ -1261,14 +1399,17 @@ class Pcs:
         game = next((game for game in item.games if game["appid"] == appid), None) if _appid(appid) else None
         if game is None:
             raise PcError("no such game on this PC")
+        choice = self._choose(item)
         link = await self._connected(pc_id)
+        if choice and not choice.current:
+            return {"ok": True, "superseded": True}
         if not at_least(link.version, GAMES_VERSION):
             raise PcError("the PC needs to finish updating before it can start games")
 
         async def pc_side() -> Any:
             return await link.ask("steam", seconds=60, action="launch", appid=appid)
 
-        tv_result, started = await asyncio.gather(self._put_tv(item), pc_side(), return_exceptions=True)
+        tv_result, started = await asyncio.gather(self._put_tv(item, choice), pc_side(), return_exceptions=True)
         if isinstance(started, BaseException):
             raise started if isinstance(started, PcError | HubError) else PcError(str(started))
         if isinstance(tv_result, BaseException):
@@ -1284,13 +1425,16 @@ class Pcs:
         if not isinstance(action, str) or action not in STEAM_ACTIONS:
             raise PcError(f"the Steam actions are {sorted(STEAM_ACTIONS)}")
         item = self.get(pc_id)
+        choice = self._choose(item) if action == "bigpicture" else None
         link = await self._connected(pc_id) if action == "bigpicture" else self.link(pc_id)
+        if choice and not choice.current:
+            return {"ok": True, "superseded": True}
         if not at_least(link.version, GAMES_VERSION):
             raise PcError("the PC needs to finish updating before it can drive Steam")
         if action != "bigpicture":
             return {"ok": True, "result": await link.ask("steam", seconds=30, action=action)}
         tv_result, done = await asyncio.gather(
-            self._put_tv(item), link.ask("steam", seconds=60, action=action), return_exceptions=True
+            self._put_tv(item, choice), link.ask("steam", seconds=60, action=action), return_exceptions=True
         )
         if isinstance(done, BaseException):
             raise done if isinstance(done, PcError | HubError) else PcError(str(done))
@@ -1390,6 +1534,8 @@ class Pcs:
                 elif kind == "state" and isinstance(data.get("state"), dict):
                     self._game_running(item, link.state, data["state"])
                     link.state = data["state"]
+                    if item.id in self._dark_since and not self._dark(item, link):
+                        self._dark_since.pop(item.id, None)
                     self._observe(link)
                     self.changed(save=self._keep_power(item, link.state))
         finally:
@@ -1424,14 +1570,18 @@ class Pcs:
         macs = [str(mac) for mac in data.get("macs") or [] if isinstance(mac, str)][:8]
         if macs and macs != item.macs:
             item.macs = macs
+        waking = item.id in self._waking
         item.slept = None
-        self._waking.pop(item.id, None)
+        self._dark_since.pop(item.id, None)
+        self._stop_wake(item.id)
         self._missed.discard(item.id)
         self._keep_power(item, link.state)
         self.changed()
         wanted = agent_version()
         if link.version == wanted:  # an agent about to update is told once it comes back new
             with contextlib.suppress(ConnectionError):
+                if waking and "display" in link.state:
+                    await link.ws.send_json({"id": 0, "op": "display"})
                 await link.ws.send_json({"id": 0, "op": "ads", "skip": item.skip_ads})
                 # For the next Chrome it starts: the one on screen is left as it is.
                 await link.ws.send_json({"id": 0, "op": "upscale", "on": item.upscale, "mode": item.scaler})
@@ -1506,8 +1656,9 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_post("/api/pc/{id}/usb", _usb)
 
     async def close(_app: web.Application) -> None:
-        for held in [*pcs._holds.values(), *pcs._late.values()]:  # noqa: SLF001
-            held.cancel()
+        for pc_id in pcs.paired:
+            pcs._cancel_input(pc_id)  # noqa: SLF001
+            pcs._stop_wake(pc_id)  # noqa: SLF001
         for link in list(pcs.links.values()):
             await link.ws.close()
 

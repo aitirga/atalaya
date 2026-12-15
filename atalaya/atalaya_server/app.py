@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
-from . import __version__, guests, music_routes
+from . import __version__, guests, music_routes, tv
 from . import access as door
 from .access import ACCESS, DEVICE, Access
 from .assistant_routes import snapshot_extras
@@ -391,9 +391,11 @@ async def _answer(
             if guest and not guests.may_call(viewer, domain, service, target):
                 raise PolicyError("not for guests")
             check_scope(domain, target, hub.entities)
-            if domain == "media_player" and service == "select_source" and hub.on_source_choice:
+            if domain == "media_player" and service in ("select_source", "turn_off"):
                 for entity_id in target.get("entity_id", []):
-                    hub.on_source_choice(entity_id)
+                    tv.cancel_choice(entity_id)
+                    if hub.on_source_choice:
+                        hub.on_source_choice(entity_id)
             await hub.call_service(domain, service, target, data)
             # There is no login, so the device's address is the only record of who did it.
             log.info("%s called %s.%s on %s", remote or "unknown", domain, service, target)
