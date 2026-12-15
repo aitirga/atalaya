@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 const source = readFileSync(new URL("../../atalaya/web/static/js/esports-streams.js", import.meta.url), "utf8");
-const { streamChoices, tournamentMatches, youtubeChannel } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { agendaStream, streamChoices, tournamentMatches, youtubeChannel } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("a live channel resolves to each playable video, with no duplicate shortcuts", () => {
   const streams = ["abcdefghijk", "12345678901"].map((id) => ({
@@ -39,4 +39,27 @@ test("resolve YouTube channels without intercepting videos or other hosts", () =
   assert.equal(youtubeChannel("https://youtube.com/channel/UC5kS0l76kC0xOzMPtOmSFGw"), "channel/UC5kS0l76kC0xOzMPtOmSFGw");
   for (const url of ["https://youtube.com/live/abcdefghijk", "https://youtube.com.evil.test/@chess", "https://youtu.be/abcdefghijk", "not a link"])
     assert.equal(youtubeChannel(url), null);
+});
+
+test("future schedule prefers the announced video and never resolves a YouTube channel to today's live feed", () => {
+  const channel = "https://youtube.com/@lec";
+  const video = "https://youtu.be/abcdefghijk";
+  const streams = [{ platform: "youtube", live: true, channel: "@lec", url: "https://youtu.be/12345678901" }];
+  assert.equal(agendaStream({ streams: [{ url: channel }, { url: video }] }, streams, false).url, video);
+  assert.equal(agendaStream({ channel }, streams, false).url, "https://www.youtube.com/@lec/streams");
+  assert.equal(agendaStream({ channel }, streams, true).url, streams[0].url);
+  assert.equal(agendaStream({}, streams, true), null);
+});
+
+test("schedule respects multiple live channels, an explicit video and the absence of a match", () => {
+  const channel = "https://youtube.com/@lec";
+  const streams = ["abcdefghijk", "12345678901"].map((id) => ({
+    channel: "@lec", platform: "youtube", live: true, url: "https://www.youtube.com/watch?v=" + id,
+  }));
+  const match = { streams: [{ url: "https://youtube.com/@other" }, { url: channel }] };
+  assert.equal(agendaStream(match, streams, true).url, channel);
+  match.streams.push({url: streams[1].url});
+  assert.equal(agendaStream(match, streams, true).url, streams[1].url);
+  const twitch = { channel: "https://twitch.tv/lec" };
+  assert.equal(agendaStream(twitch, streams, true).url, twitch.channel);
 });

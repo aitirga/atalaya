@@ -801,13 +801,21 @@ Atalaya was restarting is not given more than ten minutes late. `GET
   the sites' own titles, only the chapters that give nothing away («Game 3», a
   winner's interview or a ceremony are left out), and the sides of a match decided
   by an earlier result (a semifinal, a final) are covered until tapped.
-- **Schedule, results.** The matches of who you follow carry a star
-  and come first when said aloud; a match that is on has its play button. With
-  `pandascore_token`, League of Legends, StarCraft II, VALORANT, Counter-Strike 2
-  and Dota 2 use the available PandaScore data, with each team's logo and the
-  channel that broadcasts it, and the assistant writes the briefing around them
-  when available. If there are no scheduled matches in the feed, the assistant
-  checks the web for announced matches while keeping PandaScore results.
+- **Schedule and broadcasts.** Tap anywhere on a match to open its broadcast,
+  including a scheduled YouTube video before it starts. If only a YouTube
+  channel is known, a future match opens its streams page. When multiple
+  broadcasts are live on that channel, choose the one to watch. Hold the
+  same row for reminders. A star marks teams and players you follow.
+- The daily briefing looks up Twitch and YouTube links in the same request as
+  the schedule. With `pandascore_token`, PandaScore supplies the fixtures,
+  results, logos and preferred channels for supported games. The assistant
+  can add broadcasts to these fixtures. An empty calendar lets the assistant
+  look up matches on the web while keeping PandaScore results.
+- **Find broadcast.** Tapping a match without a link asks the assistant to
+  search the web for that match. This counts as one request. Devices share
+  the lookup and the saved link. Closing the search cancels automatic playback.
+  If no link is confirmed, or the assistant is unavailable, you can search
+  YouTube and Twitch with the fixture details already filled in.
 - **Earlier broadcasts.** What the official channels already broadcast these
   weeks, to watch a match later: whole broadcasts from YouTube (LoL Esports,
   LES, LEC, LCK Global, Chess.com, Chess.com ES, BLAST Premier and WardiTV
@@ -841,7 +849,8 @@ Atalaya was restarting is not given more than ten minutes late. `GET
 A tap on anything that is broadcast puts it on the TV through its PC (see PC on
 the TV). **Where it plays**, at the top of the tab, switches each device between
 **On the TV** and **On the phone** (**Here** on a computer); without a PC it
-always plays on the device. On the device it plays inside Atalaya, over the whole
+always plays on the device. The switch stays visible in Podcasts. Podcast audio
+has its own speaker selector. On the device video plays inside Atalaya, over the whole
 page: YouTube in its own player and, without spoilers, without its bar (Atalaya's
 pause and ±10 s / ±30 s jumps instead, and the end covered); Twitch in its own
 player. On iPhone, tap play in YouTube to use the iPhone's fullscreen player.

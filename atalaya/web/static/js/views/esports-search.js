@@ -31,17 +31,22 @@ function GameRow({ game, following, onSelect, onFollow, disabled }) {
   </div>`;
 }
 
-function Hit({ item, onOpen, onSelect }) {
+function Hit({ item, onOpen, onSelect, onMatch }) {
+  const match = item.kind === "match" && store.esports.briefs[item.game]?.matches?.find((row) => row.id === item.id);
+  const pick = () => {
+    if (match) return onMatch(item.game, match);
+    return item.url ? onOpen(item.url) : onSelect(item.game);
+  };
   const at = item.start * 1000;
   const when = at ? `${dayLabel(at, Date.now())} · ${hourLabel(at)}` : item.date && shortDate(localDay(item.date));
-  return html`<button class="es-hit es-result" type="button" onClick=${() => item.url ? onOpen(item.url) : onSelect(item.game)}>
+  return html`<button class="es-hit es-result" type="button" onClick=${pick}>
     <span class="es-pick"><b>${item.title}</b><small>${[gameName(item.game), label(item.kind), item.event, when].filter(Boolean).join(" · ")}</small></span>
-    <${Icon} name=${item.url ? "play" : "chevron"} />
+    <${Icon} name=${item.url ? "play" : match ? "search" : "chevron"} />
   </button>`;
 }
 
 /** `onChannels(q)`, when given, hands the search over to the channels each person follows (views/creators.js). */
-export function EsportsSearch({ esports, onClose, onSelect, onOpen, onChannels, initialQuery }) {
+export function EsportsSearch({ esports, onClose, onSelect, onOpen, onMatch, onChannels, initialQuery }) {
   const [text, setText] = useState(initialQuery.slice(0, 100));
   const [channel, setChannel] = useState("");
   const [found, setFound] = useState(null);
@@ -120,7 +125,7 @@ export function EsportsSearch({ esports, onClose, onSelect, onOpen, onChannels, 
           <small class="hint">${label("review")}</small>
           <button type="button" class="btn" disabled=${!!busy} onClick=${() => follow({ proposal: preview.proposal, follow: true })}>${label("add")}</button>`}
       </section>`}
-      ${result?.items?.map((item) => html`<${Hit} item=${item} onOpen=${onOpen} onSelect=${onSelect} />`)}
+      ${result?.items?.map((item) => html`<${Hit} item=${item} onMatch=${onMatch} onOpen=${onOpen} onSelect=${onSelect} />`)}
       ${onChannels && query.length >= 2 && html`<button type="button" class="cr-check" disabled=${!!busy} onClick=${() => onChannels(query)}>
         <${Icon} name="user" /><span><b>${t("esports.find.channels", { q: query })}</b><small>${t("creators.add.hint")}</small></span><${Icon} name="chevron" />
       </button>`}

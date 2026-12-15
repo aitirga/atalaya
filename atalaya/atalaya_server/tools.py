@@ -1496,7 +1496,7 @@ _TOOLS: list[Tool] = [
     Tool(
         "esports_briefing",
         "The day's esports briefing of the games the house follows (including custom games): what "
-        "is played today and the coming days with its hour, the tournaments under way, the last results and the "
+        "is played today and the coming days with its hour and broadcast URL (channel), the tournaments, results and "
         "news. `game` is a key from esports_search, or null for all of them. Use it for «qué hay de esports hoy», "
         "«cuándo "
         "juega T1», «cómo quedó la final». Its note says when results must not be given away.",

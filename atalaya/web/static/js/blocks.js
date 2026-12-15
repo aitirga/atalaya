@@ -216,24 +216,27 @@ function AgendaRow({ item, now }) {
   const soon = !live && !past ? untilLabel(start, now) : null;
   const action = item.action;
   const hold = useLongPress(item.onHold || null);
-  return html`<li class=${`agenda-row${live ? " live" : ""}${past ? " past" : ""}${item.starred ? " starred" : ""}${item.big ? " big" : ""}${item.onHold ? " holdable" : ""}`} ...${hold}>
-    <span class="agenda-time">
-      <b>${live ? t("blocks.now") : hourLabel(start)}</b>
-      ${soon && html`<small>${soon}</small>`}
-    </span>
-    <span class="agenda-body">
-      <span class="agenda-title">
-        ${item.starred && html`<${Icon} name="star" />`}
-        <b>${item.title}</b>
-        ${item.bell && html`<span class="agenda-bell" title=${item.bell}><${Icon} name="bell" /></span>`}
+  const Row = action ? "button" : "div";
+  return html`<li ...${hold}>
+    <${Row} class=${`agenda-row${live ? " live" : ""}${past ? " past" : ""}${item.starred ? " starred" : ""}${item.big ? " big" : ""}${item.onHold ? " holdable" : ""}`}
+      type=${action && "button"} title=${action?.label} disabled=${action?.disabled} aria-busy=${action?.busy} onClick=${action?.onClick}>
+      <span class="agenda-time">
+        <b>${live ? t("blocks.now") : hourLabel(start)}</b>
+        ${soon && html`<small>${soon}</small>`}
       </span>
-      ${item.subtitle && html`<small>${item.subtitle}</small>`}
-      ${item.tags?.length > 0 && html`<span class="agenda-tags">${item.tags.map((tag) => html`<span class=${`tag ${tag.tone || ""}`}>${tag.text}</span>`)}</span>`}
-    </span>
-    ${action &&
-    html`<button type="button" class=${`round agenda-action${live ? " live" : ""}${action.busy ? " busy" : ""}`} aria-label=${action.label} title=${action.label} disabled=${action.disabled} onClick=${action.onClick}>
-      <${Icon} name=${action.icon || "play"} />
-    </button>`}
+      <span class="agenda-body">
+        <span class="agenda-title">
+          ${item.starred && html`<${Icon} name="star" />`}
+          <b>${item.title}</b>
+          ${item.bell && html`<span class="agenda-bell" title=${item.bell}><${Icon} name="bell" /></span>`}
+        </span>
+        ${item.subtitle && html`<small>${item.subtitle}</small>`}
+        ${item.tags?.length > 0 && html`<span class="agenda-tags">${item.tags.map((tag) => html`<span class=${`tag ${tag.tone || ""}`}>${tag.text}</span>`)}</span>`}
+      </span>
+      ${action && html`<span class=${`round agenda-action${live ? " live" : ""}${action.busy ? " busy" : ""}`}>
+        <${Icon} name=${action.icon || "play"} />
+      </span>`}
+    <//>
   </li>`;
 }
 

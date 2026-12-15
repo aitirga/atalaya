@@ -18,7 +18,7 @@ import { getJson, post } from "../assistant.js";
 import { Agenda, Brief, BriefGhost, LiveMark, MediaCard, MediaRow, Notes, compactNumber, dayLabel, daysAway, durationLabel, hourLabel, localDay, shortDate, useNow } from "../blocks.js";
 import { channelOf, isOn, matchLine, matchesNow, versus } from "../esports-model.js";
 import { Sheet } from "../sheet.js";
-import { streamChoices, youtubeChannel } from "../esports-streams.js";
+import { agendaStream, streamChoices, youtubeChannel } from "../esports-streams.js";
 import { Icon } from "../icons.js";
 import { longDate, t } from "../i18n.js";
 import { readPref, store, toast, writePref } from "../store.js";
@@ -34,7 +34,7 @@ import { hereName, playHere, seekHere, setWhereToWatch, whereToWatch } from "./p
 import { RemindSheet, reminderLine, reminderOf } from "./reminders.js";
 
 const GAME_PREF = "esports.game"; // the game this device last looked at, or "all"
-const VIEW_PREF = "esports.view"; // "games" or "channels": the side of the tab this device last looked at
+const VIEW_PREF = "esports.view"; // "games", "channels" or "podcasts": the side of the tab this device last looked at
 const ALL = "all";
 const REFRESH_MS = 90_000;
 const PAST_MS = 15 * 60_000;
@@ -162,8 +162,36 @@ function Side({ name, logo, first, className }) {
   return html`<b class=${className || ""}>${first ? [name, picture] : [picture, name]}</b>`;
 }
 
+/** A missing link is looked up only on request. Closing this sheet cancels automatic playback. */
+function FindBroadcast({ game, match, smart, onFound, onClose }) {
+  const [status, setStatus] = useState(smart ? "agenda.searching" : "agenda.missing");
+  const title = versus(match);
+  const query = encodeURIComponent([gameName(game), match.event, match.stage, title, shortDate(match.start * 1000)].filter(Boolean).join(" "));
+  useEffect(() => {
+    if (!smart) return;
+    let active = true;
+    post("api/esports/broadcast", { game, id: match.id })
+      .then(({ match: found }) => {
+        if (!active) return;
+        if (found.channel) onFound(found);
+        else setStatus("agenda.missing");
+      })
+      .catch((error) => {
+        if (active) setStatus(error.message === "budget" ? "agenda.budget" : "tn.error.unavailable");
+      });
+    return () => { active = false; };
+  }, [game, match.id, smart]);
+  return html`<${Sheet} title=${title} label=${title} onClose=${onClose}>
+    <div class="es">
+      <small class="hint" role="status">${t("esports." + status)}</small>
+      <a class="btn" target="_blank" rel="noopener noreferrer" href=${"https://www.youtube.com/results?search_query=" + query} onClick=${onClose}>${t("esports.agenda.youtube")} <${Icon} name="external" /></a>
+      <a class="btn" target="_blank" rel="noopener noreferrer" href=${"https://www.twitch.tv/search?term=" + query} onClick=${onClose}>${t("esports.agenda.twitch")} <${Icon} name="external" /></a>
+    </div>
+  <//>`;
+}
+
 /** The match being played now, big: its two sides, where it stands and the way to watch it. */
-function NowCard({ game, match, streams, showGame, opening, canWatch, onOpen }) {
+function NowCard({ game, match, streams, showGame, opening, canWatch, onOpen, onFind }) {
   const choices = streamChoices(match.streams?.length ? match.streams : match.channel ? [{ url: match.channel }] : [], streams);
   const [picked, setPicked] = useState(null);
   const selected = choices.find((s) => s.url === picked) || choices[0];
@@ -176,8 +204,11 @@ function NowCard({ game, match, streams, showGame, opening, canWatch, onOpen }) 
     </header>
     ${sides ? html`<div class="es-versus"><${Side} name=${match.a} logo=${match.a_logo} first /><i>vs</i><${Side} name=${match.b} logo=${match.b_logo} /></div>` : html`<div class="es-versus"><b>${match.title}</b></div>`}
     ${choices.length > 1 && html`<select class="es-select" aria-label=${t("esports.channel")} value=${selected.url} onChange=${(e) => setPicked(e.target.value)}>
-      ${choices.map((s) => html`<option key=${s.id} value=${s.url}>${[s.live && t("esports.live"), s.language?.toUpperCase(), s.platform === "youtube" ? "YouTube" : "Twitch", s.name, store.esports?.spoilers ? s.variant : s.variantNumber, s.official && t("esports.tn.official")].filter(Boolean).join(" · ")}</option>`)}
+      ${choices.map((s) => html`<option key=${s.id} value=${s.url}>${[s.live && t("esports.live"), s.language?.toUpperCase(), s.platform === "youtube" ? "YouTube" : "Twitch", s.name !== "YouTube" && s.name, store.esports?.spoilers ? s.variant : s.variantNumber, s.official && t("esports.tn.official")].filter(Boolean).join(" · ")}</option>`)}
     </select>`}
+    ${!selected && html`<button type="button" class="btn" disabled=${!!opening} onClick=${onFind}>
+      <${Icon} name="search" />${t("esports.agenda.find")}
+    </button>`}
     ${selected && html`<button type="button" class=${`btn es-watch${opening === selected.url ? " busy" : ""}`} disabled=${!!opening} onClick=${() => onOpen(selected.url)}>
       <${Icon} name="play" /><span>${t(canWatch ? "esports.watch_tv" : "esports.watch")} · ${selected.name}</span>
     </button>`}
@@ -407,6 +438,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const [channel, setChannel] = useState(null);
   const [link, setLink] = useState("");
   const [exploring, setExploring] = useState(null);
+  const [looking, setLooking] = useState(null);
   const [reminding, setReminding] = useState(null); // the match a hold asked to be reminded of (reminders.js)
   const [where, setWhere] = useState(whereToWatch);
   const now = useNow();
@@ -528,21 +560,42 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
     url: match.channel || null,
     kind: "match",
   });
-  const agenda = matches.map(({ game: key, row: match }) => ({
-    bell: reminderOf(match.id) ? reminderLine(reminderOf(match.id)) : null,
-    onHold: match.until * 1000 > now ? () => setReminding(remindable(match, key)) : null,
-    key: match.id,
-    start: match.start * 1000,
-    end: match.until * 1000,
-    title: versus(match),
-    subtitle: matchLine(match, several ? gameName(key) : null),
-    starred: match.followed,
-    big: match.big,
-    action:
-      match.channel && isOn(match, now)
-        ? { icon: "play", label: t(canWatch ? "esports.watch_tv" : "esports.watch"), onClick: () => open(match.channel), disabled: !!opening, busy: opening === match.channel }
-        : null,
-  }));
+  const streamFor = (key, match) => agendaStream(match, live[key]?.items || [], isOn(match, Date.now()));
+  const watchMatch = (key, match) => {
+    const stream = streamFor(key, match);
+    if (!stream) return setLooking({ game: key, match });
+    if (stream.listing) {
+      // A lookup can outlast the browser's permission to open a new tab.
+      if (!canWatch && !navigator.userActivation?.isActive) return location.assign(stream.url);
+      return play(stream.url, false);
+    }
+    open(stream.url);
+  };
+  const agenda = matches.map(({ game: key, row: match }) => {
+    const stream = streamFor(key, match);
+    const platform = stream?.platform === "twitch" ? "Twitch" : "YouTube";
+    const source = stream && stream.name !== platform ? stream.name : "";
+    const label = stream ? [platform, source, stream.language?.toUpperCase()].filter(Boolean).join(" · ") : t("esports.agenda.find");
+    return {
+      bell: reminderOf(match.id) ? reminderLine(reminderOf(match.id)) : null,
+      onHold: match.until * 1000 > now ? () => setReminding(remindable(match, key)) : null,
+      key: match.id,
+      start: match.start * 1000,
+      end: match.until * 1000,
+      title: versus(match),
+      subtitle: matchLine(match, several ? gameName(key) : null),
+      tags: [{ text: label, tone: stream ? "" : "accent" }],
+      starred: match.followed,
+      big: match.big,
+      action: {
+        icon: stream ? "play" : "search",
+        label: stream ? t(canWatch ? "esports.watch_this_tv" : "esports.watch_this", { name: versus(match) }) : label,
+        onClick: () => watchMatch(key, match),
+        disabled: !!opening,
+        busy: !!opening && opening === stream?.url,
+      },
+    };
+  });
   const noTwitch = esports.all_games.some((g) => keys.includes(g.key) && g.twitch.length && live[g.key]?.twitch === false);
 
   const pickView = (value) => {
@@ -557,7 +610,9 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const closeShared = () => setShared(null);
   const onNow = creatorsLiveCount();
   const podcasts = view === "podcasts";
-  const switcher = html`<div class=${`seg es-view${store.creators ? " three" : ""}`} role="group" aria-label=${t("esports.view")}>
+  const switcher = html`
+    ${pc && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}
+    <div class=${`seg es-view${store.creators ? " three" : ""}`} role="group" aria-label=${t("esports.view")}>
       <button type="button" aria-pressed=${String(!channels && !podcasts)} onClick=${() => pickView("games")}><${Icon} name="trophy" />${t("esports.view.games")}</button>
       ${store.creators && html`<button type="button" aria-pressed=${String(channels)} onClick=${() => pickView("channels")}>
         <${Icon} name="user" />${t("esports.view.channels")}${onNow > 0 && html`<i class="es-dot" role="status" aria-label=${t("creators.on", { n: onNow })}></i>`}
@@ -587,7 +642,6 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   }
   if (channels) {
     return html`<div class="es">
-      ${pc && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}
       ${switcher}
       <${CreatorsPane} open=${open} seek=${seek} opening=${opening} canWatch=${canWatch} ask=${askChannels} />
       ${canWatch && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
@@ -597,12 +651,12 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   }
 
   return html`<div class="es">
-    ${pc && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}
     ${switcher}
     <button type="button" class="tv-field es-find" onClick=${() => setSearch("")}><${Icon} name="search" />${t("esports.find.title")}<${Icon} name="plus" /></button>
     ${picking && html`<${GamesSheet} esports=${esports} live=${live} now=${now} onClose=${() => setPicking(false)} onOpen=${choose}
       onDiscover=${(q) => { setPicking(false); setSearch(q); }} />`}
     ${search !== null && html`<${EsportsSearch} initialQuery=${search} esports=${esports} onClose=${() => setSearch(null)} onChannels=${store.creators ? toChannels : null}
+      onMatch=${(key, match) => { setSearch(null); watchMatch(key, match); }}
       onSelect=${(key) => { choose(key); setSearch(null); }} onOpen=${(url) => { open(url); setSearch(null); }} />`}
     ${sharedSheet}
     ${options}
@@ -620,7 +674,7 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
     </div>
 
     ${onAir.slice(0, 2).map(
-      ({ game: key, match }) => html`<${NowCard} key=${match.id} game=${key} match=${match} streams=${live[key]?.items || []} showGame=${several} opening=${opening} canWatch=${canWatch} onOpen=${open} />`,
+      ({ game: key, match }) => html`<${NowCard} key=${match.id} game=${key} match=${match} streams=${live[key]?.items || []} showGame=${several} opening=${opening} canWatch=${canWatch} onOpen=${open} onFind=${() => watchMatch(key, match)} />`,
     )}
 
     ${(streams.length > 0 || loadingLive) &&
@@ -638,6 +692,8 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
     html`<div class="group-title"><span>${t("esports.agenda")}</span></div>
       <${Agenda} key=${game} items=${agenda} now=${now} limit=${several ? 6 : 5} empty=${html`<small class="hint es-note">${t("esports.agenda.none")}</small>`} />
       ${agenda.some((item) => item.onHold) && html`<small class="hint es-note"><${Icon} name="bell" /> ${t("remind.hint")}</small>`}`}
+    ${looking && html`<${FindBroadcast} ...${looking} smart=${esports.smart} onClose=${() => setLooking(null)}
+      onFound=${(found) => { setLooking(null); watchMatch(looking.game, found); }} />`}
     ${reminding && html`<${RemindSheet} event=${reminding} onClose=${() => setReminding(null)} />`}
 
     <div class="group-title"><span>${t("esports.events")}</span></div>

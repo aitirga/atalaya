@@ -248,10 +248,11 @@ def search(briefing: Any, query: str) -> dict[str, Any]:
                     {
                         "game": key,
                         "kind": "match",
+                        "id": row["id"],
                         "title": title,
                         "event": row.get("event"),
                         "start": row["start"],
-                        "url": row.get("channel") if row["start"] - 900 <= briefing.clock() < row["until"] else None,
+                        "url": row.get("channel"),
                     }
                 )
         for event in brief.get("events", []):

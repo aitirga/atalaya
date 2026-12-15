@@ -26,7 +26,8 @@ export function streamChoices(options, streams) {
       if (choices.has(id)) continue;
       choices.set(id, {
         ...option, id, url, platform,
-        name: option.name || stream?.name || key || platform,
+        name: option.name || stream?.name || (/^(video:|channel\/)/.test(key) ? "YouTube" : key || platform),
+        sourceUrl: option.url,
         live: !!stream, viewers: stream?.viewers,
         variant: matches.length > 1 ? stream.title || `#${index + 1}` : "",
         variantNumber: matches.length > 1 ? `#${index + 1}` : "",
@@ -51,4 +52,23 @@ export function youtubeChannel(raw) {
   } catch {
     return null;
   }
+}
+
+/** Prefer an announced waiting room over the channel's unrelated live feed before a match. */
+export function agendaStream(match, live, onAir) {
+  const options = match.streams?.length ? match.streams : match.channel ? [{ url: match.channel }] : [];
+  const choices = streamChoices(options, onAir ? live : []);
+  const first = choices[0];
+  if (!first) return null;
+  if (!onAir) {
+    const video = choices.find((s) => channelOf(s.url).startsWith("video:"));
+    if (video) return video;
+    const handle = youtubeChannel(first.url);
+    return handle ? { ...first, url: "https://www.youtube.com/" + handle + "/streams", listing: true } : first;
+  }
+  // With parallel feeds, prefer an explicitly scheduled video, otherwise ask in the channel picker.
+  if (!first.variantNumber) return first;
+  const scheduled = options.find((option) => channelOf(option.url).startsWith("video:") &&
+    choices.some((s) => s.live && channelOf(s.url) === channelOf(option.url)));
+  return { ...first, url: scheduled?.url || first.sourceUrl };
 }
