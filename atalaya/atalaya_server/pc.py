@@ -89,6 +89,7 @@ LATE_SECONDS = 300.0  # a TV switched on by hand within this long still gets the
 # after it reached the PC's: for a while the PC's input is watched and put back when that happens.
 HOLD_SECONDS = 25.0  # one fixed window, including all corrections
 HOLD_TRIES = 4
+HOLD_SETTLE_SECONDS = 0.4  # give a transient source change or an explicit choice time to settle
 MAX_URL = 2048
 MAX_NAME = 60
 MEDIA = frozenset({"play_pause", "play", "pause", "mute", "back10", "fwd10", "live", "fullscreen"})
@@ -775,16 +776,18 @@ class Pcs:
         media = tv.roles["media"]
         try:
             async with asyncio.timeout(HOLD_SECONDS):
-                for _ in range(HOLD_TRIES):
+                corrections = 0
+                while corrections < HOLD_TRIES:
                     while self._shows_pc(item, tv):
                         await asyncio.sleep(tv_mod.POLL_SECONDS)
+                    await asyncio.sleep(HOLD_SETTLE_SECONDS)
                     state = self.hub.states.get(media) or {}
                     if state.get("s") not in tv_mod.TV_ON_STATES:
                         return
                     source = (state.get("a") or {}).get("source")
-                    if not source:  # webOS also clears the source just before going off
-                        await asyncio.sleep(tv_mod.POLL_SECONDS)
+                    if not source or self._shows_pc(item, tv):
                         continue
+                    corrections += 1
                     log.info("the TV left the PC %s's input for %s: putting it back", item.name, source)
                     if not await self._select(item, tv):
                         log.warning("the TV did not return to the PC %s", item.name)
