@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.61
+
+- El briefing de eSports busca las emisiones de cada partido. Toca una fila de la agenda para abrir el directo o buscarlo si falta. Podcasts conserva «Dónde se ve».
+
 ## 0.10.60
 
 - Una barra ajusta la TV junto con Windows y el vídeo del PC o con Apple TV. Los controles individuales siguen disponibles. Cambiar de entrada a mano libera la del PC.
