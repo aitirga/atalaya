@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.62
+
+- Mejorar el encendido del PC y la selección de HDMI, respetar los cambios de entrada y apagar la tele si el PC pierde la señal o su pantalla queda en reposo durante un minuto.
+
 ## 0.10.61
 
 - El briefing de eSports busca las emisiones de cada partido. Toca una fila de la agenda para abrir el directo o buscarlo si falta. Podcasts conserva «Dónde se ve».
