@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.63
+
+- Restaurar las dos pantallas físicas con la tele como principal si Moonlight cambia la configuración del PC, en equipos con un perfil de pantallas.
+
 ## 0.10.62
 
 - Mejorar el encendido del PC y la selección de HDMI, respetar los cambios de entrada y apagar la tele si el PC pierde la señal o su pantalla queda en reposo durante un minuto.
