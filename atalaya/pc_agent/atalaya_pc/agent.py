@@ -29,7 +29,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from . import __version__, desktop, keys, nvidia, pointer, power, scalers, steam, virtualhere
+from . import __version__, desktop, displays, keys, nvidia, pointer, power, scalers, steam, virtualhere
 from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
 from .config import Config
 from .mpv import Mpv, MpvError
@@ -1118,9 +1118,11 @@ class Agent:
         pointer_keeper = asyncio.create_task(self.keep_pointer())
         usb_keeper = asyncio.create_task(self.keep_usb())
         self.display.start()
+        layout = asyncio.create_task(displays.keep(self))
         try:
             await self._connect()
         finally:
+            layout.cancel()
             self.display.close()
             usb_keeper.cancel()
             pointer_keeper.cancel()

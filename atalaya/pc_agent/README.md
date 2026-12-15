@@ -62,5 +62,23 @@ and registers the task. Atalaya asks it to update itself when this folder's vers
 Files: `%APPDATA%\atalaya-pc\config.json` (Atalaya's address and this PC's key),
 `%LOCALAPPDATA%\atalaya-pc\agent.log` and `stash.json` (what was on screen).
 
+### Optional two-monitor setup for Moonlight
+
+On a Windows host with a TV and a second monitor, let the streaming host capture the
+primary display. Leave its output ID empty and disable automatic display configuration
+and virtual displays. This avoids a stale output ID creating a third screen.
+
+The agent can restore the two physical displays if a saved layout overrides them. This is
+opt-in on each PC. Under `%LOCALAPPDATA%\atalaya-pc\displays`, place the extracted
+[DisplayConfig 6.1.0](https://www.powershellgallery.com/packages/DisplayConfig/6.1.0)
+module in `DisplayConfig` and create `layout.json` with three distinct model codes.
+For example, `{"primary":"AAA1234","secondary":"BBB2345","virtual":"CCC3456"}`.
+Use the codes between the first two # characters in each monitor's DevicePath from
+`Get-DisplayInfo`. Restart the agent to read the profile.
+
+The agent checks the active outputs every five seconds while the display is awake.
+It only disables the specified virtual output after both physical displays are active
+and the TV is primary. Remove the profile and restart the agent to stop restoring the layout.
+
 Run it by hand with `atalaya-pc run`; `atalaya-pc status` says whether it is paired.
 To remove it: `Unregister-ScheduledTask "Atalaya PC"` and `uv tool uninstall atalaya-pc`.

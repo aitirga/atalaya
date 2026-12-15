@@ -2417,3 +2417,46 @@ async def test_windows_display_notifications_and_one_shot_wake(tmp_path, monkeyp
     assert agent.display.state is None
     monkeypatch.setattr(power, "wake_display", lambda: True)
     assert await agent.handle({"op": "display"}) == {"requested": True}
+
+
+def test_display_layout_requires_three_distinct_local_model_codes(tmp_path):
+    from atalaya_pc import displays
+
+    path = tmp_path / "layout.json"
+    assert displays.profile(path) is None
+    ids = {"primary": "AAA1234", "secondary": "BBB2345", "virtual": "CCC3456"}
+    path.write_text(json.dumps(ids))
+    assert displays.profile(path) == tuple(ids.values())
+    for bad in ["AAA1234", "", "invalid model", "*", None, 123]:
+        path.write_text(json.dumps({**ids, "virtual": bad}))
+        assert displays.profile(path) is None
+
+
+async def test_display_recovery_skips_sleep_and_correct_layout_and_rechecks_after_restore(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from atalaya_pc import displays
+
+    ids = {"primary": "AAA1234", "secondary": "BBB2345", "virtual": "CCC3456"}
+    folder = tmp_path / "displays"
+    (folder / "DisplayConfig").mkdir(parents=True)
+    (folder / "DisplayConfig" / "DisplayConfig.dll").touch()
+    (folder / "layout.json").write_text(json.dumps(ids))
+    monkeypatch.setattr(displays, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(displays, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(displays, "CHECK_SECONDS", 0.01)
+    agent = SimpleNamespace(awake=asyncio.Event(), quit=asyncio.Event(), display=SimpleNamespace(state="off"))
+    desired = tuple(ids.values())[:2]
+    active = Mock(side_effect=[desired, (*desired, ids["virtual"]), desired])
+    restore = Mock(side_effect=lambda _: agent.quit.set())
+    monkeypatch.setattr(displays, "active", active)
+    monkeypatch.setattr(displays, "restore", restore)
+    agent.awake.set()
+    task = asyncio.create_task(displays.keep(agent))
+    await asyncio.sleep(0.04)
+    active.assert_not_called()
+    agent.display.state = "on"
+    await asyncio.wait_for(task, 2)
+    restore.assert_called_once_with(tuple(ids.values()))
+    assert active.call_count == 3
