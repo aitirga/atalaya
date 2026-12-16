@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.66
+
+- Ajustes › Luces automáticas: nueva tarjeta «Luz de la tarde» para encender o apagar la luz basal del salón, elegir qué luces se quedan (Cocina, Sofá, Luna, Mesa), su brillo y sus horas.
+
 ## 0.10.65
 
 - Canales: La Casa de los Gemelos también en YouTube (@ZonaGemelosYT, su directo y el vídeo de cada día); la IA ofrece ese canal y el de Kick.
