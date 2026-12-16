@@ -64,7 +64,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit, urlunsplit
 import aiohttp
 from aiohttp import WSMsgType, web
 
-from . import bertso
+from . import bertso, kick
 from . import tv as tv_mod
 from .access import ACCESS, DEVICE
 from .appliances import Appliance, is_streamer_input
@@ -209,7 +209,10 @@ def clock_said(seconds: int) -> str:
 
 
 def video_mark(url: str | None) -> str | None:
-    """What names one video in its address (YouTube's v=…, Twitch's videos/…, a bertso session), else None."""
+    """What names one video in its address, else None.
+
+    YouTube's v=…, Twitch's videos/…, Kick's videos/<uuid>, a bertso session.
+    """
     if slug := bertso.session_of(url):
         return "bz:" + slug
     parts = urlsplit(url or "")
@@ -221,6 +224,8 @@ def video_mark(url: str | None) -> str | None:
         return "yt:" + path[0]
     if host == "twitch.tv" and len(path) > 1 and path[0] == "videos":
         return "tv:" + path[1]
+    if uuid := kick.video_of(url):
+        return "kv:" + uuid
     return None
 
 

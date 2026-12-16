@@ -62,6 +62,9 @@ THUMB_HOSTS = frozenset(
         "yt3.ggpht.com",
         "cdn.pandascore.co",
         "cdn-api.pandascore.co",
+        "files.kick.com",  # Kick's channel pictures (kick.py)
+        "images.kick.com",  # and its live streams' pictures
+        "web.kick.com",  # and its past broadcasts'
     }
 )
 YOUTUBE_LIVE_BADGE = "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE"
@@ -242,7 +245,7 @@ class EsportsError(ValueError):
     pass
 
 
-STREAM_HOSTS = frozenset({"twitch.tv", "youtube.com", "youtu.be"})
+STREAM_HOSTS = frozenset({"twitch.tv", "youtube.com", "youtu.be", "kick.com"})
 # How a game is asked for aloud («el briefing de ajedrez»): what is said -> its key.
 SAID_GAMES = {
     "lol": "lol",
@@ -311,7 +314,7 @@ def web_link(value: Any) -> str | None:
 
 
 def stream_link(value: Any) -> str | None:
-    """A Twitch or YouTube address: the only ones a broadcast may have, since it is opened on the TV's PC."""
+    """A Twitch, YouTube or Kick address: the only ones a broadcast may have, since it is opened on the TV's PC."""
     url = web_link(value)
     if url is None:
         return None

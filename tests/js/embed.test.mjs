@@ -6,7 +6,7 @@ import { test } from "node:test";
 
 // Loaded from its text, so Node needs no package.json to know it is a module.
 const source = readFileSync(new URL("../../atalaya/web/static/js/embed.js", import.meta.url), "utf8");
-const { embedOf, linkOf, secondsOf } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { embedOf, episodeOf, linkOf, secondsOf } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 const home = new URL("http://homeassistant.local:8099/");
 const outside = new URL("https://casa.example.org:8443/");
@@ -75,7 +75,7 @@ test("Twitch plays here only on a page served over https, naming that page", () 
 
 test("a link without a player here has no embed", () => {
   assert.equal(embedOf("https://www.youtube.com/@lolesports", { page: home }), null);
-  assert.equal(embedOf("https://kick.com/someone", { page: home }), null);
+  assert.equal(embedOf("https://vimeo.com/someone", { page: home }), null);
 });
 
 test("iPhone opens YouTube in the system player without losing a match's start or the shield", () => {
@@ -96,4 +96,20 @@ test("iPhone opens YouTube in the system player without losing a match's start o
   assert.equal(query(embedOf(url, { ...options, userAgent: "Mozilla/5.0 (Linux; Android 15)" }).src).playsinline, "1");
   const twitch = "https://www.twitch.tv/lvpes";
   assert.deepEqual(embedOf(twitch, { page: outside, userAgent }), embedOf(twitch, { page: outside }));
+});
+
+test("Kick's channels play live in Kick's player, over http too; its past broadcasts open on Kick", () => {
+  const uuid = "01a26c2c-0168-708c-be28-e96bbeacce2c";
+  assert.deepEqual(linkOf("https://kick.com/ZonaGemelosOficial"), { site: "kick", channel: "zonagemelosoficial", at: 0 });
+  assert.deepEqual(linkOf(`https://kick.com/zonagemelosoficial/videos/${uuid}`), { site: "kick", channel: "zonagemelosoficial", video: uuid, at: 0 });
+  assert.equal(linkOf("https://kick.com/browse"), null);
+  assert.equal(linkOf("https://kick.com/zonagemelosoficial/videos/not-a-uuid"), null);
+  assert.equal(linkOf("https://evil.example/kick.com/zonagemelosoficial"), null);
+  const live = embedOf("https://kick.com/zonagemelosoficial", { page: home });
+  assert.equal(live.site, "kick");
+  assert.equal(live.live, true);
+  assert.equal(live.src, "https://player.kick.com/zonagemelosoficial?autoplay=true");
+  assert.equal(embedOf(`https://kick.com/zonagemelosoficial/videos/${uuid}`, { page: outside }), null);
+  assert.equal(episodeOf(`https://kick.com/zonagemelosoficial/videos/${uuid}`), `kv:${uuid}`);
+  assert.equal(episodeOf("https://kick.com/zonagemelosoficial"), null);
 });

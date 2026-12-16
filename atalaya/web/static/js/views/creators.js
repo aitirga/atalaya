@@ -1,4 +1,5 @@
-// The channels each person follows (creators.py): YouTube channels and Twitch streamers, what they have live
+// The channels each person follows (creators.py): YouTube channels, Twitch streamers and Kick channels (a show
+// like «La Casa de los Gemelos» streams there, every night, and keeps the nights before), what they have live
 // now and what is new. It is the «Canales» side of the TV's «Esports» tab (esports.js), and its pieces stand
 // on their own:
 //
@@ -544,9 +545,9 @@ export function CreatorFinder({ initialQuery = "", onClose, onOpenChannel }) {
 
 // ---- a channel somebody sent ----------------------------------------------------------------------------
 
-/** The channel a link names (#/canal/youtube/UC…, #/canal/twitch/login), or null. */
+/** The channel a link names (#/canal/youtube/UC…, #/canal/twitch/login, #/canal/kick/slug), or null. */
 export function sharedFromHash(hash = location.hash) {
-  const found = hash.match(/^#\/canal\/(youtube|twitch)\/([\w@.-]{3,40})$/);
+  const found = hash.match(/^#\/canal\/(youtube|twitch|kick)\/([\w@.-]{3,40})$/);
   return found ? { platform: found[1], id: found[2] } : null;
 }
 
@@ -568,7 +569,7 @@ export function SharedChannel({ platform, id, onClose }) {
   const [state, setState] = useState({ busy: true });
   const { busy, done, follow } = useFollow();
   useEffect(() => {
-    const source = platform === "youtube" ? (id.startsWith("@") ? id : `youtube.com/channel/${id}`) : `twitch.tv/${id}`;
+    const source = platform === "youtube" ? (id.startsWith("@") ? id : `youtube.com/channel/${id}`) : platform === "kick" ? `kick.com/${id}` : `twitch.tv/${id}`;
     post("api/creators/check", { channel: source })
       .then((answer) => setState({ item: answer.proposals?.[0] || null }))
       .catch((error) => setState({ error: failure(error) }));

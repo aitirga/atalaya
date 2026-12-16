@@ -122,7 +122,7 @@ function PlayerLayer({ player }) {
   };
   const heardOnce = useRef(false);
   const [state, setState] = useState(-1); // YouTube's: -1 not started, 0 ended, 1 playing, 2 paused, 3 loading
-  const site = youtube ? "YouTube" : "Twitch";
+  const site = youtube ? "YouTube" : embed.site === "kick" ? "Kick" : "Twitch";
   const title = [site, embed.channel].filter(Boolean).join(" · ");
 
   // Where it is, for the house (episodes.py): the length and whether it is live come with YouTube's state.

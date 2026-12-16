@@ -50,7 +50,7 @@ _CONTENT_SECURITY_POLICY = (
     # Bertso sessions play straight from bertsoa.eus's video host (bertso.py), never through Atalaya.
     "connect-src 'self' ws: wss:; media-src 'self' blob: https:; "
     # What Esports plays on this device instead of on the TV: YouTube's and Twitch's own players.
-    "frame-src https://www.youtube-nocookie.com https://player.twitch.tv; "
+    "frame-src https://www.youtube-nocookie.com https://player.twitch.tv https://player.kick.com; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 MAX_BROWSER_MESSAGE = 16 * 1024

@@ -27,6 +27,7 @@ html.playing, html.playing body { overflow: hidden; }
 .player-mark.youtube { background: linear-gradient(150deg, #ff4b4b, #d61f1f); }
 .player-mark.youtube .icon { fill: currentColor; }
 .player-mark.twitch { background: linear-gradient(150deg, #a970ff, #772ce8); }
+.player-mark.kick { background: linear-gradient(150deg, #53fc18, #2bb300); color: #0b0e0f; }
 .player-mark.big { width: 64px; height: 64px; border-radius: 20px; }
 .player-mark.big .icon { width: 34px; height: 34px; }
 
@@ -67,7 +68,7 @@ html.playing, html.playing body { overflow: hidden; }
   border: 0;
   background: #000;
 }
-.player.twitch .player-stage iframe { width: min(100%, calc((100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9)); }
+.player.twitch .player-stage iframe, .player.kick .player-stage iframe { width: min(100%, calc((100dvh - 80px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9)); }
 
 .player-ended, .player-blocked {
   display: grid;
@@ -106,7 +107,7 @@ html.playing, html.playing body { overflow: hidden; }
   .player { padding: 0; }
   .player-bar, .player-controls { display: none; }
   .player-stage { flex: 1 1 0; min-width: 0; overflow: hidden; container-type: size; }
-  .player-stage iframe, .player.twitch .player-stage iframe {
+  .player-stage iframe, .player.twitch .player-stage iframe, .player.kick .player-stage iframe {
     position: absolute;
     inset: 0;
     width: 100%;

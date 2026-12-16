@@ -727,7 +727,7 @@ async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> An
     if asked:
         url = stream_link(asked)
         if url is None:
-            raise ToolError("only Twitch and YouTube addresses can be put on")
+            raise ToolError("only Twitch, YouTube and Kick addresses can be put on")
         stream = {"name": url, "url": url}
     else:
         keys = requested or list(getattr(box.briefing, "games", None) or DEFAULT_GAMES)
@@ -864,19 +864,38 @@ async def _creators_follow(box: Toolbox, ctx: Context, args: dict[str, Any]) -> 
             creators.unfollow(item.id, person, house=house)
             return {"ok": True, "unfollowed": item.name}
         proposals = (await creators.check(wanted, person))["proposals"]
-        if platform in ("youtube", "twitch"):
+        if platform in ("youtube", "twitch", "kick"):
             proposals = [one for one in proposals if one["platform"] == platform]
         if not proposals:
-            raise ToolError(f"no YouTube or Twitch channel {wanted!r} was found")
+            raise ToolError(f"no YouTube, Twitch or Kick channel {wanted!r} was found")
         if len(proposals) > 1:
             names = ", ".join(f"{one['name']} ({one['platform']})" for one in proposals)
-            raise ToolError(f"{wanted!r} is a channel on both sites: {names}. Say which platform.")
+            raise ToolError(f"{wanted!r} is a channel on several sites: {names}. Say which platform.")
         item = creators.follow(person, proposal=proposals[0]["proposal"], house=house or person is None)
     except ToolError:
         raise
     except ValueError as error:
         raise ToolError(f"the channel could not be followed: {error}") from None
     return {"ok": True, "followed": item.name, "url": item.url, "for": "the house" if item.house and house else "them"}
+
+
+async def _creators_news(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    creators = _creators(box)
+    person = ctx.viewer.person
+    item = creators.named(args.get("channel"), person)
+    if item is None:
+        await creators.feed(person)  # what they have on and aired: a show is often named by its broadcasts
+        item = creators.named(args.get("channel"), person)
+    if item is None:
+        names = ", ".join(c.name for c in creators.visible(person)) or "none"
+        raise ToolError(f"{args.get('channel')!r} is not among the channels this person follows ({names})")
+    try:
+        found = await creators.news(item.id, args.get("question"), person, ctx.actor)
+    except ValueError as error:
+        raise ToolError(f"the search could not run: {error}") from None
+    found["url"] = item.url
+    found["note"] = "From a web search just now: say it in your own words and briefly, with how recent it is."
+    return found
 
 
 async def _tv_show_info(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
@@ -1514,7 +1533,7 @@ _TOOLS: list[Tool] = [
     Tool(
         "esports_watch",
         "Put an esports broadcast on the TV through the PC plugged into it: the match being played now in `game` "
-        "(key from esports_search, null for any followed game), or the Twitch or YouTube address given in `url`. "
+        "(key from esports_search, null for any followed game), or the Twitch, YouTube or Kick address given in `url`. "
         "It turns the TV "
         "on and puts the PC's input.",
         _object(
@@ -1529,30 +1548,33 @@ _TOOLS: list[Tool] = [
     ),
     Tool(
         "creators_feed",
-        "The YouTube and Twitch channels (creators, streamers) the person talking follows and the house's, with what "
-        "each has live now, its newest videos and past live streams, when it streams next and its last broadcast: "
+        "The YouTube, Twitch and Kick channels (creators, streamers, shows that stream online such as «La Casa de los "
+        "Gemelos» on Kick) the person talking follows and the house's, with what each has live now, its newest videos "
+        "and past live streams (a show's broadcasts of the days before), when it streams next and its last broadcast: "
         "for «¿qué directos hay?», «¿ha subido algo Kurzgesagt?», «¿cuándo hace directo Caedrel?», «pon el último "
-        "directo de Ibai» (then esports_watch with the url).",
+        "directo de Ibai», «pon la gala de anoche de la casa de los gemelos» (then esports_watch with the url).",
         _object(),
         _creators_feed,
     ),
     Tool(
         "creators_discover",
-        "Search the web with AI for YouTube and Twitch channels that match what the person asks («canales de ajedrez "
-        "en español», «streamers como Ibai», «cocina rápida»). Each one is checked on its site before it is given. "
+        "Search the web with AI for YouTube, Twitch and Kick channels that match what the person asks («canales de "
+        "ajedrez en español», «streamers como Ibai», «el directo de La Casa de los Gemelos»). Each one is checked on "
+        "its site before it is given. "
         "It spends one request of the assistant's budget: use it only when they ask to find new channels.",
         _object({"query": {"type": "string"}}, ["query"]),
         _creators_discover,
     ),
     Tool(
         "creators_follow",
-        "Follow a YouTube or Twitch channel for the person talking (or for the whole house with for_house), or stop "
-        "following it (follow false). `channel` is an @handle, a Twitch login or a link to the channel or to one of "
-        "its videos; `platform` only when a bare name exists on both sites. Checked on its site first.",
+        "Follow a YouTube, Twitch or Kick channel for the person talking (or for the whole house with for_house), or "
+        "stop following it (follow false). `channel` is an @handle, a Twitch login, a Kick slug or a link to the "
+        "channel or to one of its videos; `platform` when a bare name exists on several sites. Checked on its site "
+        "first. «La Casa de los Gemelos» is kick.com/zonagemelosoficial.",
         _object(
             {
                 "channel": {"type": "string"},
-                "platform": {"type": ["string", "null"], "enum": ["youtube", "twitch", None]},
+                "platform": {"type": ["string", "null"], "enum": ["youtube", "twitch", "kick", None]},
                 "follow": {"type": "boolean"},
                 "for_house": {"type": "boolean"},
             },
@@ -1560,6 +1582,15 @@ _TOOLS: list[Tool] = [
         ),
         _creators_follow,
         writes=True,
+    ),
+    Tool(
+        "creators_news",
+        "Search the web for the latest about one of the channels or shows the person talking follows (creators_feed "
+        "lists them): «¿qué ha pasado anoche en La Casa de los Gemelos?», «¿quién ha sido expulsado?», «¿qué se "
+        "sabe del próximo directo de Ibai?». Only when they ask about it: it spends one request of the assistant's "
+        "budget with a web search. `channel` is its name, handle or the show's name.",
+        _object({"channel": {"type": "string"}, "question": {"type": "string"}}, ["channel", "question"]),
+        _creators_news,
     ),
     Tool(
         "list_routines",

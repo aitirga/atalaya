@@ -45,7 +45,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import aiohttp
 
@@ -103,7 +103,17 @@ PLAYERS = (
     "#movie_player",  # YouTube
     "[data-a-target='video-player']",  # Twitch
     ".video-player__container",
+    "#injected-channel-player",  # Kick's
 )
+# Sites whose page will not keep its player at full screen (Kick's live page leaves it a moment later, its
+# video alone too): they always play under the shield, which fills the screen with the video itself.
+SHIELDED_HOSTS = ("kick.com",)
+
+
+def always_shielded(url: str) -> bool:
+    host = (urlsplit(url).hostname or "").lower()
+    return any(host == site or host.endswith("." + site) for site in SHIELDED_HOSTS)
+
 
 # The remote and the shield must agree even on pages that preload previews alongside the player.
 _PLAYER_VIDEOS = json.dumps(", ".join(f"{selector} video" for selector in PLAYERS))
@@ -125,6 +135,8 @@ _VIDEO = f"(window.__atalayaShield?.video?.() || ({_PICK})())"
 _GATES = (
     '[data-a-target="content-classification-gate-overlay-start-watching-button"]',
     '[data-a-target="player-overlay-mature-accept"]',
+    'button[data-testid="mature"]',  # Kick's «I am 18+» on a channel for adults
+    "#onetrust-reject-all-handler",  # Kick's cookie banner: «Reject All»
 )
 GATE_JS = f"""
 (() => {{
@@ -1078,6 +1090,7 @@ class Chrome:
         """
         started = False
         self.rate = 1.0
+        shield = shield or always_shielded(url)
         if not await self.running():
             self._start("about:blank" if shield else url)
             started = True

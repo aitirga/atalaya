@@ -92,7 +92,7 @@ def test_a_typed_channel_names_an_id_to_check_never_an_address():
     assert sources("https://youtu.be/rFZHOHl-L8A") == [("video", "rFZHOHl-L8A")]
     assert sources("youtube.com/live/rFZHOHl-L8A") == [("video", "rFZHOHl-L8A")]
     assert sources("https://m.twitch.tv/GothamChess/videos") == [("twitch", "gothamchess")]
-    assert sources("ibai") == [("youtube", "@ibai"), ("twitch", "ibai")]  # a bare name may be either site's
+    assert sources("ibai") == [("youtube", "@ibai"), ("twitch", "ibai"), ("kick", "ibai")]  # any site's
 
 
 @pytest.mark.parametrize(
@@ -963,7 +963,7 @@ async def test_the_assistant_says_whats_on_and_follows_for_whoever_talks():
     box.creators = Sites()
     leo = Context(hub, Viewer(person=LEO), CHAT, "test")
     ask = {"channel": "ibai", "platform": None, "follow": True, "for_house": False}
-    with pytest.raises(ToolError, match="no YouTube or Twitch channel"):
+    with pytest.raises(ToolError, match="no YouTube, Twitch or Kick channel"):
         await box.run("creators_follow", ask, leo)
     Sites.known[("twitch", "ibai")] = {"platform": "twitch", "handle": "ibai", "name": "Ibai"}
     Sites.known[("youtube", "@ibai")] = {
@@ -973,7 +973,7 @@ async def test_the_assistant_says_whats_on_and_follows_for_whoever_talks():
         "name": "Lori",
     }
     try:
-        with pytest.raises(ToolError, match="both sites"):
+        with pytest.raises(ToolError, match="several sites"):
             await box.run("creators_follow", ask, leo)
         done = await box.run("creators_follow", {**ask, "platform": "twitch"}, leo)
     finally:

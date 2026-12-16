@@ -17,7 +17,8 @@ export function streamChoices(options, streams) {
   const choices = new Map();
   for (const option of options) {
     const key = channelOf(option.url);
-    const platform = option.platform || (new URL(option.url).hostname.endsWith("twitch.tv") ? "twitch" : "youtube");
+    const host = new URL(option.url).hostname;
+    const platform = option.platform || (host.endsWith("twitch.tv") ? "twitch" : host.endsWith("kick.com") ? "kick" : "youtube");
     const matches = streams.filter((s) => s.live && s.platform === platform && key &&
       (channelOf(s.url) === key || s.channel?.toLowerCase() === key));
     for (const [index, stream] of (matches.length ? matches : [null]).entries()) {

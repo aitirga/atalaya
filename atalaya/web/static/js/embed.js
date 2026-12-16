@@ -5,6 +5,9 @@
 // HTTPS (or on localhost): it names the page that holds it (`parent`) and refuses plain http, which is
 // how Atalaya is reached at home. There the answer says so (`blocked`) and the link is opened in Twitch.
 //
+// A Kick channel's live stream plays in Kick's own player (player.kick.com/<slug>), over http too. Kick's
+// player has no past broadcasts («misconfigured»): kick.com/<slug>/videos/<uuid> is opened on Kick.
+//
 // A bertso session of bertsoa.eus (bertsoa.eus/saioak/<slug>) has no embed of its own: its clips play one
 // after the other in the page's own <video> (views/player.js), straight from bertsoa.eus's video host.
 
@@ -12,6 +15,10 @@ const YOUTUBE = /^(?:www\.|m\.|music\.)?youtube\.com$/;
 const YOUTUBE_ID = /^[\w-]{11}$/;
 const TWITCH_LOGIN = /^[a-z0-9_]{2,25}$/i;
 const BERTSO_SESSION = /^[\w-]{1,80}$/;
+const KICK_SLUG = /^[a-z0-9][a-z0-9_-]{1,24}$/i;
+const KICK_VIDEO = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// A word of kick.com's own pages, not a channel.
+const KICK_PAGES = new Set(["api", "browse", "categories", "category", "following", "search", "settings", "dashboard", "video", "videos"]);
 // A Twitch address of one word that is a page of the site, not a channel.
 const TWITCH_PAGES = new Set(["directory", "search", "videos", "settings", "subscriptions", "downloads", "jobs", "p", "turbo", "wallet", "inventory", "drops", "friends", "messages"]);
 
@@ -53,13 +60,20 @@ export function linkOf(url) {
     if (path[0] === "videos" && /^\d+$/.test(path[1] || "")) return { site: "twitch", video: path[1], at };
     if (path.length === 1 && TWITCH_LOGIN.test(path[0]) && !TWITCH_PAGES.has(path[0].toLowerCase())) return { site: "twitch", channel: path[0].toLowerCase(), at: 0 };
   }
+  if (host === "kick.com" || host === "www.kick.com") {
+    const channel = (path[0] || "").toLowerCase();
+    if (!KICK_SLUG.test(channel) || KICK_PAGES.has(channel)) return null;
+    if (path.length === 1) return { site: "kick", channel, at: 0 };
+    if (path.length === 3 && path[1] === "videos" && KICK_VIDEO.test(path[2])) return { site: "kick", channel, video: path[2].toLowerCase(), at };
+  }
   return null;
 }
 
-/** The episode a link plays, as episodes.py names it (pc.py's video_mark): «yt:<id>», «tv:<digits>», or null. */
+/** The episode a link plays, as episodes.py names it (pc.py's video_mark): «yt:<id>», «tv:<digits>», «kv:<uuid>», or null. */
 export function episodeOf(url) {
   const found = linkOf(url);
   if (!found?.video) return null;
+  if (found.site === "kick") return `kv:${found.video}`;
   return found.site === "youtube" ? `yt:${found.video}` : `tv:${found.video}`;
 }
 
@@ -90,6 +104,11 @@ export function embedOf(url, { page, at = null, shield = false, lang = "es", use
     });
     if (start) query.set("start", String(start));
     return { site: "youtube", video: found.video, live: false, iphone, native, src: `https://www.youtube-nocookie.com/embed/${found.video}?${query}` };
+  }
+  if (found.site === "kick") {
+    // Only a live stream has Kick's player: a past broadcast is opened on Kick (null).
+    if (found.video) return null;
+    return { site: "kick", channel: found.channel, video: null, live: true, src: `https://player.kick.com/${found.channel}?autoplay=true` };
   }
   const secure = page.protocol === "https:" || page.hostname === "localhost" || /^127\./.test(page.hostname);
   const query = new URLSearchParams({ parent: page.hostname, autoplay: "true", muted: "false" });

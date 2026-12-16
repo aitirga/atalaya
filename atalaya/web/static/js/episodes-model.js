@@ -127,7 +127,7 @@ export function continueItems(progress = {}, known = [], limit = 8) {
     .map(([id, one]) => {
       const item = byId.get(id);
       if (item) return { ...item, progress: one };
-      if (one.title && one.url) return { id, url: one.url, title: one.title, name: one.name || "", source: one.source || "", thumb: one.thumb || "", start: one.published || null, progress: one, kind: one.kind || (id.startsWith("tv:") ? "stream" : "video"), platform: id.startsWith("tv:") ? "twitch" : "youtube" };
+      if (one.title && one.url) return { id, url: one.url, title: one.title, name: one.name || "", source: one.source || "", thumb: one.thumb || "", start: one.published || null, progress: one, kind: one.kind || (id.startsWith("tv:") || id.startsWith("kv:") ? "stream" : "video"), platform: id.startsWith("tv:") ? "twitch" : id.startsWith("kv:") ? "kick" : "youtube" };
       return null;
     })
     .filter(Boolean)

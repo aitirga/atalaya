@@ -55,8 +55,8 @@ from .hub import log
 from .pc import clock_said, video_mark
 from .viewer import Viewer, normalize_address
 
-EPISODE = re.compile(r"(?:yt|tv|pd):[\w-]{1,40}|demo:[\w:.-]{1,80}", re.ASCII)
-CHANNEL = re.compile(r"(?:yt|tw|pdp):[\w.-]{1,60}", re.ASCII)
+EPISODE = re.compile(r"(?:yt|tv|pd|kv):[\w-]{1,40}|demo:[\w:.-]{1,80}", re.ASCII)  # kv: a Kick broadcast
+CHANNEL = re.compile(r"(?:yt|tw|pdp|kk):[\w.-]{1,60}", re.ASCII)  # kk: a Kick channel
 YOUTUBE_VIDEO = re.compile(r"[\w-]{11}", re.ASCII)
 DONE_SHARE = 0.92
 START_SECONDS = 10.0  # a report under this never replaces a known place: the player's start before its jump

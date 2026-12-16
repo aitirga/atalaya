@@ -939,6 +939,18 @@ like Lofi Girl runs several at once). Esports' own live row now does the same.
   answer keeps showing what was last known. Without the Twitch app's key a
   Twitch channel's live stream comes from the picture Twitch publishes, and its
   past videos are not listed.
+- **Kick.** A Kick channel is followed like a Twitch one (its address,
+  `kick.com/<slug>`, or its slug; no key needed): live now, with its viewers and
+  category, and its past broadcasts, the nights before, newest first. That is how
+  **La Casa de los Gemelos** is watched: follow `kick.com/zonagemelosoficial`
+  (or ask the AI search for «La Casa de los Gemelos»). Kick's list names
+  broadcasts it no longer keeps, so each one's page is checked and only those
+  that still play are offered (with a broadcast under a minute left out). Kick
+  says nothing of what comes next. On the TV, the PC opens Kick under the shield
+  (the video alone at full screen; Kick's own page will not keep its player
+  there) and presses its «I am 18+» and cookie banners by itself. On a phone a
+  live stream plays in Kick's own player; a past broadcast opens on Kick, whose
+  player has none.
 
 - **Live, before and next.** A live card says how many watch, what is being
   played (Twitch's category) and since when. A channel's card says what it is
@@ -983,8 +995,14 @@ not available.
 By voice and chat, the assistant's `creators_feed` (what is on now), `creators_discover`
 (the AI's search, checked) and `creators_follow` (follow or leave, for yourself
 or the house) tools: «¿qué tienen en directo mis canales?», «sígueme a
-GothamChess en Twitch», «busca canales de cocina rápida». Over MCP there is no
-person, so they see and change the house's channels.
+GothamChess en Twitch», «busca canales de cocina rápida», «pon la gala de anoche
+de La Casa de los Gemelos». `creators_news` searches the web about one of the
+channels or shows you follow, only when you ask about it («¿qué pasó anoche en
+La Casa de los Gemelos?», «¿a quién han expulsado?»): it reads the channel and
+its recent broadcasts' titles to tell it apart, answers in a few sentences with
+its sources, and spends one request of the budget. Nothing of what you follow is
+searched on its own. Over MCP there is no person, so they see and change the
+house's channels.
 
 ### Podcasts
 
