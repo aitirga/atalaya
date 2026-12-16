@@ -1,8 +1,8 @@
 """A channel on Kick: who it is, what it has live and its past broadcasts, from Kick's public API (no key).
 
-Some shows stream only there: «La Casa de los Gemelos» (kick.com/zonagemelosoficial) goes out every night
-and leaves each night's broadcast behind to watch later. creators.py follows a Kick channel like a Twitch
-one: live now, its past broadcasts («los días anteriores») and «Avísame».
+Some shows stream there: «La Casa de los Gemelos» goes out on YouTube (@ZonaGemelosYT) and on Kick
+(kick.com/zonagemelosoficial), and Kick leaves each night's broadcast behind to watch later. creators.py
+follows a Kick channel like a Twitch one: live now, its past broadcasts («los días anteriores») and «Avísame».
 
 Kick's API answers with JSON to an ordinary browser's request: /api/v2/channels/<slug> says who the channel
 is and its live stream when it has one (its title, viewers, when it began, a picture of it), and

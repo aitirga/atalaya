@@ -1570,7 +1570,8 @@ _TOOLS: list[Tool] = [
         "Follow a YouTube, Twitch or Kick channel for the person talking (or for the whole house with for_house), or "
         "stop following it (follow false). `channel` is an @handle, a Twitch login, a Kick slug or a link to the "
         "channel or to one of its videos; `platform` when a bare name exists on several sites. Checked on its site "
-        "first. «La Casa de los Gemelos» is kick.com/zonagemelosoficial.",
+        "first. «La Casa de los Gemelos» is on YouTube, @ZonaGemelosYT (its live stream and each day's video), "
+        "and on Kick, kick.com/zonagemelosoficial: follow YouTube's unless they name Kick.",
         _object(
             {
                 "channel": {"type": "string"},

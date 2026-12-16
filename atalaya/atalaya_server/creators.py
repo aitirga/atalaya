@@ -126,9 +126,10 @@ WORDS = {
 
 _DISCOVER = """Find content creators' channels on YouTube, Twitch and Kick that match what the person asks \
 for: a topic, a style, a language, a creator by name, a show that streams online (a reality show such as «La \
-Casa de los Gemelos» goes out on its producers' Kick channel), or "channels like X". Search the web before you \
-answer. Give at most {count} real channels, the best matches first, the official one first for a show. For \
-each: name; platform, "youtube", "twitch" or "kick"; handle, YouTube's @handle (with the @), Twitch's login or \
+Casa de los Gemelos» goes out on its producers' YouTube and Kick channels: give both), or "channels like X". \
+Search the web before you answer. Give at most {count} real channels, the best matches first, the official \
+one first for a show. For each: name; platform, "youtube", "twitch" or "kick"; handle, YouTube's @handle \
+(with the @), Twitch's login or \
 Kick's channel slug (kick.com/<slug>), never the address of a video, a playlist or a search; topic, two or \
 three words in {language}; why, one sentence in {language} on what it offers. \
 game is the key of one of the esports games in the request when the channel is mostly about that game, \

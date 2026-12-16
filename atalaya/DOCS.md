@@ -942,8 +942,10 @@ like Lofi Girl runs several at once). Esports' own live row now does the same.
 - **Kick.** A Kick channel is followed like a Twitch one (its address,
   `kick.com/<slug>`, or its slug; no key needed): live now, with its viewers and
   category, and its past broadcasts, the nights before, newest first. That is how
-  **La Casa de los Gemelos** is watched: follow `kick.com/zonagemelosoficial`
-  (or ask the AI search for «La Casa de los Gemelos»). Kick's list names
+  **La Casa de los Gemelos** is also watched there: it streams on YouTube
+  (`@ZonaGemelosYT`, followed as any YouTube channel, with each day's video)
+  and on Kick (`kick.com/zonagemelosoficial`); the AI search for «La Casa de
+  los Gemelos» offers both. Kick's list names
   broadcasts it no longer keeps, so each one's page is checked and only those
   that still play are offered (with a broadcast under a minute left out). Kick
   says nothing of what comes next. On the TV, the PC opens Kick under the shield

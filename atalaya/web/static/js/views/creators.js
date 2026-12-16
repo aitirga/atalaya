@@ -1,5 +1,5 @@
 // The channels each person follows (creators.py): YouTube channels, Twitch streamers and Kick channels (a show
-// like «La Casa de los Gemelos» streams there, every night, and keeps the nights before), what they have live
+// like «La Casa de los Gemelos» streams there as well as on YouTube, and Kick keeps the nights before), what they have live
 // now and what is new. It is the «Canales» side of the TV's «Esports» tab (esports.js), and its pieces stand
 // on their own:
 //
