@@ -1,4 +1,4 @@
-// Settings: the automatic lights' warmth and intensity. Two Home Assistant helpers
+// Settings: the automatic lights' warmth and intensity, and the evening light (evening-light.js). Home Assistant helpers
 // (light_levels.py) that the house's automations and Atalaya's own lamps read alike.
 
 import { html } from "../../vendor/preact-htm.js";
@@ -6,6 +6,7 @@ import { addStrings, num, t } from "../i18n.js";
 import { isDown, kelvinToRgb } from "../model.js";
 import { call, store } from "../store.js";
 import { Bar, SectionHead } from "../ui.js";
+import { EveningLight } from "./evening-light.js";
 
 const WARMTH = "input_number.luces_calidez";
 const INTENSITY = "input_number.luces_intensidad";
@@ -90,5 +91,6 @@ export function LightLevels() {
         <small>${t("lights.intensity.hint", { late: scaled(ROOM.late, percent / ROOM.day) })}</small>
       </div>`}
     </div>
+    <${EveningLight} />
   </section>`;
 }

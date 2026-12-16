@@ -1356,6 +1356,27 @@ Crunchyroll its series' page with «continue». The previous one is the Apple
 TV's «previous», twice if the first only went back to the start; when the app
 does not go back, the episode is put back where it was.
 
+## Automatic lights
+
+**Settings › Automatic lights** sets how the house's automatic lights look,
+through Home Assistant helpers that the automations and Atalaya's own lamps read
+alike: **Warmth** (`input_number.luces_calidez`, kelvin added to the whites of
+the hour), **Intensity** (`input_number.luces_intensidad`, the living room's
+brightness by day, the rest in proportion) and the **Evening light**.
+
+The evening light keeps some living-room lights on softly while somebody is at
+home and it is dark, even when the radar sees nobody (somebody sitting still at
+the table is not left in the dark). Its card turns it on or off
+(`input_boolean.luces_basal`), picks its lights with a tap on each (Cocina,
+Sofá, Luna, Mesa; `input_boolean.luces_basal_<light>`), sets their brightness
+(`input_number.luces_basal_brillo`, 3–40 %, 18 % to begin with) and its hours
+(`input_number.luces_basal_desde` and `_hasta`, 14 to 23 h to begin with; 24
+is midnight). The lamps glow in the card at that level, in the evening's white.
+With people in the living room their usual, brighter light still rules, and
+night mode turns the evening light off. The automation «Salón · luz que sigue a
+las personas» reads the helpers and adjusts at once when one changes; without
+them the card is not shown.
+
 ## The house in 3D
 
 The top of Casa's **Clima** panel shows the house as a cut-away 3D model: its lamps

@@ -477,6 +477,24 @@ class DemoHub(Hub):
             max=100,
             step=5,
         )
+        # The living room's evening light: on/off, brightness, its hours and which lights (evening-light.js).
+        self._put("input_boolean.luces_basal", "on", "Luces · basal")
+        for slug, name, value, low, high, unit in (
+            ("brillo", "brillo", "18.0", 3, 40, "%"),
+            ("desde", "desde", "14.0", 10, 22, "h"),
+            ("hasta", "hasta", "23.0", 16, 24, "h"),
+        ):
+            self._put(
+                f"input_number.luces_basal_{slug}",
+                value,
+                f"Luces · basal {name}",
+                unit_of_measurement=unit,
+                min=low,
+                max=high,
+                step=1,
+            )
+        for lamp in ("cocina", "sofa", "luna", "mesa"):
+            self._put(f"input_boolean.luces_basal_{lamp}", "off" if lamp == "sofa" else "on", f"Luces · basal {lamp}")
         for slug, name, value, has_date in (
             ("despertar_laborable", "despertar laborable", "07:00:00", False),
             ("despertar_fin_de_semana", "despertar fin de semana", "08:30:00", False),

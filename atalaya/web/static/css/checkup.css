@@ -154,6 +154,47 @@
 .light-level { display: grid; gap: 6px; }
 .light-level > small { padding: 0 4px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 
+/* The evening light (evening-light.js): its lamps glow in the evening's warm white, brighter with the level. */
+.evening-light { --warm: 255 190 120; --glow: 0.5; position: relative; display: grid; gap: 16px; margin-top: 12px; padding: 16px 18px 18px; overflow: hidden; }
+.evening-light::before {
+  content: ""; position: absolute; inset: -40% -10% auto; height: 120%; pointer-events: none;
+  background: radial-gradient(60% 55% at 50% 0%, rgb(var(--warm) / calc(var(--glow) * 0.3)), transparent 70%);
+  opacity: 0; transition: opacity 0.6s ease;
+}
+.evening-light.on::before { opacity: 1; }
+.evening-light > * { position: relative; }
+.evening-head { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 12px; }
+.evening-head strong { font-family: var(--display); font-size: 1.05rem; }
+.evening-head p { margin: 2px 0 0; font-size: 0.86rem; line-height: 1.35; }
+.evening-icon { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 12px; background: var(--lit-soft); color: var(--lit); }
+.evening-icon .icon { width: 20px; height: 20px; }
+.evening-lamps { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: 10px; }
+.evening-lamp {
+  display: grid; justify-items: center; gap: 4px; padding: 12px 6px 10px; min-height: 96px;
+  border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface); color: var(--text-2);
+  font: inherit; font-size: 0.86rem; cursor: pointer; transition: border-color 0.3s, background 0.3s, color 0.3s, transform 0.15s;
+}
+.evening-lamp:active:not(:disabled) { transform: scale(0.96); }
+.evening-lamp:disabled { cursor: default; opacity: 0.55; }
+.evening-lamp small { font-size: 0.75rem; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.evening-bulb {
+  display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
+  background: var(--panel); color: var(--text-2); transition: background 0.4s, box-shadow 0.4s, color 0.4s;
+}
+.evening-bulb .icon { width: 21px; height: 21px; }
+.evening-light.on .evening-lamp.in { color: var(--text); border-color: rgb(var(--warm) / 0.55); background: rgb(var(--warm) / calc(var(--glow) * 0.14)); }
+.evening-light.on .evening-lamp.in .evening-bulb {
+  color: #4a2a00;
+  background: radial-gradient(circle at 50% 40%, rgb(255 250 240), rgb(var(--warm)) 75%);
+  box-shadow: 0 0 calc(var(--glow) * 26px) calc(var(--glow) * 6px) rgb(var(--warm) / calc(var(--glow) * 0.8));
+}
+.evening-hours { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.evening-hour { display: grid; justify-items: center; gap: 4px; padding: 10px 8px 8px; border-radius: var(--r-m); background: var(--panel); }
+.evening-hour > span { font-size: 0.8rem; }
+.evening-hour .pe-stepper .round { width: 34px; height: 34px; }
+.evening-hour .pe-value { min-width: 3.4em; text-align: center; font-family: var(--display); font-size: 1.15rem; font-variant-numeric: tabular-nums; font-weight: 600; }
+.evening-status { padding: 0 4px; color: var(--text-2); line-height: 1.4; }
+
 .sys-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
 .sys-tile { display: grid; gap: 2px; align-content: start; padding: 14px 16px; min-width: 0; }
 .sys-tile-icon { display: grid; place-items: center; width: 32px; height: 32px; margin-bottom: 6px; border-radius: 10px; background: var(--accent-soft); color: var(--accent); }

@@ -18,3 +18,23 @@ def test_out_of_range_values_are_held_inside():
     states = {"input_number.luces_calidez": {"s": "9000"}, "input_number.luces_intensidad": {"s": "1"}}
     assert warmth(states) == 1000 and intensity(states) == 20 / 75
     assert scaled(1, 0.2) == 1
+
+
+def test_the_evening_light_helpers_exist_in_the_demo_and_the_page_may_change_them():
+    from atalaya_server.demo import DemoHub
+    from atalaya_server.policy import validate_call
+
+    states = DemoHub().states
+    for entity_id in ("input_boolean.luces_basal", "input_number.luces_basal_brillo", "input_boolean.luces_basal_mesa"):
+        assert entity_id in states
+    hours = states["input_number.luces_basal_hasta"]["a"]
+    assert (hours["min"], hours["max"]) == (16, 24)
+    assert validate_call(
+        {"domain": "input_boolean", "service": "turn_off", "target": {"entity_id": "input_boolean.luces_basal_sofa"}}
+    )
+    level = {
+        "domain": "input_number",
+        "service": "set_value",
+        "target": {"entity_id": "input_number.luces_basal_brillo"},
+    }
+    assert validate_call({**level, "data": {"value": 25}})[3] == {"value": 25}
