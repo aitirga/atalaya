@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.65
+
+- Canales: La Casa de los Gemelos también en YouTube (@ZonaGemelosYT, su directo y el vídeo de cada día); la IA ofrece ese canal y el de Kick.
+
 ## 0.10.64
 
 - Canales: seguir canales de Kick como La Casa de los Gemelos, con su directo y los días anteriores (solo los que Kick aún guarda); en la tele se ve a pantalla completa y pasa solo el aviso de +18; en el móvil el directo se ve en el reproductor de Kick. La IA puede seguirlo y buscar sus noticias en la web cuando se le pregunta. Agente del PC 0.13.4.
