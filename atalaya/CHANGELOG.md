@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.95
+
+- Nutrition añade comidas más rápido: el buscador abre con el cursor listo, escanea códigos de barras con la cámara, entiende descripciones como «cena con sushi y yakisoba» y ajusta cada cantidad según el alimento (unidades, cucharadas, vasos, platos). Borrar se deshace desde el aviso.
+
 ## 0.10.94
 
 - Las miniaturas de vídeo se ven completas. Nutrition guía las fotos de espejo con el móvil en la derecha y omite medidas tapadas por el brazo.
