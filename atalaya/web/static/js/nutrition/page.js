@@ -46,7 +46,12 @@ function Journal({ person }) {
       const payload = await api("load");
       if (serial.current === id) {
         setData(payload);
-        setDay((d) => (!d || d === data?.today ? payload.today : d));
+        if (location.hash === "#/casa/tools/nutrition/ayer") {
+          const yesterday = shift(payload.today, -1);
+          history.replaceState(null, "", "#/casa/tools/nutrition");
+          setDay(yesterday);
+          open({ kind: "brief", title: "Resumen personal", row: { end: yesterday } });
+        } else setDay((d) => (!d || d === data?.today ? payload.today : d));
         setError("");
       }
     } catch (e) {
@@ -102,7 +107,12 @@ function Journal({ person }) {
     setError("");
     open({ kind, title, row });
   };
-  const common = { data, entries, energy, cfg, stats, days, day, show, api, save, busy, task, setData };
+  const visit = (target) => {
+    setDay(target);
+    open(null);
+    requestAnimationFrame(() => document.querySelector(".nu-calendar")?.scrollIntoView({ block: "center" }));
+  };
+  const common = { data, entries, energy, cfg, stats, days, day, show, api, save, busy, task, setData, visit };
   const dialog = {
     brief: Brief,
     settings: Settings,

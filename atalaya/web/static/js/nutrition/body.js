@@ -16,7 +16,10 @@ function fingerprint(canvas) {
 async function detect(worker, canvas) {
   const image = await createImageBitmap(canvas);
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("Se agotó el tiempo del modelo local. Vuelve a abrir el escáner.")), 45000);
+    const timer = setTimeout(
+      () => reject(new Error("Se agotó el tiempo del modelo local. Vuelve a abrir el escáner.")),
+      45000,
+    );
     worker.onerror = () => {
       clearTimeout(timer);
       reject(new Error("No se pudo abrir el modelo. Comprueba la instalación."));
@@ -31,6 +34,7 @@ async function detect(worker, canvas) {
 }
 function Overlay({ view, lines, bands, previous, onCorner, calibrated, side }) {
   const { w, h } = view.pose;
+  const lastBands = side ? previous?.depths : previous?.sections;
   const size = Math.round(h * 0.022);
   return html`<div class="nu-overlay">
     <img src=${view.image} alt=${side ? "Perfil" : "Frontal"}/>
@@ -47,10 +51,9 @@ function Overlay({ view, lines, bands, previous, onCorner, calibrated, side }) {
           html`<g>
         <path d=${"M" + b.a.join(" ") + "L" + b.b.join(" ")} stroke="#68ffd5" stroke-width="2" opacity=".36"/>
         ${
-          !side &&
-          previous?.sections?.[i] &&
+          lastBands?.[i] &&
           [-1, 1].map(
-            (s) => html`<circle cx=${(b.a[0] + b.b[0]) / 2 + (((s * (b.b[0] - b.a[0])) / 2) * previous.sections[i]) / b.cm}
+            (s) => html`<circle cx=${(b.a[0] + b.b[0]) / 2 + (((s * (b.b[0] - b.a[0])) / 2) * lastBands[i]) / b.cm}
             cy=${b.a[1]} r="4" fill="#ffb356"/>`,
           )
         }
@@ -144,7 +147,17 @@ export function Body({ day, cfg, entries, busy, save, show }) {
         throw new Error("Marca las cuatro esquinas en cada vista o bórralas en ambas.");
       const scans = views.map((v, i) => scan(v.pose, cfg.height, i === 1, { width, height, corners: v.corners }));
       const values = { ...measure(...scans), ...meta, sections: scans[0].slices };
-      set({ scans, values });
+      if (scans.length === 2) {
+        values.depths = scans[1].slices;
+        values.length = (scans[0].length + scans[1].length) / 2;
+      }
+      const spreads = scans.flatMap((s) =>
+        Object.entries(s.lines)
+          .filter(([, v]) => v)
+          .map(([k, v]) => ({ name: labels[k], value: v.spread })),
+      );
+      const unstable = spreads.sort((a, b) => b.value - a.value)[0];
+      set({ scans, values, unstable });
       focus(0);
       warn("");
     } catch (e) {
@@ -197,7 +210,14 @@ export function Body({ day, cfg, entries, busy, save, show }) {
     ${
       !results
         ? html`<button class="nu-btn primary" disabled=${working} onClick=${analyse}>${ico("sparkles")} Calcular ${views.length === 1 ? "anchuras" : "perímetros y volumen"}</button>`
-        : html`<small>Las líneas indican ${index ? "profundidad" : "anchura"} en cm. ${previous && !index ? "El ámbar marca la anchura anterior." : ""} Las cifras son estimaciones, sensibles a la postura y la ropa. Contrasta con cinta.</small>
+        : html`<small>Las líneas indican ${index ? "profundidad" : "anchura"} en cm. ${previous && (!index || previous.depths) ? "El ámbar marca el contorno anterior." : ""} Las cifras son estimaciones, sensibles a la postura y la ropa. Contrasta con cinta.</small>
+       ${
+         results.unstable &&
+         html`<small>Al variar el umbral y la posición del corte, la mayor diferencia local fue de
+         ${" " + fmt(results.unstable.value, 1) + " cm en " + results.unstable.name.toLowerCase() + ". "}
+         ${results.unstable.value > 1.5 ? "Repite la toma si hay ropa suelta o bordes confusos. " : ""}
+         Esta prueba no mide el error real.</small>`
+       }
        ${Object.keys(labels).map((k) => {
          const v = results.values,
            field = v[k] ? k : k + "Width";

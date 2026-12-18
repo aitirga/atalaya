@@ -284,6 +284,15 @@ async def test_life_minimal_and_no_picture_records(api):
     assert "fingerprint" not in str(life) and "sections" not in str(life) and "Pan" not in str(life)
     assert life["entries"][1]["parts"][0]["kcal"] == 192
     await api.post("save", row={**raw, "sections": [32] * 24}, status=400)
+    side = {**raw, "paired": True, "depths": [22] * 25, "length": 35}
+    body = await api.post("save", row=side)
+    scan = body["entries"][-1]
+    assert scan["depths"] == [22] * 25 and scan["length"] == 35
+    await api.post("save", row={**side, "paired": False}, status=400)
+    await api.post("save", row={**side, "depths": [30] * 26}, status=400)
+    await api.post("save", row={"kind": "config", "height": 177, "mirror1H": 120, "mirror1W": 45, "plate": 26})
+    summary = await api.post("summary")
+    assert all(k not in str(summary) for k in ("mirror", "height", "depths", "plate", "sections", "fingerprint"))
 
 
 def test_late_import_does_not_invent_live_predictions():
@@ -377,3 +386,21 @@ def test_kitchen_scale_conserves_total_and_respects_individual_portions():
         vision.adjust_mass(parts, flags, 22)
     with pytest.raises(ValueError):
         vision.adjust_mass(parts, [{"weighed": True}] * 4, 600)
+
+
+def test_forecast_does_not_peek_when_mixing_weekly_signals():
+    import math
+
+    first = NOW.date() - timedelta(days=120)
+    days = {first + timedelta(days=i): {"weight": 78 + 0.4 * math.sin(i * math.tau / 7)} for i in range(121)}
+    before = forecast.replay(days, first + timedelta(days=70), False)
+    after = forecast.replay(days, NOW.date(), False)
+    assert before == after[: len(before)]
+    assert not any(r["weeklyShare"] for r in after[:34])
+    assert max(r["weeklyShare"] for r in after[60:]) > 0
+    for r in after:
+        assert 0 <= r["adjustmentShare"] <= 1
+        assert abs(r["predicted"] - r["baseline"]) <= 0.701
+        assert abs(sum(r["factors"].values()) - (r["predicted"] - r["baseline"])) <= 0.006
+    assert forecast.support([-0.5] * 20, 1, 12, 0) == 0
+    assert forecast.support([0.1] * 20, 0, 12, 0) == 1

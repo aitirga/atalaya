@@ -1,14 +1,26 @@
 import { history, shift, trend, sum, model, dayIndex } from "./model.js";
 
 export function evaluation(predictions, days, end, count = 30) {
-  const values = predictions
-    .filter((p) => p.day <= end && p.day > shift(end, -count) && days[p.day]?.weight)
-    .map((p) => ({ ...p, actual: days[p.day].weight, error: p.predicted - days[p.day].weight }));
+  const window = predictions.filter((p) => p.day <= end && p.day > shift(end, -count));
+  const values = window
+    .filter((p) => days[p.day]?.weight)
+    .map((p) => {
+      const actual = days[p.day].weight,
+        error = p.predicted - actual;
+      const gain = Math.abs(p.baseline - actual) - Math.abs(error);
+      return { ...p, actual, error, gain, hit: p.band == null ? null : Math.abs(error) <= p.band + 1e-9 };
+    })
+    .sort((a, b) => a.day.localeCompare(b.day));
+  const bands = values.filter((v) => v.hit != null);
   const mean = (list, f) => (list.length ? list.reduce((v, p) => v + f(p), 0) / list.length : null);
   const mae = (list) => mean(list, (p) => Math.abs(p.error));
   const size = Math.floor(values.length / 2);
   return {
     values,
+    missing: window.length - values.length,
+    gain: mean(values, (p) => p.gain),
+    bands: bands.length,
+    hits: bands.filter((v) => v.hit).length,
     mae: mae(values),
     bias: mean(values, (p) => p.error),
     base: mean(values, (p) => Math.abs(p.baseline - p.actual)),
@@ -39,7 +51,12 @@ export function overview(data, days, cfg, end) {
     item("Energía", value == null ? "—" : value + " kcal", s.goal ? "Meta " + s.goal + " ±10 %" : "Sin meta", ...tag);
   } else {
     const n = d.meals.length;
-    item("Comidas", n ? n + " apuntadas" : "—", cfg.meals ? cfg.meals + " al día" : "Diario", ...grade(n || null, cfg.meals));
+    item(
+      "Comidas",
+      n ? n + " apuntadas" : "—",
+      cfg.meals ? cfg.meals + " al día" : "Diario",
+      ...grade(n || null, cfg.meals),
+    );
   }
   const fasts = data.entries.filter((r) => r.kind === "fast" && r.end && r.endDay === end);
   const hours = fasts.length ? Math.max(...fasts.map((x) => (x.end - x.start) / 3600000)) : null;

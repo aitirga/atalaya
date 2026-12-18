@@ -1,7 +1,16 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { association, daysOf, history, model, nutrients, shift, trend } from "../../atalaya/web/static/js/nutrition/model.js";
+import {
+  association,
+  daysOf,
+  history,
+  model,
+  nutrients,
+  shift,
+  trend,
+} from "../../atalaya/web/static/js/nutrition/model.js";
 import { ellipse, measure, plane, scan, sceneOf } from "../../atalaya/web/static/js/nutrition/geometry.js";
+import { sectionModel } from "../../atalaya/web/static/js/nutrition/sections.js";
 import { evaluation, overview, periodStats } from "../../atalaya/web/static/js/nutrition/score.js";
 
 const end = "2026-03-30";
@@ -154,9 +163,48 @@ test("synthetic segmentation excludes detached arms and rejects clipped images",
 });
 
 test("body assessment compares like-for-like scans only", async () => {
-  const { comparable, describeShape }=await import("../../atalaya/web/static/js/nutrition/physique.js");
-  const row={scene:1,paired:true,rectified:true,stature:175,chestWidth:39,waistWidth:30,hipWidth:34,bellyWidth:33};
-  assert.ok(comparable(row,{...row,waistWidth:31}));
-  for(const field of ["paired","rectified","stature","scene"])assert.ok(!comparable(row,{...row,[field]:null}));
-  assert.match(describeShape(row,{...row,day:end,waistWidth:32}).join(" "),/cintura.*-2 cm/);
+  const { comparable, describeShape } = await import("../../atalaya/web/static/js/nutrition/physique.js");
+  const row = {
+    scene: 1,
+    paired: true,
+    rectified: true,
+    stature: 175,
+    chestWidth: 39,
+    waistWidth: 30,
+    hipWidth: 34,
+    bellyWidth: 33,
+  };
+  assert.ok(comparable(row, { ...row, waistWidth: 31 }));
+  for (const field of ["paired", "rectified", "stature", "scene"]) assert.ok(!comparable(row, { ...row, [field]: null }));
+  assert.match(describeShape(row, { ...row, day: end, waistWidth: 32 }).join(" "), /cintura.*-2 cm/);
+});
+
+test("viewing the section model from each side recovers the measured diameters", () => {
+  const shape = { paired: true, sections: Array(25).fill(34), depths: Array(25).fill(23), length: 38 };
+  const front = sectionModel(shape, 0),
+    side = sectionModel(shape, 90);
+  assert.equal(front.levels.length, 25);
+  close(front.levels[3].right[0] - front.levels[3].left[0], 34);
+  close(side.levels[3].right[0] - side.levels[3].left[0], 23);
+  assert.equal(sectionModel({ ...shape, depths: null }, 35), null);
+  assert.equal(sectionModel({ ...shape, sections: Array(25).fill(null) }, 35), null);
+  assert.equal(sectionModel({ ...shape, paired: false }, 35), null);
+});
+
+test("prediction coverage keeps unweighed days separate and excludes pairs without a band", () => {
+  const dates = [-3, -2, -1, 0].map((n) => shift(end, n));
+  const days = { [dates[0]]: { weight: 74 }, [dates[2]]: { weight: 74.2 }, [end]: { weight: 74.3 } };
+  const score = evaluation(
+    dates.map((day, i) => ({ day, baseline: 74.6, predicted: 74.1, band: i ? 0.15 : null })),
+    days,
+    end,
+    7,
+  );
+  assert.equal(score.hits, 1);
+  assert.equal(score.bands, 2);
+  assert.equal(score.missing, 1);
+  assert.equal(score.values[0].hit, null);
+  assert.equal(score.values[1].hit, true);
+  assert.equal(score.values[2].hit, false);
+  close(score.gain, score.base - score.mae);
 });

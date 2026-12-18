@@ -1,5 +1,6 @@
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
 import { fmt, delta, dateLabel, ico } from "./common.js";
+import { Factors, ForecastFit } from "./fit.js";
 import { daysOf, shift } from "./model.js";
 import { evaluation, overview, periodStats } from "./score.js";
 
@@ -67,7 +68,7 @@ export function LifeSummary({ person }) {
         (data
           ? html`<${Yesterday} data=${data} days=${daysOf(data.entries, data.energy)}
       cfg=${data.entries.find((r) => r.kind === "config") || {}} onOpen=${() => {
-        location.hash = "#/casa/tools/nutrition";
+        location.hash = "#/casa/tools/nutrition/ayer";
       }}/>`
           : html`<small>Abriendo resumen…</small>`))
     }
@@ -77,16 +78,10 @@ export function LifeSummary({ person }) {
 const format = (x) => fmt(x, 2);
 export function Forecast({ data, days, day }) {
   const [mode, pick] = useState("live");
+  const [count, setCount] = useState(30);
   const source = data.forecasts?.[mode] || [];
-  const result = evaluation(source, days, day, 30);
-  const { mae, base, values, bias, change } = result;
+  const result = evaluation(source, days, day, count);
   const next = source.find((p) => p.day === shift(day, 1));
-  const latest = values.at(-1);
-  const limits = values.flatMap((p) => [p.predicted, p.actual]);
-  const low = Math.min(...limits),
-    high = Math.max(...limits);
-  const cx = (i) => 8 + (484 * i) / Math.max(values.length - 1, 1);
-  const cy = (v) => 96 - (82 * (v - low)) / Math.max(high - low, 0.1);
   return html`<div class="nu-card nu-forecast">
     <div class="nu-line nu-space"><h3>Predicción de peso</h3>
       <div class="nu-switch"><button aria-pressed=${mode === "live"} onClick=${() => pick("live")}>Emitidas</button>
@@ -95,74 +90,67 @@ export function Forecast({ data, days, day }) {
     ${
       next
         ? html`<div class="nu-line nu-space"><strong class="nu-big">${format(next.predicted)}<small> kg</small></strong>
-      <span>${dateLabel(next.day)}<br/><small>${next.band != null ? "P80 del error · " + format(next.band) + " kg" : "Sin banda aún"}</small></span></div>
+      <span>${dateLabel(next.day)}<br/><small>${next.band != null ? "Margen · ±" + format(next.band) + " kg" : "Sin banda aún"}</small></span></div>
       <small>${
         next.trained < 7
           ? "Aprendiendo · se mantiene el último peso hasta 7 pares de días consecutivos."
-          : "Ajustado con " + next.trained + " pares de días. La estimación se fija a medianoche."
+          : "Ajustado con " +
+            next.trained +
+            " pares de días." +
+            (mode === "live" ? " La estimación se fija a medianoche." : "")
       }</small>`
         : html`<p>Sin previsión para el día siguiente. Registra el peso del día para calcularla.</p>`
     }
-    ${
-      values.length
-        ? html`<div class="nu-data"><div><small>Error medio absoluto</small><b>${format(mae)} kg</b></div>
-       <div><small>Repetir último peso</small><b>${format(base)} kg</b></div>
-       <div><small>Sesgo</small><b>${format(bias)} kg</b></div></div>
-      <small>${values.length} contrastes en 30 días. ${
-        change != null
-          ? "El error " +
-            (change < 0 ? "bajó" : "subió") +
-            " " +
-            format(Math.abs(change)) +
-            " kg entre las dos mitades de la muestra."
-          : ""
-      }</small>
-      ${
-        values.length > 1 &&
-        html`<svg viewBox="0 0 500 112" aria-label="Peso registrado y previsto por observación">
-        ${["actual", "predicted"].map(
-          (k, j) => html`<polyline points=${values.map((p, i) => cx(i) + "," + cy(p[k])).join(" ")}
-          fill="none" stroke=${j ? "#9871ef" : "#18a380"} stroke-width="3.5" stroke-dasharray=${j ? "6 4" : null} stroke-linejoin="round"/>`,
-        )}</svg>`
-      }
-      <small>${dateLabel(latest.day)} · Real ${format(latest.actual)} kg (verde) · Previsión ${format(latest.predicted)} kg (violeta)</small>
-      <details><summary>Errores por día</summary>
-      ${[...values].reverse().map(
-        (
-          v,
-        ) => html`<details><summary>${dateLabel(v.day)} · ${format(v.predicted)} frente a ${format(v.actual)} kg · ${format(v.error)} kg</summary>
-        <${Factors} row=${v}/></details>`,
-      )}</details>`
-        : html`<small>${mode === "live" ? "Las predicciones emitidas se comparan al llegar cada pesaje. Prueba Simulación para evaluar tu historial." : "Se necesitan pesajes en días consecutivos."}</small>`
-    }
     ${next && html`<details><summary>Qué influyó en la previsión</summary><${Factors} row=${next}/></details>`}
+    <${ForecastFit} key=${mode + day} result=${result} count=${count} setCount=${setCount}/>
+    ${!result.values.length && html`<small>${mode === "live" ? "Las predicciones emitidas se comparan al llegar cada pesaje. Prueba Simulación para evaluar tu historial." : "Se necesitan pesajes en días consecutivos."}</small>`}
   </div>`;
 }
 
-function Factors({ row }) {
-  return html`<small>Desde ${format(row.baseline)} kg${row.issued ? " · Emitida " + new Date(row.issued).toLocaleString("es-ES") : ""}</small>
-    ${Object.entries(row.factors).map(([k, v]) => html`<div class="nu-line nu-space"><span>${k}</span><b>${delta(Math.round(v * 1000), " g")}</b></div>`)}
-    <small>Contribuciones estadísticas, sin atribución causal. El margen resume el percentil 80 de los últimos errores simulados. Las variaciones de agua también mueven la báscula.</small>`;
+function DateBreakdown({ days, data, cfg, end, n, visit }) {
+  const [picked, select] = useState(end);
+  const items = Array.from({ length: n }, (_, i) => {
+    const day = shift(end, 1 - n + i);
+    return { day, items: overview(data, days, cfg, day) };
+  });
+  const active = items.find((row) => row.day === picked) || items.at(-1);
+  const before = (new Date(items[0].day + "T12:00").getDay() + 6) % 7;
+  return html`<div class="nu-stack">
+    ${
+      n > 1 &&
+      html`<div class="nu-days">
+      ${["L", "M", "X", "J", "V", "S", "D"].map((day) => html`<small>${day}</small>`)}
+      ${items.map(
+        ({ day, items }, i) => html`<button aria-pressed=${day === active.day}
+        aria-label=${dateLabel(day) + " · " + items.map((x) => x.label + " " + x.status).join(", ")}
+        style=${i === 0 ? { gridColumn: before + 1 } : null} onClick=${() => select(day)}>
+        ${Number(day.slice(-2))}
+        <span>${items.map((x) => html`<i class=${x.tone}></i>`)}</span>
+      </button>`,
+      )}
+    </div>
+    <small>${active.items.map((x) => x.label).join(" · ")}. Verde si cumples la meta, naranja si conviene revisarla, azul en curso y gris sin datos o meta.</small>`
+    }
+    <div class="nu-line nu-space"><strong>${dateLabel(active.day)}</strong>
+      <button class="nu-link" onClick=${() => visit(active.day)}>Abrir este día ${ico("chevron")}</button></div>
+    ${active.items.map(
+      (i) => html`<div class=${"nu-line nu-space nu-status " + i.tone}>
+        <span>${i.label} · ${i.value}<br/><small>${i.goal}</small></span><em>${i.status}</em></div>`,
+    )}
+  </div>`;
 }
 
-export function Brief({ days, data, entries, cfg, row, energy }) {
+export function Brief({ days, data, entries, cfg, row, energy, visit }) {
   const [n, set] = useState(1);
   const end = row.end;
   const a = periodStats(days, end, n),
     prev = periodStats(days, shift(end, -n), n);
   const fasts = entries.filter((x) => x.kind === "fast" && x.endDay <= end && x.endDay > shift(end, -n));
   const complete = fasts.filter((r) => cfg.fastHours && r.end - r.start >= cfg.fastHours * 3600000);
-  const { mae, values } = evaluation(data.forecasts.live, days, end, n);
-  const status = overview(data, days, cfg, end);
+  const { mae, values, gain, hits, bands } = evaluation(data.forecasts.live, days, end, n);
   return html`<div class="nu-switch">${[1, 7, 30].map((k, i) => html`<button aria-pressed=${k === n} onClick=${() => set(k)}>${["Diario", "Semanal", "Mensual"][i]}</button>`)}</div>
-    <h3>${n > 1 ? dateLabel(shift(end, 1 - n)) + " – " : ""}${dateLabel(end)}</h3>
-    ${
-      n === 1 &&
-      status.map(
-        (i) => html`<div class=${"nu-line nu-space nu-status " + i.tone}>
-      <span>${i.label} · ${i.value}<br/><small>${i.goal}</small></span><em>${i.status}</em></div>`,
-      )
-    }
+    ${n > 1 && html`<h3>${dateLabel(shift(end, 1 - n)) + " – " + dateLabel(end)}</h3>`}
+    <${DateBreakdown} key=${n} n=${n} days=${days} data=${data} cfg=${cfg} end=${end} visit=${visit}/>
     <div class="nu-inset nu-stack">
       <strong>${a.meals} comidas · ${a.logged} de ${n} días con registros</strong>
       ${
@@ -177,7 +165,19 @@ export function Brief({ days, data, entries, cfg, row, energy }) {
       ${n > 1 && cfg.minutes ? " Media semanal de " + fmt((7 * a.minutes) / n) + " min frente a " + cfg.minutes + " de objetivo." : ""}</p>
       <p>${a.weight ? "Último peso · " + fmt(a.weight, 2) + " kg. " : "Sin pesajes. "}
       ${a.change != null ? "Cambio entre pesajes · " + delta(a.change, " kg") + "." : ""}</p>
-      <p>${values.length ? "Error absoluto medio de " + format(mae) + " kg en " + values.length + " predicciones emitidas." : "Sin predicciones emitidas que se puedan contrastar."}</p>
+      ${a.slope != null && html`<p>Tendencia · ${delta(a.slope * 7, " kg/semana")}</p>`}
+      <p>${
+        values.length === 1
+          ? "Peso previsto " + format(values[0].predicted) + " kg · error " + fmt(mae * 1000) + " g."
+          : values.length
+            ? "Error absoluto medio de " + fmt(mae * 1000) + " g en " + values.length + " predicciones emitidas."
+            : "Sin predicciones emitidas que se puedan contrastar."
+      }</p>
+      ${
+        values.length > 1 &&
+        html`<small>${Math.abs(gain) < 0.0005 ? "Mismo error medio" : fmt(Math.abs(gain) * 1000) + " g " + (gain > 0 ? "menos" : "más") + " de error medio"} que al repetir el último pesaje.
+        ${bands ? " Dentro del margen en " + hits + " de " + bands + " comparaciones." : ""}</small>`
+      }
     </div>
     <small>El resumen termina en la fecha indicada. Se compara con los ${n} días anteriores. Los minutos se evalúan en 7 días móviles para respetar los descansos. Las metas se calculan con los ajustes actuales.</small>`;
 }

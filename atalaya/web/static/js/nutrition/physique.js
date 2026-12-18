@@ -1,4 +1,5 @@
-import { html } from "../../vendor/preact-htm.js";
+import { html, useState } from "../../vendor/preact-htm.js";
+import { sectionModel } from "./sections.js";
 import { fmt, delta, dateLabel } from "./common.js";
 
 export function comparable(a, b) {
@@ -70,6 +71,49 @@ function silhouette(samples) {
   return [...coords(-1), ...coords(1).reverse()].join(" ");
 }
 
+function Torso({ row, previous }) {
+  const [angle, turn] = useState(35);
+  const stack = sectionModel(row, angle);
+  const earlier = sectionModel(previous, angle);
+  if (!stack) return null;
+  const full = [...stack.outline, ...(earlier?.outline || [])];
+  const unit = Math.min(
+    115 / Math.max(...full.map(([x]) => Math.abs(x))),
+    82 / Math.max(...full.map(([, y]) => Math.abs(y))),
+  );
+  const screen = (points) =>
+    points.map(([x, y]) => [(150 + x * unit).toFixed(1), (115 + y * unit).toFixed(1)].join(",")).join(" ");
+  const { levels } = stack;
+  return html`<div class="nu-torso">
+    <div class="nu-line nu-space"><span>Del pecho a la cadera</span><strong>≈ ${fmt(row.volume, 1)} l</strong></div>
+    <svg viewBox="0 0 300 230" role="img" aria-label="Modelo elíptico del tronco construido con 25 cortes del frente y el perfil">
+      <path d="M25 55H275 M25 115H275 M25 175H275 M150 8V222" stroke="#aadce0" opacity=".27" stroke-dasharray="2 5"/>
+      <polygon points=${screen(stack.outline)} fill="#36e5bf" opacity=".07"/>
+      ${levels.map((l, i) => html`<polyline points=${screen(l.back)} fill="none" stroke="#85d4d7" opacity=${i === 0 ? ".95" : ".21"} stroke-width="1"/>`)}
+      ${levels.map(
+        (l, i) => html`<polyline points=${screen(l.front)} fill="none"
+        stroke=${i % 8 === 0 ? "#baff94" : "#43e4c0"} stroke-width=${i % 8 === 0 ? 1.9 : 1.05} opacity=".92"/>`,
+      )}
+      ${[0, 4, 8, 12, 16, 20, 24].map(
+        (i) => html`<polyline points=${screen(levels.map((l) => l.front[i]))}
+        fill="none" stroke="#bffff9" opacity=${i === 0 || i === 24 ? ".9" : ".36"} stroke-width="1.1"/>`,
+      )}
+      ${
+        earlier &&
+        [-1, 1].map(
+          (s) => html`<polyline points=${screen(earlier.levels.map((l) => (s === 1 ? l.right : l.left)))}
+        stroke="#ffbf70" stroke-width="2" fill="none" stroke-dasharray="4 3"/>`,
+        )
+      }
+    </svg>
+    <input type="range" min="0" max="90" value=${angle} onInput=${(e) => turn(Number(e.target.value))} aria-label="Girar las secciones del tronco" aria-valuetext=${angle + " grados"}/>
+    <div class="nu-line nu-space"><button type="button" onClick=${() => turn(0)}>Frente</button>
+    <span>${angle}°</span><button type="button" onClick=${() => turn(90)}>Perfil</button></div>
+    ${earlier && html`<small>Ámbar · ${dateLabel(previous.day)} · Cambio ${delta(row.volume - previous.volume, " l")}</small>`}
+  </div>
+  <small>Forma aproximada con secciones elípticas centradas. Desliza para girar entre las dos vistas.</small>`;
+}
+
 export function Physique({ row, previous }) {
   if (!row?.scene) return null;
   const messages = describeShape(row, previous);
@@ -77,14 +121,16 @@ export function Physique({ row, previous }) {
   return html`<div class="nu-inset nu-stack">
     <strong>Lectura del físico · Espejo ${row.scene}</strong>
     ${
-      samples >= 20 &&
-      html`<svg viewBox="0 0 170 142" style="height:156px;width:100%" role="img" aria-label="Secciones frontales del pecho a la cadera">
+      row.volume && row.depths?.every(Boolean) && row.sections?.every(Boolean)
+        ? html`<${Torso} row=${row} previous=${previous}/>`
+        : samples >= 20 &&
+          html`<svg viewBox="0 0 170 142" style="height:156px;width:100%" role="img" aria-label="Secciones frontales del pecho a la cadera">
       <polygon points=${silhouette(row.sections)} fill="#3ec69b24" stroke="var(--ok)" stroke-width="1.5"/>
       ${row.sections.map((v, i) => v && html`<path d=${"M" + (85 - v * 1.6) + " " + (12 + i * 4.9) + "h" + v * 3.2} stroke="var(--ok)" opacity=".34"/>`)}
       ${previous?.sections && html`<polygon points=${silhouette(previous.sections)} fill="none" stroke="#dc9232" stroke-width="1.5" stroke-dasharray="4 2"/>`}
     </svg>`
     }
-    <small>${samples} de 25 secciones frontales · ${row.rectified ? "Perspectiva corregida" : "Escala por altura"}${previous ? " · Anterior en ámbar" : ""}</small>
+    <small>${samples} de 25 secciones frontales · ${row.rectified ? "Perspectiva corregida" : "Escala por altura"}${previous && !row.depths && previous.sections ? " · Anterior en ámbar" : ""}</small>
     ${messages.map((msg) => html`<p>${msg}</p>`)}
     ${row.waist && row.hip && html`<small>Relación cintura / cadera · ${fmt(row.waist / row.hip, 2)} por perímetro</small>`}
     <small>${!previous ? "Primera referencia comparable. " : ""}La ropa, el giro y la respiración cambian el contorno. Una foto no mide fuerza, grasa ni masa muscular.</small>

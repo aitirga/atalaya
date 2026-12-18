@@ -119,7 +119,8 @@ def setup(app, folder, box, assistant, *, demo=False, public_host=None):
             summary = []
             for row in journal.rows(person):
                 if row["kind"] == "config":
-                    summary.append(row)
+                    keys = ("kind", "minutes", "target", "fastHours", "meals", "base", "pace", "adaptive", "adult")
+                    summary.append({k: row[k] for k in keys if k in row})
                 elif start <= row.get("endDay", row.get("day", "")) < today.isoformat():
                     subset = {
                         k: row[k]

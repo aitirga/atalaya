@@ -117,7 +117,11 @@ export function scan({ w, h, pixels, points }, height, side = false, calibration
     const cm = median(bands.map((s) => s.cm));
     if (cm < height * 0.027 || cm > height * limit || bands.filter((s) => Math.abs(s.cm / cm - 1) < 0.09).length < 6)
       return null;
-    return { ...bands.find((s) => s.cm === cm), cm: round(cm) };
+    // Range of the central cuts when changing mask threshold and sample level.
+    // This tests local stability only, never agreement with an actual tape.
+    const spans = bands.map((b) => b.cm).sort((a, b) => a - b);
+    const spread = spans.at(-2) - spans[1];
+    return { ...bands.find((s) => s.cm === cm), cm: round(cm), spread: round(spread) };
   }
   const torso = (f) => section(mix(shoulder, hip, f), [1, 0], side ? 0.25 : 0.31);
   const lines = Object.fromEntries(Object.entries(levels).map(([k, f]) => [k, torso(f)]));
@@ -140,6 +144,10 @@ export function scan({ w, h, pixels, points }, height, side = false, calibration
   const bands = Array.from({ length: 25 }, (_, i) => torso(0.39 + (i * 0.65) / 24));
   const slices = bands.map((b) => b?.cm ?? null);
   const length = distance(project(mix(shoulder, hip, 0.39)), project(mix(shoulder, hip, 1.04))) * scale;
+  check(
+    Number.isFinite(scale) && scale > 0 && length > height * 0.06 && length < height * 0.36,
+    "La escala no es coherente. Revisa la postura y las esquinas del espejo.",
+  );
   return { lines, slices, bands, length, w, h, top, bottom };
 }
 
@@ -164,7 +172,13 @@ export function measure(front, side) {
     if (depth) result[k] = round(ellipse(line.cm, depth));
   }
   // Trapezoidal integral from chest to hip, litres. No extrapolation across gaps.
-  if (side && front.slices.every(Boolean) && side.slices.every(Boolean)) {
+  if (
+    side &&
+    front.slices.length === 25 &&
+    side.slices.length === 25 &&
+    front.slices.every(Boolean) &&
+    side.slices.every(Boolean)
+  ) {
     const areas = front.slices.map((width, i) => (Math.PI * width * side.slices[i]) / 4);
     const step = (front.length + side.length) / 2 / (areas.length - 1);
     result.volume = round(areas.slice(1).reduce((sum, a, i) => sum + ((areas[i] + a) * step) / 2, 0) / 1000);

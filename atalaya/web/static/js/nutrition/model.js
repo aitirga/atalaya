@@ -164,7 +164,9 @@ export function model(days, end, cfg, energy) {
       ? reference != null
         ? today.active - reference
         : 0
-      : (today.motion ?? 0) - (sameSource.length >= 7 ? mean(sameSource.map((d) => d.motion || 0)) : 0);
+      : sameSource.length >= 7
+        ? (today.motion ?? 0) - mean(sameSource.map((d) => d.motion || 0))
+        : 0;
   const credit = clamp(extra * 0.5, 0, 300);
   const floor = Math.max(1200, 0.8 * cfg.base);
   const goal = Math.max(floor, total - deficit + credit);

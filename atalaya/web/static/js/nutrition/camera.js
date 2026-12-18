@@ -119,7 +119,7 @@ function Review({ draft, patch, api, data, busy, save, back, photo }) {
           html`<div class="nu-quantity">
             <span
               ><b>${p.name}</b
-              ><small>${p.source}${p.low != null ? " · " + fmt(p.low) + "–" + fmt(p.high) + " g" : ""}</small></span
+              ><small>${p.source}${p.low != null ? (p.low===p.high?" · "+fmt(p.grams,1)+" g fijos":" · " + fmt(p.low) + "–" + fmt(p.high) + " g") : ""}</small></span
             >
             <input
               type="number"

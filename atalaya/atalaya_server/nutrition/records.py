@@ -132,6 +132,11 @@ def entry(row, energy, now):
                 result["sections"] = [number(v, 1, 150) if v is not None else None for v in sections]
                 result["stature"] = number(row.get("stature"), 100, 240)
                 result["rectified"] = row.get("rectified") is True
+                if row.get("depths") is not None:
+                    depths = row["depths"]
+                    require(result["paired"] and isinstance(depths, list) and len(depths) == 25)
+                    result["depths"] = [number(v, 1, 150) if v is not None else None for v in depths]
+                    result["length"] = number(row.get("length"), 5, 95)
             if row.get("fingerprint"):
                 fp = row["fingerprint"]
                 require(isinstance(fp, list) and len(fp) == 48)

@@ -171,6 +171,26 @@ function Shape({ entries, day, show }) {
   </div>`;
 }
 
+function Week({ days, day, cfg, visit, stats }) {
+  const values = history(days, day, 7);
+  const max = Math.max(1, ...values.map((d) => d.minutes || 0));
+  const pending = cfg.minutes ? Math.max(0, cfg.minutes - stats.week.minutes) : null;
+  return html`<div class="nu-stack">
+    <div class="nu-week">
+      ${values.map(
+        (
+          d,
+        ) => html`<button onClick=${() => visit(d.day)} aria-label=${dateLabel(d.day) + " · " + (d.minutes ? fmt(d.minutes) + " minutos" : "Sin sesión registrada")}>
+        <b>${d.minutes ? fmt(d.minutes) : "—"}</b>
+        <span><i style=${{ height: ((d.minutes || 0) * 100) / max + "%" }}/></span>
+        <small>${new Date(d.day + "T12:00").toLocaleDateString("es-ES", { weekday: "short" }).slice(0, 2)}</small>
+      </button>`,
+      )}
+    </div>
+    ${pending != null && html`<small>${pending > 0 ? fmt(pending) + " min para alcanzar la meta semanal." : "Meta semanal cumplida."} Los días sin sesión pueden ser descanso.</small>`}
+  </div>`;
+}
+
 export function Activity(props) {
   const { energy, entries, stats: s, show, data } = props;
   const d = s.today;
@@ -180,6 +200,7 @@ export function Activity(props) {
       <div class="nu-line nu-space"><h3>Últimos 7 días</h3>${ico("pulse")}</div>
       <div class="nu-big">${fmt(s.week.minutes)} <small>${props.cfg.minutes ? "/ " + props.cfg.minutes + " min" : "min"}</small></div>
       ${props.cfg.minutes && html`<progress aria-label="Minutos de la semana" max=${props.cfg.minutes} value=${s.week.minutes}/>`}
+      <${Week} ...${props}/>
       <small>${s.week.sessions} sesiones · ${s.week.days} días activos · ${delta(s.week.minutes - s.before.minutes, " min")} frente a los 7 anteriores</small>
       ${
         energy &&

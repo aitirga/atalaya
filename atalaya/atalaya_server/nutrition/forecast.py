@@ -5,13 +5,14 @@ issued forecasts cannot be rewritten by backfills. Replays are kept separate.
 """
 
 import json
+import math
 from datetime import date, timedelta
 from statistics import median
 
 from .records import AITOR
 
 DAY = timedelta(days=1)
-VERSION = 1
+VERSION = 2
 
 
 def bounded(x, limit):
@@ -87,12 +88,31 @@ def inputs(current, prior, energy):
     return x
 
 
+def contribution(learner, inputs):
+    """Explain a bounded change in kg as the sum of its signed terms."""
+    keys = list(inputs)
+    if learner.count < 7:
+        return dict.fromkeys(keys, 0.0)
+    parts = {k: inputs[k] * w for k, w in zip(keys, learner.weights, strict=True)}
+    scale = 0.7 / max(0.7, abs(sum(parts.values())))
+    return {k: v * scale for k, v in parts.items()}
+
+
+def support(gains, default, minimum, margin):
+    """Shrink when past improvements are small compared with their variability."""
+    if len(gains) < minimum:
+        return default
+    recent = gains[-56:]
+    norm = math.sqrt(sum(x * x for x in recent))
+    evidence = sum(recent) / norm if norm else 0
+    return max(0.0, min(1.0, (evidence - margin) / 1.5))
+
+
 def replay(daily, today, energy):
     learner = Regression(8 if energy else 6)
-    past = []
-    result = []
-    errors = []
-    recent_errors = []
+    weekly = Regression(10 if energy else 8)
+    past, result, errors = [], [], []
+    adjustments, seasonality = [], []
     # Consume observations in temporal order. Never fill gaps using later measurements.
     start = max(min(daily, default=today), today - 365 * DAY)
     pending = None
@@ -100,30 +120,40 @@ def replay(daily, today, energy):
         day = start + DAY * i
         row = daily.get(day, {})
         if pending and "weight" in row:
-            x, baseline, prediction, unshrunk = pending
+            x, baseline, prediction, plain, periodic, mixed = pending
             change = row["weight"] - baseline
             if abs(change) <= 3:
                 if learner.count >= 7:
-                    recent_errors.append(abs(change) - abs(change - unshrunk))
-                learner.learn(x, change)
+                    # Each competitor issued its own prediction before seeing this observation.
+                    adjustments.append(abs(change) - abs(change - mixed))
+                    seasonality.append(abs(change - plain) - abs(change - periodic))
+                learner.learn(x[:-2], change)
+                weekly.learn(x, change)
             errors.append(abs(row["weight"] - prediction))
         pending = None
         if "weight" in row:
             features = inputs(row, past[-21:], energy)
-            x = list(features.values())
-            weights = learner.weights if learner.count >= 7 else [0] * len(x)
-            factors = {k: v * b for (k, v), b in zip(features.items(), weights, strict=True)}
-            adjustment = sum(factors.values())
-            shrink = 0.7 / max(0.7, abs(adjustment))
-            unshrunk = adjustment * shrink
-            # Shrink towards persistence when recent one-step forecast errors favour it.
-            if len(recent_errors) >= 12:
-                recent = recent_errors[-28:]
-                advantage = sum(recent) / len(recent)
-                shrink *= max(0.10, min(1, 0.65 + 12 * advantage))
+            angle = day.weekday() * math.tau / 7
+            extended = {**features, "sin": math.sin(angle), "cos": math.cos(angle)}
+            simple = contribution(learner, features)
+            season = contribution(weekly, extended)
+            harmonic = season.pop("sin") + season.pop("cos")
+            blend = support(seasonality, default=0, minimum=28, margin=0.65)
+            factors = {k: (1 - blend) * v + blend * season[k] for k, v in simple.items()}
+            if blend:
+                factors["Ritmo semanal"] = harmonic * blend
+            raw = sum(factors.values())
+            shrink = support(adjustments, default=0.7, minimum=12, margin=-0.55)
             baseline = row["weight"]
-            forecast = round(baseline + adjustment * shrink, 3)
-            pending = x, baseline, forecast, unshrunk
+            forecast = round(baseline + raw * shrink, 3)
+            pending = (
+                list(extended.values()),
+                baseline,
+                forecast,
+                sum(simple.values()),
+                sum(season.values()) + harmonic,
+                raw,
+            )
             result.append(
                 dict(
                     day=(day + DAY).isoformat(),
@@ -131,6 +161,8 @@ def replay(daily, today, energy):
                     baseline=baseline,
                     trained=learner.count,
                     version=VERSION,
+                    adjustmentShare=round(shrink, 3) if learner.count >= 7 else 0,
+                    weeklyShare=round(blend, 3),
                     factors={k: round(v * shrink, 3) for k, v in factors.items()},
                     band=round(sorted(errors[-42:])[(4 * min(len(errors), 42) - 1) // 5], 3)
                     if len(errors) >= 10
