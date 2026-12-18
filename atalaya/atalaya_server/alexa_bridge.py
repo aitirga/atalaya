@@ -31,6 +31,7 @@ from typing import Any
 from . import esports_brief
 from . import tv as tv_mod
 from .alexa_remote import fold, paused_video, tv_volume_step, visible_box
+from .alexa_titles import same_title
 from .esports import DEFAULT_GAMES, GAMES, EsportsError, said_game
 from .hub import Hub, log
 
@@ -302,6 +303,7 @@ class Bridge:
         self.recent: deque[dict[str, Any]] = deque(maxlen=20)
         self.actions: dict[str, Callable[[dict[str, Any]], Awaitable[str]]] = {
             "seguir_viendo": self.resume,
+            "serie_activa": self.active_series,
             "tele_dormir": self.sleep,
             "tele_dormir_cancelar": self.sleep_cancel,
             "tele_volumen": self.volume,
@@ -392,6 +394,23 @@ class Bridge:
         if chosen is None:
             raise Unable("No encuentro la tele.")
         return chosen
+
+    async def active_series(self, data: dict[str, Any]) -> str:
+        """Resolve the scene at activation time. Never redirect a pinned scene to a different show."""
+        if self.daily is None:
+            raise Unable("No está disponible la lista de series activas.")
+        shows = self.daily.active_shows()
+        if "titulo" in data:
+            title = fold(data["titulo"]) if isinstance(data["titulo"], str) else ""
+            if not title:
+                raise Unable("Falta el título de la serie.")
+            # A changing daily AI alias must never take over an existing shortcut.
+            shows = [s for s in shows if fold(s.name) == title or same_title(title, s.name)]
+            if len(shows) > 1:
+                raise Unable("Hay varias series con ese nombre. Abre Atalaya y dime el título completo.")
+        if not shows:
+            raise Unable("No encuentro la serie en Seguir viendo.")
+        return await self.resume({**data, "serie": shows[0].id})
 
     async def resume(self, data: dict[str, Any]) -> str:
         watching = self.toolbox.watching

@@ -167,3 +167,30 @@ async def test_followed_games_and_shared_channels_only(home):
     assert not home.daily.find("esport", "competicion")
     await home.daily.update()
     assert len(home.daily.aliases) == 2
+
+
+async def test_series_scene_follows_activity_but_pinned_title_never_drifts(home):
+    bridge = home.bridge
+    bridge.resume = AsyncMock(return_value="OK")
+    scene = {"accion": "serie_activa"}
+    pinned = {**scene, "titulo": "Frieren"}
+    shows = home.box.watching.shows
+    shows["app"] = Show("app", "TV", "TV", series=False, last_seen=NOW + 10)
+    assert await bridge.answer(scene) == "OK"
+    bridge.resume.assert_awaited_once_with({**scene, "serie": "show"})
+    shows["elf"] = Show("elf", "TV", "Frieren: Beyond Journey’s End", last_seen=NOW + 1)
+    assert await bridge.answer(scene) == "OK"
+    bridge.resume.assert_awaited_with({**scene, "serie": "elf"})
+    assert await bridge.answer(pinned) == "OK"
+    bridge.resume.assert_awaited_with({**pinned, "serie": "elf"})
+    bridge.resume.reset_mock()
+    shows["other"] = Show("other", "TV", "Frieren", last_seen=NOW)
+    assert "varias" in await bridge.answer(pinned)
+    shows["elf"].voice_hidden = True
+    shows["other"].last_seen = NOW - KEEP - 1
+    home.daily.aliases["serie:A Long Title"] = ["frieren"]
+    assert "No encuentro" in await bridge.answer(pinned)
+    assert "Falta" in await bridge.answer({**scene, "titulo": " "})
+    shows["show"].voice_hidden = True
+    assert "No encuentro" in await bridge.answer(scene)
+    bridge.resume.assert_not_awaited()

@@ -1196,6 +1196,14 @@ For fixed actions, Home Assistant Cloud exposes scripts as scenes («Alexa, acti
 A scene carries the parameters of its Home Assistant script. The script sends an `atalaya_alexa`
 event and Atalaya answers aloud on the Echo that was asked.
 
+If Alexa sends a request to its own video service before the skill receives it, expose a script
+to Alexa in Home Assistant under a short name such as «Modo historia». Use «Alexa, activa modo
+historia». The script needs just one event, `atalaya_alexa`, with `accion: serie_activa`.
+It follows the latest active series automatically. To pin one, add `titulo: Frieren` to the
+event data and give the script a distinct name such as «Modo elfa». The title stays in HA.
+An unavailable or ambiguous title never falls back to another series. For pause recovery use
+a separate script with `accion: reanudar` («Modo regreso»).
+
 ```yaml
 - event: atalaya_alexa
   event_data:
@@ -1208,6 +1216,7 @@ event and Atalaya answers aloud on the Echo that was asked.
 | `accion` | What it does |
 |---|---|
 | `seguir_viendo` | Resumes the show with the local ID in `serie`, or the last show in «Seguir viendo» if omitted |
+| `serie_activa` | Latest active series or a unique `titulo` from the local list. Requires the daily vocabulary |
 | `tele_dormir` | The TV's sleep timer, in `minutos` (1 to 360) |
 | `tele_dormir_cancelar` | Drops the sleep timer |
 | `revisar_casa` | Runs the home's checkup and says what is wrong, the worst first |
