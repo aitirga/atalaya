@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.78
+
+- Hojas de gastos también en Compra → Trabajo, acceso directo en /gastos y actualización al volver a la app en el iPhone.
+
 ## 0.10.77
 
 - Hojas de gastos en Casa → Tools con lectura de fotos, PDF y texto, proyectos, historial y descarga de Excel con justificantes.
