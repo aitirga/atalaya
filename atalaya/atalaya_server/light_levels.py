@@ -10,6 +10,8 @@ read the same values as Atalaya's own lamps (the dining table, the cinema mode, 
   (85 % by default); every other automatic level (the small hours, the night, the hallway, the table,
   the cinema mode) goes up and down with it, as it was written against the 75 % it had.
 
+The living room's per-lamp presence ceilings (input_number.luces_presencia_*)
+are applied by its Home Assistant automation. They do not scale other rooms.
 Without the helpers (another house, the demo without them) the defaults hold.
 """
 

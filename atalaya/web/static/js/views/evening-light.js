@@ -15,7 +15,7 @@ const LEVEL = "input_number.luces_basal_brillo";
 const FROM = "input_number.luces_basal_desde";
 const UNTIL = "input_number.luces_basal_hasta";
 const WARMTH = "input_number.luces_calidez";
-const LAMPS = [
+export const LAMPS = [
   { key: "cocina", icon: "pot" },
   { key: "sofa", icon: "sofa" },
   { key: "luna", icon: "moon" },

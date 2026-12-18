@@ -1,12 +1,13 @@
 // Settings: the automatic lights' warmth and intensity, and the evening light (evening-light.js). Home Assistant helpers
 // (light_levels.py) that the house's automations and Atalaya's own lamps read alike.
 
-import { html } from "../../vendor/preact-htm.js";
+import { html, useEffect } from "../../vendor/preact-htm.js";
+import { Icon } from "../icons.js";
 import { addStrings, num, t } from "../i18n.js";
 import { isDown, kelvinToRgb } from "../model.js";
 import { call, store } from "../store.js";
 import { Bar, SectionHead } from "../ui.js";
-import { EveningLight } from "./evening-light.js";
+import { EveningLight, LAMPS } from "./evening-light.js";
 
 const WARMTH = "input_number.luces_calidez";
 const INTENSITY = "input_number.luces_intensidad";
@@ -23,7 +24,15 @@ addStrings("es", {
   "lights.warmth.hint": "De día {day} K · tarde {evening} K · noche {night} K",
   "lights.intensity": "Intensidad",
   "lights.intensity.label": "Intensidad de las luces automáticas",
-  "lights.intensity.hint": "El brillo del salón de día; de madrugada, {late} %",
+  "lights.intensity.hint": "Brillo general de día. De madrugada baja al {late} %.",
+  "lights.presence": "Salón · brillo por presencia",
+  "lights.presence.link": "Ajustar luces del salón",
+  "lights.presence.about": "Elige el brillo máximo de cada luz al detectar a alguien. La intensidad general, el modo noche y el modo cine pueden dejarla más tenue.",
+  "lights.presence.label": "Brillo máximo de {lamp} por presencia",
+  "lights.presence.less": "Bajar {lamp} un punto",
+  "lights.presence.more": "Subir {lamp} un punto",
+  "lights.presence.manual": "Si cambias una luz a mano, se respeta tu ajuste hasta que vuelva al modo automático.",
+  "lights.presence.offline": "Sin conexión",
 });
 addStrings("en", {
   "lights.auto": "Automatic lights",
@@ -33,16 +42,88 @@ addStrings("en", {
   "lights.warmth.hint": "Day {day} K · evening {evening} K · night {night} K",
   "lights.intensity": "Intensity",
   "lights.intensity.label": "Intensity of the automatic lights",
-  "lights.intensity.hint": "The living room's brightness by day; in the small hours, {late} %",
+  "lights.intensity.hint": "Daytime brightness. In the small hours it drops to {late}%.",
+  "lights.presence": "Living room · presence lighting",
+  "lights.presence.link": "Adjust living room lights",
+  "lights.presence.about": "Choose each light’s maximum brightness when someone is detected. Overall brightness, night mode and cinema mode can dim it further.",
+  "lights.presence.label": "Maximum brightness of {lamp} on presence",
+  "lights.presence.less": "Dim {lamp} by one point",
+  "lights.presence.more": "Brighten {lamp} by one point",
+  "lights.presence.manual": "Manual changes take priority until the light returns to automatic mode.",
+  "lights.presence.offline": "Offline",
 });
 
 const numberOf = (state) => (state && !isDown(state) && state.s !== "" && Number.isFinite(Number(state.s)) ? Number(state.s) : null);
 const scaled = (percent, factor) => Math.min(100, Math.max(1, Math.round(percent * factor)));
+const limitId = (key) => `input_number.luces_presencia_${key}`;
+const LIGHTS_PATH = "#/system/luces";
+const scrollToLights = () => document.getElementById("presence-lights")?.scrollIntoView({ block: "center" });
+
+export function LightSettingsLink() {
+  if (!LAMPS.some(({ key }) => store.states[limitId(key)])) return null;
+  return html`<a class="btn small presence-link" href=${LIGHTS_PATH}
+    onClick=${() => { if (location.hash === LIGHTS_PATH) scrollToLights(); }}>
+    <${Icon} name="bulb" />${t("lights.presence.link")}
+  </a>`;
+}
+
+function PresenceLight({ lamp }) {
+  const id = limitId(lamp.key);
+  const state = store.states[id];
+  const level = numberOf(state);
+  const name = t(`evening.lamp.${lamp.key}`);
+  const min = Number(state.a?.min ?? 1);
+  const max = Number(state.a?.max ?? 100);
+  const step = Number(state.a?.step ?? 1);
+  const set = (value) => call("input_number", "set_value", id, { value: Math.max(min, Math.min(max, value)) });
+  const adjust = (up) => html`<button type="button" class="round"
+    aria-label=${t(up ? "lights.presence.more" : "lights.presence.less", { lamp: name })}
+    disabled=${level == null || (up ? level >= max : level <= min)}
+    onClick=${() => set(level + (up ? step : -step))}>
+    <${Icon} name=${up ? "plus" : "minus"} />
+  </button>`;
+  return html`<div class="presence-limit">
+    ${adjust(false)}
+    <${Bar} className="light" value=${level ?? min} min=${min} max=${max} step=${step}
+      name=${html`<span><${Icon} name=${lamp.icon} />${name}</span>`}
+      label=${t("lights.presence.label", { lamp: name })} disabled=${level == null}
+      idle=${level == null ? t("lights.presence.offline") : null} onCommit=${set} />
+    ${adjust(true)}
+  </div>`;
+}
+
+function PresenceLights({ lamps }) {
+  useEffect(() => {
+    let frame;
+    const visit = () => {
+      cancelAnimationFrame(frame);
+      if (location.hash === LIGHTS_PATH) frame = requestAnimationFrame(scrollToLights);
+    };
+    visit();
+    addEventListener("hashchange", visit);
+    return () => {
+      cancelAnimationFrame(frame);
+      removeEventListener("hashchange", visit);
+    };
+  }, []);
+  return html`<div class="card presence-lights" id="presence-lights" role="group" aria-label=${t("lights.presence")}>
+    <div class="evening-head">
+      <span class="evening-icon" aria-hidden="true"><${Icon} name="sun" /></span>
+      <div>
+        <strong>${t("lights.presence")}</strong>
+        <p class="muted">${t("lights.presence.about")}</p>
+      </div>
+    </div>
+    ${lamps.map((lamp) => html`<${PresenceLight} key=${lamp.key} lamp=${lamp} />`)}
+    <small>${t("lights.presence.manual")}</small>
+  </div>`;
+}
 
 export function LightLevels() {
   const warmthState = store.states[WARMTH];
   const intensityState = store.states[INTENSITY];
-  if (!warmthState && !intensityState) return null;
+  const lamps = LAMPS.filter(({ key }) => store.states[limitId(key)]);
+  if (!warmthState && !intensityState && !lamps.length) return null;
   const shift = numberOf(warmthState) ?? 0;
   const percent = numberOf(intensityState) ?? DEFAULT_INTENSITY;
   const attr = (state, key, fallback) => Number(state?.a?.[key] ?? fallback);
@@ -56,7 +137,7 @@ export function LightLevels() {
   });
   return html`<section>
     <${SectionHead} title=${t("lights.auto")} />
-    <div class="card light-levels">
+    ${(warmthState || intensityState) && html`<div class="card light-levels">
       <p class="muted">${t("lights.auto.about")}</p>
       ${warmthState &&
       html`<div class="light-level">
@@ -90,7 +171,8 @@ export function LightLevels() {
         />
         <small>${t("lights.intensity.hint", { late: scaled(ROOM.late, percent / ROOM.day) })}</small>
       </div>`}
-    </div>
+    </div>`}
+    ${lamps.length > 0 && html`<${PresenceLights} lamps=${lamps} />`}
     <${EveningLight} />
   </section>`;
 }

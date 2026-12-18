@@ -38,3 +38,26 @@ def test_the_evening_light_helpers_exist_in_the_demo_and_the_page_may_change_the
         "target": {"entity_id": "input_number.luces_basal_brillo"},
     }
     assert validate_call({**level, "data": {"value": 25}})[3] == {"value": 25}
+
+
+async def test_each_presence_limit_is_adjustable_without_changing_the_other_lights_or_modes():
+    import json
+
+    from atalaya_server.app import _answer
+    from atalaya_server.demo import DemoHub
+
+    hub = DemoHub()
+    lamps = {"sofa": 60, "cocina": 100, "luna": 100, "mesa": 100}
+    original = {key: state["s"] for key, state in hub.states.items()}
+    for lamp, initial in lamps.items():
+        entity = f"input_number.luces_presencia_{lamp}"
+        state = hub.states[entity]
+        assert float(state["s"]) == initial
+        assert [state["a"][attr] for attr in ("min", "max", "step")] == [1, 100, 1]
+        request = {"type": "call", "domain": "input_number", "service": "set_value", "target": {"entity_id": entity}}
+        for value in (initial - 1, 1, 100, initial):
+            message = json.dumps({**request, "data": {"value": value}})
+            assert (await _answer(hub, message, "localhost"))["ok"]
+            assert float(hub.states[entity]["s"]) == value
+            assert all(state["s"] == original[key] for key, state in hub.states.items() if key != entity)
+    await hub.robot.stop()

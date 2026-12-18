@@ -477,6 +477,16 @@ class DemoHub(Hub):
             max=100,
             step=5,
         )
+        for lamp, level in (("sofa", 60), ("cocina", 100), ("luna", 100), ("mesa", 100)):
+            self._put(
+                f"input_number.luces_presencia_{lamp}",
+                str(float(level)),
+                f"Luces · presencia {lamp}",
+                unit_of_measurement="%",
+                min=1,
+                max=100,
+                step=1,
+            )
         # The living room's evening light: on/off, brightness, its hours and which lights (evening-light.js).
         self._put("input_boolean.luces_basal", "on", "Luces · basal")
         for slug, name, value, low, high, unit in (

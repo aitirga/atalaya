@@ -1419,6 +1419,22 @@ alike: **Warmth** (`input_number.luces_calidez`, kelvin added to the whites of
 the hour), **Intensity** (`input_number.luces_intensidad`, the living room's
 brightness by day, the rest in proportion) and the **Evening light**.
 
+**Living room · presence lighting** (`#/system/luces`) sets an independent
+ceiling for each lamp. The automatic mode card links to these controls. Drag
+the bars or use the plus and minus buttons to adjust one percentage point.
+When the usual level is 100%, a ceiling of 60% gives 60%. A lower target such
+as 35% in cinema mode stays at 35%. Manual settings keep their usual priority.
+
+The presence automation in Home Assistant owns the rule. The page shows one
+control for each available `input_number.luces_presencia_<lamp>` helper
+(`sofa`, `cocina`, `luna`, `mesa`). Use 1–100%, step 1, with no fixed initial
+value so Home Assistant restores the last adjustment after a restart. The
+demo starts at 60% for the sofa and 100% for the other three. In Home
+Assistant include these helpers in the level-change triggers. For a lamp
+under automatic control with presence in the room, take the lower of its
+computed brightness and the lamp's ceiling before recording or issuing the
+order. Keep the evening light for an empty room independent.
+
 The evening light keeps some living-room lights on softly while somebody is at
 home and it is dark, even when the radar sees nobody (somebody sitting still at
 the table is not left in the dark). Its card turns it on or off

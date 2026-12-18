@@ -7,6 +7,7 @@ import { getJson, post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { clock, t } from "../i18n.js";
 import { toast } from "../store.js";
+import { LightSettingsLink } from "./light-levels.js";
 
 const LOOK_MS = 30_000;
 const SETTLE_MS = 2500; // Home Assistant's helpers take a moment to say what the button changed
@@ -81,6 +82,7 @@ export function AutopilotCard() {
         </li>`,
       )}
     </ul>`}
+    <${LightSettingsLink} />
     ${manual &&
     html`<div class="autopilot-buttons">
       <button type="button" class="btn autopilot-go" disabled=${busy} onClick=${resume}>
