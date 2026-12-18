@@ -42,7 +42,7 @@ export function Portal({ children }) {
  *   and pulling up expands it while it is half open; otherwise the content scrolls.
  * On release it settles on the nearest of open, half open and closed, carried by the flick.
  */
-export function Sheet({ label, onClose, className = "", glow = null, title, subtitle, actions, children }) {
+export function Sheet({ expanded = false, label, onClose, className = "", glow = null, title, subtitle, actions, children }) {
   const panel = useRef(null);
   const body = useRef(null);
   const position = useRef(0);
@@ -87,13 +87,13 @@ export function Sheet({ label, onClose, className = "", glow = null, title, subt
     };
   }, []);
 
-  // Open from below, to half height when the content is tall.
+  // Editors with controls at the bottom may opt in to starting fully expanded.
   useLayoutEffect(() => {
     if (!matchMedia(PHONE).matches) return;
     const element = panel.current;
     place(element.offsetHeight, false);
     element.getBoundingClientRect(); // commit the start position before animating
-    place(stops().half, true);
+    place(expanded ? 0 : stops().half, true);
   }, []);
 
   useEffect(() => {

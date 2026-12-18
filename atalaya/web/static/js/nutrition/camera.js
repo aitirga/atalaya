@@ -1,6 +1,7 @@
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Field, dateLabel, fmt, ico, picture, requestNutrition } from "./common.js";
-import { Search, slot } from "./meal.js";
+import { Search, slot, PlateScale } from "./meal.js";
+import { mealPhoto, photoRequest } from "./plate.js";
 import { nutrients, sum } from "./model.js";
 
 function Pick({ title, busy, onFile, camera, primary, icon }) {
@@ -21,12 +22,34 @@ function Pick({ title, busy, onFile, camera, primary, icon }) {
   </label>`;
 }
 
-function Viewfinder({ photos, busy, pick, clear }) {
+function Rim({ photo }) {
+  const r = photo.rim;
+  if (!r) return null;
+  return html`<svg class="nu-rim" aria-hidden="true" viewBox=${"0 0 " + r.w + " " + r.h}>
+    <ellipse cx=${r.x} cy=${r.y} rx=${r.rx} ry=${r.ry}
+      transform=${"rotate(" + [r.angle, r.x, r.y].join(" ") + ")"}
+      fill="none" stroke="#009877" stroke-width="2" stroke-dasharray="6 4"/>
+  </svg>`;
+}
+
+function guide(photos) {
+  const [a, b] = photos.map((p) => p.rim);
+  if (!a) return "Sin borde circular claro. Centra el plato y deja espacio alrededor.";
+  if (a.ry / a.rx < 0.82) return "La primera vista parece inclinada. Hazla desde arriba.";
+  if (!photos[1]) return "Revisa que la línea verde siga el borde de tu plato.";
+  if (!b) return "No se distingue el borde lateral. Prueba otro ángulo.";
+  if (b.ry / b.rx > 0.77 || b.ry / b.rx > a.ry / a.rx - 0.16)
+    return "Vistas demasiado parecidas. Baja el teléfono para la segunda.";
+  return "Se ven dos ángulos distintos. El diámetro sirve para contrastar la porción.";
+}
+
+function Viewfinder({ photos, busy, pick, clear, check }) {
   return html`<div class="nu-frame">
       ${
         photos.length
-          ? html`<img src=${photos[0]} alt="Plato visto desde arriba" />
-              ${photos[1] && html`<img class="nu-side" src=${photos[1]} alt="Vista lateral" />`}
+          ? html`<img src=${photos[0].src} alt="Plato visto desde arriba" />
+              ${check && html`<${Rim} photo=${photos[0]}/>`}
+              ${photos[1] && html`<img class="nu-side" src=${photos[1].src} alt="Vista lateral" />`}
               <button class="nu-icon" aria-label="Quitar fotos" disabled=${busy} onClick=${clear}>${ico("x")}</button>`
           : html`<div class="nu-framing" aria-hidden="true">
                 <svg viewBox="0 0 280 184" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
@@ -155,8 +178,10 @@ function token() {
 export function QuickMeal({ person }) {
   const [data, set] = useState(null),
     [photos, show] = useState([]),
+    [check, setCheck] = useState(false),
     [text, describe] = useState(""),
     [diameter, scale] = useState(null),
+    [mass, weigh] = useState(null),
     [draft, edit] = useState(null),
     [done, finish] = useState(false),
     [error, warn] = useState(""),
@@ -199,29 +224,24 @@ export function QuickMeal({ person }) {
   }, [person]);
   const reset = () => {
     show([]);
+    setCheck(false);
     edit(null);
     finish(false);
     describe("");
     scale(null);
+    weigh(null);
     warn("");
     key.current = null;
   };
   const pick = (n, file) =>
     run("Preparando foto…", async () => {
       const canvas = await picture(file, 1152);
-      if (Math.min(canvas.width, canvas.height) < 180)
-        throw new Error("La foto es demasiado pequeña. Usa la original.");
-      const src = canvas.toDataURL("image/jpeg", 0.91);
-      if (!src.startsWith("data:image/jpeg;base64,")) throw new Error("No se pudo preparar la foto. Prueba otra vez.");
-      show([...photos.slice(0, n), src]);
+      if (Math.min(canvas.width, canvas.height) < 180) throw new Error("La foto es demasiado pequeña. Usa la original.");
+      show([...photos.slice(0, n), mealPhoto(canvas)]);
     });
   const analyse = () =>
     run("Identificando alimentos y estimando porciones…", async (signal) => {
-      const result = await api(
-        "analyse",
-        { photos: photos.map((p) => p.split(",")[1]), text: text.trim(), diameter },
-        signal,
-      );
+      const result = await api("analyse", { ...photoRequest(photos, text, diameter), mass }, signal);
       if (signal.aborted) return;
       key.current = token();
       edit({ ...result.draft, day: data.today, slot: slot(), kind: "meal" });
@@ -262,7 +282,7 @@ export function QuickMeal({ person }) {
               data=${data}
               draft=${draft}
               patch=${(v) => edit({ ...draft, ...v })}
-              photo=${photos[0]}
+              photo=${photos[0]?.src}
               api=${api}
               busy=${!!busy}
               save=${save}
@@ -274,20 +294,21 @@ export function QuickMeal({ person }) {
           : html`<h2>Foto de comida</h2>
               <${Viewfinder}
                 photos=${photos}
+                check=${check}
                 pick=${pick}
                 clear=${() => {
-                  show([]);
-                  warn("");
+                  reset();
                 }}
                 busy=${!!busy}
               />
               ${!data.ai && html`<div class="nu-inset">IA desactivada. Puedes probar la cámara en este dispositivo y añadir los ingredientes en el diario.</div>`}
               ${
                 photos.length > 0 &&
-                html`<details class="nu-extra">
+                html`<details class="nu-extra" onToggle=${(e) => setCheck(e.target.open)}>
                     <summary>${photos[1] ? "2 fotos" : "Otra vista"}, diámetro o notas</summary>
                     <div class="nu-stack">
-                      <small>Una vista lateral del mismo plato ayuda a estimar la altura.</small>
+                      <small>${guide(photos)}</small>
+                      ${!photos[1] && html`<small>Añade una vista lateral del mismo plato para estimar la altura.</small>`}
                       ${
                         photos[1]
                           ? html`<button class="nu-btn" disabled=${!!busy} onClick=${() => show(photos.slice(0, 1))}>
@@ -298,14 +319,10 @@ export function QuickMeal({ person }) {
                               <${Pick} title="De Fotos" busy=${!!busy} onFile=${(f) => pick(1, f)} />
                             </div>`
                       }
-                      <${Field}
-                        label="Diámetro exterior del plato · cm"
-                        value=${diameter}
-                        min="5"
-                        max="80"
-                        placeholder="Opcional"
-                        onChange=${scale}
-                      />
+                      <div class="nu-fields nu-scale">
+                        <${PlateScale} diameter=${diameter} set=${scale} saved=${data.plate}/>
+                        <${Field} label="Peso sin el plato · g" value=${mass} min=1 max=10000 placeholder="Opcional" onChange=${weigh}/>
+                      </div>
                       <input
                         type="text"
                         aria-label="Detalles de la comida"
@@ -316,7 +333,8 @@ export function QuickMeal({ person }) {
                       />
                     </div>
                   </details>
-                  ${data.ai && html`<button class="nu-btn primary" disabled=${!!busy || (diameter != null && (diameter < 5 || diameter > 80))} onClick=${analyse}>${ico("sparkles")} Analizar plato</button>`}
+                  ${data.ai && html`<button class="nu-btn primary" disabled=${!!busy || (mass != null && (mass < 1 || mass > 10000)) || (diameter != null && (diameter < 5 || diameter > 80))} onClick=${analyse}>${ico("sparkles")} Analizar plato</button>`}
+                  ${mass != null && (mass < 1 || mass > 10000) && html`<small>Indica entre 1 y 10.000 g o deja el peso vacío.</small>`}
                   ${diameter != null && (diameter < 5 || diameter > 80) && html`<small>Indica entre 5 y 80 cm o deja el diámetro vacío.</small>`}`
               }
               ${data.ai && html`<small>Al analizar se envían las fotos sin metadatos y tus notas a OpenAI. Atalaya guarda solo los datos que confirmes.</small>`}`)

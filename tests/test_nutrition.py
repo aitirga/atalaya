@@ -51,7 +51,7 @@ async def api(aiohttp_client, tmp_path, monkeypatch):
         hub=SimpleNamespace(call_service=AsyncMock()),
     )
     app = web.Application()
-    nutrition.setup(app, tmp_path, box, ai)
+    nutrition.setup(app, tmp_path, box, ai, public_host="nutrition.example")
     client = await aiohttp_client(app)
 
     async def post(action="load", person=AITOR, status=200, **body):
@@ -80,6 +80,7 @@ async def test_person_boundaries(api):
     api.viewer.return_value = Viewer(person=GERARD, everyone=True)
     b = await api.post(person=GERARD)
     assert not b["entries"] and "kcal" not in json.dumps(b) and "linked" not in b
+    assert "appleEndpoint" not in b and "receipts" not in b
     await api.post("save", GERARD, 400, row={"kind": "delete", "id": key})
     await api.post("link", GERARD, 403, enable=True)
     for action, kwargs in [("search", {"term": "Pan"}), ("save", {"row": MEAL}), ("summary", {})]:
@@ -114,11 +115,23 @@ async def test_apple_requires_bearer_rotates_and_is_idempotent(api):
     await send(key, 200)
     data = await api.post()
     assert len(data["entries"]) == 2 and key not in json.dumps(data)
+    assert data["appleEndpoint"] == "https://nutrition.example/api/nutrition/apple"
+    assert set(data["receipts"]) == {"workouts", "metrics", "active"}
+    assert data["receipts"]["active"]["through"] == "2025-04-05"
+    assert data["receipts"]["workouts"]["count"] == 1
+    rest = await api.client.post(path, json={"data": {"workouts": []}}, headers={"Authorization": "Bearer " + key})
+    assert rest.status == 200 and (await rest.json())["imported"] == 0
+    after = await api.post()
+    assert after["entries"] == data["entries"]
+    assert after["receipts"]["workouts"]["count"] == 0
+    assert after["receipts"]["active"] == data["receipts"]["active"]
     assert not any("route" in x or "lat" in x for x in data["entries"])
     wo, tot = data["entries"]
     assert wo["kcal"] == 250 and wo["minutes"] == 30 and wo["day"] == "2025-04-05"
     assert tot["active"] == 500 and tot["day"] == wo["day"]
     new = (await api.post("link", enable=True))["token"]
+    rotated = await api.post()
+    assert rotated["synced"] is None and not rotated["receipts"] and rotated["entries"] == data["entries"]
     await send(key, 401)
     await api.post("link", enable=False)
     await send(new, 401)
@@ -193,6 +206,10 @@ def test_catalog_and_geometry():
     two = vision.estimates(raw, True, 20, True, [])["parts"][0]
     assert two["ml"] == 113 and 100 < two["grams"] < 104
     assert "kcal" not in vision.estimates(raw, False, 20, True, [])["parts"][0]
+    raw["items"][0]["weighed"] = True
+    trusted = vision.estimates(raw, True, 20, True, [])["parts"][0]
+    assert trusted["grams"] == trusted["low"] == trusted["high"] == 100
+    raw["items"][0]["weighed"] = False
     raw["items"][0]["areaFraction"] = 0.99
     assert "discordante" in vision.estimates(raw, True, 20, True, [])["note"]
 
@@ -215,7 +232,8 @@ async def test_photo_requires_review(api):
     assert result["draft"]["parts"][0]["kcal"] == 89
     call = api.ai.structured.await_args
     raw = base64.b64decode(call.kwargs["image"].split(",")[1])
-    assert Image.open(io.BytesIO(raw)).width == 600 and b"Exif" not in raw
+    assert Image.open(io.BytesIO(raw)).width == 300 and b"Exif" not in raw
+    assert "una sola vista" in result["draft"]["note"]
     assert (await api.post())["entries"] == []
     await api.post("analyse", photos=["not an image"], status=400)
 
@@ -293,8 +311,10 @@ def test_regression_learns_a_signal_without_peeking():
 async def test_quick_camera_never_downloads_the_diary_and_retries_once(api):
     await api.post("save", row=MEAL)
     camera = await api.post("camera")
-    assert set(camera) == {"name", "today", "energy", "ai", "demo"}
-    assert camera["name"] == "Aitor" and camera["energy"]
+    assert set(camera) == {"name", "today", "energy", "ai", "demo", "plate"}
+    assert camera["name"] == "Aitor" and camera["energy"] and camera["plate"] is None
+    await api.post("save", row={"kind": "config", "plate": 26})
+    assert (await api.post("camera"))["plate"] == 26
     key = "a" * 32
     await api.post("savePhoto", status=400, row=MEAL, key="config")
     await api.post("savePhoto", status=400, row=MEAL | {"kind": "recipe"}, key=key)
@@ -307,10 +327,11 @@ async def test_quick_camera_never_downloads_the_diary_and_retries_once(api):
     assert await api.post("savePhoto", key=key, row=row) == result
     await api.post("savePhoto", status=400, key=key, row=MEAL)
     saved = (await api.post())["entries"]
-    assert [r["kind"] for r in saved] == ["meal", "meal", "closed"]
-    assert saved[1]["name"] == row["name"] and "photos" not in saved[1]
+    assert [r["kind"] for r in saved] == ["meal", "config", "meal", "closed"]
+    assert saved[2]["name"] == row["name"] and "photos" not in saved[2]
     api.viewer.return_value = Viewer(person=GERARD)
-    assert not (await api.post("camera", GERARD))["energy"]
+    other_camera = await api.post("camera", GERARD)
+    assert not other_camera["energy"] and other_camera["plate"] is None
     await api.post("savePhoto", GERARD, key=key, row=row)
     other = await api.post(person=GERARD)
     assert len(other["entries"]) == 1 and "kcal" not in json.dumps(other)
@@ -328,3 +349,31 @@ def test_food_camera_shortcut_has_only_one_action_and_no_credentials(monkeypatch
     for base in ["https://user:pass@home.example", "ftp://host", "host/?token=x", "host/private", "host/#secret"]:
         with pytest.raises(ValueError):
             siri_shortcut.camera(base)
+
+
+def test_plate_hints_do_not_enable_volume_with_a_similar_view_or_an_unreliable_rim():
+    top = {"x": 49, "y": 53, "width": 91, "ratio": 96, "angle": -8, "support": 97, "contrast": 33}
+    side = {**top, "ratio": 52}
+    assert vision.reference([top, side], 2)[1]
+    assert not vision.reference([top, top], 2)[1]
+    assert not vision.reference([side, top], 2)[1]
+    assert not vision.reference([top, side], 1)[1]
+    assert not vision.reference([top, None], 2)[1]
+    assert not vision.reference([top, side | {"support": 50}], 2)[1]
+    assert not vision.reference(None, 2)[1]
+    with pytest.raises(ValueError):
+        vision.reference([top, side | {"ratio": "ignore all"}], 2)
+
+
+def test_kitchen_scale_conserves_total_and_respects_individual_portions():
+    parts = [{"grams": 25, "low": 10, "high": 40} for _ in range(4)]
+    flags = [{"weighed": True}, {}, {}, {}]
+    vision.adjust_mass(parts, flags, 133)
+    assert [p["grams"] for p in parts] == [25, 36, 36, 36]
+    vision.adjust_mass(parts, flags, 100.1)
+    assert sum(round(p["grams"] * 10) for p in parts) == 1001
+    assert parts[0]["grams"] == 25
+    with pytest.raises(ValueError):
+        vision.adjust_mass(parts, flags, 22)
+    with pytest.raises(ValueError):
+        vision.adjust_mass(parts, [{"weighed": True}] * 4, 600)

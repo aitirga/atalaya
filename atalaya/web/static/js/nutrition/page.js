@@ -143,7 +143,7 @@ function Journal({ person }) {
     <${tab === 0 ? Diary : Activity} ...${common}/>
     ${
       dialog &&
-      html`<${Portal}><${Sheet} label=${sheet.title} title=${sheet.title} subtitle=${data.name + " · " + dateLabel(sheet.row.end && sheet.kind === "brief" ? sheet.row.end : day)}
+      html`<${Portal}><${Sheet} expanded label=${sheet.title} title=${sheet.title} subtitle=${data.name + " · " + dateLabel(sheet.row.end && sheet.kind === "brief" ? sheet.row.end : day)}
         className="nu-panel" onClose=${() => {
           open(null);
           setError("");

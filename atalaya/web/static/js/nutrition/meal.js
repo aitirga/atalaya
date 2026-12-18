@@ -1,6 +1,7 @@
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Field, Remove, Photo, ico, picture, fmt } from "./common.js";
 import { nutrients, sum } from "./model.js";
+import { mealPhoto, photoRequest } from "./plate.js";
 import { toast } from "../store.js";
 
 export function Search({ api, add, energy }) {
@@ -47,6 +48,15 @@ export function Search({ api, add, energy }) {
     }</div>`;
 }
 
+export function PlateScale({ diameter, set, saved }) {
+  return html`<div><${Field} label="Diámetro exterior del plato · cm" value=${diameter} min=5 max=80 placeholder="Opcional" onChange=${set}/>
+    ${
+      saved &&
+      html`<button type="button" class="nu-link" onClick=${() => set(diameter === saved ? null : saved)}>
+      ${ico(diameter === saved ? "x" : "check")}${diameter === saved ? "Quitar medida" : "Usar mi plato · " + fmt(saved, 1) + " cm"}</button>`
+    }</div>`;
+}
+
 function Vision({ data, analyse, busy }) {
   const [text, set] = useState(""),
     [photos, setPhotos] = useState([]),
@@ -54,24 +64,24 @@ function Vision({ data, analyse, busy }) {
   const pick = async (i, file) => {
     const canvas = await picture(file, 1152);
     const next = photos.slice();
-    next[i] = canvas.toDataURL("image/jpeg", 0.91);
+    next[i] = mealPhoto(canvas);
     setPhotos(next);
   };
   return html`<div class="nu-inset nu-stack">
     ${
       data.ai
         ? html`<div class="nu-fields">
-    <${Photo} title="Desde arriba" image=${photos[0]} onPick=${(f) => pick(0, f)}/>
-    ${photos[0] && html`<${Photo} title="De lado" image=${photos[1]} onPick=${(f) => pick(1, f)}/>`}</div>
+    <${Photo} title="Desde arriba" image=${photos[0]?.src} onPick=${(f) => pick(0, f)}/>
+    ${photos[0] && html`<${Photo} title="De lado" image=${photos[1]?.src} onPick=${(f) => pick(1, f)}/>`}</div>
     ${
       photos.length > 0 &&
       html`<small>Incluye el borde completo en ambas vistas para contrastar el volumen.</small>
-     <${Field} label="Diámetro del plato · cm (opcional)" min=5 max=80 value=${diameter} onChange=${change}/>`
+     <${PlateScale} diameter=${diameter} set=${change} saved=${data.plate}/>`
     }
     <textarea placeholder="Ej. dos tostadas, medio aguacate y una cucharadita de aceite" maxLength=1000 value=${text} onInput=${(e) => set(e.target.value)}/>
     <small>Al analizar se envían las fotos sin metadatos y el texto a OpenAI. Atalaya no guarda los archivos. Revisa las porciones antes de registrar.</small>
     <button class="nu-btn" disabled=${busy || !(text.trim() || photos.length)}
-      onClick=${() => analyse({ photos: photos.map((p) => p.split(",")[1]), text, diameter })}>${ico("sparkles")} Analizar plato</button>`
+      onClick=${() => analyse(photoRequest(photos, text, diameter))}>${ico("sparkles")} Analizar plato</button>`
         : html`<p>Para interpretar fotos o descripciones activa la IA de Atalaya con la clave de OpenAI en la configuración del servidor. Puedes usar el catálogo y el registro manual sin conexión a la IA.</p>`
     }
   </div>`;
@@ -171,7 +181,8 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
   if (mode === "view")
     return html`<${Recipe} dish=${dish} edit=${() => choose("")} data=${data} api=${api} energy=${energy}
     busy=${busy} task=${task} register=${(parts) => submit(parts, false)}/>`;
-  const valid = dish.parts.length > 0 && dish.parts.every((p) => p.name.trim() && p.grams > 0 && (!energy || p.kcal != null));
+  const valid =
+    dish.parts.length > 0 && dish.parts.every((p) => p.name.trim() && p.grams > 0 && (!energy || p.kcal != null));
   const totals = energy ? nutrients(dish.parts) : null;
   return html`<div class="nu-line nu-options">
     <button class="nu-btn" aria-pressed=${mode === "search"} onClick=${() => choose("search")}>${ico("search")} Buscar</button>

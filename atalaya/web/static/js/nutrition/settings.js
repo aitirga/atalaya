@@ -1,5 +1,5 @@
 import { html, useState } from "../../vendor/preact-htm.js";
-import { Field, ico, fmt } from "./common.js";
+import { Field, ico, fmt, dateLabel } from "./common.js";
 import { model } from "./model.js";
 
 export function Settings({ row, energy, save, days, day, busy }) {
@@ -53,6 +53,9 @@ export function Settings({ row, energy, save, days, day, busy }) {
       }
       </div>`
     }
+    <h3>Fotos de comida</h3>
+    ${field("plate", "Diámetro del plato habitual · cm", { min: 5, max: 80, placeholder: "Opcional" })}
+    <small>Mide el borde exterior. Podrás usar esta medida con un toque cuando sea el mismo plato.</small>
     <h3>Escenarios de foto</h3>
     <small>Opcional. Mide el interior del marco. Las esquinas corrigen la perspectiva y tu altura fija la escala del reflejo.</small>
     ${[1, 2].map((i) => html`<div class="nu-fields">${field("mirror" + i + "W", "Espejo " + i + " · ancho (cm)")}${field("mirror" + i + "H", "Alto (cm)")}</div>`)}
@@ -60,10 +63,38 @@ export function Settings({ row, energy, save, days, day, busy }) {
   </form>`;
 }
 
+function AppleReceipts({ data, refresh, busy }) {
+  const feeds = [
+    ["workouts", "Entrenamientos"],
+    ["metrics", "Métricas"],
+    ["active", "Energía activa"],
+    ["resting", "En reposo"],
+    ["weight", "Peso"],
+  ];
+  return html`<div class="nu-inset nu-stack">
+    <div class="nu-line nu-space"><strong>Qué ha llegado</strong>
+    <button class="nu-link" disabled=${busy} onClick=${refresh}>${ico("refresh")} Actualizar</button></div>
+    ${feeds.map(([id, label]) => {
+      const r = data.receipts?.[id];
+      const stale = r && Date.now() - Date.parse(r.received) > 48 * 3600000;
+      const time =
+        r &&
+        new Date(r.received).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+      return html`<div class="nu-line nu-space"><span>${label}<br/>
+        <small>${r ? (r.through ? "Hasta " + dateLabel(r.through) + " · " : "") + time : "Sin envío"}</small></span>
+        <span class=${"nu-status " + (stale ? "near" : r ? "met" : "open")}>
+        <em>${ico(!r ? "info" : stale ? "alert" : "check")}${!r ? "Pendiente" : stale ? "Hace más de 48 h" : r.count === 0 ? "Sin registros" : r.count === 1 ? "1 recibido" : r.count + " recibidos"}</em></span>
+      </div>`;
+    })}
+    <small>Se muestra el último lote de cada tipo. Un día de descanso puede llegar sin sesiones. El iPhone debe estar desbloqueado para leer Salud y el envío en segundo plano puede retrasarse.</small>
+  </div>`;
+}
+
 export function Apple({ data, task, api, busy, setData }) {
   const [key, setKey] = useState(""),
     [confirm, setConfirm] = useState("");
-  const endpoint = new URL("api/nutrition/apple", location.href).href;
+  const endpoint = data.appleEndpoint || new URL("api/nutrition/apple", location.href).href;
+  const refresh = () => task(() => api("load"), setData);
   const link = (enable) =>
     task(
       () => api("link", { enable }),
@@ -75,12 +106,24 @@ export function Apple({ data, task, api, busy, setData }) {
     );
   return html`<h3>Health Auto Export · Aitor</h3>
     ${data.demo && html`<small>Demo en memoria. Usa la versión instalada en casa para enlazar tu iPhone.</small>`}
-    <p>En el iPhone, da acceso de lectura a Salud y crea dos automatizaciones REST con esta dirección y la misma cabecera.</p>
+    ${data.linked && html`<${AppleReceipts} data=${data} refresh=${refresh} busy=${busy}/>`}
+    <p>En el iPhone, da acceso de lectura a Salud y configura dos envíos de
+    <a target="_blank" rel="noopener noreferrer" href="https://help.healthyapps.dev/es/health-auto-export/automations/rest-api/">Health Auto Export</a>
+    con la misma dirección y cabecera.</p>
     <code>${endpoint}</code>
-    ${location.protocol !== "https:" && html`<small>Utiliza la dirección HTTPS de Atalaya para proteger tus datos y la clave.</small>`}
+    <button class="nu-link" onClick=${async (e) => {
+      const button = e.currentTarget;
+      try {
+        await navigator.clipboard.writeText(endpoint);
+        button.textContent = "Dirección copiada";
+      } catch {
+        button.textContent = "Selecciona y copia la dirección superior";
+      }
+    }}>${ico("copy")} Copiar dirección</button>
+    ${location.protocol !== "https:" && html`<small>Para proteger la clave, abre Nutrition por HTTPS antes de crearla.</small>`}
     <ol><li>Entrenamientos en JSON v2, con energía activa. Desactiva rutas y muestras detalladas.</li>
-    <li>Métricas en JSON agrupadas por día. Activa energía activa y en reposo en kcal y peso en kg.</li>
-    <li>Selecciona POST sin compresión. Envía ayer y hoy para completar los totales parciales. Los reenvíos actualizan cada registro.</li></ol>
+    <li>Métricas en JSON v2. Activa «Summarize Data», agrupa por día y selecciona energía activa y en reposo en kcal y peso en kg.</li>
+    <li>Selecciona POST sin compresión y el intervalo predeterminado de ayer y hoy. Prueba los dos envíos y pulsa Actualizar. Los reenvíos actualizan cada registro.</li></ol>
     ${
       key
         ? html`<small>Cabecera Authorization · visible solo al crear la clave</small><code>Bearer ${key}</code>

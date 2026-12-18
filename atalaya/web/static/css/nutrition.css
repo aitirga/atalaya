@@ -313,12 +313,16 @@
 .nu-framing svg { grid-area:1/1; width:100%; height:auto }
 .nu-framing .icon { width:23%; color:#b5fe9e; transform:translateY(-3%) }
 .nu-frame>img { width:100%; height:100%; object-fit:contain; position:absolute; inset:0 }
+.nu-frame>.nu-rim { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
 .nu-frame>.nu-side { width:24%; height:32%; inset:auto 12px 12px auto; border:2px solid white; border-radius:14px; object-fit:cover }
 .nu-frame .nu-icon { position:absolute; top:12px; right:12px; color:white; background:#0f223ccd }
 .nu-camera>.nu-link { margin:0 auto }
 .nu-camera .nu-extra { border:1px solid var(--line); padding:10px 16px; border-radius:16px; background:var(--surface) }
 .nu-camera summary { font-size:15px; color:var(--text); font-weight:600 }
 .nu-extra .nu-stack { padding:8px 0 }
+.nu-scale .nu-field { grid-template-rows:minmax(38px,auto) auto }
+.nu-scale .nu-link { text-align:left }
+
 .nu-camera .nu-fields>.nu-pick { font-size:14px; padding:8px }
 .nu-camera textarea.nu-title-edit { min-height:0; line-height:1.35; resize:vertical }
 .nu-camera .nu-quantity { display:grid; grid-template-columns:1fr 78px auto 38px; gap:7px; padding:9px 0; border-top:1px solid var(--line); align-items:center }

@@ -46,23 +46,26 @@ async def analyse(body, assistant, energy, remote):
     assistant.budget.take("quick", remote)
     description = text(body["text"], 1000) if body.get("text") else ""
     diameter = number(body["diameter"], 5, 80) if body.get("diameter") else None
+    mass = number(body["mass"], 1, 10000) if body.get("mass") is not None else None
     photos = body.get("photos", [])
-    image, warnings = await asyncio.to_thread(vision.prepare, photos)
+    image, warnings, count = await asyncio.to_thread(vision.prepare, photos)
+    rims, pair = vision.reference(body.get("rims"), count)
     require(description or image, "Describe o fotografía la comida")
     instructions, shape = vision.prompt(energy)
     result = await assistant.structured(
         instructions,
-        f"Vistas: {len(photos)}. Diámetro en cm: {diameter}. Descripción: {description}",
+        f"Vistas: {count}. Diámetro en cm: {diameter}. Elipses: {rims}. Peso neto total en g: {mass}. "
+        f"El total no equivale a gramos pesados por ingrediente. Descripción: {description}",
         shape,
         image=image,
         model=assistant.model,
         effort="medium",
         seconds=85,
     )
-    return reply(draft=vision.estimates(result, energy, diameter, len(photos) == 2, warnings))
+    return reply(draft=vision.estimates(result, energy, diameter, pair, warnings, mass))
 
 
-def setup(app, folder, box, assistant, *, demo=False):
+def setup(app, folder, box, assistant, *, demo=False, public_host=None):
     journal = Journal(":memory:" if demo else folder / "nutrition.sqlite3")
 
     def now():
@@ -99,7 +102,12 @@ def setup(app, folder, box, assistant, *, demo=False):
         # Taking a photo never downloads the private diary, goals or history.
         if action == "camera":
             return reply(
-                name=PEOPLE[person], energy=energy, today=now().date().isoformat(), ai=assistant.enabled, demo=demo
+                name=PEOPLE[person],
+                energy=energy,
+                today=now().date().isoformat(),
+                ai=assistant.enabled,
+                demo=demo,
+                plate=journal.plate(person),
             )
         if action == "savePhoto":
             journal.capture(person, body.get("key"), body.get("row"), now())
@@ -168,7 +176,9 @@ def setup(app, folder, box, assistant, *, demo=False):
             require(action == "load")
         if energy:
             digest, synced = health.link(journal)
-            result.update(linked=bool(digest), synced=synced)
+            result.update(linked=bool(digest), synced=synced, receipts=health.receipts(journal))
+            if public_host:
+                result["appleEndpoint"] = f"https://{public_host}{BASE}/apple"
         rows = journal.rows(person)
         result["forecasts"] = forecast.record(journal, person, now(), rows)
         dishes = foods.recipes()
@@ -180,6 +190,7 @@ def setup(app, folder, box, assistant, *, demo=False):
             energy=energy,
             entries=rows,
             recipes=dishes,
+            plate=journal.plate(person),
             ai=assistant.enabled,
             shopping=bool(list_entity()),
             demo=demo,

@@ -35,6 +35,7 @@ def energy(row):
 def parse(payload, now):
     body = payload.get("data", payload)
     require(isinstance(body, dict))
+    require(isinstance(body.get("workouts", []), list) and isinstance(body.get("metrics", []), list))
     out = {}
     for item in body.get("workouts", []):
         require(isinstance(item, dict))
@@ -78,7 +79,10 @@ def parse(payload, now):
                     "Envía un total por día en Health Auto Export (agrupación Día)",
                 )
                 out[key] = ("energy", dict(day=day, source="Apple", **{field: value}))
-    require(0 < len(out) <= 5000, "Envía hasta 5000 registros de entrenamientos, energía o peso en JSON v2")
+    empty = body.get("workouts") == [] or body.get("metrics") == []
+    require(
+        len(out) <= 5000 and (out or empty), "Envía hasta 5000 registros de entrenamientos, energía o peso en JSON v2"
+    )
     return out
 
 
@@ -87,14 +91,24 @@ def link(store):
     return row or ("", None)
 
 
+def receipts(store):
+    return {
+        stream: {"received": stamp, "count": n, "through": last}
+        for stream, stamp, n, last in store.db.execute(
+            "SELECT stream,received,records,through FROM receipts WHERE person=?", (AITOR,)
+        )
+    }
+
+
 def rotate(store, enable):
     key = secrets.token_urlsafe(32) if enable else ""
     digest = hashlib.sha256(key.encode()).hexdigest() if key else ""
     with store.db:
         store.db.execute(
-            "INSERT INTO link VALUES(?,?,NULL) ON CONFLICT(person) DO UPDATE SET digest=excluded.digest",
+            "INSERT INTO link VALUES(?,?,NULL) ON CONFLICT(person) DO UPDATE SET digest=excluded.digest, synced=NULL",
             (AITOR, digest),
         )
+        store.db.execute("DELETE FROM receipts WHERE person=?", (AITOR,))
     return key
 
 
@@ -109,7 +123,22 @@ def authorized(store, header):
 
 def sync(store, body, now):
     payload = parse(body, now)
+    data = body.get("data", body)
+    streams = {k: [] for k in ("workouts", "metrics") if k in data}
+    for kind, row in payload.values():
+        day = row["day"]
+        if kind == "workout":
+            streams["workouts"].append(day)
+        else:
+            streams["metrics"].append(day)
+            field = next(f for f in ("active", "resting", "weight") if f in row)
+            streams.setdefault(field, []).append(day)
     with store.db:
+        for stream, dates in streams.items():
+            store.db.execute(
+                "INSERT OR REPLACE INTO receipts VALUES (?,?,?,?,?)",
+                (AITOR, stream, now.isoformat(), len(dates), max(dates, default=None)),
+            )
         for key, (kind, item) in payload.items():
             store.put(AITOR, key, kind, item)
         store.db.execute("UPDATE link SET synced=? WHERE person=?", (now.isoformat(), AITOR))

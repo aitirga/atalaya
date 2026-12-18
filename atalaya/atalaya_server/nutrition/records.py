@@ -51,6 +51,7 @@ def config(row, energy):
     out = {}
     for k, low, high in [
         ("height", 100, 240),
+        ("plate", 5, 80),
         ("target", 30, 400),
         ("fastHours", 1, 24),
         ("minutes", 1, 10080),
@@ -148,8 +149,14 @@ class Journal:
             person TEXT, id TEXT, kind TEXT, value TEXT, PRIMARY KEY(person,id));
           CREATE TABLE IF NOT EXISTS forecasts (
                 person TEXT, day TEXT, prediction TEXT, issued TEXT, PRIMARY KEY(person,day));
-              CREATE TABLE IF NOT EXISTS link (person TEXT PRIMARY KEY, digest TEXT, synced TEXT);
+          CREATE TABLE IF NOT EXISTS link (person TEXT PRIMARY KEY, digest TEXT, synced TEXT);
+          CREATE TABLE IF NOT EXISTS receipts (
+              person TEXT, stream TEXT, received TEXT, records INTEGER, through TEXT, PRIMARY KEY(person,stream));
         """)
+
+    def plate(self, person):
+        row = self.db.execute("SELECT value FROM records WHERE person=? AND id='config'", (person,)).fetchone()
+        return json.loads(row[0]).get("plate") if row else None
 
     def rows(self, person):
         return [

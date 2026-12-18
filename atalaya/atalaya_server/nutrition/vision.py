@@ -5,7 +5,7 @@ import io
 import math
 from statistics import median
 
-from PIL import Image, ImageFilter, ImageOps, ImageStat
+from PIL import Image, ImageChops, ImageFilter, ImageOps, ImageStat
 
 from .foods import catalog
 from .records import NUTRIENTS, number, require, text
@@ -34,15 +34,49 @@ def prepare(data):
             warnings.append("Exposición difícil. Revisa las porciones.")
             y, u, v = frame.convert("YCbCr").split()
             frame = Image.merge("YCbCr", (ImageOps.autocontrast(y, cutoff=1), u, v)).convert("RGB")
+        if views:
+            # Even a recompressed copy is not evidence of height.
+            diff = ImageChops.difference(views[0].resize((96, 96)), frame.resize((96, 96)))
+            if max(ImageStat.Stat(diff).mean) < 4:
+                warnings.append("Se repite la misma toma. Se analizó una sola vista.")
+                continue
         views.append(frame)
     if not views:
-        return None, []
+        return None, [], 0
     sheet = Image.new("RGB", (sum(i.width for i in views), max(i.height for i in views)), (115, 115, 115))
     for i, view in enumerate(views):
         sheet.paste(view, (views[0].width * i, 0))
     out = io.BytesIO()
     sheet.save(out, format="JPEG", quality=90)
-    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode(), warnings
+    return "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode(), warnings, len(views)
+
+
+def reference(rims, count):
+    """Treat a user's optical hints as optional numeric measurements, never as prompts."""
+    if not rims or not count:
+        return [], False
+    require(isinstance(rims, list) and count <= len(rims) <= 2)
+    result = []
+    for r in rims[:count]:
+        if r is None:
+            result.append(None)
+            continue
+        require(isinstance(r, dict))
+        shape = {
+            "x": number(r["x"], 0, 100),
+            "y": number(r["y"], 0, 100),
+            "width": number(r["width"], 1, 300),
+            "ratio": number(r["ratio"], 1, 100),
+            "angle": number(r["angle"], -90, 90),
+            "support": number(r["support"], 0, 100),
+        }
+        if r.get("contrast") is not None:
+            shape["contrast"] = number(r["contrast"], 0, 100)
+        result.append(shape)
+    if count != 2 or not all(r and r["support"] >= 69 for r in result):
+        return result, False
+    a, b = result
+    return result, a["ratio"] >= 82 and b["ratio"] <= 77 and a["ratio"] - b["ratio"] >= 16
 
 
 def schema(properties):
@@ -56,6 +90,7 @@ def prompt(energy):
         "name": string,
         "ndb": {"type": "integer"},
         "grams": numeric,
+        "weighed": {"type": "boolean"},
         "low": numeric,
         "high": numeric,
         "areaFraction": numeric,
@@ -77,6 +112,11 @@ def prompt(energy):
     Una o dos vistas de LA MISMA RACIÓN, izquierda cenital y derecha lateral si la hay. No sumes las vistas.
     Desglosa ingredientes comestibles sin contar el plato dos veces. Distingue cocido y seco.
     Estima gramos servidos y límites plausibles low, high. Respeta las cantidades explícitas.
+    Si el usuario indica directamente la masa del ingrediente en gramos, marca weighed y low=high=grams.
+    Las elipses candidatas, si existen, se expresan en porcentaje de cada vista: centro x,y, eje mayor width
+    respecto al ancho, ratio entre ejes y ángulo en grados. support es el porcentaje de radios con borde.
+    contrast estima qué fracción difiere del color del plato, en porcentaje. Puede incluir sombras o excluir arroz.
+    Verifica visualmente la referencia, ignórala si no es el contorno exterior o si la vajilla no es circular.
     Si hay incertidumbre con salsas, aceite, rellenos o sobras pregunta por ellos en note.
     Marca scaleVisible solo si se ve todo el borde del mismo plato en AMBAS vistas con perspectiva útil.
     Para componentes visibles y no solapados: areaFraction es fracción del área del disco, heightRatio es
@@ -90,7 +130,30 @@ def prompt(energy):
     return instructions + "\n" + str({k: v["name"] for k, v in catalog()[0].items()}), shape
 
 
-def estimates(raw, energy, diameter, paired, warnings):
+def adjust_mass(parts, items, mass):
+    """Match net scale weight while keeping grams the user supplied for specific foods."""
+    free = [p for p, item in zip(parts, items, strict=True) if item.get("weighed") is not True]
+    fixed = sum(p["grams"] for p, item in zip(parts, items, strict=True) if item.get("weighed") is True)
+    target = round((mass - fixed) * 10)
+    if not free:
+        require(abs(target) <= 1, "El peso neto y las cantidades indicadas no coinciden")
+        return
+    require(target >= len(free), "El peso neto es menor que las porciones indicadas. Revisa los gramos.")
+    factor = target / (10 * sum(p["grams"] for p in free))
+    scaled = [p["grams"] * factor * 10 for p in free]
+    closest = [int(x) for x in scaled]
+    for i in sorted(range(len(free)), key=lambda i: closest[i] - scaled[i])[: target - sum(closest)]:
+        closest[i] += 1
+    for part, tenths in zip(free, closest, strict=True):
+        require(tenths >= 1, "Una porción resulta demasiado pequeña. Revisa el peso neto.")
+        part["grams"] = tenths / 10
+        part["low"] = round(min(part["grams"], part["low"] * factor), 1)
+        part["high"] = round(max(part["grams"], part["high"] * factor), 1)
+        if len(free) == 1:
+            part["low"] = part["high"] = part["grams"]
+
+
+def estimates(raw, energy, diameter, paired, warnings, mass=None):
     parts = []
     require(
         isinstance(raw, dict) and isinstance(raw.get("items"), list) and 1 <= len(raw["items"]) <= 40,
@@ -112,7 +175,9 @@ def estimates(raw, energy, diameter, paired, warnings):
             for k in NUTRIENTS:
                 part.pop(k, None)
         a, h, rho = i["areaFraction"], i["heightRatio"], i["density"]
-        if geometry and 0 < a <= 1 and 0 < h <= 0.45 and 0.03 <= rho <= 1.8:
+        if i.get("weighed") is True:
+            low = high = grams
+        elif geometry and 0 < a <= 1 and 0 < h <= 0.45 and 0.03 <= rho <= 1.8:
             volume = math.pi * (diameter / 2) ** 2 * a * h * diameter
             estimate = volume * rho
             if 0.5 <= estimate / grams <= 2:
@@ -122,6 +187,9 @@ def estimates(raw, energy, diameter, paired, warnings):
                 warnings.append("Volumen discordante para " + part["name"] + ". Verifica los gramos.")
         part.update(grams=round(grams, 1), low=round(low, 1), high=round(high, 1))
         parts.append(part)
-    if not geometry and diameter:
+    if not any("ml" in p for p in parts) and diameter and not all(i.get("weighed") for i in raw["items"]):
         warnings.append("Sin escala fiable. Se usaron solo las porciones estimadas.")
+    if mass is not None:
+        adjust_mass(parts, raw["items"], mass)
+        warnings.insert(0, f"Se han repartido {mass:g} g netos. Revisa la proporción de cada ingrediente.")
     return dict(name=text(raw["dish"]), parts=parts, note=" ".join(dict.fromkeys([*warnings, raw["note"]]))[:600])
