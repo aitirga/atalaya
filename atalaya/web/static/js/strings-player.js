@@ -3,6 +3,8 @@
 import { addStrings } from "./i18n.js";
 
 addStrings("es", {
+  "player.local": "Ver en este dispositivo",
+  "player.no_link": "Sin enlace para este dispositivo. Elige la tele para usar el Apple TV.",
   "player.where": "Dónde se ve",
   "player.where.tv": "En la tele",
   "player.where.phone": "En el móvil",
@@ -26,6 +28,8 @@ addStrings("es", {
 });
 
 addStrings("en", {
+  "player.local": "Watch on this device",
+  "player.no_link": "No link for this device. Choose TV to use the Apple TV.",
   "player.where": "Where it plays",
   "player.where.tv": "On the TV",
   "player.where.phone": "On the phone",

@@ -30,7 +30,7 @@ import { EsportsSearch, gameName } from "./esports-search.js";
 import { TournamentExplorer, TournamentShelf, atLink } from "./esports-tournaments.js";
 import { seekOnPc, watchOnPc } from "./pc.js";
 import { PodcastsPane } from "./podcasts.js";
-import { hereName, playHere, seekHere, setWhereToWatch, whereToWatch } from "./player.js";
+import { hereName, playHere, seekHere } from "./player.js";
 import { RemindSheet, reminderLine, reminderOf } from "./reminders.js";
 
 const GAME_PREF = "esports.game"; // the game this device last looked at, or "all"
@@ -391,7 +391,7 @@ function Following({ esports, game, games, onGames, onSearch }) {
 // ---- the tab ------------------------------------------------------------------------------------
 
 /** «En la tele · En el móvil»: where this device plays what Esports opens, when the TV has a PC. */
-function WhereToWatch({ where, onChange }) {
+export function WhereToWatch({ where, onChange }) {
   return html`<div class="es-where">
     <span>${t("player.where")}</span>
     <span class="seg" role="group" aria-label=${t("player.where")}>
@@ -410,7 +410,7 @@ function WhereToWatch({ where, onChange }) {
  * follows, views/creators.js), side by side when there are channels to follow. A link to a channel that was
  * sent (#/canal/…, main.js) opens that channel's offer over it.
  */
-export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
+export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "" }) {
   const esports = store.esports;
   const games = followedKeys(esports); // in the order of the tabs, with a change being saved already in
   const [view, setView] = useState(() => {
@@ -440,7 +440,6 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
   const [exploring, setExploring] = useState(null);
   const [looking, setLooking] = useState(null);
   const [reminding, setReminding] = useState(null); // the match a hold asked to be reminded of (reminders.js)
-  const [where, setWhere] = useState(whereToWatch);
   const now = useNow();
   const live = useAsked("live", games, REFRESH_MS, !channels);
   const past = useAsked("past", games, PAST_MS, !channels);
@@ -454,10 +453,6 @@ export function EsportsPane({ pc, onOpened, initialQuery = "" }) {
     setChosen(key);
   };
   const canWatch = !!pc && where === "tv"; // on the TV; else here
-  const chooseWhere = (value) => {
-    setWhereToWatch(value);
-    setWhere(value);
-  };
   // What Esports opens goes on the TV without spoilers (the video alone); a pasted link, as it is.
   const play = (url, shield) => {
     if (!canWatch) {

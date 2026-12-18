@@ -1,6 +1,7 @@
 // The Apple TV's apps as the TV block draws them: a square in the brand's colours with a
 // short mark (no logos are shipped), and which of them get a tile of their own.
 
+import { deviceLink } from "../watch-target.js";
 import { html } from "../../vendor/preact-htm.js";
 
 // The streaming apps that get a tile of their own, in this order; the rest are chips.
@@ -18,6 +19,7 @@ const FAVOURITES = 5;
 const SEARCH_APP = /^(search|buscar)$/i;
 
 export const brandOf = (app) => (app ? BRANDS.find((brand) => brand.match.test(app)) : null);
+export const localLink = (app, show) => deviceLink(brandOf(app)?.key, show?.device_url);
 export const appLabel = (app) => (brandOf(app)?.key === "appletv" ? "Apple TV" : app);
 export const hasSearchApp = (list = []) => list.some((app) => SEARCH_APP.test(app.trim()));
 

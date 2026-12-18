@@ -9,7 +9,7 @@ import { post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { effectiveLang, store, toast } from "../store.js";
-import { AppMark, appLabel } from "./tv-brands.js";
+import { AppMark, appLabel, localLink } from "./tv-brands.js";
 
 /**
  * Say so when the TV did not switch on (an LG cleaning its panel after being switched off ignores
@@ -374,7 +374,7 @@ function Episodes({ appliance, info, watched }) {
  * The card of a series: `target` is what the person pointed at, one of
  * { result } (a search result), { show } (a card of «Seguir viendo») or { name, app } (what plays).
  */
-export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
+export function ShowInfo({ appliance, here, target, canSearch, onBack, onStarted }) {
   const seed = target.result || null;
   const [info, setInfo] = useState(seed);
   const [loading, setLoading] = useState(seed ? !!seed.catalog : target.show?.series !== false);
@@ -470,6 +470,7 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
   ].filter(Boolean);
   const left = watched && [watched.season != null ? t("tv.season", { n: watched.season }) : null, watched.episode != null ? t("tv.episode", { n: watched.episode }) : null].filter(Boolean).join(" · ");
   const searchName = info?.name || shown.title;
+  const link = localLink(watched?.app || shown.app, watched);
   // Crunchyroll can be told which series to start; the other apps just open (the server knows: direct.py).
   const startsAlone = shown.kind !== "film" && /^crunchyroll$/i.test(shown.app || "");
   return html`<div class="tv-info">
@@ -493,15 +494,20 @@ export function ShowInfo({ appliance, target, canSearch, onBack, onStarted }) {
     ${shown.synopsis && html`<p class="tv-info-synopsis">${shown.synopsis}</p>`}
     ${!loading && !info && target.show?.series !== false && html`<p class="hint">${t("tv.info.none")}</p>`}
     <div class="tv-info-actions">
-      ${watched &&
+      ${here && (link
+        ? html`<a class="btn primary" href=${link} target="_blank" rel="noopener noreferrer">
+            <${Icon} name="external" /><span>${watched?.device_url ? t("player.local") : appLabel(watched?.app || shown.app)}</span>
+          </a>`
+        : html`<small class="hint">${t("player.no_link")}</small>`)}
+      ${!here && watched &&
       html`<button type="button" class="btn primary" disabled=${!!starting} onClick=${() => start({ show: watched.id }, "resume")}>
         <${Icon} name="play" /><span>${left ? t("tv.info.resume_at", { where: left }) : t("tv.info.resume")}</span>
       </button>`}
-      ${canSearch &&
+      ${!here && canSearch &&
       html`<button type="button" class=${`btn${watched ? "" : " primary"}`} disabled=${!!starting} onClick=${() => start({ mode: "search", name: searchName }, "search")}>
         <${Icon} name="search" /><span>${t(starting === "search" ? "tv.opening_box" : "tv.info.search")}</span>
       </button>`}
-      ${shown.app &&
+      ${!here && shown.app &&
       !watched &&
       html`<button type="button" class="btn" disabled=${!!starting} onClick=${() => start({ mode: "app", app: shown.app, name: searchName, kind: shown.kind || "series" }, "app")}>
         <${AppMark} app=${shown.app} size="xs" /><span>${t(starting === "app" ? "tv.opening_box" : startsAlone ? "tv.info.play_in" : "tv.info.open", { app: appLabel(shown.app) })}</span>

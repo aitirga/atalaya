@@ -1,5 +1,5 @@
 // The player inside the page: what Esports opens on this device instead of on the TV's PC (views/pc.js).
-// Each device chooses where things play (whereToWatch: the TV or here), and a device without a PC on
+// Each device chooses where things play (the TV or here), and a device without a PC on
 // its TV always plays here. A YouTube or Twitch link plays in a layer over the whole app (embed.js
 // turns the link into the site's own player); anything else opens as a link, like before.
 //
@@ -23,6 +23,7 @@ import { BertsoPlayer } from "./bertso-player.js";
 import { t } from "../i18n.js";
 import { effectiveLang, readPref, refresh, store, writePref } from "../store.js";
 import "../strings-player.js";
+import { watchPresence, watchTarget } from "../watch-target.js";
 
 const WHERE_PREF = "watch.where"; // "tv" or "here", for this device
 const INLINE_PREF = "watch.iphone.inline";
@@ -33,12 +34,20 @@ const LISTEN_MS = 250; // YouTube's player starts telling its state once asked; 
 const LISTEN_TRIES = 40;
 const REPORT_MS = 15_000; // how often a playing video tells the house where it is
 
-/** Where this device plays what Esports opens: "tv" (through the TV's PC) or "here". */
-export const whereToWatch = () => (readPref(WHERE_PREF) === "here" ? "here" : "tv");
-
-export function setWhereToWatch(where) {
-  writePref(WHERE_PREF, where === "here" ? "here" : null);
-  refresh();
+/** Manual choice lasts for this TV panel and this person's current presence. */
+export function useWatchTarget() {
+  const person = store.viewer?.person;
+  const place = watchPresence(store);
+  const [picked, set] = useState(null);
+  const matches = picked && picked.person === person && picked.place === place;
+  useEffect(() => {
+    if (picked && !matches) set(null);
+  }, [person, place]);
+  const choose = (value) => {
+    set({ person, place, value });
+    if (place === "unknown") writePref(WHERE_PREF, value);
+  };
+  return [watchTarget(place, matches ? picked.value : null, readPref(WHERE_PREF)), choose];
 }
 
 /** «En el móvil» on a phone or a tablet, «Aquí» on a computer. */

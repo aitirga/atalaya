@@ -201,3 +201,19 @@ async def test_a_show_taken_off_while_it_plays_stays_off_until_something_else_pl
     await watching.tick(800)
     await watching.tick(800 + WATCH_SECONDS)
     assert set(watching.shows) == {show_key("Netflix", "Arcane"), key}
+
+
+async def test_library_exposes_the_mobile_episode_without_starting_the_tv(hub):
+    watching = watching_for(hub)
+    identifier = "12345678-1234-1234-1234-123456789abc"
+    play(
+        hub,
+        app_name="Disney+",
+        app_id="com.disney.disneyplus",
+        media_series_title="Andor",
+        media_title="Episode 1",
+        media_content_id=identifier,
+    )
+    await watching.tick(0)
+    await watching.tick(WATCH_SECONDS)
+    assert watching.describe()[0]["device_url"] == f"https://www.disneyplus.com/play/{identifier}"

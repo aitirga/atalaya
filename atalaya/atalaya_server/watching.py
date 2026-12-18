@@ -248,7 +248,13 @@ class Watching:
         return sorted(self.shows.values(), key=lambda show: show.last_seen, reverse=True)[:limit]
 
     def describe(self, limit: int = 12) -> list[dict[str, Any]]:
-        return [{**show.describe(), "resumes": self.resumes(show)} for show in self.recent(limit)]
+        rows = []
+        for show in self.recent(limit):
+            row = {**show.describe(), "resumes": self.resumes(show)}
+            if way := self.way(show):
+                row["device_url"] = way.link.replace("crunchyroll://series/", "https://www.crunchyroll.com/series/")
+            rows.append(row)
+        return rows
 
     # -- starting one by itself (direct.py) -------------------------------------
 
