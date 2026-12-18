@@ -13,7 +13,6 @@ import { SystemView } from "./views/system.js";
 import "./strings-assistant.js";
 import "./strings-shopping.js";
 import { ShoppingView } from "./views/shopping.js";
-import { canSeeExpenses } from "./views/expenses.js";
 import { CompraView } from "./views/compra.js";
 import "./strings-robot.js";
 import "./strings-announce.js";
@@ -64,6 +63,7 @@ const MOVED = { maqueta: "#/casa", climate: "#/casa", robot: "#/casa/tools/robot
 // Whole addresses that moved: the shared expenses were a panel of Gasto before they went to Compra,
 // and the robot and the intercom were panels of Casa before they went under its Tools.
 const MOVED_PANELS = {
+  "compra/trabajo": "#/casa/tools/gastos",
   "gasto/compartidos": "#/compra/gastos",
   "casa/aparatos": "#/casa/tools",
   "casa/aparatos/robot": "#/casa/tools/robot",
@@ -198,7 +198,7 @@ function App() {
   const shortcuts = !quick
     ? []
     : quick.route === "compra"
-      ? compraActions({ work: canSeeExpenses(), list: toBuy ? t("shop.panel_hint", { n: toBuy }) : t("shop.panel_none"), split: splitHint(store.split) })
+      ? compraActions({ list: toBuy ? t("shop.panel_hint", { n: toBuy }) : t("shop.panel_none"), split: splitHint(store.split) })
       : quick.actions;
   const closeQuick = useCallback(() => setQuick(null), []);
   const pickQuick = useCallback((id) => {

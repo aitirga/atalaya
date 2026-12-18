@@ -29,5 +29,11 @@ test("the three pinned shortcuts never overwrite the fallback", () => {
   for (const hash of ["#/casa/tv", "#/casa/tools", "#/casa/tools/robot", "#/compra"]) assert.equal(recentCasaPage(hash), null);
   assert.equal(recentCasaPage("#/casa"), "");
   assert.equal(recentCasaPage("#/casa/tools/interfono"), "tools/interfono");
-  assert.equal(recentCasaPage("#/compra/trabajo"), "tools/gastos");
+});
+
+test("private expense sheets stay in Tools even if previously pinned as the last shortcut", () => {
+  const withReports = [...pages, { id: "tools/gastos" }];
+  assert.deepEqual(ids(withReports, "tools/gastos"), [...pinned, ""]);
+  assert.equal(recentCasaPage("#/compra/trabajo"), null);
+  assert.equal(recentCasaPage("#/casa/tools/gastos"), null);
 });

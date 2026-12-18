@@ -4,7 +4,7 @@ export const appliancePrefix = "appliance:";
 
 export function casaShortcuts(pages, last) {
   const pinned = fixed.map(id => pages.find(page => page.id === id)).filter(Boolean);
-  const rest = pages.filter(page => !fixed.includes(page.id));
+  const rest = pages.filter(page => page.id !== "tools/gastos" && !fixed.includes(page.id));
   // Prefer a fault, then live playback, a running appliance, or active heating/cooling.
   // Break ties with the last eligible destination on this device. Clima is the initial fallback.
   const rank = page => (page.priority || 0) * 2 + Number(page.id === last);
@@ -13,8 +13,7 @@ export function casaShortcuts(pages, last) {
 }
 
 export function recentCasaPage(hash) {
-  if (hash === "#/compra/trabajo") return "tools/gastos";
   const match = /^#\/casa(?:\/(tools\/[a-z]+))?$/.exec(hash);
-  if (!match || fixed.includes(match[1])) return null;
+  if (!match || match[1] === "tools/gastos" || fixed.includes(match[1])) return null;
   return match[1] || "";
 }
