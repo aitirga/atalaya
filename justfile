@@ -148,6 +148,11 @@ nutrition-preview port="18183": nutrition-model
     @printf '%s\n' 'http://127.0.0.1:{{port}}/#/casa/tools/nutrition'
     cd atalaya && ATALAYA_HOST=127.0.0.1 ATALAYA_DEMO=1 ATALAYA_PORT={{quote(port)}} uv run python -m atalaya_server
 
+# Create the Food photo iPhone shortcut for an Atalaya origin (signed on macOS)
+[group('Data')]
+nutrition-shortcut address:
+    uv run python tools/siri_shortcut.py --camera {{quote(address)}}
+
 # Refresh the local food index from a USDA SR Legacy CSV archive
 [group('Data')]
 nutrition-index archive:

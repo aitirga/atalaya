@@ -78,6 +78,8 @@ function stop(message) {
   say(message);
 }
 
+const landing = ["/gastos", "/foto-comida"].includes(location.pathname) ? location.pathname : "/";
+
 async function wait(request) {
   let answer;
   try {
@@ -89,7 +91,7 @@ async function wait(request) {
   const state = answer.payload.state;
   if (state === "approved") {
     say(text.done);
-    location.replace(location.pathname === "/gastos" ? "/gastos" : "/");
+    location.replace(landing);
   } else if (state === "waiting") timer = setTimeout(() => wait(request), WAIT_MS);
   else stop(answer.status === 429 ? text.busy : text.gone);
 }
@@ -105,7 +107,7 @@ async function enter() {
   }
   if (answer.payload.ok) {
     say(text.done);
-    location.replace(location.pathname === "/gastos" ? "/gastos" : "/");
+    location.replace(landing);
     return;
   }
   ask.disabled = false;
@@ -115,7 +117,7 @@ async function enter() {
   }
   // It is good once: from here this device asks as any other does.
   invite = null;
-  history.replaceState(null, "", "/");
+  history.replaceState(null, "", landing);
   lead.textContent = text.lead;
   ask.textContent = text.ask;
   say(text.spent);

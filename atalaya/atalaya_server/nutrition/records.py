@@ -165,6 +165,20 @@ class Journal:
             (person, key, kind, json.dumps(value, ensure_ascii=False, allow_nan=False)),
         )
 
+    def capture(self, person, key, row, now):
+        """One record per capture, including after a dropped response and a retry."""
+        require(isinstance(key, str) and len(key) == 32 and all(c in "0123456789abcdef" for c in key))
+        require(isinstance(row, dict) and row.get("kind") == "meal" and "id" not in row)
+        data = entry(row, person == AITOR, now)
+        key = "photo-" + key
+        with self.db:
+            old = self.db.execute("SELECT value FROM records WHERE person=? AND id=?", (person, key)).fetchone()
+            if old:
+                require(json.loads(old[0]) == data, "Esta foto ya está guardada. Edita la comida en el diario.")
+                return
+            self.reopen(person, data["day"])
+            self.put(person, key, "meal", data)
+
     def change(self, person, row, now):
         with self.db:
             key = row.get("id")

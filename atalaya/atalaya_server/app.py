@@ -146,7 +146,10 @@ def create_app(
             response.headers["Referrer-Policy"] = "no-referrer"
             if response.content_type != "application/pdf":  # the browser's own PDF viewer shows the printed QR
                 policy = _CONTENT_SECURITY_POLICY
-                if request.path == "/static/js/nutrition/pose-worker.js":
+                if request.path in (
+                    "/static/js/nutrition/pose-worker.js",
+                    f"{direct_assets}/js/nutrition/pose-worker.js",
+                ):
                     policy += "; script-src 'self' 'wasm-unsafe-eval'"
                 response.headers["Content-Security-Policy"] = policy
         return response
@@ -158,7 +161,7 @@ def create_app(
     # module graph for the direct link, including relative imports, without clearing offline data.
     direct_assets = f"/assets-{__version__}"
 
-    async def work_expenses(_request: web.Request) -> web.Response:
+    async def direct_page(_request: web.Request) -> web.Response:
         html = (static_dir / "index.html").read_text()
         for directory in ("js", "vendor", "css"):
             html = html.replace(f"./static/{directory}/", f".{direct_assets}/{directory}/")
@@ -180,7 +183,8 @@ def create_app(
     app[_ROOM_GROUPS] = parse_room_groups(room_groups)
     app[_LAST_RUNS] = {}
     app.router.add_get("/", index)
-    app.router.add_get("/gastos", work_expenses)
+    app.router.add_get("/gastos", direct_page)
+    app.router.add_get("/foto-comida", direct_page)
     app.router.add_static(direct_assets, static_dir / "static")
     app.router.add_get("/sw.js", service_worker)
     app.router.add_get("/api/health", health)

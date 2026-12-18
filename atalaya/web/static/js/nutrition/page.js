@@ -1,7 +1,7 @@
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Portal, Sheet } from "../sheet.js";
 import { store, toast } from "../store.js";
-import { ico, dateLabel } from "./common.js";
+import { ico, dateLabel, requestNutrition } from "./common.js";
 import { daysOf, shift, model } from "./model.js";
 import { Yesterday, Brief } from "./brief.js";
 import { Diary, Fast } from "./diary.js";
@@ -30,20 +30,15 @@ function Journal({ person }) {
   const lock = useRef(false),
     serial = useRef(0);
   async function api(action, params = {}) {
-    const resp = await fetch("api/nutrition", {
-      method: "POST",
-      cache: "no-store",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ action, person, ...params }),
-    });
-    if (!resp.ok) {
-      if ([401, 403, 409].includes(resp.status)) {
+    try {
+      return await requestNutrition(person, action, params);
+    } catch (e) {
+      if ([401, 403, 409].includes(e.status)) {
         setData(null);
         open(null);
       }
-      throw new Error(resp.status === 413 ? "Fotos demasiado grandes" : (await resp.text()).slice(0, 160));
+      throw e;
     }
-    return resp.json();
   }
   async function load() {
     const id = ++serial.current;

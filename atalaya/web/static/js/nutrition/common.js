@@ -19,15 +19,51 @@ export function Remove({ row, save, busy }) {
     onClick=${() => (confirm ? save({ kind: "delete", id: row.id }) : set(true))}>${ico("trash")}${confirm ? "Confirmar borrado" : "Eliminar"}</button>`
   );
 }
+export async function requestNutrition(person, action, params = {}, signal) {
+  const resp = await fetch("api/nutrition", {
+    method: "POST",
+    cache: "no-store",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ ...params, action, person }),
+    signal,
+  });
+  if (!resp.ok) {
+    const message = resp.status === 413 ? "Fotos demasiado grandes" : (await resp.text()).slice(0, 160);
+    throw Object.assign(new Error(message || "Vuelve a abrir Nutrition"), { status: resp.status });
+  }
+  return resp.json();
+}
+
+async function decode(file) {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    // Safari can decode some camera formats in an <img> but not as an ImageBitmap.
+    const image = new Image();
+    try {
+      image.src = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+      await image.decode();
+      return image;
+    } catch {
+      throw new Error("No se pudo leer la foto. Prueba con una imagen JPEG o PNG.");
+    }
+  }
+}
+
 export async function picture(file, limit = 1408) {
-  const image = await createImageBitmap(file, { imageOrientation: "from-image" });
+  const image = await decode(file);
   const canvas = document.createElement("canvas");
   // The WASM mask must have aligned rows, even for odd-width iPhone crops.
   const scale = Math.min(1, limit / Math.max(image.width, image.height));
   canvas.width = Math.max(16, Math.round((image.width * scale) / 16) * 16);
   canvas.height = Math.max(16, Math.round((image.height * scale) / 16) * 16);
   canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
-  image.close();
+  image.close?.();
   return canvas;
 }
 

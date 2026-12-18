@@ -96,6 +96,15 @@ def setup(app, folder, box, assistant, *, demo=False):
             raise web.HTTPConflict(text="El perfil ha cambiado. Vuelve a abrir Nutrition.")
         action = body.get("action")
         result = {}
+        # Taking a photo never downloads the private diary, goals or history.
+        if action == "camera":
+            return reply(
+                name=PEOPLE[person], energy=energy, today=now().date().isoformat(), ai=assistant.enabled, demo=demo
+            )
+        if action == "savePhoto":
+            journal.capture(person, body.get("key"), body.get("row"), now())
+            forecast.record(journal, person, now(), journal.rows(person))
+            return reply(saved=True)
         if action == "summary":
             today = now().date()
             start = (today - timedelta(days=43)).isoformat()

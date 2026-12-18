@@ -8,6 +8,16 @@ Guarda tu altura, la meta de peso si la tienes, la duración de ayuno que quiere
 
 **Resumen** usa la fecha del diario como final del periodo. Diario, semanal y mensual cubren 1, 7 y 30 días. Los promedios de ingesta solo incluyen diarios cerrados. Los periodos sin actividad apuntada pueden incluir entrenamientos que faltan. Los resúmenes históricos aplican tus ajustes actuales.
 
+## Foto de comida
+
+En **Life** toca **Foto** junto a Nutrition, incluso con el resumen oculto. Desde el diario de hoy también se abre con **Foto**. El enlace directo es `/foto-comida` en el mismo servidor. La pantalla solo descarga el nombre, la fecha y las opciones de este perfil. Abre el enlace en un dispositivo vinculado a la persona que va a registrar el plato.
+
+1. Pulsa **Hacer foto** para usar la cámara trasera en móviles compatibles o **Elegir de Fotos** para cargar una imagen. En el ordenador se abre el selector de archivos.
+2. Encuadra el borde completo. Si quieres, despliega **Otra vista, diámetro o notas** para añadir la vista lateral del mismo plato, una medida del diámetro exterior o información que la cámara no ve.
+3. Pulsa **Analizar plato**. Verifica los gramos y la fecha, añade lo que falte y toca **Guardar comida**. Si la conexión se interrumpe, reintenta desde esa pantalla. El mismo guardado no se duplica. **Otra comida** limpia las imágenes. Al salir se pierde el borrador.
+
+**Atajo del iPhone.** Abre el archivo firmado `Foto de comida.shortcut` en Atajos y añádelo. Puedes pedir «Siri, Foto de comida» o añadir el atajo a la pantalla de inicio. Contiene una única acción que abre el enlace en el navegador. El teléfono sigue pidiendo acceso a Atalaya si falta vincularlo. Para generarlo en macOS, usa `just nutrition-shortcut https://tu-servidor`. La [firma de Apple](https://support.apple.com/es-es/guide/shortcuts-mac/apdf01f8c054/mac) valida una copia del atajo con la dirección del servidor. No lleva credenciales, fotos ni un perfil fijo.
+
 ## Comidas y ayuno
 
 - Busca un alimento, indica los gramos y revisa la preparación cruda o cocida. Los valores del catálogo se expresan por 100 g y la cantidad inicial se puede cambiar. Se incluyen accesos en español y un índice en inglés de [USDA FoodData Central, SR Legacy](https://fdc.nal.usda.gov/download-datasets/). Los códigos de barras se consultan en [Open Food Facts](https://world.openfoodfacts.org/) (ODbL). Comprueba la etiqueta y las unidades del producto.

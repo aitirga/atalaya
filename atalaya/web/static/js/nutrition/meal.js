@@ -3,7 +3,7 @@ import { Field, Remove, Photo, ico, picture, fmt } from "./common.js";
 import { nutrients, sum } from "./model.js";
 import { toast } from "../store.js";
 
-function Search({ api, add, energy }) {
+export function Search({ api, add, energy }) {
   const [term, type] = useState(""),
     [results, set] = useState(null),
     [error, warn] = useState("");
@@ -144,7 +144,7 @@ function Recipe({ dish, edit, register, data, busy, task, api, energy }) {
     </div>
     <button class="nu-link" onClick=${edit}>${ico("pen")}${dish.id ? "Editar plato" : "Crear mi versión"}</button>`;
 }
-const slot = () => {
+export const slot = () => {
   const h = new Date().getHours();
   return h < 11 ? "Desayuno" : h < 16 ? "Comida" : h < 20 ? "Merienda" : "Cena";
 };

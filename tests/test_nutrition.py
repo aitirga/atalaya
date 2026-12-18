@@ -288,3 +288,43 @@ def test_regression_learns_a_signal_without_peeking():
     results = forecast.replay(data, NOW.date(), False)
     errors = [abs(data[first + timedelta(days=i + 1)]["weight"] - r["predicted"]) for i, r in enumerate(results[:-1])]
     assert sum(errors[-20:]) / 20 < sum(errors[:20]) / 20
+
+
+async def test_quick_camera_never_downloads_the_diary_and_retries_once(api):
+    await api.post("save", row=MEAL)
+    camera = await api.post("camera")
+    assert set(camera) == {"name", "today", "energy", "ai", "demo"}
+    assert camera["name"] == "Aitor" and camera["energy"]
+    key = "a" * 32
+    await api.post("savePhoto", status=400, row=MEAL, key="config")
+    await api.post("savePhoto", status=400, row=MEAL | {"kind": "recipe"}, key=key)
+    await api.post("savePhoto", status=400, row=MEAL | {"id": "test"}, key=key)
+    await api.post("savePhoto", status=409, person=GERARD, row=MEAL, key=key)
+    row = MEAL | {"name": "Desde la cámara", "photos": ["not retained"]}
+    result = await api.post("savePhoto", key=key, row=row)
+    assert result == {"saved": True}
+    await api.post("save", row={"kind": "closed", "day": row["day"]})
+    assert await api.post("savePhoto", key=key, row=row) == result
+    await api.post("savePhoto", status=400, key=key, row=MEAL)
+    saved = (await api.post())["entries"]
+    assert [r["kind"] for r in saved] == ["meal", "meal", "closed"]
+    assert saved[1]["name"] == row["name"] and "photos" not in saved[1]
+    api.viewer.return_value = Viewer(person=GERARD)
+    assert not (await api.post("camera", GERARD))["energy"]
+    await api.post("savePhoto", GERARD, key=key, row=row)
+    other = await api.post(person=GERARD)
+    assert len(other["entries"]) == 1 and "kcal" not in json.dumps(other)
+
+
+def test_food_camera_shortcut_has_only_one_action_and_no_credentials(monkeypatch):
+    from pathlib import Path
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parent.parent / "tools"))
+    import siri_shortcut
+
+    actions = siri_shortcut.camera("https://home.example/")["WFWorkflowActions"]
+    assert len(actions) == 1 and actions[0]["WFWorkflowActionIdentifier"] == "is.workflow.actions.openurl"
+    assert actions[0]["WFWorkflowActionParameters"]["WFInput"]["Value"]["string"] == "https://home.example/foto-comida"
+    for base in ["https://user:pass@home.example", "ftp://host", "host/?token=x", "host/private", "host/#secret"]:
+        with pytest.raises(ValueError):
+            siri_shortcut.camera(base)

@@ -94,14 +94,17 @@ export function Diary(props) {
   const d = stats.today;
   const dishes = [...entries.filter((x) => x.kind === "recipe").reverse(), ...data.recipes];
   const add = (mode) => show("meal", "Añadir comida", { mode });
+  const camera = day === data.today
+    ? html`<a class="nu-btn" href="#/foto-comida">${ico("camera")} Foto</a>`
+    : html`<button class="nu-btn" onClick=${() => add("photo")}>${ico("camera")} Foto</button>`;
   return html`<div class="nu-grid">
     <${Balance} ...${props}/>
     <div class="nu-line nu-mobile-actions"><button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir comida</button>
-    <button class="nu-btn" onClick=${() => add("photo")}>${ico("camera")} Foto</button></div>
+    ${camera}</div>
     <${Fasting} ...${props}/>
     <div class="nu-card nu-log">
       <div class="nu-line nu-space"><h3>Comidas</h3>
-        <div class="nu-line nu-wide-actions"><button class="nu-btn" onClick=${() => add("photo")}>${ico("camera")} Foto</button>
+        <div class="nu-line nu-wide-actions">${camera}
         <button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir</button></div></div>
       ${!d.meals.length && html`<p>Busca un alimento, usa un plato guardado o apunta una comida a mano.</p>`}
       ${d.meals.map(

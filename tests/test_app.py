@@ -268,10 +268,11 @@ async def test_connected_page_receives_fresh_snapshot_after_reload(client):
     await ws.close()
 
 
-async def test_expenses_link_loads_current_modules_even_with_an_old_offline_shell(client):
+@pytest.mark.parametrize("path", ["/gastos", "/foto-comida"])
+async def test_direct_link_loads_current_modules_even_with_an_old_offline_shell(client, path):
     from atalaya_server import __version__
 
-    page = await client.get("/gastos")
+    page = await client.get(path)
     assert page.status == 200 and page.headers["Cache-Control"] == "no-store"
     html = await page.text()
     root = f"/assets-{__version__}"

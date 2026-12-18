@@ -40,6 +40,8 @@ import { askShared, sharedFromHash } from "./views/creators.js";
 import { tvNow } from "./views/tv.js";
 import { askPane } from "./views/tv-guide.js";
 import { useGlassNav } from "./glass-nav.js";
+import { QuickMeal } from "./nutrition/camera.js";
+import { canSeeNutrition, nutritionPerson } from "./nutrition/page.js";
 import { GuestApp } from "./views/guest.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button. Life is
@@ -71,6 +73,8 @@ const MOVED_PANELS = {
 };
 // An ordinary link opens a new document even if the Home Screen still has an old shell.
 if (location.pathname.endsWith("/gastos")) history.replaceState(null, "", "./#/casa/tools/gastos");
+
+if (location.pathname.endsWith("/foto-comida")) history.replaceState(null, "", "./#/foto-comida");
 
 const followMoved = () => {
   const asked = location.hash.replace(/^#\/?/, "");
@@ -308,7 +312,7 @@ if ("serviceWorker" in navigator) {
   const registration = navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => null);
   // A standalone iPhone app may resume the same document for days without navigating.
   let checked = Date.now();
-  const editing = () => typing(document.activeElement) || document.querySelector('[role="dialog"], .expenses')
+  const editing = () => typing(document.activeElement) || document.querySelector('[role="dialog"], .expenses, .nu-camera')
     || [...document.querySelectorAll('input[type="text"], input[type="search"], textarea')].some(input => input.value !== input.defaultValue);
   function refreshWorker() {
     if (document.hidden || Date.now() - checked < 60000 || editing()) return;
@@ -332,7 +336,23 @@ startLocation();
 // A party guest (guests.py) gets their own three tabs; the house, the whole app.
 function Root() {
   const store = useStore();
-  return store.guest ? html`<${GuestApp} />` : html`<${App} />`;
+  const isCamera = () => location.hash === "#/foto-comida";
+  const [camera, showCamera] = useState(isCamera);
+  useEffect(() => {
+    const update = () => {
+      showCamera(isCamera());
+      if (isCamera()) window.scrollTo(0, 0);
+    };
+    addEventListener("hashchange", update);
+    return () => removeEventListener("hashchange", update);
+  }, []);
+  if (store.guest) return html`<${GuestApp} />`;
+  if (camera) {
+    if (store.mode === null) return html`<div class="loading" role="status">Abriendo la cámara de Nutrition… <a href="#/">Life</a></div>`;
+    if (!canSeeNutrition()) return html`<div class="card empty">Abre la cámara en un dispositivo vinculado a tu perfil. <a href="#/">Life</a></div>`;
+    return html`<${QuickMeal} key=${nutritionPerson()} person=${nutritionPerson()} />`;
+  }
+  return html`<${App} />`;
 }
 
 render(html`<${Root} />`, document.getElementById("app"));

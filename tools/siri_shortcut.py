@@ -101,6 +101,35 @@ def build(url: str, *, prompt: str = "¿Qué apunto?") -> dict:
             "WFWorkflowActionParameters": {"Text": _variable(fetch, "Contents of URL")},
         },
     ]
+    return workflow(actions)
+
+
+def camera(base: str) -> dict:
+    """Open Nutrition in the existing device session, with no Health or API token."""
+    origin = urlsplit(base if "://" in base else f"http://{base}")
+    if (
+        origin.scheme not in ("http", "https")
+        or not origin.hostname
+        or origin.username is not None
+        or origin.query
+        or origin.fragment
+        or origin.path not in ("", "/", "/foto-comida")
+        or "\\" in base
+        or any(c.isspace() for c in base)
+    ):
+        raise ValueError("Usa solo la dirección de Atalaya, sin usuario, contraseña ni parámetros.")
+    url = f"{origin.scheme}://{origin.netloc}/foto-comida"
+    return workflow(
+        [
+            {
+                "WFWorkflowActionIdentifier": "is.workflow.actions.openurl",
+                "WFWorkflowActionParameters": {"WFInput": _text(url)},
+            }
+        ]
+    )
+
+
+def workflow(actions: list[dict]) -> dict:
     return {
         "WFWorkflowActions": actions,
         "WFWorkflowClientVersion": "2607.0.2",
@@ -124,7 +153,11 @@ def main() -> int:
         "--name", action="append", help="a shortcut's name, which is what you say to Siri (default: all of NAMES)"
     )
     parser.add_argument("--out", type=Path, default=OUT)
+    parser.add_argument("--camera", action="store_true", help="open the Nutrition camera instead of the shopping list")
     args = parser.parse_args()
+    if args.camera:
+        args.out.mkdir(parents=True, exist_ok=True)
+        return int(not write("Foto de comida", camera(args.address), args.out))
 
     url = endpoint(args.address)
     args.out.mkdir(parents=True, exist_ok=True)
@@ -137,9 +170,13 @@ def main() -> int:
 
 
 def make(name: str, url: str, out: Path) -> bool:
+    return write(name, build(url), out)
+
+
+def write(name: str, data: dict, out: Path) -> bool:
     """Write one shortcut, signed when this is a Mac. True when it is ready to open."""
     unsigned = out / f"{name} (sin firmar).shortcut"
-    unsigned.write_bytes(plistlib.dumps(build(url), fmt=plistlib.FMT_BINARY))
+    unsigned.write_bytes(plistlib.dumps(data, fmt=plistlib.FMT_BINARY))
     if not shutil.which("shortcuts"):
         print(f"  unsigned: {unsigned} (sign it on a Mac: shortcuts sign -m anyone -i <file> -o <signed>)")
         return True
