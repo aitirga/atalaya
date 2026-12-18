@@ -429,6 +429,65 @@ def test_video_routing_defers_to_the_skill_before_attempting_an_exact_title(hand
     assert not house.calls and not assistant.asked
 
 
+@pytest.mark.parametrize("call", ["Di a", "Di le a", "Dile a", "Pide le a"])
+def test_explicit_invocation_in_the_title_beats_a_stale_playback_reply(call):
+    house = House()
+    remote, assistant = with_assistant(house)
+    remote.skill_ready = lambda: True
+    say(house, remote, "Pausa.", f"{call} Atalaya que me diga si me oye")
+    assert remote.recent[-1]["status"] == "invocation"
+    assert not house.calls and not assistant.asked
+
+
+async def test_a_known_skill_intent_wins_even_without_an_invocation_prefix():
+    house = House()
+    remote, assistant = with_assistant(house)
+    remote.skill_ready = lambda: True
+    attrs = {"voice_command": "me diga si me oye", "voice_reply": "Pausa.", "intent": "FraseDime"}
+    await remote.heard("event.echo_voice_event", {"s": iso(NOW), "a": attrs})
+    assert not house.calls and not assistant.asked
+
+
+def test_di_a_recovers_only_a_named_video_and_only_once():
+    house = House()
+    remote, assistant = with_assistant(house)
+    remote.skill_ready = lambda: True
+    played = []
+
+    async def play(words, area):
+        played.append((words, area))
+        return "series_play"
+
+    remote.series_request = play
+    order = "Di a Atalaya que ponga la serie de la elfa."
+    say(house, remote, order, "Música y Audio", ago=12)
+    say(house, remote, "No " + order, "Vídeo", ago=10)
+    say(house, remote, "Di a Atalaya que ponga la serie", "Vídeo", ago=8)
+    assert remote.recent[-1]["status"] == "missing_title" and not played
+    say(house, remote, order, "Vídeo", ago=6)
+    say(house, remote, order, "Vídeo", ago=2)
+    assert played == [("pon la serie de la elfa", "living_room")]
+    assert not house.calls and not assistant.asked
+
+
+@pytest.mark.parametrize("condition", ["paused", "stale", "handled", "other_room"])
+def test_di_a_recovers_resume_only_with_recent_video_in_the_same_room(condition):
+    house = paused_house()
+    remote, assistant = with_assistant(house)
+    remote.skill_ready = lambda: True
+    replies = iter([False, condition == "handled"])
+    remote.skill_handled = lambda *_: next(replies)
+    if condition == "stale":
+        house.states["media_player.apple_tv"]["lc"] = iso(NOW - 7200)
+    if condition == "other_room":
+        house.entities["event.echo_voice_event"]["area"] = "elsewhere"
+    say(house, remote, "Di a Atalaya que continúe la reproducción", "Control de Reproducción")
+    assert not assistant.asked
+    assert house.calls == (
+        [("media_player", "media_play", ["media_player.apple_tv"], {})] if condition == "paused" else []
+    )
+
+
 def test_words_for_the_houses_own_skill_are_left_to_it():
     house = House()
     remote, assistant = with_assistant(house)

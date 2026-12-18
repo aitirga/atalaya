@@ -248,10 +248,12 @@ def test_model_supports_one_shot_spanish_and_a_free_follow_up():
     model = interaction_model()["interactionModel"]
     intents = {i["name"]: i for i in model["languageModel"]["intents"]}
     assert "ponga la serie {titulo}" in intents["VerSerie"]["samples"]
+    assert {"que ponga la serie {titulo}", "siga con la serie {titulo}"} <= set(intents["VerSerie"]["samples"])
     # Public reference names live only in the slot vocabulary, never in per-show intents or samples.
     assert "frieren" not in json.dumps(intents).lower()
     names = {v["name"]["value"]: v["name"] for v in model["languageModel"]["types"][0]["values"]}
     assert "Sousou no Frieren" in names["Frieren"]["synonyms"]
+    assert {"La elfa", "De la elfa"} <= set(names["Frieren"]["synonyms"])
     assert "fire" not in json.dumps(names).lower()
     assert "Attack on Titan" in names["Ataque a los titanes"]["synonyms"]
     assert {"me ponga {frase}", "nos ponga {frase}"} <= set(intents["FrasePon"]["samples"])
@@ -629,6 +631,24 @@ async def test_continue_a_series_without_pronouncing_a_foreign_title(words):
     skill.bridge.toolbox.watching.shows["app"] = Show(id="app", name="TV", app="TV", series=False, last_seen=100)
     await skill.handle(turn("FrasePon", words))
     assert played == ["one"] and not skill.assistant.asked
+
+
+@pytest.mark.parametrize(
+    "start", ["Di a Atalaya que", "Di le a Atalaya que", "Dile a Atalaya que", "Pídele a Atalaya", "Abre Atalaya para"]
+)
+async def test_full_invocation_kept_in_the_free_slot_goes_directly_to_local_actions(start):
+    skill, played = _series_skill()
+    await skill.handle(turn("FraseLibre", f"Alexa, {start} me diga si está encendida la tele"))
+    assert skill.recent[-1]["route"] == "direct" and not played
+    await skill.handle(turn("FraseLibre", f"{start} ponga la serie de la elfa"))
+    assert played == ["one"] and not skill.assistant.asked
+    assert skill.handled("Di le a Atalaya que ponga Frieren", NOW + 2)
+
+
+def test_asking_atalaya_keeps_the_question_word():
+    from atalaya_server.alexa_orders import normalized
+
+    assert normalized("Pregúntale a Atalaya qué estamos viendo") == "que estamos viendo"
 
 
 async def test_missing_title_inside_the_skill_never_opens_search():

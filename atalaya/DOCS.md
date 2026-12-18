@@ -1462,6 +1462,15 @@ HTTPS reachability. If Amazon never routes the call to Atalaya, the skill cannot
 recover the original words. The [invocation guide](https://developer.amazon.com/en-US/docs/alexa/custom-skills/understanding-how-users-invoke-custom-skills.html)
 lists the supported Spanish ways of addressing a skill.
 
+For a one-shot check without starting playback, say «Alexa, dile a Atalaya que me diga
+si reconoce la serie de la elfa». The model receives the part following the invocation.
+Amazon documents «dile a … que» for Spanish. Atalaya also accepts «di a» and the split
+«di le a» when those words reach the skill or appear in an Echo event. A custom skill
+cannot choose how Alexa routes the initial request. An Echo event carrying a known
+skill intent never replays the subtitle. For a missed explicit series or resume request
+in the video history, Atalaya waits one second for the skill and checks again before acting.
+Resume requires a recent video pause on the active screen in the same room.
+
 The next episode, from the TV's sheet (a button near the end of an episode), by
 voice or by the Alexa actions below, is reached in steps, each tried when the
 one before did nothing: the Apple TV's «next», a jump to the credits (the app

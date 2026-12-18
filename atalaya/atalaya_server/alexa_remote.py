@@ -44,6 +44,7 @@ from typing import Any
 from aiohttp import web
 
 from . import tv as tv_mod
+from .alexa_model import CHECK_SERIES, FREE, INTENTS, SERIES, SHORT
 from .appliances import Appliance, find_appliances, is_streamer_input
 from .hub import HubError, log
 from .viewer import Viewer
@@ -64,15 +65,22 @@ ABOUT_TV = re.compile(
     r"crunchyroll|netflix|disney|prime video|hbo|max|youtube|twitch|movistar|modo cine|subtitulos|"
     r"lo que (?:estoy|estamos) viendo)\b"
 )
-# Words for the house's own skill («Alexa, abre Atalaya», «dile a Atalaya que…»: alexa_skill.py), which answers
-# them itself: with the skill set up they are never answered here too (2026-12-08: «Ya estoy aquí, Aitor»).
-FOR_THE_SKILL = re.compile(
-    r"(?:por favor )?(?:abre|abrir|inicia|lanza|empieza|comienza|usa|pon|habla con|"
-    r"(?:dile|pide|pidele|pregunta|preguntale) a)"
-    r"(?: la skill)?(?: de)? atalaya\b"
-)
+# Both «di a» and «di le a» occur in the Spanish simulator. Match only at
+# the start: a song, announcement or question mentioning Atalaya isn't a call.
+_TELL = r"(?:di|pide)(?: ?le)? a"
+_ASK = r"pregunta(?: ?le)? a"
+_OPEN = r"(?:abre|abrir|inicia|lanza|empieza|comienza|usa|pon|habla con)"
+_NAME = r"(?:(?:la )?skill (?:de )?)?atalaya\b"
+FOR_THE_SKILL = re.compile(rf"(?:por favor )?(?:(?:{_OPEN}|{_TELL}|{_ASK}) )?{_NAME}")
+# «Pregúntale a Atalaya qué …» keeps its question word after accent folding.
+ORDER_PREFIX = re.compile(rf"^(?:{_TELL} {_NAME} (?:que )?|{_ASK} {_NAME} |{_OPEN} {_NAME} (?:para que|para|y) )")
+SKILL_INTENTS = frozenset({*INTENTS, *SHORT, FREE, SERIES, CHECK_SERIES})
 ASK_COOLDOWN_SECONDS = 5.0  # one question to the assistant at a time per Echo
-VIDEO_INVOCATION = re.compile(r"(?:di ?le|pide ?le|pide) a atalaya que (?:me |nos )?(?:ponga[s]?|pon|reproduzca) (.+)")
+_TELL_ORDER = rf"(?:por favor )?{_TELL} {_NAME} que (?:me |nos )?"
+VIDEO_INVOCATION = re.compile(_TELL_ORDER + r"(?:pongas?|pon|reproduzcas?|reproduce|(?:siga|continue) con) (.+)")
+RESUME_INVOCATION = re.compile(
+    _TELL_ORDER + r"(?:continue|reanude|siga|retome)(?: la reproduccion| la serie| el video)?"
+)
 MISSING_TITLE = re.compile(r"(?:(?:la )?serie )?en (?:la (?:tele|television|tv)|el apple tv)")
 ASK_SECONDS = 45.0
 # Amazon's history gives one record for a whole «conversation» with an Echo (2026-12-08: 53 minutes of talking
@@ -475,6 +483,10 @@ class AlexaRemote:
         if not kind:
             return None  # the Echo speaking
         self._echo_starts.pop(event_id, None)
+        # A skill intent in Alexa Devices is an echo of the authenticated
+        # request. Its subtitle may even be a command from a previous turn.
+        if str(attributes.get("intent") or "") in SKILL_INTENTS and self.skill_ready and self.skill_ready():
+            return None
         # Alexa Devices exposes title and subtitle. Some intents put the *order* in the title,
         # others put a category in it. Never take the Echo's answer for a new order.
         title = fold(kind)
@@ -515,32 +527,39 @@ class AlexaRemote:
             return None
         # Amazon sometimes routes «Di le a Atalaya que ponga …» to Video instead
         # of invoking the skill. Only recover explicit playback, never run chat.
-        video = VIDEO_INVOCATION.fullmatch(words) if title == "video" else None
-        if video and self.skill_ready and self.skill_ready():
-            order = "pon " + video[1]
+        request = words.removesuffix(" por favor")
+        video = VIDEO_INVOCATION.fullmatch(request) if title == "video" else None
+        resume = title in {"video", "control de reproduccion", "playback control"} and bool(
+            RESUME_INVOCATION.fullmatch(request)
+        )
+        for_skill = FOR_THE_SKILL.match(words)
+        if (video or resume) and self.skill_ready and self.skill_ready():
+            order = "pon " + video[1] if video else "continua la reproduccion"
             if self.skill_handled and self.skill_handled(order, when, event_id):
                 return None
-            if MISSING_TITLE.fullmatch(video[1]):
+            if video and (video[1] in {"la serie", "serie"} or MISSING_TITLE.fullmatch(video[1])):
                 if self.missing_title:
                     self.missing_title(event_id, when)
                 self.recent.append({"at": now, "status": "missing_title"})
                 return None
-            if self.series_request:
-                # Give a concurrent authenticated skill request precedence.
-                await asyncio.sleep(1)
-                if self.skill_handled and self.skill_handled(order, when, event_id):
-                    return None
-                if self._pending.get(event_id) or not self.hub.connected:
+            # Give a concurrent authenticated skill request precedence.
+            await asyncio.sleep(1)
+            if self._pending.get(event_id) or not self.hub.connected or self._heard.get(event_id) != (words, when):
+                return None
+            if self.skill_handled and self.skill_handled(order, when, event_id):
+                return None
+            if video:
+                if not self.series_request:
                     return None
                 area = (self.hub.entities.get(event_id) or {}).get("area")
                 result = await self.series_request(order, area)
                 self.recent.append({"at": now, "status": result or "title_unclear"})
-            return None
-        for_skill = FOR_THE_SKILL.match(words)
-        if for_skill and self.skill_ready and self.skill_ready():
+                return None
+            said = order
+        elif for_skill and self.skill_ready and self.skill_ready():
             self.recent.append({"at": now, "status": "invocation"})
             return None
-        if self.skill_handled and self.skill_handled(words, when, event_id):
+        elif self.skill_handled and self.skill_handled(words, when, event_id):
             return None
         found = command_of(said)
         area = (self.hub.entities.get(event_id) or {}).get("area")
@@ -564,7 +583,7 @@ class AlexaRemote:
         echo_changed = _when(echo_state.get("lc"))
         tv_only = bool(re.search(r"\b(?:tele|television|tv|capitulo|episodio|serie|pelicula|video)\b", words))
         focus = paused_video(self.hub, self.appliances(), when, area) if command == "play" and area else None
-        if music_resume and not focus:
+        if (music_resume or resume) and not focus:
             return None
         collision = bool(
             focus

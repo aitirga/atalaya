@@ -171,11 +171,31 @@ def series_samples() -> list[str]:
         "quiero seguir viendo {titulo}",
         "ver la serie {titulo}",
         "quiero ver la serie {titulo}",
+        "sigue con la serie {titulo}",
+        "siga con la serie {titulo}",
+        "que siga con la serie {titulo}",
+        "continúa con la serie {titulo}",
+        "continúe con la serie {titulo}",
+        "que continúe con la serie {titulo}",
         *[
             f"{verb} {what}"
-            for verb in ("pon", "ponme", "ponga", "pongas", "me ponga", "nos ponga", "reproduce")
+            for verb in (
+                "pon",
+                "ponme",
+                "ponga",
+                "pongas",
+                "me ponga",
+                "nos ponga",
+                "reproduce",
+                "reproduzca",
+                "que ponga",
+                "que me ponga",
+                "que nos ponga",
+                "que reproduzca",
+            )
             for what in (
                 "la serie {titulo}",
+                "{titulo} en la tv",
                 "{titulo} en la tele",
                 "{titulo} en la televisión",
                 "{titulo} por donde íbamos",
@@ -246,7 +266,17 @@ def interaction_model() -> dict[str, Any]:
             "slots": [{"name": TITLE, "type": TITLE_TYPE}],
             "samples": [
                 f"{prefix} la serie {{titulo}}"
-                for prefix in ("reconoces", "reconoce", "si reconoces", "si reconoce", "conoces", "conoce")
+                for prefix in (
+                    "reconoces",
+                    "reconoce",
+                    "si reconoces",
+                    "si reconoce",
+                    "conoces",
+                    "conoce",
+                    "me diga si reconoce",
+                    "que me diga si reconoce",
+                    "dime si reconoces",
+                )
             ],
         }
     )

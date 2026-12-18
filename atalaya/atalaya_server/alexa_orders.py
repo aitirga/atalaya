@@ -10,7 +10,7 @@ from typing import Any
 
 from .alexa_bridge import Bridge, Unable
 from .alexa_model import SERIES_LIMIT, VERBS
-from .alexa_remote import command_of, fold, number
+from .alexa_remote import ORDER_PREFIX, command_of, fold, number
 from .alexa_titles import possibly_title, same_title, short_title
 from .tools import CHAT, Context, ToolError
 from .viewer import Viewer
@@ -79,7 +79,7 @@ _CURRENT_SERIES = re.compile(
 
 def normalized(said: str) -> str:
     words = fold(said).removeprefix("por favor ").removesuffix(" por favor")
-    words = re.sub(r"^(?:(?:dile|pidele|pide) a atalaya que |(?:pregunta|preguntale) a atalaya )", "", words)
+    words = ORDER_PREFIX.sub("", words)
     phrase = words.removeprefix("que ").removeprefix("me ").removeprefix("nos ")
     phrase = re.sub(r"^(?:puedes|podrias|puede|podria) (?:me |nos )?", "", phrase)
     if words.startswith(("me pones ", "nos pones ")):
