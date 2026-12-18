@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.73
+
+- Actualizar las ayudas de voz para series, juegos, esports y canales compartidos con el briefing diario. Retirar las variantes al dejar de seguir un título y confirmar las sugerencias antes de reproducir.
+
 ## 0.10.72
 
 - Mantener la conversación en el mismo Echo, salir con la voz y recuperar peticiones de series cuando Alexa pierde el título.
