@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.91
+
+- Nutrition queda fijo al mantener pulsado Casa y se abre directamente desde Life. El resumen de ayer tiene su propio botón.
+
 ## 0.10.90
 
 - Nutrition abre con el balance diario o la gráfica de peso. Los resúmenes de ayer, semana y mes aparecen después.
