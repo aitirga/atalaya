@@ -99,13 +99,18 @@ function Journal({ person }) {
       setBusy(false);
     }
   }
-  const save = (row) =>
+  // `undo` is the deleted record: the toast offers to save it again, instead of asking first.
+  const save = (row, undo) =>
     task(
       () => api("save", { row }),
       (d) => {
         setData(d);
         open(null);
-        toast(row.kind === "delete" ? "Registro eliminado" : "Guardado");
+        const { id: _, ...again } = undo || {};
+        toast(
+          row.kind === "delete" ? "Registro eliminado" : "Guardado",
+          undo && { label: "Deshacer", run: () => save(again) },
+        );
       },
     );
   if (!data || !day)

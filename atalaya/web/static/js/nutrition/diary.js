@@ -1,5 +1,5 @@
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
-import { ico, fmt, Remove } from "./common.js";
+import { ico, fmt, Remove, primeKeyboard } from "./common.js";
 import { nutrients, sum } from "./model.js";
 
 function Ring({ value, max, children }) {
@@ -108,7 +108,10 @@ export function Diary(props) {
   const { entries, energy, show, data, stats, busy, save, day } = props;
   const d = stats.today;
   const dishes = [...entries.filter((x) => x.kind === "recipe").reverse(), ...data.recipes];
-  const add = (mode) => show("meal", "Añadir comida", { mode });
+  const add = (mode) => {
+    if (mode === "search") primeKeyboard();
+    show("meal", "Añadir comida", { mode });
+  };
   const camera =
     day === data.today
       ? html`<a class="nu-btn" href="#/foto-comida">${ico("camera")} Foto</a>`

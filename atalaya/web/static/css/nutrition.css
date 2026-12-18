@@ -526,3 +526,59 @@
   .nu-overlay svg { animation:nu-arrive .48s ease-out }
 }
 @media (prefers-reduced-motion:reduce) { .nu-trigger i { transition:none } }
+
+/* Search: one field with the barcode scanner beside the text. */
+.nu-searchbar { position:relative; display:flex; align-items:center }
+.nu-editor .nu-searchbar input[type=search] { padding-right:96px; min-height:52px; border-radius:18px; font-size:17px }
+.nu-searchbar input::-webkit-search-cancel-button { display:none }
+.nu-scan,.nu-clear { position:absolute; display:grid; place-items:center; cursor:pointer; border-radius:13px }
+.nu-scan { right:6px; width:42px; height:40px; color:white; background:var(--nu-ink) }
+.nu-scan .icon { width:24px; height:24px }
+.nu-scan input { display:none }
+.nu-clear { right:52px; width:36px; height:36px; color:var(--text-3) }
+.nu-hint { margin:6px 2px; color:var(--text-2); font-size:14px }
+.nu-credit { color:var(--text-3) }
+.nu .nu-ai { border-top:0; margin-bottom:4px; padding:10px 12px; border-radius:16px; background:linear-gradient(120deg,#8c76e722,#38c79a22) }
+.nu .nu-ai .nu-badge { background:#8c76e7; color:white; width:36px; height:36px; border-radius:12px }
+
+.nu-scanner { position:fixed; inset:0; z-index:55; background:#000; display:grid; place-items:center; color:white }
+.nu-scanner video { position:absolute; inset:0; width:100%; height:100%; object-fit:cover }
+.nu-scan-frame { position:relative; width:min(78vw,420px); aspect-ratio:2/1; border-radius:22px; box-shadow:0 0 0 100vmax #0009; outline:3px solid #fff }
+.nu-scan-frame i { position:absolute; left:6%; right:6%; top:50%; height:2px; background:#ff4d4d; box-shadow:0 0 14px 3px #ff4d4daa; animation:nu-laser 1.6s ease-in-out infinite alternate }
+@keyframes nu-laser { from { top:18% } to { top:82% } }
+.nu-scanner p { position:absolute; top:calc(22px + env(safe-area-inset-top)); left:20px; right:20px; margin:0; text-align:center; font-size:17px; font-weight:650; color:#fff; text-shadow:0 1px 4px #000 }
+.nu-scan-actions { position:absolute; bottom:calc(28px + env(safe-area-inset-bottom)); display:flex; gap:12px; align-items:center }
+.nu-scanner .nu-btn,.nu-scanner .nu-icon { background:#ffffff26; color:white; backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px) }
+.nu-scanner .nu-icon { width:48px; height:48px; border-radius:50% }
+.nu-scanner .nu-icon[aria-pressed=true] { background:#ffd84d; color:#222 }
+@media (prefers-reduced-motion:reduce) { .nu-scan-frame i { animation:none } }
+
+/* Amounts shaped like the food. */
+.nu-ingredient { gap:10px }
+.nu-portion { display:grid; gap:10px }
+.nu-stepper { display:grid; grid-template-columns:56px 1fr 56px; align-items:center; gap:8px }
+.nu-stepper>button { height:56px; border-radius:18px; display:grid; place-items:center; background:var(--surface-solid); border:1px solid var(--line); color:var(--text) }
+.nu-stepper>button:disabled { opacity:.35 }
+.nu-stepper .icon { width:22px; height:22px }
+.nu-stepper output { display:flex; flex-wrap:wrap; justify-content:center; align-items:baseline; column-gap:6px; text-align:center }
+.nu-stepper output b { font-size:30px; font-weight:760; font-variant-numeric:tabular-nums }
+.nu-stepper output span { font-size:16px; font-weight:650 }
+.nu-stepper output small { flex-basis:100%; color:var(--text-2) }
+.nu-segment,.nu-chips { display:flex; gap:6px; flex-wrap:wrap }
+.nu-segment button,.nu-chips button { flex:1; min-height:38px; padding:6px 10px; border-radius:12px; background:var(--surface-solid); border:1px solid var(--line); font-weight:650; font-size:14px; color:var(--text) }
+.nu-segment button[aria-pressed=true],.nu-chips button[aria-pressed=true],.nu-choices button[aria-pressed=true] { background:var(--mint); border-color:var(--mint); color:white }
+.nu-choices { display:grid; grid-template-columns:repeat(auto-fit,minmax(78px,1fr)); gap:8px }
+.nu-choices button { display:grid; justify-items:center; gap:2px; padding:8px 4px 9px; border-radius:16px; background:var(--surface-solid); border:1px solid var(--line); color:var(--text); font-weight:650; font-size:13px }
+.nu-choices button small { font-weight:500; color:var(--text-2) }
+.nu-choices button[aria-pressed=true] small { color:#ffffffd0 }
+.nu-art { width:44px; height:44px }
+.nu-art-line { fill:none; stroke:currentColor; stroke-width:2; stroke-linejoin:round; stroke-linecap:round; opacity:.75 }
+.nu-art-fill { fill:#f0a04b; opacity:.9 }
+.nu-art-foam { fill:#fff6dc; stroke:currentColor; stroke-width:1.2; opacity:.9 }
+.nu-choices button[aria-pressed=true] .nu-art-fill { fill:#ffe08a }
+.nu-slider { display:flex; align-items:center; gap:12px; font-size:14px }
+.nu-editor .nu-slider input[type=range] { flex:1; padding:0; border:0; background:none; accent-color:var(--mint); min-height:30px }
+.nu-slider b { min-width:58px; text-align:right; font-variant-numeric:tabular-nums }
+.nu-exact summary { font-size:13px; font-weight:550; color:var(--text-2) }
+.nu-exact[open] summary { margin-bottom:8px }
+

@@ -411,6 +411,8 @@ a.banner { text-decoration: none; }
   box-shadow: var(--shadow-pop);
   animation: rise 0.22s ease-out;
 }
+.toast:has(button) { display: flex; align-items: center; gap: 16px; padding-right: 10px; }
+.toast button { font: inherit; font-weight: 720; color: inherit; text-decoration: underline; text-underline-offset: 3px; background: none; border: 0; padding: 4px 8px; cursor: pointer; }
 
 .nav[hidden] { display: none; }
 .loading { display: grid; place-items: center; gap: 14px; min-height: 50dvh; color: var(--text-2); }

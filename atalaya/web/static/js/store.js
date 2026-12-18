@@ -64,6 +64,7 @@ export const store = {
   defaultLang: null, // the language set in the app's options
   theme: readPref("theme"), // null follows the system
   toast: null,
+  toastAction: null,
 };
 
 const listeners = new Set();
@@ -136,13 +137,19 @@ try {
 }
 
 let toastTimer;
-export function toast(message) {
+/** A short message; `action` ({ label, run }) adds a button, such as Deshacer, and keeps it longer. */
+export function toast(message, action = null) {
   store.toast = message;
+  store.toastAction = action;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => {
-    store.toast = null;
-    changed();
-  }, 4000);
+  toastTimer = setTimeout(
+    () => {
+      store.toast = null;
+      store.toastAction = null;
+      changed();
+    },
+    action ? 6000 : 4000,
+  );
   changed();
 }
 

@@ -1,18 +1,33 @@
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
-import { Field, Remove, Photo, ico, picture, fmt } from "./common.js";
+import { Field, Remove, Photo, ico, picture, fmt, primeKeyboard, takeFocus } from "./common.js";
+import { descriptive, slotOf } from "./portions.js";
+import { Portion } from "./portion-ui.js";
+import { ScanButton } from "./scanner.js";
 import { nutrients, sum } from "./model.js";
 import { mealPhoto, photoRequest } from "./plate.js";
 import { toast } from "../store.js";
 
-export function Search({ api, add, energy }) {
+/**
+ * One field for everything: a food from the catalog, a barcode (typed or scanned), or a whole meal
+ * in words for the AI («una cena con 50 piezas de sushi y un poco de yakisoba»).
+ */
+export function Search({ api, add, energy, data, describe, busy }) {
   const [term, type] = useState(""),
     [results, set] = useState(null),
     [error, warn] = useState("");
+  const field = useRef(),
+    scanned = useRef(null);
+  useEffect(() => takeFocus(field.current), []);
+  const text = term.trim(),
+    ai = !!data?.ai && !!describe,
+    long = descriptive(text);
+  // A sentence does not match the catalog word by word; only the AI reads it.
+  const lookup = !(ai && long && (text.split(/\s+/).length > 4 || text.length > 60));
   useEffect(() => {
     let live = true;
     set(null);
     warn("");
-    const text = term.trim();
+    if (!lookup) return;
     const id = setTimeout(
       async () => {
         if (/^\d+$/.test(text) && !/^\d{8,14}$/.test(text)) {
@@ -20,32 +35,71 @@ export function Search({ api, add, energy }) {
           return;
         }
         try {
-          const r = await api("search", { term: text });
-          if (live) set(r.items);
+          const r = await api("search", { term: text.slice(0, 150) });
+          if (!live) return;
+          set(r.items);
+          // A scanned product goes straight into the meal.
+          if (scanned.current === text) {
+            scanned.current = null;
+            if (r.items.length) {
+              add(r.items[0]);
+              toast("Añadido · " + r.items[0].name);
+            } else warn("Open Food Facts no conoce este código. Añade la etiqueta a mano.");
+          }
         } catch (e) {
           if (live) warn(e.message);
         }
       },
-      term ? 350 : 0,
+      term && !scanned.current ? 350 : 0,
     );
     return () => {
       clearTimeout(id);
       live = false;
     };
-  }, [term]);
-  return html`<input type="search" aria-label="Buscar alimento" placeholder="Arroz cocido o código de barras" value=${term} onInput=${(e) => type(e.target.value)}/>
-    <small><a target="_blank" rel="noopener noreferrer" href="https://fdc.nal.usda.gov/">USDA</a> · También puedes buscar en inglés. Los códigos se consultan en <a target="_blank" rel="noopener noreferrer" href="https://world.openfoodfacts.org/">Open Food Facts</a> (ODbL).</small>
-    <div class="nu-results">${
-      error ||
-      (!results
-        ? "Buscando…"
-        : !results.length
-          ? "Sin coincidencias. Añade la etiqueta a mano."
-          : results.map(
-              (p) => html`<button class="nu-item" onClick=${() => add(p)}><span><strong>${p.name}</strong>
+  }, [term, lookup]);
+  const ask = () => describe(text);
+  const submit = (e) => {
+    e.preventDefault();
+    if (ai && long) ask();
+    else if (results?.length === 1) add(results[0]);
+  };
+  const aiButton =
+    ai &&
+    text &&
+    !/^\d+$/.test(text) &&
+    (long || (results && !results.length)) &&
+    html`<button type="button" class="nu-item nu-ai" disabled=${busy} onClick=${ask}>
+      <span class="nu-badge">${ico("sparkles")}</span>
+      <span><strong>Calcular con IA</strong><small>«${text.length > 70 ? text.slice(0, 70) + "…" : text}»</small></span>${ico("chevron")}</button>`;
+  return html`<form class="nu-searchbar" onSubmit=${submit} role="search">
+      <input ref=${field} type="search" enterkeyhint=${ai && long ? "go" : "search"} aria-label="Buscar alimento o describir la comida" maxLength=${ai ? 1000 : 150}
+        placeholder=${ai ? "Busca o describe tu comida" : "Arroz cocido o código de barras"} value=${term}
+        onInput=${(e) => type(e.target.value)}/>
+      ${term && html`<button type="button" class="nu-clear" aria-label="Borrar" onClick=${() => (type(""), takeFocus(field.current))}>${ico("x")}</button>`}
+      <${ScanButton} onClose=${() => takeFocus(field.current)} onError=${warn}
+        onCode=${(code) => {
+          scanned.current = code;
+          type(code);
+        }}/>
+    </form>
+    <div class="nu-results">
+      ${aiButton}
+      ${
+        error
+          ? html`<p class="nu-hint">${error}</p>`
+          : !lookup
+            ? ""
+            : !results
+              ? html`<p class="nu-hint">Buscando…</p>`
+              : !results.length
+                ? !aiButton && html`<p class="nu-hint">Sin coincidencias. ${ai ? "Describe la comida con más palabras o añádela a mano." : "Añade la etiqueta a mano."}</p>`
+                : results.map(
+                    (p) => html`<button class="nu-item" onClick=${() => add(p)}><span><strong>${p.name}</strong>
       <small>${p.source}${energy ? " · " + fmt(p.kcal) + " kcal / 100 g" : ""}</small></span>${ico("plus")}</button>`,
-            ))
-    }</div>`;
+                  )
+      }
+    </div>
+    <small class="nu-credit"><a target="_blank" rel="noopener noreferrer" href="https://fdc.nal.usda.gov/">USDA</a> · también en inglés. Códigos en <a target="_blank" rel="noopener noreferrer" href="https://world.openfoodfacts.org/">Open Food Facts</a> (ODbL).${ai ? " Las descripciones se envían a OpenAI al calcular." : ""}</small>`;
 }
 
 export function PlateScale({ diameter, set, saved }) {
@@ -87,26 +141,26 @@ function Vision({ data, analyse, busy }) {
   </div>`;
 }
 
-function Ingredient({ p, index, edit, remove, energy }) {
+function Ingredient({ p, edit, remove, energy }) {
   const fields = { kcal: "kcal", protein: "Proteína", carbs: "Hidratos", fat: "Grasas" };
-  return html`<div class="nu-inset nu-stack">
+  return html`<div class="nu-inset nu-stack nu-ingredient">
     <div class="nu-line"><input aria-label="Ingrediente" placeholder="Alimento" value=${p.name} onInput=${(e) => edit({ name: e.target.value })}/>
       <button class="nu-icon" aria-label="Quitar ingrediente" onClick=${remove}>${ico("x")}</button></div>
-    <div class="nu-fields"><${Field} label="Cantidad · g" value=${p.grams} min=.1 onChange=${(v) => edit({ grams: v })}/>
+    <${Portion} food=${p} set=${(grams) => edit({ grams })}/>
+    <details class="nu-exact"><summary>${fmt(p.grams, 1)} g${energy && p.kcal != null ? " · " + fmt((p.kcal * (p.grams || 0)) / 100) + " kcal" : ""} · ${p.source}${p.low != null ? " · " + fmt(p.low) + "–" + fmt(p.high) + " g aprox." : ""}${p.ml ? " · ≈ " + p.ml + " ml" : ""}</summary>
+      <div class="nu-fields"><${Field} label="Cantidad · g" value=${p.grams} min=.1 onChange=${(v) => edit({ grams: v })}/>
       ${energy && html`<${Field} label="kcal / 100 g" value=${p.kcal} min=0 onChange=${(v) => edit({ kcal: v })}/>`}</div>
-    <small>${p.source}${p.low != null ? " · " + fmt(p.low) + "–" + fmt(p.high) + " g aprox." : ""}${p.ml ? " · ≈ " + p.ml + " ml" : ""}</small>
     ${
       energy &&
-      html`<details><summary>Macros por 100 g</summary><div class="nu-fields">
-      ${["protein", "carbs", "fat"].map((k) => html`<${Field} label=${fields[k] + " · g"} value=${p[k]} onChange=${(v) => edit({ [k]: v })}/>`)}</div></details>`
-    }
+      html`<div class="nu-fields">
+      ${["protein", "carbs", "fat"].map((k) => html`<${Field} label=${fields[k] + " · g / 100 g"} value=${p[k]} onChange=${(v) => edit({ [k]: v })}/>`)}</div>`
+    }</details>
   </div>`;
 }
 
 function Recipe({ dish, edit, register, data, busy, task, api, energy }) {
   const [factor, set] = useState(1),
-    [sent, count] = useState(0),
-    [confirm, ask] = useState(false);
+    [sent, count] = useState(0);
   const parts = dish.parts.map((p) => ({ ...p, grams: Math.round(p.grams * factor * 10) / 10 }));
   const lines = parts.map((p) => fmt(p.grams, 1) + " g " + p.name);
   const copy = async () => {
@@ -120,7 +174,6 @@ function Recipe({ dish, edit, register, data, busy, task, api, energy }) {
   return html`<${Field} label="Raciones" value=${factor} min=.1 max=20 onChange=${(v) => {
     set(v);
     count(0);
-    ask(false);
   }}/>
     <ul>${lines.map((line) => html`<li>${line}</li>`)}</ul>
     <p class="nu-steps">${dish.steps || "Sin instrucciones"}</p>
@@ -133,23 +186,20 @@ function Recipe({ dish, edit, register, data, busy, task, api, energy }) {
         data.shopping &&
         html`<button class="nu-btn" disabled=${busy || sent === lines.length || !factor || factor > 20}
         onClick=${() =>
-          !confirm
-            ? ask(true)
-            : task(
-                () => api("shopping", { items: lines.slice(sent) }),
-                (r) => {
-                  count(sent + r.added);
-                  ask(false);
-                  toast(
-                    r.added + sent < lines.length
-                      ? "Envío incompleto. Revisa Compras adicionales."
-                      : data.demo
-                        ? "Envío simulado"
-                        : "Ingredientes enviados",
-                  );
-                },
-              )}>
-        ${ico("cart")} ${sent === lines.length ? "Lista actualizada" : confirm ? "Confirmar compra compartida" : "Añadir a Compras adicionales"} (${sent}/${lines.length})</button>`
+          task(
+            () => api("shopping", { items: lines.slice(sent) }),
+            (r) => {
+              count(sent + r.added);
+              toast(
+                r.added + sent < lines.length
+                  ? "Envío incompleto. Revisa Compras adicionales."
+                  : data.demo
+                    ? "Envío simulado"
+                    : "Ingredientes enviados a la lista compartida",
+              );
+            },
+          )}>
+        ${ico("cart")} ${sent === lines.length ? "Lista actualizada" : "Añadir a Compras adicionales"} (${sent}/${lines.length})</button>`
       }
     </div>
     <button class="nu-link" onClick=${edit}>${ico("pen")}${dish.id ? "Editar plato" : "Crear mi versión"}</button>`;
@@ -178,6 +228,26 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
       kind: recipe ? "recipe" : "meal",
       id: recipe === (row.kind === "recipe") ? row.id : undefined,
     });
+  // A meal in words: the AI drafts the ingredients and the words name the moment of the day.
+  const describe = (text) =>
+    task(
+      () => api("analyse", { text }),
+      ({ draft }) => {
+        set((v) => ({
+          ...v,
+          note: draft.note,
+          name: v.name || draft.name,
+          slot: slotOf(text) || v.slot,
+          parts: [...v.parts, ...draft.parts],
+        }));
+        choose("");
+        requestAnimationFrame(() => end.current?.scrollIntoView({ block: "nearest" }));
+      },
+    );
+  const search = () => {
+    primeKeyboard();
+    choose("search");
+  };
   if (mode === "view")
     return html`<${Recipe} dish=${dish} edit=${() => choose("")} data=${data} api=${api} energy=${energy}
     busy=${busy} task=${task} register=${(parts) => submit(parts, false)}/>`;
@@ -185,10 +255,10 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
     dish.parts.length > 0 && dish.parts.every((p) => p.name.trim() && p.grams > 0 && (!energy || p.kcal != null));
   const totals = energy ? nutrients(dish.parts) : null;
   return html`<div class="nu-line nu-options">
-    <button class="nu-btn" aria-pressed=${mode === "search"} onClick=${() => choose("search")}>${ico("search")} Buscar</button>
-    <button class="nu-btn" aria-pressed=${mode === "photo"} onClick=${() => choose("photo")}>${ico("camera")} Foto o texto</button>
+    <button class="nu-btn" aria-pressed=${mode === "search"} onClick=${search}>${ico("search")} Buscar o describir</button>
+    <button class="nu-btn" aria-pressed=${mode === "photo"} onClick=${() => choose("photo")}>${ico("camera")} Foto</button>
     <button class="nu-btn" onClick=${() => add({ name: "", grams: 100, source: "Manual" })}>${ico("pen")} Manual</button></div>
-    ${mode === "search" && html`<${Search} api=${api} energy=${energy} add=${add}/>`}
+    ${mode === "search" && html`<${Search} api=${api} energy=${energy} add=${add} data=${data} describe=${describe} busy=${busy}/>`}
     ${
       mode === "photo" &&
       html`<${Vision} data=${data} busy=${busy} analyse=${(params) =>
@@ -208,12 +278,12 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
       ${["Desayuno", "Comida", "Merienda", "Cena", "Otro"].map((s) => html`<option value=${s}>${s}</option>`)}</select>`
     }
     ${dish.parts.map(
-      (p, i) => html`<${Ingredient} p=${p} index=${i} energy=${energy}
+      (p, i) => html`<${Ingredient} p=${p} energy=${energy}
        edit=${(v) => patch({ parts: dish.parts.map((it, j) => (i !== j ? it : { ...it, ...v, ...(!("grams" in v) ? { source: "Manual" } : {}) })) })}
        remove=${() => patch({ parts: dish.parts.filter((_, j) => i !== j) })}/>`,
     )}
     <div class="nu-line nu-space" ref=${end}><button class="nu-link" onClick=${(e) => {
-      choose("search");
+      search();
       e.target.closest(".panel-body").scrollTop = 0;
     }}>${ico("plus")} Ingrediente</button>
      <b>${energy ? fmt(totals.kcal) + " kcal" : fmt(sum(dish.parts, "grams")) + " g"}</b></div>

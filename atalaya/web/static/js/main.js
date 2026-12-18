@@ -4,7 +4,7 @@ import { Icon } from "./icons.js";
 import { t } from "./i18n.js";
 import { buildHome } from "./model.js";
 import { startLocation } from "./location.js";
-import { applyTheme, connect, useStore, writePref } from "./store.js";
+import { applyTheme, connect, toast, useStore, writePref } from "./store.js";
 import { AutomationsView } from "./views/automations.js";
 import { HomeView, RoomPanel } from "./views/home.js";
 import { IntegrationsView } from "./views/integrations.js";
@@ -294,7 +294,11 @@ function App() {
     ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick.anchor} active=${quick.active} held=${quick.held} onPick=${pickQuick} onClose=${closeQuick} />`}
     <${Player} />
     <${PlayerBar} />
-    ${store.toast && html`<div class="toast" role="alert">${store.toast}</div>`}
+    ${store.toast && html`<div class="toast" role="alert">${store.toast}${store.toastAction && html`<button type="button" onClick=${() => {
+      const { run } = store.toastAction;
+      toast(null);
+      run();
+    }}>${store.toastAction.label}</button>`}</div>`}
   `;
 }
 

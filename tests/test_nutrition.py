@@ -433,3 +433,13 @@ def test_companion_daily_totals_and_new_weights_only():
     assert list(readings["readings"]) == ["weight"]
     assert not updated
     journal.db.close()
+
+
+def test_label_serving_becomes_the_default_amount():
+    serving_grams = foods.serving_grams
+    assert serving_grams("33") == 33
+    assert serving_grams(12.25) == 12.2
+    assert serving_grams(None) is None
+    assert serving_grams("1 bar") is None
+    assert serving_grams(0) is None
+    assert serving_grams(5000) is None

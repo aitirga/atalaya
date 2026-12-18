@@ -142,6 +142,14 @@ def search(query):
     return matches[:20]
 
 
+def serving_grams(value):
+    try:
+        grams = round(float(value), 1)
+    except (TypeError, ValueError):
+        return None
+    return grams if 1 <= grams <= 2000 else None
+
+
 async def barcode(code):
     if not re.fullmatch(r"[0-9]{8,14}", code):
         raise ValueError("Revisa el código de barras")
@@ -152,7 +160,9 @@ async def barcode(code):
                 timeout=aiohttp.ClientTimeout(total=7), headers={"User-Agent": "Atalaya-Nutrition/1.0 (Home Assistant)"}
             ) as session,
             session.get(
-                url, params={"fields": "product_name_es,product_name,nutriments"}, allow_redirects=False
+                url,
+                params={"fields": "product_name_es,product_name,nutriments,serving_quantity"},
+                allow_redirects=False,
             ) as response,
         ):
             if response.status == 404:
@@ -162,17 +172,20 @@ async def barcode(code):
             values = product.get("nutriments", {})
             if "energy-kcal_100g" not in values:
                 return []
-            return [
-                food(
-                    str(product.get("product_name_es") or product.get("product_name") or code)[:145],
-                    100,
-                    "Open Food Facts " + code,
-                    [
-                        float(values[k + "_100g"]) if k + "_100g" in values else None
-                        for k in ("energy-kcal", "proteins", "carbohydrates", "fat")
-                    ],
-                )
-            ]
+            item = food(
+                str(product.get("product_name_es") or product.get("product_name") or code)[:145],
+                100,
+                "Open Food Facts " + code,
+                [
+                    float(values[k + "_100g"]) if k + "_100g" in values else None
+                    for k in ("energy-kcal", "proteins", "carbohydrates", "fat")
+                ],
+            )
+            # The label's serving, when it has one, is the amount people eat: a bar, a can, a yogurt.
+            serving = serving_grams(product.get("serving_quantity"))
+            if serving:
+                item.update(grams=serving, serving=serving)
+            return [item]
     except (TimeoutError, aiohttp.ClientError, ValueError, TypeError, AttributeError) as exc:
         raise ValueError("Open Food Facts no responde. Prueba la etiqueta manual.") from exc
 

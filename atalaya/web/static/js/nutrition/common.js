@@ -11,13 +11,36 @@ export function Field({ label, value, onChange, type = "number", ...props }) {
     inputmode=${type === "number" ? "decimal" : undefined} value=${value ?? ""}
     onInput=${(e) => onChange(type === "number" ? asNum(e) : e.target.value)} ...${props}/></label>`;
 }
+/** Deletes at once; the toast offers to undo, which saves the same record again. */
 export function Remove({ row, save, busy }) {
-  const [confirm, set] = useState(false);
   return (
     row.id &&
     html`<button type="button" class="nu-btn nu-delete" disabled=${busy}
-    onClick=${() => (confirm ? save({ kind: "delete", id: row.id }) : set(true))}>${ico("trash")}${confirm ? "Confirmar borrado" : "Eliminar"}</button>`
+    onClick=${() => save({ kind: "delete", id: row.id }, row.id.startsWith("apple-") ? null : row)}>${ico("trash")}Eliminar</button>`
   );
+}
+
+let proxy = null;
+/**
+ * iOS opens the keyboard only for a focus inside the tap itself. Call this in the tap that opens a
+ * search: a hidden field takes the focus until the real one mounts and calls takeFocus.
+ */
+export function primeKeyboard() {
+  if (!matchMedia("(pointer: coarse)").matches) return;
+  proxy?.remove();
+  proxy = document.createElement("input");
+  proxy.setAttribute("aria-hidden", "true");
+  proxy.tabIndex = -1;
+  Object.assign(proxy.style, { position: "fixed", top: "0", left: "0", width: "1px", height: "1px", opacity: "0", fontSize: "16px" });
+  document.body.append(proxy);
+  proxy.focus({ preventScroll: true });
+  const mine = proxy;
+  setTimeout(() => mine.remove(), 2000);
+}
+export function takeFocus(el) {
+  el?.focus({ preventScroll: true });
+  proxy?.remove();
+  proxy = null;
 }
 export async function requestNutrition(person, action, params = {}, signal) {
   const resp = await fetch("api/nutrition", {
