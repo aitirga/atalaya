@@ -46,6 +46,8 @@ def announcer(hub):
 async def finished(announcer):
     while announcer._running:  # an event starts the announcement it plans
         await asyncio.gather(*announcer._running)
+        # gather can return synchronously for completed tasks. Let their discard callbacks run.
+        await asyncio.sleep(0)
 
 
 def test_one_speaker_per_room_and_never_a_tv(hub, announcer):
