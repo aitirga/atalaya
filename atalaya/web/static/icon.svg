@@ -1,16 +1,40 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <title>Atalaya</title>
   <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1648c4"/>
-      <stop offset="1" stop-color="#3f8cf2"/>
+    <linearGradient id="night" x2="0" y2="1">
+      <stop stop-color="#040836"/>
+      <stop offset=".54" stop-color="#041356"/>
+      <stop offset="1" stop-color="#0734a5"/>
+    </linearGradient>
+    <linearGradient id="beam" x2="1" y2="0">
+      <stop stop-color="#073baf" stop-opacity="0"/>
+      <stop offset=".38" stop-color="#0766cd" stop-opacity=".38"/>
+      <stop offset=".78" stop-color="#05cfed" stop-opacity=".86"/>
+      <stop offset="1" stop-color="#55fffa"/>
+    </linearGradient>
+    <radialGradient id="halo">
+      <stop stop-color="#ffac15" stop-opacity=".85"/>
+      <stop offset=".52" stop-color="#ff8400" stop-opacity=".3"/>
+      <stop offset="1" stop-color="#ed7118" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lamp" cx=".47" cy=".4" r=".65">
+      <stop stop-color="#fff68a"/>
+      <stop offset=".52" stop-color="#ffd423"/>
+      <stop offset="1" stop-color="#ff9900"/>
+    </radialGradient>
+    <linearGradient id="tide" x2="1" y2=".25">
+      <stop stop-color="#01bfe8"/>
+      <stop offset=".55" stop-color="#07efda"/>
+      <stop offset="1" stop-color="#52f9ed"/>
     </linearGradient>
   </defs>
-  <rect width="32" height="32" rx="9" fill="url(#sky)"/>
-  <g transform="translate(4 4)" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M8 21 9.5 10h5L16 21"/>
-    <path d="M7 10h10"/>
-    <path d="M9 10V7l3-2 3 2v3"/>
-    <path d="M5 21h14"/>
-    <path d="M3.5 6.5 5.5 7.5M20.5 6.5l-2 1M12 2v1"/>
+  <rect width="512" height="512" rx="112" fill="url(#night)"/>
+  <g id="beacon">
+    <circle cx="256" cy="148" r="72" fill="url(#halo)"/>
+    <path fill="url(#beam)" d="M0 80 232 142V154L0 216Z"/>
+    <path fill="url(#beam)" transform="translate(512) scale(-1 1)" d="M0 80 232 142V154L0 216Z"/>
+    <path fill="#fff" d="M256 64 312 112H200Z M190 184H322V204H190Z M214 212H298L378 448H320L262 250H250L192 448H134Z"/>
+    <circle cx="256" cy="148" r="28" fill="url(#lamp)"/>
+    <path fill="url(#tide)" d="M96 354C150 385 188 365 227 343C290 307 354 315 416 380C350 339 302 356 247 381C186 409 130 391 96 354Z"/>
   </g>
 </svg>

@@ -222,7 +222,7 @@ function App() {
 
   return html`
     <header class="topbar">
-      <a class="brand" href="#/"><span class="logo"><${Icon} name="tower" /></span><span>Atalaya</span></a>
+      <a class="brand" href="#/"><img class="logo" src="./static/icon.svg" alt="" width="36" height="36" /><span>Atalaya</span></a>
       <span class="spacer"></span>
       ${store.mode === "demo" && html`<span class="tag accent" title=${t("status.demo")}>Demo</span>`}
       <${Status} store=${store} />
@@ -256,7 +256,7 @@ function App() {
     <main class="page">
       ${loaded && store.link === "open" && !store.connected && html`<div class="banner"><${Icon} name="alert" /><span>${t("status.ha_down")}</span></div>`}
       ${loaded && store.connected && html`<${ZigbeeBanner} store=${store} />`}
-      ${!loaded && !offline && html`<div class="loading"><span class="logo"><${Icon} name="tower" /></span><span>${t("loading")}</span></div>`}
+      ${!loaded && !offline && html`<div class="loading"><img class="logo" src="./static/icon.svg" alt="" width="36" height="36" /><span>${t("loading")}</span></div>`}
       ${offline &&
       html`<div class="offline-note" role="status">
           <${Icon} name="wifi" />

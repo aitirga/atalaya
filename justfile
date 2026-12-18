@@ -22,6 +22,24 @@ dev:
 demo:
     cd atalaya && ATALAYA_DEMO=1 uv run python -m atalaya_server
 
+# Render the launcher and Home Assistant icons from the vector mark (requires librsvg)
+[group('Development')]
+app-icons:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd atalaya
+    # Launchers apply their own corner masks. Keep the whole beacon inside the Android safe circle.
+    render_icon() {
+        sed -e 's/ rx="112"//' -e "s|<g id=\"beacon\">|<g transform=\"$2\">|" web/static/icon.svg |
+            rsvg-convert --width "$1" --height "$1" --output "$3"
+    }
+    render_icon 180 'scale(1)' web/static/icons/touch-180.png
+    render_icon 192 'scale(1)' web/static/icons/icon-192.png
+    render_icon 512 'scale(1)' web/static/icons/icon-512.png
+    render_icon 512 'translate(32 32) scale(.875)' web/static/icons/maskable-512.png
+    render_icon 256 'scale(1)' icon.png
+    cp icon.png logo.png
+
 # Lint, check formatting and run the tests (Python's, and the page's with Node)
 [group('Checks')]
 check:

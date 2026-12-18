@@ -192,10 +192,8 @@ button:disabled { cursor: default; opacity: 0.45; }
   place-items: center;
   width: 36px;
   height: 36px;
-  border-radius: 11px;
-  color: #fff;
-  background: linear-gradient(140deg, #1648c4, #3f8cf2);
-  box-shadow: 0 8px 18px -8px rgb(22 72 196 / 0.8);
+  border-radius: 22%;
+  box-shadow: 0 6px 15px -6px rgb(4 19 86 / 0.55);
 }
 .spacer { flex: 1; }
 
@@ -416,8 +414,7 @@ a.banner { text-decoration: none; }
 
 .nav[hidden] { display: none; }
 .loading { display: grid; place-items: center; gap: 14px; min-height: 50dvh; color: var(--text-2); }
-.loading .logo { width: 56px; height: 56px; border-radius: 17px; animation: pulse 1.4s ease-in-out infinite; }
-.loading .logo .icon { width: 30px; height: 30px; }
+.loading .logo { width: 56px; height: 56px; animation: pulse 1.4s ease-in-out infinite; }
 
 /* ---- shared pieces ------------------------------------------------------ */
 
