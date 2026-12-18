@@ -329,7 +329,7 @@ function OvenTemperature({ appliance, now }) {
 
 function ThermomixControls({ appliance }) {
   const [item, setItem] = useState("");
-  const list = appliance.roles.shopping;
+  const list = appliance.roles.extra_items;
   if (!list) return null;
   const add = (event) => {
     event.preventDefault();

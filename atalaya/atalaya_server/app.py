@@ -145,7 +145,10 @@ def create_app(
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Referrer-Policy"] = "no-referrer"
             if response.content_type != "application/pdf":  # the browser's own PDF viewer shows the printed QR
-                response.headers["Content-Security-Policy"] = _CONTENT_SECURITY_POLICY
+                policy = _CONTENT_SECURITY_POLICY
+                if request.path == "/static/js/nutrition/pose-worker.js":
+                    policy += "; script-src 'self' 'wasm-unsafe-eval'"
+                response.headers["Content-Security-Policy"] = policy
         return response
 
     async def index(_request: web.Request) -> web.FileResponse:

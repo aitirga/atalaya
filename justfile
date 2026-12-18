@@ -9,6 +9,7 @@ default:
 [group('Setup')]
 setup:
     uv sync
+    just nutrition-model
     @test -f .env || { cp .env.example .env && chmod 600 .env && echo "Created .env: add HA_URL and HA_TOKEN to use your own house."; }
 
 # Run against the Home Assistant in .env (the demo house when it has no token) on :8099
@@ -135,3 +136,27 @@ expenses-import:
 expenses-preview:
     @echo 'http://127.0.0.1:18179/#/casa/tools/gastos'
     cd atalaya && ATALAYA_HOST=127.0.0.1 ATALAYA_DEMO=1 ATALAYA_PORT=18179 uv run python -m atalaya_server
+
+# Install the verified, local pose model used by Nutrition
+[group('Setup')]
+nutrition-model:
+    @test -s atalaya/pose/pose.task || uv run python atalaya/install_pose.py
+
+# Preview Nutrition with fictional data, local only
+[group('Development')]
+nutrition-preview port="18183": nutrition-model
+    @printf '%s\n' 'http://127.0.0.1:{{port}}/#/casa/tools/nutrition'
+    cd atalaya && ATALAYA_HOST=127.0.0.1 ATALAYA_DEMO=1 ATALAYA_PORT={{quote(port)}} uv run python -m atalaya_server
+
+# Refresh the local food index from a USDA SR Legacy CSV archive
+[group('Data')]
+nutrition-index archive:
+    uv run python tools/nutrition_foods.py {{quote(archive)}}
+
+# Run the app using the configured home
+[group('Development')]
+run: dev
+
+# Build the Home Assistant app
+[group('Home Assistant app')]
+build: image

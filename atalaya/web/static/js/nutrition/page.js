@@ -1,0 +1,96 @@
+import { html,useState,useEffect,useRef } from "../../vendor/preact-htm.js";
+import { Portal,Sheet } from "../sheet.js";
+import { store,toast } from "../store.js";
+import { ico,dateLabel } from "./common.js";
+import { daysOf,shift,model } from "./model.js";
+import { Yesterday,Brief } from "./brief.js";
+import { Diary,Fast } from "./diary.js";
+import { Meal } from "./meal.js";
+import { Activity,Log } from "./activity.js";
+import { Body } from "./body.js";
+import { Settings,Apple } from "./settings.js";
+
+const profiles=["person.geraitor","person.gerard"];
+export const canSeeNutrition=()=>!store.guest && (store.mode==="demo"?
+  ["localhost","127.0.0.1"].includes(location.hostname):profiles.includes(store.viewer.person));
+export const nutritionPerson=()=>store.mode==="demo" ? profiles[Number(store.viewer.person==="person.leo")] : store.viewer.person;
+export function Nutrition(){
+  const person=nutritionPerson();
+  return html`<${Journal} key=${person} person=${person}/>`;
+}
+function Journal({person}){
+  const [data,setData]=useState(null), [day,setDay]=useState(null),[tab,setTab]=useState(0);
+  const [sheet,open]=useState(null),[error,setError]=useState(""),[busy,setBusy]=useState(false);
+  const lock=useRef(false), serial=useRef(0);
+  async function api(action,params={}) {
+    const resp=await fetch("api/nutrition",{method:"POST",cache:"no-store",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({action,person,...params})});
+    if(!resp.ok){
+      if([401,403,409].includes(resp.status)){setData(null);open(null)}
+      throw new Error(resp.status===413?"Fotos demasiado grandes":(await resp.text()).slice(0,160));
+    }
+    return resp.json();
+  }
+  async function load(){
+    const id=++serial.current;
+    try{
+      const payload=await api("load");
+      if(serial.current===id){
+        setData(payload);setDay(d=>!d||d===data?.today?payload.today:d);setError("");
+      }
+    }catch(e){if(serial.current===id)setError(e.message)}
+  }
+  useEffect(()=>{
+    if(!data)load();
+    const refresh=()=>{if(!document.hidden&&!sheet&&!lock.current)load()};
+    const t=setInterval(refresh,60000);
+    document.addEventListener("visibilitychange",refresh);
+    return ()=>{clearInterval(t);document.removeEventListener("visibilitychange",refresh)};
+  },[sheet,data?.today]);
+  async function task(action,after) {
+    if(lock.current)return;
+    lock.current=true;setBusy(true);setError("");++serial.current;
+    try{const response=await action();after(response)}
+    catch(e){setError(e.message)}
+    finally{lock.current=false;setBusy(false)}
+  }
+  const save=row=>task(()=>api("save",{row}),d=>{setData(d);open(null);toast(row.kind==="delete"?"Registro eliminado":"Guardado")});
+  if(!data||!day)return html`<div class="card nu">${error||"Abriendo tu diario…"}
+    ${error&&html`<button onClick=${load}>Reintentar</button>`}</div>`;
+  const {entries,energy,today}=data;
+  const cfg=entries.find(x=>x.kind==="config")||{};
+  const days=daysOf(entries,energy), stats=model(days,day,cfg,energy);
+  const show=(kind,title,row={})=>{setError("");open({kind,title,row})};
+  const common={data,entries,energy,cfg,stats,days,day,show,api,save,busy,task,setData};
+  const dialog={brief:Brief,settings:Settings,meal:Meal,workout:Log,measure:Log,fast:Fast,body:Body,apple:Apple}[sheet?.kind];
+  const move=n=>setDay(shift(day,n));
+  const alert=error&&html`<div class="nu-error" role="alert">${error}</div>`;
+  return html`<section class="nu">
+    <div class="nu-head">
+      <div class="nu-line"><span class="nu-logo">${ico("pulse")}</span><h2>Nutrition</h2>
+      <span class="nu-person">${data.name}${data.demo?" · Demo":""}</span></div>
+      <div class="nu-switch" role="group" aria-label="Sección">
+        ${["Comidas y ayuno","Deporte y peso"].map((t,i)=>html`<button aria-pressed=${tab===i}
+          onClick=${()=>setTab(i)}>${ico(i?"walk":"pot")}${t}</button>`)}
+      </div>
+      <button class="nu-icon" aria-label="Ajustes de Nutrition" onClick=${()=>show("settings","Mis objetivos",cfg)}>${ico("settings")}</button>
+    </div>
+    <${Yesterday} ...${common} onOpen=${end=>show("brief","Resumen personal",{end})}/>
+    <div class="nu-calendar">
+      <button class="nu-icon" aria-label="Día anterior" onClick=${()=>move(-1)}>${ico("back")}</button>
+      <label>${ico("calendar")}${day===today?"Hoy · ":""}${dateLabel(day)}
+        <input aria-label="Fecha del diario" type="date" value=${day} max=${today} min="2000-01-01"
+          onChange=${e=>{if(e.target.value&&e.target.validity.valid)setDay(e.target.value)}}/></label>
+      <button class="nu-icon" aria-label="Día siguiente" disabled=${day>=today} onClick=${()=>move(1)}>${ico("chevron")}</button>
+      <button class="nu-link" onClick=${()=>show("brief","Resumen personal",{end:day})}>${ico("list")} Resumen</button>
+      ${day!==today&&html`<button class="nu-link" onClick=${()=>setDay(today)}>Volver a hoy</button>`}
+    </div>
+    ${!sheet&&alert}
+    <${tab===0?Diary:Activity} ...${common}/>
+    ${dialog&&html`<${Portal}><${Sheet} label=${sheet.title} title=${sheet.title} subtitle=${data.name+" · "+dateLabel(sheet.row.end&&sheet.kind==="brief"?sheet.row.end:day)}
+        className="nu-panel" onClose=${()=>{open(null);setError("")}}>
+       <div class="nu nu-editor">${alert}<${dialog} ...${common} row=${sheet.row} kind=${sheet.kind}/>
+       ${busy&&html`<p role="status">Procesando…</p>`}${error&&html`<small>${error}</small>`}</div>
+    </${Sheet}></${Portal}>`}
+  </section>`;
+}

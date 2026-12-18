@@ -1,0 +1,134 @@
+// Calendar arithmetic deliberately ignores DST. Dates in the journal belong to the home's day.
+export const dayIndex = day => Math.round(Date.parse(day)/86400000);
+export const shift = (day,n) => new Date((dayIndex(day)+n)*86400000).toISOString().slice(0,10);
+export const sum = (rows,key) => rows.reduce((total,row)=>total+(row[key]||0),0);
+const clamp = (x,lo,hi) => Math.min(hi,Math.max(lo,x));
+const mean = xs => xs.length ? xs.reduce((a,b)=>a+b,0)/xs.length : null;
+const median = xs => {
+  if(!xs.length)return null;
+  const s=[...xs].sort((a,b)=>a-b);
+  return (s[Math.floor(s.length/2)]+s[Math.floor((s.length-1)/2)])/2;
+};
+export function nutrients(parts) {
+  return Object.fromEntries(["kcal","protein","carbs","fat"].map(k=>[k,
+    parts.some(p=>p[k]==null)?null:parts.reduce((s,p)=>s+p[k]*p.grams/100,0)]));
+}
+
+export function daysOf(entries,energy) {
+  const days={};
+  for (const r of entries) {
+    if(!r.day)continue;
+    const d=days[r.day]??={day:r.day,meals:[],workouts:[],measures:[],fasts:[]};
+    if(r.kind==="meal")d.meals.push(r);
+    if(r.kind==="workout")d.workouts.push(r);
+    if(r.kind==="closed")d.closed=r;
+    if(r.kind==="fast")d.fasts.push(r);
+    if(r.kind==="measure")d.measures.push(r);
+    if(energy && r.kind==="energy") {
+      if(r.active!=null)d.active=r.active;
+      if(r.resting!=null)d.resting=r.resting;
+    }
+  }
+  for(const d of Object.values(days)) {
+    const weights=d.measures.filter(x=>x.weight);
+    d.weight=(weights.filter(x=>x.source!=="Apple").at(-1)||weights.at(-1))?.weight;
+    d.minutes=sum(d.workouts,"minutes");
+    if(energy) {
+      Object.assign(d,nutrients(d.meals.flatMap(m=>m.parts)));
+      // Apple active totals already include workout calories. Never add resting or total workout energy.
+      d.motion=d.active ?? (d.workouts.some(x=>x.kcal!=null)?sum(d.workouts,"kcal"):null);
+    }
+  }
+  return days;
+}
+
+// Pairwise median slopes (Theil–Sen) resist single weigh-in outliers.
+// Smooth the observations separately, keeping time gaps instead of imputing missed days.
+export function trend(series) {
+  const values=series.filter(d=>d.weight!=null);
+  const slopes=[];
+  let smooth,prev;
+  const points=values.map(d=>{
+    const time=dayIndex(d.day);
+    const alpha=prev==null?1:1-Math.exp(-(time-prev)/4);
+    smooth=smooth==null?d.weight:smooth+alpha*clamp(d.weight-smooth,-2,2);
+    prev=time;
+    return {...d,time,smooth};
+  });
+  for(let i=0;i<points.length;i++)for(let j=i+1;j<points.length;j++){
+    const gap=points[j].time-points[i].time;
+    if(gap>=5)slopes.push((points[j].weight-points[i].weight)/gap);
+  }
+  const span=points.length ? points.at(-1).time-points[0].time : 0;
+  const slope=span>=7 && points.length>=4 ? median(slopes) : null;
+  const latest=points.at(-1);
+  const estimate=slope==null?null:median(points.map(p=>p.weight+slope*(latest.time-p.time)));
+  const spread=slope==null?null:1.4826*median(points.map(p=>Math.abs(p.weight+slope*(latest.time-p.time)-estimate)));
+  return {points,slope,latest,estimate,span,spread};
+}
+
+// Spearman with average ranks for ties. Reject degenerate samples.
+export function association(pairs) {
+  const n=pairs.length;
+  if(n<10)return null;
+  function ranks(k) {
+    const v=pairs.map(p=>p[k]);
+    return v.map(t=>v.filter(x=>x<t).length+(v.filter(x=>x===t).length-n)/2);
+  }
+  const [a,b]=[ranks(0),ranks(1)];
+  const dot=(x,y)=>x.reduce((s,v,i)=>s+v*y[i],0);
+  const scale=Math.sqrt(dot(a,a)*dot(b,b));
+  return scale?{r:dot(a,b)/scale,n}:null;
+}
+export function history(days,end,count) {
+  return Array.from({length:count},(_,i)=>{
+    const day=shift(end,i-count+1);
+    return days[day]||{day,workouts:[],meals:[],measures:[],fasts:[]};
+  });
+}
+
+export function model(days,end,cfg,energy) {
+  const period=history(days,end,43), today=period.at(-1),past=period.slice(0,-1);
+  const fit=trend(period), lastWeek=period.slice(-7),before=period.slice(-14,-7);
+  const stats=list=>({minutes:sum(list,"minutes"),sessions:list.reduce((n,d)=>n+d.workouts.length,0),
+    days:list.filter(d=>d.workouts.length).length});
+  const result={fit,week:stats(lastWeek),before:stats(before),today};
+  if(!energy)return result;
+  const valid=d=>d.closed && d.kcal>0;
+  const pairs=past.filter(d=>valid(d)&&d.motion!=null);
+  const deltas=past.slice(0,-6).map((d,i)=>{
+    const block=period.slice(i,i+7),last=period[i+7];
+    if(!last.weight||!d.weight||block.filter(valid).length<6||block.filter(p=>p.active!=null).length<6)return null;
+    const net=mean(block.filter(valid).map(p=>p.kcal))-mean(block.filter(p=>p.active!=null).map(p=>p.active));
+    return [net,last.weight-d.weight];
+  }).filter(Boolean);
+  result.correlations=[association(pairs.map(d=>[d.minutes,d.kcal])),association(deltas)];
+  if(!cfg.base)return result;
+  result.goal=cfg.base;
+  if(!cfg.adaptive || !cfg.adult)return result;
+  const fitted=trend(past);
+  const measured=fitted.points;
+  const window=measured.length?past.filter(d=>d.day>=measured[0].day && d.day<measured.at(-1).day):[];
+  const closed=window.filter(valid), avg=mean(closed.map(d=>d.kcal));
+  const recent=fit.latest && dayIndex(end)-fit.latest.time<=6;
+  const ready=recent && fitted.span>=28 && measured.length>=20 && closed.length>=Math.ceil(.9*window.length) &&
+              fitted.slope!=null && Math.abs(fitted.slope)<.15 && fitted.spread<1.6;
+  // Local energy-balance approximation, never an RMR/BMR measurement or a long-term weight model.
+  const observed=ready ? avg-fitted.slope*7700 : null;
+  const learned=ready ? clamp((observed-cfg.base)*.5,-250,250) : 0;
+  const total=cfg.base+learned;
+  const canLose=cfg.pace>0 && recent && fit.latest.weight>cfg.target && (fit.estimate??fit.latest.weight)>cfg.target;
+  const deficit=canLose?Math.min(cfg.pace*7700/7,total*.18,500):0;
+  const apple=past.filter(d=>d.active!=null);
+  const reference=apple.length>=7?median(apple.map(d=>d.active)):null;
+  // Today's running total may be incomplete. Only credit activity above a typical full day.
+  const sameSource=past.filter(d=>d.active==null && d.motion!=null);
+  const extra=today.active!=null ? (reference!=null?today.active-reference:0)
+    : (today.motion??0)-(sameSource.length>=4?mean(past.filter(d=>d.active==null && valid(d)).map(d=>d.motion||0))||0:0);
+  const credit=clamp(extra*.5,0,300);
+  const floor=Math.max(1200,.8*cfg.base);
+  const goal=Math.max(floor,total-deficit+credit);
+  return {...result,goal:Math.round(goal),observed,learned,total,deficit,credit,reference,
+    closed:closed.length,span:fitted.span,weights:measured.length,floorApplied:goal>total-deficit+credit,
+    resting:median(past.filter(d=>d.resting>0).map(d=>d.resting))};
+}

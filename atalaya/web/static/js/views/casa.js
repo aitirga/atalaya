@@ -15,6 +15,7 @@ import "../strings-casa.js";
 import { IntercomPage } from "./announce.js";
 import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } from "./appliances.js";
 import { ClimateView } from "./climate.js";
+import { Nutrition, canSeeNutrition } from "../nutrition/page.js";
 import { WorkExpenses, canSeeExpenses } from "./expenses.js";
 import { MusicStudio } from "./music.js";
 import { playingPodcast, PodcastsPane } from "./podcasts.js";
@@ -154,6 +155,7 @@ export function devicePages() {
   const needs = robotNeeds();
   return [
     { id: "tools/spotify", title: "Spotify", icon: "spotify", hint: t("casa.spotify") },
+    canSeeNutrition() && { id: "tools/nutrition", title: "Nutrition", icon: "pulse", hint: "Comidas · Deporte · Peso" },
     canSeeExpenses() && { id: "tools/gastos", title: "Hojas de gastos", icon: "receipt", hint: "Trabajo · Excel" },
     { id: "tools/podcasts", title: t("casa.podcasts"), icon: "headphones", hint: t("casa.podcasts.hint") },
     robots.length > 0 && {
@@ -258,6 +260,8 @@ function DevicesPanel({ home, onOpenAppliance }) {
   const sub = useSubpanel();
   const page =
     sub === "spotify" ? html`<${MusicStudio} />` :
+    sub === "nutrition" ? (canSeeNutrition() ? html`<${Nutrition} />`
+      : html`<div class="card empty">Abre Nutrition desde un dispositivo vinculado a tu perfil.</div>`) :
     sub === "gastos" ? (canSeeExpenses() ? html`<${WorkExpenses} />`
       : html`<div class="card empty">Las hojas de gastos son privadas. Abre este enlace en el dispositivo vinculado al perfil de propietario de Atalaya.</div>`) :
     sub === "podcasts" ? html`<${PodcastsPane} />` :

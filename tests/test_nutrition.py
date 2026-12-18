@@ -1,0 +1,241 @@
+"""Private diary, meal inference, time-directed predictions and Apple uploads."""
+
+import base64
+import io
+import json
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
+from zoneinfo import ZoneInfo
+
+import pytest
+from aiohttp import web
+from atalaya_server import nutrition
+from atalaya_server.nutrition import foods, forecast, health, vision
+from atalaya_server.nutrition.records import AITOR, GERARD, Journal, config, entry
+from atalaya_server.viewer import Viewer
+from PIL import Image
+
+ZONE = ZoneInfo("Europe/Madrid")
+NOW = datetime(2026, 12, 17, 12, tzinfo=ZONE)
+MEAL = {
+    "kind": "meal",
+    "day": "2025-01-19",
+    "name": "Una comida",
+    "slot": "Comida",
+    "parts": [{"name": "Pan", "grams": 80, "kcal": 240}],
+}
+WORKOUT = {
+    "id": "wo1",
+    "name": "Run",
+    "start": "2025-04-04 23:00:00 -0700",
+    "duration": 1800,
+    "activeEnergyBurned": {"qty": 1046, "units": "kJ"},
+    "totalEnergy": {"qty": 310, "units": "kcal"},
+    "route": [{"lat": 42}],
+}
+METRIC = {"name": "active_energy", "units": "kcal", "data": [{"date": "2025-04-05 00:00:00 +0200", "qty": 500}]}
+APPLE = {"data": {"workouts": [WORKOUT], "metrics": [METRIC]}}
+
+
+@pytest.fixture
+async def api(aiohttp_client, tmp_path, monkeypatch):
+    viewer = AsyncMock(return_value=Viewer(person=AITOR))
+    monkeypatch.setattr(nutrition, "_viewer", viewer)
+    ai = SimpleNamespace(enabled=True, budget=Mock(), structured=AsyncMock(), model="vision")
+    box = SimpleNamespace(
+        time_zone=lambda: ZONE,
+        appliances=lambda: [
+            SimpleNamespace(platform="cookidoo", roles={"shopping": "todo.readonly", "extra_items": "todo.allowed"})
+        ],
+        hub=SimpleNamespace(call_service=AsyncMock()),
+    )
+    app = web.Application()
+    nutrition.setup(app, tmp_path, box, ai)
+    client = await aiohttp_client(app)
+
+    async def post(action="load", person=AITOR, status=200, **body):
+        response = await client.post(
+            nutrition.BASE,
+            headers={"Origin": str(client.make_url("/"))},
+            json=dict(action=action, person=person, **body),
+        )
+        assert response.status == status, await response.text()
+        if response.status == 200:
+            assert "no-store" in response.headers["Cache-Control"]
+            return await response.json()
+
+    return SimpleNamespace(post=post, client=client, viewer=viewer, box=box, ai=ai)
+
+
+async def test_person_boundaries(api):
+    assert (await api.client.post(nutrition.BASE, json={})).status == 403
+    assert (await api.client.post(nutrition.BASE, headers={"Origin": "http://other.example"}, json={})).status == 403
+    a = await api.post("save", row=MEAL)
+    key = a["entries"][0]["id"]
+    await api.post(person=GERARD, status=409)
+    for viewer in (Viewer(), Viewer(everyone=True), Viewer(person=AITOR, guest=True), Viewer(person="person.other")):
+        api.viewer.return_value = viewer
+        await api.post(status=403)
+    api.viewer.return_value = Viewer(person=GERARD, everyone=True)
+    b = await api.post(person=GERARD)
+    assert not b["entries"] and "kcal" not in json.dumps(b) and "linked" not in b
+    await api.post("save", GERARD, 400, row={"kind": "delete", "id": key})
+    await api.post("link", GERARD, 403, enable=True)
+    for action, kwargs in [("search", {"term": "Pan"}), ("save", {"row": MEAL}), ("summary", {})]:
+        assert "kcal" not in json.dumps(await api.post(action, GERARD, **kwargs))
+    api.viewer.return_value = Viewer(person=AITOR)
+    assert (await api.post())["entries"][0]["id"] == key
+
+
+async def test_changes_reopen_days_and_confine_shopping(api):
+    first = (await api.post("save", row=MEAL))["entries"][0]
+    await api.post("save", row=dict(kind="closed", day=MEAL["day"]))
+    updated = await api.post("save", row={**first, "name": "Nueva"})
+    assert len(updated["entries"]) == 1
+    await api.post("save", row=dict(kind="closed", day=MEAL["day"]))
+    assert (await api.post("save", row=dict(kind="delete", id=first["id"])))["entries"] == []
+    assert (await api.post("shopping", items=["50 g de pan"], entity="todo.readonly"))["added"] == 1
+    api.box.hub.call_service.assert_awaited_once_with(
+        "todo", "add_item", {"entity_id": ["todo.allowed"]}, {"item": "50 g de pan"}
+    )
+
+
+async def test_apple_requires_bearer_rotates_and_is_idempotent(api):
+    path = nutrition.BASE + "/apple"
+
+    async def send(key, status):
+        r = await api.client.post(path, json=APPLE, headers={"Authorization": "Bearer " + key})
+        assert r.status == status
+
+    await send("no", 401)
+    key = (await api.post("link", enable=True))["token"]
+    await send(key, 200)
+    await send(key, 200)
+    data = await api.post()
+    assert len(data["entries"]) == 2 and key not in json.dumps(data)
+    assert not any("route" in x or "lat" in x for x in data["entries"])
+    wo, tot = data["entries"]
+    assert wo["kcal"] == 250 and wo["minutes"] == 30 and wo["day"] == "2025-04-05"
+    assert tot["active"] == 500 and tot["day"] == wo["day"]
+    new = (await api.post("link", enable=True))["token"]
+    await send(key, 401)
+    await api.post("link", enable=False)
+    await send(new, 401)
+
+
+def test_sync_atomic_units_and_profile(tmp_path):
+    path = tmp_path / "test.sqlite3"
+    journal = Journal(path)
+    body = {
+        "data": {
+            "metrics": [{"name": "weight_body_mass", "units": "lb", "data": [{"date": NOW.isoformat(), "qty": 150}]}]
+        }
+    }
+    health.sync(journal, body, NOW)
+    with pytest.raises(ValueError):
+        health.sync(
+            journal,
+            {
+                "data": {
+                    "workouts": [WORKOUT],
+                    "metrics": [METRIC, {**METRIC, "data": [{**METRIC["data"][0], "qty": 42}]}],
+                }
+            },
+            NOW,
+        )
+    journal.db.close()
+    journal = Journal(path)
+    assert journal.rows(GERARD) == []
+    rows = journal.rows(AITOR)
+    assert len(rows) == 1 and rows[0]["weight"] == 68.04
+    journal.db.close()
+
+
+def test_validation_and_fasting():
+    journal = Journal(":memory:")
+    now = NOW.timestamp() * 1000
+    journal.change(AITOR, dict(kind="fast", start=now - 14 * 3600000), NOW)
+    row = journal.rows(AITOR)[0]
+    with pytest.raises(ValueError):
+        journal.change(AITOR, dict(kind="fast", start=now - 1000), NOW)
+    journal.change(AITOR, {**row, "end": now}, NOW)
+    assert journal.rows(AITOR)[0]["endDay"] == "2026-12-17"
+    assert config({"base": 1900, "adaptive": True, "height": 167}, False) == {"height": 167}
+    for params in [
+        dict(base=800),
+        dict(base=2000, adaptive=True),
+        dict(base=2000, adult=True, adaptive=True, pace=0.4, height=190, target=40),
+    ]:
+        with pytest.raises(ValueError):
+            config(params, True)
+    for kcal in (-1, 1001, float("nan"), None, False):
+        with pytest.raises(ValueError):
+            entry({**MEAL, "parts": [{"name": "x", "grams": 1, "kcal": kcal}]}, True, NOW)
+    journal.db.close()
+
+
+def test_catalog_and_geometry():
+    item = foods.search("PLATANO")[0]
+    assert item["kcal"] == 89 and item["source"].startswith("USDA ")
+    assert len(foods.catalog()[1]) > 7500
+    assert foods.search("salmon")[0]["name"].startswith("Salmón")
+    raw = {
+        "dish": "Arroz",
+        "note": "",
+        "scaleVisible": True,
+        "items": [
+            dict(ndb=20045, name="Arroz", grams=100, low=80, high=140, areaFraction=0.3, heightRatio=0.06, density=0.9)
+        ],
+    }
+    one = vision.estimates(raw, True, 20, False, [])["parts"][0]
+    assert "ml" not in one and one["kcal"] == 130
+    two = vision.estimates(raw, True, 20, True, [])["parts"][0]
+    assert two["ml"] == 113 and 100 < two["grams"] < 104
+    assert "kcal" not in vision.estimates(raw, False, 20, True, [])["parts"][0]
+    raw["items"][0]["areaFraction"] = 0.99
+    assert "discordante" in vision.estimates(raw, True, 20, True, [])["note"]
+
+
+async def test_photo_requires_review(api):
+    image = Image.new("RGB", (300, 300), "red")
+    image.paste("yellow", (50, 50, 250, 250))
+    buf = io.BytesIO()
+    image.save(buf, "JPEG", exif=b"Exif\x00\x00")
+    data = base64.b64encode(buf.getvalue()).decode()
+    api.ai.structured.return_value = {
+        "dish": "Plátano",
+        "note": "",
+        "scaleVisible": False,
+        "items": [
+            dict(ndb=9040, name="Plátano", grams=100, low=90, high=110, areaFraction=0, heightRatio=0, density=0)
+        ],
+    }
+    result = await api.post("analyse", photos=[data, data])
+    assert result["draft"]["parts"][0]["kcal"] == 89
+    call = api.ai.structured.await_args
+    raw = base64.b64decode(call.kwargs["image"].split(",")[1])
+    assert Image.open(io.BytesIO(raw)).width == 600 and b"Exif" not in raw
+    assert (await api.post())["entries"] == []
+    await api.post("analyse", photos=["not an image"], status=400)
+
+
+def test_forward_only_and_no_future_revision():
+    store = Journal(":memory:")
+    rows = [
+        dict(kind="measure", weight=75 + i * 0.04, day=(NOW.date() - timedelta(days=24 - i)).isoformat())
+        for i in range(25)
+    ]
+    data = forecast.record(store, AITOR, NOW, rows)
+    issued = data["live"][0]
+    assert issued["trained"] == 24 and issued["predicted"] != issued["baseline"]
+    after = [*rows, dict(kind="measure", day=issued["day"], weight=70)]
+    later = forecast.record(store, AITOR, NOW + timedelta(days=1), after)
+    assert later["replay"][:-1] == data["replay"]
+    after[-2]["weight"] = 85
+    revised = forecast.record(store, AITOR, NOW + timedelta(days=1), after)
+    assert revised["live"][0] == issued and revised["replay"][-2] != data["replay"][-1]
+    other = forecast.record(store, GERARD, NOW, rows)
+    assert "Ingesta" not in str(other) and len(other["live"]) == 1
+    assert forecast.record(store, GERARD, NOW, [])["live"] == []
+    store.db.close()

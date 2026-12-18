@@ -1,0 +1,217 @@
+"""Nutrition endpoints. Private state never participates in snapshots or broadcasts."""
+
+import asyncio
+import json
+from datetime import datetime, timedelta
+from pathlib import Path
+
+from aiohttp import web
+from PIL import Image
+
+from ..ai import AssistantError, BudgetError
+from ..assistant_routes import _same_origin, _viewer
+from ..hub import HubError
+from . import foods, forecast, health, vision
+from .demo import sample
+from .records import AITOR, GERARD, NUTRIENTS, PEOPLE, Journal, number, require, text
+
+BASE = "/api/nutrition"
+PRIVATE = {"Cache-Control": "private, no-store"}
+
+
+def reply(**data):
+    return web.json_response(data, headers=PRIVATE)
+
+
+async def read(req, limit):
+    if req.content_type != "application/json":
+        raise web.HTTPUnsupportedMediaType()
+    data = bytearray()
+    async for chunk in req.content.iter_chunked(65536):
+        data.extend(chunk)
+        if len(data) > limit:
+            raise web.HTTPRequestEntityTooLarge(max_size=limit, actual_size=len(data))
+    result = json.loads(data)
+    require(isinstance(result, dict))
+    return result
+
+
+def safe_parts(parts, energy):
+    return parts if energy else [{k: v for k, v in item.items() if k not in NUTRIENTS} for item in parts]
+
+
+async def analyse(body, assistant, energy, remote):
+    if not assistant.enabled:
+        raise web.HTTPServiceUnavailable(text="Activa la IA de Atalaya o usa el buscador")
+    assistant.budget.take("quick", remote)
+    description = text(body["text"], 1000) if body.get("text") else ""
+    diameter = number(body["diameter"], 5, 80) if body.get("diameter") else None
+    photos = body.get("photos", [])
+    image, warnings = await asyncio.to_thread(vision.prepare, photos)
+    require(description or image, "Describe o fotografía la comida")
+    instructions, shape = vision.prompt(energy)
+    result = await assistant.structured(
+        instructions,
+        f"Vistas: {len(photos)}. Diámetro en cm: {diameter}. Descripción: {description}",
+        shape,
+        image=image,
+        model=assistant.model,
+        effort="medium",
+        seconds=85,
+    )
+    return reply(draft=vision.estimates(result, energy, diameter, len(photos) == 2, warnings))
+
+
+def setup(app, folder, box, assistant, *, demo=False):
+    journal = Journal(":memory:" if demo else folder / "nutrition.sqlite3")
+
+    def now():
+        return datetime.now(box.time_zone())
+
+    if demo:
+        sample(journal, now())
+
+    async def close(_app):
+        journal.db.close()
+
+    app.on_cleanup.append(close)
+
+    def list_entity():
+        return next(
+            (a.roles["extra_items"] for a in box.appliances() if a.platform == "cookidoo" and "extra_items" in a.roles),
+            None,
+        )
+
+    async def handle(req):
+        _same_origin(req)
+        viewer = await _viewer(req)
+        person = viewer.person
+        if demo and req.remote in ("127.0.0.1", "::1"):
+            person = GERARD if person == "person.leo" else AITOR
+        if viewer.guest or person not in PEOPLE or (demo and req.remote not in ("127.0.0.1", "::1")):
+            raise web.HTTPForbidden(text="Abre Nutrition desde un dispositivo personal reconocido")
+        energy = person == AITOR
+        body = await read(req, 8_100_000)
+        if body.get("person") != person:
+            raise web.HTTPConflict(text="El perfil ha cambiado. Vuelve a abrir Nutrition.")
+        action = body.get("action")
+        result = {}
+        if action == "summary":
+            today = now().date()
+            start = (today - timedelta(days=43)).isoformat()
+            summary = []
+            for row in journal.rows(person):
+                if row["kind"] == "config":
+                    summary.append(row)
+                elif start <= row.get("endDay", row.get("day", "")) < today.isoformat():
+                    subset = {
+                        k: row[k]
+                        for k in (
+                            "kind",
+                            "day",
+                            "weight",
+                            "source",
+                            "minutes",
+                            "kcal",
+                            "active",
+                            "start",
+                            "end",
+                            "endDay",
+                        )
+                        if k in row
+                    }
+                    if row["kind"] == "meal":
+                        subset["parts"] = (
+                            [{"grams": 100, "kcal": sum(x["grams"] * x["kcal"] / 100 for x in row["parts"])}]
+                            if energy
+                            else []
+                        )
+                    summary.append(subset)
+            return reply(entries=summary, energy=energy, today=today.isoformat())
+        if action == "search":
+            term = body.get("term", "")
+            require(isinstance(term, str) and len(term) <= 150)
+            items = await foods.barcode(term) if term.isdigit() else await asyncio.to_thread(foods.search, term)
+            return reply(items=safe_parts(items, energy))
+        if action == "analyse":
+            return await analyse(body, assistant, energy, req.remote or "")
+        if action == "shopping":
+            entity = list_entity()
+            require(entity, "No hay una lista de compras adicionales de Cookidoo")
+            items = body.get("items")
+            require(isinstance(items, list) and 1 <= len(items) <= 40)
+            names = [text(item, 180) for item in items]
+            for i, name in enumerate(names):
+                try:
+                    if not demo:
+                        await box.hub.call_service("todo", "add_item", {"entity_id": [entity]}, {"item": name})
+                except (TimeoutError, HubError):
+                    return reply(added=i)
+            return reply(added=len(names))
+        if action == "link":
+            if not energy:
+                raise web.HTTPForbidden()
+            result["token"] = health.rotate(journal, body.get("enable") is True)
+        elif action == "save":
+            require(isinstance(body.get("row"), dict))
+            journal.change(person, body["row"], now())
+        else:
+            require(action == "load")
+        if energy:
+            digest, synced = health.link(journal)
+            result.update(linked=bool(digest), synced=synced)
+        rows = journal.rows(person)
+        result["forecasts"] = forecast.record(journal, person, now(), rows)
+        dishes = foods.recipes()
+        for d in dishes:
+            d["parts"] = safe_parts(d["parts"], energy)
+        return reply(
+            person=person,
+            name=PEOPLE[person],
+            energy=energy,
+            entries=rows,
+            recipes=dishes,
+            ai=assistant.enabled,
+            shopping=bool(list_entity()),
+            demo=demo,
+            today=now().date().isoformat(),
+            **result,
+        )
+
+    async def receive(req):
+        # This endpoint has no cookie authority and accepts only a revocable, write-only bearer.
+        header = req.headers.get("Authorization", "")
+        if not health.authorized(journal, header):
+            raise web.HTTPUnauthorized()
+        body = await read(req, 6_000_000)
+        if not health.authorized(journal, header):
+            raise web.HTTPUnauthorized()
+        imported = health.sync(journal, body, now())
+        forecast.record(journal, AITOR, now(), journal.rows(AITOR))
+        return reply(imported=imported)
+
+    async def dispatch(req):
+        try:
+            return await (receive(req) if req.path == BASE + "/apple" else handle(req))
+        except BudgetError as exc:
+            raise web.HTTPTooManyRequests(text="Límite de IA alcanzado. Usa el buscador.") from exc
+        except (AssistantError, TimeoutError) as exc:
+            raise web.HTTPBadGateway(text="La IA no respondió. Prueba otra vez o usa el buscador.") from exc
+        except (
+            ValueError,
+            TypeError,
+            KeyError,
+            AttributeError,
+            RecursionError,
+            OverflowError,
+            OSError,
+            Image.DecompressionBombError,
+        ) as exc:
+            message = str(exc) if type(exc) is ValueError and not exc.__cause__ else ""
+            raise web.HTTPBadRequest(text=message[:140] or "Revisa los datos o la imagen") from exc
+
+    app.router.add_post(BASE, dispatch)
+    app.router.add_post(BASE + "/apple", dispatch)
+    model_dir = Path(__file__).resolve().parents[2] / "pose"
+    if (model_dir / "pose.task").is_file():
+        app.router.add_static("/nutrition-model", model_dir)

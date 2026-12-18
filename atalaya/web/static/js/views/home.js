@@ -2,6 +2,8 @@
 // the TV, a new episode, the list), and one tile per room. The deep stuff lives in Casa (casa.js).
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { LifeSummary } from "../nutrition/brief.js";
+import { canSeeNutrition,nutritionPerson } from "../nutrition/page.js";
 import { Icon, conditionIcon } from "../icons.js";
 import { ago, degrees, greeting, longDate, num, t, timeOfDay } from "../i18n.js";
 import { effectiveLang } from "../store.js";
@@ -441,6 +443,7 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
       ${issues.slice(0, NOTICES_SHOWN).map((issue) => html`<span class="notice"><${Icon} name=${issue.icon} /><span>${issue.text}</span></span>`)}
       ${issues.length > NOTICES_SHOWN && html`<a class="notice" href="#/system">${t("attention.more", { n: issues.length - NOTICES_SHOWN })}</a>`}
     </div>`}
+    ${canSeeNutrition()&&html`<${LifeSummary} person=${nutritionPerson()} key=${nutritionPerson()}/>`}
     <${NowGlances} home=${home} now=${now} onOpenAppliance=${onOpenAppliance} />
     ${(scenes.length > 0 || lit > 0 || left.size > 0) &&
     html`<section>

@@ -65,6 +65,7 @@ from . import (
     floorplan,
     live_matches,
     now_brief,
+    nutrition,
     pc,
     plug_blocks,
     podcasts,
@@ -255,6 +256,8 @@ def main() -> None:
     # The household's shared expenses, in Settle Up's shape (split.py).
     split_dir = data / "split"
     split_dir.mkdir(exist_ok=True)
+    nutrition_dir = data / "nutrition"
+    nutrition_dir.mkdir(exist_ok=True, mode=0o700)
     expenses_dir = data / "expenses"
     expenses_dir.mkdir(exist_ok=True, mode=0o700)
     # The rooms whose climate is pushed for an hour (boost.py), so a restart still undoes them.
@@ -413,6 +416,7 @@ def main() -> None:
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)
     announce.setup(app, toolbox.announcer)
     split_routes.setup(app, demo_split() if hub.mode == "demo" else Split(split_dir / "split.json"), hub, assistant)
+    nutrition.setup(app, nutrition_dir, toolbox, assistant, demo=hub.mode == "demo")
     expenses.setup(app, expenses_dir, assistant, local_demo=hub.mode == "demo" and not supervisor_token)
     if hub.mode != "demo":
         toolbox.booster = Booster(hub, boost_dir / "boosts.json")

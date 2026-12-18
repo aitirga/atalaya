@@ -1,0 +1,202 @@
+"""Private journal. The authenticated person is always part of the key."""
+
+import json
+import math
+import secrets
+import sqlite3
+from datetime import date, datetime
+
+AITOR = "person.geraitor"
+GERARD = "person.gerard"
+PEOPLE = {AITOR: "Aitor", GERARD: "Gerard"}
+MEASURES = ("chest", "waist", "belly", "hip", "arm", "thigh")
+NUTRIENTS = ("kcal", "protein", "carbs", "fat")
+WIDTHS = tuple(f"{key}Width" for key in MEASURES)
+
+
+def require(condition, message="Revisa los datos"):
+    if not condition:
+        raise ValueError(message)
+
+
+def number(value, low, high):
+    require(
+        type(value) in (float, int) and low <= value <= high and math.isfinite(value),
+        f"Valor fuera de rango ({low}–{high})",
+    )
+    return round(value, 3)
+
+
+def text(value, size=150):
+    require(isinstance(value, str) and 0 < len(value.strip()) <= size, "Falta un nombre o es demasiado largo")
+    return value.strip()
+
+
+def ingredient(row, energy):
+    require(isinstance(row, dict))
+    out = dict(
+        name=text(row.get("name")),
+        grams=number(row.get("grams"), 0.1, 10000),
+        source=text(row.get("source") or "Manual", 80),
+    )
+    if energy:
+        out["kcal"] = number(row.get("kcal"), 0, 1000)
+        for k in NUTRIENTS[1:]:
+            if row.get(k) is not None:
+                out[k] = number(row[k], 0, 100)
+    return out
+
+
+def config(row, energy):
+    out = {}
+    for k, low, high in [
+        ("height", 100, 240),
+        ("target", 30, 400),
+        ("fastHours", 1, 24),
+        ("minutes", 1, 10080),
+        ("meals", 1, 30),
+        ("mirror1W", 15, 500),
+        ("mirror1H", 20, 500),
+        ("mirror2W", 15, 500),
+        ("mirror2H", 20, 500),
+    ]:
+        if row.get(k) is not None:
+            out[k] = number(row[k], low, high)
+    for k in ("mirror1", "mirror2"):
+        require((k + "W" in out) == (k + "H" in out), "Indica ambas dimensiones del espejo")
+    if energy and row.get("base") is not None:
+        out["base"] = number(row["base"], 1200, 6500)
+        out["adaptive"] = row.get("adaptive") is True
+        out["pace"] = number(row.get("pace", 0), 0, 0.5)
+        if out["adaptive"]:
+            require(row.get("adult") is True, "Confirma que puedes usar el ajuste")
+            out["adult"] = True
+            if out["pace"]:
+                require(
+                    "target" in out and "height" in out and out["target"] >= 18.5 * (out["height"] / 100) ** 2,
+                    "Revisa la altura y el peso objetivo antes de aplicar un déficit",
+                )
+    return out
+
+
+def entry(row, energy, now):
+    require(isinstance(row, dict))
+    kind = row.get("kind")
+    if kind == "config":
+        return config(row, energy)
+    if kind == "recipe":
+        result = {}
+    elif kind == "fast":
+        start = number(row.get("start"), 1, now.timestamp() * 1000)
+        result = {"start": start, "day": datetime.fromtimestamp(start / 1000, now.tzinfo).date().isoformat()}
+        if row.get("end") is not None:
+            result["end"] = number(row["end"], start + 1, now.timestamp() * 1000)
+            result["endDay"] = datetime.fromtimestamp(result["end"] / 1000, now.tzinfo).date().isoformat()
+        return result
+    else:
+        d = date.fromisoformat(text(row.get("day"), 10))
+        require(date(2000, 1, 1) <= d <= now.date(), "Revisa la fecha")
+        result = {"day": d.isoformat()}
+    if kind in ("meal", "recipe"):
+        parts = row.get("parts")
+        require(isinstance(parts, list) and 1 <= len(parts) <= 40, "Añade entre 1 y 40 ingredientes")
+        result.update(name=text(row.get("name")), parts=[ingredient(i, energy) for i in parts])
+        if kind == "meal":
+            result["slot"] = text(row.get("slot"), 30)
+        if row.get("steps"):
+            result["steps"] = text(row["steps"], 4000)
+        if row.get("cookidoo"):
+            import re
+
+            link = text(row["cookidoo"], 300)
+            require(
+                re.fullmatch(r"https://cookidoo\.es/(?:recipes|created-recipes)/[a-zA-Z0-9/_-]+", link),
+                "Usa el enlace de receta de cookidoo.es sin parámetros",
+            )
+            result["cookidoo"] = link
+    elif kind == "workout":
+        result.update(name=text(row.get("name")), minutes=number(row.get("minutes"), 0.01, 1440))
+        if energy and row.get("kcal") is not None:
+            result["kcal"] = number(row["kcal"], 0, 15000)
+    elif kind == "measure":
+        for k in (*MEASURES, *WIDTHS, "weight", "volume"):
+            if row.get(k) is not None:
+                result[k] = number(row[k], 1, 500)
+        require(len(result) > 1, "Añade una medida")
+        if row.get("scene") in (1, 2):
+            result.update(scene=row["scene"], paired=row.get("paired") is True)
+            if row.get("fingerprint"):
+                fp = row["fingerprint"]
+                require(isinstance(fp, list) and len(fp) == 48)
+                result["fingerprint"] = [number(v, 0, 255) for v in fp]
+    else:
+        require(kind == "closed" and energy)
+    return result
+
+
+class Journal:
+    def __init__(self, path):
+        self.db = sqlite3.connect(path)
+        self.db.executescript("""
+          CREATE TABLE IF NOT EXISTS records (
+            person TEXT, id TEXT, kind TEXT, value TEXT, PRIMARY KEY(person,id));
+          CREATE TABLE IF NOT EXISTS forecasts (
+                person TEXT, day TEXT, prediction TEXT, issued TEXT, PRIMARY KEY(person,day));
+              CREATE TABLE IF NOT EXISTS link (person TEXT PRIMARY KEY, digest TEXT, synced TEXT);
+        """)
+
+    def rows(self, person):
+        return [
+            dict(id=key, kind=kind, **json.loads(raw))
+            for key, kind, raw in self.db.execute(
+                "SELECT id,kind,value FROM records WHERE person=? ORDER BY rowid", (person,)
+            )
+        ]
+
+    def put(self, person, key, kind, value):
+        self.db.execute(
+            "INSERT INTO records VALUES (?,?,?,?) ON CONFLICT(person,id) DO UPDATE SET value=excluded.value",
+            (person, key, kind, json.dumps(value, ensure_ascii=False, allow_nan=False)),
+        )
+
+    def change(self, person, row, now):
+        with self.db:
+            key = row.get("id")
+            kind = row.get("kind")
+            if key is not None:
+                key = text(key, 100)
+                found = self.db.execute(
+                    "SELECT kind,value FROM records WHERE person=? AND id=?", (person, key)
+                ).fetchone()
+                require(
+                    found and (kind == "delete" or (found[0] == kind and not key.startswith("apple-"))),
+                    "Registro no disponible",
+                )
+                if found[0] == "meal":
+                    self.reopen(person, json.loads(found[1])["day"])
+            if kind == "delete":
+                require(key)
+                self.db.execute("DELETE FROM records WHERE person=? AND id=?", (person, key))
+                return
+            data = entry(row, person == AITOR, now)
+            if kind == "config":
+                key = "config"
+            if kind == "closed":
+                key = "closed-" + data["day"]
+            if kind == "fast":
+                for old_id, raw in self.db.execute(
+                    "SELECT id,value FROM records WHERE person=? AND kind='fast'", (person,)
+                ):
+                    old = json.loads(raw)
+                    require(
+                        key == old_id
+                        or data.get("end", math.inf) <= old["start"]
+                        or old.get("end", math.inf) <= data["start"],
+                        "Ya hay un ayuno en ese intervalo",
+                    )
+            if kind == "meal":
+                self.reopen(person, data["day"])
+            self.put(person, key or secrets.token_hex(10), kind, data)
+
+    def reopen(self, person, day):
+        self.db.execute("DELETE FROM records WHERE person=? AND id=?", (person, "closed-" + day))

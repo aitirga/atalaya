@@ -12,6 +12,9 @@ COPY requirements.txt .
 RUN apk add --no-cache openssl tzdata iproute2 ffmpeg poppler-utils tesseract-ocr tesseract-ocr-data-eng \
     && pip install --no-cache-dir --disable-pip-version-check -r requirements.txt
 
+COPY install_pose.py ./
+RUN python install_pose.py
+
 COPY config.yaml ./
 COPY atalaya_server ./atalaya_server
 COPY web ./web

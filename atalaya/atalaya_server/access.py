@@ -68,7 +68,7 @@ OPEN_PAGES = ("/evento", "/spotify/callback")
 OPEN_CALLS = ("/api/access/request", "/api/access/wait", "/api/access/join", "/api/event/join")
 # Calls that are not a device's: they carry a secret of their own and are judged where they are answered
 # (the house's Alexa skill, alexa_skill.py).
-OWN_KEY_CALLS = ("/api/alexa-skill",)
+OWN_KEY_CALLS = ("/api/alexa-skill", "/api/nutrition/apple")
 
 
 _HOST = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
