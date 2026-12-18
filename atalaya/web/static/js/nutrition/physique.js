@@ -3,7 +3,14 @@ import { sectionModel } from "./sections.js";
 import { fmt, delta, dateLabel } from "./common.js";
 
 export function comparable(a, b) {
-  return a.scene === b.scene && a.stature === b.stature && a.rectified === b.rectified && a.paired === b.paired;
+  return (
+    a.torsoCm === b.torsoCm &&
+    a.manualScale === b.manualScale &&
+    a.scene === b.scene &&
+    a.stature === b.stature &&
+    a.rectified === b.rectified &&
+    a.paired === b.paired
+  );
 }
 
 // Relative shape from segmented sections. Describe the external contour, not body composition.
@@ -130,7 +137,7 @@ export function Physique({ row, previous }) {
       ${previous?.sections && html`<polygon points=${silhouette(previous.sections)} fill="none" stroke="#dc9232" stroke-width="1.5" stroke-dasharray="4 2"/>`}
     </svg>`
     }
-    <small>${samples} de 25 secciones frontales · ${row.rectified ? "Perspectiva corregida" : "Escala por altura"}${previous && !row.depths && previous.sections ? " · Anterior en ámbar" : ""}</small>
+    <small>${samples} de 25 secciones frontales · ${row.torsoCm ? (row.manualScale ? "Torso medido" : "Torso estimado") + " · " + fmt(row.torsoCm, 1) + " cm" : "Escala por altura"}${row.rectified ? " · Perspectiva corregida" : ""}${previous && !row.depths && previous.sections ? " · Anterior en ámbar" : ""}</small>
     ${messages.map((msg) => html`<p>${msg}</p>`)}
     ${row.waist && row.hip && html`<small>Relación cintura / cadera · ${fmt(row.waist / row.hip, 2)} por perímetro</small>`}
     <small>${!previous ? "Primera referencia comparable. " : ""}La ropa, el giro y la respiración cambian el contorno. Una foto no mide fuerza, grasa ni masa muscular.</small>

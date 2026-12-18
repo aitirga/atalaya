@@ -103,7 +103,7 @@ export function Sheet({ expanded = false, label, onClose, className = "", glow =
 
     const onStart = (event) => {
       if (!matchMedia(PHONE).matches || event.touches.length !== 1 || closing.current) return;
-      if (event.target.closest?.(".window, .ribbon, .radar-map.editing")) return; // a blind, the climate day and a radar being painted are dragged themselves
+      if (event.target.closest?.(".window, .ribbon, .radar-map.editing, .nu-grip")) return; // a blind, the climate day and a radar being painted are dragged themselves
       const y = event.touches[0].clientY;
       const x = event.touches[0].clientX;
       drag = { x, y, from: position.current, mode: null, head: !scroller.contains(event.target), lastY: y, lastT: performance.now(), speed: 0 };

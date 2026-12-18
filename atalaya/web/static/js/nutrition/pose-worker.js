@@ -17,18 +17,23 @@ self.onmessage = async ({ data: bitmap }) => {
     const result = model.detect(bitmap);
     try {
       if (result.landmarks.length !== 1 || !result.segmentationMasks?.length) {
-        self.postMessage({ error: "Encuadra a una sola persona de cabeza a pies, sin tapar la cintura." });
+        self.postMessage({ error: "Encuadra a una sola persona con los hombros y la cadera visibles." });
         return;
       }
       const m = result.segmentationMasks[0];
       const pixels = m.getAsFloat32Array().slice();
-      self.postMessage({ points: result.landmarks[0], w: m.width, h: m.height, pixels }, [pixels.buffer]);
+      self.postMessage(
+        { points: result.landmarks[0], world: result.worldLandmarks[0], w: m.width, h: m.height, pixels },
+        [pixels.buffer],
+      );
     } finally {
       result.close();
     }
   } catch (err) {
     console.warn("Pose Landmarker", err.message);
-    self.postMessage({ error: "No se pudo iniciar el modelo local. Comprueba el navegador y la instalación de Nutrition." });
+    self.postMessage({
+      error: "No se pudo iniciar el modelo local. Comprueba el navegador y la instalación de Nutrition.",
+    });
   } finally {
     bitmap.close();
   }

@@ -246,8 +246,16 @@ async def test_life_minimal_and_no_picture_records(api):
     await api.post("save", row={**side, "paired": False}, status=400)
     await api.post("save", row={**side, "depths": [30] * 26}, status=400)
     await api.post("save", row={"kind": "config", "height": 177, "mirror1H": 120, "mirror1W": 45, "plate": 26})
+    torso = {**side, "torsoCm": 51.5, "manualScale": True}
+    del torso["stature"]
+    saved = (await api.post("save", row=torso))["entries"][-1]
+    assert saved["torsoCm"] == 51.5 and saved["manualScale"] and "image" not in saved
+    await api.post("save", row={**torso, "torsoCm": 0}, status=400)
+    assert config({"torsoCm": 50}, False) == {"torsoCm": 50}
     summary = await api.post("summary")
-    assert all(k not in str(summary) for k in ("mirror", "height", "depths", "plate", "sections", "fingerprint"))
+    assert all(
+        k not in str(summary) for k in ("torsoCm", "mirror", "height", "depths", "plate", "sections", "fingerprint")
+    )
 
 
 def test_late_import_does_not_invent_live_predictions():

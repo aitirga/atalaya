@@ -51,6 +51,7 @@ def config(row, energy):
     out = {}
     for k, low, high in [
         ("height", 100, 240),
+        ("torsoCm", 25, 85),
         ("plate", 5, 80),
         ("target", 30, 400),
         ("fastHours", 1, 24),
@@ -130,7 +131,11 @@ def entry(row, energy, now):
                 sections = row["sections"]
                 require(isinstance(sections, list) and len(sections) == 25)
                 result["sections"] = [number(v, 1, 150) if v is not None else None for v in sections]
-                result["stature"] = number(row.get("stature"), 100, 240)
+                if row.get("torsoCm") is not None:
+                    result["torsoCm"] = number(row["torsoCm"], 25, 85)
+                    result["manualScale"] = row.get("manualScale") is True
+                else:
+                    result["stature"] = number(row.get("stature"), 100, 240)
                 result["rectified"] = row.get("rectified") is True
                 if row.get("depths") is not None:
                     depths = row["depths"]

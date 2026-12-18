@@ -1,7 +1,10 @@
 import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Physique, comparable } from "./physique.js";
-import { scan, measure, sceneOf, labels } from "./geometry.js";
-import { Photo, picture, fmt, delta, ico } from "./common.js";
+import { scan, measure, sceneOf, labels, torsoEstimate } from "./geometry.js";
+import { TorsoCamera } from "./torso-camera.js";
+import { detectMirror } from "./mirror.js";
+import { FrameEditor } from "./frame-editor.js";
+import { fmt, delta, ico } from "./common.js";
 
 // Coarse colour samples from the left/right background, excluding the subject's central region.
 function fingerprint(canvas) {
@@ -32,19 +35,13 @@ async function detect(worker, canvas) {
     worker.postMessage(image, [image]);
   });
 }
-function Overlay({ view, lines, bands, previous, onCorner, calibrated, side }) {
-  const { w, h } = view.pose;
+function Overlay({ view, lines, bands, previous, side }) {
+  const { width: w, height: h } = view.canvas;
   const lastBands = side ? previous?.depths : previous?.sections;
-  const size = Math.round(h * 0.022);
+  const size = Math.round(Math.max(w, h) * 0.03);
   return html`<div class="nu-overlay">
     <img src=${view.image} alt=${side ? "Perfil" : "Frontal"}/>
-    <svg viewBox=${"0 0 " + w + " " + h} onClick=${(e) => {
-      if (!calibrated) return;
-      const rect = e.currentTarget.getBoundingClientRect();
-      onCorner([((e.clientX - rect.left) * w) / rect.width, ((e.clientY - rect.top) * h) / rect.height]);
-    }}>
-      ${view.corners.map(([x, y]) => html`<circle cx=${x} cy=${y} r=${size * 0.5} fill="#ffc177"/>`)}
-      ${view.corners.length === 4 && html`<polygon points=${view.corners.map((c) => c.join(",")).join(" ")} fill="none" stroke="#ffc177" stroke-width="4"/>`}
+    <svg viewBox=${"0 0 " + w + " " + h}>
       ${bands?.map(
         (b, i) =>
           b &&
@@ -65,7 +62,7 @@ function Overlay({ view, lines, bands, previous, onCorner, calibrated, side }) {
           if (!line) return null;
           const { a, b, cm } = line,
             old = !side && previous?.[k + "Width"];
-          const left = k === "arm" || k === "thigh" ? Math.min(w - 4 * size, (a[0] + b[0]) / 2) : w / 2;
+          const left = Math.min(w - 2 * size, (a[0] + b[0]) / 2);
           const y = (a[1] + b[1]) / 2;
           return html`<g>
           ${
@@ -83,71 +80,93 @@ function Overlay({ view, lines, bands, previous, onCorner, calibrated, side }) {
     </svg>
   </div>`;
 }
-export function Body({ day, cfg, entries, busy, save, show }) {
+// Exclude distractions outside the frame without changing the mask coordinates.
+function masked({ canvas, corners }) {
+  if (!corners.length) return canvas;
+  const copy = document.createElement("canvas");
+  copy.width = canvas.width;
+  copy.height = canvas.height;
+  const ctx = copy.getContext("2d");
+  ctx.fillStyle = "#777";
+  ctx.fillRect(0, 0, copy.width, copy.height);
+  ctx.beginPath();
+  for (const [x, y] of corners) ctx.lineTo(x, y);
+  ctx.closePath();
+  ctx.clip();
+  ctx.drawImage(canvas, 0, 0);
+  return copy;
+}
+
+export function Body({ day, cfg, entries, busy, save }) {
   const [views, setViews] = useState([]),
-    [scene, choose] = useState(1),
+    [camera, open] = useState(0);
+  const [scene, choose] = useState(cfg.mirror2W && !cfg.mirror1W ? 2 : 1),
     [auto, found] = useState(null);
   const [results, set] = useState(null),
     [error, warn] = useState(""),
     [working, load] = useState(false);
   const [index, focus] = useState(0),
-    worker = useRef();
+    worker = useRef(),
+    closed = useRef(false);
+  const view = views[index],
+    paired = views.length === 2;
+  const width = cfg["mirror" + scene + "W"],
+    height = cfg["mirror" + scene + "H"];
+  const rectified = !!(width && height && views.every((v) => v.corners.length));
+  const top = () => document.querySelector(".nu-panel .panel-body")?.scrollTo(0, 0);
   useEffect(
     () => () => {
+      closed.current = true;
       worker.current?.terminate();
     },
     [],
   );
-  const add = async (i, file) => {
+  useEffect(top, [camera, results, working]);
+  function take(canvas) {
+    const fp = fingerprint(canvas);
+    if (!camera) {
+      const match = sceneOf(fp, entries);
+      found(match);
+      if (match) choose(match);
+    }
+    const detected = detectMirror(canvas);
+    const next = views.slice();
+    next[camera] = { canvas, image: canvas.toDataURL("image/jpeg", 0.9), fp, detected, corners: detected || [] };
+    setViews(next);
+    focus(camera);
+    open(null);
+    set(null);
+    warn("");
+  }
+  function change(corners) {
+    setViews(views.map((v, i) => (i === index ? { ...v, corners } : v)));
+    warn("");
+  }
+  async function analyse() {
     load(true);
     warn("");
-    set(null);
+    const scans = [];
+    let torsoCm =
+      cfg.torsoCm || entries.find((x) => x.scene === scene && x.day <= day && x.torsoCm && !x.manualScale)?.torsoCm;
     try {
-      const canvas = await picture(file, 1280);
       if (!worker.current) worker.current = new Worker(new URL("static/js/nutrition/pose-worker.js", document.baseURI));
-      const pose = await detect(worker.current, canvas);
-      const fp = fingerprint(canvas);
-      if (!i) {
-        const match = sceneOf(fp, entries);
-        found(match);
-        if (match) choose(match);
+      for (const [i, v] of views.entries()) {
+        focus(i);
+        const pose = await detect(worker.current, masked(v));
+        if (closed.current) return;
+        torsoCm ||= torsoEstimate(pose);
+        scans.push(scan(pose, torsoCm, !!i, rectified ? { width, height, corners: v.corners } : {}));
       }
-      const next = views.slice(0, i);
-      next[i] = { image: canvas.toDataURL("image/jpeg", 0.88), pose, fp, corners: [] };
-      setViews(next);
-      focus(i);
-    } catch (e) {
-      worker.current?.terminate();
-      worker.current = null;
-      warn(e.message);
-    } finally {
-      load(false);
-    }
-  };
-  const width = cfg["mirror" + scene + "W"],
-    height = cfg["mirror" + scene + "H"];
-  const view = views[index];
-  const mark = (point) => {
-    set(null);
-    setViews(views.map((v, i) => (i === index ? { ...v, corners: point ? [...v.corners.slice(0, 3), point] : [] } : v)));
-  };
-  const meta = {
-    scene,
-    paired: views.length === 2,
-    stature: cfg.height,
-    rectified: views.every((v) => v.corners.length === 4),
-  };
-  const previous = entries
-    .filter((x) => comparable(meta, x) && x.day <= day)
-    .sort((a, b) => a.day.localeCompare(b.day))
-    .at(-1);
-  function analyse() {
-    try {
-      if (views.some((v) => v.corners.length) && !meta.rectified)
-        throw new Error("Marca las cuatro esquinas en cada vista o bórralas en ambas.");
-      const scans = views.map((v, i) => scan(v.pose, cfg.height, i === 1, { width, height, corners: v.corners }));
-      const values = { ...measure(...scans), ...meta, sections: scans[0].slices };
-      if (scans.length === 2) {
+      const values = {
+        ...measure(...scans),
+        scene,
+        paired,
+        torsoCm,
+        manualScale: !!cfg.torsoCm,
+        rectified,
+        sections: scans[0].slices,
+      };
+      if (paired) {
         values.depths = scans[1].slices;
         values.length = (scans[0].length + scans[1].length) / 2;
       }
@@ -156,78 +175,99 @@ export function Body({ day, cfg, entries, busy, save, show }) {
           .filter(([, v]) => v)
           .map(([k, v]) => ({ name: labels[k], value: v.spread })),
       );
-      const unstable = spreads.sort((a, b) => b.value - a.value)[0];
-      set({ scans, values, unstable });
+      const previous = entries
+        .filter((x) => comparable(values, x) && x.day <= day)
+        .sort((a, b) => a.day.localeCompare(b.day))
+        .at(-1);
+      set({ scans, values, previous, unstable: spreads.sort((a, b) => b.value - a.value)[0] });
       focus(0);
-      warn("");
     } catch (e) {
+      worker.current?.terminate();
+      worker.current = null;
       warn(e.message);
-      set(null);
+    } finally {
+      load(false);
     }
   }
-  if (!cfg.height)
-    return html`<p>Falta tu altura para convertir los píxeles en centímetros.</p>
-    <button class="nu-btn" onClick=${() => show("settings", "Mis objetivos", cfg)}>Indicar altura</button>`;
-  return html`<small>Fotos solo en este dispositivo. Se guardan medidas y una firma de color del fondo para reconocer el lugar.</small>
-    <details open=${!views.length}><summary>Cómo colocarte</summary>
-      <p>Usa temporizador, cámara nivelada a la altura del ombligo y ropa ajustada. Deja margen sobre la cabeza y bajo los pies. Evita el gran angular.</p>
-      <p>De frente, separa brazos y piernas. Para el perfil gira 90° sin cambiar de sitio y extiende los brazos al frente a la altura del hombro.</p></details>
-    <div class="nu-fields">${[0, 1].map((i) =>
-      i === 0 || views[0]
-        ? html`<${Photo} busy=${working} title=${i ? "Perfil" : "Frontal"} image=${views[i]?.image}
-        onPick=${(file) => add(i, file)}/>`
-        : null,
-    )}</div>
-    ${working && html`<p role="status">Detectando postura y silueta…</p>`}
+  if (camera !== null)
+    return html`<${TorsoCamera} side=${!!camera} take=${take} cancel=${views.length ? () => open(null) : null}/>`;
+  if (working)
+    return html`<div class="nu-reading" role="status"><img src=${view.image} alt=""/><i/>
+    <strong>${index ? "Perfil" : "Frente"} · Analizando el torso…</strong></div>`;
+  const { values, previous, unstable } = results || {};
+  const frame = view.corners.length > 0;
+  const { width: w, height: h } = view.canvas;
+  const inset = [
+    [0.08 * w, 0.06 * h],
+    [0.92 * w, 0.06 * h],
+    [0.92 * w, 0.94 * h],
+    [0.08 * w, 0.94 * h],
+  ];
+  return html`<div class="nu-stack nu-scan-review">
+    <div class="nu-line nu-space">
+      <div class="nu-switch">${["Frente", "Perfil"].map(
+        (label, i) => html`<button aria-pressed=${index === i}
+        onClick=${() => (views[i] ? focus(i) : open(i))}>${!views[i] ? "+ " : ""}${label}</button>`,
+      )}</div>
+      <button class="nu-link" onClick=${() => open(index)}>${ico("camera")} Repetir</button>
+    </div>
     ${error && html`<div role="alert" class="nu-error">${error}</div>`}
     ${
-      views.length > 1 &&
-      html`<button class="nu-link" disabled=${working} onClick=${() => {
-        setViews(views.slice(0, 1));
-        set(null);
-        focus(0);
-        warn("");
-      }}>Quitar perfil</button>`
-    }
-    ${
-      view &&
-      html`<div class="nu-line nu-space">
-       <select value=${scene} aria-label="Escenario" onChange=${(e) => {
-         choose(Number(e.target.value));
-         set(null);
-         setViews(views.map((v) => ({ ...v, corners: [] })));
-       }}>
-         ${[1, 2].map((n) => html`<option value=${n}>Espejo ${n}${auto === n ? " · detectado" : ""}</option>`)}</select>
-       ${views.length > 1 && html`<button class="nu-link" onClick=${() => focus(1 - index)}>Ver ${index ? "frontal" : "perfil"}</button>`}
-    </div>
-    ${
-      width &&
-      height &&
-      html`<small>Opcional · toca las cuatro esquinas del espejo en cada vista desde arriba a la izquierda, en sentido horario.
-       ${view.corners.length}/4 <button class="nu-link" onClick=${() => mark(null)}>Borrar</button></small>`
-    }
-    <${Overlay} view=${view} side=${!!index} calibrated=${!!(width && height)} lines=${results?.scans[index]?.lines} bands=${results?.scans[index]?.bands} previous=${previous} onCorner=${mark}/>
-    ${
       !results
-        ? html`<button class="nu-btn primary" disabled=${working} onClick=${analyse}>${ico("sparkles")} Calcular ${views.length === 1 ? "anchuras" : "perímetros y volumen"}</button>`
-        : html`<small>Las líneas indican ${index ? "profundidad" : "anchura"} en cm. ${previous && (!index || previous.depths) ? "El ámbar marca el contorno anterior." : ""} Las cifras son estimaciones, sensibles a la postura y la ropa. Contrasta con cinta.</small>
-       ${
-         results.unstable &&
-         html`<small>Al variar el umbral y la posición del corte, la mayor diferencia local fue de
-         ${" " + fmt(results.unstable.value, 1) + " cm en " + results.unstable.name.toLowerCase() + ". "}
-         ${results.unstable.value > 1.5 ? "Repite la toma si hay ropa suelta o bordes confusos. " : ""}
-         Esta prueba no mide el error real.</small>`
-       }
-       ${Object.keys(labels).map((k) => {
-         const v = results.values,
-           field = v[k] ? k : k + "Width";
-         return html`<div class="nu-line nu-space"><span>${labels[k]}${!v[k] && v[field] ? " · ancho" : ""}</span><b>${v[field] ? fmt(v[field], 1) + " cm" : "No visible"}</b>
-         ${previous?.[field] && v[field] && html`<small>${delta(v[field] - previous[field], " cm")}</small>`}</div>`;
-       })}
-       ${results.values.volume && html`<strong>Tronco · ≈ ${fmt(results.values.volume, 1)} l</strong>`}
-       <${Physique} row=${results.values} previous=${previous}/>
-       <button class="nu-btn primary" disabled=${busy || working} onClick=${() =>
-         save({ day, kind: "measure", fingerprint: views[0].fp, ...results.values })}>Guardar medidas sin fotos</button>`
-    }`
-    }`;
+        ? html`
+      <${FrameEditor} key=${index} view=${view} change=${change}/>
+      <div class="nu-line nu-space nu-mirror-controls">
+        <select value=${scene} aria-label="Espejo" onChange=${(e) => choose(Number(e.target.value))}>
+          ${[1, 2].map((n) => html`<option value=${n}>Espejo ${n}${auto === n ? " · Auto" : ""}</option>`)}
+        </select>
+        ${frame && html`<button class="nu-link" onClick=${() => change(view.detected || inset)}>Restablecer</button>`}
+        <button class="nu-link" onClick=${() => change(frame ? [] : view.detected || inset)}>${frame ? "Sin marco" : "Ajustar marco"}</button>
+      </div>
+      <small>${
+        frame
+          ? (view.detected === view.corners ? "Marco detectado. " : "") +
+            "Arrastra los puntos o los lados. " +
+            (rectified
+              ? "Se corregirá la perspectiva."
+              : width
+                ? "Para corregir la perspectiva ajusta las dos vistas."
+                : "El marco aísla el reflejo. Añade sus medidas en ajustes para corregir la perspectiva.")
+          : "Si falta algún borde, continúa sin marco. El torso debe verse completo."
+      }</small>
+      <div class="nu-stack nu-scan-actions">
+        ${!paired && html`<button class="nu-btn primary" onClick=${() => open(1)}>${ico("camera")} Añadir perfil para perímetros</button>`}
+        <button class=${"nu-btn " + (paired ? "primary" : "")} onClick=${analyse}>${ico("sparkles")} ${paired ? "Medir torso y volumen" : "Medir solo anchuras"}</button>
+        ${
+          paired &&
+          html`<button class="nu-link" onClick=${() => {
+            setViews(views.slice(0, 1));
+            focus(0);
+            warn("");
+          }}>Quitar perfil</button>`
+        }
+      </div>
+      <small>Al guardar se conservan las medidas y una firma de color del fondo para reconocer el lugar.</small>
+    `
+        : html`
+      <${Overlay} view=${view} side=${!!index} lines=${results.scans[index].lines} bands=${results.scans[index].bands} previous=${previous}/>
+      <div class="nu-line nu-space"><small>${index ? "Profundidad" : "Ancho"} · cm ${previous ? " · Anterior en ámbar" : ""}</small>
+        <button class="nu-link" onClick=${() => set(null)}>Ajustar marco</button></div>
+      <div class="nu-scan-results">
+        ${Object.keys(labels)
+          .filter((k) => k !== "thigh")
+          .map((k) => {
+            const field = values[k] ? k : k + "Width";
+            return html`<div class="nu-inset"><small>${labels[k]}${values[k] ? " · contorno" : " · ancho"}</small>
+            <strong>${values[field] ? fmt(values[field], 1) + " cm" : "No visible"}</strong>
+            ${previous?.[field] && values[field] && html`<small>${delta(values[field] - previous[field], " cm")}</small>`}</div>`;
+          })}
+        ${values.volume && html`<div class="nu-inset"><small>Volumen del tronco</small><strong>≈ ${fmt(values.volume, 1)} l</strong></div>`}
+      </div>
+      <small>${values.manualScale ? "Escala por medida personal." : "Escala estimada por IA. Puedes indicar la distancia hombro–cadera en ajustes."} Contrasta las medidas con cinta.</small>
+      ${unstable && html`<small>Al variar los cortes, ${unstable.name.toLowerCase()} cambió hasta ${fmt(unstable.value, 1)} cm. No indica el error real. ${unstable.value > 1.5 ? "Repite si hay ropa suelta o bordes confusos." : ""}</small>`}
+      <${Physique} row=${values} previous=${previous}/>
+      <button class="nu-btn primary" disabled=${busy} onClick=${() => save({ day, kind: "measure", fingerprint: views[0].fp, ...values })}>Guardar medidas sin fotos</button>
+    `
+    }
+  </div>`;
 }

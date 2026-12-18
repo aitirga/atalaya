@@ -450,3 +450,79 @@
  .nu-ring b {font-size:12px}
  .nu-ring small {font-size:11px}
 }
+
+/* Torso capture and mirror adjustment */
+.nu-scan-live,.nu-reading {
+  border-radius:26px;
+  overflow:hidden;
+  color:#f6fffe;
+  background:radial-gradient(ellipse at 48% 78%,#153f45,#081b28 78%);
+  box-shadow:0 12px 28px #08162822;
+}
+.nu-viewfinder,.nu-reading { position:relative; display:grid; place-items:center; isolation:isolate }
+.nu-viewfinder { height:clamp(265px,52dvh,540px) }
+.nu-viewfinder video,.nu-guide,.nu-viewfinder:after {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none;
+}
+.nu-guide { color:#baffea; filter:drop-shadow(0 1px 3px #001c29cc) }
+.nu-viewfinder:after { content:""; background:linear-gradient(#04132650,transparent 23%,transparent 84%,#071e28aa) }
+.nu-live-badge {
+  position:absolute; z-index:1; top:12px; left:50%; transform:translateX(-50%); display:flex; align-items:center;
+  gap:8px; padding:7px 13px; font-size:12px; font-weight:700; letter-spacing:.04em; border-radius:20px;
+  background:#061c29c9; border:1px solid #ffffff29; white-space:nowrap;
+}
+.nu-live-badge i { width:7px; height:7px; background:#98f7c1; box-shadow:0 0 0 4px #80fbdc22; border-radius:50% }
+.nu-viewfinder>strong { font:800 88px/1 var(--display); text-shadow:0 3px 20px #062032; z-index:1 }
+.nu-viewfinder>span,.nu-viewfinder>.nu-stack { z-index:1; padding:16px; border-radius:18px; background:#091e2fee; margin:18px; text-align:center }
+.nu-viewfinder p { color:white }
+.nu-viewfinder .nu-file { min-height:44px; border:none; background:#a1f9d9; color:#0a2432 }
+.nu-shoot { display:flex; align-items:center; justify-content:space-evenly; padding:14px 0 18px; background:#071d2c66 }
+.nu-shoot button { background:#ffffff14; border-radius:28px; min-height:48px; width:68px; font-size:13px }
+.nu-shoot .icon { width:20px }
+.nu-shoot .nu-trigger { background:none; border:3px solid #92fada; height:72px; width:72px; border-radius:50%; box-shadow:0 0 30px #4bfacf40 }
+.nu-trigger i { width:58px; height:58px; background:#edfff9; border-radius:50%; transition:all .22s }
+.nu-trigger i.stop { width:26px; height:26px; border-radius:6px; background:#ff8c73 }
+.nu-scan-hint { display:grid; gap:5px; text-align:center; justify-items:center; padding-inline:8px }
+.nu-scan-hint strong { font-family:var(--display); font-size:18px; letter-spacing:-.03em }
+.nu-scan-hint small { font-size:12px }
+.nu-scan-review .nu-switch button { padding:9px 14px; white-space:nowrap }
+.nu-scan-review .nu-switch { width:fit-content; flex:none }
+.nu-scan-review .nu-mirror-controls select { width:auto; padding:9px 7px; font-size:14px; flex:1 }
+.nu-mirror { margin:6px auto; position:relative; width:fit-content; max-width:calc(100% - 24px); user-select:none; -webkit-touch-callout:none }
+.nu-mirror img,.nu-reading img { display:block; max-width:100%; max-height:46dvh; border-radius:16px; pointer-events:none }
+.nu-mirror>svg:not(.nu-loupe) { position:absolute; inset:0; width:100%; height:100%; pointer-events:none; border-radius:16px }
+.nu-mirror .nu-grip {
+  position:absolute; width:46px; height:46px; margin:-23px; cursor:grab; touch-action:none;
+  -webkit-tap-highlight-color:transparent; border-radius:50%;
+}
+.nu-grip:after {
+  content:""; display:block; background:#82ffde; border:2px solid #fff; border-radius:24px;
+  box-shadow:0 0 0 2px #06483d99,0 2px 8px #06192f77; width:17px; height:17px;
+}
+.nu-grip.horizontal:after { width:28px; height:8px }
+.nu-grip.vertical:after { height:28px; width:8px }
+.nu-grip:active:after { background:#ffc178; cursor:grabbing }
+.nu-mirror .nu-loupe {
+  pointer-events:none; position:absolute; top:6%; width:95px; height:95px; border:3px solid #fff; border-radius:50%;
+  box-shadow:0 4px 20px #04122677; background:#071d2c; overflow:hidden;
+}
+.nu-scan-actions { gap:8px }
+.nu-scan-actions .nu-btn { min-height:46px; font-size:15px }
+.nu-scan-actions .nu-link { margin:auto }
+.nu-reading img { max-height:60dvh; opacity:.62 }
+.nu-reading strong { position:absolute; bottom:16px; background:#081927c0; padding:10px 16px; border-radius:24px }
+.nu-reading i { position:absolute; width:100%; height:2px; top:50%; background:#98ffde; box-shadow:0 0 25px 6px #58f8ce99 }
+.nu-scan-results { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+.nu-scan-results .nu-inset { display:grid; gap:4px; background:var(--surface); padding:12px }
+.nu-scan-results strong { font:730 21px/1.2 var(--display); letter-spacing:-.03em }
+.nu-scan-results small { font-size:12px }
+@keyframes nu-sweep { from {top:6%} to {top:94%} }
+@keyframes nu-arrive { from {opacity:0; transform:translateY(7px)} to {opacity:1; transform:none} }
+@keyframes nu-count { from {opacity:0; transform:scale(1.35)} to {opacity:1; transform:scale(1)} }
+@media (prefers-reduced-motion:no-preference) {
+  .nu-reading i { animation:nu-sweep 1.65s ease-in-out infinite alternate }
+  .nu-scan-live,.nu-mirror,.nu-overlay,.nu-scan-results,.nu-torso { animation:nu-arrive .32s ease-out }
+  .nu-viewfinder>strong,.nu-grip:after { animation:nu-count .24s ease-out }
+  .nu-overlay svg { animation:nu-arrive .48s ease-out }
+}
+@media (prefers-reduced-motion:reduce) { .nu-trigger i { transition:none } }

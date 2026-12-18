@@ -8,10 +8,10 @@ const check = (v, msg) => {
 };
 
 // Solve a homography from four corners to a metric rectangle (TL, TR, BR, BL).
-// The reflected person is NOT on the mirror plane. Rescale by known stature in each view.
+// The reflected person is NOT on the mirror plane. Rescale by shoulder-to-hip length in each view.
 export function plane(corners, width, height) {
   if (!corners?.length) return (p) => p;
-  const fail = "Marca las cuatro esquinas del espejo en orden, empezando arriba a la izquierda.";
+  const fail = "Revisa los bordes del espejo o desactiva el marco.";
   check(corners.length === 4 && width && height, fail);
   const a = [];
   corners.forEach(([x, y], i) => {
@@ -51,54 +51,76 @@ export function sceneOf(fp, records) {
 }
 
 export const levels = { chest: 0.39, waist: 0.6, belly: 0.78, hip: 1.04 };
-export const labels = { chest: "Pecho", waist: "Cintura", belly: "Abdomen", hip: "Cadera", arm: "Brazo", thigh: "Muslo" };
-export function scan({ w, h, pixels, points }, height, side = false, calibration = {}) {
+export const labels = {
+  chest: "Pecho",
+  waist: "Cintura",
+  belly: "Abdomen",
+  hip: "Cadera",
+  arm: "Brazo",
+  thigh: "Muslo",
+};
+// Pose Landmarker world coordinates are model predictions, not a depth sensor.
+// Use the midpoint distance, independent of shoulder rotation, as an initial
+// estimate. Reuse the same reference for both views and subsequent sessions.
+export function torsoEstimate({ world }) {
+  const axis = ["x", "y", "z"].map((k) => (world[11][k] + world[12][k] - world[23][k] - world[24][k]) / 2);
+  const cm = round(100 * Math.hypot(...axis));
+  check(cm >= 25 && cm <= 85, "No se pudo estimar el torso. Repite la toma o indica su longitud en ajustes.");
+  return cm;
+}
+
+export function scan({ w, h, pixels, points }, torsoCm, side = false, calibration = {}) {
   const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h ? pixels[Math.floor(y) * w + Math.floor(x)] : 0);
   const pt = (i) => [points[i].x * w, points[i].y * h];
   const mid = (i) => mix(pt(i), pt(i + 1), 0.5);
   const shoulder = mid(11),
     hip = mid(23);
   const visible = (i) => points[i].visibility > 0.52;
-  const topBottom = [];
-  for (let y = 0; y < h; y++) {
-    let n = 0;
-    for (let x = 0; x < w; x += 2) if (at(x, y) > 0.55) n++;
-    if (n > Math.max(3, 0.006 * h)) topBottom.push(y);
-  }
-  const top = topBottom[0],
-    bottom = topBottom.at(-1),
-    span = bottom - top;
-  check(height >= 100 && height <= 240, "Guarda tu altura en ajustes para calibrar la escala.");
+  const axisLength = distance(shoulder, hip);
+  check(torsoCm >= 25 && torsoCm <= 85, "Revisa la longitud del torso.");
   check(
-    top > h * 0.006 &&
-      bottom < h * 0.994 &&
-      span > h * 0.5 &&
-      visible(0) &&
-      (visible(27) || visible(28)) &&
+    axisLength > 0.18 * h &&
+      shoulder[1] > 0.025 * h &&
+      hip[1] + 0.06 * axisLength < h &&
       shoulder[1] < hip[1] &&
-      hip[1] < mid(27)[1],
-    "Aléjate del borde. Deben verse cabeza y pies y ocupar más de media foto.",
+      (visible(11) || visible(12)) &&
+      (visible(23) || visible(24)) &&
+      at(...shoulder) > 0.5 &&
+      at(...hip) > 0.5,
+    "Deja a la vista ambos extremos del torso, con margen bajo la cadera.",
   );
-  const baseline = distance(pt(11), pt(12)) / span;
+  const baseline = distance(pt(11), pt(12)) / axisLength;
   check(
-    side ? baseline < 0.12 : baseline > 0.14 && visible(11) && visible(12),
+    side ? baseline < 0.4 : baseline > 0.46 && visible(11) && visible(12),
     side
       ? "En el perfil, gira 90° y extiende los brazos al frente."
       : "En la primera foto, mira de frente y separa los brazos.",
   );
   check(
-    Math.abs(hip[0] - shoulder[0]) < span * 0.08 && Math.abs(pt(11)[1] - pt(12)[1]) < span * 0.055,
+    Math.abs(hip[0] - shoulder[0]) < axisLength * 0.25 && Math.abs(pt(11)[1] - pt(12)[1]) < axisLength * 0.18,
     "Ponte recto, sin inclinarte. Nivela la cámara a media altura.",
   );
   const project = plane(calibration.corners, calibration.width, calibration.height);
-  const scale = height / distance(project([shoulder[0], top]), project([hip[0], bottom]));
+  if (calibration.corners?.length) {
+    // A partial frame can look like a complete mirror. Do not silently let a
+    // mismatched aspect ratio stretch every width in a near-frontal photo.
+    const [a, b, c, d] = calibration.corners;
+    const aspect = (distance(a, b) + distance(d, c)) / (distance(a, d) + distance(b, c));
+    const stretch = (aspect * calibration.height) / calibration.width;
+    check(
+      stretch > 0.78 && stretch < 1.28,
+      "El marco no coincide con las proporciones del espejo. Revisa las esquinas o usa «Sin marco».",
+    );
+  }
+  const scale = torsoCm / distance(project(shoulder), project(hip));
+  check(Number.isFinite(scale) && scale > 0, "Comprueba los bordes del espejo.");
   function section(center, axis, limit) {
     const len = Math.hypot(...axis),
       dx = axis[0] / len,
       dy = axis[1] / len;
     if (!len || at(...center) < 0.55) return null;
     const edge = (sign, threshold, shift) => {
-      for (let d = 0; d < span * 0.36; d++) {
+      for (let d = 0; d < axisLength * 1.15; d++) {
         const x = center[0] + sign * d * dx - shift * dy,
           y = center[1] + sign * d * dy + shift * dx;
         if (x < 1 || y < 1 || x >= w - 1 || y >= h - 1) return null;
@@ -107,7 +129,7 @@ export function scan({ w, h, pixels, points }, height, side = false, calibration
       return null;
     };
     const bands = [];
-    for (const shift of [0, -span * 0.005, span * 0.005])
+    for (const shift of [0, -axisLength * 0.016, axisLength * 0.016])
       for (const t of [0.4, 0.55, 0.7]) {
         const a = edge(-1, t, shift),
           b = edge(1, t, shift);
@@ -115,7 +137,7 @@ export function scan({ w, h, pixels, points }, height, side = false, calibration
       }
     if (bands.length < 6) return null;
     const cm = median(bands.map((s) => s.cm));
-    if (cm < height * 0.027 || cm > height * limit || bands.filter((s) => Math.abs(s.cm / cm - 1) < 0.09).length < 6)
+    if (cm < torsoCm * 0.08 || cm > torsoCm * limit || bands.filter((s) => Math.abs(s.cm / cm - 1) < 0.09).length < 6)
       return null;
     // Range of the central cuts when changing mask threshold and sample level.
     // This tests local stability only, never agreement with an actual tape.
@@ -123,32 +145,27 @@ export function scan({ w, h, pixels, points }, height, side = false, calibration
     const spread = spans.at(-2) - spans[1];
     return { ...bands.find((s) => s.cm === cm), cm: round(cm), spread: round(spread) };
   }
-  const torso = (f) => section(mix(shoulder, hip, f), [1, 0], side ? 0.25 : 0.31);
+  const torso = (f) => section(mix(shoulder, hip, f), [1, 0], side ? 0.83 : 1.03);
   const lines = Object.fromEntries(Object.entries(levels).map(([k, f]) => [k, torso(f)]));
-  // Isolate limbs by following a normal to the bone. Reject merged silhouettes.
-  for (const [name, i, f, max] of [
-    ["arm", 11, 0.82, 0.105],
-    ["thigh", 23, 0.64, 0.165],
-  ]) {
-    const candidates = [i, i + 1]
-      .filter((j) => visible(j) && visible(j + 2))
-      .map((j) => {
-        const a = pt(j),
-          b = pt(j + 2);
-        return section(mix(a, b, f), [a[1] - b[1], b[0] - a[0]], max);
-      })
-      .filter(Boolean);
-    lines[name] = candidates.sort((a, b) => a.cm - b.cm)[0] || null;
-  }
+  // Follow a normal to the upper arm. Reject merged silhouettes.
+  const candidates = [11, 12]
+    .filter((j) => visible(j) && visible(j + 2))
+    .map((j) => {
+      const a = pt(j),
+        b = pt(j + 2);
+      return section(mix(a, b, 0.65), [a[1] - b[1], b[0] - a[0]], 0.35);
+    })
+    .filter(Boolean);
+  lines.arm = candidates.sort((a, b) => a.cm - b.cm)[0] || null;
   check(lines.waist && lines.belly, "La cintura queda oculta. Separa los brazos y usa ropa ajustada.");
   const bands = Array.from({ length: 25 }, (_, i) => torso(0.39 + (i * 0.65) / 24));
   const slices = bands.map((b) => b?.cm ?? null);
   const length = distance(project(mix(shoulder, hip, 0.39)), project(mix(shoulder, hip, 1.04))) * scale;
   check(
-    Number.isFinite(scale) && scale > 0 && length > height * 0.06 && length < height * 0.36,
+    length > torsoCm * 0.48 && length < torsoCm * 0.82,
     "La escala no es coherente. Revisa la postura y las esquinas del espejo.",
   );
-  return { lines, slices, bands, length, w, h, top, bottom };
+  return { lines, slices, bands, length, w, h };
 }
 
 export function ellipse(width, depth) {

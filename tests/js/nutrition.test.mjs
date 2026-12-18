@@ -9,7 +9,15 @@ import {
   shift,
   trend,
 } from "../../atalaya/web/static/js/nutrition/model.js";
-import { ellipse, measure, plane, scan, sceneOf } from "../../atalaya/web/static/js/nutrition/geometry.js";
+import {
+  ellipse,
+  measure,
+  plane,
+  scan,
+  sceneOf,
+  torsoEstimate,
+} from "../../atalaya/web/static/js/nutrition/geometry.js";
+import { findFrame, moveFrame } from "../../atalaya/web/static/js/nutrition/mirror.js";
 import { sectionModel } from "../../atalaya/web/static/js/nutrition/sections.js";
 import { evaluation, overview, periodStats } from "../../atalaya/web/static/js/nutrition/score.js";
 
@@ -151,7 +159,7 @@ test("a single photo is width-only, paired ellipses and slice integration have k
   assert.throws(() => measure(view, { ...view, length: 12 }));
 });
 
-test("synthetic segmentation excludes detached arms and rejects clipped images", () => {
+test("torso cuts ignore missing feet, head and detached arms but require visible hips", () => {
   const w = 256,
     h = 512,
     pixels = new Float32Array(w * h),
@@ -171,11 +179,76 @@ test("synthetic segmentation excludes detached arms and rejects clipped images",
     if (y >= 150 && y < 260) pixels.fill(1, y * w + 25, y * w + 55);
   }
   const input = { w, h, pixels, points };
-  const front = scan(input, 176);
+  const front = scan(input, 55);
   close(front.lines.waist.cm, 32, 0.6);
-  assert.throws(() => scan(input, 176, true));
+  const corners = [
+    [0, 0],
+    [w, 0],
+    [w, h],
+    [0, h],
+  ];
+  const corrected = scan(input, 55, false, { width: 50, height: 100, corners });
+  close(corrected.lines.waist.cm, front.lines.waist.cm);
+  assert.throws(() => scan(input, 55, false, { width: 100, height: 100, corners }), /proporciones/);
+  assert.throws(() => scan(input, 55, true));
+  for (const i of [0, 25, 26, 27, 28]) points[i].visibility = 0;
   pixels.fill(1, 0, w);
-  assert.throws(() => scan(input, 176));
+  pixels.fill(1, w * (h - 1));
+  assert.deepEqual(scan(input, 55).lines, front.lines);
+  assert.ok(!("thigh" in front.lines));
+  points[23].visibility = points[24].visibility = 0;
+  assert.throws(() => scan(input, 55), /cadera/);
+});
+
+test("camera scale uses 3D shoulder to hip distance", () => {
+  const world = Array.from({ length: 33 }, (_, i) => ({ x: 0, y: i < 23 ? -0.4 : 0, z: i < 23 ? 0.3 : 0 }));
+  assert.equal(torsoEstimate({ world }), 50);
+  world[11].y = 3;
+  assert.throws(() => torsoEstimate({ world }));
+});
+
+test("mirror fit needs four supported edges and handles slanted sides", () => {
+  const w = 160,
+    h = 220,
+    gray = new Float32Array(w * h);
+  assert.equal(findFrame(gray, w, h), null);
+  for (let y = 15; y < 201; y++) gray.fill(190, y * w + Math.round(10 + y * 0.05), y * w + 145);
+  const corners = findFrame(gray, w, h);
+  assert.ok(corners);
+  [
+    [11, 15],
+    [145, 15],
+    [145, 201],
+    [20, 201],
+  ].forEach(([x, y], i) => {
+    close(corners[i][0], x, 2);
+    close(corners[i][1], y, 2);
+  });
+  gray.fill(190, 0, w * 20);
+  assert.equal(findFrame(gray, w, h), null);
+});
+
+test("mirror handles move one corner or one whole edge and cannot invert the frame", () => {
+  const pts = [
+    [5, 5],
+    [95, 5],
+    [95, 95],
+    [5, 95],
+  ];
+  assert.deepEqual(moveFrame(pts, 0, 10, 5, 100, 100)[0], [15, 10]);
+  assert.deepEqual(moveFrame(pts, 4, 10, 5, 100, 100), [
+    [5, 10],
+    [95, 10],
+    [95, 95],
+    [5, 95],
+  ]);
+  assert.deepEqual(moveFrame(pts, 7, -10, 5, 100, 100), [
+    [0, 5],
+    [95, 5],
+    [95, 95],
+    [0, 95],
+  ]);
+  assert.deepEqual(moveFrame(pts, 0, 99, 99, 100, 100), pts);
 });
 
 test("body assessment compares like-for-like scans only", async () => {
@@ -191,7 +264,12 @@ test("body assessment compares like-for-like scans only", async () => {
     bellyWidth: 33,
   };
   assert.ok(comparable(row, { ...row, waistWidth: 31 }));
-  for (const field of ["paired", "rectified", "stature", "scene"]) assert.ok(!comparable(row, { ...row, [field]: null }));
+  const torso = { ...row, torsoCm: 50, manualScale: false };
+  assert.ok(!comparable(row, torso));
+  assert.ok(!comparable(torso, { ...torso, manualScale: true }));
+  assert.ok(!comparable(torso, { ...torso, torsoCm: 48 }));
+  for (const field of ["paired", "rectified", "stature", "scene"])
+    assert.ok(!comparable(row, { ...row, [field]: null }));
   assert.match(describeShape(row, { ...row, day: end, waistWidth: 32 }).join(" "), /cintura.*-2 cm/);
 });
 

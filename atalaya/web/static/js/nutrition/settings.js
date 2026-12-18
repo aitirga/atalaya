@@ -57,7 +57,8 @@ export function Settings({ row, energy, save, days, day, busy }) {
     ${field("plate", "Diámetro del plato habitual · cm", { min: 5, max: 80, placeholder: "Opcional" })}
     <small>Mide el borde exterior. Podrás usar esta medida con un toque cuando sea el mismo plato.</small>
     <h3>Escenarios de foto</h3>
-    <small>Opcional. Mide el interior del marco. Las esquinas corrigen la perspectiva y tu altura fija la escala del reflejo.</small>
+    ${field("torsoCm", "Hombro a cadera · cm", { min: 25, max: 85, placeholder: "Estimar con el escáner" })}
+    <small>Para afinar la escala, mide en línea recta desde el centro del hombro hasta la articulación de la cadera, en el mismo lado. Para corregir la perspectiva, mide el interior del marco.</small>
     ${[1, 2].map((i) => html`<div class="nu-fields">${field("mirror" + i + "W", "Espejo " + i + " · ancho (cm)")}${field("mirror" + i + "H", "Alto (cm)")}</div>`)}
     <button class="nu-btn primary" disabled=${busy || !!(energy && values.adaptive && (!values.base || !values.adult))}>Guardar objetivos</button>
   </form>`;
