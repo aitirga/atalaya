@@ -13,8 +13,9 @@ plays in the Echo's room: the Apple TV first, then the TV, then any other (a Hom
 the box is on. «sigue» resumes what is paused. Nothing is said back: the TV shows it. An episode
 Atalaya changed a moment ago (an Alexa scene with the same words) is not changed twice.
 
-«para», «para la reproducción», «para esto», «quita la música» are a pause like «pausa»: with the
-Echo playing (or stopped a moment ago) it was Alexa's own sound and nothing is done or said.
+Orders naming music stay with the Echo. A recent video pause on the room's active HDMI input
+owns a matching resume request. If that request also started music on that Echo, pause just
+that new music once the video is playing. A repeated history item alone proves nothing.
 
 What it does not understand goes to Atalaya's assistant (ai.py, the same as the page's chat, with
 its tools) only when the words name the TV, a series, an episode, an app... («quita esto y pon el
@@ -36,14 +37,14 @@ import re
 import time
 import unicodedata
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
 from aiohttp import web
 
 from . import tv as tv_mod
-from .appliances import Appliance, find_appliances
+from .appliances import Appliance, find_appliances, is_streamer_input
 from .hub import HubError, log
 from .viewer import Viewer
 from .volume import VOLUME_SET, percent
@@ -52,6 +53,8 @@ CHECK_SECONDS = 1.0
 STARTUP_FRESH_SECONDS = 30.0  # said this recently when Atalaya starts (a restart under the words): done
 FRESH_SECONDS = 90.0  # an older event (a reconnect, a restart) is not acted on
 ECHO_BUSY_SECONDS = 20.0  # the Echo played, or stopped playing, this recently: the command was its own
+PAUSE_SECONDS = 20 * 60  # a recent pause, including when the physical remote paused the video
+ECHO_START_SECONDS = 3.0
 ALEXA = frozenset({"alexa_devices", "alexa_media"})
 PLAYING = frozenset({"playing", "buffering"})
 SKIP_SECONDS = 30
@@ -139,8 +142,18 @@ COMMANDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("pause", re.compile(r"(?:pon (?:la )?)?pausa" + _TARGET + r"|pausa(?:r|lo|la)?" + _TARGET)),
     ("pause", re.compile(r"(?:para|parar|paralo|parala|detente|deten|detener|detenlo|detenla|stop|pause)" + _TARGET)),
     ("pause", re.compile(r"(?:quita|apaga|corta) " + _STOP_WHAT + r"|(?:para|deja) de (?:sonar|reproducir|tocar)")),
-    ("play", re.compile(r"(?:continua|continuar|sigue|reanuda|reanudar|play|resume|dale|quita la pausa)" + _TARGET)),
+    (
+        "play",
+        re.compile(r"(?:continua|continuar|sigue|reanuda|reanudar|retoma|play|resume|dale|quita la pausa)" + _TARGET),
+    ),
     ("play", re.compile(r"(?:sigue|continua) (?:viendo|reproduciendo)")),
+    (
+        "play",
+        re.compile(
+            r"(?:sigue|continua|retoma|reanuda) (?:con )?"
+            r"(?:lo que (?:estaba|estabamos) viendo|la reproduccion|la serie|el video|lo de la tele)"
+        ),
+    ),
     ("next", re.compile(r"siguiente|salta|next|skip")),
     ("previous", re.compile(r"anterior|previous|atras")),
     ("forward", re.compile(r"(?:adelanta|avanza)" + _AMOUNT)),
@@ -171,7 +184,7 @@ def number(words: str) -> int | None:
 def command_of(said: Any) -> tuple[str, int | None] | None:
     """The playing command these words are and nothing more («pausa», «adelanta 30 segundos»), or None."""
     words = fold(said).removeprefix("por favor ").removesuffix(" por favor")
-    words = re.sub(r" en (?:atalaya|la tele|la television|el apple tv)$", "", words)
+    words = re.sub(r" en (?:atalaya|la tele|la television|la tv|el apple tv)$", "", words)
     for command, pattern in COMMANDS:
         if match := pattern.fullmatch(words):
             seconds = None
@@ -214,6 +227,47 @@ def _when(value: Any) -> float | None:
         return None
 
 
+def visible_box(hub: Any, tv: Appliance) -> bool:
+    """Only a live screen on the player's HDMI input can own an implicit playback order."""
+    screen = hub.states.get(tv.roles.get("media")) or {}
+    source = (screen.get("a") or {}).get("source")
+    return screen.get("s") in tv_mod.TV_ON_STATES and is_streamer_input(source)
+
+
+def paused_video(hub: Any, appliances: list[Appliance], now: float, area: str | None = None) -> Appliance | None:
+    """Reconstruct focus from HA's actual pause time, even after restarting Atalaya.
+
+    The last show watched is not necessarily on the screen. Require a unique
+    active screen, a recent pause and a video, never a paused music queue.
+    """
+    candidates = []
+    for tv in appliances:
+        if tv.kind != "tv" or not (box := tv.roles.get("streamer")) or not visible_box(hub, tv):
+            continue
+        screen = tv.roles["media"]
+        room = (hub.entities.get(screen) or {}).get("area") or (hub.entities.get(box) or {}).get("area")
+        if area and room != area:
+            continue
+        state = hub.states.get(box) or {}
+        since = _when(state.get("lc"))
+        if state.get("s") != "paused" or since is None or not 0 <= now - since <= PAUSE_SECONDS:
+            continue
+        display = hub.states[screen]
+        if display.get("s") == "on" and (_when(display.get("lc")) or 0) > since:
+            continue  # the screen was switched on after this pause
+        attrs = state.get("a") or {}
+        content = attrs.get("media_content_type")
+        if content in {"music", "podcast", "audiobook", "audio"}:
+            continue
+        if (
+            content in {"video", "movie", "tvshow", "episode"}
+            or attrs.get("media_series_title")
+            or (attrs.get("media_title") and attrs.get("media_duration") and not attrs.get("media_artist"))
+        ):
+            candidates.append(tv)
+    return candidates[0] if len(candidates) == 1 else None
+
+
 class AlexaRemote:
     """Watches the Echos' voice events and plays the commands on the room's player."""
 
@@ -221,7 +275,7 @@ class AlexaRemote:
         self.hub = hub
         self.appliances = appliances
         self.clock = clock
-        self._seen: dict[str, tuple[str, bool, bool]] = {}
+        self._seen: dict[str, tuple[str, bool, bool, bool]] = {}
         self.done: list[dict[str, Any]] = []  # the last few commands, for /api/alexa-remote
         self._asked: dict[str, float] = {}  # voice event -> when its Echo last asked the assistant
         self._heard: dict[str, tuple[str, float]] = {}  # Amazon can change the category on repeated records
@@ -230,6 +284,8 @@ class AlexaRemote:
         self._workers: dict[str, asyncio.Task[None]] = {}
         self.skill_ready: Callable[[], bool] | None = None
         self.skill_handled: Callable[[str, float, str], bool] | None = None
+        self.series_request: Callable[[str, str | None], Awaitable[str | None]] | None = None
+        self._echo_starts: dict[str, tuple[float, str, str]] = {}
 
     # -- the house ---------------------------------------------------------------------------------
 
@@ -275,9 +331,10 @@ class AlexaRemote:
         wanted = {"paused"} if command == "play" else PLAYING
         states = self.hub.states
         # One snapshot of the house for both filtering and ranking, even with many players.
+        appliances = self.appliances()
         screens = {
             tv.roles["media"]: tv.roles.get("streamer")
-            for tv in self.appliances()
+            for tv in appliances
             if tv.kind == "tv" and tv.roles.get("media")
         }
         boxes = set(screens.values()) - {None}
@@ -286,6 +343,24 @@ class AlexaRemote:
             found = [p for p in screens if (states.get(p) or {}).get("s") in tv_mod.TV_ON_STATES]
         else:
             found = [p for p in self.players() if (states.get(p) or {}).get("s") in wanted]
+            if command == "play":
+                # The caller already checked recent video focus. Never fall back
+                # to a stale box or its mirrored AirPlay queue on a bare «sigue».
+                active = {
+                    tv.roles.get("streamer") for tv in appliances if tv.kind == "tv" and visible_box(self.hub, tv)
+                }
+                found = [p for p in found if p not in boxes or p in active]
+                if not tv_only:
+                    found = [
+                        p
+                        for p in found
+                        if area
+                        and (self.hub.entities.get(p) or {}).get("area") == area
+                        and 0 <= self.clock() - (_when(states[p].get("lc")) or 0) <= PAUSE_SECONDS
+                        and (p not in boxes and (states[p].get("a") or {}).get("media_content_type") != "music")
+                    ]
+                    if len(found) != 1:
+                        return None
             if tv_only or command.endswith("_episode"):
                 found = [p for p in found if p in boxes or p in screens]
             found = [p for p in found if screens.get(p) not in found]
@@ -308,7 +383,12 @@ class AlexaRemote:
     def _new(self, event_id: str, state: dict[str, Any]) -> bool:
         # Alexa Devices can fill in the category or subtitle without changing the event time.
         attrs = state.get("a") or {}
-        marker = (str(state.get("s") or ""), bool(attrs.get("voice_command")), bool(attrs.get("voice_reply")))
+        marker = (
+            str(state.get("s") or ""),
+            bool(attrs.get("voice_command")),
+            bool(attrs.get("voice_reply")),
+            attrs.get("intent") in {"ResumeIntent", "AMAZON.ResumeIntent"},
+        )
         if self._seen.get(event_id) == marker:
             return False
         self._seen[event_id] = marker
@@ -337,6 +417,7 @@ class AlexaRemote:
 
     async def check(self) -> None:
         if not getattr(self.hub, "connected", True):
+            self._echo_starts.clear()
             return
         for event_id in self.voice_events():
             state = self.hub.states.get(event_id) or {}
@@ -347,6 +428,39 @@ class AlexaRemote:
             if first and (when is None or self.clock() - when > STARTUP_FRESH_SECONDS):
                 continue  # what was there when Atalaya started is old (said just before a restart: still done)
             await self.heard(event_id, state)
+        for event_id in list(self._echo_starts):
+            await self._check_echo_start(event_id)
+
+    async def _check_echo_start(self, event_id: str) -> None:
+        """Amazon can start music just before or just after the playback event reaches HA."""
+        pending = self._echo_starts.get(event_id)
+        if pending is None:
+            return
+        when, echo, player = pending
+        state = self.hub.states.get(echo) or {}
+        if self.clock() - when > ECHO_START_SECONDS + CHECK_SECONDS or self.echo_player(event_id) != echo:
+            self._echo_starts.pop(event_id, None)
+            return
+        if state.get("s") not in PLAYING:
+            return
+        changed = _when(state.get("lc"))
+        tv = self.tv_of_box(player)
+        if (
+            not changed
+            or not -1 <= changed - when <= ECHO_START_SECONDS
+            or (state.get("a") or {}).get("media_content_type") != "music"
+            or not tv
+            or not visible_box(self.hub, tv)
+            or (self.hub.states.get(player) or {}).get("s") != "playing"
+        ):
+            return
+        self._echo_starts.pop(event_id, None)
+        try:
+            await self.hub.call_service("media_player", "media_pause", {"entity_id": [echo]}, {})
+        except HubError:
+            log.warning("Could not pause music started alongside the video")
+            return
+        self.recent.append({"at": self.clock(), "status": "echo_corrected"})
 
     async def heard(self, event_id: str, state: dict[str, Any]) -> dict[str, Any] | None:
         now = self.clock()
@@ -357,19 +471,34 @@ class AlexaRemote:
         kind = str(attributes.get("voice_command") or "").strip()
         if not kind:
             return None  # the Echo speaking
+        self._echo_starts.pop(event_id, None)
         # Alexa Devices exposes title and subtitle. Some intents put the *order* in the title,
         # others put a category in it. Never take the Echo's answer for a new order.
         title = fold(kind)
         said = attributes.get("voice_reply")
-        if OTHER_KINDS.search(title):
+        playback = command_of(said)
+        music_resume = title in {"musica y audio", "music and audio"} and bool(
+            re.fullmatch(r"(?:continua|sigue|reanuda|retoma) la reproduccion", fold(said))
+        )
+        if OTHER_KINDS.search(title) and not music_resume:
             if re.search(r"\batalaya\b", fold(said)):
                 self.recent.append({"at": now, "status": "other_service"})
             return None  # announcements, Alexa music, smart home and routines belong to Amazon
         if re.match(r"(?:no|nunca|ni|tampoco|cancelar|cancela)\b", title):
             return None  # a reply such as «Pausa» must not override a negative user command
-        if FOR_THE_SKILL.match(title) or command_of(kind) or (ABOUT_TV.search(title) and not command_of(said)):
+        if FOR_THE_SKILL.match(title) or command_of(kind) or (ABOUT_TV.search(title) and not playback):
             said = kind
         words = fold(said)
+        # A new explicit resume intent can arrive with the previous video
+        # caption. Never infer it from the Echo starting music by itself.
+        if (
+            attributes.get("intent") in {"ResumeIntent", "AMAZON.ResumeIntent"}
+            and title in {"video", "control de reproduccion", "playback control"}
+            and not FOR_THE_SKILL.match(words)
+            and not re.search(r"\b(?:no|musica|cancion|audio|sonido)\b", words)
+            and (not words or words == self._heard.get(event_id, ("", 0))[0])
+        ):
+            words = said = "continua la reproduccion"
         if not words:
             return None
         # "para" as a StopIntent with no playback context may just stop a timer.
@@ -388,23 +517,41 @@ class AlexaRemote:
         if self.skill_handled and self.skill_handled(words, when, event_id):
             return None
         found = command_of(said)
+        area = (self.hub.entities.get(event_id) or {}).get("area")
         if found is None:
             if not for_skill and re.search(r"\batalaya\b", words):
                 self.recent.append({"at": now, "status": "other_service"})
                 return None
+            if not for_skill and self.series_request and ABOUT_TV.search(words):
+                result = await self.series_request(words, area)
+                if result:
+                    self.recent.append({"at": now, "status": result})
+                    return None
             if for_skill or ABOUT_TV.search(words):
                 return await self.ask(event_id, str(said or ""), attributes, now)
             return None
         command, seconds = found
+        if re.search(r"\b(?:musica|cancion|audio|sonido)\b", words):
+            return None
         echo = self.echo_player(event_id)
         echo_state = self.hub.states.get(echo or "") or {}
         echo_changed = _when(echo_state.get("lc"))
-        if echo_state.get("s") in PLAYING or (echo_changed and when - echo_changed < ECHO_BUSY_SECONDS):
+        tv_only = bool(re.search(r"\b(?:tele|television|tv|capitulo|episodio|serie|pelicula|video)\b", words))
+        focus = paused_video(self.hub, self.appliances(), when, area) if command == "play" and area else None
+        if music_resume and not focus:
+            return None
+        collision = bool(
+            focus
+            and echo_changed
+            and -1 <= echo_changed - when <= ECHO_START_SECONDS
+            and echo_state.get("s") in PLAYING
+            and (echo_state.get("a") or {}).get("media_content_type") == "music"
+        )
+        busy = echo_state.get("s") in PLAYING or (echo_changed and when - echo_changed < ECHO_BUSY_SECONDS)
+        if busy and not (collision or tv_only):
             self.recent.append({"at": now, "status": "echo_busy"})
             return None
-        area = (self.hub.entities.get(event_id) or {}).get("area")
-        tv_only = bool(re.search(r"\b(?:tele|television|tv|capitulo|episodio|serie|pelicula)\b", words))
-        player = self.target(command, area, tv_only=tv_only)
+        player = focus.roles["streamer"] if focus else self.target(command, area, tv_only=tv_only)
         if player is None:
             self.recent.append({"at": now, "status": "no_player"})
             return None
@@ -416,7 +563,10 @@ class AlexaRemote:
         record = {"at": now, "said": said, "command": command, "player": player, "how": how}
         self.done = [*self.done, record][-10:]
         failed = (how or "").startswith("failed:") or how in ("no position", "did not change")
-        self.recent.append({"at": now, "status": "error" if failed else "player"})
+        self.recent.append({"at": now, "status": "error" if failed else "video_resume" if focus else "player"})
+        if not failed and focus and echo and (not busy or collision) and self._heard.get(event_id) == (words, when):
+            self._echo_starts[event_id] = (when, echo, player)
+            await self._check_echo_start(event_id)
         return record
 
     async def ask(self, event_id: str, said: str, attributes: dict[str, Any], now: float) -> dict[str, Any] | None:

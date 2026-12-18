@@ -30,7 +30,7 @@ from typing import Any
 
 from . import esports_brief
 from . import tv as tv_mod
-from .alexa_remote import fold, tv_volume_step
+from .alexa_remote import fold, paused_video, tv_volume_step, visible_box
 from .esports import DEFAULT_GAMES, GAMES, EsportsError, said_game
 from .hub import Hub, log
 
@@ -394,6 +394,12 @@ class Bridge:
 
     async def resume(self, data: dict[str, Any]) -> str:
         watching = self.toolbox.watching
+        focus = paused_video(self.hub, self.toolbox.appliances(), time.time(), data.get("area"))
+        if focus:
+            player = focus.roles["streamer"]
+            current = watching.playing_on(player)
+            if not data.get("serie") or (current and current.id == data["serie"]):
+                return await self._play(player)
         if data.get("serie"):
             show = watching.shows.get(str(data["serie"]))
             if not show:
@@ -408,11 +414,11 @@ class Bridge:
             raise Unable("La tele no tiene un Apple TV con el que seguir viendo.")
         result = await watching.resume(item, show, "Alexa")
         if result.get("superseded"):
-            return "Has cambiado de fuente."
+            raise Unable("Has cambiado de fuente.")
         if result.get("tv_on") is False:
-            return "La tele aún no se ha encendido."
+            raise Unable("La tele aún no se ha encendido.")
         if result.get("box_shown") is False:
-            return "La tele no recibe imagen del Apple TV."
+            raise Unable("La tele no recibe imagen del Apple TV.")
         return resumed_text(show, result.get("plays"))
 
     async def sleep(self, data: dict[str, Any]) -> str:
@@ -594,12 +600,20 @@ class Bridge:
         await self.hub.call_service("media_player", "media_pause", {"entity_id": [streamer]}, {})
         return "En pausa."
 
-    async def play(self, _data: dict[str, Any]) -> str:
-        _item, streamer = self._box()
+    async def _play(self, streamer: str) -> str:
         if (self.hub.states.get(streamer) or {}).get("s") != "paused":
             raise Unable("No hay nada en pausa en el Apple TV.")
         await self.hub.call_service("media_player", "media_play", {"entity_id": [streamer]}, {})
         return "Sigo."
+
+    async def play(self, data: dict[str, Any]) -> str:
+        focus = paused_video(self.hub, self.toolbox.appliances(), time.time(), data.get("area"))
+        if focus:
+            return await self._play(focus.roles["streamer"])
+        item, streamer = self._box()
+        if not visible_box(self.hub, item):
+            raise Unable("El Apple TV no está en pantalla.")
+        return await self._play(streamer)
 
     async def on_now(self, _data: dict[str, Any]) -> str:
         item, streamer = self._box()

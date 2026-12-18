@@ -42,7 +42,9 @@ function AlexaStatus() {
               ${t(!data.configured ? "alexa.off" : data.paired ? "alexa.paired" : "alexa.waiting")}
             </p>
             <p class="muted">${data.remote ? t("alexa.echos", { n: data.echos }) : t("alexa.remoteOff")}</p>
+            ${data.dictionary && html`<p class="muted">${t("alexa.dictionary", { n: data.dictionary })}</p>`}
             ${data.series && html`<p class="muted">${t("alexa.series")}</p>`}
+            ${data.video_paused && html`<p class="ai-line"><span class="dot ok"></span>${t("alexa.video_paused")}</p>`}
             ${data.configured && html`<p>${t("alexa.try")}</p>`}
             <h3>${t("alexa.recent")}</h3>
             <div class="alexa-events" aria-live="polite">

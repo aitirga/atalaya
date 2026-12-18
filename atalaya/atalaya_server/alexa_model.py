@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from .alexa_titles import TITLES, short_title
+
 INVOCATION = "atalaya"
 SLOT = "frase"
 MAX_WORDS = 300
@@ -40,8 +42,8 @@ VERBS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], bool], ...] = (
     (
         "Sigue",
         "sigue",
-        ("sigue", "continúa", "reanuda", "reanudar", "continuar", "seguir"),
-        ("siga", "sigas", "continúe", "reanude", "reanudes"),
+        ("sigue", "continúa", "reanuda", "reanudar", "continuar", "seguir", "retoma"),
+        ("siga", "sigas", "continúe", "continúes", "reanude", "reanudes", "retome"),
         True,
     ),
     ("Adelanta", "adelanta", ("adelanta", "avanza"), ("adelante", "avance"), False),
@@ -172,7 +174,12 @@ def series_samples() -> list[str]:
         *[
             f"{verb} {what}"
             for verb in ("pon", "ponme", "ponga", "pongas", "me ponga", "nos ponga", "reproduce")
-            for what in ("la serie {titulo}", "{titulo} en la tele", "{titulo} por donde íbamos")
+            for what in (
+                "la serie {titulo}",
+                "{titulo} en la tele",
+                "{titulo} en la televisión",
+                "{titulo} por donde íbamos",
+            )
         ],
     ]
 
@@ -184,7 +191,7 @@ def series_directive(titles: list[str]) -> dict[str, Any]:
     for title in titles[:SERIES_LIMIT]:
         # Avoid punctuation in the spoken form. Include a short form before a subtitle.
         full = " ".join(re.findall(r"[^\W_]+", title))
-        short = " ".join(re.findall(r"[^\W_]+", title.split(":")[0]))
+        short = " ".join(re.findall(r"[^\W_]+", short_title(title)))
         if not full or len(full) > 90 or full.casefold() in used:
             continue
         name: dict[str, Any] = {"value": full}
@@ -254,7 +261,15 @@ def interaction_model() -> dict[str, Any]:
             "languageModel": {
                 "invocationName": INVOCATION,
                 "intents": intents,
-                "types": [{"name": TITLE_TYPE, "values": [{"name": {"value": "mi serie actual"}}]}],
+                "types": [
+                    {
+                        "name": TITLE_TYPE,
+                        "values": [
+                            {"name": {"value": "mi serie actual"}},
+                            *[{"name": {"value": title.name, "synonyms": list(title.aliases)}} for title in TITLES],
+                        ],
+                    }
+                ],
             },
             "dialog": {
                 "delegationStrategy": "SKILL_RESPONSE",

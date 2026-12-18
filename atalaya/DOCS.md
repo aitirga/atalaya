@@ -1319,9 +1319,21 @@ anterior», «adelanta 30 segundos», «retrocede un minuto», «sube el volumen
 «baja el volumen» (on the TV the box is on). Nothing is said back: the TV shows
 it.
 
-«Para», «para la reproducción», «para esto» or «quita la música» are a pause
-too: with the Echo playing (or stopped a moment ago) it was Alexa's own sound,
-and nothing is done or said.
+Orders naming music stay with the Echo. For «continúa la reproducción»,
+Atalaya checks for a video paused in the same room in the last 20 minutes.
+The TV must be on the Apple TV input. The pause may come from the physical
+remote. «Alexa, dile a Atalaya que continúe» reaches the skill directly.
+«Alexa, activa Seguir viendo» also works when the corresponding Home Assistant
+scene is exposed. With a recent video pause the scene resumes the player in
+place before considering a fresh launch from the viewing list.
+
+The [Alexa Devices event](https://www.home-assistant.io/integrations/alexa_devices/)
+records an interaction after Alexa has handled it. Atalaya cannot cancel an
+answer Alexa has already made. If a matching resume order also starts music
+on the same Echo, Atalaya waits for the video to play before pausing that
+new music. Existing music keeps playing. A repeated caption without a fresh
+resume intent cannot authorize this correction. A new voice command, a source
+change or expiry of the short detection window cancels it.
 
 What it does not understand goes to Atalaya's assistant (the page's chat, with
 its tools, on the `openai_api_key`) only when it names the TV, a series, an
@@ -1379,8 +1391,13 @@ Netflix» use the same local controls as the dashboard. App names come from
 the Apple TV's current list. An app has to match uniquely. No new Alexa
 model is needed when another app is installed.
 
-The house compares the title against «Seguir viendo», including short names before
-a subtitle. To test without playing, ask «Alexa, pregunta a Atalaya si reconoce
+The Spanish model includes a shared dictionary of popular series, alternative
+titles and pronunciations. It is generated from `alexa_titles.py` independently
+of each household's viewing history. Atalaya resolves the words locally against
+«Seguir viendo», including short names before a subtitle. An ambiguous sound
+can only lead to a question in the skill. On a passive Echo event, a clear
+title with an explicit TV request can play silently in that room. An uncertain
+match skips the automatic search. To test without playing, ask «Alexa, pregunta a Atalaya si reconoce
 la serie …». With `alexa_series: true`, opening the skill refreshes
 [Alexa's temporary vocabulary](https://developer.amazon.com/en-US/docs/alexa/custom-skills/use-dynamic-entities-for-customized-interactions.html)
 with up to 12 recent series names and their short forms. This optional vocabulary

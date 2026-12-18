@@ -64,7 +64,8 @@ from .alexa_model import (
 )
 from .alexa_model import INTENTS as INTENTS
 from .alexa_orders import action_for, direct, normalized, series_order
-from .alexa_remote import ALEXA, REMOTE, command_of, fold
+from .alexa_remote import ALEXA, REMOTE, command_of, fold, paused_video
+from .alexa_titles import TITLES
 from .hub import log
 from .viewer import Viewer
 from .watching import MAX_SHOWS
@@ -308,6 +309,10 @@ class Skill:
                 other = normalized(record["said"])
                 if phrase == other or (command and command == command_of(other)):
                     return True
+                if self.bridge and not command and (order := series_order(self.bridge, phrase, suggestions=False)):
+                    sent = series_order(self.bridge, other, suggestions=False)
+                    if sent and order.play and order.play == sent.play:
+                        return True
         return False
 
     async def ask(self, said: str, room: str | None) -> str:
@@ -480,6 +485,9 @@ class Skill:
             if order:
                 series_id = order.play
         action = action_for(self.bridge, normalized(said), series_id) if self.bridge else None
+        area = (self.hub.entities.get(event_id or "") or {}).get("area")
+        if area and action and action["accion"] in {"reanudar", "seguir_viendo"}:
+            action["area"] = area
         is_tv = action and (
             action["accion"].startswith("tele_")
             or action["accion"] in {"seguir_viendo", "siguiente_capitulo", "capitulo_anterior", "pausa", "reanudar"}
@@ -592,6 +600,8 @@ def setup(app: web.Application, skill: Skill | None, access: Any = None, *, brid
                 "configured": skill is not None,
                 "paired": bool(skill and skill.skill_id),
                 "series": bool(skill and skill.series),
+                "dictionary": len(TITLES),
+                "video_paused": bool(remote and paused_video(remote.hub, remote.appliances(), remote.clock())),
                 "remote": remote is not None,
                 "echos": len(remote.voice_events()) if remote else 0,
                 "recent": sorted(events, key=lambda x: x["at"], reverse=True)[:8],

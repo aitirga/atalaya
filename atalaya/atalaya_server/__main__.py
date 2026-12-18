@@ -46,6 +46,7 @@ from . import (
     __version__,
     ai_usage,
     alexa_bridge,
+    alexa_orders,
     alexa_remote,
     alexa_skill,
     announce,
@@ -587,6 +588,7 @@ def main() -> None:
     remote = None
     if hub.mode != "demo" and options.get("alexa_remote", not _falsy("ATALAYA_ALEXA_REMOTE")):
         remote = alexa_remote.create(hub, toolbox.watching, assistant)
+        remote.series_request = lambda words, area: alexa_orders.video_request(bridge, words, area)
     alexa_remote.setup(app, remote)
     # «Alexa, dile a Atalaya que…»: the house's own skill hands the words over (it needs the public name).
     skill = None

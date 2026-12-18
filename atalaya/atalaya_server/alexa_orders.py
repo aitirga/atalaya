@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Any
 
-from .alexa_bridge import Bridge
+from .alexa_bridge import Bridge, Unable
 from .alexa_model import SERIES_LIMIT, VERBS
 from .alexa_remote import command_of, fold, number
+from .alexa_titles import possibly_title, same_title, short_title
 from .tools import CHAT, Context, ToolError
 from .viewer import Viewer
 from .watching import MAX_SHOWS
@@ -33,7 +35,7 @@ _QUESTIONS = {
 _ACTIONS = {
     "modo_automatico": r"(?:activa|pon) (?:el )?modo automatico|vuelve al modo automatico",
     "seguir_viendo": r"(?:pon )?seguir viendo|sigue viendo|pon (?:la serie )?mi serie actual|"
-    r"(?:pon|sigue con) lo que (?:estaba|estabamos) viendo",
+    r"(?:pon|sigue(?: con)?) lo que (?:estaba|estabamos) viendo",
     "revisar_casa": r"revisa la casa",
     "tele_dormir_cancelar": r"(?:cancela|quita) el temporizador de la tele",
     "tele_encender": rf"(?:enciende|prende) {_TV}",
@@ -67,7 +69,7 @@ _LIGHT = re.compile(r"(enciende|apaga) (?:la luz|las luces) (?:de la |del? |en e
 _WATCH = re.compile(
     r"(?:(?:pon|quiero ver|ver|sigue con|(?:quiero )?seguir viendo|sigue viendo|sigue) "
     r"(?:la serie )?|(?:la )?serie )(.+?)"
-    r"(?: en la tele| por donde (?:ibamos|iba|lo dejamos|nos quedamos))?"
+    rf"(?: en (?:{_TV}|el apple tv)| por donde (?:ibamos|iba|lo dejamos|nos quedamos))?"
 )
 _CHECK = re.compile(r"(?:dime )?(?:si )?(?:re)?conoces? la serie (.+)")
 
@@ -158,11 +160,14 @@ def series_order(bridge: Bridge, said: str, *, suggestions: bool) -> SeriesOrder
     if not request or scene(words):
         return None
     title = request[1]
+    # The video category in the Echo history can add another «pon» before the actual order.
+    if not check and words.startswith("pon pon "):
+        title = title.removeprefix("pon ").removeprefix("la serie ")
     shows = [s for s in bridge.toolbox.watching.recent(MAX_SHOWS) if s.series]
     # Prefer the full title, then the part before a subtitle. Never play a guessed substring.
     matches = [show for show in shows if fold(show.name) == title]
     if not matches:
-        matches = [show for show in shows if fold(show.name.split(":")[0]) == title]
+        matches = [show for show in shows if same_title(title, show.name)]
     if len(matches) > 1:
         return SeriesOrder(reply="Hay varias series con ese nombre. Dime el título completo.", listen=True)
     if check:
@@ -173,17 +178,39 @@ def series_order(bridge: Bridge, said: str, *, suggestions: bool) -> SeriesOrder
         )
     if matches:
         return SeriesOrder(play=matches[0].id)
-    if suggestions and not re.search(r"\b(?:y|luego|despues|cuando|antes|si|excepto|sin|no)\b", title):
+    if not re.search(r"\b(?:y|luego|despues|cuando|antes|si|excepto|sin|no)\b", title):
         close = [
             s
             for s in shows[:SERIES_LIMIT]
-            if _similar(title, fold(s.name)) or _similar(title, fold(s.name.split(":")[0]))
+            if possibly_title(title, s.name)
+            or _similar(title, fold(s.name))
+            or _similar(title, fold(short_title(s.name)))
         ]
+        if close and not suggestions:
+            return SeriesOrder(reply="Dime el nombre completo de la serie.", listen=True)
         if len(close) == 1:
             return SeriesOrder(confirm=close[0].id, reply=f"¿Quieres ver {close[0].name}?", listen=True)
         if close:
             return SeriesOrder(reply="Hay varias series parecidas. Dime el título completo.", listen=True)
     return None
+
+
+async def video_request(bridge: Bridge, words: str, area: str | None) -> str | None:
+    """A passive Echo event cannot answer a clarification. Avoid a second spoken answer or a guessed search."""
+    order = series_order(bridge, words, suggestions=False)
+    if not order:
+        return None
+    if not order.play:
+        return "title_unclear" if order.listen else None
+    screens = [tv for tv in bridge.toolbox.appliances() if tv.kind == "tv" and tv.roles.get("streamer")]
+    if not area or len(screens) != 1 or (bridge.hub.entities.get(screens[0].roles["media"]) or {}).get("area") != area:
+        return "no_player"
+    try:
+        async with asyncio.timeout(45):
+            await bridge.resume({"serie": order.play, "area": area})
+    except (TimeoutError, Unable):
+        return "error"
+    return "series_play"
 
 
 async def direct(bridge: Bridge | None, said: str, *, action: dict[str, Any] | None) -> str | None:

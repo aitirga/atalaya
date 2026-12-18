@@ -248,7 +248,12 @@ def test_model_supports_one_shot_spanish_and_a_free_follow_up():
     model = interaction_model()["interactionModel"]
     intents = {i["name"]: i for i in model["languageModel"]["intents"]}
     assert "ponga la serie {titulo}" in intents["VerSerie"]["samples"]
-    assert "frieren" not in json.dumps(model).lower()
+    # Public reference names live only in the slot vocabulary, never in per-show intents or samples.
+    assert "frieren" not in json.dumps(intents).lower()
+    names = {v["name"]["value"]: v["name"] for v in model["languageModel"]["types"][0]["values"]}
+    assert "Sousou no Frieren" in names["Frieren"]["synonyms"]
+    assert "fire" not in json.dumps(names).lower()
+    assert "Attack on Titan" in names["Ataque a los titanes"]["synonyms"]
     assert {"me ponga {frase}", "nos ponga {frase}"} <= set(intents["FrasePon"]["samples"])
     assert "me diga {frase}" in intents["FraseDime"]["samples"]
     assert {"que {frase}", "qué {frase}"} <= set(intents["FraseQue"]["samples"])
@@ -557,6 +562,78 @@ async def test_a_near_title_only_plays_after_confirmation_on_the_same_echo_and_s
     assert text_of(await skill.handle(yes)) == "Reanudando."
     await skill.handle(yes)
     assert resumed == ["one"] and not skill.assistant.asked
+
+
+@pytest.mark.parametrize("words", ["pon fire en la televisión", "fiebre", "free ren", "fríen"])
+async def test_uncertain_transcriptions_need_a_yes_and_do_not_launch_a_search(words):
+    skill, resumed = _series_skill()
+    reply = await skill.handle(turn("FrasePon", words))
+    assert "¿Quieres ver Frieren" in text_of(reply) and not reply["response"]["shouldEndSession"]
+    assert not resumed and not skill.assistant.asked
+    await skill.handle(turn("AMAZON.YesIntent"))
+    assert resumed == ["one"]
+
+
+@pytest.mark.parametrize(
+    ("name", "words"),
+    [
+        ("Frieren: Beyond Journey's End", "ponga sousou no frieren en la tv"),
+        ("Ataque a los titanes", "ponga la serie shingeki no kyojin"),
+        ("One Piece", "ponga wan pis en la televisión"),
+        ("La torre – Un nuevo comienzo", "ponga la torre en la tele"),
+    ],
+)
+async def test_spoken_names_resolve_only_in_the_current_library(name, words):
+    skill, resumed = _series_skill()
+    skill.bridge.toolbox.watching.shows["one"].name = name
+    await skill.handle(turn("FraseQue", words))
+    assert resumed == ["one"] and not skill.assistant.asked
+
+
+async def test_echo_video_events_are_silent_and_never_guess_a_title(monkeypatch):
+    from atalaya_server.alexa_orders import video_request
+
+    skill, played = _series_skill()
+    bridge = skill.bridge
+    area = bridge.hub.entities["media_player.tv_salon"]["area"]
+    monkeypatch.setattr(bridge, "resume", bridge.actions["seguir_viendo"])
+    assert await video_request(bridge, "pon pon fire en la television", area) == "title_unclear"
+    assert await video_request(bridge, "pon frieren en la tele", "another-room") == "no_player"
+    assert await video_request(bridge, "pon una serie y apaga la tele", area) is None
+    assert not played
+    assert await video_request(bridge, "pon frieren en la tele", area) == "series_play"
+    assert played == ["one"] and not skill.assistant.asked
+
+
+async def test_an_echo_repeating_a_skill_title_with_a_different_carrier_phrase_does_not_play_twice():
+    skill, played = _series_skill()
+    await skill.handle(turn("FraseQue", "ponga la serie Frieren"))
+    assert skill.handled("Pon Frieren en la televisión", NOW + 2)
+    assert not skill.handled("Pon otra serie en la televisión", NOW + 2)
+    assert played == ["one"]
+
+
+@pytest.mark.parametrize("words", ["continúa la reproducción", "sigue viendo", "retoma lo que estaba viendo"])
+async def test_a_paused_video_resumes_without_reopening_the_app_or_searching(monkeypatch, words):
+    import time
+
+    skill, _ = _series_skill()
+    hub = skill.hub
+    skill.bridge.actions["seguir_viendo"] = skill.bridge.resume
+    calls = []
+
+    async def collect(domain, service, target, data):
+        calls.append((domain, service, target["entity_id"], data))
+
+    monkeypatch.setattr(hub, "call_service", collect)
+    hub._update("media_player.tv_salon", "on", source="Apple OTT")
+    hub._update("media_player.apple_tv_salon", "paused", media_content_type="video")
+    hub.states["media_player.tv_salon"]["lc"] = datetime.fromtimestamp(time.time() - 600, UTC).isoformat()
+    hub.states["media_player.apple_tv_salon"]["lc"] = datetime.fromtimestamp(time.time() - 52, UTC).isoformat()
+    answer = await skill.handle(turn("FraseLibre", words))
+    assert text_of(answer) == "Sigo."
+    assert calls == [("media_player", "media_play", ["media_player.apple_tv_salon"], {})]
+    assert not skill.assistant.asked
 
 
 @pytest.mark.parametrize("reason", ["expired", "new", "cancel", "denied", "interrupted", "changed"])

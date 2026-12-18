@@ -128,6 +128,96 @@ def test_sigue_resumes_what_is_paused_in_the_room_first():
     assert house.calls == [("media_player", "media_play", ["media_player.apple_tv"], {})]
 
 
+def paused_house():
+    house = House()
+    box = house.states["media_player.apple_tv"]
+    box.update(s="paused", lc=iso(NOW - 52))
+    box["a"]["media_content_type"] = "video"
+    # A queue exposed by a second integration can look like another paused speaker.
+    house.entities["media_player.queue"] = {"area": "living_room", "platform": "music_assistant"}
+    house.states["media_player.queue"] = {"s": "paused", "lc": iso(NOW - 51), "a": {"media_content_type": "music"}}
+    return house
+
+
+@pytest.mark.parametrize("kind", ["Control de Reproducción", "Música y Audio"])
+@pytest.mark.parametrize("music_first", [False, True])
+def test_new_echo_music_colliding_with_resume_waits_for_confirmed_video(kind, music_first):
+    house = paused_house()
+    echo = {"s": "playing", "a": {"media_content_type": "music"}, "lc": iso(NOW - 1)}
+    if music_first:
+        house.states["media_player.echo"] = echo
+    remote = remote_for(house)
+    say(house, remote, "Continúa la reproducción.", kind, ago=2)
+    assert house.calls == [("media_player", "media_play", ["media_player.apple_tv"], {})]
+    house.states["media_player.echo"] = echo
+    asyncio.run(remote.check())
+    assert len(house.calls) == 1
+    house.states["media_player.apple_tv"]["s"] = "playing"
+    asyncio.run(remote.check())
+    asyncio.run(remote.check())
+    assert house.calls[1:] == [("media_player", "media_pause", ["media_player.echo"], {})]
+    assert [r["status"] for r in remote.recent] == ["video_resume", "echo_corrected"]
+
+
+@pytest.mark.parametrize("why", ["pc", "off", "stale", "music", "old_echo", "other_room", "restarted"])
+def test_a_hidden_or_stale_pause_or_existing_music_does_not_take_over_resume(why):
+    house = paused_house()
+    if why == "pc":
+        house.states["media_player.tele"]["a"]["source"] = "HDMI 4"
+    elif why == "off":
+        house.states["media_player.tele"]["s"] = "off"
+    elif why == "stale":
+        house.states["media_player.apple_tv"]["lc"] = iso(NOW - 3600)
+    elif why == "music":
+        house.states["media_player.apple_tv"]["a"]["media_content_type"] = "music"
+    elif why == "old_echo":
+        house.states["media_player.echo"] = {"s": "playing", "a": {"media_content_type": "music"}, "lc": iso(NOW - 9)}
+    elif why == "other_room":
+        house.entities["event.echo_voice_event"]["area"] = "kitchen"
+    else:
+        house.states["media_player.tele"]["lc"] = iso(NOW - 30)
+    say(house, remote_for(house), "continúa la reproducción")
+    assert not house.calls
+
+
+@pytest.mark.parametrize(
+    "words", ["vuelve a poner música", "reanuda la música", "continúa la canción", "pausa el audio"]
+)
+def test_music_orders_never_resume_the_tv(words):
+    house = paused_house()
+    say(house, remote_for(house), words)
+    assert not house.calls
+
+
+def test_new_music_request_or_changed_input_invalidates_the_echo_race():
+    for mode in ("new", "pc", "late"):
+        house = paused_house()
+        remote = remote_for(house)
+        say(house, remote, "Continúa la reproducción.", ago=2)
+        if mode == "new":
+            say(house, remote, "Pon una canción", "Música y Audio", ago=1)
+        elif mode == "pc":
+            house.states["media_player.tele"]["a"]["source"] = "HDMI 4"
+        else:
+            remote.clock = lambda: NOW + 6
+        house.states["media_player.apple_tv"]["s"] = "playing"
+        house.states["media_player.echo"] = {"s": "playing", "lc": iso(NOW), "a": {"media_content_type": "music"}}
+        asyncio.run(remote.check())
+        assert [c[1] for c in house.calls] == ["media_play"]
+
+
+def test_repeated_video_caption_is_not_a_resume_until_a_real_intent_arrives():
+    house = paused_house()
+    remote = remote_for(house)
+    say(house, remote, "Pon Pon Fire en la televisión", kind="Vídeo", ago=12)
+    say(house, remote, "Pon Pon Fire en la televisión", kind="Vídeo", ago=2)
+    assert not house.calls
+    house.states["event.echo_voice_event"]["a"]["intent"] = "AMAZON.ResumeIntent"
+    asyncio.run(remote.check())
+    asyncio.run(remote.check())
+    assert house.calls == [("media_player", "media_play", ["media_player.apple_tv"], {})]
+
+
 def test_an_echo_that_was_playing_its_own_music_keeps_the_command():
     house = House()
     house.states["media_player.echo"] = {"s": "paused", "a": {}, "lc": iso(NOW - 5)}
