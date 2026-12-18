@@ -68,7 +68,7 @@ def config(row, energy):
     if energy and row.get("base") is not None:
         out["base"] = number(row["base"], 1200, 6500)
         out["adaptive"] = row.get("adaptive") is True
-        out["pace"] = number(row["pace"] if row.get("pace") is not None else 0, 0, 0.5)
+        out["pace"] = number(row["pace"] if row.get("pace") is not None else 0, 0, 1)
         if out["adaptive"]:
             require(row.get("adult") is True, "Confirma que puedes usar el ajuste")
             out["adult"] = True
@@ -154,6 +154,7 @@ class Journal:
             person TEXT, id TEXT, kind TEXT, value TEXT, PRIMARY KEY(person,id));
           CREATE TABLE IF NOT EXISTS forecasts (
                 person TEXT, day TEXT, prediction TEXT, issued TEXT, PRIMARY KEY(person,day));
+          CREATE TABLE IF NOT EXISTS companion (person TEXT PRIMARY KEY, phone TEXT, seen TEXT);
           CREATE TABLE IF NOT EXISTS link (person TEXT PRIMARY KEY, digest TEXT, synced TEXT);
           CREATE TABLE IF NOT EXISTS receipts (
               person TEXT, stream TEXT, received TEXT, records INTEGER, through TEXT, PRIMARY KEY(person,stream));

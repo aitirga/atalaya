@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -11,7 +12,7 @@ from PIL import Image
 from ..ai import AssistantError, BudgetError
 from ..assistant_routes import _same_origin, _viewer
 from ..hub import HubError
-from . import foods, forecast, health, vision
+from . import companion, foods, forecast, health, vision
 from .demo import sample
 from .records import AITOR, GERARD, NUTRIENTS, PEOPLE, Journal, number, require, text
 
@@ -74,6 +75,28 @@ def setup(app, folder, box, assistant, *, demo=False, public_host=None):
     if demo:
         sample(journal, now())
 
+    async def poll():
+        while True:
+            try:
+                moment = now()
+                _, changed = companion.sync(journal, box.hub, moment)
+                if changed:
+                    forecast.record(journal, AITOR, moment, journal.rows(AITOR))
+            except Exception:
+                logging.getLogger("atalaya").exception("Companion sync failed")
+            await asyncio.sleep(30)
+
+    async def background(_app):
+        worker = asyncio.create_task(poll())
+        try:
+            yield
+        finally:
+            worker.cancel()
+            await asyncio.gather(worker, return_exceptions=True)
+
+    if not demo:
+        app.cleanup_ctx.append(background)
+
     async def close(_app):
         journal.db.close()
 
@@ -132,6 +155,7 @@ def setup(app, folder, box, assistant, *, demo=False, public_host=None):
                             "minutes",
                             "kcal",
                             "active",
+                            "exercise",
                             "start",
                             "end",
                             "endDay",
@@ -166,7 +190,11 @@ def setup(app, folder, box, assistant, *, demo=False, public_host=None):
                 except (TimeoutError, HubError):
                     return reply(added=i)
             return reply(added=len(names))
-        if action == "link":
+        if action == "companion":
+            if not energy or demo:
+                raise web.HTTPForbidden()
+            result["companion"], _ = companion.sync(journal, box.hub, now(), body["phone"])
+        elif action == "link":
             if not energy:
                 raise web.HTTPForbidden()
             result["token"] = health.rotate(journal, body.get("enable") is True)
@@ -176,6 +204,8 @@ def setup(app, folder, box, assistant, *, demo=False, public_host=None):
         else:
             require(action == "load")
         if energy:
+            if not demo and "companion" not in result:
+                result["companion"], _ = companion.sync(journal, box.hub, now())
             digest, synced = health.link(journal)
             result.update(linked=bool(digest), synced=synced, receipts=health.receipts(journal))
             if public_host:

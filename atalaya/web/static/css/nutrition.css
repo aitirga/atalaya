@@ -396,6 +396,10 @@
 
 /* iPhone setup uses the same sheet as the rest of the diary. */
 .nu-ha { gap:16px }
+.nu-health-values { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+.nu-health-values .nu-inset { display:grid; gap:4px; padding:12px }
+.nu-health-values strong { font-size:18px; font-variant-numeric:tabular-nums }
+.nu-health-values small { font-size:12px }
 .nu-ha a:not(.nu-btn) { color:var(--accent); text-underline-offset:3px }
 .nu-ha .nu-btn { text-decoration:none; min-height:45px }
 .nu-ha .nu-line[tabindex] { outline:0 }

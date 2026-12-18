@@ -13,6 +13,9 @@ AREAS = [{"area_id": "salon", "name": "Salón", "floor_id": "casa"}]
 FLOORS = [{"floor_id": "casa", "name": "Casa", "level": 0}]
 DEVICES = [{"id": "dev1", "area_id": "salon", "name": "Lámpara", "name_by_user": None, "config_entries": ["e1"]}]
 ENTITIES = [
+    dict(
+        entity_id="sensor.renamed", platform="mobile_app", config_entry_id="mobile", unique_id="prefix_health_body_mass"
+    ),
     {
         "entity_id": "light.sofa",
         "area_id": None,
@@ -51,6 +54,7 @@ ENTITIES = [
     },
 ]
 STATES = [
+    {"entity_id": "sensor.renamed", "state": "70", "attributes": {}, "last_changed": "t0"},
     {
         "entity_id": "light.sofa",
         "state": "on",
@@ -218,6 +222,19 @@ async def test_loads_the_home(connected):
     assert hub.entities["sensor.rssi"]["hidden"] is True
     assert "light.gone" not in hub.entities
     assert hub.states["light.sofa"] == {"s": "on", "a": {"friendly_name": "Sofá"}, "lc": "t0"}
+
+
+async def test_health_changes_are_private(connected):
+    hub, fake = connected
+    key = "sensor.renamed"
+    assert hub.health_sensors[key] == ("mobile", "body_mass")
+    assert hub.health_states[key]["s"] == "70"
+    assert key not in hub.snapshot()["states"] and key not in hub.entities
+    queue = hub.attach()
+    await fake.push_state(key, {"entity_id": key, "state": "71", "attributes": {}, "last_changed": "t1"})
+    await fake.push_state("light.sofa", None)
+    assert (await asyncio.wait_for(queue.get(), 2))["changed"] == {"light.sofa": None}
+    assert hub.health_states[key]["s"] == "71"
 
 
 async def test_the_owner_of_home_assistant_sees_everyone(connected):

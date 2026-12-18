@@ -175,7 +175,11 @@ def test_validation_and_fasting():
     journal.change(AITOR, {**row, "end": now}, NOW)
     assert journal.rows(AITOR)[0]["endDay"] == "2026-12-17"
     assert config({"base": 1900, "adaptive": True, "height": 167}, False) == {"height": 167}
+    plan = dict(base=2300, adaptive=True, adult=True, height=175, target=70)
+    assert config(dict(plan, pace=1), True)["pace"] == 1
     for params in [
+        dict(plan, pace=1.01),
+        dict(plan, pace=-0.05),
         dict(base=800),
         dict(base=2000, adaptive=True),
         dict(base=2000, adult=True, adaptive=True, pace=0.4, height=190, target=40),
@@ -388,6 +392,13 @@ def test_kitchen_scale_conserves_total_and_respects_individual_portions():
         vision.adjust_mass(parts, [{"weighed": True}] * 4, 600)
 
 
+@pytest.mark.parametrize("energy", [False, True])
+def test_forecast_learns_one_kg_per_week(energy):
+    days = {NOW.date() - timedelta(days=i): {"weight": 75 + i / 7} for i in range(57)}
+    last = forecast.replay(days, NOW.date(), energy)[-1]
+    assert last["predicted"] == pytest.approx(75 - 1 / 7, abs=0.01)
+
+
 def test_forecast_does_not_peek_when_mixing_weekly_signals():
     import math
 
@@ -433,3 +444,62 @@ async def test_health_auto_export_setup_can_distinguish_empty_companion_and_empt
     assert blank["active"] == first["active"]
     assert (await upload(workouts=[], metrics=[])) == blank
     assert len((await api.post())["entries"]) == 4
+
+
+def mobile(hub, moment):
+    hub.connected = True
+    hub.states = {AITOR: {"a": {"device_trackers": ["device_tracker.phone"]}}}
+    hub.entities = {"device_tracker.phone": {"entry": "mine", "platform": "mobile_app"}}
+    hub.health_sensors = {
+        "sensor.peso": ("mine", "body_mass"),
+        "sensor.activa": ("mine", "active_energy_burned"),
+        "sensor.exercise": ("mine", "apple_exercise_time"),
+        "sensor.other": ("other", "steps"),
+    }
+    hub.health_states = {
+        key: {"s": value, "lc": moment.isoformat(), "a": {"unit_of_measurement": unit}}
+        for key, value, unit in [
+            ("sensor.peso", "80", "kg"),
+            ("sensor.activa", "418.4", "kJ"),
+            ("sensor.exercise", "32", "min"),
+            ("sensor.other", "500", "steps"),
+        ]
+    }
+
+
+async def test_companion_only_own_phone_and_persistent_pause(api):
+    mobile(api.box.hub, datetime.now(ZONE))
+    result = await api.post()
+    assert result["companion"]["phone"] == "mine"
+    assert set(result["companion"]["readings"]) == {"weight", "active", "exercise"}
+    assert len(result["entries"]) == 2
+    await api.post("companion", phone="other", status=400)
+    await api.post("companion", phone=None)
+    assert (await api.post())["companion"]["readings"] == {}
+    api.viewer.return_value = Viewer(person=GERARD)
+    await api.post("companion", person=GERARD, phone="mine", status=403)
+    assert "companion" not in await api.post(person=GERARD)
+
+
+def test_companion_daily_totals_and_new_weights_only():
+    hub = SimpleNamespace()
+    mobile(hub, NOW)
+    journal = Journal(":memory:")
+    sync = nutrition.companion.sync
+    assert sync(journal, hub, NOW)[1]
+    assert not sync(journal, hub, NOW)[1]
+    assert forecast.aggregate(journal.rows(AITOR), True)[NOW.date()] == {"active": 100, "minutes": 32}
+    hub.health_states["sensor.peso"]["s"] = "79"
+    hub.health_states["sensor.activa"]["s"] = "836.8"
+    sync(journal, hub, NOW)
+    rows = journal.rows(AITOR)
+    assert len(rows) == 3
+    rows.append(dict(kind="workout", minutes=24, day=NOW.date().isoformat()))
+    assert forecast.aggregate(rows, True)[NOW.date()] == {"active": 200, "minutes": 24, "weight": 79}
+    tomorrow = NOW + timedelta(days=1)
+    hub.health_states["sensor.peso"]["lc"] = tomorrow.isoformat()
+    hub.health_states["sensor.exercise"]["s"] = "unavailable"
+    readings, updated = sync(journal, hub, tomorrow)
+    assert list(readings["readings"]) == ["weight"]
+    assert not updated
+    journal.db.close()

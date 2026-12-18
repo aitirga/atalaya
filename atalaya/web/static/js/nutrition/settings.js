@@ -1,6 +1,6 @@
 import { html, useState } from "../../vendor/preact-htm.js";
 import { Field, fmt } from "./common.js";
-import { model } from "./model.js";
+import { MAX_WEEKLY_LOSS, model } from "./model.js";
 
 export function Settings({ row, energy, save, days, day, busy }) {
   const [values, set] = useState({ pace: 0, ...row });
@@ -32,15 +32,15 @@ export function Settings({ row, energy, save, days, day, busy }) {
       ${values.adaptive && s.appleBase && html`<small>Comprueba que el reloj cubra días completos antes de usar su estimación.</small>`}
       ${
         values.adaptive &&
-        html`<small>Introduce tu mantenimiento habitual, incluido tu ejercicio normal. Usa 0 kg/semana para mantener peso.</small>
-      ${field("pace", "Bajada deseada · kg/semana", { min: 0, max: 0.5, step: 0.05, placeholder: "0" })}
+        html`<small>Introduce tu mantenimiento habitual, incluido tu ejercicio normal. Elige entre 0 (mantener peso) y 1 kg/semana.</small>
+      ${field("pace", "Bajada deseada · kg/semana", { min: 0, max: MAX_WEEKLY_LOSS, step: 0.05, placeholder: "0" })}
       ${toggle("adult", "Soy adulto y no estoy en embarazo ni lactancia")}
       <small>Solo orientativo. Si tienes necesidades clínicas o antecedentes de trastornos alimentarios, evita el ajuste automático.</small>
       ${
         s.total
           ? html`<strong>Meta estimada · ${fmt(s.goal)} kcal</strong>
         <div>Base ${fmt(values.base)} · corrección ${fmt(s.learned)} · déficit ${fmt(s.deficit)} · extra ${fmt(s.credit)}</div>
-        ${s.floorApplied && html`<small>Se ha limitado el ajuste por debajo del objetivo.</small>`}
+        ${s.paceLimited && html`<small>El límite del 18 % del mantenimiento o el mínimo calórico reduce el ajuste a ≈ ${fmt(s.appliedPace, 2)} kg/semana.</small>`}
         <small>${
           s.observed != null
             ? "Gasto total estimado por balance: " + fmt(s.observed) + " kcal/día."

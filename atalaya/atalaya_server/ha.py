@@ -44,6 +44,10 @@ class HAHub(Hub):
         self._results: dict[int, asyncio.Future[Any]] = {}
         self._handlers: dict[int, Callable[[dict[str, Any]], None]] = {}
         self._registry_reload: asyncio.Task[None] | None = None
+        # HealthKit readings stay out of shared states, snapshots and assistant tools.
+        self.health_sensors: dict[str, tuple[str, str]] = {}
+        self.health_states: dict[str, dict] = {}
+        self._new_sensors: dict[str, dict] = {}
         self._entry_entities: Counter[str] = Counter()
         self._entry_devices: Counter[str] = Counter()
         self._history_cache: dict[tuple[str, int, int | None], tuple[float, list[list[float]]]] = {}
@@ -78,6 +82,7 @@ class HAHub(Hub):
                 future.set_exception(HubError("Home Assistant is not connected"))
         self._results.clear()
         self._handlers.clear()
+        self._new_sensors.clear()
         if self.connected:
             self.connected = False
             self.broadcast({"type": "status", "connected": False})
@@ -179,7 +184,9 @@ class HAHub(Hub):
         for event_type in _REGISTRY_EVENTS:
             await self._subscribe(self._on_registry_updated, "subscribe_events", event_type=event_type)
         await self._load_registries()
-        self.states = {s["entity_id"]: slim_state(s) for s in await self._command("get_states")}
+        states = {s["entity_id"]: slim_state(s) for s in await self._command("get_states")}
+        self.health_states = {key: states.pop(key) for key in self.health_sensors if key in states}
+        self.states = states
         self.sees_everyone = await self._owner_people()
         await self._subscribe_weather()
         await self._subscribe_notifications()
@@ -202,6 +209,7 @@ class HAHub(Hub):
         }
 
     async def _load_registries(self) -> None:
+        pending = set(self._new_sensors)
         areas, devices, entities = await asyncio.gather(
             self._command("config/area_registry/list"),
             self._command("config/device_registry/list"),
@@ -225,7 +233,14 @@ class HAHub(Hub):
             if entity["entity_id"].startswith("device_tracker.") and (mac := normalize_mac(entity.get("unique_id")))
         }
         registry: dict[str, dict[str, Any]] = {}
+        health = {}
         for entity in entities:
+            if entity["entity_id"].startswith("sensor.") and entity.get("platform") == "mobile_app":
+                # The prefix is a private webhook ID. Never expose or persist it.
+                _, marker, metric = (entity.get("unique_id") or "").rpartition("_health_")
+                if marker:
+                    health[entity["entity_id"]] = (entity.get("config_entry_id"), metric)
+                    continue
             if entity.get("disabled_by"):
                 continue
             device = by_device.get(entity.get("device_id") or "", {})
@@ -241,12 +256,38 @@ class HAHub(Hub):
             }
             if entity["entity_id"] in self.always_on:  # a plug's switch kept on (Hub.keep_on): hidden too
                 registry[entity["entity_id"]].update(hidden=True, hidden_by_registry=bool(entity.get("hidden_by")))
+        for key in pending:
+            if key in self._new_sensors:
+                self.states[key] = self._new_sensors.pop(key)
+        self.health_sensors = health
+        self.health_states = {k: v for k, v in self.health_states.items() if k in health}
+        for key in health:
+            if key in self.states:
+                self.health_states[key] = self.states.pop(key)
+            self._pending.pop(key, None)
         self.entities = registry
 
     def _on_state_changed(self, event: dict[str, Any]) -> None:
         data = event.get("data") or {}
         entity_id, new_state = data.get("entity_id"), data.get("new_state")
-        if entity_id:
+        if entity_id in self.health_sensors:
+            if new_state:
+                self.health_states[entity_id] = slim_state(new_state)
+            else:
+                self.health_states.pop(entity_id, None)
+        elif (
+            entity_id
+            and entity_id.startswith("sensor.")
+            and entity_id not in self.entities
+            and entity_id not in self.states
+        ):
+            # Newly enabled HealthKit sensors can arrive before the registry refresh.
+            if new_state:
+                self._new_sensors[entity_id] = slim_state(new_state)
+                self._on_registry_updated({})
+            else:
+                self._new_sensors.pop(entity_id, None)
+        elif entity_id:
             self.set_state(entity_id, slim_state(new_state) if new_state else None)
 
     def _on_announce_event(self, event: dict[str, Any]) -> None:
@@ -269,6 +310,8 @@ class HAHub(Hub):
             log.warning("could not reload the registries: %s", error)
             return
         self.broadcast_snapshot()
+        if self._new_sensors:
+            self._registry_reload = asyncio.create_task(self._reload_registries_soon())
 
     async def _subscribe_weather(self) -> None:
         entity_id = next((e for e in sorted(self.states) if e.startswith("weather.")), None)

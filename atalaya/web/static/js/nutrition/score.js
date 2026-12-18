@@ -148,7 +148,7 @@ export function calendarStats(days, entries, range, limit = range.n) {
     weighed: weights.length,
     hours: fasts.length ? fasts.reduce((a, f) => a + (f.end - f.start) / 3600000, 0) / fasts.length : null,
     mealsPerDay: stats.logged ? stats.meals / stats.logged : null,
-    pace: stats.workouts ? (stats.minutes * 7) / n : null,
+    pace: stats.minutes ? (stats.minutes * 7) / n : null,
   };
 }
 

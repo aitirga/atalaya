@@ -1,3 +1,7 @@
+export const MAX_WEEKLY_LOSS = 1;
+const KCAL_PER_KG = 7700;
+const DAILY_PER_WEEKLY_KG = KCAL_PER_KG / 7;
+
 // Calendar arithmetic deliberately ignores DST. Dates in the journal belong to the home's day.
 export const dayIndex = (day) => Math.round(Date.parse(day) / 86400000);
 export const shift = (day, n) => new Date((dayIndex(day) + n) * 86400000).toISOString().slice(0, 10);
@@ -29,6 +33,8 @@ export function daysOf(entries, energy) {
     if (r.kind === "fast") d.fasts.push(r);
     if (r.kind === "measure") d.measures.push(r);
     if (energy && r.kind === "energy") {
+      if (r.exercise != null) d.exercise = r.exercise;
+      if (r.steps != null) d.steps = r.steps;
       if (r.active != null) d.active = r.active;
       if (r.resting != null) d.resting = r.resting;
     }
@@ -36,7 +42,7 @@ export function daysOf(entries, energy) {
   for (const d of Object.values(days)) {
     const weights = d.measures.filter((x) => x.weight);
     d.weight = (weights.filter((x) => x.source !== "Apple").at(-1) || weights.at(-1))?.weight;
-    d.minutes = sum(d.workouts, "minutes");
+    d.minutes = d.workouts.length ? sum(d.workouts, "minutes") : (d.exercise ?? 0);
     if (energy) {
       Object.assign(d, nutrients(d.meals.flatMap((m) => m.parts)));
       // Apple active totals already include workout calories. Never add resting or total workout energy.
@@ -103,7 +109,7 @@ export function model(days, end, cfg, energy) {
   const stats = (list) => ({
     minutes: sum(list, "minutes"),
     sessions: list.reduce((n, d) => n + d.workouts.length, 0),
-    days: list.filter((d) => d.workouts.length).length,
+    days: list.filter((d) => d.minutes > 0).length,
   });
   const result = { fit, week: stats(lastWeek), before: stats(before), today };
   if (!energy) return result;
@@ -144,7 +150,7 @@ export function model(days, end, cfg, energy) {
     Math.abs(fitted.slope) < 0.15 &&
     fitted.spread < 1.6;
   // Local energy-balance approximation, never an RMR/BMR measurement or a long-term weight model.
-  const estimate = ready ? avg - fitted.slope * 7700 : null;
+  const estimate = ready ? avg - fitted.slope * KCAL_PER_KG : null;
   const observed = estimate >= 1200 && estimate <= 6500 ? estimate : null;
   const movement = closed.filter((d) => d.active != null);
   if (observed && movement.length >= 0.9 * closed.length) {
@@ -154,7 +160,7 @@ export function model(days, end, cfg, energy) {
   const learned = observed != null ? clamp((observed - cfg.base) * 0.5, -250, 250) : 0;
   const total = cfg.base + learned;
   const canLose = cfg.pace > 0 && recent && fit.latest.weight > cfg.target && (fit.estimate ?? fit.latest.weight) > cfg.target;
-  const deficit = canLose ? Math.min((cfg.pace * 7700) / 7, total * 0.18, 500) : 0;
+  const requested = canLose ? Math.min(cfg.pace, MAX_WEEKLY_LOSS) * DAILY_PER_WEEKLY_KG : 0;
   const apple = past.filter((d) => d.active != null);
   const reference = apple.length >= 7 ? median(apple.map((d) => d.active)) : null;
   // Today's running total may be incomplete. Only credit activity above a typical full day.
@@ -169,6 +175,7 @@ export function model(days, end, cfg, energy) {
         : 0;
   const credit = clamp(extra * 0.5, 0, 300);
   const floor = Math.max(1200, 0.8 * cfg.base);
+  const deficit = Math.min(requested, total * 0.18, Math.max(0, total + credit - floor));
   const goal = Math.max(floor, total - deficit + credit);
   return {
     ...result,
@@ -182,6 +189,7 @@ export function model(days, end, cfg, energy) {
     closed: closed.length,
     span: fitted.span,
     weights: measured.length,
-    floorApplied: goal > total - deficit + credit,
+    appliedPace: deficit / DAILY_PER_WEEKLY_KG,
+    paceLimited: deficit < requested,
   };
 }

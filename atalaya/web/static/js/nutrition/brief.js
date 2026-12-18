@@ -160,7 +160,7 @@ export function CurrentPeriods({ days, data, cfg, onOpen }) {
       const change = difference(sample, baseline, "meanWeight", "kg");
       return html`<button onClick=${() => onOpen(mode)}>
         <span class="nu-line nu-space"><strong>${mode === "week" ? "Esta semana" : "Este mes"}</strong>${ico("chevron")}</span>
-        <span>${a.workouts ? fmt(a.minutes) : "—"}${target ? " / " + target : ""} min de deporte</span>
+        <span>${a.minutes ? fmt(a.minutes) : "—"}${target ? " / " + target : ""} min de deporte</span>
         ${target && html`<span class="nu-track"><i style=${{ width: Math.min(100, (100 * a.minutes) / target) + "%" }}></i></span>`}
         <small>Comidas · ${a.logged}/${a.n} días</small><small>${a.meanWeight == null ? "Sin pesajes" : "Peso medio · " + change}</small>
       </button>`;
@@ -231,12 +231,12 @@ function PeriodView({ days, data, cfg, mode, a, baseline, sample, move }) {
       <strong>${a.current ? "Cómo vas" : "Balance del periodo"}</strong>
       ${
         goal &&
-        a.workouts > 0 &&
+        a.minutes > 0 &&
         html`<div><div class="nu-line nu-space"><b>${fmt(a.minutes)} / ${goal} min</b><span>${fmt((100 * a.minutes) / goal)} %</span></div>
         <span class="nu-track"><i style=${{ width: Math.min(100, (100 * a.minutes) / goal) + "%" }}></i></span>
         <small>${a.minutes >= goal ? "Objetivo alcanzado" : partial ? (a.minutes >= (goal * a.n) / a.size ? "Al ritmo previsto" : "Por debajo del ritmo previsto") + " · quedan " + fmt(goal - a.minutes) + " min" : "Objetivo sin alcanzar"}${weekly ? "" : " · meta proporcional a los días del mes"}</small></div>`
       }
-      ${!a.workouts && html`<p>Sin sesiones registradas. Puede haber descansos o entrenamientos pendientes de sincronización.</p>`}
+      ${!a.minutes && html`<p>Sin sesiones registradas. Puede haber descansos o entrenamientos pendientes de sincronización.</p>`}
       ${(data.energy ? cfg.base : cfg.meals) && eligible.length > 0 && html`<p>${data.energy ? "Ingesta en rango" : "Meta de comidas cumplida"} en ${inRange} de ${eligible.length} días evaluables.</p>`}
       ${change != null && html`<p>Peso medio · ${Math.abs(change) < 0.01 ? "A la misma distancia del objetivo" : fmt(Math.abs(change), 2) + " kg " + (change < 0 ? "más cerca" : "más lejos") + " del objetivo"}.</p>`}
       <small>Hay comidas en ${a.logged} de ${a.n} días. Los huecos en peso, ayuno o alimentación quedan fuera de las medias. El ritmo de actividad usa los minutos registrados por cada siete días.</small>
@@ -274,7 +274,7 @@ export function Brief({ days, data, entries, cfg, row, energy, visit }) {
       <p>${fasts.length ? "Ayunos finalizados · " + fasts.length + (cfg.fastHours ? ". Objetivo alcanzado en " + complete.length + "." : "") : "Sin ayunos finalizados."}</p>
     </div>
     <div class="nu-inset nu-stack"><strong>${a.workouts} sesiones · ${fmt(a.minutes)} min</strong>
-      <p>${sample.workouts && prev.workouts ? delta(sample.minutes - prev.minutes, " min") + " registrados frente al periodo anterior." : "Sin actividad comparable en ambos periodos."}
+      <p>${sample.minutes && prev.minutes ? delta(sample.minutes - prev.minutes, " min") + " registrados frente al periodo anterior." : "Sin actividad comparable en ambos periodos."}
       </p>
       <p>${a.weight ? "Último peso · " + fmt(a.weight, 2) + " kg. " : "Sin pesajes. "}
       ${a.change != null ? "Cambio entre pesajes · " + delta(a.change, " kg") + "." : ""}</p>

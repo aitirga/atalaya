@@ -56,6 +56,22 @@ test("energy calibrates on complete historic days and ignores today, double coun
   assert.equal(model({}, end, cfg, true).deficit, 0);
 });
 
+test("weekly loss supports 1 kg and reports the adjustment after energy limits", () => {
+  const days = { [end]: { ...makeDays()[end], weight: 80 } };
+  const plan = (base, pace = 1) => model(days, end, { ...cfg, base, pace }, true);
+  assert.equal(plan(6500).goal, 5400);
+  assert.equal(plan(6500).appliedPace, 1);
+  assert.equal(plan(6500, 0.75).deficit, 825);
+  assert.equal(plan(6500, 0).deficit, 0);
+  assert.equal(plan(2300).deficit, 414);
+  assert.equal(plan(2300).paceLimited, true);
+  assert.equal(plan(1300).goal, 1200);
+  close(plan(1300).appliedPace, 100 / 1100);
+  const historyDays = makeDays();
+  Object.values(historyDays).forEach((d, i) => (d.weight = 80 - i / 7));
+  close(model(historyDays, end, { ...cfg, pace: 1 }, true).observed, 3100);
+});
+
 test("regression shrugs off a single extreme point and refuses sparse data", () => {
   const days = makeDays();
   days[shift(end, -10)].weight = 244;
@@ -207,4 +223,14 @@ test("prediction coverage keeps unweighed days separate and excludes pairs witho
   assert.equal(score.values[1].hit, true);
   assert.equal(score.values[2].hit, false);
   close(score.gain, score.base - score.mae);
+});
+
+test("Companion exercise fills gaps without adding minutes to workouts", () => {
+  const rows = [{ day: end, kind: "energy", exercise: 40, steps: 7000 }];
+  const days = daysOf(rows, true);
+  assert.equal(days[end].steps, 7000);
+  assert.equal(model(days, end, cfg, true).week.days, 1);
+  assert.equal(periodStats(days, end, 7).minutes, 40);
+  rows.push({ day: end, kind: "workout", minutes: 25 });
+  assert.equal(daysOf(rows, true)[end].minutes, 25);
 });
