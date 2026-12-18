@@ -406,6 +406,7 @@ class Pcs:
         self.path = path
         self.paired: dict[str, Paired] = {}
         self.links: dict[str, Link] = {}
+        self._agent_ready = asyncio.Event()
         self.code: tuple[str, float, int] | None = None  # the one-time code, until when, tries left
         self.on_change: Callable[[], None] = lambda: None
         self._choices: dict[str, tv_mod.SourceChoice] = {}
@@ -784,7 +785,7 @@ class Pcs:
                 corrections = 0
                 while corrections < HOLD_TRIES:
                     while self._shows_pc(item, tv):
-                        await asyncio.sleep(tv_mod.POLL_SECONDS)
+                        await self.hub.wait_for_update(media, tv_mod.POLL_SECONDS)
                     await asyncio.sleep(HOLD_SETTLE_SECONDS)
                     state = self.hub.states.get(media) or {}
                     if state.get("s") not in tv_mod.TV_ON_STATES:
@@ -1066,13 +1067,15 @@ class Pcs:
             if not await self.wake(pc_id):
                 raise PcError("the PC is not connected, and I do not know how to wake it")
             log.info("woke the PC %s: waiting for it to connect", self.get(pc_id).name)
-        end = time.monotonic() + WAKE_SECONDS
-        while time.monotonic() < end:
-            await asyncio.sleep(0.2)
-            link = self.links.get(pc_id)
-            if link is not None and link.version and item.slept is None:
-                return link
-        raise PcError("the PC did not wake up")
+        try:
+            async with asyncio.timeout(WAKE_SECONDS):
+                while True:
+                    link = self.links.get(pc_id)
+                    if link is not None and link.version and item.slept is None:
+                        return link
+                    await self._agent_ready.wait()
+        except TimeoutError:
+            raise PcError("the PC did not wake up") from None
 
     async def watch(
         self, pc_id: str, url: str, actor: str = "", shield: bool = False, person: str | None = None
@@ -1124,22 +1127,25 @@ class Pcs:
         """The TV on the PC's input, as it is: nothing is opened or put away on the PC, which is woken when off."""
         item = self.get(pc_id)
         choice = self._choose(item)
-        woke = False
-        wake_failed = False
-        if (link := self.links.get(pc_id)) and item.slept is None:
-            link.used = time.monotonic()  # choosing the PC also counts as use when no player opens
-            if "display" in link.state:
-                try:
-                    await link.ask("display", seconds=3)
-                except PcError as error:
-                    log.warning("could not wake the display on %s: %s", item.name, error)
-        else:
+
+        async def wake_pc() -> tuple[bool, bool]:
+            if (link := self.links.get(pc_id)) and item.slept is None:
+                link.used = time.monotonic()  # choosing the PC also counts as use when no player opens
+                if "display" in link.state:
+                    try:
+                        await link.ask("display", seconds=3)
+                    except PcError as error:
+                        log.warning("could not wake the display on %s: %s", item.name, error)
+                return False, False
             try:
-                woke = await self.wake(pc_id)
+                return await self.wake(pc_id), False
             except HubError as error:  # the TV still goes to its input
-                wake_failed = True
                 log.warning("could not wake the PC %s: %s", item.name, error)
-        result = await self._put_tv(item, choice, refresh=True)
+                return False, True
+
+        # Showing the PC is explicit. Wake Windows and select its input together.
+        # watch() and play() still verify agent capabilities before revealing the desktop.
+        (woke, wake_failed), result = await asyncio.gather(wake_pc(), self._put_tv(item, choice, refresh=True))
         self.changed()
         offline = pc_id not in self.links
         return {"ok": True, "woke": woke and offline, "wake_failed": wake_failed and offline, **result}
@@ -1194,7 +1200,7 @@ class Pcs:
                 return await link.ask("volume", level=level)
             if time.monotonic() >= deadline:
                 raise PcError("La tele no ha confirmado la bajada de volumen. El PC sigue igual.")
-            await asyncio.sleep(tv_mod.POLL_SECONDS)
+            await self.hub.wait_for_update(tv.roles["media"], tv_mod.POLL_SECONDS)
         return {"linked": False}
 
     async def _toast(self, pc_id: str, text: str) -> None:
@@ -1585,6 +1591,8 @@ class Pcs:
         self._missed.discard(item.id)
         self._keep_power(item, link.state)
         self.changed()
+        self._agent_ready.set()
+        self._agent_ready.clear()  # wake all current readers, each checks the link it asked for
         wanted = agent_version()
         if link.version == wanted:  # an agent about to update is told once it comes back new
             with contextlib.suppress(ConnectionError):

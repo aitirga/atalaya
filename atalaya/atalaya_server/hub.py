@@ -168,6 +168,7 @@ class Hub:
         self._clients: set[asyncio.Queue[dict[str, Any]]] = set()
         self._pending: dict[str, dict[str, Any] | None] = {}
         self._flush_handle: asyncio.TimerHandle | None = None
+        self._waiting: dict[str, set[asyncio.Future[None]]] = {}
         # Called with the data of each "atalaya_announce" event fired in Home Assistant (see announce.py).
         self.on_source_choice: Callable[[str], None] | None = None
         self.on_announce: Callable[[dict[str, Any]], None] | None = None
@@ -178,7 +179,7 @@ class Hub:
         self.mqtt_topics: list[str] = []
         self.on_mqtt: Callable[[str, str], None] | None = None
         # A lambda, not self.states.get: the states are replaced when Home Assistant reconnects.
-        self._volume = Stepper(lambda entity_id: self.states.get(entity_id), self._volume_step)
+        self._volume = Stepper(lambda entity_id: self.states.get(entity_id), self._volume_step, self.wait_for_update)
 
     # -- backend interface -------------------------------------------------
 
@@ -456,9 +457,35 @@ class Hub:
 
     def broadcast_snapshot(self) -> None:
         self._pending.clear()
+        for entity_id in list(self._waiting):
+            self._notify_change(entity_id)
         self.presence.current = self.presence.compute()  # the snapshot carries it: no separate message
         self.presence.changed.set()  # but Home Assistant is told (export.py)
         self.broadcast(self.snapshot())
+
+    async def wait_for_update(self, entity_id: str, seconds: float) -> None:
+        """Wake all readers of this entity as soon as HA reports, before the next browser batch.
+
+        Check the state immediately before awaiting this and again on return. A reconnect
+        replaces all states and the timeout also lets a reader recheck its own deadline.
+        """
+        future = asyncio.get_running_loop().create_future()
+        readers = self._waiting.setdefault(entity_id, set())
+        readers.add(future)
+        try:
+            async with asyncio.timeout(seconds):
+                await future
+        except TimeoutError:
+            pass
+        finally:
+            readers.discard(future)
+            if not readers:
+                del self._waiting[entity_id]
+
+    def _notify_change(self, entity_id: str) -> None:
+        for future in self._waiting.get(entity_id, ()):
+            if not future.done():
+                future.set_result(None)
 
     def set_state(self, entity_id: str, state: dict[str, Any] | None) -> None:
         """Record a state (None removes it) and queue it for the browsers."""
@@ -468,7 +495,14 @@ class Hub:
             self.states[entity_id] = state
             if self.on_voice_event and entity_id.startswith("event.") and entity_id.endswith("_voice_event"):
                 self.on_voice_event(entity_id, state)
+        self._notify_change(entity_id)
         self._pending[entity_id] = state
+        # Show playback, power, source and volume in the next frame. Still batch
+        # a burst of reports, and keep the slower cadence for sensors.
+        if entity_id.startswith("media_player."):
+            if self._flush_handle is not None:
+                self._flush_handle.cancel()
+            self._flush_handle = asyncio.get_running_loop().call_later(0, self._flush)
         if self._flush_handle is None:
             self._flush_handle = asyncio.get_running_loop().call_later(FLUSH_SECONDS, self._flush)
 

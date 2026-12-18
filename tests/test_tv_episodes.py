@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 from atalaya_server import tv as tv_mod
 from atalaya_server.appliances import find_appliances
+from atalaya_server.hub import Hub
 
 
 @pytest.fixture(autouse=True)
@@ -18,10 +19,11 @@ def quick(monkeypatch):
     tv_mod._episode_changed.clear()
 
 
-class House:
+class House(Hub):
     """An Apple TV whose app takes some of the ways to the next episode: `takes` says which."""
 
     def __init__(self, takes: str) -> None:
+        super().__init__()
         self.takes = takes
         self.calls: list[str] = []
         self.entities = {

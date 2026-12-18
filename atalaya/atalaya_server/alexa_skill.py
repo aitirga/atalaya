@@ -63,7 +63,7 @@ from .alexa_model import (
     words_of,
 )
 from .alexa_model import INTENTS as INTENTS
-from .alexa_orders import direct, normalized, series_order
+from .alexa_orders import action_for, direct, normalized, series_order
 from .alexa_remote import ALEXA, REMOTE, command_of, fold
 from .hub import log
 from .viewer import Viewer
@@ -72,6 +72,7 @@ from .watching import MAX_SHOWS
 PATH = "/api/alexa-skill"
 HEADER = "X-Atalaya-Skill"
 ANSWER_SECONDS = 5.5  # Alexa gives a skill 8 s: what the assistant has by then is said by the skill itself
+TV_ANSWER_SECONDS = 1.5  # a cold start or a slow HDMI change: acknowledge, keep working and report the result
 MAX_SPOKEN = 700  # characters said back
 WRONG = (20, 600.0)
 RETRY_SECONDS = 150
@@ -478,21 +479,29 @@ class Skill:
                 return say(record["reply"], end=not order.listen)
             if order:
                 series_id = order.play
-        task = asyncio.create_task(self._answer(record, self.room(event_id), trace, series_id))
+        action = action_for(self.bridge, normalized(said), series_id) if self.bridge else None
+        is_tv = action and (
+            action["accion"].startswith("tele_")
+            or action["accion"] in {"seguir_viendo", "siguiente_capitulo", "capitulo_anterior", "pausa", "reanudar"}
+        )
+        task = asyncio.create_task(self._answer(record, self.room(event_id), trace, action))
         self._track(task)
-        finished, _ = await asyncio.wait({task}, timeout=ANSWER_SECONDS)
+        finished, _ = await asyncio.wait(
+            {task}, timeout=min(ANSWER_SECONDS, TV_ANSWER_SECONDS) if is_tv else ANSWER_SECONDS
+        )
         if finished:
             return say(task.result())
         record["late"] = True
+        trace["ack_ms"] = round((self.clock() - now) * 1000)
         self._track(asyncio.create_task(self._say_later(task, trace, device_id, now)))
         return say(WORKING)
 
     async def _answer(
-        self, record: dict[str, Any], room: str | None, trace: dict[str, Any], series_id: str | None
+        self, record: dict[str, Any], room: str | None, trace: dict[str, Any], action: dict[str, Any] | None
     ) -> str:
         try:
             async with asyncio.timeout(WORK_SECONDS):
-                reply = await direct(self.bridge, record["said"], series_id=series_id)
+                reply = await direct(self.bridge, record["said"], action=action)
                 trace["route"] = "direct" if reply is not None else "assistant"
                 if reply is None:
                     reply = await self.ask(record["said"], room)

@@ -20,7 +20,9 @@ _TEST = re.compile(
     r"(?:dime )?(?:si )?(?:me (?:oyes?|escuchas?)|estas ahi|funcionas?|estas conectado)|"
     r"prueba de (?:voz|conexion)|probando(?: (?:uno dos tres|1 2 3|123))?|esto es una prueba"
 )
+_TV = r"(?:la )?(?:tele|television|tv)"
 _QUESTIONS = {
+    "tele_estado": rf"(?:si )?(?:esta (?:encendida|apagada) {_TV}|(?:esta )?{_TV} (?:esta )?(?:encendida|apagada))",
     "que_ponen": r"(?:que (?:ponen|estamos viendo|estoy viendo|hay puesto)(?: en la tele)?|"
     r"cuanto (?:le )?queda (?:al|del) (?:capitulo|episodio))",
     "gasto": r"cuanto (?:llevamos gastado|hemos gastado|llevo gastado|he gastado)(?: este mes)?",
@@ -34,6 +36,30 @@ _ACTIONS = {
     r"(?:pon|sigue con) lo que (?:estaba|estabamos) viendo",
     "revisar_casa": r"revisa la casa",
     "tele_dormir_cancelar": r"(?:cancela|quita) el temporizador de la tele",
+    "tele_encender": rf"(?:enciende|prende) {_TV}",
+    "tele_apagar": rf"apaga {_TV}",
+    "tele_silenciar": rf"(?:silencia|quita (?:el )?sonido de|quita (?:el )?volumen de) {_TV}",
+    "tele_escuchar": rf"(?:(?:activa|pon|devuelve) (?:el )?sonido de|quita (?:el )?silencio de) {_TV}",
+    "tele_app": rf"(?:(?:pon|abre|enciende) (?:el )?|cambia (?:a |al ))apple tv(?: en {_TV})?",
+    "tele_pc": rf"(?:pon (?:el )?|cambia (?:a |al ))(?:pc|ordenador)(?: en {_TV})?",
+}
+_APP = re.compile(rf"(?:abre|pon|cambia a) (?:la (?:app|aplicacion)(?: de)? )?(.+?)(?: en (?:{_TV}|el apple tv))?")
+_HDMI = re.compile(rf"(?:pon|cambia a) (?:la entrada |el )?h ?d ?m ?i ?(\w+)(?: en {_TV})?")
+_OUTPUTS = {
+    "tv_speaker": r"(?:los )?altavoces de la (?:tele|television|tv)",
+    "external_arc": r"(?:la )?barra de sonido",
+    "bt_soundbar": r"(?:los )?(?:auriculares|cascos)(?: bluetooth)?",
+}
+_KEYS = {
+    "arriba": "up",
+    "abajo": "down",
+    "izquierda": "left",
+    "derecha": "right",
+    "inicio": "home",
+    "menu": "menu",
+    "atras": "menu",
+    "aceptar": "select",
+    "ok": "select",
 }
 _TIMER = re.compile(r"apaga la (?:tele|television|tv) (?:en|dentro de) (.+) minutos?")
 _VOLUME = re.compile(r"(?:pon|ajusta) (?:el )?volumen de la (?:tele|television|tv) (?:a|al|en) (.+?)(?: por ciento)?")
@@ -64,6 +90,14 @@ def scene(words: str) -> dict[str, Any] | None:
     for action, pattern in _ACTIONS.items():
         if re.fullmatch(pattern, words):
             return {"accion": action}
+    for output, name in _OUTPUTS.items():
+        if re.fullmatch(rf"(?:pon|cambia) (?:el )?(?:sonido|audio) de {_TV} (?:a|en|por) {name}", words):
+            return {"accion": "tele_sonido", "salida": output}
+    keypress = re.fullmatch(rf"(?:pulsa|pulse|presiona|presione) (\w+) en (?:{_TV}|el apple tv)", words)
+    if keypress and (key := _KEYS.get(keypress[1])):
+        return {"accion": "tele_tecla", "tecla": key}
+    if (match := _HDMI.fullmatch(words)) and (port := number(match[1])) is not None and 1 <= port <= 9:
+        return {"accion": "tele_entrada", "hdmi": port}
     if (match := _TIMER.fullmatch(words)) and (minutes := number(match[1])) is not None:
         return {"accion": "tele_dormir", "minutos": minutes}
     if (match := _VOLUME.fullmatch(words)) and (percent := number(match[1])) is not None:
@@ -83,6 +117,20 @@ def scene(words: str) -> dict[str, Any] | None:
             return {"accion": "tele_saltar", "segundos": command[1] if command[0] == "forward" else -command[1]}
         if command[0] in ("volume_up", "volume_down"):
             return {"accion": "tele_volumen", "paso": command[0]}
+    return None
+
+
+def action_for(bridge: Bridge, words: str, series_id: str | None = None) -> dict[str, Any] | None:
+    if series_id:
+        return {"accion": "seguir_viendo", "serie": series_id}
+    if data := scene(words):
+        return data
+    if match := _APP.fullmatch(words):
+        name = match[1]
+        if name == "tv" or re.search(r"\b(?:y|luego|despues|cuando|antes|si|excepto|sin|no)\b", name):
+            return None
+        if app := bridge.app_named(name):
+            return {"accion": "tele_app", "app": app}
     return None
 
 
@@ -138,17 +186,15 @@ def series_order(bridge: Bridge, said: str, *, suggestions: bool) -> SeriesOrder
     return None
 
 
-async def direct(bridge: Bridge | None, said: str, *, series_id: str | None = None) -> str | None:
+async def direct(bridge: Bridge | None, said: str, *, action: dict[str, Any] | None) -> str | None:
     """Return None only before any action has been attempted. Never retry a failed action via chat."""
     words = normalized(said)
     if _TEST.fullmatch(words):
         return "Sí, te oigo. Soy Atalaya."
     if bridge is None:
         return None
-    if series_id:
-        return await bridge.answer({"accion": "seguir_viendo", "serie": series_id})
-    if data := scene(words):
-        return await bridge.answer(data)
+    if action:
+        return await bridge.answer(action)
     if re.fullmatch(
         r"(?:lee |dime )?(?:la lista de la compra|que (?:hay|queda|tengo) en la lista de la compra)", words
     ):

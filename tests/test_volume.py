@@ -79,3 +79,36 @@ async def test_switching_audio_output_cancels_pending_volume_steps():
     await hub.call_service("webostv", "select_sound_output", target, {"sound_output": "bt_soundbar"})
     await asyncio.sleep(0)
     assert percent(hub.states[TV]) == 18
+
+
+async def test_double_steps_stop_on_the_target_without_extra_up_or_down_commands():
+    current = 20
+    sent = []
+
+    async def send(_entity, service):
+        nonlocal current
+        sent.append(service)
+        current += 2
+
+    stepper = Stepper(lambda _e: {"a": {"volume_level": current / 100}}, send)
+    stepper.start(TV, 0.26)
+    assert await until(lambda: not stepper._runs)
+    assert current == 26 and sent == ["volume_up"] * 3
+
+
+async def test_an_overshoot_is_corrected_as_soon_as_the_soundbar_reports(monkeypatch):
+    from atalaya_server import volume
+
+    hub = DemoHub()
+    sent = []
+    monkeypatch.setattr(volume, "SETTLE_SECONDS", 60)
+
+    async def send(_domain, service, _target, _data):
+        sent.append(service)
+        level = 0.20 if service == "volume_up" else 0.19
+        asyncio.get_running_loop().call_soon(lambda: hub._update(TV, None, volume_level=level))
+
+    monkeypatch.setattr(hub, "_call_service", send)
+    await hub.call_service("media_player", "volume_set", {"entity_id": [TV]}, {"volume_level": 0.19})
+    assert await until(lambda: not hub._volume._runs, seconds=1)
+    assert sent == ["volume_up", "volume_down"] and not hub._waiting

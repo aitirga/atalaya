@@ -3,16 +3,14 @@
 // computer's own keys while the tab is open, «Hoy» (what plays summed up and today's matches, the same
 // sheet as the PC's: watch-boards.js) and turning the TV off later (tv.py's Sleep).
 
-import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { store, toast } from "../store.js";
+import { holdArrow, remoteText } from "../tv-input.js";
 import { TvToday } from "./watch-boards.js";
 
-const REPEAT_AFTER_MS = 420;
-const REPEAT_EVERY_MS = 170;
-const TYPE_AFTER_MS = 260;
 // The computer's keys that drive the Apple TV while the remote is on screen.
 const KEYBOARD = { ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "select", Backspace: "menu", " ": "play_pause" };
 
@@ -23,20 +21,16 @@ export function pressKey(appliance, key) {
 
 /** One key. An arrow goes on the way down and repeats while held, to run through a long row. */
 function Key({ appliance, name, icon, label, extra = "", repeat = false }) {
-  const timers = useRef({});
+  const release = useRef(null);
   const stop = () => {
-    clearTimeout(timers.current.wait);
-    clearInterval(timers.current.every);
-    timers.current = {};
+    release.current?.();
+    release.current = null;
   };
-  useEffect(() => stop, []);
+  useEffect(() => stop, [appliance.id, name]);
   const start = (event) => {
     if (event.button) return;
     stop();
-    pressKey(appliance, name);
-    timers.current.wait = setTimeout(() => {
-      timers.current.every = setInterval(() => pressKey(appliance, name), REPEAT_EVERY_MS);
-    }, REPEAT_AFTER_MS);
+    release.current = holdArrow(() => pressKey(appliance, name));
   };
   const held = repeat ? { onPointerDown: start, onPointerUp: stop, onPointerLeave: stop, onPointerCancel: stop } : {};
   return html`<button
@@ -56,16 +50,15 @@ function Key({ appliance, name, icon, label, extra = "", repeat = false }) {
 function TypeField({ appliance }) {
   const [text, setText] = useState("");
   const [failed, setFailed] = useState(false);
-  const timer = useRef(null);
-  useEffect(() => () => clearTimeout(timer.current), []);
-  const send = (value) =>
-    post(`api/tv/${encodeURIComponent(appliance.id)}/text`, { text: value })
-      .then(() => setFailed(false))
-      .catch(() => setFailed(true));
+  const field = useMemo(() => remoteText(
+    (value) => post(`api/tv/${encodeURIComponent(appliance.id)}/text`, { text: value }),
+    () => pressKey(appliance, "select"),
+    setFailed,
+  ), [appliance.id]);
+  useEffect(() => field.stop, [field]);
   const change = (value, now = false) => {
     setText(value);
-    clearTimeout(timer.current);
-    timer.current = setTimeout(() => send(value), now ? 0 : TYPE_AFTER_MS);
+    field.change(value, now);
   };
   return html`<div class="tv-type">
     <label class="tv-field">
@@ -81,9 +74,9 @@ function TypeField({ appliance }) {
         enterkeyhint="search"
         onInput=${(event) => change(event.target.value)}
         onKeyDown=${(event) => {
-          if (event.key !== "Enter") return;
+          if (event.key !== "Enter" || event.isComposing) return;
           event.preventDefault();
-          pressKey(appliance, "select");
+          if (!event.repeat) field.submit(event.target.value);
         }}
       />
       ${text && html`<button type="button" class="tv-field-clear" aria-label=${t("tv.type.clear")} title=${t("tv.type.clear")} onClick=${() => change("", true)}><${Icon} name="x" /></button>`}
@@ -95,6 +88,7 @@ function TypeField({ appliance }) {
 /** The Apple TV's remote. */
 export function Remote({ appliance }) {
   useEffect(() => {
+    let pressing = 0;
     const onKey = (event) => {
       if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) return;
       const key = KEYBOARD[event.key];
@@ -102,7 +96,9 @@ export function Remote({ appliance }) {
       if (!key || target?.closest?.("input, textarea, select, [contenteditable]")) return;
       if ((event.key === "Enter" || event.key === " ") && target?.closest?.("button, a")) return;
       event.preventDefault();
-      pressKey(appliance, key);
+      if (event.repeat && (pressing || !event.key.startsWith("Arrow"))) return;
+      pressing++;
+      pressKey(appliance, key).finally(() => pressing--);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);

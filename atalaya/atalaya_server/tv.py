@@ -4,8 +4,8 @@ Opening Netflix from the dashboard takes four steps in Home Assistant: wake the
 Apple TV (its media player's turn_on; with HDMI-CEC that usually turns the TV on
 and puts its input), turn the TV on if it is still off (an LG wakes by Wake-on-LAN,
 which Home Assistant does for webostv's turn_on), put the TV on the Apple TV's
-input, and launch the app (the Apple TV's select_source). They are done here, in
-order and waiting for the TV, so the page and the assistant ask for one thing.
+input, and launch the app (the Apple TV's select_source). Both devices can
+wake together. The page and the assistant share the same checks and retries.
 
 Keys go to the Apple TV's remote (remote.send_command), from a short list: the
 browser never sends Home Assistant a free-form command.
@@ -43,6 +43,7 @@ from pathlib import Path
 from typing import Any
 
 from .appliances import Appliance, is_streamer_input
+from .direct import Way
 from .hub import Hub, HubError, log
 
 # What the Apple TV's remote understands (pyatv), and what the page's remote offers.
@@ -127,11 +128,14 @@ def art_entities(appliances: list[Appliance]) -> set[str]:
 
 async def _wait(hub: Hub, entity_id: str, done, seconds: float) -> bool:
     end = time.monotonic() + seconds
-    while time.monotonic() < end:
-        if done((hub.states.get(entity_id) or {}).get("s"), (hub.states.get(entity_id) or {}).get("a") or {}):
+    while True:
+        current = hub.states.get(entity_id) or {}
+        if done(current.get("s"), current.get("a") or {}):
             return True
-        await asyncio.sleep(POLL_SECONDS)
-    return False
+        left = end - time.monotonic()
+        if left <= 0:
+            return False
+        await hub.wait_for_update(entity_id, min(POLL_SECONDS, left))
 
 
 # The TV's media player -> the webOS app of the Apple TV's HDMI input (com.webos.app.hdmi2). It is
@@ -154,6 +158,13 @@ def cancel_choice(media: str) -> None:
                 task.cancel()
 
 
+def release_source(hub: Hub, media: str) -> None:
+    """An explicit change or power-off also releases the PC's temporary HDMI guard."""
+    cancel_choice(media)
+    if hub.on_source_choice:
+        hub.on_source_choice(media)
+
+
 class SourceChoice:
     """Reserve the input before waiting for a PC or a TV. A newer tap wins on this TV only."""
 
@@ -161,9 +172,7 @@ class SourceChoice:
         self.tv = tv
         self.media = tv.roles["media"]
         self.task: asyncio.Task | None = None
-        cancel_choice(self.media)
-        if hub.on_source_choice:
-            hub.on_source_choice(self.media)
+        release_source(hub, self.media)
         _choices[self.media] = self
 
     @property
@@ -277,20 +286,29 @@ async def _tv_wakes(hub: Hub, media: str, remote: str | None = None) -> bool:
 
 
 async def _put_input(
-    hub: Hub, tv: Appliance, learning: asyncio.Task[str | None] | None = None, *, again: bool = False
+    hub: Hub,
+    tv: Appliance,
+    learning: asyncio.Task[str | None] | None = None,
+    *,
+    again: bool = False,
+    settling: bool = True,
 ) -> str | None:
     """Put the TV on the Apple TV's input, by its webOS app when known, else by its name; check it took.
 
     `again`: asked even when the TV is on it already, so that it looks at what comes in once more."""
     media = tv.roles["media"]
-    app_id = learn(hub, tv) or await (learning or _learn_from_history(hub, tv))
+    app_id = learn(hub, tv)
     label = tv.streamer_input
 
     def there(_state: Any, attributes: dict[str, Any]) -> bool:
         return bool(app_id and attributes.get("app_id") == app_id) or is_streamer_input(attributes.get("source"))
 
-    if not again and await _wait(hub, media, there, INPUT_SETTLE_SECONDS):
-        return app_id or label
+    if not again and await _wait(hub, media, there, INPUT_SETTLE_SECONDS if settling else 0):
+        return learn(hub, tv) or label
+    if not app_id:
+        app_id = await (learning or _learn_from_history(hub, tv))
+        if not again and await _wait(hub, media, there, 0):
+            return app_id or label
     for _ in range(INPUT_TRIES):
         listed = ((hub.states.get(media) or {}).get("a") or {}).get("source_list") or []
         if app_id:
@@ -380,11 +398,12 @@ async def _finish_late(hub: Hub, tv: Appliance, then: Callable[[], Any] | None) 
         log.warning("%s came on late, but: %s", tv.name, error)
 
 
-async def wake(hub: Hub, tv: Appliance, then: Callable[[], Any] | None = None) -> dict[str, Any]:
+async def _on_box(hub: Hub, tv: Appliance, action: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
+    """Keep the entire action cancellable, including app retries, lookups and typing after wake."""
     if not tv.roles.get("streamer"):
         raise TvError(f"{tv.name} has no Apple TV")
     choice = SourceChoice(hub, tv)
-    return await choice.run(lambda: _wake_box(hub, tv, then))
+    return {"ok": True, **await choice.run(action)}
 
 
 async def _wake_box(hub: Hub, tv: Appliance, then: Callable[[], Any] | None = None) -> dict[str, Any]:
@@ -401,24 +420,56 @@ async def _wake_box(hub: Hub, tv: Appliance, then: Callable[[], Any] | None = No
     the next minutes, the input is put then and `then` called (the app opened again).
     """
     streamer, remote, media = tv.roles.get("streamer"), tv.roles.get("streamer_remote"), tv.roles["media"]
-    learning = None if learn(hub, tv) else asyncio.create_task(_learn_from_history(hub, tv))
-    box_was_awake = (hub.states.get(streamer) or {}).get("s") not in BOX_ASLEEP
-    if remote and (hub.states.get(streamer) or {}).get("s") == "unavailable":
-        await hub.call_service("remote", "turn_on", {"entity_id": [remote]}, {})  # Home Assistant reconnects
-    await hub.call_service("media_player", "turn_on", {"entity_id": [streamer]}, {})
-    if (hub.states.get(media) or {}).get("s") not in TV_ON_STATES:
-        await hub.call_service("media_player", "turn_on", {"entity_id": [media]}, {})
+    box_state = (hub.states.get(streamer) or {}).get("s")
+    box_was_awake = box_state not in BOX_ASLEEP and box_state is not None
+    tv_was_on = (hub.states.get(media) or {}).get("s") in TV_ON_STATES
+    ready = box_was_awake and tv_was_on
+    port = learn(hub, tv)
+    if ready and await _wait(hub, media, _shown_on(tv), 0):
+        return {"tv_on": True, "box_awake": True, "box_shown": True, "input": port or tv.streamer_input}
 
     async def box_wakes() -> bool:
-        if await _wait(hub, streamer, lambda state, _a: state not in BOX_ASLEEP, BOX_WAKE_SECONDS):
+        if ready:
+            return True
+        if remote and box_state == "unavailable":
+            await hub.call_service("remote", "turn_on", {"entity_id": [remote]}, {})
+        await hub.call_service("media_player", "turn_on", {"entity_id": [streamer]}, {})
+
+        def awake(state: Any, _a: Any) -> bool:
+            return bool(state and state not in BOX_ASLEEP)
+
+        if await _wait(hub, streamer, awake, BOX_WAKE_SECONDS):
             return True
         log.info("%s: the Apple TV does not answer: reconnecting and waking it again", tv.name)
         if remote:
             await hub.call_service("remote", "turn_on", {"entity_id": [remote]}, {})
         await hub.call_service("media_player", "turn_on", {"entity_id": [streamer]}, {})
-        return await _wait(hub, streamer, lambda state, _a: state not in BOX_ASLEEP, BOX_WAKE_SECONDS)
+        return await _wait(hub, streamer, awake, BOX_WAKE_SECONDS)
 
-    box_awake, tv_on = await asyncio.gather(box_wakes(), _tv_wakes(hub, media, remote))
+    async def screen_wakes() -> bool:
+        if (hub.states.get(media) or {}).get("s") not in TV_ON_STATES:
+            await hub.call_service("media_player", "turn_on", {"entity_id": [media]}, {})
+        return await _tv_wakes(hub, media, remote)
+
+    async def box_ready() -> tuple[bool, float]:
+        return await box_wakes(), time.monotonic()
+
+    # A slow TV or input can absorb the entire settling time of a freshly woken box.
+    # Cancel unfinished work on a new source choice or a refused service call.
+    learning = None if port else asyncio.create_task(_learn_from_history(hub, tv))
+    box = asyncio.create_task(box_ready())
+    screen = asyncio.create_task(screen_wakes())
+    try:
+        (box_awake, awake_at), tv_on = await asyncio.gather(box, screen)
+        wanted = None
+        if tv_on:
+            wanted = await _put_input(hub, tv, learning, settling=not ready)
+    finally:
+        pending = [task for task in (box, screen, learning) if task and not task.done()]
+        for task in pending:
+            task.cancel()
+        if pending:
+            await asyncio.gather(*pending, return_exceptions=True)
     log.info(
         "%s: Apple TV %s, TV %s (%s)",
         tv.name,
@@ -426,16 +477,17 @@ async def _wake_box(hub: Hub, tv: Appliance, then: Callable[[], Any] | None = No
         "on" if tv_on else "off",
         ((hub.states.get(media) or {}).get("a") or {}).get("source"),
     )
-    wanted, shown = None, False
+    shown = False
     if tv_on:
-        wanted = await _put_input(hub, tv, learning)
         shown = await _show_box(hub, tv)
     else:
         log.warning("%s did not switch on: waiting for it to put the Apple TV's input", tv.name)
         task = _late[tv.id] = asyncio.create_task(_finish_late(hub, tv, then))
         task.add_done_callback(lambda done: _late.pop(tv.id, None) if _late.get(tv.id) is done else None)
-    if not box_was_awake:
-        await asyncio.sleep(BOX_SETTLE_SECONDS)
+    if box_awake and not box_was_awake:
+        remaining = awake_at + BOX_SETTLE_SECONDS - time.monotonic()
+        if remaining > 0:
+            await asyncio.sleep(remaining)
     return {"tv_on": tv_on, "box_awake": box_awake, "box_shown": shown, "input": wanted or tv.streamer_input}
 
 
@@ -457,7 +509,9 @@ async def _launch(hub: Hub, tv: Appliance, app: str) -> bool | None:
 
     for attempt in range(1, APP_TRIES + 1):
         await hub.call_service("media_player", "select_source", {"entity_id": [streamer]}, {"source": app})
-        if await _wait(hub, streamer, opened, APP_WAIT_SECONDS):
+        # A menu often never changes app_name. Allow the full grace period before
+        # retrying, then report unknown unless the retry itself confirmed it.
+        if await _wait(hub, streamer, opened, APP_WAIT_SECONDS if attempt < APP_TRIES else 0):
             return True
         shows = ((hub.states.get(streamer) or {}).get("a") or {}).get("app_name")
         log.info("%s: the Apple TV does not say it opened %s (try %d; it says %r)", tv.name, app, attempt, shows)
@@ -469,13 +523,14 @@ async def open_app(hub: Hub, tv: Appliance, app: str | None, actor: str = "") ->
     """Turn the TV and its Apple TV on, put the Apple TV's input and open `app` (or just show the Apple TV)."""
     if app is not None and app not in apps(hub, tv):
         raise TvError(f"the Apple TV has no app {app!r}")
+    return await _on_box(hub, tv, lambda: _open_app(hub, tv, app, actor))
 
-    async def launch() -> bool:
+
+async def _open_app(hub: Hub, tv: Appliance, app: str | None, actor: str) -> dict[str, Any]:
+    async def launch() -> bool | None:
         return await _launch(hub, tv, app)
 
-    woke = await wake(hub, tv, launch if app is not None else None)
-    if woke.get("superseded"):
-        return {"ok": True, **woke}
+    woke = await _wake_box(hub, tv, launch if app is not None else None)
     app_open = None
     if app is not None and woke["tv_on"] and not woke["box_shown"]:
         # No picture: the app is asked for once, not waited for (an Apple TV that gives no picture
@@ -490,7 +545,7 @@ async def open_app(hub: Hub, tv: Appliance, app: str | None, actor: str = "") ->
         tv.name,
         ", ".join(f"{key} {value}" for key, value in {**woke, "app_open": app_open}.items()),
     )
-    return {"ok": True, **woke, "app": app, "app_open": app_open}
+    return {**woke, "app": app, "app_open": app_open}
 
 
 _starting: dict[str, asyncio.Task[bool]] = {}  # TV id -> the keys being pressed to start what was opened
@@ -498,16 +553,42 @@ _starting: dict[str, asyncio.Task[bool]] = {}  # TV id -> the keys being pressed
 
 @_one_at_a_time
 async def open_link(
-    hub: Hub, tv: Appliance, link: str, app: str | None = None, actor: str = "", *, press: bool = False
+    hub: Hub,
+    tv: Appliance,
+    link: str,
+    app: str | None = None,
+    actor: str = "",
+    *,
+    press: bool = False,
+    resolve: Callable[[], Awaitable[Way | None]] | None = None,
 ) -> dict[str, Any]:
     """Open a link on the Apple TV (an episode on disneyplus.com, a series in Crunchyroll...), else its app.
 
     `press`: the link lands on a page whose button in focus starts the episode; it is pressed, in
     the background, until the app plays. A link the Apple TV refuses falls back to opening the app.
     """
-    woke = await wake(hub, tv)
-    if woke.get("superseded"):
-        return {"ok": True, **woke}
+
+    async def open_title() -> dict[str, Any]:
+        # A first lookup can take several seconds. It only reads the catalogue,
+        # so the TV can wake in parallel. Never open a title after another choice.
+        lookup = asyncio.ensure_future(resolve()) if resolve else None
+        try:
+            woke = await _wake_box(hub, tv)
+            if lookup:
+                way = await lookup
+                return await _play_link(hub, tv, woke, way.link if way else "", app, actor, bool(way and way.press))
+            return await _play_link(hub, tv, woke, link, app, actor, press)
+        finally:
+            if lookup is not None and not lookup.done():
+                lookup.cancel()
+                await asyncio.gather(lookup, return_exceptions=True)
+
+    return await _on_box(hub, tv, open_title)
+
+
+async def _play_link(
+    hub: Hub, tv: Appliance, woke: dict[str, Any], link: str, app: str | None, actor: str, press: bool
+) -> dict[str, Any]:
     streamer = tv.roles["streamer"]
     if (pending := _starting.pop(tv.id, None)) is not None:
         pending.cancel()  # a tap on something else: the keys of the one before stop
@@ -529,7 +610,7 @@ async def open_link(
         task.add_done_callback(lambda done: _starting.pop(tv.id, None) if _starting.get(tv.id) is done else None)
     log.info("%s opened %s on %s", actor or "someone", opened or app or "the Apple TV", tv.name)
     plays = "episode" if opened else "app" if app else None
-    return {"ok": True, **woke, "link": opened, "app": app, "plays": plays, "pressing": bool(opened and press)}
+    return {**woke, "link": opened, "app": app, "plays": plays, "pressing": bool(opened and press)}
 
 
 async def start(hub: Hub, tv: Appliance, app: str | None = None) -> bool:
@@ -591,14 +672,20 @@ async def search_on_box(hub: Hub, tv: Appliance, text: str, actor: str = "") -> 
     app = search_app(hub, tv)
     if app is None:
         raise TvError("the Apple TV has no Search app")
-    woke = await wake(hub, tv)
-    if woke.get("superseded"):
-        return {"ok": True, **woke}
+    return await _on_box(hub, tv, lambda: _search(hub, tv, app, text, actor))
+
+
+async def _search(hub: Hub, tv: Appliance, app: str, text: str, actor: str) -> dict[str, Any]:
+    woke = await _wake_box(hub, tv)
     streamer = tv.roles["streamer"]
-    await _launch(hub, tv, app)
+    confirmed = await _launch(hub, tv, app)
     typed = False
-    for _try in range(TYPE_TRIES):
-        await asyncio.sleep(SEARCH_SETTLE_SECONDS if _try == 0 else TYPE_RETRY_SECONDS)
+    delays = [SEARCH_SETTLE_SECONDS, *([TYPE_RETRY_SECONDS] * (TYPE_TRIES - 1))]
+    if confirmed:
+        delays[:1] = [0, min(0.5, SEARCH_SETTLE_SECONDS), max(0, SEARCH_SETTLE_SECONDS - 0.5)]
+    for delay in delays:
+        if delay:
+            await asyncio.sleep(delay)
         try:
             await hub.type_text(streamer, str(text)[:MAX_TEXT])
             typed = True
@@ -606,7 +693,7 @@ async def search_on_box(hub: Hub, tv: Appliance, text: str, actor: str = "") -> 
         except HubError:
             continue
     log.info("%s searched %r on %s%s", actor or "someone", text, tv.name, "" if typed else " (not typed)")
-    return {"ok": True, **woke, "app": app, "typed": typed, "text": text}
+    return {**woke, "app": app, "typed": typed, "text": text}
 
 
 async def seek(hub: Hub, tv: Appliance, position: Any, actor: str = "") -> dict[str, Any]:
@@ -934,6 +1021,7 @@ class Sleep:
 
     async def _turn_off(self, tv: Appliance) -> None:
         streamer = tv.roles.get("streamer")
+        release_source(self.hub, tv.roles["media"])
         try:
             if streamer and (self.hub.states.get(streamer) or {}).get("s") == "playing":
                 # The next episode may have started by itself: it stays at its beginning.

@@ -364,14 +364,6 @@ async def _tv_key(request: web.Request) -> web.Response:
     return web.json_response(result)
 
 
-async def _put_on(toolbox: Any, item: Any, show: Any, actor: str) -> dict[str, Any]:
-    """A show watched before, started by itself where its app allows it (direct.py), else its app opened."""
-    way = await toolbox.watching.way_for(show)
-    return await tv.open_link(
-        toolbox.hub, item, way.link if way else "", show.app, actor, press=bool(way and way.press)
-    )
-
-
 async def _tv_resume(request: web.Request) -> web.Response:
     """Put a show watched before on the TV ({show}: its id in the list): the episode when the app allows it."""
     body = await _body(request)
@@ -381,7 +373,7 @@ async def _tv_resume(request: web.Request) -> web.Response:
         return _fail("no such show", 404)
     try:
         item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
-        result = await _put_on(toolbox, item, show, normalize_address(request.remote))
+        result = await toolbox.watching.resume(item, show, normalize_address(request.remote))
     except tv.TvError as error:
         return _fail(str(error))
     except HubError as error:
@@ -461,7 +453,7 @@ async def _tv_start(request: web.Request) -> web.Response:
     try:
         item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
         if show is not None:
-            result = await _put_on(toolbox, item, show, actor)
+            result = await toolbox.watching.resume(item, show, actor)
         elif body.get("mode") == "search":
             name = str(body.get("name") or "").strip()
             if not name:

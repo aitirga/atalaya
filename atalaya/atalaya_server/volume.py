@@ -29,6 +29,7 @@ SETTLE_SECONDS = 1.5  # how long the TV may take to report the last step
 POLL_SECONDS = 0.1
 
 Send = Callable[[str, str], Awaitable[None]]  # (entity_id, "volume_up" | "volume_down")
+Wait = Callable[[str, float], Awaitable[None]]
 Read = Callable[[str], "dict[str, Any] | None"]  # an entity's current state
 
 
@@ -48,9 +49,10 @@ def percent(state: dict[str, Any] | None) -> int | None:
 class Stepper:
     """Reaches volume levels by steps, one run per player."""
 
-    def __init__(self, state: Read, send: Send) -> None:
+    def __init__(self, state: Read, send: Send, wait: Wait | None = None) -> None:
         self._state = state
         self._send = send
+        self._wait = wait
         self._runs: dict[str, asyncio.Task[None]] = {}
 
     def cancel(self, entity_id: str) -> None:
@@ -84,16 +86,29 @@ class Stepper:
             now = percent(self._state(entity_id))
             if now is None or now == target:
                 return
-            service = "volume_up" if target > now else "volume_down"
+            up = target > now
+            service = "volume_up" if up else "volume_down"
             for _ in range(abs(target - now)):
-                if ((self._state(entity_id) or {}).get("a") or {}).get("sound_output") != output:
+                state = self._state(entity_id)
+                if ((state or {}).get("a") or {}).get("sound_output") != output:
                     return
+                level = percent(state)
+                if level is None or level == target:
+                    return
+                if (level < target) != up:
+                    break  # a double step crossed the target, correct without pressing further
                 await self._send(entity_id, service)
-            await self._landed(entity_id, target)
+            await self._landed(entity_id, target, up)
 
-    async def _landed(self, entity_id: str, target: int) -> None:
-        """Wait for the TV to report the target, or for SETTLE_SECONDS."""
-        for _ in range(round(SETTLE_SECONDS / POLL_SECONDS)):
-            if percent(self._state(entity_id)) == target:
+    async def _landed(self, entity_id: str, target: int, up: bool) -> None:
+        """Stop waiting on reaching or crossing the target. Reports never extend the deadline."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + SETTLE_SECONDS
+        while (left := end - loop.time()) > 0:
+            level = percent(self._state(entity_id))
+            if level is None or level == target or (level < target) != up:
                 return
-            await asyncio.sleep(POLL_SECONDS)
+            if self._wait:
+                await self._wait(entity_id, left)
+            else:
+                await asyncio.sleep(min(POLL_SECONDS, left))

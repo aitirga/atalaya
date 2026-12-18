@@ -1225,6 +1225,14 @@ event and Atalaya answers aloud on the Echo that was asked.
 | `pausa` / `reanudar` | Pauses or resumes the Apple TV |
 | `tele_saltar` | Seeks by `segundos` on the Apple TV. Use a negative value to rewind, up to one hour either way |
 | `tele_volumen` | Sets the TV's `porcentaje` (0 to 100), or changes it three steps using `paso` (`volume_up` or `volume_down`) |
+| `tele_encender`, `tele_apagar` | Switches the TV on or off |
+| `tele_estado` | Checks whether the TV is on |
+| `tele_entrada` | Selects a numbered `hdmi` input if the TV lists it by port |
+| `tele_silenciar`, `tele_escuchar` | Mutes the TV or restores its sound |
+| `tele_app` | Shows the Apple TV, opening the installed `app` if given |
+| `tele_pc` | Shows the PC when only one is paired |
+| `tele_sonido` | Selects `salida` (`tv_speaker`, `external_arc` or `bt_soundbar`) |
+| `tele_tecla` | Sends one Apple TV remote key (`tecla` in the same allowlist as the dashboard) |
 | `que_ponen` | Says what is on, the episode and the time left |
 | `modo_automatico` | Hands everything held by hand back to the automations (Sistema › «Modo automático»): climate, pushes, the living room's lights, the blind, cinema mode |
 
@@ -1362,6 +1370,14 @@ The skill handles common orders directly, including playback, timers, room light
 reading the shopping list and the question «¿me oyes?». Other requests go to
 the page's assistant. A slow answer starts with «Voy» and continues via the Echo.
 Repeated deliveries of one request ID share a single action and answer.
+
+For TV orders the skill allows 1.5 seconds before saying «Voy». Atalaya
+continues the same action and reports the result on the Echo. The TV can
+take longer to wake, switch inputs or connect Bluetooth. «Que encienda la
+tele», «que ponga el PC en la tele», «que silencie la tele» and «que abra
+Netflix» use the same local controls as the dashboard. App names come from
+the Apple TV's current list. An app has to match uniquely. No new Alexa
+model is needed when another app is installed.
 
 The house compares the title against «Seguir viendo», including short names before
 a subtitle. To test without playing, ask «Alexa, pregunta a Atalaya si reconoce

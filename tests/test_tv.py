@@ -38,6 +38,117 @@ def the_tv(hub):
     return next(item for item in find_appliances(hub.entities, hub.states) if item.kind == "tv")
 
 
+async def test_real_reports_wake_all_readers_without_a_poll_and_cancellation_drops_them(hub, monkeypatch):
+    media = the_tv(hub).roles["media"]
+    monkeypatch.setattr(tv, "POLL_SECONDS", 60)
+
+    def wait():
+        return asyncio.create_task(tv._wait(hub, media, lambda state, _a: state == "on", 60))
+
+    first, second, cancelled = wait(), wait(), wait()
+    await asyncio.sleep(0)
+    cancelled.cancel()
+    await asyncio.gather(cancelled, return_exceptions=True)
+    assert len(hub._waiting[media]) == 2
+    hub._update(media, "off", source="HDMI 1")
+    await asyncio.sleep(0)
+    assert not first.done() and not second.done()
+    hub._update(media, "on")
+    assert await asyncio.wait_for(asyncio.gather(first, second), 1) == [True, True]
+    assert not hub._waiting
+    assert await tv._wait(hub, media, lambda state, _a: state == "on", 0)
+    assert not await asyncio.wait_for(tv._wait(hub, media, lambda *_: False, 0.01), 1)
+    assert not hub._waiting
+
+
+async def test_warm_box_needs_only_one_service_and_no_history(hub, monkeypatch):
+    item = the_tv(hub)
+    hub._update(item.roles["media"], "on", source="Apple OTT")
+    calls = record_calls(hub, monkeypatch)
+
+    async def no_history(*_args, **_kwargs):
+        pytest.fail("the TV already shows the box")
+
+    monkeypatch.setattr(hub, "ask", no_history)
+    assert (await tv.open_app(hub, item, "YouTube"))["app_open"]
+    assert calls == [("media_player", "select_source", item.roles["streamer"], {"source": "YouTube"})]
+    calls.clear()
+    assert (await tv.open_app(hub, item, None))["box_shown"]
+    assert not calls
+
+
+async def test_a_warm_input_switch_skips_the_grace_period_for_wake(hub, monkeypatch):
+    item = the_tv(hub)
+    media = item.roles["media"]
+    hub._update(media, "on", source="HDMI 1", app_id="com.webos.app.hdmi1")
+    tv._inputs[media] = "com.webos.app.hdmi2"
+    monkeypatch.setattr(tv, "INPUT_SETTLE_SECONDS", 60)
+    calls = record_calls(hub, monkeypatch)
+    result = await asyncio.wait_for(tv.open_app(hub, item, "Netflix"), 1)
+    assert result["app_open"] and result["box_shown"]
+    assert [service for _, service, _, _ in calls] == ["command", "select_source"]
+
+
+async def test_cold_wake_and_title_lookup_overlap_without_opening_early(hub, monkeypatch):
+    item = the_tv(hub)
+    media, box = item.roles["media"], item.roles["streamer"]
+    hub._update(box, "off")
+    toolbox = Toolbox(hub)
+    from atalaya_server.watching import Show
+
+    show = Show(id="one", name="Una serie", app="Crunchyroll")
+    reached = set()
+    release = asyncio.Event()
+    original = hub.call_service
+
+    async def wait_for_all(name):
+        reached.add(name)
+        if reached == {media, box, "lookup"}:
+            release.set()
+        await release.wait()
+
+    async def lookup(kind, name):
+        await wait_for_all("lookup")
+        return "GG5H5XQX4"
+
+    async def call(domain, service, target, data):
+        if service == "turn_on":
+            await wait_for_all(target["entity_id"][0])
+        if service == "play_media":
+            assert hub.states[media]["s"] == "on" and hub.states[box]["s"] == "on"
+        await original(domain, service, target, data)
+
+    monkeypatch.setattr(hub, "call_service", call)
+    toolbox.watching.refer = lookup
+    try:
+        result = await asyncio.wait_for(toolbox.watching.resume(item, show, "Alexa"), 1)
+        assert result["plays"] == "episode" and result["pressing"]
+        assert hub.played == [(box, "crunchyroll://series/GG5H5XQX4")]
+    finally:
+        tv.release_source(hub, media)
+        await toolbox.sleep.stop()
+
+
+async def test_an_explicit_source_change_prevents_a_late_app_retry(hub, monkeypatch):
+    item = the_tv(hub)
+    media = item.roles["media"]
+    hub._update(media, "on", source="Apple OTT")
+    monkeypatch.setattr(tv, "APP_WAIT_SECONDS", 60)
+    sent = asyncio.Event()
+    calls = []
+
+    async def no_reply(_domain, service, _target, _data):
+        calls.append(service)
+        sent.set()
+
+    monkeypatch.setattr(hub, "call_service", no_reply)
+    request = asyncio.create_task(tv.open_app(hub, item, "Netflix"))
+    await asyncio.wait_for(sent.wait(), 1)
+    tv.release_source(hub, media)
+    assert await asyncio.wait_for(request, 1) == {"ok": True, "superseded": True}
+    assert calls == ["select_source"] and not hub._waiting
+
+
 def test_the_apple_tv_joins_the_tv_of_its_room_and_the_homepods_do_not(hub):
     item = the_tv(hub)
     assert item.roles["streamer"] == "media_player.apple_tv_salon"

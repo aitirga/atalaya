@@ -393,9 +393,7 @@ async def _answer(
             check_scope(domain, target, hub.entities)
             if domain == "media_player" and service in ("select_source", "turn_off"):
                 for entity_id in target.get("entity_id", []):
-                    tv.cancel_choice(entity_id)
-                    if hub.on_source_choice:
-                        hub.on_source_choice(entity_id)
+                    tv.release_source(hub, entity_id)
             await hub.call_service(domain, service, target, data)
             # There is no login, so the device's address is the only record of who did it.
             log.info("%s called %s.%s on %s", remote or "unknown", domain, service, target)

@@ -46,6 +46,7 @@ from . import tv as tv_mod
 from .appliances import Appliance, find_appliances
 from .hub import HubError, log
 from .viewer import Viewer
+from .volume import VOLUME_SET, percent
 
 CHECK_SECONDS = 1.0
 STARTUP_FRESH_SECONDS = 30.0  # said this recently when Atalaya starts (a restart under the words): done
@@ -144,8 +145,14 @@ COMMANDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("previous", re.compile(r"anterior|previous|atras")),
     ("forward", re.compile(r"(?:adelanta|avanza)" + _AMOUNT)),
     ("back", re.compile(r"(?:retrocede|atrasa|rebobina|vuelve atras)" + _AMOUNT)),
-    ("volume_up", re.compile(r"sube(?: el)? volumen(?: de la tele)?(?: un poco)?|mas (?:alto|volumen)")),
-    ("volume_down", re.compile(r"baja(?: el)? volumen(?: de la tele)?(?: un poco)?|mas bajo|menos volumen")),
+    (
+        "volume_up",
+        re.compile(r"sube(?: el)? volumen(?: de la (?:tele|television|tv))?(?: un poco)?|mas (?:alto|volumen)"),
+    ),
+    (
+        "volume_down",
+        re.compile(r"baja(?: el)? volumen(?: de la (?:tele|television|tv))?(?: un poco)?|mas bajo|menos volumen"),
+    ),
 )
 
 
@@ -179,6 +186,25 @@ def command_of(said: Any) -> tuple[str, int | None] | None:
                     return None
             return command, seconds
     return None
+
+
+async def tv_volume_step(hub: Any, media: str, step: str) -> None:
+    """One absolute call where supported. Soundbars need ordered relative steps on the same output."""
+    state = hub.states.get(media) or {}
+    attrs = state.get("a") or {}
+    target = {"entity_id": [media]}
+    level = percent(state)
+    if level is not None and (attrs.get("supported_features") or 0) & VOLUME_SET:
+        wanted = max(0, min(100, level + (VOLUME_STEPS if step == "volume_up" else -VOLUME_STEPS)))
+        if wanted != level:
+            await hub.call_service("media_player", "volume_set", target, {"volume_level": wanted / 100})
+        return
+    output = attrs.get("sound_output")
+    for _ in range(VOLUME_STEPS):
+        current = hub.states.get(media) or {}
+        if current.get("s") not in tv_mod.TV_ON_STATES or (current.get("a") or {}).get("sound_output") != output:
+            raise tv_mod.TvError("the TV or its sound output changed")
+        await hub.call_service("media_player", step, target, {})
 
 
 def _when(value: Any) -> float | None:
@@ -248,23 +274,27 @@ class AlexaRemote:
         """The player the command is for: what plays (or, for «sigue», what is paused) in the room first."""
         wanted = {"paused"} if command == "play" else PLAYING
         states = self.hub.states
-        found = [p for p in self.players() if (states.get(p) or {}).get("s") in wanted]
-        # «Pausa la tele» should never pause a HomePod, even if it is the only player.
-        if tv_only or command.endswith("_episode"):
-            found = [p for p in found if self.tv_of_box(p) or self.tv_of_media(p)]
-        # A TV that shows its Apple TV is the box's: the box is what plays.
-        boxes = {
-            tv.roles["media"]: tv.roles["streamer"]
+        # One snapshot of the house for both filtering and ranking, even with many players.
+        screens = {
+            tv.roles["media"]: tv.roles.get("streamer")
             for tv in self.appliances()
-            if tv.kind == "tv" and tv.roles.get("streamer") and tv.roles.get("media")
+            if tv.kind == "tv" and tv.roles.get("media")
         }
-        found = [p for p in found if not (p in boxes and boxes[p] in found)]
+        boxes = set(screens.values()) - {None}
+        if tv_only and command in {"volume_up", "volume_down"}:
+            # Explicit TV volume also works on the PC input or with a paused episode.
+            found = [p for p in screens if (states.get(p) or {}).get("s") in tv_mod.TV_ON_STATES]
+        else:
+            found = [p for p in self.players() if (states.get(p) or {}).get("s") in wanted]
+            if tv_only or command.endswith("_episode"):
+                found = [p for p in found if p in boxes or p in screens]
+            found = [p for p in found if screens.get(p) not in found]
         if not found:
             return None
 
         def rank(entity_id: str) -> tuple[int, int, float]:
             entry = self.hub.entities.get(entity_id) or {}
-            kind = 0 if self.tv_of_box(entity_id) else 1 if self.tv_of_media(entity_id) else 2
+            kind = 0 if entity_id in boxes else 1 if entity_id in screens else 2
             changed = _when((states.get(entity_id) or {}).get("lc")) or 0.0
             return (0 if area and entry.get("area") == area else 1, kind, -changed)
 
@@ -504,7 +534,9 @@ class AlexaRemote:
             return f"to {round(to)} s"
         elif command in ("volume_up", "volume_down"):
             speaker = tv.roles["media"] if tv else player
-            for _ in range(VOLUME_STEPS if self.tv_of_media(speaker) else 1):
+            if tv or self.tv_of_media(speaker):
+                await tv_volume_step(hub, speaker, command)
+            else:
                 await hub.call_service("media_player", command, {"entity_id": [speaker]}, {})
             return speaker
         return None

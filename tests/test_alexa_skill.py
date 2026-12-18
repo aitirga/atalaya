@@ -652,6 +652,128 @@ async def test_tv_volume_and_seeking_use_existing_television_controls_only(monke
     await box.sleep.stop()
 
 
+@pytest.mark.parametrize(
+    ("words", "action"),
+    [
+        ("que encienda la televisión", "tele_encender"),
+        ("que apague la tele", "tele_apagar"),
+        ("dime si está encendida la tele", "tele_estado"),
+        ("que silencie la televisión", "tele_silenciar"),
+        ("activa el sonido de la tele", "tele_escuchar"),
+        ("pon el ordenador en la tele", "tele_pc"),
+        ("que cambie al apple TV", "tele_app"),
+        ("que ponga la entrada HDMI uno", "tele_entrada"),
+        ("que ponga el sonido de la tele por la barra de sonido", "tele_sonido"),
+        ("pulsa arriba en el Apple TV", "tele_tecla"),
+        ("no apagues la tele", None),
+        ("que encienda la tele si estamos en casa", None),
+        ("apaga la tele y enciende la luz", None),
+        ("enciende la tele del dormitorio", None),
+        ("pon el ordenador en suspensión", None),
+        ("que silencie la música", None),
+        ("pon HDMI dos y apaga la tele", None),
+        ("pulsa comprar en la tele", None),
+    ],
+)
+def test_only_exact_tv_requests_use_local_controls(words, action):
+    from atalaya_server.alexa_orders import normalized, scene
+
+    assert (scene(normalized(words)) or {}).get("accion") == action
+
+
+async def test_skill_opens_installed_apps_by_name_without_a_static_list_or_chat():
+    from atalaya_server.alexa_bridge import Bridge
+    from atalaya_server.tools import Toolbox
+
+    hub = DemoHub()
+    box = Toolbox(hub)
+    assistant = Assistant()
+    skill = Skill(hub, assistant, bridge=Bridge(hub, box))
+    hub._update("media_player.tv_salon", "on", source="Apple OTT")
+    attrs = hub.states["media_player.apple_tv_salon"]["a"]
+    attrs["source_list"] = [*attrs["source_list"], "Nuevo Cine"]
+    for words, app in [
+        ("abra Disney plus", "Disney+"),
+        ("ponga you tube en la tele", "YouTube"),
+        ("abra Nuevo Cine", "Nuevo Cine"),
+    ]:
+        answer = await skill.handle(asks("FraseQue", words))
+        assert app in text_of(answer) and skill.recent[-1]["route"] == "direct"
+        assert hub.states["media_player.apple_tv_salon"]["a"]["app_name"] == app
+    assert not assistant.asked
+    hub.states["media_player.apple_tv_salon"]["a"]["source_list"].append("Nuevocine")
+    for words in ("abra Nuevo Cine", "abra netflix y apague la tele", "no ponga YouTube", "ponga Netfli"):
+        await skill.handle(asks("FraseQue", words))
+        assert skill.recent[-1]["route"] == "assistant"
+    assert hub.states["media_player.apple_tv_salon"]["a"]["app_name"] == "Nuevo Cine"
+    assert len(assistant.asked) == 4
+    await box.sleep.stop()
+
+
+async def test_skill_uses_tv_state_and_only_the_inputs_listed_on_the_tv():
+    from atalaya_server.alexa_bridge import Bridge
+    from atalaya_server.tools import Toolbox
+
+    hub = DemoHub()
+    box = Toolbox(hub)
+    skill = Skill(hub, None, bridge=Bridge(hub, box))
+    media = "media_player.tv_salon"
+    released = []
+    hub.on_source_choice = released.append
+    assert "apagada" in text_of(await skill.handle(asks("FraseDime", "si está encendida la tele")))
+    await skill.handle(asks("FraseEnciende", "la tele"))
+    assert hub.states[media]["s"] == "on"
+    await skill.handle(asks("FraseSilencia", "la tele"))
+    assert hub.states[media]["a"]["is_volume_muted"]
+    await skill.handle(asks("FraseQuita", "el silencio de la tele"))
+    assert not hub.states[media]["a"]["is_volume_muted"]
+    await skill.handle(asks("FraseCambia", "a HDMI uno"))
+    assert hub.states[media]["a"]["source"] == "HDMI 1"
+    assert "No veo" in text_of(await skill.handle(asks("FrasePon", "HDMI cuatro")))
+    assert hub.states[media]["a"]["source"] == "HDMI 1" and released == [media]
+    await skill.handle(asks("FraseLibre", "pulsa derecha en la tele"))
+    assert hub.pressed == [("remote.apple_tv_salon", "right")]
+    await skill.handle(asks("FraseApaga", "la tele"))
+    assert hub.states[media]["s"] == "off" and released == [media, media]
+    await box.sleep.stop()
+
+
+async def test_slow_tv_action_acknowledges_early_and_only_runs_once(monkeypatch):
+    from atalaya_server.alexa_bridge import Bridge
+    from atalaya_server.tools import Toolbox
+
+    hub = DemoHub()
+    box = Toolbox(hub)
+    bridge = Bridge(hub, box)
+    skill = Skill(hub, None, bridge=bridge)
+    request = asks("FrasePon", "el Apple TV")
+    request["request"]["requestId"] = "tv-wake"
+    monkeypatch.setattr(alexa_skill, "TV_ANSWER_SECONDS", 0.02)
+    finish = asyncio.Event()
+    calls = []
+
+    async def open_box(_data):
+        calls.append("wake")
+        await finish.wait()
+        return "Listo."
+
+    async def speak(domain, service, _target, data):
+        assert (domain, service) == ("notify", "send_message")
+        calls.append(data["message"])
+
+    monkeypatch.setitem(bridge.actions, "tele_app", open_box)
+    monkeypatch.setattr(hub, "call_service", speak)
+    answer = await asyncio.wait_for(skill.handle(request), 1)
+    assert text_of(answer) == alexa_skill.WORKING and calls == ["wake"]
+    assert await skill.handle(request) == answer
+    finish.set()
+    await asyncio.gather(*skill._tasks)
+    assert calls == ["wake", "Listo."]
+    assert skill.recent[-1]["ack_ms"] <= skill.recent[-1]["ms"]
+    assert skill.recent[-1]["delivery"] == "notify"
+    await box.sleep.stop()
+
+
 async def test_opening_a_new_model_asks_for_free_speech_even_with_titles_off(tmp_path):
     path = tmp_path / "alexa_skill.json"
     skill = Skill(Home(), None, path)

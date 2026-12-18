@@ -276,6 +276,16 @@ class Watching:
             return direct.page_way(kind, await self.ref_for(kind, show.name, now))
         return self.way(show)
 
+    async def resume(self, tv: Appliance, show: Show, actor: str) -> dict[str, Any]:
+        """One path for the dashboard, Alexa and chat. Only overlap a remote lookup when needed."""
+        kind = direct.kind_of(show.app, show.app_id, show.series)
+        if self.refer and kind and self._may_refer(kind, show.name, time.time()):
+            return await tv_mod.open_link(self.hub, tv, "", show.app, actor, resolve=lambda: self.way_for(show))
+        way = await self.way_for(show)
+        return await tv_mod.open_link(
+            self.hub, tv, way.link if way else "", show.app, actor, press=bool(way and way.press)
+        )
+
     async def way_named(
         self, app: str | None, name: str, series: bool = True, now: float | None = None
     ) -> direct.Way | None:

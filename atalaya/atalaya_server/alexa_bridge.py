@@ -30,7 +30,7 @@ from typing import Any
 
 from . import esports_brief
 from . import tv as tv_mod
-from .alexa_remote import VOLUME_STEPS
+from .alexa_remote import fold, tv_volume_step
 from .esports import DEFAULT_GAMES, GAMES, EsportsError, said_game
 from .hub import Hub, log
 
@@ -304,6 +304,16 @@ class Bridge:
             "tele_dormir": self.sleep,
             "tele_dormir_cancelar": self.sleep_cancel,
             "tele_volumen": self.volume,
+            "tele_estado": self.tv_state,
+            "tele_entrada": self.hdmi,
+            "tele_encender": self.power,
+            "tele_apagar": self.power,
+            "tele_silenciar": self.mute,
+            "tele_escuchar": self.mute,
+            "tele_app": self.open_app,
+            "tele_pc": self.show_pc,
+            "tele_sonido": self.output,
+            "tele_tecla": self.press,
             "tele_saltar": self.skip,
             "revisar_casa": self.check,
             "gasto": self.spent,
@@ -396,10 +406,13 @@ class Bridge:
         item = self._tv(show.tv)
         if not item.roles.get("streamer"):
             raise Unable("La tele no tiene un Apple TV con el que seguir viendo.")
-        way = await watching.way_for(show)
-        result = await tv_mod.open_link(
-            self.hub, item, way.link if way else "", show.app, "Alexa", press=bool(way and way.press)
-        )
+        result = await watching.resume(item, show, "Alexa")
+        if result.get("superseded"):
+            return "Has cambiado de fuente."
+        if result.get("tv_on") is False:
+            return "La tele aún no se ha encendido."
+        if result.get("box_shown") is False:
+            return "La tele no recibe imagen del Apple TV."
         return resumed_text(show, result.get("plays"))
 
     async def sleep(self, data: dict[str, Any]) -> str:
@@ -421,6 +434,98 @@ class Bridge:
             return "Quito el temporizador: la tele se queda encendida."
         return "La tele no tenía temporizador."
 
+    async def tv_state(self, _data: dict[str, Any]) -> str:
+        state = (self.hub.states.get(self._tv().roles["media"]) or {}).get("s")
+        if state in tv_mod.TV_ON_STATES:
+            return "La tele está encendida."
+        if state in {"off", "standby"}:
+            return "La tele está apagada."
+        return "No sé si la tele está encendida."
+
+    async def hdmi(self, data: dict[str, Any]) -> str:
+        media = self._tv().roles["media"]
+        state = self.hub.states.get(media) or {}
+        if state.get("s") not in tv_mod.TV_ON_STATES:
+            raise Unable("La tele está apagada.")
+        port = data.get("hdmi")
+        listed = (state.get("a") or {}).get("source_list") or []
+        matches = [s for s in listed if fold(s).replace(" ", "") == f"hdmi{port}"]
+        if type(port) is not int or not 1 <= port <= 9 or len(matches) != 1:
+            raise Unable("No veo esa entrada en la tele. Prueba con el nombre del dispositivo.")
+        tv_mod.release_source(self.hub, media)
+        await self.hub.call_service("media_player", "select_source", {"entity_id": [media]}, {"source": matches[0]})
+        return f"Pongo HDMI {port}."
+
+    async def power(self, data: dict[str, Any]) -> str:
+        media = self._tv().roles["media"]
+        on = data["accion"] == "tele_encender"
+        if not on:
+            tv_mod.release_source(self.hub, media)
+        service = "turn_on" if on else "turn_off"
+        await self.hub.call_service("media_player", service, {"entity_id": [media]}, {})
+        return "Enciendo la tele." if on else "Apago la tele."
+
+    async def mute(self, data: dict[str, Any]) -> str:
+        media = self._tv().roles["media"]
+        if (self.hub.states.get(media) or {}).get("s") not in tv_mod.TV_ON_STATES:
+            raise Unable("La tele está apagada.")
+        muted = data["accion"] == "tele_silenciar"
+        await self.hub.call_service("media_player", "volume_mute", {"entity_id": [media]}, {"is_volume_muted": muted})
+        return "Silencio la tele." if muted else "Activo el sonido de la tele."
+
+    def app_named(self, name: str) -> str | None:
+        """Only an unambiguous installed name, including a spoken «plus» or a split brand."""
+        try:
+            item, _ = self._box()
+        except Unable:
+            return None
+        wanted = fold(name).replace(" ", "")
+        matches = [
+            app
+            for app in tv_mod.apps(self.hub, item)
+            if wanted in {fold(app).replace(" ", ""), fold(app.replace("+", " plus ")).replace(" ", "")}
+        ]
+        return matches[0] if wanted and len(matches) == 1 else None
+
+    async def open_app(self, data: dict[str, Any]) -> str:
+        item, _ = self._box()
+        app = data.get("app")
+        result = await tv_mod.open_app(self.hub, item, app, "Alexa")
+        if result.get("superseded"):
+            return "Has cambiado de fuente."
+        if not result["tv_on"]:
+            return "La tele aún no se ha encendido."
+        if not result["box_shown"]:
+            return "La tele no recibe imagen del Apple TV."
+        if not app:
+            return "Pongo el Apple TV."
+        return f"Abro {app}." if result["app_open"] else f"He pedido al Apple TV que abra {app}."
+
+    async def show_pc(self, _data: dict[str, Any]) -> str:
+        pc = self._pc()
+        if len(self.pcs.paired) > 1:
+            raise Unable("Hay varios ordenadores. Elige uno en Atalaya.")
+        result = await self.pcs.show(pc)
+        if result.get("superseded"):
+            return "Has cambiado de fuente."
+        if result.get("wake_failed"):
+            return "No he podido encender el ordenador."
+        if not result.get("shown"):
+            return "No he podido confirmar la entrada del ordenador."
+        return "Pongo el ordenador en la tele."
+
+    async def output(self, data: dict[str, Any]) -> str:
+        output = str(data.get("salida") or "")
+        result = await tv_mod.sound_output(self.hub, self._tv(), output, "Alexa")
+        if not result["took"]:
+            raise Unable("La tele no ha confirmado el cambio de sonido.")
+        return "Sonido cambiado."
+
+    async def press(self, data: dict[str, Any]) -> str:
+        item, _ = self._box()
+        await tv_mod.press(self.hub, item, str(data.get("tecla") or ""), "Alexa")
+        return "Vale."
+
     async def volume(self, data: dict[str, Any]) -> str:
         media = self._tv().roles["media"]
         if (self.hub.states.get(media) or {}).get("s") not in tv_mod.TV_ON_STATES:
@@ -428,8 +533,7 @@ class Bridge:
         target = {"entity_id": [media]}
         step = data.get("paso")
         if step in ("volume_up", "volume_down"):
-            for _ in range(VOLUME_STEPS):
-                await self.hub.call_service("media_player", step, target, {})
+            await tv_volume_step(self.hub, media, step)
             return "Subo el volumen." if step == "volume_up" else "Bajo el volumen."
         percent = data.get("porcentaje")
         if not isinstance(percent, int) or isinstance(percent, bool) or not 0 <= percent <= 100:

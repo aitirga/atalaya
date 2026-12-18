@@ -152,6 +152,33 @@ def test_the_volume_goes_to_the_tv_the_box_is_on():
     assert [call[1] for call in house.calls] == ["volume_up"] * 3
 
 
+def test_explicit_tv_volume_on_a_paused_box_or_pc_uses_one_absolute_call_when_available():
+    house = House()
+    house.states["media_player.apple_tv"]["s"] = "paused"
+    house.states["media_player.tele"]["a"].update(source="HDMI 1", volume_level=0.99, supported_features=4)
+    house.states["media_player.homepod_estudio"]["s"] = "playing"
+    say(house, remote_for(house), "Sube el volumen de la televisión")
+    assert house.calls == [("media_player", "volume_set", ["media_player.tele"], {"volume_level": 1.0})]
+
+
+async def test_relative_volume_never_continues_on_different_speakers(monkeypatch):
+    from atalaya_server.alexa_remote import tv_volume_step
+
+    house = House()
+    screen = "media_player.tele"
+    house.states[screen]["a"]["sound_output"] = "external_arc"
+    call = house.call_service
+
+    async def change_speaker(*args):
+        await call(*args)
+        house.states[screen]["a"]["sound_output"] = "bt_soundbar"
+
+    monkeypatch.setattr(house, "call_service", change_speaker)
+    with pytest.raises(tv_mod.TvError):
+        await tv_volume_step(house, screen, "volume_up")
+    assert len(house.calls) == 1
+
+
 def test_siguiente_capitulo_changes_the_episode(monkeypatch):
     house = House()
     asked = []
