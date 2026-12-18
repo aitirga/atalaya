@@ -21,6 +21,7 @@ import { me } from "../people.js";
 import { Sheet } from "../sheet.js";
 import { store, toast } from "../store.js";
 import "../strings-creators.js";
+import "../strings-player.js";
 
 const ASK_MAX = 60; // ids asked in one request
 const HIGH_SCORE = 70; // a score worth showing on a card
@@ -423,6 +424,8 @@ export function EpisodeSheet({ item, opening, canWatch, onPlay, onSeek, onClose,
   useEpisodes([item.id]);
   const state = episodeState(item);
   const shield = shieldFor(item);
+  const [revealed, reveal] = useState(null);
+  const showProgress = !shield || revealed === item.id;
   const info = useDetails(item);
   const recap = useRecap(item.id);
   const [broken, setBroken] = useState(false);
@@ -445,12 +448,15 @@ export function EpisodeSheet({ item, opening, canWatch, onPlay, onSeek, onClose,
       <div class="ep-hero" style=${{ "--face": colour }}>
         ${item.thumb && !broken ? html`<img src=${item.thumb} alt="" draggable=${false} onError=${() => setBroken(true)} />` : html`<${Icon} name=${item.kind === "stream" ? "film" : "play"} />`}
         ${state.seen && html`<span class="media-seen"><${Icon} name="check" />${t("creators.seen")}</span>`}
-        ${!shield && length > 0 && html`<span class="media-corner">${clock(length)}</span>`}
-        ${!shield && fraction != null && html`<span class="media-progress"><i style=${{ width: `${Math.round(Math.max(0.02, fraction) * 100)}%` }}></i></span>`}
+        ${showProgress && length > 0 && html`<span class="media-corner">${clock(length)}</span>`}
+        ${showProgress && fraction != null && html`<span class="media-progress"><i style=${{ width: `${Math.round(Math.max(0.02, fraction) * 100)}%` }}></i></span>`}
       </div>
       <h3 class="ep-title">${item.title}</h3>
       ${meta.length > 0 && html`<p class="ep-meta">${meta.join(" · ")}</p>`}
-      ${shield && html`<p class="ep-shield"><${Icon} name="eyeoff" />${t("creators.ep.shield")}</p>`}
+      ${shield && length > 0 && html`<button class="chip" type="button" aria-expanded=${showProgress}
+        onClick=${()=>reveal(showProgress ? null : item.id)}><${Icon} name=${showProgress?"eyeoff":"clock"}/>
+        ${t(showProgress ? "player.hide_progress" : "player.show_progress")}</button>`}
+      ${shield && !showProgress && html`<p class="ep-shield"><${Icon} name="eyeoff" />${t("creators.ep.shield")}</p>`}
 
       <div class="ep-play">
         ${state.started

@@ -5,7 +5,7 @@
 // code in a PowerShell line (AddPc, Pairing).
 //
 // Without spoilers (the shield, on for what Esports opens): the TV shows the video alone, none of the
-// site's bar, length or suggestions, and the remote's jumps and speeds never say how much is left.
+// site's bar, length or suggestions. The remote shows times only on explicit request.
 // «Tabla» shows where the competition of what is on screen stands, here and on the TV at once, and «Hoy»
 // today's matches with a summary of what is on (watch-boards.js, shared with the Apple TV). While one of
 // them is on the TV its tile is pressed, and a tap takes it off the TV.
@@ -27,6 +27,8 @@ import { Chapters, LangTag, chaptersShown, clockLabel, languageName } from "./es
 import { SteamRemote, gameName } from "./games.js";
 import { UsbChip, UsbSettings, usbOf } from "./usb.js";
 import { FloatingMenu, useHoldMenu } from "./quick-actions.js";
+import { episodeOf } from "../embed.js";
+import { Timeline } from "./timeline.js";
 import { PcBoards } from "./watch-boards.js";
 
 export const pcsOf = () => store.pc?.pcs || [];
@@ -618,6 +620,9 @@ export function PcRemote({ pc }) {
   const playing = usePlaying(page?.url);
   // Twitch keeps no past of a live stream: no jumps back, and nothing to speed through.
   const seekable = !(video?.live && site === "Twitch");
+  const episode = page?.url && !video?.live && !video?.ad && Number.isFinite(video?.time) ? episodeOf(page.url) : null;
+  const elapsed = useRef(0);
+  elapsed.current = video?.time ?? 0;
   const skipAds = (on) => post(`api/pc/${encodeURIComponent(pc.id)}`, { skip_ads: on }, "PUT").catch((error) => toast(error.message));
   const upscaling = pc.state?.upscale;
   const player = (name) => post(`api/pc/${encodeURIComponent(pc.id)}`, { player: name }, "PUT").catch((error) => toast(error.message));
@@ -690,6 +695,8 @@ export function PcRemote({ pc }) {
             <button type="button" class="btn small" disabled=${!!orders.busy} onClick=${() => orders.retry(page.url)}><${Icon} name="refresh" />${t("pc.retry")}</button>
           </div>`}
           ${video?.ad && html`<small class="hint pc-note pc-ad" role="status"><${Icon} name="info" />${t(pc.skip_ads && site !== "Twitch" ? "pc.ad.skipping" : "pc.ad")}</small>`}
+          ${episode && /^(yt|tv):/.test(episode) && html`<${Timeline} key=${pc.id + episode} episode=${episode}
+            time=${elapsed} busy=${jumping} seek=${(at) => jump(page.url, at)} />`}
           <div class="pc-transport">
             ${seekable && step(-10, "rewind", t("pc.key.back10"))}
             ${round("play_pause", video?.ended ? "repeat" : video && !video.paused ? "pause" : "play", t(video?.ended ? "pc.replay" : "pc.key.play_pause"), "big")}

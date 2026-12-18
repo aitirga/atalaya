@@ -17,6 +17,7 @@
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
 import { embedOf, episodeOf, linkOf } from "../embed.js";
+import { Timeline } from "./timeline.js";
 import { shouldReport } from "../episodes-model.js";
 import { Icon } from "../icons.js";
 import { BertsoPlayer } from "./bertso-player.js";
@@ -129,6 +130,7 @@ function PlayerLayer({ player }) {
     writePref(INLINE_PREF, embed.native ? "yes" : null);
     playHere(player.url, { at: time.current, shield, link });
   };
+  const [duration, setDuration] = useState(0);
   const heardOnce = useRef(false);
   const [state, setState] = useState(-1); // YouTube's: -1 not started, 0 ended, 1 playing, 2 paused, 3 loading
   const site = youtube ? "YouTube" : embed.site === "kick" ? "Kick" : "Twitch";
@@ -182,8 +184,11 @@ function PlayerLayer({ player }) {
       const info = data?.info;
       if (!info || typeof info !== "object") return;
       if (typeof info.currentTime === "number") time.current = info.currentTime;
-      if (typeof info.duration === "number" && info.duration > 0) told.current.length = info.duration;
+      if (Number.isFinite(info.duration) && info.duration > 0) told.current.length = info.duration;
       if (info.videoData && typeof info.videoData.isLive === "boolean") told.current.live = info.videoData.isLive;
+      if (info.duration != null || info.videoData?.isLive != null) {
+        setDuration(told.current.live ? 0 : told.current.length);
+      }
       if (typeof info.playerState === "number" && info.playerState !== told.current.state) {
         told.current.state = info.playerState;
         if (info.playerState === 2) report(true);
@@ -270,6 +275,7 @@ function PlayerLayer({ player }) {
         ${screenButton()}
       </div>
     </div>
+    ${youtube && duration > 0 && html`<${Timeline} time=${time} duration=${duration} seek=${seek}/>`}
     ${youtube &&
     html`<div class="player-controls" role="group" aria-label=${title}>
       ${JUMPS.slice(0, 2).map(
