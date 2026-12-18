@@ -36,64 +36,11 @@ Si hay un diámetro conocido, dos ángulos compatibles y la IA confirma el conto
 
 En el **iPhone de Aitor**, abre Atalaya por HTTPS con el dispositivo vinculado. Entra en **Casa → Tools → Nutrition → Deporte y peso → Salud de Apple**. También puedes abrir la ruta `/#/casa/tools/nutrition/salud` en tu servidor. Solo Aitor tiene esta opción.
 
-La opción principal es **Home Assistant**. En el iPhone abre Ajustes → Aplicación complementaria → Sensores → Sensores de Apple Health. Activa energía activa y en reposo, minutos de ejercicio, pasos y peso. Autoriza la lectura en Salud. El dispositivo debe estar vinculado a tu persona en Home Assistant. Si hay un único móvil compatible se selecciona automáticamente. Puedes cambiarlo o pausar la sincronización sin borrar el diario.
+Nutrition solo sincroniza Salud mediante **Home Assistant**. En el iPhone abre Ajustes → Aplicación complementaria → Sensores → Sensores de Apple Health. Activa energía activa y en reposo, minutos de ejercicio, pasos y peso. Autoriza la lectura en Salud. El dispositivo debe estar vinculado a tu persona en Home Assistant. Si hay un único móvil compatible se selecciona automáticamente. Puedes cambiarlo o pausar la sincronización sin borrar el diario.
 
 Atalaya comprueba los sensores cada 30 segundos, incluso con Nutrition cerrado. Los totales son los últimos que recibió Home Assistant en el día local de la casa. Si el iPhone estuvo bloqueado o sin conexión pueden estar incompletos. Los minutos de ejercicio se usan cuando no hay sesiones ese día. La primera lectura de peso sirve de referencia porque puede ser antigua. Solo se anotan cambios posteriores, con la fecha del cambio en Home Assistant. Puedes registrar el peso manualmente si repites valor. Sueño, grasa y masa magra se muestran sin guardarlos en el diario. La pausa detiene la importación a Nutrition. Para dejar de compartir con Home Assistant desactiva los sensores en el iPhone.
 
-### Health Auto Export opcional
-
-Para importar históricos y entrenamientos individuales puedes usar **Health Auto Export**. Con Home Assistant activo basta con automatizar entrenamientos. Para sustituirlo por completo configura los dos envíos siguientes. El primero trae los totales diarios y el peso. El segundo añade el nombre, las calorías activas disponibles y la duración de cada entrenamiento. El iPhone envía los datos directamente a Atalaya mediante **API REST**. No hace falta configurar el destino «Home Assistant», generar una clave de Home Assistant ni instalar nada en el Apple Watch.
-
-### 1 · Prepara el iPhone y crea una clave
-
-1. Instala y abre [Health Auto Export – JSON+CSV](https://apps.apple.com/es/app/health-auto-export-json-csv/id1115567069). Para el envío automático a una API REST, el desarrollador ofrece siete días de prueba y después requiere [Premium](https://help.healthyapps.dev/es/health-auto-export/purchases/pricing/). El plan Basic cubre exportaciones manuales.
-2. Permite **leer** entrenamientos, energía activa, energía en reposo y peso. Para revisarlo, ve a **Salud → Resumen → tu foto → Privacidad → Apps → Health Auto Export**. Si no aparece, abre primero Health Auto Export y solicita el acceso a Salud. [Permisos de Salud en iOS](https://support.apple.com/es-es/108779).
-3. En Health Auto Export, revisa **Ajustes → Preferencias de unidades**. Selecciona kcal y kg. Desactiva «Localizar unidades» para mantener las abreviaturas de la exportación. [Ayuda de unidades](https://help.healthyapps.dev/es/health-auto-export/getting-started/unit-preferences/).
-4. Vuelve a Atalaya y pulsa **Crear clave y continuar**. Deja el panel abierto mientras cambias entre apps. La clave permanece disponible en esta ventana durante la configuración y Atalaya solo guarda su huella. No la pongas en capturas, enlaces ni mensajes.
-
-### 2 y 3 · Prepara un envío de cada tipo
-
-En **Métricas** y luego en **Deporte**, repite estos pasos. Una única clave sirve para los dos.
-
-1. Pulsa **Copiar valor de Authorization** y luego **Crear plantilla en el iPhone**. Acepta abrir Health Auto Export. Cada [plantilla](https://help.healthyapps.dev/en/health-auto-export/automations/deep-link/) propone la URL y los ajustes de su envío. Se abre desactivada, sin la clave. Si ya existe, elige **Editar** en esa configuración para evitar duplicados.
-2. En **Editar → Encabezados HTTP** añade una fila. Escribe exactamente `Authorization` en **Clave**. En **Valor** pega el contenido completo del portapapeles. Ya contiene `Bearer`, un espacio y la clave. No añadas comillas ni repitas la palabra `Bearer`. Comprueba que la URL es la de tu Atalaya y termina en `/api/nutrition/apple`.
-3. Comprueba la columna correspondiente. La aplicación puede estar en inglés.
-
-| Opción | Atalaya · Métricas | Atalaya · Entrenamientos |
-| --- | --- | --- |
-| Tipo de datos | Métricas de salud / Health Metrics | Entrenamientos / Workouts |
-| Selección | Energía activa / Active Energy, Energía basal quemada / Basal Energy Burned, Peso y masa corporal / Weight & Body Mass | Los tipos de entrenamiento que quieras registrar |
-| Detalle | Activa Resumir datos / Summarize Data. Agrupación temporal / Time Grouping en Día / Days | Desactiva Incluir datos de ruta e Incluir métricas del entrenamiento. Basta el resumen de la sesión |
-| Destino y formato | API REST, JSON, versión 2 | API REST, JSON, versión 2 |
-| Intervalo de fechas | Predeterminado / Default | Predeterminado / Default |
-| Frecuencia sugerida | 1 hora | 1 hora |
-
-4. Activa el envío, pulsa **Guardar** o **Actualizar** y luego **Ejecutar ahora** con el iPhone desbloqueado. Tras probar Métricas, vuelve a Atalaya y pulsa **Configurar entrenamientos**. Prueba también este segundo envío.
-
-**Si la plantilla no se abre**, sigue [la configuración manual de API REST](https://help.healthyapps.dev/es/health-auto-export/automations/rest-api/). En el paso correspondiente, despliega **Configuración manual y URL → Copiar dirección**. En el iPhone abre **Health Auto Export → Exportar → Automatizado → Nueva automatización**. Escribe el nombre de la columna, elige **API REST → JSON → Continuar** y pega la dirección en URL. Vuelve a Atalaya para copiar el valor de Authorization y completa la fila y los ajustes anteriores. La app envía por POST y establece el tipo de contenido de JSON. Usa los datos sin comprimir.
-
-### 4 · Comprueba el resultado
-
-Pulsa **Prueba → Actualizar** en Atalaya. Deben aparecer dos recepciones independientes. **Recibido** indica cuándo llegó el último lote de ese tipo y **Datos hasta** señala el día más reciente de ese lote. Comprueba las fechas además del número de registros. Un día de descanso puede llegar sin sesiones. Para probarlo, usa **Carga manual** con un día en que sí entrenaste.
-
-- La energía activa diaria sustituye las kcal de las sesiones al calcular el total. La energía de reposo se muestra por separado. De cada sesión se toma [activeEnergyBurned](https://help.healthyapps.dev/en/health-auto-export/export-format/workouts/) cuando está disponible.
-- El intervalo **Predeterminado** actualiza ayer y hoy. «Desde la última sincronización» puede reemplazar el total de hoy por una fracción del día. La frecuencia elegida es orientativa. iOS puede retrasar la lectura en segundo plano.
-- El peso necesita un registro en Salud para esas fechas. Health Auto Export puede promediar varios pesajes al resumir por día. Si introduces el peso manualmente en Nutrition, prevalece tu registro para ese día.
-- Para traer el historial o rellenar huecos, abre **cada envío → Carga manual → Inicio y Fin → Iniciar exportación** y selecciona días completos. Puedes repetir fechas. Las métricas se actualizan por día y los entrenamientos por identificador. Cada petición admite hasta 6 MB y 5.000 registros útiles.
-
-### Si falla la prueba
-
-Abre el envío que falla y consulta **Registros de actividad** en Health Auto Export. Toca la fila correspondiente en Atalaya para revisar sus ajustes.
-
-| Síntoma | Qué revisar |
-| --- | --- |
-| Pendiente o más de 48 horas sin recibir | Revisa la URL, la red y los permisos. Prueba «Ejecutar ahora» con la app abierta y el teléfono desbloqueado. Activa la actualización en segundo plano y comprueba el modo de bajo consumo. |
-| Envío vacío o falta una métrica | Confirma que Salud tiene datos ese día. Comprueba las tres métricas y los orígenes preferidos. Un peso ausente no bloquea la energía ni los entrenamientos. |
-| 401 | Verifica que el destino sea el correcto y que la clave del encabezado sea `Authorization`. El valor empieza por `Bearer` y un espacio. Si renovaste la clave, sustituye el valor en ambos envíos. |
-| 400 o 415 | Revisa JSON v2, las unidades y la agrupación diaria de las métricas. Desactiva compresión si aparece esa opción. |
-| 413 o espera agotada | Reduce las fechas, desactiva rutas y muestras de entrenamientos o activa «Solicitudes por lotes». |
-
-Si cerraste el panel, puedes reutilizar el valor ya pegado en el primer envío. Si lo has perdido, abre **Gestionar la clave → Renovar clave**, confirma y cambia el valor en las dos configuraciones. **Revocar clave** corta el acceso de escritura y conserva el historial. Para detener también los intentos, desactiva ambos envíos en el iPhone.
+Los sensores aportan totales diarios. Para registrar sesiones individuales con nombre y duración, añádelas en **Deporte y peso**.
 
 ## Predicciones y gasto
 
@@ -119,6 +66,6 @@ Las fotos corporales se quedan en el dispositivo. Al guardar se conservan las di
 
 ## Instalación y privacidad
 
-La identidad se resuelve en servidor mediante el sistema de dispositivos de Atalaya. En un equipo compartido puede ver los datos quien tenga acceso al perfil vinculado. El diario SQLite se guarda bajo `/data/nutrition` en Home Assistant y puede incluirse en sus copias de seguridad. No se envía en el estado general de la casa. La clave de escritura de Salud se guarda como hash.
+La identidad se resuelve en servidor mediante el sistema de dispositivos de Atalaya. En un equipo compartido puede ver los datos quien tenga acceso al perfil vinculado. El diario SQLite se guarda bajo `/data/nutrition` en Home Assistant y puede incluirse en sus copias de seguridad. No se envía en el estado general de la casa.
 
 `just setup` prepara el entorno con uv y el modelo local. `just nutrition-preview` abre la demo con registros ficticios en memoria. `just check` ejecuta los controles. `just nutrition-index archivo.zip` reconstruye el índice a partir de [SR Legacy CSV](https://fdc.nal.usda.gov/fdc-datasets/FoodData_Central_sr_legacy_food_csv_2018-04.zip). La imagen instala el modelo y el paquete de MediaPipe con SHA-256 fijado durante la construcción. El primer escaneo descarga estos recursos desde Atalaya al navegador.

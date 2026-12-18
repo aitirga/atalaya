@@ -10,8 +10,8 @@ import { Activity, Log } from "./activity.js";
 import { Body } from "./body.js";
 import { Settings } from "./settings.js";
 import { Apple } from "./apple.js";
-import { applePath } from "./health-export.js";
 
+const applePath = "#/casa/tools/nutrition/salud";
 const profiles = ["person.geraitor", "person.gerard"];
 export const canSeeNutrition = () =>
   !store.guest &&

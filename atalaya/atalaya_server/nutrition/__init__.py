@@ -12,7 +12,7 @@ from PIL import Image
 from ..ai import AssistantError, BudgetError
 from ..assistant_routes import _same_origin, _viewer
 from ..hub import HubError
-from . import companion, foods, forecast, health, vision
+from . import companion, foods, forecast, vision
 from .demo import sample
 from .records import AITOR, GERARD, NUTRIENTS, PEOPLE, Journal, number, require, text
 
@@ -66,7 +66,7 @@ async def analyse(body, assistant, energy, remote):
     return reply(draft=vision.estimates(result, energy, diameter, pair, warnings, mass))
 
 
-def setup(app, folder, box, assistant, *, demo=False, public_host=None):
+def setup(app, folder, box, assistant, *, demo=False):
     journal = Journal(":memory:" if demo else folder / "nutrition.sqlite3")
 
     def now():
@@ -194,22 +194,13 @@ def setup(app, folder, box, assistant, *, demo=False, public_host=None):
             if not energy or demo:
                 raise web.HTTPForbidden()
             result["companion"], _ = companion.sync(journal, box.hub, now(), body["phone"])
-        elif action == "link":
-            if not energy:
-                raise web.HTTPForbidden()
-            result["token"] = health.rotate(journal, body.get("enable") is True)
         elif action == "save":
             require(isinstance(body.get("row"), dict))
             journal.change(person, body["row"], now())
         else:
             require(action == "load")
-        if energy:
-            if not demo and "companion" not in result:
-                result["companion"], _ = companion.sync(journal, box.hub, now())
-            digest, synced = health.link(journal)
-            result.update(linked=bool(digest), synced=synced, receipts=health.receipts(journal))
-            if public_host:
-                result["appleEndpoint"] = f"https://{public_host}{BASE}/apple"
+        if energy and not demo and "companion" not in result:
+            result["companion"], _ = companion.sync(journal, box.hub, now())
         rows = journal.rows(person)
         result["forecasts"] = forecast.record(journal, person, now(), rows)
         dishes = foods.recipes()
@@ -229,21 +220,9 @@ def setup(app, folder, box, assistant, *, demo=False, public_host=None):
             **result,
         )
 
-    async def receive(req):
-        # This endpoint has no cookie authority and accepts only a revocable, write-only bearer.
-        header = req.headers.get("Authorization", "")
-        if not health.authorized(journal, header):
-            raise web.HTTPUnauthorized()
-        body = await read(req, 6_000_000)
-        if not health.authorized(journal, header):
-            raise web.HTTPUnauthorized()
-        imported = health.sync(journal, body, now())
-        forecast.record(journal, AITOR, now(), journal.rows(AITOR))
-        return reply(imported=imported)
-
     async def dispatch(req):
         try:
-            return await (receive(req) if req.path == BASE + "/apple" else handle(req))
+            return await handle(req)
         except BudgetError as exc:
             raise web.HTTPTooManyRequests(text="Límite de IA alcanzado. Usa el buscador.") from exc
         except (AssistantError, TimeoutError) as exc:
@@ -262,7 +241,6 @@ def setup(app, folder, box, assistant, *, demo=False, public_host=None):
             raise web.HTTPBadRequest(text=message[:140] or "Revisa los datos o la imagen") from exc
 
     app.router.add_post(BASE, dispatch)
-    app.router.add_post(BASE + "/apple", dispatch)
     model_dir = Path(__file__).resolve().parents[2] / "pose"
     if (model_dir / "pose.task").is_file():
         app.router.add_static("/nutrition-model", model_dir)

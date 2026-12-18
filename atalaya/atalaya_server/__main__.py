@@ -416,9 +416,7 @@ def main() -> None:
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)
     announce.setup(app, toolbox.announcer)
     split_routes.setup(app, demo_split() if hub.mode == "demo" else Split(split_dir / "split.json"), hub, assistant)
-    nutrition.setup(
-        app, nutrition_dir, toolbox, assistant, demo=hub.mode == "demo", public_host=access.host if access else None
-    )
+    nutrition.setup(app, nutrition_dir, toolbox, assistant, demo=hub.mode == "demo")
     expenses.setup(app, expenses_dir, assistant, local_demo=hub.mode == "demo" and not supervisor_token)
     if hub.mode != "demo":
         toolbox.booster = Booster(hub, boost_dir / "boosts.json")

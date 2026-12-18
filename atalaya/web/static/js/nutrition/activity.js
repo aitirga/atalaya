@@ -205,7 +205,7 @@ export function Activity(props) {
       ${
         energy &&
         html`<button class="nu-item" onClick=${() => show("apple", "Salud de Apple")}><span class="nu-badge">${ico("phone")}</span>
-        <span><strong>Salud de Apple</strong><small>${data.companion?.phone ? (data.companion.available ? "Home Assistant · " + Object.keys(data.companion.readings).length + " lecturas" : "Home Assistant · Sin conexión") : data.linked ? (data.receipts?.metrics && data.receipts?.workouts ? "Último envío · " + new Date(data.synced).toLocaleDateString("es-ES") : data.receipts?.metrics ? "Faltan entrenamientos" : data.receipts?.workouts ? "Faltan métricas" : "Probar envíos del iPhone") : "Conectar el iPhone paso a paso"}</small></span>${ico("chevron")}</button>
+        <span><strong>Salud de Apple</strong><small>${data.companion?.phone ? (data.companion.available ? "Home Assistant · " + Object.keys(data.companion.readings).length + " lecturas" : "Home Assistant · Sin conexión") : data.companion?.phones?.length ? "Home Assistant · En pausa" : "Conectar con Home Assistant"}</small></span>${ico("chevron")}</button>
         <small>${fmt(d.motion)} kcal activas · ${fmt(d.resting)} en reposo${d.steps != null ? " · " + fmt(d.steps) + " pasos" : ""} el día seleccionado</small>`
       }
       <div class="nu-line"><button class="nu-btn primary" onClick=${() => show("workout", "Entrenamiento")}>${ico("plus")} Deporte</button>

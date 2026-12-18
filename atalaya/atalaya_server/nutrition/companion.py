@@ -1,8 +1,8 @@
 """Private, per-phone Apple Health readings from the HA Companion integration."""
 
 import json
+from datetime import datetime
 
-from .health import energy, stamp
 from .records import AITOR, number, require
 
 FIELDS = {
@@ -36,12 +36,16 @@ def devices(hub):
 
 def reading(metric, state, now):
     field, unit, limit = FIELDS[metric]
-    when = stamp(state.get("lc")).astimezone(now.tzinfo)
+    changed = datetime.fromisoformat(state["lc"])
+    require(changed.tzinfo is not None and changed.year >= 2000)
+    when = changed.astimezone(now.tzinfo)
     require(when <= now)
     raw = float(state["s"])
     actual = state["a"].get("unit_of_measurement")
     if unit == "kcal":
-        value = energy({"qty": raw, "units": actual})
+        actual = str(actual).lower()
+        require(actual in ("kcal", "kj", "calories"))
+        value = number(raw, 0, limit) / (4.184 if actual == "kj" else 1)
     else:
         if unit == "kg" and actual in ("lb", "lbs"):
             raw, actual = raw * 0.45359237, "kg"
@@ -76,7 +80,9 @@ def sync(store, hub, now, selection=...):
             if field not in DAILY and field != "weight":
                 continue
             previous = seen.get(field)
-            if previous == item or (previous and stamp(previous["changed"]) > stamp(item["changed"])):
+            if previous == item or (
+                previous and datetime.fromisoformat(previous["changed"]) > datetime.fromisoformat(item["changed"])
+            ):
                 continue
             seen[field] = item
             # The weight sensor can repeat a reading up to a year old after restarts.

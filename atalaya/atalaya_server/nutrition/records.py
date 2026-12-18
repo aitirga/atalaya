@@ -155,9 +155,9 @@ class Journal:
           CREATE TABLE IF NOT EXISTS forecasts (
                 person TEXT, day TEXT, prediction TEXT, issued TEXT, PRIMARY KEY(person,day));
           CREATE TABLE IF NOT EXISTS companion (person TEXT PRIMARY KEY, phone TEXT, seen TEXT);
-          CREATE TABLE IF NOT EXISTS link (person TEXT PRIMARY KEY, digest TEXT, synced TEXT);
-          CREATE TABLE IF NOT EXISTS receipts (
-              person TEXT, stream TEXT, received TEXT, records INTEGER, through TEXT, PRIMARY KEY(person,stream));
+          -- Retire legacy upload credentials and delivery metadata only.
+          DROP TABLE IF EXISTS link;
+          DROP TABLE IF EXISTS receipts;
         """)
 
     def plate(self, person):

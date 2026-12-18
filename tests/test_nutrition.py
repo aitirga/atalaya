@@ -1,4 +1,4 @@
-"""Private diary, meal inference, time-directed predictions and Apple uploads."""
+"""Private diary, meal inference, time-directed predictions and Home Assistant."""
 
 import base64
 import io
@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from aiohttp import web
 from atalaya_server import nutrition
-from atalaya_server.nutrition import foods, forecast, health, vision
+from atalaya_server.nutrition import foods, forecast, vision
 from atalaya_server.nutrition.records import AITOR, GERARD, Journal, config, entry
 from atalaya_server.viewer import Viewer
 from PIL import Image
@@ -25,17 +25,6 @@ MEAL = {
     "slot": "Comida",
     "parts": [{"name": "Pan", "grams": 80, "kcal": 240}],
 }
-WORKOUT = {
-    "id": "wo1",
-    "name": "Run",
-    "start": "2025-04-04 23:00:00 -0700",
-    "duration": 1800,
-    "activeEnergyBurned": {"qty": 1046, "units": "kJ"},
-    "totalEnergy": {"qty": 310, "units": "kcal"},
-    "route": [{"lat": 42}],
-}
-METRIC = {"name": "active_energy", "units": "kcal", "data": [{"date": "2025-04-05 00:00:00 +0200", "qty": 500}]}
-APPLE = {"data": {"workouts": [WORKOUT], "metrics": [METRIC]}}
 
 
 @pytest.fixture
@@ -51,7 +40,7 @@ async def api(aiohttp_client, tmp_path, monkeypatch):
         hub=SimpleNamespace(call_service=AsyncMock()),
     )
     app = web.Application()
-    nutrition.setup(app, tmp_path, box, ai, public_host="nutrition.example")
+    nutrition.setup(app, tmp_path, box, ai)
     client = await aiohttp_client(app)
 
     async def post(action="load", person=AITOR, status=200, **body):
@@ -82,7 +71,7 @@ async def test_person_boundaries(api):
     assert not b["entries"] and "kcal" not in json.dumps(b) and "linked" not in b
     assert "appleEndpoint" not in b and "receipts" not in b
     await api.post("save", GERARD, 400, row={"kind": "delete", "id": key})
-    await api.post("link", GERARD, 403, enable=True)
+    await api.post("companion", GERARD, 403, phone=None)
     for action, kwargs in [("search", {"term": "Pan"}), ("save", {"row": MEAL}), ("summary", {})]:
         assert "kcal" not in json.dumps(await api.post(action, GERARD, **kwargs))
     api.viewer.return_value = Viewer(person=AITOR)
@@ -102,67 +91,29 @@ async def test_changes_reopen_days_and_confine_shopping(api):
     )
 
 
-async def test_apple_requires_bearer_rotates_and_is_idempotent(api):
-    path = nutrition.BASE + "/apple"
-
-    async def send(key, status):
-        r = await api.client.post(path, json=APPLE, headers={"Authorization": "Bearer " + key})
-        assert r.status == status
-
-    await send("no", 401)
-    key = (await api.post("link", enable=True))["token"]
-    await send(key, 200)
-    await send(key, 200)
+async def test_only_companion_can_sync(api):
+    await api.post("link", status=400, enable=True)
+    response = await api.client.post(nutrition.BASE + "/apple", json={}, headers={"Authorization": "Bearer retired"})
+    assert response.status == 404
     data = await api.post()
-    assert len(data["entries"]) == 2 and key not in json.dumps(data)
-    assert data["appleEndpoint"] == "https://nutrition.example/api/nutrition/apple"
-    assert set(data["receipts"]) == {"workouts", "metrics", "active"}
-    assert data["receipts"]["active"]["through"] == "2025-04-05"
-    assert data["receipts"]["workouts"]["count"] == 1
-    rest = await api.client.post(path, json={"data": {"workouts": []}}, headers={"Authorization": "Bearer " + key})
-    assert rest.status == 200 and (await rest.json())["imported"] == 0
-    after = await api.post()
-    assert after["entries"] == data["entries"]
-    assert after["receipts"]["workouts"]["count"] == 0
-    assert after["receipts"]["active"] == data["receipts"]["active"]
-    assert not any("route" in x or "lat" in x for x in data["entries"])
-    wo, tot = data["entries"]
-    assert wo["kcal"] == 250 and wo["minutes"] == 30 and wo["day"] == "2025-04-05"
-    assert tot["active"] == 500 and tot["day"] == wo["day"]
-    new = (await api.post("link", enable=True))["token"]
-    rotated = await api.post()
-    assert rotated["synced"] is None and not rotated["receipts"] and rotated["entries"] == data["entries"]
-    await send(key, 401)
-    await api.post("link", enable=False)
-    await send(new, 401)
+    assert "companion" in data
+    assert not {"token", "linked", "synced", "receipts", "appleEndpoint"}.intersection(data)
 
 
-def test_sync_atomic_units_and_profile(tmp_path):
-    path = tmp_path / "test.sqlite3"
+def test_retire_upload_preserves_diary_and_phone(tmp_path):
+    path = tmp_path / "journal.db"
     journal = Journal(path)
-    body = {
-        "data": {
-            "metrics": [{"name": "weight_body_mass", "units": "lb", "data": [{"date": NOW.isoformat(), "qty": 150}]}]
-        }
-    }
-    health.sync(journal, body, NOW)
-    with pytest.raises(ValueError):
-        health.sync(
-            journal,
-            {
-                "data": {
-                    "workouts": [WORKOUT],
-                    "metrics": [METRIC, {**METRIC, "data": [{**METRIC["data"][0], "qty": 42}]}],
-                }
-            },
-            NOW,
-        )
+    journal.db.executescript("CREATE TABLE link (digest TEXT); CREATE TABLE receipts (stream TEXT);")
+    journal.db.execute("INSERT INTO companion VALUES (?, 'mine', NULL)", (AITOR,))
+    journal.put(AITOR, "apple-active-2025-01-19", "active", dict(day="2025-01-19", active=250, source="Apple"))
+    journal.db.commit()
+    before = journal.rows(AITOR)
     journal.db.close()
-    journal = Journal(path)
-    assert journal.rows(GERARD) == []
-    rows = journal.rows(AITOR)
-    assert len(rows) == 1 and rows[0]["weight"] == 68.04
-    journal.db.close()
+    reopened = Journal(path)
+    assert before and reopened.rows(AITOR) == before
+    assert reopened.db.execute("SELECT phone FROM companion").fetchone()[0] == "mine"
+    assert not reopened.db.execute("SELECT name FROM sqlite_master WHERE name IN ('link','receipts')").fetchall()
+    reopened.db.close()
 
 
 def test_validation_and_fasting():
@@ -415,35 +366,6 @@ def test_forecast_does_not_peek_when_mixing_weekly_signals():
         assert abs(sum(r["factors"].values()) - (r["predicted"] - r["baseline"])) <= 0.006
     assert forecast.support([-0.5] * 20, 1, 12, 0) == 0
     assert forecast.support([0.1] * 20, 0, 12, 0) == 1
-
-
-async def test_health_auto_export_setup_can_distinguish_empty_companion_and_empty_rest_day(api):
-    key = (await api.post("link", enable=True))["token"]
-
-    async def upload(**body):
-        response = await api.client.post(
-            nutrition.BASE + "/apple", json={"data": body}, headers={"Authorization": "Bearer " + key}
-        )
-        assert response.status == 200
-        return (await api.post())["receipts"]
-
-    values = [
-        METRIC,
-        {**METRIC, "name": "basal_energy_burned"},
-        {**METRIC, "name": "weight_body_mass", "units": "kg", "data": [{"date": NOW.isoformat(), "qty": 76}]},
-    ]
-    first = await upload(metrics=values, workouts=[])
-    assert set(first) == {"active", "resting", "weight", "metrics"}
-    assert first["metrics"]["count"] == 3
-    after = await upload(metrics=[], workouts=[WORKOUT])
-    assert after["workouts"]["count"] == 1
-    assert after["metrics"] == first["metrics"]
-    assert (await upload(workouts=[]))["workouts"]["count"] == 0
-    blank = await upload(metrics=[{**METRIC, "data": []}])
-    assert blank["metrics"]["count"] == 0
-    assert blank["active"] == first["active"]
-    assert (await upload(workouts=[], metrics=[])) == blank
-    assert len((await api.post())["entries"]) == 4
 
 
 def mobile(hub, moment):

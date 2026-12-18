@@ -26,7 +26,7 @@
 
 ## 0.10.85
 
-- Nutrition guía la conexión de Salud de Apple paso a paso. Incluye plantillas opcionales de Health Auto Export sin clave, prueba de cada envío y ayuda para recuperar el historial.
+- Nutrition guía la conexión de Salud de Apple paso a paso.
 
 ## 0.10.84
 
