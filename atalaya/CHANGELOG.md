@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.97
+
+- Nuevo icono de Atalaya con un faro en forma de A para la web, el móvil y Home Assistant.
+
 ## 0.10.96
 
 - En Android, al escribir en una hoja esta se abre del todo y la barra de abajo se oculta. Música ofrece la salida HomePod + Echo Studio cuando el grupo Atalaya Trio está listo en Music Assistant, con la guía para conectar el Echo por Bluetooth.
