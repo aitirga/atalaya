@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.68
+
+- Aceptar frases libres desde la primera respuesta al abrir Atalaya con el modelo privado de Alexa actualizado. Mostrar en Diagnóstico de Alexa qué intención detectó Amazon y cuándo espera una confirmación, sin mostrar la conversación.
+
 ## 0.10.67
 
 - Mejorar el reconocimiento de voz en español en la skill privada de Alexa, reanudar series por título y pedir confirmación ante nombres parecidos. Añadir diagnóstico en Sistema, evitar órdenes duplicadas y recuperar entradas de la lista de la compra. El vocabulario temporal de series es opcional y requiere actualizar el modelo privado.
