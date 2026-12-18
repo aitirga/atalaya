@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.70
+
+- Ajustar el brillo por presencia de cada luz del salón desde el modo automático. Acelerar el encendido y los cambios de fuente, apps, búsqueda y sonido de la TV. Alexa controla la tele y abre apps instaladas por nombre. El mando envía el texto antes de confirmar y evita acumular pulsaciones.
+
 ## 0.10.69
 
 - Corregir la apertura de la skill con el vocabulario de series activo. Enviar una sola instrucción de diálogo a Alexa y reutilizar los títulos recientes de cada cuenta para admitir el dictado en nuevas sesiones.
