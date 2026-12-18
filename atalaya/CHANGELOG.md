@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.86
+
+- Nutrition muestra la evolución por semanas y meses naturales, compara el avance actual con los mismos días del periodo anterior y marca el porcentaje del balance diario.
+
 ## 0.10.85
 
 - Nutrition guía la conexión de Salud de Apple paso a paso. Incluye plantillas opcionales de Health Auto Export sin clave, prueba de cada envío y ayuda para recuperar el historial.
