@@ -444,3 +444,34 @@
   .nu-ha-intro .icon { width:30px }
   .nu .nu-ha-index button,.nu-ha-receipts small { font-size:11px }
 }
+
+.nu-current,.nu-trend-grid {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.nu .nu-current button,.nu .nu-trend-grid button {display:grid;grid-template-columns:1fr;text-align:left;gap:4px;padding:13px 15px;border-radius:20px;background:var(--surface);border:1px solid var(--border);font-size:13px}
+.nu-current strong {font-size:15px}
+.nu-current small,.nu-trend-grid small {font-size:12px;font-weight:500}
+.nu-track {display:block;border-radius:8px;height:6px;background:#7692ad30;margin:6px 0;overflow:hidden}
+.nu-track i {display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,#159881,#54c99c)}
+.nu-period>.nu-line>div{text-align:center}
+.nu-period h3:first-letter {text-transform:uppercase}
+.nu-period .nu-link {margin:auto}
+.nu .nu-trend-grid button {background:var(--surface-2);border:1px solid transparent}
+.nu-trend-grid strong {font-size:17px}
+.nu .nu-trend-grid button[aria-pressed=true] {background:#0e806719;border-color:#1aab8d}
+.nu-bars {display:grid;grid-template-columns:repeat(6,1fr);gap:3px}
+.nu .nu-bars button {display:grid;grid-template-columns:1fr;text-align:center;gap:6px;font-size:12px}
+.nu-bars button>span {height:84px;display:flex;align-items:end;margin:auto;width:54%;border-radius:8px;background:#8399a217}
+.nu-bars i {width:100%;background:#79baaf;border-radius:7px}
+.nu-bars [aria-pressed=true] i {background:linear-gradient(#23b694,#087560)}
+.nu-bars small {font-size:11px}
+.nu-bars [aria-pressed=true] small {font-weight:780;color:var(--text);text-decoration:underline}
+.nu-ring b {font-size:14px}
+@media(max-width:480px){
+ .nu .nu-current button,.nu .nu-trend-grid button {padding:10px;gap:3px;font-size:12px}
+ .nu-current strong {font-size:13px}
+ .nu-current small {font-size:11px}
+ .nu-trend-grid strong {font-size:15px}
+ .nu-period .nu-inset {padding:11px}
+ .nu-bars small,.nu .nu-bars button {font-size:10px}
+ .nu-ring b {font-size:12px}
+ .nu-ring small {font-size:11px}
+}

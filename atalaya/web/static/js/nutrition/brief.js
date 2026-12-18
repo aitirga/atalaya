@@ -1,8 +1,8 @@
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
 import { fmt, delta, dateLabel, ico } from "./common.js";
 import { Factors, ForecastFit } from "./fit.js";
-import { daysOf, shift } from "./model.js";
-import { evaluation, overview, periodStats } from "./score.js";
+import { daysOf, shift, history } from "./model.js";
+import { evaluation, overview, periodStats, calendarRange, calendarStats, comparePeriods } from "./score.js";
 
 export function Yesterday({ data, days, cfg, onOpen }) {
   const day = shift(data.today, -1);
@@ -140,29 +140,142 @@ function DateBreakdown({ days, data, cfg, end, n, visit }) {
   </div>`;
 }
 
+const periodName = (a, mode) =>
+  mode === "month"
+    ? new Date(a.start + "T12:00").toLocaleDateString("es-ES", { month: "long", year: "numeric" })
+    : dateLabel(a.start) + " – " + dateLabel(a.last) + " · " + a.last.slice(0, 4);
+
+function difference(a, b, field, unit) {
+  if (a[field] == null || b[field] == null) return "Sin comparación";
+  const v = a[field] - b[field];
+  const rounded = Number(v.toFixed(unit === "kg" ? 2 : unit.startsWith("kcal") || unit.startsWith("min") ? 0 : 1));
+  return rounded ? (rounded > 0 ? "+" : "") + fmt(rounded, 2) + " " + unit : "Sin cambios";
+}
+
+export function CurrentPeriods({ days, data, cfg, onOpen }) {
+  return html`<div class="nu-current">
+    ${["week", "month"].map((mode) => {
+      const { current: a, baseline, sample } = comparePeriods(days, data, data.today, mode);
+      const target = cfg.minutes && Math.round((cfg.minutes * a.size) / 7);
+      const change = difference(sample, baseline, "meanWeight", "kg");
+      return html`<button onClick=${() => onOpen(mode)}>
+        <span class="nu-line nu-space"><strong>${mode === "week" ? "Esta semana" : "Este mes"}</strong>${ico("chevron")}</span>
+        <span>${a.workouts ? fmt(a.minutes) : "—"}${target ? " / " + target : ""} min de deporte</span>
+        ${target && html`<span class="nu-track"><i style=${{ width: Math.min(100, (100 * a.minutes) / target) + "%" }}></i></span>`}
+        <small>Comidas · ${a.logged}/${a.n} días</small><small>${a.meanWeight == null ? "Sin pesajes" : "Peso medio · " + change}</small>
+      </button>`;
+    })}
+  </div>`;
+}
+
+function PeriodView({ days, data, cfg, mode, a, baseline, sample, move }) {
+  const [field, choose] = useState("meanWeight");
+  const weekly = mode === "week";
+  const metrics = [
+    ["meanWeight", "Peso medio", "kg", 2, a.weighed + (a.weighed === 1 ? " pesaje" : " pesajes")],
+    data.energy
+      ? ["kcal", "Ingesta diaria", "kcal", 0, a.closed + " días cerrados"]
+      : ["mealsPerDay", "Comidas al día", "comidas", 1, a.logged + " días con comidas"],
+    ["pace", "Ritmo deportivo", "min/sem", 0, a.workouts + (a.workouts === 1 ? " sesión" : " sesiones")],
+    ["hours", "Ayuno medio", "h", 1, a.fasts.length + (a.fasts.length === 1 ? " ayuno" : " ayunos")],
+  ];
+  const selected = metrics.find((m) => m[0] === field);
+  const rows = Array.from({ length: 6 }, (_, i) =>
+    calendarStats(days, data.entries, calendarRange(a.start, mode, data.today, i - 5)),
+  );
+  const values = rows.map((r) => r[field]).filter((v) => v != null);
+  const lo = field === "meanWeight" && values.length ? Math.max(0, Math.min(...values) - 0.25) : 0;
+  const span = Math.max(0.01, Math.max(...values) - lo);
+  const goal = cfg.minutes && Math.round((cfg.minutes * a.size) / 7);
+  const partial = a.current;
+  const change =
+    sample.meanWeight != null && baseline.meanWeight != null && cfg.target
+      ? Math.abs(sample.meanWeight - cfg.target) - Math.abs(baseline.meanWeight - cfg.target)
+      : null;
+  const eligible = history(days, a.end, a.n).filter((d) => (data.energy ? d.closed && d.kcal > 0 : d.meals.length));
+  const inRange = eligible.filter((d) => overview(data, days, cfg, d.day)[0].tone === "met").length;
+  return html`<div class="nu-stack nu-period">
+    <div class="nu-line nu-space">
+      <button class="nu-icon" aria-label="Periodo anterior" disabled=${a.start <= "2000-01-01"} onClick=${() => move(shift(a.start, -1))}>${ico("back")}</button>
+      <div aria-live="polite"><h3>${periodName(a, mode)}</h3>
+      ${
+        a.current
+          ? html`<small>En curso · día ${a.n} de ${a.size}</small>`
+          : html`<button class="nu-link" onClick=${() => move(data.today)}>Volver a ${weekly ? "esta semana" : "este mes"}</button>`
+      }</div>
+      <button class="nu-icon" aria-label="Periodo siguiente" disabled=${a.current} onClick=${() => move(calendarRange(a.next, mode, data.today).current ? data.today : a.next)}>${ico("chevron")}</button>
+    </div>
+    <div class="nu-trend-grid">
+    ${metrics.map(
+      ([k, label, unit, digits, count]) => html`<button aria-pressed=${field === k} onClick=${() => choose(k)}>
+      <small>${label}</small><strong>${a[k] == null ? "—" : fmt(a[k], digits) + " " + unit}</strong>
+      <span>${difference(sample, baseline, k, unit)}</span><small>${count}</small>
+    </button>`,
+    )}
+    </div>
+    <small>${partial ? "Cambios en los primeros " + sample.n + " días de ambos periodos" : "Cambios frente al periodo anterior"} · ${dateLabel(baseline.start)} – ${dateLabel(baseline.end)}.</small>
+    <div class="nu-stack nu-inset">
+      <strong>${selected[1]} · ${selected[2]}</strong>
+      <div class="nu-bars">${rows.map(
+        (r) => html`<button disabled=${r.last < "2000-01-01"} aria-pressed=${r.start === a.start}
+        aria-label=${periodName(r, mode) + " · " + (r[field] == null ? "Sin datos" : fmt(r[field], selected[3]) + " " + selected[2])}
+        onClick=${() => move(r.current ? data.today : r.start)}>
+        <b>${fmt(r[field], selected[3])}</b>
+        <span>${r[field] != null && html`<i style=${{ height: Math.max(3, (100 * (r[field] - lo)) / span) + "%" }}></i>`}</span>
+        <small>${weekly ? r.start.slice(8) + "/" + r.start.slice(5, 7) : new Date(r.start + "T12:00").toLocaleString("es-ES", { month: "short" }).slice(0, 3)}</small>
+      </button>`,
+      )}</div>
+      <small>${weekly ? "Semanas desde el lunes" : "Meses naturales"}. Toca una barra para abrir el resumen. ${partial ? "La última es parcial." : ""} ${field === "meanWeight" && values.length ? "Escala desde " + fmt(lo, 2) + " kg." : ""}</small>
+    </div>
+    <div class="nu-stack nu-inset">
+      <strong>${a.current ? "Cómo vas" : "Balance del periodo"}</strong>
+      ${
+        goal &&
+        a.workouts > 0 &&
+        html`<div><div class="nu-line nu-space"><b>${fmt(a.minutes)} / ${goal} min</b><span>${fmt((100 * a.minutes) / goal)} %</span></div>
+        <span class="nu-track"><i style=${{ width: Math.min(100, (100 * a.minutes) / goal) + "%" }}></i></span>
+        <small>${a.minutes >= goal ? "Objetivo alcanzado" : partial ? (a.minutes >= (goal * a.n) / a.size ? "Al ritmo previsto" : "Por debajo del ritmo previsto") + " · quedan " + fmt(goal - a.minutes) + " min" : "Objetivo sin alcanzar"}${weekly ? "" : " · meta proporcional a los días del mes"}</small></div>`
+      }
+      ${!a.workouts && html`<p>Sin sesiones registradas. Puede haber descansos o entrenamientos pendientes de sincronización.</p>`}
+      ${(data.energy ? cfg.base : cfg.meals) && eligible.length > 0 && html`<p>${data.energy ? "Ingesta en rango" : "Meta de comidas cumplida"} en ${inRange} de ${eligible.length} días evaluables.</p>`}
+      ${change != null && html`<p>Peso medio · ${Math.abs(change) < 0.01 ? "A la misma distancia del objetivo" : fmt(Math.abs(change), 2) + " kg " + (change < 0 ? "más cerca" : "más lejos") + " del objetivo"}.</p>`}
+      <small>Hay comidas en ${a.logged} de ${a.n} días. Los huecos en peso, ayuno o alimentación quedan fuera de las medias. El ritmo de actividad usa los minutos registrados por cada siete días.</small>
+    </div>
+  </div>`;
+}
+
 export function Brief({ days, data, entries, cfg, row, energy, visit }) {
-  const [n, set] = useState(1);
-  const end = row.end;
-  const a = periodStats(days, end, n),
-    prev = periodStats(days, shift(end, -n), n);
-  const fasts = entries.filter((x) => x.kind === "fast" && x.endDay <= end && x.endDay > shift(end, -n));
+  const [mode, set] = useState(row.mode || "day");
+  const [anchor, move] = useState(row.end);
+  const daily = mode === "day";
+  const pair = daily ? null : comparePeriods(days, data, anchor, mode);
+  const a = pair?.current || { ...periodStats(days, anchor, 1), end: anchor, n: 1 };
+  const { end, n } = a;
+  const sample = pair?.sample || a;
+  const prev = pair?.baseline || periodStats(days, shift(end, -1), 1);
+  const fasts = a.fasts || entries.filter((x) => x.kind === "fast" && x.endDay === end);
   const complete = fasts.filter((r) => cfg.fastHours && r.end - r.start >= cfg.fastHours * 3600000);
   const { mae, values, gain, hits, bands } = evaluation(data.forecasts.live, days, end, n);
-  return html`<div class="nu-switch">${[1, 7, 30].map((k, i) => html`<button aria-pressed=${k === n} onClick=${() => set(k)}>${["Diario", "Semanal", "Mensual"][i]}</button>`)}</div>
-    ${n > 1 && html`<h3>${dateLabel(shift(end, 1 - n)) + " – " + dateLabel(end)}</h3>`}
-    <${DateBreakdown} key=${n} n=${n} days=${days} data=${data} cfg=${cfg} end=${end} visit=${visit}/>
+  const detail = html`<${DateBreakdown} key=${mode + end} n=${n} days=${days} data=${data} cfg=${cfg} end=${end} visit=${visit}/>`;
+  return html`<div class="nu-switch">${["day", "week", "month"].map((k, i) => html`<button aria-pressed=${k === mode} onClick=${() => set(k)}>${["Diario", "Semanal", "Mensual"][i]}</button>`)}</div>
+    ${
+      daily
+        ? detail
+        : html`<${PeriodView} days=${days} data=${data} cfg=${cfg} mode=${mode} a=${a} baseline=${prev} sample=${sample} move=${move}/>
+      <details key=${mode + end}><summary>Ver detalle por días</summary>${detail}</details>`
+    }
     <div class="nu-inset nu-stack">
       <strong>${a.meals} comidas · ${a.logged} de ${n} días con registros</strong>
       ${
         energy &&
         html`<p>${a.closed ? "Media de " + fmt(a.kcal) + " kcal en " + a.closed + " diarios cerrados." : "Sin diarios completos."}
-        ${a.closed && prev.closed ? " Cambio medio de " + delta(Math.round(a.kcal - prev.kcal), " kcal") + " respecto al periodo anterior." : ""}</p>`
+        ${sample.closed && prev.closed ? " Cambio medio de " + delta(Math.round(sample.kcal - prev.kcal), " kcal") + " respecto al periodo anterior." : ""}</p>`
       }
       <p>${fasts.length ? "Ayunos finalizados · " + fasts.length + (cfg.fastHours ? ". Objetivo alcanzado en " + complete.length + "." : "") : "Sin ayunos finalizados."}</p>
     </div>
     <div class="nu-inset nu-stack"><strong>${a.workouts} sesiones · ${fmt(a.minutes)} min</strong>
-      <p>${a.minutes || prev.minutes ? delta(a.minutes - prev.minutes, " min") + " registrados frente al periodo anterior." : "Sin actividad registrada."}
-      ${n > 1 && cfg.minutes ? " Media semanal de " + fmt((7 * a.minutes) / n) + " min frente a " + cfg.minutes + " de objetivo." : ""}</p>
+      <p>${sample.workouts && prev.workouts ? delta(sample.minutes - prev.minutes, " min") + " registrados frente al periodo anterior." : "Sin actividad comparable en ambos periodos."}
+      </p>
       <p>${a.weight ? "Último peso · " + fmt(a.weight, 2) + " kg. " : "Sin pesajes. "}
       ${a.change != null ? "Cambio entre pesajes · " + delta(a.change, " kg") + "." : ""}</p>
       ${a.slope != null && html`<p>Tendencia · ${delta(a.slope * 7, " kg/semana")}</p>`}
@@ -179,5 +292,5 @@ export function Brief({ days, data, entries, cfg, row, energy, visit }) {
         ${bands ? " Dentro del margen en " + hits + " de " + bands + " comparaciones." : ""}</small>`
       }
     </div>
-    <small>El resumen termina en la fecha indicada. Se compara con los ${n} días anteriores. Los minutos se evalúan en 7 días móviles para respetar los descansos. Las metas se calculan con los ajustes actuales.</small>`;
+    <small>Los indicadores diarios de deporte usan los últimos siete días. Se aplican los objetivos actuales.</small>`;
 }

@@ -3,7 +3,7 @@ import { Portal, Sheet } from "../sheet.js";
 import { store, toast } from "../store.js";
 import { ico, dateLabel, requestNutrition } from "./common.js";
 import { daysOf, shift, model } from "./model.js";
-import { Yesterday, Brief } from "./brief.js";
+import { Yesterday, Brief, CurrentPeriods } from "./brief.js";
 import { Diary, Fast } from "./diary.js";
 import { Meal } from "./meal.js";
 import { Activity, Log } from "./activity.js";
@@ -150,6 +150,7 @@ function Journal({ person }) {
       <button class="nu-icon" aria-label="Ajustes de Nutrition" onClick=${() => show("settings", "Mis objetivos", cfg)}>${ico("settings")}</button>
     </div>
     <${Yesterday} ...${common} onOpen=${(end) => show("brief", "Resumen personal", { end })}/>
+    <${CurrentPeriods} ...${common} onOpen=${(mode) => show("brief", "Resumen personal", { end: today, mode })}/>
     <div class="nu-calendar">
       <button class="nu-icon" aria-label="Día anterior" onClick=${() => move(-1)}>${ico("back")}</button>
       <label>${ico("calendar")}${day === today ? "Hoy · " : ""}${dateLabel(day)}
@@ -165,7 +166,7 @@ function Journal({ person }) {
     <${tab === 0 ? Diary : Activity} ...${common}/>
     ${
       dialog &&
-      html`<${Portal}><${Sheet} expanded label=${sheet.title} title=${sheet.title} subtitle=${data.name + " · " + dateLabel(sheet.row.end && sheet.kind === "brief" ? sheet.row.end : day)}
+      html`<${Portal}><${Sheet} expanded label=${sheet.title} title=${sheet.title} subtitle=${sheet.kind === "brief" ? data.name + " · Nutrition" : data.name + " · " + dateLabel(day)}
         className="nu-panel" onClose=${() => {
           open(null);
           setError("");

@@ -10,7 +10,7 @@ from .records import AITOR, GERARD
 def sample(journal, now):
     dishes = recipes()
     with journal.db:
-        for i in range(42, -1, -1):
+        for i in range(186, -1, -1):
             day = (now.date() - timedelta(days=i)).isoformat()
             activity = 290 + round(90 * math.sin(i)) + (310 if i % 2 == 0 else 0)
             if i % 2 == 0:

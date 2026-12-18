@@ -4,15 +4,23 @@ import { nutrients, sum } from "./model.js";
 
 function Ring({ value, max, children }) {
   const progress = max ? Math.min(value / max, 1) : 0;
+  const angle = 2 * Math.PI * progress;
+  const color = value > max ? "#ffc380" : "#aff691";
   return html`<div class="nu-ring"><svg viewBox="0 0 160 160" aria-hidden="true">
     <circle cx="80" cy="80" r="67" fill="none" stroke="#ffffff22" stroke-width="12"/>
     <circle cx="80" cy="80" r="53" fill="none" stroke="#ffffff42" stroke-width="5" stroke-dasharray="1 6"/>
     ${
       progress > 0 &&
-      html`<circle cx="80" cy="80" r="67" fill="none" stroke=${value > max ? "#ffc380" : "#aff691"}
+      html`<circle cx="80" cy="80" r="67" fill="none" stroke=${color}
       stroke-width="12" stroke-linecap="round" stroke-dasharray=${421 * progress + " 422"} transform="rotate(-90 80 80)"/>`
     }
-    </svg><div>${children}</div></div>`;
+    ${
+      max > 0 &&
+      html`<path d="M80 2v12" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
+      <circle cx=${80 + 67 * Math.sin(angle)} cy=${80 - 67 * Math.cos(angle)} r="6.5" fill="#10343c" stroke=${color} stroke-width="3"/>
+      <circle cx=${80 + 67 * Math.sin(angle)} cy=${80 - 67 * Math.cos(angle)} r="2.8" fill="white"/>`
+    }
+    </svg><div>${max > 0 && html`<b style=${{ color }}>${fmt((value / max) * 100, 1)} %</b>`}${children}</div></div>`;
 }
 
 function Balance({ stats, energy, cfg, show }) {
@@ -32,14 +40,18 @@ function Balance({ stats, energy, cfg, show }) {
     <div class="nu-line nu-space"><span class="nu-kicker">${ico("sun")}${energy ? "Balance diario" : "Mi diario"}</span>
       <button onClick=${() => show("settings", "Mis objetivos", cfg)}>${energy ? (goal ? "Meta · " + fmt(goal) + " kcal" : "Fijar meta") : "Mis objetivos"} ${ico("pen")}</button></div>
     <div class="nu-balance">
-      <${Ring} value=${energy ? kcal : d.meals.length} max=${energy ? goal : new Set(d.meals.map((m) => m.slot)).size}>
+      <${Ring} value=${energy ? kcal : d.meals.length} max=${energy ? goal : cfg.meals}>
       <strong>${energy ? fmt(goal ? Math.abs(diff) : kcal) : d.meals.length}</strong><small>${energy ? (goal ? (diff >= 0 ? "kcal libres" : "kcal sobre meta") : "kcal tomadas") : "comidas"}</small></${Ring}>
       <div class="nu-stack">
       ${
         energy
           ? html`<div><b>${fmt(kcal)}</b> kcal consumidas</div>
         <div class="nu-macros">${macros.map(
-          ([label, g, f]) => html`<div><i style=${{ width: Math.min(100, (((g || 0) * f) / Math.max(1, kcal)) * 100) + "%" }}/>
+          ([
+            label,
+            g,
+            f,
+          ]) => html`<div><i style=${{ width: Math.min(100, (((g || 0) * f) / Math.max(1, kcal)) * 100) + "%" }}/>
           <span>${label}</span><b>${fmt(g)} g</b></div>`,
         )}</div>
         ${macros.some((m) => m[1] == null) && html`<small>Faltan datos de la etiqueta.</small>`}`
@@ -54,11 +66,14 @@ function Balance({ stats, energy, cfg, show }) {
     }
   </div>`;
 }
-const duration = (ms) => Math.floor(ms / 3600000) + " h " + String(Math.floor(ms / 60000) % 60).padStart(2, "0") + " min";
+const duration = (ms) =>
+  Math.floor(ms / 3600000) + " h " + String(Math.floor(ms / 60000) % 60).padStart(2, "0") + " min";
 const time = (ms) => new Date(ms).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 export function Fast({ row, save, busy, day, data }) {
-  const [start, setStart] = useState(row.start ? local(row.start) : day === data.today ? local(Date.now()) : day + "T20:00");
+  const [start, setStart] = useState(
+    row.start ? local(row.start) : day === data.today ? local(Date.now()) : day + "T20:00",
+  );
   const [end, setEnd] = useState(row.end ? local(row.end) : "");
   return html`<label class="nu-field">Inicio<input type="datetime-local" value=${start} max=${local(Date.now())} onInput=${(e) => setStart(e.target.value)}/></label>
     <label class="nu-field">Fin · vacío si está activo<input type="datetime-local" value=${end} min=${start} max=${local(Date.now())} onInput=${(e) => setEnd(e.target.value)}/></label>
@@ -94,9 +109,10 @@ export function Diary(props) {
   const d = stats.today;
   const dishes = [...entries.filter((x) => x.kind === "recipe").reverse(), ...data.recipes];
   const add = (mode) => show("meal", "Añadir comida", { mode });
-  const camera = day === data.today
-    ? html`<a class="nu-btn" href="#/foto-comida">${ico("camera")} Foto</a>`
-    : html`<button class="nu-btn" onClick=${() => add("photo")}>${ico("camera")} Foto</button>`;
+  const camera =
+    day === data.today
+      ? html`<a class="nu-btn" href="#/foto-comida">${ico("camera")} Foto</a>`
+      : html`<button class="nu-btn" onClick=${() => add("photo")}>${ico("camera")} Foto</button>`;
   return html`<div class="nu-grid">
     <${Balance} ...${props}/>
     <div class="nu-line nu-mobile-actions"><button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir comida</button>
@@ -124,7 +140,10 @@ export function Diary(props) {
     <div class="nu-card nu-recipes"><div class="nu-line nu-space"><h3>Mis platos</h3>
       <button class="nu-link" onClick=${() => show("meal", "Crear plato", { kind: "recipe" })}>${ico("plus")} Crear</button></div>
       ${dishes.map(
-        (m, i) => html`<button class="nu-item" onClick=${() => show("meal", m.name, { ...m, kind: "recipe", mode: "view" })}>
+        (
+          m,
+          i,
+        ) => html`<button class="nu-item" onClick=${() => show("meal", m.name, { ...m, kind: "recipe", mode: "view" })}>
         <span class="nu-badge">${ico(["plant", "pot", "sun", "layers"][i % 4])}</span>
         <span><strong>${m.name}</strong><small>${m.parts.length} ingredientes${energy ? " · " + fmt(nutrients(m.parts).kcal) + " kcal" : ""}</small></span>${ico("chevron")}</button>`,
       )}

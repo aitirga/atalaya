@@ -107,3 +107,58 @@ export function periodStats(days, end, count) {
     slope: trend(period).slope,
   };
 }
+
+export function calendarRange(day, mode, today, offset = 0) {
+  let start, next;
+  if (mode === "month") {
+    const [y, m] = day.split("-").map(Number);
+    const first = (i) => new Date(Date.UTC(y, m - 1 + offset + i, 1)).toISOString().slice(0, 10);
+    start = first(0);
+    next = first(1);
+  } else {
+    start = shift(day, offset * 7 - ((new Date(day).getUTCDay() + 6) % 7));
+    next = shift(start, 7);
+  }
+  const last = shift(next, -1);
+  const end = last < today ? last : today;
+  return {
+    start,
+    end,
+    last,
+    next,
+    n: dayIndex(end) - dayIndex(start) + 1,
+    size: dayIndex(next) - dayIndex(start),
+    current: next > today,
+  };
+}
+
+export function calendarStats(days, entries, range, limit = range.n) {
+  const n = Math.min(range.n, limit);
+  const end = shift(range.start, n - 1);
+  const stats = periodStats(days, end, n);
+  const weights = history(days, end, n).filter((d) => d.weight);
+  const fasts = entries.filter((f) => f.kind === "fast" && f.end && f.endDay >= range.start && f.endDay <= end);
+  return {
+    ...range,
+    ...stats,
+    n,
+    end,
+    fasts,
+    meanWeight: weights.length ? sum(weights, "weight") / weights.length : null,
+    weighed: weights.length,
+    hours: fasts.length ? fasts.reduce((a, f) => a + (f.end - f.start) / 3600000, 0) / fasts.length : null,
+    mealsPerDay: stats.logged ? stats.meals / stats.logged : null,
+    pace: stats.workouts ? (stats.minutes * 7) / n : null,
+  };
+}
+
+export function comparePeriods(days, data, day, mode) {
+  const range = calendarRange(day, mode, data.today);
+  const previous = calendarRange(day, mode, data.today, -1);
+  const current = calendarStats(days, data.entries, range);
+  // Compare ongoing periods at equal elapsed time, including March after a short February.
+  const length = range.current ? Math.min(range.n, previous.n) : undefined;
+  const baseline = calendarStats(days, data.entries, previous, length);
+  const sample = length && length < range.n ? calendarStats(days, data.entries, range, length) : current;
+  return { current, baseline, sample };
+}
