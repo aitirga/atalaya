@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.74
+
+- Proponer alternativas de voz sin repetir el título consultado. Combinar el diccionario diario con los nombres cortos y las variantes locales de las series activas.
+
 ## 0.10.73
 
 - Actualizar las ayudas de voz para series, juegos, esports y canales compartidos con el briefing diario. Retirar las variantes al dejar de seguir un título y confirmar las sugerencias antes de reproducir.
