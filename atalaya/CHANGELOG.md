@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.87
+
+- Biblioteca y Esports eligen la tele en casa y el móvil fuera según el perfil activo. Puedes cambiar el destino manualmente y abrir episodios compatibles o su plataforma en el dispositivo.
+
 ## 0.10.86
 
 - Nutrition muestra la evolución por semanas y meses naturales, compara el avance actual con los mismos días del periodo anterior y marca el porcentaje del balance diario.
