@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.80
+
+- Mejor contraste de los iconos de Tools y de los accesos contextuales de Casa.
+
 ## 0.10.79
 
 - Mantén pulsado Casa para abrir TV, Robot, Tools y un cuarto acceso según la actividad o el último uso.
