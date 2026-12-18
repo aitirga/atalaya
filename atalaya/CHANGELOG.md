@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.72
+
+- Mantener la conversación en el mismo Echo, salir con la voz y recuperar peticiones de series cuando Alexa pierde el título.
+
 ## 0.10.71
 
 - Encender las luces del salón y de la cocina progresivamente según la luz natural. Reconocer nombres alternativos de series y reanudar el vídeo en la pantalla activa con Alexa. Incluye la automatización de ejemplo para Home Assistant y el diccionario del modelo español de la skill privada.
