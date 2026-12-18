@@ -200,3 +200,34 @@ export function descriptive(text) {
   const words = t.split(/\s+/);
   return words.length >= 4 || /\d/.test(t) || /[,;+]| con | y | de postre|un poco|medio|media/.test(" " + t + " ");
 }
+
+/**
+ * A slider whose marks (guarnición, ración, plato lleno…) sit evenly along the track whatever their
+ * grams: the scale is linear between neighbouring marks. Positions run from 0 to 1.
+ */
+export function scale(marks, max, min = 0) {
+  const knots = [min, ...marks, max].map((g, i, all) => ({ g, p: i / (all.length - 1) }));
+  const step = max > 600 ? 10 : max > 120 ? 5 : 1;
+  const at = (x, key, other) => {
+    for (let i = 1; i < knots.length; i++) {
+      const a = knots[i - 1],
+        b = knots[i];
+      if (x <= b[key] || i === knots.length - 1) {
+        const t = b[key] === a[key] ? 0 : (x - a[key]) / (b[key] - a[key]);
+        return a[other] + Math.min(1, Math.max(0, t)) * (b[other] - a[other]);
+      }
+    }
+    return knots[0][other];
+  };
+  return {
+    step,
+    marks: knots.slice(1, -1),
+    position: (grams) => at(Math.min(max, Math.max(min, grams || 0)), "g", "p"),
+    /** Grams at a position, drawn to the nearest mark within `pull` of it, else rounded to the step. */
+    grams(position, pull = 0.035) {
+      const near = knots.slice(1, -1).find((k) => Math.abs(k.p - position) <= pull);
+      if (near) return near.g;
+      return Math.max(step, Math.round(at(position, "p", "g") / step) * step);
+    },
+  };
+}

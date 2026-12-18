@@ -1,7 +1,7 @@
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Field, Remove, Photo, ico, picture, fmt, primeKeyboard, takeFocus } from "./common.js";
 import { descriptive, slotOf } from "./portions.js";
-import { Portion } from "./portion-ui.js";
+import { Portion, measure } from "./portion-ui.js";
 import { LiveCamera } from "./live-camera.js";
 import { ScanButton } from "./scanner.js";
 import { nutrients, sum } from "./model.js";
@@ -150,11 +150,15 @@ function Vision({ data, analyse, busy }) {
 
 function Ingredient({ p, edit, remove, energy }) {
   const fields = { kcal: "kcal", protein: "Proteína", carbs: "Hidratos", fat: "Grasas" };
-  return html`<div class="nu-inset nu-stack nu-ingredient">
-    <div class="nu-line"><input aria-label="Ingrediente" placeholder="Alimento" value=${p.name} onInput=${(e) => edit({ name: e.target.value })}/>
-      <button class="nu-icon" aria-label="Quitar ingrediente" onClick=${remove}>${ico("x")}</button></div>
+  const kcal = energy && p.kcal != null ? (p.kcal * (p.grams || 0)) / 100 : null;
+  return html`<div class="nu-inset nu-ingredient">
+    <div class="nu-ing-head">
+      <input class="nu-ing-name" aria-label="Ingrediente" placeholder="Alimento" value=${p.name} onInput=${(e) => edit({ name: e.target.value })}/>
+      <span class="nu-ing-total"><b>${fmt(p.grams, 1)} ${measure(p)}</b>${kcal != null && html`<small>${fmt(kcal)} kcal</small>`}</span>
+      <button class="nu-icon" aria-label="Quitar ingrediente" onClick=${remove}>${ico("x")}</button>
+    </div>
     <${Portion} food=${p} set=${(grams) => edit({ grams })}/>
-    <details class="nu-exact"><summary>${fmt(p.grams, 1)} g${energy && p.kcal != null ? " · " + fmt((p.kcal * (p.grams || 0)) / 100) + " kcal" : ""} · ${p.source}${p.low != null ? " · " + fmt(p.low) + "–" + fmt(p.high) + " g aprox." : ""}${p.ml ? " · ≈ " + p.ml + " ml" : ""}</summary>
+    <details class="nu-exact"><summary>Ajustar a mano · ${p.source}${p.low != null ? " · " + fmt(p.low) + "–" + fmt(p.high) + " g aprox." : ""}${p.ml ? " · ≈ " + p.ml + " ml" : ""}</summary>
       <div class="nu-fields"><${Field} label="Cantidad · g" value=${p.grams} min=.1 onChange=${(v) => edit({ grams: v })}/>
       ${energy && html`<${Field} label="kcal / 100 g" value=${p.kcal} min=0 onChange=${(v) => edit({ kcal: v })}/>`}</div>
     ${

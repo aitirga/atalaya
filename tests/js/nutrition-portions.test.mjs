@@ -57,3 +57,16 @@ test("descriptions go to the AI and name the meal", () => {
   assert.equal(slotOf("de merienda un yogur"), "Merienda");
   assert.equal(slotOf("arroz con pollo"), null);
 });
+
+test("a slider with its marks evenly spaced and pulling the thumb", async () => {
+  const { scale } = await import("../../atalaya/web/static/js/nutrition/portions.js");
+  const s = scale([75, 150, 240], 360);
+  assert.deepEqual(s.marks.map((k) => k.p), [0.25, 0.5, 0.75]);
+  assert.equal(s.position(150), 0.5);
+  assert.equal(s.position(112.5), 0.375);
+  assert.equal(s.position(9999), 1);
+  assert.equal(s.grams(0.51), 150, "pulled to the mark");
+  assert.equal(s.grams(0.6), 185, "between marks, rounded to 5 g");
+  assert.equal(s.grams(0), 5, "never zero");
+  assert.equal(s.grams(1), 360);
+});

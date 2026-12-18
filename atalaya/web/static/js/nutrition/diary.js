@@ -1,18 +1,29 @@
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
 import { ico, fmt, Remove, primeKeyboard } from "./common.js";
-import { nutrients, sum } from "./model.js";
+import { nutrients, shift, sum } from "./model.js";
 
-function Ring({ value, max, children }) {
-  const progress = max ? Math.min(value / max, 1) : 0;
-  const angle = 2 * Math.PI * progress;
+/**
+ * The day's ring: what was eaten runs round it, and its last stretch, as long as the active
+ * calories, is drawn in violet: they are taken off, so the green is what counts against the goal.
+ */
+function Ring({ value, max, burned = 0, children }) {
+  const C = 421; // 2π · 67
+  const eaten = max ? Math.min((value + burned) / max, 1) : 0;
+  const net = max ? Math.min(Math.max(value, 0) / max, 1) : 0;
+  const angle = 2 * Math.PI * net;
   const color = value > max ? "#ffc380" : "#aff691";
   return html`<div class="nu-ring"><svg viewBox="0 0 160 160" aria-hidden="true">
     <circle cx="80" cy="80" r="67" fill="none" stroke="#ffffff22" stroke-width="12"/>
     <circle cx="80" cy="80" r="53" fill="none" stroke="#ffffff42" stroke-width="5" stroke-dasharray="1 6"/>
     ${
-      progress > 0 &&
+      eaten > net &&
+      html`<circle cx="80" cy="80" r="67" fill="none" stroke="#b9a9ff" stroke-width="12" stroke-linecap="butt"
+      stroke-dasharray=${C * (eaten - net) + " " + (C + 1)} stroke-dashoffset=${-C * net} transform="rotate(-90 80 80)"/>`
+    }
+    ${
+      net > 0 &&
       html`<circle cx="80" cy="80" r="67" fill="none" stroke=${color}
-      stroke-width="12" stroke-linecap="round" stroke-dasharray=${421 * progress + " 422"} transform="rotate(-90 80 80)"/>`
+      stroke-width="12" stroke-linecap="round" stroke-dasharray=${C * net + " " + (C + 1)} transform="rotate(-90 80 80)"/>`
     }
     ${
       max > 0 &&
@@ -20,13 +31,17 @@ function Ring({ value, max, children }) {
       <circle cx=${80 + 67 * Math.sin(angle)} cy=${80 - 67 * Math.cos(angle)} r="6.5" fill="#10343c" stroke=${color} stroke-width="3"/>
       <circle cx=${80 + 67 * Math.sin(angle)} cy=${80 - 67 * Math.cos(angle)} r="2.8" fill="white"/>`
     }
-    </svg><div>${max > 0 && html`<b style=${{ color }}>${fmt((value / max) * 100, 1)} %</b>`}${children}</div></div>`;
+    </svg><div>${max > 0 && html`<b style=${{ color }}>${fmt((Math.max(value, 0) / max) * 100, 1)} %</b>`}${children}</div></div>`;
 }
 
 function Balance({ stats, energy, cfg, show }) {
-  const { today: d, goal } = stats;
-  const kcal = Math.round(d.kcal || 0),
-    diff = (goal || 0) - kcal;
+  const { today: d } = stats;
+  const kcal = Math.round(d.kcal || 0);
+  // Active calories come off what was eaten; the goal then leaves out the share of them it had added.
+  const active = energy ? Math.max(0, Math.round(d.motion || 0)) : 0;
+  const goal = stats.goal ? Math.round(stats.goal - (stats.credit || 0)) : 0;
+  const net = kcal - active,
+    diff = goal - net;
   const grams = sum(
     d.meals.flatMap((m) => m.parts),
     "grams",
@@ -40,12 +55,15 @@ function Balance({ stats, energy, cfg, show }) {
     <div class="nu-line nu-space"><span class="nu-kicker">${ico("sun")}${energy ? "Balance diario" : "Mi diario"}</span>
       <button onClick=${() => show("settings", "Mis objetivos", cfg)}>${energy ? (goal ? "Meta · " + fmt(goal) + " kcal" : "Fijar meta") : "Mis objetivos"} ${ico("pen")}</button></div>
     <div class="nu-balance">
-      <${Ring} value=${energy ? kcal : d.meals.length} max=${energy ? goal : cfg.meals}>
-      <strong>${energy ? fmt(goal ? Math.abs(diff) : kcal) : d.meals.length}</strong><small>${energy ? (goal ? (diff >= 0 ? "kcal libres" : "kcal sobre meta") : "kcal tomadas") : "comidas"}</small></${Ring}>
+      <${Ring} value=${energy ? net : d.meals.length} burned=${energy ? Math.min(active, kcal) : 0} max=${energy ? goal : cfg.meals}>
+      <strong>${energy ? fmt(goal ? Math.abs(diff) : net) : d.meals.length}</strong><small>${energy ? (goal ? (diff >= 0 ? "kcal libres" : "kcal sobre meta") : "kcal netas") : "comidas"}</small></${Ring}>
       <div class="nu-stack">
       ${
         energy
-          ? html`<div><b>${fmt(kcal)}</b> kcal consumidas</div>
+          ? html`<div class="nu-sum">
+          <span><i class="eat"></i><b>${fmt(kcal)}</b> comidas</span>
+          <span><i class="burn"></i><b>− ${fmt(active)}</b> activas</span>
+          <span class="net"><b>${fmt(net)}</b> kcal netas</span></div>
         <div class="nu-macros">${macros.map(
           ([
             label,
@@ -61,8 +79,7 @@ function Balance({ stats, energy, cfg, show }) {
     </div>
     ${
       energy &&
-      html`<div class="nu-hero-foot">${ico("bolt")}${d.motion != null ? fmt(d.motion) + " kcal activas" : "Sin actividad registrada"}
-      ${stats.credit > 0 ? " · +" + fmt(stats.credit) + " en la meta" : ""}</div>`
+      html`<div class="nu-hero-foot">${ico("bolt")}${d.motion != null ? fmt(d.motion) + " kcal activas, restadas de lo comido" : "Sin actividad registrada"}</div>`
     }
   </div>`;
 }
@@ -81,7 +98,7 @@ export function Fast({ row, save, busy, day, data }) {
       onClick=${() => save({ kind: "fast", id: row.id, start: Date.parse(start), end: end ? Date.parse(end) : null })}>Guardar ayuno</button>
     <${Remove} row=${row} save=${save} busy=${busy}/>`;
 }
-function Fasting({ entries, stats, show, cfg, save, busy, data, day }) {
+function Fasting({ entries, stats, show, cfg, save, busy, day }) {
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 10000);
@@ -91,26 +108,77 @@ function Fasting({ entries, stats, show, cfg, save, busy, data, day }) {
   const recent = entries.filter((x) => x.kind === "fast" && x.end && x.day <= day).sort((a, b) => b.end - a.end)[0];
   const goal = cfg.fastHours,
     elapsed = active ? Math.max(0, now - active.start) : 0;
-  return html`<div class="nu-card nu-fasting">
+  const done = stats.today.fasts.filter((f) => f.end);
+  return html`<div class="nu-card nu-fasting nu-half">
     <div class="nu-line nu-space"><div class="nu-kicker">${ico("moon")} Ayuno</div>
-      <button class="nu-link" onClick=${() => show("fast", "Registrar ayuno")}>${ico("plus")} Manual</button></div>
-    <div class="nu-fasttime">${active ? duration(elapsed) : "Sin ayuno activo"}</div>
-    <small>${active ? "Desde las " + time(active.start) : recent ? "Último · " + duration(recent.end - recent.start) : "El temporizador sigue aunque cierres Atalaya."}
-      ${goal ? " · Meta " + goal + " h" : ""}</small>
-    ${goal && active && html`<progress value=${elapsed / 3600000} max=${goal}/>`}
+      <button class="nu-mini" aria-label="Registrar ayuno a mano" onClick=${() => show("fast", "Registrar ayuno")}>${ico("plus")}</button></div>
+    <div class="nu-fasttime">${active ? duration(elapsed) : recent ? duration(recent.end - recent.start) : "—"}</div>
+    <small>${active ? "Desde las " + time(active.start) : recent ? "Último ayuno" : "Sin ayuno activo"}${goal ? " · meta " + goal + " h" : ""}</small>
+    ${goal && html`<progress value=${active ? elapsed / 3600000 : 0} max=${goal}/>`}
     <button disabled=${busy} class="nu-btn" onClick=${() => save(active ? { ...active, end: Date.now() } : { kind: "fast", start: Date.now() })}>
-      ${ico(active ? "stop" : "play")}${active ? "Finalizar ahora" : "Empezar ahora"}</button>
+      ${ico(active ? "stop" : "play")}${active ? "Terminar" : "Empezar"}</button>
     ${active && html`<button class="nu-link" onClick=${() => show("fast", "Editar ayuno", active)}>Corregir inicio</button>`}
-    ${stats.today.fasts.filter((f) => f.end).map((f) => html`<button class="nu-link" onClick=${() => show("fast", "Editar ayuno", f)}>${time(f.start)} → ${time(f.end)} · ${duration(f.end - f.start)}</button>`)}
+    ${done.slice(-1).map((f) => html`<button class="nu-link" onClick=${() => show("fast", "Editar ayuno", f)}>${time(f.start)} → ${time(f.end)}</button>`)}
   </div>`;
 }
+
+/** Beside the fast: what the day moved, the same violet the ring takes off what was eaten. */
+function Moving({ stats, days, day, cfg, energy, show }) {
+  const d = stats.today;
+  let week = 0;
+  for (let i = 0; i < 7; i++) week += days[shift(day, -i)]?.minutes || 0;
+  const goal = cfg.minutes || 0;
+  return html`<div class="nu-card nu-moving nu-half">
+    <div class="nu-line nu-space"><div class="nu-kicker">${ico("bolt")} Actividad</div>
+      <button class="nu-mini" aria-label="Registrar deporte" onClick=${() => show("workout", "Entrenamiento")}>${ico("plus")}</button></div>
+    <div class="nu-fasttime">${energy && d.motion != null ? fmt(d.motion) : fmt(d.minutes || 0)}<small>${energy && d.motion != null ? " kcal" : " min"}</small></div>
+    <small>${energy && d.motion != null ? (d.minutes ? fmt(d.minutes) + " min de deporte" : "Activas hoy") : "Deporte hoy"}${d.steps ? " · " + fmt(d.steps) + " pasos" : ""}</small>
+    ${goal > 0 && html`<progress value=${Math.min(week, goal)} max=${goal}/>`}
+    <small>${goal ? fmt(week) + " / " + fmt(goal) + " min en 7 días" : fmt(week) + " min en 7 días"}</small>
+  </div>`;
+}
+
+const SLOTS = ["Desayuno", "Comida", "Merienda", "Cena", "Otro"];
+const SLOT_ICON = { Desayuno: "sun", Comida: "pot", Merienda: "plant", Cena: "moon", Otro: "layers" };
+
+/** The day's meals under the moment they were for, each moment with its total and a quick add. */
+function Meals({ d, energy, show, add, busy, save, day }) {
+  const groups = SLOTS.map((s) => [s, d.meals.filter((m) => (SLOTS.includes(m.slot) ? m.slot : "Otro") === s)]).filter(
+    ([, list]) => list.length,
+  );
+  const total = (list) => (energy ? fmt(nutrients(list.flatMap((m) => m.parts)).kcal) + " kcal" : fmt(sum(list.flatMap((m) => m.parts), "grams")) + " g");
+  return html`<div class="nu-card nu-log">
+    <div class="nu-line nu-space"><h3>Comidas</h3>
+      <div class="nu-line nu-wide-actions"><button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir</button></div></div>
+    ${!d.meals.length && html`<p>Busca un alimento, escanea un código o describe lo que has comido.</p>`}
+    ${groups.map(
+      ([name, list]) => html`<section class="nu-slot">
+        <div class="nu-slot-head"><span class="nu-badge">${ico(SLOT_ICON[name])}</span><strong>${name}</strong><b>${total(list)}</b>
+          <button class="nu-mini" aria-label=${"Añadir a " + name} onClick=${() => add("search", name)}>${ico("plus")}</button></div>
+        ${list.map(
+          (m) => html`<button class="nu-item" onClick=${() => show("meal", "Editar comida", m)}>
+          <span><strong>${m.name}</strong><small>${m.parts.map((p) => p.name).join(" · ")}</small></span>
+          <b>${energy ? fmt(nutrients(m.parts).kcal) + " kcal" : fmt(sum(m.parts, "grams")) + " g"}</b>${ico("chevron")}</button>`,
+        )}
+      </section>`,
+    )}
+    ${
+      energy &&
+      d.meals.length > 0 &&
+      html`<button class="nu-link" disabled=${busy}
+     onClick=${() => save(d.closed ? { kind: "delete", id: d.closed.id } : { kind: "closed", day })}>${ico(d.closed ? "check" : "calendar")}
+     ${d.closed ? "Diario completo · Reabrir" : "Marcar día completo para calibrar"}</button>`
+    }
+  </div>`;
+}
+
 export function Diary(props) {
   const { entries, energy, show, data, stats, busy, save, day } = props;
   const d = stats.today;
   const dishes = [...entries.filter((x) => x.kind === "recipe").reverse(), ...data.recipes];
-  const add = (mode) => {
+  const add = (mode, slot) => {
     if (mode === "search") primeKeyboard();
-    show("meal", "Añadir comida", { mode });
+    show("meal", "Añadir comida", slot ? { mode, slot } : { mode });
   };
   const camera =
     day === data.today
@@ -120,27 +188,9 @@ export function Diary(props) {
     <${Balance} ...${props}/>
     <div class="nu-line nu-mobile-actions"><button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir comida</button>
     ${camera}</div>
-    <${Fasting} ...${props}/>
+    <${Meals} d=${d} energy=${energy} show=${show} add=${add} busy=${busy} save=${save} day=${day}/>
+    <div class="nu-pair"><${Fasting} ...${props}/><${Moving} ...${props}/></div>
     ${props.children}
-    <div class="nu-card nu-log">
-      <div class="nu-line nu-space"><h3>Comidas</h3>
-        <div class="nu-line nu-wide-actions">${camera}
-        <button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir</button></div></div>
-      ${!d.meals.length && html`<p>Busca un alimento, usa un plato guardado o apunta una comida a mano.</p>`}
-      ${d.meals.map(
-        (m) => html`<button class="nu-item" onClick=${() => show("meal", "Editar comida", m)}>
-        <span class="nu-badge">${ico({ Desayuno: "sun", Comida: "pot", Cena: "moon" }[m.slot] || "plant")}</span>
-        <span><small>${m.slot}</small><strong>${m.name}</strong><small>${m.parts.map((p) => p.name).join(" · ")}</small></span>
-        <b>${energy ? fmt(nutrients(m.parts).kcal) + " kcal" : fmt(sum(m.parts, "grams")) + " g"}</b>${ico("chevron")}</button>`,
-      )}
-      ${
-        energy &&
-        d.meals.length > 0 &&
-        html`<button class="nu-link" disabled=${busy}
-       onClick=${() => save(d.closed ? { kind: "delete", id: d.closed.id } : { kind: "closed", day })}>${ico(d.closed ? "check" : "calendar")}
-       ${d.closed ? "Diario completo · Reabrir" : "Marcar día completo para calibrar"}</button>`
-      }
-    </div>
     <div class="nu-card nu-recipes"><div class="nu-line nu-space"><h3>Mis platos</h3>
       <button class="nu-link" onClick=${() => show("meal", "Crear plato", { kind: "recipe" })}>${ico("plus")} Crear</button></div>
       ${dishes.map(

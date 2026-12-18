@@ -7,11 +7,14 @@ import { evaluation, overview, periodStats, calendarRange, calendarStats, compar
 export function Yesterday({ data, days, cfg, onOpen }) {
   const day = shift(data.today, -1);
   const items = overview(data, days, cfg, day);
+  const met = items.filter((i) => i.tone === "met").length;
   return html`<button class="nu-summary" onClick=${() => onOpen(day)}>
-    <span><strong>Ayer de un vistazo</strong><small>${dateLabel(day)} · Ver resumen ${ico("chevron")}</small></span>
+    <span class="nu-summary-head"><span><strong>Ayer</strong><small>${dateLabel(day)} · ${met} de ${items.length} cumplidos</small></span>
+      <span class="nu-summary-open">Ver resumen ${ico("chevron")}</span></span>
     ${items.map(
       (i) => html`<span class=${"nu-status " + i.tone}>
-      <small>${i.label} · ${i.goal}</small><b>${i.value}</b><em>${ico(i.tone === "met" ? "check" : i.tone === "near" ? "alert" : "info")}${i.status}</em></span>`,
+      <small>${i.label}</small><b>${i.value}</b><em>${ico(i.tone === "met" ? "check" : i.tone === "near" ? "alert" : "info")}${i.status}</em>
+      <small class="nu-status-goal">${i.goal}</small></span>`,
     )}
   </button>`;
 }
