@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.82
+
+- Nutrition abre la cámara de comida desde Life y Atajos, revisa las porciones y evita duplicados al reintentar.
+
 ## 0.10.81
 
 - Incorporar Nutrition con diario por perfil, fotos, ayunos, deporte, seguimiento de peso y resumen privado en Life.
