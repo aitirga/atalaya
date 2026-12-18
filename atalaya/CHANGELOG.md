@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.96
+
+- En Android, al escribir en una hoja esta se abre del todo y la barra de abajo se oculta. Música ofrece la salida HomePod + Echo Studio cuando el grupo Atalaya Trio está listo en Music Assistant, con la guía para conectar el Echo por Bluetooth.
+
 ## 0.10.95
 
 - Nutrition añade comidas más rápido: el buscador abre con el cursor listo, escanea códigos de barras con la cámara, entiende descripciones como «cena con sushi y yakisoba» y ajusta cada cantidad según el alimento (unidades, cucharadas, vasos, platos). Borrar se deshace desde el aviso.
