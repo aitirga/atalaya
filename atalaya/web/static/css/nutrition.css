@@ -267,3 +267,10 @@
   .nu-data b { font-size:15px }
   .nu-calendar .nu-link { font-size:12px }
 }
+.nu-training progress { width:100%; height:12px; accent-color:var(--mint) }
+.nu-mobile-actions { display:none }
+@media(max-width:900px) {
+  .nu-mobile-actions { display:flex; grid-row:1 }
+  .nu-mobile-actions .nu-btn { flex:1 }
+  .nu-wide-actions { display:none }
+}

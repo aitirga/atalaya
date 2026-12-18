@@ -72,6 +72,12 @@ def inputs(current, prior, energy):
     x = {
         "Ajuste medio": 1,
         "Peso reciente": diff("weight", 0.7),
+        "Cambio de ayer": bounded((current["weight"] - prior[-1]["weight"]) / 0.45, 2)
+        if prior and "weight" in prior[-1]
+        else 0,
+        "Variación a 3 días": bounded((current["weight"] - prior[-3]["weight"]) / 0.6, 2)
+        if len(prior) >= 3 and "weight" in prior[-3]
+        else 0,
         "Tendencia": bounded((recent[-1] - recent[0]) / 0.6, 2) if len(recent) >= 3 else 0,
         "Entrenamiento": min(2, current.get("minutes", 0) / 60),
     }
@@ -82,10 +88,11 @@ def inputs(current, prior, energy):
 
 
 def replay(daily, today, energy):
-    learner = Regression(6 if energy else 4)
+    learner = Regression(8 if energy else 6)
     past = []
     result = []
     errors = []
+    recent_errors = []
     # Consume observations in temporal order. Never fill gaps using later measurements.
     start = max(min(daily, default=today), today - 365 * DAY)
     pending = None
@@ -93,9 +100,11 @@ def replay(daily, today, energy):
         day = start + DAY * i
         row = daily.get(day, {})
         if pending and "weight" in row:
-            x, baseline, prediction = pending
+            x, baseline, prediction, unshrunk = pending
             change = row["weight"] - baseline
             if abs(change) <= 3:
+                if learner.count >= 7:
+                    recent_errors.append(abs(change) - abs(change - unshrunk))
                 learner.learn(x, change)
             errors.append(abs(row["weight"] - prediction))
         pending = None
@@ -106,9 +115,15 @@ def replay(daily, today, energy):
             factors = {k: v * b for (k, v), b in zip(features.items(), weights, strict=True)}
             adjustment = sum(factors.values())
             shrink = 0.7 / max(0.7, abs(adjustment))
+            unshrunk = adjustment * shrink
+            # Shrink towards persistence when recent one-step forecast errors favour it.
+            if len(recent_errors) >= 12:
+                recent = recent_errors[-28:]
+                advantage = sum(recent) / len(recent)
+                shrink *= max(0.10, min(1, 0.65 + 12 * advantage))
             baseline = row["weight"]
             forecast = round(baseline + adjustment * shrink, 3)
-            pending = x, baseline, forecast
+            pending = x, baseline, forecast, unshrunk
             result.append(
                 dict(
                     day=(day + DAY).isoformat(),
@@ -117,7 +132,7 @@ def replay(daily, today, energy):
                     trained=learner.count,
                     version=VERSION,
                     factors={k: round(v * shrink, 3) for k, v in factors.items()},
-                    band=round(sorted(errors[-42:])[int(0.8 * (min(len(errors), 42) - 1))], 3)
+                    band=round(sorted(errors[-42:])[(4 * min(len(errors), 42) - 1) // 5], 3)
                     if len(errors) >= 10
                     else None,
                 )

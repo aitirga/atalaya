@@ -7,9 +7,11 @@ self.onmessage = async ({ data: bitmap }) => {
     if (!model) {
       importScripts(base + "vision_bundle.js");
       const { FilesetResolver, PoseLandmarker } = self.exports;
-      model = await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(base.slice(0,-1)), {
+      model = await PoseLandmarker.createFromOptions(await FilesetResolver.forVisionTasks(base.slice(0, -1)), {
         baseOptions: { modelAssetPath: base + "pose.task", delegate: "CPU" },
-        runningMode: "IMAGE", numPoses: 2, outputSegmentationMasks: true
+        runningMode: "IMAGE",
+        numPoses: 2,
+        outputSegmentationMasks: true,
       });
     }
     const result = model.detect(bitmap);
@@ -21,9 +23,13 @@ self.onmessage = async ({ data: bitmap }) => {
       const m = result.segmentationMasks[0];
       const pixels = m.getAsFloat32Array().slice();
       self.postMessage({ points: result.landmarks[0], w: m.width, h: m.height, pixels }, [pixels.buffer]);
-    } finally { result.close(); }
+    } finally {
+      result.close();
+    }
   } catch (err) {
     console.warn("Pose Landmarker", err.message);
     self.postMessage({ error: "No se pudo iniciar el modelo local. Comprueba el navegador y la instalación de Nutrition." });
-  } finally { bitmap.close(); }
+  } finally {
+    bitmap.close();
+  }
 };

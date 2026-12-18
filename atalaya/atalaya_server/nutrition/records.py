@@ -67,7 +67,7 @@ def config(row, energy):
     if energy and row.get("base") is not None:
         out["base"] = number(row["base"], 1200, 6500)
         out["adaptive"] = row.get("adaptive") is True
-        out["pace"] = number(row.get("pace", 0), 0, 0.5)
+        out["pace"] = number(row["pace"] if row.get("pace") is not None else 0, 0, 0.5)
         if out["adaptive"]:
             require(row.get("adult") is True, "Confirma que puedes usar el ajuste")
             out["adult"] = True
@@ -125,6 +125,12 @@ def entry(row, energy, now):
         require(len(result) > 1, "Añade una medida")
         if row.get("scene") in (1, 2):
             result.update(scene=row["scene"], paired=row.get("paired") is True)
+            if row.get("sections"):
+                sections = row["sections"]
+                require(isinstance(sections, list) and len(sections) == 25)
+                result["sections"] = [number(v, 1, 150) if v is not None else None for v in sections]
+                result["stature"] = number(row.get("stature"), 100, 240)
+                result["rectified"] = row.get("rectified") is True
             if row.get("fingerprint"):
                 fp = row["fingerprint"]
                 require(isinstance(fp, list) and len(fp) == 48)

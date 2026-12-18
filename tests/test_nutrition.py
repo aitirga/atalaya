@@ -239,3 +239,52 @@ def test_forward_only_and_no_future_revision():
     assert "Ingesta" not in str(other) and len(other["live"]) == 1
     assert forecast.record(store, GERARD, NOW, [])["live"] == []
     store.db.close()
+
+
+async def test_life_minimal_and_no_picture_records(api):
+    now = datetime.now(ZONE)
+    day = (now - timedelta(days=1)).date().isoformat()
+    raw = {
+        "kind": "measure",
+        "day": day,
+        "scene": 2,
+        "stature": 177,
+        "rectified": True,
+        "waistWidth": 32,
+        "weight": 78,
+        "sections": [32] * 25,
+        "fingerprint": [112] * 48,
+        "image": "ignored",
+    }
+    result = await api.post("save", row=raw)
+    saved = result["entries"][0]
+    assert saved["rectified"] and len(saved["sections"]) == 25 and "image" not in saved
+    await api.post("save", row={**MEAL, "day": day})
+    await api.post("save", row={**raw, "day": now.date().isoformat()})
+    life = await api.post("summary")
+    assert len(life["entries"]) == 2 and life["entries"][0]["weight"] == 78
+    assert "fingerprint" not in str(life) and "sections" not in str(life) and "Pan" not in str(life)
+    assert life["entries"][1]["parts"][0]["kcal"] == 192
+    await api.post("save", row={**raw, "sections": [32] * 24}, status=400)
+
+
+def test_late_import_does_not_invent_live_predictions():
+    store = Journal(":memory:")
+    before = NOW - timedelta(days=1)
+    rows = [dict(kind="measure", weight=75, day=before.date().isoformat())]
+    values = forecast.record(store, AITOR, NOW, rows)
+    assert values["live"] == [] and len(values["replay"]) == 1
+    store.db.close()
+
+
+def test_regression_learns_a_signal_without_peeking():
+    first = NOW.date() - timedelta(days=120)
+    data = {}
+    weight = 80
+    for i in range(121):
+        minutes = [60, 0, 60, 60, 0, 0, 0, 60][i % 8]
+        data[first + timedelta(days=i)] = dict(weight=weight, minutes=minutes)
+        weight += 0.15 if minutes else -0.15
+    results = forecast.replay(data, NOW.date(), False)
+    errors = [abs(data[first + timedelta(days=i + 1)]["weight"] - r["predicted"]) for i, r in enumerate(results[:-1])]
+    assert sum(errors[-20:]) / 20 < sum(errors[:20]) / 20
