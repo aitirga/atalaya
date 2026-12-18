@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.71
+
+- Encender las luces del salón y de la cocina progresivamente según la luz natural. Reconocer nombres alternativos de series y reanudar el vídeo en la pantalla activa con Alexa. Incluye la automatización de ejemplo para Home Assistant y el diccionario del modelo español de la skill privada.
+
 ## 0.10.70
 
 - Ajustar el brillo por presencia de cada luz del salón desde el modo automático. Acelerar el encendido y los cambios de fuente, apps, búsqueda y sonido de la TV. Alexa controla la tele y abre apps instaladas por nombre. El mando envía el texto antes de confirmar y evita acumular pulsaciones.
