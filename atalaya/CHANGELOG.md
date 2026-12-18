@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.93
+
+- Nutrition abre la cámara directamente y mide el torso sin encuadrar los pies. Detecta el espejo y permite ajustar sus bordes con lupa.
+
 ## 0.10.92
 
 - Nutrition usa exclusivamente Home Assistant para Salud de Apple y conserva el historial y el iPhone vinculado.
