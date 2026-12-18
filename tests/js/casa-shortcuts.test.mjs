@@ -37,3 +37,12 @@ test("private expense sheets stay in Tools even if previously pinned as the last
   assert.equal(recentCasaPage("#/compra/trabajo"), null);
   assert.equal(recentCasaPage("#/casa/tools/gastos"), null);
 });
+
+test("Nutrition stays pinned for eligible profiles regardless of activity or last visit", () => {
+  const available = [...pages, { id: "tools/nutrition" }, { id: "appliance:oven", priority: 4 }];
+  assert.deepEqual(ids(available, "tools/spotify"), [...pinned, "tools/nutrition"]);
+  assert.deepEqual(ids(available.filter(p => p.id !== "tv"), null),
+    ["tools/robot", "tools", "tools/nutrition", "appliance:oven"]);
+  assert.equal(recentCasaPage("#/casa/tools/nutrition"), null);
+  assert.deepEqual(ids(pages, "tools/nutrition"), [...pinned, ""]);
+});

@@ -54,12 +54,13 @@ export function LifeSummary({ person }) {
   }, [open, person]);
   return html`<section class="nu nu-life">
     <div class="nu-life-head">
-    <button class="nu-reveal" aria-expanded=${open} onClick=${() => {
+    <a class="nu-btn" href="#/casa/tools/nutrition">${ico("pulse")} Nutrition</a>
+    <button class="nu-reveal" aria-label="Resumen de ayer" aria-expanded=${open} onClick=${() => {
       set(null);
       warn("");
       toggle(!open);
     }}>
-      ${ico("pulse")} Nutrition <small>${open ? "Ocultar" : "Ver resumen de ayer"}</small>${ico(open ? "eyeoff" : "eye")}</button>
+      ${ico(open ? "eyeoff" : "eye")}<small>${open ? "Ocultar" : "Ayer"}</small></button>
     <a class="nu-btn primary" href="#/foto-comida" aria-label="Foto de comida">${ico("camera")} Foto</a>
     </div>
     ${

@@ -324,7 +324,7 @@
 
 /* Direct capture is independent from the private diary and fits a phone screen. */
 .nu-life-head { display:flex; align-items:stretch; gap:8px; flex-wrap:wrap }
-.nu-life-head .nu-btn.primary,.nu-camera .nu-btn,.nu-line>a.nu-btn { text-decoration:none }
+.nu-life-head .nu-btn,.nu-camera .nu-btn,.nu-line>a.nu-btn { text-decoration:none }
 .nu-camera {
   max-width:490px;
   margin:auto;
@@ -386,7 +386,7 @@
 @media(max-width:500px){
   .nu-life .nu-reveal { gap:8px; flex:1; padding:9px 10px; font-size:14px }
   .nu-life .nu-reveal small { font-size:12px; text-align:left }
-  .nu-life .nu-btn { padding:10px 12px }
+  .nu-life .nu-btn { padding:10px; gap:5px; font-size:14px }
   .nu-camera .nu-fields input { padding-inline:8px }
 }
 @media(max-height:570px){

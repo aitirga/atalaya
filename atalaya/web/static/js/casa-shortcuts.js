@@ -1,9 +1,10 @@
 // The Tools panel keeps its full catalogue. Only the hold on the bottom tab is limited to four.
-const fixed = ["tv", "tools/robot", "tools"];
+const fixed = ["tv", "tools/robot", "tools", "tools/nutrition"];
 export const appliancePrefix = "appliance:";
 
 export function casaShortcuts(pages, last) {
   const pinned = fixed.map(id => pages.find(page => page.id === id)).filter(Boolean);
+  if (pinned.length === fixed.length) return pinned;
   const rest = pages.filter(page => page.id !== "tools/gastos" && !fixed.includes(page.id));
   // Prefer a fault, then live playback, a running appliance, or active heating/cooling.
   // Break ties with the last eligible destination on this device. Clima is the initial fallback.
