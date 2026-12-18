@@ -31,7 +31,7 @@ import aiohttp
 
 from . import __version__, desktop, displays, keys, nvidia, pointer, power, scalers, steam, virtualhere
 from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
-from .config import Config
+from .config import Config, data_dir
 from .mpv import Mpv, MpvError
 from .painter import Painter
 
@@ -150,6 +150,9 @@ MPV_PROPERTIES = (
 )
 DIAGNOSE_SECONDS = 5.0
 LOG_LINES = 150
+# After opening, the player's window is checked this long to still be the one in front.
+FRONT_SECONDS = 25.0
+FRONT_EVERY = 1.0
 
 
 def _tail(path: Path, lines: int) -> list[str] | None:
@@ -232,6 +235,7 @@ class Agent:
         self.painter = Painter(chrome.profile.with_name("chrome-layer"), self.mpv)  # Atalaya's layer over mpv
         self._guard: asyncio.Task[None] | None = None  # watching whether mpv's upscaler keeps up
         self._warming: asyncio.Task[None] | None = None  # the painter's Chrome starting with mpv
+        self._front: asyncio.Task[None] | None = None  # keeping the video's window in front after opening
         self._too_much: float | None = None  # the pixels a second mpv's upscaler could not keep up with
         self.scout = Scout(chrome.profile.with_name("chrome-scout"))  # other moments of the video, unseen
         self._scout_lock = asyncio.Lock()
@@ -355,7 +359,36 @@ class Agent:
         opened = await self.chrome.open(url, shield=shield)
         if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
             self._focus(await self.chrome.pids())
+            self._keep_in_front(self.chrome.pids)
         return {**opened, "stashed": stashed}
+
+    async def _mpv_pids(self) -> set[int]:
+        process = self.mpv.process
+        return {process.pid} if process is not None and process.poll() is None else set()
+
+    def _keep_in_front(self, pids: Any) -> None:
+        """Watch for a while that the video's window stays in front (see desktop.to_front)."""
+        if self.api is None or not hasattr(self.api, "windows_of"):
+            return
+        if self._front and not self._front.done():
+            self._front.cancel()
+        self._front = asyncio.create_task(self._front_watch(pids))
+
+    async def _front_watch(self, pids: Any) -> None:
+        loop = asyncio.get_running_loop()
+        end = loop.time() + FRONT_SECONDS
+        while loop.time() < end:
+            await asyncio.sleep(FRONT_EVERY)
+            ours = await pids()
+            if not ours:
+                return  # the player closed, or another one took over
+            try:
+                covering = desktop.to_front(self.api, ours)
+            except OSError as error:
+                log.info("could not check what is in front: %s", error)
+                return
+            if covering:
+                log.warning("the video was behind %s: brought it to the front", covering)
 
     async def steam_order(self, order: dict[str, Any]) -> dict[str, Any]:
         """Steam as Atalaya asks: a game or Big Picture started on a clear screen (Chrome and mpv closed, the
@@ -555,6 +588,7 @@ class Agent:
             windows = self.api.windows_of({self.mpv.process.pid})
             if windows:
                 self.api.focus(windows[0])
+        self._keep_in_front(self._mpv_pids)  # its window may appear late, or a game take the screen back
         self._slot = asyncio.create_task(self._mpv_slot())
         self._warming = asyncio.create_task(self.painter.warm())  # the layer's Chrome, ready for the first toast
         return {"url": url, "started": True, "fullscreen": True, "shield": False, "player": "mpv"}
@@ -696,6 +730,11 @@ class Agent:
         """How the upscaler goes: mpv's counters a few seconds apart, mpv-AnimeJaNai's log and settings, the GPU."""
         exe = mpv_exe()
         found: dict[str, Any] = {"mpv": str(exe) if exe else None, "scout": self.scout.url}
+        # What is on screen and what the agent said lately: why a video may be heard and not seen.
+        if self.api is not None:
+            with contextlib.suppress(OSError):
+                found["windows"] = desktop.pile(self.api)
+        found["agent_log"] = _tail(data_dir() / "agent.log", LOG_LINES)
         try:
             found["audio"] = keys.display_volume()
         except OSError as error:

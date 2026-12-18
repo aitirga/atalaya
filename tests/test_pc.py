@@ -2460,3 +2460,52 @@ async def test_display_recovery_skips_sleep_and_correct_layout_and_rechecks_afte
     await asyncio.wait_for(task, 2)
     restore.assert_called_once_with(tuple(ids.values()))
     assert active.call_count == 3
+
+
+class FrontDesktop(FakeDesktop):
+    """A screen where a game took the front back after the video opened."""
+
+    def windows_of(self, pids):
+        return [w.hwnd for w in self.list if w.pid in pids]
+
+    def focus(self, hwnd):
+        super().focus(hwnd)
+        self.fg = hwnd
+
+
+def test_the_video_comes_back_in_front_of_a_game_that_covered_it():
+    game = win(1, "Order of the Sinking Star", pid=50, cls="UnityWndClass")
+    player = win(2, "mpv", pid=70, cls="mpv")
+    fake = FrontDesktop([game, player], focus=1)
+    assert desktop.to_front(fake, {70}) == "«Order of the Sinking Star» (UnityWndClass)"
+    assert fake.calls == [("min", 1), ("focus", 2)]
+    fake.calls.clear()
+    assert desktop.to_front(fake, {70}) is None and fake.calls == []  # already in front: left alone
+    # The taskbar in front is not put away, but the video is focused again.
+    fake.list.append(win(5, "", cls="Shell_TrayWnd", pid=4))
+    fake.fg = 5
+    assert desktop.to_front(fake, {70}) == "«» (Shell_TrayWnd)" and fake.calls == [("focus", 2)]
+    # No window of the player yet: nothing to bring forward.
+    assert desktop.to_front(FrontDesktop([game], focus=1), {70}) is None
+    assert [w["title"] for w in desktop.pile(fake)] == ["Order of the Sinking Star", "mpv"]
+
+
+async def test_after_opening_the_agent_keeps_the_player_in_front_for_a_while(tmp_path, monkeypatch):
+    monkeypatch.setattr("atalaya_pc.agent.FRONT_EVERY", 0.01)
+    monkeypatch.setattr("atalaya_pc.agent.FRONT_SECONDS", 0.2)
+    game = win(1, "Game", pid=50)
+    player = win(2, "mpv", pid=70, cls="mpv")
+    fake = FrontDesktop([game, player], focus=2)
+    agent = Agent(Config("http://x", "t"), chrome.Chrome(tmp_path), fake, desktop.StashFile(tmp_path / "s.json"))
+    alive = {70}
+
+    async def pids():
+        return set(alive)
+
+    agent._keep_in_front(pids)  # noqa: SLF001
+    await asyncio.sleep(0.03)
+    fake.fg = 1  # the game takes the screen back
+    await asyncio.sleep(0.05)
+    assert ("min", 1) in fake.calls and fake.fg == 2
+    alive.clear()  # the player closed: the watch ends early
+    await asyncio.wait_for(agent._front, 1)  # noqa: SLF001

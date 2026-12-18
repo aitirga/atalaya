@@ -89,6 +89,7 @@ class Api(Protocol):
     def place(self, window: Window) -> None: ...
     def raise_(self, hwnd: int) -> None: ...
     def focus(self, hwnd: int) -> None: ...
+    def windows_of(self, pids: set[int]) -> list[int]: ...  # the visible windows of these processes, top first
 
 
 def on_screen(api: Api, skip_pids: set[int] = frozenset()) -> list[Window]:
@@ -112,6 +113,35 @@ def stash(api: Api, skip_pids: set[int] = frozenset()) -> Stash:
             api.minimize(window.hwnd)
     log.info("put away %d windows", sum(not window.minimized for window in kept.windows))
     return kept
+
+
+def to_front(api: Api, ours: set[int]) -> str | None:
+    """Put the player's window (of `ours`) in front again when something else is; say what that was.
+
+    A game or Steam that takes the screen back after the video opened left its picture hidden while
+    its sound played. What covers it is minimised like the windows put away on opening (taskbar and
+    desktop excepted), so «back as it was» does not bring it over the video by surprise.
+    """
+    mine = api.windows_of(ours)
+    if not mine:
+        return None
+    front = api.foreground()
+    if front and api.pid(front) in ours:
+        return None
+    covering = next((w for w in api.windows() if w.hwnd == front), None) if front else None
+    if covering is not None and covering.cls not in SHELL_CLASSES and covering.title.strip() and api.eligible(front):
+        api.minimize(front)
+    api.focus(mine[0])
+    return f"«{covering.title}» ({covering.cls})" if covering is not None else "no window"
+
+
+def pile(api: Api) -> list[dict[str, Any]]:
+    """The windows on screen, top first, and which has the focus: what covered the video, for diagnose."""
+    front = api.foreground()
+    return [
+        {"title": w.title[:80], "cls": w.cls, "pid": w.pid, "minimized": w.minimized, "focus": w.hwnd == front}
+        for w in on_screen(api)
+    ][:20]
 
 
 def merge(older: Stash | None, newer: Stash) -> Stash:
