@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from .alexa_remote import fold
-from .alexa_titles import short_title
+from .alexa_titles import short_title, spoken_names
 from .hub import log
 from .pc import library
 from .watching import MAX_SHOWS
@@ -121,6 +121,8 @@ class Vocabulary:
     def variants(self, entry: Entry) -> set[str]:
         short = fold(short_title(entry.title))
         names = set(self.aliases.get(entry.key, []))
+        if entry.kind == "serie":
+            names.update(spoken_names(entry.title))
         if len(short) >= 3:
             names.add(short)
         names.discard(fold(entry.title))
@@ -139,8 +141,21 @@ class Vocabulary:
                     return purpose, choices[0] if len(choices) == 1 else None
         return None
 
-    def hint(self, entry: Entry) -> str:
-        options = [word for word in sorted(self.variants(entry)) if self.find(entry.kind, word) == [entry]]
+    def hint(self, entry: Entry, phrase: str) -> str:
+        def rank(word: str) -> tuple[bool, bool, int, str]:
+            return (word.startswith("de "), word.replace(" ", "") == short, len(word), word)
+
+        short = fold(short_title(entry.title)).replace(" ", "")
+        options = [
+            word
+            for word in sorted(self.variants(entry), key=rank)
+            if not phrase.endswith(" " + word) and self.find(entry.kind, word) == [entry]
+        ]
+        if entry.kind == "serie" and options:
+            easiest = options[0]
+            if easiest.startswith("de "):
+                easiest = "la serie " + easiest
+            return f"Puedes decir pon {easiest}."
         if not options:
             return f"Usa el nombre completo, {entry.title}."
         return "Puedes decir " + " o ".join(options[:2]) + "."

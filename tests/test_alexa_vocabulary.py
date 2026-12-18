@@ -147,6 +147,15 @@ async def test_collisions_and_invalid_responses_never_replace_existing_hints(hom
     home.bridge.actions["seguir_viendo"].assert_not_awaited()
 
 
+async def test_help_offers_an_alternative_even_when_the_model_just_repeats_the_title(home):
+    show = home.box.watching.shows["show"]
+    show.name = "Frieren: Beyond Journey's End"
+    home.daily.aliases["serie:" + show.name] = ["frieren", "frie ren"]
+    assert await turn(home, "cómo puedo pedir la serie Frieren") == "Puedes decir pon la elfa."
+    assert len(home.daily.find("serie", "la elfa")) == 1
+    home.bridge.actions["seguir_viendo"].assert_not_awaited()
+
+
 async def test_followed_games_and_shared_channels_only(home):
     await home.daily.update()
     home.bridge.actions["esports_briefing"] = AsyncMock(return_value="Hoy.")

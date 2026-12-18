@@ -562,7 +562,7 @@ class Skill:
                     record["reply"] = "Hay varias coincidencias. Dime el nombre completo."
                     return self._continue(key, said, record["reply"])
                 if purpose == "hint" and self.daily:
-                    record["reply"] = self.daily.hint(entry)
+                    record["reply"] = self.daily.hint(entry, phrase)
                     return self._continue(key, said, record["reply"])
                 if purpose == "check":
                     record["reply"] = f"Sí, reconozco {entry.title}."

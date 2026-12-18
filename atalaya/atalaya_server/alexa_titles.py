@@ -74,6 +74,11 @@ def vocabulary(title: str) -> Title | None:
     return _BY_NAME.get(_key(title)) or _BY_NAME.get(_key(short_title(title)))
 
 
+def spoken_names(title: str) -> set[str]:
+    entry = vocabulary(title)
+    return {name for name, known in _BY_NAME.items() if known == entry}
+
+
 def same_title(words: str, title: str) -> bool:
     """Only whole names and known translations. Substring hits can point to a different series."""
     key = _key(words)
