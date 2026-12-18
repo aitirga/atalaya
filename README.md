@@ -59,6 +59,8 @@ own. Guests who scan it get Atalaya with three tabs: the 3D house map with its
 temperature chart and lights, the TV remote and the Spotify list. Nothing else of the house reaches
 them. See [setup and permissions](atalaya/DOCS.md#spotify-and-event-guests).
 
+For a shared output with an Echo Studio, see [Bluetooth and Sendspin setup](docs/echo-studio.md).
+
 ### From anywhere, through Tailscale
 
 Install the **Tailscale** app (Home Assistant Community Apps repository), start

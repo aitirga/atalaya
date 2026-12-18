@@ -469,3 +469,40 @@ async def test_a_mix_that_music_assistant_is_slow_to_start_is_waited_for(tmp_pat
     music.started -= 100
     await music.tick()
     assert not music.player and music.error == "playback"
+
+
+async def test_trio_uses_one_queue_and_requires_the_music_assistant_bridge(tmp_path):
+    hub = House()
+    path = tmp_path / "music.json"
+    music = Music(hub, path)
+    group = "media_player.atalaya_trio"
+    echo = "media_player.atalaya_echo_studio"
+    hub.entities[group] = hub.entities[PLAYER]
+    hub.states[group] = {"s": "idle", "a": {"mass_player_type": "group"}}
+    hub.entities[echo] = {"platform": "alexa_devices", "entry": "alexa"}
+    hub.states[echo] = {"s": "idle", "a": {}}
+    assert music.target() == PLAYER
+    with pytest.raises(MusicError):
+        music.select_output(True)
+    hub.entities[echo] = hub.entities[PLAYER]
+    assert "trio" not in music.snapshot(False, True)
+    assert music.snapshot(True, False)["trio"] == {"available": True, "selected": False}
+    music.select_output(True)
+    music = Music(hub, path)
+    assert music.target() == group
+    await music.play()
+    with pytest.raises(MusicError, match="stop"):
+        music.select_output(False)
+    await music.set_volume(0.13)
+    await music.stop()
+    assert [(service, target["entity_id"]) for _, service, target, _ in hub.calls] == [
+        ("play_media", [group]),
+        ("volume_set", [group]),
+        ("media_stop", [group]),
+    ]
+    hub.states[echo]["s"] = "unavailable"
+    assert not music.target()
+    with pytest.raises(MusicError, match="setup"):
+        await music.play()
+    music.select_output(False)
+    assert music.target() == PLAYER

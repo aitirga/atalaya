@@ -126,6 +126,31 @@ deploy:
 runs:
     gh run list --limit 8
 
+# List audio outputs on the computer paired to the Echo Studio
+[group('Audio')]
+echo-outputs:
+    @uvx --from sendspin==9.1.0 sendspin audio-devices list
+
+# Play Sendspin on the exact Bluetooth output name, with optional timing correction in ms
+[group('Audio')]
+echo-bridge output="Echo Studio" delay="0":
+    @uv run --no-project --with sendspin==9.1.0 python tools/echo_bridge.py {{quote(output)}} --delay={{quote(delay)}}
+
+# Generate a one-minute sync track without playing it
+[group('Audio')]
+echo-track:
+    @uv run --no-project --with numpy python tools/echo_sync.py generate .data/atalaya-sync.wav
+
+# Compare Echo and HomePod arrivals in a phone recording (requires ffmpeg)
+[group('Audio')]
+echo-measure recording:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    tmp="$(mktemp -d)"
+    trap 'rm -rf "$tmp"' EXIT
+    ffmpeg -nostdin -loglevel error -i {{quote(recording)}} -vn -ac 1 -ar 16000 -c:a pcm_s16le "$tmp/take.wav"
+    uv run --no-project --with numpy python tools/echo_sync.py measure "$tmp/take.wav"
+
 # Import private work reports, projects, signature and the v3 template into local data
 [group('Data')]
 expenses-import:

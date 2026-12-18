@@ -3,6 +3,9 @@
 import { addStrings } from "./i18n.js";
 
 addStrings("es", {
+  "music.trio.setup": "Conectar el Echo Studio",
+  "music.trio.help": "Conecta el Echo por Bluetooth al ordenador con Sendspin. En Music Assistant, agrupa Atalaya Echo Studio y los dos HomePod en un grupo sincronizado llamado Atalaya Trio.",
+  "music.trio.stop": "Detén la música para cambiar de salida.",
   "music.room": "Salón",
   "music.play": "Reproducir",
   "music.stop": "Apagar",
@@ -99,6 +102,9 @@ addStrings("es", {
 });
 
 addStrings("en", {
+  "music.trio.setup": "Connect the Echo Studio",
+  "music.trio.help": "Connect the Echo via Bluetooth to the computer running Sendspin. In Music Assistant, create a sync group named Atalaya Trio with Atalaya Echo Studio and both HomePods.",
+  "music.trio.stop": "Stop playback to change outputs.",
   "music.room": "Living room",
   "music.play": "Play",
   "music.stop": "Stop",

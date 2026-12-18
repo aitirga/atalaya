@@ -89,7 +89,7 @@ export function MusicStudio() {
   return html`<div class="sp sp-studio">
     <${Stage} ctx=${ctx} />
     ${data.error && html`<p class="sp-alert" role="alert">${message(data.error, en)}</p>`}
-    ${!data.ready && html`<p class="sp-box sp-note">${t("music.setup")}</p>`}
+    ${!data.ready && !data.trio?.selected && html`<p class="sp-box sp-note">${t("music.setup")}</p>`}
     ${!data.connected && !data.demo && html`<a class="sp-link" href="#/system">${t("music.connect")} ↗</a>`}
     <${Search} ctx=${ctx} query=${query} setQuery=${setQuery} inputRef=${searchRef} />
     ${!searching &&
@@ -119,6 +119,18 @@ function Stage({ ctx }) {
     ${t("music.from", { name: data.name })}<${Icon} name="chevron" />
   </button>`;
   return html`<${NowPlaying} data=${data} en=${en} top=${from}>
+    ${data.trio && html`<div class="sp-output">
+      <button type="button" role="switch" aria-checked=${String(data.trio.selected)}
+        disabled=${busy || data.on || (!data.trio.available && !data.trio.selected)}
+        onClick=${async () => {
+          setBusy(true);
+          await run("output", { trio: !data.trio.selected });
+          setBusy(false);
+        }}>HomePod + Echo Studio</button>
+      ${!data.trio.available
+        ? html`<details><summary>${t("music.trio.setup")}</summary>${t("music.trio.help")}</details>`
+        : data.on && html`<small>${t("music.trio.stop")}</small>`}
+    </div>`}
     <div class="sp-controls">
       <button type="button" class="sp-play" disabled=${busy || (!data.ready && !data.on)}
         aria-label=${data.on ? t("music.stop") : t("music.play")} title=${data.on ? t("music.stop") : t("music.play")}

@@ -249,6 +249,8 @@ def setup(
                     # Pressed as the music went off (its last song failed, somebody stopped it): nothing to skip.
                     if music.player:
                         await music.skip()
+                elif action == "output":
+                    music.select_output(body.get("trio"))
                 elif action == "volume":
                     await music.set_volume(body.get("level"), str(body.get("speaker") or ""))
                 else:

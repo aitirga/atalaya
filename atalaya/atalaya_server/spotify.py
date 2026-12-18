@@ -256,6 +256,7 @@ class Music:
         self.path = path
         self.api = SpotifyAPI(path.with_name("spotify-account.json") if path else None)
         self.configured = player
+        self.trio = False
         self.lock = asyncio.Lock()
         self.catalog: dict[str, dict] = {}
         self.active = "home"
@@ -265,6 +266,7 @@ class Music:
         self.born = time.monotonic()
         if path and path.exists():
             stored = json.loads(path.read_text())
+            self.trio = stored.get("trio") is True
             self.active, self.lists = stored["active"], stored["lists"]
             if isinstance(stored.get("playing"), dict):
                 self.resumable = stored["playing"]
@@ -294,7 +296,7 @@ class Music:
 
     def save(self) -> None:
         if self.path:
-            stored: dict = {"active": self.active, "lists": self.lists}
+            stored: dict = {"active": self.active, "lists": self.lists, "trio": self.trio}
             if self.player:
                 stored["playing"] = {"player": self.player, "radio": self.radio}
             elif self.resumable:
@@ -303,7 +305,32 @@ class Music:
             tmp.write_text(json.dumps(stored))
             tmp.replace(self.path)
 
+    def trio_player(self) -> str:
+        """A dedicated Music Assistant group, never the Alexa control entity."""
+        group = "media_player.atalaya_trio"
+        echo = "media_player.atalaya_echo_studio"
+        for key in (group, echo):
+            info = self.hub.entities.get(key, {})
+            state = self.hub.states.get(key, {})
+            if info.get("platform") != "music_assistant" or not info.get("entry"):
+                return ""
+            if state.get("s") in (None, "unknown", "unavailable"):
+                return ""
+        if self.hub.states[group]["a"].get("mass_player_type") != "group":
+            return ""
+        return group
+
+    def select_output(self, trio: bool) -> None:
+        if self.player or self.resumable:
+            raise MusicError("stop")
+        if type(trio) is not bool or (trio and not self.trio_player()):
+            raise MusicError("changed")
+        self.trio = trio
+        self.save()
+
     def target(self) -> str:
+        if self.trio:
+            return self.trio_player()
         return "demo" if self.demo else living_room(self.hub, self.configured)
 
     # -- what the pages see ------------------------------------------------------------------------
@@ -391,6 +418,8 @@ class Music:
             response["played"] = self.playlist["cursor"]
             if moderator:
                 response["volume"] = self.speakers()
+                if self.trio or "media_player.echo_studio_salon" in self.hub.entities or self.trio_player():
+                    response["trio"] = {"selected": self.trio, "available": bool(self.trio_player())}
         return response
 
     # -- the catalog -------------------------------------------------------------------------------
