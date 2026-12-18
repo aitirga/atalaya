@@ -1,4 +1,5 @@
 import { html, render, useCallback, useEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { appliancePrefix } from "./casa-shortcuts.js";
 import { Icon } from "./icons.js";
 import { t } from "./i18n.js";
 import { buildHome } from "./model.js";
@@ -34,7 +35,7 @@ import { CheckupButton, CheckupSheet, useCheckup, useCheckupWatch } from "./view
 import { Player } from "./views/player.js";
 import { PlayerBar } from "./views/podcasts.js";
 import "./strings-casa.js";
-import { CasaView, casaPanels, devicePages, freshShows, openTv, robotNeeds as robotNeedsNow, tvsOf } from "./views/casa.js";
+import { CasaView, casaQuickPages, freshShows, openTv, rememberAppliance, useLastCasaPage, robotNeeds as robotNeedsNow, tvsOf } from "./views/casa.js";
 import { askShared, sharedFromHash } from "./views/creators.js";
 import { tvNow } from "./views/tv.js";
 import { askPane } from "./views/tv-guide.js";
@@ -117,7 +118,10 @@ function App() {
   // A TV opens on Casa's TV panel, where it has the whole page; the rest on their sheet.
   const openAppliance = useCallback((id) => {
     if (store.appliances.some((item) => item.id === id && item.kind === "tv")) openTv(id);
-    else setApplianceId(id);
+    else {
+      rememberAppliance(id);
+      setApplianceId(id);
+    }
   }, []);
   const [assistantOpen, setAssistantOpen] = useState(false);
   const [radarId, setRadarId] = useState(null); // a presence radar opened from its room
@@ -143,6 +147,7 @@ function App() {
   }, [store.home.name]);
 
   const loaded = store.mode !== null;
+  useLastCasaPage(loaded);
 
   // A channel sent from another device (#/canal/youtube/UC…, share.js): the TV's «Esports» tab, on its
   // channels, offers it. The link is replaced, so going back does not offer it again.
@@ -190,17 +195,20 @@ function App() {
     ? []
     : quick.route === "compra"
       ? compraActions({ work: canSeeExpenses(), list: toBuy ? t("shop.panel_hint", { n: toBuy }) : t("shop.panel_none"), split: splitHint(store.split) })
-      : casaActions([...casaPanels(home), ...devicePages()]);
+      : quick.actions;
   const closeQuick = useCallback(() => setQuick(null), []);
   const pickQuick = useCallback((id) => {
     setQuick(null);
     if (id.startsWith(GO)) location.hash = `#/${id.slice(GO.length)}`;
-  }, []);
+    else if (id.startsWith(appliancePrefix)) openAppliance(id.slice(appliancePrefix.length));
+  }, [openAppliance]);
   useTabLongPress(navRef, loaded ? ["casa", "compra"] : [], {
     isOpen: () => quickOpen.current,
     onOpen: ({ route, bar, tab, held }) => {
       if (route === "compra") loadSplit().catch(() => {}); // so Gastos can say who owes whom
-      setQuick({ route, anchor: { bar, tab }, held, active: null });
+      // Keep the fourth action still under the finger if an appliance finishes mid-gesture.
+      const actions = route === "casa" ? casaActions(casaQuickPages(home)) : [];
+      setQuick({ route, actions, anchor: { bar, tab }, held, active: null });
     },
     onHover: (id) => setQuick((menu) => menu && { ...menu, active: id }),
     onRelease: () => setQuick((menu) => menu && { ...menu, held: false, active: null }),

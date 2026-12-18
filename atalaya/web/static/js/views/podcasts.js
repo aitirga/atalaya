@@ -901,6 +901,11 @@ export function PodcastFinder({ onClose, onOpen }) {
 
 // ---- the player at the foot ---------------------------------------------------------------------------
 
+export function playingPodcast() {
+  const remote = shelf.data?.playing;
+  return player.playing ? player.item : remote && !remote.paused ? remote : null;
+}
+
 /**
  * What plays, here or on a speaker, with the same controls for both: −15 s, play/pause, +30 s, where it sounds
  * (a tap opens the picker to take it elsewhere: the phone, another speaker) and close (here) or stop (there).

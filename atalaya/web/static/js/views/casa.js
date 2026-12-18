@@ -6,6 +6,7 @@
 // the house has what it is about. Life (home.js) keeps a glance of each, and its glances lead here.
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
+import { appliancePrefix, casaShortcuts, recentCasaPage } from "../casa-shortcuts.js";
 import { Icon } from "../icons.js";
 import { degrees, t } from "../i18n.js";
 import { PanelBody, PanelHub, PanelSwitch, SubpanelBack, openSubpanel, usePanel, useSubpanel } from "../panels.js";
@@ -16,7 +17,7 @@ import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } fro
 import { ClimateView } from "./climate.js";
 import { WorkExpenses, canSeeExpenses } from "./expenses.js";
 import { MusicStudio } from "./music.js";
-import { PodcastsPane } from "./podcasts.js";
+import { playingPodcast, PodcastsPane } from "./podcasts.js";
 import { AddPc } from "./pc.js";
 import { casaActions } from "./quick-actions.js";
 import { RobotView, robotNow, robotSummary } from "./robot.js";
@@ -113,24 +114,23 @@ function climateHint(home) {
 }
 
 /** What Tools says in the switch: what is running, else what the robot is up to, else how many there are. */
-function devicesHint(robots, others, speakers) {
+function devicesHint(robots, others) {
   const running = others.filter((item) => applianceNow(item).running).length;
   if (running) return t("casa.hint.running", { n: running });
   const busy = robots.find((robot) => robotNow(robot).busy);
   if (busy) return robotSummary(busy);
-  const n = 1 + robots.length + others.length + (speakers ? 1 : 0);
+  const n = devicePages().length + others.length;
   return n === 1 ? t("casa.hint.devices.one") : t("casa.hint.devices", { n });
 }
 
 /**
  * The panels this house has, each with its live figure and its badge: the switch at the top of Casa
- * draws them, and holding Casa in the navigation lists them (quick-actions.js).
+ * draws them. Holding Casa picks the shortcuts from these and the pages in Tools.
  */
 export function casaPanels(home) {
   const tvs = tvsOf();
   const others = othersOf();
   const robots = store.vacuums || [];
-  const speakers = store.announce.rooms.length;
   const has = { "": true, tv: tvs.length > 0, tools: true };
   const needs = robotNeeds();
   const fresh = tvs.length ? freshShows().length : 0;
@@ -138,7 +138,7 @@ export function casaPanels(home) {
   const hints = {
     "": climateHint(home),
     tv: tvs.length ? tvSummary(tvOn || tvs[0]) : "",
-    tools: devicesHint(robots, others, speakers),
+    tools: devicesHint(robots, others),
   };
   const badges = {
     tv: fresh > 0 ? { tone: "ok", label: t("casa.fresh") } : null,
@@ -147,7 +147,7 @@ export function casaPanels(home) {
   return PANELS.filter((item) => has[item.id]).map((item) => ({ ...item, title: t(item.title), hint: hints[item.id], badge: badges[item.id] }));
 }
 
-/** The pages under Tools, as holding Casa lists them too: the robot and the intercom. */
+/** All available Tools pages, including those outside Casa’s four shortcuts. */
 export function devicePages() {
   const robots = store.vacuums || [];
   const speakers = store.announce.rooms.length;
@@ -170,6 +170,51 @@ export function devicePages() {
       hint: speakers === 1 ? t("casa.hint.speakers.one") : t("casa.hint.speakers", { n: speakers }),
     },
   ].filter(Boolean);
+}
+
+const LAST = "casa.lastShortcut";
+let climateTimer;
+
+export function rememberAppliance(id) {
+  clearTimeout(climateTimer);
+  writePref(LAST, appliancePrefix + id);
+}
+
+export function useLastCasaPage(loaded) {
+  useEffect(() => {
+    if (!loaded) return;
+    function remember() {
+      clearTimeout(climateTimer);
+      const id = recentCasaPage(location.hash);
+      if (id === null) return;
+      // Just passing through Casa on the way to Tools should not displace the last tool.
+      if (id === "") climateTimer = setTimeout(() => writePref(LAST, id), 2500);
+      else writePref(LAST, id);
+    }
+    remember();
+    addEventListener("hashchange", remember);
+    return () => { clearTimeout(climateTimer); removeEventListener("hashchange", remember); };
+  }, [loaded]);
+}
+
+export function casaQuickPages(home) {
+  const podcast = playingPodcast();
+  const spotify = Object.entries(store.states).some(([id, state]) => id.startsWith("media_player.") &&
+    state.s === "playing" && /spotify/i.test([id, state.a?.app_name, state.a?.source, state.a?.media_content_id].join(" ")));
+  const climate = home.climatesActive.some(item => ["heating", "cooling"].includes(item.state.a?.hvac_action));
+  const pages = [...casaPanels(home), ...devicePages()].map(page => {
+    if (page.id === "tools/robot") return { ...page, title: t("casa.robot") };
+    if (page.id === "tools/podcasts" && podcast) return { ...page, priority: 3, hint: podcast.title };
+    if (page.id === "tools/spotify" && spotify) return { ...page, priority: 3 };
+    if (page.id === "" && climate) return { ...page, priority: 1 };
+    return page;
+  });
+  for (const item of othersOf()) {
+    const now = applianceNow(item);
+    pages.push({ id: appliancePrefix + item.id, icon: item.kind, title: item.name, hint: applianceSummary(item, now),
+      priority: now.state === "error" ? 4 : now.running ? 2 : 0 });
+  }
+  return casaShortcuts(pages, readPref(LAST));
 }
 
 /** Tools' hub: a tile for the robot and the intercom (a page each), then one per appliance (its sheet). */
@@ -245,7 +290,7 @@ export function CasaView({ home, onOpenRoom, onOpenAppliance }) {
         : html`<${ClimateView} home=${home} onOpenRoom=${onOpenRoom} />`;
   // A house with nothing but its climate needs no switch.
   if (panels.length === 1) return body;
-  // Holding Tools goes straight to the robot or the intercom, from any of Casa's panels.
+  // Holding Tools still offers every page.
   const holds = { tools: casaActions(devicePages()) };
   return html`
     <${PanelSwitch} route="casa" panels=${panels} current=${id} label=${t("tab.home")} holds=${holds} />

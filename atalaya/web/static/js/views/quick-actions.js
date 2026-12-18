@@ -1,11 +1,12 @@
-// Holding a tab in the navigation opens shortcuts to its panels: Casa's go straight to Clima, TV, Robot
-// and Interfono, Compra's to the list and the expenses, each with what its panel's switch says of it
+// Holding Casa opens TV, Robot, Tools and a contextual shortcut. Compra offers its panels.
+// Each shortcut keeps the detail its panel shows
 // (a figure, the robot's state, what is on the TV) and its badge. It is one gesture:
 // hold, the menu grows out of the tab, slide the finger onto a shortcut and lift it. Lifting without
 // having moved leaves the menu open to be tapped; a right click opens it like that too.
 // Any button can hold a menu the same way (useHoldMenu, FloatingMenu): the TV's volume, its sound outputs.
 
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { appliancePrefix } from "../casa-shortcuts.js";
 import { Icon } from "../icons.js";
 import { addStrings, t } from "../i18n.js";
 import { Portal } from "../sheet.js";
@@ -40,7 +41,7 @@ function shortcutAt(x, y) {
 export function casaActions(panels) {
   // `kind` colours the icon; "thermo" is the thermostat card's class already, so Clima's is "clima".
   return panels.map((panel) => ({
-    id: `${GO}casa${panel.id ? `/${panel.id}` : ""}`,
+    id: panel.id.startsWith(appliancePrefix) ? panel.id : `${GO}casa${panel.id ? `/${panel.id}` : ""}`,
     label: panel.title,
     icon: panel.icon,
     kind: panel.icon === "thermo" ? "clima" : panel.icon,
