@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.75
+
+- Activar por Alexa la última serie o una serie fija mediante escenas de Home Assistant sin depender de la invocación de vídeo.
+
 ## 0.10.74
 
 - Proponer alternativas de voz sin repetir el título consultado. Combinar el diccionario diario con los nombres cortos y las variantes locales de las series activas.
