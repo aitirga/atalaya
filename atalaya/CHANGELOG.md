@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.90
+
+- Nutrition abre con el balance diario o la gráfica de peso. Los resúmenes de ayer, semana y mes aparecen después.
+
 ## 0.10.89
 
 - Nutrition sincroniza Salud de Apple desde Home Assistant, muestra ocho lecturas y admite objetivos de hasta 1 kg por semana.
