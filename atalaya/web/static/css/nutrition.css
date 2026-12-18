@@ -393,3 +393,54 @@
   .nu-frame { height:170px }
   .nu-framing { max-width:165px }
 }
+
+/* iPhone setup uses the same sheet as the rest of the diary. */
+.nu-ha { gap:16px }
+.nu-ha a:not(.nu-btn) { color:var(--accent); text-underline-offset:3px }
+.nu-ha .nu-btn { text-decoration:none; min-height:45px }
+.nu-ha .nu-line[tabindex] { outline:0 }
+.nu-ha .nu-line[tabindex] strong { letter-spacing:-.3px }
+.nu-ha-index { display:grid; grid-template-columns:repeat(4,1fr); gap:5px }
+.nu .nu-ha-index button { font-size:12px; min-height:42px; color:var(--text-2); flex-direction:column; gap:7px }
+.nu-ha-index button:before { content:""; height:5px; background:var(--line); width:100%; border-radius:5px }
+.nu .nu-ha-index button[aria-current=step] { color:var(--text); font-weight:750 }
+.nu-ha-index button[aria-current=step]:before { background:#11967b }
+.nu-ha-intro {
+  display:flex;
+  align-items:center;
+  gap:15px;
+  padding:20px 16px;
+  border-radius:20px;
+  background:linear-gradient(125deg,#135355,#122539);
+  color:white;
+}
+.nu-ha-intro span { font-size:12px; color:#cef3ee }
+.nu-ha-intro .icon { width:42px; height:42px; color:#aeffac; flex:none }
+.nu-ha p { margin:4px 0 0 }
+.nu-ha li { margin-block:7px }
+.nu-ha code { padding:8px; border-radius:10px; font-size:13px }
+.nu-ha-copy { display:grid; gap:8px }
+.nu-ha-copy .nu-btn { flex:1; text-align:center }
+.nu-ha .nu-inset code,.nu-ha .nu-inset button { background:var(--surface-solid) }
+.nu-ha .nu-inset { gap:8px }
+.nu-ha summary { padding:11px 0 }
+.nu-ha-receipts { display:grid }
+.nu .nu-ha-receipts button {
+  justify-content:space-between;
+  align-items:flex-start;
+  font-size:14px;
+  line-height:1.55;
+  padding:12px 0;
+  border-top:1px solid var(--line);
+}
+.nu-ha-receipts span { display:grid; text-align:start }
+.nu-ha-receipts span:last-child { justify-items:end; text-align:end }
+.nu-ha-receipts small { font-size:12px; font-weight:450 }
+.nu-ha-receipts em { min-height:21px }
+.nu-ha-manage { border-top:1px solid var(--line) }
+.nu-ha-manage p { margin:0 0 12px }
+@media (max-width:370px) {
+  .nu-ha-intro { padding:16px; gap:9px }
+  .nu-ha-intro .icon { width:30px }
+  .nu .nu-ha-index button,.nu-ha-receipts small { font-size:11px }
+}

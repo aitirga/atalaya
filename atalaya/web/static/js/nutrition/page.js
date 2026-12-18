@@ -8,7 +8,9 @@ import { Diary, Fast } from "./diary.js";
 import { Meal } from "./meal.js";
 import { Activity, Log } from "./activity.js";
 import { Body } from "./body.js";
-import { Settings, Apple } from "./settings.js";
+import { Settings } from "./settings.js";
+import { Apple } from "./apple.js";
+import { applePath } from "./health-export.js";
 
 const profiles = ["person.geraitor", "person.gerard"];
 export const canSeeNutrition = () =>
@@ -46,7 +48,12 @@ function Journal({ person }) {
       const payload = await api("load");
       if (serial.current === id) {
         setData(payload);
-        if (location.hash === "#/casa/tools/nutrition/ayer") {
+        if (location.hash === applePath) {
+          history.replaceState(null, "", "#/casa/tools/nutrition");
+          setDay(payload.today);
+          setTab(1);
+          if (payload.energy) open({ kind: "apple", title: "Salud de Apple", row: {} });
+        } else if (location.hash === "#/casa/tools/nutrition/ayer") {
           const yesterday = shift(payload.today, -1);
           history.replaceState(null, "", "#/casa/tools/nutrition");
           setDay(yesterday);
@@ -63,9 +70,14 @@ function Journal({ person }) {
     const refresh = () => {
       if (!document.hidden && !sheet && !lock.current) load();
     };
+    const followLink = () => {
+      if (!lock.current && location.hash === applePath) load();
+    };
+    addEventListener("hashchange", followLink);
     const t = setInterval(refresh, 60000);
     document.addEventListener("visibilitychange", refresh);
     return () => {
+      removeEventListener("hashchange", followLink);
       clearInterval(t);
       document.removeEventListener("visibilitychange", refresh);
     };

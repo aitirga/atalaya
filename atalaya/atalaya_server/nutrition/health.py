@@ -14,6 +14,7 @@ METRICS = {
     "resting_energy": "resting",
     "basal_energy": "resting",
     "weight_body_mass": "weight",
+    "weight_and_body_mass": "weight",
     "body_mass": "weight",
     "weight": "weight",
     "body_weight": "weight",
@@ -79,7 +80,12 @@ def parse(payload, now):
                     "Envía un total por día en Health Auto Export (agrupación Día)",
                 )
                 out[key] = ("energy", dict(day=day, source="Apple", **{field: value}))
-    empty = body.get("workouts") == [] or body.get("metrics") == []
+    # A companion empty array is not evidence that a second automation ran.
+    # A recognizable metric can also have zero readings on the selected dates.
+    empty = not body.get("workouts") and (
+        (not body.get("metrics") and ("workouts" in body or "metrics" in body))
+        or any(m.get("name") in METRICS for m in body.get("metrics", []))
+    )
     require(
         len(out) <= 5000 and (out or empty), "Envía hasta 5000 registros de entrenamientos, energía o peso en JSON v2"
     )
@@ -124,13 +130,19 @@ def authorized(store, header):
 def sync(store, body, now):
     payload = parse(body, now)
     data = body.get("data", body)
-    streams = {k: [] for k in ("workouts", "metrics") if k in data}
+    # Some clients include both arrays even when exporting a single category.
+    streams = {}
+    if not payload:
+        if data.get("metrics") or "workouts" not in data:
+            streams["metrics"] = []
+        elif "metrics" not in data:
+            streams["workouts"] = []
     for kind, row in payload.values():
         day = row["day"]
         if kind == "workout":
-            streams["workouts"].append(day)
+            streams.setdefault("workouts", []).append(day)
         else:
-            streams["metrics"].append(day)
+            streams.setdefault("metrics", []).append(day)
             field = next(f for f in ("active", "resting", "weight") if f in row)
             streams.setdefault(field, []).append(day)
     with store.db:

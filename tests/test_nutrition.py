@@ -404,3 +404,32 @@ def test_forecast_does_not_peek_when_mixing_weekly_signals():
         assert abs(sum(r["factors"].values()) - (r["predicted"] - r["baseline"])) <= 0.006
     assert forecast.support([-0.5] * 20, 1, 12, 0) == 0
     assert forecast.support([0.1] * 20, 0, 12, 0) == 1
+
+
+async def test_health_auto_export_setup_can_distinguish_empty_companion_and_empty_rest_day(api):
+    key = (await api.post("link", enable=True))["token"]
+
+    async def upload(**body):
+        response = await api.client.post(
+            nutrition.BASE + "/apple", json={"data": body}, headers={"Authorization": "Bearer " + key}
+        )
+        assert response.status == 200
+        return (await api.post())["receipts"]
+
+    values = [
+        METRIC,
+        {**METRIC, "name": "basal_energy_burned"},
+        {**METRIC, "name": "weight_body_mass", "units": "kg", "data": [{"date": NOW.isoformat(), "qty": 76}]},
+    ]
+    first = await upload(metrics=values, workouts=[])
+    assert set(first) == {"active", "resting", "weight", "metrics"}
+    assert first["metrics"]["count"] == 3
+    after = await upload(metrics=[], workouts=[WORKOUT])
+    assert after["workouts"]["count"] == 1
+    assert after["metrics"] == first["metrics"]
+    assert (await upload(workouts=[]))["workouts"]["count"] == 0
+    blank = await upload(metrics=[{**METRIC, "data": []}])
+    assert blank["metrics"]["count"] == 0
+    assert blank["active"] == first["active"]
+    assert (await upload(workouts=[], metrics=[])) == blank
+    assert len((await api.post())["entries"]) == 4

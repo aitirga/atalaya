@@ -34,13 +34,60 @@ Si hay un diámetro conocido, dos ángulos compatibles y la IA confirma el conto
 
 ## Salud de Apple
 
-Solo el perfil con calorías tiene acceso al enlace. Cada iPhone debe conceder los permisos de Salud localmente.
+En el **iPhone de Aitor**, abre Atalaya por HTTPS con el dispositivo vinculado. Entra en **Casa → Tools → Nutrition → Deporte y peso → Salud de Apple**. También puedes abrir la ruta `/#/casa/tools/nutrition/salud` en tu servidor. Solo Aitor tiene esta opción.
 
-1. Abre Atalaya mediante **HTTPS**, entra en **Deporte y peso → Salud de Apple** y crea una clave. Copia la dirección y el valor completo de la cabecera `Authorization`. No los incluyas en capturas o enlaces compartidos.
-2. En [Health Auto Export → Automations → REST API](https://help.healthyapps.dev/en/health-auto-export/automations/rest-api/) crea dos envíos POST con la misma dirección y cabecera, JSON v2 sin comprimir. Usa `Content-Type: application/json`.
-3. En **Workouts** selecciona el identificador, nombre, inicio, duración y energía activa. Desactiva las rutas GPS y series detalladas. Se utiliza [activeEnergyBurned](https://help.healthyapps.dev/en/health-auto-export/export-format/workouts/), sin sumar energía de reposo.
-4. En **Health Metrics** elige energía activa y en reposo en kcal y peso en kg. Activa **Summarize Data** y agrupa por **Day**. Envía ayer y hoy para reemplazar los totales parciales. Haz un primer envío manual de cada tipo. Pulsa **Actualizar** en **Qué ha llegado** para ver la fecha de recepción, el número de registros del último lote y el día más reciente de cada tipo. Un lote vacío de entrenamientos puede ser un descanso. Con el iPhone bloqueado, Salud puede retrasar los envíos. Abre Health Auto Export si la fecha no avanza.
-5. Cada petición admite hasta 6 MB y 5.000 registros útiles. Para históricos, divide por fechas. El identificador del entrenamiento y la fecha de cada métrica evitan duplicados al reenviar. Cuando llega el total activo del día, sustituye la suma de las sesiones. Para peso prevalece el último registro manual sobre el dato de Apple. Revocar la clave detiene nuevos envíos y conserva el historial.
+Necesitas dos envíos de **Health Auto Export**. El primero trae los totales diarios y el peso. El segundo añade el nombre, las calorías activas disponibles y la duración de cada entrenamiento. El iPhone envía los datos directamente a Atalaya mediante **API REST**. No hace falta configurar el destino «Home Assistant», generar una clave de Home Assistant ni instalar nada en el Apple Watch.
+
+### 1 · Prepara el iPhone y crea una clave
+
+1. Instala y abre [Health Auto Export – JSON+CSV](https://apps.apple.com/es/app/health-auto-export-json-csv/id1115567069). Para el envío automático a una API REST, el desarrollador ofrece siete días de prueba y después requiere [Premium](https://help.healthyapps.dev/es/health-auto-export/purchases/pricing/). El plan Basic cubre exportaciones manuales.
+2. Permite **leer** entrenamientos, energía activa, energía en reposo y peso. Para revisarlo, ve a **Salud → Resumen → tu foto → Privacidad → Apps → Health Auto Export**. Si no aparece, abre primero Health Auto Export y solicita el acceso a Salud. [Permisos de Salud en iOS](https://support.apple.com/es-es/108779).
+3. En Health Auto Export, revisa **Ajustes → Preferencias de unidades**. Selecciona kcal y kg. Desactiva «Localizar unidades» para mantener las abreviaturas de la exportación. [Ayuda de unidades](https://help.healthyapps.dev/es/health-auto-export/getting-started/unit-preferences/).
+4. Vuelve a Atalaya y pulsa **Crear clave y continuar**. Deja el panel abierto mientras cambias entre apps. La clave permanece disponible en esta ventana durante la configuración y Atalaya solo guarda su huella. No la pongas en capturas, enlaces ni mensajes.
+
+### 2 y 3 · Prepara un envío de cada tipo
+
+En **Métricas** y luego en **Deporte**, repite estos pasos. Una única clave sirve para los dos.
+
+1. Pulsa **Copiar valor de Authorization** y luego **Crear plantilla en el iPhone**. Acepta abrir Health Auto Export. Cada [plantilla](https://help.healthyapps.dev/en/health-auto-export/automations/deep-link/) propone la URL y los ajustes de su envío. Se abre desactivada, sin la clave. Si ya existe, elige **Editar** en esa configuración para evitar duplicados.
+2. En **Editar → Encabezados HTTP** añade una fila. Escribe exactamente `Authorization` en **Clave**. En **Valor** pega el contenido completo del portapapeles. Ya contiene `Bearer`, un espacio y la clave. No añadas comillas ni repitas la palabra `Bearer`. Comprueba que la URL es la de tu Atalaya y termina en `/api/nutrition/apple`.
+3. Comprueba la columna correspondiente. La aplicación puede estar en inglés.
+
+| Opción | Atalaya · Métricas | Atalaya · Entrenamientos |
+| --- | --- | --- |
+| Tipo de datos | Métricas de salud / Health Metrics | Entrenamientos / Workouts |
+| Selección | Energía activa / Active Energy, Energía basal quemada / Basal Energy Burned, Peso y masa corporal / Weight & Body Mass | Los tipos de entrenamiento que quieras registrar |
+| Detalle | Activa Resumir datos / Summarize Data. Agrupación temporal / Time Grouping en Día / Days | Desactiva Incluir datos de ruta e Incluir métricas del entrenamiento. Basta el resumen de la sesión |
+| Destino y formato | API REST, JSON, versión 2 | API REST, JSON, versión 2 |
+| Intervalo de fechas | Predeterminado / Default | Predeterminado / Default |
+| Frecuencia sugerida | 1 hora | 1 hora |
+
+4. Activa el envío, pulsa **Guardar** o **Actualizar** y luego **Ejecutar ahora** con el iPhone desbloqueado. Tras probar Métricas, vuelve a Atalaya y pulsa **Configurar entrenamientos**. Prueba también este segundo envío.
+
+**Si la plantilla no se abre**, sigue [la configuración manual de API REST](https://help.healthyapps.dev/es/health-auto-export/automations/rest-api/). En el paso correspondiente, despliega **Configuración manual y URL → Copiar dirección**. En el iPhone abre **Health Auto Export → Exportar → Automatizado → Nueva automatización**. Escribe el nombre de la columna, elige **API REST → JSON → Continuar** y pega la dirección en URL. Vuelve a Atalaya para copiar el valor de Authorization y completa la fila y los ajustes anteriores. La app envía por POST y establece el tipo de contenido de JSON. Usa los datos sin comprimir.
+
+### 4 · Comprueba el resultado
+
+Pulsa **Prueba → Actualizar** en Atalaya. Deben aparecer dos recepciones independientes. **Recibido** indica cuándo llegó el último lote de ese tipo y **Datos hasta** señala el día más reciente de ese lote. Comprueba las fechas además del número de registros. Un día de descanso puede llegar sin sesiones. Para probarlo, usa **Carga manual** con un día en que sí entrenaste.
+
+- La energía activa diaria sustituye las kcal de las sesiones al calcular el total. La energía de reposo se muestra por separado. De cada sesión se toma [activeEnergyBurned](https://help.healthyapps.dev/en/health-auto-export/export-format/workouts/) cuando está disponible.
+- El intervalo **Predeterminado** actualiza ayer y hoy. «Desde la última sincronización» puede reemplazar el total de hoy por una fracción del día. La frecuencia elegida es orientativa. iOS puede retrasar la lectura en segundo plano.
+- El peso necesita un registro en Salud para esas fechas. Health Auto Export puede promediar varios pesajes al resumir por día. Si introduces el peso manualmente en Nutrition, prevalece tu registro para ese día.
+- Para traer el historial o rellenar huecos, abre **cada envío → Carga manual → Inicio y Fin → Iniciar exportación** y selecciona días completos. Puedes repetir fechas. Las métricas se actualizan por día y los entrenamientos por identificador. Cada petición admite hasta 6 MB y 5.000 registros útiles.
+
+### Si falla la prueba
+
+Abre el envío que falla y consulta **Registros de actividad** en Health Auto Export. Toca la fila correspondiente en Atalaya para revisar sus ajustes.
+
+| Síntoma | Qué revisar |
+| --- | --- |
+| Pendiente o más de 48 horas sin recibir | Revisa la URL, la red y los permisos. Prueba «Ejecutar ahora» con la app abierta y el teléfono desbloqueado. Activa la actualización en segundo plano y comprueba el modo de bajo consumo. |
+| Envío vacío o falta una métrica | Confirma que Salud tiene datos ese día. Comprueba las tres métricas y los orígenes preferidos. Un peso ausente no bloquea la energía ni los entrenamientos. |
+| 401 | Verifica que el destino sea el correcto y que la clave del encabezado sea `Authorization`. El valor empieza por `Bearer` y un espacio. Si renovaste la clave, sustituye el valor en ambos envíos. |
+| 400 o 415 | Revisa JSON v2, las unidades y la agrupación diaria de las métricas. Desactiva compresión si aparece esa opción. |
+| 413 o espera agotada | Reduce las fechas, desactiva rutas y muestras de entrenamientos o activa «Solicitudes por lotes». |
+
+Si cerraste el panel, puedes reutilizar el valor ya pegado en el primer envío. Si lo has perdido, abre **Gestionar la clave → Renovar clave**, confirma y cambia el valor en las dos configuraciones. **Revocar clave** corta el acceso de escritura y conserva el historial. Para detener también los intentos, desactiva ambos envíos en el iPhone.
 
 ## Predicciones y gasto
 
