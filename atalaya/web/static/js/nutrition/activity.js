@@ -211,6 +211,7 @@ export function Activity(props) {
       <div class="nu-line"><button class="nu-btn primary" onClick=${() => show("workout", "Entrenamiento")}>${ico("plus")} Deporte</button>
        <button class="nu-btn" onClick=${() => show("measure", "Peso y medidas")}>${ico("plus")} Peso</button></div>
     </div>
+    ${props.children}
     <div class="nu-card nu-log"><h3>Registro del día</h3>
       ${!d.workouts.length && !d.measures.length && html`<p>Sin entrenamientos ni medidas.</p>`}
       ${[...d.workouts, ...d.measures].map(

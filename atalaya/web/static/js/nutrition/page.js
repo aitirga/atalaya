@@ -149,8 +149,6 @@ function Journal({ person }) {
       </div>
       <button class="nu-icon" aria-label="Ajustes de Nutrition" onClick=${() => show("settings", "Mis objetivos", cfg)}>${ico("settings")}</button>
     </div>
-    <${Yesterday} ...${common} onOpen=${(end) => show("brief", "Resumen personal", { end })}/>
-    <${CurrentPeriods} ...${common} onOpen=${(mode) => show("brief", "Resumen personal", { end: today, mode })}/>
     <div class="nu-calendar">
       <button class="nu-icon" aria-label="Día anterior" onClick=${() => move(-1)}>${ico("back")}</button>
       <label>${ico("calendar")}${day === today ? "Hoy · " : ""}${dateLabel(day)}
@@ -163,7 +161,12 @@ function Journal({ person }) {
       ${day !== today && html`<button class="nu-link" onClick=${() => setDay(today)}>Volver a hoy</button>`}
     </div>
     ${!sheet && alert}
-    <${tab === 0 ? Diary : Activity} ...${common}/>
+    <${tab === 0 ? Diary : Activity} ...${common}>
+      <div class="nu-stack nu-summaries">
+        <${Yesterday} ...${common} onOpen=${(end) => show("brief", "Resumen personal", { end })}/>
+        <${CurrentPeriods} ...${common} onOpen=${(mode) => show("brief", "Resumen personal", { end: today, mode })}/>
+      </div>
+    </>
     ${
       dialog &&
       html`<${Portal}><${Sheet} expanded label=${sheet.title} title=${sheet.title} subtitle=${sheet.kind === "brief" ? data.name + " · Nutrition" : data.name + " · " + dateLabel(day)}

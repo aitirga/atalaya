@@ -118,6 +118,7 @@ export function Diary(props) {
     <div class="nu-line nu-mobile-actions"><button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir comida</button>
     ${camera}</div>
     <${Fasting} ...${props}/>
+    ${props.children}
     <div class="nu-card nu-log">
       <div class="nu-line nu-space"><h3>Comidas</h3>
         <div class="nu-line nu-wide-actions">${camera}
