@@ -53,6 +53,7 @@ function AlexaStatus() {
                   ${event.route && html` · ${t("alexa." + event.route)}`}
                   ${event.ms != null && html` · ${event.ms} ms`}
                   ${event.delivery && html` · ${t("alexa." + event.delivery)}`}
+                  ${event.intent && html`<small class="alexa-intent">${t("alexa.intent")} · ${event.intent}</small>`}
                 </span>
               </div>`)}
             </div>

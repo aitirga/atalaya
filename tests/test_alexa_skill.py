@@ -128,6 +128,7 @@ async def test_opening_the_skill_waits_for_the_order():
     skill = Skill(Home(), Assistant())
     answer = await skill.handle({"request": {"type": "LaunchRequest"}})
     assert text_of(answer) == alexa_skill.HELLO and not answer["response"]["shouldEndSession"]
+    assert "directives" not in answer["response"]  # older interaction model
     assert (await skill.handle({"request": {"type": "SessionEndedRequest"}}))["response"] == {}
     assert text_of(await skill.handle(asks("AMAZON.StopIntent", None))) == "Vale."
     lost = await skill.handle(asks("AMAZON.FallbackIntent", None))
@@ -264,7 +265,9 @@ async def test_an_explicit_free_turn_requests_the_slot_only_on_the_new_model():
     answer = await skill.handle(asks("FraseLibre", None))
     assert answer["response"]["directives"][0]["slotToElicit"] == "frase"
     assert answer["response"]["shouldEndSession"] is False
-    assert "directives" not in (await skill.handle({"request": {"type": "LaunchRequest"}}))["response"]
+    assert (await skill.handle({"request": {"type": "LaunchRequest"}}))["response"]["directives"][0][
+        "slotToElicit"
+    ] == "frase"
     assert text_of(await skill.handle(asks("FraseLibre", "¿me oyes?"))) == "Sí, te oigo. Soy Atalaya."
     assert text_of(await skill.handle(asks("FraseDime", "si me oyes"))) == "Sí, te oigo. Soy Atalaya."
     assert not skill.hub.calls
@@ -349,6 +352,7 @@ async def test_diagnostics_and_export_never_include_credentials_devices_or_words
                 assert response.headers["Cache-Control"] == "no-store"
                 assert data["paired"]
                 assert {r["status"] for r in data["recent"]} == {"answered", "fallback"}
+                assert next(r for r in data["recent"] if r["status"] == "answered")["intent"] == "FraseBusca"
         async with session.get(public + path, headers={"Host": NAME}) as response:
             assert response.status == 401
 
@@ -646,3 +650,66 @@ async def test_tv_volume_and_seeking_use_existing_television_controls_only(monke
     assert calls[-1][-1] == {"seek_position": 0}
     assert not any(c[0] == "notify" for c in calls)
     await box.sleep.stop()
+
+
+async def test_opening_a_new_model_asks_for_free_speech_even_with_titles_off(tmp_path):
+    path = tmp_path / "alexa_skill.json"
+    skill = Skill(Home(), None, path)
+    assert "directives" not in (await skill.handle({"request": {"type": "LaunchRequest"}}))["response"]
+    await skill.handle(turn("PruebaVoz"))
+    restored = Skill(Home(), None, path)
+    answer = await restored.handle({"request": {"type": "LaunchRequest"}})
+    [directive] = answer["response"]["directives"]
+    assert directive["type"] == "Dialog.ElicitSlot"
+    assert directive["updatedIntent"]["name"] == "FraseLibre"
+    assert text_of(await restored.handle(turn("FraseLibre", "probando uno dos tres"))) == "Sí, te oigo. Soy Atalaya."
+
+
+async def test_opening_the_new_model_combines_the_opt_in_vocabulary_and_free_speech():
+    skill, resumed = _series_skill()
+    request = {"request": {"type": "LaunchRequest"}}
+    answer = await skill.handle(request)
+    updates, free = answer["response"]["directives"]
+    assert updates["type"] == "Dialog.UpdateDynamicEntities" and free["type"] == "Dialog.ElicitSlot"
+    assert answer["sessionAttributes"] == {"openOrder": True}
+    assert not resumed
+    await skill.handle(
+        {
+            "session": {"attributes": answer["sessionAttributes"]},
+            "request": {"type": "SessionEndedRequest", "reason": "ERROR", "error": {"type": "INVALID_RESPONSE"}},
+        }
+    )
+    [updates] = (await skill.handle(request))["response"]["directives"]
+    assert updates["type"] == "Dialog.UpdateDynamicEntities"
+
+
+@pytest.mark.parametrize("phrase", ["cancela", "para", "salir", "no", "nada", "olvídalo por favor"])
+async def test_a_cancel_during_free_dictation_never_acts(phrase):
+    skill, resumed = _series_skill()
+    response = await skill.handle(turn("FraseLibre", phrase))
+    assert text_of(response) == "Vale." and response["response"]["shouldEndSession"]
+    assert not resumed and not skill.assistant.asked
+
+
+@pytest.mark.parametrize(
+    "phrase",
+    [
+        "la serie Frieren",
+        "serie Frieren",
+        "Alexa, dile a Atalaya que ponga Frieren",
+        "que me ponga Frieren",
+        "me pones Frieren",
+    ],
+)
+async def test_an_open_order_can_include_the_invocation_or_just_the_series(phrase):
+    skill, resumed = _series_skill()
+    await skill.handle(turn("FraseLibre", phrase))
+    assert resumed == ["one"] and not skill.assistant.asked
+    assert skill.recent[-1]["intent"] == "FraseLibre" and "Frieren" not in str(skill.recent[-1])
+
+
+async def test_diagnostics_do_not_repeat_an_unknown_intent_supplied_by_the_caller():
+    skill, resumed = _series_skill()
+    await skill.handle(turn("attackerProvidedText", "some private words"))
+    assert not resumed and "attackerProvidedText" not in str(skill.recent)
+    assert "some private words" not in str(skill.recent)

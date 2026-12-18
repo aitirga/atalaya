@@ -56,14 +56,15 @@ from .alexa_model import (
     HELP,
     NOT_UNDERSTOOD,
     SERIES,
-    SLOT,
+    SHORT,
+    elicit_order,
     interaction_model,
     series_directive,
     words_of,
 )
 from .alexa_model import INTENTS as INTENTS
 from .alexa_orders import direct, normalized, series_order
-from .alexa_remote import ALEXA, REMOTE, command_of
+from .alexa_remote import ALEXA, REMOTE, command_of, fold
 from .hub import log
 from .viewer import Viewer
 from .watching import MAX_SHOWS
@@ -78,6 +79,8 @@ MAX_REQUESTS = 256
 WORK_SECONDS = 60.0
 CONFIRM_SECONDS = 45.0
 MOVED_SECONDS = 20.0  # a voice event this close to the request is the Echo that was spoken to
+NEW_MODEL = frozenset({FREE, SERIES, CHECK_SERIES, *SHORT})
+DIAGNOSTIC_INTENTS = NEW_MODEL.union(INTENTS, {"AMAZON.YesIntent", "AMAZON.FallbackIntent"})
 
 WORKING = "Voy."
 NO_ASSISTANT = "El asistente de Atalaya no está encendido."
@@ -159,6 +162,7 @@ class Skill:
         self.bridge = bridge
         self.series = series
         self.dialog = series  # opt-in assumes the corresponding es-ES interaction model was built
+        self._launch_dialog = True
         self.path = path
         self.clock = clock
         self.secret = secrets.token_urlsafe(32)
@@ -184,6 +188,7 @@ class Skill:
             self.secret = kept["secret"]
             if isinstance(kept.get("skill_id"), str):
                 self.skill_id = kept["skill_id"] or None
+            self.dialog = self.dialog or kept.get("dialog") is True
             self.devices = {str(k): str(v) for k, v in _object(kept.get("devices")).items()}
         except (OSError, ValueError, KeyError, TypeError):
             self._save()
@@ -196,7 +201,14 @@ class Skill:
             with tempfile.TemporaryDirectory(dir=self.path.parent) as folder:
                 temporary = Path(folder) / self.path.name
                 temporary.write_text(
-                    json.dumps({"secret": self.secret, "skill_id": self.skill_id, "devices": self.devices})
+                    json.dumps(
+                        {
+                            "secret": self.secret,
+                            "skill_id": self.skill_id,
+                            "devices": self.devices,
+                            "dialog": self.dialog,
+                        }
+                    )
                 )
                 temporary.chmod(0o600)
                 temporary.replace(self.path)
@@ -368,12 +380,24 @@ class Skill:
             self.recent.append({"at": now, "status": "launch"})
             answer = say(HELLO, end=False)
             answer["response"]["reprompt"]["outputSpeech"]["text"] = HELP
+            directives = []
             if self.series and self.bridge:
                 titles = [s.name for s in self.bridge.toolbox.watching.recent(MAX_SHOWS) if s.series]
-                answer["response"]["directives"] = [series_directive(titles)]
+                directives.append(series_directive(titles))
+            if self.dialog and self._launch_dialog:
+                # With a plain reprompt Alexa can drop unexpected words without sending a FallbackIntent.
+                directives.append(elicit_order())
+                answer["sessionAttributes"] = {"openOrder": True}
+            if directives:
+                answer["response"]["directives"] = directives
             return answer
         if kind != "IntentRequest":
             if kind == "SessionEndedRequest" and request.get("reason") in ("ERROR", "EXCEEDED_MAX_REPROMPTS"):
+                if (
+                    _object(session.get("attributes")).get("openOrder")
+                    and _object(request.get("error")).get("type") == "INVALID_RESPONSE"
+                ):
+                    self._launch_dialog = False  # fall back to the regular model on the next launch
                 self.recent.append({"at": now, "status": "session_error"})
             return {"version": "1.0", "response": {}}
         if name in ("AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent", "AMAZON.NoIntent") or (
@@ -383,8 +407,27 @@ class Skill:
         if name == "AMAZON.HelpIntent":
             return say(HELP, end=False)
         said = words_of(request) if intent else None
-        if name in (FREE, SERIES, CHECK_SERIES, "PruebaVoz"):
-            self.dialog = True  # known new model, safe to elicit a free-form slot after a failed match
+        if name in NEW_MODEL and not self.dialog:
+            self.dialog = True  # known new model, including households with title sharing turned off
+            self._save()
+        if name == FREE and said:
+            words = fold(said).removesuffix(" por favor")
+            if words in {
+                "adios",
+                "nada",
+                "salir",
+                "sal",
+                "para",
+                "pausa la skill",
+                "cancela",
+                "cancelar",
+                "olvidalo",
+                "no",
+                "gracias",
+            }:
+                return say("Vale.")
+            if words in {"escucha", "una orden", "tengo una pregunta"}:
+                said = None
         series_id = None
         if name == "AMAZON.YesIntent":
             if not pending or session.get("new") is not False:
@@ -392,18 +435,8 @@ class Skill:
             said, series_id = "sí", pending[1]
         if said is None and (name == FREE or (name == "AMAZON.FallbackIntent" and self.dialog)):
             answer = say(HELLO if name == FREE else "No te he entendido. Repite la frase completa.", end=False)
-            answer["response"]["directives"] = [
-                {
-                    "type": "Dialog.ElicitSlot",
-                    "slotToElicit": SLOT,
-                    "updatedIntent": {
-                        "name": FREE,
-                        "confirmationStatus": "NONE",
-                        "slots": {SLOT: {"name": SLOT, "confirmationStatus": "NONE"}},
-                    },
-                }
-            ]
-            self.recent.append({"at": now, "status": "listening" if name == FREE else "fallback"})
+            answer["response"]["directives"] = [elicit_order()]
+            self.recent.append({"at": now, "status": "listening" if name == FREE else "fallback", "intent": name})
             return answer
         if said is None:
             self.done = [*self.done, {"at": now, "said": None, "intent": name, "reply": NOT_UNDERSTOOD}][-10:]
@@ -419,7 +452,9 @@ class Skill:
             "event": event_id,
         }
         self.done = [*self.done, record][-10:]
-        trace = {"at": now, "status": "working"}
+        trace: dict[str, Any] = {"at": now, "status": "working"}
+        if name in DIAGNOSTIC_INTENTS:
+            trace["intent"] = name
         self.recent.append(trace)
         # Record even a clarification before returning, so a delayed voice event cannot play it.
         if self.bridge and not series_id:
@@ -429,7 +464,9 @@ class Skill:
                 if order.confirm:
                     self._confirmations[key] = (now, order.confirm)
                 record["reply"] = spoken(order.reply)
-                trace.update(status="listening" if order.listen else "answered", route="direct")
+                trace.update(
+                    status="confirm" if order.confirm else "listening" if order.listen else "answered", route="direct"
+                )
                 return say(record["reply"], end=not order.listen)
             if order:
                 series_id = order.play

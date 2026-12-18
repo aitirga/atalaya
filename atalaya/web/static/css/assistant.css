@@ -356,6 +356,8 @@
 .alexa-report { padding: 14px; background: var(--ai-soft); border-radius: 14px; font-size: 14px; }
 .alexa-event { display: flex; gap: 12px; padding: 6px 0; font-size: 13px; }
 .alexa-event time { flex: none; font-variant-numeric: tabular-nums; color: var(--text-2); }
+.alexa-intent { display: block; color: var(--text-2); font-size: 12px; overflow-wrap: anywhere; }
+.alexa-event > span { min-width: 0; }
 .mcp-command { white-space: pre-wrap; word-break: break-all; }
 .ai-settings .btn.small { justify-self: start; }
 

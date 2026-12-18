@@ -16,7 +16,10 @@ from .watching import MAX_SHOWS
 
 # The old model can hand us «que me ponga …» in FraseQue, the new one «pon …» in FrasePon.
 _VERB = {fold(form): fold(word) for _, word, orders, after_que, _ in VERBS for form in (*orders, *after_que)}
-_TEST = re.compile(r"(?:dime )?(?:si )?(?:me (?:oyes?|escuchas?)|estas ahi|funcionas?|estas conectado)|prueba de voz")
+_TEST = re.compile(
+    r"(?:dime )?(?:si )?(?:me (?:oyes?|escuchas?)|estas ahi|funcionas?|estas conectado)|"
+    r"prueba de (?:voz|conexion)|probando(?: (?:uno dos tres|1 2 3|123))?|esto es una prueba"
+)
 _QUESTIONS = {
     "que_ponen": r"(?:que (?:ponen|estamos viendo|estoy viendo|hay puesto)(?: en la tele)?|"
     r"cuanto (?:le )?queda (?:al|del) (?:capitulo|episodio))",
@@ -36,7 +39,8 @@ _TIMER = re.compile(r"apaga la (?:tele|television|tv) (?:en|dentro de) (.+) minu
 _VOLUME = re.compile(r"(?:pon|ajusta) (?:el )?volumen de la (?:tele|television|tv) (?:a|al|en) (.+?)(?: por ciento)?")
 _LIGHT = re.compile(r"(enciende|apaga) (?:la luz|las luces) (?:de la |del? |en el |en la )(.+)")
 _WATCH = re.compile(
-    r"(?:pon|quiero ver|ver|sigue con|(?:quiero )?seguir viendo|sigue viendo|sigue) (?:la serie )?(.+?)"
+    r"(?:(?:pon|quiero ver|ver|sigue con|(?:quiero )?seguir viendo|sigue viendo|sigue) "
+    r"(?:la serie )?|(?:la )?serie )(.+?)"
     r"(?: en la tele| por donde (?:ibamos|iba|lo dejamos|nos quedamos))?"
 )
 _CHECK = re.compile(r"(?:dime )?(?:si )?(?:re)?conoces? la serie (.+)")
@@ -44,6 +48,7 @@ _CHECK = re.compile(r"(?:dime )?(?:si )?(?:re)?conoces? la serie (.+)")
 
 def normalized(said: str) -> str:
     words = fold(said).removeprefix("por favor ").removesuffix(" por favor")
+    words = re.sub(r"^(?:(?:dile|pidele|pide) a atalaya que |(?:pregunta|preguntale) a atalaya )", "", words)
     phrase = words.removeprefix("que ").removeprefix("me ").removeprefix("nos ")
     phrase = re.sub(r"^(?:puedes|podrias|puede|podria) (?:me |nos )?", "", phrase)
     if words.startswith(("me pones ", "nos pones ")):

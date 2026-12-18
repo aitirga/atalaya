@@ -1339,8 +1339,11 @@ explicitly for the TV cannot select an unrelated speaker. Turn this path off wit
 Use «Alexa, dile a Atalaya que ponga la serie …» or «Alexa, pregunta a Atalaya
 cuánto llevamos gastado». If Alexa chooses music or another service, say
 «Alexa, abre Atalaya», wait for «Dime» and then say «pon la serie …».
-For an open question, say «escucha» in the skill, wait for the prompt and say
-the whole sentence. If the skill did not match a phrase it can ask again.
+After launch the current model accepts a whole sentence at «Dime». To request that
+prompt explicitly, say «escucha» in the skill. If Alexa did not match a phrase it
+can ask again. With an older installation, Atalaya waits for an intent from the
+new model before requesting free speech. Saying «prueba de voz» once lets
+Atalaya identify that model even with title sharing disabled.
 
 1. Set `public_host` to the HTTPS hostname for this house. In the Alexa developer
    console, use the Echo account to create a custom, Alexa-hosted Python skill in
@@ -1372,7 +1375,7 @@ Echo and session within 45 seconds can accept it. Ambiguous names need a full ti
 
 For diagnosis, open Sistema › Asistente e IA › Diagnóstico de Alexa and try
 «Alexa, dile a Atalaya que me diga si me oye». Recent activity distinguishes
-skill calls, playback events and scenes. It shows timing and delivery problems
+skill calls, playback events and scenes. It shows the matched intent, timing and delivery problems
 without transcriptions, device identifiers or secrets. If no skill request appears,
 check Alexa's voice history, the linked account, the development test setting and
 HTTPS reachability. If Amazon never routes the call to Atalaya, the skill cannot

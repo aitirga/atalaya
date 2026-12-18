@@ -199,6 +199,19 @@ def series_directive(titles: list[str]) -> dict[str, Any]:
     return directive
 
 
+def elicit_order() -> dict[str, Any]:
+    """Ask for a whole utterance, including after a launch without an originating intent."""
+    return {
+        "type": "Dialog.ElicitSlot",
+        "slotToElicit": SLOT,
+        "updatedIntent": {
+            "name": FREE,
+            "confirmationStatus": "NONE",
+            "slots": {SLOT: {"name": SLOT, "confirmationStatus": "NONE"}},
+        },
+    }
+
+
 def interaction_model() -> dict[str, Any]:
     """The JSON editor expects one carrier per SearchQuery, except during slot elicitation."""
     intents: list[dict[str, Any]] = [
