@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.69
+
+- Corregir la apertura de la skill con el vocabulario de series activo. Enviar una sola instrucción de diálogo a Alexa y reutilizar los títulos recientes de cada cuenta para admitir el dictado en nuevas sesiones.
+
 ## 0.10.68
 
 - Aceptar frases libres desde la primera respuesta al abrir Atalaya con el modelo privado de Alexa actualizado. Mostrar en Diagnóstico de Alexa qué intención detectó Amazon y cuándo espera una confirmación, sin mostrar la conversación.
