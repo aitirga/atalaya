@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.79
+
+- Mantén pulsado Casa para abrir TV, Robot, Tools y un cuarto acceso según la actividad o el último uso.
+
 ## 0.10.78
 
 - Hojas de gastos también en Compra → Trabajo, acceso directo en /gastos y actualización al volver a la app en el iPhone.
