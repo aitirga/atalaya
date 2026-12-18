@@ -189,7 +189,7 @@
 .tn-who { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 8px; color: var(--text); font-size: 13.5px; font-weight: 580; }
 .tn-who .icon { width: 15px; height: 15px; color: var(--text-2); }
 .tn-who small { grid-column: 2; color: var(--text-2); font-size: 12px; font-weight: 500; }
-.tn-thumb { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 12px; background: var(--surface-3); }
+.tn-thumb { width: 100%; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 12px; background: var(--surface-3); }
 .tn-watch { justify-content: center; height: 44px; background: var(--accent); border-color: transparent; color: var(--on-accent); box-shadow: 0 12px 24px -16px var(--accent); }
 .tn-watch .icon { color: var(--on-accent); fill: currentColor; }
 .tn-watch.busy { animation: pulse 1s ease-in-out infinite; }

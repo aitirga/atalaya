@@ -494,7 +494,7 @@ function ShowCard({ show, playing, opening, onResume, onInfo, pick = null }) {
       onClick=${card.onClick}
     >
       <span class=${`tv-show-art ${brand}`}>
-        ${cover ? html`<img src=${cover} alt="" loading="lazy" draggable=${false} />` : html`<span class="tv-show-initials" aria-hidden="true">${show.name}</span>`}
+        ${cover ? html`<img class=${show.poster ? null : "video-thumb"} src=${cover} alt="" loading="lazy" draggable=${false} />` : html`<span class="tv-show-initials" aria-hidden="true">${show.name}</span>`}
         <span class="tv-show-app"><${AppMark} app=${show.app || "TV"} size="xs" /></span>
         ${picking
           ? null

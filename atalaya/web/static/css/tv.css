@@ -131,6 +131,7 @@
 
 /* The cover of what plays. */
 .tv-art { flex: none; width: 44px; height: 44px; border-radius: 12px; object-fit: cover; background: var(--surface-3); box-shadow: 0 8px 18px -12px rgb(0 0 0 / 0.7); }
+.tv-art:not(.poster) { object-fit: contain; }
 .tv-art.xl { width: 78px; height: 78px; border-radius: 18px; box-shadow: 0 16px 34px -18px rgb(0 0 0 / 0.75); }
 /* A series' poster, when the app gives no picture of its own, keeps its shape. */
 .tv-art.poster { width: 34px; height: 48px; border-radius: 8px; object-position: center top; }
@@ -476,6 +477,7 @@ a.tv-imdb b { padding: 0 8px; font-size: 12.5px; }
 .tv-show-open:hover .tv-show-art { transform: translateY(-1px); box-shadow: 0 14px 24px -14px rgb(0 0 0 / 0.75); }
 .tv-show-open:active .tv-show-art { transform: scale(0.97); }
 .tv-show-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.tv-show-art img.video-thumb { object-fit: contain; }
 .tv-show-art.netflix { background: linear-gradient(150deg, #2b0a0c, #0b0b0b 70%); }
 .tv-show-art.disney { background: linear-gradient(140deg, #0a1a4a, #1648c4 62%, #34c3ef); }
 .tv-show-art.prime { background: linear-gradient(160deg, #00a8e1, #0a4f8c); }
