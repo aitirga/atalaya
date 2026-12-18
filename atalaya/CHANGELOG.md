@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.83
+
+- Nutrition detecta el borde y la inclinación del plato, ajusta las raciones al peso neto y comprueba los envíos de Salud.
+
 ## 0.10.82
 
 - Nutrition abre la cámara de comida desde Life y Atajos, revisa las porciones y evita duplicados al reintentar.
