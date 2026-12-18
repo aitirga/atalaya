@@ -213,7 +213,8 @@ function DevicesPanel({ home, onOpenAppliance }) {
   const sub = useSubpanel();
   const page =
     sub === "spotify" ? html`<${MusicStudio} />` :
-    sub === "gastos" && canSeeExpenses() ? html`<${WorkExpenses} />` :
+    sub === "gastos" ? (canSeeExpenses() ? html`<${WorkExpenses} />`
+      : html`<div class="card empty">Las hojas de gastos son privadas. Abre este enlace en el dispositivo vinculado al perfil de propietario de Atalaya.</div>`) :
     sub === "podcasts" ? html`<${PodcastsPane} />` :
     sub === "robot" && (store.vacuums || []).length
       ? html`<${RobotView} />`

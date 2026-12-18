@@ -266,3 +266,16 @@ async def test_connected_page_receives_fresh_snapshot_after_reload(client):
     client.app[HUB].broadcast_snapshot()
     assert (await ws.receive_json(timeout=2))["type"] == "snapshot"
     await ws.close()
+
+
+async def test_expenses_link_loads_current_modules_even_with_an_old_offline_shell(client):
+    from atalaya_server import __version__
+
+    page = await client.get("/gastos")
+    assert page.status == 200 and page.headers["Cache-Control"] == "no-store"
+    html = await page.text()
+    root = f"/assets-{__version__}"
+    assert f".{root}/js/main.js" in html and f".{root}/css/expenses.css" in html
+    assert "./static/js/" not in html and "./static/manifest.json" in html
+    for path in ["js/main.js", "js/views/expenses.js", "vendor/preact-htm.js", "css/expenses.css"]:
+        assert (await client.get(root + "/" + path)).status == 200

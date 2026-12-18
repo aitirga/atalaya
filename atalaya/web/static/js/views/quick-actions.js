@@ -54,6 +54,7 @@ export function compraActions(hints) {
   return [
     { id: `${GO}compra`, label: t("shop.panel"), icon: "cart", place: hints.list },
     { id: `${GO}compra/gastos`, label: t("split.panel"), icon: "users", place: hints.split },
+    ...(hints.work ? [{ id: `${GO}compra/trabajo`, label: t("shop.work"), icon: "receipt", place: t("shop.work_hint") }] : []),
   ];
 }
 

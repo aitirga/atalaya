@@ -12,6 +12,7 @@ import { SystemView } from "./views/system.js";
 import "./strings-assistant.js";
 import "./strings-shopping.js";
 import { ShoppingView } from "./views/shopping.js";
+import { canSeeExpenses } from "./views/expenses.js";
 import { CompraView } from "./views/compra.js";
 import "./strings-robot.js";
 import "./strings-announce.js";
@@ -67,6 +68,9 @@ const MOVED_PANELS = {
   "casa/robot": "#/casa/tools/robot",
   "casa/interfono": "#/casa/tools/interfono",
 };
+// An ordinary link opens a new document even if the Home Screen still has an old shell.
+if (location.pathname.endsWith("/gastos")) history.replaceState(null, "", "./#/casa/tools/gastos");
+
 const followMoved = () => {
   const asked = location.hash.replace(/^#\/?/, "");
   const target = MOVED_PANELS[asked] ?? MOVED[asked.split("/")[0]];
@@ -185,7 +189,7 @@ function App() {
   const shortcuts = !quick
     ? []
     : quick.route === "compra"
-      ? compraActions({ list: toBuy ? t("shop.panel_hint", { n: toBuy }) : t("shop.panel_none"), split: splitHint(store.split) })
+      ? compraActions({ work: canSeeExpenses(), list: toBuy ? t("shop.panel_hint", { n: toBuy }) : t("shop.panel_none"), split: splitHint(store.split) })
       : casaActions([...casaPanels(home), ...devicePages()]);
   const closeQuick = useCallback(() => setQuick(null), []);
   const pickQuick = useCallback((id) => {
@@ -293,11 +297,22 @@ document.addEventListener("dblclick", (event) => typing(event.target) || event.p
 // it on a secure address with a certificate they trust: the public one, not the home network's.
 if ("serviceWorker" in navigator) {
   const had = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register("./sw.js").catch(() => {});
+  const registration = navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => null);
+  // A standalone iPhone app may resume the same document for days without navigating.
+  let checked = Date.now();
+  const editing = () => typing(document.activeElement) || document.querySelector('[role="dialog"], .expenses')
+    || [...document.querySelectorAll('input[type="text"], input[type="search"], textarea')].some(input => input.value !== input.defaultValue);
+  function refreshWorker() {
+    if (document.hidden || Date.now() - checked < 60000 || editing()) return;
+    checked = Date.now();
+    registration.then(worker => worker?.update()).catch(() => {});
+  }
+  document.addEventListener("visibilitychange", refreshWorker);
+  addEventListener("pageshow", event => { if (event.persisted) refreshWorker(); });
   // A new version took over while this page was loading the old files: load again, once.
   let reloaded = false;
   navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!had || reloaded) return;
+    if (!had || reloaded || editing()) return;
     reloaded = true;
     location.reload();
   });

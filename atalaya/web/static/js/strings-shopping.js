@@ -4,6 +4,8 @@ import { addStrings } from "./i18n.js";
 
 addStrings("es", {
   "tab.shopping": "Compra",
+  "shop.work": "Trabajo",
+  "shop.work_hint": "Hojas de gastos",
   "shop.panel": "Lista",
   "shop.panel_hint": "{n} por comprar",
   "shop.panel_none": "Nada pendiente",
@@ -98,6 +100,8 @@ addStrings("es", {
 
 addStrings("en", {
   "tab.shopping": "Shopping",
+  "shop.work": "Work",
+  "shop.work_hint": "Expense reports",
   "shop.panel": "List",
   "shop.panel_hint": "{n} to buy",
   "shop.panel_none": "Nothing left",

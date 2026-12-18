@@ -151,6 +151,16 @@ def create_app(
     async def index(_request: web.Request) -> web.FileResponse:
         return web.FileResponse(static_dir / "index.html")
 
+    # An installed app may still serve modules from a previous release. Use a fresh
+    # module graph for the direct link, including relative imports, without clearing offline data.
+    direct_assets = f"/assets-{__version__}"
+
+    async def work_expenses(_request: web.Request) -> web.Response:
+        html = (static_dir / "index.html").read_text()
+        for directory in ("js", "vendor", "css"):
+            html = html.replace(f"./static/{directory}/", f".{direct_assets}/{directory}/")
+        return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
+
     async def service_worker(_request: web.Request) -> web.Response:
         build, files = page_files(static_dir)
         script = (static_dir / "sw.js").read_text().replace("__BUILD__", build).replace("__FILES__", json.dumps(files))
@@ -167,6 +177,8 @@ def create_app(
     app[_ROOM_GROUPS] = parse_room_groups(room_groups)
     app[_LAST_RUNS] = {}
     app.router.add_get("/", index)
+    app.router.add_get("/gastos", work_expenses)
+    app.router.add_static(direct_assets, static_dir / "static")
     app.router.add_get("/sw.js", service_worker)
     app.router.add_get("/api/health", health)
     app.router.add_get("/api/ws", _websocket)

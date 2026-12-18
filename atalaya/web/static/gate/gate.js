@@ -89,7 +89,7 @@ async function wait(request) {
   const state = answer.payload.state;
   if (state === "approved") {
     say(text.done);
-    location.replace("/");
+    location.replace(location.pathname === "/gastos" ? "/gastos" : "/");
   } else if (state === "waiting") timer = setTimeout(() => wait(request), WAIT_MS);
   else stop(answer.status === 429 ? text.busy : text.gone);
 }
@@ -105,7 +105,7 @@ async function enter() {
   }
   if (answer.payload.ok) {
     say(text.done);
-    location.replace("/");
+    location.replace(location.pathname === "/gastos" ? "/gastos" : "/");
     return;
   }
   ask.disabled = false;
