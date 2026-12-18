@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.92
+
+- Nutrition usa exclusivamente Home Assistant para Salud de Apple y conserva el historial y el iPhone vinculado.
+
 ## 0.10.91
 
 - Nutrition queda fijo al mantener pulsado Casa y se abre directamente desde Life. El resumen de ayer tiene su propio botón.
