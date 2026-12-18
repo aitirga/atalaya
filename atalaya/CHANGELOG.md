@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.81
+
+- Incorporar Nutrition con diario por perfil, fotos, ayunos, deporte, seguimiento de peso y resumen privado en Life.
+
 ## 0.10.80
 
 - Mejor contraste de los iconos de Tools y de los accesos contextuales de Casa.
