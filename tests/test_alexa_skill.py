@@ -665,22 +665,43 @@ async def test_opening_a_new_model_asks_for_free_speech_even_with_titles_off(tmp
     assert text_of(await restored.handle(turn("FraseLibre", "probando uno dos tres"))) == "Sí, te oigo. Soy Atalaya."
 
 
-async def test_opening_the_new_model_combines_the_opt_in_vocabulary_and_free_speech():
+async def test_launch_refreshes_titles_or_elicits_free_speech_never_both():
     skill, resumed = _series_skill()
-    request = {"request": {"type": "LaunchRequest"}}
-    answer = await skill.handle(request)
-    updates, free = answer["response"]["directives"]
-    assert updates["type"] == "Dialog.UpdateDynamicEntities" and free["type"] == "Dialog.ElicitSlot"
-    assert answer["sessionAttributes"] == {"openOrder": True}
-    assert not resumed
-    await skill.handle(
-        {
-            "session": {"attributes": answer["sessionAttributes"]},
-            "request": {"type": "SessionEndedRequest", "reason": "ERROR", "error": {"type": "INVALID_RESPONSE"}},
-        }
-    )
-    [updates] = (await skill.handle(request))["response"]["directives"]
-    assert updates["type"] == "Dialog.UpdateDynamicEntities"
+
+    async def open_for(user):
+        context = {"System": {"user": {"userId": user}}}
+        answer = await skill.handle({"context": context, "request": {"type": "LaunchRequest"}})
+        [directive] = answer["response"]["directives"]
+        assert not answer["response"]["shouldEndSession"] and text_of(answer) == "Dime."
+        return directive["type"]
+
+    assert await open_for("customer1") == "Dialog.UpdateDynamicEntities"
+    assert await open_for("customer1") == "Dialog.ElicitSlot"
+    assert await open_for("customer2") == "Dialog.UpdateDynamicEntities"
+    assert await open_for(None) == await open_for(None) == "Dialog.UpdateDynamicEntities"
+    assert "customer1" not in str(skill.describe(None)) and "customer1" not in str(skill.recent)
+    skill.clock = lambda: NOW + 24 * 60
+    assert await open_for("customer1") == "Dialog.ElicitSlot"
+    skill.clock = lambda: NOW + 25 * 60
+    assert await open_for("customer1") == "Dialog.UpdateDynamicEntities"
+    skill.bridge.toolbox.watching.shows["one"].name = "Otra historia"
+    assert await open_for("customer1") == "Dialog.UpdateDynamicEntities"
+    assert await open_for("customer1") == "Dialog.ElicitSlot"
+    skill.bridge.toolbox.watching.shows.clear()
+    [clear] = (
+        await skill.handle({"session": {"user": {"userId": "customer1"}}, "request": {"type": "LaunchRequest"}})
+    )["response"]["directives"]
+    assert clear["updateBehavior"] == "CLEAR" and not resumed
+
+
+async def test_an_amazon_retry_does_not_change_the_launch_directive():
+    skill, _ = _series_skill()
+    request = {"request": {"type": "LaunchRequest", "requestId": "first"}, "session": {"user": {"userId": "private"}}}
+    first = await skill.handle(request)
+    assert first == await skill.handle(request)
+    assert first["response"]["directives"][0]["type"] == "Dialog.UpdateDynamicEntities"
+    request["request"]["requestId"] = "second"
+    assert (await skill.handle(request))["response"]["directives"][0]["type"] == "Dialog.ElicitSlot"
 
 
 @pytest.mark.parametrize("phrase", ["cancela", "para", "salir", "no", "nada", "olvídalo por favor"])

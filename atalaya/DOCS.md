@@ -1339,11 +1339,11 @@ explicitly for the TV cannot select an unrelated speaker. Turn this path off wit
 Use «Alexa, dile a Atalaya que ponga la serie …» or «Alexa, pregunta a Atalaya
 cuánto llevamos gastado». If Alexa chooses music or another service, say
 «Alexa, abre Atalaya», wait for «Dime» and then say «pon la serie …».
-After launch the current model accepts a whole sentence at «Dime». To request that
-prompt explicitly, say «escucha» in the skill. If Alexa did not match a phrase it
-can ask again. With an older installation, Atalaya waits for an intent from the
-new model before requesting free speech. Saying «prueba de voz» once lets
-Atalaya identify that model even with title sharing disabled.
+For a sentence outside the model, say «por favor» followed by the full order,
+or say «escucha» in the skill and wait for «Dime». With an older installation,
+Atalaya waits for an intent from the new model before requesting free speech.
+Saying «prueba de voz» once lets Atalaya identify that model even with title
+sharing disabled.
 
 1. Set `public_host` to the HTTPS hostname for this house. In the Alexa developer
    console, use the Echo account to create a custom, Alexa-hosted Python skill in
@@ -1369,7 +1369,12 @@ la serie …». With `alexa_series: true`, opening the skill refreshes
 [Alexa's temporary vocabulary](https://developer.amazon.com/en-US/docs/alexa/custom-skills/use-dynamic-entities-for-customized-interactions.html)
 with up to 12 recent series names and their short forms. This optional vocabulary
 contains no household names, episode fields, viewing progress or library IDs.
-It helps after launch. A first, one-shot request can arrive before that update.
+Alexa rejects a vocabulary update and a free speech prompt in the same response.
+On the first launch, when the titles change or after 25 minutes, Atalaya sends
+the vocabulary and listens with the Spanish interaction model. On subsequent
+launches within that window, it reuses the same customer's vocabulary and asks
+for a whole sentence. These checks are kept in memory only. A one-shot request
+can arrive before an update.
 For a close match Atalaya asks for confirmation. Only a «sí» from the same
 Echo and session within 45 seconds can accept it. Ambiguous names need a full title.
 

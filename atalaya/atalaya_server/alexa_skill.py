@@ -78,6 +78,7 @@ RETRY_SECONDS = 150
 MAX_REQUESTS = 256
 WORK_SECONDS = 60.0
 CONFIRM_SECONDS = 45.0
+VOCABULARY_SECONDS = 25 * 60  # Alexa keeps dynamic entities for 30 minutes per customer
 MOVED_SECONDS = 20.0  # a voice event this close to the request is the Echo that was spoken to
 NEW_MODEL = frozenset({FREE, SERIES, CHECK_SERIES, *SHORT})
 DIAGNOSTIC_INTENTS = NEW_MODEL.union(INTENTS, {"AMAZON.YesIntent", "AMAZON.FallbackIntent"})
@@ -162,7 +163,7 @@ class Skill:
         self.bridge = bridge
         self.series = series
         self.dialog = series  # opt-in assumes the corresponding es-ES interaction model was built
-        self._launch_dialog = True
+        self._vocabulary: dict[str, tuple[float, dict[str, Any]]] = {}
         self.path = path
         self.clock = clock
         self.secret = secrets.token_urlsafe(32)
@@ -363,6 +364,31 @@ class Skill:
         self._track(task)
         return await asyncio.shield(task)
 
+    def _launch(self, system: dict[str, Any], session: dict[str, Any], now: float) -> dict[str, Any]:
+        """Amazon rejects an ElicitSlot and UpdateDynamicEntities in the same response."""
+        self.recent.append({"at": now, "status": "launch"})
+        answer = say(HELLO, end=False)
+        response = answer["response"]
+        response["reprompt"]["outputSpeech"]["text"] = HELP
+        if self.series and self.bridge:
+            titles = [s.name for s in self.bridge.toolbox.watching.recent(MAX_SHOWS) if s.series]
+            update = series_directive(titles)
+            # Reuse an unchanged vocabulary across sessions for this Amazon customer only. The
+            # clock starts when we send the titles. Merely opening again never extends it.
+            user = _object(system.get("user")).get("userId") or _object(session.get("user")).get("userId")
+            self._vocabulary = {k: v for k, v in self._vocabulary.items() if 0 <= now - v[0] < VOCABULARY_SECONDS}
+            customer = user if isinstance(user, str) else ""
+            previous = self._vocabulary.get(customer)
+            if not previous or previous[1] != update:
+                if customer and (previous or len(self._vocabulary) < MAX_REQUESTS):
+                    self._vocabulary[customer] = (now, update)
+                response["directives"] = [update]
+                response["reprompt"]["outputSpeech"]["text"] = "Prueba a decir por favor y la frase completa."
+                return answer
+        if self.dialog:
+            response["directives"] = [elicit_order()]
+        return answer
+
     async def _handle(self, body: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
         now = self.clock()
         kind = request.get("type")
@@ -377,27 +403,9 @@ class Skill:
         self._confirmations = {k: v for k, v in self._confirmations.items() if 0 <= now - v[0] < CONFIRM_SECONDS}
         pending = self._confirmations.pop(key, None)
         if kind == "LaunchRequest":
-            self.recent.append({"at": now, "status": "launch"})
-            answer = say(HELLO, end=False)
-            answer["response"]["reprompt"]["outputSpeech"]["text"] = HELP
-            directives = []
-            if self.series and self.bridge:
-                titles = [s.name for s in self.bridge.toolbox.watching.recent(MAX_SHOWS) if s.series]
-                directives.append(series_directive(titles))
-            if self.dialog and self._launch_dialog:
-                # With a plain reprompt Alexa can drop unexpected words without sending a FallbackIntent.
-                directives.append(elicit_order())
-                answer["sessionAttributes"] = {"openOrder": True}
-            if directives:
-                answer["response"]["directives"] = directives
-            return answer
+            return self._launch(system, session, now)
         if kind != "IntentRequest":
             if kind == "SessionEndedRequest" and request.get("reason") in ("ERROR", "EXCEEDED_MAX_REPROMPTS"):
-                if (
-                    _object(session.get("attributes")).get("openOrder")
-                    and _object(request.get("error")).get("type") == "INVALID_RESPONSE"
-                ):
-                    self._launch_dialog = False  # fall back to the regular model on the next launch
                 self.recent.append({"at": now, "status": "session_error"})
             return {"version": "1.0", "response": {}}
         if name in ("AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent", "AMAZON.NoIntent") or (
