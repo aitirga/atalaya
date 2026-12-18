@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.98
+
+- Nutrition guía en directo las fotos de comida y del torso. Los vídeos permiten mostrar el progreso bajo demanda.
+
 ## 0.10.97
 
 - Nuevo icono de Atalaya con un faro en forma de A para la web, el móvil y Home Assistant.
