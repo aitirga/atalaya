@@ -12,7 +12,7 @@ Guarda tu altura, la meta de peso si la tienes, la duración de ayuno que quiere
 
 En **Life** toca **Foto** junto a Nutrition, incluso con el resumen oculto. Desde el diario de hoy también se abre con **Foto**. El enlace directo es `/foto-comida` en el mismo servidor. La pantalla solo descarga el nombre, la fecha, el diámetro habitual si lo hay y las opciones de cámara de este perfil. Abre el enlace en un dispositivo vinculado a la persona que va a registrar el plato.
 
-1. Pulsa **Hacer foto** para usar la cámara trasera en móviles compatibles o **Elegir de Fotos** para cargar una imagen. En el ordenador se abre el selector de archivos.
+1. La cámara se abre directamente en dispositivos compatibles con HTTPS. Centra el plato y espera a que la guía se ponga verde. Puedes disparar en cualquier momento o elegir una imagen de Fotos.
 2. Encuadra el borde completo. Si quieres, despliega **Otra vista, diámetro o notas** para añadir el perfil del mismo plato, una medida del diámetro exterior o información que la cámara no ve. Comprueba que la guía verde coincida con el borde. En ajustes puedes guardar el diámetro de tu plato habitual y aplicarlo con un toque. Si tienes una báscula, puedes indicar el peso neto de toda la comida sin vajilla. Se conservan las cantidades individuales que la IA identifique como pesadas y el resto se reparte en proporción a su estimación.
 3. Pulsa **Analizar plato**. Verifica los gramos y la fecha, añade lo que falte y toca **Guardar comida**. Si la conexión se interrumpe, reintenta desde esa pantalla. El mismo guardado no se duplica. **Otra comida** limpia las imágenes. Al salir se pierde el borrador.
 
@@ -29,6 +29,12 @@ En **Life** toca **Foto** junto a Nutrition, incluso con el resumen oculto. Desd
 - **Mis platos** permite guardar ingredientes y preparación por ración. Ajusta las raciones al registrar. Para Thermomix, abre el enlace asociado o copia la receta y completa [Recetas creadas de Cookidoo](https://cookidoo.es/foundation/tutorials/es-ES/courses/how-to-cook/cook-thermomix). [Home Assistant](https://www.home-assistant.io/integrations/cookidoo/) añade los ingredientes a Compras adicionales con un toque. La lista se comparte con quienes tengan acceso a la cuenta. El calendario de recetas no permite cargar ni arrancar la máquina desde esta integración.
 - Inicia y detén el ayuno o corrige sus horas manualmente. El resumen lo cuenta al terminar. No se admiten intervalos solapados.
 - Al acabar, marca el **día completo** para que la ingesta pueda usarse en la calibración. Editar o eliminar una comida vuelve a abrir el día.
+
+### Guía de encuadre en directo
+
+El [detector de objetos de MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) con EfficientDet Lite0 busca algunos alimentos y recipientes. Se combina con la detección del borde y del contraste interior. El contorno marca el plato y las esquinas señalan una posible zona de comida. La guía verde indica un encuadre estable según las pistas disponibles. Puede confundir objetos circulares o perder comida de poco contraste. Solo se estiman los ingredientes y cantidades al pulsar **Analizar plato**.
+
+El vídeo se procesa en el dispositivo. Para ambas cámaras se envía al trabajador local una sola imagen reducida cada vez. La guía amortigua el temblor, sigue más rápido los movimientos grandes y se desvanece si pierde la referencia. Si el navegador no puede ejecutar el modelo, puedes seguir haciendo fotos.
 
 ### Límites de la fotografía de alimentos
 
@@ -61,7 +67,7 @@ El ajuste energético opcional parte del mantenimiento indicado. La báscula y e
 ## Escáner corporal
 
 1. En **Deporte y peso → Medir**, autoriza la cámara. Usa HTTPS. La cámara trasera se abre directamente. El reloj alterna entre 3 segundos, 10 segundos y disparo inmediato. Toca de nuevo el disparador para cancelar la cuenta atrás.
-2. Encuadra desde los hombros hasta algo por debajo de la cadera. Sujeta el móvil con la derecha a la altura de la cara. Deja el brazo izquierdo abajo y algo separado del costado. Nivela la cámara y usa ropa ajustada. No hace falta que se vean los pies. Mantén la misma postura, luz y distancia en cada sesión.
+2. Encuadra desde los hombros hasta algo por debajo de la cadera. Sujeta el móvil con la derecha a la altura de la cara. Deja el brazo izquierdo abajo y algo separado del costado. Nivela la cámara y usa ropa ajustada. No hace falta que se vean los pies. Mantén la misma postura, luz y distancia en cada sesión. La guía en vivo usa Pose Landmarker Lite y señala sobre la imagen los hombros, las caderas y los cortes visibles. Sigue los avisos si debes girarte o despejar el torso. Al disparar se vuelve a analizar la foto con el modelo completo.
 3. Comprueba el espejo sugerido. Arrastra los puntos de las esquinas o los tiradores de los lados con ayuda de la lupa. Si falta un borde, usa **Sin marco**. El marco aísla el reflejo. Para corregir la perspectiva indica el ancho y alto interiores del espejo en ajustes y encaja las cuatro esquinas en todas las vistas.
 4. Puedes medir anchuras con la vista frontal. Para estimar perímetros añade un perfil a 90° con el móvil alto y el brazo libre hacia delante. Revisa las líneas superpuestas y repite si algún objeto tapa el contorno. Contrasta los perímetros con cinta antes de guardar.
 

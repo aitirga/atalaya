@@ -154,7 +154,7 @@ export function inspectPlate(canvas) {
 // Solid-colour plates only. The annulus supplies a robust reference colour.
 // Return a visible contrast fraction, NOT a segmentation: rice, shadows, sauces
 // and printed plates can all hide or mimic food.
-function contrast(frame, rim) {
+export function contrast(frame, rim, region = null) {
   const { data, width: w } = frame;
   const r = (rim.angle * Math.PI) / 180,
     cos = Math.cos(r),
@@ -171,6 +171,8 @@ function contrast(frame, rim) {
   const diff = (i) => Math.max(...rgb.map((v, k) => Math.abs(data[i + k] - v)));
   const noise = median(border.map(diff));
   if (noise > 15 || border.filter((i) => diff(i) > 36).length > border.length * 0.18) return null;
+  const xs = [],
+    ys = [];
   let ink = 0,
     total = 0;
   for (let i = -64; i <= 64; i++)
@@ -178,10 +180,25 @@ function contrast(frame, rim) {
       const d = i * i + j * j;
       if (d > 4096) continue;
       total++;
-      if (d < 3300 && diff(at(i / 64, j / 64)) > Math.max(32, noise * 4)) ink++;
+      if (d >= 3300) continue;
+      const pixel = at(i / 64, j / 64);
+      if (diff(pixel) <= Math.max(32, noise * 4)) continue;
+      ink++;
+      if (region) {
+        xs.push((pixel / 4) % w);
+        ys.push(Math.floor(pixel / 4 / w));
+      }
     }
   const fraction = ink / total;
-  return fraction > 0.03 && fraction < 0.76 ? Math.round(fraction * 100) : null;
+  if (fraction <= 0.03 || fraction >= 0.76) return null;
+  if (region) {
+    // Drop isolated specks when outlining the contrasting area in the preview.
+    const trim = Math.floor(ink * 0.015);
+    xs.sort((a, b) => a - b);
+    ys.sort((a, b) => a - b);
+    region.box = [xs[trim], ys[trim], xs[ink - 1 - trim] - xs[trim], ys[ink - 1 - trim] - ys[trim]];
+  }
+  return Math.round(fraction * 100);
 }
 
 export function mealPhoto(canvas) {

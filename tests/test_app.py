@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from atalaya_server import __version__
 from atalaya_server.__main__ import read_options
 from atalaya_server.app import HUB, create_app, is_private_name, parse_room_groups
 from atalaya_server.demo import DemoHub
@@ -40,6 +41,14 @@ async def test_serves_the_page_with_security_headers(client):
     for icon in [icon["src"] for icon in (await manifest.json())["icons"]] + ["icons/touch-180.png"]:
         assert (await client.get(f"/static/{icon}")).status == 200, icon
     assert (await client.get("/static/../../pyproject.toml")).status in (403, 404)
+
+
+@pytest.mark.parametrize("base", ["/static", f"/assets-{__version__}"])
+async def test_only_model_workers_enable_wasm(client, base):
+    for name in ("live-worker", "pose-worker", "live-guide"):
+        response = await client.get(f"{base}/js/nutrition/{name}.js")
+        assert response.status == 200
+        assert ("'wasm-unsafe-eval'" in response.headers["Content-Security-Policy"]) == name.endswith("-worker")
 
 
 async def test_snapshot_then_a_light_change_is_pushed(client):

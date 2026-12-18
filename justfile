@@ -180,10 +180,10 @@ expenses-preview:
     @echo 'http://127.0.0.1:18179/#/casa/tools/gastos'
     cd atalaya && ATALAYA_HOST=127.0.0.1 ATALAYA_DEMO=1 ATALAYA_PORT=18179 uv run python -m atalaya_server
 
-# Install the verified, local pose model used by Nutrition
+# Install the verified, local vision models used by Nutrition
 [group('Setup')]
 nutrition-model:
-    @test -s atalaya/pose/pose.task || uv run python atalaya/install_pose.py
+    @test -s atalaya/pose/pose.task && test -s atalaya/pose/pose-lite.task && test -s atalaya/pose/objects.tflite || uv run python atalaya/install_pose.py
 
 # Preview Nutrition with fictional data, local only
 [group('Development')]

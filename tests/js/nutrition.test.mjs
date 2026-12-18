@@ -1,3 +1,4 @@
+import { posture } from "../../atalaya/web/static/js/nutrition/live-analysis.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -196,8 +197,11 @@ test("torso cuts ignore missing feet, head and detached arms but require visible
   pixels.fill(1, w * (h - 1));
   assert.deepEqual(scan(input, 55).lines, front.lines);
   assert.ok(!("thigh" in front.lines));
+  assert.match(posture(input, false).hint, /pecho/);
+  assert.ok(!posture(input, true).ready);
   points[23].visibility = points[24].visibility = 0;
   assert.throws(() => scan(input, 55), /cadera/);
+  assert.match(posture(input, false).hint, /cadera/);
 });
 
 test("mirror selfies exclude the raised arm on either side and preserve unobstructed sections", () => {
@@ -224,6 +228,7 @@ test("mirror selfies exclude the raised arm on either side and preserve unobstru
     fill(287, 313, 75, 200);
     const pose = { w, h, pixels, points };
     const front = scan(pose, 50);
+    assert.ok(posture(pose, false).ready);
     assert.ok(front.held);
     assert.deepEqual(front.blocked, []);
     close(front.lines.arm.cm, 10, 0.5);

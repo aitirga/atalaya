@@ -1,7 +1,7 @@
 import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Physique, comparable } from "./physique.js";
 import { scan, measure, sceneOf, labels, torsoEstimate } from "./geometry.js";
-import { TorsoCamera } from "./torso-camera.js";
+import { LiveCamera } from "./live-camera.js";
 import { detectMirror } from "./mirror.js";
 import { FrameEditor } from "./frame-editor.js";
 import { fmt, delta, ico } from "./common.js";
@@ -190,7 +190,7 @@ export function Body({ day, cfg, entries, busy, save }) {
     }
   }
   if (camera !== null)
-    return html`<${TorsoCamera} side=${!!camera} take=${take} cancel=${views.length ? () => open(null) : null}/>`;
+    return html`<${LiveCamera} side=${!!camera} take=${take} cancel=${views.length ? () => open(null) : null}/>`;
   if (working)
     return html`<div class="nu-reading" role="status"><img src=${view.image} alt=""/><i/>
     <strong>${index ? "Perfil" : "Frente"} · Analizando el torso…</strong></div>`;

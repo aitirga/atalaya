@@ -1,3 +1,5 @@
+import { tracker } from "../../atalaya/web/static/js/nutrition/tracking.js";
+import { mealGuide } from "../../atalaya/web/static/js/nutrition/live-analysis.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fitRim, photoRequest } from "../../atalaya/web/static/js/nutrition/plate.js";
@@ -63,4 +65,44 @@ test("send only numeric rim hints beside the re-encoded images", () => {
   assert.ok(data.rims[0].ratio > 90);
   assert.equal(data.rims[1], null);
   assert.equal(data.diameter, 26);
+});
+
+test("live plate framing checks the requested angle and ignores unrelated detections", () => {
+  const top = mealGuide(scene(), [], false);
+  assert.ok(top.ready && top.shapes.rim && top.shapes.box);
+  const tilted = scene({ a: 130, b: 58 });
+  assert.ok(!mealGuide(tilted, [], false).ready);
+  assert.ok(mealGuide(tilted, [], true).ready);
+  assert.ok(!mealGuide(scene(), [], true).ready);
+  const blank = raster(() => 128);
+  const detection = (categoryName, originX = 80) => ({
+    categories: [{ categoryName, score: 0.9 }],
+    boundingBox: { originX, originY: 70, width: 160, height: 120 },
+  });
+  assert.ok(!mealGuide(blank, [detection("person")], false).ready);
+  assert.ok(mealGuide(blank, [detection("pizza")], false).ready);
+  assert.ok(!mealGuide(blank, [detection("pizza", 0)], false).ready);
+});
+
+test("tracking damps jitter, tolerates one missed frame and clears a lost target", () => {
+  const track = tracker();
+  const frame = { w: 320, h: 260, ready: true, hint: "", shapes: { box: [100, 80, 40, 50] } };
+  for (const ms of [0, 100, 200, 300, 400]) assert.ok(!track.sample(frame, ms).stable);
+  assert.ok(track.sample(frame, 500).stable);
+  track.draw(500, () => {});
+  frame.shapes.box[0] += 2;
+  assert.ok(track.sample(frame, 600).stable);
+  track.draw(616, (_, [x]) => assert.ok(x > 100 && x < 102));
+  const lost = { ...frame, ready: false, shapes: {}, hint: "Centra" };
+  assert.ok(track.sample(lost, 700).stable);
+  assert.ok(!track.sample({ ...lost, hint: "Acerca" }, 800).stable);
+  assert.equal(
+    track.draw(930, (_, coords, alpha) => assert.ok(alpha > 0 && alpha < 1)),
+    1,
+  );
+  assert.equal(
+    track.draw(1030, () => assert.fail()),
+    0,
+  );
+  assert.ok(!track.sample(frame, 1100).stable);
 });

@@ -149,6 +149,8 @@ def create_app(
                 if request.path in (
                     "/static/js/nutrition/pose-worker.js",
                     f"{direct_assets}/js/nutrition/pose-worker.js",
+                    "/static/js/nutrition/live-worker.js",
+                    f"{direct_assets}/js/nutrition/live-worker.js",
                 ):
                     policy += "; script-src 'self' 'wasm-unsafe-eval'"
                 response.headers["Content-Security-Policy"] = policy

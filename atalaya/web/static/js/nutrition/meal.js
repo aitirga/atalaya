@@ -2,6 +2,7 @@ import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Field, Remove, Photo, ico, picture, fmt, primeKeyboard, takeFocus } from "./common.js";
 import { descriptive, slotOf } from "./portions.js";
 import { Portion } from "./portion-ui.js";
+import { LiveCamera } from "./live-camera.js";
 import { ScanButton } from "./scanner.js";
 import { nutrients, sum } from "./model.js";
 import { mealPhoto, photoRequest } from "./plate.js";
@@ -92,7 +93,8 @@ export function Search({ api, add, energy, data, describe, busy }) {
             : !results
               ? html`<p class="nu-hint">Buscando…</p>`
               : !results.length
-                ? !aiButton && html`<p class="nu-hint">Sin coincidencias. ${ai ? "Describe la comida con más palabras o añádela a mano." : "Añade la etiqueta a mano."}</p>`
+                ? !aiButton &&
+                  html`<p class="nu-hint">Sin coincidencias. ${ai ? "Describe la comida con más palabras o añádela a mano." : "Añade la etiqueta a mano."}</p>`
                 : results.map(
                     (p) => html`<button class="nu-item" onClick=${() => add(p)}><span><strong>${p.name}</strong>
       <small>${p.source}${energy ? " · " + fmt(p.kcal) + " kcal / 100 g" : ""}</small></span>${ico("plus")}</button>`,
@@ -114,25 +116,30 @@ export function PlateScale({ diameter, set, saved }) {
 function Vision({ data, analyse, busy }) {
   const [text, set] = useState(""),
     [photos, setPhotos] = useState([]),
+    [camera, open] = useState(0),
     [diameter, change] = useState(null);
   const pick = async (i, file) => {
-    const canvas = await picture(file, 1152);
-    const next = photos.slice();
+    const canvas = file instanceof HTMLCanvasElement ? file : await picture(file, 1152);
+    const next = photos.slice(0, i);
     next[i] = mealPhoto(canvas);
     setPhotos(next);
+    open(null);
   };
+  if (camera !== null)
+    return html`<${LiveCamera} food side=${camera === 1} take=${(canvas) => pick(camera, canvas).catch(() => toast("No se pudo preparar la foto. Vuelve a disparar."))} cancel=${() => open(null)}/>
+    <${Photo} title="Elegir de Fotos" onPick=${(f) => pick(camera, f)}/>`;
   return html`<div class="nu-inset nu-stack">
-    ${
-      data.ai
-        ? html`<div class="nu-fields">
-    <${Photo} title="Desde arriba" image=${photos[0]?.src} onPick=${(f) => pick(0, f)}/>
-    ${photos[0] && html`<${Photo} title="De lado" image=${photos[1]?.src} onPick=${(f) => pick(1, f)}/>`}</div>
+    <div class="nu-fields">
+    <button class="nu-file" onClick=${() => open(0)}>${photos[0] ? html`<img src=${photos[0].src} alt=""/>` : ico("camera")} Desde arriba</button>
+    ${photos[0] && html`<button class="nu-file" onClick=${() => open(1)}>${photos[1] ? html`<img src=${photos[1].src} alt=""/>` : ico("camera")} De lado</button>`}</div>
     ${
       photos.length > 0 &&
       html`<small>Incluye el borde completo en ambas vistas para contrastar el volumen.</small>
      <${PlateScale} diameter=${diameter} set=${change} saved=${data.plate}/>`
     }
-    <textarea placeholder="Ej. dos tostadas, medio aguacate y una cucharadita de aceite" maxLength=1000 value=${text} onInput=${(e) => set(e.target.value)}/>
+    ${
+      data.ai
+        ? html`<textarea placeholder="Ej. dos tostadas, medio aguacate y una cucharadita de aceite" maxLength=1000 value=${text} onInput=${(e) => set(e.target.value)}/>
     <small>Al analizar se envían las fotos sin metadatos y el texto a OpenAI. Atalaya no guarda los archivos. Revisa las porciones antes de registrar.</small>
     <button class="nu-btn" disabled=${busy || !(text.trim() || photos.length)}
       onClick=${() => analyse(photoRequest(photos, text, diameter))}>${ico("sparkles")} Analizar plato</button>`

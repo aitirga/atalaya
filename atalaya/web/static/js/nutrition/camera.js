@@ -1,24 +1,17 @@
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Field, dateLabel, fmt, ico, picture, requestNutrition } from "./common.js";
+import { LiveCamera } from "./live-camera.js";
 import { Search, slot, PlateScale } from "./meal.js";
 import { mealPhoto, photoRequest } from "./plate.js";
 import { nutrients, sum } from "./model.js";
 
-function Pick({ title, busy, onFile, camera, primary, icon }) {
-  return html`<label class=${"nu-btn nu-pick " + (primary ? "primary" : "")}>
-    ${ico(icon || (camera ? "camera" : "gallery"))}${title}
-    <input
-      type="file"
-      accept="image/*"
-      aria-label=${title}
-      capture=${camera ? "environment" : undefined}
-      disabled=${busy}
-      onChange=${(e) => {
-        const file = e.target.files?.[0];
-        e.target.value = "";
-        if (file) onFile(file);
-      }}
-    />
+function Pick({ title, busy, onFile }) {
+  return html`<label class="nu-btn nu-pick">${ico("gallery")}${title}
+    <input type="file" accept="image/*" aria-label=${title} disabled=${busy} onChange=${(e) => {
+      const file = e.target.files?.[0];
+      e.target.value = "";
+      if (file) onFile(file);
+    }}/>
   </label>`;
 }
 
@@ -43,37 +36,13 @@ function guide(photos) {
   return "Se ven dos ángulos distintos. El diámetro sirve para contrastar la porción.";
 }
 
-function Viewfinder({ photos, busy, pick, clear, check }) {
+function Viewfinder({ photos, busy, clear, check }) {
   return html`<div class="nu-frame">
-      ${
-        photos.length
-          ? html`<img src=${photos[0].src} alt="Plato visto desde arriba" />
-              ${check && html`<${Rim} photo=${photos[0]}/>`}
-              ${photos[1] && html`<img class="nu-side" src=${photos[1].src} alt="Vista lateral" />`}
-              <button class="nu-icon" aria-label="Quitar fotos" disabled=${busy} onClick=${clear}>${ico("x")}</button>`
-          : html`<div class="nu-framing" aria-hidden="true">
-                <svg viewBox="0 0 280 184" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
-                  <path
-                    d="M25 42V20a6 6 0 0 1 6-6h22m174 0h22a6 6 0 0 1 6 6v22m0 100v22a6 6 0 0 1-6 6h-22m-174 0H31a6 6 0 0 1-6-6v-22"
-                  />
-                  <circle cx="140" cy="92" r="73" stroke-opacity=".38" />
-                  <circle cx="140" cy="92" r="61" stroke-dasharray="2 6" stroke-opacity=".7" />
-                  <path
-                    d="M55 44v21q0 11-7 11v64M41 44v21q0 11 7 11M48 44v22M232 140V44q-13 12-13 49h13"
-                    stroke-opacity=".7"
-                  /></svg
-                >${ico("camera")}
-              </div>
-              <span>Desde arriba, con todo el borde a la vista</span>`
-      }
-    </div>
-    ${
-      !photos.length &&
-      html`<div class="nu-stack">
-        <${Pick} camera primary title="Hacer foto" busy=${busy} onFile=${(f) => pick(0, f)} />
-        <${Pick} title="Elegir de Fotos" busy=${busy} onFile=${(f) => pick(0, f)} />
-      </div>`
-    }`;
+    <img src=${photos[0].src} alt="Plato visto desde arriba" />
+    ${check && html`<${Rim} photo=${photos[0]}/>`}
+    ${photos[1] && html`<img class="nu-side" src=${photos[1].src} alt="Vista lateral" />`}
+    <button class="nu-icon" aria-label="Quitar fotos" disabled=${busy} onClick=${clear}>${ico("x")}</button>
+  </div>`;
 }
 
 function Review({ draft, patch, api, data, busy, save, back, photo }) {
@@ -119,7 +88,7 @@ function Review({ draft, patch, api, data, busy, save, back, photo }) {
           html`<div class="nu-quantity">
             <span
               ><b>${p.name}</b
-              ><small>${p.source}${p.low != null ? (p.low===p.high?" · "+fmt(p.grams,1)+" g fijos":" · " + fmt(p.low) + "–" + fmt(p.high) + " g") : ""}</small></span
+              ><small>${p.source}${p.low != null ? (p.low === p.high ? " · " + fmt(p.grams, 1) + " g fijos" : " · " + fmt(p.low) + "–" + fmt(p.high) + " g") : ""}</small></span
             >
             <input
               type="number"
@@ -179,6 +148,7 @@ export function QuickMeal({ person }) {
   const [data, set] = useState(null),
     [photos, show] = useState([]),
     [check, setCheck] = useState(false),
+    [lateral, setLateral] = useState(false),
     [text, describe] = useState(""),
     [diameter, scale] = useState(null),
     [mass, weigh] = useState(null),
@@ -225,6 +195,7 @@ export function QuickMeal({ person }) {
   const reset = () => {
     show([]);
     setCheck(false);
+    setLateral(false);
     edit(null);
     finish(false);
     describe("");
@@ -235,9 +206,12 @@ export function QuickMeal({ person }) {
   };
   const pick = (n, file) =>
     run("Preparando foto…", async () => {
-      const canvas = await picture(file, 1152);
-      if (Math.min(canvas.width, canvas.height) < 180) throw new Error("La foto es demasiado pequeña. Usa la original.");
+      const canvas = file instanceof HTMLCanvasElement ? file : await picture(file, 1152);
+      if (Math.min(canvas.width, canvas.height) < 180)
+        throw new Error("La foto es demasiado pequeña. Usa la original.");
       show([...photos.slice(0, n), mealPhoto(canvas)]);
+      setLateral(false);
+      window.scrollTo(0, 0);
     });
   const analyse = () =>
     run("Identificando alimentos y estimando porciones…", async (signal) => {
@@ -291,11 +265,15 @@ export function QuickMeal({ person }) {
                 warn("");
               }}
             />`
-          : html`<h2>Foto de comida</h2>
+          : !photos.length || lateral
+            ? html`
+            <${LiveCamera} food side=${lateral} take=${(canvas) => pick(lateral ? 1 : 0, canvas)}
+              cancel=${lateral ? () => setLateral(false) : null}/>
+            <${Pick} title="Elegir de Fotos" busy=${!!busy} onFile=${(f) => pick(lateral ? 1 : 0, f)}/>`
+            : html`<h2>Foto de comida</h2>
               <${Viewfinder}
                 photos=${photos}
                 check=${check}
-                pick=${pick}
                 clear=${() => {
                   reset();
                 }}
@@ -315,7 +293,10 @@ export function QuickMeal({ person }) {
                               Quitar vista lateral
                             </button>`
                           : html`<div class="nu-fields">
-                              <${Pick} camera title="De lado" busy=${!!busy} onFile=${(f) => pick(1, f)} />
+                              <button class="nu-btn" disabled=${!!busy} onClick=${() => {
+                                setLateral(true);
+                                window.scrollTo(0, 0);
+                              }}>${ico("camera")} De lado</button>
                               <${Pick} title="De Fotos" busy=${!!busy} onFile=${(f) => pick(1, f)} />
                             </div>`
                       }

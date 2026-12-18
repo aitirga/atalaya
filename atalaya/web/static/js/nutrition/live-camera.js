@@ -1,7 +1,14 @@
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { ico, picture } from "./common.js";
 
-function Guide({ side }) {
+import { LiveGuide } from "./live-guide.js";
+
+function Guide({ side, food }) {
+  if (food)
+    return html`<svg class="nu-guide" viewBox="0 0 300 400" fill="none" stroke="currentColor">
+    <ellipse cx="150" cy="200" rx="118" ry=${side ? 60 : 118} stroke-dasharray="6 6" stroke-width="1.8"/>
+    <path d="M142 200H158 M150 192V208" stroke-width="2"/>
+  </svg>`;
   return html`<svg class="nu-guide" viewBox="0 0 300 400" fill="none" stroke="currentColor" stroke-linecap="round">
     <path d="M18 48V20H46 M254 20H282V48 M18 352V380H46 M254 380H282V352" stroke-width="3"/>
     <path d="M42 110H258 M42 317H258 M150 70V355" stroke-dasharray="3 7" opacity=".55"/>
@@ -22,12 +29,12 @@ function Guide({ side }) {
   </svg>`;
 }
 
-export function TorsoCamera({ side, take, cancel }) {
+export function LiveCamera({ side, take, cancel, food = false }) {
   const video = useRef(),
     [facing, flip] = useState("environment");
   const [ready, setReady] = useState(false),
     [error, fail] = useState("");
-  const [seconds, timer] = useState(3),
+  const [seconds, timer] = useState(food ? 0 : 3),
     [count, tick] = useState(0),
     [attempt, retry] = useState(0);
   useEffect(() => {
@@ -93,7 +100,7 @@ export function TorsoCamera({ side, take, cancel }) {
       return;
     }
     const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 1280 / Math.max(player.videoWidth, player.videoHeight));
+    const scale = Math.min(1, (food ? 1152 : 1280) / Math.max(player.videoWidth, player.videoHeight));
     canvas.width = Math.round((player.videoWidth * scale) / 16) * 16;
     canvas.height = Math.round((player.videoHeight * scale) / 16) * 16;
     canvas.getContext("2d").drawImage(player, 0, 0, canvas.width, canvas.height);
@@ -107,8 +114,9 @@ export function TorsoCamera({ side, take, cancel }) {
   return html`<div class="nu-scan-live">
     <div class="nu-viewfinder">
       <video ref=${video} muted playsinline autoplay></video>
-      <${Guide} side=${side}/>
-      <div class="nu-live-badge"><i/>${side ? "02 · Perfil" : "01 · Frente"}</div>
+      ${!error && html`<${Guide} side=${side} food=${food}/>`}
+      ${ready && !error && html`<${LiveGuide} key=${facing + attempt} video=${video} food=${food} side=${side}/>`}
+      <div class="nu-live-badge"><i/>${food ? (side ? "02 · De lado" : "01 · Desde arriba") : side ? "02 · Perfil" : "01 · Frente"}</div>
       ${!ready && !error && html`<span role="status">Abriendo cámara…</span>`}
       ${count > 0 && html`<strong role="status" key=${count}>${count}</strong>`}
       ${
@@ -121,7 +129,7 @@ export function TorsoCamera({ side, take, cancel }) {
             e.target.value = "";
             if (file)
               try {
-                take(await picture(file, 1280));
+                take(await picture(file, food ? 1152 : 1280));
               } catch (err) {
                 fail(err.message);
               }
@@ -131,14 +139,19 @@ export function TorsoCamera({ side, take, cancel }) {
     </div>
     <div class="nu-shoot">
       <button aria-label=${"Temporizador " + seconds + " segundos"} disabled=${!!count} onClick=${() => timer(seconds === 3 ? 10 : seconds === 10 ? 0 : 3)}>${ico("clock")}${seconds ? seconds + " s" : "0 s"}</button>
-      <button class="nu-trigger" disabled=${!ready || !!error} aria-label=${count ? "Cancelar cuenta atrás" : "Capturar " + (side ? "perfil" : "frente")}
+      <button class="nu-trigger" disabled=${!ready || !!error} aria-label=${count ? "Cancelar cuenta atrás" : "Capturar " + (food ? (side ? "lateral" : "plato") : side ? "perfil" : "frente")}
         onClick=${() => (count ? tick(0) : seconds ? tick(seconds) : shoot())}><i class=${count ? "stop" : ""}/></button>
       <button aria-label="Cambiar cámara" disabled=${!!count} onClick=${() => flip(facing === "user" ? "environment" : "user")}>${ico("refresh")}</button>
     </div>
   </div>
-  <div class="nu-scan-hint"><strong>${side ? "Gira 90° sin cambiar de sitio" : "Encuadra de hombros a cadera"}</strong>
+  ${
+    food
+      ? html`<div class="nu-scan-hint"><small>Guía local orientativa · El vídeo no se envía</small>
+    ${cancel && html`<button class="nu-link" onClick=${cancel}>Volver sin capturar</button>`}</div>`
+      : html`<div class="nu-scan-hint"><strong>${side ? "Gira 90° sin cambiar de sitio" : "Encuadra de hombros a cadera"}</strong>
     <p>${side ? "Mantén el móvil alto y adelanta el brazo libre para despejar el abdomen." : "Móvil en la derecha, cerca de la cara. Deja el brazo izquierdo abajo, algo separado de la cintura."}</p>
     <small>Solo en este dispositivo · La foto no se guarda.</small>
     ${cancel && html`<button class="nu-link" onClick=${cancel}>Volver sin cambiar la toma</button>`}
-  </div>`;
+  </div>`
+  }`;
 }
