@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.94
+
+- Las miniaturas de vídeo se ven completas. Nutrition guía las fotos de espejo con el móvil en la derecha y omite medidas tapadas por el brazo.
+
 ## 0.10.93
 
 - Nutrition abre la cámara directamente y mide el torso sin encuadrar los pies. Detecta el espejo y permite ajustar sus bordes con lupa.
