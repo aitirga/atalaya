@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.76
+
+- Priorizar las peticiones de la skill privada, ampliar el reconocimiento de series y recuperar órdenes de reanudación con vídeo en pausa.
+
 ## 0.10.75
 
 - Activar por Alexa la última serie o una serie fija mediante escenas de Home Assistant sin depender de la invocación de vídeo.
