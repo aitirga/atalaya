@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.67
+
+- Mejorar el reconocimiento de voz en español en la skill privada de Alexa, reanudar series por título y pedir confirmación ante nombres parecidos. Añadir diagnóstico en Sistema, evitar órdenes duplicadas y recuperar entradas de la lista de la compra. El vocabulario temporal de series es opcional y requiere actualizar el modelo privado.
+
 ## 0.10.66
 
 - Ajustes › Luces automáticas: nueva tarjeta «Luz de la tarde» para encender o apagar la luz basal del salón, elegir qué luces se quedan (Cocina, Sofá, Luna, Mesa), su brillo y sus horas.
