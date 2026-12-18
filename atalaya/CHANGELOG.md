@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.88
+
+- Las hojas de gastos quedan solo en Casa → Tools. Compra conserva Lista y Gastos compartidos. Los enlaces anteriores abren la hoja en Tools.
+
 ## 0.10.87
 
 - Biblioteca y Esports eligen la tele en casa y el móvil fuera según el perfil activo. Puedes cambiar el destino manualmente y abrir episodios compatibles o su plataforma en el dispositivo.
