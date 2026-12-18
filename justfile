@@ -124,3 +124,14 @@ deploy:
 [group('Release')]
 runs:
     gh run list --limit 8
+
+# Import private work reports, projects, signature and the v3 template into local data
+[group('Data')]
+expenses-import:
+    uv run python tools/expense_import.py
+
+# Open work expenses against local private data with the demo house on loopback
+[group('Development')]
+expenses-preview:
+    @echo 'http://127.0.0.1:18179/#/casa/tools/gastos'
+    cd atalaya && ATALAYA_HOST=127.0.0.1 ATALAYA_DEMO=1 ATALAYA_PORT=18179 uv run python -m atalaya_server

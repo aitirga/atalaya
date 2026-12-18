@@ -14,6 +14,7 @@ import "../strings-casa.js";
 import { IntercomPage } from "./announce.js";
 import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } from "./appliances.js";
 import { ClimateView } from "./climate.js";
+import { WorkExpenses, canSeeExpenses } from "./expenses.js";
 import { MusicStudio } from "./music.js";
 import { PodcastsPane } from "./podcasts.js";
 import { AddPc } from "./pc.js";
@@ -153,6 +154,7 @@ export function devicePages() {
   const needs = robotNeeds();
   return [
     { id: "tools/spotify", title: "Spotify", icon: "spotify", hint: t("casa.spotify") },
+    canSeeExpenses() && { id: "tools/gastos", title: "Hojas de gastos", icon: "receipt", hint: "Trabajo · Excel" },
     { id: "tools/podcasts", title: t("casa.podcasts"), icon: "headphones", hint: t("casa.podcasts.hint") },
     robots.length > 0 && {
       id: "tools/robot",
@@ -211,6 +213,7 @@ function DevicesPanel({ home, onOpenAppliance }) {
   const sub = useSubpanel();
   const page =
     sub === "spotify" ? html`<${MusicStudio} />` :
+    sub === "gastos" && canSeeExpenses() ? html`<${WorkExpenses} />` :
     sub === "podcasts" ? html`<${PodcastsPane} />` :
     sub === "robot" && (store.vacuums || []).length
       ? html`<${RobotView} />`

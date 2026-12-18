@@ -399,6 +399,7 @@ class Assistant:
         web: bool | Literal["required"] = False,
         seconds: float | None = None,
         image: str | None = None,
+        pdf: str | None = None,
     ) -> Any:
         """One JSON answer from the cheap model, shaped by `schema`. No reasoning: these are small jobs.
 
@@ -409,13 +410,15 @@ class Assistant:
         The caller counts it against the budget (kind "quick"), per device.
         """
         said: Any = text[:MAX_MESSAGE_CHARS]
-        if image:
+        if image or pdf:
             said = [
                 {
                     "role": "user",
                     "content": [
                         {"type": "input_text", "text": said},
-                        {"type": "input_image", "image_url": image, "detail": "high"},
+                        {"type": "input_file", "filename": "ticket.pdf", "file_data": pdf}
+                        if pdf
+                        else {"type": "input_image", "image_url": image, "detail": "high"},
                     ],
                 }
             ]
