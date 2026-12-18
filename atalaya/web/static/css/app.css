@@ -1697,6 +1697,7 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 @media (max-width: 760px) {
   .topbar { min-height: 60px; padding-left: max(16px, env(safe-area-inset-left)); padding-right: max(16px, env(safe-area-inset-right)); }
   .nav { top: auto; bottom: calc(14px + env(safe-area-inset-bottom)); }
+  html.keyboard .nav { visibility: hidden; } /* Android's keyboard shrinks the window (keyboard.js): the bar would ride on it */
   .page { gap: 22px; padding: 4px max(16px, env(safe-area-inset-right)) calc(110px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
   .toast { bottom: calc(86px + env(safe-area-inset-bottom)); }
   .status .txt { display: none; }

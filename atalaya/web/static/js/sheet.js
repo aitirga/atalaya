@@ -6,6 +6,7 @@
 import { html, render, useCallback, useEffect, useLayoutEffect, useRef } from "../vendor/preact-htm.js";
 import { Icon } from "./icons.js";
 import { t } from "./i18n.js";
+import { onKeyboard } from "./keyboard.js";
 
 const PHONE = "(max-width: 760px)";
 const HALF = 0.62; // a tall sheet opens to this share of the screen, and expands when pulled up
@@ -95,6 +96,19 @@ export function Sheet({ expanded = false, label, onClose, className = "", glow =
     element.getBoundingClientRect(); // commit the start position before animating
     place(expanded ? 0 : stops().half, true);
   }, []);
+
+  // Android's keyboard shrinks the window, and the sheet sits on top of it (keyboard.js): typing in one
+  // half open opens it fully, so the form has the room left, with the field in sight.
+  useEffect(
+    () =>
+      onKeyboard((up) => {
+        const field = document.activeElement;
+        if (!up || closing.current || !matchMedia(PHONE).matches || !panel.current?.contains(field)) return;
+        if (position.current > 1) place(0, true);
+        setTimeout(() => field.isConnected && field.scrollIntoView({ block: "nearest" }), 380);
+      }),
+    [],
+  );
 
   useEffect(() => {
     const element = panel.current;
