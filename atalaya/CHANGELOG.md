@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.89
+
+- Nutrition sincroniza Salud de Apple desde Home Assistant, muestra ocho lecturas y admite objetivos de hasta 1 kg por semana.
+
 ## 0.10.88
 
 - Las hojas de gastos quedan solo en Casa → Tools. Compra conserva Lista y Gastos compartidos. Los enlaces anteriores abren la hoja en Tools.
