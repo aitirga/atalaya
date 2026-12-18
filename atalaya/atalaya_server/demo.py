@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import math
 import random
 import re
@@ -487,6 +488,12 @@ class DemoHub(Hub):
                 max=100,
                 step=1,
             )
+        self._put("input_boolean.luces_atardecer", "on", "Luces · atardecer")
+        self._put(
+            "input_text.luces_atardecer_nivel",
+            json.dumps({"fase": "tarde", "salon": 50, "cocina": 85, "t": int(time.time())}),
+            "Luces · atardecer nivel",
+        )
         # The living room's evening light: on/off, brightness, its hours and which lights (evening-light.js).
         self._put("input_boolean.luces_basal", "on", "Luces · basal")
         for slug, name, value, low, high, unit in (

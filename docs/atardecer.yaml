@@ -1,0 +1,79 @@
+# Home Assistant automation. Only publishes the light level, never switches a lamp.
+# Set the entity names here to match the two meters and the living room light group.
+id: atalaya_luces_atardecer
+alias: Luces · encendido progresivo al atardecer
+description: >-
+  Estima la luz que falta junto a la ventana y en el comedor. La cocina, más
+  alejada de la ventana, empieza antes. La automatización de presencia decide
+  qué lámparas se encienden y sigue respetando los ajustes manuales.
+mode: single
+triggers:
+  - trigger: time_pattern
+    minutes: "/1"
+  - trigger: homeassistant
+    event: start
+  - trigger: state
+    entity_id: input_boolean.luces_atardecer
+conditions:
+  - condition: state
+    entity_id: input_boolean.luces_atardecer
+    state: "on"
+variables:
+  ventana: sensor.presencia_salon_illuminance_2
+  comedor: sensor.presencia_comedor_illuminance
+  grupo: light.luces_del_salon
+  memoria: input_text.luces_atardecer_nivel
+actions:
+  - variables:
+      nivel: >-
+        {%- set ahora = as_timestamp(now()) | int -%}
+        {%- set antes = states(memoria) | from_json({}) -%}
+        {%- set antes = antes if antes is mapping else {} -%}
+        {%- set sol = state_attr('sun.sun', 'elevation') | float(none) -%}
+        {%- set sube = state_attr('sun.sun', 'rising') -%}
+        {%- if sol is none or sube is none -%}
+          {{ {'fase':'sin_sol'} }}
+        {%- elif sol <= -2 -%}
+          {{ {'fase':'noche'} }}
+        {%- elif sube -%}
+          {{ {'fase':'dia'} }}
+        {%- else -%}
+          {#- Un sensor sin datos recientes no equivale a oscuridad. -#}
+          {%- set lx = states(ventana) | float(-1) -%}
+          {%- set lx2 = states(comedor) | float(-1) -%}
+          {%- set valido = lx >= 0 and ahora - as_timestamp(states[ventana].last_updated) < 900 -%}
+          {%- set valido2 = lx2 >= 0 and ahora - as_timestamp(states[comedor].last_updated) < 900 -%}
+          {#- De 120 a 20 lx en la ventana y de 55 a 10 lx en el comedor.
+              El segundo sensor afina la parte media de la curva. -#}
+          {%- set a = [[(120 - lx) / 100, 0] | max, 1] | min if valido else 0 -%}
+          {%- set b = [[(55 - lx2) / 45, 0] | max, 1] | min if valido2 else a -%}
+          {%- set falta = a + 0.8 * a * (1-a) * (b-a) if valido else b -%}
+          {%- set fondo = [[(450 - lx) / 370, 0] | max, 1] | min if valido else falta -%}
+          {#- Al bajar el sol de 7 a -1 grados la luz artificial no puede ocultar la puesta.
+              La curva cúbica entra y sale sin saltos en los extremos. -#}
+          {%- set ocaso = [[(7 - sol) / 8, 0] | max, 1] | min -%}
+          {%- set x = [falta, ocaso] | max -%}
+          {%- set y = [x, fondo] | max -%}
+          {%- set salon = (100 * x*x * (3 - 2*x)) | round(0) | int -%}
+          {%- set cocina = (100 * y*y * (3 - 2*y)) | round(0) | int -%}
+          {%- set segundos = ahora - antes.get('t', 0) | int(0) -%}
+          {%- if antes.get('fase') == 'tarde' and 0 <= segundos <= 240 -%}
+            {#- Con las luces encendidas al caer la tarde, su propio reflejo no
+                debe volver a bajarlas. Antes de esa hora se disipan las nubes. -#}
+            {%- set reflejo = is_state(grupo, 'on') and (sol <= 12 or not valido or lx < 180) -%}
+            {%- set subir = [5, (segundos / 12) | round(0) | int] | min -%}
+            {%- set bajar = 0 if reflejo else [2, (segundos / 30) | round(0) | int] | min -%}
+            {%- set s = antes.get('salon') | int(salon) -%}
+            {%- set c = antes.get('cocina') | int(cocina) -%}
+            {%- set salon = [[salon, s - bajar] | max, s + subir] | min -%}
+            {%- set cocina = [[cocina, c - bajar] | max, c + subir] | min -%}
+          {%- endif -%}
+          {{ {'fase':'tarde','salon':salon,'cocina':cocina,'t':ahora} }}
+        {%- endif -%}
+  - condition: template
+    value_template: "{{ nivel != (states(memoria) | from_json({})) }}"
+  - action: input_text.set_value
+    target:
+      entity_id: input_text.luces_atardecer_nivel
+    data:
+      value: "{{ nivel | to_json }}"

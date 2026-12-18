@@ -1435,6 +1435,33 @@ under automatic control with presence in the room, take the lower of its
 computed brightness and the lamp's ceiling before recording or issuing the
 order. Keep the evening light for an empty room independent.
 
+**Gradual lighting** uses the window and dining room lux meters plus the
+elevation of the setting sun. The switch is in the presence card. The
+percentages refer to each lamp's automatic target. At 50% in the living
+room, a sofa lamp capped at 60% reaches 30%. The kitchen, further from
+the window, starts earlier. Detecting someone still brings their zone
+to its current target promptly.
+
+The [Home Assistant automation](../docs/atardecer.yaml) runs independently
+of the dashboard. Create `input_boolean.luces_atardecer` and an
+`input_text.luces_atardecer_nivel` helper (200 characters, no fixed
+initial value). Set the sensor and light entity names in the automation.
+The sensor near the window takes priority while it has recent readings.
+With both readings missing for 15 minutes, the sun supplies the curve.
+The level rises up to five points a minute. Reflected light is ignored
+while the lamps are on near sunset.
+
+The existing presence automation still owns the lights. Watch the switch,
+the text helper and expiry of the latest reading. Ignore changes to the
+timestamp alone. With the switch on, outside night mode, parse the JSON
+and apply it only for `fase == 'tarde'` and `0 <= now - t < 240` (seconds).
+Use `salon` or `cocina` in 0–100 as a multiplier after the ceiling and
+instead of the old daylight threshold. Zero means off. Round nonzero
+targets to at least 1%. Allow small changes and a 50-second transition
+for ambient updates, keeping normal timing for presence and manual input.
+When the reading expires, the switch is off or the phase changes, the
+ordinary automation takes over. The helper never switches lamps itself.
+
 The evening light keeps some living-room lights on softly while somebody is at
 home and it is dark, even when the radar sees nobody (somebody sitting still at
 the table is not left in the dark). Its card turns it on or off

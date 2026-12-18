@@ -157,6 +157,12 @@
 .presence-lights { display: grid; gap: 10px; margin-top: 12px; padding: 16px 18px; }
 .presence-lights .evening-head { grid-template-columns: auto 1fr; margin-bottom: 4px; }
 .presence-lights small { color: var(--text-2); line-height: 1.4; }
+.dusk-light { display: grid; gap: 7px; padding-top: 12px; margin-top: 4px; border-top: 1px solid var(--line); }
+.dusk-head, .dusk-levels span { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.dusk-head strong { font-family: var(--display); }
+.dusk-levels { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; font-size: 0.85rem; }
+.dusk-levels b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.dusk-levels i { display: block; height: 5px; border-radius: 6px; margin-top: 5px; background: linear-gradient(to right, var(--lit) var(--progress), var(--lit-soft) var(--progress)); }
 .presence-limit { display: grid; grid-template-columns: 40px minmax(0, 1fr) 40px; align-items: center; gap: 8px; }
 .presence-limit .round { width: 40px; height: 40px; }
 .presence-limit .round:disabled { opacity: 0.4; }
