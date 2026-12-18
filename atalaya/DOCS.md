@@ -1356,6 +1356,19 @@ explicitly for the TV cannot select an unrelated speaker. Turn this path off wit
 
 ### «Alexa, dile a Atalaya que…»
 
+After a reply, the skill listens for another turn. Say «atrás», «salir» or
+«gracias» to finish. Alexa closes the microphone after its listening window
+and reprompt. For context Atalaya keeps up to three exchanges in memory per
+Echo and session, drops them on exit and ignores entries older than 90 seconds.
+An explicit command such as «pulsa atrás en la tele» still controls the TV.
+
+Try «pon mi serie» for the most recent series. The local name «la elfa»
+also works for Frieren. When Amazon sends a video command with the title
+missing, open Atalaya on the same linked Echo within 90 seconds. With title
+hints enabled, the skill can suggest the most recent series. It waits for
+confirmation before playing it. A clear, explicit video request diverted
+from the skill can be recovered silently from the Echo event.
+
 Use «Alexa, dile a Atalaya que ponga la serie …» or «Alexa, pregunta a Atalaya
 cuánto llevamos gastado». If Alexa chooses music or another service, say
 «Alexa, abre Atalaya», wait for «Dime» and then say «pon la serie …».

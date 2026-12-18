@@ -72,6 +72,8 @@ FOR_THE_SKILL = re.compile(
     r"(?: la skill)?(?: de)? atalaya\b"
 )
 ASK_COOLDOWN_SECONDS = 5.0  # one question to the assistant at a time per Echo
+VIDEO_INVOCATION = re.compile(r"(?:di ?le|pide ?le|pide) a atalaya que (?:me |nos )?(?:ponga[s]?|pon|reproduzca) (.+)")
+MISSING_TITLE = re.compile(r"(?:(?:la )?serie )?en (?:la (?:tele|television|tv)|el apple tv)")
 ASK_SECONDS = 45.0
 # Amazon's history gives one record for a whole «conversation» with an Echo (2026-12-08: 53 minutes of talking
 # under «Control de Reproducción · Para la reproducción.»): its first words, with a new time at each thing said
@@ -285,6 +287,7 @@ class AlexaRemote:
         self.skill_ready: Callable[[], bool] | None = None
         self.skill_handled: Callable[[str, float, str], bool] | None = None
         self.series_request: Callable[[str, str | None], Awaitable[str | None]] | None = None
+        self.missing_title: Callable[[str, float], None] | None = None
         self._echo_starts: dict[str, tuple[float, str, str]] = {}
 
     # -- the house ---------------------------------------------------------------------------------
@@ -509,6 +512,29 @@ class AlexaRemote:
         if heard_before and heard_before[0] == words and when - heard_before[1] < CONVERSATION_SECONDS:
             if command_of(words) or ABOUT_TV.search(words) or FOR_THE_SKILL.match(words):
                 self.recent.append({"at": now, "status": "repeat"})
+            return None
+        # Amazon sometimes routes «Di le a Atalaya que ponga …» to Video instead
+        # of invoking the skill. Only recover explicit playback, never run chat.
+        video = VIDEO_INVOCATION.fullmatch(words) if title == "video" else None
+        if video and self.skill_ready and self.skill_ready():
+            order = "pon " + video[1]
+            if self.skill_handled and self.skill_handled(order, when, event_id):
+                return None
+            if MISSING_TITLE.fullmatch(video[1]):
+                if self.missing_title:
+                    self.missing_title(event_id, when)
+                self.recent.append({"at": now, "status": "missing_title"})
+                return None
+            if self.series_request:
+                # Give a concurrent authenticated skill request precedence.
+                await asyncio.sleep(1)
+                if self.skill_handled and self.skill_handled(order, when, event_id):
+                    return None
+                if self._pending.get(event_id) or not self.hub.connected:
+                    return None
+                area = (self.hub.entities.get(event_id) or {}).get("area")
+                result = await self.series_request(order, area)
+                self.recent.append({"at": now, "status": result or "title_unclear"})
             return None
         for_skill = FOR_THE_SKILL.match(words)
         if for_skill and self.skill_ready and self.skill_ready():

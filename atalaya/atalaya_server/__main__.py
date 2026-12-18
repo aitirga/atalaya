@@ -600,6 +600,7 @@ def main() -> None:
     if remote is not None and skill is not None:
         remote.skill_ready = lambda: skill.skill_id is not None
         remote.skill_handled = skill.handled
+        remote.missing_title = skill.missing_title
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))

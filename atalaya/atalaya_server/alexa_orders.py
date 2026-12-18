@@ -72,6 +72,9 @@ _WATCH = re.compile(
     rf"(?: en (?:{_TV}|el apple tv)| por donde (?:ibamos|iba|lo dejamos|nos quedamos))?"
 )
 _CHECK = re.compile(r"(?:dime )?(?:si )?(?:re)?conoces? la serie (.+)")
+_CURRENT_SERIES = re.compile(
+    rf"pon (?:la serie )?(?:mi serie actual|mi serie|la serie|la ultima serie)(?: en (?:{_TV}|el apple tv))?"
+)
 
 
 def normalized(said: str) -> str:
@@ -155,6 +158,11 @@ def _similar(left: str, right: str) -> bool:
 
 def series_order(bridge: Bridge, said: str, *, suggestions: bool) -> SeriesOrder | None:
     words = normalized(said)
+    if _CURRENT_SERIES.fullmatch(words):
+        current = next((s for s in bridge.toolbox.watching.recent(MAX_SHOWS) if s.series), None)
+        if current:
+            return SeriesOrder(play=current.id)
+        return SeriesOrder(reply="No tengo ninguna serie en Seguir viendo.")
     check = _CHECK.fullmatch(words)
     request = check or _WATCH.fullmatch(words)
     if not request or scene(words):

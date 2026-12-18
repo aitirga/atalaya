@@ -24,7 +24,7 @@ TITLES = (
     Title(
         "Frieren",
         ("Sousou no Frieren", "Frieren más allá del final del viaje", "Frieren tras finalizar el viaje", "Frie Ren"),
-        ("friren", "fríen", "free ren", "frier en", "fire", "fiebre"),
+        ("friren", "fríen", "free ren", "frier en", "fire", "fire en", "fiebre"),
     ),
     Title("One Piece", ("Wan Pis", "Uan Pis")),
     Title("Solo Leveling", ("Solo Levelin",)),
@@ -61,6 +61,9 @@ def _key(text: str) -> str:
 
 
 _BY_NAME = {_key(word): entry for entry in TITLES for word in (entry.name, *entry.aliases)}
+# Easy Spanish alternatives for the open speech slot. Keep these out of the Amazon model.
+_BY_NAME["la elfa"] = _BY_NAME["frieren"]
+_BY_NAME["de la elfa"] = _BY_NAME["frieren"]
 
 
 def short_title(title: str) -> str:

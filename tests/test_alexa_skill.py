@@ -564,7 +564,9 @@ async def test_a_near_title_only_plays_after_confirmation_on_the_same_echo_and_s
     assert resumed == ["one"] and not skill.assistant.asked
 
 
-@pytest.mark.parametrize("words", ["pon fire en la televisión", "fiebre", "free ren", "fríen"])
+@pytest.mark.parametrize(
+    "words", ["pon fire en la televisión", "fire en en la televisión", "fiebre", "free ren", "fríen"]
+)
 async def test_uncertain_transcriptions_need_a_yes_and_do_not_launch_a_search(words):
     skill, resumed = _series_skill()
     reply = await skill.handle(turn("FrasePon", words))
@@ -572,6 +574,70 @@ async def test_uncertain_transcriptions_need_a_yes_and_do_not_launch_a_search(wo
     assert not resumed and not skill.assistant.asked
     await skill.handle(turn("AMAZON.YesIntent"))
     assert resumed == ["one"]
+
+
+@pytest.mark.parametrize("exit_word", ["atrás", "salir", "ya está", "gracias"])
+async def test_conversation_keeps_context_on_one_echo_and_exits(exit_word):
+    skill, played = _series_skill()
+    messages = []
+
+    async def chat(history, **kwargs):
+        messages.append(history)
+        yield {"type": "reply", "text": "Aquí estoy."}
+
+    skill.assistant.chat = chat
+    response = await skill.handle(turn("FrasePon", "la elfa", new=True))
+    assert played == ["one"] and not response["response"]["shouldEndSession"]
+    assert response["response"]["directives"][0]["type"] == "Dialog.ElicitSlot"
+    await skill.handle(turn("FraseLibre", "quién es el protagonista"))
+    assert messages[-1][0]["content"] == "pon la elfa" and messages[-1][1]["content"] == "Reanudando."
+    await skill.handle(turn("FraseLibre", "qué pasó", device="other"))
+    assert len(messages[-1]) == 1
+    end = await skill.handle(turn("FraseLibre", exit_word))
+    assert end["response"]["shouldEndSession"] and "directives" not in end["response"]
+    await skill.handle(turn("FraseLibre", "qué pasó"))
+    assert len(messages[-1]) == 1 and played == ["one"]
+
+
+@pytest.mark.parametrize("age", [5, 95])
+async def test_missing_title_recovery_is_local_to_the_same_echo_and_expires(age):
+    skill, played = _series_skill()
+    skill.devices["echo"] = "event.living_voice_event"
+    skill.missing_title("event.living_voice_event", NOW - age)
+
+    def launch(device):
+        body = turn("FrasePon", device=device, new=True)
+        body["request"] = {"type": "LaunchRequest"}
+        return body
+
+    assert text_of(await skill.handle(launch("other"))) == "Dime."
+    reply = await skill.handle(launch("echo"))
+    assert not played and not skill.assistant.asked
+    assert ("¿Quieres ver Frieren" in text_of(reply)) == (age < 90)
+    await skill.handle(turn("AMAZON.YesIntent"))
+    assert played == (["one"] if age < 90 else [])
+    assert text_of(await skill.handle(launch("echo"))) == "Dime."
+
+
+@pytest.mark.parametrize(
+    "words", ["mi serie", "mi serie actual", "mi serie en la tele", "la elfa", "la serie de la elfa"]
+)
+async def test_continue_a_series_without_pronouncing_a_foreign_title(words):
+    from atalaya_server.watching import Show
+
+    skill, played = _series_skill()
+    skill.bridge.toolbox.watching.shows["app"] = Show(id="app", name="TV", app="TV", series=False, last_seen=100)
+    await skill.handle(turn("FrasePon", words))
+    assert played == ["one"] and not skill.assistant.asked
+
+
+async def test_missing_title_inside_the_skill_never_opens_search():
+    skill, played = _series_skill()
+    reply = await skill.handle(turn("FrasePon", "en la televisión"))
+    assert "¿Quieres ver Frieren" in text_of(reply) and not played and not skill.assistant.asked
+    await skill.handle(turn("AMAZON.NoIntent"))
+    await skill.handle(turn("AMAZON.YesIntent"))
+    assert not played
 
 
 @pytest.mark.parametrize(

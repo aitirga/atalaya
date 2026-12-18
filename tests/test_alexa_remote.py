@@ -399,6 +399,36 @@ def test_the_same_words_long_after_are_said_again():
     assert len(house.calls) == 2
 
 
+def test_video_routing_without_a_title_cannot_play_or_speak():
+    house = House()
+    remote, assistant = with_assistant(house)
+    remote.skill_ready = lambda: True
+    missed = []
+    remote.missing_title = lambda event, when: missed.append(event)
+    say(house, remote, "Di le a Atalaya que ponga en la televisión.", "Vídeo", ago=6)
+    say(house, remote, "Di le a Atalaya que ponga en la televisión.", "Vídeo", ago=2)
+    assert missed == ["event.echo_voice_event"] and not assistant.asked and not house.calls
+
+
+@pytest.mark.parametrize("handled", [True, False])
+def test_video_routing_defers_to_the_skill_before_attempting_an_exact_title(handled):
+    house = House()
+    remote, assistant = with_assistant(house)
+    remote.skill_ready = lambda: True
+    played = []
+
+    async def play(words, area):
+        played.append((words, area))
+        return "series_play"
+
+    remote.series_request = play
+    replies = iter([False, handled])
+    remote.skill_handled = lambda *_: next(replies)
+    say(house, remote, "Di le a Atalaya que ponga Frieren en la televisión.", "Vídeo")
+    assert played == ([] if handled else [("pon frieren en la television", "living_room")])
+    assert not house.calls and not assistant.asked
+
+
 def test_words_for_the_houses_own_skill_are_left_to_it():
     house = House()
     remote, assistant = with_assistant(house)

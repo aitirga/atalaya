@@ -64,7 +64,7 @@ from .alexa_model import (
 )
 from .alexa_model import INTENTS as INTENTS
 from .alexa_orders import action_for, direct, normalized, series_order
-from .alexa_remote import ALEXA, REMOTE, command_of, fold, paused_video
+from .alexa_remote import ALEXA, MISSING_TITLE, REMOTE, command_of, fold, paused_video
 from .alexa_titles import TITLES
 from .hub import log
 from .viewer import Viewer
@@ -175,6 +175,8 @@ class Skill:
         self._wrong: deque[float] = deque(maxlen=WRONG[0])
         self._requests: dict[str, tuple[float, asyncio.Task[dict[str, Any]]]] = {}
         self._confirmations: dict[tuple[str, str], tuple[float, str]] = {}
+        self._missing: dict[str, float] = {}
+        self._history: dict[tuple[str, str], tuple[float, list[dict[str, str]]]] = {}
         self.recent: deque[dict[str, Any]] = deque(maxlen=20)
         self._tasks: set[asyncio.Task[Any]] = set()
         self._load()
@@ -315,7 +317,7 @@ class Skill:
                         return True
         return False
 
-    async def ask(self, said: str, room: str | None) -> str:
+    async def ask(self, said: str, room: str | None, history: list[dict[str, str]] | None = None) -> str:
         assistant = self.assistant
         if assistant is None or not getattr(assistant, "enabled", False):
             return NO_ASSISTANT
@@ -328,7 +330,7 @@ class Skill:
         try:
             assistant.budget.take("chat", "alexa")
             async for event in assistant.chat(
-                [{"role": "user", "content": question}],
+                [*(history or []), {"role": "user", "content": question}],
                 mode="chat",
                 viewer=Viewer(address="alexa"),
                 actor="Alexa",
@@ -370,6 +372,36 @@ class Skill:
         self._track(task)
         return await asyncio.shield(task)
 
+    def _continue(self, key: tuple[str, str], said: str, reply: str) -> dict[str, Any]:
+        if not all(key):
+            return say(reply)
+        history = self._history.pop(key, (0, []))[1]
+        history = [*history[-4:], {"role": "user", "content": said}, {"role": "assistant", "content": reply}]
+        if len(self._history) >= MAX_REQUESTS:
+            self._history.pop(next(iter(self._history)))
+        self._history[key] = (self.clock(), history)
+        answer = say(reply, end=False)
+        response = answer["response"]
+        response["reprompt"]["outputSpeech"]["text"] = "¿Algo más?"
+        if self.dialog:
+            response["directives"] = [elicit_order()]
+        return answer
+
+    def missing_title(self, event_id: str, when: float) -> None:
+        """Only remember the Echo and time. A passive transcript cannot start a guessed show."""
+        if self.series and event_id in self.devices.values():
+            self._missing[event_id] = when
+
+    def _suggest_recent(self, key: tuple[str, str], now: float) -> dict[str, Any] | None:
+        if not (self.series and self.bridge and all(key) and len(self._confirmations) < MAX_REQUESTS):
+            return None
+        show = next((s for s in self.bridge.toolbox.watching.recent(MAX_SHOWS) if s.series), None)
+        if not show:
+            return None
+        self._confirmations[key] = (now, show.id)
+        self.recent.append({"at": now, "status": "confirm", "route": "direct"})
+        return say(spoken(f"No me llegó el título. ¿Quieres ver {show.name}?"), end=False)
+
     def _launch(self, system: dict[str, Any], session: dict[str, Any], now: float) -> dict[str, Any]:
         """Amazon rejects an ElicitSlot and UpdateDynamicEntities in the same response."""
         self.recent.append({"at": now, "status": "launch"})
@@ -405,9 +437,21 @@ class Skill:
         device_id = str(_object(system.get("device")).get("deviceId") or "")
         session_id = str(session.get("sessionId") or "")
         key = (session_id, device_id)
+        self._history = {k: v for k, v in self._history.items() if 0 <= now - v[0] < 90}
+        if session.get("new") or kind in {"LaunchRequest", "SessionEndedRequest"}:
+            self._history.pop(key, None)
         # A suggestion is valid for one reply from the same Echo and session. No IDs go to Amazon.
         self._confirmations = {k: v for k, v in self._confirmations.items() if 0 <= now - v[0] < CONFIRM_SECONDS}
         pending = self._confirmations.pop(key, None)
+        if kind in {"LaunchRequest", "IntentRequest"}:
+            missed = self._missing.pop(self.devices.get(device_id, ""), None)
+            if (
+                kind == "LaunchRequest"
+                and missed is not None
+                and 0 <= now - missed <= 90
+                and (suggestion := self._suggest_recent(key, now))
+            ):
+                return suggestion
         if kind == "LaunchRequest":
             return self._launch(system, session, now)
         if kind != "IntentRequest":
@@ -417,10 +461,24 @@ class Skill:
         if name in ("AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent", "AMAZON.NoIntent") or (
             intent.get("confirmationStatus") == "DENIED"
         ):
+            self._history.pop(key, None)
             return say("Vale.")
         if name == "AMAZON.HelpIntent":
             return say(HELP, end=False)
         said = words_of(request) if intent else None
+        if said and fold(said).removesuffix(" por favor") in {
+            "atras",
+            "salir",
+            "sal",
+            "volver atras",
+            "terminar",
+            "fin",
+            "hasta luego",
+            "ya esta",
+            "eso es todo",
+        }:
+            self._history.pop(key, None)
+            return say("Vale.")
         if name in NEW_MODEL and not self.dialog:
             self.dialog = True  # known new model, including households with title sharing turned off
             self._save()
@@ -439,6 +497,7 @@ class Skill:
                 "no",
                 "gracias",
             }:
+                self._history.pop(key, None)
                 return say("Vale.")
             if words in {"escucha", "una orden", "tengo una pregunta"}:
                 said = None
@@ -472,6 +531,11 @@ class Skill:
         self.recent.append(trace)
         # Record even a clarification before returning, so a delayed voice event cannot play it.
         if self.bridge and not series_id:
+            phrase = normalized(said)
+            if phrase.startswith("pon ") and MISSING_TITLE.fullmatch(phrase[4:]):
+                record["reply"] = "Falta el título."
+                trace["status"] = "missing_title"
+                return self._suggest_recent(key, now) or say("Dime el nombre de la serie.", end=False)
             suggest = bool(self.series and session_id and device_id and len(self._confirmations) < MAX_REQUESTS)
             order = series_order(self.bridge, said, suggestions=suggest)
             if order and order.reply:
@@ -481,7 +545,9 @@ class Skill:
                 trace.update(
                     status="confirm" if order.confirm else "listening" if order.listen else "answered", route="direct"
                 )
-                return say(record["reply"], end=not order.listen)
+                if order.listen:
+                    return say(record["reply"], end=False)
+                return self._continue(key, said, record["reply"])
             if order:
                 series_id = order.play
         action = action_for(self.bridge, normalized(said), series_id) if self.bridge else None
@@ -492,27 +558,33 @@ class Skill:
             action["accion"].startswith("tele_")
             or action["accion"] in {"seguir_viendo", "siguiente_capitulo", "capitulo_anterior", "pausa", "reanudar"}
         )
-        task = asyncio.create_task(self._answer(record, self.room(event_id), trace, action))
+        history = self._history.get(key, (0, []))[1]
+        task = asyncio.create_task(self._answer(record, self.room(event_id), trace, action, history))
         self._track(task)
         finished, _ = await asyncio.wait(
             {task}, timeout=min(ANSWER_SECONDS, TV_ANSWER_SECONDS) if is_tv else ANSWER_SECONDS
         )
         if finished:
-            return say(task.result())
+            return self._continue(key, said, task.result())
         record["late"] = True
         trace["ack_ms"] = round((self.clock() - now) * 1000)
         self._track(asyncio.create_task(self._say_later(task, trace, device_id, now)))
-        return say(WORKING)
+        return self._continue(key, said, WORKING)
 
     async def _answer(
-        self, record: dict[str, Any], room: str | None, trace: dict[str, Any], action: dict[str, Any] | None
+        self,
+        record: dict[str, Any],
+        room: str | None,
+        trace: dict[str, Any],
+        action: dict[str, Any] | None,
+        history: list[dict[str, str]],
     ) -> str:
         try:
             async with asyncio.timeout(WORK_SECONDS):
                 reply = await direct(self.bridge, record["said"], action=action)
                 trace["route"] = "direct" if reply is not None else "assistant"
                 if reply is None:
-                    reply = await self.ask(record["said"], room)
+                    reply = await self.ask(record["said"], room, history)
         except Exception as error:  # noqa: BLE001 - a command might already have run
             log.warning("Alexa order failed (%s)", type(error).__name__)
             reply = UNCERTAIN
