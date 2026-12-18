@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.77
+
+- Hojas de gastos en Casa → Tools con lectura de fotos, PDF y texto, proyectos, historial y descarga de Excel con justificantes.
+
 ## 0.10.76
 
 - Priorizar las peticiones de la skill privada, ampliar el reconocimiento de series y recuperar órdenes de reanudación con vídeo en pausa.
