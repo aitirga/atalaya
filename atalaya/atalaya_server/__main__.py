@@ -49,6 +49,7 @@ from . import (
     alexa_orders,
     alexa_remote,
     alexa_skill,
+    alexa_vocabulary,
     announce,
     assistant_routes,
     autopilot,
@@ -596,6 +597,10 @@ def main() -> None:
         skill = alexa_skill.Skill(
             hub, assistant, access_dir / "alexa_skill.json", bridge=bridge, series=bool(options.get("alexa_series"))
         )
+        if skill.series and hub.mode != "demo":
+            skill.daily = alexa_vocabulary.Vocabulary(toolbox, briefing, briefing.clock)
+            briefing.voice_update = skill.daily.update
+            bridge.daily = skill.daily
     alexa_skill.setup(app, skill, access, bridge=bridge)
     if remote is not None and skill is not None:
         remote.skill_ready = lambda: skill.skill_id is not None

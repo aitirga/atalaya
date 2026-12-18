@@ -1356,6 +1356,26 @@ explicitly for the TV cannot select an unrelated speaker. Turn this path off wit
 
 ### «Alexa, dile a Atalaya que…»
 
+With the private skill and `alexa_series` enabled, the morning esports briefing
+also maintains a local voice dictionary. It includes recently watched series
+(45 days), followed series, followed esports, games in the TV's Steam library
+and channels followed by the household. Unfollowing a series removes its
+suggestions while retaining its viewing history. A full title can still be
+requested. Re-following restores its eligibility.
+
+At briefing time the assistant receives the category and public name of up to
+24 uncached entries, with temporary row numbers. It suggests up to three
+alternate names each. The job skips unchanged names and can also run on a
+manual briefing refresh. Removal takes effect at lookup time, including if
+the assistant is unavailable. The cache is in `esports/voice-names.json`.
+The generated list stays local to the skill backend. Amazon still receives
+only the limited recent series vocabulary described below.
+
+Try «cómo puedo pedir la serie …», «resumen de …», «reconoces el canal …»
+or «pon el juego …». Learned playback names and Steam launches require
+confirmation on the same Echo. The target must still be present when you
+confirm. Alexa diagnostics show counts without names or listening history.
+
 After a reply, the skill listens for another turn. Say «atrás», «salir» or
 «gracias» to finish. Alexa closes the microphone after its listening window
 and reprompt. For context Atalaya keeps up to three exchanges in memory per

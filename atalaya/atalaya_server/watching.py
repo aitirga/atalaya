@@ -117,6 +117,7 @@ class Show:
     catalog: int | None = None  # the series in the catalog (catalog.py), once known: its poster and facts
     news: dict[str, Any] | None = None  # where they are in it (catalog.where): {seen, total, left, fresh, next}
     news_at: float = 0.0
+    voice_hidden: bool = False  # an unfollowed series stays in history but loses its daily voice suggestions
 
     def link(self) -> str | None:
         """A link the Apple TV opens straight on this episode, when the app takes one by what it reports."""
@@ -512,6 +513,9 @@ class Watching:
         now = time.time() if now is None else now
         key = f"c{catalog}"
         known = self.tracked.get(key)
+        for show in self.shows.values():
+            if show.catalog == catalog or (not show.catalog and fold(show.name) == fold(title)):
+                show.voice_hidden = False
         self.tracked[key] = {
             "key": key,
             "catalog": catalog,
@@ -534,8 +538,12 @@ class Watching:
         return self.tracked.get(key)
 
     def untrack(self, key: str) -> bool:
-        if self.tracked.pop(key, None) is None:
+        removed = self.tracked.pop(key, None)
+        if removed is None:
             return False
+        for show in self.shows.values():
+            if show.catalog == removed["catalog"] or (not show.catalog and fold(show.name) == fold(removed["title"])):
+                show.voice_hidden = True
         self._save()
         self._changed()
         return True

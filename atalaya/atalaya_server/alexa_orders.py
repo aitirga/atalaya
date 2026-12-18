@@ -159,7 +159,8 @@ def _similar(left: str, right: str) -> bool:
 def series_order(bridge: Bridge, said: str, *, suggestions: bool) -> SeriesOrder | None:
     words = normalized(said)
     if _CURRENT_SERIES.fullmatch(words):
-        current = next((s for s in bridge.toolbox.watching.recent(MAX_SHOWS) if s.series), None)
+        candidates = bridge.daily.active_shows() if bridge.daily else bridge.toolbox.watching.recent(MAX_SHOWS)
+        current = next((s for s in candidates if s.series), None)
         if current:
             return SeriesOrder(play=current.id)
         return SeriesOrder(reply="No tengo ninguna serie en Seguir viendo.")
@@ -174,6 +175,8 @@ def series_order(bridge: Bridge, said: str, *, suggestions: bool) -> SeriesOrder
     shows = [s for s in bridge.toolbox.watching.recent(MAX_SHOWS) if s.series]
     # Prefer the full title, then the part before a subtitle. Never play a guessed substring.
     matches = [show for show in shows if fold(show.name) == title]
+    if bridge.daily:
+        shows = bridge.daily.active_shows()
     if not matches:
         matches = [show for show in shows if same_title(title, show.name)]
     if len(matches) > 1:
@@ -207,6 +210,8 @@ async def video_request(bridge: Bridge, words: str, area: str | None) -> str | N
     """A passive Echo event cannot answer a clarification. Avoid a second spoken answer or a guessed search."""
     order = series_order(bridge, words, suggestions=False)
     if not order:
+        if bridge.daily and bridge.daily.resolve(normalized(words)):
+            return "title_unclear"
         return None
     if not order.play:
         return "title_unclear" if order.listen else None

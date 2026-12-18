@@ -641,6 +641,7 @@ class Briefing:
         self.running: set[str] = set()
         self.error: str | None = None
         self.demo = False
+        self.voice_update: Callable[..., Awaitable[None]] | None = None
         self.on_change: Callable[[], None] = lambda: None
         self._tried: dict[str, float] = {}
         self._asked: dict[str, float] = {}
@@ -677,6 +678,19 @@ class Briefing:
             log.warning("esports: could not keep %s: %s", name, error)
             if name == "prefs.json":
                 raise EsportsError("save_failed") from error
+
+    def read_voice_names(self) -> dict[str, Any]:
+        saved = self._read("voice-names.json")
+        return saved if isinstance(saved, dict) else {}
+
+    def write_voice_names(self, data: dict[str, Any]) -> None:
+        self._write("voice-names.json", data)
+
+    def _update_voice(self, *, manual: bool = False) -> None:
+        if self.voice_update:
+            task = asyncio.create_task(self.voice_update(manual=manual))
+            self._tasks.add(task)
+            task.add_done_callback(self._tasks.discard)
 
     def _load(self) -> None:
         prefs = self._read("prefs.json")
@@ -1370,6 +1384,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
         if not wanted:
             return
         self._asked.update(dict.fromkeys(wanted, now))
+        self._update_voice(manual=True)
         task = asyncio.create_task(self.refresh(wanted))
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
@@ -1389,6 +1404,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
 
     async def tick(self) -> None:
         now = self.clock()
+        self._update_voice()
         wanted = [key for key in self.due(now) if now - self._tried.get(key, -RETRY_SECONDS) >= RETRY_SECONDS]
         if wanted:
             self._tried.update(dict.fromkeys(wanted, now))

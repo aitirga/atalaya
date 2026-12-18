@@ -296,6 +296,7 @@ class Bridge:
         self.pcs = pcs
         self.esports = esports
         self.briefing = briefing
+        self.daily: Any = None
         self.autopilot = autopilot
         self._running: set[asyncio.Task[Any]] = set()
         self.recent: deque[dict[str, Any]] = deque(maxlen=20)

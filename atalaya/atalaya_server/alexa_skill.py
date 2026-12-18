@@ -66,6 +66,7 @@ from .alexa_model import INTENTS as INTENTS
 from .alexa_orders import action_for, direct, normalized, series_order
 from .alexa_remote import ALEXA, MISSING_TITLE, REMOTE, command_of, fold, paused_video
 from .alexa_titles import TITLES
+from .alexa_vocabulary import Entry, Vocabulary
 from .hub import log
 from .viewer import Viewer
 from .watching import MAX_SHOWS
@@ -174,7 +175,8 @@ class Skill:
         self.done: list[dict[str, Any]] = []
         self._wrong: deque[float] = deque(maxlen=WRONG[0])
         self._requests: dict[str, tuple[float, asyncio.Task[dict[str, Any]]]] = {}
-        self._confirmations: dict[tuple[str, str], tuple[float, str]] = {}
+        self._confirmations: dict[tuple[str, str], tuple[float, str | Entry]] = {}
+        self.daily: Vocabulary | None = None
         self._missing: dict[str, float] = {}
         self._history: dict[tuple[str, str], tuple[float, list[dict[str, str]]]] = {}
         self.recent: deque[dict[str, Any]] = deque(maxlen=20)
@@ -395,7 +397,8 @@ class Skill:
     def _suggest_recent(self, key: tuple[str, str], now: float) -> dict[str, Any] | None:
         if not (self.series and self.bridge and all(key) and len(self._confirmations) < MAX_REQUESTS):
             return None
-        show = next((s for s in self.bridge.toolbox.watching.recent(MAX_SHOWS) if s.series), None)
+        shows = self.daily.active_shows() if self.daily else self.bridge.toolbox.watching.recent(MAX_SHOWS)
+        show = next((s for s in shows if s.series), None)
         if not show:
             return None
         self._confirmations[key] = (now, show.id)
@@ -409,7 +412,8 @@ class Skill:
         response = answer["response"]
         response["reprompt"]["outputSpeech"]["text"] = HELP
         if self.series and self.bridge:
-            titles = [s.name for s in self.bridge.toolbox.watching.recent(MAX_SHOWS) if s.series]
+            shows = self.daily.active_shows() if self.daily else self.bridge.toolbox.watching.recent(MAX_SHOWS)
+            titles = [s.name for s in shows if s.series]
             update = series_directive(titles)
             # Reuse an unchanged vocabulary across sessions for this Amazon customer only. The
             # clock starts when we send the titles. Merely opening again never extends it.
@@ -502,10 +506,21 @@ class Skill:
             if words in {"escucha", "una orden", "tengo una pregunta"}:
                 said = None
         series_id = None
+        action = None
         if name == "AMAZON.YesIntent":
             if not pending or session.get("new") is not False:
                 return say("No hay ninguna serie pendiente de confirmar.")
-            said, series_id = "sí", pending[1]
+            said = "sí"
+            target = pending[1]
+            if isinstance(target, Entry):
+                if not self.daily or target not in self.daily.entries():
+                    return say("Ya no está en la lista.")
+                if target.kind == "juego":
+                    action = {"accion": "tele_juego", "entry": target}
+                else:
+                    series_id = target.target
+            else:
+                series_id = target
         if said is None and (name == FREE or (name == "AMAZON.FallbackIntent" and self.dialog)):
             answer = say(HELLO if name == FREE else "No te he entendido. Repite la frase completa.", end=False)
             answer["response"]["directives"] = [elicit_order()]
@@ -530,7 +545,7 @@ class Skill:
             trace["intent"] = name
         self.recent.append(trace)
         # Record even a clarification before returning, so a delayed voice event cannot play it.
-        if self.bridge and not series_id:
+        if self.bridge and not series_id and not action:
             phrase = normalized(said)
             if phrase.startswith("pon ") and MISSING_TITLE.fullmatch(phrase[4:]):
                 record["reply"] = "Falta el título."
@@ -538,7 +553,36 @@ class Skill:
                 return self._suggest_recent(key, now) or say("Dime el nombre de la serie.", end=False)
             suggest = bool(self.series and session_id and device_id and len(self._confirmations) < MAX_REQUESTS)
             order = series_order(self.bridge, said, suggestions=suggest)
-            if order and order.reply:
+            # Give exact library matches priority. Learned names always need confirmation to play.
+            resolved = self.daily.resolve(phrase) if self.daily and not (order and order.play) else None
+            if resolved:
+                purpose, entry = resolved
+                trace.update(status="answered", route="direct")
+                if entry is None:
+                    record["reply"] = "Hay varias coincidencias. Dime el nombre completo."
+                    return self._continue(key, said, record["reply"])
+                if purpose == "hint" and self.daily:
+                    record["reply"] = self.daily.hint(entry)
+                    return self._continue(key, said, record["reply"])
+                if purpose == "check":
+                    record["reply"] = f"Sí, reconozco {entry.title}."
+                    return self._continue(key, said, record["reply"])
+                if purpose in {"watch", "game"}:
+                    if not entry.target:
+                        record["reply"] = f"Sigues {entry.title}, pero aún no está en Seguir viendo."
+                        return self._continue(key, said, record["reply"])
+                    if suggest:
+                        self._confirmations[key] = (now, entry)
+                        verb = "jugar a" if purpose == "game" else "ver"
+                        record["reply"] = f"¿Quieres {verb} {entry.title}?"
+                        trace["status"] = "confirm"
+                        return say(record["reply"], end=False)
+                    return say("Dime el nombre completo.", end=False)
+                if purpose == "channel":
+                    record["said"] = f"¿Qué hay de nuevo en el canal {entry.title}?"
+                else:
+                    action = {"accion": purpose, "juego": entry.target}
+            elif order and order.reply:
                 if order.confirm:
                     self._confirmations[key] = (now, order.confirm)
                 record["reply"] = spoken(order.reply)
@@ -550,7 +594,8 @@ class Skill:
                 return self._continue(key, said, record["reply"])
             if order:
                 series_id = order.play
-        action = action_for(self.bridge, normalized(said), series_id) if self.bridge else None
+        if self.bridge and not action:
+            action = action_for(self.bridge, normalized(said), series_id)
         area = (self.hub.entities.get(event_id or "") or {}).get("area")
         if area and action and action["accion"] in {"reanudar", "seguir_viendo"}:
             action["area"] = area
@@ -581,7 +626,15 @@ class Skill:
     ) -> str:
         try:
             async with asyncio.timeout(WORK_SECONDS):
-                reply = await direct(self.bridge, record["said"], action=action)
+                if action and action["accion"] == "tele_juego" and self.daily:
+                    entry = action["entry"]
+                    if entry not in self.daily.entries():
+                        reply = "El juego ya no está en la biblioteca de la tele."
+                    else:
+                        result = await self.daily.box.pcs.play(entry.pc, int(entry.target), "Alexa")
+                        reply = "Has cambiado de fuente." if result.get("superseded") else f"Abro {entry.title}."
+                else:
+                    reply = await direct(self.bridge, record["said"], action=action)
                 trace["route"] = "direct" if reply is not None else "assistant"
                 if reply is None:
                     reply = await self.ask(record["said"], room, history)
@@ -673,6 +726,7 @@ def setup(app: web.Application, skill: Skill | None, access: Any = None, *, brid
                 "paired": bool(skill and skill.skill_id),
                 "series": bool(skill and skill.series),
                 "dictionary": len(TITLES),
+                "daily": skill.daily.status() if skill and skill.daily else None,
                 "video_paused": bool(remote and paused_video(remote.hub, remote.appliances(), remote.clock())),
                 "remote": remote is not None,
                 "echos": len(remote.voice_events()) if remote else 0,
