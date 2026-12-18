@@ -132,9 +132,9 @@ export function Physique({ row, previous }) {
         ? html`<${Torso} row=${row} previous=${previous}/>`
         : samples >= 20 &&
           html`<svg viewBox="0 0 170 142" style="height:156px;width:100%" role="img" aria-label="Secciones frontales del pecho a la cadera">
-      <polygon points=${silhouette(row.sections)} fill="#3ec69b24" stroke="var(--ok)" stroke-width="1.5"/>
+      ${samples === 25 && html`<polygon points=${silhouette(row.sections)} fill="#3ec69b24" stroke="var(--ok)" stroke-width="1.5"/>`}
       ${row.sections.map((v, i) => v && html`<path d=${"M" + (85 - v * 1.6) + " " + (12 + i * 4.9) + "h" + v * 3.2} stroke="var(--ok)" opacity=".34"/>`)}
-      ${previous?.sections && html`<polygon points=${silhouette(previous.sections)} fill="none" stroke="#dc9232" stroke-width="1.5" stroke-dasharray="4 2"/>`}
+      ${previous?.sections?.every(Boolean) && html`<polygon points=${silhouette(previous.sections)} fill="none" stroke="#dc9232" stroke-width="1.5" stroke-dasharray="4 2"/>`}
     </svg>`
     }
     <small>${samples} de 25 secciones frontales · ${row.torsoCm ? (row.manualScale ? "Torso medido" : "Torso estimado") + " · " + fmt(row.torsoCm, 1) + " cm" : "Escala por altura"}${row.rectified ? " · Perspectiva corregida" : ""}${previous && !row.depths && previous.sections ? " · Anterior en ámbar" : ""}</small>

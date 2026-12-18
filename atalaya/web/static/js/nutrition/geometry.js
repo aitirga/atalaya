@@ -93,8 +93,8 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
   check(
     side ? baseline < 0.4 : baseline > 0.46 && visible(11) && visible(12),
     side
-      ? "En el perfil, gira 90° y extiende los brazos al frente."
-      : "En la primera foto, mira de frente y separa los brazos.",
+      ? "Gira el torso de perfil y mantén el móvil alto."
+      : "Mira de frente y deja un hueco entre el brazo libre y la cintura.",
   );
   check(
     Math.abs(hip[0] - shoulder[0]) < axisLength * 0.25 && Math.abs(pt(11)[1] - pt(12)[1]) < axisLength * 0.18,
@@ -145,19 +145,57 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
     const spread = spans.at(-2) - spans[1];
     return { ...bands.find((s) => s.cm === cm), cm: round(cm), spread: round(spread) };
   }
-  const torso = (f) => section(mix(shoulder, hip, f), [1, 0], side ? 0.83 : 1.03);
-  const lines = Object.fromEntries(Object.entries(levels).map(([k, f]) => [k, torso(f)]));
-  // Follow a normal to the upper arm. Reject merged silhouettes.
-  const candidates = [11, 12]
+  // A reflection can swap left/right. Use the actual bend and wrist height,
+  // not a hard-coded image side. Never fall back to the raised arm.
+  const arms = [11, 12]
     .filter((j) => visible(j) && visible(j + 2))
     .map((j) => {
       const a = pt(j),
-        b = pt(j + 2);
-      return section(mix(a, b, 0.65), [a[1] - b[1], b[0] - a[0]], 0.35);
-    })
+        elbow = pt(j + 2),
+        wrist = visible(j + 4) ? pt(j + 4) : null;
+      const raised = !!wrist && wrist[1] < elbow[1] - 0.07 * axisLength;
+      const down = !!wrist && wrist[1] > elbow[1] + 0.12 * axisLength && elbow[1] > a[1] + 0.16 * axisLength;
+      return { a, elbow, wrist, raised, down };
+    });
+  const held = arms.some((arm) => arm.raised);
+  // Only an arm joined to an outer boundary affects a silhouette width.
+  // A hand in front of the centre of the shirt can leave both edges intact.
+  function overlaps(line) {
+    const left = line.a[0],
+      right = line.b[0],
+      y = line.a[1];
+    const touches = (x, radius) => x >= left && x <= right && Math.min(x - left, right - x) < radius * axisLength;
+    function segment(a, b) {
+      const t = Math.max(0, Math.min(1, (y - a[1]) / (b[1] - a[1] || 0.001)));
+      const [x, v] = mix(a, b, t);
+      return Math.abs(y - v) < 0.055 * axisLength && touches(x, 0.235);
+    }
+    return arms.some(
+      ({ a, elbow, wrist, raised }) =>
+        segment(a, elbow) ||
+        (wrist &&
+          (segment(elbow, wrist) ||
+            (raised &&
+              y >= wrist[1] - 0.34 * axisLength &&
+              y <= wrist[1] + 0.06 * axisLength &&
+              touches(wrist[0], 0.18)))),
+    );
+  }
+  const blocked = [];
+  function torso(f, key) {
+    const line = section(mix(shoulder, hip, f), [1, 0], side ? 0.83 : 1.03);
+    if (!line || !overlaps(line)) return line;
+    if (key) blocked.push(key);
+    return null;
+  }
+  const lines = Object.fromEntries(Object.entries(levels).map(([k, f]) => [k, torso(f, k)]));
+  check(Object.values(lines).some(Boolean), "No hay contornos claros. Sube el móvil y separa un poco el brazo libre.");
+  // A bent or foreshortened arm is not a comparable resting measurement.
+  const candidates = arms
+    .filter((arm) => arm.down)
+    .map(({ a, elbow }) => section(mix(a, elbow, 0.65), [a[1] - elbow[1], elbow[0] - a[0]], 0.35))
     .filter(Boolean);
-  lines.arm = candidates.sort((a, b) => a.cm - b.cm)[0] || null;
-  check(lines.waist && lines.belly, "La cintura queda oculta. Separa los brazos y usa ropa ajustada.");
+  lines.arm = candidates.sort((a, b) => a.spread - b.spread)[0] || null;
   const bands = Array.from({ length: 25 }, (_, i) => torso(0.39 + (i * 0.65) / 24));
   const slices = bands.map((b) => b?.cm ?? null);
   const length = distance(project(mix(shoulder, hip, 0.39)), project(mix(shoulder, hip, 1.04))) * scale;
@@ -165,7 +203,7 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
     length > torsoCm * 0.48 && length < torsoCm * 0.82,
     "La escala no es coherente. Revisa la postura y las esquinas del espejo.",
   );
-  return { lines, slices, bands, length, w, h };
+  return { lines, slices, bands, length, w, h, held, blocked };
 }
 
 export function ellipse(width, depth) {
@@ -185,6 +223,8 @@ export function measure(front, side) {
   for (const [k, line] of Object.entries(front.lines)) {
     if (!line) continue;
     result[k + "Width"] = line.cm;
+    // A mirror selfie cannot establish the same relaxed arm in both views.
+    if (k === "arm" && (front.held || side?.held)) continue;
     const depth = side?.lines[k]?.cm;
     if (depth) result[k] = round(ellipse(line.cm, depth));
   }

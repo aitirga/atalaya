@@ -8,8 +8,16 @@ function Guide({ side }) {
     <path stroke-width="2" opacity=".8" stroke-dasharray="8 6" d=${
       side
         ? "M160 71Q162 95 192 108Q212 120 195 184Q180 236 197 296L197 347 M120 348Q130 307 115 236L118 145H26 M26 113L129 105Q144 95 140 71"
-        : "M127 72Q127 94 96 101Q72 105 63 139L20 250 M280 250L237 139Q228 105 204 101Q173 94 173 72 M81 146Q109 210 86 305L84 354 M219 146Q191 210 214 305L216 354"
+        : "M127 72Q127 94 96 101Q72 105 63 139L36 304 M248 195L237 139Q228 105 204 101Q173 94 173 72 M81 146Q109 210 86 305L84 354 M219 146Q191 210 214 305L216 354"
     }/>
+    ${
+      !side &&
+      html`<g stroke-width="2">
+      <path d="M248 195L201 96" stroke-dasharray="6 5"/>
+      <rect x="181" y="46" width="31" height="56" rx="6" fill="#0c253999"/>
+      <circle cx="189" cy="55" r="3"/>
+    </g>`
+    }
     <g fill="currentColor" stroke="none">${[110, 317].map((y) => html`<circle cx="150" cy=${y} r="3"/>`)}</g>
   </svg>`;
 }
@@ -129,7 +137,7 @@ export function TorsoCamera({ side, take, cancel }) {
     </div>
   </div>
   <div class="nu-scan-hint"><strong>${side ? "Gira 90° sin cambiar de sitio" : "Encuadra de hombros a cadera"}</strong>
-    <p>${side ? "Extiende los brazos al frente a la altura de los hombros." : "Separa los brazos y deja margen bajo la cadera. Los pies pueden quedar fuera."}</p>
+    <p>${side ? "Mantén el móvil alto y adelanta el brazo libre para despejar el abdomen." : "Móvil en la derecha, cerca de la cara. Deja el brazo izquierdo abajo, algo separado de la cintura."}</p>
     <small>Solo en este dispositivo · La foto no se guarda.</small>
     ${cancel && html`<button class="nu-link" onClick=${cancel}>Volver sin cambiar la toma</button>`}
   </div>`;

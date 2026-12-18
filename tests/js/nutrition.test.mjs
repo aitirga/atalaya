@@ -200,6 +200,56 @@ test("torso cuts ignore missing feet, head and detached arms but require visible
   assert.throws(() => scan(input, 55), /cadera/);
 });
 
+test("mirror selfies exclude the raised arm on either side and preserve unobstructed sections", () => {
+  for (const reflected of [true, false]) {
+    const w = 400,
+      h = 400;
+    const points = Array.from({ length: 33 }, () => ({ visibility: 0 }));
+    const pixels = new Float32Array(w * h);
+    const x = (n) => (reflected ? w - n : n);
+    const joint = (i, u, v) => (points[i] = { x: x(u) / w, y: v / h, visibility: 1 });
+    const fill = (l, r, t, b) => {
+      for (let y = t; y < b; y++) pixels.fill(1, y * w + Math.min(x(l), x(r)), y * w + Math.max(x(l), x(r)));
+    };
+    joint(11, 100, 75);
+    joint(12, 300, 75);
+    joint(23, 165, 275);
+    joint(24, 235, 275);
+    joint(13, 100, 185);
+    joint(15, 100, 300);
+    joint(14, 300, 185);
+    joint(16, 200, 75);
+    fill(140, 260, 55, 320);
+    fill(80, 120, 75, 300);
+    fill(287, 313, 75, 200);
+    const pose = { w, h, pixels, points };
+    const front = scan(pose, 50);
+    assert.ok(front.held);
+    assert.deepEqual(front.blocked, []);
+    close(front.lines.arm.cm, 10, 0.5);
+    assert.ok(reflected ? front.lines.arm.a[0] > 200 : front.lines.arm.a[0] < 200);
+    // Hand centred on the shirt, both outer edges still clear.
+    joint(16, 200, 160);
+    assert.ok(scan(pose, 50).lines.chest);
+    // The bent elbow merges into the waist outline. Do not extrapolate it.
+    joint(14, 265, 195);
+    joint(16, 267, 95);
+    fill(255, 285, 175, 210);
+    const partial = scan(pose, 50);
+    assert.ok(partial.blocked.includes("waist"));
+    assert.equal(partial.lines.waist, null);
+    assert.ok(partial.lines.belly && partial.lines.hip);
+    const values = measure(partial, front);
+    assert.ok(values.belly && values.hip && values.armWidth);
+    assert.equal(values.waistWidth, undefined);
+    assert.equal(values.volume, undefined);
+    assert.equal(values.arm, undefined);
+    // If the resting arm is hidden, never substitute the phone arm.
+    points[13].visibility = 0;
+    assert.equal(scan(pose, 50).lines.arm, null);
+  }
+});
+
 test("camera scale uses 3D shoulder to hip distance", () => {
   const world = Array.from({ length: 33 }, (_, i) => ({ x: 0, y: i < 23 ? -0.4 : 0, z: i < 23 ? 0.3 : 0 }));
   assert.equal(torsoEstimate({ world }), 50);

@@ -195,6 +195,7 @@ export function Body({ day, cfg, entries, busy, save }) {
     return html`<div class="nu-reading" role="status"><img src=${view.image} alt=""/><i/>
     <strong>${index ? "Perfil" : "Frente"} · Analizando el torso…</strong></div>`;
   const { values, previous, unstable } = results || {};
+  const current = results?.scans[index];
   const frame = view.corners.length > 0;
   const { width: w, height: h } = view.canvas;
   const inset = [
@@ -252,6 +253,13 @@ export function Body({ day, cfg, entries, busy, save }) {
       <${Overlay} view=${view} side=${!!index} lines=${results.scans[index].lines} bands=${results.scans[index].bands} previous=${previous}/>
       <div class="nu-line nu-space"><small>${index ? "Profundidad" : "Ancho"} · cm ${previous ? " · Anterior en ámbar" : ""}</small>
         <button class="nu-link" onClick=${() => set(null)}>Ajustar marco</button></div>
+      ${current.held && html`<small>Se ha excluido el brazo levantado. Solo se mide el ancho del brazo libre si se distingue del torso.</small>`}
+      ${
+        current.blocked.length > 0 &&
+        html`<div class="nu-inset"><strong>Posible cruce con el brazo o el móvil</strong>
+        <p>${current.blocked.map((k) => labels[k]).join(" · ")}. Estos cortes se han omitido. Puedes guardar el resto o repetir esta vista con el móvil más alto.</p></div>`
+      }
+      ${paired && !values.volume && html`<small>Faltan cortes claros para estimar el volumen. Las medidas sin contorno muestran solo la anchura frontal.</small>`}
       <div class="nu-scan-results">
         ${Object.keys(labels)
           .filter((k) => k !== "thigh")
