@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.84
+
+- Nutrition incorpora el calendario de objetivos, previsiones evaluables y una vista giratoria del tronco a partir de dos fotos.
+
 ## 0.10.83
 
 - Nutrition detecta el borde y la inclinación del plato, ajusta las raciones al peso neto y comprueba los envíos de Salud.
