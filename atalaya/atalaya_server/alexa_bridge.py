@@ -1,6 +1,6 @@
 """What Alexa can ask of Atalaya, through Home Assistant: an `atalaya_alexa` event, answered aloud on the Echo.
 
-Alexa only reaches the house through Home Assistant (its skill turns scripts into scenes), and a scene
+Alexa also reaches the house through Home Assistant (its skill turns scripts into scenes), and a scene
 carries no words. So each thing Atalaya can do by voice is one HA script that fires
 
     event: atalaya_alexa
@@ -14,20 +14,23 @@ The actions are the page's own, in the same functions: «Seguir viendo» and the
 TV, the checkup of Sistema, the spending of Gasto, «Mi lista» and the followed series, the day's
 esports (its briefing, what is played today, the results, and the broadcast put on the TV's PC),
 and «Volver al modo automático» (autopilot.py).
-Only actions that need no free words: Alexa cannot hand a title or a sentence over. An esports
-action may carry a catalog key or game name in `juego`. Omitting it selects all followed games.
+The custom skill also uses these actions and speaks the answer itself. It can supply a series
+ID in `serie`. An esports action may carry a catalog key or game name in `juego`.
 """
 
 from __future__ import annotations
 
 import asyncio
 import calendar
+import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 
 from . import esports_brief
 from . import tv as tv_mod
+from .alexa_remote import VOLUME_STEPS
 from .esports import DEFAULT_GAMES, GAMES, EsportsError, said_game
 from .hub import Hub, log
 
@@ -295,10 +298,13 @@ class Bridge:
         self.briefing = briefing
         self.autopilot = autopilot
         self._running: set[asyncio.Task[Any]] = set()
+        self.recent: deque[dict[str, Any]] = deque(maxlen=20)
         self.actions: dict[str, Callable[[dict[str, Any]], Awaitable[str]]] = {
             "seguir_viendo": self.resume,
             "tele_dormir": self.sleep,
             "tele_dormir_cancelar": self.sleep_cancel,
+            "tele_volumen": self.volume,
+            "tele_saltar": self.skip,
             "revisar_casa": self.check,
             "gasto": self.spent,
             "mi_lista": self.wanted,
@@ -323,13 +329,35 @@ class Bridge:
         self._running.add(task)
         task.add_done_callback(self._running.discard)
 
+    async def stop(self) -> None:
+        self.hub.on_alexa = None
+        for task in self._running:
+            task.cancel()
+        await asyncio.gather(*self._running, return_exceptions=True)
+
     def echo_of(self, data: dict[str, Any]) -> str:
         echo = str(data.get("echo") or "")
         return echo if echo.startswith("notify.") and echo in self.hub.states else DEFAULT_ECHO
 
     async def handle(self, data: dict[str, Any]) -> str:
-        action = str(data.get("accion") or "").strip()
         echo = self.echo_of(data)
+        trace: dict[str, Any] = {"at": time.time(), "status": "working"}
+        self.recent.append(trace)
+        text = await self.answer(data)
+        trace["status"] = "answered"
+        trace["ms"] = round((time.time() - trace["at"]) * 1000)
+        log.info("Alexa asked for %r on %s", data.get("accion"), echo)
+        try:
+            await self.hub.call_service("notify", "send_message", {"entity_id": [echo]}, {"message": text})
+            trace["delivery"] = "notify"
+        except Exception as error:  # noqa: BLE001 - nothing else can be told
+            trace["delivery"] = "failed"
+            log.warning("could not answer an Alexa scene (%s)", type(error).__name__)
+        return text
+
+    async def answer(self, data: dict[str, Any]) -> str:
+        """Run the same action for an HA scene or the private skill. Only the caller speaks."""
+        action = str(data.get("accion") or "").strip()
         work = self.actions.get(action)
         if work is None:
             text = "No sé hacer eso todavía."
@@ -341,11 +369,6 @@ class Bridge:
             except Exception:  # noqa: BLE001 - said aloud rather than left in silence
                 log.exception("Alexa's %s failed", action)
                 text = "No he podido hacerlo: algo ha fallado en Atalaya."
-        log.info("Alexa asked for %r on %s: %s", action, echo, text)
-        try:
-            await self.hub.call_service("notify", "send_message", {"entity_id": [echo]}, {"message": text})
-        except Exception as error:  # noqa: BLE001 - nothing else can be told
-            log.warning("could not say on %s: %s", echo, error)
         return text
 
     # -- the TV -------------------------------------------------------------------------------------
@@ -359,12 +382,17 @@ class Bridge:
             raise Unable("No encuentro la tele.")
         return chosen
 
-    async def resume(self, _data: dict[str, Any]) -> str:
+    async def resume(self, data: dict[str, Any]) -> str:
         watching = self.toolbox.watching
-        shows = watching.recent(1)
-        if not shows:
-            raise Unable("No tengo nada en Seguir viendo.")
-        show = shows[0]
+        if data.get("serie"):
+            show = watching.shows.get(str(data["serie"]))
+            if not show:
+                raise Unable("No encuentro esa serie en Seguir viendo.")
+        else:
+            shows = watching.recent(1)
+            if not shows:
+                raise Unable("No tengo nada en Seguir viendo.")
+            show = shows[0]
         item = self._tv(show.tv)
         if not item.roles.get("streamer"):
             raise Unable("La tele no tiene un Apple TV con el que seguir viendo.")
@@ -392,6 +420,36 @@ class Bridge:
         if self.toolbox.sleep.cancel(self._tv().id):
             return "Quito el temporizador: la tele se queda encendida."
         return "La tele no tenía temporizador."
+
+    async def volume(self, data: dict[str, Any]) -> str:
+        media = self._tv().roles["media"]
+        if (self.hub.states.get(media) or {}).get("s") not in tv_mod.TV_ON_STATES:
+            raise Unable("La tele está apagada.")
+        target = {"entity_id": [media]}
+        step = data.get("paso")
+        if step in ("volume_up", "volume_down"):
+            for _ in range(VOLUME_STEPS):
+                await self.hub.call_service("media_player", step, target, {})
+            return "Subo el volumen." if step == "volume_up" else "Bajo el volumen."
+        percent = data.get("porcentaje")
+        if not isinstance(percent, int) or isinstance(percent, bool) or not 0 <= percent <= 100:
+            raise Unable("Dime un volumen entre cero y cien.")
+        await self.hub.call_service("media_player", "volume_set", target, {"volume_level": percent / 100})
+        return f"Ajusto el volumen de la tele al {percent} por ciento."
+
+    async def skip(self, data: dict[str, Any]) -> str:
+        seconds = data.get("segundos")
+        if not isinstance(seconds, int) or isinstance(seconds, bool) or not 0 < abs(seconds) <= 3600:
+            raise Unable("Dime cuánto quieres adelantar o retroceder, hasta una hora.")
+        item, streamer = self._box()
+        position = tv_mod._position_now(self.hub.states.get(streamer))  # noqa: SLF001
+        if position is None:
+            raise Unable("No sé por dónde va el vídeo.")
+        try:
+            await tv_mod.seek(self.hub, item, position + seconds, "Alexa")
+        except tv_mod.TvError as error:
+            raise Unable("No se puede avanzar ni retroceder en este vídeo.") from error
+        return "Adelanto." if seconds > 0 else "Retrocedo."
 
     def _box(self) -> tuple[Any, str]:
         item = self._tv()

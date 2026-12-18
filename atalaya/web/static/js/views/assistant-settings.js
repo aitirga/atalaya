@@ -1,10 +1,66 @@
 // Settings: whether the assistant is on, and how to plug an MCP client into the house.
 
-import { html, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { SectionHead } from "../ui.js";
+
+function AlexaStatus() {
+  const [open, setOpen] = useState(false);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    let timer;
+    async function refresh() {
+      try {
+        const status = await getJson("api/alexa/status");
+        if (active) {
+          setData(status);
+          setError(false);
+        }
+      } catch {
+        if (active) setError(true);
+      }
+      if (active) timer = setTimeout(refresh, 4000);
+    }
+    refresh();
+    return () => { active = false; clearTimeout(timer); };
+  }, [open]);
+  return html`<div class="alexa-status">
+    <button type="button" class="btn small" aria-expanded=${open} onClick=${() => setOpen(!open)}>
+      <${Icon} name="mic" />${t(open ? "alexa.close" : "alexa.open")}
+    </button>
+    ${open && (error
+      ? html`<p class="muted" role="alert">${t("alexa.unavailable")}</p>`
+      : !data
+        ? html`<p class="muted">${t("loading")}</p>`
+        : html`<div class="alexa-report">
+            <p class="ai-line"><span class=${`dot ${data.paired ? "ok" : ""}`}></span>
+              ${t(!data.configured ? "alexa.off" : data.paired ? "alexa.paired" : "alexa.waiting")}
+            </p>
+            <p class="muted">${data.remote ? t("alexa.echos", { n: data.echos }) : t("alexa.remoteOff")}</p>
+            ${data.series && html`<p class="muted">${t("alexa.series")}</p>`}
+            ${data.configured && html`<p>${t("alexa.try")}</p>`}
+            <h3>${t("alexa.recent")}</h3>
+            <div class="alexa-events" aria-live="polite">
+              ${data.recent.length === 0 && html`<p class="muted">${t("alexa.empty")}</p>`}
+              ${data.recent.map((event) => html`<div class="alexa-event">
+                <time>${new Date(event.at * 1000).toLocaleTimeString()}</time>
+                <span>${t("alexa." + event.source)} · ${t("alexa." + event.status)}
+                  ${event.route && html` · ${t("alexa." + event.route)}`}
+                  ${event.ms != null && html` · ${event.ms} ms`}
+                  ${event.delivery && html` · ${t("alexa." + event.delivery)}`}
+                </span>
+              </div>`)}
+            </div>
+            <p class="muted">${t("alexa.hint")}</p>
+            <a class="btn small" href="api/alexa/model" download="atalaya-es-ES.json">${t("alexa.model")}</a>
+          </div>`)}
+  </div>`;
+}
 
 export function AssistantSettings({ store }) {
   const [command, setCommand] = useState(null);
@@ -35,6 +91,7 @@ export function AssistantSettings({ store }) {
         <span class=${`dot ${info.enabled ? "ok" : ""}`}></span>
         ${info.enabled ? t("sys.assistant.on", { model: info.model, voice: info.voice_model }) : t("sys.assistant.off")}
       </p>
+      <${AlexaStatus} />
       <h3>${t("sys.mcp")}</h3>
       <p class="muted">${t("sys.mcp.about")}</p>
       ${command

@@ -172,6 +172,7 @@ class Hub:
         self.on_source_choice: Callable[[str], None] | None = None
         self.on_announce: Callable[[dict[str, Any]], None] | None = None
         # Called with the data of each "atalaya_alexa" event: what Alexa asks of Atalaya (see alexa_bridge.py).
+        self.on_voice_event: Callable[[str, dict[str, Any]], None] | None = None
         self.on_alexa: Callable[[dict[str, Any]], None] | None = None
         # MQTT topics to follow through Home Assistant, and who gets their messages (topic, payload): radar.py.
         self.mqtt_topics: list[str] = []
@@ -465,6 +466,8 @@ class Hub:
             self.states.pop(entity_id, None)
         else:
             self.states[entity_id] = state
+            if self.on_voice_event and entity_id.startswith("event.") and entity_id.endswith("_voice_event"):
+                self.on_voice_event(entity_id, state)
         self._pending[entity_id] = state
         if self._flush_handle is None:
             self._flush_handle = asyncio.get_running_loop().call_later(FLUSH_SECONDS, self._flush)

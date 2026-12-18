@@ -1190,11 +1190,11 @@ Assistant knows it. Announcements wait for each other; the rooms play together.
 
 ### Alexa
 
-Alexa reaches the house only through Home Assistant (Home Assistant Cloud's skill turns scripts
-into scenes, «Alexa, activa seguir viendo»), and a scene carries no words. So what Atalaya can do
-by voice is asked with the event `atalaya_alexa`, one Home Assistant script per action, and
-Atalaya answers aloud on the Echo that was asked, in one or two short sentences (what fails is
-said too):
+The private Atalaya skill takes spoken orders and questions (see «Alexa, dile a Atalaya que…»).
+Home Assistant's Alexa Devices integration also supplies playback commands and shopping lists.
+For fixed actions, Home Assistant Cloud exposes scripts as scenes («Alexa, activa seguir viendo»).
+A scene carries the parameters of its Home Assistant script. The script sends an `atalaya_alexa`
+event and Atalaya answers aloud on the Echo that was asked.
 
 ```yaml
 - event: atalaya_alexa
@@ -1207,7 +1207,7 @@ said too):
 
 | `accion` | What it does |
 |---|---|
-| `seguir_viendo` | Puts the last show of «Seguir viendo» on the TV, as its card does |
+| `seguir_viendo` | Resumes the show with the local ID in `serie`, or the last show in «Seguir viendo» if omitted |
 | `tele_dormir` | The TV's sleep timer, in `minutos` (1 to 360) |
 | `tele_dormir_cancelar` | Drops the sleep timer |
 | `revisar_casa` | Runs the home's checkup and says what is wrong, the worst first |
@@ -1223,6 +1223,8 @@ said too):
 | `siguiente_capitulo` | The next episode of what the Apple TV plays |
 | `capitulo_anterior` | The previous episode |
 | `pausa` / `reanudar` | Pauses or resumes the Apple TV |
+| `tele_saltar` | Seeks by `segundos` on the Apple TV. Use a negative value to rewind, up to one hour either way |
+| `tele_volumen` | Sets the TV's `porcentaje` (0 to 100), or changes it three steps using `paso` (`volume_up` or `volume_down`) |
 | `que_ponen` | Says what is on, the episode and the time left |
 | `modo_automatico` | Hands everything held by hand back to the automations (Sistema › «Modo automático»): climate, pushes, the living room's lights, the blind, cinema mode |
 
@@ -1326,27 +1328,56 @@ Assistant, or the Atalaya skill). The answer is said on that Echo, in one or
 two sentences. Everything else said to Alexa
 (the weather, timers, music) stays Alexa's, and what the Echo itself says is
 never taken as somebody speaking. `/api/alexa-remote` shows the Echos and what
-was done. Off with `alexa_remote: false`.
+was done. Keep this local endpoint private, as it includes words heard by the Echo.
+Each Echo has a separate queue for incoming changes. A request handled by the skill
+is ignored when it comes back through the same Echo's recent history. A command
+explicitly for the TV cannot select an unrelated speaker. Turn this path off with
+`alexa_remote: false`.
 
 ### «Alexa, dile a Atalaya que…»
 
-Free words («pon Frieren por donde íbamos», «cuánto llevamos gastado este mes»)
-only reach the house through a skill of its own: Alexa's smart home never hands
-over what was said, and Amazon's history does not show it. With `public_host`
-set, Atalaya answers such a skill at `POST /api/alexa-skill`: it is the one
-call from the internet that is not a device let in, and it is judged by a secret
-of its own (and then by the skill's id, the first one seen with the secret).
+Use «Alexa, dile a Atalaya que ponga la serie …» or «Alexa, pregunta a Atalaya
+cuánto llevamos gastado». If Alexa chooses music or another service, say
+«Alexa, abre Atalaya», wait for «Dime» and then say «pon la serie …».
+For an open question, say «escucha» in the skill, wait for the prompt and say
+the whole sentence. If the skill did not match a phrase it can ask again.
 
-To set it up, once: in the Alexa developer console, with the Echos' Amazon
-account, create a custom, Alexa-hosted (Python) skill in Spanish (ES) called
-Atalaya. `GET /api/alexa-skill` at home gives the two things to paste: `model`
-in Build › JSON Editor (then Build), and `code` as `lambda_function.py` in Code
-(then Deploy). It needs no publishing: it answers on that account's Echos.
+1. Set `public_host` to the HTTPS hostname for this house. In the Alexa developer
+   console, use the Echo account to create a custom, Alexa-hosted Python skill in
+   Spanish (ES) called Atalaya.
+2. Download the model from Sistema › Asistente e IA › Diagnóstico de Alexa,
+   `GET /api/alexa/model`, or `just alexa-model`. Save it in Build › JSON Editor
+   and build the development model. Repeat this step when upgrading the
+   interaction model. Each new show is picked up automatically.
+3. On first setup only, copy the `code` from the home-network endpoint
+   `GET /api/alexa-skill` to Code › `lambda_function.py` and deploy it privately.
+   Keep this response private. It includes the credential for `POST /api/alexa-skill`,
+   device mappings and recent words. The first valid call pairs the skill ID.
+   Enable Test › Development on the Echo account. No store publication is needed.
 
-Then «Alexa, dile a Atalaya que ponga el siguiente capítulo», «Alexa, pregunta a
-Atalaya cuánto llevamos gastado», or «Alexa, abre Atalaya» and the order. The
-words go to the assistant, as in the page's chat. Alexa waits 8 seconds: a
-longer answer is «Voy», and the rest is said on that Echo when it is ready.
+The skill handles common orders directly, including playback, timers, room lights,
+reading the shopping list and the question «¿me oyes?». Other requests go to
+the page's assistant. A slow answer starts with «Voy» and continues via the Echo.
+Repeated deliveries of one request ID share a single action and answer.
+
+The house compares the title against «Seguir viendo», including short names before
+a subtitle. To test without playing, ask «Alexa, pregunta a Atalaya si reconoce
+la serie …». With `alexa_series: true`, opening the skill refreshes
+[Alexa's temporary vocabulary](https://developer.amazon.com/en-US/docs/alexa/custom-skills/use-dynamic-entities-for-customized-interactions.html)
+with up to 12 recent series names and their short forms. This optional vocabulary
+contains no household names, episode fields, viewing progress or library IDs.
+It helps after launch. A first, one-shot request can arrive before that update.
+For a close match Atalaya asks for confirmation. Only a «sí» from the same
+Echo and session within 45 seconds can accept it. Ambiguous names need a full title.
+
+For diagnosis, open Sistema › Asistente e IA › Diagnóstico de Alexa and try
+«Alexa, dile a Atalaya que me diga si me oye». Recent activity distinguishes
+skill calls, playback events and scenes. It shows timing and delivery problems
+without transcriptions, device identifiers or secrets. If no skill request appears,
+check Alexa's voice history, the linked account, the development test setting and
+HTTPS reachability. If Amazon never routes the call to Atalaya, the skill cannot
+recover the original words. The [invocation guide](https://developer.amazon.com/en-US/docs/alexa/custom-skills/understanding-how-users-invoke-custom-skills.html)
+lists the supported Spanish ways of addressing a skill.
 
 The next episode, from the TV's sheet (a button near the end of an episode), by
 voice or by the Alexa actions below, is reached in steps, each tried when the
@@ -1645,6 +1676,8 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `alexa_remote` (on by default): «Alexa, pausa», «siguiente capítulo»… said to
   an Echo that is not playing itself, done on what plays in its room. See
   Announcements, Alexa and what plays.
+- `alexa_series` (off by default) enables the temporary list of up to 12 recent
+  series titles for Amazon recognition. Build the current Spanish interaction model first.
 - `public_host` (empty by default): a name that reaches your home from the
   internet. Atalaya answers there over HTTPS, only to devices you let in. See
   Access, From outside.

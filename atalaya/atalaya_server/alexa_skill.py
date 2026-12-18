@@ -16,12 +16,10 @@ and says what comes back. That call arrives from the internet, where Atalaya oth
 to devices let in (access.py): this one path is let through to be judged here, by its secret (kept
 in data/access/alexa_skill.json, made on the first start) and then by the skill's id, which is the
 first one seen with the secret and the only one taken after that. Without the secret nothing is
-read or done, and too many wrong ones close the path for a while.
+read or done. Wrong keys are throttled without blocking the real skill.
 
-Alexa's free words need a word before them (its AMAZON.SearchQuery slot never stands alone), so the
-model has one intent per first word («pon …», «que …», «cuánto …»: INTENTS), and the word is put
-back before the rest. The words go to the assistant (ai.py, the page's chat, with its tools), as
-alexa_remote.py does, and never to an Echo's own player.
+alexa_model.py decodes the words. An exact match runs through the house's own tools or the
+same actions as its Alexa scenes. Other words go to the page's assistant.
 
 Alexa waits 8 seconds for an answer. What the assistant has by ANSWER_SECONDS is the skill's own
 answer; when it takes longer the skill says «Voy» and the answer is said on that Echo when it
@@ -39,6 +37,7 @@ import hmac
 import json
 import re
 import secrets
+import tempfile
 import time
 from collections import deque
 from collections.abc import Callable
@@ -48,116 +47,43 @@ from typing import Any
 
 from aiohttp import web
 
-from .alexa_bridge import DEFAULT_ECHO
-from .alexa_remote import ALEXA
+from .ai import BudgetError
+from .alexa_bridge import DEFAULT_ECHO, Bridge
+from .alexa_model import (
+    CHECK_SERIES,
+    FREE,
+    HELLO,
+    HELP,
+    NOT_UNDERSTOOD,
+    SERIES,
+    SLOT,
+    interaction_model,
+    series_directive,
+    words_of,
+)
+from .alexa_model import INTENTS as INTENTS
+from .alexa_orders import direct, normalized, series_order
+from .alexa_remote import ALEXA, REMOTE, command_of
 from .hub import log
 from .viewer import Viewer
+from .watching import MAX_SHOWS
 
 PATH = "/api/alexa-skill"
 HEADER = "X-Atalaya-Skill"
-INVOCATION = "atalaya"
-SLOT = "frase"
 ANSWER_SECONDS = 5.5  # Alexa gives a skill 8 s: what the assistant has by then is said by the skill itself
-MAX_WORDS = 300  # characters of what was said that are passed on
 MAX_SPOKEN = 700  # characters said back
-WRONG = (20, 600.0)  # wrong secrets in this many seconds close the path for as long
+WRONG = (20, 600.0)
+RETRY_SECONDS = 150
+MAX_REQUESTS = 256
+WORK_SECONDS = 60.0
+CONFIRM_SECONDS = 45.0
 MOVED_SECONDS = 20.0  # a voice event this close to the request is the Echo that was spoken to
 
-# What an order starts with: (intent, the word put back before what the slot caught, as an order, after «que»,
-# whether it is also said alone). «Alexa, dile a Atalaya que ponga Frieren» reaches the skill as «ponga Frieren»
-# (2026-12-08: with only «pon» in the model Alexa answered for itself), so each verb is there in both forms.
-VERBS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...], bool], ...] = (
-    ("Pon", "pon", ("pon", "ponme", "ponnos", "reproduce"), ("ponga", "pongas", "reproduzca"), False),
-    ("Dime", "dime", ("dime", "dinos"), ("diga", "digas"), False),
-    ("Enciende", "enciende", ("enciende",), ("encienda", "enciendas"), False),
-    ("Apaga", "apaga", ("apaga",), ("apague", "apagues"), False),
-    ("Sube", "sube", ("sube",), ("suba", "subas"), False),
-    ("Baja", "baja", ("baja",), ("baje", "bajes"), False),
-    ("Quita", "quita", ("quita",), ("quite", "quites"), False),
-    ("Pausa", "pausa", ("pausa", "para"), ("pause", "pare"), True),
-    ("Sigue", "sigue", ("sigue", "continúa"), ("siga", "sigas", "continúe"), True),
-    ("Adelanta", "adelanta", ("adelanta", "avanza", "salta"), ("adelante", "avance", "salte"), False),
-    ("Retrocede", "retrocede", ("retrocede", "rebobina"), ("retroceda", "rebobine"), False),
-    ("Busca", "busca", ("busca",), ("busque", "busques"), False),
-    ("Anade", "añade", ("añade", "apunta"), ("añada", "apunte"), False),
-    ("Avisa", "avisa", ("avisa",), ("avise", "avises"), False),
-    ("Abre", "abre", ("abre",), ("abra", "abras"), False),
-    ("Cierra", "cierra", ("cierra",), ("cierre", "cierres"), False),
-    ("Cambia", "cambia", ("cambia",), ("cambie", "cambies"), False),
-    ("Activa", "activa", ("activa",), ("active", "actives"), False),
-    ("Desactiva", "desactiva", ("desactiva",), ("desactive", "desactives"), False),
-    ("Manda", "manda", ("manda", "envía"), ("mande", "envíe"), False),
-    ("Limpia", "limpia", ("limpia", "aspira"), ("limpie", "aspire"), False),
-    ("Revisa", "revisa", ("revisa", "mira", "comprueba"), ("revise", "mire", "compruebe"), False),
-    ("Lee", "lee", ("lee", "léeme"), ("lea", "leas"), False),
-    ("Cuenta", "cuéntame", ("cuéntame", "cuenta"), ("cuente", "cuentes"), False),
-    ("Calienta", "precalienta", ("calienta", "precalienta"), ("caliente", "precaliente"), False),
-    ("Programa", "programa", ("programa",), ("programe", "programes"), False),
-    ("Recuerda", "recuerda", ("recuerda", "recuérdame"), ("recuerde", "recuerdes"), False),
-    ("Silencia", "silencia", ("silencia",), ("silencie", "silencies"), False),
-    ("Deja", "deja", ("deja",), ("deje", "dejes"), False),
-    ("Haz", "haz", ("haz",), ("haga", "hagas"), False),
-)
-# What a question or a wish starts with: (intent, the word put back, the ways it is said).
-OTHERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
-    ("Que", "que", ("que",)),
-    ("Quiero", "quiero", ("quiero", "queremos", "quiera", "queramos")),
-    ("Cuanto", "cuánto", ("cuánto", "cuánta", "cuántos", "cuántas")),
-    ("Como", "cómo", ("cómo",)),
-    ("Donde", "dónde", ("dónde",)),
-    ("Cuando", "cuándo", ("cuándo",)),
-    ("Cual", "cuál", ("cuál", "cuáles")),
-    ("Quien", "quién", ("quién",)),
-    ("Si", "si", ("si",)),
-    ("Hay", "hay", ("hay",)),
-)
-
-
-def _intents() -> dict[str, tuple[str, tuple[str, ...]]]:
-    """intent -> (the word put back before what the slot caught, the ways it is said)."""
-    found: dict[str, tuple[str, tuple[str, ...]]] = {}
-    for key, word, orders, after_que, alone in VERBS:
-        samples = [f"{form} {{frase}}" for form in (*orders, *after_que)]
-        samples += [f"que {form} {{frase}}" for form in after_que]
-        if alone:
-            samples += [*orders, *after_que]
-        found[f"Frase{key}"] = (word, tuple(samples))
-    for key, word, ways in OTHERS:
-        found[f"Frase{key}"] = (word, tuple(f"{way} {{frase}}" for way in ways))
-    return found
-
-
-INTENTS = _intents()
-
-HELLO = "Dime."
-HELP = (
-    "Dime qué quieres, empezando por la orden: pon el siguiente capítulo de la serie, apaga las luces del salón, "
-    "cuánto llevamos gastado este mes."
-)
-NOT_UNDERSTOOD = "No te he entendido. Empieza por la orden: pon, apaga, dime, cuánto."
 WORKING = "Voy."
 NO_ASSISTANT = "El asistente de Atalaya no está encendido."
 FAILED = "No he podido hacerlo: el asistente de Atalaya no responde."
-DONE = "Hecho."
-
-
-def interaction_model() -> dict[str, Any]:
-    """What goes in the skill's JSON editor (es-ES)."""
-    intents: list[dict[str, Any]] = [
-        {"name": name, "samples": []}
-        for name in (
-            "AMAZON.CancelIntent",
-            "AMAZON.HelpIntent",
-            "AMAZON.StopIntent",
-            "AMAZON.NavigateHomeIntent",
-            "AMAZON.FallbackIntent",
-        )
-    ]
-    for name, (_word, samples) in INTENTS.items():
-        intents.append(
-            {"name": name, "slots": [{"name": SLOT, "type": "AMAZON.SearchQuery"}], "samples": list(samples)}
-        )
-    return {"interactionModel": {"languageModel": {"invocationName": INVOCATION, "intents": intents, "types": []}}}
+LIMIT = "El asistente ha llegado al límite de consultas. Prueba más tarde."
+UNCERTAIN = "No he podido confirmar el resultado. Compruébalo en Atalaya."
 
 
 def lambda_code(url: str, secret: str) -> str:
@@ -204,18 +130,8 @@ def spoken(text: str) -> str:
     return plain
 
 
-def words_of(request: dict[str, Any]) -> str | None:
-    """What was said, with its first word back, from one of the model's intents; None for any other."""
-    intent = request.get("intent") or {}
-    found = INTENTS.get(str(intent.get("name") or ""))
-    if found is None:
-        return None
-    value = ((intent.get("slots") or {}).get(SLOT) or {}).get("value")
-    rest = re.sub(r"\s+", " ", str(value or "")).strip()
-    if not rest:
-        # said alone («pausa»), for the few that can be; a slot that caught nothing is not an order
-        return found[0] if found[0] in found[1] else None
-    return f"{found[0]} {rest}"[:MAX_WORDS]
+def _object(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
 
 
 def _when(value: Any) -> float | None:
@@ -229,17 +145,30 @@ class Skill:
     """The skill's side in the house: who may call, what they said, what is answered and where."""
 
     def __init__(
-        self, hub: Any, assistant: Any, path: Path | None = None, *, clock: Callable[[], float] = time.time
+        self,
+        hub: Any,
+        assistant: Any,
+        path: Path | None = None,
+        *,
+        bridge: Bridge | None = None,
+        series: bool = False,
+        clock: Callable[[], float] = time.time,
     ) -> None:
         self.hub = hub
         self.assistant = assistant
+        self.bridge = bridge
+        self.series = series
+        self.dialog = series  # opt-in assumes the corresponding es-ES interaction model was built
         self.path = path
         self.clock = clock
         self.secret = secrets.token_urlsafe(32)
         self.skill_id: str | None = None
         self.devices: dict[str, str] = {}  # Alexa's device id -> the voice event of that Echo
         self.done: list[dict[str, Any]] = []
-        self._wrong: deque[float] = deque()
+        self._wrong: deque[float] = deque(maxlen=WRONG[0])
+        self._requests: dict[str, tuple[float, asyncio.Task[dict[str, Any]]]] = {}
+        self._confirmations: dict[tuple[str, str], tuple[float, str]] = {}
+        self.recent: deque[dict[str, Any]] = deque(maxlen=20)
         self._tasks: set[asyncio.Task[Any]] = set()
         self._load()
 
@@ -250,9 +179,12 @@ class Skill:
             return
         try:
             kept = json.loads(self.path.read_text())
-            self.secret = str(kept["secret"])
-            self.skill_id = kept.get("skill_id") or None
-            self.devices = {str(k): str(v) for k, v in (kept.get("devices") or {}).items()}
+            if not isinstance(kept, dict) or not isinstance(kept.get("secret"), str) or not kept["secret"]:
+                raise ValueError
+            self.secret = kept["secret"]
+            if isinstance(kept.get("skill_id"), str):
+                self.skill_id = kept["skill_id"] or None
+            self.devices = {str(k): str(v) for k, v in _object(kept.get("devices")).items()}
         except (OSError, ValueError, KeyError, TypeError):
             self._save()
 
@@ -260,10 +192,14 @@ class Skill:
         if self.path is None:
             return
         try:
-            self.path.write_text(
-                json.dumps({"secret": self.secret, "skill_id": self.skill_id, "devices": self.devices})
-            )
-            self.path.chmod(0o600)
+            # Keep the working credential until the entire new pairing is safely written, mode 0600.
+            with tempfile.TemporaryDirectory(dir=self.path.parent) as folder:
+                temporary = Path(folder) / self.path.name
+                temporary.write_text(
+                    json.dumps({"secret": self.secret, "skill_id": self.skill_id, "devices": self.devices})
+                )
+                temporary.chmod(0o600)
+                temporary.replace(self.path)
         except OSError as error:
             log.warning("could not keep the Alexa skill's secret: %s", error)
 
@@ -278,23 +214,24 @@ class Skill:
     def knows(self, given: str | None) -> bool:
         if given and hmac.compare_digest(given.encode(), self.secret.encode()):
             return True
-        self._wrong.append(self.clock())
+        if not self.closed():
+            self._wrong.append(self.clock())
         return False
 
     def is_ours(self, body: dict[str, Any]) -> bool:
         """The skill that calls is the one first seen with the secret."""
-        system = (body.get("context") or {}).get("System") or {}
-        skill_id = str(
-            (system.get("application") or {}).get("applicationId")
-            or ((body.get("session") or {}).get("application") or {}).get("applicationId")
-            or ""
-        )
-        if not skill_id.startswith("amzn1.ask.skill."):
+        system = _object(_object(body.get("context")).get("System"))
+        app_id = _object(system.get("application")).get("applicationId")
+        session_id = _object(_object(body.get("session")).get("application")).get("applicationId")
+        skill_id = app_id or session_id
+        if not isinstance(skill_id, str) or not re.fullmatch(r"amzn1\.ask\.skill\.[A-Za-z0-9-]{1,128}", skill_id):
+            return False
+        if app_id and session_id and app_id != session_id:
             return False
         if self.skill_id is None:
             self.skill_id = skill_id
             self._save()
-            log.info("The Alexa skill is %s from now on", skill_id)
+            log.info("Paired the Alexa skill")
         return hmac.compare_digest(skill_id.encode(), self.skill_id.encode())
 
     # -- the Echo -----------------------------------------------------------------------------------
@@ -307,18 +244,23 @@ class Skill:
         )
 
     def echo_event(self, device_id: str, asked_at: float) -> str | None:
-        """The voice event of the Echo spoken to: the one that moved at the request, else the one learnt."""
+        """Prefer a known Echo. An unrelated recent conversation must not redirect a delayed answer."""
+        known = self.devices.get(device_id)
+        if known and known in self.voice_events():
+            return known
         moved = [
             (when, event_id)
             for event_id in self.voice_events()
-            if (when := _when((self.hub.states.get(event_id) or {}).get("s"))) and abs(when - asked_at) < MOVED_SECONDS
+            if (when := _when((self.hub.states.get(event_id) or {}).get("s")))
+            and abs(when - asked_at) < MOVED_SECONDS
+            and ((self.hub.states[event_id].get("a") or {}).get("voice_command") != "")
         ]
         if len(moved) == 1 and device_id and self.devices.get(device_id) != moved[0][1]:
             self.devices[device_id] = moved[0][1]
             self._save()
         if len(moved) == 1:
             return moved[0][1]
-        return self.devices.get(device_id)
+        return None
 
     def speaker(self, event_id: str | None) -> str:
         device = (self.hub.entities.get(event_id or "") or {}).get("device")
@@ -341,6 +283,19 @@ class Skill:
 
     # -- the answer ---------------------------------------------------------------------------------
 
+    def handled(self, words: str, when: float, event_id: str | None = None) -> bool:
+        """A skill order can also arrive a few seconds later in the Echo's passive history."""
+        phrase = normalized(words)
+        command = command_of(phrase)
+        for record in reversed(self.done):
+            if event_id and record.get("event") and record["event"] != event_id:
+                continue
+            if record.get("said") and -2 <= when - record["at"] <= MOVED_SECONDS:
+                other = normalized(record["said"])
+                if phrase == other or (command and command == command_of(other)):
+                    return True
+        return False
+
     async def ask(self, said: str, room: str | None) -> str:
         assistant = self.assistant
         if assistant is None or not getattr(assistant, "enabled", False):
@@ -362,56 +317,160 @@ class Skill:
             ):
                 if event.get("type") == "reply":
                     reply = str(event.get("text") or "")
+        except BudgetError:
+            return LIMIT
         except Exception as error:  # noqa: BLE001 - said, rather than left in silence
-            log.warning("The skill's %r: the assistant failed: %s", said, error)
+            log.warning("Alexa assistant failed (%s)", type(error).__name__)
             return FAILED
-        return spoken(reply) or DONE
+        text = spoken(reply)
+        return text if text and text not in {"…", "..."} else UNCERTAIN
+
+    def _track(self, task: asyncio.Task[Any]) -> None:
+        self._tasks.add(task)
+        task.add_done_callback(self._tasks.discard)
+
+    async def stop(self, _app: web.Application) -> None:
+        for task in self._tasks:
+            task.cancel()
+        await asyncio.gather(*self._tasks, return_exceptions=True)
 
     async def handle(self, body: dict[str, Any]) -> dict[str, Any]:
-        """Alexa's request to its answer."""
-        request = body.get("request") or {}
+        """Coalesce concurrent deliveries including the wait and any follow-up speech."""
+        request = _object(body.get("request"))
+        key = request.get("requestId")
+        if not isinstance(key, str) or not key:
+            return await self._handle(body, request)
+        now = self.clock()
+        self._requests = {k: v for k, v in self._requests.items() if now - v[0] < RETRY_SECONDS}
+        if key in self._requests:
+            return await asyncio.shield(self._requests[key][1])
+        if len(self._requests) >= MAX_REQUESTS:
+            return say(LIMIT)
+        task = asyncio.create_task(self._handle(body, request))
+        self._requests[key] = (now, task)
+        self._track(task)
+        return await asyncio.shield(task)
+
+    async def _handle(self, body: dict[str, Any], request: dict[str, Any]) -> dict[str, Any]:
+        now = self.clock()
         kind = request.get("type")
+        intent = _object(request.get("intent"))
+        name = str(intent.get("name") or "")
+        session = _object(body.get("session"))
+        system = _object(_object(body.get("context")).get("System"))
+        device_id = str(_object(system.get("device")).get("deviceId") or "")
+        session_id = str(session.get("sessionId") or "")
+        key = (session_id, device_id)
+        # A suggestion is valid for one reply from the same Echo and session. No IDs go to Amazon.
+        self._confirmations = {k: v for k, v in self._confirmations.items() if 0 <= now - v[0] < CONFIRM_SECONDS}
+        pending = self._confirmations.pop(key, None)
         if kind == "LaunchRequest":
-            return say(HELLO, end=False)
+            self.recent.append({"at": now, "status": "launch"})
+            answer = say(HELLO, end=False)
+            answer["response"]["reprompt"]["outputSpeech"]["text"] = HELP
+            if self.series and self.bridge:
+                titles = [s.name for s in self.bridge.toolbox.watching.recent(MAX_SHOWS) if s.series]
+                answer["response"]["directives"] = [series_directive(titles)]
+            return answer
         if kind != "IntentRequest":
-            return {"version": "1.0", "response": {}}  # the session ended: nothing to say
-        name = str((request.get("intent") or {}).get("name") or "")
-        if name in ("AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent"):
+            if kind == "SessionEndedRequest" and request.get("reason") in ("ERROR", "EXCEEDED_MAX_REPROMPTS"):
+                self.recent.append({"at": now, "status": "session_error"})
+            return {"version": "1.0", "response": {}}
+        if name in ("AMAZON.StopIntent", "AMAZON.CancelIntent", "AMAZON.NavigateHomeIntent", "AMAZON.NoIntent") or (
+            intent.get("confirmationStatus") == "DENIED"
+        ):
             return say("Vale.")
         if name == "AMAZON.HelpIntent":
             return say(HELP, end=False)
-        said = words_of(request)
-        now = self.clock()
+        said = words_of(request) if intent else None
+        if name in (FREE, SERIES, CHECK_SERIES, "PruebaVoz"):
+            self.dialog = True  # known new model, safe to elicit a free-form slot after a failed match
+        series_id = None
+        if name == "AMAZON.YesIntent":
+            if not pending or session.get("new") is not False:
+                return say("No hay ninguna serie pendiente de confirmar.")
+            said, series_id = "sí", pending[1]
+        if said is None and (name == FREE or (name == "AMAZON.FallbackIntent" and self.dialog)):
+            answer = say(HELLO if name == FREE else "No te he entendido. Repite la frase completa.", end=False)
+            answer["response"]["directives"] = [
+                {
+                    "type": "Dialog.ElicitSlot",
+                    "slotToElicit": SLOT,
+                    "updatedIntent": {
+                        "name": FREE,
+                        "confirmationStatus": "NONE",
+                        "slots": {SLOT: {"name": SLOT, "confirmationStatus": "NONE"}},
+                    },
+                }
+            ]
+            self.recent.append({"at": now, "status": "listening" if name == FREE else "fallback"})
+            return answer
         if said is None:
             self.done = [*self.done, {"at": now, "said": None, "intent": name, "reply": NOT_UNDERSTOOD}][-10:]
+            self.recent.append({"at": now, "status": "fallback"})
             return say(NOT_UNDERSTOOD, end=False)
-        device_id = str((((body.get("context") or {}).get("System") or {}).get("device") or {}).get("deviceId") or "")
         event_id = self.echo_event(device_id, now)
-        record: dict[str, Any] = {"at": now, "said": said, "reply": None, "late": False}
+        record: dict[str, Any] = {
+            "at": now,
+            "intent": name,
+            "said": said,
+            "reply": None,
+            "late": False,
+            "event": event_id,
+        }
         self.done = [*self.done, record][-10:]
-        task = asyncio.create_task(self.ask(said, self.room(event_id)))
-        self._tasks.add(task)
-        task.add_done_callback(self._tasks.discard)
-        finished, _pending = await asyncio.wait({task}, timeout=ANSWER_SECONDS)
+        trace = {"at": now, "status": "working"}
+        self.recent.append(trace)
+        # Record even a clarification before returning, so a delayed voice event cannot play it.
+        if self.bridge and not series_id:
+            suggest = bool(self.series and session_id and device_id and len(self._confirmations) < MAX_REQUESTS)
+            order = series_order(self.bridge, said, suggestions=suggest)
+            if order and order.reply:
+                if order.confirm:
+                    self._confirmations[key] = (now, order.confirm)
+                record["reply"] = spoken(order.reply)
+                trace.update(status="listening" if order.listen else "answered", route="direct")
+                return say(record["reply"], end=not order.listen)
+            if order:
+                series_id = order.play
+        task = asyncio.create_task(self._answer(record, self.room(event_id), trace, series_id))
+        self._track(task)
+        finished, _ = await asyncio.wait({task}, timeout=ANSWER_SECONDS)
         if finished:
-            record["reply"] = task.result()
-            log.info("The skill's %r: %s", said, record["reply"])
-            return say(record["reply"])
+            return say(task.result())
         record["late"] = True
-        late = asyncio.create_task(self._say_later(task, record, device_id, now))
-        self._tasks.add(late)
-        late.add_done_callback(self._tasks.discard)
+        self._track(asyncio.create_task(self._say_later(task, trace, device_id, now)))
         return say(WORKING)
 
-    async def _say_later(self, task: asyncio.Task[str], record: dict[str, Any], device_id: str, asked: float) -> None:
+    async def _answer(
+        self, record: dict[str, Any], room: str | None, trace: dict[str, Any], series_id: str | None
+    ) -> str:
+        try:
+            async with asyncio.timeout(WORK_SECONDS):
+                reply = await direct(self.bridge, record["said"], series_id=series_id)
+                trace["route"] = "direct" if reply is not None else "assistant"
+                if reply is None:
+                    reply = await self.ask(record["said"], room)
+        except Exception as error:  # noqa: BLE001 - a command might already have run
+            log.warning("Alexa order failed (%s)", type(error).__name__)
+            reply = UNCERTAIN
+        text = spoken(reply) or UNCERTAIN
+        record["reply"] = text
+        trace["status"] = {FAILED: "error", UNCERTAIN: "uncertain", LIMIT: "limit", NO_ASSISTANT: "disabled"}.get(
+            text, "answered"
+        )
+        trace["ms"] = round((self.clock() - record["at"]) * 1000)
+        return text
+
+    async def _say_later(self, task: asyncio.Task[str], trace: dict[str, Any], device_id: str, asked: float) -> None:
         reply = await task
-        record["reply"] = reply
         speaker = self.speaker(self.echo_event(device_id, asked))
-        log.info("The skill's %r, said later on %s: %s", record["said"], speaker, reply)
         try:
             await self.hub.call_service("notify", "send_message", {"entity_id": [speaker]}, {"message": reply})
+            trace["delivery"] = "notify"
         except Exception as error:  # noqa: BLE001
-            log.warning("could not say on %s: %s", speaker, error)
+            trace["delivery"] = "failed"
+            log.warning("could not say on %s: %s", speaker, type(error).__name__)
 
     def describe(self, host: str | None) -> dict[str, Any]:
         url = f"https://{host}{PATH}" if host else None
@@ -431,22 +490,29 @@ class Skill:
 SKILL: web.AppKey[Skill | None] = web.AppKey("alexa_skill")
 
 
-def setup(app: web.Application, skill: Skill | None, access: Any = None) -> None:
+def setup(app: web.Application, skill: Skill | None, access: Any = None, *, bridge: Bridge | None = None) -> None:
     """POST /api/alexa-skill for the skill, GET for the household at home."""
     app[SKILL] = skill
 
     async def call(request: web.Request) -> web.Response:
         if skill is None:
             raise web.HTTPNotFound
-        if skill.closed():
-            raise web.HTTPTooManyRequests(text="too many wrong keys")
         if not skill.knows(request.headers.get(HEADER)):
+            if skill.closed():
+                raise web.HTTPTooManyRequests(text="too many wrong keys")
             raise web.HTTPForbidden(text="not the skill")
         try:
             body = await request.json()
         except ValueError:
             raise web.HTTPBadRequest(text="not JSON") from None
-        if not isinstance(body, dict) or not skill.is_ours(body):
+        envelope = _object(_object(body).get("request"))
+        if not envelope.get("type"):
+            raise web.HTTPBadRequest(text="missing request")
+        if "timestamp" in envelope:
+            sent = _when(envelope["timestamp"])
+            if sent is None or abs(skill.clock() - sent) > RETRY_SECONDS:
+                raise web.HTTPForbidden(text="expired request")
+        if not skill.is_ours(body):
             raise web.HTTPForbidden(text="not the skill")
         return web.json_response(await skill.handle(body))
 
@@ -455,7 +521,46 @@ def setup(app: web.Application, skill: Skill | None, access: Any = None) -> None
             return web.json_response({"enabled": False})
         if access is not None and access.outside(request):
             raise web.HTTPForbidden(text="only from home")  # it carries the secret
-        return web.json_response(skill.describe(getattr(access, "host", None)))
+        return web.json_response(skill.describe(getattr(access, "host", None)), headers={"Cache-Control": "no-store"})
 
+    async def status(request: web.Request) -> web.Response:
+        # Deliberately separate from the setup endpoint. No keys, Amazon IDs or conversation text.
+        remote = request.app.get(REMOTE)
+        events = []
+        if skill is not None:
+            events.extend({"source": "skill", **entry} for entry in skill.recent)
+        if remote is not None:
+            events.extend({"source": "remote", **entry} for entry in remote.recent)
+        if bridge is not None:
+            events.extend({"source": "scene", **entry} for entry in bridge.recent)
+        return web.json_response(
+            {
+                "configured": skill is not None,
+                "paired": bool(skill and skill.skill_id),
+                "series": bool(skill and skill.series),
+                "remote": remote is not None,
+                "echos": len(remote.voice_events()) if remote else 0,
+                "recent": sorted(events, key=lambda x: x["at"], reverse=True)[:8],
+            },
+            headers={"Cache-Control": "no-store"},
+        )
+
+    async def model(_request: web.Request) -> web.Response:
+        return web.json_response(
+            interaction_model(),
+            headers={
+                "Content-Disposition": 'attachment; filename="atalaya-es-ES.json"',
+            },
+        )
+
+    async def stop(application: web.Application) -> None:
+        if skill is not None:
+            await skill.stop(application)
+        if bridge is not None:
+            await bridge.stop()
+
+    app.on_cleanup.append(stop)
+    app.router.add_get("/api/alexa/status", status)
+    app.router.add_get("/api/alexa/model", model)
     app.router.add_post(PATH, call)
     app.router.add_get(PATH, describe)

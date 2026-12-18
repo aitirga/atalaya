@@ -345,3 +345,19 @@ def test_every_checkup_code_has_words():
 
     codes = set(re.findall(r'Finding\("[a-z_]+", "([a-z_]+)"', Path(source).read_text()))
     assert codes <= set(alexa_bridge.FINDINGS)
+
+
+async def test_scene_activity_has_a_delivery_outcome_without_echo_or_text(hub, bridge, monkeypatch):
+    await ask(hub, {"accion": "mi_lista", "echo": BEDROOM})
+    trace = bridge.recent[-1]
+    assert set(trace) == {"at", "status", "delivery", "ms"}
+    assert trace["status"] == "answered" and trace["delivery"] == "notify"
+
+    async def offline(*_args):
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(hub, "call_service", offline)
+    await bridge.handle({"accion": "mi_lista", "echo": BEDROOM})
+    assert bridge.recent[-1]["delivery"] == "failed"
+    await bridge.stop()
+    assert hub.on_alexa is None

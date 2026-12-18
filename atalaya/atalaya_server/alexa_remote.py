@@ -35,6 +35,7 @@ import asyncio
 import re
 import time
 import unicodedata
+from collections import deque
 from collections.abc import Callable
 from datetime import datetime
 from typing import Any
@@ -56,37 +57,84 @@ SKIP_SECONDS = 30
 VOLUME_STEPS = 3  # «sube el volumen» on a TV that takes steps of 1 %
 ABOUT_TV = re.compile(
     r"\b(?:tele|television|tv|apple tv|serie|series|capitulo|capitulos|episodio|episodios|temporada|pelicula|peli|"
-    r"crunchyroll|netflix|disney|prime video|hbo|max|youtube|twitch|movistar|modo cine|atalaya|subtitulos|"
+    r"crunchyroll|netflix|disney|prime video|hbo|max|youtube|twitch|movistar|modo cine|subtitulos|"
     r"lo que (?:estoy|estamos) viendo)\b"
 )
 # Words for the house's own skill («Alexa, abre Atalaya», «dile a Atalaya que…»: alexa_skill.py), which answers
 # them itself: with the skill set up they are never answered here too (2026-12-08: «Ya estoy aquí, Aitor»).
 FOR_THE_SKILL = re.compile(
-    r"(?:abre|abrir|inicia|lanza|pon|habla con|(?:dile|pide|pidele|pregunta|preguntale) a)"
+    r"(?:por favor )?(?:abre|abrir|inicia|lanza|empieza|comienza|usa|pon|habla con|"
+    r"(?:dile|pide|pidele|pregunta|preguntale) a)"
     r"(?: la skill)?(?: de)? atalaya\b"
 )
 ASK_COOLDOWN_SECONDS = 5.0  # one question to the assistant at a time per Echo
+ASK_SECONDS = 45.0
 # Amazon's history gives one record for a whole «conversation» with an Echo (2026-12-08: 53 minutes of talking
 # under «Control de Reproducción · Para la reproducción.»): its first words, with a new time at each thing said
-# after them, and those later words are not in it. So the same words and kind from the same Echo, again within
+# after them, and those later words are not in it. So the same words from the same Echo, again within
 # this long of the last time, are the same record and never somebody saying them again: done once. Somebody
 # who does say «pausa» twice in a row is not heard the second time; «pausa la tele» goes by Home Assistant.
 CONVERSATION_SECONDS = 30 * 60.0
-OTHER_KINDS = re.compile(r"hogar|smart ?home|escena|scene|rutina|routine|lista|list|temporizador|timer|alarm", re.I)
+OTHER_KINDS = re.compile(
+    r"\b(?:hogar|casa inteligente|smart ?home|escena|scene|rutina|routine|lista|list|temporizador|timer|"
+    r"alarma?|musica y audio|music and audio|anuncio|announcement)\b"
+)
 
 # What a playing command can name: the TV and what it plays, or only «the playing» («para la reproducción», «para
 # esto»), which Alexa files as «Control de Reproducción» when the Echo itself plays (2026-12-07).
 _TARGET = (
-    r"(?: (?:la |el |lo |los |las )?(?:tele|television|apple tv|serie|pelicula|video|capitulo|episodio|reproduccion|"
+    r"(?: (?:la |el |lo |los |las )?(?:tele|television|tv|apple tv|serie|pelicula|video|capitulo|episodio|reproduccion|"
     r"musica|cancion|audio|sonido|esto|eso|todo))?"
 )
 _STOP_WHAT = r"(?:la )?(?:musica|reproduccion|cancion|esto|eso)"
-_AMOUNT = r"(?: (?P<n>\d+|un|una|medio) (?P<unit>segundos?|minutos?))?"
+_SMALL = [
+    "cero",
+    "uno",
+    "dos",
+    "tres",
+    "cuatro",
+    "cinco",
+    "seis",
+    "siete",
+    "ocho",
+    "nueve",
+    "diez",
+    "once",
+    "doce",
+    "trece",
+    "catorce",
+    "quince",
+    "dieciseis",
+    "diecisiete",
+    "dieciocho",
+    "diecinueve",
+    "veinte",
+]
+_TENS = ["treinta", "cuarenta", "cincuenta", "sesenta", "setenta", "ochenta", "noventa"]
+_NUMBERS = {name: n for n, name in enumerate(_SMALL)}
+_NUMBERS.update(un=1, una=1, cien=100, veintiun=21)
+_NUMBERS.update({"veinti" + _SMALL[i]: 20 + i for i in range(1, 10)})
+for _i, _ten in enumerate(_TENS, start=3):
+    _NUMBERS[_ten] = _i * 10
+    _NUMBERS.update({f"{_ten} y {_SMALL[i]}": _i * 10 + i for i in range(1, 10)})
+_AMOUNT = r"(?: (?P<n>\d{1,4}|[a-z]+(?: y [a-z]+)?) (?P<unit>segundos?|minutos?))?"
+_EPISODE = r"(?:(?:pon|ponme|reproduce) |(?:ve|pasa|salta|vuelve) (?:a |al ))?(?:el )?"
 COMMANDS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("next_episode", re.compile(r"(?:pon |reproduce |ve al? )?(?:el )?(?:siguiente|proximo) (?:capitulo|episodio)")),
-    ("next_episode", re.compile(r"(?:pon |reproduce )?(?:el )?(?:capitulo|episodio) siguiente|next episode")),
-    ("previous_episode", re.compile(r"(?:pon |reproduce |vuelve al? )?(?:el )?(?:capitulo|episodio) anterior")),
-    ("previous_episode", re.compile(r"(?:el )?anterior (?:capitulo|episodio)|previous episode")),
+    (
+        "next_episode",
+        re.compile(
+            _EPISODE + r"(?:(?:siguiente|proximo) (?:capitulo|episodio)|"
+            r"(?:capitulo|episodio) (?:siguiente|que viene))|next episode"
+        ),
+    ),
+    (
+        "previous_episode",
+        re.compile(
+            _EPISODE + r"(?:anterior (?:capitulo|episodio)|"
+            r"(?:capitulo|episodio) anterior)|previous episode"
+        ),
+    ),
+    ("pause", re.compile(r"pon(?:me)? en pausa" + _TARGET + r"|pon" + _TARGET + r" en pausa")),
     ("pause", re.compile(r"(?:pon (?:la )?)?pausa" + _TARGET + r"|pausa(?:r|lo|la)?" + _TARGET)),
     ("pause", re.compile(r"(?:para|parar|paralo|parala|detente|deten|detener|detenlo|detenla|stop|pause)" + _TARGET)),
     ("pause", re.compile(r"(?:quita|apaga|corta) " + _STOP_WHAT + r"|(?:para|deja) de (?:sonar|reproducir|tocar)")),
@@ -109,17 +157,26 @@ def fold(text: Any) -> str:
     return " ".join(words)
 
 
+def number(words: str) -> int | None:
+    return int(words) if re.fullmatch(r"\d{1,4}", words) else _NUMBERS.get(words)
+
+
 def command_of(said: Any) -> tuple[str, int | None] | None:
     """The playing command these words are and nothing more («pausa», «adelanta 30 segundos»), or None."""
-    words = fold(said)
+    words = fold(said).removeprefix("por favor ").removesuffix(" por favor")
+    words = re.sub(r" en (?:atalaya|la tele|la television|el apple tv)$", "", words)
     for command, pattern in COMMANDS:
         if match := pattern.fullmatch(words):
             seconds = None
             if command in ("forward", "back"):
                 amount = match.group("n")
-                n = 0.5 if amount == "medio" else 1 if amount in ("un", "una") else int(amount) if amount else 0
+                n = 0.5 if amount == "medio" else number(amount) if amount else SKIP_SECONDS
+                if n is None:
+                    return None
                 minutes = (match.group("unit") or "").startswith("minuto")
-                seconds = int(n * 60) if minutes else int(n) or SKIP_SECONDS
+                seconds = int(n * 60 if minutes else n)
+                if not 0 < seconds <= 3600:
+                    return None
             return command, seconds
     return None
 
@@ -138,10 +195,15 @@ class AlexaRemote:
         self.hub = hub
         self.appliances = appliances
         self.clock = clock
-        self._seen: dict[str, str] = {}  # voice event entity -> its state last looked at
+        self._seen: dict[str, tuple[str, bool, bool]] = {}
         self.done: list[dict[str, Any]] = []  # the last few commands, for /api/alexa-remote
         self._asked: dict[str, float] = {}  # voice event -> when its Echo last asked the assistant
-        self._heard: dict[str, tuple[str, str, float]] = {}  # voice event -> (words, kind, when) last heard
+        self._heard: dict[str, tuple[str, float]] = {}  # Amazon can change the category on repeated records
+        self.recent: deque[dict[str, Any]] = deque(maxlen=20)
+        self._pending: dict[str, deque[dict[str, Any]]] = {}
+        self._workers: dict[str, asyncio.Task[None]] = {}
+        self.skill_ready: Callable[[], bool] | None = None
+        self.skill_handled: Callable[[str, float, str], bool] | None = None
 
     # -- the house ---------------------------------------------------------------------------------
 
@@ -182,13 +244,20 @@ class AlexaRemote:
     def tv_of_media(self, entity_id: str) -> Appliance | None:
         return next((tv for tv in self.appliances() if tv.kind == "tv" and tv.roles.get("media") == entity_id), None)
 
-    def target(self, command: str, area: str | None) -> str | None:
+    def target(self, command: str, area: str | None, *, tv_only: bool = False) -> str | None:
         """The player the command is for: what plays (or, for «sigue», what is paused) in the room first."""
         wanted = {"paused"} if command == "play" else PLAYING
         states = self.hub.states
         found = [p for p in self.players() if (states.get(p) or {}).get("s") in wanted]
+        # «Pausa la tele» should never pause a HomePod, even if it is the only player.
+        if tv_only or command.endswith("_episode"):
+            found = [p for p in found if self.tv_of_box(p) or self.tv_of_media(p)]
         # A TV that shows its Apple TV is the box's: the box is what plays.
-        boxes = {tv.roles["media"]: tv.roles["streamer"] for tv in self.appliances() if tv.roles.get("streamer")}
+        boxes = {
+            tv.roles["media"]: tv.roles["streamer"]
+            for tv in self.appliances()
+            if tv.kind == "tv" and tv.roles.get("streamer") and tv.roles.get("media")
+        }
         found = [p for p in found if not (p in boxes and boxes[p] in found)]
         if not found:
             return None
@@ -206,17 +275,45 @@ class AlexaRemote:
 
     # -- the check ----------------------------------------------------------------------------------
 
+    def _new(self, event_id: str, state: dict[str, Any]) -> bool:
+        # Alexa Devices can fill in the category or subtitle without changing the event time.
+        attrs = state.get("a") or {}
+        marker = (str(state.get("s") or ""), bool(attrs.get("voice_command")), bool(attrs.get("voice_reply")))
+        if self._seen.get(event_id) == marker:
+            return False
+        self._seen[event_id] = marker
+        return True
+
+    def changed(self, event_id: str, state: dict[str, Any]) -> None:
+        """Capture the event before the next state overwrites it, even while the assistant is busy."""
+        if (self.hub.entities.get(event_id) or {}).get("platform") not in ALEXA or not self.hub.connected:
+            return
+        if not self._new(event_id, state):
+            return
+        self._pending.setdefault(event_id, deque(maxlen=12)).append(state)
+        if event_id not in self._workers:
+            self._workers[event_id] = asyncio.create_task(self._drain(event_id))
+
+    async def _drain(self, event_id: str) -> None:
+        try:
+            while self._pending[event_id]:
+                state = self._pending[event_id].popleft()
+                try:
+                    await self.heard(event_id, state)
+                except Exception:  # noqa: BLE001 - keep draining after a bad event
+                    log.exception("Alexa voice event failed")
+        finally:
+            self._workers.pop(event_id, None)
+
     async def check(self) -> None:
         if not getattr(self.hub, "connected", True):
             return
         for event_id in self.voice_events():
             state = self.hub.states.get(event_id) or {}
-            stamp = str(state.get("s") or "")
             first = event_id not in self._seen
-            if self._seen.get(event_id) == stamp:
+            if not self._new(event_id, state):
                 continue
-            self._seen[event_id] = stamp
-            when = _when(stamp)
+            when = _when(state.get("s"))
             if first and (when is None or self.clock() - when > STARTUP_FRESH_SECONDS):
                 continue  # what was there when Atalaya started is old (said just before a restart: still done)
             await self.heard(event_id, state)
@@ -225,25 +322,47 @@ class AlexaRemote:
         now = self.clock()
         attributes = state.get("a") or {}
         when = _when(state.get("s"))
-        if when is None or now - when > FRESH_SECONDS:
+        if when is None or not -5 <= now - when <= FRESH_SECONDS:
             return None
+        kind = str(attributes.get("voice_command") or "").strip()
+        if not kind:
+            return None  # the Echo speaking
+        # Alexa Devices exposes title and subtitle. Some intents put the *order* in the title,
+        # others put a category in it. Never take the Echo's answer for a new order.
+        title = fold(kind)
         said = attributes.get("voice_reply")
-        kind = str(attributes.get("voice_command") or "")
-        if not kind.strip() or OTHER_KINDS.search(kind):
-            return None  # the Echo saying something (no kind), or a scene, a list, a timer: not for here
+        if OTHER_KINDS.search(title):
+            if re.search(r"\batalaya\b", fold(said)):
+                self.recent.append({"at": now, "status": "other_service"})
+            return None  # announcements, Alexa music, smart home and routines belong to Amazon
+        if re.match(r"(?:no|nunca|ni|tampoco|cancelar|cancela)\b", title):
+            return None  # a reply such as «Pausa» must not override a negative user command
+        if FOR_THE_SKILL.match(title) or command_of(kind) or (ABOUT_TV.search(title) and not command_of(said)):
+            said = kind
         words = fold(said)
-        heard_before = self._heard.get(event_id)
-        self._heard[event_id] = (words, fold(kind), when)
-        if heard_before and heard_before[:2] == (words, fold(kind)) and when - heard_before[2] < CONVERSATION_SECONDS:
-            log.info("Alexa's %r again from the same Echo: the same record of its history, done once", said)
+        if not words:
             return None
-        skill_ready = getattr(self, "skill_ready", None)
-        if FOR_THE_SKILL.match(words) and skill_ready is not None and skill_ready():
+        # "para" as a StopIntent with no playback context may just stop a timer.
+        if title == "para" and attributes.get("intent") in {"StopIntent", "AMAZON.StopIntent"}:
+            return None
+        heard_before = self._heard.get(event_id)
+        self._heard[event_id] = (words, when)
+        if heard_before and heard_before[0] == words and when - heard_before[1] < CONVERSATION_SECONDS:
+            if command_of(words) or ABOUT_TV.search(words) or FOR_THE_SKILL.match(words):
+                self.recent.append({"at": now, "status": "repeat"})
+            return None
+        for_skill = FOR_THE_SKILL.match(words)
+        if for_skill and self.skill_ready and self.skill_ready():
+            self.recent.append({"at": now, "status": "invocation"})
+            return None
+        if self.skill_handled and self.skill_handled(words, when, event_id):
             return None
         found = command_of(said)
         if found is None:
-            # Only free words about the TV may go to the assistant; a playing command it does not know stays Alexa's.
-            if ABOUT_TV.search(words):
+            if not for_skill and re.search(r"\batalaya\b", words):
+                self.recent.append({"at": now, "status": "other_service"})
+                return None
+            if for_skill or ABOUT_TV.search(words):
                 return await self.ask(event_id, str(said or ""), attributes, now)
             return None
         command, seconds = found
@@ -251,21 +370,23 @@ class AlexaRemote:
         echo_state = self.hub.states.get(echo or "") or {}
         echo_changed = _when(echo_state.get("lc"))
         if echo_state.get("s") in PLAYING or (echo_changed and when - echo_changed < ECHO_BUSY_SECONDS):
-            log.info("Alexa's %r was for the Echo's own music", said)
+            self.recent.append({"at": now, "status": "echo_busy"})
             return None
         area = (self.hub.entities.get(event_id) or {}).get("area")
-        player = self.target(command, area)
+        tv_only = bool(re.search(r"\b(?:tele|television|tv|capitulo|episodio|serie|pelicula)\b", words))
+        player = self.target(command, area, tv_only=tv_only)
         if player is None:
-            log.info("Alexa's %r: nothing plays to do it on", said)
+            self.recent.append({"at": now, "status": "no_player"})
             return None
         try:
             how = await self.do(command, seconds, player)
         except (HubError, tv_mod.TvError) as error:
-            log.warning("Alexa's %r on %s failed: %s", said, player, error)
+            log.warning("Alexa playback failed (%s)", type(error).__name__)
             how = f"failed: {error}"
         record = {"at": now, "said": said, "command": command, "player": player, "how": how}
         self.done = [*self.done, record][-10:]
-        log.info("Alexa's %r done on %s: %s %s", said, player, command, how or "")
+        failed = (how or "").startswith("failed:") or how in ("no position", "did not change")
+        self.recent.append({"at": now, "status": "error" if failed else "player"})
         return record
 
     async def ask(self, event_id: str, said: str, attributes: dict[str, Any], now: float) -> dict[str, Any] | None:
@@ -286,28 +407,37 @@ class AlexaRemote:
             f"{said}"
         )
         reply = ""
+        trace: dict[str, Any] = {"at": now, "status": "working", "route": "assistant"}
+        self.recent.append(trace)
         try:
             assistant.budget.take("chat", "alexa")
-            async for event in assistant.chat(
-                [{"role": "user", "content": question}],
-                mode="chat",
-                viewer=Viewer(address="alexa", person=person),
-                actor="Alexa",
-                lang="es",
-            ):
-                if event.get("type") == "reply":
-                    reply = str(event.get("text") or "")
+            async with asyncio.timeout(ASK_SECONDS):
+                async for event in assistant.chat(
+                    [{"role": "user", "content": question}],
+                    mode="chat",
+                    viewer=Viewer(address="alexa", person=person),
+                    actor="Alexa",
+                    lang="es",
+                ):
+                    if event.get("type") == "reply":
+                        reply = str(event.get("text") or "")
+            trace["status"] = "answered" if reply else "uncertain"
         except Exception as error:  # noqa: BLE001 - said, rather than left in silence
-            log.warning("Alexa's %r: the assistant failed: %s", said, error)
+            trace["status"] = "error"
+            log.warning("Alexa assistant failed (%s)", type(error).__name__)
             reply = "No he podido hacerlo: el asistente de Atalaya no responde."
+        trace["ms"] = round((self.clock() - now) * 1000)
         if reply and speaker:
             try:
                 await self.hub.call_service("notify", "send_message", {"entity_id": [speaker]}, {"message": reply})
+                trace["delivery"] = "notify"
             except Exception as error:  # noqa: BLE001
-                log.warning("could not say on %s: %s", speaker, error)
+                trace["delivery"] = "failed"
+                log.warning("could not answer on an Echo (%s)", type(error).__name__)
+        elif reply:
+            trace["delivery"] = "failed"
         record = {"at": now, "said": said, "command": "assistant", "player": speaker, "how": reply}
         self.done = [*self.done, record][-10:]
-        log.info("Alexa's %r went to the assistant: %s", said, reply)
         return record
 
     def echo_voice(self, event_id: str) -> str | None:
@@ -423,15 +553,20 @@ def setup(app: web.Application, remote: AlexaRemote | None) -> None:
     async def describe(_request: web.Request) -> web.Response:
         if remote is None:
             return web.json_response({"enabled": False})
-        return web.json_response({"enabled": True, **remote.describe()})
+        return web.json_response({"enabled": True, **remote.describe()}, headers={"Cache-Control": "no-store"})
 
     async def start(_app: web.Application) -> None:
         if remote is not None:
+            remote.hub.on_voice_event = remote.changed
             tasks.append(asyncio.create_task(remote.run()))
 
     async def stop(_app: web.Application) -> None:
+        if remote is not None:
+            remote.hub.on_voice_event = None
+            tasks.extend(remote._workers.values())
         for task in tasks:
             task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
     app.router.add_get("/api/alexa-remote", describe)
     app.on_startup.append(start)

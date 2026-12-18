@@ -61,6 +61,7 @@ options:
   voice_notices: true
   cinema_mode: true
   alexa_remote: true
+  alexa_series: false
   spotify_player: ""
   spotify_moderators: []
   public_host: ""
@@ -142,6 +143,9 @@ schema:
   # «Alexa, pausa / sigue / siguiente capítulo / sube el volumen» said to an Echo that is not playing
   # itself: done on what plays in its room (the Apple TV first), from the Echo's voice events.
   alexa_remote: bool?
+  # Optional for the current Spanish private skill. On launch Alexa receives up to twelve recent
+  # series names for recognition. Leave off to resolve titles exclusively in the house.
+  alexa_series: bool?
   # The living room HomePods as a Music Assistant group, and the people allowed to manage playlists.
   spotify_player: str?
   spotify_moderators:

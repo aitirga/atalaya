@@ -58,18 +58,27 @@ class AlexaInbox:
     async def sweep(self) -> list[dict[str, Any]]:
         """Move whatever is on Alexa's lists to the house's list; returns the items added."""
         added: list[dict[str, Any]] = []
+        failure: HubError | ShoppingError | None = None
         for entity_id in alexa_lists(self.hub.entities):
             if str((self.hub.states.get(entity_id) or {}).get("s")) in _EMPTY:
                 continue
-            for item in await self._items(entity_id):
-                text = str(item.get("summary") or "").strip()
-                if text:
-                    added += await self._add(text)
-                # Only once it is on the house's list: if this fails, the next sweep finds it again and
-                # adding it twice just keeps one (same product, same row).
-                await self.hub.call_service(
-                    "todo", "remove_item", {"entity_id": [entity_id]}, {"item": item.get("uid") or text}
-                )
+            try:
+                for item in await self._items(entity_id):
+                    summary = item.get("summary")
+                    if not isinstance(summary, str) or not (text := summary.strip()):
+                        continue
+                    moved = await self._add(text)
+                    if not moved:
+                        continue
+                    added += moved
+                    # A retry after a failed removal merges with the same product on our list.
+                    await self.hub.call_service(
+                        "todo", "remove_item", {"entity_id": [entity_id]}, {"item": item.get("uid") or text}
+                    )
+            except (HubError, ShoppingError) as error:
+                failure = error  # keep importing the other accounts before reporting the failure
+        if failure is not None:
+            raise failure
         return added
 
     async def _items(self, entity_id: str) -> list[dict[str, Any]]:
@@ -93,7 +102,7 @@ class AlexaInbox:
         # Alexa only puts things on a list: whatever the reading thinks the words ask for, they are items.
         entries = reading["items"] if reading.get("action") == "add" and reading.get("items") else [{"name": text}]
         added = self.shopping.add(entries, "alexa", "Alexa")
-        log.info("from Alexa's list: %s", ", ".join(item["name"] for item in added))
+        log.info("Imported %d shopping items from Alexa", len(added))
         return added
 
 

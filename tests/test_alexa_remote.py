@@ -321,3 +321,138 @@ def test_the_assistant_for_alexa_never_touches_an_echos_player():
     }
     with pytest.raises(PolicyError):
         without_alexa_players(Box(), {"entity_id": ["media_player.echo"]})
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Pon la tele en pausa, por favor", ("pause", None)),
+        ("Pasa al siguiente episodio", ("next_episode", None)),
+        ("Pon el capítulo que viene", ("next_episode", None)),
+        ("Vuelve al episodio anterior", ("previous_episode", None)),
+        ("Sigue la reproducción en Atalaya.", ("play", None)),
+        ("Adelanta treinta segundos", ("forward", 30)),
+        ("Retrocede dos minutos", ("back", 120)),
+        ("Retrocede cero minutos", None),
+        ("Adelanta 9999 minutos", None),
+        ("No pongas la tele en pausa", None),
+        ("Pon canciones de la Atalaya", None),
+    ],
+)
+def test_more_natural_playback_orders(text, expected):
+    assert command_of(text) == expected
+
+
+def test_music_smart_home_and_speech_are_never_replayed_as_orders():
+    house = House()
+    remote, assistant = with_assistant(house)
+    say(house, remote, "Pon canciones de la Atalaya.", "Música y Audio", ago=8)
+    say(house, remote, "Pon canciones de la Atalaya.", "Solicitud", ago=7)
+    say(house, remote, "Apaga la tele.", "Casa inteligente", ago=6)
+    say(house, remote, "Apaga la tele.", "", ago=5)
+    say(house, remote, "Pausa.", "Alarma", ago=4)
+    say(house, remote, "Siguiente capítulo.", "Escena", ago=3)
+    assert not house.calls and not assistant.asked
+
+
+def test_tv_specific_commands_never_control_an_unrelated_speaker():
+    house = House()
+    house.states["media_player.apple_tv"]["s"] = "off"
+    house.states["media_player.homepod_estudio"]["s"] = "playing"
+    say(house, remote_for(house), "Pausa la tele")
+    assert not house.calls
+
+
+async def test_live_events_are_not_overwritten_while_another_command_runs():
+    from atalaya_server.hub import Hub
+
+    house = House()
+    hub = Hub()
+    hub.connected, hub.states, hub.entities = True, house.states, house.entities
+    hub.call_service = house.call_service
+    remote = remote_for(hub)
+    hub.on_voice_event = remote.changed
+    event = "event.echo_voice_event"
+    for ago, attrs in [
+        (4, {"voice_command": "Pausa la tele", "voice_reply": "No hay música."}),
+        (3, {"voice_command": "Control de Reproducción", "voice_reply": "Pausa la tele."}),
+        (2, {"voice_command": "Control de Reproducción", "voice_reply": "Sube el volumen."}),
+        (1, {"voice_command": "", "voice_reply": "Pausa la tele."}),
+    ]:
+        hub.set_state(event, {"s": iso(NOW - ago), "a": attrs})
+    await asyncio.gather(*remote._workers.values())
+    await remote.check()  # polling may also see the last update
+    assert [call[1] for call in house.calls] == ["media_pause", "volume_up", "volume_up", "volume_up"]
+
+
+def test_a_second_record_of_a_skill_order_is_not_sent_to_the_player():
+    from atalaya_server.alexa_skill import Skill
+
+    house = House()
+    remote, assistant = with_assistant(house)
+    skill = Skill(house, None, clock=lambda: NOW)
+    skill.done = [{"at": NOW - 5, "said": "que me ponga el siguiente capítulo"}]
+    remote.skill_ready = lambda: True
+    remote.skill_handled = skill.handled
+    say(house, remote, "Siguiente capítulo")
+    say(house, remote, "Usa Atalaya para poner la serie", "Skills", ago=1)
+    assert not assistant.asked and not house.calls and not remote.done
+
+
+def test_other_services_never_turn_an_echo_reply_into_a_tv_command():
+    house = House()
+    remote, assistant = with_assistant(house)
+    say(house, remote, "Pon canciones de la Atalaya", "Música y Audio", ago=6)
+    assert remote.recent[-1]["status"] == "other_service"
+    say(house, remote, "Pausa.", "No pares", ago=5)
+    say(house, remote, "Apaga la tele.", "Solicitud de anuncio", ago=4)
+    say(house, remote, "Siguiente capítulo", "No", ago=3)
+    assert not assistant.asked and not house.calls
+
+
+def test_a_known_skill_order_can_only_mask_its_own_echo():
+    from atalaya_server.alexa_skill import Skill
+
+    house = House()
+    skill = Skill(house, None, clock=lambda: NOW)
+    skill.done = [{"at": NOW - 5, "said": "pausa la tele", "event": "event.otro_voice_event"}]
+    remote = remote_for(house)
+    remote.skill_handled = skill.handled
+    say(house, remote, "Pausa la tele")
+    assert len(house.calls) == 1 and house.calls[0][1] == "media_pause"
+
+
+async def test_a_stalled_assistant_expires_and_the_next_command_still_runs(monkeypatch):
+    from atalaya_server import alexa_remote
+
+    house = House()
+    remote, assistant = with_assistant(house)
+
+    async def stalled(*_args, **_kwargs):
+        await asyncio.sleep(10)
+        yield {"type": "reply", "text": "old"}
+
+    monkeypatch.setattr(assistant, "chat", stalled)
+    monkeypatch.setattr(alexa_remote, "ASK_SECONDS", 0.01)
+    for i, words in enumerate(("¿Cuándo termina el capítulo?", "Pausa la tele")):
+        remote.changed(
+            "event.echo_voice_event",
+            {"s": iso(NOW - 2 + i), "a": {"voice_command": "Control de Reproducción", "voice_reply": words}},
+        )
+    await asyncio.gather(*remote._workers.values())
+    assert [call[1] for call in house.calls] == ["send_message", "media_pause"]
+    assert [trace["status"] for trace in remote.recent] == ["error", "player"]
+
+
+async def test_an_echo_can_finish_the_same_event_before_the_next_poll():
+    house = House()
+    remote = remote_for(house)
+    event = "event.echo_voice_event"
+    for command, reply in [
+        ("", "Pausa."),
+        ("Control de Reproducción", "Pausa."),
+        ("Control de Reproducción", "Pausa."),
+    ]:
+        house.states[event] = {"s": iso(NOW - 1), "a": {"voice_command": command, "voice_reply": reply}}
+        await remote.check()
+    assert [c[1] for c in house.calls] == ["media_pause"]

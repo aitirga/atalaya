@@ -40,6 +40,13 @@ format:
 catalog:
     uv run python tools/build_catalog.py
 
+# Export the Spanish Alexa interaction model without credentials or household data
+[group('Data')]
+alexa-model:
+    @mkdir -p .data
+    @PYTHONPATH=atalaya uv run python -c 'import json; from atalaya_server.alexa_model import interaction_model; print(json.dumps(interaction_model(), ensure_ascii=False, indent=2))' > .data/atalaya-es-ES.json
+    @printf '%s\n' 'Saved .data/atalaya-es-ES.json'
+
 # Copy in the AI's phases of bertso sessions (tools/bertso_phases.py: <youtube id>.json or <session>.json), checked first
 [group('Data')]
 bertso-phases folder:

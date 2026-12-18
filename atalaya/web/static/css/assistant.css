@@ -352,6 +352,10 @@
 .ai-settings h3 { margin-top: 6px; font: 620 15px var(--display); }
 .ai-line { display: flex; align-items: center; gap: 10px; font-weight: 520; }
 .ai-settings .dot.ok { background: var(--ai); box-shadow: 0 0 0 4px var(--ai-soft); }
+.alexa-status, .alexa-report { display: grid; gap: 10px; min-width: 0; }
+.alexa-report { padding: 14px; background: var(--ai-soft); border-radius: 14px; font-size: 14px; }
+.alexa-event { display: flex; gap: 12px; padding: 6px 0; font-size: 13px; }
+.alexa-event time { flex: none; font-variant-numeric: tabular-nums; color: var(--text-2); }
 .mcp-command { white-space: pre-wrap; word-break: break-all; }
 .ai-settings .btn.small { justify-self: start; }
 

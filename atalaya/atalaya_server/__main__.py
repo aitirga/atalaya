@@ -573,7 +573,7 @@ def main() -> None:
     house_checkup = checkup.Checkup(hub, checkup_dir / "ignored.json", checkup_extras)
     checkup.setup(app, house_checkup, assistant)
     # What Alexa asks through Home Assistant (the event atalaya_alexa), answered aloud on the Echo.
-    alexa_bridge.Bridge(
+    bridge = alexa_bridge.Bridge(
         hub,
         toolbox,
         checkup=house_checkup,
@@ -591,10 +591,13 @@ def main() -> None:
     # «Alexa, dile a Atalaya que…»: the house's own skill hands the words over (it needs the public name).
     skill = None
     if hub.mode != "demo" and access is not None:
-        skill = alexa_skill.Skill(hub, assistant, access_dir / "alexa_skill.json")
-    alexa_skill.setup(app, skill, access)
+        skill = alexa_skill.Skill(
+            hub, assistant, access_dir / "alexa_skill.json", bridge=bridge, series=bool(options.get("alexa_series"))
+        )
+    alexa_skill.setup(app, skill, access, bridge=bridge)
     if remote is not None and skill is not None:
-        remote.skill_ready = lambda: skill.skill_id is not None  # type: ignore[attr-defined]
+        remote.skill_ready = lambda: skill.skill_id is not None
+        remote.skill_handled = skill.handled
     floorplan.setup(app, hub, FloorPlan(casa_dir / "plano.json", demo_plan() if hub.mode == "demo" else None))
 
     port = int(os.environ.get("ATALAYA_PORT", "8099"))

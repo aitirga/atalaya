@@ -229,3 +229,420 @@ async def test_from_the_internet_only_the_skill_with_its_secret_is_answered(hous
     async with session.get(home + PATH) as response:
         told = await response.json()
         assert told["url"] == f"https://{NAME}{PATH}" and skill.secret in told["code"]
+
+
+def test_current_slot_format_and_limits():
+    request = asks("FrasePon", None)["request"]
+    slot = {"slotValue": {"type": "Simple", "value": "Frieren"}}
+    request["intent"]["slots"] = {"frase": slot}
+    assert words_of(request) == "pon Frieren"
+    slot["slotValue"]["type"] = "List"
+    assert words_of(request) is None
+    assert words_of(asks("FrasePon", "el siguiente capítulo " + "x" * 300)["request"]) is None
+    assert words_of(asks("FrasePon", None)["request"]) is None
+    assert words_of(asks("FraseLibre", "prueba de voz")["request"]) == "prueba de voz"
+
+
+def test_model_supports_one_shot_spanish_and_a_free_follow_up():
+    model = interaction_model()["interactionModel"]
+    intents = {i["name"]: i for i in model["languageModel"]["intents"]}
+    assert "ponga la serie {titulo}" in intents["VerSerie"]["samples"]
+    assert "frieren" not in json.dumps(model).lower()
+    assert {"me ponga {frase}", "nos ponga {frase}"} <= set(intents["FrasePon"]["samples"])
+    assert "me diga {frase}" in intents["FraseDime"]["samples"]
+    assert {"que {frase}", "qué {frase}"} <= set(intents["FraseQue"]["samples"])
+    assert "reanude" in intents["FraseSigue"]["samples"]
+    assert "apague {frase}" in intents["FraseApaga"]["samples"]
+    dialog = model["dialog"]["intents"][0]
+    assert dialog["name"] == "FraseLibre"
+    assert intents[dialog["name"]]["slots"][0]["samples"] == ["{frase}"]
+    assert dialog["slots"][0]["prompts"]["elicitation"] == model["prompts"][0]["id"]
+
+
+async def test_an_explicit_free_turn_requests_the_slot_only_on_the_new_model():
+    skill = Skill(Home(), None)
+    answer = await skill.handle(asks("FraseLibre", None))
+    assert answer["response"]["directives"][0]["slotToElicit"] == "frase"
+    assert answer["response"]["shouldEndSession"] is False
+    assert "directives" not in (await skill.handle({"request": {"type": "LaunchRequest"}}))["response"]
+    assert text_of(await skill.handle(asks("FraseLibre", "¿me oyes?"))) == "Sí, te oigo. Soy Atalaya."
+    assert text_of(await skill.handle(asks("FraseDime", "si me oyes"))) == "Sí, te oigo. Soy Atalaya."
+    assert not skill.hub.calls
+
+
+async def test_identical_request_ids_coalesce_during_and_after_work():
+    assistant = Assistant(seconds=0.01)
+    skill = Skill(Home(), assistant)
+    order = asks()
+    order["request"]["requestId"] = "request1"
+    first, second = await asyncio.gather(skill.handle(order), skill.handle(order))
+    assert first == second == await skill.handle(order)
+    assert len(assistant.asked) == len(skill.done) == 1
+    order["request"]["requestId"] = "request2"
+    assert await skill.handle(order) == first
+    assert len(assistant.asked) == 2  # actually said a second time
+
+
+async def test_one_delayed_reply_per_id_and_the_learned_echo_wins(monkeypatch):
+    monkeypatch.setattr(alexa_skill, "ANSWER_SECONDS", 0.001)
+    home = Home()
+    home.states["event.dormitorio_voice_event"] = {"s": datetime.fromtimestamp(NOW - 1, UTC).isoformat()}
+    skill = Skill(home, Assistant(seconds=0.03), clock=lambda: NOW)
+    skill.devices["dev1"] = "event.salon_voice_event"
+    order = asks()
+    order["request"]["requestId"] = "request"
+    await asyncio.gather(skill.handle(order), skill.handle(order))
+    await asyncio.sleep(0.08)
+    assert len(home.calls) == 1 and home.calls[0][2] == ["notify.salon_speak"]
+    assert skill.recent[-1]["delivery"] == "notify"
+
+
+async def test_no_false_success_on_silence_timeout_or_budget_exhaustion(monkeypatch):
+    for text in ("", "…", "..."):
+        assert text_of(await Skill(Home(), Assistant(reply=text)).handle(asks())) == alexa_skill.UNCERTAIN
+    monkeypatch.setattr(alexa_skill, "WORK_SECONDS", 0.001)
+    assert text_of(await Skill(Home(), Assistant(seconds=0.5)).handle(asks())) == alexa_skill.UNCERTAIN
+
+    def exhausted(*args):
+        raise alexa_skill.BudgetError
+
+    assistant = Assistant()
+    assistant.budget.take = exhausted
+    assert text_of(await Skill(Home(), assistant).handle(asks())) == alexa_skill.LIMIT
+
+
+async def test_an_unrelated_bad_key_cannot_lock_out_the_linked_skill(house):
+    session, skill, home, public = house
+    headers = {"Host": NAME, HEADER: skill.secret}
+    for _ in range(alexa_skill.WRONG[0]):
+        skill.knows("bad")
+    async with session.post(public + PATH, headers={"Host": NAME}, json=asks()) as response:
+        assert response.status == 429
+    async with session.post(public + PATH, headers=headers, json=asks()) as response:
+        assert response.status == 200
+    invalid = asks()
+    invalid["request"]["timestamp"] = "2001-01-01T00:00:00Z"
+    async with session.post(public + PATH, headers=headers, json=invalid) as response:
+        assert response.status == 403
+    for invalid in ({"request": []}, {"context": ["x"], "request": {"type": "LaunchRequest"}}):
+        async with session.post(public + PATH, headers=headers, json=invalid) as response:
+            assert response.status in (400, 403)
+    assert len(skill.assistant.asked) == 1
+
+
+async def test_diagnostics_and_export_never_include_credentials_devices_or_words(house):
+    session, skill, home, public = house
+    skill.is_ours(asks())
+    await skill.handle(asks("FraseBusca", "palabras privadas", "secret_device_id"))
+    await skill.handle(asks("AMAZON.FallbackIntent", None))
+    for path in ("/api/alexa/status", "/api/alexa/model"):
+        async with session.get(home + path) as response:
+            data = await response.json()
+            assert all(
+                value not in str(data)
+                for value in (skill.secret, SKILL_ID, "secret_device_id", "palabras privadas", skill.assistant.reply)
+            )
+            if path.endswith("model"):
+                assert data == interaction_model()
+                assert "attachment" in response.headers["Content-Disposition"]
+            else:
+                assert response.headers["Cache-Control"] == "no-store"
+                assert data["paired"]
+                assert {r["status"] for r in data["recent"]} == {"answered", "fallback"}
+        async with session.get(public + path, headers={"Host": NAME}) as response:
+            assert response.status == 401
+
+
+@pytest.mark.parametrize(
+    ("intent", "slot"),
+    [
+        ("VerSerie", "Frieren"),
+        ("FrasePon", "la serie Frieren"),
+        ("FraseQue", "me ponga Frieren por donde íbamos"),
+        ("FraseLibre", "pon Frieren en la tele"),
+    ],
+)
+async def test_frieren_targets_the_right_show_without_chat_or_a_second_speaker(monkeypatch, intent, slot):
+    from atalaya_server import tv
+    from atalaya_server.alexa_bridge import Bridge
+    from atalaya_server.direct import Way
+    from atalaya_server.tools import Toolbox
+    from atalaya_server.watching import Show
+
+    hub = DemoHub()
+    box = Toolbox(hub)
+    box.watching.shows = {
+        "other": Show(id="other", name="Another", app="TV", last_seen=100),
+        "series": Show(id="series", name="Frieren: Beyond Journey's End", app="Crunchyroll", season=1, episode=9),
+    }
+    asked = []
+
+    async def way(show):
+        assert show.id == "series"
+        return Way("crunchyroll://series/GG5H5XQX4", press=True)
+
+    async def play(_hub, item, link, app, actor, *, press):
+        asked.append((item.id, link, app, actor, press))
+        return {"plays": "episode"}
+
+    monkeypatch.setattr(box.watching, "way_for", way)
+    monkeypatch.setattr(tv, "open_link", play)
+    skill = Skill(hub, None, bridge=Bridge(hub, box))
+    body = asks(intent, slot)
+    if intent == "VerSerie":
+        body["request"]["intent"]["slots"] = {"titulo": {"name": "titulo", "value": slot}}
+    answer = await skill.handle(body)
+    assert "Frieren" in text_of(answer)
+    assert asked == [("tv_salon", "crunchyroll://series/GG5H5XQX4", "Crunchyroll", "Alexa", True)]
+    assert skill.recent[-1]["route"] == "direct"
+
+
+async def test_explicit_living_room_order_handles_empty_alias_and_protects_ambiguous_names():
+    from atalaya_server.alexa_bridge import Bridge
+    from atalaya_server.tools import Toolbox
+
+    home = Home()
+    home.mode = "demo"
+    home.areas[0]["name"] = "Sala de estar"
+    home.areas.append({"id": "salon", "name": "Salón"})
+    home.entities["light.sofa"] = {"area": "living_room"}
+    home.states["light.sofa"] = {"s": "on"}
+    box = Toolbox(home)
+    skill = Skill(home, None, bridge=Bridge(home, box))
+    calls = []
+
+    async def call(domain, service, target, data):
+        calls.append((domain, service, target))
+
+    home.call_service = call
+    answer = await skill.handle(asks("FraseQue", "apague las luces del salón"))
+    assert "apagadas" in text_of(answer)
+    assert calls == [("light", "turn_off", {"area_id": ["living_room"]})]
+    home.entities["light.dos"] = {"area": "salon"}
+    assert "varias habitaciones" in text_of(await skill.handle(asks("FraseEnciende", "la luz del salón")))
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize(
+    ("phrase", "action"),
+    [
+        ("que me ponga el siguiente capítulo", "siguiente_capitulo"),
+        ("que pase al episodio anterior", "capitulo_anterior"),
+        ("que reanude", "reanudar"),
+        ("pon en pausa la tele", "pausa"),
+        ("que me diga qué estamos viendo", "que_ponen"),
+        ("que active el modo automático", "modo_automatico"),
+        ("cuánto llevamos gastado este mes", "gasto"),
+        ("que apague la tele en media hora", "tele_dormir"),
+        ("podrías apagar la tele en treinta y cinco minutos", "tele_dormir"),
+        ("que ponga el volumen de la tele al ochenta por ciento", "tele_volumen"),
+        ("adelanta medio minuto", "tele_saltar"),
+        ("qué estamos viendo", "que_ponen"),
+        ("baja el volumen de la música", None),
+        ("que no apague la tele en media hora", None),
+        ("que pause la música", None),
+        ("pausa la serie y baja las luces", None),
+    ],
+)
+def test_exact_orders_do_not_consume_a_compound_request(phrase, action):
+    from atalaya_server.alexa_orders import normalized, scene
+
+    assert (scene(normalized(phrase)) or {}).get("accion") == action
+
+
+async def test_series_hints_are_opt_in_bounded_and_refresh_when_the_skill_opens():
+    from atalaya_server.alexa_bridge import Bridge
+    from atalaya_server.tools import Toolbox
+    from atalaya_server.watching import Show
+
+    hub = DemoHub()
+    box = Toolbox(hub)
+    bridge = Bridge(hub, box)
+    request = {"request": {"type": "LaunchRequest"}}
+    skill = Skill(hub, None, bridge=bridge, series=True)
+    box.watching.shows.clear()
+    assert (await skill.handle(request))["response"]["directives"][0]["updateBehavior"] == "CLEAR"
+    for i in range(16):
+        box.watching.shows[str(i)] = Show(
+            id=f"private{i}", name=f"Series {i}", episode_title="private", app="TV", last_seen=i
+        )
+    box.watching.shows["last"] = Show(
+        id="private_key", name="La torre: El viaje", app="TV", season=7, episode=9, last_seen=25
+    )
+    box.watching.shows["app"] = Show(id="app", name="private", app="TV", series=False, last_seen=26)
+    assert "directives" not in (await Skill(hub, None, bridge=bridge).handle(request))["response"]
+    directive = (await skill.handle(request))["response"]["directives"][0]
+    assert directive["type"] == "Dialog.UpdateDynamicEntities" and directive["updateBehavior"] == "REPLACE"
+    assert "private" not in json.dumps(directive)
+    values = directive["types"][0]["values"]
+    assert len(values) == 12 and values[0]["name"] == {"value": "La torre El viaje", "synonyms": ["La torre"]}
+    assert "Series 0" not in str(values)
+    assert len({v["id"] for v in values}) == len(values)
+
+
+async def test_new_skill_can_recover_from_a_fallback_with_a_free_turn():
+    assistant = Assistant()
+    skill = Skill(Home(), assistant, series=True)
+    retry = await skill.handle(asks("AMAZON.FallbackIntent", None))
+    assert not retry["response"]["shouldEndSession"]
+    assert retry["response"]["directives"][0]["updatedIntent"]["name"] == "FraseLibre"
+    await skill.handle(asks("FraseLibre", "¿Está todo bien en casa?"))
+    assert assistant.asked[0][0].endswith("¿Está todo bien en casa?")
+
+
+async def test_any_unseen_series_can_be_resumed_by_short_name_without_rebuilding_the_model(monkeypatch):
+    from atalaya_server.alexa_bridge import Bridge
+    from atalaya_server.tools import Toolbox
+    from atalaya_server.watching import Show
+
+    hub = DemoHub()
+    box = Toolbox(hub)
+    bridge = Bridge(hub, box)
+    skill = Skill(hub, Assistant(), bridge=bridge)
+    ids = []
+
+    async def resume(data):
+        ids.append(data["serie"])
+        return "Reanudando."
+
+    monkeypatch.setitem(bridge.actions, "seguir_viendo", resume)
+    box.watching.shows["new"] = Show(id="new", name="El viaje: Otra historia", app="TV")
+    assert text_of(await skill.handle(asks("FrasePon", "El viaje"))) == "Reanudando."
+    box.watching.shows["second"] = Show(id="second", name="Días de verano", app="TV")
+    await skill.handle(asks("FraseQue", "nos ponga días de verano en la tele"))
+    assert ids == ["new", "second"] and not skill.assistant.asked
+    await skill.handle(asks("FrasePon", "El viaje después de cenar"))
+    assert len(skill.assistant.asked) == 1 and ids == ["new", "second"]
+
+
+def _series_skill():
+    from atalaya_server.alexa_bridge import Bridge
+    from atalaya_server.tools import Toolbox
+    from atalaya_server.watching import Show
+
+    hub = DemoHub()
+    box = Toolbox(hub)
+    box.watching.shows = {"one": Show(id="one", name="Frieren: Beyond Journey's End", app="TV")}
+    bridge = Bridge(hub, box)
+    resumed = []
+
+    async def resume(data):
+        resumed.append(data["serie"])
+        return "Reanudando."
+
+    bridge.actions["seguir_viendo"] = resume
+    return Skill(hub, Assistant(), bridge=bridge, series=True, clock=lambda: NOW), resumed
+
+
+def turn(intent, value=None, *, session="a", device="echo", new=False):
+    request = asks(intent, value, device)
+    request["session"].update(sessionId=session, new=new)
+    return request
+
+
+async def test_a_near_title_only_plays_after_confirmation_on_the_same_echo_and_session():
+    skill, resumed = _series_skill()
+    answer = await skill.handle(turn("FrasePon", "la serie friren", new=True))
+    assert "¿Quieres ver Frieren" in text_of(answer) and not answer["response"]["shouldEndSession"]
+    assert "sessionAttributes" not in answer
+    assert skill.handled("Pon la serie friren", NOW + 2)
+    await skill.handle(turn("AMAZON.YesIntent", session="b"))
+    await skill.handle(turn("AMAZON.YesIntent", device="other"))
+    assert not resumed and not skill.assistant.asked
+    yes = turn("AMAZON.YesIntent")
+    assert text_of(await skill.handle(yes)) == "Reanudando."
+    await skill.handle(yes)
+    assert resumed == ["one"] and not skill.assistant.asked
+
+
+@pytest.mark.parametrize("reason", ["expired", "new", "cancel", "denied", "interrupted", "changed"])
+async def test_an_expired_or_replaced_suggestion_never_plays(reason):
+    skill, resumed = _series_skill()
+    await skill.handle(turn("FrasePon", "frierren"))
+    if reason == "expired":
+        skill.clock = lambda: NOW + 100
+    elif reason == "cancel":
+        await skill.handle(turn("AMAZON.CancelIntent"))
+    elif reason == "denied":
+        await skill.handle(turn("AMAZON.NoIntent"))
+    elif reason == "interrupted":
+        await skill.handle(turn("AMAZON.HelpIntent"))
+    elif reason == "changed":
+        await skill.handle(
+            {
+                "session": {"sessionId": "a"},
+                "context": turn("AMAZON.NoIntent")["context"],
+                "request": {"type": "SessionEndedRequest"},
+            }
+        )
+    await skill.handle(turn("AMAZON.YesIntent", new=reason == "new"))
+    assert not resumed and not skill.assistant.asked
+
+
+async def test_the_title_check_is_read_only_for_the_typed_and_open_slots():
+    skill, resumed = _series_skill()
+    typed = turn("PruebaSerie")
+    typed["request"]["intent"]["slots"] = {"titulo": {"name": "titulo", "value": "Frieren"}}
+    for req in (
+        typed,
+        turn("FraseSi", "reconoce la serie Frieren"),
+        turn("FraseDime", "si reconoces la serie Frieren"),
+    ):
+        assert "Sí, reconozco Frieren" in text_of(await skill.handle(req))
+    assert "No la encuentro" in text_of(await skill.handle(turn("FraseLibre", "conoces la serie desconocida")))
+    assert not resumed and not skill.assistant.asked
+    assert text_of(await skill.handle(turn("FraseQuiero", "seguir viendo Frieren"))) == "Reanudando."
+    assert resumed == ["one"]
+
+
+async def test_two_similar_titles_need_the_full_title():
+    from atalaya_server.watching import Show
+
+    skill, resumed = _series_skill()
+    skill.bridge.toolbox.watching.shows["two"] = Show(id="two", name="Frieren: Otra historia", app="TV")
+    for title in ("frieren", "friren"):
+        reply = await skill.handle(turn("FrasePon", title))
+        assert not reply["response"]["shouldEndSession"] and "título completo" in text_of(reply)
+        await skill.handle(turn("AMAZON.YesIntent"))
+    assert not resumed and not skill.assistant.asked
+    await skill.handle(turn("FrasePon", "Frieren otra historia"))
+    assert resumed == ["two"]
+
+
+def test_private_storage_survives_unknown_device_entries(tmp_path):
+    path = tmp_path / "alexa_skill.json"
+    skill = Skill(Home(), None, path)
+    assert path.stat().st_mode & 0o777 == 0o600
+    path.write_text(json.dumps({"secret": skill.secret, "skill_id": SKILL_ID, "devices": "bad"}))
+    restored = Skill(Home(), None, path)
+    assert restored.secret == skill.secret and restored.skill_id == SKILL_ID and restored.devices == {}
+
+
+async def test_tv_volume_and_seeking_use_existing_television_controls_only(monkeypatch):
+    from atalaya_server.alexa_bridge import Bridge
+    from atalaya_server.tools import Toolbox
+
+    hub = DemoHub()
+    box = Toolbox(hub)
+    hub.states["media_player.tv_salon"]["s"] = "on"
+    hub.states["media_player.apple_tv_salon"] = {"s": "paused", "a": {"media_position": 42, "media_duration": 120}}
+    skill = Skill(hub, None, bridge=Bridge(hub, box))
+    calls = []
+
+    async def collect(domain, service, target, data):
+        calls.append((domain, service, target["entity_id"], data))
+
+    monkeypatch.setattr(hub, "call_service", collect)
+    answer = await skill.handle(asks("FrasePon", "el volumen de la tele al veintidós por ciento"))
+    assert "22 por ciento" in text_of(answer)
+    assert calls == [("media_player", "volume_set", ["media_player.tv_salon"], {"volume_level": 0.22})]
+    answer = await skill.handle(asks("FrasePon", "el volumen de la tele al 150"))
+    assert "entre cero y cien" in text_of(answer) and len(calls) == 1
+    await skill.handle(asks("FraseQue", "baje el volumen de la tele"))
+    assert [c[1] for c in calls[1:]] == ["volume_down"] * 3
+    await skill.handle(asks("FraseAdelanta", "treinta y dos segundos"))
+    assert calls[-1] == ("media_player", "media_seek", ["media_player.apple_tv_salon"], {"seek_position": 74.0})
+    await skill.handle(asks("FraseRetrocede", "dos minutos"))
+    assert calls[-1][-1] == {"seek_position": 0}
+    assert not any(c[0] == "notify" for c in calls)
+    await box.sleep.stop()

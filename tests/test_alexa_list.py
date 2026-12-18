@@ -80,6 +80,36 @@ async def test_if_removing_fails_the_item_is_not_added_twice(shopping):
     assert [i["name"].lower() for i in shopping.pending()] == ["leche"] and hub.items == []
 
 
+async def test_an_incomplete_item_stays_on_amazon_until_imported(shopping, monkeypatch):
+    hub = FakeHub([item("blank", "  "), item("missing", None), item("good", "pan")])
+    inbox = AlexaInbox(hub, shopping, lambda: "es")
+    await inbox.sweep()
+    assert hub.removed == ["good"]
+    hub.items[0]["summary"] = "leche"
+    monkeypatch.setattr(shopping, "add", lambda *_args: [])
+    await inbox.sweep()
+    assert hub.removed == ["good"]
+
+
+async def test_an_offline_account_does_not_block_the_other_list(shopping):
+    hub = FakeHub([item("a1", "leche")])
+    offline = "todo.a_shopping_list"
+    hub.entities[offline] = {"platform": "alexa_devices"}
+    hub.states[offline] = {"s": "1"}
+    ask = hub.ask
+
+    async def get_items(type_, **fields):
+        if fields["target"]["entity_id"] == offline:
+            raise HubError("account offline")
+        return await ask(type_, **fields)
+
+    hub.ask = get_items
+    with pytest.raises(HubError):
+        await AlexaInbox(hub, shopping, lambda: "es").sweep()
+    assert hub.removed == ["a1"]
+    assert [i["name"].lower() for i in shopping.pending()] == ["leche"]
+
+
 async def test_the_house_list_is_written_for_home_assistant_to_read(shopping):
     from atalaya_server.alexa_list import LIST_ENTITY, ListMirror, list_state
 
