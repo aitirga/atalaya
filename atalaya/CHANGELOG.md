@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.114
+
+- Nutrition admite fotos seguidas y vistas 3D del plato y el torso con progreso de Aitor-PC. Referencias de Casa y Alegia, contraste con la mano y álbum de comidas comprimido con fecha y ubicación opcionales en el perfil privado.
+
 ## 0.10.113
 
 - Espaciados y textos que no cabían en el móvil: pestañas de tres en columna, cifras de Integraciones en 2×2, modos del robot enteros, formulario de gas y filtros dentro de la pantalla, títulos de hoja enteros y ventilador del clima traducido.
