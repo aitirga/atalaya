@@ -13,6 +13,7 @@ const total = (sheet) => sheet.total ?? sheet.items.reduce((v, i) => v + i.amoun
 const today = () => new Date().toLocaleDateString("sv-SE");
 const month = () => new Date().toLocaleDateString("es-ES", { month: "long", year: "numeric" }).replace(/^./, c => c.toUpperCase());
 const meta = (...items) => items.filter(Boolean).join(" · ");
+const day = (date) => date?.split("-").reverse().slice(0, 2).join("/");
 const blankProject = { number: "", project: "", director: "" };
 const fresh = (data) => ({ title: month(), date: today(), name: data.name, manager: data.manager, direction: "",
   payment: "EFECTIU", ...blankProject, items: [] });
@@ -64,7 +65,7 @@ function Capture({ add, manual, ai, busy }) {
     <form class="ex-compose" onSubmit=${async e => { e.preventDefault(); if (text.trim() && await add([text])) setText(""); }}>
       <input aria-label="Describe el gasto" value=${text} maxLength="120" onInput=${e => setText(e.target.value)}
         placeholder="Taxi al aeropuerto ayer, 32,50 €"/>
-      <button aria-label="Añadir descripción" disabled=${!text.trim() || busy}>${icon("up")}</button>
+      <button aria-label="Añadir descripción" disabled=${!text.trim() || busy}>${icon("send")}</button>
     </form>
     <div class="ex-row"><small>${ai ? "OpenAI leerá el archivo o texto." : "Comprueba los datos leídos."}</small>
       <button class="ex-link" disabled=${busy} onClick=${manual}>${icon("pen")} A mano</button></div>
@@ -81,7 +82,7 @@ function Editor({ data, sheet, item, close, save, remove }) {
     <input type=${type} required=${required} maxLength=${key === "currency" ? 3 : 120}
       min=${type === "number" ? "0.0000000001" : null} step=${key === "amount" ? "0.01" : "any"}
       value=${draft[key] || ""} onInput=${e => patch(key === "currency" ? { currency: e.target.value.toUpperCase(), rate: "" } : { [key]: e.target.value })}/></label>`;
-  const select = (key, label, options) => html`<div class="ex-choice"><span>${label}</span><${Pills} wrap label=${label} value=${draft[key]}
+  const select = (key, label, options, className = "") => html`<div class=${"ex-choice " + className}><span>${label}</span><${Pills} wrap label=${label} value=${draft[key]}
     onChange=${v => patch({ [key]: v })} options=${Object.entries(options).map(([value, title]) => ({ value, label: title }))}/></div>`;
   const title = item ? (item.id ? "Revisar gasto" : "Nuevo gasto") : sheet.id ? "Datos de la hoja" : "Nueva hoja";
   const run = async action => {
@@ -98,8 +99,8 @@ function Editor({ data, sheet, item, close, save, remove }) {
         ${field("date", "Fecha", "date")}${select("category", "Categoría", Object.fromEntries(data.categories.map(k => [k, k])))}
       ` : html`
         ${field("title", "Nombre de la hoja")}
-        <div>${field("date", "Fecha de firma", "date")}${select("payment", "Pago", captions)}</div>
-        ${field("name", "Nombre y apellidos")}
+        ${select("payment", "Pago", captions, "ex-pay")}
+        <div>${field("name", "Nombre y apellidos")}${field("date", "Fecha de firma", "date")}</div>
         <div>${field("manager", "Responsable directo")}${field("direction", "Dirección (opcional)", "text", false)}</div>
       `}
       <div class="ex-choice"><span>Imputar a</span><${Pills} wrap label="Imputar a" value=${custom ? "+" : draft.number || ""}
@@ -119,19 +120,19 @@ function Editor({ data, sheet, item, close, save, remove }) {
   <//>`;
 }
 
-function Lines({ sheet, edit }) {
+function Lines({ sheet, project, edit }) {
   if (!sheet.items.length) return null;
   return html`<div class="card ex-lines">
     <div class="ex-row"><h3>Gastos</h3><small>${sheet.items.length} de 15</small></div>
-    ${sheet.items.map((x, i) => html`<button class="ex-line" key=${x.id || i} disabled=${x.pending || sheet.archive} onClick=${() => edit(x)}>
+    ${sheet.items.map((x, i) => html`<${sheet.archive ? "div" : "button"} class="ex-line" key=${x.id || i} disabled=${!sheet.archive && x.pending} onClick=${sheet.archive ? null : () => edit(x)}>
       ${x.pages.length ? html`<img alt="" src=${api + "/" + sheet.id + "/items/" + x.id + "/0"}/>`
         : html`<i>${icon(categories[x.category] || "receipt")}</i>`}
       <span>${x.pending ? "Leyendo…" : x.concept || "Completar gasto"}
-        <small>${meta(x.date?.split("-").reverse().join("/"), x.category, x.project || sheet.project)}</small></span>
+        <small>${meta(day(x.date), x.category, x.project && x.project !== project && x.project)}</small></span>
       <b>${x.amount && x.rate ? money(x.amount * x.rate) : "—"}
         ${x.review && !x.pending ? html`<small class="ex-warn">Revisar</small>` : !!x.currency && x.currency !== "EUR" && html`<small>${x.amount} ${x.currency}</small>`}
       </b>
-    </button>`)}
+    <//>`)}
   </div>`;
 }
 
@@ -196,6 +197,8 @@ export function WorkExpenses() {
   const project = archive ? sheet.items.find(x => x.project)?.project : sheet.project;
   return html`<section class="expenses">
     <div class="ex-row"><h2>Hojas de gastos</h2><button class="ex-new" disabled=${busy} onClick=${() => edit({ sheet: fresh(data) })}>${icon("plus")} Nueva hoja</button></div>
+    ${history.length > 1 && html`<${Pills} className="ex-switch" label="Mis hojas" value=${sheet.id || ""} disabled=${busy}
+      onChange=${choose} options=${history.map(s => ({ value: s.id, label: s.title, hint: money(total(s)) }))}/>`}
     <div class="ex-grid"><div class="ex-main">
       <div class="ex-hero card">
         <div class="ex-row"><h3>${sheet.title}</h3>
@@ -203,13 +206,14 @@ export function WorkExpenses() {
         <strong>${money(total(sheet))}</strong>
         <small>${meta(sheet.name, captions[sheet.payment], sheet.manager)}</small>
         <div class="ex-row ex-foot">
-          <button class="ex-project" disabled=${archive} onClick=${settings}>${icon("layers")}${project || "Elegir proyecto"}${!archive && icon("chevron")}</button>
-          ${ready ? html`<a class="ex-primary" href=${api + "/" + sheet.id + "/excel"} download>${icon("down")} Descargar Excel</a>`
+          ${archive ? html`<span class="ex-project">${icon("layers")}${project || "Sin proyecto"}</span>`
+            : html`<button class="ex-project" onClick=${settings}>${icon("layers")}${project || "Elegir proyecto"}${icon("chevron")}</button>`}
+          ${ready ? html`<a class="ex-primary" href=${api + "/" + sheet.id + "/excel"} download>${icon("download")} Descargar Excel</a>`
             : html`<small>${missing ? "Lectura o revisión pendiente" : needsProject ? "Falta el proyecto" : "0 de 15 gastos"}</small>`}
         </div>
       </div>
       ${!archive && sheet.items.length < 15 && html`<${Capture} key=${sheet.id} add=${add} manual=${manual} ai=${data.ai} busy=${busy}/>`}
-      <${Lines} sheet=${sheet} edit=${item => edit({ sheet, item })}/>
+      <${Lines} sheet=${sheet} project=${project} edit=${item => edit({ sheet, item })}/>
     </div>
     <div class="card ex-history"><div class="ex-row"><h3>Mis hojas</h3>${icon("clock")}</div>
       ${history.map(s => html`<button key=${s.id} aria-pressed=${s.id === sheet.id} disabled=${busy}
