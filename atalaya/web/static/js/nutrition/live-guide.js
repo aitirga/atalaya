@@ -223,6 +223,7 @@ function bones(ctx, key, v, opacity) {
 
 /** The posture's cut lines keep their own colours (steady: mint). */
 function paintPosture(ctx, key, v, opacity, stable) {
+  if (key === "profile") return;
   if (key.startsWith("bone")) return bones(ctx, key, v, opacity);
   const [x, y, a, b] = v;
   ctx.strokeStyle = stable ? MINT : AMBER;
@@ -246,7 +247,7 @@ function paintPosture(ctx, key, v, opacity, stable) {
 }
 
 const HINT_ICON = [
-  [/^Listo/, "check"],
+  [/^Listo|^Perfil/, "check"],
   [/quieto/, "clock"],
   [/^Centra/, "pin"],
   [/^Acerca/, "expand"],

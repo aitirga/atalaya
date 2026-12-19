@@ -7,6 +7,7 @@ import { Yesterday, Brief, CurrentPeriods } from "./brief.js";
 import { Diary, Fast } from "./diary.js";
 import { Meal } from "./meal.js";
 import { Activity, Log } from "./activity.js";
+import { useAlbum, PhotoStatus } from "./album.js";
 import { Body } from "./body.js";
 import { Settings } from "./settings.js";
 import { Apple } from "./apple.js";
@@ -24,12 +25,14 @@ export function Nutrition() {
   return html`<${Journal} key=${person} person=${person}/>`;
 }
 function Journal({ person }) {
+  const album = useAlbum(person);
   const [data, setData] = useState(null),
     [day, setDay] = useState(null),
     [tab, setTab] = useState(0);
   const [sheet, open] = useState(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const editor = useRef(null);
   const lock = useRef(false),
     serial = useRef(0);
   async function api(action, params = {}) {
@@ -135,7 +138,7 @@ function Journal({ person }) {
     open(null);
     requestAnimationFrame(() => document.querySelector(".nu-calendar")?.scrollIntoView({ block: "center" }));
   };
-  const common = { data, entries, energy, cfg, stats, days, day, show, api, save, busy, task, setData, visit };
+  const common = { data, album, editor, entries, energy, cfg, stats, days, day, show, api, save, busy, task, setData, visit };
   const dialog = {
     brief: Brief,
     settings: Settings,
@@ -172,7 +175,8 @@ function Journal({ person }) {
       ${day !== today && html`<button class="nu-link" onClick=${() => setDay(today)}>Volver a hoy</button>`}
     </div>
     ${!sheet && alert}
-    <${tab === 0 ? Diary : Activity} ...${common}>
+    ${!sheet && album.pending.length > 0 && html`<${PhotoStatus} album=${album}/>`}
+    <${tab === 0 ? Diary : Activity} ...${common} evolution=${() => setTab(1)}>
       <div class="nu-stack nu-summaries">
         <${Yesterday} ...${common} onOpen=${(end) => show("brief", "Resumen personal", { end })}/>
         <${CurrentPeriods} ...${common} onOpen=${(mode) => show("brief", "Resumen personal", { end: today, mode })}/>
@@ -181,11 +185,12 @@ function Journal({ person }) {
     ${
       dialog &&
       html`<${Portal}><${Sheet} expanded label=${sheet.title} title=${sheet.title} subtitle=${sheet.kind === "brief" ? data.name + " · Nutrition" : data.name + " · " + dateLabel(day)}
-        className="nu-panel" onClose=${() => {
+        className="nu-panel" beforeClose=${() => !lock.current && (editor.current?.() ?? true)} onClose=${() => {
           open(null);
           setError("");
+          if (editor.current) load();
         }}>
-       <div class="nu nu-editor">${alert}<${dialog} ...${common} row=${sheet.row} kind=${sheet.kind}/>
+       <div class="nu nu-editor">${alert}<${dialog} key=${sheet.kind + (sheet.row.copy ? "-copy" : "")} ...${common} row=${sheet.row} kind=${sheet.kind}/>
        ${busy && html`<p role="status">Procesando…</p>`}</div>
     </${Sheet}></${Portal}>`
     }

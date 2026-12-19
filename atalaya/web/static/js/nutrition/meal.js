@@ -1,3 +1,4 @@
+import { useAutosave, validMeal } from "./autosave.js";
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Field, Remove, Photo, ico, picture, fmt, primeKeyboard, takeFocus, SlotPills } from "./common.js";
 import { descriptive, slotOf } from "./portions.js";
@@ -165,7 +166,7 @@ function Vision({ data, analyse, busy }) {
     ${
       data.ai
         ? html`<textarea placeholder="Ej. dos tostadas, medio aguacate y una cucharadita de aceite" maxLength=1000 value=${text} onInput=${(e) => set(e.target.value)}/>
-    <small>Al analizar se envían las fotos sin metadatos y el texto a OpenAI. Atalaya no guarda los archivos. Revisa las porciones antes de registrar.</small>
+    <small>Al analizar se envían las fotos sin metadatos y el texto a OpenAI. Atalaya no guarda los archivos. El resultado se guarda solo y puedes ajustar las porciones.</small>
     <button class="nu-btn" disabled=${busy || !(text.trim() || photos.length)}
       onClick=${() => analyse(photoRequest(photos, text, diameter))}>${ico("sparkles")} Analizar plato</button>`
         : html`<p>Para interpretar fotos o descripciones activa la IA de Atalaya con la clave de OpenAI en la configuración del servidor. Puedes usar el catálogo y el registro manual sin conexión a la IA.</p>`
@@ -173,14 +174,14 @@ function Vision({ data, analyse, busy }) {
   </div>`;
 }
 
-function Ingredient({ p, edit, remove, energy }) {
+function Ingredient({ p, edit, remove, energy, locked }) {
   const fields = { kcal: "kcal", protein: "Proteína", carbs: "Hidratos", fat: "Grasas" };
   const kcal = energy && p.kcal != null ? (p.kcal * (p.grams || 0)) / 100 : null;
   return html`<div class="nu-inset nu-ingredient">
     <div class="nu-ing-head">
       <input class="nu-ing-name" aria-label="Ingrediente" placeholder="Alimento" value=${p.name} onInput=${(e) => edit({ name: e.target.value })}/>
       <span class="nu-ing-total"><b>${fmt(p.grams, 1)} ${measure(p)}</b>${kcal != null && html`<small>${fmt(kcal)} kcal</small>`}</span>
-      <button class="nu-icon" aria-label="Quitar ingrediente" onClick=${remove}>${ico("x")}</button>
+      <button class="nu-icon" aria-label="Quitar ingrediente" disabled=${locked} onClick=${remove}>${ico("x")}</button>
     </div>
     <${Portion} food=${p} set=${(grams) => edit({ grams })}/>
     <details class="nu-exact"><summary>Ajustar a mano · ${p.source}${p.low != null ? " · " + fmt(p.low) + "–" + fmt(p.high) + " g aprox." : ""}${p.ml ? " · ≈ " + p.ml + " ml" : ""}</summary>
@@ -244,10 +245,10 @@ export const slot = () => {
   const h = new Date().getHours();
   return h < 11 ? "Desayuno" : h < 16 ? "Comida" : h < 20 ? "Merienda" : "Cena";
 };
-export function Meal({ row, data, api, energy, task, save, busy, day, ...props }) {
+export function Meal({ row, data, api, energy, task, save, busy, day, editor, show }) {
   const [dish, set] = useState({ name: "", slot: slot(), parts: [], ...row }),
     [mode, choose] = useState(row.mode || (row.id ? "" : "search"));
-  const [template, keep] = useState(row.kind === "recipe"),
+  const template = row.kind === "recipe",
     end = useRef();
   const patch = (p) => set((v) => ({ ...v, ...p }));
   // `stay` keeps the search open, so several recent foods go in one after another.
@@ -264,15 +265,21 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
     choose("");
     requestAnimationFrame(() => end.current?.scrollIntoView({ block: "nearest" }));
   };
-  const submit = (parts, recipe) =>
-    save({
-      ...dish,
-      name: dish.name.trim() || parts[0]?.name,
-      parts,
-      day,
-      kind: recipe ? "recipe" : "meal",
-      id: recipe === (row.kind === "recipe") ? row.id : undefined,
-    });
+  const record = {
+    ...dish, name: dish.name.trim() || dish.parts[0]?.name, day, kind: template ? "recipe" : "meal",
+  };
+  const valid = validMeal(record, energy);
+  const auto = useAutosave({
+    api, editor, id: row.id, draft: valid ? record : null, skipInitial: !row.copy,
+  });
+  const remove = (i) => {
+    if (dish.parts.length === 1 && auto.id) {
+      if (confirm("Es el último ingrediente. ¿Eliminar también " + record.name + "?"))
+        save({ kind: "delete", id: auto.id }, { ...record, id: auto.id });
+    } else if (confirm("¿Quitar " + (dish.parts[i].name || "este ingrediente") + "?")) {
+      patch({ parts: dish.parts.filter((_, j) => i !== j) });
+    }
+  };
   // A meal in words: the AI drafts the ingredients and the words name the moment of the day.
   const describe = (text) =>
     task(
@@ -295,14 +302,13 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
   };
   if (mode === "view")
     return html`<${Recipe} dish=${dish} edit=${() => choose("")} data=${data} api=${api} energy=${energy}
-    busy=${busy} task=${task} register=${(parts) => submit(parts, false)}/>`;
-  const valid =
-    dish.parts.length > 0 && dish.parts.every((p) => p.name.trim() && p.grams > 0 && (!energy || p.kcal != null));
+    busy=${busy} task=${task} register=${(parts) => save({ name: dish.name, day, slot: dish.slot, parts, kind: "meal" })}/>`;
   const totals = energy ? nutrients(dish.parts) : null;
   return html`<div class="nu-line nu-options">
     <button class="nu-btn" aria-pressed=${mode === "search"} onClick=${search}>${ico("search")} Buscar</button>
     <button class="nu-btn" aria-pressed=${mode === "photo"} onClick=${() => choose("photo")}>${ico("camera")} Foto</button>
     <button class="nu-btn" onClick=${() => add({ name: "", grams: 100, source: "Manual" })}>${ico("pen")} Manual</button></div>
+    ${dish.parts.length > 0 && auto.status}
     ${mode === "search" && html`<${Search} api=${api} energy=${energy} add=${add} addAll=${addAll} data=${data} describe=${describe} busy=${busy}/>`}
     ${
       mode === "photo" &&
@@ -310,7 +316,7 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
         task(
           () => api("analyse", params),
           ({ draft }) => {
-            patch({ ...draft, parts: [...dish.parts, ...draft.parts] });
+            set((v) => ({ ...v, ...draft, parts: [...v.parts, ...draft.parts] }));
             choose("");
           },
         )}/>`
@@ -324,20 +330,21 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
     ${dish.parts.map(
       (p, i) => html`<${Ingredient} p=${p} energy=${energy}
        edit=${(v) => patch({ parts: dish.parts.map((it, j) => (i !== j ? it : { ...it, ...v, ...(!("grams" in v) ? { source: "Manual" } : {}) })) })}
-       remove=${() => patch({ parts: dish.parts.filter((_, j) => i !== j) })}/>`,
+       locked=${busy || (dish.parts.length === 1 && (auto.saving || auto.error))} remove=${() => remove(i)}/>`,
     )}
     <div class="nu-line nu-space" ref=${end}><button class="nu-link" onClick=${(e) => {
       search();
       e.target.closest(".panel-body").scrollTop = 0;
     }}>${ico("plus")} Ingrediente</button>
      <b>${energy ? fmt(totals.kcal) + " kcal" : fmt(sum(dish.parts, "grams")) + " g"}</b></div>
-    ${row.kind !== "recipe" && html`<label class="nu-check"><input type="checkbox" checked=${template} onChange=${(e) => keep(e.target.checked)}/> Guardar como plato reutilizable</label>`}
+    ${!template && valid && html`<button class="nu-link" disabled=${busy || auto.saving || !!auto.error}
+      onClick=${() => show("meal", "Mi plato", { kind: "recipe", name: record.name, parts: record.parts, copy: true, mode: "edit" })}>
+      ${ico("plus")} Copiar a mis platos</button>`}
     ${
       template &&
       html`<label class="nu-field">Preparación de una ración<textarea value=${dish.steps || ""} onInput=${(e) => patch({ steps: e.target.value })}/></label>
        <${Field} label="Enlace a receta de Cookidoo España" type="url" placeholder="https://cookidoo.es/recipes/…" value=${dish.cookidoo} onChange=${(cookidoo) => patch({ cookidoo })}/>`
     }
     ${energy && dish.parts.some((p) => p.low != null) && html`<small>Rango inicial orientativo · ${fmt(nutrients(dish.parts.map((p) => ({ ...p, grams: p.low ?? p.grams }))).kcal)}–${fmt(nutrients(dish.parts.map((p) => ({ ...p, grams: p.high ?? p.grams }))).kcal)} kcal. Las salsas y el aceite pueden cambiar el resultado.</small>`}
-    <button class="nu-btn primary" disabled=${busy || !valid} onClick=${() => submit(dish.parts, template)}>${template ? "Guardar plato" : "Guardar comida"}</button>
-    <${Remove} row=${row} busy=${busy} save=${save}/>`;
+    ${dish.parts.length > 0 && html`<${Remove} row=${{ ...record, id: auto.id }} busy=${busy || auto.saving || !!auto.error} save=${save}/>`}`;
 }

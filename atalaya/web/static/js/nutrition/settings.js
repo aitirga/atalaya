@@ -1,18 +1,19 @@
+import { useAutosave } from "./autosave.js";
 import { html, useState } from "../../vendor/preact-htm.js";
 import { Field, fmt } from "./common.js";
 import { MAX_WEEKLY_LOSS, model } from "./model.js";
 
-export function Settings({ row, energy, save, days, day, busy }) {
+export function Settings({ row, energy, api, editor, days, day }) {
   const [values, set] = useState({ pace: 0, ...row });
   const field = (k, label, options = {}) =>
     html`<${Field} label=${label} value=${values[k]} onChange=${(v) => set({ ...values, [k]: v })} ...${options}/>`;
   const toggle = (k, label) => html`<label class="nu-check"><input type="checkbox" checked=${!!values[k]}
     onChange=${(e) => set({ ...values, [k]: e.target.checked })}/>${label}</label>`;
   const s = model(days, day, values, energy);
-  return html`<form class="nu-stack" onSubmit=${(e) => {
-    e.preventDefault();
-    save({ ...values, kind: "config" });
-  }}>
+  const ready = (!energy || !values.adaptive || (values.adult && values.base)) &&
+    [1, 2].every((n) => !!values["mirror" + n + "W"] === !!values["mirror" + n + "H"]);
+  const auto = useAutosave({ api, editor, id: row.id, draft: ready ? { ...values, kind: "config" } : null });
+  return html`<div class="nu-stack">
     <div class="nu-fields">${field("height", "Altura · cm", { min: 100, max: 240 })}${field("target", "Peso objetivo · kg", { min: 30, max: 400 })}
       ${field("fastHours", "Ayuno · horas", { min: 1, max: 24, placeholder: "Opcional" })}
       ${field("minutes", "Deporte · min/semana", { min: 1, step: 1, placeholder: "Sin meta" })}
@@ -60,6 +61,6 @@ export function Settings({ row, energy, save, days, day, busy }) {
     ${field("torsoCm", "Hombro a cadera · cm", { min: 25, max: 85, placeholder: "Estimar con el escáner" })}
     <small>Para afinar la escala, mide en línea recta desde el centro del hombro hasta la articulación de la cadera, en el mismo lado. Para corregir la perspectiva, mide el interior del marco.</small>
     ${[1, 2].map((i) => html`<div class="nu-fields">${field("mirror" + i + "W", "Espejo " + i + " · ancho (cm)")}${field("mirror" + i + "H", "Alto (cm)")}</div>`)}
-    <button class="nu-btn primary" disabled=${busy || !!(energy && values.adaptive && (!values.base || !values.adult))}>Guardar objetivos</button>
-  </form>`;
+    ${auto.status}
+  </div>`;
 }

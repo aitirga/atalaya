@@ -470,3 +470,46 @@ async def test_mirror_photos_are_kept_privately_and_never_served(api, tmp_path):
     assert not (await api.post(person=GERARD))["album"]
     await api.post("keepPhysique", GERARD, status=403, image=image, side="frente")
     assert not (tmp_path / "physique" / "gerard").exists() and len(list(album.iterdir())) == 3
+
+
+async def test_autosave_updates_one_personal_block_and_never_returns_the_diary(api):
+    key = "c" * 32
+    first = await api.post("autosave", key=key, row=MEAL)
+    assert first == {"id": "draft-" + key}
+    assert await api.post("autosave", key=key, row=MEAL) == first
+    changed = MEAL | {"slot": "Cena", "name": "Cena"}
+    assert await api.post("autosave", key=key, row=changed) == first
+    assert (await api.post())["entries"][0]["slot"] == "Cena"
+    await api.post("autosave", key=key, row=changed | first | {"parts": []}, status=400)
+    await api.post("autosave", key=key, row={"kind": "delete", **first}, status=400)
+    await api.post("autosave", key="bad", row=MEAL, status=400)
+    await api.post("autosave", key=key, row={"kind": "measure", "weight": 70, "day": MEAL["day"]}, status=400)
+    api.viewer.return_value = Viewer(person=GERARD)
+    await api.post("autosave", GERARD, key=key, row=changed | first, status=400)
+    api.viewer.return_value = Viewer(person=AITOR)
+    assert len((await api.post())["entries"]) == 1
+    assert await api.post("removePhotoMeal", **first) == {"deleted": True}
+    assert (await api.post())["entries"] == []
+
+
+async def test_same_day_scan_retake_and_deletion_leave_other_sessions_and_both_photos(api, tmp_path):
+    picture = io.BytesIO()
+    Image.new("RGB", (240, 320), "gray").save(picture, "JPEG")
+    image = "data:image/jpeg;base64," + base64.b64encode(picture.getvalue()).decode()
+    key = "a" * 32
+    for side in ("frente", "perfil"):
+        for _ in range(2):
+            assert await api.post("keepPhysique", key=key, image=image, side=side) == {"kept": True}
+    await api.post("keepPhysique", key="../", image=image, side="frente", status=400)
+    row = dict(day=MEAL["day"], kind="measure", scene=1, shoulderSpan=40, waistWidth=31, definition=0)
+    first = await api.post("autosave", key=key, row=row)
+    await api.post("autosave", key=key, row=row | first | {"definition": 5.2})
+    await api.post("autosave", key=key, row=row | first | {"definition": 11}, status=400)
+    await api.post("autosave", key="b" * 32, row=row)
+    entries = (await api.post())["entries"]
+    assert [r["definition"] for r in entries] == [5.2, 0]
+    assert entries[0]["shoulderSpan"] == 40
+    await api.post("removePhotoMeal", **first, status=400)
+    result = await api.post("save", row={"kind": "delete", **first})
+    assert result["entries"] == entries[1:]
+    assert len(list((tmp_path / "physique" / "geraitor").glob("*.jpg"))) == 2

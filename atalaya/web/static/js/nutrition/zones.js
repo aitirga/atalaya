@@ -1,7 +1,7 @@
 // The after-photo reading of four zones: shoulders, chest, biceps and abdomen. Each one says what it
 // measured (contour when both views had it, else the front width), how it compares with the waist or the
-// shoulders, and how it changed since the last comparable session. Shoulders, chest and biceps count as
-// better when they grow, the abdomen when it narrows. Proportions of an outline, never fat or muscle.
+// shoulders, and how it changed since the last comparable session. Joint spacing is neutral.
+// Older shoulder outlines remain readable separately from the joint series.
 
 export const ZONES = [
   { key: "shoulder", name: "Hombros", grow: true },
@@ -16,13 +16,15 @@ const num = (x, n = 1) => x.toLocaleString("es-ES", { maximumFractionDigits: n, 
 /** The value a zone has in a row: its contour if measured, else its front width, with which it is. */
 export function zoneValue(row, key) {
   if (!row) return null;
+  if (key === "shoulder" && row.shoulderSpan != null)
+    return { field: "shoulderSpan", cm: row.shoulderSpan, kind: "entre centros" };
   if (row[key] != null) return { field: key, cm: row[key], kind: "contorno" };
   if (row[key + "Width"] != null) return { field: key + "Width", cm: row[key + "Width"], kind: "ancho" };
   return null;
 }
 
 function proportion(row, key) {
-  const w = (k) => row[k + "Width"];
+  const w = (k) => k === "shoulder" && row.shoulderSpan ? row.shoulderSpan : row[k + "Width"];
   if (key === "shoulder" && w("shoulder") && w("waist")) return num(w("shoulder") / w("waist"), 2) + " × la cintura";
   if (key === "chest" && w("chest") && w("waist")) return num(w("chest") / w("waist"), 2) + " × la cintura";
   if (key === "arm" && w("arm") && w("shoulder")) return Math.round((100 * w("arm")) / w("shoulder")) + " % del ancho de hombros";
@@ -43,6 +45,10 @@ export function evaluateZones(row, previous = null, history = []) {
     if (!now) return { key, name, cm: null, status: "No visible", tone: "none" };
     const before = previous?.[now.field] ?? null;
     const change = before == null ? null : Math.round((now.cm - before) * 10) / 10;
+    // Joint spacing isn't a training target. A change often means a change of pose.
+    if (now.field === "shoulderSpan")
+      return { key, name, cm: now.cm, kind: now.kind, change, status: "Frente", tone: "first",
+        trend: [...history.map((r) => r.shoulderSpan).filter(Boolean).slice(-5), now.cm] };
     const [status, tone] =
       change == null
         ? ["Referencia", "first"]
@@ -73,7 +79,7 @@ export function zonesSummary(zones) {
     const verb = these.length > 1 || these[0][1] ? many : one;
     parts.push(verb + " " + list);
   }
-  if (!parts.length) return zones.some((z) => z.tone === "first") ? "Primera referencia de las cuatro zonas." : "";
+  if (!parts.length) return zones.some((z) => z.status === "Referencia") ? "Primera referencia de las zonas visibles." : "";
   const line = parts.join(" · ");
   return line[0].toUpperCase() + line.slice(1) + ".";
 }

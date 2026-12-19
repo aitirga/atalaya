@@ -148,7 +148,7 @@ export function Zones({ row, previous, history = [] }) {
         <div class="nu-line nu-space"><small>${z.name}</small><em>${z.status}</em></div>
         ${
           z.cm == null
-            ? html`<b class="nu-zone-none">—</b><small>Repite con el torso despejado</small>`
+            ? html`<b class="nu-zone-none">—</b><small>${z.key === "shoulder" ? "Relaja y nivela los hombros" : "Repite con el torso despejado"}</small>`
             : html`<b>${fmt(z.cm, 1)}<small> cm</small></b>
           <small>${z.kind}${z.change != null ? " · " + delta(z.change, " cm") : ""}</small>
           ${z.proportion && html`<small class="nu-zone-ratio">${z.proportion}</small>`}
@@ -157,6 +157,8 @@ export function Zones({ row, previous, history = [] }) {
       </div>`,
       )}
     </div>
+    ${row.shoulderSpan && html`<small>Distancia frontal entre los centros estimados de los hombros. Un cambio puede deberse al giro o a cómo sujetas el móvil.</small>`}
+    ${!row.shoulderSpan && (row.shoulder || row.shoulderWidth) && html`<small>Medición antigua de hombros por silueta. Se conserva en una serie aparte.</small>`}
     ${summary && html`<p class="nu-zone-summary">${summary}</p>`}
   </div>`;
 }
@@ -168,6 +170,12 @@ export function Physique({ row, previous, history = [] }) {
   return html`<div class="nu-inset nu-stack">
     <strong>Lectura del físico · Espejo ${row.scene}</strong>
     <${Zones} row=${row} previous=${previous} history=${history}/>
+    ${row.definition != null && html`<div class="nu-zone first">
+      <div class="nu-line nu-space"><strong>Definición visual</strong><b>${fmt(row.definition, 1)}<small> / 10</small></b></div>
+      <meter min="0" max="10" value=${row.definition} aria-label="Contraste del torso"></meter>
+      <small>${previous?.definition != null ? delta(row.definition - previous.definition, " puntos") + " · " : ""}
+        Estimación experimental del contraste de luces y sombras entre pecho y abdomen. Compara con la misma luz y postura.</small>
+    </div>`}
     ${
       row.volume && row.depths?.every(Boolean) && row.sections?.every(Boolean)
         ? html`<${Torso} row=${row} previous=${previous}/>`

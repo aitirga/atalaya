@@ -1,4 +1,4 @@
-// All coordinates are in the segmentation mask's frame. No camera data or pixels are persisted.
+// All coordinates are in the segmentation mask's frame. The measurements contain no pixels.
 const mix = (a, b, f) => a.map((v, i) => v + (b[i] - v) * f);
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const round = (x) => Math.round(x * 10) / 10;
@@ -73,10 +73,14 @@ export function torsoEstimate({ world }) {
 export function scan({ w, h, pixels, points }, torsoCm, side = false, calibration = {}) {
   const at = (x, y) => (x >= 0 && y >= 0 && x < w && y < h ? pixels[Math.floor(y) * w + Math.floor(x)] : 0);
   const pt = (i) => [points[i].x * w, points[i].y * h];
-  const mid = (i) => mix(pt(i), pt(i + 1), 0.5);
+  const visible = (i) => points[i].visibility > 0.52;
+  // In profile the far joint may be a low-confidence guess behind the near one.
+  const mid = (i) => {
+    if (side && visible(i) !== visible(i + 1)) return pt(visible(i) ? i : i + 1);
+    return mix(pt(i), pt(i + 1), 0.5);
+  };
   const shoulder = mid(11),
     hip = mid(23);
-  const visible = (i) => points[i].visibility > 0.52;
   const axisLength = distance(shoulder, hip);
   check(torsoCm >= 25 && torsoCm <= 85, "Revisa la longitud del torso.");
   check(
@@ -90,15 +94,27 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
       at(...hip) > 0.5,
     "Deja a la vista ambos extremos del torso, con margen bajo la cadera.",
   );
-  const baseline = distance(pt(11), pt(12)) / axisLength;
+  // Compare horizontal separation only. Lifting the phone can raise one shoulder.
+  const gap = (i) => Math.abs(pt(i)[0] - pt(i + 1)[0]) / axisLength;
+  const level = Math.abs(pt(11)[1] - pt(12)[1]) / axisLength;
+  const both = (i) => visible(i) && visible(i + 1);
+  if (side) {
+    // At least one pair must support the turn. Ignore a hidden joint only when
+    // the other pair confirms it, or both estimated pairs are close together.
+    const shoulders = gap(11), hips = gap(23);
+    const trustShoulders = both(11) || !both(23);
+    const trustHips = both(23) || !both(11);
+    check(
+      (!trustShoulders || shoulders < 0.4) &&
+        (!trustHips || hips < 0.27) &&
+        ((trustShoulders && shoulders < 0.31) || (trustHips && hips < 0.19)),
+      "Gira también la cadera hasta superponer los dos costados.",
+    );
+  } else {
+    check(gap(11) > 0.46 && both(11), "Mira de frente y deja un hueco entre el brazo libre y la cintura.");
+  }
   check(
-    side ? baseline < 0.4 : baseline > 0.46 && visible(11) && visible(12),
-    side
-      ? "Gira el torso de perfil y mantén el móvil alto."
-      : "Mira de frente y deja un hueco entre el brazo libre y la cintura.",
-  );
-  check(
-    Math.abs(hip[0] - shoulder[0]) < axisLength * 0.25 && Math.abs(pt(11)[1] - pt(12)[1]) < axisLength * 0.18,
+    Math.abs(hip[0] - shoulder[0]) < axisLength * 0.25 && (side || level < 0.18),
     "Ponte recto, sin inclinarte. Nivela la cámara a media altura.",
   );
   const project = plane(calibration.corners, calibration.width, calibration.height);
@@ -169,7 +185,7 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
     function segment(a, b) {
       const t = Math.max(0, Math.min(1, (y - a[1]) / (b[1] - a[1] || 0.001)));
       const [x, v] = mix(a, b, t);
-      return Math.abs(y - v) < 0.055 * axisLength && touches(x, 0.235);
+      return Math.abs(y - v) < 0.055 * axisLength && touches(x, side ? 0.135 : 0.235);
     }
     return arms.some(
       ({ a, elbow, wrist, raised }) =>
@@ -190,16 +206,25 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
     return null;
   }
   const lines = Object.fromEntries(Object.entries(levels).map(([k, f]) => [k, torso(f, k)]));
-  check(Object.values(lines).some(Boolean), "No hay contornos claros. Sube el móvil y separa un poco el brazo libre.");
+  check(Object.values(lines).some(Boolean), side
+    ? "Adelanta los brazos para despejar el perfil del torso."
+    : "No hay contornos claros. Sube el móvil y separa un poco el brazo libre.");
   // A bent or foreshortened arm is not a comparable resting measurement.
   const candidates = arms
     .filter((arm) => arm.down)
     .map(({ a, elbow }) => section(mix(a, elbow, 0.65), [a[1] - elbow[1], elbow[0] - a[0]], 0.35))
     .filter(Boolean);
   lines.arm = candidates.sort((a, b) => a.spread - b.spread)[0] || null;
-  // Shoulders: across the deltoids, just under the joints. The arms make this edge, so they are not
-  // checked against it; only the raised arm's hand could, and it is above this line.
-  lines.shoulder = section(mix(shoulder, hip, 0.07), [1, 0], side ? 0.9 : 1.45);
+  // A separate field keeps the old deltoid silhouette and ellipse out of this series.
+  // Never extrapolate a hidden joint or use a profile for the shoulder span.
+  if (!side) {
+    const a = pt(11), b = pt(12);
+    const depth = Math.abs(points[11].z - points[12].z) * w;
+    const square = !Number.isFinite(depth) || depth < 0.35 * Math.abs(a[0] - b[0]);
+    const cm = distance(project(a), project(b)) * scale;
+    lines.shoulder = level < 0.085 && square && [11, 12].every((i) => points[i].visibility >= 0.72 && at(...pt(i)) > 0.5)
+      && cm > torsoCm * 0.46 && cm < torsoCm * 1.12 ? { a, b, cm: round(cm) } : null;
+  }
   const bands = Array.from({ length: 25 }, (_, i) => torso(0.39 + (i * 0.65) / 24));
   const slices = bands.map((b) => b?.cm ?? null);
   const length = distance(project(mix(shoulder, hip, 0.39)), project(mix(shoulder, hip, 1.04))) * scale;
@@ -207,7 +232,10 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
     length > torsoCm * 0.48 && length < torsoCm * 0.82,
     "La escala no es coherente. Revisa la postura y las esquinas del espejo.",
   );
-  return { lines, slices, bands, length, w, h, held, blocked };
+  const covered = arms.some(({ elbow, wrist }) => [elbow, wrist].some((p) => p &&
+    p[1] > shoulder[1] + 0.28 * axisLength && p[1] < hip[1] &&
+    Math.abs(p[0] - shoulder[0]) < 0.24 * axisLength));
+  return { lines, slices, bands, length, w, h, held, blocked, covered };
 }
 
 export function ellipse(width, depth) {
@@ -226,6 +254,10 @@ export function measure(front, side) {
     );
   for (const [k, line] of Object.entries(front.lines)) {
     if (!line) continue;
+    if (k === "shoulder") {
+      result.shoulderSpan = line.cm;
+      continue;
+    }
     result[k + "Width"] = line.cm;
     // A mirror selfie cannot establish the same relaxed arm in both views.
     if (k === "arm" && (front.held || side?.held)) continue;

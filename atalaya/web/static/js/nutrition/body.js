@@ -1,10 +1,13 @@
+import { visibleDefinition } from "./definition.js";
+import { useAutosave } from "./autosave.js";
 import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Physique, comparable } from "./physique.js";
 import { scan, measure, sceneOf, labels, torsoEstimate } from "./geometry.js";
 import { LiveCamera } from "./live-camera.js";
 import { detectMirror } from "./mirror.js";
 import { FrameEditor } from "./frame-editor.js";
-import { fmt, delta, ico, requestNutrition } from "./common.js";
+import { fmt, delta, ico } from "./common.js";
+import { PhotoStatus } from "./album.js";
 import { Pills } from "../pills.js";
 
 // Coarse colour samples from the left/right background, excluding the subject's central region.
@@ -62,7 +65,7 @@ function Overlay({ view, lines, bands, previous, side }) {
         Object.entries(lines).map(([k, line]) => {
           if (!line) return null;
           const { a, b, cm } = line,
-            old = !side && previous?.[k + "Width"];
+            old = !side && previous?.[k === "shoulder" ? "shoulderSpan" : k + "Width"];
           const left = Math.min(w - 2 * size, (a[0] + b[0]) / 2);
           const y = (a[1] + b[1]) / 2;
           return html`<g>
@@ -98,7 +101,7 @@ function masked({ canvas, corners }) {
   return copy;
 }
 
-export function Body({ data, day, cfg, entries, busy, save }) {
+export function Body({ data, album, day, cfg, entries, api, editor }) {
   const [views, setViews] = useState([]),
     [camera, open] = useState(0);
   const [scene, choose] = useState(cfg.mirror2W && !cfg.mirror1W ? 2 : 1),
@@ -109,6 +112,8 @@ export function Body({ data, day, cfg, entries, busy, save }) {
   const [index, focus] = useState(0),
     worker = useRef(),
     closed = useRef(false);
+  const autoSave = useAutosave({ api, editor, draft: results
+    ? { day, kind: "measure", fingerprint: views[0].fp, ...results.values } : null });
   const view = views[index],
     paired = views.length === 2;
   const width = cfg["mirror" + scene + "W"],
@@ -124,6 +129,8 @@ export function Body({ data, day, cfg, entries, busy, save }) {
   );
   useEffect(top, [camera, results, working]);
   function take(canvas) {
+    const image = canvas.toDataURL("image/jpeg", 0.9);
+    if (data.album) album.keep(image, camera ? "perfil" : "frente");
     const fp = fingerprint(canvas);
     if (!camera) {
       const match = sceneOf(fp, entries);
@@ -132,10 +139,7 @@ export function Body({ data, day, cfg, entries, busy, save }) {
     }
     const detected = detectMirror(canvas);
     const next = views.slice();
-    const image = canvas.toDataURL("image/jpeg", 0.9);
     next[camera] = { canvas, image, fp, detected, corners: detected || [] };
-    // Every photo is also kept on the server, quietly, for a progress video; Atalaya never shows them.
-    if (data.album) requestNutrition(data.person, "keepPhysique", { image, side: camera ? "perfil" : "frente" }).catch(() => {});
     setViews(next);
     focus(camera);
     open(null);
@@ -143,6 +147,7 @@ export function Body({ data, day, cfg, entries, busy, save }) {
     warn("");
   }
   function change(corners) {
+    set(null);
     setViews(views.map((v, i) => (i === index ? { ...v, corners } : v)));
     warn("");
   }
@@ -154,39 +159,52 @@ export function Body({ data, day, cfg, entries, busy, save }) {
       cfg.torsoCm || entries.find((x) => x.scene === scene && x.day <= day && x.torsoCm && !x.manualScale)?.torsoCm;
     try {
       if (!worker.current) worker.current = new Worker(new URL("static/js/nutrition/pose-worker.js", document.baseURI));
-      for (const [i, v] of views.entries()) {
+      const readView = async (i) => {
         focus(i);
+        const v = views[i];
         const pose = await detect(worker.current, masked(v));
-        if (closed.current) return;
         torsoCm ||= torsoEstimate(pose);
-        scans.push(scan(pose, torsoCm, !!i, rectified ? { width, height, corners: v.corners } : {}));
+        return scan(pose, torsoCm, !!i, rectified ? { width, height, corners: v.corners } : {});
+      };
+      const front = await readView(0);
+      if (closed.current) return;
+      scans.push(front);
+      let dimensions = measure(front);
+      if (paired) {
+        try {
+          const side = await readView(1);
+          if (closed.current) return;
+          dimensions = measure(front, side);
+          scans.push(side);
+        } catch (e) {
+          worker.current?.terminate();
+          worker.current = null;
+          warn("Solo se ha medido el frente. Perfil · " + e.message);
+        }
       }
       const values = {
-        ...measure(...scans),
+        ...dimensions,
+        definition: visibleDefinition(views[0].canvas, scans[0]),
         scene,
-        paired,
+        paired: scans.length === 2,
         torsoCm,
         manualScale: !!cfg.torsoCm,
         rectified,
         sections: scans[0].slices,
       };
-      if (paired) {
+      if (values.paired) {
         values.depths = scans[1].slices;
         values.length = (scans[0].length + scans[1].length) / 2;
       }
       const spreads = scans.flatMap((s) =>
         Object.entries(s.lines)
-          .filter(([, v]) => v)
+          .filter(([, v]) => v?.spread != null)
           .map(([k, v]) => ({ name: labels[k], value: v.spread })),
       );
-      const previous = entries
-        .filter((x) => comparable(values, x) && x.day <= day)
-        .sort((a, b) => a.day.localeCompare(b.day))
-        .at(-1);
       const history = entries
         .filter((x) => comparable(values, x) && x.day <= day)
         .sort((a, b) => a.day.localeCompare(b.day));
-      set({ scans, values, previous, history, unstable: spreads.sort((a, b) => b.value - a.value)[0] });
+      set({ scans, values, previous: history.at(-1), history, unstable: spreads.sort((a, b) => b.value - a.value)[0] });
       focus(0);
     } catch (e) {
       worker.current?.terminate();
@@ -219,13 +237,15 @@ export function Body({ data, day, cfg, entries, busy, save }) {
       )}</div>
       <button class="nu-link" onClick=${() => open(index)}>${ico("camera")} Repetir</button>
     </div>
-    ${error && html`<div role="alert" class="nu-error">${error}</div>`}
+    ${data.album && html`<${PhotoStatus} album=${album} paired=${paired}/>`}
+    ${error && html`<div role="alert" class="nu-error">${error}
+      ${results && html`<button class="nu-link" onClick=${() => open(1)}>Repetir solo el perfil</button>`}</div>`}
     ${
-      !results
+      !current
         ? html`
       <${FrameEditor} key=${index} view=${view} change=${change}/>
       <div class="nu-line nu-space nu-mirror-controls">
-        <${Pills} label="Espejo" value=${scene} onChange=${(n) => choose(Number(n))}
+        <${Pills} label="Espejo" value=${scene} onChange=${(n) => { choose(Number(n)); set(null); }}
           options=${[1, 2].map((n) => ({ value: n, label: "Espejo " + n, hint: auto === n ? "Auto" : null }))}/>
         ${frame && html`<button class="nu-link" onClick=${() => change(view.detected || inset)}>Restablecer</button>`}
         <button class="nu-link" onClick=${() => change(frame ? [] : view.detected || inset)}>${frame ? "Sin marco" : "Ajustar marco"}</button>
@@ -250,28 +270,32 @@ export function Body({ data, day, cfg, entries, busy, save }) {
             setViews(views.slice(0, 1));
             focus(0);
             warn("");
-          }}>Quitar perfil</button>`
+          }}>Usar solo el frente</button>`
         }
       </div>
-      <small>Al guardar se conservan las medidas y una firma de color del fondo para reconocer el lugar.</small>
+      <small>Al medir se guardan automáticamente los resultados y una firma de color para reconocer el espejo.</small>
     `
         : html`
+      ${autoSave.status}
       <${Overlay} view=${view} side=${!!index} lines=${results.scans[index].lines} bands=${results.scans[index].bands} previous=${previous}/>
       <div class="nu-line nu-space"><small>${index ? "Profundidad" : "Ancho"} · cm ${previous ? " · Anterior en ámbar" : ""}</small>
         <button class="nu-link" onClick=${() => set(null)}>Ajustar marco</button></div>
+      ${!index && html`<small>${values.shoulderSpan
+        ? "La línea superior une los centros estimados de ambos hombros. El brazo que sujeta el móvil queda fuera."
+        : "Hombros sin medir. Baja el codo del móvil, relaja los hombros y mira de frente sin girar el tronco."}</small>`}
       ${current.held && html`<small>Se ha excluido el brazo levantado. Solo se mide el ancho del brazo libre si se distingue del torso.</small>`}
       ${
         current.blocked.length > 0 &&
         html`<div class="nu-inset"><strong>Posible cruce con el brazo o el móvil</strong>
-        <p>${current.blocked.map((k) => labels[k]).join(" · ")}. Estos cortes se han omitido. Puedes guardar el resto o repetir esta vista con el móvil más alto.</p></div>`
+        <p>${current.blocked.map((k) => labels[k]).join(" · ")}. Estos cortes se han omitido. Puedes repetir esta vista con el móvil más alto.</p></div>`
       }
-      ${paired && !values.volume && html`<small>Faltan cortes claros para estimar el volumen. Las medidas sin contorno muestran solo la anchura frontal.</small>`}
+      ${values.paired && !values.volume && html`<small>Faltan cortes claros para estimar el volumen. Las medidas sin contorno muestran solo la anchura frontal.</small>`}
       <div class="nu-scan-results">
         ${Object.keys(labels)
           .filter((k) => k !== "thigh")
           .map((k) => {
-            const field = values[k] ? k : k + "Width";
-            return html`<div class="nu-inset"><small>${labels[k]}${values[k] ? " · contorno" : " · ancho"}</small>
+            const field = k === "shoulder" ? "shoulderSpan" : values[k] ? k : k + "Width";
+            return html`<div class="nu-inset"><small>${labels[k]}${k === "shoulder" ? " · entre centros" : values[k] ? " · contorno" : " · ancho"}</small>
             <strong>${values[field] ? fmt(values[field], 1) + " cm" : "No visible"}</strong>
             ${previous?.[field] && values[field] && html`<small>${delta(values[field] - previous[field], " cm")}</small>`}</div>`;
           })}
@@ -279,8 +303,8 @@ export function Body({ data, day, cfg, entries, busy, save }) {
       </div>
       <small>${values.manualScale ? "Escala por medida personal." : "Escala estimada por IA. Puedes indicar la distancia hombro–cadera en ajustes."} Contrasta las medidas con cinta.</small>
       ${unstable && html`<small>Al variar los cortes, ${unstable.name.toLowerCase()} cambió hasta ${fmt(unstable.value, 1)} cm. No indica el error real. ${unstable.value > 1.5 ? "Repite si hay ropa suelta o bordes confusos." : ""}</small>`}
+      ${values.definition == null && html`<small>Definición sin estimar. Despeja el pecho y el abdomen, y usa luz uniforme de frente.</small>`}
       <${Physique} row=${values} previous=${previous} history=${history}/>
-      <button class="nu-btn primary" disabled=${busy} onClick=${() => save({ day, kind: "measure", fingerprint: views[0].fp, ...values })}>Guardar medidas</button>
     `
     }
   </div>`;

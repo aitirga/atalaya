@@ -1,5 +1,6 @@
+import { useAutosave } from "./autosave.js";
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
-import { ico, fmt, Remove, primeKeyboard, SLOTS, SLOT_ICON } from "./common.js";
+import { Shortcuts, ico, fmt, Remove, primeKeyboard, SLOTS, SLOT_ICON } from "./common.js";
 import { nutrients, shift, sum } from "./model.js";
 
 /**
@@ -87,16 +88,18 @@ const duration = (ms) =>
   Math.floor(ms / 3600000) + " h " + String(Math.floor(ms / 60000) % 60).padStart(2, "0") + " min";
 const time = (ms) => new Date(ms).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
 const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-export function Fast({ row, save, busy, day, data }) {
+export function Fast({ row, save, busy, day, data, api, editor }) {
   const [start, setStart] = useState(
     row.start ? local(row.start) : day === data.today ? local(Date.now()) : day + "T20:00",
   );
   const [end, setEnd] = useState(row.end ? local(row.end) : "");
+  const draft = { kind: "fast", start: Date.parse(start), end: end ? Date.parse(end) : null };
+  const auto = useAutosave({ api, editor, id: row.id,
+    draft: start && (!end || end > start) && (draft.end || draft.start) <= Date.now() ? draft : null });
   return html`<label class="nu-field">Inicio<input type="datetime-local" value=${start} max=${local(Date.now())} onInput=${(e) => setStart(e.target.value)}/></label>
     <label class="nu-field">Fin · vacío si está activo<input type="datetime-local" value=${end} min=${start} max=${local(Date.now())} onInput=${(e) => setEnd(e.target.value)}/></label>
-    <button class="nu-btn primary" disabled=${busy || !start || !!(end && end <= start)}
-      onClick=${() => save({ kind: "fast", id: row.id, start: Date.parse(start), end: end ? Date.parse(end) : null })}>Guardar ayuno</button>
-    <${Remove} row=${row} save=${save} busy=${busy}/>`;
+    ${auto.status}
+    <${Remove} row=${{ ...draft, id: auto.id }} save=${save} busy=${busy || auto.saving}/>`;
 }
 function Fasting({ entries, stats, show, cfg, save, busy, day }) {
   const [now, setNow] = useState(Date.now());
@@ -183,7 +186,7 @@ export function Diary(props) {
       ? html`<a class="nu-btn" href="#/foto-comida">${ico("camera")} Foto</a>`
       : html`<button class="nu-btn" onClick=${() => add("photo")}>${ico("camera")} Foto</button>`;
   return html`<div class="nu-grid">
-    <${Balance} ...${props}/>
+    <div class="nu-stack"><${Balance} ...${props}/><${Shortcuts} show=${show} evolution=${props.evolution}/></div>
     <div class="nu-line nu-mobile-actions"><button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir comida</button>
     ${camera}</div>
     <${Meals} d=${d} energy=${energy} show=${show} add=${add} busy=${busy} save=${save} day=${day}/>

@@ -1,5 +1,6 @@
-import { html, useState } from "../../vendor/preact-htm.js";
-import { Field, Remove, ico, fmt, dateLabel, delta } from "./common.js";
+import { useAutosave } from "./autosave.js";
+import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
+import { Shortcuts, takeFocus, Field, Remove, ico, fmt, dateLabel, delta } from "./common.js";
 import { Pills } from "../pills.js";
 import { Forecast } from "./brief.js";
 import { Physique, comparable } from "./physique.js";
@@ -8,54 +9,61 @@ import { history, trend, dayIndex, shift } from "./model.js";
 
 const metrics = {
   weight: "Peso",
-  ...labels,
+  shoulderSpan: "Entre hombros",
+  definition: "Definición visual",
+  ...Object.fromEntries(Object.entries(labels).map(([k, v]) => [k, v + " · contorno"])),
   volume: "Volumen del tronco",
   ...Object.fromEntries(Object.entries(labels).map(([k, v]) => [k + "Width", v + " · ancho"])),
 };
-const unit = (k) => (k === "weight" ? " kg" : k === "volume" ? " l" : " cm");
+const unit = (k) => (k === "definition" ? " / 10" : k === "weight" ? " kg" : k === "volume" ? " l" : " cm");
 
-export function Log({ row, kind, day, energy, busy, save, entries = [] }) {
+const fields = (row) => Object.keys(metrics).filter((k) => row[k] != null);
+const summary = (row) => fields(row).map((k) => metrics[k] + " " + fmt(row[k], 1) + unit(k)).join(" · ");
+
+export function Log({ row, kind, day, energy, busy, save, entries = [], api, editor }) {
   const [values, set] = useState({ ...row });
-  // A mirror session is read against the comparable ones before it, as right after the photos.
-  const earlier = row.scene
-    ? entries
-        .filter((x) => x.kind === "measure" && x.id !== row.id && x.day < row.day && comparable(row, x))
-        .sort((a, b) => a.day.localeCompare(b.day))
-    : [];
+  const input = useRef();
+  const weight = kind === "measure";
+  const readOnly = row.scene || row.source === "Apple" || (weight && row.id && row.weight == null);
+  const valid = weight ? values.weight >= 1 && values.weight <= 500 : values.name?.trim() && values.minutes > 0;
+  const record = { ...values, day: row.day || day, kind };
+  const auto = useAutosave({ api, editor, id: row.id, draft: !readOnly && valid ? record : null });
+  useEffect(() => { if (input.current) takeFocus(input.current); }, []);
+  const index = entries.findIndex((r) => r.id === row.id);
+  const earlier = row.scene ? entries.filter((x, i) => x.kind === "measure" && comparable(row, x) &&
+    (x.day < row.day || (x.day === row.day && i < index)))
+    .sort((a, b) => a.day.localeCompare(b.day)) : [];
   const field = (k, label, type = "number") =>
     html`<${Field} label=${label} type=${type} value=${values[k]} onChange=${(v) => set({ ...values, [k]: v })}/>`;
-  const isApple = row.source === "Apple";
-  return html`<form class="nu-stack" onSubmit=${(e) => {
-    e.preventDefault();
-    save({ ...values, day, kind });
-  }}>
-   ${
-     row.scene
-       ? html`<${Physique} row=${row} previous=${earlier.at(-1)} history=${earlier}/>`
-       : isApple
-         ? html`<p>Dato sincronizado con Apple. Si se vuelve a importar tras borrarlo, aparecerá de nuevo.</p>`
-         : html`<div class="nu-fields">${
-             kind === "workout"
-               ? html`${field("name", "Actividad", "text")}${field("minutes", "Minutos")}${energy && field("kcal", "Kcal activas (opcional)")}`
-               : Object.keys(metrics)
-                   .filter((k) => (!k.endsWith("Width") && k !== "volume") || row[k] != null)
-                   .map((k) => field(k, metrics[k] + " ·" + unit(k)))
-           }</div>
-       ${kind === "measure" && html`<small>Registra solo lo que hayas medido. Usa perímetros para las medidas con cinta.</small>`}
-       <button class="nu-btn primary" disabled=${busy}>Guardar registro</button>`
-   }
-   <${Remove} row=${row} busy=${busy} save=${save}/>
-   </form>`;
+  return html`<div class="nu-stack">
+    ${row.scene
+      ? html`<${Physique} row=${row} previous=${earlier.at(-1)} history=${earlier}/>`
+      : row.source === "Apple"
+        ? html`<p>Dato sincronizado con Apple. Si se vuelve a importar tras borrarlo, aparecerá de nuevo.</p>`
+        : weight
+          ? html`${row.id && fields(row).some((k) => k !== "weight") && html`<p>${summary(row)}</p>`}
+            ${!readOnly && html`<label class="nu-field nu-weight">Peso · kg
+              <input ref=${input} type="number" step="any" min="1" max="500" inputmode="decimal" placeholder="0,0"
+                enterkeyhint="done" onKeyDown=${(e) => { if (e.key === "Enter" && valid) e.currentTarget.closest(".panel").querySelector(".panel-head button.round")?.click(); }}
+                value=${values.weight ?? ""} onInput=${(e) => set({ ...values, weight: e.target.valueAsNumber || null })}/></label>`}`
+          : html`<div class="nu-fields">${field("name", "Actividad", "text")}${field("minutes", "Minutos")}${energy && field("kcal", "Kcal activas (opcional)")}</div>`}
+    ${!readOnly && (weight && !values.weight && !auto.error ? html`<small>Se guarda automáticamente al escribir.</small>` : auto.status)}
+    <${Remove} row=${{ ...record, id: auto.id }} busy=${busy || auto.saving || !!auto.error} save=${save}/>
+  </div>`;
 }
 
-function Graph({ days, day, cfg, energy }) {
+function Graph({ days, day, cfg, energy, metric, select }) {
   const [count, range] = useState(30),
-    [selection, pick] = useState(null),
-    [metric, select] = useState("weight");
+    [selection, pick] = useState(null);
+  useEffect(() => pick(null), [metric, day]);
+  useEffect(() => {
+    const active = document.querySelector(".nu-graph-head .choice-pill.on");
+    if (active) active.parentElement.scrollLeft = active.offsetLeft - active.parentElement.offsetLeft - 8;
+  }, [metric]);
   const period = history(days, day, count);
   const items = period.map((d) => ({
     ...d,
-    weight: metric === "weight" ? d.weight : d.measures.filter((x) => x[metric]).at(-1)?.[metric],
+    weight: metric === "weight" ? d.weight : d.measures.filter((x) => x[metric] != null).at(-1)?.[metric],
   }));
   const { latest, slope, points, estimate, spread } = trend(items);
   const forecast =
@@ -70,7 +78,7 @@ function Graph({ days, day, cfg, energy }) {
   const start = dayIndex(items[0].day);
   const x = (i) => 48 + (520 * i) / (count - 1 + look),
     y = (v) => 22 + (145 * (hi - v)) / (hi - lo);
-  const coords = points.map((p) => [x(p.time - start), y(p.smooth)]);
+  const coords = points.map((p) => [x(p.time - start), y(metric === "weight" ? p.smooth : p.weight)]);
   const line = coords.map((p) => p.join(",")).join(" ");
   const current = items.find((r) => r.day === selection) || latest || items.at(-1);
   const maxFood = Math.max(1, ...items.map((d) => d.kcal || 0)),
@@ -81,7 +89,7 @@ function Graph({ days, day, cfg, energy }) {
       select(k);
       pick(null);
     }} options=${Object.keys(metrics)
-      .filter((k) => k === "weight" || Object.values(days).some((d) => d.measures.some((m) => m[k])))
+      .filter((k) => k === "weight" || Object.values(days).some((d) => d.measures.some((m) => m[k] != null)))
       .map((k) => ({ value: k, label: metrics[k] }))}/>
       <div class="nu-range">${[14, 30, 90].map(
         (n) =>
@@ -91,6 +99,7 @@ function Graph({ days, day, cfg, energy }) {
           }}>${n}d</button>`,
       )}</div>
     </div>
+    <small>${metrics[metric]}${metric === "definition" ? " · Contraste del torso, sensible a la luz" : ""}</small>
     <div class="nu-line nu-space"><strong class="nu-big">${fmt(current.weight, 1)}<small>${unit(metric)}</small></strong>
       ${slope != null && html`<span class="nu-person">${delta(slope * 7, unit(metric))} / semana</span>`}</div>
     <small>${dateLabel(current.day)} · ${fmt(current.minutes || 0)} min de deporte ${energy && current.meals.length ? " · " + fmt(current.kcal) + " kcal ingeridas" : ""}</small>
@@ -123,21 +132,33 @@ function Graph({ days, day, cfg, energy }) {
       <path d=${"M" + x(dayIndex(current.day) - start) + " 16V228"} stroke="#ffffff66" stroke-dasharray="3 4"/>
       <text x="28" y="249">${dateLabel(items[0].day)}</text><text x="550" text-anchor="end" y="249">${dateLabel(day)}</text>
     </svg>
-    <div class="nu-legend"><span>Media suavizada</span>${energy && html`<span>Comidas</span>`}<span>Deporte</span></div>
+    <div class="nu-legend"><span>${metric === "weight" ? "Media suavizada" : "Última medida del día"}</span>${energy && html`<span>Comidas</span>`}<span>Deporte</span></div>
     <small>${forecast ? "Proyección a 7 días · " + fmt(estimate + slope * 7, 1) + " kg si sigue la tendencia. " : ""}Toca un día para consultar sus datos. Barras a escala propia.</small>`
         : html`<p>Sin mediciones en este periodo. Registra una para empezar la curva.</p>`
     }
   </div>`;
 }
 
-function Shape({ entries, day, show }) {
+function Shape({ entries, day, save, busy, select, metric }) {
   const rows = entries.filter((r) => r.day <= day && r.kind === "measure").sort((a, b) => a.day.localeCompare(b.day));
   const photo = rows.filter((r) => r.scene).at(-1);
-  const keys = Object.keys(metrics).filter(
-    (k) => k !== "weight" && rows.some((r) => r[k]) && (!k.endsWith("Width") || !rows.some((r) => r[k.slice(0, -5)])),
-  );
-  return html`<div class="nu-card nu-shape"><div class="nu-line nu-space"><h3>Mi evolución</h3>
-    <button class="nu-btn" onClick=${() => show("body", "Escáner corporal")}>${ico("camera")} Medir</button></div>
+  const keys = Object.keys(metrics).filter((k) => k !== "weight" && rows.some((r) => r[k] != null));
+  const [all, expand] = useState(false);
+  const blocks = rows.filter((r) => fields(r).some((k) => k !== "weight")).reverse();
+  const earlier = photo ? rows.filter((r) => r !== photo && comparable(photo, r)) : [];
+  return html`<div class="nu-card nu-shape"><div class="nu-line nu-space"><h3>Mis medidas</h3>
+    <small>${blocks.length} sesiones</small></div>
+    ${blocks.length > 0 && html`<details class="nu-sessions"><summary>Historial de medidas</summary>
+      ${blocks.slice(0, all ? blocks.length : 6).map((r, i) => html`<div class="nu-session" key=${r.id}>
+        <details><summary>${dateLabel(r.day)} · ${r.scene ? r.paired ? "Frente y perfil" : "Frente" : "Manual"} · #${blocks.length - i}</summary>
+          <p>${summary(r)}</p>
+          ${r.scene && html`<${Physique} row=${r} previous=${rows.slice(0, rows.indexOf(r)).filter((x) => comparable(r, x)).at(-1)}/>`}
+        </details>
+        <${Remove} row=${r} save=${save} busy=${busy}/>
+      </div>`)}
+      ${blocks.length > 6 && html`<button class="nu-link" onClick=${() => expand(!all)}>${all ? "Ver menos" : "Ver todo"}</button>`}
+    </details>`}
+    ${keys.length > 0 && html`<small>Toca una medida para ver su evolución en la gráfica.</small>`}
     <div class="nu-figure">
       <svg viewBox="0 0 102 208" aria-hidden="true">
         <path d="M43 29Q24 33 21 41L7 96Q1 107 9 110L18 99 30 63 35 82 30 104 33 143 37 189 31 200Q38 205 46 201L51 115 56 201Q64 205 71 200L65 189 69 143 72 104 67 82 72 63 84 99 93 110Q101 107 95 96L81 41Q78 33 59 29L58 23Q68 3 51 3Q34 3 44 23Z" fill="currentColor" opacity=".17" stroke="currentColor"/>
@@ -156,24 +177,27 @@ function Shape({ entries, day, show }) {
       <div>${
         keys.length
           ? keys.map((k) => {
-              const values = rows.filter((r) => r[k]),
+              const values = rows.filter((r) => r[k] != null),
                 last = values.at(-1),
                 prev = values
                   .slice(0, -1)
                   .filter((r) => comparable(last, r))
                   .at(-1);
-              return html`<div><span>${metrics[k]}</span><b>${fmt(last[k], 1)}${unit(k)}</b>
-          <small>${prev ? delta(last[k] - prev[k]) : "—"}</small></div>`;
+              return html`<button aria-pressed=${metric === k} onClick=${() => {
+                select(k);
+                document.querySelector(".nu-graph")?.scrollIntoView({ block: "center" });
+              }}><span>${metrics[k]}</span><b>${fmt(last[k], 1)}${unit(k)}</b>
+          <small>${prev ? delta(last[k] - prev[k]) : "—"}</small></button>`;
             })
-          : html`<p>Registra tus perímetros con cinta o analiza una foto frontal y otra de perfil.</p>`
+          : html`<p>Toca «+ Medidas» y haz una foto de frente y otra de perfil.</p>`
       }</div>
     </div>
     ${
       photo &&
       html`<details><summary>Evaluación del físico · ${dateLabel(photo.day)}</summary>
-      <${Physique} row=${photo} previous=${rows.filter((r) => r !== photo && comparable(photo, r)).at(-1)}/></details>`
+      <${Physique} row=${photo} previous=${earlier.at(-1)} history=${earlier}/></details>`
     }
-    <small>Últimos valores y cambio desde la medición comparable anterior. Las fotos se procesan solo en este dispositivo.</small>
+    <small>Últimos valores y cambio desde la medición comparable anterior. La gráfica usa el último valor de cada día.</small>
   </div>`;
 }
 
@@ -199,9 +223,14 @@ function Week({ days, day, cfg, visit, stats }) {
 
 export function Activity(props) {
   const { energy, entries, stats: s, show, data } = props;
+  const [selected, select] = useState("weight");
+  const metric = entries.some((r) => r.kind === "measure" && r[selected] != null) ? selected : "weight";
   const d = s.today;
   return html`<div class="nu-grid">
-    <${Graph} ...${props}/>
+    <div class="nu-stack"><${Graph} ...${props} metric=${metric} select=${select}/>
+      <${Shortcuts} show=${show}/>
+      <${Shape} ...${props} metric=${metric} select=${select}/>
+    </div>
     <div class="nu-card nu-training">
       <div class="nu-line nu-space"><h3>Últimos 7 días</h3>${ico("pulse")}</div>
       <div class="nu-big">${fmt(s.week.minutes)} <small>${props.cfg.minutes ? "/ " + props.cfg.minutes + " min" : "min"}</small></div>
@@ -215,20 +244,20 @@ export function Activity(props) {
         <small>${fmt(d.motion)} kcal activas · ${fmt(d.resting)} en reposo${d.steps != null ? " · " + fmt(d.steps) + " pasos" : ""} el día seleccionado</small>`
       }
       <div class="nu-line"><button class="nu-btn primary" onClick=${() => show("workout", "Entrenamiento")}>${ico("plus")} Deporte</button>
-       <button class="nu-btn" onClick=${() => show("measure", "Peso y medidas")}>${ico("plus")} Peso</button></div>
+      </div>
     </div>
     ${props.children}
     <div class="nu-card nu-log"><h3>Registro del día</h3>
       ${!d.workouts.length && !d.measures.length && html`<p>Sin entrenamientos ni medidas.</p>`}
       ${[...d.workouts, ...d.measures].map(
-        (r) => html`<button class="nu-item" onClick=${() => show(r.kind, r.name || "Peso y medidas", r)}>
+        (r) => html`<button class="nu-item" onClick=${() => show(r.kind, r.name || (r.scene || !r.weight ? "Medidas" : "Peso"), r)}>
        <span class="nu-badge">${ico(r.name ? "walk" : "user")}</span>
        <span><strong>${r.name || [r.weight ? fmt(r.weight, 1) + " kg" : "Medidas", r.scene ? "Espejo " + r.scene : ""].join(" ")}</strong>
        <small>${r.source || (r.scene ? "Foto" : "Manual")} · ${
          r.name
            ? fmt(r.minutes) + " min"
            : Object.keys(metrics)
-               .filter((k) => r[k] && k !== "weight")
+               .filter((k) => r[k] != null && k !== "weight")
                .map((k) => metrics[k])
                .join(", ") || "Peso"
        }</small></span>
@@ -243,7 +272,6 @@ export function Activity(props) {
       <small>Correlaciones de Spearman con al menos diez pares y variación. Las ventanas semanales se solapan. Una asociación no demuestra la causa.</small></details>`
       }
     </div>
-    <${Shape} ...${props}/>
     <${Forecast} ...${props}/>
   </div>`;
 }

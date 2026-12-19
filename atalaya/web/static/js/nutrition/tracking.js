@@ -9,7 +9,7 @@ export function tracker() {
     stable = false,
     previous = 0,
     lastGood = 0;
-  function sample({ shapes, hint, ready, w, h }, now) {
+  function sample({ shapes, hint, ready, readyLabel, w, h }, now) {
     const unit = Math.min(w, h);
     let moving = false;
     for (const [key, coords] of Object.entries(shapes)) {
@@ -17,9 +17,8 @@ export function tracker() {
       const anchor =
         key === "rim" ||
         (key === "box" && !shapes.rim) ||
-        key === "bone11-12" ||
-        key === "bone23-24" ||
-        key === "cutwaist";
+        key === "profile" ||
+        (!shapes.profile && (key === "bone11-12" || key === "bone23-24" || key === "cutwaist"));
       if (!t || now - t.seen > 420) {
         tracks.set(key, { seen: now, target: coords.slice(), value: coords.slice() });
         if (anchor) moving = true;
@@ -46,7 +45,7 @@ export function tracker() {
       if (stable) label = ready ? "Mantén el móvil quieto" : hint;
       stable = false;
     }
-    return { label, stable };
+    return { label: stable && ready && readyLabel ? readyLabel : label, stable };
   }
   function draw(now, paint) {
     const a = 1 - Math.exp(-Math.max(0, now - previous) / 48);

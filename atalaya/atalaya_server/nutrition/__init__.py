@@ -136,8 +136,21 @@ def setup(app, folder, box, assistant, *, demo=False):
             # A mirror photo of the body, kept on disk for a progress video and never sent back.
             if person != AITOR or demo:
                 raise web.HTTPForbidden()
-            await asyncio.to_thread(album.keep, folder, person, body.get("image"), body.get("side"), now())
+            await asyncio.to_thread(
+                album.keep, folder, person, body.get("image"), body.get("side"), now(), body.get("key")
+            )
             return reply(kept=True)
+        if action == "removePhotoMeal":
+            key = body.get("id")
+            require(isinstance(key, str) and key.startswith("draft-"))
+            journal.change(person, {"kind": "delete", "id": key}, now(), meal_only=True)
+            forecast.record(journal, person, now(), journal.rows(person))
+            return reply(deleted=True)
+        if action == "autosave":
+            require(isinstance(body.get("row"), dict) and isinstance(body.get("key"), str))
+            key = journal.change(person, body["row"], now(), draft=body["key"])
+            forecast.record(journal, person, now(), journal.rows(person))
+            return reply(id=key)
         if action == "savePhoto":
             journal.capture(person, body.get("key"), body.get("row"), now())
             forecast.record(journal, person, now(), journal.rows(person))

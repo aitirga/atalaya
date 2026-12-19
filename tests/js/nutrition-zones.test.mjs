@@ -31,7 +31,7 @@ test("the abdomen improves when it narrows, and missing zones say so", () => {
   assert.equal(belly.proportion, "+0,6 cm sobre la cintura");
   assert.equal(chest.status, "Retrocede");
   assert.equal(zonesSummary(zones), "Mejora el abdomen · retrocede el pecho.");
-  assert.equal(zonesSummary(evaluateZones(row)), "Primera referencia de las cuatro zonas.");
+  assert.equal(zonesSummary(evaluateZones(row)), "Primera referencia de las zonas visibles.");
   const all = evaluateZones(now, before);
   assert.equal(zonesSummary(all), "Mejoran los hombros y los bíceps · se mantiene el pecho.");
 });

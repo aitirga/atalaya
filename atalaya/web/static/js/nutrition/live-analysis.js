@@ -32,6 +32,20 @@ export function posture(pose, side) {
     // on edge quality. Never interpolate a cut across the chest.
     if (line && (key !== "arm" || cuts.held)) shapes["cut" + key] = [...line.a, ...line.b];
   }
+  if (side) {
+    const { waist, belly, hip, chest } = cuts.lines;
+    // Use the axis rather than two nearly coincident joints for stability.
+    // The full scan still skips every obscured cut.
+    if (waist && belly) {
+      shapes.profile = [waist, belly].flatMap(({ a, b }) => [(a[0] + b[0]) / 2, a[1]]);
+    }
+    return {
+      shapes,
+      ready: !!(waist && belly),
+      hint: waist && belly ? "" : "Adelanta los brazos y despeja el abdomen",
+      readyLabel: chest && hip ? "Perfil completo" : "Perfil válido · Cintura y abdomen",
+    };
+  }
   const hint =
     !cuts.lines.waist || !cuts.lines.belly
       ? "Despeja la cintura y el abdomen"
@@ -40,7 +54,7 @@ export function posture(pose, side) {
         : !cuts.lines.hip
           ? "Deja margen bajo la cadera"
           : "";
-  return { shapes, hint, ready: !hint };
+  return { shapes, hint, ready: !hint, readyLabel: cuts.lines.shoulder ? "Listo para la foto" : "Frente válido · Nivela los hombros" };
 }
 
 const edible = new Set([

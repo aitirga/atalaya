@@ -179,7 +179,6 @@
 .nu .nu-week button:hover { background:#35bb9d22 }
 .nu-figure { display:grid; align-items:center; grid-template-columns:24% 1fr; gap:12px }
 .nu-figure svg { max-height:218px; color:var(--ok); width:100% }
-.nu-figure>div>div { display:flex; justify-content:space-between; font-size:13px; gap:4px; padding:7px 0; border-bottom:1px solid var(--line) }
 .nu-figure span { flex:1 }
 .nu-figure small { text-align:right; width:40px }
 .nu-torso {
@@ -644,7 +643,6 @@
 .nu-sum .net b { font-size:19px }
 
 /* Diary layout: balance, then the meals, then the fast and the day's activity side by side. */
-.nu-grid>.nu-hero { grid-column:1 }
 .nu-grid>.nu-log { grid-column:2; grid-row:1; align-self:stretch }
 .nu-grid>.nu-recipes { grid-column:1 / -1 }
 .nu-pair { grid-column:1 / -1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:inherit; align-items:stretch }
@@ -686,7 +684,7 @@
 .nu-status.open { background:color-mix(in srgb,var(--accent) 10%,var(--surface)) }
 .nu-status .nu-status-goal { color:var(--text-3); font-size:11.5px }
 @media(max-width:900px){
-  .nu-grid>.nu-hero,.nu-grid>.nu-log { grid-column:auto; grid-row:auto }
+  .nu-grid>.nu-log { grid-column:auto; grid-row:auto }
 }
 @media(max-width:620px) {
   .nu .nu-summary { grid-template-columns:repeat(2,minmax(0,1fr)) }
@@ -770,3 +768,27 @@
 .nu-zone-none { color:var(--text-3) }
 .nu-zone-trend { width:100%; height:26px; margin-top:4px; stroke:var(--tone); fill:var(--tone) }
 .nu-zone-summary { font-weight:600 }
+
+/* Daily shortcuts, session history and autosave feedback */
+.nu-shortcuts { display:flex; gap:8px }
+.nu-shortcuts .nu-btn { flex:1; padding-inline:6px; background:var(--surface); border:1px solid var(--line); min-height:44px }
+.nu-shortcuts .icon { width:17px; height:17px; color:var(--ok) }
+.nu .nu-weight input { font:700 32px var(--display); padding:20px; text-align:center }
+.nu .nu-autosave { color:var(--text-2); font-weight:550 }
+.nu-figure>div>button { width:100%; min-height:42px; text-align:left; font-size:13px; gap:5px; padding:7px 4px; border-bottom:1px solid var(--line) }
+.nu-figure>div>button[aria-pressed=true] { color:var(--ok); background:color-mix(in srgb,var(--ok) 9%,transparent); border-radius:9px }
+.nu-figure b { white-space:nowrap; flex:none }
+.nu-sessions>summary { color:var(--accent); font-weight:650; padding-block:8px }
+.nu-session { display:grid; grid-template-columns:1fr auto; align-items:start; gap:8px; padding-block:8px; border-top:1px solid var(--line) }
+.nu-session details[open] { grid-column:1/-1 }
+.nu-session summary { padding-block:12px }
+.nu-session .nu-delete { justify-self:end }
+.nu-session p { margin-bottom:10px }
+.nu-zone meter { width:100%; accent-color:var(--mint); height:13px; margin-block:5px }
+@media(max-width:390px) {
+  .nu-shortcuts { gap:5px }
+  .nu-shortcuts .nu-btn { font-size:12px; padding-inline:3px; gap:3px }
+  .nu-figure { grid-template-columns:minmax(0,1fr) }
+  .nu-figure svg { display:none }
+  .nu-zone>.nu-line { flex-wrap:wrap }
+}

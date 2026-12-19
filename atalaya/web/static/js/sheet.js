@@ -43,7 +43,7 @@ export function Portal({ children }) {
  *   and pulling up expands it while it is half open; otherwise the content scrolls.
  * On release it settles on the nearest of open, half open and closed, carried by the flick.
  */
-export function Sheet({ expanded = false, label, onClose, className = "", glow = null, title, subtitle, actions, children }) {
+export function Sheet({ expanded = false, label, onClose, beforeClose, className = "", glow = null, title, subtitle, actions, children }) {
   const panel = useRef(null);
   const body = useRef(null);
   const position = useRef(0);
@@ -63,9 +63,17 @@ export function Sheet({ expanded = false, label, onClose, className = "", glow =
     return { height, half: half > 80 ? half : 0 };
   };
 
-  const close = useCallback(() => {
+  const close = useCallback(async () => {
     if (closing.current) return;
     closing.current = true;
+    if (beforeClose && !(await beforeClose())) {
+      closing.current = false;
+      if (panel.current) {
+        place(0, true);
+        panel.current.querySelector('[role="alert"]')?.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
     if (!matchMedia(PHONE).matches || !panel.current) {
       onClose();
       return;
@@ -73,7 +81,7 @@ export function Sheet({ expanded = false, label, onClose, className = "", glow =
     place(panel.current.offsetHeight + 24, true);
     panel.current.previousElementSibling?.classList.add("leaving");
     setTimeout(onClose, 260);
-  }, [onClose]);
+  }, [onClose, beforeClose]);
 
   const closeNow = useRef(close);
   closeNow.current = close;

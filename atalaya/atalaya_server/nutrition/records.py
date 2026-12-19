@@ -124,8 +124,12 @@ def entry(row, energy, now):
         for k in (*MEASURES, *WIDTHS, "weight", "volume"):
             if row.get(k) is not None:
                 result[k] = number(row[k], 1, 500)
+        if row.get("scene") in (1, 2) and row.get("shoulderSpan") is not None:
+            result["shoulderSpan"] = number(row["shoulderSpan"], 1, 100)
         require(len(result) > 1, "Añade una medida")
         if row.get("scene") in (1, 2):
+            if row.get("definition") is not None:
+                result["definition"] = number(row["definition"], 0, 10)
             result.update(scene=row["scene"], paired=row.get("paired") is True)
             if row.get("sections"):
                 sections = row["sections"]
@@ -197,10 +201,13 @@ class Journal:
             self.reopen(person, data["day"])
             self.put(person, key, "meal", data)
 
-    def change(self, person, row, now):
+    def change(self, person, row, now, *, draft=None, meal_only=False):
         with self.db:
             key = row.get("id")
             kind = row.get("kind")
+            if draft is not None:
+                require(isinstance(draft, str) and len(draft) == 32 and all(c in "0123456789abcdef" for c in draft))
+                require(kind in ("meal", "recipe", "measure", "workout", "fast", "config"))
             if key is not None:
                 key = text(key, 100)
                 found = self.db.execute(
@@ -210,6 +217,7 @@ class Journal:
                     found and (kind == "delete" or (found[0] == kind and not key.startswith("apple-"))),
                     "Registro no disponible",
                 )
+                require(not meal_only or found[0] == "meal")
                 if found[0] == "meal":
                     self.reopen(person, json.loads(found[1])["day"])
             if kind == "delete":
@@ -217,6 +225,18 @@ class Journal:
                 self.db.execute("DELETE FROM records WHERE person=? AND id=?", (person, key))
                 return
             data = entry(row, person == AITOR, now)
+            if draft is not None and key is None and kind != "config":
+                # A dropped create response must not duplicate a meal on retry.
+                key = "draft-" + draft
+                old = self.db.execute(
+                    "SELECT kind,value FROM records WHERE person=? AND id=?", (person, key)
+                ).fetchone()
+                if old:
+                    require(old[0] == kind)
+                    if json.loads(old[1]) == data:
+                        return key
+                    if kind == "meal":
+                        self.reopen(person, json.loads(old[1])["day"])
             if kind == "config":
                 key = "config"
             if kind == "closed":
@@ -234,7 +254,9 @@ class Journal:
                     )
             if kind == "meal":
                 self.reopen(person, data["day"])
-            self.put(person, key or secrets.token_hex(10), kind, data)
+            key = key or secrets.token_hex(10)
+            self.put(person, key, kind, data)
+            return key
 
     def reopen(self, person, day):
         self.db.execute("DELETE FROM records WHERE person=? AND id=?", (person, "closed-" + day))

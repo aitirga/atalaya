@@ -1,3 +1,4 @@
+import { useAutosave, validMeal } from "./autosave.js";
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Field, SlotPills, dateLabel, fmt, ico, picture, requestNutrition } from "./common.js";
 import { LiveCamera } from "./live-camera.js";
@@ -45,10 +46,18 @@ function Viewfinder({ photos, busy, clear, check }) {
   </div>`;
 }
 
-function Review({ draft, patch, api, data, busy, save, back, photo }) {
+function Review({ draft, patch, api, data, busy, reset, photo, editor }) {
   const [adding, add] = useState(false);
   const { parts } = draft;
-  const valid = draft.name.trim() && parts.length && parts.every((p) => p.grams >= 0.1 && p.grams <= 10000);
+  const valid = validMeal(draft, data.energy) && draft.day && draft.day <= data.today;
+  const auto = useAutosave({ api, editor, draft: valid ? draft : null, skipInitial: false });
+  const remove = async (i) => {
+    if (parts.length === 1 && auto.id) {
+      if (confirm("¿Eliminar la comida completa?")) await reset(auto.id);
+    } else if (confirm("¿Quitar " + parts[i].name + "?")) {
+      patch({ parts: parts.filter((_, j) => i !== j) });
+    }
+  };
   const amount = data.energy ? fmt(nutrients(parts).kcal) + " kcal" : fmt(sum(parts, "grams")) + " g";
   return html`<div class="nu-line nu-space">
       ${photo && html`<img class="nu-thumb" src=${photo} alt="Tu foto" />`}
@@ -56,7 +65,7 @@ function Review({ draft, patch, api, data, busy, save, back, photo }) {
         <h2>Revisa el plato</h2>
         <small>${data.energy ? "Estimación" : "Cantidad"} · ${amount}</small>
       </div>
-      <button class="nu-icon" aria-label="Volver a la foto" disabled=${busy} onClick=${back}>${ico("back")}</button>
+      ${auto.status}
     </div>
     <textarea
       rows="2"
@@ -102,9 +111,9 @@ function Review({ draft, patch, api, data, busy, save, back, photo }) {
             g
             <button
               class="nu-icon"
-              disabled=${busy}
+              disabled=${busy || (parts.length === 1 && (auto.saving || !!auto.error))}
               aria-label=${"Quitar " + p.name}
-              onClick=${() => patch({ parts: parts.filter((_, j) => i !== j) })}
+              onClick=${() => remove(i)}
             >
               ${ico("x")}
             </button>
@@ -133,13 +142,10 @@ function Review({ draft, patch, api, data, busy, save, back, photo }) {
         }}
       />`
     }
-    <button class="nu-btn primary" disabled=${busy || !valid || !draft.day || draft.day > data.today} onClick=${save}>
-      ${ico("check")} Guardar comida · ${amount}
-    </button>`;
-}
-
-function token() {
-  return Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, "0")).join("");
+    <button class="nu-btn primary" disabled=${busy || !valid || auto.saving || !!auto.error} onClick=${() => reset()}>
+      ${ico("camera")} Otra comida
+    </button>
+    <a class="nu-btn" href="#/casa/tools/nutrition">Ver diario ${ico("chevron")}</a>`;
 }
 
 export function QuickMeal({ person }) {
@@ -151,11 +157,9 @@ export function QuickMeal({ person }) {
     [diameter, scale] = useState(null),
     [mass, weigh] = useState(null),
     [draft, edit] = useState(null),
-    [done, finish] = useState(false),
     [error, warn] = useState(""),
     [busy, wait] = useState("");
-  const ref = useRef(null),
-    key = useRef(null);
+  const ref = useRef(null), editor = useRef(null);
   const api = (action, params, signal) => requestNutrition(person, action, params, signal);
   async function run(status, fn) {
     if (ref.current) return;
@@ -195,12 +199,10 @@ export function QuickMeal({ person }) {
     setCheck(false);
     setLateral(false);
     edit(null);
-    finish(false);
     describe("");
     scale(null);
     weigh(null);
     warn("");
-    key.current = null;
   };
   const pick = (n, file) =>
     run("Preparando foto…", async () => {
@@ -215,18 +217,23 @@ export function QuickMeal({ person }) {
     run("Identificando alimentos y estimando porciones…", async (signal) => {
       const result = await api("analyse", { ...photoRequest(photos, text, diameter), mass }, signal);
       if (signal.aborted) return;
-      key.current = token();
       edit({ ...result.draft, day: data.today, slot: slot(), kind: "meal" });
       window.scrollTo(0, 0);
     });
-  const save = () =>
-    run("Guardando…", async (signal) => {
-      await api("savePhoto", { key: key.current, row: draft }, signal);
+  const next = (id) =>
+    run(id ? "Eliminando…" : "Abriendo cámara…", async (signal) => {
+      if (id) await api("removePhotoMeal", { id }, signal);
       reset();
-      finish(true);
+      set(await api("camera", {}, signal));
       window.scrollTo(0, 0);
     });
-  return html`<main class="nu nu-editor nu-camera">
+  const leave = async (e) => {
+    const link = e.target.closest("a[href]");
+    if (!link || !editor.current || e.metaKey || e.ctrlKey) return;
+    e.preventDefault();
+    if (await editor.current()) location.hash = link.hash;
+  };
+  return html`<main class="nu nu-editor nu-camera" onClick=${leave}>
     <div class="nu-line nu-space">
       <a class="nu-line" href="#/casa/tools/nutrition"><span class="nu-logo">${ico("pulse")}</span>Nutrition</a>
       ${data && html`<span class="nu-person">${data.name} · ${data.demo ? "Demo" : dateLabel(data.today)}</span>`}
@@ -234,34 +241,16 @@ export function QuickMeal({ person }) {
     </div>
     ${
       data &&
-      (done
-        ? html`<div class="nu-confirm" role="status">
-              ${ico("check")}
-              <h2>Comida guardada</h2>
-            </div>
-            <button
-              class="nu-btn primary"
-              onClick=${() => {
-                reset();
-                load();
-              }}
-            >
-              ${ico("camera")} Otra comida
-            </button>
-            <a class="nu-btn" href="#/casa/tools/nutrition">Ver diario ${ico("chevron")}</a>`
-        : draft
+      (draft
           ? html`<${Review}
               data=${data}
               draft=${draft}
+              editor=${editor}
               patch=${(v) => edit({ ...draft, ...v })}
               photo=${photos[0]?.src}
               api=${api}
               busy=${!!busy}
-              save=${save}
-              back=${() => {
-                edit(null);
-                warn("");
-              }}
+              reset=${next}
             />`
           : !photos.length || lateral
             ? html`
@@ -316,11 +305,11 @@ export function QuickMeal({ person }) {
                   ${mass != null && (mass < 1 || mass > 10000) && html`<small>Indica entre 1 y 10.000 g o deja el peso vacío.</small>`}
                   ${diameter != null && (diameter < 5 || diameter > 80) && html`<small>Indica entre 5 y 80 cm o deja el diámetro vacío.</small>`}`
               }
-              ${data.ai && html`<small>Al analizar se envían las fotos sin metadatos y tus notas a OpenAI. Atalaya guarda solo los datos que confirmes.</small>`}`)
+              ${data.ai && html`<small>Al analizar se envían las fotos sin metadatos y tus notas a OpenAI. Se guardan automáticamente los ingredientes y cantidades.</small>`}`)
     }
     ${busy && html`<div class="nu-busy" role="status"><progress />${busy}</div>`}
     ${error && html`<div class="nu-error" role="alert">${error}</div>`}
     ${!data && error && html`<button class="nu-btn" onClick=${load}>Reintentar</button>`}
-    ${data && !done && !draft && html`<a class="nu-link" href="#/casa/tools/nutrition">${ico("pen")} Abrir diario</a>`}
+    ${data && !draft && html`<a class="nu-link" href="#/casa/tools/nutrition">${ico("pen")} Abrir diario</a>`}
   </main>`;
 }

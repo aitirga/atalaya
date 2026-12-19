@@ -18,12 +18,16 @@ export function Field({ label, value, onChange, type = "number", ...props }) {
     inputmode=${type === "number" ? "decimal" : undefined} value=${value ?? ""}
     onInput=${(e) => onChange(type === "number" ? asNum(e) : e.target.value)} ...${props}/></label>`;
 }
-/** Deletes at once; the toast offers to undo, which saves the same record again. */
+/** Confirm destructive actions only. */
 export function Remove({ row, save, busy }) {
   return (
     row.id &&
     html`<button type="button" class="nu-btn nu-delete" disabled=${busy}
-    onClick=${() => save({ kind: "delete", id: row.id }, row.id.startsWith("apple-") ? null : row)}>${ico("trash")}Eliminar</button>`
+    onClick=${() => {
+      const what = row.scene ? "este bloque de medidas" : row.name || "este registro";
+      if (confirm("¿Eliminar " + what + (row.day ? " del " + dateLabel(row.day) : "") + "?" + (row.scene ? " Las fotos privadas se conservan." : "")))
+        save({ kind: "delete", id: row.id }, row.id.startsWith("apple-") ? null : row);
+    }}>${ico("trash")}Eliminar</button>`
   );
 }
 
@@ -49,12 +53,22 @@ export function takeFocus(el) {
   proxy?.remove();
   proxy = null;
 }
+export function Shortcuts({ show, evolution }) {
+  return html`<div class="nu-shortcuts">
+    <button class="nu-btn" onClick=${() => { primeKeyboard(); show("measure", "Peso"); }}>${ico("plus")} Peso</button>
+    <button class="nu-btn" onClick=${() => show("body", "Escáner corporal")}>${ico("plus")} Medidas</button>
+    ${evolution && html`<button class="nu-btn" onClick=${evolution}>${ico("pulse")} Evolución</button>`}
+  </div>`;
+}
+
 export async function requestNutrition(person, action, params = {}, signal) {
+  const body = JSON.stringify({ ...params, action, person });
   const resp = await fetch("api/nutrition", {
     method: "POST",
     cache: "no-store",
+    keepalive: action === "autosave" && body.length < 16000,
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...params, action, person }),
+    body,
     signal,
   });
   if (!resp.ok) {

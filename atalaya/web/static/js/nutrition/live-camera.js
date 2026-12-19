@@ -149,8 +149,8 @@ export function LiveCamera({ side, take, cancel, food = false, kept = false }) {
       ? html`<div class="nu-scan-hint"><small>Guía local orientativa · El vídeo no se envía</small>
     ${cancel && html`<button class="nu-link" onClick=${cancel}>Volver sin capturar</button>`}</div>`
       : html`<div class="nu-scan-hint"><strong>${side ? "Gira 90° sin cambiar de sitio" : "Encuadra de hombros a cadera"}</strong>
-    <p>${side ? "Mantén el móvil alto y adelanta el brazo libre para despejar el abdomen." : "Móvil en la derecha, cerca de la cara. Deja el brazo izquierdo abajo, algo separado de la cintura."}</p>
-    ${!kept && html`<small>Solo en este dispositivo · La foto no se guarda.</small>`}
+    <p>${side ? "Alinea hombros y caderas de lado. Adelanta los brazos y mantén el móvil a la altura de la cara." : "Mira de frente, relaja los hombros y mantenlos a la misma altura. Móvil junto a la cara y brazo libre algo separado."}</p>
+    <small>${kept ? "Cada toma se guarda en privado en Atalaya, incluso si la repites." : "Solo en este dispositivo · La foto no se guarda."}</small>
     ${cancel && html`<button class="nu-link" onClick=${cancel}>Volver sin cambiar la toma</button>`}
   </div>`
   }`;
