@@ -928,8 +928,19 @@ class Esports:
         ) as answer:
             if answer.status != 200:
                 raise EsportsError(f"YouTube's search answered {answer.status}")
-            data = youtube_data(await answer.text())
+            page = await answer.text()
+        data = youtube_data(page)
         items = parse_youtube_search(data, time.time()) if data is not None else []
+        if not items:  # nothing at all is rare for a tournament on now: say what the page was
+            results = sum(1 for _ in _renderers(data)) if data is not None else 0
+            log.info(
+                "esports: YouTube's search for %r (live %s) read nothing: %s, %d results, %d bytes",
+                query,
+                live,
+                "data" if data is not None else "no data",
+                results,
+                len(page),
+            )
         if len(self._searches) > 40:
             self._searches = {k: v for k, v in self._searches.items() if v[0] > time.monotonic()}
         self._searches[mark] = (time.monotonic() + (SEARCH_LIVE_SECONDS if live else PAST_SECONDS), items)
@@ -943,6 +954,8 @@ class Esports:
         except (KeyError, TypeError, ValueError) as error:
             log.info("esports %s: no tournaments to look up on YouTube: %s", key, error)
             return []
+        if not events:
+            log.info("esports %s: no tournament on now to look up on YouTube", key)
 
         async def one(event: dict[str, Any]) -> list[dict[str, Any]]:
             wanted, query = event_words(event.get("name")), event_query(event.get("name"))
@@ -954,13 +967,15 @@ class Esports:
             except (EsportsError, aiohttp.ClientError, OSError, TimeoutError) as error:
                 log.info("esports %s: YouTube's search for %s: %s", key, query, error)
                 return []
-            return [
+            kept = [
                 {**item, "event": event.get("id")}
                 for item in found
                 if item.get("live", False) is live
                 and names_event(item["title"], wanted)
                 and game.about_it(item["title"])
             ][:MAX_PER_EVENT]
+            log.info("esports %s: YouTube has %d of %d for %r (live %s)", key, len(kept), len(found), query, live)
+            return kept
 
         results = await asyncio.gather(*(one(event) for event in events))
         return [item for result in results for item in result]
