@@ -179,3 +179,66 @@ test("a retake keeps the other view and drops outdated intermediate shots", () =
   assert.deepEqual(replaceView(photos, 1, { src: "side2" }), [{ src: "overhead" }, { src: "side2" }]);
   assert.deepEqual(photos[0].extra, ["mid"]);
 });
+
+test("home calibration is not reused at another house", async () => {
+  const { profile, samePlace, handDiameter } = await import("../../atalaya/web/static/js/nutrition/places.js");
+  const cfg = { plate: 25, mirror1W: 55, alegia: { plate: 29, mirror2W: 45 } };
+  assert.equal(profile(cfg, "home").plate, 25);
+  assert.equal(profile(cfg, "alegia").plate, 29);
+  assert.equal(profile(cfg, "alegia").mirror1W, undefined);
+  assert.deepEqual(profile(cfg, "away"), {});
+  assert.equal(samePlace({ scene: 1 }, "home"), true);
+  assert.equal(samePlace({ scene: 1 }, "alegia"), false);
+  const rim = { w: 300, h: 200, rx: 90, ry: 81, angle: 0, support: 90 };
+  assert.equal(
+    handDiameter(
+      rim,
+      [
+        { x: 0, y: 0.5 },
+        { x: 0.4, y: 0.5 },
+      ],
+      18,
+    ),
+    27,
+  );
+  assert.equal(
+    handDiameter(
+      rim,
+      [
+        { x: 0.05, y: 0.2 },
+        { x: 0.05, y: 0.74 },
+      ],
+      18,
+    ),
+    27,
+  );
+  assert.equal(
+    handDiameter(
+      { ...rim, ry: 40 },
+      [
+        { x: 0, y: 0 },
+        { x: 0.4, y: 0 },
+      ],
+      18,
+    ),
+    null,
+  );
+  assert.equal(
+    handDiameter(
+      rim,
+      [
+        { x: 0, y: 0 },
+        { x: 0.02, y: 0.02 },
+      ],
+      18,
+    ),
+    null,
+  );
+});
+test("progress accepts model phases and individual views only", async () => {
+  const { stageLabel } = await import("../../atalaya/web/static/js/nutrition/precision.js");
+  assert.match(stageLabel("mesh-3-8"), /SAM 3D Body · Vista 3 de 8/);
+  assert.match(stageLabel("giant"), /DA3 Giant/);
+  assert.equal(stageLabel("done"), null);
+  assert.equal(stageLabel("constructor"), null);
+});

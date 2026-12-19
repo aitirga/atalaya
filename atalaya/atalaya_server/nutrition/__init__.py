@@ -12,7 +12,7 @@ from PIL import Image
 from ..ai import AssistantError, BudgetError
 from ..assistant_routes import _same_origin, _viewer
 from ..hub import HubError
-from . import album, companion, compute, foods, forecast, vision
+from . import album, companion, compute, foods, forecast, places, vision
 from .demo import sample
 from .records import AITOR, GERARD, NUTRIENTS, PEOPLE, Journal, number, require, text
 
@@ -41,7 +41,7 @@ def safe_parts(parts, energy):
     return parts if energy else [{k: v for k, v in item.items() if k not in NUTRIENTS} for item in parts]
 
 
-async def analyse(body, assistant, energy, remote, queue=None, progress=None):
+async def analyse(body, assistant, energy, remote, queue=None, progress=None, album_store=None):
     if not assistant.enabled:
         raise web.HTTPServiceUnavailable(text="Activa la IA de Atalaya o usa el buscador")
     assistant.budget.take("quick", remote)
@@ -49,7 +49,8 @@ async def analyse(body, assistant, energy, remote, queue=None, progress=None):
     diameter = number(body["diameter"], 5, 80) if body.get("diameter") else None
     mass = number(body["mass"], 1, 10000) if body.get("mass") is not None else None
     photos = body.get("photos", [])
-    image, warnings, count = await asyncio.to_thread(vision.prepare, photos)
+    archive = [] if album_store is not None else None
+    image, warnings, count = await asyncio.to_thread(vision.prepare, photos, archive)
     rims, pair = vision.reference(body.get("rims"), count)
     require(description or image, "Describe o fotografía la comida")
     if progress:
@@ -68,8 +69,11 @@ async def analyse(body, assistant, energy, remote, queue=None, progress=None):
     regions, visual = {}, {}
     if queue and image and result.get("items"):
         regions, visual = await compute.portions(queue, progress, result, body, rims, pair, diameter, warnings)
+    draft = vision.estimates(result, energy, diameter, pair, warnings, mass, regions)
+    if archive:
+        draft["mealPhotos"] = [album_store.stage_photo(jpeg) for jpeg in archive]
     return {
-        "draft": vision.estimates(result, energy, diameter, pair, warnings, mass, regions),
+        "draft": draft,
         **visual,
         "masks": [regions.get(i, {}).get("mask") for i in range(len(result["items"]))] if regions else [],
     }
@@ -138,6 +142,7 @@ def setup(app, folder, box, assistant, *, demo=False):
             raise web.HTTPConflict(text="El perfil ha cambiado. Vuelve a abrir Nutrition.")
         action = body.get("action")
         result = {}
+        album_store = journal if energy and not demo else None
         worker = {"worker": True} if energy and not demo and queue.available() else {}
         if action in ("precision", "progress"):
             if not energy or demo:
@@ -158,7 +163,9 @@ def setup(app, folder, box, assistant, *, demo=False):
             require(body.get("kind") == "meal" and body.get("photos"))
             remote = req.remote or ""
             return reply(
-                **queue.submit(key, lambda progress: analyse(body, assistant, energy, remote, queue, progress))
+                **queue.submit(
+                    key, lambda progress: analyse(body, assistant, energy, remote, queue, progress, album_store)
+                )
             )
         # Taking a photo never downloads the private diary, goals or history.
         if action == "camera":
@@ -168,6 +175,7 @@ def setup(app, folder, box, assistant, *, demo=False):
                 today=now().date().isoformat(),
                 ai=assistant.enabled,
                 demo=demo,
+                place="away" if demo else places.suggest(box.hub, person),
                 **journal.plates(person),
                 **worker,
             )
@@ -233,7 +241,7 @@ def setup(app, folder, box, assistant, *, demo=False):
             items = await foods.barcode(term) if term.isdigit() else await asyncio.to_thread(foods.search, term)
             return reply(items=safe_parts(items, energy))
         if action == "analyse":
-            return reply(**await analyse(body, assistant, energy, req.remote or ""))
+            return reply(**await analyse(body, assistant, energy, req.remote or "", album_store=album_store))
         if action == "shopping":
             entity = list_entity()
             require(entity, "No hay una lista de compras adicionales de Cookidoo")
@@ -269,6 +277,7 @@ def setup(app, folder, box, assistant, *, demo=False):
             energy=energy,
             entries=rows,
             recipes=dishes,
+            place="away" if demo else places.suggest(box.hub, person),
             **journal.plates(person),
             ai=assistant.enabled,
             shopping=bool(list_entity()),
@@ -325,6 +334,14 @@ def setup(app, folder, box, assistant, *, demo=False):
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={**PRIVATE, "Content-Type": "image/jpeg"})
 
+    async def meal_picture(req):
+        person = await owner(req)
+        jpeg = journal.meal_photo(person, req.match_info["key"])
+        if jpeg is None:
+            raise web.HTTPNotFound()
+        return web.Response(body=jpeg, content_type="image/jpeg", headers=PRIVATE)
+
+    app.router.add_get(BASE + "/meal-photos/{key}", meal_picture, allow_head=False)
     app.router.add_post(BASE, dispatch)
     app.router.add_get(BASE + "/photos", photos, allow_head=False)
     app.router.add_get(BASE + "/photos/{name}", picture, allow_head=False)

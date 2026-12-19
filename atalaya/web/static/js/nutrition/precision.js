@@ -5,8 +5,22 @@ const stages = {
   queued: "En cola para Aitor-PC…",
   identifying: "Identificando alimentos…",
   waking: "Despertando Aitor-PC…",
-  gpu: "Aitor-PC · Analizando las vistas…",
+  gpu: "Aitor-PC · Iniciando el análisis…",
+  loading: "Aitor-PC · Cargando el motor de visión…",
+  sam2: "Aitor-PC · SAM 2.1 · Preparando las máscaras…",
+  sam31: "Aitor-PC · SAM 3.1 · Separando ingredientes…",
+  giant: "Aitor-PC · DA3 Giant · Calculando el relieve…",
+  large: "Aitor-PC · DA3 Large · Evaluando la profundidad…",
+  body3d: "Aitor-PC · Cargando SAM 3D Body…",
+  packing: "Aitor-PC · Preparando el resultado…",
 };
+
+export function stageLabel(stage) {
+  const match = /^(mask|mesh)-([1-8])-([1-8])$/.exec(stage);
+  if (!match) return Object.hasOwn(stages, stage) ? stages[stage] : null;
+  const name = match[1] === "mask" ? "SAM 2.1 · Silueta" : "SAM 3D Body · Vista";
+  return "Aitor-PC · " + name + " " + match[2] + " de " + match[3];
+}
 
 export async function precise(api, kind, input, notify, signal, key = captureKey()) {
   let state;
@@ -24,8 +38,9 @@ export async function poll(api, key, notify, signal, initial) {
   let state = initial ?? (await api("progress", { key }, signal));
   const end = Date.now() + 350000;
   let failures = 0;
-  while (stages[state.stage] && Date.now() < end) {
-    notify(stages[state.stage]);
+  const started = Date.now();
+  while (stageLabel(state.stage) && Date.now() < end) {
+    notify(stageLabel(state.stage) + " · " + Math.floor((Date.now() - started) / 1000) + " s");
     await new Promise((resolve) => setTimeout(resolve, 1100));
     signal?.throwIfAborted();
     try {

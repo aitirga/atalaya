@@ -4,6 +4,7 @@ import json
 import math
 import secrets
 import sqlite3
+import time
 from datetime import date, datetime
 
 AITOR = "person.geraitor"
@@ -83,27 +84,38 @@ def physique(value):
     return out
 
 
-def config(row, energy):
+def calibration(row):
+    require(isinstance(row, dict))
     out = {}
+    for key in ("plate", "plate2", "plate3"):
+        if row.get(key) is not None:
+            out[key] = number(row[key], 5, 80)
+    for k in ("mirror1", "mirror2"):
+        w, h = row.get(k + "W"), row.get(k + "H")
+        require((w is None) == (h is None), "Indica ambas dimensiones del espejo")
+        if w is not None:
+            out[k + "W"] = number(w, 15, 500)
+            out[k + "H"] = number(h, 20, 500)
+    return out
+
+
+def config(row, energy):
+    # Keep the original household fields in place for existing profiles.
+    out = calibration(row)
+    other = calibration(row.get("alegia", {}))
+    if other:
+        out["alegia"] = other
     for k, low, high in [
         ("height", 100, 240),
         ("torsoCm", 25, 85),
-        ("plate", 5, 80),
-        ("plate2", 5, 80),
-        ("plate3", 5, 80),
+        ("handCm", 8, 35),
         ("target", 30, 400),
         ("fastHours", 1, 24),
         ("minutes", 1, 10080),
         ("meals", 1, 30),
-        ("mirror1W", 15, 500),
-        ("mirror1H", 20, 500),
-        ("mirror2W", 15, 500),
-        ("mirror2H", 20, 500),
     ]:
         if row.get(k) is not None:
             out[k] = number(row[k], low, high)
-    for k in ("mirror1", "mirror2"):
-        require((k + "W" in out) == (k + "H" in out), "Indica ambas dimensiones del espejo")
     if row.get("physique") is not None:
         out["physique"] = physique(row["physique"])
     if energy and row.get("base") is not None:
@@ -145,6 +157,10 @@ def entry(row, energy, now):
         result.update(name=text(row.get("name")), parts=[ingredient(i, energy) for i in parts])
         if kind == "meal":
             result["slot"] = text(row.get("slot"), 30)
+            if energy and row.get("mealPhotos"):
+                keys = row["mealPhotos"]
+                require(isinstance(keys, list) and len(keys) <= 40 and all(map(capture_key, keys)))
+                result["mealPhotos"] = list(dict.fromkeys(keys))
         if row.get("steps"):
             result["steps"] = text(row["steps"], 4000)
         if row.get("cookidoo"):
@@ -181,6 +197,9 @@ def entry(row, energy, now):
                 if "photoLines" in row:
                     result["photoLines"] = photo_lines(row["photoLines"], photos, row.get("paired") is True)
             result.update(scene=row["scene"], paired=row.get("paired") is True)
+            if "place" in row:
+                require(row["place"] in ("home", "alegia", "away"))
+                result["place"] = row["place"]
             if row.get("sections"):
                 sections = row["sections"]
                 require(isinstance(sections, list) and len(sections) == 25)
@@ -208,9 +227,13 @@ def entry(row, energy, now):
 class Journal:
     def __init__(self, path):
         self.db = sqlite3.connect(path)
+        self.pending_photos = {}
         self.db.executescript("""
           CREATE TABLE IF NOT EXISTS records (
             person TEXT, id TEXT, kind TEXT, value TEXT, PRIMARY KEY(person,id));
+          CREATE TABLE IF NOT EXISTS meal_photos (
+            person TEXT, photo TEXT, meal TEXT, jpeg BLOB NOT NULL, PRIMARY KEY(person,photo));
+          CREATE INDEX IF NOT EXISTS meal_photo_parent ON meal_photos(person, meal);
           CREATE TABLE IF NOT EXISTS forecasts (
                 person TEXT, day TEXT, prediction TEXT, issued TEXT, PRIMARY KEY(person,day));
           CREATE TABLE IF NOT EXISTS companion (person TEXT PRIMARY KEY, phone TEXT, seen TEXT);
@@ -219,11 +242,59 @@ class Journal:
           DROP TABLE IF EXISTS receipts;
         """)
 
+    def stage_photo(self, jpeg, key=None):
+        # Only valid saved meals enter the album. Allow a short undo after deletion.
+        now = time.monotonic()
+        while self.pending_photos:
+            oldest = next(iter(self.pending_photos))
+            if len(self.pending_photos) < 64 and self.pending_photos[oldest][0] > now:
+                break
+            self.pending_photos.pop(oldest)
+        key = key or secrets.token_hex(16)
+        self.pending_photos.pop(key, None)
+        self.pending_photos[key] = (now + 600, jpeg)
+        return key
+
+    def meal_photo(self, person, key):
+        row = self.db.execute("SELECT jpeg FROM meal_photos WHERE person=? AND photo=?", (person, key)).fetchone()
+        return row[0] if row else None
+
+    def link_photos(self, person, meal, data):
+        # Preserve links even when an older editor sends just the ingredients.
+        keys = [
+            k
+            for (k,) in self.db.execute(
+                "SELECT photo FROM meal_photos WHERE person=? AND meal=? ORDER BY rowid", (person, meal)
+            )
+        ]
+        for key in data.get("mealPhotos", []):
+            if key in keys:
+                continue
+            expires, jpeg = self.pending_photos.get(key, (0, None))
+            require(expires > time.monotonic(), "La foto ha caducado. Vuelve a analizar el plato.")
+            require(
+                not self.db.execute("SELECT 1 FROM meal_photos WHERE person=? AND photo=?", (person, key)).fetchone()
+            )
+            self.db.execute("INSERT INTO meal_photos VALUES (?,?,?,?)", (person, key, meal, jpeg))
+            keys.append(key)
+        if keys:
+            require(len(keys) <= 40)
+            data["mealPhotos"] = keys
+
     def plates(self, person):
         row = self.db.execute("SELECT value FROM records WHERE person=? AND id='config'", (person,)).fetchone()
         cfg = json.loads(row[0]) if row else {}
-        others = [cfg[k] for k in ("plate2", "plate3") if cfg.get(k)]
-        return {"plate": cfg.get("plate"), **({"plates": others} if others else {})}
+
+        def diameters(profile):
+            others = [profile[k] for k in ("plate2", "plate3") if profile.get(k)]
+            return {"plate": profile.get("plate"), **({"plates": others} if others else {})}
+
+        result = diameters(cfg)
+        if cfg.get("alegia"):
+            result["alegia"] = diameters(cfg["alegia"])
+        if cfg.get("handCm"):
+            result["handCm"] = cfg["handCm"]
+        return result
 
     def rows(self, person):
         return [
@@ -251,6 +322,7 @@ class Journal:
                 require(json.loads(old[0]) == data, "Esta foto ya está guardada. Edita la comida en el diario.")
                 return
             self.reopen(person, data["day"])
+            self.link_photos(person, key, data)
             self.put(person, key, "meal", data)
 
     def change(self, person, row, now, *, draft=None, meal_only=False):
@@ -274,6 +346,12 @@ class Journal:
                     self.reopen(person, json.loads(found[1])["day"])
             if kind == "delete":
                 require(key)
+                if found[0] == "meal":
+                    for photo, jpeg in self.db.execute(
+                        "SELECT photo,jpeg FROM meal_photos WHERE person=? AND meal=?", (person, key)
+                    ):
+                        self.stage_photo(jpeg, photo)
+                    self.db.execute("DELETE FROM meal_photos WHERE person=? AND meal=?", (person, key))
                 self.db.execute("DELETE FROM records WHERE person=? AND id=?", (person, key))
                 return
             data = entry(row, person == AITOR, now)
@@ -307,6 +385,8 @@ class Journal:
             if kind == "meal":
                 self.reopen(person, data["day"])
             key = key or secrets.token_hex(10)
+            if kind == "meal":
+                self.link_photos(person, key, data)
             self.put(person, key, kind, data)
             return key
 

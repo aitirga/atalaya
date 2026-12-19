@@ -1,3 +1,4 @@
+import { names } from "./places.js";
 import { useAutosave } from "./autosave.js";
 import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Shortcuts, takeFocus, Field, Remove, DecimalInput, ico, fmt, dateLabel, delta } from "./common.js";
@@ -164,7 +165,7 @@ export function Activity(props) {
       ${[...d.workouts, ...d.measures].map(
         (r) => html`<button class="nu-item" onClick=${() => show(r.kind, r.name || (r.scene || !r.weight ? "Medidas" : "Peso"), r)}>
        <span class="nu-badge">${ico(r.name ? "walk" : "user")}</span>
-       <span><strong>${r.name || [r.weight ? fmt(r.weight, 1) + " kg" : "Medidas", r.scene ? "Espejo " + r.scene : ""].join(" ")}</strong>
+       <span><strong>${r.name || [r.weight ? fmt(r.weight, 1) + " kg" : "Medidas", r.scene ? names[r.place || "home"] + (r.place==="away" ? "" : " · Espejo " + r.scene) : ""].join(" ")}</strong>
        <small>${r.source || (r.scene ? "Foto" : "Manual")} · ${
          r.name
            ? fmt(r.minutes) + " min"

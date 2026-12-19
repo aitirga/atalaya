@@ -374,16 +374,21 @@ class Link:
         self.volume_revision = 0
         self._ids = itertools.count(1)
         self._waiting: dict[int, asyncio.Future[Any]] = {}
+        self._progress: dict[int, Callable[[str], None]] = {}
 
     async def motion(self, on: bool) -> None:
         # The socket reader also calls this on TV input changes. It cannot await its own reply.
         await self.ws.send_json({"id": 0, "op": "lsfg", "on": on})
         self.lsfg = on
 
-    async def ask(self, op: str, seconds: float = ORDER_SECONDS, **args: Any) -> Any:
+    async def ask(
+        self, op: str, seconds: float = ORDER_SECONDS, *, on_progress: Callable[[str], None] | None = None, **args: Any
+    ) -> Any:
         number = next(self._ids)
         future: asyncio.Future[Any] = asyncio.get_running_loop().create_future()
         self._waiting[number] = future
+        if on_progress:
+            self._progress[number] = on_progress
         if op not in QUIET_OPS:  # somebody is using it: not put to sleep for a while
             self.used = time.monotonic()
         try:
@@ -395,6 +400,17 @@ class Link:
             raise PcError("the PC is not connected") from None
         finally:
             self._waiting.pop(number, None)
+            self._progress.pop(number, None)
+
+    def vision_progress(self, message):
+        key, stage = message.get("id"), message.get("stage")
+        if (
+            type(key) is int
+            and key in self._progress
+            and isinstance(stage, str)
+            and re.fullmatch(r"loading|sam2|sam31|giant|large|body3d|packing|(?:mask|mesh)-[1-8]-[1-8]", stage)
+        ):
+            self._progress[key](stage)
 
     def answered(self, message: dict[str, Any]) -> None:
         future = self._waiting.get(message.get("id"))  # type: ignore[arg-type]
@@ -1125,7 +1141,7 @@ class Pcs:
             if in_use(link.state) in ("game", "bigpicture"):
                 raise PcError("GPU in use")
             progress("gpu")
-            return await link.ask("vision", seconds=115, payload=payload)
+            return await link.ask("vision", seconds=175, payload=payload, on_progress=progress)
         finally:
             self._computing.discard(item.id)
 
@@ -1619,6 +1635,8 @@ class Pcs:
                 kind = data.get("type")
                 if kind == "reply":
                     link.answered(data)
+                elif kind == "vision_progress":
+                    link.vision_progress(data)
                 elif kind == "hello":
                     await self._hello(item, link, data, request)
                 elif kind == "state" and isinstance(data.get("state"), dict):
@@ -2154,7 +2172,9 @@ class DemoLink(Link):
     async def motion(self, on: bool) -> None:
         await self.ask("lsfg", on=on)
 
-    async def ask(self, op: str, seconds: float = ORDER_SECONDS, **args: Any) -> Any:
+    async def ask(
+        self, op: str, seconds: float = ORDER_SECONDS, *, on_progress: Callable[[str], None] | None = None, **args: Any
+    ) -> Any:
         page = self.state.get("page")
         video = (page or {}).get("video") or {}
         if op == "open":

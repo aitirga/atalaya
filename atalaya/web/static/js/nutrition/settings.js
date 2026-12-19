@@ -1,17 +1,24 @@
+import { PlacePicker } from "./references.js";
 import { useAutosave } from "./autosave.js";
 import { html, useState } from "../../vendor/preact-htm.js";
 import { Field, fmt } from "./common.js";
 import { MAX_WEEKLY_LOSS, model } from "./model.js";
 
-export function Settings({ row, energy, api, editor, days, day }) {
+export function Settings({ data, row, energy, api, editor, days, day }) {
   const [values, set] = useState({ pace: 0, ...row });
+  const [place, locate] = useState(data.place === "alegia" ? "alegia" : "home");
+  const home = place === "home";
+  const refs = home ? values : values.alegia || {};
+  const reference = (key,label,min,max) => html`<${Field} label=${label} value=${refs[key]} min=${min} max=${max} placeholder="Opcional"
+    onChange=${(value)=>set(home ? {...values,[key]:value} : {...values,alegia:{...refs,[key]:value}})}/>`;
   const field = (k, label, options = {}) =>
     html`<${Field} label=${label} value=${values[k]} onChange=${(v) => set({ ...values, [k]: v })} ...${options}/>`;
   const toggle = (k, label) => html`<label class="nu-check"><input type="checkbox" checked=${!!values[k]}
     onChange=${(e) => set({ ...values, [k]: e.target.checked })}/>${label}</label>`;
   const s = model(days, day, values, energy);
-  const ready = (!energy || !values.adaptive || (values.adult && values.base)) &&
-    [1, 2].every((n) => !!values["mirror" + n + "W"] === !!values["mirror" + n + "H"]);
+  const complete = [values,values.alegia || {}].every((p)=>[1,2].every((n)=>
+    (p["mirror"+n+"W"] == null) === (p["mirror"+n+"H"] == null)));
+  const ready = (!energy || !values.adaptive || (values.adult && values.base)) && complete;
   const auto = useAutosave({ api, editor, id: row.id, draft: ready ? { ...values, kind: "config" } : null });
   return html`<div class="nu-stack">
     <div class="nu-fields">${field("height", "Altura · cm", { min: 100, max: 240 })}${field("target", "Peso objetivo · kg", { min: 30, max: 400 })}
@@ -54,15 +61,25 @@ export function Settings({ row, energy, api, editor, days, day }) {
       }
       </div>`
     }
-    <h3>Fotos de comida</h3>
-    ${field("plate", "Diámetro del plato habitual · cm", { min: 5, max: 80, placeholder: "Opcional" })}
-    <div class="nu-fields">${field("plate2", "Segundo plato · cm", { min: 5, max: 80, placeholder: "Opcional" })}
-    ${field("plate3", "Tercer plato · cm", { min: 5, max: 80, placeholder: "Opcional" })}</div>
-    <small>Mide el borde exterior. Podrás usar esta medida con un toque cuando sea el mismo plato.</small>
-    <h3>Escenarios de foto</h3>
+    <div class="nu-inset nu-stack">
+      <${PlacePicker} settings place=${place} change=${locate} detected=${data.place}/>
+      <div key=${place} class="nu-stack">
+        <h3>Vajilla · diámetro exterior</h3>
+        ${reference("plate","Plato habitual · cm",5,80)}
+        <div class="nu-fields">${reference("plate2","Segundo · cm",5,80)}${reference("plate3","Tercero · cm",5,80)}</div>
+        <h3>Espejos · interior del marco</h3>
+        ${[1,2].map((i)=>html`<div class="nu-fields">
+          ${reference("mirror"+i+"W","Espejo "+i+" · ancho (cm)",15,500)}
+          ${reference("mirror"+i+"H","Alto (cm)",20,500)}</div>`)}
+      </div>
+      ${!complete && html`<small role="alert">Completa ancho y alto de cada espejo en su casa para guardar.</small>`}
+      <small>La cámara propone la casa según tu presencia en Home Assistant. Siempre puedes cambiarla antes de medir.</small>
+    </div>
+    <h3>Referencias personales</h3>
     ${field("torsoCm", "Hombro a cadera · cm", { min: 25, max: 85, placeholder: "Estimar con el escáner" })}
-    <small>Para afinar la escala, mide en línea recta desde el centro del hombro hasta la articulación de la cadera, en el mismo lado. Para corregir la perspectiva, mide el interior del marco.</small>
-    ${[1, 2].map((i) => html`<div class="nu-fields">${field("mirror" + i + "W", "Espejo " + i + " · ancho (cm)")}${field("mirror" + i + "H", "Alto (cm)")}</div>`)}
+    <small>Mide en línea recta del centro del hombro a la articulación de la cadera del mismo lado.</small>
+    ${field("handCm", "Muñeca a dedo corazón · cm", { min: 8, max: 35, placeholder: "Opcional" })}
+    <small>Desde el centro del pliegue de la muñeca hasta la punta del dedo corazón. Sirve para contrastar el diámetro del plato.</small>
     ${auto.status}
   </div>`;
 }

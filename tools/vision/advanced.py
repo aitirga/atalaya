@@ -158,10 +158,12 @@ def body_view(est, image, mask, preview):
     return view
 
 
-def orientations(images, masks, preview=False):
+def orientations(images, masks, preview=False, progress=None):
     est = estimator()
     views = []
     for image, mask in zip(images, masks, strict=True):
+        if progress:
+            progress(f"mesh-{len(views) + 1}-{len(images)}")
         view = body_view(est, image, mask, preview)
         views.append(view)
         if view and view.get("torso"):

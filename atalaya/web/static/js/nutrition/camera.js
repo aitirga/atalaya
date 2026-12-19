@@ -5,7 +5,8 @@ import { useAutosave, validMeal, captureKey } from "./autosave.js";
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { DecimalInput, Field, SlotPills, dateLabel, fmt, ico, picture, requestNutrition } from "./common.js";
 import { LiveCamera } from "./live-camera.js";
-import { Search, slot, PlateScale } from "./meal.js";
+import { PlateScale } from "./references.js";
+import { Search, slot } from "./meal.js";
 import { mealPhoto, photoRequest } from "./plate.js";
 import { nutrients, sum } from "./model.js";
 
@@ -70,6 +71,7 @@ function Review({ draft, preview, patch, api, data, busy, reset, photo, editor }
       </div>
       ${auto.status}
     </div>
+    ${draft.mealPhotos?.length > 0 && auto.id && !auto.error && !auto.saving && html`<small>Fotos guardadas en tu diario privado · ${draft.mealPhotos.length}</small>`}
     ${preview && html`<${PlateView} preview=${preview}/>`}
     <textarea
       rows="2"
@@ -158,6 +160,7 @@ export function QuickMeal({ person }) {
   };
   const [data, set] = useState(null),
     [photos, show] = useState([]),
+    [place, locate] = useState(null),
     [gpu, enable] = useState(true),
     [base, depth] = useState(null),
     [preview, display] = useState(null),
@@ -227,6 +230,7 @@ export function QuickMeal({ person }) {
     display(null);
     depth(null);
     setCheck(false);
+    locate(null);
     open(0);
     edit(null);
     describe("");
@@ -251,7 +255,7 @@ export function QuickMeal({ person }) {
     });
   const analyse = () =>
     run("Identificando alimentos y estimando porciones…", async (signal) => {
-      const input = { ...photoRequest(photos, text, diameter), mass, base };
+      const input = { ...photoRequest(photos, text, diameter), mass, base: photos[1] && diameter ? base : null };
       const job = { key: captureKey(), day: data.today, slot: slot(), at: Date.now() };
       if (data.worker && gpu) remember(job);
       let result;
@@ -319,16 +323,17 @@ export function QuickMeal({ person }) {
                   ${ico(photos[i] ? "refresh" : "camera")}${label}</button>`)}
               </div>
               ${data.worker && data.ai && html`<${WorkerChoice} enabled=${gpu} change=${enable} busy=${!!busy}/>`}
-              ${gpu && data.worker && html`<div class="nu-inset nu-stack">
+              <div class="nu-inset nu-stack">
                 <small>${photos[1] ? (2 + (photos[0].extra?.length || 0)) + " vistas · " : "Una vista · "}Para calcular el volumen usa un plato llano y confirma el diámetro.</small>
-                <${PlateScale} diameter=${diameter} set=${scale} saved=${data.plate} plates=${data.plates}/>
-                ${photos[1] && diameter && html`<${Field} label="Desnivel interior del borde al fondo · cm" value=${base} min=0 max=4 placeholder="Plano · 0" onChange=${depth}/>`}
-              </div>`}
+                <${PlateScale} diameter=${diameter} set=${scale} data=${data} photo=${photos[0]}
+                  place=${place || data.place || "away"} change=${(next)=>{locate(next); scale(null); depth(null);}}/>
+                ${gpu && data.worker && photos[1] && diameter && html`<${Field} label="Desnivel interior del borde al fondo · cm" value=${base} min=0 max=4 placeholder="Plano · 0" onChange=${depth}/>`}
+              </div>
               ${!data.ai && html`<div class="nu-inset">IA desactivada. Puedes probar la cámara en este dispositivo y añadir los ingredientes en el diario.</div>`}
               ${
                 photos.length > 0 &&
                 html`<details class="nu-extra" onToggle=${(e) => setCheck(e.target.open)}>
-                    <summary>${photos[1] ? "2 fotos" : "Otra vista"}, diámetro o notas</summary>
+                    <summary>Revisar el borde, peso o notas</summary>
                     <div class="nu-stack">
                       <small>${guide(photos)}</small>
                       ${!photos[1] && html`<small>Añade una vista lateral del mismo plato para estimar la altura.</small>`}
@@ -340,7 +345,6 @@ export function QuickMeal({ person }) {
                           : html`<${Pick} title="De Fotos" busy=${!!busy} onFile=${pick} />`
                       }
                       <div class="nu-fields nu-scale">
-                        ${!(data.worker && gpu) && html`<${PlateScale} diameter=${diameter} set=${scale} saved=${data.plate} plates=${data.plates}/>`}
                         <${Field} label="Peso sin el plato · g" value=${mass} min=1 max=10000 placeholder="Opcional" onChange=${weigh}/>
                       </div>
                       <input
@@ -357,7 +361,7 @@ export function QuickMeal({ person }) {
                   ${mass != null && (mass < 1 || mass > 10000) && html`<small>Indica entre 1 y 10.000 g o deja el peso vacío.</small>`}
                   ${diameter != null && (diameter < 5 || diameter > 80) && html`<small>Indica entre 5 y 80 cm o deja el diámetro vacío.</small>`}`
               }
-              ${data.ai && html`<small>Al analizar se envían hasta dos fotos sin metadatos y tus notas a OpenAI. Se guardan automáticamente los ingredientes y cantidades.</small>`}`)
+              ${data.ai && html`<small>Al analizar se envían hasta dos fotos sin metadatos y tus notas a OpenAI. Se guardan automáticamente los ingredientes y cantidades. ${data.energy && !data.demo && "Las fotos principales se guardan comprimidas en tu diario privado."}</small>`}`)
     }
     ${busy && html`<div class="nu-busy" role="status"><progress />${busy}</div>`}
     ${error && html`<div class="nu-error" role="alert">${error}</div>`}

@@ -284,7 +284,7 @@ def test_regression_learns_a_signal_without_peeking():
 async def test_quick_camera_never_downloads_the_diary_and_retries_once(api):
     await api.post("save", row=MEAL)
     camera = await api.post("camera")
-    assert set(camera) == {"name", "today", "energy", "ai", "demo", "plate"}
+    assert set(camera) == {"name", "today", "energy", "ai", "demo", "plate", "place"}
     assert camera["name"] == "Aitor" and camera["energy"] and camera["plate"] is None
     await api.post("save", row={"kind": "config", "plate": 26})
     assert (await api.post("camera"))["plate"] == 26
@@ -750,3 +750,114 @@ async def test_real_queue_meal_uses_only_two_cloud_views_and_falls_back_when_pc_
     else:
         assert "no disponible" in state["draft"]["note"] and state["masks"] == []
     assert (await api.post())["entries"] == []
+
+
+async def test_profiles_for_calibration_are_private_and_independent(api):
+    row = dict(
+        kind="config",
+        plate=26,
+        plate2=19,
+        mirror1W=50,
+        mirror1H=118,
+        handCm=18.4,
+        alegia=dict(plate=28, plate3=13, mirror2W=60, mirror2H=153, handCm=15, other="ignored"),
+    )
+    await api.post("save", row=row)
+    camera = await api.post("camera")
+    assert camera["place"] == "away" and camera["plate"] == 26 and camera["plates"] == [19]
+    assert camera["alegia"] == dict(plate=28, plates=[13]) and camera["handCm"] == 18.4
+    assert "mirror" not in str(camera)
+    saved = (await api.post())["entries"][0]
+    assert saved["mirror1W"] == 50 and saved["alegia"]["mirror2H"] == 153
+    assert "handCm" not in saved["alegia"]
+    assert "alegia" not in str(await api.post("summary"))
+    for bad in [{"mirror1H": 120}, {"plate3": 500}, False]:
+        await api.post("save", row=row | {"alegia": bad}, status=400)
+    await api.post("save", row=row | {"handCm": -1}, status=400)
+    api.viewer.return_value = Viewer(person=GERARD)
+    other = await api.post("camera", GERARD)
+    assert "alegia" not in other and "handCm" not in other
+
+
+def test_suggest_profile_uses_fresh_owner_only_without_disclosing_a_location(monkeypatch):
+    from atalaya_server.nutrition import places
+
+    now = NOW.timestamp()
+    monkeypatch.setattr(places.time, "time", lambda: now)
+    current = {"people": {AITOR: {"where": "away", "via": "gps"}, GERARD: {"where": "home", "via": "wifi"}}}
+    fix = dict(**places.ALEGIA, accuracy=35, at=now)
+    hub = SimpleNamespace(states={}, presence=SimpleNamespace(current=current, browser_fixes={GERARD: fix}))
+    assert places.suggest(hub, AITOR) == "away"
+    hub.presence.browser_fixes[AITOR] = fix
+    assert places.suggest(hub, AITOR) == "alegia"
+    for change in ({"accuracy": 900}, {"at": now - 1000}, {"longitude": -2.28}):
+        hub.presence.browser_fixes[AITOR] = fix | change
+        assert places.suggest(hub, AITOR) == "away"
+    current["people"][AITOR] = {"where": "home", "via": "wifi"}
+    assert places.suggest(hub, AITOR) == "home"
+    hub.presence.browser_fixes.clear()
+    current["people"][AITOR] = {"where": "home", "via": "ha"}
+    assert places.suggest(hub, AITOR) == "away"
+    hub.states = {
+        AITOR: {"a": {"device_trackers": ["device_tracker.phone"]}},
+        "device_tracker.phone": {
+            "s": "not_home",
+            "lu": NOW.isoformat(),
+            "a": dict(**places.ALEGIA, source_type="gps", gps_accuracy=25),
+        },
+    }
+    assert places.suggest(hub, AITOR) == "alegia"
+    assert (
+        entry(dict(kind="measure", day="2025-01-19", scene=2, place="alegia", waist=82), True, NOW)["place"] == "alegia"
+    )
+
+
+async def test_meal_images_compressed_linked_private_retried_and_removed(api, tmp_path):
+    photos = []
+    for color in ("red", "green"):
+        img = Image.new("RGB", (1500, 1000), color)
+        img.paste("yellow", (320, 200, 1200, 850))
+        buf = io.BytesIO()
+        img.save(buf, "JPEG", exif=b"Exif\0\0")
+        photos.append(base64.b64encode(buf.getvalue()).decode())
+    api.ai.structured.return_value = {
+        "dish": "Fruta",
+        "note": "",
+        "scaleVisible": False,
+        "items": [
+            dict(ndb=9040, name="Plátano", grams=100, low=90, high=110, areaFraction=0, heightRatio=0, density=0)
+        ],
+    }
+    result = await api.post("analyse", photos=photos)
+    ids = result["draft"]["mealPhotos"]
+    assert len(set(ids)) == 2
+    url = nutrition.BASE + "/meal-photos/" + ids[0]
+    assert (await api.client.get(url)).status == 404
+    row = MEAL | result["draft"]
+    key = "f" * 32
+    saved = await api.post("autosave", key=key, row=row)
+    assert await api.post("autosave", key=key, row=row) == saved
+    assert (await api.post("save", row=MEAL | saved))["entries"][0]["mealPhotos"] == ids
+    assert "mealPhotos" not in str(await api.post("summary"))
+    for photo in ids:
+        response = await api.client.get(nutrition.BASE + "/meal-photos/" + photo)
+        assert response.status == 200 and "no-store" in response.headers["Cache-Control"]
+        raw = await response.read()
+        assert len(raw) <= 96 * 1024 and b"Exif" not in raw
+        assert Image.open(io.BytesIO(raw)).size == (768, 512)
+    with Journal(tmp_path / "nutrition.sqlite3").db as db:
+        assert db.execute("SELECT COUNT(*) FROM meal_photos").fetchone()[0] == 2
+    assert (await api.client.get(url, headers={"Sec-Fetch-Site": "cross-site"})).status == 403
+    api.viewer.return_value = Viewer(person=GERARD)
+    assert (await api.client.get(url)).status == 403
+    api.viewer.return_value = Viewer(person=AITOR)
+    await api.post("save", row=MEAL | {"mealPhotos": ["a" * 32]}, status=400)
+    await api.post("save", row={"kind": "delete", **saved})
+    assert (await api.client.get(url)).status == 404
+    await api.post("save", row=row)
+    assert (await api.client.get(url)).status == 200
+
+
+def test_catalogue_size_cap_for_detailed_meal_photos():
+    noise = Image.effect_noise((1152, 1152), 120).convert("RGB")
+    assert len(vision.compact(noise)) <= 96 * 1024

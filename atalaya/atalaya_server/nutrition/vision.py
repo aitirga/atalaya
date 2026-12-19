@@ -11,7 +11,20 @@ from .foods import catalog
 from .records import NUTRIENTS, number, require, text
 
 
-def prepare(data):
+def compact(frame):
+    """Bound even high-detail photos. No source metadata or full-size original."""
+    photo = frame.copy()
+    photo.info.clear()
+    for edge, quality in ((768, 76), (640, 68), (512, 60), (320, 55)):
+        photo.thumbnail((edge, edge), Image.Resampling.LANCZOS)
+        buf = io.BytesIO()
+        photo.save(buf, format="JPEG", optimize=True, quality=quality, subsampling=2)
+        if buf.tell() <= 96 * 1024:
+            return buf.getvalue()
+    raise ValueError("No se pudo comprimir la foto de comida")
+
+
+def prepare(data, archive=None):
     require(isinstance(data, list) and len(data) <= 2)
     views = []
     warnings = []
@@ -23,6 +36,7 @@ def prepare(data):
             )
             frame = ImageOps.exif_transpose(img).convert("RGB")
         frame.thumbnail((1152, 1152), Image.Resampling.LANCZOS)
+        original = frame
         gray = frame.convert("L")
         gray.thumbnail((400, 400))
         stats = ImageStat.Stat(gray)
@@ -41,6 +55,8 @@ def prepare(data):
                 warnings.append("Se repite la misma toma. Se analizó una sola vista.")
                 continue
         views.append(frame)
+        if archive is not None:
+            archive.append(compact(original))
     if not views:
         return None, [], 0
     sheet = Image.new("RGB", (sum(i.width for i in views), max(i.height for i in views)), (115, 115, 115))

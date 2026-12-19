@@ -1,3 +1,4 @@
+import { names, samePlace } from "./places.js";
 import { html, useState } from "../../vendor/preact-htm.js";
 import { AT } from "./canon.js";
 import { labels } from "./geometry.js";
@@ -11,6 +12,7 @@ export function comparable(a, b) {
     a.torsoCm === b.torsoCm &&
     a.manualScale === b.manualScale &&
     a.scene === b.scene &&
+    samePlace(a,b.place || "home") &&
     a.stature === b.stature &&
     a.rectified === b.rectified &&
     a.paired === b.paired
@@ -213,7 +215,7 @@ export function Physique({ row, previous, history = [], ideal = null }) {
   const messages = describeShape(row, previous);
   const samples = row.sections?.filter(Boolean).length || 0;
   return html`<div class="nu-inset nu-stack">
-    <strong>Lectura del físico · Espejo ${row.scene}</strong>
+    <strong>Lectura del físico · ${names[row.place || "home"]}${row.place==="away" ? "" : " · Espejo "+row.scene}</strong>
     <${Zones} row=${row} previous=${previous} history=${history}/>
     ${row.definition != null && html`<div class="nu-zone first">
       <div class="nu-line nu-space"><strong>Definición visual</strong><b>${fmt(row.definition, 1)}<small> / 10</small></b></div>

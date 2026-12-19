@@ -1135,8 +1135,6 @@ class Agent:
         if op == "close":
             closed = await self._quit_mpv()
             return {"closed": await self.chrome.quit() or closed}
-        if op == "vision":
-            return await vision.compute(order.get("payload"))
         if op == "sleep":
             return await self.go_to_sleep()
         if op == "update":
@@ -1151,7 +1149,15 @@ class Agent:
 
     async def _answer(self, ws: aiohttp.ClientWebSocketResponse, order: dict[str, Any]) -> None:
         try:
-            result = await self.handle(order)
+            if order.get("op") == "vision":
+
+                async def report(stage):
+                    if not ws.closed:
+                        await ws.send_json({"type": "vision_progress", "id": order.get("id"), "stage": stage})
+
+                result = await vision.compute(order.get("payload"), report)
+            else:
+                result = await self.handle(order)
             reply = {"type": "reply", "id": order.get("id"), "ok": True, "result": result}
         except (TimeoutError, ValueError, OSError, ChromeError, MpvError, aiohttp.ClientError) as error:
             log.warning("%s failed: %s", order.get("op"), error)

@@ -18,7 +18,24 @@ def public_key():
     return value if re.fullmatch("[0-9a-f]{64}", value) else None
 
 
-async def compute(payload):
+async def exchange(process, raw, notify):
+    process.stdin.write(raw)
+    await process.stdin.drain()
+    process.stdin.close()
+    while True:
+        line = await process.stdout.readline()
+        if not line or len(line) > 900_000:
+            raise ValueError("Vision worker failed")
+        if not line.startswith(b"!"):
+            if await process.wait():
+                raise ValueError("Vision worker failed")
+            return line.decode("ascii").strip()
+        stage = line[1:].strip().decode("ascii")
+        if notify and re.fullmatch(r"loading|sam2|sam31|giant|large|body3d|packing|(?:mask|mesh)-[1-8]-[1-8]", stage):
+            await notify(stage)
+
+
+async def compute(payload, notify=None):
     if not public_key() or not isinstance(payload, dict) or set(payload) != {"sender", "message"}:
         raise ValueError("Vision worker unavailable")
     raw = json.dumps(payload).encode()
@@ -34,17 +51,16 @@ async def compute(payload):
             "--exec",
             ".venv/bin/python",
             "worker.py",
+            "--progress",
+            limit=900_000,
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
             creationflags=subprocess.CREATE_NO_WINDOW,
         )
         try:
-            stdout, _ = await asyncio.wait_for(process.communicate(raw), 105)
+            return await asyncio.wait_for(exchange(process, raw, notify), 165)
         finally:
             if process.returncode is None:
                 process.kill()
                 await process.wait()
-        if process.returncode or not 1 <= len(stdout) <= 900_000:
-            raise ValueError("Vision worker failed")
-        return stdout.decode("ascii").strip()

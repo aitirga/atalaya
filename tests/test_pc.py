@@ -2733,10 +2733,13 @@ async def test_private_compute_wakes_without_display_and_respects_existing_sleep
         assert order["op"] not in ("display", "sleep", "open")
         if order["op"] == "vision":
             assert pcs._sleep_due(item, pcs.links[item.id], 1e15) is None
+            for key, stage in [(0, "sam2"), (order["id"], "done"), (order["id"], "mesh-2-4")]:
+                await ws.send_json({"type": "vision_progress", "id": key, "stage": stage})
             await ws.send_json({"type": "reply", "id": order["id"], "ok": True, "result": "sealed"})
             break
     assert await job == "sealed"
-    assert stages == ["waking", "gpu"]
+    assert stages == ["waking", "gpu", "mesh-2-4"]
+    assert not pcs.links[item.id]._progress
     assert item.id not in pcs._computing and item.id not in pcs._quiet_wake
     assert pcs._sleep_due(item, pcs.links[item.id], 1e15)
     assert item.vision_key not in json.dumps(pcs.describe())
@@ -2746,3 +2749,19 @@ async def test_private_compute_wakes_without_display_and_respects_existing_sleep
     pcs.links[item.id].vision_key = "02" * 32
     assert pcs.vision_target() is None
     await ws.close()
+
+
+async def test_worker_progress_filters_logs_and_keeps_final_ciphertext():
+    from unittest.mock import AsyncMock, Mock
+
+    from atalaya_pc.vision import exchange
+
+    stream = asyncio.StreamReader(limit=900_000)
+    stream.feed_data(b"!loading\n!not-a-stage\n!mask-1-2\r\n!done\n!packing\n" + b"A" * 100_000 + b"\n")
+    stream.feed_eof()
+    process = Mock(stdout=stream, wait=AsyncMock(return_value=0))
+    process.stdin.drain = AsyncMock()
+    notify = AsyncMock()
+    assert await exchange(process, b"sealed", notify) == "A" * 100_000
+    process.stdin.write.assert_called_once_with(b"sealed")
+    assert [call.args[0] for call in notify.await_args_list] == ["loading", "mask-1-2", "packing"]

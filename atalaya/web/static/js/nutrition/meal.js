@@ -1,3 +1,4 @@
+import { PlateScale } from "./references.js";
 import { PlateView, previewOf } from "./plate-view.js";
 import { mealAnalysis, WorkerChoice } from "./precision.js";
 import { mealSweep, replaceView } from "./sweep.js";
@@ -133,21 +134,10 @@ export function Search({ api, add, addAll, energy, data, describe, busy }) {
     <small class="nu-credit"><a target="_blank" rel="noopener noreferrer" href="https://fdc.nal.usda.gov/">USDA</a> · también en inglés. Códigos en <a target="_blank" rel="noopener noreferrer" href="https://world.openfoodfacts.org/">Open Food Facts</a> (ODbL).${ai ? " Las descripciones se envían a OpenAI al calcular." : ""}</small>`;
 }
 
-export function PlateScale({ diameter, set, saved, plates }) {
-  return html`<div><${Field} label="Diámetro exterior del plato · cm" value=${diameter} min=5 max=80 placeholder="Opcional" onChange=${set}/>
-    ${
-      saved &&
-      html`<button type="button" class="nu-link" onClick=${() => set(diameter === saved ? null : saved)}>
-      ${ico(diameter === saved ? "x" : "check")}${diameter === saved ? "Quitar medida" : "Usar mi plato · " + fmt(saved, 1) + " cm"}</button>`
-    }
-    ${plates?.map((d) => html`<button type="button" class="nu-link" aria-pressed=${diameter === d}
-      onClick=${() => set(diameter === d ? null : d)}>Mi plato · ${fmt(d, 1)} cm</button>`)}
-    </div>`;
-}
-
 function Vision({ data, analyse, busy }) {
   const [text, set] = useState(""),
     [photos, setPhotos] = useState([]),
+    [place, locate] = useState(data.place || "away"),
     [gpu, enable] = useState(true),
     [stage, notify] = useState(""),
     [camera, open] = useState(0),
@@ -169,14 +159,14 @@ function Vision({ data, analyse, busy }) {
     ${
       photos.length > 0 &&
       html`<small>${photos[0].extra?.length ? (2 + photos[0].extra.length) + " tomas · " : ""}Incluye el borde completo para contrastar el volumen.</small>
-     <${PlateScale} diameter=${diameter} set=${change} saved=${data.plate} plates=${data.plates}/>
+     <${PlateScale} diameter=${diameter} set=${change} data=${data} photo=${photos[0]} place=${place} change=${(next)=>{locate(next); change(null);}}/>
      ${data.worker && html`<${WorkerChoice} enabled=${gpu} change=${enable} busy=${busy}/>`}
      ${busy && stage && html`<small role="status">${stage}</small>`}`
     }
     ${
       data.ai
         ? html`<textarea placeholder="Ej. dos tostadas, medio aguacate y una cucharadita de aceite" maxLength=1000 value=${text} onInput=${(e) => set(e.target.value)}/>
-    <small>Al analizar se envían hasta dos fotos sin metadatos y el texto a OpenAI. Atalaya no guarda los archivos. El resultado se guarda solo y puedes ajustar las porciones.</small>
+    <small>Al analizar se envían hasta dos fotos sin metadatos y el texto a OpenAI. ${data.album ? "Se guardan copias comprimidas en tu diario privado." : "Las imágenes no se archivan."} El resultado se guarda solo y puedes ajustar las porciones.</small>
     <button class="nu-btn" disabled=${busy || !(text.trim() || photos.length)}
       onClick=${() => analyse(photoRequest(photos, text, diameter), data.worker && gpu, notify)}>${ico("sparkles")} Analizar plato</button>`
         : html`<p>Para interpretar fotos o descripciones activa la IA de Atalaya con la clave de OpenAI en la configuración del servidor. Puedes usar el catálogo y el registro manual sin conexión a la IA.</p>`
@@ -255,6 +245,19 @@ export const slot = () => {
   const h = new Date().getHours();
   return h < 11 ? "Desayuno" : h < 16 ? "Comida" : h < 20 ? "Merienda" : "Cena";
 };
+function MealPhotos({ photos }) {
+  const [index, select] = useState(0);
+  const src = (key) => "api/nutrition/meal-photos/" + encodeURIComponent(key);
+  return html`<details class="nu-dish-album">
+    <summary>${photos.length===1 ? "Foto del plato" : "Fotos del plato · " + photos.length}</summary>
+    <img src=${src(photos[index] || photos[0])} alt="Foto de la comida" loading="lazy"/>
+    ${photos.length>1 && html`<div class="nu-line">
+      ${photos.map((key,i)=>html`<button type="button" aria-label=${"Ver foto " + (i+1)}
+        aria-pressed=${i===index} onClick=${()=>select(i)}><img src=${src(key)} loading="lazy" alt=""/></button>`)}
+    </div>`}
+  </details>`;
+}
+
 export function Meal({ row, data, api, energy, task, save, busy, day, editor, show }) {
   const [preview, display] = useState(null);
   const [dish, set] = useState({ name: "", slot: slot(), parts: [], ...row }),
@@ -320,6 +323,8 @@ export function Meal({ row, data, api, energy, task, save, busy, day, editor, sh
     <button class="nu-btn" aria-pressed=${mode === "photo"} onClick=${() => choose("photo")}>${ico("camera")} Foto</button>
     <button class="nu-btn" onClick=${() => add({ name: "", grams: 100, source: "Manual" })}>${ico("pen")} Manual</button></div>
     ${dish.parts.length > 0 && auto.status}
+    ${data.album && !template && dish.mealPhotos?.length > 0 && auto.id && !auto.saving && !auto.error &&
+      html`<${MealPhotos} photos=${dish.mealPhotos}/>`}
     ${mode === "search" && html`<${Search} api=${api} energy=${energy} add=${add} addAll=${addAll} data=${data} describe=${describe} busy=${busy}/>`}
     ${
       mode === "photo" &&
@@ -329,7 +334,8 @@ export function Meal({ row, data, api, energy, task, save, busy, day, editor, sh
           (result) => {
             const { draft } = result;
             display(previewOf(result, params.photos[0] && "data:image/jpeg;base64,"+params.photos[0], params.diameter));
-            set((v) => ({ ...v, ...draft, parts: [...v.parts, ...draft.parts] }));
+            set((v) => ({ ...v, ...draft, parts: [...v.parts, ...draft.parts],
+              ...(!template && draft.mealPhotos ? {mealPhotos:[...(v.mealPhotos || []),...draft.mealPhotos]} : {}) }));
             choose("");
           },
         )}/>`

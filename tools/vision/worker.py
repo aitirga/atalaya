@@ -19,6 +19,12 @@ DEPTH = "depth-anything/DA3-LARGE-1.1"
 GIANT = "depth-anything/DA3-GIANT-1.1"
 
 
+def progress(stage):
+    # Only fixed codes leave the worker. Keep model logs on stderr.
+    if "--progress" in sys.argv:
+        print("!" + stage, file=sys.__stdout__, flush=True)
+
+
 def provision():
     if not KEY.exists():
         with KEY.open("xb") as f:
@@ -158,6 +164,7 @@ def portions(images, job, processor, model, torch):
     enhanced = [False] * len(points)
     if Path("advanced/.ready").exists() and torch.cuda.mem_get_info()[0] >= 6 * 1024**3:
         try:
+            progress("sam31")
             from advanced import improve
 
             expected = None
@@ -179,6 +186,7 @@ def portions(images, job, processor, model, torch):
             choices.insert(0, GIANT)
         for version in choices:
             try:
+                progress("giant" if version == GIANT else "large")
                 heights = depth_view(version, images, rim, diameter, job["base"])
             except (OSError, ValueError, RuntimeError, ImportError) as exc:
                 print("Depth unavailable", version, type(exc).__name__, file=sys.stderr)
@@ -188,6 +196,7 @@ def portions(images, job, processor, model, torch):
                     gc.collect()
                     torch.cuda.empty_cache()
                     try:
+                        progress("large")
                         alternate = depth_view(DEPTH, images, rim, diameter, job["base"])
                     except (OSError, ValueError, RuntimeError, ImportError) as exc:
                         print("Cross-check unavailable", type(exc).__name__, file=sys.stderr)
@@ -239,22 +248,26 @@ def infer(job):
             if max(image.size) > 1536:
                 raise ValueError
             images.append(image.convert("RGB"))
+    progress("sam2")
     processor = Sam2Processor.from_pretrained(SAM)
     model = Sam2Model.from_pretrained(SAM).to("cuda").eval()
     if job["kind"] == "meal":
         return portions(images, job, processor, model, torch)
     if job["kind"] != "body":
         raise ValueError
-    masks = [
-        next(segment(image, [group], processor, model, torch))
-        for image, group in zip(images, job["points"], strict=True)
-    ]
+    masks = []
+    for i, (image, group) in enumerate(zip(images, job["points"], strict=True)):
+        progress(f"mask-{i + 1}-{len(images)}")
+        masks.append(next(segment(image, [group], processor, model, torch)))
+    del model, processor
+    torch.cuda.empty_cache()
     result = {"masks": [pack(mask) for mask in masks]}
     if Path("advanced/.ready").exists() and torch.cuda.mem_get_info()[0] >= 5 * 1024**3:
         try:
+            progress("body3d")
             from advanced import orientations
 
-            result["mesh"] = orientations(images, masks, job.get("preview") is True)
+            result["mesh"] = orientations(images, masks, job.get("preview") is True, progress)
         except Exception as exc:
             print("SAM 3D Body unavailable", type(exc).__name__, file=sys.stderr)
     return result
@@ -268,8 +281,10 @@ def main():
     job = json.loads(box.decrypt(base64.b64decode(envelope["message"], validate=True)))
     if abs(time.time() - job["time"]) > 180:
         raise ValueError
+    progress("loading")
     with contextlib.redirect_stdout(sys.stderr):
         result = infer(job)
+    progress("packing")
     print(base64.b64encode(box.encrypt(json.dumps({"result": result}).encode())).decode())
 
 

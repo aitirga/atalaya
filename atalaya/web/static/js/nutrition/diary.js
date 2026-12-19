@@ -158,6 +158,8 @@ function Meals({ d, energy, show, add, busy, save, day }) {
           <button class="nu-mini" aria-label=${"Añadir a " + name} onClick=${() => add("search", name)}>${ico("plus")}</button></div>
         ${list.map(
           (m) => html`<button class="nu-item" onClick=${() => show("meal", "Editar comida", m)}>
+          ${m.mealPhotos?.length > 0 && html`<img class="nu-meal-thumb" loading="lazy" alt=""
+            src=${"api/nutrition/meal-photos/" + encodeURIComponent(m.mealPhotos[0])}/>`}
           <span><strong>${m.name}</strong><small>${m.parts.map((p) => p.name).join(" · ")}</small></span>
           <b>${energy ? fmt(nutrients(m.parts).kcal) + " kcal" : fmt(sum(m.parts, "grams")) + " g"}</b>${ico("chevron")}</button>`,
         )}

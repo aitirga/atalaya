@@ -1,3 +1,5 @@
+import { PlacePicker } from "./references.js";
+import { names, profile, samePlace } from "./places.js";
 import { parseTorso } from "./torso.js";
 import { Surface } from "./surfaces.js";
 import { matchMesh, measureTurn, reference } from "./turn.js";
@@ -92,7 +94,10 @@ function masked({ canvas, corners }) {
 export function Body({ data, day, cfg, entries, api, editor }) {
   const [views, setViews] = useState([]),
     [camera, open] = useState(0);
-  const [scene, choose] = useState(cfg.mirror2W && !cfg.mirror1W ? 2 : 1),
+  const [place, locate] = useState(data.place || "away");
+  const refs = profile(cfg,place);
+  const localScans = place === "away" ? [] : entries.filter((row) => samePlace(row,place));
+  const [scene, choose] = useState(refs.mirror2W && !refs.mirror1W ? 2 : 1),
     [auto, found] = useState(null);
   const [gpu, enable] = useState(false), [stage, notify] = useState(""), [extra, retain] = useState([]);
   const pending = useRef();
@@ -107,8 +112,8 @@ export function Body({ data, day, cfg, entries, api, editor }) {
     ? { day, kind: "measure", fingerprint: results.used[0].fp, ...results.values, ...scanPhotos(results.used, results.scans) } : null });
   const view = results?.used[index] || views[index],
     paired = views.length === 2;
-  const width = cfg["mirror" + scene + "W"],
-    height = cfg["mirror" + scene + "H"];
+  const width = refs["mirror" + scene + "W"],
+    height = refs["mirror" + scene + "H"];
   const rectified = views.every((v) => plausibleFrame(v.corners, width, height));
   const top = () => document.querySelector(".nu-panel .panel-body")?.scrollTo(0, 0);
   useEffect(
@@ -131,7 +136,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
     const next = views.slice();
     next[camera] = prepare(canvas);
     if (!camera) {
-      const match = sceneOf(next[0].fp, entries);
+      const match = sceneOf(next[0].fp, localScans);
       found(match);
       if (match) choose(match);
     }
@@ -174,7 +179,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
         }
       }
       if (closed.current || !frames.length) throw new Error("No se pudo aislar el torso. Repite con más luz.");
-      const prior = entries
+      const prior = localScans
         .filter((x) => x.scene === scene && x.day <= day && x.torsoCm && !x.manualScale)
         .sort((a, b) => a.day.localeCompare(b.day)).at(-1)?.torsoCm;
       const torsoCm = reference(frames.map((f) => f.pose), personal, prior);
@@ -224,6 +229,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
         samples: fit.views || 1,
         definitionV: DEFINITION_VERSION,
         scene,
+        place,
         paired: scans.length === 2,
         torsoCm,
         manualScale: !!personal,
@@ -284,13 +290,22 @@ export function Body({ data, day, cfg, entries, api, editor }) {
     ${
       !current
         ? html`
+      <${PlacePicker} place=${place} detected=${data.place} change=${(next)=>{
+        const local=profile(cfg,next);
+        const match=next==="away" ? null : sceneOf(views[0].fp,entries.filter((r)=>samePlace(r,next)));
+        locate(next);
+        found(match);
+        choose(match || (local.mirror2W && !local.mirror1W ? 2 : 1));
+        set(null);
+      }}/>
       <${FrameEditor} key=${index} view=${view} change=${change}/>
       <div class="nu-line nu-space nu-mirror-controls">
-        <${Pills} label="Espejo" value=${scene} onChange=${(n) => { choose(Number(n)); set(null); }}
-          options=${[1, 2].map((n) => ({ value: n, label: "Espejo " + n, hint: auto === n ? "Auto" : null }))}/>
+        ${place!=="away" && html`<${Pills} label="Espejo" value=${scene} onChange=${(n) => { choose(Number(n)); set(null); }}
+          options=${[1, 2].map((n) => ({ value: n, label: "Espejo " + n, hint: auto === n ? "Auto" : null }))}/>`}
         ${frame && html`<button class="nu-link" onClick=${() => change(view.detected || inset)}>Restablecer</button>`}
         <button class="nu-link" onClick=${() => change(frame ? [] : view.detected || inset)}>${frame ? "Sin marco" : "Ajustar marco"}</button>
       </div>
+      ${width && height && html`<small>${names[place]} · Espejo ${scene} · ${width} × ${height} cm</small>`}
       <small>${
         frame
           ? (view.detected === view.corners ? "Marco detectado. " : "") +
@@ -328,7 +343,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
     `
         : html`
       ${autoSave.status}
-      <div class="nu-vision-meta"><b>${results.basis} · ${fmt(values.torsoCm,1)} cm</b>
+      <div class="nu-vision-meta"><b>${names[place]} · ${results.basis} · ${fmt(values.torsoCm,1)} cm</b>
       <small>${values.rectified ? "Perspectiva corregida con el espejo" : "Sin corrección del espejo"} · ${values.manualScale ? "Referencia de cinta" : "Escala aproximada"}</small></div>
       ${(results.torso || values.paired) && html`<${Surface} torso=${results.torso} values=${values} widths=${values.sections} depths=${values.depths}/>`}
       ${gpu && html`<small>${results.refined ? "SAM 2.1 · Silueta contrastada en " + results.refined + " vistas." : "Sin máscara fiable del PC. Se utilizó el modelo del dispositivo."}</small>`}
