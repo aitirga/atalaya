@@ -33,6 +33,7 @@ from urllib.parse import urlsplit
 import aiohttp
 from aiohttp import web
 
+from . import card_design
 from .ai import MAX_MESSAGE_CHARS, BudgetError
 from .assistant_routes import _body, _fail
 from .esports import channel_of
@@ -114,6 +115,7 @@ def clean_summary(raw: Any, now: float) -> dict[str, Any] | None:
     if not isinstance(raw, dict):
         return None
     summary = {
+        **card_design.fields(raw),
         "title": _cut(raw.get("title"), MAX_TITLE),
         "seen": _cut(raw.get("seen"), MAX_SEEN),
         "sure": raw.get("sure") is True,
@@ -241,6 +243,7 @@ class NowBrief:
         if matches:
             blocks.append(matches)
         board = {
+            **card_design.fields(summary),
             "title": (summary or {}).get("title") or heading,
             "seen": (summary or {}).get("seen") or None,
             "sure": (summary or {}).get("sure", True),
@@ -335,6 +338,7 @@ class NowBrief:
                 instructions,
                 asked,
                 SCHEMA,
+                card=True,
                 model=self.briefing.assistant.model,
                 effort="low",
                 web=True,

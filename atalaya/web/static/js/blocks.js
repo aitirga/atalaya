@@ -14,7 +14,10 @@
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { Icon } from "./icons.js";
 import { addStrings, t } from "./i18n.js";
-import { effectiveLang } from "./store.js";
+import { effectiveLang, store } from "./store.js";
+import { cardAttributes } from "./card-design.js";
+
+export const cardAttrs = (design) => cardAttributes(design, store.cards);
 
 addStrings("es", {
   "blocks.today": "Hoy",
@@ -125,10 +128,10 @@ export function LiveMark({ label, quiet = false }) {
  * (`meta`: who wrote it and when). `actions` sit at the top right. `tone`: "ai" for what the assistant
  * wrote (violet is the assistant's alone), "accent", "ok" or "warn". `busy` shows it being written.
  */
-export function Brief({ icon = "sparkles", tone = "ai", eyebrow, title, text, meta, actions, busy = false, clamp = 4, children }) {
+export function Brief({ design, icon = "sparkles", tone = "ai", eyebrow, title, text, meta, actions, busy = false, clamp = 4, children }) {
   const [open, setOpen] = useState(false);
   const long = (text || "").length > clamp * 62;
-  return html`<section class=${`brief ${tone}${busy ? " busy" : ""}`} aria-busy=${String(busy)}>
+  return html`<section ...${cardAttrs(design)} class=${`brief ${tone}${busy ? " busy" : ""}`} aria-busy=${String(busy)}>
     <header class="brief-head">
       <span class="brief-icon"><${Icon} name=${icon} /></span>
       <small class="brief-eyebrow">${eyebrow}</small>

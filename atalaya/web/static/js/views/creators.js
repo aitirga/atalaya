@@ -24,7 +24,7 @@
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
-import { ChannelFace, LiveMark, MediaCard, compactNumber, shortDate, MediaRow, hourLabel, seedColour, useNow } from "../blocks.js";
+import { cardAttrs, ChannelFace, LiveMark, MediaCard, compactNumber, shortDate, MediaRow, hourLabel, seedColour, useNow } from "../blocks.js";
 import { channelStatus, continueItems, filterEpisodes, itemFromDetails, since, uniqueById, unseenCount, unseenFirst } from "../episodes-model.js";
 import { mediaResults } from "../content-results.js";
 import { Icon } from "../icons.js";
@@ -145,7 +145,7 @@ export function ForYou({ live, videos, channels, opening, onPlay, onFind, onTast
   const title = empty ? t("creators.for.empty") : digest?.headline || counts(live.length, videos.length);
   const text = empty ? t("creators.for.empty_text") : digest?.text || (live.length || videos.length ? null : t("creators.for.quiet_text"));
   const faces = [...new Map([...live, ...videos].map((item) => [item.source, item])).values()].slice(0, 5);
-  return html`<section class=${`cr-foryou${busy ? " busy" : ""}${digest ? " written" : ""}${live.length ? " on" : ""}`} style=${{ "--who": person ? personColour(person) : "var(--accent)" }} aria-busy=${String(busy)}>
+  return html`<section ...${cardAttrs(digest?.design)} class=${`cr-foryou${busy ? " busy" : ""}${digest ? " written" : ""}${live.length ? " on" : ""}`} style=${{ "--who": person ? personColour(person) : "var(--accent)" }} aria-busy=${String(busy)}>
     <header>
       ${person ? html`<${Avatar} id=${person} size="m" />` : html`<span class="avatar m house"><${Icon} name="home" /></span>`}
       <div class="grow">
@@ -388,7 +388,7 @@ export function ChannelSheet({ channelId, live, videos, info = {}, opening, canW
 // ---- adding channels --------------------------------------------------------------------------------------
 
 /** A channel offered to follow: who it is as its site says, live or not, the AI's word on it, and the ways to follow it. */
-export function ProposalCard({ item, busy, done, onFollow }) {
+export function ProposalCard({ design, item, busy, done, onFollow }) {
   const person = me();
   const following = item.following || done === "me" || (!person && done === "house");
   let where = "";
@@ -397,7 +397,7 @@ export function ProposalCard({ item, busy, done, onFollow }) {
   } catch {
     where = item.url;
   }
-  return html`<article class=${`cr-proposal${item.live ? " live" : ""}`} style=${{ "--face": seedColour(item.id) }}>
+  return html`<article ...${cardAttrs(design)} class=${`cr-proposal${item.live ? " live" : ""}`} style=${{ "--face": seedColour(item.id) }}>
     <${ChannelFace} picture=${item.avatar} name=${item.name} seed=${item.id} live=${item.live > 0} size="m" />
     <div class="cr-proposal-text">
       <b>${item.name}</b>
@@ -438,7 +438,7 @@ function useFollow() {
 
 const findLabel = (key) => t("creators.find." + key);
 
-function SearchCards({ items, esports, onPlay, canWatch }) {
+function SearchCards({ design, items, esports, onPlay, canWatch }) {
   const [site, setSite] = useState("");
   const [kind, setKind] = useState("");
   const [expanded, setExpanded] = useState(false);
@@ -455,7 +455,7 @@ function SearchCards({ items, esports, onPlay, canWatch }) {
   const lead = shown[0]?.live && !shown[1]?.live ? shown[0] : null;
   const grid = lead ? shown.slice(1) : shown;
   const pick = (value) => { setSite(value); setKind(""); setExpanded(false); };
-  return html`<section class="cr-results">
+  return html`<section class="cr-results" ...${cardAttrs(design)}>
     <div class="group-title"><span>${findLabel("watch")} · ${shown.length}</span><small>${findLabel(canWatch ? "tv" : "here")}</small></div>
     ${platforms.length > 1 && html`<div class="chips">
       ${["", ...platforms].map((id) => html`<button type="button" class="chip small" key=${id} aria-pressed=${String(selected === id)} onClick=${() => pick(id)}>${id ? siteName(id) : findLabel("all")}</button>`)}
@@ -538,9 +538,9 @@ export function ContentResults({ query, esports = false, media = [], onPlay, onO
     ${local?.failed && html`<small class="hint">${t("esports.find.unavailable")}</small>`}
     ${found?.failed?.length > 0 && html`<small class="hint" role="status">${findLabel("partial")} · ${found.failed.map(siteName).join(", ")}</small>`}
     ${found && !proposals.length && !found.items?.length && html`<small class="hint" role="status">${findLabel("none")}</small>`}
-    <${SearchCards} key=${found?.how || "local"} items=${items} esports=${esports} onPlay=${onPlay} canWatch=${canWatch} />
+    <${SearchCards} design=${found?.design} key=${found?.how || "local"} items=${items} esports=${esports} onPlay=${onPlay} canWatch=${canWatch} />
     ${proposals.length > 0 && html`<div class="group-title"><span>${t("esports.view.channels")} · ${proposals.length}</span></div>`}
-    ${proposals.map((item) => html`<${ProposalCard} key=${item.proposal} item=${item} busy=${busy} done=${done[item.proposal]} onFollow=${follow} />`)}
+    ${proposals.map((item, index) => html`<${ProposalCard} design=${!items.length && index === 0 && found.design} key=${item.proposal} item=${item} busy=${busy} done=${done[item.proposal]} onFollow=${follow} />`)}
     ${hits.length > 0 && onOpenChannel && html`<div class="cr-hits">
       <small>${findLabel("yours")}</small>
       ${hits.map((channel) => html`<button type="button" class="cr-hit" key=${channel.id} onClick=${() => onOpenChannel(channel.id)}>

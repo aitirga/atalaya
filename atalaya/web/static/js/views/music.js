@@ -4,6 +4,7 @@
 // own lists as cards; and the Spotify account's lists, to bring them in. A list, an album or a draft
 // opens in a sheet. Only the house's moderators get the studio: anybody else, the list in use (spotify.js).
 
+import { cardAttrs } from "../blocks.js";
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
@@ -668,7 +669,7 @@ function DraftSheet({ ctx, draft: first, onClose }) {
   const working = work.phase > 0;
   return html`<${Sheet} label=${t("music.draft")} title=${t("music.draft")} subtitle=${meta(songs(draft.tracks.length), total && hours(total), draft.missing > 0 && t("music.draft.missing", { n: draft.missing }))}
     glow=${glowOf(draft.hue)} className="sp-sheet sp-draft" onClose=${onClose}>
-    <div class="sp-detail" style=${`--h:${draft.hue}`}>
+    <div class="sp-detail" ...${cardAttrs(draft.design)} style=${`--h:${draft.hue}`}>
       <${Cover} list=${cover} className="big" />
       <div class="sp-detail-info">
         <input class="sp-title-input" maxlength="48" aria-label=${t("music.lists.name")} value=${name} onInput=${(e) => setName(e.target.value)} />

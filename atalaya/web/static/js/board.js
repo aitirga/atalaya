@@ -11,6 +11,7 @@
 // A block alone works too (<BoardTable block=${…} />), and BLOCKS maps each kind to its component,
 // so a new kind is a component and a line there (and its drawing in atalaya_pc's chrome.py for the TV).
 
+import { cardAttrs } from "./blocks.js";
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { post } from "./assistant.js";
 import { Icon } from "./icons.js";
@@ -120,7 +121,7 @@ const hostOf = (url) => {
 
 /** A whole board: its sentence, its blocks, and where and when the data comes from. */
 export function Board({ board, title = false }) {
-  return html`<div class="bd">
+  return html`<div class="bd" ...${cardAttrs(board.design)}>
     ${title && html`<h3 class="bd-title">${board.title}</h3>`}
     ${board.seen &&
     html`<p class=${`bd-seen${board.sure === false ? " unsure" : ""}`}>

@@ -52,7 +52,7 @@ from typing import Any
 import aiohttp
 from aiohttp import web
 
-from . import esports_board, esports_broadcasts
+from . import card_design, esports_board, esports_broadcasts
 from . import esports_catalog as catalog
 from .ai import MAX_MESSAGE_CHARS, BudgetError
 from .assistant_routes import _body, _fail, _same_origin
@@ -1186,6 +1186,7 @@ class Briefing:
                 ),
                 encode(),
                 esports_board.SCHEMA,
+                card=True,
                 model=self.assistant.model,
                 effort="low",
                 web=True,
@@ -1198,6 +1199,7 @@ class Briefing:
         board = esports_board.clean_board(answer, self._marked(game_key), self._logos(game_key), now=now)
         if board is None:
             raise EsportsError("no_board")
+        board.update(card_design.fields(answer))
         self._boards[key] = board
         for old in sorted(self._boards, key=lambda name: self._boards[name].get("at", 0))[: -esports_board.KEPT]:
             del self._boards[old]
@@ -1282,6 +1284,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
                     instructions,
                     encode(),
                     schema,
+                    card=True,
                     model=self.assistant.model,
                     effort="low",
                     web="required",
@@ -1293,6 +1296,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
                 if facts is None:
                     raise
                 answer = {}
+        design = card_design.fields(answer)
         has_ai = bool(answer)
         if not answer:
             if facts is None:
@@ -1307,6 +1311,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
             if not facts["matches"]:
                 answer["matches"] = web_matches
         brief = clean(answer, key, self.follows.get(key) or [], now, zone, past[: len(asked["previous_broadcasts"])])
+        brief.update(design)
         brief["game_name"] = game.name
         brief["source"] = "pandascore" if facts is not None and (facts["matches"] or not brief["matches"]) else "web"
         brief["ai"] = has_ai

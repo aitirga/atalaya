@@ -34,6 +34,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import aiohttp
 
+from . import card_design
 from .ai_usage import Usage, caller, counted
 from .hub import log
 
@@ -326,7 +327,7 @@ class Assistant:
     # -- chat ------------------------------------------------------------------
 
     async def chat(
-        self, messages: Any, *, mode: str, viewer: Viewer, actor: str, lang: str | None
+        self, messages: Any, *, mode: str, viewer: Viewer, actor: str, lang: str | None, cards: bool = False
     ) -> AsyncIterator[dict[str, Any]]:
         """Answer the last message, yielding what happens: tool calls, drafts, then the reply."""
         history = _clean_history(messages)
@@ -341,12 +342,21 @@ class Assistant:
         context = Context(self.toolbox.hub, viewer, CHAT, actor)
         conversation: list[dict[str, Any]] = list(history)
         tools = self._function_tools(CHAT)
+        # Web chat only. Short orders, drafts, Alexa and voice keep their plain-text protocol.
+        styled = cards and mode == "chat" and len(history[-1]["content"]) >= 32
+        started = time.monotonic()
+        extra = {}
+        if styled:
+            extra["text"] = {
+                "format": {"type": "json_schema", "name": "message", "schema": card_design.CHAT_SCHEMA, "strict": True}
+            }
         for _step in range(MAX_STEPS):
             response = await self._post(
                 "/responses",
                 {
                     "model": self.model,
-                    "instructions": self.instructions(viewer, mode, lang),
+                    **extra,
+                    "instructions": self.instructions(viewer, mode, lang) + (card_design.PROMPT if styled else ""),
                     "input": list(conversation),
                     "tools": tools,
                     "store": False,
@@ -365,7 +375,15 @@ class Assistant:
                     for part in item.get("content") or []
                     if part.get("type") == "output_text"
                 ).strip()
-                yield {"type": "reply", "text": text or "…"}
+                design = {}
+                if styled:
+                    with contextlib.suppress(ValueError):
+                        decoded = card_design.finish(json.loads(text), time.monotonic() - started)
+                        if isinstance(decoded, dict) and isinstance(decoded.get("reply"), str):
+                            text = decoded["reply"]
+                            if len(text) > 80:
+                                design = card_design.fields(decoded)
+                yield {"type": "reply", "text": text or "…", **design}
                 return
             for call in calls:
                 name = call.get("name", "")
@@ -400,6 +418,7 @@ class Assistant:
         seconds: float | None = None,
         image: str | None = None,
         pdf: str | None = None,
+        card: bool = False,
     ) -> Any:
         """One JSON answer from the cheap model, shaped by `schema`. No reasoning: these are small jobs.
 
@@ -409,6 +428,10 @@ class Assistant:
         which goes after the text.
         The caller counts it against the budget (kind "quick"), per device.
         """
+        started = time.monotonic()
+        if card:
+            schema = card_design.schema_for(schema)
+            instructions += card_design.PROMPT
         said: Any = text[:MAX_MESSAGE_CHARS]
         if image or pdf:
             said = [
@@ -444,7 +467,8 @@ class Assistant:
             if part.get("type") == "output_text"
         )
         try:
-            return json.loads(raw)
+            answer = json.loads(raw)
+            return card_design.finish(answer, time.monotonic() - started, web=bool(web)) if card else answer
         except ValueError:
             raise AssistantError("the model did not answer in JSON") from None
 

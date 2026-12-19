@@ -218,7 +218,12 @@ async def _chat(request: web.Request) -> web.StreamResponse:
     await response.prepare(request)
     try:
         async for event in assistant.chat(
-            body.get("messages"), mode=mode, viewer=viewer, actor=address, lang=body.get("lang")
+            body.get("messages"),
+            mode=mode,
+            viewer=viewer,
+            actor=address,
+            lang=body.get("lang"),
+            cards=body.get("cards") is True,
         ):
             await response.write((json.dumps(event, ensure_ascii=False, default=str) + "\n").encode())
     except AssistantError as error:

@@ -567,3 +567,7 @@
 .btn.danger .icon { color: var(--bad); }
 .btn.danger.arming { border-color: transparent; background: var(--bad); color: #fff; }
 .btn.danger.arming .icon { color: #fff; }
+.ai-settings .ai-line small { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; }
+.ai-cost { padding: 12px; background: var(--surface-2); border-radius: var(--r-s); }
+.ai-cost summary { cursor: pointer; font-size: 14px; font-weight: 600; }
+.ai-cost p { margin: 8px 0 4px; font-size: 14px; }

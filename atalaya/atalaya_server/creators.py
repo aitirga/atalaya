@@ -73,7 +73,7 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 from aiohttp import web
 
-from . import content_search, kick
+from . import card_design, content_search, kick
 from .access import ACCESS
 from .assistant_routes import _body, _fail, _same_origin
 from .esports import (
@@ -736,6 +736,7 @@ class Creators:
                 _DISCOVER.format(count=MAX_SUGGESTIONS, language=language),
                 json.dumps({"request": query.strip(), "esports_games": games}, ensure_ascii=False),
                 _DISCOVER_SCHEMA,
+                card=True,
                 model=self.assistant.model,
                 effort="low",
                 web="required",
@@ -765,7 +766,8 @@ class Creators:
                 ):
                     wanted.append((kind, handle if kind == "youtube" else handle.lower(), item))
             video_query = _text(raw.get("video_query"), MAX_QUERY) if isinstance(raw, dict) else ""
-            return await self._results(wanted, person, video_query or "")
+            results = await self._results(wanted, person, video_query or "")
+            return {**results, **card_design.fields(raw)}
 
     def named(self, wanted: Any, person: str | None) -> Channel | None:
         """The channel this person sees that `wanted` names: its name, handle, id or topic, or a part of it."""
@@ -1412,11 +1414,13 @@ class Creators:
             ),
             json.dumps(said, ensure_ascii=False),
             _DIGEST_SCHEMA,
+            card=True,
         )
         if not isinstance(raw, dict):
             raise CreatorsError("unavailable")
         by_id = {one["id"]: one for one in items}
         answer = {
+            **card_design.fields(raw),
             "headline": _text(raw.get("headline"), 90) or "",
             "text": _text(raw.get("text"), 600) or "",
             "picks": [by_id[pick] for pick in dict.fromkeys(raw.get("picks") or []) if pick in by_id][:3],

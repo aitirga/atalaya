@@ -62,6 +62,7 @@ export const store = {
   appVersion: null,
   lang: readPref("lang"), // this visitor's own choice
   defaultLang: null, // the language set in the app's options
+  cards: readPref("cards") !== "off",
   theme: readPref("theme"), // null follows the system
   toast: null,
   toastAction: null,
@@ -103,6 +104,12 @@ export function setLang(lang) {
   store.lang = lang;
   writePref("lang", lang);
   document.documentElement.lang = lang;
+  changed();
+}
+
+export function setCards(enabled) {
+  store.cards = enabled;
+  writePref("cards", enabled ? null : "off");
   changed();
 }
 

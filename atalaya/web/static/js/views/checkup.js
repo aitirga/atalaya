@@ -3,6 +3,7 @@
 //
 // The report holds codes and names; the words are in strings-checkup.js.
 
+import { cardAttrs } from "../blocks.js";
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
 import { Icon } from "../icons.js";
@@ -243,7 +244,7 @@ function Advice({ checkup }) {
   };
   return html`<div class="checkup-ai">
     ${ai &&
-    html`<div class="checkup-ai-card">
+    html`<div class="checkup-ai-card" ...${cardAttrs(ai.design)}>
       <div class="checkup-ai-title"><${Icon} name="sparkles" />${t("chk.ai.title")}</div>
       <p>${ai.summary}</p>
       ${ai.steps?.length > 0 &&

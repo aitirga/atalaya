@@ -49,11 +49,11 @@ export async function getJson(path) {
 }
 
 /** Send the conversation; `onEvent` receives tool calls, drafts and the reply as they come. */
-export async function chat({ messages, mode, lang, onEvent, signal }) {
+export async function chat({ messages, mode, lang, cards, onEvent, signal }) {
   const response = await fetch(url("api/ai/chat"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, mode, lang }),
+    body: JSON.stringify({ messages, mode, lang, cards }),
     signal,
   });
   if (!response.ok) {

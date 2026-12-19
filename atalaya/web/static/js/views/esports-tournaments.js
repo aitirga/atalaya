@@ -18,7 +18,7 @@
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
-import { DaysBar, LiveMark, compactNumber, dayLabel, daysAway, durationLabel, hourLabel, localDay, shortDate, useNow } from "../blocks.js";
+import { cardAttrs, DaysBar, LiveMark, compactNumber, dayLabel, daysAway, durationLabel, hourLabel, localDay, shortDate, useNow } from "../blocks.js";
 import { streamChoices, tournamentMatches } from "../esports-streams.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
@@ -466,7 +466,7 @@ export function TournamentExplorer({ item, streams, gameName, pc, opening, onOpe
 
   return html`<${Sheet} className=${`tn-panel ${info.tier || "minor"}`} title=${info.name} subtitle=${[gameName(info.game), span(info), info.place].filter(Boolean).join(" · ")} label=${info.name} actions=${!store.esports?.demo && refresh} onClose=${onClose}>
     <div class="tn-explorer">
-      <section class=${`tn-hero ${info.tier || "minor"} ${info.status}`}>
+      <section ...${cardAttrs(guide?.design)} class=${`tn-hero ${info.tier || "minor"} ${info.status}`}>
         <span class="tn-hero-art" aria-hidden="true"><${Icon} name="trophy" /></span>
         <div class="tn-hero-text">
           <span class="tn-hero-tags">

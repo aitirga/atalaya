@@ -4,7 +4,9 @@ import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { SectionHead } from "../ui.js";
+import { costEstimate } from "../ai-cost.js";
+import { effectiveLang, setCards } from "../store.js";
+import { SectionHead, Toggle } from "../ui.js";
 
 function AlexaStatus() {
   const [open, setOpen] = useState(false);
@@ -67,6 +69,24 @@ function AlexaStatus() {
   </div>`;
 }
 
+function WeeklyCost() {
+  const [estimate, setEstimate] = useState(null);
+  useEffect(() => {
+    let active = true;
+    getJson("api/assistant/usage?days=7")
+      .then(({ rows }) => { if (active) setEstimate(costEstimate(rows)); })
+      .catch(() => { /* The assistant settings still work without usage data. */ });
+    return () => { active = false; };
+  }, []);
+  if (!estimate?.calls) return null;
+  const usd = new Intl.NumberFormat(effectiveLang(), { style: "currency", currency: "USD" });
+  return html`<details class="ai-cost">
+    <summary>${t("sys.ai.week")} · ${usd.format(estimate.total)}</summary>
+    <p>${t("sys.ai.parts", { tokens: usd.format(estimate.tokens), web: usd.format(estimate.web) })}</p>
+    <small class="muted">${t("sys.ai.estimate", { n: estimate.excluded })}</small>
+  </details>`;
+}
+
 export function AssistantSettings({ store }) {
   const [command, setCommand] = useState(null);
   const [copied, setCopied] = useState(false);
@@ -96,6 +116,12 @@ export function AssistantSettings({ store }) {
         <span class=${`dot ${info.enabled ? "ok" : ""}`}></span>
         ${info.enabled ? t("sys.assistant.on", { model: info.model, voice: info.voice_model }) : t("sys.assistant.off")}
       </p>
+      ${info.quick_model && html`<small class="muted">${t("sys.ai.quick")} · ${info.quick_model}</small>`}
+      <div class="ai-line">
+        <span class="grow">${t("sys.ai.cards")}<small class="muted">${t("sys.ai.cards.help")}</small></span>
+        <${Toggle} on=${store.cards} onChange=${setCards} label=${t("sys.ai.cards")} />
+      </div>
+      ${info.enabled && html`<${WeeklyCost} />`}
       <${AlexaStatus} />
       <h3>${t("sys.mcp")}</h3>
       <p class="muted">${t("sys.mcp.about")}</p>

@@ -27,6 +27,7 @@ import time
 from collections import Counter
 from typing import Any
 
+from . import card_design
 from .catalog import Catalog, Title, alike, fold, newest, upcoming, where
 from .direct import page_ref
 from .hub import log
@@ -180,7 +181,9 @@ class Guide:
     ) -> Any:
         """One structured answer: the main model for taste, the quick one for small jobs or a look at the web."""
         if deep:
-            return await self.assistant.structured(instructions, text, schema, model=self.assistant.model, effort="low")
+            return await self.assistant.structured(
+                instructions, text, schema, model=self.assistant.model, effort="low", card=True
+            )
         if web:
             return await self.assistant.structured(instructions, text, schema, effort="low", web="required")
         return await self.assistant.structured(instructions, text, schema)
@@ -218,7 +221,10 @@ class Guide:
             return {"by": "catalog", "results": results}
         found = await asyncio.gather(*(self._lookup(pick) for pick in picks))
         results = await self._results(picks, list(found), apps, watched)
-        return {"by": "ai", "results": [r for r in results if fold(r.get("name")) not in shown]}
+        visible = [r for r in results if fold(r.get("name")) not in shown]
+        if visible:
+            visible[0].update(card_design.fields(answer))
+        return {"by": "ai", "results": visible}
 
     async def _lookup(self, pick: dict[str, Any]) -> Title | None:
         if pick.get("kind") != "series":

@@ -49,7 +49,7 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 from aiohttp import web
 
-from . import bertso
+from . import bertso, card_design
 from . import esports_brief as brief_mod
 from .ai import BudgetError
 from .assistant_routes import _body, _fail, _same_origin
@@ -1053,6 +1053,7 @@ class Tournaments:
                 ),
                 encode(),
                 GUIDE_SCHEMA,
+                card=True,
                 model=briefing.assistant.model,
                 effort="low",
                 web="required",
@@ -1083,7 +1084,7 @@ class Tournaments:
         )
         if not (guide["broadcasts"] or guide["sessions"] or guide["matches"]):
             raise EsportsError("no_guide")
-        self.guides[key] = {**guide, "id": key, "game": game, "at": int(self.clock())}
+        self.guides[key] = {**guide, **card_design.fields(answer), "id": key, "game": game, "at": int(self.clock())}
         self._save()
 
     # -- asking the sites ---------------------------------------------------------------------------

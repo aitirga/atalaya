@@ -133,14 +133,14 @@ function TheBrief({ esports, game, games, now, onGame }) {
     ${relevant(esports.failures, game) && !running && html`<span class="tag warn">${t("esports.failed")}</span>`}`;
   if (game !== ALL) {
     const brief = briefs[game];
-    return html`<${Brief} eyebrow=${`${gameName(game)} · ${dayLabel(now, now)}`} title=${brief.headline} text=${brief.summary} meta=${meta} actions=${actions} busy=${running}>
+    return html`<${Brief} design=${brief.design} eyebrow=${`${gameName(game)} · ${dayLabel(now, now)}`} title=${brief.headline} text=${brief.summary} meta=${meta} actions=${actions} busy=${running}>
       <${Recap} text=${brief.recap} hidden=${!esports.spoilers} />
     <//>`;
   }
   // Every game at once: one headline each, a tap away from its own page.
   const today = shown.reduce((n, key) => n + (briefs[key].matches || []).filter((match) => daysAway(match.start * 1000, now) === 0 && match.until * 1000 > now).length, 0);
   const title = today === 0 ? t("esports.today.none") : today === 1 ? t("esports.today.one") : t("esports.today.many", { n: today });
-  return html`<${Brief} eyebrow=${day} title=${title} meta=${meta} actions=${actions} busy=${running}>
+  return html`<${Brief} design=${briefs[shown[0]]?.design} eyebrow=${day} title=${title} meta=${meta} actions=${actions} busy=${running}>
     <ul class="es-headlines">
       ${shown.map(
         (key) => html`<li key=${key}>

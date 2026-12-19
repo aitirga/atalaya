@@ -13,6 +13,7 @@ import asyncio
 import hashlib
 from typing import Any
 
+from . import card_design
 from .spotify import DEMO, DEMO_TAGS, Music, fold, hue_of
 from .spotify_api import MusicError
 
@@ -126,6 +127,7 @@ async def compose(
             INSTRUCTIONS.replace("{language}", language),
             _ask(mode, prompt, count, base),
             SCHEMA,
+            card=True,
             model=assistant.model,
             effort="low",
             seconds=90,
@@ -160,6 +162,7 @@ async def compose(
     music.remember(songs)
     hue = answer.get("hue")
     return {
+        **card_design.fields(answer),
         "name": " ".join(str(answer.get("name") or "").split())[:48] or prompt[:36],
         "note": " ".join(str(answer.get("note") or "").split())[:200],
         "hue": hue % 360 if isinstance(hue, int) and not isinstance(hue, bool) else hue_of(prompt),

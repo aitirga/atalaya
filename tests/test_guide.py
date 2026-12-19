@@ -89,7 +89,7 @@ class Model:
         self.answers = list(answers)
         self.asked = []
 
-    async def structured(self, instructions, text, schema, *, model=None, effort="none", web=False):
+    async def structured(self, instructions, text, schema, *, model=None, effort="none", web=False, card=False):
         self.asked.append({"text": text, "model": model, "effort": effort, "web": web})
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):

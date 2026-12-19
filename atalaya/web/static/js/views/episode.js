@@ -13,7 +13,7 @@
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
-import { ChannelFace, LiveMark, MediaCard, compactNumber, dayLabel, daysAway, hourLabel, seedColour, shortDate } from "../blocks.js";
+import { cardAttrs, ChannelFace, LiveMark, MediaCard, compactNumber, dayLabel, daysAway, hourLabel, seedColour, shortDate } from "../blocks.js";
 import { Icon } from "../icons.js";
 import { clock, daysAgo, episodeLink, isEpisodeId, reasonOf, readState, since, stateOf } from "../episodes-model.js";
 import { t } from "../i18n.js";
@@ -327,7 +327,7 @@ export function RecapCard({ recap, busy, error, onSeek }) {
   if (error) return html`<small class="es-error" role="alert">${error}</small>`;
   if (!recap) return null;
   const basis = (recap.basis || []).map((key) => BASIS[key] && t(BASIS[key])).filter(Boolean);
-  return html`<section class="brief ai ep-recap">
+  return html`<section class="brief ai ep-recap" ...${cardAttrs(recap.design)}>
     <header class="brief-head">
       <span class="brief-icon"><${Icon} name="sparkles" /></span>
       <small class="brief-eyebrow">${t("creators.recap")}</small>

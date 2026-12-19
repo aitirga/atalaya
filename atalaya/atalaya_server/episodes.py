@@ -48,6 +48,7 @@ from typing import Any
 import aiohttp
 from aiohttp import web
 
+from . import card_design
 from .access import ACCESS
 from .assistant_routes import _body, _fail, _same_origin
 from .esports import YOUTUBE_COOKIES, Esports, EsportsError, twitch_seconds, youtube_data
@@ -958,10 +959,12 @@ class Episodes:
                 ),
                 json.dumps(said, ensure_ascii=False),
                 _RECAP_SCHEMA,
+                card=True,
             )
             if not isinstance(raw, dict):
                 raise EpisodesError("unavailable")
             answer = {
+                **card_design.fields(raw),
                 "headline": _text(raw.get("headline"), 90) or "",
                 "text": _text(raw.get("text"), 800) or "",
                 "moments": picked(raw.get("moments"), {c["at"] for c in [*chapters, *clips]}),

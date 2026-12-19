@@ -4,6 +4,7 @@
 // lists each season's. The server asks the assistant's model and public catalogs (guide.py);
 // the page only shows what comes back.
 
+import { cardAttrs } from "../blocks.js";
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
 import { Icon } from "../icons.js";
@@ -208,7 +209,7 @@ export function useFinder(appliance) {
 
 function Result({ item, onPick }) {
   const facts = [item.kind === "film" ? t("tv.info.film") : null, years(item), ...(item.genres || []).slice(0, 2)].filter(Boolean);
-  return html`<button type="button" class="tv-result" onClick=${() => onPick(item)}>
+  return html`<button type="button" class="tv-result" ...${cardAttrs(item.design)} onClick=${() => onPick(item)}>
     <${Poster} src=${item.poster} name=${item.title} />
     <span class="tv-result-text">
       <b>${item.title}</b>

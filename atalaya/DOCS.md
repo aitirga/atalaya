@@ -1849,3 +1849,24 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `esports_briefing` (on), `esports_time` (`08:00`): the assistant's daily
   esports briefing and its hour (see Esports).
 - `esports_notify`: phones told when a followed team or a big match plays today.
+
+
+### Adaptive cards and usage
+
+The web assistant, search results, esports briefs, tournament guides, boards, creator
+digests, episode recaps, playlist drafts and checkup advice can use a design proposed
+in the same response as the content. The model can return null. Atalaya accepts
+only a known palette, layout and pattern. A response that takes more than 12 seconds
+of model time (35 with web search) keeps the usual card. These thresholds control
+presentation and do not cancel the underlying request. The design adds a small
+number of tokens to eligible calls. It never requires another model call.
+
+Under **System → Assistant**, turn **Adaptive cards** off to use the standard
+presentation on this device. Shared and cached answers can still carry a design.
+Voice, automation drafts, physical controls and warning indicators retain their
+normal behaviour.
+
+The seven-day USD estimate uses recorded tokens and web tool calls, with standard
+short-context rates for Terra and Luna as of 19 December 2026. Voice, other models,
+cache write premiums, taxes and service-specific pricing adjustments are excluded.
+See [API pricing](https://developers.openai.com/api/docs/pricing) for current rates.

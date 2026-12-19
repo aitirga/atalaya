@@ -31,6 +31,7 @@ from typing import Any
 import aiohttp
 from aiohttp import web
 
+from . import card_design
 from .ai import AssistantError, BudgetError
 from .assistant_routes import _body, _fail, _same_origin
 from .hub import Hub, HubError, log
@@ -830,10 +831,17 @@ async def _explain(request: web.Request) -> web.Response:
     try:
         assistant.budget.take("quick", normalize_address(request.remote))
         answer = await assistant.structured(
-            EXPLAIN_INSTRUCTIONS.format(lang=lang), summary_text(report), EXPLAIN_SCHEMA
+            EXPLAIN_INSTRUCTIONS.format(lang=lang), summary_text(report), EXPLAIN_SCHEMA, card=True
         )
     except BudgetError as error:
         return _fail(str(error), 429)
     except AssistantError as error:
         return _fail(str(error), 502)
-    return web.json_response({"ok": True, "summary": answer.get("summary", ""), "steps": answer.get("steps", [])[:5]})
+    return web.json_response(
+        {
+            "ok": True,
+            **card_design.fields(answer),
+            "summary": answer.get("summary", ""),
+            "steps": answer.get("steps", [])[:5],
+        }
+    )

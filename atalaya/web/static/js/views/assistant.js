@@ -1,6 +1,7 @@
 // The assistant: a chat to drive the house, a workshop that writes automations, and a voice.
 // Nothing is saved: the conversation lives in this tab until it is reloaded or cleared.
 
+import { cardAttrs } from "../blocks.js";
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { canListen, chat, saveDraft, secureUrl, startVoice } from "../assistant.js";
 import { Icon } from "../icons.js";
@@ -69,7 +70,7 @@ function actionLabel(event) {
 
 function Message({ item, onSave }) {
   if (item.kind === "user") return html`<div class="msg me">${item.text}</div>`;
-  if (item.kind === "assistant") return html`<div class=${`msg ai${item.live ? " live" : ""}`}>${item.text}</div>`;
+  if (item.kind === "assistant") return html`<div ...${cardAttrs(item.design)} class=${`msg ai${item.live ? " live" : ""}`}>${item.text}</div>`;
   if (item.kind === "action")
     return html`<div class=${`act${item.ok ? "" : " bad"}`} title=${item.error || ""}>
       <${Icon} name=${item.ok ? "check" : "alert"} /><span>${item.ok ? item.label : `${item.label}: ${item.error}`}</span>
@@ -169,12 +170,13 @@ export function AssistantPanel({ onClose }) {
     abort.current = new AbortController();
     try {
       await chat({
+        cards: store.cards,
         messages: [...history(before), { role: "user", content: message }],
         mode,
         lang: effectiveLang(),
         signal: abort.current.signal,
         onEvent: (event) => {
-          if (event.type === "reply") push({ kind: "assistant", text: event.text });
+          if (event.type === "reply") push({ kind: "assistant", text: event.text, design: event.design });
           else if (event.type === "error") push({ kind: "error", text: event.error });
           else if (event.type === "draft") onToolEvent({ draft: event.draft });
           else if (event.type === "shopping") onToolEvent({ shopping: event });
