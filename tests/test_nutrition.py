@@ -445,18 +445,34 @@ def test_label_serving_becomes_the_default_amount():
     assert serving_grams(5000) is None
 
 
+def mirror_scan(image, front="d" * 32, side="e" * 32):
+    return {
+        "kind": "measure",
+        "day": MEAL["day"],
+        "scene": 1,
+        "paired": bool(side),
+        "waistWidth": 30,
+        "photos": [front, side] if side else [front],
+        "images": [image, image] if side else [image],
+        "photoLines": [{"waist": [0.2, 0.6, 0.8, 0.6, 30]}, {"waist": [0.3, 0.6, 0.7, 0.6, 20]}][: 2 if side else 1],
+    }
+
+
 async def test_mirror_photos_are_kept_privately_for_their_owner_only(api, tmp_path):
     picture = io.BytesIO()
     Image.new("RGB", (480, 640), "gray").save(picture, "JPEG")
     image = "data:image/jpeg;base64," + base64.b64encode(picture.getvalue()).decode()
     assert (await api.post())["album"]
-    assert await api.post("keepPhysique", image=image, side="frente") == {"kept": True}
-    await api.post("keepPhysique", image=image, side="perfil")
-    await api.post("keepPhysique", image=image, side="frente")
+    await api.post("keepPhysique", image=image, side="frente", status=400)
+    assert not (tmp_path / "physique").exists()
+    row = mirror_scan(image)
+    key = "a" * 32
+    await api.post("autosave", key=key, row=row)
+    await api.post("autosave", key=key, row=row)
     album = tmp_path / "physique" / "geraitor"
     names = sorted(p.name for p in album.iterdir())
-    assert len(names) == 3 and all(n.endswith(".jpg") for n in names)
-    assert sum("_frente" in n for n in names) == 2 and sum("_perfil" in n for n in names) == 1
+    assert len(names) == 2 and all(n.startswith(MEAL["day"]) and n.endswith(".jpg") for n in names)
+    assert sum("_frente" in n for n in names) == 1 and sum("_perfil" in n for n in names) == 1
     assert {p.stat().st_mode & 0o777 for p in album.iterdir()} == {0o600}
     assert album.stat().st_mode & 0o777 == 0o700
     assert (album / names[0]).read_bytes() == picture.getvalue()
@@ -464,12 +480,27 @@ async def test_mirror_photos_are_kept_privately_for_their_owner_only(api, tmp_pa
     png = io.BytesIO()
     Image.new("RGB", (480, 640)).save(png, "PNG")
     fake = "data:image/jpeg;base64," + base64.b64encode(png.getvalue()).decode()
-    for bad in [{"image": fake, "side": "frente"}, {"image": image, "side": "../x"}, {"image": "x", "side": "frente"}]:
-        await api.post("keepPhysique", status=400, **bad)
+    for bad in [
+        {"images": [image, fake], "photos": ["f" * 32, "1" * 32]},
+        {"images": [image, "x"]},
+        {"images": [image]},
+        {"paired": False},
+        {"photos": ["d" * 32, "d" * 32]},
+        {"photos": ["../", "e" * 32]},
+        {"photoLines": []},
+        {"photoLines": [{"waist": [0, 0, 2, 1, 25]}, row["photoLines"][1]]},
+        {"waistWidth": 0},
+        {"waistWidth": 45},
+        {"kind": "meal"},
+    ]:
+        await api.post("autosave", key=key, row=row | bad, status=400)
+    assert sorted(p.name for p in album.iterdir()) == names
+    saved = (await api.post())["entries"][0]
+    assert saved["photoLines"] == row["photoLines"] and "images" not in saved
     api.viewer.return_value = Viewer(person=GERARD)
     assert not (await api.post(person=GERARD))["album"]
-    await api.post("keepPhysique", GERARD, status=403, image=image, side="frente")
-    assert not (tmp_path / "physique" / "gerard").exists() and len(list(album.iterdir())) == 3
+    await api.post("autosave", GERARD, status=403, key=key, row=row)
+    assert not (tmp_path / "physique" / "gerard").exists()
 
 
 async def test_autosave_updates_one_personal_block_and_never_returns_the_diary(api):
@@ -497,15 +528,15 @@ async def test_same_day_scan_retake_and_deletion_leave_other_sessions_and_both_p
     Image.new("RGB", (240, 320), "gray").save(picture, "JPEG")
     image = "data:image/jpeg;base64," + base64.b64encode(picture.getvalue()).decode()
     key = "a" * 32
-    for side in ("frente", "perfil"):
-        for _ in range(2):
-            assert await api.post("keepPhysique", key=key, image=image, side=side) == {"kept": True}
-    await api.post("keepPhysique", key="../", image=image, side="frente", status=400)
-    row = dict(day=MEAL["day"], kind="measure", scene=1, shoulderSpan=40, waistWidth=31, definition=0)
+    row = mirror_scan(image) | {"shoulderSpan": 40, "definition": 0}
     first = await api.post("autosave", key=key, row=row)
-    await api.post("autosave", key=key, row=row | first | {"definition": 5.2})
+    row = mirror_scan(image, front="f" * 32, side=None) | {"shoulderSpan": 40, "definition": 5.2}
+    await api.post("autosave", key=key, row=row | first)
     await api.post("autosave", key=key, row=row | first | {"definition": 11}, status=400)
-    await api.post("autosave", key="b" * 32, row=row)
+    other = mirror_scan(image, front="1" * 32, side=None) | {"definition": 0}
+    await api.post("autosave", key="b" * 32, row=other)
+    files = list((tmp_path / "physique" / "geraitor").glob("*.jpg"))
+    assert {p.stem.split("-")[-1] for p in files} == {"f" * 32, "1" * 32}
     entries = (await api.post())["entries"]
     assert [r["definition"] for r in entries] == [5.2, 0]
     assert entries[0]["shoulderSpan"] == 40
@@ -515,14 +546,31 @@ async def test_same_day_scan_retake_and_deletion_leave_other_sessions_and_both_p
     assert len(list((tmp_path / "physique" / "geraitor").glob("*.jpg"))) == 2
 
 
+async def test_replacing_only_the_profile_keeps_the_front_and_rolls_back_a_failed_update(api, tmp_path):
+    picture = io.BytesIO()
+    Image.new("RGB", (240, 320), "gray").save(picture, "JPEG")
+    image = "data:image/jpeg;base64," + base64.b64encode(picture.getvalue()).decode()
+    key = "a" * 32
+    first = await api.post("autosave", key=key, row=mirror_scan(image))
+    album = tmp_path / "physique" / "geraitor"
+    front = next(album.glob("*_frente-*.jpg"))
+    old = next(album.glob("*_perfil-*.jpg"))
+    newer = mirror_scan(image, side="b" * 32) | first
+    await api.post("autosave", key=key, row=newer | {"images": [image, "broken"]}, status=400)
+    assert set(album.iterdir()) == {front, old}
+    await api.post("autosave", key=key, row=newer)
+    assert set(album.iterdir()) == {front, next(album.glob("*_perfil-" + "b" * 32 + ".jpg"))}
+    assert (await api.post())["entries"][0]["photos"] == newer["photos"]
+
+
 async def test_measure_photos_are_linked_listed_and_served_only_to_their_owner(api, tmp_path):
     picture = io.BytesIO()
     Image.new("RGB", (480, 640), "gray").save(picture, "JPEG")
     image = "data:image/jpeg;base64," + base64.b64encode(picture.getvalue()).decode()
     front, side = "d" * 32, "e" * 32
-    await api.post("keepPhysique", key=front, image=image, side="frente")
-    await api.post("keepPhysique", key=side, image=image, side="perfil")
     today = datetime.now(ZONE).date().isoformat()
+    scan = mirror_scan(image, front, side) | {"day": today, "definition": 4.2, "definitionV": 2}
+    await api.post("autosave", key="a" * 32, row=scan)
     origin = {"Origin": str(api.client.make_url("/"))}
     response = await api.client.get(nutrition.BASE + "/photos", params={"day": today}, headers=origin)
     listed = (await response.json())["photos"]
@@ -540,17 +588,7 @@ async def test_measure_photos_are_linked_listed_and_served_only_to_their_owner(a
         nutrition.BASE + "/photos/" + listed[0]["name"], headers={"Origin": "https://elsewhere.example"}
     )
     assert cross.status == 403
-    scan = {
-        "kind": "measure",
-        "day": today,
-        "scene": 1,
-        "stature": 177,
-        "waistWidth": 30,
-        "definition": 4.2,
-        "definitionV": 2,
-        "photos": [front, side],
-    }
-    saved = (await api.post("save", row=scan))["entries"][-1]
+    saved = (await api.post())["entries"][-1]
     assert saved["photos"] == [front, side] and saved["definitionV"] == 2
     for photos in [["x"], [front] * 3, "abc"]:
         await api.post("save", row=scan | {"photos": photos}, status=400)

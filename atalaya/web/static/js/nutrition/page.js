@@ -7,7 +7,6 @@ import { Yesterday, Brief, CurrentPeriods } from "./brief.js";
 import { Diary, Fast } from "./diary.js";
 import { Meal } from "./meal.js";
 import { Activity, Log } from "./activity.js";
-import { useAlbum, PhotoStatus } from "./album.js";
 import { Body } from "./body.js";
 import { Measures } from "./measures.js";
 import { Settings } from "./settings.js";
@@ -26,7 +25,6 @@ export function Nutrition() {
   return html`<${Journal} key=${person} person=${person}/>`;
 }
 function Journal({ person }) {
-  const album = useAlbum(person);
   const [data, setData] = useState(null),
     [day, setDay] = useState(null),
     [tab, setTab] = useState(0);
@@ -139,7 +137,7 @@ function Journal({ person }) {
     open(null);
     requestAnimationFrame(() => document.querySelector(".nu-calendar")?.scrollIntoView({ block: "center" }));
   };
-  const common = { data, album, editor, entries, energy, cfg, stats, days, day, show, api, save, busy, task, setData, visit };
+  const common = { data, editor, entries, energy, cfg, stats, days, day, show, api, save, busy, task, setData, visit };
   const dialog = {
     brief: Brief,
     settings: Settings,
@@ -177,7 +175,6 @@ function Journal({ person }) {
       ${day !== today && html`<button class="nu-link" onClick=${() => setDay(today)}>Volver a hoy</button>`}
     </div>
     ${!sheet && alert}
-    ${!sheet && album.pending.length > 0 && html`<${PhotoStatus} album=${album}/>`}
     <${tab === 0 ? Diary : Activity} ...${common} evolution=${() => setTab(1)}>
       <div class="nu-stack nu-summaries">
         <${Yesterday} ...${common} onOpen=${(end) => show("brief", "Resumen personal", { end })}/>

@@ -51,6 +51,22 @@ def capture_key(value):
     return isinstance(value, str) and len(value) == 32 and all(c in "0123456789abcdef" for c in value)
 
 
+def photo_lines(views, photos, paired):
+    """Normalized endpoints in the original frame and the measured distance in cm."""
+    require(isinstance(views, list) and len(views) == len(photos) == (2 if paired else 1))
+    require(len(set(photos)) == len(photos))
+    cleaned = []
+    for i, lines in enumerate(views):
+        require(isinstance(lines, dict) and lines and lines.keys() <= set(MEASURES))
+        require(not i or "shoulder" not in lines)
+        view = {}
+        for zone, line in lines.items():
+            require(isinstance(line, list) and len(line) == 5)
+            view[zone] = [number(v, 0, 1) for v in line[:4]] + [number(line[4], 1, 150)]
+        cleaned.append(view)
+    return cleaned
+
+
 # The physique goal (canon.js): its targets, the starting values and the level given to them.
 PHYSIQUE = {"vtaper": (1, 2.2), "chest": (0.9, 1.8), "belly": (-5, 8), "arm": (0.15, 0.6), "definition": (0, 10)}
 
@@ -158,6 +174,8 @@ def entry(row, energy, now):
                 photos = row["photos"]
                 require(isinstance(photos, list) and len(photos) <= 2 and all(map(capture_key, photos)))
                 result["photos"] = photos
+                if "photoLines" in row:
+                    result["photoLines"] = photo_lines(row["photoLines"], photos, row.get("paired") is True)
             result.update(scene=row["scene"], paired=row.get("paired") is True)
             if row.get("sections"):
                 sections = row["sections"]

@@ -192,7 +192,7 @@ export function LiveCamera({ side, take, cancel, food = false, kept = false }) {
     ${cancel && html`<button class="nu-link" onClick=${cancel}>Volver sin capturar</button>`}</div>`
       : html`<div class="nu-scan-hint"><strong>${side ? "Gira 90° sin cambiar de sitio" : "Encuadra de hombros a cadera"}</strong>
     <p>${side ? "Alinea hombros y caderas de lado. Adelanta los brazos y mantén el móvil a la altura de la cara." : "Mira de frente, relaja los hombros y mantenlos a la misma altura. Móvil junto a la cara y brazo libre algo separado."}</p>
-    <small>${kept ? "Cada toma se guarda en privado en Atalaya, incluso si la repites." : "Solo en este dispositivo · La foto no se guarda."}</small>
+    <small>${kept ? "Solo se guardan en privado las fotos usadas en la medición." : "Solo en este dispositivo · La foto no se guarda."}</small>
     ${cancel && html`<button class="nu-link" onClick=${cancel}>Volver sin cambiar la toma</button>`}
   </div>`
   }`;

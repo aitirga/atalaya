@@ -79,3 +79,28 @@ test("every zone uses matching icons and chart strokes, including the three shou
   assert.equal(new Set(["shoulderSpan", "shoulder", "shoulderWidth"].map(dashOf)).size, 3);
   assert.equal(series("volumeWidth"), null);
 });
+
+test("the scan attaches only the views that contributed to its result", async () => {
+  const { scanPhotos } = await import("../../atalaya/web/static/js/nutrition/album.js");
+  const views = [{ key: "front", image: "one" }, { key: "side", image: "two" }];
+  const front = { w: 800, h: 1200, lines: { arm: null, waist: { a: [200, 600], b: [600, 600], cm: 32 } } };
+  const side = { w: 400, h: 600, lines: { waist: { a: [150, 300], b: [250, 300], cm: 20 } } };
+  assert.deepEqual(scanPhotos(views, []), {});
+  assert.deepEqual(scanPhotos([{ image: "local" }], [front]), {});
+  assert.deepEqual(scanPhotos(views, [front]), {
+    photos: ["front"], images: ["one"], photoLines: [{ waist: [.25, .5, .75, .5, 32] }],
+  });
+  const pair = scanPhotos(views, [front, side]);
+  assert.deepEqual(pair.images, ["one", "two"]);
+  assert.deepEqual(pair.photos, ["front", "side"]);
+  assert.deepEqual(pair.photoLines[1].waist, [.375, .5, .625, .5, 20]);
+});
+
+test("a missing photo never pulls another session or puts the front measurements on the profile", async () => {
+  const { linkedPhotos } = await import("../../atalaya/web/static/js/nutrition/album.js");
+  const profile = { key: "p", side: "perfil" };
+  const list = [profile, { key: "other", side: "frente" }, { key: "f", side: "perfil" }];
+  assert.deepEqual(linkedPhotos({}, list), []);
+  assert.deepEqual(linkedPhotos({ photos: ["missing"] }, list), []);
+  assert.deepEqual(linkedPhotos({ photos: ["f", "p"] }, list), [profile]);
+});

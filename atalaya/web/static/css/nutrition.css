@@ -187,7 +187,7 @@
 .nu-torso input[type=range] { width:100%; accent-color:#87edc3; padding:0; border:none; display:block; background:none }
 .nu-torso small { color:#e4defe }
 .nu-torso .nu-earlier { color:#ffbf70 }
-.nu-overlay { position:relative; width:fit-content; margin:auto }
+.nu-overlay { position:relative; width:fit-content; max-width:100%; margin:auto; display:grid; place-items:center }
 .nu-overlay img { max-width:100%; max-height:58vh; display:block; border-radius:14px }
 .nu-overlay svg { position:absolute; inset:0; width:100%; height:100% }
 @media(hover:hover) {
@@ -866,11 +866,37 @@
 .nu-mreadings b { font-weight:720 }
 /* A measurement's private photos. */
 .nu-mphotos { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px }
-.nu .nu-mphotos button { display:grid; gap:4px; padding:0; background:none; color:var(--text-2); font-size:12px; text-align:left }
-.nu-mphotos img { width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:14px; background:var(--surface-2) }
-.nu-photo-full { width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; padding:12px; border:0; background:#000e; color:#ddd; text-align:center }
-.nu-photo-full::backdrop { background:#000c }
-.nu-photo-full img { width:100%; height:calc(100% - 30px); object-fit:contain }
+.nu .nu-mphotos>button { display:grid; gap:4px; padding:0; background:none; color:var(--text-2); font-size:12px; text-align:left }
+.nu-mphotos>button img { width:100%; aspect-ratio:3/4; object-fit:cover; border-radius:14px; background:var(--surface-2) }
+.nu-measured-photo { display:grid; gap:10px; align-content:center }
+.nu-photo-tools,.nu-photo-full header { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:14px }
+.nu .nu-photo-tools button,.nu .nu-photo-full header button { padding:8px 14px; min-height:44px; border-radius:24px; background:var(--surface-2); color:var(--text); white-space:nowrap; font-size:14px }
+.nu-photo-full {
+  width:100vw; height:100dvh; max-width:none; max-height:none; margin:0; border:0;
+  padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));
+  background:#080f1c; color:#e7f2ff; text-align:center
+}
+.nu-photo-full[open] { display:grid; grid-template-rows:auto minmax(0,1fr); gap:12px }
+.nu-photo-full::backdrop { background:#080f1c }
+.nu-photo-full .nu-measured-photo { grid-template-rows:minmax(0,1fr) auto; gap:12px }
+.nu-photo-full header,.nu-photo-full .nu-photo-tools { width:min(100%,680px); margin:auto }
+.nu .nu-photo-full header button,.nu .nu-photo-full .nu-photo-tools button { color:#e7f2ff; background:#20334c }
+.nu .nu-photo-full .nu-photo-tools button[aria-pressed=true] { color:#082c28; background:#76ebcd }
+.nu-photo-full .nu-overlay { max-height:100% }
+.nu-photo-full .nu-overlay img { max-height:100%; min-height:0; width:auto; height:auto }
+.nu-photo-mode { display:flex; background:var(--surface-2); border-radius:24px }
+.nu .nu-photo-tools .nu-photo-mode button { background:none; padding:6px 9px; color:inherit; font-size:13px }
+.nu .nu-photo-mode button[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--ok) }
+.nu-photo-full .nu-photo-mode { background:#20334c }
+.nu-photo-full .nu-measured-photo>small { color:#bfcedf }
+.nu-measured-photo>small { text-align:center }
+.nu .nu-photo-tools { flex-wrap:wrap }
+.nu .nu-photo-tools>button { margin-left:auto }
+@media(max-width:380px) {
+  .nu .nu-photo-tools>button,.nu .nu-photo-tools .nu-photo-mode button { font-size:12px; padding:6px }
+}
+.nu-photo-summary { position:absolute; inset:auto 0 0; display:flex; flex-wrap:wrap; gap:6px; justify-content:center; padding:12px; font-size:12px }
+.nu-photo-summary span { background:#071729ed; color:white; padding:5px 8px; border-radius:10px }
 
 /* The physique goal. */
 .nu-goal { display:grid; gap:12px }

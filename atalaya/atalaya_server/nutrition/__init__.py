@@ -67,6 +67,7 @@ async def analyse(body, assistant, energy, remote):
 
 
 def setup(app, folder, box, assistant, *, demo=False):
+    album_lock = asyncio.Lock()
     journal = Journal(":memory:" if demo else folder / "nutrition.sqlite3")
 
     def now():
@@ -108,6 +109,10 @@ def setup(app, folder, box, assistant, *, demo=False):
             None,
         )
 
+    async def save_scan(person, row, draft):
+        async with album_lock:
+            return await album.save_scan(folder, journal, person, row, now(), draft)
+
     async def handle(req):
         _same_origin(req)
         viewer = await _viewer(req)
@@ -132,14 +137,6 @@ def setup(app, folder, box, assistant, *, demo=False):
                 demo=demo,
                 plate=journal.plate(person),
             )
-        if action == "keepPhysique":
-            # A mirror photo of the body, kept on disk for a progress video; only its owner sees it again.
-            if person != AITOR or demo:
-                raise web.HTTPForbidden()
-            await asyncio.to_thread(
-                album.keep, folder, person, body.get("image"), body.get("side"), now(), body.get("key")
-            )
-            return reply(kept=True)
         if action == "removePhotoMeal":
             key = body.get("id")
             require(isinstance(key, str) and key.startswith("draft-"))
@@ -148,7 +145,14 @@ def setup(app, folder, box, assistant, *, demo=False):
             return reply(deleted=True)
         if action == "autosave":
             require(isinstance(body.get("row"), dict) and isinstance(body.get("key"), str))
-            key = journal.change(person, body["row"], now(), draft=body["key"])
+            row = body["row"]
+            if "images" in row:
+                if person != AITOR or demo:
+                    raise web.HTTPForbidden()
+                # Finish the write or its rollback even if the client disconnects during file I/O.
+                key = await asyncio.shield(save_scan(person, row, body["key"]))
+            else:
+                key = journal.change(person, row, now(), draft=body["key"])
             forecast.record(journal, person, now(), journal.rows(person))
             return reply(id=key)
         if action == "savePhoto":

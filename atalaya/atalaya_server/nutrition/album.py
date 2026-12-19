@@ -1,32 +1,29 @@
-"""Mirror photos of the body, kept for a progress video and shown back only to their owner.
+"""Private mirror photos saved with the measurement that used them.
 
-Each Frente or Perfil photo taken in Nutrition's body scan arrives here as it is taken and is written to
-`<data>/nutrition/physique/<person>/<date>_<time>_<side>-<key>.jpg`. A measurement keeps the keys of the
-photos it was read from; Nutrition lists a day's photos and serves one file at a time to the same person.
+Only the original JPEG goes to disk. Its measurement lines belong to the journal.
 """
 
+import asyncio
 import base64
 import binascii
 import io
 import os
 import re
-import threading
 from datetime import datetime
 from pathlib import Path
 
 from PIL import Image
 
-from .records import require
+from .records import capture_key, entry, require
 
-_write_lock = threading.Lock()
 SIDES = ("frente", "perfil")
 PREFIX = "data:image/jpeg;base64,"
 LIMIT = 6_000_000  # bytes of JPEG, well above a 1920×1440 frame
 
 
-def keep(folder: Path, person: str, image, side, moment: datetime, key=None) -> Path:
-    """Check one JPEG data URL and write it as a private file named after the moment it was taken."""
-    require(key is None or (isinstance(key, str) and re.fullmatch("[0-9a-f]{32}", key)), "Identificador no válido")
+def keep(folder: Path, person: str, image, side, moment: datetime, key: str) -> Path | None:
+    """Return only a newly created file, so a failed retry never removes a committed photo."""
+    require(capture_key(key))
     require(side in SIDES and isinstance(image, str) and image.startswith(PREFIX), "Foto no válida")
     require(len(image) - len(PREFIX) <= LIMIT * 4 // 3 + 4, "Foto demasiado grande")
     try:
@@ -38,29 +35,62 @@ def keep(folder: Path, person: str, image, side, moment: datetime, key=None) -> 
         picture.verify()
     album = folder / "physique" / person.removeprefix("person.")
     album.mkdir(parents=True, exist_ok=True, mode=0o700)
-    stem = moment.strftime("%Y-%m-%d_%H%M%S") + "_" + side
-    with _write_lock:
-        if key:
-            previous = next(album.glob(f"*_{side}-{key}.jpg"), None)
-            if previous:
-                require(previous.read_bytes() == data, "Identificador de foto en uso")
-                return previous
-            stem += "-" + key
-        path, n = album / f"{stem}.jpg", 1
-        while path.exists():
-            n += 1
-            path = album / f"{stem}-{n}.jpg"
-        tmp = path.with_suffix(".part")
-        try:
-            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-            with os.fdopen(fd, "wb") as out:
-                out.write(data)
-                out.flush()
-                os.fsync(out.fileno())
-            tmp.replace(path)
-        finally:
-            tmp.unlink(missing_ok=True)
-        return path
+    previous = next(album.glob(f"*_{side}-{key}.jpg"), None)
+    if previous:
+        require(previous.read_bytes() == data, "Identificador de foto en uso")
+        return None
+    path = album / (moment.strftime("%Y-%m-%d_%H%M%S") + f"_{side}-{key}.jpg")
+    tmp = path.with_suffix(".part")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "wb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        tmp.replace(path)
+    finally:
+        tmp.unlink(missing_ok=True)
+    return path
+
+
+async def save_scan(folder, journal, person, row, moment, draft):
+    """Serialize calls under the album lock. Only accepted views may accompany a scan."""
+    require(capture_key(draft) and row.get("id") in (None, "draft-" + draft))
+    require(row.get("kind") == "measure" and row.get("scene") in (1, 2))
+    clean = entry(row, True, moment)
+    images = row["images"]
+    require(clean.get("photoLines") and isinstance(images, list) and len(images) == len(clean["photos"]))
+    for zone, line in clean["photoLines"][0].items():
+        field = "shoulderSpan" if zone == "shoulder" else zone + "Width"
+        require(clean.get(field) == line[4], "La foto no coincide con la medición")
+    # The diary may be open on an earlier date. Index the files by that day too.
+    stamp = datetime.combine(datetime.fromisoformat(clean["day"]).date(), moment.timetz())
+    created = []
+    try:
+        for i, image in enumerate(images):
+            path = await asyncio.to_thread(keep, folder, person, image, SIDES[i], stamp, clean["photos"][i])
+            if path:
+                created.append(path)
+        old = next((r for r in journal.rows(person) if r["id"] == "draft-" + draft), None)
+        key = journal.change(person, row, moment, draft=draft)
+    except (Exception, asyncio.CancelledError):
+        for path in created:
+            path.unlink(missing_ok=True)
+        raise
+    # Retaking one view in this editor replaces its previous file only. Leave
+    # historical albums, undoable deletions and any shared references alone.
+    if old and old.get("photoLines"):
+        referenced = {k for r in journal.rows(person) for k in r.get("photos", [])}
+        unused = set(old["photos"]) - referenced
+        if unused:
+            await asyncio.to_thread(remove_replaced, folder, person, old["day"], unused)
+    return key
+
+
+def remove_replaced(folder, person, day, unused):
+    for item in listing(folder, person, day):
+        if item["key"] in unused:
+            (_album(folder, person) / item["name"]).unlink(missing_ok=True)
 
 
 NAME = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})\d{2}_(frente|perfil)(?:-([0-9a-f]{32}))?(?:-\d+)?\.jpg")

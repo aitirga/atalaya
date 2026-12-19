@@ -1,5 +1,5 @@
 import { visibleDefinition, DEFINITION_VERSION } from "./definition.js";
-import { useAutosave } from "./autosave.js";
+import { useAutosave, captureKey } from "./autosave.js";
 import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Physique, comparable } from "./physique.js";
 import { scan, measure, sceneOf, labels, torsoEstimate } from "./geometry.js";
@@ -7,7 +7,7 @@ import { LiveCamera } from "./live-camera.js";
 import { detectMirror } from "./mirror.js";
 import { FrameEditor } from "./frame-editor.js";
 import { fmt, delta, ico } from "./common.js";
-import { PhotoStatus } from "./album.js";
+import { MeasuredPhoto, scanPhotos, photoLines } from "./album.js";
 import { Pills } from "../pills.js";
 
 // Coarse colour samples from the left/right background, excluding the subject's central region.
@@ -39,13 +39,11 @@ async function detect(worker, canvas) {
     worker.postMessage(image, [image]);
   });
 }
-function Overlay({ view, lines, bands, previous, side }) {
-  const { width: w, height: h } = view.canvas;
+function Overlay({ view, scan, previous, side, values }) {
+  const { w, h, bands, lines } = scan;
   const lastBands = side ? previous?.depths : previous?.sections;
-  const size = Math.round(Math.max(w, h) * 0.03);
-  return html`<div class="nu-overlay">
-    <img src=${view.image} alt=${side ? "Perfil" : "Frontal"}/>
-    <svg viewBox=${"0 0 " + w + " " + h}>
+  return html`<${MeasuredPhoto} src=${view.image} row=${values} lines=${photoLines(scan)} side=${side}>
+    <svg viewBox=${"0 0 " + w + " " + h} aria-hidden="true">
       ${bands?.map(
         (b, i) =>
           b &&
@@ -60,29 +58,15 @@ function Overlay({ view, lines, bands, previous, side }) {
         }
       </g>`,
       )}
-      ${
-        lines &&
-        Object.entries(lines).map(([k, line]) => {
-          if (!line) return null;
-          const { a, b, cm } = line,
-            old = !side && previous?.[k === "shoulder" ? "shoulderSpan" : k + "Width"];
-          const left = Math.min(w - 2 * size, (a[0] + b[0]) / 2);
-          const y = (a[1] + b[1]) / 2;
-          return html`<g>
-          ${
-            old &&
-            html`<path d=${"M" + a.join(" ") + "L" + b.join(" ")} stroke="#ffb356" stroke-width="7" stroke-dasharray="10 5"
-            transform=${"translate(" + [(a[0] + b[0]) / 2, y] + ") scale(" + old / cm + ") translate(" + [-(a[0] + b[0]) / 2, -y] + ")"}/>`
-          }
-          <path d=${"M" + a.join(" ") + "L" + b.join(" ")} stroke="#4bffd3" stroke-width="5"/>
-          ${[a, b].map(([x, y]) => html`<circle cx=${x} cy=${y} r="7" fill="#13243a" stroke="#4bffd3" stroke-width="4"/>`)}
-          <text x=${left} y=${y - 9} text-anchor="middle" fill="white" font-size=${size} font-weight="700"
-             style="paint-order:stroke;stroke:#0b2836;stroke-width:6">${fmt(cm, 1)}</text>
-        </g>`;
-        })
-      }
+      ${!side && previous && Object.entries(lines).map(([k, line]) => {
+        const old = previous[k === "shoulder" ? "shoulderSpan" : k + "Width"];
+        if (!line || !old) return null;
+        const { a, b, cm } = line, x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+        return html`<path d=${"M" + a.join(" ") + "L" + b.join(" ")} stroke="#ffb356" stroke-width="7" stroke-dasharray="10 5"
+          transform=${`translate(${x} ${y}) scale(${old / cm}) translate(${-x} ${-y})`}/>`;
+      })}
     </svg>
-  </div>`;
+  </${MeasuredPhoto}>`;
 }
 // Exclude distractions outside the frame without changing the mask coordinates.
 function masked({ canvas, corners }) {
@@ -101,13 +85,7 @@ function masked({ canvas, corners }) {
   return copy;
 }
 
-// The private photos this measurement was read from, by their album keys.
-const photoKeys = (views) => {
-  const photos = views.map((v) => v.key).filter(Boolean);
-  return photos.length ? { photos } : {};
-};
-
-export function Body({ data, album, day, cfg, entries, api, editor }) {
+export function Body({ data, day, cfg, entries, api, editor }) {
   const [views, setViews] = useState([]),
     [camera, open] = useState(0);
   const [scene, choose] = useState(cfg.mirror2W && !cfg.mirror1W ? 2 : 1),
@@ -119,7 +97,7 @@ export function Body({ data, album, day, cfg, entries, api, editor }) {
     worker = useRef(),
     closed = useRef(false);
   const autoSave = useAutosave({ api, editor, draft: results
-    ? { day, kind: "measure", fingerprint: views[0].fp, ...results.values, ...photoKeys(views.slice(0, results.scans.length)) } : null });
+    ? { day, kind: "measure", fingerprint: views[0].fp, ...results.values, ...scanPhotos(views, results.scans) } : null });
   const view = views[index],
     paired = views.length === 2;
   const width = cfg["mirror" + scene + "W"],
@@ -136,7 +114,7 @@ export function Body({ data, album, day, cfg, entries, api, editor }) {
   useEffect(top, [camera, results, working]);
   function take(canvas) {
     const image = canvas.toDataURL("image/jpeg", 0.9);
-    const key = data.album ? album.keep(image, camera ? "perfil" : "frente") : null;
+    const key = data.album ? captureKey() : null;
     const fp = fingerprint(canvas);
     if (!camera) {
       const match = sceneOf(fp, entries);
@@ -244,7 +222,7 @@ export function Body({ data, album, day, cfg, entries, api, editor }) {
       )}</div>
       <button class="nu-link" onClick=${() => open(index)}>${ico("camera")} Repetir</button>
     </div>
-    ${data.album && html`<${PhotoStatus} album=${album} paired=${paired}/>`}
+    ${data.album && !results && html`<small>Solo se guardarán las fotos que se usen al medir.</small>`}
     ${error && html`<div role="alert" class="nu-error">${error}
       ${results && html`<button class="nu-link" onClick=${() => open(1)}>Repetir solo el perfil</button>`}</div>`}
     ${
@@ -275,6 +253,7 @@ export function Body({ data, album, day, cfg, entries, api, editor }) {
           paired &&
           html`<button class="nu-link" onClick=${() => {
             setViews(views.slice(0, 1));
+            set(null);
             focus(0);
             warn("");
           }}>Usar solo el frente</button>`
@@ -284,8 +263,10 @@ export function Body({ data, album, day, cfg, entries, api, editor }) {
     `
         : html`
       ${autoSave.status}
-      <${Overlay} view=${view} side=${!!index} lines=${results.scans[index].lines} bands=${results.scans[index].bands} previous=${previous}/>
-      <div class="nu-line nu-space"><small>${index ? "Profundidad" : "Ancho"} · cm ${previous ? " · Anterior en ámbar" : ""}</small>
+      ${data.album && autoSave.id && !autoSave.error && !autoSave.saving &&
+        html`<small>${values.paired ? "Frente y perfil guardados" : "Solo el frente guardado"} en el historial privado.</small>`}
+      <${Overlay} view=${view} side=${!!index} scan=${current} values=${values} previous=${previous}/>
+      <div class="nu-line nu-space"><small>${previous ? "Anterior en ámbar" : ""}</small>
         <button class="nu-link" onClick=${() => set(null)}>Ajustar marco</button></div>
       ${!index && html`<small>${values.shoulderSpan
         ? "La línea superior une los centros estimados de ambos hombros. El brazo que sujeta el móvil queda fuera."
