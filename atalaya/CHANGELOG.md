@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.102
+
+- Buscar directos, vídeos y canales en YouTube, Twitch y Kick desde Esports y Canales. La IA comprueba las fuentes y permite reproducir sin seguir. Filtros, tarjetas y protección de spoilers. Acceso directo a La Casa de los Gemelos VIP.
+
 ## 0.10.101
 
 - Tele: el bloque de la tele apagada queda en «La tele está apagada.» y un solo botón «Encender», que late mientras se enciende.
