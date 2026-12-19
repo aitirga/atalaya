@@ -29,7 +29,7 @@ function Guide({ side, food }) {
   </svg>`;
 }
 
-export function LiveCamera({ side, take, cancel, food = false }) {
+export function LiveCamera({ side, take, cancel, food = false, kept = false }) {
   const video = useRef(),
     [facing, flip] = useState("environment");
   const [ready, setReady] = useState(false),
@@ -150,7 +150,7 @@ export function LiveCamera({ side, take, cancel, food = false }) {
     ${cancel && html`<button class="nu-link" onClick=${cancel}>Volver sin capturar</button>`}</div>`
       : html`<div class="nu-scan-hint"><strong>${side ? "Gira 90° sin cambiar de sitio" : "Encuadra de hombros a cadera"}</strong>
     <p>${side ? "Mantén el móvil alto y adelanta el brazo libre para despejar el abdomen." : "Móvil en la derecha, cerca de la cara. Deja el brazo izquierdo abajo, algo separado de la cintura."}</p>
-    <small>Solo en este dispositivo · La foto no se guarda.</small>
+    ${!kept && html`<small>Solo en este dispositivo · La foto no se guarda.</small>`}
     ${cancel && html`<button class="nu-link" onClick=${cancel}>Volver sin cambiar la toma</button>`}
   </div>`
   }`;

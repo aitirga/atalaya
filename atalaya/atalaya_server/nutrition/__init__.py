@@ -12,7 +12,7 @@ from PIL import Image
 from ..ai import AssistantError, BudgetError
 from ..assistant_routes import _same_origin, _viewer
 from ..hub import HubError
-from . import companion, foods, forecast, vision
+from . import album, companion, foods, forecast, vision
 from .demo import sample
 from .records import AITOR, GERARD, NUTRIENTS, PEOPLE, Journal, number, require, text
 
@@ -132,6 +132,12 @@ def setup(app, folder, box, assistant, *, demo=False):
                 demo=demo,
                 plate=journal.plate(person),
             )
+        if action == "keepPhysique":
+            # A mirror photo of the body, kept on disk for a progress video and never sent back.
+            if person != AITOR or demo:
+                raise web.HTTPForbidden()
+            await asyncio.to_thread(album.keep, folder, person, body.get("image"), body.get("side"), now())
+            return reply(kept=True)
         if action == "savePhoto":
             journal.capture(person, body.get("key"), body.get("row"), now())
             forecast.record(journal, person, now(), journal.rows(person))
@@ -216,6 +222,7 @@ def setup(app, folder, box, assistant, *, demo=False):
             ai=assistant.enabled,
             shopping=bool(list_entity()),
             demo=demo,
+            album=person == AITOR and not demo,
             today=now().date().isoformat(),
             **result,
         )

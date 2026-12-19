@@ -443,3 +443,30 @@ def test_label_serving_becomes_the_default_amount():
     assert serving_grams("1 bar") is None
     assert serving_grams(0) is None
     assert serving_grams(5000) is None
+
+
+async def test_mirror_photos_are_kept_privately_and_never_served(api, tmp_path):
+    picture = io.BytesIO()
+    Image.new("RGB", (480, 640), "gray").save(picture, "JPEG")
+    image = "data:image/jpeg;base64," + base64.b64encode(picture.getvalue()).decode()
+    assert (await api.post())["album"]
+    assert await api.post("keepPhysique", image=image, side="frente") == {"kept": True}
+    await api.post("keepPhysique", image=image, side="perfil")
+    await api.post("keepPhysique", image=image, side="frente")
+    album = tmp_path / "physique" / "geraitor"
+    names = sorted(p.name for p in album.iterdir())
+    assert len(names) == 3 and all(n.endswith(".jpg") for n in names)
+    assert sum("_frente" in n for n in names) == 2 and sum("_perfil" in n for n in names) == 1
+    assert {p.stat().st_mode & 0o777 for p in album.iterdir()} == {0o600}
+    assert album.stat().st_mode & 0o777 == 0o700
+    assert (album / names[0]).read_bytes() == picture.getvalue()
+    assert "physique" not in json.dumps(await api.post())
+    png = io.BytesIO()
+    Image.new("RGB", (480, 640)).save(png, "PNG")
+    fake = "data:image/jpeg;base64," + base64.b64encode(png.getvalue()).decode()
+    for bad in [{"image": fake, "side": "frente"}, {"image": image, "side": "../x"}, {"image": "x", "side": "frente"}]:
+        await api.post("keepPhysique", status=400, **bad)
+    api.viewer.return_value = Viewer(person=GERARD)
+    assert not (await api.post(person=GERARD))["album"]
+    await api.post("keepPhysique", GERARD, status=403, image=image, side="frente")
+    assert not (tmp_path / "physique" / "gerard").exists() and len(list(album.iterdir())) == 3

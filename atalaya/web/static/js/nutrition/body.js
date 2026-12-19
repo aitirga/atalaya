@@ -4,7 +4,7 @@ import { scan, measure, sceneOf, labels, torsoEstimate } from "./geometry.js";
 import { LiveCamera } from "./live-camera.js";
 import { detectMirror } from "./mirror.js";
 import { FrameEditor } from "./frame-editor.js";
-import { fmt, delta, ico } from "./common.js";
+import { fmt, delta, ico, requestNutrition } from "./common.js";
 import { Pills } from "../pills.js";
 
 // Coarse colour samples from the left/right background, excluding the subject's central region.
@@ -98,7 +98,7 @@ function masked({ canvas, corners }) {
   return copy;
 }
 
-export function Body({ day, cfg, entries, busy, save }) {
+export function Body({ data, day, cfg, entries, busy, save }) {
   const [views, setViews] = useState([]),
     [camera, open] = useState(0);
   const [scene, choose] = useState(cfg.mirror2W && !cfg.mirror1W ? 2 : 1),
@@ -132,7 +132,10 @@ export function Body({ day, cfg, entries, busy, save }) {
     }
     const detected = detectMirror(canvas);
     const next = views.slice();
-    next[camera] = { canvas, image: canvas.toDataURL("image/jpeg", 0.9), fp, detected, corners: detected || [] };
+    const image = canvas.toDataURL("image/jpeg", 0.9);
+    next[camera] = { canvas, image, fp, detected, corners: detected || [] };
+    // Every photo is also kept on the server, quietly, for a progress video; Atalaya never shows them.
+    if (data.album) requestNutrition(data.person, "keepPhysique", { image, side: camera ? "perfil" : "frente" }).catch(() => {});
     setViews(next);
     focus(camera);
     open(null);
@@ -194,7 +197,7 @@ export function Body({ day, cfg, entries, busy, save }) {
     }
   }
   if (camera !== null)
-    return html`<${LiveCamera} side=${!!camera} take=${take} cancel=${views.length ? () => open(null) : null}/>`;
+    return html`<${LiveCamera} side=${!!camera} kept=${data.album} take=${take} cancel=${views.length ? () => open(null) : null}/>`;
   if (working)
     return html`<div class="nu-reading" role="status"><img src=${view.image} alt=""/><i/>
     <strong>${index ? "Perfil" : "Frente"} · Analizando el torso…</strong></div>`;
@@ -277,7 +280,7 @@ export function Body({ day, cfg, entries, busy, save }) {
       <small>${values.manualScale ? "Escala por medida personal." : "Escala estimada por IA. Puedes indicar la distancia hombro–cadera en ajustes."} Contrasta las medidas con cinta.</small>
       ${unstable && html`<small>Al variar los cortes, ${unstable.name.toLowerCase()} cambió hasta ${fmt(unstable.value, 1)} cm. No indica el error real. ${unstable.value > 1.5 ? "Repite si hay ropa suelta o bordes confusos." : ""}</small>`}
       <${Physique} row=${values} previous=${previous} history=${history}/>
-      <button class="nu-btn primary" disabled=${busy} onClick=${() => save({ day, kind: "measure", fingerprint: views[0].fp, ...values })}>Guardar medidas sin fotos</button>
+      <button class="nu-btn primary" disabled=${busy} onClick=${() => save({ day, kind: "measure", fingerprint: views[0].fp, ...values })}>Guardar medidas</button>
     `
     }
   </div>`;
