@@ -604,7 +604,14 @@ the shield off to answer on the PC, then turn it back on.
 
 Jumps of 10 s, 30 s, 2 min and 10 min either way, and speeds of 1×, 1.25×, 1.5×, 2×
 and 4×, never say how much is left (a jump past the end stops just short of it),
-and the TV shows each one for a moment. **Standings** looks up where the
+and the TV shows each one for a moment. A broadcast is told by its own site:
+YouTube's live videos count as live (their length runs an hour past the live
+edge, and its player counts from the broadcast's start, so jumps go through it),
+and a Twitch stream only jumps inside what it has loaded, so «Go live» and
+forward jumps no longer leave its player stopped. Watched late, the phone's
+live mark says by how much («Directo · −12 min», from 90 s behind, when the site
+says where its edge is: YouTube does, Twitch does not). From atalaya-pc 0.14.1.
+**Standings** looks up where the
 competition of what the PC shows stands, with nothing to choose: Atalaya tells
 the AI what is on screen (the page's address, its title when the shield is off,
 the match the day's schedule puts on that channel, and a snapshot of the screen

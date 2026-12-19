@@ -161,19 +161,44 @@ _BLOCKED = """
 })()
 """
 
+# How the video `v` stands as a broadcast, and between which two moments a jump may land (`first` and
+# `last`: the start, and a few seconds before the end or the live edge). The sites do not agree:
+# - A video has a length. One that has not loaded yet has none (NaN): that is not a broadcast.
+# - Twitch's broadcast has no length (Infinity) and says it can be sought up to 2^30 seconds; set
+#   there, its player stops for good. Only what it has loaded can be reached.
+# - YouTube's broadcast does have a length, an hour past its live edge, and its player counts from the
+#   broadcast's start, `shift` seconds before the video element does: the player says it is one
+#   (getVideoData), where its edge is (getProgressState) and takes the jumps (seekTo, in its own count).
+# - Any other broadcast that can be gone back in says so itself (seekable).
+# Every script that answers with _STATE runs this first, right after finding `v`.
+_SPAN = """
+const yt = v.closest('#movie_player');
+const ytLive = yt?.getVideoData?.()?.isLive === true;
+const clock = ytLive ? yt.getProgressState?.() : null;
+const shift = clock && isFinite(clock.offset) ? clock.offset : 0;
+const live = v.duration === Infinity || ytLive;
+const far = v.seekable.length ? v.seekable.end(v.seekable.length - 1) : Infinity;
+const loose = live && !clock && (ytLive || !(far - v.currentTime < 86400));
+const kept = loose ? v.buffered : v.seekable;
+const from = kept.length ? kept.start(0) : loose ? v.currentTime : 0;
+const upto = kept.length ? kept.end(kept.length - 1) : v.currentTime;
+const first = clock && isFinite(clock.seekableStart) ? clock.seekableStart - shift : from;
+const edge = clock && isFinite(clock.seekableEnd) ? clock.seekableEnd - shift : upto;
+const last = live ? edge - 2 : isFinite(v.duration) ? Math.max(0, v.duration - 3) : v.currentTime;
+const jump = (to) => {
+  if (typeof yt?.seekTo === 'function') yt.seekTo(to + shift, true);
+  else v.currentTime = to;
+};
+"""
 # What each media action does on that video; every one answers with the video's state, which never
-# carries its length (only whether it is live, which a length cannot be).
+# carries its length: only whether it is a broadcast and, when the site says where its live edge is,
+# how many seconds behind it (`behind`; None when it does not, as on Twitch).
 # Also how tall the video is and the screen in its own pixels, to say what upscaling turns it into.
 _STATE = (
-    "({paused: v.paused, muted: v.muted, volume: Math.round(v.volume*100), time: v.currentTime,"
-    " live: !isFinite(v.duration),"
+    "({paused: v.paused, muted: v.muted, volume: Math.round(v.volume*100), time: v.currentTime, live,"
+    " behind: live && !loose ? Math.max(0, Math.round(edge - v.currentTime)) : null,"
     " rate: v.playbackRate, ended: !!window.__atalayaEnded, height: v.videoHeight,"
     " screen: Math.round((globalThis.screen?.height || 0) * (globalThis.devicePixelRatio || 1))})"
-)
-# Where a jump may land: the start, and a few seconds before the end (or the live edge).
-_LAST = (
-    "(isFinite(v.duration) ? Math.max(0, v.duration - 3)"
-    " : v.seekable.length ? v.seekable.end(v.seekable.length - 1) - 2 : v.currentTime)"
 )
 _RESUME = """
 if (window.__atalayaEnded) {
@@ -183,13 +208,17 @@ if (window.__atalayaEnded) {
 }
 """
 # YouTube may swap the media source for an ad while resuming a jump. Its player handles that
-# transition, whereas play() on the previous source rejects with AbortError.
+# transition, whereas play() on the previous source rejects with AbortError. Twitch drops a paused
+# broadcast: asked to play, its player loads it again and that same error is all play() says, while
+# the broadcast starts. An AbortError is the site taking over, not a failure.
 _PLAY = (
     _RESUME
     + """
 const player = v.closest('#movie_player');
 if (typeof player?.playVideo === 'function') player.playVideo();
-else await v.play();
+else {
+  try { await v.play(); } catch (error) { if (error.name !== 'AbortError') throw error; }
+}
 """
 )
 _PAUSE = """
@@ -203,7 +232,10 @@ MEDIA = {
     "pause": _PAUSE,
     "mute": "v.muted = !v.muted;",
     "full_volume": "v.volume = 1;",
-    "live": f"if (v.seekable.length) {{ v.currentTime = Math.max(0, {_LAST}); }} {_PLAY}",
+    "live": f"""
+if (live && typeof yt?.seekToLiveHead === 'function') yt.seekToLiveHead();
+else if (live && last > v.currentTime) jump(last);
+{_PLAY}""",
     "state": "",
 }
 MAX_JUMP = 3600  # seconds, either way
@@ -549,7 +581,7 @@ def media_script(action: str) -> str:
         return seek_script(-10 if action == "back10" else 10)
     if action not in MEDIA:
         raise ValueError(f"unknown media action {action!r}")
-    return f"(async () => {{ const v = {_VIDEO}; if (!v) return null; {MEDIA[action]} return {_STATE}; }})()"
+    return f"(async () => {{ const v = {_VIDEO}; if (!v) return null; {_SPAN} {MEDIA[action]} return {_STATE}; }})()"
 
 
 def shield_script() -> str:
@@ -624,22 +656,22 @@ def seek_script(seconds: int) -> str:
     """Jump `seconds` (whole, either way, at most an hour), landing between the start and just before the end."""
     if isinstance(seconds, bool) or not isinstance(seconds, int) or not -MAX_JUMP <= seconds <= MAX_JUMP:
         raise ValueError("a jump is a whole number of seconds, at most an hour either way")
-    # Inside the final margin a forward jump must never rewind or keep restarting those seconds.
+    # Inside the final margin a forward jump must never rewind or keep restarting those seconds, and a
+    # jump back never goes forward. YouTube coordinates unbuffered jumps with its own player,
+    # including loading a new segment.
     target = (
-        f"Math.max(v.currentTime, Math.min({_LAST}, v.currentTime + ({seconds})))"
+        f"Math.max(v.currentTime, Math.min(last, v.currentTime + ({seconds})))"
         if seconds >= 0
-        else f"Math.max(v.seekable.length ? v.seekable.start(0) : 0, v.currentTime + ({seconds}))"
+        else f"Math.min(v.currentTime, Math.max(first, v.currentTime + ({seconds})))"
     )
-    # YouTube coordinates unbuffered jumps with its own player, including loading a new segment.
     return f"""(() => {{
       const v = {_VIDEO};
       if (!v) return null;
+      {_SPAN}
       const next = {target};
       if (next !== v.currentTime) {{
         {_RESUME if seconds < 0 else ""}
-        const player = v.closest('#movie_player');
-        if (typeof player?.seekTo === 'function') player.seekTo(next, true);
-        else v.currentTime = next;
+        jump(next);
       }}
       return {_STATE};
     }})()"""
@@ -697,9 +729,8 @@ def resume_script(seconds: float) -> str:
     return f"""(() => {{
       const v = {_VIDEO};
       if (!v) return null;
-      const player = v.closest('#movie_player');
-      if (typeof player?.seekTo === 'function') player.seekTo({seconds:.1f}, true);
-      else v.currentTime = {seconds:.1f};
+      {_SPAN}
+      jump({seconds:.1f});
       return {_STATE};
     }})()"""
 
@@ -772,7 +803,7 @@ def go_script(silent: bool, play: bool) -> str:
 def speed_script(rate: float) -> str:
     if isinstance(rate, bool) or rate not in RATES:
         raise ValueError(f"the speed is one of {RATES}")
-    return f"(() => {{ const v = {_VIDEO}; if (!v) return null; v.playbackRate = {rate}; return {_STATE}; }})()"
+    return f"(() => {{ const v = {_VIDEO}; if (!v) return null; {_SPAN} v.playbackRate = {rate}; return {_STATE}; }})()"
 
 
 def layer_script(data: dict[str, Any]) -> str:
@@ -1337,7 +1368,8 @@ class Chrome:
         if type(level) is not int or not 0 <= level <= 100:
             raise ValueError("invalid volume")
         return await self.evaluate(
-            f"(() => {{ const v = {_VIDEO}; if (!v) return null; v.volume = {level}/100; return {_STATE}; }})()",
+            f"(() => {{ const v = {_VIDEO}; if (!v) return null; {_SPAN}"
+            f" v.volume = {level}/100; return {_STATE}; }})()",
             gesture=True,
         )
 

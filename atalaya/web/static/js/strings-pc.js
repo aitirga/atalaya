@@ -4,6 +4,7 @@ import { addStrings } from "./i18n.js";
 
 addStrings("es", {
   "pc.elapsed": "Tiempo visto de este vídeo",
+  "pc.live_behind": "Directo · −{time}",
   "pc.casters": "Otros comentaristas",
   "pc.casters.same": "Cambia al mismo partido con otros comentaristas.",
   "pc.casters.start": "Cambia a la misma sesión con otros comentaristas, desde el principio.",
@@ -181,6 +182,7 @@ addStrings("es", {
 
 addStrings("en", {
   "pc.elapsed": "Time watched of this video",
+  "pc.live_behind": "Live · −{time}",
   "pc.casters": "Other casters",
   "pc.casters.same": "Switches to the same match with other casters.",
   "pc.casters.start": "Switches to the same session with other casters, from the start.",

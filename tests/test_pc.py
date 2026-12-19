@@ -1377,7 +1377,7 @@ async def test_changing_the_player_moves_what_is_on_screen_there_at_the_same_mom
     await agent._moving  # noqa: SLF001
     assert ["quit"] in fake.commands and ("open", url, True) in browser.done  # with its shield, in Chrome
     resumed = [step[1] for step in browser.done if step[0] == "script"]
-    assert resumed and "seekTo(75.5, true)" in resumed[-1]  # where mpv was
+    assert resumed and "jump(75.5)" in resumed[-1]  # where mpv was, in the player's own count
     again = await agent.handle({"op": "player", "name": "chrome", "now": True})
     assert again["moving"] is False  # already there
 
@@ -2644,3 +2644,67 @@ async def test_lsfg_leaves_existing_sessions_alone_and_restores_settings_on_canc
         await task
     process.terminate.assert_called_once()
     assert settings.read_bytes() == original and list(settings.parent.iterdir()) == [settings]
+
+
+def test_a_broadcast_is_told_by_its_site_and_jumps_stay_within_it():
+    """What YouTube's and Twitch's players report for a broadcast, as seen on the real sites."""
+    script = """
+        const assert = require('node:assert/strict');
+        const window = globalThis;
+        const ranges = (...pairs) => ({length: pairs.length, start: i => pairs[i][0], end: i => pairs[i][1]});
+        const video = (more) => ({
+          paused: false, muted: false, volume: 1, videoHeight: 1080, readyState: 4, playbackRate: 1, closest: () => null, hasAttribute: () => false,
+          pause() { this.paused = true; }, play() { this.paused = false; return Promise.resolve(); }, ...more
+        });
+        let main;
+        const document = {querySelectorAll: () => [main]};
+        (async () => {
+    """
+    script += f"""
+        // YouTube: a length an hour past the live edge, and a player that counts from the broadcast's start.
+        const sought = [];
+        const clock = {{current: 9979270, seekableStart: 9936164, seekableEnd: 9979444, offset: 9932399}};
+        const player = {{
+          getVideoData: () => ({{isLive: true}}), getProgressState: () => clock,
+          seekTo: (time, allow) => sought.push([time, allow]), playVideo() {{ main.paused = false; }},
+        }};
+        main = video({{duration: 50390, currentTime: 46871, seekable: ranges([0, 50390]), closest: () => player}});
+        let state = await {chrome.media_script("state")};
+        assert.deepEqual([state.live, state.behind], [true, 174]);
+        assert.ok(!('duration' in state));
+        {chrome.seek_script(-30)};
+        assert.deepEqual(sought.pop(), [9979240, true]);
+        {chrome.seek_script(600)};
+        assert.deepEqual(sought.pop(), [9979442, true]);  // the live edge, not ten minutes past it
+        await {chrome.media_script("live")};
+        assert.deepEqual(sought.pop(), [9979442, true]);
+        player.seekToLiveHead = () => sought.push('head');
+        await {chrome.media_script("live")};
+        assert.equal(sought.pop(), 'head');
+        // Put back where it was after Chrome restarts: the element's time, in the player's own count.
+        {chrome.resume_script(46000)};
+        assert.deepEqual(sought.pop(), [9978399, true]);
+        // Twitch: no length, «seekable» for ever, and only a few seconds loaded.
+        main = video({{duration: Infinity, currentTime: 70, seekable: ranges([0, 1073741824]), buffered: ranges([66, 79])}});
+        state = await {chrome.media_script("live")};
+        assert.equal(main.currentTime, 77);
+        assert.deepEqual([state.live, state.behind], [true, null]);
+        {chrome.seek_script(600)};
+        assert.equal(main.currentTime, 77);
+        {chrome.seek_script(-30)};
+        assert.equal(main.currentTime, 66);
+        // Paused, Twitch drops the broadcast: play() is interrupted while its player loads it again.
+        main.paused = true;
+        main.play = () => Promise.reject(Object.assign(new Error('interrupted'), {{name: 'AbortError'}}));
+        assert.equal((await {chrome.media_script("play_pause")}).live, true);
+        main.play = () => Promise.reject(Object.assign(new Error('no'), {{name: 'NotAllowedError'}}));
+        await assert.rejects({chrome.media_script("play")});
+        // A broadcast that can be gone back in says where its edge is; a video not loaded yet is not one.
+        main = video({{duration: Infinity, currentTime: 500, seekable: ranges([0, 1245]), buffered: ranges([480, 520])}});
+        assert.equal((await {chrome.media_script("state")}).behind, 745);
+        main = video({{duration: NaN, currentTime: 0, seekable: ranges(), buffered: ranges()}});
+        state = await {chrome.media_script("state")};
+        assert.deepEqual([state.live, state.behind], [false, null]);
+        }})();
+    """
+    subprocess.run(["node", "-"], input=script, text=True, check=True, timeout=10)  # noqa: S603, S607

@@ -280,6 +280,17 @@ export function usePlaying(url) {
  * What the TV shows, as a card: where it comes from, its name (the match, the session, or the page's
  * title), how far into it the video is (never how much is left) and, for a known session, its casters.
  */
+// A broadcast this far behind its live edge is being watched late: its mark says by how much.
+const BEHIND_SECONDS = 90;
+/** 12 min, 1 h 05 min: how far behind the live edge a broadcast is watched; null at the edge. */
+export function behindWords(video) {
+  const behind = video?.live ? video.behind : null;
+  if (typeof behind !== "number" || behind < BEHIND_SECONDS) return null;
+  const minutes = Math.round(behind / 60);
+  if (minutes < 60) return `${minutes} min`;
+  return `${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, "0")} min`;
+}
+
 function NowPlaying({ pc, page, video, site, playing, now }) {
   const on = !page.shield && matchOnAir(page.url, now);
   const session = playing?.kind === "session" ? playing.sessions.find((item) => item.id === playing.id) : null;
@@ -292,7 +303,7 @@ function NowPlaying({ pc, page, video, site, playing, now }) {
   return html`<div class=${`pc-now ${(site || "").toLowerCase()}${video && !video.paused ? " playing" : ""}`}>
     <span class=${`tv-mark pc-mark ${(site || "").toLowerCase()}`}><${Icon} name=${site === "YouTube" ? "play" : site === "Twitch" ? "gamepad" : "monitor"} /></span>
     <span class="pc-now-text">
-      <small>${[site, line].filter(Boolean).join(" · ")}${video?.live && html` <${LiveMark} />`}</small>
+      <small>${[site, line].filter(Boolean).join(" · ")}${video?.live && html` <${LiveMark} label=${behindWords(video) ? t("pc.live_behind", { time: behindWords(video) }) : undefined} quiet=${!!behindWords(video)} />`}</small>
       <b>${title || t("pc.nothing")}</b>
       ${(casters.length > 0 || language) &&
       html`<small class="pc-now-casters"><${Icon} name="mic" /><${LangTag} code=${language} on />${casters.join(", ") || languageName(language)}</small>`}
