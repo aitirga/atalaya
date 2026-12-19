@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.117
+
+- Esports: el registro dice qué encuentra la búsqueda de torneos en YouTube.
+
 ## 0.10.116
 
 - Esports: la búsqueda en YouTube de los torneos en curso empieza por los más importantes (la Stellar Fest ya no se queda fuera).
