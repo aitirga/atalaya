@@ -445,7 +445,7 @@ def test_label_serving_becomes_the_default_amount():
     assert serving_grams(5000) is None
 
 
-async def test_mirror_photos_are_kept_privately_and_never_served(api, tmp_path):
+async def test_mirror_photos_are_kept_privately_for_their_owner_only(api, tmp_path):
     picture = io.BytesIO()
     Image.new("RGB", (480, 640), "gray").save(picture, "JPEG")
     image = "data:image/jpeg;base64," + base64.b64encode(picture.getvalue()).decode()
@@ -513,3 +513,61 @@ async def test_same_day_scan_retake_and_deletion_leave_other_sessions_and_both_p
     result = await api.post("save", row={"kind": "delete", **first})
     assert result["entries"] == entries[1:]
     assert len(list((tmp_path / "physique" / "geraitor").glob("*.jpg"))) == 2
+
+
+async def test_measure_photos_are_linked_listed_and_served_only_to_their_owner(api, tmp_path):
+    picture = io.BytesIO()
+    Image.new("RGB", (480, 640), "gray").save(picture, "JPEG")
+    image = "data:image/jpeg;base64," + base64.b64encode(picture.getvalue()).decode()
+    front, side = "d" * 32, "e" * 32
+    await api.post("keepPhysique", key=front, image=image, side="frente")
+    await api.post("keepPhysique", key=side, image=image, side="perfil")
+    today = datetime.now(ZONE).date().isoformat()
+    origin = {"Origin": str(api.client.make_url("/"))}
+    response = await api.client.get(nutrition.BASE + "/photos", params={"day": today}, headers=origin)
+    listed = (await response.json())["photos"]
+    assert "no-store" in response.headers["Cache-Control"]
+    assert [p["side"] for p in listed] == ["frente", "perfil"] and {p["key"] for p in listed} == {front, side}
+    served = await api.client.get(nutrition.BASE + "/photos/" + listed[0]["name"], headers=origin)
+    assert served.status == 200 and await served.read() == picture.getvalue()
+    for name in ["../nutrition.sqlite3", "x.jpg", listed[0]["name"].replace("frente", "perfil", 1) + "x"]:
+        bad = await api.client.get(nutrition.BASE + "/photos/" + name, headers=origin)
+        assert bad.status in (400, 404)
+    missing = await api.client.get(nutrition.BASE + "/photos/2026-01-01_120000_frente.jpg", headers=origin)
+    assert missing.status == 404
+    assert (await api.client.get(nutrition.BASE + "/photos", params={"day": "nope"}, headers=origin)).status == 400
+    cross = await api.client.get(
+        nutrition.BASE + "/photos/" + listed[0]["name"], headers={"Origin": "https://elsewhere.example"}
+    )
+    assert cross.status == 403
+    scan = {
+        "kind": "measure",
+        "day": today,
+        "scene": 1,
+        "stature": 177,
+        "waistWidth": 30,
+        "definition": 4.2,
+        "definitionV": 2,
+        "photos": [front, side],
+    }
+    saved = (await api.post("save", row=scan))["entries"][-1]
+    assert saved["photos"] == [front, side] and saved["definitionV"] == 2
+    for photos in [["x"], [front] * 3, "abc"]:
+        await api.post("save", row=scan | {"photos": photos}, status=400)
+    goal = {
+        "kind": "config",
+        "physique": {"goals": {"vtaper": 1.6, "belly": -0.5}, "level": 4.5, "since": today, "base": {"vtaper": 1.3}},
+    }
+    stored = next(r for r in (await api.post("save", row=goal))["entries"] if r["kind"] == "config")
+    assert stored["physique"] == {
+        "level": 4.5,
+        "goals": {"vtaper": 1.6, "belly": -0.5},
+        "base": {"vtaper": 1.3},
+        "since": today,
+    }
+    await api.post("save", row={"kind": "config", "physique": {"goals": {"vtaper": 9}}}, status=400)
+    await api.post("save", row={"kind": "config", "physique": {"level": 10}}, status=400)
+    api.viewer.return_value = Viewer(person=GERARD)
+    other = await api.client.get(nutrition.BASE + "/photos/" + listed[0]["name"], headers=origin)
+    assert other.status == 403
+    assert (await api.client.get(nutrition.BASE + "/photos", params={"day": today}, headers=origin)).status == 403

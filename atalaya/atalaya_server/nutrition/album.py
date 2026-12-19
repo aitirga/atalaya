@@ -1,8 +1,8 @@
-"""Mirror photos of the body, kept for a progress video later and never served back by Atalaya.
+"""Mirror photos of the body, kept for a progress video and shown back only to their owner.
 
 Each Frente or Perfil photo taken in Nutrition's body scan arrives here as it is taken and is written to
-`<data>/nutrition/physique/<person>/<date>_<time>_<side>-<key>.jpg`. Nothing lists, shows or downloads them:
-they leave the add-on only with a Home Assistant backup or by copying the folder.
+`<data>/nutrition/physique/<person>/<date>_<time>_<side>-<key>.jpg`. A measurement keeps the keys of the
+photos it was read from; Nutrition lists a day's photos and serves one file at a time to the same person.
 """
 
 import base64
@@ -61,3 +61,31 @@ def keep(folder: Path, person: str, image, side, moment: datetime, key=None) -> 
         finally:
             tmp.unlink(missing_ok=True)
         return path
+
+
+NAME = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})\d{2}_(frente|perfil)(?:-([0-9a-f]{32}))?(?:-\d+)?\.jpg")
+
+
+def _album(folder: Path, person: str) -> Path:
+    return folder / "physique" / person.removeprefix("person.")
+
+
+def listing(folder: Path, person: str, day) -> list[dict]:
+    """The photos of one day, oldest first: {name, side, time, key}."""
+    day = datetime.strptime(str(day), "%Y-%m-%d").date().isoformat()
+    album = _album(folder, person)
+    if not album.is_dir():
+        return []
+    found = []
+    for path in sorted(album.glob(f"{day}_*.jpg")):
+        match = NAME.fullmatch(path.name)
+        if match:
+            found.append({"name": path.name, "side": match[4], "time": f"{match[2]}:{match[3]}", "key": match[5]})
+    return found
+
+
+def photo(folder: Path, person: str, name) -> Path | None:
+    """One photo of this person's album by its exact file name, or None."""
+    require(isinstance(name, str) and NAME.fullmatch(name), "Foto no válida")
+    path = _album(folder, person) / name
+    return path if path.is_file() else None

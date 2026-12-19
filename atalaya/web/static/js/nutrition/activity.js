@@ -6,6 +6,8 @@ import { Physique, comparable } from "./physique.js";
 import { labels } from "./geometry.js";
 import { history, trend, dayIndex, shift } from "./model.js";
 import { Evolution, MeasureIcon, colorOf, defaults, order } from "./evolution.js";
+import { MeasurePhotos } from "./album.js";
+import { Goal } from "./goal.js";
 
 const metrics = {
   weight: "Peso",
@@ -20,7 +22,7 @@ const unit = (k) => (k === "definition" ? " / 10" : k === "weight" ? " kg" : k =
 const fields = (row) => Object.keys(metrics).filter((k) => row[k] != null);
 const summary = (row) => fields(row).map((k) => metrics[k] + " " + fmt(row[k], 1) + unit(k)).join(" · ");
 
-export function Log({ row, kind, day, energy, busy, save, entries = [], api, editor }) {
+export function Log({ row, kind, day, energy, busy, save, entries = [], api, editor, data }) {
   const [values, set] = useState({ ...row });
   const input = useRef();
   const weight = kind === "measure";
@@ -37,7 +39,7 @@ export function Log({ row, kind, day, energy, busy, save, entries = [], api, edi
     html`<${Field} label=${label} type=${type} value=${values[k]} onChange=${(v) => set({ ...values, [k]: v })}/>`;
   return html`<div class="nu-stack">
     ${row.scene
-      ? html`<${Physique} row=${row} previous=${earlier.at(-1)} history=${earlier}/>`
+      ? html`${data?.album && html`<${MeasurePhotos} row=${row}/>`}<${Physique} row=${row} previous=${earlier.at(-1)} history=${earlier}/>`
       : row.source === "Apple"
         ? html`<p>Dato sincronizado con Apple. Si se vuelve a importar tras borrarlo, aparecerá de nuevo.</p>`
         : weight
@@ -128,18 +130,21 @@ function Graph({ days, day, cfg, energy }) {
   </div>`;
 }
 
-function Shape({ entries, day, save, busy, shown, toggle }) {
+function Shape({ data, entries, day, save, busy, shown, toggle }) {
   const rows = entries.filter((r) => r.day <= day && r.kind === "measure").sort((a, b) => a.day.localeCompare(b.day));
   const photo = rows.filter((r) => r.scene).at(-1);
   const keys = order(Object.keys(metrics).filter((k) => rows.some((r) => r[k] != null)));
-  const [all, expand] = useState(false);
+  const [all, expand] = useState(false),
+    [opened, see] = useState(() => new Set());
   const blocks = rows.filter((r) => fields(r).some((k) => k !== "weight")).reverse();
   const earlier = photo ? rows.filter((r) => r !== photo && comparable(photo, r)) : [];
   return html`<div class="nu-card nu-shape"><div class="nu-line nu-space"><h3>Mis medidas</h3>
     <small>${blocks.length} sesiones</small></div>
     ${blocks.length > 0 && html`<details class="nu-sessions"><summary>Historial de medidas</summary>
       ${blocks.slice(0, all ? blocks.length : 6).map((r, i) => html`<div class="nu-session" key=${r.id}>
-        <details><summary>${dateLabel(r.day)} · ${r.scene ? r.paired ? "Frente y perfil" : "Frente" : "Manual"} · #${blocks.length - i}</summary>
+        <details onToggle=${(e) => e.currentTarget.open && !opened.has(r.id) && see(new Set([...opened, r.id]))}>
+          <summary>${dateLabel(r.day)} · ${r.scene ? r.paired ? "Frente y perfil" : "Frente" : "Manual"} · #${blocks.length - i}</summary>
+          ${data.album && r.scene && opened.has(r.id) && html`<${MeasurePhotos} row=${r}/>`}
           <p>${summary(r)}</p>
           ${r.scene && html`<${Physique} row=${r} previous=${rows.slice(0, rows.indexOf(r)).filter((x) => comparable(r, x)).at(-1)}/>`}
         </details>
@@ -231,6 +236,7 @@ export function Activity(props) {
   const d = s.today;
   return html`<div class="nu-grid">
     <div class="nu-stack"><${Graph} ...${props}/>
+      <${Goal} ...${props}/>
       <${Evolution} days=${props.days} day=${props.day} keys=${keys} shown=${shown} toggle=${toggle}/>
       <${Shortcuts} show=${show}/>
       <${Shape} ...${props} shown=${shown} toggle=${toggle}/>

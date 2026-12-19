@@ -29,9 +29,27 @@ function Guide({ side, food }) {
   </svg>`;
 }
 
+// The ultra-wide lens (0.5×) fits a whole mirror from closer. Browsers reach it two ways: a camera with a
+// zoom range below 1 (Chrome on many Android phones, recent iPhones) or a separate «ultra wide» camera
+// (Safari on iPhone lists it as its own device once the camera is allowed). Neither is guaranteed.
+const LENS = "nu-lens";
+const ULTRA = /ultra/i;
+const FRONT = /front|frontal|delantera|user/i;
+
+async function ultraWide(track) {
+  const zoom = track.getCapabilities?.().zoom;
+  if (zoom && zoom.min < 1) return { zoom: Math.max(zoom.min, 0.5) };
+  const current = track.getSettings?.().deviceId;
+  const devices = await navigator.mediaDevices.enumerateDevices();
+  const ultra = devices.find((d) => d.kind === "videoinput" && ULTRA.test(d.label) && !FRONT.test(d.label));
+  return ultra && ultra.deviceId !== current ? { device: ultra.deviceId } : ultra ? { same: true } : null;
+}
+
 export function LiveCamera({ side, take, cancel, food = false, kept = false }) {
   const video = useRef(),
     [facing, flip] = useState("environment");
+  const [lens, setLens] = useState(() => (food ? 1 : Number(localStorage.getItem(LENS)) || 0.5)),
+    [wide, canWiden] = useState(false);
   const [ready, setReady] = useState(false),
     [error, fail] = useState("");
   const [seconds, timer] = useState(food ? 0 : 3),
@@ -57,11 +75,29 @@ export function LiveCamera({ side, take, cancel, food = false, kept = false }) {
       setReady(false);
       fail("");
       try {
-        const media = await navigator.mediaDevices.getUserMedia({
-          audio: false,
-          video: { facingMode: { ideal: facing }, width: { ideal: 1920 }, height: { ideal: 1440 } },
-        });
+        const size = { width: { ideal: 1920 }, height: { ideal: 1440 } };
+        let media = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, ...size } });
         if (closed) return media.getTracks().forEach((t) => t.stop());
+        const back = !food && facing === "environment";
+        const option = back ? await ultraWide(media.getVideoTracks()[0]).catch(() => null) : null;
+        if (closed) return media.getTracks().forEach((t) => t.stop());
+        canWiden(!!option && !option.same);
+        if (option && lens < 1) {
+          try {
+            if (option.zoom) await media.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: option.zoom }] });
+            else if (option.device) {
+              media.getTracks().forEach((t) => t.stop());
+              media = await navigator.mediaDevices.getUserMedia({ audio: false, video: { deviceId: { exact: option.device }, ...size } });
+            }
+          } catch {
+            // Keep the normal lens when the wide one does not open.
+            if (!media.active) media = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: facing }, ...size } });
+            canWiden(false);
+          }
+          if (closed) return media.getTracks().forEach((t) => t.stop());
+        } else if (option?.zoom && lens >= 1) {
+          await media.getVideoTracks()[0].applyConstraints({ advanced: [{ zoom: 1 }] }).catch(() => {});
+        }
         stream = media;
         player.srcObject = stream;
         stream.getVideoTracks()[0].onended = () => {
@@ -89,7 +125,7 @@ export function LiveCamera({ side, take, cancel, food = false, kept = false }) {
       document.removeEventListener("visibilitychange", hide);
       stop();
     };
-  }, [facing, attempt]);
+  }, [facing, attempt, lens]);
   function shoot() {
     const player = video.current;
     if (!player?.videoWidth || player.readyState < 2) {
@@ -115,7 +151,13 @@ export function LiveCamera({ side, take, cancel, food = false, kept = false }) {
     <div class="nu-viewfinder">
       <video ref=${video} muted playsinline autoplay></video>
       ${!error && html`<${Guide} side=${side} food=${food}/>`}
-      ${ready && !error && html`<${LiveGuide} key=${facing + attempt} video=${video} food=${food} side=${side}/>`}
+      ${ready && !error && html`<${LiveGuide} key=${facing + attempt + lens} video=${video} food=${food} side=${side}/>`}
+      ${wide && !count && html`<button type="button" class="nu-lens" aria-label=${lens < 1 ? "Cambiar a 1×" : "Cambiar a 0,5× gran angular"}
+        onClick=${() => {
+          const next = lens < 1 ? 1 : 0.5;
+          localStorage.setItem(LENS, String(next));
+          setLens(next);
+        }}><span aria-pressed=${lens < 1}>0,5×</span><span aria-pressed=${lens >= 1}>1×</span></button>`}
       <div class="nu-live-badge"><i/>${food ? (side ? "02 · De lado" : "01 · Desde arriba") : side ? "02 · Perfil" : "01 · Frente"}</div>
       ${!ready && !error && html`<span role="status">Abriendo cámara…</span>`}
       ${count > 0 && html`<strong role="status" key=${count}>${count}</strong>`}

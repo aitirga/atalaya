@@ -133,7 +133,7 @@ def setup(app, folder, box, assistant, *, demo=False):
                 plate=journal.plate(person),
             )
         if action == "keepPhysique":
-            # A mirror photo of the body, kept on disk for a progress video and never sent back.
+            # A mirror photo of the body, kept on disk for a progress video; only its owner sees it again.
             if person != AITOR or demo:
                 raise web.HTTPForbidden()
             await asyncio.to_thread(
@@ -260,7 +260,35 @@ def setup(app, folder, box, assistant, *, demo=False):
             message = str(exc) if type(exc) is ValueError and not exc.__cause__ else ""
             raise web.HTTPBadRequest(text=message[:140] or "Revisa los datos o la imagen") from exc
 
+    async def owner(req):
+        """Only the person whose album it is, from a recognized personal device."""
+        _same_origin(req)
+        viewer = await _viewer(req)
+        if viewer.guest or viewer.person != AITOR or demo:
+            raise web.HTTPForbidden()
+        return viewer.person
+
+    async def photos(req):
+        person = await owner(req)
+        try:
+            found = await asyncio.to_thread(album.listing, folder, person, req.query.get("day", ""))
+        except ValueError as exc:
+            raise web.HTTPBadRequest(text="Revisa la fecha") from exc
+        return reply(photos=found)
+
+    async def picture(req):
+        person = await owner(req)
+        try:
+            path = await asyncio.to_thread(album.photo, folder, person, req.match_info["name"])
+        except ValueError as exc:
+            raise web.HTTPBadRequest() from exc
+        if path is None:
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={**PRIVATE, "Content-Type": "image/jpeg"})
+
     app.router.add_post(BASE, dispatch)
+    app.router.add_get(BASE + "/photos", photos, allow_head=False)
+    app.router.add_get(BASE + "/photos/{name}", picture, allow_head=False)
     model_dir = Path(__file__).resolve().parents[2] / "pose"
     if (model_dir / "pose.task").is_file():
         app.router.add_static("/nutrition-model", model_dir)

@@ -73,18 +73,19 @@ export function describeShape(row, previous) {
   return messages;
 }
 
-function silhouette(samples) {
+export function silhouette(samples) {
   const points = samples.map((v, i) => [v, i]).filter(([v]) => v);
   const coords = (sign) => points.map(([v, i]) => [85 + sign * v * 1.6, 12 + i * 4.9].join(","));
   return [...coords(-1), ...coords(1).reverse()].join(" ");
 }
 
-function Torso({ row, previous }) {
+export function Torso({ row, previous, ideal }) {
   const [angle, turn] = useState(35);
   const stack = sectionModel(row, angle);
   const earlier = sectionModel(previous, angle);
+  const goal = sectionModel(ideal, angle);
   if (!stack) return null;
-  const full = [...stack.outline, ...(earlier?.outline || [])];
+  const full = [...stack.outline, ...(earlier?.outline || []), ...(goal?.outline || [])];
   const unit = Math.min(
     115 / Math.max(...full.map(([x]) => Math.abs(x))),
     82 / Math.max(...full.map(([, y]) => Math.abs(y))),
@@ -113,11 +114,16 @@ function Torso({ row, previous }) {
         stroke="#ffbf70" stroke-width="2" fill="none" stroke-dasharray="4 3"/>`,
         )
       }
+      ${goal && html`<polygon points=${screen(goal.outline)} fill="#c9a8ff" opacity=".1"/>
+        ${[0, 8, 16, 24].map((i) => html`<polyline points=${screen(goal.levels[i].front)} fill="none" stroke="#d9c2ff" stroke-width="1.4" opacity=".75"/>`)}
+        ${[-1, 1].map((s) => html`<polyline points=${screen(goal.levels.map((l) => (s === 1 ? l.right : l.left)))}
+          stroke="#d9c2ff" stroke-width="2.6" fill="none" stroke-dasharray="7 4"/>`)}`}
     </svg>
     <input type="range" min="0" max="90" value=${angle} onInput=${(e) => turn(Number(e.target.value))} aria-label="Girar las secciones del tronco" aria-valuetext=${angle + " grados"}/>
     <div class="nu-line nu-space"><button type="button" onClick=${() => turn(0)}>Frente</button>
     <span>${angle}°</span><button type="button" onClick=${() => turn(90)}>Perfil</button></div>
     ${earlier && html`<small>Ámbar · ${dateLabel(previous.day)} · Cambio ${delta(row.volume - previous.volume, " l")}</small>`}
+    ${goal && html`<small>Violeta · tu cuerpo con las metas: misma cadera y hombros, cintura y abdomen recortados, pecho al canon.</small>`}
   </div>
   <small>Forma aproximada con secciones elípticas centradas. Desliza para girar entre las dos vistas.</small>`;
 }

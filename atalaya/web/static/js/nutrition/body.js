@@ -1,4 +1,4 @@
-import { visibleDefinition } from "./definition.js";
+import { visibleDefinition, DEFINITION_VERSION } from "./definition.js";
 import { useAutosave } from "./autosave.js";
 import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Physique, comparable } from "./physique.js";
@@ -101,6 +101,12 @@ function masked({ canvas, corners }) {
   return copy;
 }
 
+// The private photos this measurement was read from, by their album keys.
+const photoKeys = (views) => {
+  const photos = views.map((v) => v.key).filter(Boolean);
+  return photos.length ? { photos } : {};
+};
+
 export function Body({ data, album, day, cfg, entries, api, editor }) {
   const [views, setViews] = useState([]),
     [camera, open] = useState(0);
@@ -113,7 +119,7 @@ export function Body({ data, album, day, cfg, entries, api, editor }) {
     worker = useRef(),
     closed = useRef(false);
   const autoSave = useAutosave({ api, editor, draft: results
-    ? { day, kind: "measure", fingerprint: views[0].fp, ...results.values } : null });
+    ? { day, kind: "measure", fingerprint: views[0].fp, ...results.values, ...photoKeys(views.slice(0, results.scans.length)) } : null });
   const view = views[index],
     paired = views.length === 2;
   const width = cfg["mirror" + scene + "W"],
@@ -130,7 +136,7 @@ export function Body({ data, album, day, cfg, entries, api, editor }) {
   useEffect(top, [camera, results, working]);
   function take(canvas) {
     const image = canvas.toDataURL("image/jpeg", 0.9);
-    if (data.album) album.keep(image, camera ? "perfil" : "frente");
+    const key = data.album ? album.keep(image, camera ? "perfil" : "frente") : null;
     const fp = fingerprint(canvas);
     if (!camera) {
       const match = sceneOf(fp, entries);
@@ -139,7 +145,7 @@ export function Body({ data, album, day, cfg, entries, api, editor }) {
     }
     const detected = detectMirror(canvas);
     const next = views.slice();
-    next[camera] = { canvas, image, fp, detected, corners: detected || [] };
+    next[camera] = { canvas, image, fp, detected, corners: detected || [], key };
     setViews(next);
     focus(camera);
     open(null);
@@ -185,6 +191,7 @@ export function Body({ data, album, day, cfg, entries, api, editor }) {
       const values = {
         ...dimensions,
         definition: visibleDefinition(views[0].canvas, scans[0]),
+        definitionV: DEFINITION_VERSION,
         scene,
         paired: scans.length === 2,
         torsoCm,

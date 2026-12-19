@@ -47,6 +47,26 @@ def ingredient(row, energy):
     return out
 
 
+def capture_key(value):
+    return isinstance(value, str) and len(value) == 32 and all(c in "0123456789abcdef" for c in value)
+
+
+# The physique goal (canon.js): its targets, the starting values and the level given to them.
+PHYSIQUE = {"vtaper": (1, 2.2), "chest": (0.9, 1.8), "belly": (-5, 8), "arm": (0.15, 0.6), "definition": (0, 10)}
+
+
+def physique(value):
+    require(isinstance(value, dict), "Revisa las metas")
+    out = {"level": number(value.get("level", 4.5), 1, 9)}
+    for part in ("goals", "base"):
+        given = value.get(part) or {}
+        require(isinstance(given, dict), "Revisa las metas")
+        out[part] = {k: number(given[k], *PHYSIQUE[k]) for k in PHYSIQUE if given.get(k) is not None}
+    if value.get("since"):
+        out["since"] = date.fromisoformat(text(value["since"], 10)).isoformat()
+    return out
+
+
 def config(row, energy):
     out = {}
     for k, low, high in [
@@ -66,6 +86,8 @@ def config(row, energy):
             out[k] = number(row[k], low, high)
     for k in ("mirror1", "mirror2"):
         require((k + "W" in out) == (k + "H" in out), "Indica ambas dimensiones del espejo")
+    if row.get("physique") is not None:
+        out["physique"] = physique(row["physique"])
     if energy and row.get("base") is not None:
         out["base"] = number(row["base"], 1200, 6500)
         out["adaptive"] = row.get("adaptive") is True
@@ -130,6 +152,12 @@ def entry(row, energy, now):
         if row.get("scene") in (1, 2):
             if row.get("definition") is not None:
                 result["definition"] = number(row["definition"], 0, 10)
+                if row.get("definitionV") == 2:
+                    result["definitionV"] = 2
+            if row.get("photos"):
+                photos = row["photos"]
+                require(isinstance(photos, list) and len(photos) <= 2 and all(map(capture_key, photos)))
+                result["photos"] = photos
             result.update(scene=row["scene"], paired=row.get("paired") is True)
             if row.get("sections"):
                 sections = row["sections"]
