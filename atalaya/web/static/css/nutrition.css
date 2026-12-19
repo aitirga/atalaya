@@ -178,7 +178,7 @@
 .nu .nu-week button:last-child { outline:1.5px solid var(--mint); outline-offset:-1px }
 .nu .nu-week button:hover { background:#35bb9d22 }
 .nu-figure { display:grid; align-items:center; grid-template-columns:24% 1fr; gap:12px }
-.nu-figure svg { max-height:218px; color:var(--ok); width:100% }
+.nu-figure>svg { max-height:218px; color:var(--ok); width:100% }
 .nu-figure span { flex:1 }
 .nu-figure small { text-align:right; width:40px }
 .nu-torso {
@@ -789,6 +789,26 @@
   .nu-shortcuts { gap:5px }
   .nu-shortcuts .nu-btn { font-size:12px; padding-inline:3px; gap:3px }
   .nu-figure { grid-template-columns:minmax(0,1fr) }
-  .nu-figure svg { display:none }
+  .nu-figure>svg { display:none }
   .nu-zone>.nu-line { flex-wrap:wrap }
 }
+
+/* Evolution of the body measures: round toggles that are also the legend, one colour per zone. */
+.nu-mtoggles { display:flex; gap:8px; overflow-x:auto; padding:2px 2px 6px; scrollbar-width:none; margin:4px -2px 0 }
+.nu-mtoggles::-webkit-scrollbar { display:none }
+.nu .nu-mtoggles button { flex:none; display:grid; justify-items:center; gap:1px; width:64px; padding:2px 0; background:none; color:#c0d7dc; font-size:11px; line-height:1.2 }
+.nu-mtoggles small:last-child { opacity:.7; font-size:10px }
+.nu-mdot { display:grid; place-items:center; width:44px; height:44px; flex:none; border-radius:50%; margin-bottom:4px;
+  color:#8fa9b0; background:#ffffff0d; box-shadow:inset 0 0 0 2px #ffffff22; transition:background .16s, box-shadow .16s, color .16s, opacity .16s }
+.nu-micon { width:30px; height:30px; display:block }
+.nu-mtoggles [aria-pressed=true] .nu-mdot { color:#fff; background:color-mix(in srgb,var(--c) 34%,transparent); box-shadow:inset 0 0 0 2.5px var(--c) }
+.nu-mtoggles [aria-pressed=true] small:first-of-type { color:#fff; font-weight:700 }
+.nu-mtoggles [aria-pressed=false] .nu-mdot { opacity:.6 }
+.nu-mreadings { display:grid; gap:5px; font-size:13px }
+.nu-mreadings i { width:10px; height:10px; border-radius:50%; margin-right:7px; flex:none }
+.nu-mreadings b { font-weight:720 }
+.nu-figure>div>button .nu-mdot { flex:none; width:32px; height:32px; margin:0 4px 0 0; color:var(--text-2); background:var(--surface-2); box-shadow:inset 0 0 0 1.5px var(--line) }
+.nu-figure>div>button .nu-micon { width:24px; height:24px }
+.nu-figure>div>button[aria-pressed=true] .nu-mdot { color:var(--text); background:color-mix(in srgb,var(--c) 22%,transparent); box-shadow:inset 0 0 0 2px var(--c) }
+.nu-figure>div>button[aria-pressed=true] { color:var(--text); background:color-mix(in srgb,var(--c) 9%,transparent) }
+@media(hover:hover) { .nu .nu-mtoggles button:hover .nu-mdot { opacity:1; background:#ffffff1a } }

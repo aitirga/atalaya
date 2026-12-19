@@ -1,4 +1,4 @@
-import { html, useState } from "../../vendor/preact-htm.js";
+import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 
@@ -12,11 +12,45 @@ export const SlotPills = ({ value, onChange, disabled = false }) =>
 export const fmt = (val, n = 0) => (val == null ? "—" : val.toLocaleString("es-ES", { maximumFractionDigits: n }));
 export const delta = (x, unit = "") => (x == null ? "—" : (x > 0 ? "+" : "") + fmt(x, 1) + unit);
 export const dateLabel = (day) => new Date(day + "T12:00").toLocaleDateString("es-ES", { day: "numeric", month: "short" });
-export const asNum = (e) => (e.target.value === "" ? null : Number(e.target.value));
+/**
+ * A typed number, whichever key the keyboard offers: "78,5", "78.5", " 78,5 kg" and "1.234,5" all read
+ * as numbers (the last separator is the decimal one). Anything else is null.
+ */
+export function parseDecimal(text) {
+  let s = String(text ?? "").replace(/[^\d.,-]/g, "");
+  s = s.replace(/[.,](?=.*[.,])/g, "").replace(",", ".");
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(s)) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+const decimalText = (v) => (v == null || v === "" ? "" : String(v).replace(".", ","));
+/**
+ * A number field as text with the decimal keypad: a type="number" field drops a comma on some
+ * keyboards and a point on others, so the text the person types is kept as is and read here.
+ */
+export function DecimalInput({ value, onValue, inputRef, ...props }) {
+  const [text, setText] = useState(() => decimalText(value));
+  const last = useRef(value ?? null);
+  useEffect(() => {
+    if ((value ?? null) !== last.current) {
+      last.current = value ?? null;
+      setText(decimalText(value));
+    }
+  }, [value]);
+  return html`<input ref=${inputRef} type="text" inputmode="decimal" autocomplete="off" autocorrect="off" spellcheck="false"
+    ...${props} value=${text} onInput=${(e) => {
+      const raw = e.currentTarget.value.replace(/[^\d.,-]/g, "");
+      setText(raw);
+      last.current = parseDecimal(raw);
+      onValue(last.current);
+    }}/>`;
+}
 export function Field({ label, value, onChange, type = "number", ...props }) {
-  return html`<label class="nu-field">${label}<input type=${type} step=${type === "number" ? "any" : undefined}
-    inputmode=${type === "number" ? "decimal" : undefined} value=${value ?? ""}
-    onInput=${(e) => onChange(type === "number" ? asNum(e) : e.target.value)} ...${props}/></label>`;
+  return html`<label class="nu-field">${label}${
+    type === "number"
+      ? html`<${DecimalInput} value=${value} onValue=${onChange} ...${props}/>`
+      : html`<input type=${type} value=${value ?? ""} onInput=${(e) => onChange(e.target.value)} ...${props}/>`
+  }</label>`;
 }
 /** Confirm destructive actions only. */
 export function Remove({ row, save, busy }) {

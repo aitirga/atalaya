@@ -1,11 +1,11 @@
 import { useAutosave } from "./autosave.js";
 import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
-import { Shortcuts, takeFocus, Field, Remove, ico, fmt, dateLabel, delta } from "./common.js";
-import { Pills } from "../pills.js";
+import { Shortcuts, takeFocus, Field, Remove, DecimalInput, ico, fmt, dateLabel, delta } from "./common.js";
 import { Forecast } from "./brief.js";
 import { Physique, comparable } from "./physique.js";
 import { labels } from "./geometry.js";
 import { history, trend, dayIndex, shift } from "./model.js";
+import { Evolution, MeasureIcon, colorOf, defaults, order } from "./evolution.js";
 
 const metrics = {
   weight: "Peso",
@@ -43,33 +43,28 @@ export function Log({ row, kind, day, energy, busy, save, entries = [], api, edi
         : weight
           ? html`${row.id && fields(row).some((k) => k !== "weight") && html`<p>${summary(row)}</p>`}
             ${!readOnly && html`<label class="nu-field nu-weight">Peso · kg
-              <input ref=${input} type="number" step="any" min="1" max="500" inputmode="decimal" placeholder="0,0"
-                enterkeyhint="done" onKeyDown=${(e) => { if (e.key === "Enter" && valid) e.currentTarget.closest(".panel").querySelector(".panel-head button.round")?.click(); }}
-                value=${values.weight ?? ""} onInput=${(e) => set({ ...values, weight: e.target.valueAsNumber || null })}/></label>`}`
+              <${DecimalInput} inputRef=${input} placeholder="0,0" enterkeyhint="done"
+                onKeyDown=${(e) => { if (e.key === "Enter" && valid) e.currentTarget.closest(".panel").querySelector(".panel-head button.round")?.click(); }}
+                value=${values.weight} onValue=${(weight) => set({ ...values, weight })}/></label>`}`
           : html`<div class="nu-fields">${field("name", "Actividad", "text")}${field("minutes", "Minutos")}${energy && field("kcal", "Kcal activas (opcional)")}</div>`}
     ${!readOnly && (weight && !values.weight && !auto.error ? html`<small>Se guarda automáticamente al escribir.</small>` : auto.status)}
     <${Remove} row=${{ ...record, id: auto.id }} busy=${busy || auto.saving || !!auto.error} save=${save}/>
   </div>`;
 }
 
-function Graph({ days, day, cfg, energy, metric, select }) {
+function Graph({ days, day, cfg, energy }) {
   const [count, range] = useState(30),
     [selection, pick] = useState(null);
-  useEffect(() => pick(null), [metric, day]);
-  useEffect(() => {
-    const active = document.querySelector(".nu-graph-head .choice-pill.on");
-    if (active) active.parentElement.scrollLeft = active.offsetLeft - active.parentElement.offsetLeft - 8;
-  }, [metric]);
+  useEffect(() => pick(null), [day]);
   const period = history(days, day, count);
   const items = period.map((d) => ({
     ...d,
-    weight: metric === "weight" ? d.weight : d.measures.filter((x) => x[metric] != null).at(-1)?.[metric],
   }));
   const { latest, slope, points, estimate, spread } = trend(items);
   const forecast =
-    metric === "weight" && estimate != null && latest.day >= shift(day, -3) && Math.abs(slope) < 0.16 && spread < 1.6;
+    estimate != null && latest.day >= shift(day, -3) && Math.abs(slope) < 0.16 && spread < 1.6;
   const look = forecast ? 7 : 0;
-  const target = metric === "weight" ? cfg.target : null;
+  const target = cfg.target;
   const values = points.map((p) => p.weight);
   if (forecast) values.push(estimate + slope * 7 - spread, estimate + slope * 7 + spread);
   if (target && latest && Math.abs(target - latest.weight) < 6) values.push(target);
@@ -78,19 +73,14 @@ function Graph({ days, day, cfg, energy, metric, select }) {
   const start = dayIndex(items[0].day);
   const x = (i) => 48 + (520 * i) / (count - 1 + look),
     y = (v) => 22 + (145 * (hi - v)) / (hi - lo);
-  const coords = points.map((p) => [x(p.time - start), y(metric === "weight" ? p.smooth : p.weight)]);
+  const coords = points.map((p) => [x(p.time - start), y(p.smooth)]);
   const line = coords.map((p) => p.join(",")).join(" ");
   const current = items.find((r) => r.day === selection) || latest || items.at(-1);
   const maxFood = Math.max(1, ...items.map((d) => d.kcal || 0)),
     maxSport = Math.max(1, ...items.map((d) => d.minutes || 0));
   const bar = 300 / (count + look);
   return html`<div class="nu-card nu-graph">
-    <div class="nu-line nu-space nu-graph-head"><${Pills} label="Medida en la curva" value=${metric} onChange=${(k) => {
-      select(k);
-      pick(null);
-    }} options=${Object.keys(metrics)
-      .filter((k) => k === "weight" || Object.values(days).some((d) => d.measures.some((m) => m[k] != null)))
-      .map((k) => ({ value: k, label: metrics[k] }))}/>
+    <div class="nu-line nu-space nu-graph-head"><h3>Evolución del peso</h3>
       <div class="nu-range">${[14, 30, 90].map(
         (n) =>
           html`<button aria-pressed=${count === n} onClick=${() => {
@@ -99,9 +89,8 @@ function Graph({ days, day, cfg, energy, metric, select }) {
           }}>${n}d</button>`,
       )}</div>
     </div>
-    <small>${metrics[metric]}${metric === "definition" ? " · Contraste del torso, sensible a la luz" : ""}</small>
-    <div class="nu-line nu-space"><strong class="nu-big">${fmt(current.weight, 1)}<small>${unit(metric)}</small></strong>
-      ${slope != null && html`<span class="nu-person">${delta(slope * 7, unit(metric))} / semana</span>`}</div>
+    <div class="nu-line nu-space"><strong class="nu-big">${fmt(current.weight, 1)}<small> kg</small></strong>
+      ${slope != null && html`<span class="nu-person">${delta(slope * 7, " kg")} / semana</span>`}</div>
     <small>${dateLabel(current.day)} · ${fmt(current.minutes || 0)} min de deporte ${energy && current.meals.length ? " · " + fmt(current.kcal) + " kcal ingeridas" : ""}</small>
     ${
       latest
@@ -132,17 +121,17 @@ function Graph({ days, day, cfg, energy, metric, select }) {
       <path d=${"M" + x(dayIndex(current.day) - start) + " 16V228"} stroke="#ffffff66" stroke-dasharray="3 4"/>
       <text x="28" y="249">${dateLabel(items[0].day)}</text><text x="550" text-anchor="end" y="249">${dateLabel(day)}</text>
     </svg>
-    <div class="nu-legend"><span>${metric === "weight" ? "Media suavizada" : "Última medida del día"}</span>${energy && html`<span>Comidas</span>`}<span>Deporte</span></div>
+    <div class="nu-legend"><span>Media suavizada</span>${energy && html`<span>Comidas</span>`}<span>Deporte</span></div>
     <small>${forecast ? "Proyección a 7 días · " + fmt(estimate + slope * 7, 1) + " kg si sigue la tendencia. " : ""}Toca un día para consultar sus datos. Barras a escala propia.</small>`
         : html`<p>Sin mediciones en este periodo. Registra una para empezar la curva.</p>`
     }
   </div>`;
 }
 
-function Shape({ entries, day, save, busy, select, metric }) {
+function Shape({ entries, day, save, busy, shown, toggle }) {
   const rows = entries.filter((r) => r.day <= day && r.kind === "measure").sort((a, b) => a.day.localeCompare(b.day));
   const photo = rows.filter((r) => r.scene).at(-1);
-  const keys = Object.keys(metrics).filter((k) => k !== "weight" && rows.some((r) => r[k] != null));
+  const keys = order(Object.keys(metrics).filter((k) => rows.some((r) => r[k] != null)));
   const [all, expand] = useState(false);
   const blocks = rows.filter((r) => fields(r).some((k) => k !== "weight")).reverse();
   const earlier = photo ? rows.filter((r) => r !== photo && comparable(photo, r)) : [];
@@ -158,7 +147,7 @@ function Shape({ entries, day, save, busy, select, metric }) {
       </div>`)}
       ${blocks.length > 6 && html`<button class="nu-link" onClick=${() => expand(!all)}>${all ? "Ver menos" : "Ver todo"}</button>`}
     </details>`}
-    ${keys.length > 0 && html`<small>Toca una medida para ver su evolución en la gráfica.</small>`}
+    ${keys.length > 0 && html`<small>Toca una medida para mostrarla u ocultarla en la evolución.</small>`}
     <div class="nu-figure">
       <svg viewBox="0 0 102 208" aria-hidden="true">
         <path d="M43 29Q24 33 21 41L7 96Q1 107 9 110L18 99 30 63 35 82 30 104 33 143 37 189 31 200Q38 205 46 201L51 115 56 201Q64 205 71 200L65 189 69 143 72 104 67 82 72 63 84 99 93 110Q101 107 95 96L81 41Q78 33 59 29L58 23Q68 3 51 3Q34 3 44 23Z" fill="currentColor" opacity=".17" stroke="currentColor"/>
@@ -183,10 +172,8 @@ function Shape({ entries, day, save, busy, select, metric }) {
                   .slice(0, -1)
                   .filter((r) => comparable(last, r))
                   .at(-1);
-              return html`<button aria-pressed=${metric === k} onClick=${() => {
-                select(k);
-                document.querySelector(".nu-graph")?.scrollIntoView({ block: "center" });
-              }}><span>${metrics[k]}</span><b>${fmt(last[k], 1)}${unit(k)}</b>
+              return html`<button aria-pressed=${shown.includes(k)} style=${{ "--c": colorOf(k) }} onClick=${() => toggle(k)}>
+          <span class="nu-mdot"><${MeasureIcon} k=${k}/></span><span>${metrics[k]}</span><b>${fmt(last[k], 1)}${unit(k)}</b>
           <small>${prev ? delta(last[k] - prev[k]) : "—"}</small></button>`;
             })
           : html`<p>Toca «+ Medidas» y haz una foto de frente y otra de perfil.</p>`
@@ -223,13 +210,30 @@ function Week({ days, day, cfg, visit, stats }) {
 
 export function Activity(props) {
   const { energy, entries, stats: s, show, data } = props;
-  const [selected, select] = useState("weight");
-  const metric = entries.some((r) => r.kind === "measure" && r[selected] != null) ? selected : "weight";
+  // Which measures the evolution shows, remembered on this device for this person.
+  const store = "nu-measures-" + data.person;
+  const keys = order(Object.keys(metrics).filter((k) => entries.some((r) => r.kind === "measure" && r[k] != null)));
+  const [chosen, choose] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(store));
+    } catch {
+      return null;
+    }
+  });
+  const shown = Array.isArray(chosen) ? chosen : defaults(keys);
+  const toggle = (k) => {
+    const next = shown.includes(k) ? shown.filter((x) => x !== k) : [...shown, k];
+    choose(next);
+    try {
+      localStorage.setItem(store, JSON.stringify(next));
+    } catch {}
+  };
   const d = s.today;
   return html`<div class="nu-grid">
-    <div class="nu-stack"><${Graph} ...${props} metric=${metric} select=${select}/>
+    <div class="nu-stack"><${Graph} ...${props}/>
+      <${Evolution} days=${props.days} day=${props.day} keys=${keys} shown=${shown} toggle=${toggle}/>
       <${Shortcuts} show=${show}/>
-      <${Shape} ...${props} metric=${metric} select=${select}/>
+      <${Shape} ...${props} shown=${shown} toggle=${toggle}/>
     </div>
     <div class="nu-card nu-training">
       <div class="nu-line nu-space"><h3>Últimos 7 días</h3>${ico("pulse")}</div>

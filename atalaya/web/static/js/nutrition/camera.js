@@ -1,6 +1,6 @@
 import { useAutosave, validMeal } from "./autosave.js";
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
-import { Field, SlotPills, dateLabel, fmt, ico, picture, requestNutrition } from "./common.js";
+import { DecimalInput, Field, SlotPills, dateLabel, fmt, ico, picture, requestNutrition } from "./common.js";
 import { LiveCamera } from "./live-camera.js";
 import { Search, slot, PlateScale } from "./meal.js";
 import { mealPhoto, photoRequest } from "./plate.js";
@@ -97,16 +97,11 @@ function Review({ draft, patch, api, data, busy, reset, photo, editor }) {
               ><b>${p.name}</b
               ><small>${p.source}${p.low != null ? (p.low === p.high ? " · " + fmt(p.grams, 1) + " g fijos" : " · " + fmt(p.low) + "–" + fmt(p.high) + " g") : ""}</small></span
             >
-            <input
-              type="number"
+            <${DecimalInput}
               disabled=${busy}
-              step="any"
-              min=".1"
-              max="10000"
-              inputmode="decimal"
               aria-label=${p.name + " en gramos"}
-              value=${p.grams ?? ""}
-              onInput=${(e) => patch({ parts: parts.map((v, j) => (i === j ? { ...p, low: undefined, high: undefined, grams: e.target.value === "" ? null : Number(e.target.value) } : v)) })}
+              value=${p.grams}
+              onValue=${(grams) => patch({ parts: parts.map((v, j) => (i === j ? { ...p, low: undefined, high: undefined, grams } : v)) })}
             />
             g
             <button

@@ -276,14 +276,13 @@ function ReadingSheet({ onClose, onSaved }) {
 
 function Settings({ gas, onSaved }) {
   const [values, setValues] = useState({ factor: gas.factor, price_per_kwh: gas.price_per_kwh, fixed_per_day: gas.fixed_per_day });
-  const field = (key, label, step) => html`<label class="gas-field">
+  const field = (key, label) => html`<label class="gas-field">
     <span>${t(label)}</span>
     <input
-      type="number"
+      type="text"
       inputmode="decimal"
-      step=${step}
-      min="0"
-      value=${values[key]}
+      autocomplete="off"
+      value=${String(values[key] ?? "").replace(".", ",")}
       onInput=${(event) => setValues({ ...values, [key]: event.currentTarget.value })}
     />
   </label>`;
@@ -300,7 +299,7 @@ function Settings({ gas, onSaved }) {
   return html`<details class="gas-settings">
     <summary>${t("gas.settings")}</summary>
     <form class="gas-form inline" onSubmit=${save}>
-      ${field("factor", "gas.factor", "0.01")} ${field("price_per_kwh", "gas.price", "0.001")} ${field("fixed_per_day", "gas.fixed", "0.01")}
+      ${field("factor", "gas.factor")} ${field("price_per_kwh", "gas.price")} ${field("fixed_per_day", "gas.fixed")}
       <button type="submit" class="btn small">${t("gas.save")}</button>
     </form>
   </details>`;
