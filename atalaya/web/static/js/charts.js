@@ -231,7 +231,7 @@ function timeTicks(start, end, width) {
   return ticks;
 }
 
-const MARGIN = { top: 12, right: 14, bottom: 26, left: 40 };
+export const MARGIN = { top: 12, right: 14, bottom: 26, left: 40 };
 
 /**
  * A chart of one or more series over [start, end] (unix seconds): a whole day, say, drawn up to now.

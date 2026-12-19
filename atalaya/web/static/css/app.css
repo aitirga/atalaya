@@ -1106,6 +1106,21 @@ a.notice { color: var(--text-2); background: var(--surface); border-color: var(-
 
 .temps { display: grid; gap: 14px; padding: 18px 18px 14px; }
 
+/* Over the temperatures, when the sun shines straight into each room, on the chart's own time axis. */
+.sun-strip { display: grid; gap: 6px; margin-bottom: -6px; }
+.sun-strip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 12.5px; color: var(--text-2); }
+.sun-strip-head > .icon { width: 15px; height: 15px; color: #e9a227; }
+.sun-strip-head > b { color: var(--text); font-weight: 650; }
+.sun-strip-rooms { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
+.sun-strip-rooms > span { display: inline-flex; align-items: center; gap: 5px; }
+.sun-strip-rooms i { width: 7px; height: 7px; border-radius: 50%; background: var(--c); }
+.sun-strip-rooms b { color: var(--text); font-weight: 650; }
+.sun-strip svg { display: block; overflow: visible; }
+.sun-strip-night { fill: color-mix(in srgb, var(--text) 6%, transparent); }
+.sun-strip-day { fill: color-mix(in srgb, #f2b33d 20%, transparent); }
+.sun-strip-in { fill: #f2a91f; }
+.sun-strip-now { stroke: var(--text-2); stroke-width: 1.2; stroke-dasharray: 2 2; }
+
 /* The climate automation's day: what it aims at now, and a bar from 0 to 24 h. */
 .plan-section { margin-top: 12px; }
 .plan { --day: var(--heat); --night: #6457d6; display: grid; gap: 16px; padding: 18px 20px 16px; }

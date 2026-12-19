@@ -3,6 +3,13 @@
 import { addStrings } from "./i18n.js";
 
 addStrings("es", {
+  "sunstrip.title": "Sol directo en casa",
+  "sunstrip.label": "Horas en que el sol entra directo en cada habitación",
+  "sunstrip.per_day": "al día",
+  "sunstrip.and": " y ",
+  "sunstrip.minutes": "{m} min",
+  "sunstrip.hours": "{h} h",
+  "sunstrip.hours_minutes": "{h} h {m}",
   "tab.house": "Maqueta",
   "house.title": "La casa en 3D",
   "house.none": "Todavía no hay plano de la casa",
@@ -34,6 +41,13 @@ addStrings("es", {
 });
 
 addStrings("en", {
+  "sunstrip.title": "Direct sun indoors",
+  "sunstrip.label": "Hours the sun shines straight into each room",
+  "sunstrip.per_day": "a day",
+  "sunstrip.and": " and ",
+  "sunstrip.minutes": "{m} min",
+  "sunstrip.hours": "{h} h",
+  "sunstrip.hours_minutes": "{h} h {m}",
   "tab.house": "Model",
   "house.title": "The house in 3D",
   "house.none": "There is no floor plan yet",

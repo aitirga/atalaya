@@ -13,6 +13,7 @@ import { SectionHead, Thermostat, climateReading, climateTone, useFold } from ".
 import { ClimatePlan, HELPERS, climatePlan } from "./climate-plan.js";
 import "../strings-house.js";
 import { HouseView } from "./house.js";
+import { SunStrip } from "./sun-strip.js";
 
 // Rooms keep their colour whatever is shown or hidden: the colour follows the room, never its rank.
 const SERIES = 8;
@@ -343,6 +344,7 @@ function Temperatures({ home, win, heating, onLinked }) {
           <span class="legend-value">${heatValue}</span>
         </button>`}
       </div>
+      <${SunStrip} start=${win.start} end=${win.end} colors=${new Map(all.flatMap((item) => item.key.split("+").map((id) => [id, item.color])))} />
       <${TimeChart}
         label=${t("temps.title")}
         start=${win.start}

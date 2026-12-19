@@ -1587,7 +1587,13 @@ Two tools sit along the bottom:
   the blinds as far as they are raised. Its beams show in the air, from each
   window or glass door to where they land, so the light is seen too when a
   low sun leaves it on a table or high on a wall and not on the floor.
-  Buildings around the house are not counted.
+  Buildings around the house are not counted. Over the temperature chart, a
+  thin strip shows the same thing through the day: **Direct sun indoors**, one
+  row per room the sun gets into (rooms lit at the same hours share a row, with
+  the dot of their line on the chart), the amber hours over the day's light and
+  how long each one had (a day on average for a week). It uses the plan's
+  openings, `bearing`, `sun_sides` and `sun_ahead`, like the model; with no plan
+  or no window the sun reaches, it does not show.
 - **Temperatures** paints each room's floor in the colour of its temperature,
   from cold blue to warm orange, with the range beside it.
 
