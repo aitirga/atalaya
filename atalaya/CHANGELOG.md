@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.111
+
+- Guardar solo las fotos utilizadas en la medición y permitir ver u ocultar anchos, profundidades y contornos sobre el original en el escáner y el historial.
+
 ## 0.10.110
 
 - Rediseñar las siluetas de Medidas con cintas y cotas, distinguir las series de Evolución por color y trazo y señalar las zonas del tronco en las vistas frontal y 3D.
