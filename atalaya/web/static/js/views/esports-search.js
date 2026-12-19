@@ -46,7 +46,7 @@ function Hit({ item, onOpen, onSelect, onMatch }) {
 }
 
 /** `onChannels(q)`, when given, hands the search over to the channels each person follows (views/creators.js). */
-export function EsportsSearch({ esports, onClose, onSelect, onOpen, onMatch, onChannels, initialQuery }) {
+export function EsportsSearch({ ContentResults, canWatch, esports, onClose, onSelect, onOpen, onMatch, onChannels, initialQuery }) {
   const [text, setText] = useState(initialQuery.slice(0, 100));
   const [channel, setChannel] = useState("");
   const [found, setFound] = useState(null);
@@ -99,19 +99,23 @@ export function EsportsSearch({ esports, onClose, onSelect, onOpen, onMatch, onC
   const row = (g) => g && html`<${GameRow} key=${g.key} game=${g} following=${following.has(g.key)} onFollow=${follow} onSelect=${onSelect} disabled=${!!busy} />`;
   const result = query ? (found?.query === query ? found : null) : { games: esports.all_games, items: [] };
   const exact = result?.games?.some((g) => [g.name, g.key, gameName(g.key)].some((s) => s.toLowerCase() === query.toLowerCase()));
+  const cards = !!onChannels && query.length >= 2;
+  const playable = (item) => item.kind === "live" || item.kind === "past";
   return html`<${Sheet} className="es-search-panel" title=${label("title")} label=${label("title")} onClose=${onClose}>
     <div class="es-finder">
       <label class="tv-field">
         <${Icon} name="search" />
-        <input type="search" value=${text} maxlength="100" placeholder=${label("hint")} aria-label=${label("hint")} autocomplete="off" disabled=${!!busy} onInput=${(e) => edit(e.target.value)} />
+        <input type="search" form="content-search" enterkeyhint="search" value=${text} maxlength="100" placeholder=${label("hint")} aria-label=${label("hint")} autocomplete="off" disabled=${!!busy} onInput=${(e) => edit(e.target.value)} />
         ${text && html`<button type="button" class="tv-field-clear" aria-label=${label("clear")} disabled=${!!busy} onClick=${() => edit("")}><${Icon} name="x" /></button>`}
       </label>
+      ${cards && html`<${ContentResults} key=${query} query=${query} esports canWatch=${canWatch}
+        media=${result?.items?.filter(playable)} onPlay=${(item) => onOpen(item.url)} />`}
       <small class="hint" role="status">${!result ? label("looking") : result.failed ? label("unavailable") : !query ? label("catalog") :
         result.games.length || result.items.length ? label("local") : label("empty")}</small>
       ${error && html`<small class="es-error" role="alert">${error}</small>`}
       ${result?.games?.map((g) => row(game(g.key)))}
-      ${query.length >= 2 && !exact && !esports.demo && html`<section class="es-discover">
-        <b>${label("new")}</b>
+      ${result?.items?.filter((item) => !cards || !playable(item)).map((item) => html`<${Hit} item=${item} onMatch=${onMatch} onOpen=${onOpen} onSelect=${onSelect} />`)}
+      ${query.length >= 2 && !exact && !esports.demo && html`<details class="cr-game"><summary>${label("new")}</summary><section class="es-discover">
         ${esports.smart && html`<button class="chip" type="button" disabled=${!!busy} onClick=${() => discover(false)}><${Icon} name="sparkles" />${label("ai")}</button>`}
         <small class="hint">${label("manual")}</small>
         <form class="es-link" onSubmit=${(e) => { e.preventDefault(); if (!busy && channel.trim()) discover(true); }}>
@@ -124,8 +128,7 @@ export function EsportsSearch({ esports, onClose, onSelect, onOpen, onMatch, onC
           ${preview.sources.map((s) => html`<a href=${s.url} target="_blank" rel="noopener noreferrer">${s.label} · ${new URL(s.url).hostname.replace(/^www\./, "")} <${Icon} name="external" /></a>`)}
           <small class="hint">${label("review")}</small>
           <button type="button" class="btn" disabled=${!!busy} onClick=${() => follow({ proposal: preview.proposal, follow: true })}>${label("add")}</button>`}
-      </section>`}
-      ${result?.items?.map((item) => html`<${Hit} item=${item} onMatch=${onMatch} onOpen=${onOpen} onSelect=${onSelect} />`)}
+      </section></details>`}
       ${onChannels && query.length >= 2 && html`<button type="button" class="cr-check" disabled=${!!busy} onClick=${() => onChannels(query)}>
         <${Icon} name="user" /><span><b>${t("esports.find.channels", { q: query })}</b><small>${t("creators.add.hint")}</small></span><${Icon} name="chevron" />
       </button>`}

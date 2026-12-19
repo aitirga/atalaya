@@ -24,8 +24,9 @@
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
-import { ChannelFace, LiveMark, MediaRow, hourLabel, seedColour, useNow } from "../blocks.js";
+import { ChannelFace, LiveMark, MediaCard, compactNumber, shortDate, MediaRow, hourLabel, seedColour, useNow } from "../blocks.js";
 import { channelStatus, continueItems, filterEpisodes, itemFromDetails, since, uniqueById, unseenCount, unseenFirst } from "../episodes-model.js";
+import { mediaResults } from "../content-results.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { Avatar, AvatarStack, WhoseChips, household, me, personColour, personName } from "../people.js";
@@ -435,110 +436,140 @@ function useFollow() {
   return { busy, done, follow };
 }
 
-/**
- * Adding channels, three ways: what is followed already (no AI), a channel or a link checked as it is on
- * YouTube and Twitch (no AI), and the AI's search of the web for channels that fit, each checked on its
- * site before it is offered (one request of the assistant's budget).
- */
-export function CreatorFinder({ initialQuery = "", onClose, onOpenChannel }) {
-  const [text, setText] = useState(initialQuery.slice(0, 120));
+const findLabel = (key) => t("creators.find." + key);
+
+function SearchCards({ items, esports, onPlay, canWatch }) {
+  const [site, setSite] = useState("");
+  const [kind, setKind] = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const platforms = [...new Set(items.map((item) => item.platform).filter(Boolean))];
+  const selected = platforms.includes(site) ? site : "";
+  const matches = items.filter((item) => !selected || item.platform === selected);
+  const live = matches.filter((item) => item.live).length;
+  const mixed = live > 0 && live < matches.length;
+  const shown = !mixed || !kind ? matches : matches.filter((item) => !!item.live === (kind === "live"));
+  if (!items.length) return null;
+  const shield = !store.esports?.spoilers && (esports || items.some((item) => item.game));
+  const canReveal = shield && shown.some((item) => (esports || item.game) && (item.thumb || item.title !== item.name || item.seconds));
+  const lead = shown[0]?.live && !shown[1]?.live ? shown[0] : null;
+  const grid = lead ? shown.slice(1) : shown;
+  const pick = (value) => { setSite(value); setKind(""); setExpanded(false); };
+  return html`<section class="cr-results">
+    <div class="group-title"><span>${findLabel("watch")} · ${shown.length}</span><small>${findLabel(canWatch ? "tv" : "here")}</small></div>
+    ${platforms.length > 1 && html`<div class="chips">
+      ${["", ...platforms].map((id) => html`<button type="button" class="chip small" key=${id} aria-pressed=${String(selected === id)} onClick=${() => pick(id)}>${id ? siteName(id) : findLabel("all")}</button>`)}
+    </div>`}
+    ${mixed && html`<div class="chips">
+      ${["live", "videos"].map((id) => html`<button type="button" class="chip small" aria-pressed=${String(kind === id)} onClick=${() => { setKind(kind === id ? "" : id); setExpanded(false); }}>
+        ${findLabel(id)} · ${id === "live" ? live : matches.length - live}
+      </button>`)}
+    </div>`}
+    ${canReveal && html`<button class="chip small" type="button" aria-pressed=${String(reveal)} onClick=${() => setReveal(!reveal)}>
+      <${Icon} name=${reveal ? "eyeoff" : "eye"} />${findLabel(reveal ? "hide" : "reveal")}
+    </button>`}
+    ${lead && html`<button class="cr-lead" type="button" onClick=${() => onPlay(lead)}>
+      <${ChannelFace} picture=${lead.avatar} name=${lead.name} seed=${lead.name} size="m" />
+      <span>
+        <${LiveMark} label=${[t("creators.live_caps"), lead.viewers && compactNumber(lead.viewers)].filter(Boolean).join(" · ")} />
+        <b>${shield && !reveal && (esports || lead.game) ? lead.name : lead.title || lead.name}</b>
+        <small>${[lead.platform && siteName(lead.platform), lead.name].filter(Boolean).join(" · ")}</small>
+      </span>
+      <${Icon} name="play" />
+    </button>`}
+    <div class="cr-media-grid">
+      ${grid.slice(0, expanded ? grid.length : 4).map((item) => {
+        const hidden = shield && !reveal && (esports || item.game);
+        const title = hidden || !item.title ? item.name : item.title;
+        const date = item.published || (item.start && shortDate(item.start * 1000));
+        const subtitle = [item.name !== title && item.name, date, !hidden && item.audience].filter(Boolean).join(" · ");
+        const badge = item.live ? html`<${LiveMark} label=${t("creators.live_caps")} />` : null;
+        return html`<${MediaCard} key=${item.url} picture=${!hidden && item.thumb} badge=${badge}
+          corner=${item.platform && { text: siteName(item.platform), tone: item.platform }}
+          title=${title} subtitle=${subtitle} wrap
+          meta=${item.live && item.viewers ? compactNumber(item.viewers) : !hidden && (item.duration || (item.seconds && spanWords(item.seconds)))}
+          label=${t(canWatch ? "creators.watch_tv" : "creators.watch", { name: title })}
+          onClick=${() => onPlay(item)} />`;
+      })}
+    </div>
+    ${grid.length > 4 && html`<button type="button" class="chip small" onClick=${() => setExpanded(!expanded)}>${findLabel(expanded ? "less" : "more")}</button>`}
+  </section>`;
+}
+
+/** Shared by the game and creator sheets. Typing only reads this viewer's local snapshot. */
+export function ContentResults({ query, esports = false, media = [], onPlay, onOpenChannel, canWatch }) {
   const [local, setLocal] = useState(null);
-  const [found, setFound] = useState(null); // { proposals, how, query }
-  const [asking, setAsking] = useState(""); // "check" | "ai"
-  const [step, setStep] = useState(0);
+  const [found, setFound] = useState(null);
+  const [asking, setAsking] = useState("");
   const [error, setError] = useState("");
   const { busy, done, follow } = useFollow();
-  const query = text.trim();
-  const smart = !!store.creators?.smart;
-  const person = me();
   useEffect(() => {
-    if (!query) return setLocal(null);
     let alive = true;
     const timer = setTimeout(() => {
       getJson(`api/creators/search?q=${encodeURIComponent(query)}`)
-        .then((answer) => alive && setLocal({ ...answer, query }))
-        .catch(() => alive && setLocal({ channels: [], items: [], query }));
+        .then((answer) => alive && setLocal(answer))
+        .catch(() => alive && setLocal({ failed: true }));
     }, 180);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
+    return () => { alive = false; clearTimeout(timer); };
   }, [query]);
-  useEffect(() => {
-    if (asking !== "ai") return;
-    setStep(0);
-    const timer = setTimeout(() => setStep(1), 12_000);
-    return () => clearTimeout(timer);
-  }, [asking]);
-  const run = (how, asked = query) => {
-    if (!asked || asking) return;
+  const run = async (how) => {
+    if (asking) return;
     setError("");
-    setFound(null);
     setAsking(how);
-    post(how === "ai" ? "api/creators/discover" : "api/creators/check", how === "ai" ? { query: asked } : { channel: asked })
-      .then((answer) => setFound({ proposals: answer.proposals || [], how, query: asked }))
-      .catch((failed) => setError(failure(failed)))
-      .finally(() => setAsking(""));
+    try {
+      const result = await post("api/creators/" + how, { query });
+      setFound({ ...result, how });
+    } catch (e) {
+      setError(failure(e));
+    } finally { setAsking(""); }
   };
-  const edit = (value) => {
-    setText(value);
-    setFound(null);
-    setError("");
-  };
-  const ideas = [1, 2, 3, 4].map((n) => t(`creators.find.idea.${n}`));
-  const hits = local?.query === query ? local.channels : [];
-  return html`<${Sheet} className="cr-finder-panel" title=${t("creators.find.title")} label=${t("creators.find.title")} onClose=${onClose}>
+  const hits = local?.channels || [];
+  const proposals = found?.proposals || [];
+  const items = mediaResults(found?.items || proposals.flatMap((p) => p.streams || []), media, local?.items || []);
+  return html`<div class="cr-found">
+    <form class="cr-actions" id="content-search" onSubmit=${(e) => { e.preventDefault(); run("find"); }}>
+      <button type="submit" class="cr-check" disabled=${!!asking}><${Icon} name="search" /><span><b>${findLabel("platforms")}</b><small>YouTube · Twitch · Kick</small></span></button>
+      ${store.creators?.smart && !query.includes("/") && !query.startsWith("@") && html`<button class="cr-ai-go" type="button" disabled=${!!asking} onClick=${() => run("discover")}>
+        <${Icon} name="sparkles" /><span><b>${findLabel("ai")}</b><small>${findLabel("ai.hint")}</small></span>
+      </button>`}
+    </form>
+    ${asking && html`<div class="cr-thinking" role="status"><${Icon} name="search" /><b>${findLabel(asking === "find" ? "checking" : "asking")}</b><i></i><i></i></div>`}
+    ${error && html`<small class="es-error" role="alert">${error}</small>`}
+    ${local?.failed && html`<small class="hint">${t("esports.find.unavailable")}</small>`}
+    ${found?.failed?.length > 0 && html`<small class="hint" role="status">${findLabel("partial")} · ${found.failed.map(siteName).join(", ")}</small>`}
+    ${found && !proposals.length && !found.items?.length && html`<small class="hint" role="status">${findLabel("none")}</small>`}
+    <${SearchCards} key=${found?.how || "local"} items=${items} esports=${esports} onPlay=${onPlay} canWatch=${canWatch} />
+    ${proposals.length > 0 && html`<div class="group-title"><span>${t("esports.view.channels")} · ${proposals.length}</span></div>`}
+    ${proposals.map((item) => html`<${ProposalCard} key=${item.proposal} item=${item} busy=${busy} done=${done[item.proposal]} onFollow=${follow} />`)}
+    ${hits.length > 0 && onOpenChannel && html`<div class="cr-hits">
+      <small>${findLabel("yours")}</small>
+      ${hits.map((channel) => html`<button type="button" class="cr-hit" key=${channel.id} onClick=${() => onOpenChannel(channel.id)}>
+        <${ChannelFace} picture=${channel.avatar} name=${channel.name} seed=${channel.id} size="s" />
+        <span><b>${channel.name}</b><small>${[siteName(channel.platform), channel.topic].filter(Boolean).join(" · ")}</small></span>
+        <${Icon} name="chevron" />
+      </button>`)}
+    </div>`}
+  </div>`;
+}
+
+export function CreatorFinder({ initialQuery = "", onClose, onOpenChannel, onPlay, canWatch }) {
+  const [text, setText] = useState(initialQuery.slice(0, 120));
+  const query = text.trim();
+  return html`<${Sheet} className="cr-finder-panel" title=${findLabel("title")} label=${findLabel("title")} onClose=${onClose}>
     <div class="cr-finder">
-      <form class="cr-field" onSubmit=${(event) => { event.preventDefault(); run(smart ? "ai" : "check"); }}>
-        <label class="tv-field">
-          <${Icon} name="search" />
-          <input type="search" value=${text} maxlength="120" placeholder=${t("creators.find.hint")} aria-label=${t("creators.find.hint")} autocomplete="off" enterkeyhint="search" disabled=${!!asking} onInput=${(event) => edit(event.target.value)} />
-          ${text && html`<button type="button" class="tv-field-clear" aria-label=${t("creators.find.clear")} disabled=${!!asking} onClick=${() => edit("")}><${Icon} name="x" /></button>`}
-        </label>
-      </form>
-      ${!person && html`<small class="cr-nobody">${t("creators.for.nobody")}</small>`}
+      <label class="tv-field">
+        <${Icon} name="search" />
+        <input type="search" form="content-search" value=${text} maxlength="120" placeholder=${findLabel("hint")} aria-label=${findLabel("hint")} autocomplete="off" enterkeyhint="search" onInput=${(e) => setText(e.target.value)} />
+        ${text && html`<button type="button" class="tv-field-clear" aria-label=${findLabel("clear")} onClick=${() => setText("")}><${Icon} name="x" /></button>`}
+      </label>
+      ${!me() && html`<small class="cr-nobody">${t("creators.for.nobody")}</small>`}
       ${!query && html`<div class="cr-ideas">
-        <small>${t("creators.find.ideas")}</small>
+        <small>${findLabel("ideas")}</small>
         <div class="chips">
-          ${ideas.map((idea) => html`<button type="button" class="chip small" key=${idea} disabled=${!!asking} onClick=${() => { edit(idea); if (smart) run("ai", idea); }}>
-            ${smart && html`<${Icon} name="sparkles" />`}${idea}
-          </button>`)}
+          ${["La Casa de los Gemelos VIP", ...[1, 2, 3, 4].map((n) => findLabel("idea." + n))].map((idea) => html`<button type="button" class="chip small" key=${idea} onClick=${() => setText(idea)}>${idea}</button>`)}
         </div>
       </div>`}
-      ${hits.length > 0 && html`<div class="cr-hits">
-        <small>${t("creators.find.yours")}</small>
-        ${hits.map((channel) => html`<button type="button" class="cr-hit" key=${channel.id} onClick=${() => onOpenChannel?.(channel.id)}>
-          <${ChannelFace} picture=${channel.avatar} name=${channel.name} seed=${channel.id} size="s" />
-          <span><b>${channel.name}</b><small>${[siteName(channel.platform), channel.topic].filter(Boolean).join(" · ")}</small></span>
-          <${Icon} name="chevron" />
-        </button>`)}
-      </div>`}
-      ${query.length >= 2 && html`<section class="cr-ask-box">
-        ${smart
-          ? html`<button type="button" class="cr-ai-go" disabled=${!!asking} onClick=${() => run("ai")}>
-              <span class="cr-ai-icon"><${Icon} name="sparkles" /></span>
-              <span><b>${t("creators.find.ai")}</b><small>${t("creators.find.ai.hint")}</small></span>
-              <${Icon} name="chevron" />
-            </button>`
-          : html`<small class="hint">${t("creators.find.ai.off")}</small>`}
-        <button type="button" class="cr-check" disabled=${!!asking} onClick=${() => run("check")}>
-          <${Icon} name="search" />
-          <span><b>${t("creators.find.check", { q: query })}</b><small>${t("creators.find.check.hint")}</small></span>
-        </button>
-      </section>`}
-      ${asking === "ai" && html`<section class="cr-thinking" role="status">
-        <span class="cr-ai-icon"><${Icon} name="sparkles" /></span>
-        <b>${t(step ? "creators.find.asking.2" : "creators.find.asking")}</b>
-        <i></i><i></i><i></i>
-      </section>`}
-      ${asking === "check" && html`<small class="hint" role="status">${t("creators.find.checking")}</small>`}
-      ${error && html`<small class="es-error" role="alert">${error}</small>`}
-      ${found && html`<div class="cr-found">
-        <div class="group-title"><span>${t("creators.find.found")}</span>${found.how === "ai" && html`<span class="tag ai"><${Icon} name="sparkles" />${t("creators.find.ai_tag")}</span>`}</div>
-        ${found.proposals.length
-          ? found.proposals.map((item) => html`<${ProposalCard} key=${item.proposal} item=${item} busy=${busy} done=${done[item.proposal]} onFollow=${follow} />`)
-          : html`<small class="hint">${t("creators.find.none")}</small>`}
-      </div>`}
+      ${query.length >= 2 && html`<${ContentResults} key=${query} query=${query} onOpenChannel=${onOpenChannel} onPlay=${onPlay} canWatch=${canWatch} />`}
     </div>
   <//>`;
 }
@@ -654,6 +685,7 @@ export function CreatorsPane({ open, seek = null, opening, canWatch, ask = null 
   const ordered = [...channels].sort((a, b) => Number(!!on[b.id]) - Number(!!on[a.id]) || Number(isMine(b, person)) - Number(isMine(a, person)));
   const rest = { opening, canWatch, onPlay: play, onOpen: setEpisode, now };
   return html`<div class="cr">
+    <button type="button" class="tv-field es-find" onClick=${() => setFinding("")}><${Icon} name="search" />${findLabel("title")}<${Icon} name="chevron" /></button>
     <${ForYou} live=${live} videos=${videos} channels=${channels} opening=${opening} onPlay=${(item) => (item.live ? play(item) : setEpisode(item))}
       onFind=${() => setFinding("")} onTastes=${channels.length ? () => setTastes(true) : null} />
     <${WhoseChips} options=${options} chosen=${chosen} onPick=${pick} label=${t("creators.scope")} />
@@ -693,7 +725,7 @@ export function CreatorsPane({ open, seek = null, opening, canWatch, ask = null 
       </button>
     </div>
 
-    ${finding !== null && html`<${CreatorFinder} initialQuery=${finding} onClose=${() => setFinding(null)} onOpenChannel=${(id) => { setFinding(null); setSheet(id); }} />`}
+    ${finding !== null && html`<${CreatorFinder} canWatch=${canWatch} onPlay=${(item) => { setFinding(null); play(item); }} initialQuery=${finding} onClose=${() => setFinding(null)} onOpenChannel=${(id) => { setFinding(null); setSheet(id); }} />`}
     ${sheet && html`<${ChannelSheet} channelId=${sheet} live=${data.live || []} videos=${data.videos || []} info=${info[sheet] || {}} ...${rest}
       onEpisode=${setEpisode} onSeek=${seekTo} onClose=${() => setSheet(null)} />`}
     ${tastes && html`<${TastesSheet} channels=${channelsSeen()} onClose=${() => setTastes(false)} onOpenChannel=${(id) => { setTastes(false); setSheet(id); }} />`}

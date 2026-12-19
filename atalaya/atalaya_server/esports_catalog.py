@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
+from .content_search import intent
 from .esports import SAID_GAMES, Esports, EsportsError, Game, said_game, words
 
 MAX_CUSTOM = 24
@@ -179,7 +180,7 @@ class Discovery:
                     _SCHEMA,
                     model=assistant.model,
                     effort="low",
-                    web=True,
+                    web="required",
                     seconds=75,
                 )
                 if not isinstance(raw, dict) or not raw.get("name"):
@@ -222,8 +223,8 @@ def search(briefing: Any, query: str) -> dict[str, Any]:
     """Search the house's current snapshot, without asking a provider or sending text to the model."""
     if not isinstance(query, str) or len(query) > MAX_QUERY:
         raise EsportsError("invalid_query")
-    term = words(query)
-    if query.strip() and not term:
+    term, selected = intent(query)
+    if query.strip() and not words(query):
         return {"games": [], "items": []}
 
     def matches(*values: Any) -> bool:
@@ -236,7 +237,7 @@ def search(briefing: Any, query: str) -> dict[str, Any]:
         names = [game.name, key if key not in briefing.custom else "", *aliases]
         if matches(*names, *game.channels, *game.youtube, *briefing.follows.get(key, [])):
             games.append({"key": key, "name": game.name, "following": key in briefing.games})
-        if key not in briefing.games or not term:
+        if key not in briefing.games or not query.strip():
             continue
         brief = briefing.briefs.get(key, {})
         for row in brief.get("matches", []):
@@ -264,17 +265,28 @@ def search(briefing: Any, query: str) -> dict[str, Any]:
                     if kind == "live" and not item["live"]:
                         continue
                     if matches(
-                        *names, item.get("name"), item.get("channel"), item.get("title") if briefing.spoilers else ""
+                        *names,
+                        item.get("platform"),
+                        item.get("name"),
+                        item.get("channel"),
+                        item.get("title") if briefing.spoilers else "",
                     ):
                         items.append(
                             {
                                 "game": key,
                                 "kind": kind,
-                                "title": item["name"],
+                                "title": (item.get("title") if briefing.spoilers else None) or item["name"],
+                                "name": item["name"],
+                                "platform": item.get("platform"),
+                                "thumb": item.get("thumb") if briefing.spoilers else None,
+                                "viewers": item.get("viewers") if kind == "live" else None,
+                                "live": kind == "live",
                                 "start": item.get("start"),
                                 "url": item["url"],
                             }
                         )
+    if selected:
+        items = [i for i in items if i["kind"] == selected]
     games.sort(key=lambda g: (words(g["name"]) != term, not g["following"]))
     priority = {"live": 0, "match": 1, "event": 2, "past": 3}
     items.sort(key=lambda i: (priority[i["kind"]], (i.get("start") or 0) * (-1 if i["kind"] == "past" else 1)))

@@ -198,7 +198,7 @@ async def test_the_assistant_follows_the_show_and_searches_the_web_about_it_only
     assert news["channel"] == "ZonaGemelosOficial" and news["answer"].startswith("Anoche expulsaron")
     assert news["sources"] == [{"title": "El Periódico", "url": "https://example.org/marrash"}]
     instructions, said, options = assistant.asked[-1]
-    assert options["web"] is True and "¿Qué pasó anoche?" in instructions
+    assert options["web"] == "required" and "¿Qué pasó anoche?" in instructions
     assert said["channel"]["url"] == f"https://kick.com/{SLUG}"
     assert said["recent_broadcasts"][0]["title"] == "CIERRE DE CASTING I LA CASA DE LOS GEMELOS"
     assert assistant.budget.taken  # one request of the assistant's budget

@@ -73,7 +73,7 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 from aiohttp import web
 
-from . import kick
+from . import content_search, kick
 from .access import ACCESS
 from .assistant_routes import _body, _fail, _same_origin
 from .esports import (
@@ -127,7 +127,11 @@ WORDS = {
 _DISCOVER = """Find content creators' channels on YouTube, Twitch and Kick that match what the person asks \
 for: a topic, a style, a language, a creator by name, a show that streams online (a reality show such as «La \
 Casa de los Gemelos» goes out on its producers' YouTube and Kick channels: give both), or "channels like X". \
-Search the web before you answer. Give at most {count} real channels, the best matches first, the official \
+Search the web before you answer. For tournaments check the organiser, current rights holder and \
+co-streams in the requested language. Respect a named platform. Never infer live status or give away scores. \
+For a request to watch specific content, set video_query to a short literal video search using the names, \
+event, language and format (highlights, full replay or live) requested, otherwise null. No URLs. \
+Give at most {count} real channels, the best matches first, the official \
 one first for a show. For each: name; platform, "youtube", "twitch" or "kick"; handle, YouTube's @handle \
 (with the @), Twitch's login or \
 Kick's channel slug (kick.com/<slug>), never the address of a video, a playlist or a search; topic, two or \
@@ -170,6 +174,7 @@ def _shape(properties: dict[str, Any]) -> dict[str, Any]:
 _NULLABLE = {"type": ["string", "null"]}
 _DISCOVER_SCHEMA = _shape(
     {
+        "video_query": _NULLABLE,
         "channels": {
             "type": "array",
             "items": _shape(
@@ -182,7 +187,7 @@ _DISCOVER_SCHEMA = _shape(
                     "game": _NULLABLE,
                 }
             ),
-        }
+        },
     }
 )
 _NEWS_SCHEMA = _shape(
@@ -601,6 +606,7 @@ class Creators:
             **preview.describe(),
             "proposal": token,
             "live": len(lives),
+            "streams": [self._named(preview, one, "live") for one in lives],
             "following": bool(known and sees_channel(asdict(known), person)),
         }
 
@@ -615,10 +621,106 @@ class Creators:
             raise CreatorsError("unavailable")
         return {"proposals": proposals}
 
+    async def _candidates(self, platform: str, query: str) -> list[str]:
+        if platform == "kick":
+            return await kick.search(self.esports.session(), query)
+        rows = await self.esports._helix([("query", query), ("first", "3")], "search/channels")  # noqa: SLF001
+        return [login for row in rows if LOGIN.fullmatch(login := str(row.get("broadcaster_login") or ""))]
+
+    async def _results(
+        self,
+        wanted: list[tuple[str, str, dict[str, Any]]],
+        person: str | None,
+        video_query: str = "",
+        failed: set[str] | None = None,
+    ) -> dict[str, Any]:
+        """Resolve bounded candidates concurrently. A provider outage leaves the others usable."""
+        failed = set() if failed is None else failed
+        candidates = {}
+        for platform, handle, info in wanted:
+            candidates.setdefault((platform, handle), info)
+        batch = list(candidates)[:MAX_SUGGESTIONS]
+
+        async def lookup(kind: str, value: str) -> Any:
+            async with asyncio.timeout(7):
+                if kind == "videos":
+                    return await content_search.youtube(self.esports, value, self.lang)
+                return await self.resolve(kind, value)
+
+        if video_query:
+            batch.append(("videos", video_query))
+        answers = await asyncio.gather(*(lookup(*key) for key in batch), return_exceptions=True)
+        proposals, seen, items, videos = [], set(), [], []
+        games = self.games()
+        for key, result in zip(batch, answers, strict=True):
+            if isinstance(result, BaseException):
+                failed.add("youtube" if key[0] == "videos" else key[0])
+                continue
+            if key[0] == "videos":
+                videos = result
+                continue
+            if not result or channel_key(result[0]) in seen:
+                continue
+            seen.add(channel_key(result[0]))
+            told = candidates[key]
+            record = {
+                **result[0],
+                "topic": _text(told.get("topic"), TOPIC),
+                "note": _text(told.get("why"), NOTE),
+                "game": told.get("game") if isinstance(told.get("game"), str) and told["game"] in games else None,
+            }
+            proposal = self._propose(record, result[1], person)
+            proposals.append(proposal)
+            items.extend(proposal["streams"])
+        proposals.sort(key=lambda p: not p["live"])
+        unique = {}
+        for item in [*items, *videos]:
+            unique.setdefault(item["url"], item)
+        return {
+            "proposals": proposals,
+            "asked": len(batch),
+            "failed": sorted(failed),
+            "items": sorted(unique.values(), key=lambda row: not row.get("live")),
+        }
+
+    async def find(self, query: Any, person: str | None) -> dict[str, Any]:
+        """Explicit platform search without the assistant. Never pass a pasted link to other sites."""
+        if not isinstance(query, str) or not 2 <= len(query.strip()) <= MAX_QUERY:
+            raise CreatorsError("invalid_query")
+        query = query.strip()
+        if self._asking.locked():
+            raise CreatorsError("busy")
+        async with self._asking:
+            if "/" in query or query.startswith("@") or CHANNEL_ID.fullmatch(query):
+                return await self.check(query, person)
+            if content_search.gemelos(query):
+                return await self._results(
+                    [("kick", "zonagemelosoficial", {}), ("youtube", "@ZonaGemelosYT", {})], person, query
+                )
+            wanted = []
+            with contextlib.suppress(CreatorsError):
+                wanted = [(kind, value, {}) for kind, value in sources(query)]
+            platforms = ["kick", "twitch"] if self.esports.twitch else ["kick"]
+
+            async def candidates(site: str) -> list[str]:
+                async with asyncio.timeout(3):
+                    return await self._candidates(site, query)
+
+            results = await asyncio.gather(*(candidates(site) for site in platforms), return_exceptions=True)
+            failed = set()
+            for site, values in zip(platforms, results, strict=True):
+                if isinstance(values, BaseException):
+                    failed.add(site)
+                else:
+                    wanted.extend((site, value, {}) for value in values)
+            return await self._results(wanted, person, query, failed)
+
     async def discover(self, query: Any, person: str | None, address: str) -> dict[str, Any]:
         """Channels the model finds on the web for what was asked, each checked with its site first."""
         if not isinstance(query, str) or not 2 <= len(query.strip()) <= MAX_QUERY:
             raise CreatorsError("invalid_query")
+        if content_search.gemelos(query) and not any(site in words(query).split() for site in PLATFORMS):
+            return await self.find(query, person)
         if not self.smart:
             raise CreatorsError("no_ai")
         if self._asking.locked():
@@ -636,7 +738,7 @@ class Creators:
                 _DISCOVER_SCHEMA,
                 model=self.assistant.model,
                 effort="low",
-                web=True,
+                web="required",
                 seconds=90,
             )
             said = raw.get("channels") if isinstance(raw, dict) else None
@@ -647,32 +749,23 @@ class Creators:
                 handle = str(item.get("handle") or "").strip()
                 if item.get("platform") == "youtube" and not handle.startswith("@"):
                     handle = f"@{handle}"
-                kind = item.get("platform") if item.get("platform") in PLATFORMS else "twitch"
+                kind = item.get("platform")
+                if kind not in PLATFORMS:
+                    continue
                 if kind == "kick":
                     link = handle if "://" in handle else f"https://{handle}"
-                    handle = (kick.slug_of(link) or "") if "/" in handle else handle.lower().lstrip("@")
+                    try:
+                        handle = (kick.slug_of(link) or "") if "/" in handle else handle.lower().lstrip("@")
+                    except ValueError:
+                        continue
                 if (
                     (kind == "youtube" and HANDLE.fullmatch(handle))
                     or (kind == "twitch" and LOGIN.fullmatch(handle.lower()))
                     or (kind == "kick" and kick.SLUG.fullmatch(handle))
                 ):
                     wanted.append((kind, handle if kind == "youtube" else handle.lower(), item))
-            found = await asyncio.gather(
-                *(self.resolve(k, v) for k, v, _ in wanted[:MAX_SUGGESTIONS]), return_exceptions=True
-            )
-            proposals, seen = [], set()
-            for (_kind, _value, told), result in zip(wanted, found, strict=False):
-                if not isinstance(result, tuple) or channel_key(result[0]) in seen:
-                    continue
-                seen.add(channel_key(result[0]))
-                record = {
-                    **result[0],
-                    "topic": _text(told.get("topic"), TOPIC),
-                    "note": _text(told.get("why"), NOTE),
-                    "game": told.get("game") if told.get("game") in games else None,
-                }
-                proposals.append(self._propose(record, result[1], person))
-            return {"proposals": proposals, "asked": len(wanted)}
+            video_query = _text(raw.get("video_query"), MAX_QUERY) if isinstance(raw, dict) else ""
+            return await self._results(wanted, person, video_query or "")
 
     def named(self, wanted: Any, person: str | None) -> Channel | None:
         """The channel this person sees that `wanted` names: its name, handle, id or topic, or a part of it."""
@@ -747,7 +840,7 @@ class Creators:
                 _NEWS_SCHEMA,
                 model=self.assistant.model,
                 effort="low",
-                web=True,
+                web="required",
                 seconds=90,
             )
         if not isinstance(raw, dict) or not _text(raw.get("answer"), 900):
@@ -1182,27 +1275,43 @@ class Creators:
         """The channels this person sees and what they have on that match, from what is kept (no AI)."""
         if not isinstance(query, str) or len(query) > MAX_QUERY:
             raise CreatorsError("invalid_query")
-        term = words(query).split()
-        if not term:
+        term, selected = content_search.intent(query)
+        if not words(query):
             return {"channels": [], "items": []}
 
         def matches(*values: Any) -> bool:
             haystack = words(" ".join(str(v) for v in values if v))
-            return all(word in haystack for word in term)
+            return all(word in haystack for word in term.split())
 
         channels = self.visible(person)
+        games = self.games()
         found = [
             c.describe()
             for c in channels
-            if matches(c.name, c.handle, c.topic, c.about, c.game and self.games().get(c.game))
+            if matches(c.name, c.handle, c.topic, c.about, c.platform, c.game and games.get(c.game))
         ]
         items = []
+        seen = set()
+        now = time.monotonic()
         for cache, kind in ((self._live, "live"), (self._videos, "video")):
+            if selected and (kind == "live") != (selected == "live"):
+                continue
             for item in channels:
-                for one in (cache.get(item.id) or (0, [], False))[1]:
-                    if matches(one.get("title"), item.name, item.topic):
+                until, entries, failed = cache.get(item.id) or (0, [], False)
+                if kind == "live" and (failed or until <= now):
+                    continue
+                for one in entries:
+                    if one["url"] in seen or (kind == "video" and self._on_now(item, one, seen)):
+                        continue
+                    title = "" if item.game and not self.spoilers() else one.get("title")
+                    if matches(
+                        title, item.name, item.topic, item.handle, item.platform, item.game, games.get(item.game)
+                    ):
                         items.append({**one, "kind": one.get("kind") or kind})
-        return {"channels": found[:12], "items": items[:12]}
+                        seen.add(one["url"])
+        self._ranked(person, items, channels)
+        items.sort(key=lambda i: (i["kind"] != "live", -(i.get("score") or 0), -(i.get("start") or 0)))
+        return {"channels": found[:12], "items": items[:24]}
 
     # -- «Para ti» --------------------------------------------------------------------------------
 
@@ -1515,6 +1624,12 @@ class DemoCreators(Creators):
         handle = value if kind == "youtube" else None
         return checked({"platform": "youtube", "handle": handle, "channel_id": uid, "name": name}), []
 
+    async def find(self, query: Any, person: str | None) -> dict[str, Any]:
+        if not isinstance(query, str) or not 2 <= len(query.strip()) <= MAX_QUERY:
+            raise CreatorsError("invalid_query")
+        await self.feed(person)
+        return {**self.search(query, person), "proposals": []}
+
     async def discover(self, query: Any, person: str | None, address: str) -> dict[str, Any]:
         if not isinstance(query, str) or not 2 <= len(query.strip()) <= MAX_QUERY:
             raise CreatorsError("invalid_query")
@@ -1681,6 +1796,14 @@ def setup(app: web.Application, creators: Creators, hub: Any) -> None:
             return failed(error)
         return web.json_response({"ok": True, **found}, headers={"Cache-Control": "no-store"})
 
+    async def find(request: web.Request) -> web.Response:
+        body = await _body(request)
+        try:
+            found = await creators.find(body.get("query"), (await viewer(request)).person)
+        except CreatorsError as error:
+            return failed(error)
+        return web.json_response({"ok": True, **found}, headers={"Cache-Control": "no-store"})
+
     async def discover(request: web.Request) -> web.Response:
         body = await _body(request)
         who = await viewer(request)
@@ -1749,6 +1872,7 @@ def setup(app: web.Application, creators: Creators, hub: Any) -> None:
     app.router.add_get("/api/creators", describe)
     app.router.add_get("/api/creators/feed", feed)
     app.router.add_get("/api/creators/search", search)
+    app.router.add_post("/api/creators/find", find)
     app.router.add_post("/api/creators/check", check)
     app.router.add_post("/api/creators/discover", discover)
     app.router.add_post("/api/creators/follow", follow)

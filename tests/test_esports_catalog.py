@@ -157,6 +157,10 @@ async def test_local_and_assistant_search_include_aliases_and_protect_replays(wo
     found = await box.run("esports_search", {"query": "liga de leyendas"}, ctx)
     assert {"live", "match", "past"} <= {item["kind"] for item in found["items"]}
     assert "GIANTX" not in json.dumps(found)
+    streams = catalog.search(kept, "LoL en directo")["items"]
+    assert streams and all(one["live"] and not one["thumb"] for one in streams)
+    past = catalog.search(kept, "repeticiones de LoL")["items"]
+    assert past and all(one["kind"] == "past" for one in past)
     with pytest.raises(ToolError, match="unknown game"):
         await box.run("esports_replays", {"game": "unknown"}, ctx)
 

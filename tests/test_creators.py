@@ -1022,3 +1022,15 @@ async def test_the_demo_house_has_everyones_channels_and_says_whats_on():
     assert "Como te gusta ajedrez" in (await tasteful.digest(ANA, "x"))["text"]
     assert isinstance(Channel(id="x", platform="twitch", name="x", handle="x").describe()["url"], str)
     await asyncio.sleep(0)
+
+
+async def test_platform_search_is_explicit_same_origin_and_scoped_to_viewer(world):
+    client, demo, _hub = world
+    path = "/api/creators/find"
+    before = demo.describe()
+    body = {"query": "Caedrel"}
+    assert (await client.post(path, json=body, headers={"Origin": "https://other.invalid"})).status == 403
+    assert (await client.post(path, json={"query": 123}, headers=origin(client))).status == 400
+    result = await (await client.post(path, json=body, headers=origin(client))).json()
+    assert result["ok"] and not result["items"] and not result["channels"]
+    assert before == demo.describe()

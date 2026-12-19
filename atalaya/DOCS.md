@@ -928,17 +928,19 @@ like Lofi Girl runs several at once). Esports' own live row now does the same.
   own. **Its streams in Esports too** ties it to a followed game, so its lives
   also show in that game's live row, with its face. Leaving a channel nobody
   follows any more forgets it.
-- **Adding channels.** **Add a channel** searches three ways. Typing lists the
-  channels already followed (no AI). **Check «…»** looks the text up as it is
-  on YouTube and Twitch (no AI): an @handle, a Twitch name, a channel's link or
-  a video's link. A bare word tries both sites. **Search with AI** asks the
-  assistant to search the web for up to six channels that fit (one request of
-  the budget). Atalaya checks every channel with its site first and drops any
-  it cannot find, so only real channels are offered. Each offer shows its name
-  and picture as its site gives them, whether it is live, the AI's note and
-  its link. **Follow** is for you and **For the house** is for everybody;
-  either must be used within ten minutes. Esports' **Find or add a game** hands
-  its text over with **Search «…» among channels and creators**.
+- **Find videos and channels.** Typing searches the local schedule and the
+  channels visible to you. Add “live” or “replay” to narrow the results.
+  **Search platforms** or Enter sends the query to YouTube for videos and
+  Kick for channels. Twitch searches by name with an app key and checks
+  exact logins without one. A pasted channel link goes only to its own site.
+  **Search with AI** uses one assistant request to find relevant channels
+  on the web and refine the video query. Atalaya checks the proposed channels
+  with their platforms. For La Casa de los Gemelos, Atalaya can check the
+  two official channels directly without spending an AI request.
+  Filter by platform or live status, then play on the selected device.
+  In Esports you can reveal titles for this search without changing the
+  household spoiler setting. To save a channel choose **Follow** or
+  **For the house** within ten minutes of searching.
 - **Limits.** Each person, and the house, follow up to 40 channels, and up to
   80 are kept in all.
   Live videos are asked every two minutes and new videos every half hour, so

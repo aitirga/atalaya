@@ -205,7 +205,12 @@ async def test_the_model_picks_and_the_catalog_brings_the_facts(tmp_path):
 
 
 async def test_without_the_model_the_words_are_a_title(tmp_path):
-    for assistant in (None, Model(RuntimeError("could not reach OpenAI"))):
+    for assistant in (
+        None,
+        Model(RuntimeError("could not reach OpenAI")),
+        Model(TimeoutError()),
+        Model({"titles": []}),
+    ):
         guide = Guide(Catalog(tmp_path, Web()), assistant)
         found = await guide.find("Severance", apps=APPS, watched=[], lang="es")
         assert found["by"] == "catalog" and [r["name"] for r in found["results"]] == ["Severance"]

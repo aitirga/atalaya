@@ -127,7 +127,7 @@ def record_of(data: Any, slug: str) -> dict[str, Any] | None:
 def live_of(data: Any, slug: str) -> dict[str, Any] | None:
     """What the channel has live, as a live item, or None when it is not live."""
     stream = data.get("livestream") if isinstance(data, dict) else None
-    if not isinstance(stream, dict) or stream.get("is_live") is False:
+    if not isinstance(stream, dict) or stream.get("is_live") is not True:
         return None
     user = data.get("user") if isinstance(data.get("user"), dict) else {}
     categories = stream.get("categories") if isinstance(stream.get("categories"), list) else []
@@ -228,3 +228,19 @@ async def videos(session: aiohttp.ClientSession, slug: str, name: str) -> list[d
         *(_plays(session, one["url"], one["id"].removeprefix("kv:"), slots) for one in found), return_exceptions=True
     )
     return [one for one, ok in zip(found, plays, strict=True) if ok is True or isinstance(ok, BaseException)]
+
+
+async def search(session: aiohttp.ClientSession, query: str) -> list[str]:
+    """Candidate channel slugs only. The channel endpoint decides whether they are live."""
+    async with session.get("https://kick.com/api/search", params={"searched_word": query}) as response:
+        if response.status != 200:
+            raise KickError(f"Kick answered {response.status}")
+        data = await response.json(content_type=None)
+    return [
+        slug
+        for row in data["channels"]
+        if isinstance(row, dict)
+        and not row.get("is_banned")
+        and SLUG.fullmatch(slug := str(row.get("slug") or "").lower())
+        and slug not in RESERVED
+    ][:2]

@@ -63,3 +63,11 @@ test("schedule respects multiple live channels, an explicit video and the absenc
   const twitch = { channel: "https://twitch.tv/lec" };
   assert.equal(agendaStream(twitch, streams, true).url, twitch.channel);
 });
+
+test("media results keep live broadcasts first and only one card per playback URL", async () => {
+  const code = readFileSync(new URL("../../atalaya/web/static/js/content-results.js", import.meta.url), "utf8");
+  const { mediaResults } = await import(`data:text/javascript;base64,${Buffer.from(code).toString("base64")}`);
+  const kick = { url: "https://kick.com/zonagemelosoficial", live: true };
+  const vod = { url: "https://www.youtube.com/watch?v=abcdefghijk" };
+  assert.deepEqual(mediaResults([vod, kick], [{ ...kick, viewers: 2 }, {}]), [kick, vod]);
+});
