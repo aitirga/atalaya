@@ -504,3 +504,60 @@ def test_duplicate_titles_keep_the_guide_without_merging_distinct_events(tmp_pat
         {**row, "name": "Mundial FIDE de Rápidas y Blitz 2026"},
         {**row, "start": "2026-12-13", "name": "Mundiales FIDE de rápidas y blitz"},
     )
+
+
+async def test_a_tournament_on_now_is_looked_up_on_youtube_and_shows_what_it_finds(tmp_path):
+    kept = briefing(tmp_path, GuideAssistant([]))
+    kept.briefs = {
+        "sc2": {
+            "events": [
+                {"name": "Stellar Fest 2: Lunar Cup", "start": "2026-12-11", "end": "2026-12-13", "tier": "top"},
+                {"name": "Stellar Fest 2: Clasificador", "start": "2026-12-09", "end": "2026-12-10", "tier": "major"},
+                {"name": "Old Cup", "start": "2026-09-01", "end": "2026-09-02", "tier": "minor"},
+            ]
+        }
+    }
+    tournaments = Tournaments(kept)
+    tournaments.listed("sc2")
+    live = tournaments.on_youtube("sc2", True)
+    assert [event["name"] for event in live] == ["Stellar Fest 2: Lunar Cup"]
+    # The qualifier, ended, has the same name to ask YouTube for: asked once, as the one on now.
+    assert [event["name"] for event in tournaments.on_youtube("sc2", False)] == ["Stellar Fest 2: Lunar Cup"]
+    item = tournaments.tournament(live[0]["id"])
+    streams = [
+        {
+            "platform": "youtube",
+            "live": True,
+            "channel": "@UrsaTVCanada",
+            "name": "UrsaTV",
+            "viewers": 208,
+            "title": "Stellar Fest 2 - Lunar Cup Day 2",
+            "language": "",
+        },
+        {
+            "platform": "youtube",
+            "live": True,
+            "channel": "@comebacktv2425",
+            "name": "ComeBack TV",
+            "viewers": 331,
+            "title": "[FR] Shin vs Solar - Stellar Fest 2",
+            "language": "fr",
+        },
+        {
+            "platform": "youtube",
+            "live": True,
+            "channel": "@WardiTV",
+            "name": "WardiTV",
+            "viewers": 900,
+            "title": "WardiTV Daily",
+            "language": "",
+        },
+    ]
+    guide = [{"id": "x", "url": "https://www.twitch.tv/UrsaTV_eSports", "platform": "twitch", "name": "UrsaTV"}]
+    found = tournaments.with_youtube(item, guide, streams)
+    assert [row["url"] for row in found] == [
+        "https://www.twitch.tv/UrsaTV_eSports",
+        "https://www.youtube.com/@comebacktv2425",
+        "https://www.youtube.com/@UrsaTVCanada",
+    ]
+    assert found[1]["language"] == "fr" and found[2]["platform"] == "youtube"

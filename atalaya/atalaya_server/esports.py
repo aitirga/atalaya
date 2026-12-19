@@ -21,6 +21,11 @@ YouTube lists a channel's finished live streams in a public feed (the playlist �
 channel's id, no key needed); Twitch's Helix gives a channel's archives with the app's key. These
 are whole broadcasts, named before they began, so their names give no result away.
 
+A tournament on now (esports_tournaments.py tells which) is also looked up on YouTube by its name:
+the broadcaster of a Twitch stream often has a YouTube copy too, and casters in other languages run
+their own. YouTube's search with its «Live» filter gives what is on; the plain search gives the
+finished broadcasts («Streamed 21h ago»). Only videos whose title names the tournament are kept.
+
 What is played today, the tournaments and the results are another matter: the day's briefing
 (esports_brief.py), which also serves all of this to the page.
 """
@@ -34,7 +39,7 @@ import re
 import time
 import unicodedata
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -68,6 +73,11 @@ THUMB_HOSTS = frozenset(
     }
 )
 YOUTUBE_LIVE_BADGE = "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE"
+YOUTUBE_LIVE_FILTER = "EgJAAQ=="  # the «Live» filter of YouTube's search
+SEARCH_LIVE_SECONDS = 240.0  # a tournament's live videos, looked up on YouTube again after this long
+MAX_EVENTS = 3  # tournaments of a game looked up on YouTube at once
+MAX_PER_EVENT = 6  # live videos (or past broadcasts) of one tournament found by the search
+MIN_BROADCAST_SECONDS = 1800  # a finished broadcast shorter than this is a fragment, not a day's broadcast
 YOUTUBE_COOKIES = {"SOCS": "CAI", "CONSENT": "PENDING+999"}  # what a «reject all» leaves
 # Twitch's picture of a channel's stream, public: the picture while it is live, a redirect to a grey
 # placeholder when it is not. Without a Twitch key it says, for each favourite, whether it is live.
@@ -555,6 +565,139 @@ def parse_youtube_feed(feed: str, handle: str) -> list[dict[str, Any]]:
     return sorted(items, key=lambda item: -item["start"])
 
 
+def event_words(name: Any) -> list[str]:
+    """The words a video's title must have to be of a tournament: those of its name before any «:» or « - »
+    («Stellar Fest 2: Lunar Cup» -> stellar, fest), numbers and short words aside; [] when none is left."""
+    head = re.split(r":| [-–|] ", str(name or ""), maxsplit=1)[0]
+    found = [word for word in words(head).split() if len(word) >= 3 and not word.isdigit()]
+    return found[:4]
+
+
+def event_query(name: Any) -> str:
+    """What YouTube is asked for a tournament: its name before any «:» or « - » («Stellar Fest 2»)."""
+    head = re.split(r":| [-–|] ", str(name or ""), maxsplit=1)[0].strip()
+    return head[:80] if event_words(head) else ""
+
+
+def names_event(title: Any, wanted: list[str]) -> bool:
+    said = f" {words(str(title or ''))} "
+    return bool(wanted) and all(f" {word} " in said for word in wanted)
+
+
+def _plain(value: Any) -> str:
+    """A text of YouTube's page data: its simpleText or its runs."""
+    if not isinstance(value, dict):
+        return ""
+    if "simpleText" in value:
+        return str(value["simpleText"])
+    return "".join(str(run.get("text") or "") for run in value.get("runs") or [] if isinstance(run, dict))
+
+
+def _renderers(data: Any) -> Iterator[dict[str, Any]]:
+    """Every result of a search page (videoRenderer), in the page's order."""
+    stack = [data]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, dict):
+            if isinstance(node.get("videoRenderer"), dict):
+                yield node["videoRenderer"]
+                continue
+            stack.extend(reversed(list(node.values())))
+        elif isinstance(node, list):
+            stack.extend(reversed(node))
+
+
+AGO_UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400, "w": 7 * 86400, "mo": 30 * 86400, "y": 365 * 86400}
+
+
+def ago(text: Any, now: float) -> int | None:
+    """«Streamed 21h ago», «Streamed 2 days ago», «3 weeks ago» (hl=en) as the moment it was, near enough."""
+    found = re.search(r"(\d+)\s*(seconds?|s|minutes?|min|m|hours?|h|days?|d|weeks?|w|months?|mo|years?|y)\b", str(text))
+    if not found:
+        return None
+    unit = found.group(2)
+    key = "mo" if unit.startswith("mo") else "m" if unit.startswith("mi") or unit == "m" else unit[0]
+    return int(now - int(found.group(1)) * AGO_UNITS[key])
+
+
+def clock_length(text: Any) -> int | None:
+    """«6:45:57» as seconds."""
+    parts = str(text or "").strip().split(":")
+    if not 2 <= len(parts) <= 3 or not all(part.isdigit() for part in parts):
+        return None
+    seconds = 0
+    for part in parts:
+        seconds = seconds * 60 + int(part)
+    return seconds
+
+
+def title_language(title: Any) -> str:
+    """The language a title says between brackets («[FR] Shin vs Solar»), or ""."""
+    found = re.search(r"[\[(]\s*([A-Za-z]{2})\s*[\])]", str(title or ""))
+    code = found.group(1).lower() if found else ""
+    return {"kr": "ko", "cn": "zh", "jp": "ja", "br": "pt"}.get(code, code)
+
+
+def parse_youtube_search(data: Any, now: float) -> list[dict[str, Any]]:
+    """The live videos and the finished live broadcasts of a YouTube search page, in its order.
+
+    A live one carries the «LIVE» badge and «N watching»; a finished broadcast says «Streamed … ago» and
+    its length. Uploads (highlights, recaps), announced streams and short fragments are left out."""
+    items: dict[str, dict[str, Any]] = {}
+    for found in _renderers(data):
+        video = str(found.get("videoId") or "")
+        if not re.fullmatch(r"[\w-]{11}", video, re.ASCII) or f"yt:{video}" in items:
+            continue
+        owner = next(iter((found.get("ownerText") or found.get("shortBylineText") or {}).get("runs") or []), {})
+        browse = ((owner.get("navigationEndpoint") or {}).get("browseEndpoint")) or {}
+        base = str(browse.get("canonicalBaseUrl") or "").lstrip("/")
+        uid = str(browse.get("browseId") or "")
+        if re.fullmatch(r"@[\w.-]{1,60}", base):
+            handle = base
+        elif re.fullmatch(r"UC[\w-]{22}", uid):
+            handle = f"channel/{uid}"
+        else:
+            continue
+        title = html.unescape(_plain(found.get("title")))
+        badges = {
+            str((badge.get("metadataBadgeRenderer") or {}).get("style"))
+            for badge in found.get("badges") or []
+            if isinstance(badge, dict)
+        }
+        row = {
+            "id": f"yt:{video}",
+            "platform": "youtube",
+            "channel": handle,
+            "name": str(owner.get("text") or handle.lstrip("@")),
+            "title": title,
+            "url": f"https://www.youtube.com/watch?v={video}",
+            "language": title_language(title),
+        }
+        if "BADGE_STYLE_TYPE_LIVE_NOW" in badges:
+            items[row["id"]] = {
+                **row,
+                "viewers": count_of(_plain(found.get("viewCountText"))),
+                "thumb": thumb_path(f"https://i.ytimg.com/vi/{video}/maxresdefault_live.jpg"),
+                "live": True,
+                "featured": False,
+            }
+            continue
+        when = _plain(found.get("publishedTimeText"))
+        seconds = clock_length(_plain(found.get("lengthText")))
+        start = ago(when, now)
+        if not when.startswith("Streamed") or start is None or (seconds or 0) < MIN_BROADCAST_SECONDS:
+            continue
+        items[row["id"]] = {
+            **row,
+            "title": broadcast_title(title),
+            "start": start,
+            "seconds": seconds,
+            "views": count_of(_plain(found.get("viewCountText"))) or 0,
+            "thumb": thumb_path(f"https://i.ytimg.com/vi/{video}/maxresdefault.jpg"),
+        }
+    return list(items.values())
+
+
 def twitch_seconds(duration: Any) -> int | None:
     """Twitch's «3h8m33s» as seconds."""
     found = re.fullmatch(r"(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?", str(duration or ""))
@@ -641,6 +784,10 @@ class Esports:
         self._cache: dict[str, tuple[float, dict[str, Any]]] = {}
         self._thumbs: OrderedDict[str, tuple[float, bytes, str]] = OrderedDict()
         self._locks: dict[str, asyncio.Lock] = {}
+        self._searches: dict[tuple[str, bool], tuple[float, list[dict[str, Any]]]] = {}
+        # The tournaments of a game to look up on YouTube: (game, live) -> [{id, name}]. Set by
+        # esports_tournaments.py; live=True wants the ones on now, False also those ended these weeks.
+        self.events: Callable[[str, bool], list[dict[str, Any]]] = lambda _game, _live: []
 
     @property
     def twitch(self) -> bool:
@@ -767,6 +914,57 @@ class Esports:
     async def _youtube_live(self, handle: str) -> list[dict[str, Any]]:
         return (await self.youtube_streams(handle))[0]
 
+    async def youtube_search(self, query: str, live: bool) -> list[dict[str, Any]]:
+        """What YouTube's search finds for `query` (parse_youtube_search): with its «Live» filter only what is
+        on, without it the finished broadcasts too. Kept a few minutes (live) or half an hour."""
+        mark = (query.casefold(), live)
+        kept = self._searches.get(mark)
+        if kept and kept[0] > time.monotonic():
+            return kept[1]
+        params = {"search_query": query, "hl": "en", **({"sp": YOUTUBE_LIVE_FILTER} if live else {})}
+        headers = {"Accept-Language": "en-US,en;q=0.9"}
+        async with self.session().get(
+            "https://www.youtube.com/results", params=params, cookies=YOUTUBE_COOKIES, headers=headers
+        ) as answer:
+            if answer.status != 200:
+                raise EsportsError(f"YouTube's search answered {answer.status}")
+            data = youtube_data(await answer.text())
+        items = parse_youtube_search(data, time.time()) if data is not None else []
+        if len(self._searches) > 40:
+            self._searches = {k: v for k, v in self._searches.items() if v[0] > time.monotonic()}
+        self._searches[mark] = (time.monotonic() + (SEARCH_LIVE_SECONDS if live else PAST_SECONDS), items)
+        return items
+
+    async def _event_videos(self, key: str, game: Game, live: bool) -> list[dict[str, Any]]:
+        """The YouTube videos of the game's tournaments on now (live) or these weeks (past), by their names.
+        A search that fails loses only its own videos: it is not the game's channels failing."""
+        try:
+            events = self.events(key, live)[:MAX_EVENTS]
+        except (KeyError, TypeError, ValueError) as error:
+            log.info("esports %s: no tournaments to look up on YouTube: %s", key, error)
+            return []
+
+        async def one(event: dict[str, Any]) -> list[dict[str, Any]]:
+            wanted, query = event_words(event.get("name")), event_query(event.get("name"))
+            if not query:
+                return []
+            try:
+                async with asyncio.timeout(10):
+                    found = await self.youtube_search(query, live)
+            except (EsportsError, aiohttp.ClientError, OSError, TimeoutError) as error:
+                log.info("esports %s: YouTube's search for %s: %s", key, query, error)
+                return []
+            return [
+                {**item, "event": event.get("id")}
+                for item in found
+                if item.get("live", False) is live
+                and names_event(item["title"], wanted)
+                and game.about_it(item["title"])
+            ][:MAX_PER_EVENT]
+
+        results = await asyncio.gather(*(one(event) for event in events))
+        return [item for result in results for item in result]
+
     async def live(self, key: str) -> dict[str, Any]:
         """{game, name, items, twitch: whether Twitch is asked, errors}: what is live now in that game."""
         game = self.catalog.get(key)
@@ -777,6 +975,7 @@ class Esports:
             if kept and kept[0] > time.monotonic():
                 return kept[1]
             jobs: list[Any] = [self._youtube_live(handle) for handle in game.youtube]
+            jobs.append(self._event_videos(key, game, live=True))
             asks_twitch = self.twitch and game.on_twitch
             if asks_twitch:
                 jobs.append(self._twitch_live(game))
@@ -849,6 +1048,7 @@ class Esports:
             ]
             if self.twitch and game.broadcasters:
                 jobs.append(self._twitch_past(game.broadcasters))
+            jobs.append(self._event_videos(key, game, live=False))
             results = await asyncio.gather(*jobs, return_exceptions=True)
             items: list[dict[str, Any]] = []
             errors = []

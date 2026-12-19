@@ -53,7 +53,18 @@ from . import bertso, card_design
 from . import esports_brief as brief_mod
 from .ai import BudgetError
 from .assistant_routes import _body, _fail, _same_origin
-from .esports import EsportsError, channel_of, stream_link, thumb_path, web_link, words
+from .esports import (
+    PAST_DAYS,
+    EsportsError,
+    channel_of,
+    event_query,
+    event_words,
+    names_event,
+    stream_link,
+    thumb_path,
+    web_link,
+    words,
+)
 from .hub import log
 from .viewer import normalize_address
 
@@ -69,6 +80,7 @@ ASK_SECONDS = 300.0
 MAX_BROADCASTS, MAX_SESSIONS, MAX_MATCHES, MAX_VODS = 10, 18, 40, 3
 MAX_CHAPTERS, MAX_CASTERS, MAX_SOURCES = 40, 5, 4
 MAX_CHECKS = 30  # videos asked of their site per guide
+MAX_FOUND_BROADCASTS = 4  # YouTube channels found live with a tournament's name, added to its broadcasts
 CHECK_SECONDS = 8.0
 VIDEOS_KEPT = 300
 NAMED = {"es", "en"}  # the languages the page names; any other is kept by its code
@@ -89,7 +101,9 @@ who leads, who was knocked out or a score.
 - broadcasts: the channels that broadcast it live, at most {broadcasts}: `url` the Twitch or YouTube \
 channel (twitch.tv/lvpes, youtube.com/@lolesports), `name`, `language` as a two-letter code ("es", "en"), \
 `casters` the commentators' names (at most {casters}, [] if unknown), `official` true for the organiser's \
-own broadcast.
+own broadcast. A broadcaster on Twitch often streams the same on YouTube too (a channel of its own, \
+youtube.com/@…): give that one as well. youtube_live lists what YouTube has live now with the \
+tournament's name: use it.
 - sessions: the whole broadcasts already made (the full VOD of a day or a block, with its casters), the \
 oldest first, at most {sessions}. `url` is the video's address (youtube.com/watch?v=…, twitch.tv/videos/…) \
 or the `id` of the entry of previous_broadcasts that is it ("p3"). `title` names the session without \
@@ -812,6 +826,8 @@ class Tournaments:
             raise EsportsError("unknown_game")
         self._from_briefs()
         today = self._today()
+        esports = self.briefing.esports
+        live = esports.cached(game, "live") if esports else []
         items = []
         for item in (self.history.get(game) or {}).values():
             guide = self._guide_of(item["id"])
@@ -827,7 +843,7 @@ class Tournaments:
                         "sessions": len(guide.get("sessions") or []),
                         "matches": len(guide.get("matches") or []),
                         "languages": guide.get("languages") or [],
-                        "broadcasts": guide.get("broadcasts") or [],
+                        "broadcasts": self.with_youtube(item, guide.get("broadcasts") or [], live),
                     },
                 }
             )
@@ -875,7 +891,7 @@ class Tournaments:
         esports = self.briefing.esports
         live = esports.cached(item["game"], "live") if esports else []
         broadcasts = []
-        for row in guide.get("broadcasts") or []:
+        for row in self.with_youtube(item, guide.get("broadcasts") or [], live):
             wanted = channel_of(row["url"])
             matches = [
                 stream
@@ -892,6 +908,62 @@ class Tournaments:
             "broadcasts": broadcasts,
             "tournament": {**item, **brief_mod.event_status(item, self._today())},
         }
+
+    def with_youtube(
+        self, item: dict[str, Any], broadcasts: list[dict[str, Any]], live: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """The guide's broadcasts and, after them, the YouTube channels live now with the tournament's name
+        in their video's title (esports.py's search), the most watched first."""
+        wanted = event_words(item.get("name"))
+        if not wanted or bertso.seed_of(item.get("id") or "") is not None:
+            return broadcasts
+        seen = {channel_of(row["url"]) for row in broadcasts}
+        found = []
+        for stream in sorted(live, key=lambda row: -(row.get("viewers") or 0)):
+            if stream.get("platform") != "youtube" or not stream.get("live") or not stream.get("channel"):
+                continue
+            url = f"https://www.youtube.com/{stream['channel']}"
+            key = channel_of(url)
+            if key in seen or not names_event(stream.get("title"), wanted):
+                continue
+            seen.add(key)
+            found.append(
+                {
+                    "id": hashlib.sha1(url.encode()).hexdigest()[:8],  # noqa: S324
+                    "url": url,
+                    "platform": "youtube",
+                    "name": _cut(stream.get("name"), 40) or stream["channel"],
+                    "language": language(stream.get("language")),
+                    "casters": [],
+                    "official": False,
+                    "found": True,
+                }
+            )
+        return [*broadcasts, *found[:MAX_FOUND_BROADCASTS]]
+
+    def on_youtube(self, game: str, live: bool) -> list[dict[str, Any]]:
+        """The tournaments of a game to look up on YouTube by name (esports.py): the ones on now and, unless
+        `live`, those ended within the weeks past broadcasts are offered; one per name, the latest first."""
+        if self.briefing.demo:
+            return []
+        today = self._today()
+        since = (today - timedelta(days=PAST_DAYS)).isoformat()
+        rows = []
+        for item in (self.history.get(game) or {}).values():
+            if bertso.seed_of(item["id"]) is not None or not item.get("start") or not item.get("end"):
+                continue
+            try:
+                status = brief_mod.event_status(item, today)["status"]
+            except ValueError:
+                continue
+            if status == "live" or (not live and status == "over" and item["end"] >= since):
+                rows.append((status != "live", -date.fromisoformat(item["end"]).toordinal(), item))
+        rows.sort(key=lambda row: row[:2])
+        events: dict[str, dict[str, Any]] = {}
+        for _, _, item in rows:
+            if query := event_query(item.get("name")):
+                events.setdefault(query.casefold(), {"id": item["id"], "name": item["name"]})
+        return list(events.values())
 
     # -- the model --------------------------------------------------------------------------------
 
@@ -1031,6 +1103,12 @@ class Tournaments:
             "known_channels": [f"twitch.tv/{login}" for login in (info.channels if info else ())]
             + [f"youtube.com/{handle}" for handle in (info.youtube if info else ())],
             "previous_broadcasts": brief_mod.offered(past, zone),
+            "youtube_live": [
+                {"url": row["url"], "name": row["name"]}
+                for row in self.with_youtube(item, [], briefing.esports.cached(game, "live"))
+            ]
+            if briefing.esports is not None
+            else [],
         }
 
         def encode() -> str:
@@ -1274,6 +1352,8 @@ async def _playing(request: web.Request) -> web.Response:
 def setup(app: web.Application, briefing: Any) -> Tournaments:
     tournaments = Tournaments(briefing)
     app[TOURNAMENTS] = tournaments
+    if briefing.esports is not None:
+        briefing.esports.events = tournaments.on_youtube
     app.router.add_get("/api/esports/tournaments", _list)
     app.router.add_post("/api/esports/tournaments/find", _find)
     app.router.add_post("/api/esports/tournament", _guide)

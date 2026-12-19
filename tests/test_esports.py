@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import time
 from datetime import date, datetime
 from types import SimpleNamespace
 from urllib.parse import quote
@@ -18,8 +19,12 @@ from atalaya_server.esports import (
     Game,
     arrange,
     channel_item,
+    event_query,
+    event_words,
+    names_event,
     parse_youtube_feed,
     parse_youtube_live,
+    parse_youtube_search,
     said_game,
     stream_link,
     twitch_item,
@@ -705,3 +710,126 @@ async def test_channel_video_lookup_rechecks_live_and_rejects_paths(monkeypatch)
     tab.return_value = (videos * 2, {"name": "Chess"})
     assert len(await e.channel_videos("@chess")) == 2
     web.get.assert_called_once()
+
+
+# -- a tournament on now, looked up on YouTube by its name ------------------------------------------
+
+
+def search_result(video, title, handle, name, *, live=False, when=None, length=None, views="3,730 views"):
+    owner = {
+        "text": name,
+        "navigationEndpoint": {"browseEndpoint": {"browseId": "UC" + "x" * 22, "canonicalBaseUrl": f"/{handle}"}},
+    }
+    found = {
+        "videoId": video,
+        "title": {"runs": [{"text": title}]},
+        "ownerText": {"runs": [owner]},
+        "badges": [{"metadataBadgeRenderer": {"style": "BADGE_STYLE_TYPE_LIVE_NOW", "label": "LIVE"}}] if live else [],
+        "viewCountText": {"runs": [{"text": "208"}, {"text": " watching"}]} if live else {"simpleText": views},
+    }
+    if when:
+        found["publishedTimeText"] = {"simpleText": when}
+    if length:
+        found["lengthText"] = {"simpleText": length}
+    return {"videoRenderer": found}
+
+
+SEARCH_PAGE = {
+    "contents": {
+        "sectionListRenderer": {
+            "contents": [
+                {
+                    "itemSectionRenderer": {
+                        "contents": [
+                            search_result(
+                                "nXZ8mjt2cl0", "Stellar Fest 2 - Lunar Cup Day 2", "@UrsaTVCanada", "UrsaTV", live=True
+                            ),
+                            search_result(
+                                "riOJP-a3n7o",
+                                "[FR] Shin vs Solar - Stellar Fest 2: Main Bracket",
+                                "@comebacktv2425",
+                                "ComeBack TV",
+                                live=True,
+                            ),
+                            search_result(
+                                "DpFvIpzDik4",
+                                "Stellar Fest 2 - Lunar Cup Day 1",
+                                "@UrsaTVCanada",
+                                "UrsaTV",
+                                when="Streamed 21h ago",
+                                length="6:45:57",
+                            ),
+                            search_result(
+                                "ku8335umE9c",
+                                "SERRAL vs CLEM | Stellar Fest 2 Qualifiers",
+                                "@PiGCasts",
+                                "PiG",
+                                when="2mo ago",
+                                length="1:20:33",
+                            ),
+                            search_result(
+                                "aaaaaaaaaaa",
+                                "Stellar Fest 2 clip",
+                                "@clips",
+                                "Clips",
+                                when="Streamed 2d ago",
+                                length="12:00",
+                            ),
+                            search_result(
+                                "FXlUENuL5HA", "Fireplace for Long Sleep", "@Ultra-Relax", "Ultra Relax", live=True
+                            ),
+                        ]
+                    }
+                }
+            ]
+        }
+    }
+}
+
+
+def test_youtube_s_search_gives_what_is_live_and_the_finished_broadcasts():
+    found = {item["id"]: item for item in parse_youtube_search(SEARCH_PAGE, NOW)}
+    live = found["yt:nXZ8mjt2cl0"]
+    assert live["live"] and live["viewers"] == 208 and live["channel"] == "@UrsaTVCanada" and live["name"] == "UrsaTV"
+    assert found["yt:riOJP-a3n7o"]["language"] == "fr"
+    day = found["yt:DpFvIpzDik4"]
+    assert "live" not in day and day["seconds"] == 6 * 3600 + 45 * 60 + 57 and day["start"] == NOW - 21 * 3600
+    assert day["views"] == 3730
+    # An upload (highlights, a recap) and a short fragment are no whole broadcast.
+    assert "yt:ku8335umE9c" not in found and "yt:aaaaaaaaaaa" not in found
+    assert (
+        event_words("Stellar Fest 2: Lunar Cup") == ["stellar", "fest"]
+        and event_query("Stellar Fest 2: Lunar Cup") == "Stellar Fest 2"
+    )
+    assert names_event("$30000 STELLAR FEST 2 - Lunar Cup LIVE", ["stellar", "fest"])
+    assert not names_event("Fireplace for Long Sleep", ["stellar", "fest"]) and not names_event("anything", [])
+    assert event_query("2026") == ""
+
+
+async def test_a_tournament_on_now_brings_its_youtube_broadcasts_live_and_past():
+    found = Esports()
+    asked = []
+
+    async def search(query, live):
+        asked.append((query, live))
+        return parse_youtube_search(SEARCH_PAGE, time.time())
+
+    async def nothing(*_args):
+        return []
+
+    found.youtube_search = search
+    found._youtube_live = nothing  # noqa: SLF001
+    found._youtube_past = nothing  # noqa: SLF001
+
+    async def offline(login):
+        return channel_item(login, live=False)
+
+    found._twitch_preview = offline  # noqa: SLF001
+    found.events = lambda game, live: [{"id": "t1", "name": "Stellar Fest 2: Lunar Cup"}] if game == "sc2" else []
+    live = await found.live("sc2")
+    on = [item for item in live["items"] if item["platform"] == "youtube"]
+    assert {item["id"] for item in on} == {"yt:riOJP-a3n7o", "yt:nXZ8mjt2cl0"}  # the fireplace is not of it
+    assert all(item["event"] == "t1" and item["live"] for item in on) and live["errors"] == []
+    past = await found.past("sc2")
+    assert [item["id"] for item in past["items"]] == ["yt:DpFvIpzDik4"]  # the live ones are not past yet
+    assert asked == [("Stellar Fest 2", True), ("Stellar Fest 2", False)]
