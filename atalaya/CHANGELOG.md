@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.119
+
+- Nutrition admite objetivos de hasta 1,25 kg/semana, revisa el ritmo con los pesajes y unifica la meta diaria. El mapa del plato permite ampliar, seleccionar áreas y ocultar los nombres.
+
 ## 0.10.118
 
 - Esports: menos ruido en el registro de la búsqueda de torneos en YouTube.
