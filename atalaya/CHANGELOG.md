@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.107
+
+- Nutrition: objetivo físico con canon clásico y escala personal (inicio 4,5, metas 10) y tu cuerpo con las metas en violeta sobre el 3D; definición más exigente que descuenta el grano de la foto; fotos de cada medida visibles en el móvil; gran angular 0,5× en el escáner; evolución del peso y de las medidas por separado con iconos; números con coma o punto.
+
 ## 0.10.106
 
 - Nutrition añade accesos rápidos para peso y medidas, mejora la guía de perfil y la lectura de hombros, y permite consultar la evolución y borrar sesiones. Incluye una estimación experimental de definición visual, reintentos para las fotos privadas y guardado automático de comidas y registros.
