@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.112
+
+- Hojas de gastos en el móvil: las pastillas de Pago, Categoría e Imputar a vuelven a verse bien; Pago es un interruptor de dos mitades; las hojas se eligen en una fila de pastillas arriba; las hojas originales ya no salen apagadas; fecha bien en iOS e icono de descarga.
+
 ## 0.10.111
 
 - Guardar solo las fotos utilizadas en la medición y permitir ver u ocultar anchos, profundidades y contornos sobre el original en el escáner y el historial.
