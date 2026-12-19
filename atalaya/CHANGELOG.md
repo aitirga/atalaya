@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.104
+
+- Reutilizar durante diez minutos las sugerencias de IA de búsquedas repetidas de juegos y canales. Comprobar de nuevo los directos en cada consulta sin repetir el gasto del modelo.
+
 ## 0.10.103
 
 - Permitir que la IA adapte las tarjetas al contenido con paletas, motivos y composiciones validadas. Añadir un interruptor por dispositivo y mostrar el coste estimado de los últimos siete días en los ajustes del asistente.
