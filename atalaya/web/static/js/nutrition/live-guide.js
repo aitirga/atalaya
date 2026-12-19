@@ -1,43 +1,261 @@
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { tracker } from "./tracking.js";
+import { ico } from "./common.js";
 
-function paint(ctx, key, v, opacity, stable) {
-  const [x, y, a, b, c] = v,
+const MINT = "#63ffd3",
+  AMBER = "#ffcf80";
+const STEADY_MS = 650; // the outline closes over this long of a steady phone, then the photo is ready
+
+/** A closed curve through the hull's points (quadratics through the midpoints): smooth, never spiky. */
+function curve(ctx, v) {
+  const n = v.length / 2;
+  const mid = (i) => [(v[2 * (i % n)] + v[2 * ((i + 1) % n)]) / 2, (v[2 * (i % n) + 1] + v[2 * ((i + 1) % n) + 1]) / 2];
+  const [sx, sy] = mid(n - 1);
+  ctx.moveTo(sx, sy);
+  for (let i = 0; i < n; i++) {
+    const [mx, my] = mid(i);
+    ctx.quadraticCurveTo(v[2 * i], v[2 * i + 1], mx, my);
+  }
+  ctx.closePath();
+}
+
+function perimeter(v) {
+  let length = 0;
+  for (let i = 0; i < v.length; i += 2) length += Math.hypot(v[(i + 2) % v.length] - v[i], v[(i + 3) % v.length] - v[i + 1]);
+  return length;
+}
+
+function corners(ctx, [x, y, a, b]) {
+  const n = Math.min(18, a / 4, b / 4);
+  for (const i of [0, 1])
+    for (const j of [0, 1]) {
+      const u = x + i * a,
+        z = y + j * b;
+      ctx.moveTo(u + n * (1 - 2 * i), z);
+      ctx.lineTo(u, z);
+      ctx.lineTo(u, z + n * (1 - 2 * j));
+    }
+}
+
+/** An arrow from the food towards the middle of the frame: where to move the phone's view. */
+function arrow(ctx, from, to, now, alpha) {
+  const dx = to[0] - from[0],
+    dy = to[1] - from[1],
+    d = Math.hypot(dx, dy);
+  if (d < 14) return;
+  const ux = dx / d,
+    uy = dy / d,
+    bob = 4 * Math.sin(now / 180);
+  const len = Math.min(54, d * 0.6);
+  const sx = from[0] + ux * (10 + bob),
+    sy = from[1] + uy * (10 + bob);
+  const ex = sx + ux * len,
+    ey = sy + uy * len;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 3;
+  ctx.setLineDash([]);
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(ex, ey);
+  ctx.moveTo(ex - ux * 11 - uy * 8, ey - uy * 11 + ux * 8);
+  ctx.lineTo(ex, ey);
+  ctx.lineTo(ex - ux * 11 + uy * 8, ey - uy * 11 - ux * 8);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * The frame's overlay: outside the food the picture dims, as under a spotlight; the food's envelope
+ * glows, its dashes running while the guide is still looking and closing into a solid line as the
+ * phone holds steady; a short flash says the photo is ready. The rim of the plate stays a thin line.
+ */
+function render(ctx, w, h, scene, look, now) {
+  ctx.clearRect(0, 0, w, h);
+  const hull = scene.hull,
+    rim = scene.rim,
+    box = scene.box;
+  const steady = look.stable ? Math.min(1, (now - look.since) / STEADY_MS) : 0;
+  const color = look.stable ? MINT : AMBER;
+  ctx.shadowBlur = 0;
+  if (hull) {
+    ctx.save();
+    ctx.globalAlpha = 0.42 * hull.opacity;
+    ctx.fillStyle = "#020d18";
+    ctx.fillRect(0, 0, w, h);
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.shadowColor = "#000";
+    ctx.shadowBlur = 14;
+    ctx.beginPath();
+    curve(ctx, hull.v);
+    ctx.fill();
+    ctx.restore();
+  }
+  if (rim) {
+    const [x, y, a, b, c] = rim.v,
+      e = Math.hypot(b, c);
+    ctx.save();
+    ctx.globalAlpha = rim.opacity * (hull ? 0.5 : 0.9);
+    ctx.strokeStyle = hull ? "#ffffff" : color;
+    ctx.lineWidth = hull ? 1.2 : 2.1;
+    ctx.setLineDash(hull ? [3, 6] : []);
+    ctx.shadowColor = "#00172bce";
+    ctx.shadowBlur = 5;
+    ctx.beginPath();
+    ctx.ellipse(x, y, a + e, a - e, Math.atan2(c, b) / 2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  if (hull) {
+    const v = hull.v,
+      n = v.length / 2;
+    let cx = 0,
+      cy = 0;
+    for (let i = 0; i < n; i++) {
+      cx += v[2 * i];
+      cy += v[2 * i + 1];
+    }
+    cx /= n;
+    cy /= n;
+    let radius = 0;
+    for (let i = 0; i < n; i++) radius = Math.max(radius, Math.hypot(v[2 * i] - cx, v[2 * i + 1] - cy));
+    ctx.save();
+    ctx.globalAlpha = hull.opacity;
+    const glow = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(8, radius));
+    glow.addColorStop(0, color + "10");
+    glow.addColorStop(0.75, color + "1c");
+    glow.addColorStop(1, color + "44");
+    ctx.fillStyle = glow;
+    ctx.beginPath();
+    curve(ctx, v);
+    ctx.fill();
+    const length = perimeter(v);
+    ctx.lineJoin = ctx.lineCap = "round";
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 10;
+    if (look.stable) {
+      // A faint whole line, and the bright one closing around it while the phone holds still.
+      ctx.globalAlpha = hull.opacity * 0.35;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.globalAlpha = hull.opacity;
+      ctx.lineWidth = 3;
+      ctx.setLineDash([length * steady, length]);
+      ctx.lineDashOffset = 0;
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2.4;
+      ctx.setLineDash([9, 7]);
+      ctx.lineDashOffset = -now / 28;
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+    // A few beads riding the outline while it looks: the guide is reading the shape.
+    if (!look.stable)
+      for (let k = 0; k < 4; k++) {
+        const i = Math.floor((now / 40 + (k * n) / 4) % n);
+        ctx.globalAlpha = hull.opacity * 0.9;
+        ctx.fillStyle = "#fff";
+        ctx.beginPath();
+        ctx.arc(v[2 * i], v[2 * i + 1], 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    // Ready: one ring opening out of the outline and fading.
+    const flash = look.flash ? (now - look.flash) / 520 : 1;
+    if (flash < 1) {
+      ctx.globalAlpha = (1 - flash) * 0.9;
+      ctx.strokeStyle = MINT;
+      ctx.lineWidth = 3 * (1 - flash) + 0.5;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(1 + 0.12 * flash, 1 + 0.12 * flash);
+      ctx.translate(-cx, -cy);
+      ctx.beginPath();
+      curve(ctx, v);
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (look.toward) arrow(ctx, [cx, cy], [w / 2, h / 2], now, hull.opacity);
+    ctx.restore();
+  } else if (box) {
+    ctx.save();
+    ctx.globalAlpha = box.opacity;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2.1;
+    ctx.lineCap = ctx.lineJoin = "round";
+    ctx.shadowColor = "#00172bce";
+    ctx.shadowBlur = 5;
+    ctx.beginPath();
+    corners(ctx, box.v);
+    ctx.stroke();
+    if (look.toward) arrow(ctx, [box.v[0] + box.v[2] / 2, box.v[1] + box.v[3] / 2], [w / 2, h / 2], now, box.opacity);
+    ctx.restore();
+  }
+}
+
+function bones(ctx, key, v, opacity) {
+  const [x, y, a, b] = v,
     bone = key.startsWith("bone");
-  ctx.strokeStyle = bone ? "#f6fffe" : stable ? "#63ffd3" : "#ffcf80";
+  ctx.strokeStyle = bone ? "#f6fffe" : "#ffcf80";
   ctx.lineWidth = bone ? 1.35 : 2.1;
   ctx.globalAlpha = opacity * (bone ? 0.72 : 1);
   ctx.beginPath();
-  if (key === "rim") {
-    const e = Math.hypot(b, c);
-    ctx.ellipse(x, y, a + e, a - e, Math.atan2(c, b) / 2, 0, Math.PI * 2);
-  } else if (key === "box") {
-    const n = Math.min(16, a / 4, b / 4);
-    for (const i of [0, 1])
-      for (const j of [0, 1]) {
-        const u = x + i * a,
-          z = y + j * b;
-        ctx.moveTo(u + n * (1 - 2 * i), z);
-        ctx.lineTo(u, z);
-        ctx.lineTo(u, z + n * (1 - 2 * j));
-      }
-  } else {
-    ctx.moveTo(x, y);
-    ctx.lineTo(a, b);
-    ctx.stroke();
-    ctx.beginPath();
-    for (const [u, z] of [
-      [x, y],
-      [a, b],
-    ]) {
-      ctx.moveTo(u + 3, z);
-      ctx.arc(u, z, 3, 0, Math.PI * 2);
-    }
-    ctx.fillStyle = "#092433";
-    ctx.fill();
+  ctx.moveTo(x, y);
+  ctx.lineTo(a, b);
+  ctx.stroke();
+  ctx.beginPath();
+  for (const [u, z] of [
+    [x, y],
+    [a, b],
+  ]) {
+    ctx.moveTo(u + 3, z);
+    ctx.arc(u, z, 3, 0, Math.PI * 2);
   }
+  ctx.fillStyle = "#092433";
+  ctx.fill();
   ctx.stroke();
 }
+
+/** The posture's cut lines keep their own colours (steady: mint). */
+function paintPosture(ctx, key, v, opacity, stable) {
+  if (key.startsWith("bone")) return bones(ctx, key, v, opacity);
+  const [x, y, a, b] = v;
+  ctx.strokeStyle = stable ? MINT : AMBER;
+  ctx.lineWidth = 2.1;
+  ctx.globalAlpha = opacity;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(a, b);
+  ctx.stroke();
+  ctx.beginPath();
+  for (const [u, z] of [
+    [x, y],
+    [a, b],
+  ]) {
+    ctx.moveTo(u + 3, z);
+    ctx.arc(u, z, 3, 0, Math.PI * 2);
+  }
+  ctx.fillStyle = "#092433";
+  ctx.fill();
+  ctx.stroke();
+}
+
+const HINT_ICON = [
+  [/^Listo/, "check"],
+  [/quieto/, "clock"],
+  [/^Centra/, "pin"],
+  [/^Acerca/, "expand"],
+  [/^Aléjate|Deja margen|margen/, "shrink"],
+  [/Coloca el móvil sobre|Sube/, "up"],
+  [/Baja/, "down"],
+  [/Buscando|Preparando/, "search"],
+];
+const iconOf = (label) => HINT_ICON.find(([re]) => re.test(label))?.[1] || "info";
 
 // Never queue frames. Only a small downsample reaches the worker, separately
 // from the native video and the full-size photograph taken by the shutter.
@@ -60,6 +278,8 @@ export function LiveGuide({ video, food, side }) {
       tracking = tracker(),
       lastReply = 0,
       hasOverlay = false;
+    // What the overlay needs between replies: steady since when, the ready flash, which way to move.
+    const look = { stable: false, since: 0, flash: 0, toward: false, buzzed: false };
     function close() {
       stopped = true;
       clearTimeout(timeout);
@@ -73,7 +293,11 @@ export function LiveGuide({ video, food, side }) {
       set({ label: "Guía no disponible · Puedes disparar" });
     }
     function update(value) {
-      set((old) => (old.label === value.label && old.stable === value.stable ? old : value));
+      set((old) =>
+        old.label === value.label && old.stable === value.stable && old.name === value.name && old.cover === value.cover && old.outlined === value.outlined
+          ? old
+          : value,
+      );
     }
     async function sample(now) {
       pending = true;
@@ -119,8 +343,19 @@ export function LiveGuide({ video, food, side }) {
       )
         sample(now);
       if (hasOverlay) {
-        ctx.clearRect(0, 0, source.width, source.height);
-        hasOverlay = !!tracking.draw(now, (...args) => paint(ctx, ...args));
+        if (food) {
+          const scene = {};
+          hasOverlay = !!tracking.draw(now, (key, v, opacity) => (scene[key] = { v, opacity }));
+          if (look.stable && !look.flash && now - look.since >= STEADY_MS) {
+            look.flash = now;
+            if (!look.buzzed) navigator.vibrate?.(14);
+            look.buzzed = true;
+          }
+          render(ctx, source.width, source.height, scene, look, now);
+        } else {
+          ctx.clearRect(0, 0, source.width, source.height);
+          hasOverlay = !!tracking.draw(now, (...args) => paintPosture(ctx, ...args));
+        }
       }
       if (lastReply && now - lastReply > 750) {
         update({ label: "Buscando de nuevo…" });
@@ -147,7 +382,18 @@ export function LiveGuide({ video, food, side }) {
           }
           lastReply = now;
           hasOverlay = true;
-          update(tracking.sample(data, now));
+          const state = tracking.sample(data, now);
+          if (state.stable && !look.stable) Object.assign(look, { since: now, flash: 0 });
+          if (!state.stable) Object.assign(look, { flash: 0, buzzed: false });
+          look.stable = state.stable;
+          look.toward = /^Centra/.test(state.label);
+          const info = data.info;
+          update({
+            ...state,
+            name: info?.name || null,
+            cover: info?.cover != null ? Math.round(info.cover / 5) * 5 : null,
+            outlined: !!data.shapes?.hull,
+          });
         }
       };
       timeout = setTimeout(fail, 25000);
@@ -159,5 +405,12 @@ export function LiveGuide({ video, food, side }) {
     return close;
   }, [food, side]);
   return html`<canvas class="nu-tracking" ref=${canvas} aria-hidden="true"/>
-    <div class=${"nu-guidance" + (status.stable ? " steady" : "")} role="status"><i/>${status.label}</div>`;
+    ${
+      food &&
+      status.name &&
+      html`<div class=${"nu-food-tag" + (status.outlined ? " outlined" : "")}>
+      <i/><b>${status.name}</b>${status.cover != null && html`<small>${status.cover} % del plato</small>`}</div>`
+    }
+    <div class=${"nu-guidance" + (status.stable ? " steady" : "")} role="status" key=${status.label}>
+      <span class="nu-guidance-icon">${ico(iconOf(status.label))}</span>${status.label}</div>`;
 }

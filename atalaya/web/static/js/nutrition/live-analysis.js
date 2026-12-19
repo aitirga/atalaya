@@ -1,5 +1,6 @@
 import { scan } from "./geometry.js";
 import { fitRim, contrast } from "./plate.js";
+import { foodOutline } from "./food-outline.js";
 
 // Keep the final scan's pose and occlusion checks. No dimensions from this
 // lower-resolution mask survive capture. The 50 cm unit cancels in ratios.
@@ -55,6 +56,21 @@ const edible = new Set([
   "cake",
 ]);
 const vessels = new Set(["bowl", "cup", "wine glass"]);
+const NAMES = {
+  banana: "Plátano",
+  apple: "Manzana",
+  sandwich: "Bocadillo",
+  orange: "Naranja",
+  broccoli: "Brócoli",
+  carrot: "Zanahoria",
+  "hot dog": "Perrito",
+  pizza: "Pizza",
+  donut: "Dónut",
+  cake: "Tarta",
+  bowl: "Cuenco",
+  cup: "Taza",
+  "wine glass": "Copa",
+};
 function subject(detections, w, h) {
   let best = null,
     score = 0;
@@ -69,6 +85,7 @@ function subject(detections, w, h) {
     if (quality > score) {
       score = quality;
       best = [b.originX, b.originY, b.width, b.height];
+      best.name = NAMES[c.categoryName] || null;
     }
   }
   return best;
@@ -88,7 +105,16 @@ export function mealGuide(frame, detections, side) {
     if (ry / rx >= 0.82 && contrast(frame, rim, ink)) shapes.box = ink.box;
   }
   const object = subject(detections, w, h);
-  if (!shapes.box && object) shapes.box = object;
+  if (!shapes.box && object) shapes.box = object.slice();
+  // The envelope of the food itself: inside the plate seen from above, else inside what the detector found.
+  const outline = foodOutline(frame, { rim: rim && !side && rim.ry / rim.rx >= 0.6 ? rim : null, box: object });
+  if (outline) shapes.hull = outline.hull;
+  const info = {
+    name: object?.name || (rim ? "Plato" : outline ? "Comida" : null),
+    cover: rim && outline && !side ? outline.cover : null,
+    pieces: outline?.pieces || 0,
+    center: outline?.center || (rim ? [rim.x, rim.y] : object ? [object[0] + object[2] / 2, object[1] + object[3] / 2] : null),
+  };
   let hint = "";
   if (rim) {
     if (Math.hypot(rim.x - w / 2, rim.y - h / 2) > 0.12 * Math.min(w, h)) hint = "Centra el plato";
@@ -102,5 +128,5 @@ export function mealGuide(frame, detections, side) {
     else if (Math.max(a / w, b / h) < 0.32) hint = "Acerca el móvil";
     else if (side) hint = "Incluye el borde lateral del plato";
   } else hint = side ? "Encuadra el perfil del plato" : "Centra la comida y deja margen";
-  return { shapes, hint, ready: !hint };
+  return { shapes, hint, ready: !hint, info };
 }

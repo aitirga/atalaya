@@ -729,3 +729,24 @@
 .nu-graph-head .choice { flex:1 1 100% }
 .nu .nu-graph .choice-pill { background:rgb(255 255 255 / .1); color:#e9fff6; min-height:36px }
 .nu .nu-graph .choice-pill.on { background:#aefd9f; color:var(--nu-ink); box-shadow:none }
+
+/* Live guide: what it sees, and the next move in words with an icon. */
+.nu-food-tag {
+  position:absolute; z-index:2; top:52px; left:50%; transform:translateX(-50%); display:flex; align-items:center; gap:8px;
+  padding:6px 12px 6px 10px; border-radius:16px; background:#061c29b8; border:1px solid #ffffff24; color:white;
+  font-size:12.5px; white-space:nowrap; pointer-events:none; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px);
+  animation:nu-tag-in .28s ease-out;
+}
+.nu-food-tag i { width:8px; height:8px; border-radius:50%; background:#ffcf80; box-shadow:0 0 0 4px #ffcf8026; transition:background .25s,box-shadow .25s }
+.nu-food-tag.outlined i { background:#63ffd3; box-shadow:0 0 0 4px #63ffd326 }
+.nu-food-tag b { font-weight:700 }
+.nu-food-tag small { color:#cfe9f1; font-weight:550 }
+.nu-guidance { padding:8px 15px 8px 8px; backdrop-filter:blur(10px); -webkit-backdrop-filter:blur(10px); animation:nu-pill-in .24s cubic-bezier(.2,.9,.3,1.25) }
+.nu-guidance>i { display:none }
+.nu-guidance-icon { display:grid; place-items:center; width:26px; height:26px; border-radius:50%; background:#ffc17833; color:#ffd59b; flex:none; transition:background .22s,color .22s }
+.nu-guidance-icon .icon { width:15px; height:15px }
+.nu-guidance.steady .nu-guidance-icon { background:#05745a; color:#d9fff2 }
+.nu-viewfinder:has(.nu-food-tag.outlined) .nu-guide { opacity:.12 }
+@keyframes nu-pill-in { from { opacity:.4; transform:translateX(-50%) translateY(6px) scale(.96) } }
+@keyframes nu-tag-in { from { opacity:0; transform:translateX(-50%) translateY(-4px) } }
+@media (prefers-reduced-motion:reduce) { .nu-guidance,.nu-food-tag { animation:none } }
