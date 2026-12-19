@@ -659,6 +659,21 @@ _AD = (
     "!!document.querySelector('#movie_player.ad-showing, .html5-video-player.ad-showing,"
     ' [data-a-target="video-ad-label"], [data-a-target="video-ad-countdown"]\')'
 )
+# Only the foreground fullscreen video is eligible for frame generation. Estimate its
+# cadence from media time so buffering and dropped frames do not masquerade as 24 fps.
+MOTION_JS = f"""(() => {{
+  const v = {_VIDEO};
+  if (!v || v.paused || v.ended || v.readyState < 2 || window.__atalayaEnded || {_AD}
+      || document.hidden || (!document.fullscreenElement && !v.hasAttribute('data-atalaya-video'))) return null;
+  const frames = v.getVideoPlaybackQuality().totalVideoFrames;
+  const prev = v.__atalayaFrames;
+  const dt = v.currentTime - (prev?.time || 0);
+  let fps = prev?.fps;
+  if (prev && dt > 0.25 && dt < 6 && frames > prev.frames)
+    fps = (frames - prev.frames) / dt;
+  v.__atalayaFrames = {{time: v.currentTime, frames, fps}};
+  return fps ? fps * v.playbackRate : null;
+}})()"""
 AT_JS = f"(() => {{ const v = {_VIDEO}; return v ? {{...{_AT}, ad: {_AD}}} : null; }})()"
 # Where the picture is drawn on the page: the video's box without its black bands.
 PICTURE_JS = f"""(() => {{

@@ -108,6 +108,7 @@ DEVICE_INPUT = re.compile(r"^\s*(pc|computer|playstation|xbox)\b|console", re.I)
 PC_INPUT = re.compile(r"^\s*(pc|computer)\s*$", re.I)
 # Steam (atalaya-pc 0.10 on).
 GAMES_VERSION = (0, 10)
+LSFG_VERSION = (0, 14)
 USB_VERSION = (0, 11)  # VirtualHere
 USB_ACTIONS = frozenset({"connect", "release", "check"})
 MAX_USB_SKIP = 20
@@ -336,6 +337,7 @@ class Paired:
     before: dict[str, Any] | None = None  # what the TV showed before the PC was put on it
     skip_ads: bool = True  # YouTube's «Skip» pressed by itself on this PC
     upscale: bool = True  # Chrome may have NVIDIA's driver upscale its videos to the screen (RTX Video)
+    lsfg: bool = False  # frame generation after the player scales the video
     scaler: str = "auto"  # remembered while upscale is off
     player: str = "chrome"  # what plays YouTube and Twitch: Chrome, or mpv with a neural upscaler (an experiment)
     slept: float | None = None  # when it was put to sleep from here, until it connects again
@@ -364,9 +366,15 @@ class Link:
         self.used = time.monotonic()  # when it was last seen in use, or asked something from here
         self.game: int | None = None  # the game running, as last looked at
         self.game_closed: float | None = None  # when the last one closed (monotonic)
+        self.lsfg = False
         self.volume_revision = 0
         self._ids = itertools.count(1)
         self._waiting: dict[int, asyncio.Future[Any]] = {}
+
+    async def motion(self, on: bool) -> None:
+        # The socket reader also calls this on TV input changes. It cannot await its own reply.
+        await self.ws.send_json({"id": 0, "op": "lsfg", "on": on})
+        self.lsfg = on
 
     async def ask(self, op: str, seconds: float = ORDER_SECONDS, **args: Any) -> Any:
         number = next(self._ids)
@@ -492,6 +500,7 @@ class Pcs:
                     "power": item.power,
                     "skip_ads": item.skip_ads,
                     "upscale": item.upscale,
+                    "lsfg": item.lsfg,
                     "scaler": item.scaler,
                     "player": item.player,
                     "usb_keep": item.usb_keep,
@@ -578,7 +587,7 @@ class Pcs:
         minutes = body.get("idle_minutes", item.idle_minutes)
         if isinstance(minutes, bool) or minutes not in IDLE_CHOICES:
             raise PcError(f"idle_minutes is one of {list(IDLE_CHOICES)}")
-        for key in ("skip_ads", "upscale", "usb_keep", "sleep_tv", "auto_sleep", "wake_with_tv"):
+        for key in ("skip_ads", "upscale", "lsfg", "usb_keep", "sleep_tv", "auto_sleep", "wake_with_tv"):
             if key in body and not isinstance(body[key], bool):
                 raise PcError(f"{key} must be true or false")
         if "scaler" in body and mode in MPV_SCALERS:
@@ -592,6 +601,7 @@ class Pcs:
         item.auto_sleep = body.get("auto_sleep", item.auto_sleep)
         item.idle_minutes = minutes
         item.wake_with_tv = body.get("wake_with_tv", item.wake_with_tv)
+        item.lsfg = body.get("lsfg", item.lsfg)
         item.upscale = body.get("upscale", item.upscale)
         if isinstance(body.get("name"), str) and body["name"].strip():
             item.name = " ".join(body["name"].split())[:MAX_NAME]
@@ -957,6 +967,26 @@ class Pcs:
             return "Windows display " + link.state["display"]
         return None
 
+    def _motion_on(self, item: Paired) -> bool:
+        """Leave the preference intact when the TV switches off or to another input."""
+        tv = self._tv(item)
+        if not item.lsfg or not tv or not self.hub.connected:
+            return item.lsfg
+        state = self.hub.states.get(tv.roles["media"]) or {}
+        if state.get("s") in ("off", "standby"):
+            return False
+        attrs = state.get("a") or {}
+        if self._input(item, tv) and attrs.get("source"):
+            return self._shows_pc(item, tv)
+        return True
+
+    async def sync_motion(self, item: Paired, link: Link) -> None:
+        if not at_least(link.version, LSFG_VERSION) or (not item.lsfg and not link.lsfg):
+            return
+        on = self._motion_on(item)
+        if link.lsfg != on:
+            await link.motion(on)
+
     async def _check_display(self, item: Paired, link: Link | None, now: float) -> None:
         reason = self._dark(item, link)
         if reason is None:
@@ -988,6 +1018,9 @@ class Pcs:
                     if link.state.get("display") in ("dim", "off"):
                         with contextlib.suppress(PcError):
                             await link.ask("display", seconds=3)
+            if link:
+                with contextlib.suppress(ConnectionError):
+                    await self.sync_motion(item, link)
             await self._check_display(item, link, now)
             if link is None:
                 if on and was is False and item.wake_with_tv and item.macs and item.id not in self._waking:
@@ -1548,6 +1581,7 @@ class Pcs:
                 elif kind == "state" and isinstance(data.get("state"), dict):
                     self._game_running(item, link.state, data["state"])
                     link.state = data["state"]
+                    await self.sync_motion(item, link)
                     if item.id in self._dark_since and not self._dark(item, link):
                         self._dark_since.pop(item.id, None)
                     self._observe(link)
@@ -1602,6 +1636,7 @@ class Pcs:
                 # For the next Chrome it starts: the one on screen is left as it is.
                 await link.ws.send_json({"id": 0, "op": "upscale", "on": item.upscale, "mode": item.scaler})
                 await link.ws.send_json({"id": 0, "op": "player", "name": item.player})
+                await self.sync_motion(item, link)
             if at_least(link.version, USB_VERSION):
                 await link.ws.send_json({"id": 0, "op": "usb", "keep": item.usb_keep, "skip": item.usb_skip})
             if at_least(link.version, GAMES_VERSION):  # its games, read again each time it connects
@@ -1766,6 +1801,8 @@ async def _settle(request: web.Request) -> web.Response:
             elif "player" in body:
                 await pcs.order(item.id, "player", name=item.player, mode=item.scaler, now=True)
             link = pcs.links[item.id]
+            if "lsfg" in body:
+                await pcs.sync_motion(item, link)
             if ("usb_keep" in body or "usb_skip" in body) and at_least(link.version, USB_VERSION):
                 await pcs.order(item.id, "usb", keep=item.usb_keep, skip=item.usb_skip)
         return {"ok": True, "pc": pcs.describe()}
@@ -2064,6 +2101,9 @@ class DemoLink(Link):
         self.gone = gone  # put to sleep: it goes away a moment after answering
         self.skip_usb: list[str] = []
 
+    async def motion(self, on: bool) -> None:
+        await self.ask("lsfg", on=on)
+
     async def ask(self, op: str, seconds: float = ORDER_SECONDS, **args: Any) -> Any:
         page = self.state.get("page")
         video = (page or {}).get("video") or {}
@@ -2108,6 +2148,8 @@ class DemoLink(Link):
             data = args["data"]  # the board on the TV, as the agent says it: «Tabla» («now») or «Hoy» («today»)
             shown = data.get("board") if data["view"] in ("table", "board") else None
             self.state = {**self.state, "page": {**page, "layer": shown}}
+        elif op == "lsfg":
+            self.lsfg = args["on"]
         elif op in ("upscale", "player"):
             if op == "upscale":
                 on = args.get("on") is True
@@ -2156,6 +2198,9 @@ class DemoLink(Link):
             if self.gone is not None:
                 asyncio.get_running_loop().call_later(1.0, self.gone)
             return {"sleeping": True}
+        video = (self.state.get("page") or {}).get("video") or {}
+        active = video and not video.get("paused") and not video.get("ended")
+        self.state["lsfg"] = {"status": ("active" if active else "waiting") if self.lsfg else "off", "hz": 60}
         self.changed()
         return {"ok": True}
 
@@ -2206,6 +2251,7 @@ def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
         "page": None,
         "stashed": 0,
         "upscale": dict(DEMO_UPSCALE),
+        "lsfg": {"status": "off", "hz": 60},
         "player": {"wanted": "chrome", "mpv": True},
     }
     link.state["audio"] = {"windows": 65, "muted": False, "display": True}

@@ -29,8 +29,8 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from . import __version__, desktop, displays, keys, nvidia, pointer, power, scalers, steam, virtualhere
-from .chrome import CUED_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
+from . import __version__, desktop, displays, keys, lossless, nvidia, pointer, power, scalers, steam, virtualhere
+from .chrome import CUED_JS, MOTION_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
 from .config import Config, data_dir
 from .mpv import Mpv, MpvError
 from .painter import Painter
@@ -222,6 +222,9 @@ class Agent:
         self._restarting: asyncio.Task[None] | None = None  # a twin Chrome taking over to change upscaling
         self._incoming: Chrome | None = None  # that twin, while it gets ready behind
         self._driver_read: tuple[float, tuple[int | None, str | None]] | None = None  # when read, and what
+        self.motion = lossless.Lossless(steam_system, api)
+        self._motion_task: asyncio.Task[None] | None = None
+        self._motion_enabled = False
         self.mpv = Mpv()
         self.player = "chrome"  # what opens YouTube and Twitch (Atalaya says): Chrome, or mpv when installed
         self.scaler = "auto"
@@ -269,6 +272,7 @@ class Agent:
         state = {"page": page, "stashed": stashed, "upscale": upscale, "player": player, "power": self.power}
         with contextlib.suppress(OSError):
             state["audio"] = keys.display_volume()
+        state["lsfg"] = {"status": self.motion.status, "hz": self.motion.hz}
         state["display"] = self.display.state
         state["idle"] = power.idle_minutes()  # minutes without a key or the mouse: Atalaya puts it to sleep
         return state | {"steam": await asyncio.to_thread(self._steam_status), "usb": self.usb.state}
@@ -302,6 +306,44 @@ class Agent:
             "driver": level,
             "restarting": bool(self._restarting and not self._restarting.done()),  # nothing shows meanwhile
         }
+
+    async def _motion_video(self) -> tuple[int, float] | None:
+        """Wait for spatial scaling to settle, then capture only our actual player."""
+        if not self.api or not self.awake.is_set() or self.display.state in ("dim", "off"):
+            return None
+        if any(task and not task.done() for task in (self._moving, self._restarting, self._slot)):
+            return None
+        hwnd = self.api.foreground()
+        if not hwnd:
+            return None
+        pid = self.api.pid(hwnd)
+        if await self.mpv.running():
+            if pid != await self.mpv.get("pid") or not self._applied or not await self.mpv.get("fullscreen"):
+                return None
+            if await self.mpv.get("pause") or await self.mpv.get("eof-reached"):
+                return None
+            fps = await self.mpv.get("container-fps")
+            if fps:
+                fps *= await self.mpv.get("speed") or 1
+        else:
+            try:
+                if pid not in await self.chrome.pids():
+                    return None
+                fps = await self.chrome.evaluate(MOTION_JS)
+            except (ChromeError, aiohttp.ClientError):
+                return None
+        return (hwnd, fps) if isinstance(fps, int | float) and fps > 0 else None
+
+    async def _stop_motion(self) -> None:
+        task, self._motion_task = self._motion_task, None
+        if task:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await task
+
+    def _start_motion(self) -> None:
+        if self._motion_enabled and (self._motion_task is None or self._motion_task.done()):
+            self._motion_task = asyncio.create_task(self.motion.watch(self._motion_video))
 
     # --- orders ----------------------------------------------------------------------------------
 
@@ -360,6 +402,7 @@ class Agent:
         if self.api is not None:  # bring Chrome's window to the front, over anything that appeared
             self._focus(await self.chrome.pids())
             self._keep_in_front(self.chrome.pids)
+        self._start_motion()
         return {**opened, "stashed": stashed}
 
     async def _mpv_pids(self) -> set[int]:
@@ -536,6 +579,7 @@ class Agent:
         video = (page or {}).get("video") or {}
         at = video.get("time") if not video.get("live") and not video.get("ended") else None
         shield = self._mpv_shield if in_mpv else bool((page or {}).get("shield"))
+        await self._stop_motion()
         self._moving = asyncio.create_task(self._move(url, shield, at, video))
         return True
 
@@ -590,11 +634,13 @@ class Agent:
                 self.api.focus(windows[0])
         self._keep_in_front(self._mpv_pids)  # its window may appear late, or a game take the screen back
         self._slot = asyncio.create_task(self._mpv_slot())
+        self._start_motion()
         self._warming = asyncio.create_task(self.painter.warm())  # the layer's Chrome, ready for the first toast
         return {"url": url, "started": True, "fullscreen": True, "shield": False, "player": "mpv"}
 
     async def _quit_mpv(self) -> bool:
         """Close mpv, and what was drawn for it."""
+        await self._stop_motion()
         self._applied = None
         self._drops = None
         self._limited = False
@@ -780,7 +826,9 @@ class Agent:
         busy = bool(self._restarting and not self._restarting.done())
         restart = bool(now and gpu and gpu["upscaling"] != on and not busy)
         if restart:
+            await self._stop_motion()
             self._restarting = asyncio.create_task(self._take_over())
+            self._start_motion()
         return {"upscale": on, "restarting": restart}
 
     async def _take_over(self) -> None:
@@ -916,6 +964,7 @@ class Agent:
         await asyncio.sleep(SLEEP_AFTER_SECONDS)
         self.awake.clear()
         try:
+            await self._stop_motion()
             if self._ws is not None and not self._ws.closed:
                 with contextlib.suppress(ConnectionError, aiohttp.ClientError, asyncio.TimeoutError):
                     await asyncio.wait_for(self._ws.close(), 5.0)
@@ -965,7 +1014,11 @@ class Agent:
         mpv = await self.mpv.running() if op in ("media", "seek", "speed", "shield", "layer", "snapshot") else False
         if op == "media":
             action = str(order.get("action") or "")
-            return await (self.mpv.media(action) if mpv else self.chrome.media(action))
+            result = await (self.mpv.media(action) if mpv else self.chrome.media(action))
+            if action != "state" and result and (result.get("paused") or result.get("fullscreen") is False):
+                await self._stop_motion()
+                self._start_motion()
+            return result
         if op == "seek":  # checked there: a whole number, within an hour
             return await (self.mpv.seek(order.get("by")) if mpv else self.chrome.seek(order.get("by")))
         if op == "speed":
@@ -994,6 +1047,15 @@ class Agent:
                 return await self.set_upscale(order["on"], now=order.get("now") is True)
             moving = order.get("now") is True and await self.move_to_player()
             return {"player": name, "mpv": mpv_exe() is not None, "moving": moving}
+        if op == "lsfg":
+            if not isinstance(order.get("on"), bool):
+                raise ValueError("on must be true or false")
+            self._motion_enabled = order["on"]
+            if self._motion_enabled:
+                self._start_motion()
+            else:
+                await self._stop_motion()
+            return {"lsfg": self._motion_enabled}
         if op == "ads":
             return await self.chrome.ads(order.get("skip"))  # checked there: true or false
         if op == "layer":  # drawn over Chrome's page, or painted and laid over mpv's picture
@@ -1131,6 +1193,8 @@ class Agent:
             finally:
                 reporter.cancel()
                 self._ws = None
+                self._motion_enabled = False
+                await self._stop_motion()
 
     async def _on_tv(self) -> bool:
         """Whether Atalaya's player is on screen: mpv, or its Chrome (always at full screen)."""

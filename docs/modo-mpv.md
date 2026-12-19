@@ -26,6 +26,37 @@ Pausa un vídeo y cambia de modelo para comparar la misma imagen.
   en la app NVIDIA y usa su indicador para verificar la intervención del controlador.
 - **Natural** deja el escalado convencional del reproductor.
 
+## Suavizar el movimiento con LSFG 4.0
+
+Con el agente 0.14.0, instala o actualiza Lossless Scaling en Steam en el PC
+de la tele. La versión 3.3 incluye LSFG 4.0. Cierra la aplicación si la tenías
+abierta. Activa **LSFG 4.0** junto a **Escalado 4K**, en el mando o en los
+ajustes del PC. Atalaya guarda la elección para ese PC. De inicio está desactivada.
+
+Chrome pide RTX VSR o mpv aplica el filtro elegido. Después, Lossless Scaling
+captura la ventana con Windows Graphics Capture y genera fotogramas en modo
+adaptativo. Su escalado espacial queda desactivado para evitar un segundo
+escalado. Puedes cambiar el filtro o dejar la imagen en Natural sin perder LSFG.
+
+La tele debe ser la pantalla principal de Windows. El agente usa su frecuencia
+como objetivo y omite la generación si el vídeo ya alcanza el 95 % de esa
+frecuencia. En una tele de 60 Hz, un vídeo de 24 fps activa LSFG y uno de
+59,94 fps se reproduce directamente. El mando indica el objetivo y confirma
+la aparición de la ventana de salida. Para medir los fps usa el contador de
+Lossless Scaling en una prueba aparte.
+
+El agente espera al vídeo en primer plano y a pantalla completa. Al pausar,
+salir de pantalla completa, cerrar o cambiar de reproductor, detiene su copia.
+También reacciona al cambio de entrada o apagado que comunique la tele.
+Al reanudar, espera unos segundos a que vuelva a aparecer **Activo**.
+
+El agente deja intacta una instancia que hayas abierto por tu cuenta. Para
+iniciar la suya, guarda el archivo de preferencias en
+`%LOCALAPPDATA%\Lossless Scaling\Settings.atalaya-backup`, carga un perfil
+temporal con Ctrl+Alt+F24 y repone `Settings.xml` al confirmar la captura o
+cancelar el arranque. Si Windows se interrumpe justo en ese momento, comprueba
+la copia de seguridad antes de editar el perfil a mano.
+
 ## 1. Instalar mpv-AnimeJaNai en Windows
 
 El agente busca `%LOCALAPPDATA%\Programs\mpv-AnimeJaNai\mpv.exe`. Los modelos

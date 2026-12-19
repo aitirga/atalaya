@@ -2509,3 +2509,138 @@ async def test_after_opening_the_agent_keeps_the_player_in_front_for_a_while(tmp
     assert ("min", 1) in fake.calls and fake.fg == 2
     alive.clear()  # the player closed: the watch ends early
     await asyncio.wait_for(agent._front, 1)  # noqa: SLF001
+
+
+async def test_lsfg_is_independent_of_scaling_and_follows_the_tv_input(world, hub):
+    client, pcs = world
+    pc_id, token = await paired(client)
+    path = f"/api/pc/{pc_id}"
+    tv_state = hub.states[TV_ENTITY]
+    tv_state["s"] = "on"
+    tv_state["a"]["source"] = "HDMI 1"
+    bad = await client.put(path, json={"lsfg": "yes"}, headers=origin(client))
+    assert bad.status == 400
+    assert pcs.describe()["pcs"][0]["lsfg"] is False
+    await client.put(path, json={"lsfg": True, "scaler": "balanced_sharp"}, headers=origin(client))
+    assert '"lsfg": true' in pcs.path.read_text()
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "state": {}})
+    agent = FakeAgent(ws)
+    task = asyncio.create_task(agent.run())
+    try:
+        await asyncio.sleep(0.05)
+        for source in ("Apple OTT", "Apple OTT", "HDMI 1"):
+            tv_state["a"]["source"] = source
+            await pcs.look()
+        put = await client.put(path, json={"lsfg": False}, headers=origin(client))
+        assert put.status == 200
+        await asyncio.sleep(0.05)
+        assert [o["on"] for o in agent.orders if o["op"] == "lsfg"] == [True, False, True, False]
+        item = pcs.paired[pc_id]
+        assert item.player == "mpv" and item.upscale and item.scaler == "balanced_sharp"
+        assert not item.lsfg
+    finally:
+        task.cancel()
+        await ws.close()
+
+
+async def test_lsfg_only_follows_our_foreground_player_after_the_spatial_filter(tmp_path, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    api = FrontDesktop([win(1, pid=70), win(2, pid=80)], focus=1)
+    browser = chrome.Chrome(tmp_path)
+    agent = Agent(Config("", ""), browser, api, desktop.StashFile(tmp_path / "s.json"))
+    monkeypatch.setattr(browser, "pids", AsyncMock(return_value={70}))
+    monkeypatch.setattr(browser, "evaluate", AsyncMock(return_value=24))
+    monkeypatch.setattr(agent.mpv, "running", AsyncMock(return_value=False))
+    assert await agent._motion_video() == (1, 24)
+    api.fg = 2
+    assert await agent._motion_video() is None
+    props = {"pid": 80, "fullscreen": True, "container-fps": 25, "speed": 2}
+    monkeypatch.setattr(agent.mpv, "running", AsyncMock(return_value=True))
+    monkeypatch.setattr(agent.mpv, "get", AsyncMock(side_effect=props.get))
+    assert await agent._motion_video() is None
+    agent._applied = "balanced_sharp"
+    assert await agent._motion_video() == (2, 50)
+    for reason in ("pause", "eof-reached"):
+        props[reason] = True
+        assert await agent._motion_video() is None
+        props[reason] = False
+    props["fullscreen"] = False
+    assert await agent._motion_video() is None
+    with pytest.raises(ValueError):
+        await agent.handle({"op": "lsfg", "on": 1})
+
+
+async def test_lsfg_is_idempotent_and_skips_native_rates(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from atalaya_pc import lossless
+
+    motion = lossless.Lossless(None, None)
+    started = []
+
+    async def start(hwnd):
+        started.append(hwnd)
+        motion.process = Mock()
+        motion.process.poll.return_value = None
+        motion.target = hwnd
+        motion.status = "active"
+
+    monkeypatch.setattr(lossless, "refresh_rate", lambda: 60)
+    monkeypatch.setattr(motion, "start", start)
+    monkeypatch.setattr(motion, "overlay", lambda: motion.process is not None)
+    await motion.reconcile((1, 59.94))
+    assert not started and motion.status == "native"
+    await motion.reconcile((1, 24))
+    first = motion.process
+    await motion.reconcile((1, 24))
+    await motion.reconcile((2, 30))
+    first.terminate.assert_called_once()
+    assert started == [1, 2]
+    await motion.reconcile(None)
+    assert motion.status == "waiting" and motion.process is None
+
+
+async def test_lsfg_leaves_existing_sessions_alone_and_restores_settings_on_cancel(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from atalaya_pc import lossless
+
+    exe = tmp_path / "steamapps/common/Lossless Scaling/LosslessScaling.exe"
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    system = Mock()
+    system.root.return_value = tmp_path
+    system.processes_in.return_value = [120]
+    motion = lossless.Lossless(system, FrontDesktop([win(2)], focus=2))
+    monkeypatch.setattr(lossless, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path))
+    settings = tmp_path / "Lossless Scaling/Settings.xml"
+    settings.parent.mkdir()
+    original = b"user profile\r\n"
+    settings.write_bytes(original)
+    launched = asyncio.Event()
+    process = Mock()
+    process.poll.return_value = None
+
+    def launch(*args, **kwargs):
+        launched.set()
+        return process
+
+    monkeypatch.setattr(lossless, "subprocess", SimpleNamespace(Popen=launch))
+    await motion.start(2)
+    assert motion.status == "busy" and not launched.is_set() and settings.read_bytes() == original
+    system.processes_in.return_value = []
+    motion.hz = 120
+    task = asyncio.create_task(motion.start(2))
+    await asyncio.wait_for(launched.wait(), 2)
+    assert b"<ScalingType>Off" in settings.read_bytes()
+    assert b"<FrameGeneration>LSFG4" in settings.read_bytes()
+    assert b"<LSFG3Target>120" in settings.read_bytes()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    process.terminate.assert_called_once()
+    assert settings.read_bytes() == original and list(settings.parent.iterdir()) == [settings]

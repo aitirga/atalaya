@@ -522,6 +522,28 @@ const Tile = ({ icon, label, pressed, title, onClick, disabled = false }) =>
     <${Icon} name=${icon} /><span>${label}</span>
   </button>`;
 
+function MotionButton({ pc, settings = false }) {
+  const [busy, setBusy] = useState(false);
+  const on = !!pc.lsfg;
+  const toggle = () => {
+    setBusy(true);
+    post(`api/pc/${encodeURIComponent(pc.id)}`, { lsfg: !on }, "PUT")
+      .catch((error) => toast(error.message))
+      .finally(() => setBusy(false));
+  };
+  return html`<button type="button" class=${settings ? "chip" : "pc-tile"}
+    aria-pressed=${String(on)} title=${t("pc.lsfg.hint")} disabled=${busy} onClick=${toggle}>
+    <${Icon} name="layers" /><span>LSFG 4.0</span>
+  </button>`;
+}
+
+function MotionNote({ pc }) {
+  const motion = pc.state?.lsfg;
+  if (!pc.lsfg || !motion) return null;
+  const status = motion.status === "off" ? "waiting" : motion.status;
+  return html`<small class="hint pc-note pc-motion" role="status"><${Icon} name="layers" />${t(`pc.lsfg.${status}`, { hz: motion.hz })}</small>`;
+}
+
 const SCALERS = {
   auto: "sparkles", balanced_sharp: "star", performance_sharp: "eye", balanced: "layers",
   performance: "bolt", detail: "sparkles", temporal: "layers", vsr: "monitor", natural: "power",
@@ -719,7 +741,7 @@ export function PcRemote({ pc }) {
               )}
             </span>
           </div>`}
-          <div class="pc-tiles">
+          <div class="pc-tiles pc-controls">
             ${!inMpv && (shielded || site === "YouTube" || site === "Twitch") && html`<${Tile} icon="eyeoff" label=${t("pc.shield")} title=${t("pc.shield.hint")} pressed=${shielded} onClick=${() => orders.shield(!shielded)} />`}
             ${!inMpv && html`<${Tile} icon="forward" label=${t("pc.ads")} title=${t("pc.ads.hint")} pressed=${pc.skip_ads !== false} onClick=${() => skipAds(pc.skip_ads === false)} />`}
             <${Tile} icon=${video?.muted ? "mute" : "volume"} label=${t("pc.key.mute")} pressed=${!!video?.muted} onClick=${() => orders.media("mute")} />
@@ -727,11 +749,15 @@ export function PcRemote({ pc }) {
             ${video?.live && html`<${Tile} icon="antenna" label=${t("pc.key.live")} onClick=${() => orders.media("live")} />`}
             ${boardTile("table", "trophy", "now")}
             ${boardTile("today", "calendar", "today")}
+          </div>
+          <div class="pc-tiles pc-picture">
             ${upscaling?.nvidia && html`<${UpscaleButton} pc=${pc} />`}
+            ${pc.state?.lsfg && html`<${MotionButton} pc=${pc} />`}
             ${inMpv && html`<${Tile} icon="monitor" label=${t("pc.player.to_chrome")} title=${t("pc.player.to_chrome.hint")} onClick=${() => player("chrome")} />`}
             ${!inMpv && pc.state?.player?.mpv && (site === "YouTube" || site === "Twitch") && html`<${Tile} icon="sparkles" label=${t("pc.player.to_mpv")} title=${t("pc.player.mpv.hint")} onClick=${() => player("mpv")} />`}
           </div>
           ${upscaleNote && html`<div role="status"><${UpscaleButton} pc=${pc} note=${upscaleNote} /></div>`}
+          <${MotionNote} pc=${pc} />
           <small class="hint tv-keys-hint">${t("pc.remote.keys")}</small>
           ${board && html`<${PcBoards} pc=${pc} view=${board} onClose=${() => setBoard(null)} />`}`
       : html`${!pc.state?.steam?.game && html`<small class="hint pc-note">${t(upscaling?.restarting ? "pc.upscale.restarting" : pc.steam ? "pc.nothing.games" : "pc.nothing")}</small>`}
@@ -816,11 +842,14 @@ export function PcSettings({ pc }) {
   const player = pc.state?.player;
   return html`<details class="pc-settings">
     <summary><${Icon} name="settings" />${t("pc.settings", { name: pc.name })}</summary>
-    ${card?.nvidia &&
+    ${(card?.nvidia || pc.state?.lsfg) &&
     html`<div class="group-title"><span>${t("pc.picture")}</span></div>
       <div class="chips">
-        <${UpscaleButton} pc=${pc} settings />
+        ${card?.nvidia && html`<${UpscaleButton} pc=${pc} settings />`}
+        ${pc.state?.lsfg && html`<${MotionButton} pc=${pc} settings />`}
       </div>
+      ${pc.state?.lsfg && html`<small class="hint">${t("pc.lsfg.hint")}</small>`}
+      <${MotionNote} pc=${pc} />
       ${player &&
       html`<div class="chips" role="group" aria-label=${t("pc.player")}>
           <small>${t("pc.player")}</small>
@@ -828,7 +857,7 @@ export function PcSettings({ pc }) {
           <button type="button" class="chip" aria-pressed=${String(pc.player === "mpv")} title=${t("pc.player.mpv.hint")} onClick=${() => settle({ player: "mpv" })}>${t("pc.player.mpv")}</button>
         </div>
         ${pc.player === "mpv" && html`<small class="hint">${t(player.mpv ? "pc.player.mpv.ready" : "pc.player.mpv.missing")}</small>`}`}
-      ${card.gpu && html`<small class="hint">${card.gpu}</small>`}`}
+      ${card?.gpu && html`<small class="hint">${card.gpu}</small>`}`}
     <div class="group-title"><span>${t("pc.input")}</span></div>
     ${pc.inputs?.length
       ? html`<div class="chips">

@@ -73,6 +73,11 @@
 .pc-board-record { color: var(--text-2); font-size: 13.5px; text-align: end; }
 .pc-board-note { display: block; margin: 8px 2px; }
 .pc-board-tv { justify-content: center; margin-top: 6px; }
+.pc-remote .pc-controls { display: flex; flex-wrap: wrap; }
+.pc-controls .pc-tile { flex: 1 1 82px; }
+.pc-picture:empty { display: none; }
+.pc-remote .pc-motion { text-align: center; padding-top: 0; }
+.pc-motion .icon { width: 15px; height: 15px; vertical-align: middle; margin-right: 6px; }
 .pc-ad, .pc-upscale { display: flex; align-items: center; gap: 6px; justify-content: center; }
 .pc-ad .icon, .pc-upscale .icon { width: 15px; height: 15px; flex: none; }
 .pc-board-again { justify-content: center; margin: -2px 0 4px; }
