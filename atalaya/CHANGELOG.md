@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.113
+
+- Espaciados y textos que no cabían en el móvil: pestañas de tres en columna, cifras de Integraciones en 2×2, modos del robot enteros, formulario de gas y filtros dentro de la pantalla, títulos de hoja enteros y ventilador del clima traducido.
+
 ## 0.10.112
 
 - Hojas de gastos en el móvil: las pastillas de Pago, Categoría e Imputar a vuelven a verse bien; Pago es un interruptor de dos mitades; las hojas se eligen en una fila de pastillas arriba; las hojas originales ya no salen apagadas; fecha bien en iOS e icono de descarga.
