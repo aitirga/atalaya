@@ -128,7 +128,7 @@ export function gap(item, row) {
 }
 
 // Section levels of the 25-slice stack (geometry.js: shoulder→hip fractions 0.39…1.04).
-const AT = { chest: 0, waist: (0.6 - 0.39) * (24 / 0.65), belly: (0.78 - 0.39) * (24 / 0.65), hip: 24 };
+export const AT = { chest: 0, waist: (0.6 - 0.39) * (24 / 0.65), belly: (0.78 - 0.39) * (24 / 0.65), hip: 24 };
 
 /**
  * The same body reshaped to the goals: shoulders and hips (the frame) stay, the waist narrows to the V-taper,

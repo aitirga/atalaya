@@ -185,7 +185,8 @@
 .nu-torso .nu-line strong { color:#baff94; font-size:17px }
 .nu-torso .nu-line button { color:#a0f4e2; min-height:36px }
 .nu-torso input[type=range] { width:100%; accent-color:#87edc3; padding:0; border:none; display:block; background:none }
-.nu-torso small { color:#ffbf70 }
+.nu-torso small { color:#e4defe }
+.nu-torso .nu-earlier { color:#ffbf70 }
 .nu-overlay { position:relative; width:fit-content; margin:auto }
 .nu-overlay img { max-width:100%; max-height:58vh; display:block; border-radius:14px }
 .nu-overlay svg { position:absolute; inset:0; width:100%; height:100% }
@@ -791,39 +792,39 @@
 .nu-msum-head small { color:var(--text-2) }
 .nu-msum-head>.icon { width:16px; height:16px; color:var(--text-2) }
 .nu-mgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); border:1px solid var(--line); border-radius:16px; overflow:hidden; background:var(--surface) }
-.nu .nu-mtile { position:relative; display:flex; align-items:center; justify-content:flex-start; gap:10px; min-height:76px; padding:10px 12px; border-radius:0; background:var(--surface); color:var(--text); text-align:left; font-size:12px; box-shadow:0 0 0 .5px var(--line) }
+.nu .nu-mtile { display:flex; align-items:center; justify-content:flex-start; gap:8px; min-height:82px; padding:9px; border-radius:0; background:var(--surface); color:var(--text); text-align:left; box-shadow:0 0 0 .5px var(--line) }
 .nu-mtile>span:not(.nu-theme-icon) { display:grid; gap:2px; min-width:0 }
-.nu-mtile b { font:720 19px var(--display); white-space:nowrap }
-.nu-mtile b small { font:600 12px var(--font, inherit); color:var(--text-2) }
-.nu-mtile small { color:var(--text-2); line-height:1.25 }
-.nu-mtile .nu-mchange { color:var(--text) }
-.nu-mtoggles { grid-template-columns:repeat(auto-fill,minmax(112px,1fr)) }
+.nu-mtile b { font:720 20px var(--display); white-space:nowrap; letter-spacing:-.02em }
+.nu-mtile b small { font-size:12px; font-weight:600; color:var(--text-2) }
+.nu-mtile small { color:var(--text-2); font-size:12px; line-height:1.25; overflow-wrap:normal }
+.nu-mtile .nu-mlabel { order:-1; color:var(--text); font-weight:700; font-size:13px }
+.nu-mlabel span { display:block; font-size:11.5px; font-weight:500; color:var(--text-2) }
+.nu-mtile .nu-mchange { font-weight:500 }
+.nu-mtoggles { grid-template-columns:repeat(auto-fill,minmax(125px,1fr)) }
 .nu-mtoggles .nu-mtile b { font-size:13px; font-family:inherit }
-.nu .nu-mtoggles .nu-mtile { min-height:58px; gap:6px; padding:6px 8px }
-.nu-mtoggles .nu-body { width:26px; height:36px }
-.nu-mtoggles .nu-mtile[aria-pressed=true] { background:color-mix(in srgb,var(--part,var(--ok)) 7%,var(--surface)) }
+.nu .nu-mtoggles .nu-mtile { min-height:62px; gap:5px; padding:7px }
+.nu-mtoggles .nu-body { width:32px; height:42px }
+.nu-mtoggles .nu-mtile[aria-pressed=true] { background:color-mix(in srgb,var(--part) 10%,var(--surface-solid)); box-shadow:inset 0 -3px var(--part),0 0 0 .5px var(--line) }
 .nu-mtoggles .nu-mtile[aria-pressed=false] { color:var(--text-2) }
-.nu-mtoggles .nu-mtile[aria-pressed=false] .nu-body-part,.nu-mtoggles .nu-mtile[aria-pressed=false] .nu-body-line,
-.nu-mtoggles .nu-mtile[aria-pressed=false] .nu-body-joints,.nu-mtoggles .nu-mtile[aria-pressed=false] .nu-body-abs rect { fill:var(--text-3); stroke:var(--text-3) }
+.nu-mtoggles [aria-pressed=false] .nu-body { --part:var(--text-3); opacity:.7 }
 @media(hover:hover) { .nu .nu-mtile:hover { background:var(--surface-2) } }
+.nu .nu-mtile:focus-visible,.nu .nu-themes button:focus-visible { outline:2px solid currentColor; outline-offset:-3px }
 
-.nu-body { width:34px; height:46px; flex:none; overflow:visible }
-.nu-body-shape { fill:color-mix(in srgb,var(--text) 9%,transparent); stroke:color-mix(in srgb,var(--text) 34%,transparent); stroke-width:.7; stroke-linejoin:round }
-.nu-body { --p:var(--part,var(--ok)) }
-.nu-body-part { fill:var(--p) }
-.nu-body-part.width { fill:color-mix(in srgb,var(--p) 40%,transparent) }
-.nu-body-part.volume { fill:color-mix(in srgb,var(--p) 55%,transparent) }
-.nu-body-line { stroke:var(--p); stroke-width:1.6 }
-.nu-body-joints { fill:var(--p); stroke:var(--p); stroke-width:1.4 }
-.nu-body-abs rect { fill:var(--p) }
+.nu-body { width:44px; height:58px; flex:none }
+.nu-figure { fill:color-mix(in srgb,var(--text-2) 38%,var(--surface-solid)) }
+.nu-shade { fill:#203556; opacity:.2 }
+.nu-light { fill:white; opacity:.4 }
+.nu-mark { color:color-mix(in srgb,var(--part,var(--ok)) 80%,var(--text)); fill:currentColor; stroke:currentColor }
+.nu-msum .nu-mtile .nu-theme-icon { width:44px; color:var(--ok) }
+.nu-msum .nu-mtile .nu-theme-icon svg { width:36px; height:36px }
 
 /* The measures sheet: themes as a strip of picture tabs, one open at a time. */
-.nu-themes { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:1px; background:var(--line); border:1px solid var(--line); border-radius:16px; overflow:hidden }
-.nu .nu-themes button { display:grid; justify-items:center; gap:3px; padding:10px 4px; border-radius:0; background:var(--surface); color:var(--text-2); font-size:12px; text-align:center }
+.nu-themes { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:2px; padding:4px; background:var(--surface); border:1px solid var(--line); border-radius:18px }
+.nu .nu-themes button { display:grid; justify-items:center; align-content:start; gap:3px; padding:7px 0; border-radius:14px; color:var(--text-2); font-size:12px; text-align:center }
 .nu-themes b { font-weight:680; color:var(--text) }
 .nu-themes small { font-size:10.5px; line-height:1.2 }
-.nu .nu-themes button[aria-pressed=true] { background:color-mix(in srgb,var(--ok) 12%,var(--surface)); box-shadow:inset 0 -2.5px 0 var(--ok) }
-.nu-themes [aria-pressed=true] .nu-theme-icon { color:var(--ok) }
+.nu .nu-themes button[aria-pressed=true] { background:color-mix(in srgb,var(--ok) 14%,var(--surface-solid)); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--ok) 38%,transparent) }
+.nu-themes [aria-pressed=true] .nu-theme-icon,.nu-themes [aria-pressed=true] b { color:color-mix(in srgb,var(--ok) 65%,var(--text)) }
 .nu-theme-icon { display:grid; place-items:center; width:32px; height:32px; flex:none; color:var(--text-2) }
 .nu-theme-icon svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round }
 .nu-msum-head .nu-theme-icon { color:var(--ok) }
@@ -837,17 +838,31 @@
 .nu-theme .nu-zone::before { inset:auto 0 0 0; width:auto; height:3px }
 .nu-theme .nu-inset>.nu-zone { border-radius:16px; border:1px solid var(--line); box-shadow:none }
 .nu-shape-ideal { display:grid; gap:8px }
-.nu-shape-ideal small { color:var(--text-2) }
+.nu-shape-ideal>.nu-line small { color:var(--text-2) }
 .nu-sessions .nu-delete { padding:8px; min-height:38px; font-size:0; gap:0; background:none; color:var(--text-3) }
 .nu-sessions .nu-delete .icon { width:18px; height:18px }
 .nu-theme .nu-session summary { color:var(--text); font-weight:620 }
 @media(max-width:430px) {
   .nu-themes small { display:none }
   .nu-mgrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  .nu-mtoggles { grid-template-columns:repeat(3,minmax(0,1fr)) }
+  .nu .nu-themes button { font-size:clamp(10px,2.95vw,12px); letter-spacing:-.02em }
+}
+@media(max-width:365px) {
+  .nu .nu-mtile { padding:7px 4px; gap:4px }
+  .nu-body { width:34px; height:46px }
+  .nu-mtile b { font-size:17px }
+  .nu-mtile small { font-size:11px }
 }
 .nu-mreadings { display:grid; gap:5px; font-size:13px }
-.nu-mreadings i { width:10px; height:10px; border-radius:50%; margin-right:7px; flex:none }
+.nu-mreadings svg { width:22px; height:8px; flex:none }
+.nu-mreadings .nu-space>span:last-child { flex:none; text-align:right; max-width:48% }
+.nu-mreadings .nu-space>span:last-child small { display:inline-block }
+.nu-evo-plot .nu-plot text { font-size:19px; font-variant-numeric:tabular-nums }
+@media(max-width:430px) {
+  .nu-evo-plot .nu-plot text { font-size:21px }
+  .nu-mreadings .nu-line { gap:5px }
+  .nu-mreadings,.nu-mreadings small { font-size:12px }
+}
 .nu-mreadings b { font-weight:720 }
 /* A measurement's private photos. */
 .nu-mphotos { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px }

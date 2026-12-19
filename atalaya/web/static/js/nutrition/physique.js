@@ -1,4 +1,6 @@
 import { html, useState } from "../../vendor/preact-htm.js";
+import { AT } from "./canon.js";
+import { labels } from "./geometry.js";
 import { sectionModel } from "./sections.js";
 import { fmt, delta, dateLabel } from "./common.js";
 import { evaluateZones, zonesSummary } from "./zones.js";
@@ -73,10 +75,41 @@ export function describeShape(row, previous) {
   return messages;
 }
 
-export function silhouette(samples) {
-  const points = samples.map((v, i) => [v, i]).filter(([v]) => v);
-  const coords = (sign) => points.map(([v, i]) => [85 + sign * v * 1.6, 12 + i * 4.9].join(","));
-  return [...coords(-1), ...coords(1).reverse()].join(" ");
+// The same landmarks as the canon, snapped to the nearest measured slice.
+const landmarks = Object.entries(AT).map(([key, index]) => [labels[key], Math.round(index)]);
+
+function Guides({ left }) {
+  return landmarks.map(([name, i]) => {
+    const point = left(i);
+    if (!point) return null;
+    const [x, y] = point;
+    return html`<g>
+      <text x="0" y=${y + 4} font-size="12" fill="#d4e7ef">${name}</text>
+      <path d=${`M62 ${y}H${x}`} stroke="#bce2ef" opacity=".55" stroke-dasharray="2 3"/>
+      <circle cx=${x} cy=${y} r="2.6" fill="#adffe6"/>
+    </g>`;
+  });
+}
+
+// Scale both readings together. A missing slice stays open rather than
+// drawing a contour through an area the camera could not measure.
+export function FrontSections({ samples, comparison, goal = false }) {
+  const other = comparison?.length === 25 && comparison.every(Boolean) ? comparison : null;
+  const scale = 106 / Math.max(55, ...samples.filter(Boolean), ...(other || []));
+  const x = (w) => 191 - w * scale;
+  const y = (i) => 20 + i * 7.5;
+  const outline = (values) => {
+    const side = (sign) => values.map((w, i) => [191 + sign * w * scale, y(i)].join(","));
+    return [...side(-1), ...side(1).reverse()].join(" ");
+  };
+  return html`<svg class="nu-front" viewBox="0 0 310 220" role="img"
+    aria-label=${goal ? "Tu silueta frontal y la de tus metas" : "Secciones frontales del pecho a la cadera"}>
+    <path d="M191 6V214" stroke="#aadce0" opacity=".4" stroke-dasharray="3 5"/>
+    ${samples.every(Boolean) && html`<polygon points=${outline(samples)} fill="#36e5bf22" stroke="#43e4c0" stroke-width="2"/>`}
+    ${samples.map((w, i) => w && html`<path d=${`M${x(w)} ${y(i)}h${w * scale * 2}`} stroke="#43e4c0" opacity=".46"/>`)}
+    ${other && html`<polygon points=${outline(other)} stroke=${goal ? "#d9c2ff" : "#ffbf70"} fill="none" stroke-width="2.4" stroke-dasharray="6 4"/>`}
+    <${Guides} left=${(i) => samples[i] && [x(samples[i]), y(i)]}/>
+  </svg>`;
 }
 
 export function Torso({ row, previous, ideal }) {
@@ -85,45 +118,48 @@ export function Torso({ row, previous, ideal }) {
   const earlier = sectionModel(previous, angle);
   const goal = sectionModel(ideal, angle);
   if (!stack) return null;
-  const full = [...stack.outline, ...(earlier?.outline || []), ...(goal?.outline || [])];
-  const unit = Math.min(
-    115 / Math.max(...full.map(([x]) => Math.abs(x))),
-    82 / Math.max(...full.map(([, y]) => Math.abs(y))),
+  // Fit the full end caps, including the near edge in profile.
+  const full = [stack, earlier, goal].filter(Boolean).flatMap((model) =>
+    model.levels.flatMap((l) => [...l.front, ...l.back]),
   );
-  const screen = (points) =>
-    points.map(([x, y]) => [(150 + x * unit).toFixed(1), (115 + y * unit).toFixed(1)].join(",")).join(" ");
+  const unit = Math.min(
+    108 / Math.max(...full.map(([x]) => Math.abs(x))),
+    96 / Math.max(...full.map(([, y]) => Math.abs(y))),
+  );
+  const project = ([x, y]) => [191 + x * unit, 115 + y * unit];
+  const screen = (points) => points.map((p) => project(p).map((v) => v.toFixed(1)).join(",")).join(" ");
   const { levels } = stack;
+  const column = (j) => levels.map((l) => l.front[j]);
+  const rim = (l) => screen([...l.front, ...l.back.slice().reverse()]);
   return html`<div class="nu-torso">
     <div class="nu-line nu-space"><span>Del pecho a la cadera</span><strong>≈ ${fmt(row.volume, 1)} l</strong></div>
-    <svg viewBox="0 0 300 230" role="img" aria-label="Modelo elíptico del tronco construido con 25 cortes del frente y el perfil">
-      <path d="M25 55H275 M25 115H275 M25 175H275 M150 8V222" stroke="#aadce0" opacity=".27" stroke-dasharray="2 5"/>
-      <polygon points=${screen(stack.outline)} fill="#36e5bf" opacity=".07"/>
-      ${levels.map((l, i) => html`<polyline points=${screen(l.back)} fill="none" stroke="#85d4d7" opacity=${i === 0 ? ".95" : ".21"} stroke-width="1"/>`)}
-      ${levels.map(
-        (l, i) => html`<polyline points=${screen(l.front)} fill="none"
-        stroke=${i % 8 === 0 ? "#baff94" : "#43e4c0"} stroke-width=${i % 8 === 0 ? 1.9 : 1.05} opacity=".92"/>`,
-      )}
-      ${[0, 4, 8, 12, 16, 20, 24].map(
-        (i) => html`<polyline points=${screen(levels.map((l) => l.front[i]))}
-        fill="none" stroke="#bffff9" opacity=${i === 0 || i === 24 ? ".9" : ".36"} stroke-width="1.1"/>`,
-      )}
-      ${
-        earlier &&
-        [-1, 1].map(
-          (s) => html`<polyline points=${screen(earlier.levels.map((l) => (s === 1 ? l.right : l.left)))}
-        stroke="#ffbf70" stroke-width="2" fill="none" stroke-dasharray="4 3"/>`,
-        )
-      }
-      ${goal && html`<polygon points=${screen(goal.outline)} fill="#c9a8ff" opacity=".1"/>
-        ${[0, 8, 16, 24].map((i) => html`<polyline points=${screen(goal.levels[i].front)} fill="none" stroke="#d9c2ff" stroke-width="1.4" opacity=".75"/>`)}
-        ${[-1, 1].map((s) => html`<polyline points=${screen(goal.levels.map((l) => (s === 1 ? l.right : l.left)))}
-          stroke="#d9c2ff" stroke-width="2.6" fill="none" stroke-dasharray="7 4"/>`)}`}
+    <svg viewBox="0 0 310 230" role="img" aria-label="Modelo elíptico del tronco construido con 25 cortes del frente y el perfil">
+      <path d="M191 4V226" stroke="#aadce0" opacity=".4" stroke-dasharray="3 5"/>
+      <polygon points=${rim(levels.at(-1))} fill="#36e5bf" opacity=".12"/>
+      ${levels.map((l) => html`<polyline points=${screen(l.back)} fill="none" stroke="#85d4d7" opacity=".14"/>`)}
+      ${[0, 4, 8, 12, 16, 20].map((j, i) => html`<polygon
+        points=${screen([...column(j), ...column(j + 4).reverse()])} fill="#43e4c0"
+        opacity=${[.08, .18, .32, .24, .16, .08][i]}/>`)}
+      ${levels.map((l, i) => {
+        const major = landmarks.some(([, at]) => at === i);
+        return html`<polyline points=${screen(l.front)} fill="none"
+          stroke=${major ? "#adffe6" : "#43e4c0"} stroke-width=${major ? 2 : 1} opacity=${major ? 1 : .55}/>`;
+      })}
+      ${[0, 4, 8, 12, 16, 20, 24].map((i) => html`<polyline points=${screen(column(i))}
+        fill="none" stroke="#bffff9" opacity=${i === 0 || i === 24 ? ".9" : ".34"}/>`)}
+      <polygon points=${rim(levels[0])} fill="#43e4c033" stroke="#adffe6" stroke-width="1.5"/>
+      ${[earlier, goal].map((model) => model && html`<g stroke=${model === goal ? "#d9c2ff" : "#ffbf70"} fill="none">
+        ${landmarks.map(([, i]) => html`<polyline points=${screen(model.levels[i].front)} stroke-width="1.5" stroke-dasharray="5 4"/>`)}
+        ${["right", "left"].map((side) => html`<polyline points=${screen(model.levels.map((l) => l[side]))}
+          stroke-width="2.6" stroke-dasharray="7 4"/>`)}
+      </g>`)}
+      <${Guides} left=${(i) => project(levels[i].left)}/>
     </svg>
     <input type="range" min="0" max="90" value=${angle} onInput=${(e) => turn(Number(e.target.value))} aria-label="Girar las secciones del tronco" aria-valuetext=${angle + " grados"}/>
     <div class="nu-line nu-space"><button type="button" onClick=${() => turn(0)}>Frente</button>
     <span>${angle}°</span><button type="button" onClick=${() => turn(90)}>Perfil</button></div>
-    ${earlier && html`<small>Ámbar · ${dateLabel(previous.day)} · Cambio ${delta(row.volume - previous.volume, " l")}</small>`}
-    ${goal && html`<small>Violeta · tu cuerpo con las metas: misma cadera y hombros, cintura y abdomen recortados, pecho al canon.</small>`}
+    ${earlier && html`<small class="nu-earlier">Ámbar · ${dateLabel(previous.day)} · Cambio ${delta(row.volume - previous.volume, " l")}</small>`}
+    ${goal && html`<small>Verde · medición actual. Violeta discontinuo · proyección con tus metas.</small>`}
   </div>
   <small>Forma aproximada con secciones elípticas centradas. Desliza para girar entre las dos vistas.</small>`;
 }
@@ -136,9 +172,11 @@ function Trend({ values, tone }) {
     span = hi - lo || 1;
   const pts = values.map((v, i) => [(i * 64) / (values.length - 1), 22 - ((v - lo) / span) * 18]);
   const [x, y] = pts.at(-1);
-  return html`<svg class=${"nu-zone-trend " + tone} viewBox="-3 0 70 26" aria-hidden="true">
-    <polyline points=${pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" ")} fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx=${x} cy=${y} r="3"/></svg>`;
+  const line = pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" ");
+  return html`<svg class=${"nu-zone-trend " + tone} viewBox="-4 -1 74 29" aria-hidden="true">
+    <polygon points=${`0,26 ${line} 64,26`} opacity=".1" stroke="none"/>
+    <polyline points=${line} fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx=${x} cy=${y} r="5" stroke="none" opacity=".18"/><circle cx=${x} cy=${y} r="2.5"/></svg>`;
 }
 
 /** Shoulders, chest, biceps and abdomen, each read on its own: value, proportion, change and trend. */
@@ -186,11 +224,7 @@ export function Physique({ row, previous, history = [], ideal = null }) {
       row.volume && row.depths?.every(Boolean) && row.sections?.every(Boolean)
         ? html`<${Torso} row=${row} previous=${previous} ideal=${ideal}/>`
         : samples >= 20 &&
-          html`<svg viewBox="0 0 170 142" style="height:156px;width:100%" role="img" aria-label="Secciones frontales del pecho a la cadera">
-      ${samples === 25 && html`<polygon points=${silhouette(row.sections)} fill="#3ec69b24" stroke="var(--ok)" stroke-width="1.5"/>`}
-      ${row.sections.map((v, i) => v && html`<path d=${"M" + (85 - v * 1.6) + " " + (12 + i * 4.9) + "h" + v * 3.2} stroke="var(--ok)" opacity=".34"/>`)}
-      ${previous?.sections?.every(Boolean) && html`<polygon points=${silhouette(previous.sections)} fill="none" stroke="#dc9232" stroke-width="1.5" stroke-dasharray="4 2"/>`}
-    </svg>`
+          html`<div class="nu-torso"><${FrontSections} samples=${row.sections} comparison=${previous?.sections}/></div>`
     }
     <small>${samples} de 25 secciones frontales · ${row.torsoCm ? (row.manualScale ? "Torso medido" : "Torso estimado") + " · " + fmt(row.torsoCm, 1) + " cm" : "Escala por altura"}${row.rectified ? " · Perspectiva corregida" : ""}${previous && !row.depths && previous.sections ? " · Anterior en ámbar" : ""}</small>
     ${messages.map((msg) => html`<p>${msg}</p>`)}

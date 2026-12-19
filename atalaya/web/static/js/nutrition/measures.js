@@ -2,7 +2,7 @@ import { html, useState } from "../../vendor/preact-htm.js";
 import { Remove, ico, fmt, dateLabel, delta } from "./common.js";
 import { Physique, comparable } from "./physique.js";
 import { labels } from "./geometry.js";
-import { Evolution, order, series, useShown } from "./evolution.js";
+import { Evolution, colorOf, order, series, useShown } from "./evolution.js";
 import { MeasurePhotos } from "./album.js";
 import { Goal, Ideal } from "./goal.js";
 import { BodyIcon, ThemeIcon } from "./bodyicon.js";
@@ -73,7 +73,7 @@ export function MeasuresSummary({ entries, day, cfg, show }) {
         const s = series(k),
           last = latestOf(rows, k);
         return html`<button type="button" class="nu-mtile" onClick=${() => open("zones")}>
-          <${BodyIcon} k=${k}/><span><b>${fmt(last.value, 1)}<small>${unit(k)}</small></b>
+          <${BodyIcon} k=${k} color=${colorOf(k)}/><span><b>${fmt(last.value, 1)}<small>${unit(k)}</small></b>
           <small>${s.label}${last.change != null ? " · " + delta(last.change) : ""}</small></span></button>`;
       })}
     </div>`
@@ -90,9 +90,9 @@ function Zones({ rows, onPick }) {
       ${keys.map((k) => {
         const s = series(k),
           last = latestOf(rows, k);
-        return html`<button type="button" class="nu-mtile" onClick=${() => onPick(k)} aria-label=${s.label + " · " + s.detail + ": ver su evolución"}>
-          <${BodyIcon} k=${k}/><span><b>${fmt(last.value, 1)}<small>${unit(k)}</small></b>
-          <small>${s.label} · ${s.detail}</small>
+        return html`<button type="button" class="nu-mtile" onClick=${() => onPick(k)} aria-label=${s.label + " · " + s.detail + ", " + fmt(last.value, 1) + unit(k) + ". Ver evolución"}>
+          <${BodyIcon} k=${k} color=${colorOf(k)}/><span><b>${fmt(last.value, 1)}<small>${unit(k)}</small></b>
+          <small class="nu-mlabel">${s.label}<span>${s.detail}</span></small>
           <small class="nu-mchange">${last.change != null ? delta(last.change) + unit(k) : dateLabel(last.day)}</small></span></button>`;
       })}
     </div>

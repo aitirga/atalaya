@@ -60,3 +60,22 @@ test("each measure colours its own part of the body, and how it was measured", a
   assert.equal(partOf("definition").kind, "definition");
   assert.equal(partOf("weight"), null);
 });
+
+test("every zone uses matching icons and chart strokes, including the three shoulder measurements", async () => {
+  const { labels } = await import("../../atalaya/web/static/js/nutrition/geometry.js");
+  const { colorOf, dashOf } = await import("../../atalaya/web/static/js/nutrition/evolution.js");
+  const colors = new Set();
+  for (const [zone, name] of Object.entries(labels)) {
+    const width = zone + "Width";
+    assert.equal(series(zone).label, name);
+    assert.equal(series(width).zone, zone);
+    assert.equal(colorOf(width), colorOf(zone));
+    assert.equal(dashOf(zone), undefined);
+    assert.ok(dashOf(width));
+    colors.add(colorOf(zone));
+  }
+  assert.equal(colors.size, Object.keys(labels).length);
+  assert.equal(colorOf("shoulderSpan"), colorOf("shoulder"));
+  assert.equal(new Set(["shoulderSpan", "shoulder", "shoulderWidth"].map(dashOf)).size, 3);
+  assert.equal(series("volumeWidth"), null);
+});

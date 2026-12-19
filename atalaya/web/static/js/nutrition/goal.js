@@ -1,7 +1,7 @@
 import { html, useState } from "../../vendor/preact-htm.js";
 import { CRITERIA, DEFAULT_LEVEL, evaluate, gap, goalsOf, scans } from "./canon.js";
 import { Field, fmt, dateLabel, delta } from "./common.js";
-import { Torso, silhouette } from "./physique.js";
+import { Torso, FrontSections } from "./physique.js";
 
 // Plain words, not encouragement: what the number means and what it takes.
 function verdict(score) {
@@ -20,10 +20,14 @@ function Sparkline({ points }) {
   if (points.length < 2) return null;
   const x = (i) => 4 + (i * 192) / (points.length - 1),
     y = (v) => 40 - v * 3.6;
-  return html`<svg class="nu-goal-trend" viewBox="0 0 200 44" role="img" aria-label="Puntuación de cada escaneo">
+  const line = points.map((p, i) => x(i) + "," + y(p.score)).join(" ");
+  return html`<svg class="nu-goal-trend" viewBox="-4 -4 208 52" role="img" aria-label="Puntuación de cada escaneo">
     <path d=${"M4 " + y(10) + "H196"} stroke="currentColor" opacity=".25" stroke-dasharray="3 4"/>
-    <polyline points=${points.map((p, i) => x(i) + "," + y(p.score)).join(" ")} fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
-    ${points.map((p, i) => html`<circle cx=${x(i)} cy=${y(p.score)} r=${i === points.length - 1 ? 4 : 2.5} fill="currentColor"/>`)}
+    <polygon points=${`4,44 ${line} 196,44`} fill="currentColor" opacity=".1"/>
+    <polyline points=${line} fill="none" stroke="currentColor" stroke-width="2.5" stroke-linejoin="round"/>
+    ${points.length < 24 && points.slice(0, -1).map((p, i) => html`<circle cx=${x(i)} cy=${y(p.score)} r="2.5" fill="currentColor"/>`)}
+    <circle cx="196" cy=${y(points.at(-1).score)} r="7" fill="currentColor" opacity=".2"/>
+    <circle cx="196" cy=${y(points.at(-1).score)} r="4" fill="currentColor"/>
   </svg>`;
 }
 
@@ -31,11 +35,9 @@ export function Ideal({ row, ideal }) {
   if (row.paired && row.depths?.every(Boolean) && row.sections?.every(Boolean))
     return html`<${Torso} row=${row} ideal=${ideal}/>`;
   if (!row.sections?.every(Boolean)) return null;
-  return html`<div class="nu-torso"><svg viewBox="0 0 170 142" style="height:170px;width:100%" role="img"
-      aria-label="Tu silueta frontal y la de tus metas">
-    <polygon points=${silhouette(ideal.sections)} fill="#c9a8ff1a" stroke="#d9c2ff" stroke-width="1.8" stroke-dasharray="6 4"/>
-    <polygon points=${silhouette(row.sections)} fill="#36e5bf22" stroke="#43e4c0" stroke-width="1.5"/>
-  </svg><small>Verde · tú · Violeta · con tus metas. Añade el perfil al medir para verlo en 3D.</small></div>`;
+  return html`<div class="nu-torso">
+    <${FrontSections} samples=${row.sections} comparison=${ideal?.sections} goal/>
+    <small>Verde · medición actual. Violeta discontinuo · proyección con tus metas. Añade el perfil para verlo en 3D.</small></div>`;
 }
 
 function Goals({ physique, latest, cfg, save, busy }) {

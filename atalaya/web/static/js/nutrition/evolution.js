@@ -1,32 +1,32 @@
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
 import { fmt, dateLabel } from "./common.js";
 import { history } from "./model.js";
-import { BodyIcon } from "./bodyicon.js";
+import { BodyIcon, partOf } from "./bodyicon.js";
 
 // Every body measurement but the weight, drawn together as the change since the first value of the range,
 // so centimetres, litres and the 0–10 definition share one axis. One colour per zone (contour solid,
 // front width dashed), in a fixed order checked for colour-blind separation on the dark card.
 const ZONE = {
-  shoulder: { name: "Hombros", color: "#338ced", y: 9 },
-  chest: { name: "Pecho", color: "#e76624", y: 12.5 },
-  waist: { name: "Cintura", color: "#00a888", y: 17 },
-  belly: { name: "Abdomen", color: "#d28e05", y: 20 },
-  hip: { name: "Cadera", color: "#e24d8b", y: 23 },
-  arm: { name: "Bíceps", color: "#0aac23", y: 14 },
-  thigh: { name: "Muslo", color: "#9c9c9c", y: 28 },
-  volume: { name: "Volumen", color: "#9887ef" },
-  definition: { name: "Definición", color: "#eb6263" },
+  shoulder: { name: "Hombros", color: "#469cff" },
+  chest: { name: "Pecho", color: "#ff883d" },
+  waist: { name: "Cintura", color: "#15c5a6" },
+  belly: { name: "Abdomen", color: "#f6b932" },
+  hip: { name: "Cadera", color: "#f366ae" },
+  arm: { name: "Bíceps", color: "#65c851" },
+  thigh: { name: "Muslo", color: "#5ecfe9" },
+  volume: { name: "Volumen", color: "#ae94ff" },
+  definition: { name: "Definición", color: "#ff6d74" },
 };
 
-/** The series a measure key belongs to: its zone, how it was measured and its unit. */
+const DETAIL = { span: "entre centros", width: "ancho", contour: "contorno", volume: "del tronco", definition: "visual" };
+
+/** Use the same zone and measurement method for the icon, chart and legend. */
 export function series(key) {
-  if (key === "shoulderSpan") return { key, zone: "shoulder", kind: "span", label: "Hombros", detail: "entre centros", unit: "cm" };
-  if (key === "volume") return { key, zone: "volume", kind: "volume", label: "Volumen", detail: "del tronco", unit: "l" };
-  if (key === "definition") return { key, zone: "definition", kind: "definition", label: "Definición", detail: "visual", unit: "/10" };
-  const width = key.endsWith("Width");
-  const zone = width ? key.slice(0, -5) : key;
-  if (!ZONE[zone]) return null;
-  return { key, zone, kind: width ? "width" : "contour", label: ZONE[zone].name, detail: width ? "ancho" : "contorno", unit: "cm" };
+  const part = partOf(key);
+  if (!part) return null;
+  const { part: zone, kind } = part;
+  const unit = kind === "volume" ? "l" : kind === "definition" ? "/10" : "cm";
+  return { key, zone, kind, label: ZONE[zone].name, detail: DETAIL[kind], unit };
 }
 export const colorOf = (key) => ZONE[series(key)?.zone]?.color || "#9c9c9c";
 
@@ -74,9 +74,9 @@ export function MeasureToggles({ keys, shown, toggle }) {
     ${keys.map((k) => {
       const s = series(k),
         on = shown.includes(k);
-      return html`<button type="button" class="nu-mtile" aria-pressed=${on} onClick=${() => toggle(k)}
+      return html`<button type="button" class="nu-mtile" style=${{ "--part": colorOf(k) }} aria-pressed=${on} onClick=${() => toggle(k)}
         aria-label=${(on ? "Ocultar " : "Mostrar ") + s.label + " · " + s.detail}>
-        <${BodyIcon} k=${k} color=${on ? colorOf(k) : null}/><span><b>${s.label}</b><small>${s.detail}</small></span></button>`;
+        <${BodyIcon} k=${k}/><span><b>${s.label}</b><small>${s.detail}</small></span></button>`;
     })}
   </div>`;
 }
@@ -107,10 +107,14 @@ export function useShown(person, keys) {
   return { shown, toggle, only };
 }
 
-const LEFT = 52,
+// Render the same stroke in the chart and its key, including when a
+// circumference and width share a colour.
+export const dashOf = (key) => ({ width: "9 7", span: "14 6 2 6", definition: "2 6" })[series(key)?.kind];
+
+const LEFT = 84,
   RIGHT = 584,
   TOP = 18,
-  BOTTOM = 196;
+  BOTTOM = 248;
 
 export function Evolution({ days, day, keys, shown, toggle }) {
   const [count, range] = useState(90),
@@ -131,14 +135,14 @@ export function Evolution({ days, day, keys, shown, toggle }) {
     ${
       keys.length
         ? html`<div class="nu-graph nu-evo-plot">
-    <div class="nu-line nu-space"><small>Cambio desde el inicio del periodo</small>
+    <div class="nu-line nu-space"><small>Cambio relativo</small>
       <div class="nu-range">${[30, 90, 365].map(
         (n) => html`<button aria-pressed=${count === n} onClick=${() => range(n)}>${n === 365 ? "1 a" : n + "d"}</button>`,
       )}</div>
     </div>
     ${
       lines.length
-        ? html`<svg class="nu-plot" viewBox="0 0 600 230" role="img" aria-label="Cambio de cada medida desde su primer valor del periodo"
+        ? html`<svg class="nu-plot" viewBox="0 0 600 286" role="img" aria-label="Cambio de cada medida desde su primer valor del periodo"
       onPointerDown=${(e) => {
         const box = e.currentTarget.getBoundingClientRect();
         const i = Math.round(((((e.clientX - box.left) * 600) / box.width - LEFT) * (count - 1)) / (RIGHT - LEFT));
@@ -146,23 +150,23 @@ export function Evolution({ days, day, keys, shown, toggle }) {
         pick(near);
       }}>
       ${[top / 1.15, 0, -top / 1.15].map(
-        (v) => html`<path d=${"M" + (LEFT - 4) + " " + y(v) + "H" + RIGHT} stroke=${v ? "#ffffff1c" : "#ffffff55"}/>
+        (v) => html`<path d=${"M" + (LEFT - 4) + " " + y(v) + "H" + RIGHT} stroke=${v ? "#ffffff35" : "#ffffff75"} stroke-dasharray=${v ? "5 6" : undefined} stroke-width="1.5"/>
         <text x="0" y=${y(v) + 5}>${(v > 0 ? "+" : "") + fmt(v, 1)}%</text>`,
       )}
-      ${at != null && html`<path d=${"M" + x(at) + " " + TOP + "V" + BOTTOM} stroke="#ffffff66" stroke-dasharray="3 4"/>`}
+      ${at != null && html`<path d=${"M" + x(at) + " " + TOP + "V" + BOTTOM} stroke="#ffffff7a" stroke-width="2" stroke-dasharray="4 6"/>`}
       ${lines.map((s) => {
-        const s2 = series(s.key),
-          color = colorOf(s.key);
+        const color = colorOf(s.key);
         return html`<g>
           ${s.points.length > 1 && html`<polyline points=${s.points.map((p) => x(p.i) + "," + y(p.change)).join(" ")} fill="none"
-            stroke=${color} stroke-width="3" stroke-linejoin="round" stroke-linecap="round"
-            stroke-dasharray=${s2.kind === "width" ? "7 6" : s2.kind === "definition" ? "2 6" : undefined}/>`}
-          ${s.points.map(
-            (p) => html`<circle cx=${x(p.i)} cy=${y(p.change)} r=${p.i === at ? 6.5 : 4.5} fill=${color} stroke="#0f2a3b" stroke-width="2"/>`,
+            stroke=${color} stroke-width="3.6" stroke-linejoin="round" stroke-linecap="round"
+            stroke-dasharray=${dashOf(s.key)}/>`}
+          ${s.points.filter((p) => p.i === at || s.points.length < 24).map(
+            (p) => html`<circle cx=${x(p.i)} cy=${y(p.change)} r=${p.i === at ? 7 : 3.5}
+              fill=${color} stroke="#0f2a3b" stroke-width=${p.i === at ? 2 : 1}/>`,
           )}
         </g>`;
       })}
-      <text x=${LEFT - 4} y="224">${dateLabel(period[0].day)}</text><text x=${RIGHT} text-anchor="end" y="224">${dateLabel(day)}</text>
+      <text x=${LEFT - 4} y="278">${dateLabel(period[0].day)}</text><text x=${RIGHT} text-anchor="end" y="278">${dateLabel(day)}</text>
     </svg>
     ${
       readings.length > 0 &&
@@ -170,12 +174,13 @@ export function Evolution({ days, day, keys, shown, toggle }) {
       <small>${at != null ? dateLabel(period[at].day) : ""} · cambio desde el primer valor del periodo</small>
       ${readings.map((s) => {
         const s2 = series(s.key);
-        return html`<div class="nu-line nu-space"><span class="nu-line"><i style=${{ background: colorOf(s.key) }}/>${s2.label} · ${s2.detail}</span>
+        return html`<div class="nu-line nu-space"><span class="nu-line"><svg viewBox="0 0 32 8" aria-hidden="true"><path d="M2 4H30" stroke=${colorOf(s.key)}
+          stroke-width="4" stroke-linecap="round" stroke-dasharray=${dashOf(s.key)}/></svg>${s2.label} · ${s2.detail}</span>
           <span><b>${fmt(s.point.value, 1)} ${s2.unit}</b> <small>${(s.point.change > 0 ? "+" : "") + fmt(s.point.change, 1)} %${s.point.day !== period[at].day ? " · " + dateLabel(s.point.day) : ""}</small></span></div>`;
       })}
     </div>`
     }
-    <small>Toca la gráfica para ver un día. Línea continua: contorno · discontinua: ancho frontal.</small>`
+    <small>Toca la gráfica para consultar otra fecha.</small>`
         : html`<p>${shown.length ? "Sin medidas en este periodo." : "Elige una medida para verla."}</p>`
     }</div>
     <${MeasureToggles} keys=${keys} shown=${shown} toggle=${toggle}/>`
