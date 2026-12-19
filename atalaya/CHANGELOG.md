@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.99
+
+- Live: menús al mantener pulsado, pastillas en vez de desplegables y añadir comida desde Live. Nutrition: contorno en directo de la comida en la cámara, evaluación de hombros, pecho, bíceps y abdomen, deslizadores con marcas, kcal activas restadas en el anillo y diario reorganizado. Tele: encender sin cambiar de entrada. PC: el vídeo vuelve delante si un juego lo tapa (agente 0.13.5).
+
 ## 0.10.98
 
 - Nutrition guía en directo las fotos de comida y del torso. Los vídeos permiten mostrar el progreso bajo demanda.
