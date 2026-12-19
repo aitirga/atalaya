@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.118
+
+- Esports: menos ruido en el registro de la búsqueda de torneos en YouTube.
+
 ## 0.10.117
 
 - Esports: el registro dice qué encuentra la búsqueda de torneos en YouTube.
