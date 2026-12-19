@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.108
+
+- Medidas en cuadrícula con silueta que colorea la zona medida; un resumen en la página y, al tocarlo, una hoja con bloques temáticos (Objetivo, Evolución, Medidas, Forma 3D, Historial). El PC reconoce los directos de YouTube, los saltos de Twitch ya no lo paran y el móvil dice cuánto retraso llevas (agente 0.14.1).
+
 ## 0.10.107
 
 - Nutrition: objetivo físico con canon clásico y escala personal (inicio 4,5, metas 10) y tu cuerpo con las metas en violeta sobre el 3D; definición más exigente que descuenta el grano de la foto; fotos de cada medida visibles en el móvil; gran angular 0,5× en el escáner; evolución del peso y de las medidas por separado con iconos; números con coma o punto.
