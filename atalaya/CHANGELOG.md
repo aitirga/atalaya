@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.103
+
+- Permitir que la IA adapte las tarjetas al contenido con paletas, motivos y composiciones validadas. Añadir un interruptor por dispositivo y mostrar el coste estimado de los últimos siete días en los ajustes del asistente.
+
 ## 0.10.102
 
 - Buscar directos, vídeos y canales en YouTube, Twitch y Kick desde Esports y Canales. La IA comprueba las fuentes y permite reproducir sin seguir. Filtros, tarjetas y protección de spoilers. Acceso directo a La Casa de los Gemelos VIP.
