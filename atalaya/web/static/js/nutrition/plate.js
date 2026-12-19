@@ -1,3 +1,4 @@
+import { infoFor } from "./photo-info.js";
 // A round plate projects to an ellipse. Work at low resolution, in coordinates
 // centred on the frame. The fitted rim is only a scale check, never a depth map.
 const rays = Array.from({ length: 96 }, (_, i) => {
@@ -205,13 +206,14 @@ export function mealPhoto(canvas) {
   const rim = inspectPlate(canvas);
   const src = canvas.toDataURL("image/jpeg", 0.91);
   if (!src.startsWith("data:image/jpeg;base64,")) throw new Error("No se pudo preparar la foto. Prueba otra vez.");
-  return { src, rim };
+  return { src, rim, info: infoFor(canvas) };
 }
 
-export function photoRequest(photos, text, diameter) {
+export function photoRequest(photos, text, diameter, archive = false) {
   return {
     ...(photos[1] && photos[0].extra ? { extra: photos[0].extra } : {}),
     photos: photos.map((p) => p.src.split(",")[1]),
+    ...(archive ? { photoInfo: photos.map((p) => p.info) } : {}),
     text: text.trim(),
     diameter,
     rims: photos.map(({ rim: r }) =>

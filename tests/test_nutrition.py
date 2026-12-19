@@ -828,7 +828,9 @@ async def test_meal_images_compressed_linked_private_retried_and_removed(api, tm
             dict(ndb=9040, name="Plátano", grams=100, low=90, high=110, areaFraction=0, heightRatio=0, density=0)
         ],
     }
-    result = await api.post("analyse", photos=photos)
+    metadata = dict(source="file", taken="2023-04-05T13:15:16+02:00", latitude=43.10025, longitude=-2.09931)
+    result = await api.post("analyse", photos=photos, photoInfo=[metadata, dict(source="file")])
+    assert "43.10025" not in repr(api.ai.structured.await_args)
     ids = result["draft"]["mealPhotos"]
     assert len(set(ids)) == 2
     url = nutrition.BASE + "/meal-photos/" + ids[0]
@@ -839,6 +841,14 @@ async def test_meal_images_compressed_linked_private_retried_and_removed(api, tm
     assert await api.post("autosave", key=key, row=row) == saved
     assert (await api.post("save", row=MEAL | saved))["entries"][0]["mealPhotos"] == ids
     assert "mealPhotos" not in str(await api.post("summary"))
+    assert "43.10025" not in str(await api.post())
+    info = await api.client.get(url + "/info")
+    assert info.status == 200 and "no-store" in info.headers["Cache-Control"]
+    details = await info.json()
+    assert details["taken"] == metadata["taken"] and details["latitude"] == metadata["latitude"]
+    assert details["locationSource"] == "exif"
+    other = await (await api.client.get(nutrition.BASE + "/meal-photos/" + ids[1] + "/info")).json()
+    assert "registered" in other and "latitude" not in other and "taken" not in other
     for photo in ids:
         response = await api.client.get(nutrition.BASE + "/meal-photos/" + photo)
         assert response.status == 200 and "no-store" in response.headers["Cache-Control"]
@@ -850,14 +860,35 @@ async def test_meal_images_compressed_linked_private_retried_and_removed(api, tm
     assert (await api.client.get(url, headers={"Sec-Fetch-Site": "cross-site"})).status == 403
     api.viewer.return_value = Viewer(person=GERARD)
     assert (await api.client.get(url)).status == 403
+    assert (await api.client.get(url + "/info")).status == 403
     api.viewer.return_value = Viewer(person=AITOR)
     await api.post("save", row=MEAL | {"mealPhotos": ["a" * 32]}, status=400)
     await api.post("save", row={"kind": "delete", **saved})
     assert (await api.client.get(url)).status == 404
     await api.post("save", row=row)
     assert (await api.client.get(url)).status == 200
+    assert (await (await api.client.get(url + "/info")).json())["taken"] == metadata["taken"]
 
 
 def test_catalogue_size_cap_for_detailed_meal_photos():
     noise = Image.effect_noise((1152, 1152), 120).convert("RGB")
     assert len(vision.compact(noise)) <= 96 * 1024
+
+
+def test_live_metadata_does_not_assign_current_gps_to_imports_or_stale_captures(monkeypatch):
+    from atalaya_server.nutrition import places
+
+    now = NOW.timestamp()
+    monkeypatch.setattr(places.time, "time", lambda: now)
+    fix = dict(**places.ALEGIA, accuracy=33, at=now - 20)
+    presence = SimpleNamespace(current={"people": {}}, browser_fixes={AITOR: fix})
+    hub = SimpleNamespace(states={}, presence=presence)
+    fresh = {"source": "camera", "taken": NOW.isoformat()}
+    live, imported = places.photo_information(hub, AITOR, [fresh, {"source": "file", "taken": "invalid"}], NOW)
+    assert live["locationSource"] == "presence" and live["place"] == "alegia" and live["accuracy"] == 33
+    assert "taken" not in imported and "latitude" not in imported
+    older = dict(fresh, taken=(NOW - timedelta(days=1)).isoformat())
+    stale, invalid = places.photo_information(
+        hub, AITOR, [older, {"source": "file", "latitude": 91, "longitude": 3}], NOW
+    )
+    assert "latitude" not in stale and "place" not in stale and "latitude" not in invalid

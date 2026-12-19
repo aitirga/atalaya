@@ -994,3 +994,5 @@
 .nu-dish-album .nu-line { padding:8px 0; overflow-x:auto }
 .nu .nu-dish-album button { flex:none; border-radius:15px; border:2px solid transparent }
 .nu .nu-dish-album button[aria-pressed=true] { border-color:var(--mint) }
+.nu-photo-info { display:grid; gap:4px; padding:12px 0; font-size:14px; font-variant-numeric:tabular-nums }
+.nu-photo-info small { overflow-wrap:anywhere }

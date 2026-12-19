@@ -21,3 +21,7 @@ the classes listed in `three/entry.js`, bundled and minified into one ES module.
 It only loads when the Model tab is opened. To rebuild it, bundle `entry.js`
 against the `three` npm package with any bundler (Vite's library mode:
 `formats: ["es"]`, `minify: true`).
+
+`exifr/lite.js` is the unmodified `dist/lite.esm.mjs` build of [exifr](https://github.com/MikeKovarik/exifr)
+7.1.3, licensed under MIT (see `exifr/LICENSE`). It is loaded locally when importing
+meal photos, to read the capture timestamp and GPS coordinates before re-encoding.

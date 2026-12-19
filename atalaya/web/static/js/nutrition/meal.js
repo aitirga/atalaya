@@ -1,3 +1,5 @@
+import { when } from "./photo-info.js";
+import { names } from "./places.js";
 import { PlateScale } from "./references.js";
 import { PlateView, previewOf } from "./plate-view.js";
 import { mealAnalysis, WorkerChoice } from "./precision.js";
@@ -166,9 +168,9 @@ function Vision({ data, analyse, busy }) {
     ${
       data.ai
         ? html`<textarea placeholder="Ej. dos tostadas, medio aguacate y una cucharadita de aceite" maxLength=1000 value=${text} onInput=${(e) => set(e.target.value)}/>
-    <small>Al analizar se envían hasta dos fotos sin metadatos y el texto a OpenAI. ${data.album ? "Se guardan copias comprimidas en tu diario privado." : "Las imágenes no se archivan."} El resultado se guarda solo y puedes ajustar las porciones.</small>
+    <small>Al analizar se envían hasta dos fotos sin metadatos y el texto a OpenAI. ${data.album ? "Tu diario privado guarda copias comprimidas con fecha, hora y ubicación si están disponibles." : "Las imágenes no se archivan."} El resultado se guarda solo y puedes ajustar las porciones.</small>
     <button class="nu-btn" disabled=${busy || !(text.trim() || photos.length)}
-      onClick=${() => analyse(photoRequest(photos, text, diameter), data.worker && gpu, notify)}>${ico("sparkles")} Analizar plato</button>`
+      onClick=${() => analyse(photoRequest(photos, text, diameter, data.album), data.worker && gpu, notify)}>${ico("sparkles")} Analizar plato</button>`
         : html`<p>Para interpretar fotos o descripciones activa la IA de Atalaya con la clave de OpenAI en la configuración del servidor. Puedes usar el catálogo y el registro manual sin conexión a la IA.</p>`
     }
   </div>`;
@@ -248,9 +250,28 @@ export const slot = () => {
 function MealPhotos({ photos }) {
   const [index, select] = useState(0);
   const src = (key) => "api/nutrition/meal-photos/" + encodeURIComponent(key);
-  return html`<details class="nu-dish-album">
+  const [open, toggle] = useState(false), [info, setInfo] = useState(null);
+  const key = photos[index] || photos[0];
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    fetch(src(key)+"/info", {cache:"no-store", signal:controller.signal})
+      .then(r=>r.ok ? r.json() : null)
+      .then(data=>{ if (!controller.signal.aborted) setInfo({key,data}); })
+      .catch(()=>{ if (!controller.signal.aborted) setInfo({key,data:null}); });
+    return () => controller.abort();
+  }, [open,key]);
+  const details = info?.key===key && info.data;
+  return html`<details class="nu-dish-album" onToggle=${e=>toggle(e.currentTarget.open)}>
     <summary>${photos.length===1 ? "Foto del plato" : "Fotos del plato · " + photos.length}</summary>
     <img src=${src(photos[index] || photos[0])} alt="Foto de la comida" loading="lazy"/>
+    ${details && html`<div class="nu-photo-info">
+      <b>${details.taken ? "Captura · " + when(details.taken) : "Registro · " + when(details.registered)}</b>
+      <small>${names[details.place] || (details.latitude!=null ? "Ubicación" : "Sin ubicación")}
+        ${details.latitude!=null && " · " + details.latitude.toFixed(5) + ", " + details.longitude.toFixed(5)}
+        ${details.accuracy!=null && " · ±" + Math.round(details.accuracy) + " m"}</small>
+      <small>${details.source==="file" ? "Archivo importado" : "Cámara"}${details.locationSource==="presence" ? " · Ubicación aproximada de Home Assistant" : details.locationSource==="exif" ? " · GPS de la foto" : ""}</small>
+    </div>`}
     ${photos.length>1 && html`<div class="nu-line">
       ${photos.map((key,i)=>html`<button type="button" aria-label=${"Ver foto " + (i+1)}
         aria-pressed=${i===index} onClick=${()=>select(i)}><img src=${src(key)} loading="lazy" alt=""/></button>`)}

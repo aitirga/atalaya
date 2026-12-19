@@ -1,3 +1,4 @@
+import { readPhotoInfo } from "./photo-info.js";
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { ico, picture } from "./common.js";
 
@@ -101,7 +102,11 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
     read(true);
     try {
       const canvases = [];
-      for (const file of files) canvases.push(await picture(file, limit));
+      for (const file of files) {
+        const canvas = await picture(file, limit);
+        if (food) await readPhotoInfo(canvas, file);
+        canvases.push(canvas);
+      }
       capture(canvases);
     } catch (e) {
       explain(e.message || "No se pudo leer la foto.");

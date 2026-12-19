@@ -1,3 +1,4 @@
+import { readPhotoInfo } from "./photo-info.js";
 import { PlateView, previewOf } from "./plate-view.js";
 import { mealAnalysis, WorkerChoice, poll } from "./precision.js";
 import { mealSweep, replaceView } from "./sweep.js";
@@ -249,13 +250,14 @@ export function QuickMeal({ person }) {
   const pick = (file) =>
     run("Preparando foto…", async () => {
       const canvas = await picture(file, 1152);
+      await readPhotoInfo(canvas, file);
       if (Math.min(canvas.width, canvas.height) < 180)
         throw new Error("La foto es demasiado pequeña. Usa la original.");
       accept(replaceView(photos,1,mealPhoto(canvas)));
     });
   const analyse = () =>
     run("Identificando alimentos y estimando porciones…", async (signal) => {
-      const input = { ...photoRequest(photos, text, diameter), mass, base: photos[1] && diameter ? base : null };
+      const input = { ...photoRequest(photos, text, diameter, data.energy && !data.demo), mass, base: photos[1] && diameter ? base : null };
       const job = { key: captureKey(), day: data.today, slot: slot(), at: Date.now() };
       if (data.worker && gpu) remember(job);
       let result;
@@ -339,7 +341,7 @@ export function QuickMeal({ person }) {
                       ${!photos[1] && html`<small>Añade una vista lateral del mismo plato para estimar la altura.</small>`}
                       ${
                         photos[1]
-                          ? html`<button class="nu-btn" disabled=${!!busy} onClick=${() => show([{ src: photos[0].src, rim: photos[0].rim }])}>
+                          ? html`<button class="nu-btn" disabled=${!!busy} onClick=${() => show([{ src: photos[0].src, rim: photos[0].rim, info: photos[0].info }])}>
                               Quitar vista lateral
                             </button>`
                           : html`<${Pick} title="De Fotos" busy=${!!busy} onFile=${pick} />`
@@ -361,7 +363,7 @@ export function QuickMeal({ person }) {
                   ${mass != null && (mass < 1 || mass > 10000) && html`<small>Indica entre 1 y 10.000 g o deja el peso vacío.</small>`}
                   ${diameter != null && (diameter < 5 || diameter > 80) && html`<small>Indica entre 5 y 80 cm o deja el diámetro vacío.</small>`}`
               }
-              ${data.ai && html`<small>Al analizar se envían hasta dos fotos sin metadatos y tus notas a OpenAI. Se guardan automáticamente los ingredientes y cantidades. ${data.energy && !data.demo && "Las fotos principales se guardan comprimidas en tu diario privado."}</small>`}`)
+              ${data.ai && html`<small>Al analizar se envían hasta dos fotos sin metadatos y tus notas a OpenAI. Se guardan automáticamente los ingredientes y cantidades. ${data.energy && !data.demo && "Tu diario privado guarda copias comprimidas con fecha, hora y ubicación si están disponibles."}</small>`}`)
     }
     ${busy && html`<div class="nu-busy" role="status"><progress />${busy}</div>`}
     ${error && html`<div class="nu-error" role="alert">${error}</div>`}

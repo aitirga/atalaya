@@ -242,7 +242,11 @@ class Journal:
           DROP TABLE IF EXISTS receipts;
         """)
 
-    def stage_photo(self, jpeg, key=None):
+        columns = {r[1] for r in self.db.execute("PRAGMA table_info(meal_photos)")}
+        if "info" not in columns:
+            self.db.execute("ALTER TABLE meal_photos ADD COLUMN info TEXT")
+
+    def stage_photo(self, jpeg, key=None, info=None):
         # Only valid saved meals enter the album. Allow a short undo after deletion.
         now = time.monotonic()
         while self.pending_photos:
@@ -252,12 +256,16 @@ class Journal:
             self.pending_photos.pop(oldest)
         key = key or secrets.token_hex(16)
         self.pending_photos.pop(key, None)
-        self.pending_photos[key] = (now + 600, jpeg)
+        self.pending_photos[key] = (now + 600, jpeg, info)
         return key
 
     def meal_photo(self, person, key):
         row = self.db.execute("SELECT jpeg FROM meal_photos WHERE person=? AND photo=?", (person, key)).fetchone()
         return row[0] if row else None
+
+    def meal_info(self, person, key):
+        row = self.db.execute("SELECT info FROM meal_photos WHERE person=? AND photo=?", (person, key)).fetchone()
+        return json.loads(row[0]) if row and row[0] else None
 
     def link_photos(self, person, meal, data):
         # Preserve links even when an older editor sends just the ingredients.
@@ -270,12 +278,15 @@ class Journal:
         for key in data.get("mealPhotos", []):
             if key in keys:
                 continue
-            expires, jpeg = self.pending_photos.get(key, (0, None))
+            expires, jpeg, info = self.pending_photos.get(key, (0, None, None))
             require(expires > time.monotonic(), "La foto ha caducado. Vuelve a analizar el plato.")
             require(
                 not self.db.execute("SELECT 1 FROM meal_photos WHERE person=? AND photo=?", (person, key)).fetchone()
             )
-            self.db.execute("INSERT INTO meal_photos VALUES (?,?,?,?)", (person, key, meal, jpeg))
+            self.db.execute(
+                "INSERT INTO meal_photos(person,photo,meal,jpeg,info) VALUES (?,?,?,?,?)",
+                (person, key, meal, jpeg, json.dumps(info)),
+            )
             keys.append(key)
         if keys:
             require(len(keys) <= 40)
@@ -347,10 +358,10 @@ class Journal:
             if kind == "delete":
                 require(key)
                 if found[0] == "meal":
-                    for photo, jpeg in self.db.execute(
-                        "SELECT photo,jpeg FROM meal_photos WHERE person=? AND meal=?", (person, key)
+                    for photo, jpeg, info in self.db.execute(
+                        "SELECT photo,jpeg,info FROM meal_photos WHERE person=? AND meal=?", (person, key)
                     ):
-                        self.stage_photo(jpeg, photo)
+                        self.stage_photo(jpeg, photo, json.loads(info) if info else None)
                     self.db.execute("DELETE FROM meal_photos WHERE person=? AND meal=?", (person, key))
                 self.db.execute("DELETE FROM records WHERE person=? AND id=?", (person, key))
                 return
