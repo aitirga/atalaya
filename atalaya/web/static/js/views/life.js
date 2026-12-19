@@ -15,7 +15,7 @@ import { freshShows, openTv, tvsOf } from "./casa.js";
 import { dropReminder, remindersAhead, reminderSub } from "./reminders.js";
 import { RobotStrip, robotNow } from "./robot.js";
 import { ShoppingGlance } from "./shopping.js";
-import { tvNow, tvSummary } from "./tv.js";
+import { powerOn, tvNow, tvSummary } from "./tv.js";
 import { askPane } from "./tv-guide.js";
 import { appLabel } from "./tv-brands.js";
 
@@ -161,7 +161,7 @@ function FreshGlance({ shows }) {
       ...tvsOf()
         .filter((tv) => !tvNow(tv).on)
         .slice(0, 1)
-        .map((tv) => ({ id: "on", label: t("life.menu.tv_on"), icon: "power", place: tv.name, run: () => call("media_player", "turn_on", tv.roles.media) })),
+        .map((tv) => ({ id: "on", label: t("life.menu.tv_on"), icon: "power", place: tv.name, run: () => powerOn(tv) })),
     ]}
   />`;
 }

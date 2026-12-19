@@ -637,6 +637,22 @@ async def start(hub: Hub, tv: Appliance, app: str | None = None) -> bool:
     return False
 
 
+@_one_at_a_time
+async def power_on(hub: Hub, tv: Appliance, actor: str = "") -> dict[str, Any]:
+    """The power button: only the TV, on whatever input it had. Wake-on-LAN (Home Assistant's turn_on
+    for an LG), again every few seconds while it does not answer. Never «home» on the Apple TV, as
+    opening an app does: its HDMI-CEC would switch the TV to the Apple TV's input."""
+    media = tv.roles.get("media")
+    if not media:
+        raise TvError(f"{tv.name} has no screen to switch on")
+    if (hub.states.get(media) or {}).get("s") in TV_ON_STATES:
+        return {"ok": True, "tv_on": True}
+    await hub.call_service("media_player", "turn_on", {"entity_id": [media]}, {})
+    on = await _tv_wakes(hub, media)
+    log.info("%s switched %s on%s", actor or "someone", tv.name, "" if on else ": it did not answer")
+    return {"ok": True, "tv_on": on}
+
+
 async def press(hub: Hub, tv: Appliance, key: str, actor: str = "") -> dict[str, Any]:
     """One key of the Apple TV's remote."""
     remote = tv.roles.get("streamer_remote")

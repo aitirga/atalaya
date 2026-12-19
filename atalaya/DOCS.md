@@ -472,7 +472,7 @@ when there are several; the last one chosen is remembered):
 | --- | --- | --- |
 | Bosch oven, hob, dishwasher | Home Connect | state, program, time left, door; start a program, pause, stop, oven temperature. The hob is read-only. |
 | LG washer | LG ThinQ | state, time left and when it ends, how far along and which phase (wash, rinse, spin); start and stop the course chosen on the machine (ThinQ cannot choose the course remotely). Off the cloud reads as off. |
-| LG TV | LG webOS TV | power, volume slider (0–100 %, reached step by step on a soundbar), mute, where the sound goes (hold the volume button), input (the TV's own tuner is not offered), play/pause |
+| LG TV | LG webOS TV | power (on keeps the input it had: Wake-on-LAN only, asked again for 40 s, never through the Apple TV), volume slider (0–100 %, reached step by step on a soundbar), mute, where the sound goes (hold the volume button), input (the TV's own tuner is not offered), play/pause |
 | Thermomix | Cookidoo | the shopping list (the machine itself reports nothing) |
 
 Starting remotely needs **remote start** enabled on the appliance itself (and

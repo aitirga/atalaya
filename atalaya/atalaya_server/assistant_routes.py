@@ -68,6 +68,7 @@ def setup(
     app.router.add_get("/api/appliances/energy", _energy)
     app.router.add_post("/api/tv/{id}/app", _tv_app)
     app.router.add_post("/api/tv/{id}/key", _tv_key)
+    app.router.add_post("/api/tv/{id}/power", _tv_power)
     app.router.add_get("/api/tv/art/{entity_id}", _tv_art)
     app.router.add_post("/api/tv/{id}/resume", _tv_resume)
     app.router.add_get("/api/tv/watched/{show}/art", _tv_watched_art)
@@ -357,6 +358,19 @@ async def _tv_key(request: web.Request) -> web.Response:
     try:
         item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
         result = await tv.press(toolbox.hub, item, str(body.get("key") or ""), normalize_address(request.remote))
+    except tv.TvError as error:
+        return _fail(str(error))
+    except HubError as error:
+        return _fail(str(error), 502)
+    return web.json_response(result)
+
+
+async def _tv_power(request: web.Request) -> web.Response:
+    """Switch the TV on and nothing else: no input is put, no app opened."""
+    toolbox = request.app[TOOLBOX]
+    try:
+        item = tv.tv_of(toolbox.appliances(), request.match_info["id"])
+        result = await tv.power_on(toolbox.hub, item, normalize_address(request.remote))
     except tv.TvError as error:
         return _fail(str(error))
     except HubError as error:

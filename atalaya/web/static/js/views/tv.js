@@ -845,6 +845,17 @@ function RoomBlock({ appliance, now }) {
   </section>`;
 }
 
+/**
+ * The power button's «on»: the TV alone, on the input it had (tv.py power_on), asked again for a while
+ * if it does not answer. Choosing an input or an app is what switches inputs, never this.
+ */
+export function powerOn(appliance) {
+  toast(t("tv.power.waking"));
+  return post(`api/tv/${encodeURIComponent(appliance.id)}/power`)
+    .then((result) => !result.tv_on && toast(t("tv.power.late")))
+    .catch((error) => toast(error.message));
+}
+
 function PowerButton({ appliance, now }) {
   return html`<button
     type="button"
@@ -854,7 +865,8 @@ function PowerButton({ appliance, now }) {
     title=${t(now.on ? "tv.off" : "tv.on")}
     onClick=${(event) => {
       event.stopPropagation();
-      call("media_player", now.on ? "turn_off" : "turn_on", appliance.roles.media);
+      if (now.on) call("media_player", "turn_off", appliance.roles.media);
+      else powerOn(appliance);
     }}
   >
     <${Icon} name="power" />
@@ -915,7 +927,7 @@ function TvPlayer({ appliance, now, remote }) {
     return html`<div class="tv-remote-off">
       <span class="appliance-icon"><${Icon} name="power" /></span>
       <small>${t(now.hasBox || now.pc ? "tv.remote.off_pick" : "tv.remote.off")}</small>
-      ${!now.hasBox && !now.pc && html`<button type="button" class="btn small" onClick=${() => call("media_player", "turn_on", appliance.roles.media)}><${Icon} name="power" />${t("tv.on")}</button>`}
+      <button type="button" class="btn small" onClick=${() => powerOn(appliance)}><${Icon} name="power" />${t(now.hasBox || now.pc ? "tv.power.only" : "tv.on")}</button>
     </div>`;
   }
   const playing = now.onBox && hasMedia(now.playing) ? now.playing : null;

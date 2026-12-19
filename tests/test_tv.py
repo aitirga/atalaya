@@ -636,3 +636,43 @@ async def test_the_page_chooses_where_the_sound_goes(aiohttp_client, hub, monkey
         "/api/tv/tv_salon/sound", json={"output": "tv_speaker"}, headers={"Origin": "https://evil.example"}
     )
     assert refused.status == 403
+
+
+async def test_the_power_button_wakes_only_the_tv_and_keeps_its_input(hub, monkeypatch):
+    item = the_tv(hub)
+    dark_living_room(hub)
+    hub.states["media_player.tv_salon"]["a"]["source"] = "HDMI 1"
+    calls = record_calls(hub, monkeypatch)
+    assert await tv.power_on(hub, item) == {"ok": True, "tv_on": True}
+    assert calls == [("media_player", "turn_on", "media_player.tv_salon", {})]
+    assert hub.states["media_player.tv_salon"]["a"]["source"] == "HDMI 1"
+    assert hub.states["media_player.apple_tv_salon"]["s"] == "off"
+    # Already on: nothing is sent.
+    calls.clear()
+    assert await tv.power_on(hub, item) == {"ok": True, "tv_on": True}
+    assert calls == []
+
+
+async def test_a_tv_that_does_not_answer_is_asked_again_by_wake_on_lan_never_by_the_apple_tv(hub, monkeypatch):
+    item = the_tv(hub)
+    dark_living_room(hub)
+    calls = []
+
+    async def deaf(domain, service, target, data):
+        calls.append((domain, service, (target.get("entity_id") or [None])[0], data))
+
+    monkeypatch.setattr(hub, "call_service", deaf)
+    assert await tv.power_on(hub, item) == {"ok": True, "tv_on": False}
+    assert len(calls) >= 2
+    assert all(call == ("media_player", "turn_on", "media_player.tv_salon", {}) for call in calls)
+
+
+async def test_the_power_route_switches_the_tv_on(aiohttp_client, hub):
+    client = await make_client(aiohttp_client, hub)
+    dark_living_room(hub)
+    response = await client.post("/api/tv/tv_salon/power", headers=origin(client))
+    assert response.status == 200
+    assert await response.json() == {"ok": True, "tv_on": True}
+    assert hub.states["media_player.apple_tv_salon"]["s"] == "off"
+    bad = await client.post("/api/tv/horno/power", headers=origin(client))
+    assert bad.status >= 400
