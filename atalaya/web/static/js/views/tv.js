@@ -915,6 +915,20 @@ export function TvStrip({ appliance, onOpen }) {
 // ---- the sheet ------------------------------------------------------------------------
 
 /** The big card at the top of the sheet: the cover, the series and episode, the progress and the controls. */
+/** The TV off: one «Encender» that keeps its input (powerOn), pulsing until it answers. */
+function TvOff({ appliance }) {
+  const [waking, setWaking] = useState(false);
+  const wake = () => {
+    setWaking(true);
+    powerOn(appliance).finally(() => setWaking(false));
+  };
+  return html`<div class=${`tv-remote-off tv-off${waking ? " waking" : ""}`}>
+    <span class="appliance-icon"><${Icon} name="power" /></span>
+    <small>${t(waking ? "tv.power.waking" : "tv.remote.off")}</small>
+    <button type="button" class="btn primary" disabled=${waking} onClick=${wake}><${Icon} name="power" />${t("tv.on")}</button>
+  </div>`;
+}
+
 /**
  * «Mando»'s player, one card: the bar to drag through the episode (and the next one,
  * near the end) while the Apple TV plays, and the remote of what is on screen (`remote`), which says
@@ -924,11 +938,7 @@ export function TvStrip({ appliance, onOpen }) {
 function TvPlayer({ appliance, now, remote }) {
   const tick = useTick(isPlaying(now.playing));
   if (!now.on) {
-    return html`<div class="tv-remote-off">
-      <span class="appliance-icon"><${Icon} name="power" /></span>
-      <small>${t(now.hasBox || now.pc ? "tv.remote.off_pick" : "tv.remote.off")}</small>
-      <button type="button" class="btn small" onClick=${() => powerOn(appliance)}><${Icon} name="power" />${t(now.hasBox || now.pc ? "tv.power.only" : "tv.on")}</button>
-    </div>`;
+    return html`<${TvOff} appliance=${appliance} />`;
   }
   const playing = now.onBox && hasMedia(now.playing) ? now.playing : null;
   const live = (playing && isPlaying(playing)) || (now.onPc && now.pc?.state?.page?.video && !now.pc.state.page.video.paused);
