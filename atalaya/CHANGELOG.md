@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.100
+
+- El mando del PC incorpora LSFG 4.0 para suavizar el vídeo después del escalado de Chrome o mpv. Se activa al reproducir a pantalla completa y se detiene al pausar o salir. Requiere Lossless Scaling 3.3 y el agente 0.14.0.
+
 ## 0.10.99
 
 - Live: menús al mantener pulsado, pastillas en vez de desplegables y añadir comida desde Live. Nutrition: contorno en directo de la comida en la cámara, evaluación de hombros, pecho, bíceps y abdomen, deslizadores con marcas, kcal activas restadas en el anillo y diario reorganizado. Tele: encender sin cambiar de entrada. PC: el vídeo vuelve delante si un juego lo tapa (agente 0.13.5).
