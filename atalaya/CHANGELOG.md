@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.101
+
+- Tele: el bloque de la tele apagada queda en «La tele está apagada.» y un solo botón «Encender», que late mientras se enciende.
+
 ## 0.10.100
 
 - El mando del PC incorpora LSFG 4.0 para suavizar el vídeo después del escalado de Chrome o mpv. Se activa al reproducir a pantalla completa y se detiene al pausar o salir. Requiere Lossless Scaling 3.3 y el agente 0.14.0.
