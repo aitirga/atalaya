@@ -7,6 +7,13 @@ import { degrees, num, stateLabel, t } from "./i18n.js";
 import { COLOR_PRESETS, brightnessPct, coverTraits, isDown, isOn, kelvinToRgb, lightColor, lightTraits, shortName } from "./model.js";
 import { call, readPref, writePref } from "./store.js";
 
+/** A fan speed as Home Assistant names it (auto, low, medium, high…), in words, not raw and lower-case. */
+const fanLabel = (mode) => {
+  const key = `climate.fan.${String(mode).toLowerCase()}`;
+  const text = t(key);
+  return text === key ? String(mode).replace(/^./, (c) => c.toUpperCase()) : text;
+};
+
 /** Show the new position at once, and settle when Home Assistant confirms it. */
 function useOptimistic(on, onChange) {
   const [pending, setPending] = useState(null);
@@ -413,7 +420,7 @@ export function Thermostat({ item, title, subtitle, fold, children }) {
         value=${attributes.fan_mode}
         disabled=${down}
         onChange=${(mode) => call("climate", "set_fan_mode", id, { fan_mode: mode })}
-        options=${fans}
+        options=${fans.map((mode) => ({ value: mode, label: fanLabel(mode) }))}
       />
     </div>`}
     ${children}

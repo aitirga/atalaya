@@ -862,8 +862,8 @@ export function PcSettings({ pc }) {
       ${pc.state?.lsfg && html`<small class="hint">${t("pc.lsfg.hint")}</small>`}
       <${MotionNote} pc=${pc} />
       ${player &&
-      html`<div class="chips" role="group" aria-label=${t("pc.player")}>
-          <small>${t("pc.player")}</small>
+      html`<div class="group-title"><span>${t("pc.player")}</span></div>
+        <div class="chips" role="group" aria-label=${t("pc.player")}>
           <button type="button" class="chip" aria-pressed=${String(pc.player !== "mpv")} onClick=${() => settle({ player: "chrome" })}>Chrome</button>
           <button type="button" class="chip" aria-pressed=${String(pc.player === "mpv")} title=${t("pc.player.mpv.hint")} onClick=${() => settle({ player: "mpv" })}>${t("pc.player.mpv")}</button>
         </div>

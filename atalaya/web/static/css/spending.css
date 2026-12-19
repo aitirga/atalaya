@@ -116,11 +116,11 @@ button.spend-row-name[aria-expanded="true"] svg { transform: rotate(90deg); }
 @media (max-width: 760px) {
   .spend-now { grid-template-columns: minmax(0, 1fr); padding: 24px 22px; }
   .spend-now-value { font-size: 54px; }
-  .spend-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .spend-kpis .kpi { padding: 14px 12px; }
-  .spend-kpis .value { font-size: 24px; }
-  .spend-kpis .label { font-size: 12.5px; }
-  .spend-kpis .sub { font-size: 11.5px; line-height: 1.3; }
+  .spend-kpis, .spend-heat { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  :is(.spend-kpis, .spend-heat) .kpi { padding: 14px 12px; }
+  :is(.spend-kpis, .spend-heat) .value { font-size: 24px; }
+  :is(.spend-kpis, .spend-heat) .label { font-size: 12.5px; }
+  :is(.spend-kpis, .spend-heat) .sub { font-size: 11.5px; line-height: 1.3; }
   .spend-bars { gap: 2px; height: 120px; }
   .spend-row { grid-template-columns: minmax(0, 1fr) 5.8em; }
   .spend-row-bar { grid-column: 1 / -1; grid-row: 2; margin-bottom: 8px; }
@@ -132,8 +132,8 @@ button.spend-row-name[aria-expanded="true"] svg { transform: rotate(90deg); }
 .gas-readings .row-icon .icon { width: 18px; height: 18px; }
 .gas-form { display: grid; gap: 14px; }
 .gas-form.inline { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: end; margin-top: 10px; }
-.gas-field { display: grid; gap: 6px; font-size: 13px; color: var(--text-2); font-weight: 560; }
-.gas-field input { height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-solid); font-size: 17px; font-variant-numeric: tabular-nums; }
+.gas-field { display: grid; min-width: 0; gap: 6px; font-size: 13px; color: var(--text-2); font-weight: 560; }
+.gas-field input { min-width: 0; width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-solid); font-size: 17px; font-variant-numeric: tabular-nums; }
 .gas-form.inline .gas-field input { height: 38px; font-size: 15px; }
 .gas-field input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
 .gas-photo { justify-self: start; cursor: pointer; }

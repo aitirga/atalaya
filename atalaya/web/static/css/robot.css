@@ -242,7 +242,7 @@
 .robot-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
 .choice-label { display: flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 13.5px; font-weight: 600; }
 .choice-label .icon { width: 16px; height: 16px; color: var(--accent); }
-.robot-choice .seg { justify-self: start; }
+.robot-choice .choice { margin: 0; padding: 0; }
 
 /* Maintenance: the life left in each part. */
 .parts { display: grid; gap: 12px; }
@@ -300,11 +300,17 @@
   .robot-btn { flex: 1 1 auto; justify-content: center; height: 48px; padding: 0 16px; }
   .robot-btn.primary { flex-basis: 100%; }
   .robot-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-  .robot-stat { padding: 9px 10px; column-gap: 7px; }
-  .robot-stat .icon { width: 18px; height: 18px; }
+  .robot-stat { grid-template-columns: auto minmax(0, 1fr); row-gap: 2px; padding: 9px 11px; column-gap: 6px; }
+  .robot-stat .icon { grid-row: 1; width: 17px; height: 17px; }
+  .robot-stat small { grid-column: 1 / -1; }
   .robot-stat b { font-size: 16px; white-space: nowrap; }
   .robot-card { padding: 18px 16px 18px; }
   .room-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .room-pick { min-height: 96px; }
   .robot-strip-bar { display: none; }
+}
+/* A small phone: three figures in a row fit only without their icons. */
+@media (max-width: 380px) {
+  .robot-stat .icon { display: none; }
+  .robot-stat b { grid-column: 1 / -1; font-size: 15.5px; }
 }

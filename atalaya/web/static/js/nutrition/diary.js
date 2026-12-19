@@ -116,7 +116,7 @@ function Fasting({ entries, stats, show, cfg, save, busy, day }) {
     <div class="nu-line nu-space"><div class="nu-kicker">${ico("moon")} Ayuno</div>
       <button class="nu-mini" aria-label="Registrar ayuno a mano" onClick=${() => show("fast", "Registrar ayuno")}>${ico("plus")}</button></div>
     <div class="nu-fasttime">${active ? duration(elapsed) : recent ? duration(recent.end - recent.start) : "—"}</div>
-    <small>${active ? "Desde las " + time(active.start) : recent ? "Último ayuno" : "Sin ayuno activo"}${goal ? " · meta " + goal + " h" : ""}</small>
+    <small>${active ? "Desde las " + time(active.start) : recent ? "Último ayuno" : "Sin ayuno activo"}${goal ? " · meta " + goal + "\u00a0h" : ""}</small>
     ${goal && html`<progress value=${active ? elapsed / 3600000 : 0} max=${goal}/>`}
     <button disabled=${busy} class="nu-btn" onClick=${() => save(active ? { ...active, end: Date.now() } : { kind: "fast", start: Date.now() })}>
       ${ico(active ? "stop" : "play")}${active ? "Terminar" : "Empezar"}</button>

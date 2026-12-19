@@ -199,8 +199,8 @@ export function IntegrationsView({ store }) {
               <b>${item.name}${!item.built_in && html` <span class="tag accent">${t("int.custom")}</span>`}</b>
               <small>
                 ${[
-                  item.devices ? t("int.devices", { n: num(item.devices) }) : null,
-                  item.entities ? t("int.entities", { n: num(item.entities) }) : null,
+                  item.devices ? t(item.devices === 1 ? "int.devices.one" : "int.devices", { n: num(item.devices) }) : null,
+                  item.entities ? t(item.entities === 1 ? "int.entities.one" : "int.entities", { n: num(item.entities) }) : null,
                   connection(item.iot_class) ? t(`iot.${connection(item.iot_class)}`) : null,
                   item.titles.join(", ") || null,
                 ]

@@ -3,6 +3,7 @@
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
+import { Pills } from "../pills.js";
 import { clock, num, t } from "../i18n.js";
 import { call, effectiveLang, store } from "../store.js";
 import { useStripMenu } from "./quick-actions.js";
@@ -301,11 +302,8 @@ function Choice({ label, icon, entity, options, current, onPick, prefix }) {
   if (!options?.length) return null;
   return html`<div class="robot-choice">
     <div class="choice-label"><${Icon} name=${icon} /><span>${label}</span></div>
-    <div class="seg" role="group" aria-label=${label}>
-      ${options.map(
-        (option) => html`<button type="button" key=${option} aria-pressed=${String(option === current)} onClick=${() => onPick(option)}>${translated(prefix, option)}</button>`,
-      )}
-    </div>
+    <${Pills} wrap label=${label} value=${current} onChange=${onPick}
+      options=${options.map((option) => ({ value: option, label: translated(prefix, option) }))} />
   </div>`;
 }
 

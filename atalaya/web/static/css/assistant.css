@@ -351,6 +351,9 @@
 .ai-settings { display: grid; gap: 10px; padding: 18px 18px 20px; }
 .ai-settings h3 { margin-top: 6px; font: 620 15px var(--display); }
 .ai-line { display: flex; align-items: center; gap: 10px; font-weight: 520; }
+/* A status of several lines: the dot stays round, beside its first line. */
+p.ai-line { align-items: flex-start; }
+p.ai-line > .dot { flex: none; margin-top: 0.5em; }
 .ai-settings .dot.ok { background: var(--ai); box-shadow: 0 0 0 4px var(--ai-soft); }
 .alexa-status, .alexa-report { display: grid; gap: 10px; min-width: 0; }
 .alexa-report { padding: 14px; background: var(--ai-soft); border-radius: 14px; font-size: 14px; }
@@ -373,14 +376,14 @@
 .ic-label small { color: var(--accent); font-size: 12.5px; font-weight: 600; }
 
 /* where: a tile per room, lit when chosen */
-.ic-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.ic-rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
 .ic-room {
   position: relative;
   display: flex;
   align-items: center;
   gap: 10px;
   min-height: 58px;
-  padding: 9px 18px 9px 9px;
+  padding: 9px 12px 9px 9px;
   border: 1px solid var(--line);
   border-radius: var(--r-m);
   background: var(--surface-2);

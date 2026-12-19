@@ -432,7 +432,7 @@
 .nu-bars [aria-pressed=true] small {font-weight:780;color:var(--text);text-decoration:underline}
 .nu-ring b {font-size:14px}
 @media(max-width:480px){
- .nu .nu-current button,.nu .nu-trend-grid button {padding:10px;gap:3px;font-size:12px}
+ .nu .nu-current button,.nu .nu-trend-grid button {padding:12px 13px;gap:3px;font-size:12px}
  .nu-current strong {font-size:13px}
  .nu-current small {font-size:11px}
  .nu-trend-grid strong {font-size:15px}
@@ -653,6 +653,9 @@
 .nu-half .nu-fasttime small { font-size:15px; font-weight:650; color:var(--text-2) }
 .nu-half progress { width:100%; height:8px; margin-top:4px }
 .nu-half>small { color:var(--text-2) }
+/* «Actividad» in capitals ran into its + button in a half card. */
+.nu-half .nu-kicker { min-width:0; letter-spacing:.04em }
+@media(max-width:380px) { .nu-half .nu-kicker { letter-spacing:0 } .nu .nu-slots .choice-pill { font-size:11.5px; letter-spacing:-.02em } }
 .nu-moving { background:radial-gradient(circle at 90% 20%, #b9a9ff3a,transparent 58%),var(--surface) }
 .nu-moving .nu-kicker .icon { color:#8f7bf0 }
 .nu-moving progress { accent-color:#8f7bf0 }
@@ -701,12 +704,14 @@
 .nu-chips::-webkit-scrollbar { display:none }
 .nu .nu-chip { flex:none; display:inline-flex; align-items:center; gap:6px; max-width:230px; padding:8px 12px 8px 9px; border-radius:16px; background:var(--surface); border:1px solid var(--line); font-size:14px; font-weight:600; scroll-snap-align:start }
 .nu-chip>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-.nu-chip>small { color:var(--text-2); font-weight:520; white-space:nowrap }
+.nu-chip>small { flex:none; color:var(--text-2); font-weight:520; white-space:nowrap }
 .nu-chip>.icon { width:16px; height:16px; color:var(--mint); flex:none }
 .nu .nu-chip.dish { background:color-mix(in srgb,var(--mint) 9%,var(--surface)) }
 
 /* Live: Nutrition, the recap, a meal and the camera in one row. */
 .nu-life-head .nu-life-add { flex:1 }
+/* On a wide screen «+ Comida» was a green bar the width of the page. */
+@media (min-width:761px) { .nu-life-head .nu-life-add { flex:0 1 auto; padding-inline:22px } }
 .nu-life-head .nu-life-photo { padding-inline:13px }
 .nu-life-open { -webkit-touch-callout:none; user-select:none }
 .nu-graph-head .choice { flex:1; min-width:0 }
