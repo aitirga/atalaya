@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.105
+
+- Nutrition guarda en privado tus fotos del espejo del escáner corporal para un futuro vídeo de progreso; Atalaya no las muestra.
+
 ## 0.10.104
 
 - Reutilizar durante diez minutos las sugerencias de IA de búsquedas repetidas de juegos y canales. Comprobar de nuevo los directos en cada consulta sin repetir el gasto del modelo.
