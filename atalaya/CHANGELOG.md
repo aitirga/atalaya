@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.115
+
+- Esports: los torneos en curso se buscan en YouTube por su nombre; sus directos aparecen en En directo y en el torneo, y sus emisiones en Emisiones anteriores.
+
 ## 0.10.114
 
 - Nutrition admite fotos seguidas y vistas 3D del plato y el torso con progreso de Aitor-PC. Referencias de Casa y Alegia, contraste con la mano y álbum de comidas comprimido con fecha y ubicación opcionales en el perfil privado.
