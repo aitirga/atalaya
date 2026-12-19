@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { parseTorso } from "../../atalaya/web/static/js/nutrition/torso.js";
-import { regionGeometry } from "../../atalaya/web/static/js/nutrition/plate-view.js";
+import { plateZoom, regionGeometry } from "../../atalaya/web/static/js/nutrition/plate-view.js";
 import { findFrame, mirrorHints, plausibleFrame } from "../../atalaya/web/static/js/nutrition/mirror.js";
 import { matchMesh, fitDepth, measureTurn, reference } from "../../atalaya/web/static/js/nutrition/turn.js";
 import { ellipse } from "../../atalaya/web/static/js/nutrition/geometry.js";
@@ -241,4 +241,13 @@ test("progress accepts model phases and individual views only", async () => {
   assert.match(stageLabel("giant"), /DA3 Giant/);
   assert.equal(stageLabel("done"), null);
   assert.equal(stageLabel("constructor"), null);
+});
+
+test("plate zoom anchors the pinch and clamps panning to the image", () => {
+  const start = { scale: 1, x: 0, y: 0 };
+  const zoom = plateZoom(start, 2, [-0.25, 0.125]);
+  assert.deepEqual(zoom, { scale: 2, x: 0.25, y: -0.125 });
+  assert.deepEqual(plateZoom(zoom, 2, [0, 0], [1, -1]), { scale: 2, x: 0.5, y: -0.5 });
+  assert.deepEqual(plateZoom(zoom, 0.5), start);
+  assert.equal(plateZoom(start, 10).scale, 4);
 });

@@ -942,9 +942,9 @@
 .nu-vision-tabs,.nu-surface .nu-switch { display:flex; background:#0b1216; border-radius:22px; padding:4px; gap:2px; overflow-x:auto; scrollbar-width:none }
 .nu .nu-vision-tabs button,.nu .nu-surface .nu-switch button { background:transparent; color:#c2cdd0; padding:9px 7px; font-size:12px; border-radius:18px; font-weight:580; flex:1; white-space:nowrap; min-height:34px }
 .nu .nu-vision-tabs button[aria-pressed=true],.nu .nu-surface .nu-switch button[aria-pressed=true] { color:#122116; background:#bafa7b }
-.nu-dish { display:grid; place-items:center; background:#0b1014; border-radius:16px; overflow:hidden }
+.nu-dish { display:grid; grid-template-columns:minmax(0,1fr); place-items:center; background:#0b1014; border-radius:16px; overflow:hidden }
 .nu-dish>div { position:relative; max-width:100% }
-.nu-dish canvas { width:100%; height:100%; display:block; cursor:pointer }
+.nu-dish canvas { position:absolute; inset:0; width:100%; height:100%; display:block; cursor:pointer }
 .nu button.nu-pin { position:absolute; z-index:1; translate:-50% -50%; border:1px solid #ffffff3b; box-shadow:0 2px 6px #0004; max-width:36%; padding:6px 8px; background:#0c141bf2; color:#fff; gap:5px; font-size:12px; font-weight:600; min-height:26px; border-radius:9px }
 .nu-pin span { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
 .nu-pin i,.nu-region i,.nu-levels i { width:8px; height:8px; flex:none; border-radius:50%; background:var(--zone) }
@@ -996,3 +996,27 @@
 .nu .nu-dish-album button[aria-pressed=true] { border-color:var(--mint) }
 .nu-photo-info { display:grid; gap:4px; padding:12px 0; font-size:14px; font-variant-numeric:tabular-nums }
 .nu-photo-info small { overflow-wrap:anywhere }
+
+/* Plate inspection */
+.nu-dish[data-mode=dish] { background:radial-gradient(circle at 35% 20%,#374847,#101a1f 75%) }
+.nu-viewport { overflow:hidden; user-select:none; -webkit-user-select:none }
+.nu-dish .nu-zoom,.nu-layers { display:flex; align-items:center; gap:3px; border-radius:14px; padding:3px; background:#0b1419 }
+.nu-dish .nu-zoom { margin:4px auto 7px; background:#18262c; border-radius:24px }
+.nu .nu-zoom button,.nu .nu-layers button { min-height:36px; border-radius:11px; font-size:12px; font-weight:600; padding:0 6px; background:transparent; color:#ccdadd; justify-content:center; gap:4px }
+.nu .nu-zoom button { width:42px; font-size:21px; color:#bafa7b }
+.nu .nu-zoom button:nth-child(2) { width:58px; font-size:13px; color:#fff }
+.nu .nu-zoom button:disabled { opacity:.35 }
+.nu .nu-layers button { flex:auto }
+.nu .nu-layers button[aria-pressed=true] { color:#bafa7b; background:#273b38 }
+.nu .nu-layers .nu-label-toggle { flex:none; margin-left:auto; padding:0 9px }
+.nu-label-toggle span { font-size:15px; letter-spacing:-.06em }
+.nu-layers small { padding-left:8px }
+.nu .nu-focus { text-align:left; color:#fff; gap:8px; background:#ffffff0b; border-left:3px solid var(--zone); border-radius:10px; padding:10px; font-size:13px }
+.nu-focus strong { overflow-wrap:anywhere; color:var(--zone) }
+.nu-focus span { margin-left:auto; white-space:nowrap; font-size:12px }
+.nu .nu-vision button.nu-pin { background:#0c141bdb; border-radius:18px; backdrop-filter:blur(8px) }
+@media(max-width:375px) {
+  .nu-vision { padding:10px; gap:9px }
+  .nu-label-toggle span { display:none }
+  .nu .nu-layers button,.nu .nu-vision-tabs button { padding:0 4px; font-size:11px }
+}
