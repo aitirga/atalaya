@@ -1,5 +1,5 @@
 import { html, useState } from "../../vendor/preact-htm.js";
-import { CRITERIA, DEFAULT_LEVEL, evaluate, gap, goalsOf, idealRow, scans } from "./canon.js";
+import { CRITERIA, DEFAULT_LEVEL, evaluate, gap, goalsOf, scans } from "./canon.js";
 import { Field, fmt, dateLabel, delta } from "./common.js";
 import { Torso, silhouette } from "./physique.js";
 
@@ -27,7 +27,7 @@ function Sparkline({ points }) {
   </svg>`;
 }
 
-function Ideal({ row, ideal }) {
+export function Ideal({ row, ideal }) {
   if (row.paired && row.depths?.every(Boolean) && row.sections?.every(Boolean))
     return html`<${Torso} row=${row} ideal=${ideal}/>`;
   if (!row.sections?.every(Boolean)) return null;
@@ -73,7 +73,7 @@ export function Goal({ entries, cfg, day, save, busy }) {
   const latest = rows.at(-1);
   const physique = cfg.physique;
   if (!latest)
-    return html`<div class="nu-card nu-goal"><h3>Objetivo físico</h3>
+    return html`<div class="nu-goal"><h3>Objetivo físico</h3>
       <p>Haz un escaneo con «+ Medidas» (frente y, mejor, perfil) para medirte contra el canon y fijar tus metas.</p></div>`;
   const now = evaluate(latest, physique, rows, latest);
   const since = physique?.since;
@@ -82,8 +82,7 @@ export function Goal({ entries, cfg, day, save, busy }) {
     .map((r) => ({ day: r.day, score: evaluate(r, physique, rows, latest).score }))
     .filter((p) => p.score != null);
   const first = path[0];
-  const ideal = idealRow(latest, physique);
-  return html`<div class="nu-card nu-goal">
+  return html`<div class="nu-goal">
     <div class="nu-line nu-space"><h3>Objetivo físico</h3><small>${dateLabel(latest.day)}</small></div>
     <div class="nu-line nu-space">
       <strong class="nu-big">${fmt(now.score, 1)}<small> / 10</small></strong>
@@ -108,7 +107,6 @@ export function Goal({ entries, cfg, day, save, busy }) {
       </div>`,
       )}
     </div>
-    ${ideal && html`<${Ideal} row=${latest} ideal=${ideal}/>`}
     <${Goals} key=${JSON.stringify(physique || {})} physique=${physique} latest=${latest} cfg=${cfg} save=${save} busy=${busy}/>
     <small>Escala personal: tu punto de partida vale ${fmt(now.level, 1)} y tus metas 10. El canon clásico es exigente a propósito. Se mide en ancho frontal, así que compara siempre con el mismo espejo, luz y postura.</small>
   </div>`;

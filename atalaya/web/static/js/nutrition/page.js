@@ -9,6 +9,7 @@ import { Meal } from "./meal.js";
 import { Activity, Log } from "./activity.js";
 import { useAlbum, PhotoStatus } from "./album.js";
 import { Body } from "./body.js";
+import { Measures } from "./measures.js";
 import { Settings } from "./settings.js";
 import { Apple } from "./apple.js";
 
@@ -148,6 +149,7 @@ function Journal({ person }) {
     fast: Fast,
     body: Body,
     apple: Apple,
+    measures: Measures,
   }[sheet?.kind];
   const move = (n) => setDay(shift(day, n));
   const alert = error && html`<div class="nu-error" role="alert">${error}</div>`;

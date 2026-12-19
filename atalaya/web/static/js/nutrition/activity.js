@@ -3,24 +3,9 @@ import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Shortcuts, takeFocus, Field, Remove, DecimalInput, ico, fmt, dateLabel, delta } from "./common.js";
 import { Forecast } from "./brief.js";
 import { Physique, comparable } from "./physique.js";
-import { labels } from "./geometry.js";
 import { history, trend, dayIndex, shift } from "./model.js";
-import { Evolution, MeasureIcon, colorOf, defaults, order } from "./evolution.js";
 import { MeasurePhotos } from "./album.js";
-import { Goal } from "./goal.js";
-
-const metrics = {
-  weight: "Peso",
-  shoulderSpan: "Entre hombros",
-  definition: "Definición visual",
-  ...Object.fromEntries(Object.entries(labels).map(([k, v]) => [k, v + " · contorno"])),
-  volume: "Volumen del tronco",
-  ...Object.fromEntries(Object.entries(labels).map(([k, v]) => [k + "Width", v + " · ancho"])),
-};
-const unit = (k) => (k === "definition" ? " / 10" : k === "weight" ? " kg" : k === "volume" ? " l" : " cm");
-
-const fields = (row) => Object.keys(metrics).filter((k) => row[k] != null);
-const summary = (row) => fields(row).map((k) => metrics[k] + " " + fmt(row[k], 1) + unit(k)).join(" · ");
+import { MeasuresSummary, metrics, fields, summary } from "./measures.js";
 
 export function Log({ row, kind, day, energy, busy, save, entries = [], api, editor, data }) {
   const [values, set] = useState({ ...row });
@@ -130,69 +115,6 @@ function Graph({ days, day, cfg, energy }) {
   </div>`;
 }
 
-function Shape({ data, entries, day, save, busy, shown, toggle }) {
-  const rows = entries.filter((r) => r.day <= day && r.kind === "measure").sort((a, b) => a.day.localeCompare(b.day));
-  const photo = rows.filter((r) => r.scene).at(-1);
-  const keys = order(Object.keys(metrics).filter((k) => rows.some((r) => r[k] != null)));
-  const [all, expand] = useState(false),
-    [opened, see] = useState(() => new Set());
-  const blocks = rows.filter((r) => fields(r).some((k) => k !== "weight")).reverse();
-  const earlier = photo ? rows.filter((r) => r !== photo && comparable(photo, r)) : [];
-  return html`<div class="nu-card nu-shape"><div class="nu-line nu-space"><h3>Mis medidas</h3>
-    <small>${blocks.length} sesiones</small></div>
-    ${blocks.length > 0 && html`<details class="nu-sessions"><summary>Historial de medidas</summary>
-      ${blocks.slice(0, all ? blocks.length : 6).map((r, i) => html`<div class="nu-session" key=${r.id}>
-        <details onToggle=${(e) => e.currentTarget.open && !opened.has(r.id) && see(new Set([...opened, r.id]))}>
-          <summary>${dateLabel(r.day)} · ${r.scene ? r.paired ? "Frente y perfil" : "Frente" : "Manual"} · #${blocks.length - i}</summary>
-          ${data.album && r.scene && opened.has(r.id) && html`<${MeasurePhotos} row=${r}/>`}
-          <p>${summary(r)}</p>
-          ${r.scene && html`<${Physique} row=${r} previous=${rows.slice(0, rows.indexOf(r)).filter((x) => comparable(r, x)).at(-1)}/>`}
-        </details>
-        <${Remove} row=${r} save=${save} busy=${busy}/>
-      </div>`)}
-      ${blocks.length > 6 && html`<button class="nu-link" onClick=${() => expand(!all)}>${all ? "Ver menos" : "Ver todo"}</button>`}
-    </details>`}
-    ${keys.length > 0 && html`<small>Toca una medida para mostrarla u ocultarla en la evolución.</small>`}
-    <div class="nu-figure">
-      <svg viewBox="0 0 102 208" aria-hidden="true">
-        <path d="M43 29Q24 33 21 41L7 96Q1 107 9 110L18 99 30 63 35 82 30 104 33 143 37 189 31 200Q38 205 46 201L51 115 56 201Q64 205 71 200L65 189 69 143 72 104 67 82 72 63 84 99 93 110Q101 107 95 96L81 41Q78 33 59 29L58 23Q68 3 51 3Q34 3 44 23Z" fill="currentColor" opacity=".17" stroke="currentColor"/>
-        ${[
-          [31, 71, 49],
-          [35, 67, 72],
-          [33, 69, 85],
-          [30, 72, 100],
-          [17, 28, 58],
-          [32, 50, 124],
-        ].map(
-          ([l, r, y]) =>
-            html`<path d=${"M" + l + " " + y + "H" + r} stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>`,
-        )}
-      </svg>
-      <div>${
-        keys.length
-          ? keys.map((k) => {
-              const values = rows.filter((r) => r[k] != null),
-                last = values.at(-1),
-                prev = values
-                  .slice(0, -1)
-                  .filter((r) => comparable(last, r))
-                  .at(-1);
-              return html`<button aria-pressed=${shown.includes(k)} style=${{ "--c": colorOf(k) }} onClick=${() => toggle(k)}>
-          <span class="nu-mdot"><${MeasureIcon} k=${k}/></span><span>${metrics[k]}</span><b>${fmt(last[k], 1)}${unit(k)}</b>
-          <small>${prev ? delta(last[k] - prev[k]) : "—"}</small></button>`;
-            })
-          : html`<p>Toca «+ Medidas» y haz una foto de frente y otra de perfil.</p>`
-      }</div>
-    </div>
-    ${
-      photo &&
-      html`<details><summary>Evaluación del físico · ${dateLabel(photo.day)}</summary>
-      <${Physique} row=${photo} previous=${earlier.at(-1)} history=${earlier}/></details>`
-    }
-    <small>Últimos valores y cambio desde la medición comparable anterior. La gráfica usa el último valor de cada día.</small>
-  </div>`;
-}
-
 function Week({ days, day, cfg, visit, stats }) {
   const values = history(days, day, 7);
   const max = Math.max(1, ...values.map((d) => d.minutes || 0));
@@ -215,31 +137,11 @@ function Week({ days, day, cfg, visit, stats }) {
 
 export function Activity(props) {
   const { energy, entries, stats: s, show, data } = props;
-  // Which measures the evolution shows, remembered on this device for this person.
-  const store = "nu-measures-" + data.person;
-  const keys = order(Object.keys(metrics).filter((k) => entries.some((r) => r.kind === "measure" && r[k] != null)));
-  const [chosen, choose] = useState(() => {
-    try {
-      return JSON.parse(localStorage.getItem(store));
-    } catch {
-      return null;
-    }
-  });
-  const shown = Array.isArray(chosen) ? chosen : defaults(keys);
-  const toggle = (k) => {
-    const next = shown.includes(k) ? shown.filter((x) => x !== k) : [...shown, k];
-    choose(next);
-    try {
-      localStorage.setItem(store, JSON.stringify(next));
-    } catch {}
-  };
   const d = s.today;
   return html`<div class="nu-grid">
     <div class="nu-stack"><${Graph} ...${props}/>
-      <${Goal} ...${props}/>
-      <${Evolution} days=${props.days} day=${props.day} keys=${keys} shown=${shown} toggle=${toggle}/>
       <${Shortcuts} show=${show}/>
-      <${Shape} ...${props} shown=${shown} toggle=${toggle}/>
+      <${MeasuresSummary} ...${props}/>
     </div>
     <div class="nu-card nu-training">
       <div class="nu-line nu-space"><h3>Últimos 7 días</h3>${ico("pulse")}</div>

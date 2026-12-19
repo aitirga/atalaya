@@ -1,6 +1,7 @@
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
 import { fmt, dateLabel } from "./common.js";
 import { history } from "./model.js";
+import { BodyIcon } from "./bodyicon.js";
 
 // Every body measurement but the weight, drawn together as the change since the first value of the range,
 // so centimetres, litres and the 0–10 definition share one axis. One colour per zone (contour solid,
@@ -64,45 +65,46 @@ export function indexed(period, keys) {
     .filter((s) => s.points.length);
 }
 
-const BODY = "M10.2 9.4Q16 7.6 21.8 9.4L22.6 15.5Q21.3 19.5 22.4 25H9.6Q10.7 19.5 9.4 15.5Z";
+/** The body with the part a measure reads coloured (bodyicon.js). */
+export const MeasureIcon = ({ k }) => html`<${BodyIcon} k=${k}/>`;
 
-/** A small round picture of what a measure is: the zone on a torso, ringed (contour) or spanned (width). */
-export function MeasureIcon({ k }) {
-  const s = series(k);
-  if (!s) return null;
-  const z = ZONE[s.zone];
-  const mark = (() => {
-    if (s.kind === "volume")
-      return html`<path d=${BODY} fill="currentColor" opacity=".55"/><path d="M10 13.5Q16 16 22 13.5M9.8 19Q16 21.5 22.2 19" fill="none" stroke="currentColor" stroke-width="1.2"/>`;
-    if (s.kind === "definition")
-      return html`${[13, 16.5, 20].map((y) => html`<rect x="12.6" y=${y} width="3" height="2.6" rx="1" fill="currentColor"/><rect x="16.4" y=${y} width="3" height="2.6" rx="1" fill="currentColor"/>`)}`;
-    if (s.kind === "span") return html`<path d="M10.5 9.6H21.5" stroke="currentColor" stroke-width="2"/><circle cx="10.5" cy="9.6" r="1.8" fill="currentColor"/><circle cx="21.5" cy="9.6" r="1.8" fill="currentColor"/>`;
-    const arm = s.zone === "arm";
-    const [x1, x2] = arm ? [5.2, 10.4] : s.zone === "shoulder" ? [8, 24] : s.zone === "thigh" ? [9.5, 15.6] : [9.3, 22.7];
-    const y = z.y;
-    if (s.kind === "contour")
-      return html`<ellipse cx=${(x1 + x2) / 2} cy=${y} rx=${(x2 - x1) / 2} ry="2" fill="none" stroke="currentColor" stroke-width="1.9"/>`;
-    return html`<path d=${"M" + x1 + " " + y + "H" + x2 + "M" + x1 + " " + (y - 1.8) + "V" + (y + 1.8) + "M" + x2 + " " + (y - 1.8) + "V" + (y + 1.8)}
-      stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>`;
-  })();
-  return html`<svg class="nu-micon" viewBox="0 0 32 32" aria-hidden="true">
-    <g opacity=".42" fill="none" stroke="currentColor" stroke-width="1.1">
-      <circle cx="16" cy="5" r="2.6"/><path d=${BODY}/><path d="M10.2 9.6L6.6 19M21.8 9.6L25.4 19M12.8 25L12.4 30M19.2 25L19.6 30"/>
-    </g>${mark}</svg>`;
-}
-
-/** Round toggles, one per measure: the colour ring is the series' legend. */
+/** A grid of the measures, each with its body picture: the part of the ones on the chart takes its line's colour. */
 export function MeasureToggles({ keys, shown, toggle }) {
-  return html`<div class="nu-mtoggles" role="group" aria-label="Medidas en la gráfica">
+  return html`<div class="nu-mgrid nu-mtoggles" role="group" aria-label="Medidas en la gráfica">
     ${keys.map((k) => {
       const s = series(k),
         on = shown.includes(k);
-      return html`<button type="button" aria-pressed=${on} style=${{ "--c": colorOf(k) }} onClick=${() => toggle(k)}
+      return html`<button type="button" class="nu-mtile" aria-pressed=${on} onClick=${() => toggle(k)}
         aria-label=${(on ? "Ocultar " : "Mostrar ") + s.label + " · " + s.detail}>
-        <span class=${"nu-mdot " + s.kind}><${MeasureIcon} k=${k}/></span>
-        <small>${s.label}</small><small>${s.detail}</small></button>`;
+        <${BodyIcon} k=${k} color=${on ? colorOf(k) : null}/><span><b>${s.label}</b><small>${s.detail}</small></span></button>`;
     })}
   </div>`;
+}
+
+/** Which measures the chart shows, remembered on this device for this person; the best of each zone at first. */
+export function useShown(person, keys) {
+  const store = "nu-measures-" + person;
+  const [chosen, choose] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem(store));
+    } catch {
+      return null;
+    }
+  });
+  const shown = Array.isArray(chosen) ? chosen : defaults(keys);
+  const toggle = (k) => {
+    const next = shown.includes(k) ? shown.filter((x) => x !== k) : [...shown, k];
+    choose(next);
+    try {
+      localStorage.setItem(store, JSON.stringify(next));
+    } catch {
+      // A private window keeps the choice for this visit only.
+    }
+  };
+  const only = (k) => {
+    if (!shown.includes(k)) toggle(k);
+  };
+  return { shown, toggle, only };
 }
 
 const LEFT = 52,
@@ -125,15 +127,15 @@ export function Evolution({ days, day, keys, shown, toggle }) {
   const readings = lines
     .map((s) => ({ ...s, point: s.points.filter((p) => p.i <= at).at(-1) }))
     .filter((s) => s.point);
-  return html`<div class="nu-card nu-graph nu-evolution">
-    <div class="nu-line nu-space"><h3>Evolución de medidas</h3>
+  return html`<div class="nu-stack nu-evolution">
+    ${
+      keys.length
+        ? html`<div class="nu-graph nu-evo-plot">
+    <div class="nu-line nu-space"><small>Cambio desde el inicio del periodo</small>
       <div class="nu-range">${[30, 90, 365].map(
         (n) => html`<button aria-pressed=${count === n} onClick=${() => range(n)}>${n === 365 ? "1 a" : n + "d"}</button>`,
       )}</div>
     </div>
-    ${
-      keys.length
-        ? html`<${MeasureToggles} keys=${keys} shown=${shown} toggle=${toggle}/>
     ${
       lines.length
         ? html`<svg class="nu-plot" viewBox="0 0 600 230" role="img" aria-label="Cambio de cada medida desde su primer valor del periodo"
@@ -175,7 +177,8 @@ export function Evolution({ days, day, keys, shown, toggle }) {
     }
     <small>Toca la gráfica para ver un día. Línea continua: contorno · discontinua: ancho frontal.</small>`
         : html`<p>${shown.length ? "Sin medidas en este periodo." : "Elige una medida para verla."}</p>`
-    }`
+    }</div>
+    <${MeasureToggles} keys=${keys} shown=${shown} toggle=${toggle}/>`
         : html`<p>Toca «+ Medidas» y haz una foto de frente y otra de perfil para empezar.</p>`
     }
   </div>`;

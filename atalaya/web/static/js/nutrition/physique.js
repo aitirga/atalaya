@@ -169,7 +169,7 @@ export function Zones({ row, previous, history = [] }) {
   </div>`;
 }
 
-export function Physique({ row, previous, history = [] }) {
+export function Physique({ row, previous, history = [], ideal = null }) {
   if (!row?.scene) return null;
   const messages = describeShape(row, previous);
   const samples = row.sections?.filter(Boolean).length || 0;
@@ -184,7 +184,7 @@ export function Physique({ row, previous, history = [] }) {
     </div>`}
     ${
       row.volume && row.depths?.every(Boolean) && row.sections?.every(Boolean)
-        ? html`<${Torso} row=${row} previous=${previous}/>`
+        ? html`<${Torso} row=${row} previous=${previous} ideal=${ideal}/>`
         : samples >= 20 &&
           html`<svg viewBox="0 0 170 142" style="height:156px;width:100%" role="img" aria-label="Secciones frontales del pecho a la cadera">
       ${samples === 25 && html`<polygon points=${silhouette(row.sections)} fill="#3ec69b24" stroke="var(--ok)" stroke-width="1.5"/>`}

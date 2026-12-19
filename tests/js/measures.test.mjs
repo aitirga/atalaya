@@ -49,3 +49,14 @@ test("measures go from the shoulders down, contour before width, weight left out
     "definition",
   ]);
 });
+
+test("each measure colours its own part of the body, and how it was measured", async () => {
+  const { partOf } = await import("../../atalaya/web/static/js/nutrition/bodyicon.js");
+  assert.deepEqual(partOf("waist"), { part: "waist", kind: "contour" });
+  assert.deepEqual(partOf("chestWidth"), { part: "chest", kind: "width" });
+  assert.deepEqual(partOf("shoulderSpan"), { part: "shoulder", kind: "span" });
+  assert.deepEqual(partOf("armWidth"), { part: "arm", kind: "width" });
+  assert.deepEqual(partOf("volume"), { part: "volume", kind: "volume" });
+  assert.equal(partOf("definition").kind, "definition");
+  assert.equal(partOf("weight"), null);
+});

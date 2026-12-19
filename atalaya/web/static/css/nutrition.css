@@ -177,10 +177,6 @@
 .nu-week i { position:absolute; bottom:0; left:0; width:100%; border-radius:6px; background:linear-gradient(180deg,#38cb9f,#138566) }
 .nu .nu-week button:last-child { outline:1.5px solid var(--mint); outline-offset:-1px }
 .nu .nu-week button:hover { background:#35bb9d22 }
-.nu-figure { display:grid; align-items:center; grid-template-columns:24% 1fr; gap:12px }
-.nu-figure>svg { max-height:218px; color:var(--ok); width:100% }
-.nu-figure span { flex:1 }
-.nu-figure small { text-align:right; width:40px }
 .nu-torso {
   border-radius:20px; padding:16px; color:#e4fffc; background:radial-gradient(ellipse at 68% 28%,#215568,#0e273b);
   overflow:hidden; font-weight:650; font-size:14px
@@ -223,7 +219,6 @@
   .nu-ring strong { font-size:24px }
   .nu-range button { padding:8px 10px }
   .nu-graph select { padding:10px }
-  .nu-figure { grid-template-columns:21% 1fr }
   .nu-calendar { gap:8px }
 }
 @media(max-width:380px) {
@@ -775,9 +770,6 @@
 .nu-shortcuts .icon { width:17px; height:17px; color:var(--ok) }
 .nu .nu-weight input { font:700 32px var(--display); padding:20px; text-align:center }
 .nu .nu-autosave { color:var(--text-2); font-weight:550 }
-.nu-figure>div>button { width:100%; min-height:42px; text-align:left; font-size:13px; gap:5px; padding:7px 4px; border-bottom:1px solid var(--line) }
-.nu-figure>div>button[aria-pressed=true] { color:var(--ok); background:color-mix(in srgb,var(--ok) 9%,transparent); border-radius:9px }
-.nu-figure b { white-space:nowrap; flex:none }
 .nu-sessions>summary { color:var(--accent); font-weight:650; padding-block:8px }
 .nu-session { display:grid; grid-template-columns:1fr auto; align-items:start; gap:8px; padding-block:8px; border-top:1px solid var(--line) }
 .nu-session details[open] { grid-column:1/-1 }
@@ -788,31 +780,75 @@
 @media(max-width:390px) {
   .nu-shortcuts { gap:5px }
   .nu-shortcuts .nu-btn { font-size:12px; padding-inline:3px; gap:3px }
-  .nu-figure { grid-template-columns:minmax(0,1fr) }
-  .nu-figure>svg { display:none }
   .nu-zone>.nu-line { flex-wrap:wrap }
 }
 
-/* Evolution of the body measures: round toggles that are also the legend, one colour per zone. */
-.nu-mtoggles { display:flex; gap:8px; overflow-x:auto; padding:2px 2px 6px; scrollbar-width:none; margin:4px -2px 0 }
-.nu-mtoggles::-webkit-scrollbar { display:none }
-.nu .nu-mtoggles button { flex:none; display:grid; justify-items:center; gap:1px; width:64px; padding:2px 0; background:none; color:#c0d7dc; font-size:11px; line-height:1.2 }
-.nu-mtoggles small:last-child { opacity:.7; font-size:10px }
-.nu-mdot { display:grid; place-items:center; width:44px; height:44px; flex:none; border-radius:50%; margin-bottom:4px;
-  color:#8fa9b0; background:#ffffff0d; box-shadow:inset 0 0 0 2px #ffffff22; transition:background .16s, box-shadow .16s, color .16s, opacity .16s }
-.nu-micon { width:30px; height:30px; display:block }
-.nu-mtoggles [aria-pressed=true] .nu-mdot { color:#fff; background:color-mix(in srgb,var(--c) 34%,transparent); box-shadow:inset 0 0 0 2.5px var(--c) }
-.nu-mtoggles [aria-pressed=true] small:first-of-type { color:#fff; font-weight:700 }
-.nu-mtoggles [aria-pressed=false] .nu-mdot { opacity:.6 }
+/* Body measures: a short summary on the page, a grid of tiles, each with a body that colours what it measures. */
+.nu-msum { display:grid; gap:10px }
+.nu .nu-msum-head { display:flex; align-items:center; gap:12px; width:100%; padding:4px 2px; background:none; color:var(--text); text-align:left }
+.nu-msum-head>span:not(.nu-theme-icon) { display:grid; gap:2px; flex:1 }
+.nu-msum-head strong { font:700 18px var(--display) }
+.nu-msum-head small { color:var(--text-2) }
+.nu-msum-head>.icon { width:16px; height:16px; color:var(--text-2) }
+.nu-mgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); border:1px solid var(--line); border-radius:16px; overflow:hidden; background:var(--surface) }
+.nu .nu-mtile { position:relative; display:flex; align-items:center; justify-content:flex-start; gap:10px; min-height:76px; padding:10px 12px; border-radius:0; background:var(--surface); color:var(--text); text-align:left; font-size:12px; box-shadow:0 0 0 .5px var(--line) }
+.nu-mtile>span:not(.nu-theme-icon) { display:grid; gap:2px; min-width:0 }
+.nu-mtile b { font:720 19px var(--display); white-space:nowrap }
+.nu-mtile b small { font:600 12px var(--font, inherit); color:var(--text-2) }
+.nu-mtile small { color:var(--text-2); line-height:1.25 }
+.nu-mtile .nu-mchange { color:var(--text) }
+.nu-mtoggles { grid-template-columns:repeat(auto-fill,minmax(112px,1fr)) }
+.nu-mtoggles .nu-mtile b { font-size:13px; font-family:inherit }
+.nu .nu-mtoggles .nu-mtile { min-height:58px; gap:6px; padding:6px 8px }
+.nu-mtoggles .nu-body { width:26px; height:36px }
+.nu-mtoggles .nu-mtile[aria-pressed=true] { background:color-mix(in srgb,var(--part,var(--ok)) 7%,var(--surface)) }
+.nu-mtoggles .nu-mtile[aria-pressed=false] { color:var(--text-2) }
+.nu-mtoggles .nu-mtile[aria-pressed=false] .nu-body-part,.nu-mtoggles .nu-mtile[aria-pressed=false] .nu-body-line,
+.nu-mtoggles .nu-mtile[aria-pressed=false] .nu-body-joints,.nu-mtoggles .nu-mtile[aria-pressed=false] .nu-body-abs rect { fill:var(--text-3); stroke:var(--text-3) }
+@media(hover:hover) { .nu .nu-mtile:hover { background:var(--surface-2) } }
+
+.nu-body { width:34px; height:46px; flex:none; overflow:visible }
+.nu-body-shape { fill:color-mix(in srgb,var(--text) 9%,transparent); stroke:color-mix(in srgb,var(--text) 34%,transparent); stroke-width:.7; stroke-linejoin:round }
+.nu-body { --p:var(--part,var(--ok)) }
+.nu-body-part { fill:var(--p) }
+.nu-body-part.width { fill:color-mix(in srgb,var(--p) 40%,transparent) }
+.nu-body-part.volume { fill:color-mix(in srgb,var(--p) 55%,transparent) }
+.nu-body-line { stroke:var(--p); stroke-width:1.6 }
+.nu-body-joints { fill:var(--p); stroke:var(--p); stroke-width:1.4 }
+.nu-body-abs rect { fill:var(--p) }
+
+/* The measures sheet: themes as a strip of picture tabs, one open at a time. */
+.nu-themes { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:1px; background:var(--line); border:1px solid var(--line); border-radius:16px; overflow:hidden }
+.nu .nu-themes button { display:grid; justify-items:center; gap:3px; padding:10px 4px; border-radius:0; background:var(--surface); color:var(--text-2); font-size:12px; text-align:center }
+.nu-themes b { font-weight:680; color:var(--text) }
+.nu-themes small { font-size:10.5px; line-height:1.2 }
+.nu .nu-themes button[aria-pressed=true] { background:color-mix(in srgb,var(--ok) 12%,var(--surface)); box-shadow:inset 0 -2.5px 0 var(--ok) }
+.nu-themes [aria-pressed=true] .nu-theme-icon { color:var(--ok) }
+.nu-theme-icon { display:grid; place-items:center; width:32px; height:32px; flex:none; color:var(--text-2) }
+.nu-theme-icon svg { width:26px; height:26px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round }
+.nu-msum-head .nu-theme-icon { color:var(--ok) }
+.nu-theme { display:grid; gap:12px; min-height:200px }
+.nu-evo-plot { padding:14px; border-radius:18px; border:1px solid #ffffff20; display:grid; gap:8px }
+.nu-evo-plot .nu-range { flex:none; white-space:nowrap }
+/* Inside the sheet, the physique reading and the sessions are rows of a grid, not cards. */
+.nu-theme .nu-inset { padding:0; background:none; border:0; box-shadow:none }
+.nu-theme .nu-zone-grid { gap:0; border:1px solid var(--line); border-radius:16px; overflow:hidden }
+.nu-theme .nu-zone { border-radius:0; border:0; box-shadow:0 0 0 .5px var(--line); background:var(--surface) }
+.nu-theme .nu-zone::before { inset:auto 0 0 0; width:auto; height:3px }
+.nu-theme .nu-inset>.nu-zone { border-radius:16px; border:1px solid var(--line); box-shadow:none }
+.nu-shape-ideal { display:grid; gap:8px }
+.nu-shape-ideal small { color:var(--text-2) }
+.nu-sessions .nu-delete { padding:8px; min-height:38px; font-size:0; gap:0; background:none; color:var(--text-3) }
+.nu-sessions .nu-delete .icon { width:18px; height:18px }
+.nu-theme .nu-session summary { color:var(--text); font-weight:620 }
+@media(max-width:430px) {
+  .nu-themes small { display:none }
+  .nu-mgrid { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .nu-mtoggles { grid-template-columns:repeat(3,minmax(0,1fr)) }
+}
 .nu-mreadings { display:grid; gap:5px; font-size:13px }
 .nu-mreadings i { width:10px; height:10px; border-radius:50%; margin-right:7px; flex:none }
 .nu-mreadings b { font-weight:720 }
-.nu-figure>div>button .nu-mdot { flex:none; width:32px; height:32px; margin:0 4px 0 0; color:var(--text-2); background:var(--surface-2); box-shadow:inset 0 0 0 1.5px var(--line) }
-.nu-figure>div>button .nu-micon { width:24px; height:24px }
-.nu-figure>div>button[aria-pressed=true] .nu-mdot { color:var(--text); background:color-mix(in srgb,var(--c) 22%,transparent); box-shadow:inset 0 0 0 2px var(--c) }
-.nu-figure>div>button[aria-pressed=true] { color:var(--text); background:color-mix(in srgb,var(--c) 9%,transparent) }
-@media(hover:hover) { .nu .nu-mtoggles button:hover .nu-mdot { opacity:1; background:#ffffff1a } }
-
 /* A measurement's private photos. */
 .nu-mphotos { display:grid; grid-template-columns:repeat(auto-fill,minmax(120px,1fr)); gap:8px }
 .nu .nu-mphotos button { display:grid; gap:4px; padding:0; background:none; color:var(--text-2); font-size:12px; text-align:left }
@@ -827,10 +863,12 @@
 .nu-goal-verdict { font-weight:680; margin:0 }
 .nu-goal-trend { width:100%; height:52px; color:#7c5cd6 }
 .nu-goal-items { display:grid; gap:10px; grid-template-columns:repeat(auto-fill,minmax(230px,1fr)) }
-.nu-goal-item { display:grid; gap:4px; padding:12px 14px; border-radius:18px; background:var(--surface-2); border-left:4px solid var(--line) }
-.nu-goal-item.bad { border-left-color:var(--warn) }
-.nu-goal-item.still { border-left-color:#e0a106 }
-.nu-goal-item.good { border-left-color:var(--ok) }
+.nu-goal-items { gap:0; border-top:1px solid var(--line) }
+.nu-goal-item { display:grid; gap:4px; padding:12px 4px; border-bottom:1px solid var(--line) }
+.nu-goal-item meter { accent-color:var(--line) }
+.nu-goal-item.bad meter { accent-color:var(--warn) }
+.nu-goal-item.still meter { accent-color:#e0a106 }
+.nu-goal-item.good meter { accent-color:var(--ok) }
 .nu-goal-item small { color:var(--text-2) }
 .nu-goal-item b { font:720 20px var(--display) }
 .nu-goal-item meter { width:100%; height:10px }
