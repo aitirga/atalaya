@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.109
+
+- Sobre la gráfica de temperaturas, una franja con las horas en que el sol entra directo en cada habitación, con el mismo cálculo que el plano 3D.
+
 ## 0.10.108
 
 - Medidas en cuadrícula con silueta que colorea la zona medida; un resumen en la página y, al tocarlo, una hoja con bloques temáticos (Objetivo, Evolución, Medidas, Forma 3D, Historial). El PC reconoce los directos de YouTube, los saltos de Twitch ya no lo paran y el móvil dice cuánto retraso llevas (agente 0.14.1).
