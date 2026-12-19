@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.110
+
+- Rediseñar las siluetas de Medidas con cintas y cotas, distinguir las series de Evolución por color y trazo y señalar las zonas del tronco en las vistas frontal y 3D.
+
 ## 0.10.109
 
 - Sobre la gráfica de temperaturas, una franja con las horas en que el sol entra directo en cada habitación, con el mismo cálculo que el plano 3D.
