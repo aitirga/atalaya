@@ -75,7 +75,7 @@ THUMB_HOSTS = frozenset(
 YOUTUBE_LIVE_BADGE = "THUMBNAIL_OVERLAY_BADGE_STYLE_LIVE"
 YOUTUBE_LIVE_FILTER = "EgJAAQ=="  # the «Live» filter of YouTube's search
 SEARCH_LIVE_SECONDS = 240.0  # a tournament's live videos, looked up on YouTube again after this long
-MAX_EVENTS = 3  # tournaments of a game looked up on YouTube at once
+MAX_EVENTS = 4  # tournaments of a game looked up on YouTube at once
 MAX_PER_EVENT = 6  # live videos (or past broadcasts) of one tournament found by the search
 MIN_BROADCAST_SECONDS = 1800  # a finished broadcast shorter than this is a fragment, not a day's broadcast
 YOUTUBE_COOKIES = {"SOCS": "CAI", "CONSENT": "PENDING+999"}  # what a «reject all» leaves

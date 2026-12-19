@@ -943,11 +943,12 @@ class Tournaments:
 
     def on_youtube(self, game: str, live: bool) -> list[dict[str, Any]]:
         """The tournaments of a game to look up on YouTube by name (esports.py): the ones on now and, unless
-        `live`, those ended within the weeks past broadcasts are offered; one per name, the latest first."""
+        `live`, those ended within the weeks past broadcasts are offered; one per name, the biggest first."""
         if self.briefing.demo:
             return []
         today = self._today()
         since = (today - timedelta(days=PAST_DAYS)).isoformat()
+        tiers = {tier: n for n, tier in enumerate(brief_mod.TIERS)}
         rows = []
         for item in (self.history.get(game) or {}).values():
             if bertso.seed_of(item["id"]) is not None or not item.get("start") or not item.get("end"):
@@ -957,10 +958,11 @@ class Tournaments:
             except ValueError:
                 continue
             if status == "live" or (not live and status == "over" and item["end"] >= since):
-                rows.append((status != "live", -date.fromisoformat(item["end"]).toordinal(), item))
-        rows.sort(key=lambda row: row[:2])
+                tier = tiers.get(item.get("tier"), len(tiers))
+                rows.append((status != "live", tier, -date.fromisoformat(item["end"]).toordinal(), item))
+        rows.sort(key=lambda row: row[:3])
         events: dict[str, dict[str, Any]] = {}
-        for _, _, item in rows:
+        for *_, item in rows:
             if query := event_query(item.get("name")):
                 events.setdefault(query.casefold(), {"id": item["id"], "name": item["name"]})
         return list(events.values())
