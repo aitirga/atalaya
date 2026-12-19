@@ -83,7 +83,7 @@ def schema(properties):
     return {"type": "object", "properties": properties, "required": list(properties), "additionalProperties": False}
 
 
-def prompt(energy):
+def prompt(energy, precision=False):
     string = {"type": "string"}
     numeric = {"type": "number"}
     props = {
@@ -97,6 +97,8 @@ def prompt(energy):
         "heightRatio": numeric,
         "density": numeric,
     }
+    if precision:
+        props.update(x=numeric, y=numeric, label=string)
     if energy:
         props.update(dict.fromkeys(NUTRIENTS, numeric))
     shape = schema(
@@ -104,6 +106,7 @@ def prompt(energy):
             "dish": string,
             "note": string,
             "scaleVisible": {"type": "boolean"},
+            **({"flatPlate": {"type": "boolean"}, "plateLowCm": numeric, "plateHighCm": numeric} if precision else {}),
             "items": {"type": "array", "items": schema(props)},
         }
     )
@@ -127,6 +130,16 @@ def prompt(energy):
         if energy
         else "No estimes calorías ni nutrientes."
     )
+    if precision:
+        instructions += """
+        En label escribe solo el nombre visual del alimento en inglés, sin cantidades, para el segmentador.
+        Para cada ingrediente visible que puedas separar, da x e y de un punto INTERIOR, alejado de los
+        bordes, en porcentaje de la PRIMERA foto (solo la izquierda si hay dos), origen superior izquierdo.
+        Para aceite, mezclas inseparables o ingredientes ocultos usa x=y=0. Marca flatPlate solo si el fondo
+        es plano y se aprecia el borde, nunca en bol, sopa, plato hondo ni vaso.
+        Si falta el diámetro y ves una referencia independiente de tamaño reconocible, sugiere un intervalo
+        prudente del diámetro exterior en plateLowCm y plateHighCm. Sin referencia, devuelve 0 en ambos.
+        Nunca uses esa sugerencia como medida confirmada."""
     return instructions + "\n" + str({k: v["name"] for k, v in catalog()[0].items()}), shape
 
 
@@ -153,14 +166,30 @@ def adjust_mass(parts, items, mass):
             part["low"] = part["high"] = part["grams"]
 
 
-def estimates(raw, energy, diameter, paired, warnings, mass=None):
+def volume_disputed(region):
+    """Require agreement within 25% of the mean when two depth models are available."""
+    first, second = region.get("ml"), region.get("otherMl")
+    return bool(first and second and abs(first - second) > 0.25 * (first + second) / 2)
+
+
+def estimates(raw, energy, diameter, paired, warnings, mass=None, regions=None):
     parts = []
     require(
         isinstance(raw, dict) and isinstance(raw.get("items"), list) and 1 <= len(raw["items"]) <= 40,
         "No pude separar los ingredientes. Prueba otra vista o el buscador.",
     )
-    geometry = paired and diameter and raw.get("scaleVisible") and sum(i["areaFraction"] for i in raw["items"]) <= 1.05
-    for i in raw["items"]:
+    if not diameter and raw.get("plateLowCm") and raw.get("plateHighCm"):
+        left, right = raw["plateLowCm"], raw["plateHighCm"]
+        if 5 <= left < right <= 80:
+            warnings.append(f"Diámetro visual de {left:g}–{right:g} cm. Confírmalo con una medida para usar la escala.")
+    geometry = (
+        paired
+        and diameter
+        and raw.get("scaleVisible")
+        and raw.get("flatPlate", True)
+        and sum(i["areaFraction"] for i in raw["items"]) <= 1.05
+    )
+    for index, i in enumerate(raw["items"]):
         grams = number(i["grams"], 0.1, 10000)
         low = min(number(i["low"], 0, 10000), grams)
         high = max(number(i["high"], 0, 10000), grams)
@@ -179,11 +208,26 @@ def estimates(raw, energy, diameter, paired, warnings, mass=None):
             low = high = grams
         elif geometry and 0 < a <= 1 and 0 < h <= 0.45 and 0.03 <= rho <= 1.8:
             volume = math.pi * (diameter / 2) ** 2 * a * h * diameter
+            region = (regions or {}).get(index, {})
+            segmenter = "SAM 3.1" if region.get("model") == "SAM 3.1" else "SAM 2.1"
+            area = region.get("area", 0)
+            measured = region.get("ml", 0)
+            # Avoid bootstrapping the scale from a guessed plate size or a mask covering another food.
+            if area and not volume_disputed(region) and 0.5 <= area / a <= 2:
+                if measured and 0.5 <= measured / volume <= 2:
+                    volume = measured
+                    part["method"] = segmenter + " + DA3"
+                elif not measured:
+                    volume *= area / a
+                    part["method"] = segmenter
+                else:
+                    warnings.append("Altura 3D discordante para " + part["name"] + ".")
             estimate = volume * rho
             if 0.5 <= estimate / grams <= 2:
                 part["ml"] = round(volume)
                 grams = median([low, grams * 0.65 + estimate * 0.35, high])
             else:
+                part.pop("method", None)
                 warnings.append("Volumen discordante para " + part["name"] + ". Verifica los gramos.")
         part.update(grams=round(grams, 1), low=round(low, 1), high=round(high, 1))
         parts.append(part)

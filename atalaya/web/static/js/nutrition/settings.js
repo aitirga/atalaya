@@ -56,6 +56,8 @@ export function Settings({ row, energy, api, editor, days, day }) {
     }
     <h3>Fotos de comida</h3>
     ${field("plate", "Diámetro del plato habitual · cm", { min: 5, max: 80, placeholder: "Opcional" })}
+    <div class="nu-fields">${field("plate2", "Segundo plato · cm", { min: 5, max: 80, placeholder: "Opcional" })}
+    ${field("plate3", "Tercer plato · cm", { min: 5, max: 80, placeholder: "Opcional" })}</div>
     <small>Mide el borde exterior. Podrás usar esta medida con un toque cuando sea el mismo plato.</small>
     <h3>Escenarios de foto</h3>
     ${field("torsoCm", "Hombro a cadera · cm", { min: 25, max: 85, placeholder: "Estimar con el escáner" })}

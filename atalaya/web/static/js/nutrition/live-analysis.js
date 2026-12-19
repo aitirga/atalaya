@@ -4,7 +4,7 @@ import { foodOutline } from "./food-outline.js";
 
 // Keep the final scan's pose and occlusion checks. No dimensions from this
 // lower-resolution mask survive capture. The 50 cm unit cancels in ratios.
-export function posture(pose, side) {
+export function posture(pose, side, turn = false) {
   const { w, h, points } = pose;
   const shapes = {};
   const point = (i) => [points[i].x * w, points[i].y * h];
@@ -23,7 +23,7 @@ export function posture(pose, side) {
   }
   let cuts;
   try {
-    cuts = scan(pose, 50, side);
+    cuts = scan(pose, 50, side, { upright: true, turn });
   } catch (e) {
     return { shapes, hint: e.message.split(".")[0] };
   }
@@ -41,9 +41,10 @@ export function posture(pose, side) {
     }
     return {
       shapes,
-      ready: !!(waist && belly),
+      ready: !!(waist && belly) || (turn && [chest, waist, belly, hip].filter(Boolean).length >= 2),
       hint: waist && belly ? "" : "Adelanta los brazos y despeja el abdomen",
-      readyLabel: chest && hip ? "Perfil completo" : "Perfil válido · Cintura y abdomen",
+      readyLabel: !waist || !belly ? "Perfil parcial · Puedes disparar" :
+        chest && hip ? "Perfil completo" : "Perfil válido · Cintura y abdomen",
     };
   }
   const hint =
@@ -54,7 +55,8 @@ export function posture(pose, side) {
         : !cuts.lines.hip
           ? "Deja margen bajo la cadera"
           : "";
-  return { shapes, hint, ready: !hint, readyLabel: cuts.lines.shoulder ? "Listo para la foto" : "Frente válido · Nivela los hombros" };
+  const partial = ["chest", "waist", "belly", "hip"].filter((k) => cuts.lines[k]).length >= 2;
+  return { shapes, hint, ready: !hint || partial, readyLabel: hint ? "Frente parcial · Puedes disparar" : cuts.lines.shoulder ? "Listo para la foto" : "Frente válido · Nivela los hombros" };
 }
 
 const edible = new Set([
@@ -131,14 +133,14 @@ export function mealGuide(frame, detections, side) {
   };
   let hint = "";
   if (rim) {
-    if (Math.hypot(rim.x - w / 2, rim.y - h / 2) > 0.12 * Math.min(w, h)) hint = "Centra el plato";
-    else if (rim.rx < 0.29 * Math.min(w, h)) hint = "Acerca un poco el móvil";
+    if (Math.hypot(rim.x - w / 2, rim.y - h / 2) > 0.19 * Math.min(w, h)) hint = "Centra el plato";
+    else if (rim.rx < 0.24 * Math.min(w, h)) hint = "Acerca un poco el móvil";
     else if (!side && rim.ry / rim.rx < 0.82) hint = "Coloca el móvil sobre el plato";
     else if (side && rim.ry / rim.rx > 0.77) hint = "Baja el móvil para ver la altura";
   } else if (object) {
     const [x, y, a, b] = object;
     if (x < 0.03 * w || y < 0.03 * h || x + a > 0.97 * w || y + b > 0.97 * h) hint = "Aléjate hasta ver los bordes";
-    else if (Math.hypot((x + a / 2) / w - 0.5, (y + b / 2) / h - 0.5) > 0.16) hint = "Centra la comida";
+    else if (Math.hypot((x + a / 2) / w - 0.5, (y + b / 2) / h - 0.5) > 0.22) hint = "Centra la comida";
     else if (Math.max(a / w, b / h) < 0.32) hint = "Acerca el móvil";
     else if (side) hint = "Incluye el borde lateral del plato";
   } else hint = side ? "Encuadra el perfil del plato" : "Centra la comida y deja margen";

@@ -924,5 +924,58 @@
 
 /* 0.5× / 1× lens switch over the body-scan viewfinder, like the phone's own camera. */
 .nu .nu-lens { position:absolute; z-index:3; left:50%; bottom:14px; transform:translateX(-50%); display:flex; gap:4px; padding:4px; border-radius:22px; background:#0008; backdrop-filter:blur(8px) }
+.nu-viewfinder:has(.nu-lens) .nu-guidance { bottom:62px }
 .nu-lens span { min-width:42px; padding:7px 9px; border-radius:18px; color:#fff; font:700 13px var(--display); text-align:center }
 .nu-lens span[aria-pressed=true] { background:#fff; color:#111 }
+
+.nu-worker { display:flex; align-items:flex-start; gap:12px; padding:14px; border:1px solid var(--line); border-radius:17px }
+.nu-worker input[type=checkbox] { width:21px; height:21px; min-height:0; flex:none; margin:0; accent-color:var(--mint) }
+.nu-worker span { display:grid; gap:4px; font-size:14px }
+.nu-worker small { line-height:1.45 }
+.nu-sweep { margin:8px 0; width:100% }
+.nu-sweep progress { width:100%; accent-color:var(--mint) }
+.nu-sweep button { width:100% }
+
+.nu-vision,.nu-surface { min-width:0; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; padding:16px; color:#f4fafb; background:radial-gradient(ellipse at 30% 0%,#213238,#10191d 74%); border:1px solid #35454b; border-radius:22px; font-variant-numeric:tabular-nums }
+.nu .nu-vision small,.nu .nu-surface small { font-size:12px; color:#afc0c6; line-height:1.45 }
+.nu .nu-vision>.nu-line small,.nu .nu-surface>.nu-line small { color:#bafa7b; font-size:11px; letter-spacing:.03em }
+.nu-vision-tabs,.nu-surface .nu-switch { display:flex; background:#0b1216; border-radius:22px; padding:4px; gap:2px; overflow-x:auto; scrollbar-width:none }
+.nu .nu-vision-tabs button,.nu .nu-surface .nu-switch button { background:transparent; color:#c2cdd0; padding:9px 7px; font-size:12px; border-radius:18px; font-weight:580; flex:1; white-space:nowrap; min-height:34px }
+.nu .nu-vision-tabs button[aria-pressed=true],.nu .nu-surface .nu-switch button[aria-pressed=true] { color:#122116; background:#bafa7b }
+.nu-dish { display:grid; place-items:center; background:#0b1014; border-radius:16px; overflow:hidden }
+.nu-dish>div { position:relative; max-width:100% }
+.nu-dish canvas { width:100%; height:100%; display:block; cursor:pointer }
+.nu button.nu-pin { position:absolute; z-index:1; translate:-50% -50%; border:1px solid #ffffff3b; box-shadow:0 2px 6px #0004; max-width:36%; padding:6px 8px; background:#0c141bf2; color:#fff; gap:5px; font-size:12px; font-weight:600; min-height:26px; border-radius:9px }
+.nu-pin span { text-overflow:ellipsis; white-space:nowrap; overflow:hidden }
+.nu-pin i,.nu-region i,.nu-levels i { width:8px; height:8px; flex:none; border-radius:50%; background:var(--zone) }
+.nu-vision .nu-total { display:flex; align-items:center; justify-content:space-between; gap:8px }
+.nu-total b { font-size:clamp(17px,5vw,25px); letter-spacing:-.04em; font-weight:560 }
+.nu .nu-region { margin:-5px 0; display:flex; align-items:center; gap:9px; color:#f3f6f7; border-radius:12px; text-align:left; padding:10px 6px; background:#ffffff05; font-size:14px; white-space:normal; overflow-wrap:anywhere }
+.nu .nu-region[aria-pressed=true],.nu .nu-levels button[aria-pressed=true] { background:#2b4046; box-shadow:inset 0 0 0 1px #65858c }
+.nu-region span { flex:1; min-width:0 }
+.nu-region b { text-align:right; font-size:14px; letter-spacing:-.02em; font-weight:580 }
+.nu .nu-region small { display:block; font-size:11px; font-weight:450; margin-top:3px }
+.nu .nu-region b small { color:#ffcb83 }
+.nu-vision .nu-surface { padding:0; background:none; border:0 }
+.nu-surface canvas { width:100%; height:auto; background:radial-gradient(ellipse,#163437,#0b1318); border-radius:14px; touch-action:pan-y; cursor:grab }
+.nu-surface label { gap:14px; font-size:14px }
+.nu .nu-surface input[type=range] { flex:1; min-width:0; height:32px; border:none; accent-color:#bafa7b; background:none; padding:0 }
+.nu-surface span { min-width:40px; text-align:right }
+.nu-levels { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px }
+.nu .nu-levels button { color:#dee7e9; gap:6px; font-size:12px; font-weight:450; background:#ffffff0b; padding:10px 8px; border-radius:12px; flex-wrap:wrap }
+.nu-levels b { margin-left:auto; color:white; white-space:nowrap }
+.nu-vision-meta { display:grid; gap:4px }
+
+/* Keep the shutter fixed while the user collects different angles. */
+.nu-scan-live:has(.nu-takes) .nu-viewfinder { height:clamp(225px,44dvh,490px) }
+.nu-takes { display:flex; align-items:center; gap:10px; height:66px; padding:8px 14px 0; background:#071d2c66 }
+.nu-takes>div:last-child { flex:none; text-align:right; font-size:13px; font-variant-numeric:tabular-nums }
+.nu .nu-takes small { display:block; font-size:11px; color:#a1ffdc }
+.nu-roll { flex:1; display:flex; gap:8px; overflow-x:auto; scrollbar-width:none; padding:4px 3px 4px 0 }
+.nu-roll>span,.nu .nu-roll button { display:grid; place-items:center; flex:none; position:relative; width:46px; height:46px; min-height:0; border-radius:12px; padding:0 }
+.nu-roll>span { background:#78ebc612; border:1px dashed #8ce9ca80; font-size:14px; color:#a1ffdc }
+.nu-roll img { width:46px; height:46px; object-fit:cover; border:1px solid #ffffff40; border-radius:12px }
+.nu-roll i { position:absolute; right:-3px; top:-3px; display:grid; place-items:center; width:18px; height:18px; background:#081b28; font:600 14px/1 system-ui; border:1px solid #ffffff4d; border-radius:50% }
+.nu .nu-gallery { min-height:44px; font-size:14px; border:1px solid var(--line) }
+.nu-pair-next { display:grid; text-align:center; gap:6px }
+.nu .nu-retake button { min-height:42px; font-size:13px; padding:8px }

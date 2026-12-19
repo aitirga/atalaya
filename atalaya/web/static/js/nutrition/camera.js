@@ -1,4 +1,7 @@
-import { useAutosave, validMeal } from "./autosave.js";
+import { PlateView, previewOf } from "./plate-view.js";
+import { mealAnalysis, WorkerChoice, poll } from "./precision.js";
+import { mealSweep, replaceView } from "./sweep.js";
+import { useAutosave, validMeal, captureKey } from "./autosave.js";
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { DecimalInput, Field, SlotPills, dateLabel, fmt, ico, picture, requestNutrition } from "./common.js";
 import { LiveCamera } from "./live-camera.js";
@@ -46,7 +49,7 @@ function Viewfinder({ photos, busy, clear, check }) {
   </div>`;
 }
 
-function Review({ draft, patch, api, data, busy, reset, photo, editor }) {
+function Review({ draft, preview, patch, api, data, busy, reset, photo, editor }) {
   const [adding, add] = useState(false);
   const { parts } = draft;
   const valid = validMeal(draft, data.energy) && draft.day && draft.day <= data.today;
@@ -67,6 +70,7 @@ function Review({ draft, patch, api, data, busy, reset, photo, editor }) {
       </div>
       ${auto.status}
     </div>
+    ${preview && html`<${PlateView} preview=${preview}/>`}
     <textarea
       rows="2"
       class="nu-title-edit"
@@ -95,7 +99,7 @@ function Review({ draft, patch, api, data, busy, reset, photo, editor }) {
           html`<div class="nu-quantity">
             <span
               ><b>${p.name}</b
-              ><small>${p.source}${p.low != null ? (p.low === p.high ? " · " + fmt(p.grams, 1) + " g fijos" : " · " + fmt(p.low) + "–" + fmt(p.high) + " g") : ""}</small></span
+              ><small>${p.source}${p.ml ? " · ≈ " + fmt(p.ml) + " ml" : ""}${p.method ? " · " + p.method : ""}${p.low != null ? (p.low === p.high ? " · " + fmt(p.grams, 1) + " g fijos" : " · " + fmt(p.low) + "–" + fmt(p.high) + " g") : ""}</small></span
             >
             <${DecimalInput}
               disabled=${busy}
@@ -143,11 +147,22 @@ function Review({ draft, patch, api, data, busy, reset, photo, editor }) {
     <a class="nu-btn" href="#/casa/tools/nutrition">Ver diario ${ico("chevron")}</a>`;
 }
 
+// Only a short-lived opaque job id survives a reload in this tab, never an image.
 export function QuickMeal({ person }) {
+  const cacheKey = "nu-pending-" + person;
+  const remember = (job) => {
+    try {
+      if (job) sessionStorage.setItem(cacheKey, JSON.stringify(job));
+      else sessionStorage.removeItem(cacheKey);
+    } catch { /* Private mode can disable storage. */ }
+  };
   const [data, set] = useState(null),
     [photos, show] = useState([]),
+    [gpu, enable] = useState(true),
+    [base, depth] = useState(null),
+    [preview, display] = useState(null),
     [check, setCheck] = useState(false),
-    [lateral, setLateral] = useState(false),
+    [camera, open] = useState(0),
     [text, describe] = useState(""),
     [diameter, scale] = useState(null),
     [mass, weigh] = useState(null),
@@ -179,7 +194,25 @@ export function QuickMeal({ person }) {
       }
     }
   }
-  const load = () => run("Abriendo Nutrition…", async (signal) => set(await api("camera", {}, signal)));
+  const load = () => run("Abriendo Nutrition…", async (signal) => {
+    const current = await api("camera", {}, signal);
+    let job;
+    try { job = JSON.parse(sessionStorage.getItem(cacheKey)); } catch { /* storage disabled */ }
+    if (job && current.energy && !current.demo && Date.now() - job.at < 515000) {
+      wait("Recuperando tu análisis…");
+      try {
+        const result = await poll(api, job.key, wait, signal);
+        if (signal.aborted) return;
+        display(previewOf(result,null,result.diameter));
+        edit({ ...result.draft, day: job.day, slot: job.slot, kind: "meal" });
+      } catch (e) {
+        if (e.status !== 404 && (e.status || e instanceof TypeError)) throw e;
+        warn("No se pudo recuperar el análisis anterior. Puedes hacer otra foto.");
+      }
+    }
+    remember(null);
+    set(current);
+  });
   useEffect(() => {
     document.documentElement.style.overflow = "";
     window.scrollTo(0, 0);
@@ -191,28 +224,47 @@ export function QuickMeal({ person }) {
   }, [person]);
   const reset = () => {
     show([]);
+    display(null);
+    depth(null);
     setCheck(false);
-    setLateral(false);
+    open(0);
     edit(null);
     describe("");
     scale(null);
     weigh(null);
     warn("");
   };
-  const pick = (n, file) =>
+  const accept = (next) => {
+    show(next);
+    open(null);
+    setCheck(false);
+    warn("");
+    window.scrollTo(0,0);
+  };
+  const collect = (frames) => accept(mealSweep(frames, mealPhoto));
+  const pick = (file) =>
     run("Preparando foto…", async () => {
-      const canvas = file instanceof HTMLCanvasElement ? file : await picture(file, 1152);
+      const canvas = await picture(file, 1152);
       if (Math.min(canvas.width, canvas.height) < 180)
         throw new Error("La foto es demasiado pequeña. Usa la original.");
-      show([...photos.slice(0, n), mealPhoto(canvas)]);
-      setLateral(false);
-      window.scrollTo(0, 0);
+      accept(replaceView(photos,1,mealPhoto(canvas)));
     });
   const analyse = () =>
     run("Identificando alimentos y estimando porciones…", async (signal) => {
-      const result = await api("analyse", { ...photoRequest(photos, text, diameter), mass }, signal);
+      const input = { ...photoRequest(photos, text, diameter), mass, base };
+      const job = { key: captureKey(), day: data.today, slot: slot(), at: Date.now() };
+      if (data.worker && gpu) remember(job);
+      let result;
+      try {
+        result = await mealAnalysis(api, input, data.worker && gpu, wait, signal, job.key);
+      } catch (e) {
+        if (!signal.aborted && !(e instanceof TypeError)) remember(null);
+        throw e;
+      }
       if (signal.aborted) return;
-      edit({ ...result.draft, day: data.today, slot: slot(), kind: "meal" });
+      remember(null);
+      display(previewOf(result, photos[0]?.src, diameter));
+      edit({ ...result.draft, day: job.day, slot: job.slot, kind: "meal" });
       window.scrollTo(0, 0);
     });
   const next = (id) =>
@@ -239,7 +291,7 @@ export function QuickMeal({ person }) {
       (draft
           ? html`<${Review}
               data=${data}
-              draft=${draft}
+              draft=${draft} preview=${preview}
               editor=${editor}
               patch=${(v) => edit({ ...draft, ...v })}
               photo=${photos[0]?.src}
@@ -247,11 +299,11 @@ export function QuickMeal({ person }) {
               busy=${!!busy}
               reset=${next}
             />`
-          : !photos.length || lateral
-            ? html`
-            <${LiveCamera} food side=${lateral} take=${(canvas) => pick(lateral ? 1 : 0, canvas)}
-              cancel=${lateral ? () => setLateral(false) : null}/>
-            <${Pick} title="Elegir de Fotos" busy=${!!busy} onFile=${(f) => pick(lateral ? 1 : 0, f)}/>`
+          : camera !== null
+            ? html`<${LiveCamera} food sequence=${!photos.length && collect} side=${camera === 1}
+                sweep=${!camera && data.ai && collect}
+                take=${(canvas) => accept(replaceView(photos,camera,mealPhoto(canvas)))}
+                cancel=${photos.length ? () => open(null) : null}/>`
             : html`<h2>Foto de comida</h2>
               <${Viewfinder}
                 photos=${photos}
@@ -261,6 +313,17 @@ export function QuickMeal({ person }) {
                 }}
                 busy=${!!busy}
               />
+              <div class="nu-fields nu-retake">
+                ${["Desde arriba", "De lado"].map((label,i)=>html`<button class="nu-btn" disabled=${!!busy}
+                  onClick=${()=>{open(i);window.scrollTo(0,0);}}>
+                  ${ico(photos[i] ? "refresh" : "camera")}${label}</button>`)}
+              </div>
+              ${data.worker && data.ai && html`<${WorkerChoice} enabled=${gpu} change=${enable} busy=${!!busy}/>`}
+              ${gpu && data.worker && html`<div class="nu-inset nu-stack">
+                <small>${photos[1] ? (2 + (photos[0].extra?.length || 0)) + " vistas · " : "Una vista · "}Para calcular el volumen usa un plato llano y confirma el diámetro.</small>
+                <${PlateScale} diameter=${diameter} set=${scale} saved=${data.plate} plates=${data.plates}/>
+                ${photos[1] && diameter && html`<${Field} label="Desnivel interior del borde al fondo · cm" value=${base} min=0 max=4 placeholder="Plano · 0" onChange=${depth}/>`}
+              </div>`}
               ${!data.ai && html`<div class="nu-inset">IA desactivada. Puedes probar la cámara en este dispositivo y añadir los ingredientes en el diario.</div>`}
               ${
                 photos.length > 0 &&
@@ -271,19 +334,13 @@ export function QuickMeal({ person }) {
                       ${!photos[1] && html`<small>Añade una vista lateral del mismo plato para estimar la altura.</small>`}
                       ${
                         photos[1]
-                          ? html`<button class="nu-btn" disabled=${!!busy} onClick=${() => show(photos.slice(0, 1))}>
+                          ? html`<button class="nu-btn" disabled=${!!busy} onClick=${() => show([{ src: photos[0].src, rim: photos[0].rim }])}>
                               Quitar vista lateral
                             </button>`
-                          : html`<div class="nu-fields">
-                              <button class="nu-btn" disabled=${!!busy} onClick=${() => {
-                                setLateral(true);
-                                window.scrollTo(0, 0);
-                              }}>${ico("camera")} De lado</button>
-                              <${Pick} title="De Fotos" busy=${!!busy} onFile=${(f) => pick(1, f)} />
-                            </div>`
+                          : html`<${Pick} title="De Fotos" busy=${!!busy} onFile=${pick} />`
                       }
                       <div class="nu-fields nu-scale">
-                        <${PlateScale} diameter=${diameter} set=${scale} saved=${data.plate}/>
+                        ${!(data.worker && gpu) && html`<${PlateScale} diameter=${diameter} set=${scale} saved=${data.plate} plates=${data.plates}/>`}
                         <${Field} label="Peso sin el plato · g" value=${mass} min=1 max=10000 placeholder="Opcional" onChange=${weigh}/>
                       </div>
                       <input
@@ -296,11 +353,11 @@ export function QuickMeal({ person }) {
                       />
                     </div>
                   </details>
-                  ${data.ai && html`<button class="nu-btn primary" disabled=${!!busy || (mass != null && (mass < 1 || mass > 10000)) || (diameter != null && (diameter < 5 || diameter > 80))} onClick=${analyse}>${ico("sparkles")} Analizar plato</button>`}
+                  ${data.ai && html`<button class="nu-btn primary" disabled=${!!busy || (gpu && base != null && (base < 0 || base > 4)) || (mass != null && (mass < 1 || mass > 10000)) || (diameter != null && (diameter < 5 || diameter > 80))} onClick=${analyse}>${ico("sparkles")} Analizar plato</button>`}
                   ${mass != null && (mass < 1 || mass > 10000) && html`<small>Indica entre 1 y 10.000 g o deja el peso vacío.</small>`}
                   ${diameter != null && (diameter < 5 || diameter > 80) && html`<small>Indica entre 5 y 80 cm o deja el diámetro vacío.</small>`}`
               }
-              ${data.ai && html`<small>Al analizar se envían las fotos sin metadatos y tus notas a OpenAI. Se guardan automáticamente los ingredientes y cantidades.</small>`}`)
+              ${data.ai && html`<small>Al analizar se envían hasta dos fotos sin metadatos y tus notas a OpenAI. Se guardan automáticamente los ingredientes y cantidades.</small>`}`)
     }
     ${busy && html`<div class="nu-busy" role="status"><progress />${busy}</div>`}
     ${error && html`<div class="nu-error" role="alert">${error}</div>`}

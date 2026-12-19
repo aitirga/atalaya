@@ -29,7 +29,20 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from . import __version__, desktop, displays, keys, lossless, nvidia, pointer, power, scalers, steam, virtualhere
+from . import (
+    __version__,
+    desktop,
+    displays,
+    keys,
+    lossless,
+    nvidia,
+    pointer,
+    power,
+    scalers,
+    steam,
+    virtualhere,
+    vision,
+)
 from .chrome import CUED_JS, MOTION_JS, WHERE_JS, Chrome, ChromeError, Scout, cue_script, layer_script, resume_script
 from .config import Config, data_dir
 from .mpv import Mpv, MpvError
@@ -1122,6 +1135,8 @@ class Agent:
         if op == "close":
             closed = await self._quit_mpv()
             return {"closed": await self.chrome.quit() or closed}
+        if op == "vision":
+            return await vision.compute(order.get("payload"))
         if op == "sleep":
             return await self.go_to_sleep()
         if op == "update":
@@ -1162,10 +1177,13 @@ class Agent:
 
     async def session(self, http: aiohttp.ClientSession) -> None:
         headers = {"Authorization": f"Bearer {self.config.token}"}
-        async with http.ws_connect(http_to_ws(self.config.server), headers=headers, heartbeat=30) as ws:
+        async with http.ws_connect(
+            http_to_ws(self.config.server), headers=headers, heartbeat=30, max_msg_size=12_000_000
+        ) as ws:
             hello = {
                 "type": "hello",
                 "version": __version__,
+                "vision": vision.public_key(),
                 "name": self.config.name or platform.node(),
                 "macs": await asyncio.to_thread(mac_addresses),
                 "state": await self.state(),

@@ -1,12 +1,16 @@
+import { parseTorso } from "./torso.js";
+import { Surface } from "./surfaces.js";
+import { matchMesh, measureTurn, reference } from "./turn.js";
+import { WorkerChoice, precise, refineMask } from "./precision.js";
 import { visibleDefinition, DEFINITION_VERSION } from "./definition.js";
 import { useAutosave, captureKey } from "./autosave.js";
 import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Physique, comparable } from "./physique.js";
-import { scan, measure, sceneOf, labels, torsoEstimate } from "./geometry.js";
+import { scan, measure, sceneOf, labels } from "./geometry.js";
 import { LiveCamera } from "./live-camera.js";
-import { detectMirror } from "./mirror.js";
+import { detectMirror, plausibleFrame } from "./mirror.js";
 import { FrameEditor } from "./frame-editor.js";
-import { fmt, delta, ico } from "./common.js";
+import { fmt, delta, ico, Field } from "./common.js";
 import { MeasuredPhoto, scanPhotos, photoLines } from "./album.js";
 import { Pills } from "../pills.js";
 
@@ -90,6 +94,9 @@ export function Body({ data, day, cfg, entries, api, editor }) {
     [camera, open] = useState(0);
   const [scene, choose] = useState(cfg.mirror2W && !cfg.mirror1W ? 2 : 1),
     [auto, found] = useState(null);
+  const [gpu, enable] = useState(false), [stage, notify] = useState(""), [extra, retain] = useState([]);
+  const pending = useRef();
+  const [personal, calibrate] = useState(cfg.torsoCm || null);
   const [results, set] = useState(null),
     [error, warn] = useState(""),
     [working, load] = useState(false);
@@ -97,33 +104,39 @@ export function Body({ data, day, cfg, entries, api, editor }) {
     worker = useRef(),
     closed = useRef(false);
   const autoSave = useAutosave({ api, editor, draft: results
-    ? { day, kind: "measure", fingerprint: views[0].fp, ...results.values, ...scanPhotos(views, results.scans) } : null });
-  const view = views[index],
+    ? { day, kind: "measure", fingerprint: results.used[0].fp, ...results.values, ...scanPhotos(results.used, results.scans) } : null });
+  const view = results?.used[index] || views[index],
     paired = views.length === 2;
   const width = cfg["mirror" + scene + "W"],
     height = cfg["mirror" + scene + "H"];
-  const rectified = !!(width && height && views.every((v) => v.corners.length));
+  const rectified = views.every((v) => plausibleFrame(v.corners, width, height));
   const top = () => document.querySelector(".nu-panel .panel-body")?.scrollTo(0, 0);
   useEffect(
     () => () => {
       closed.current = true;
+      pending.current?.abort();
       worker.current?.terminate();
     },
     [],
   );
   useEffect(top, [camera, results, working]);
-  function take(canvas) {
-    const image = canvas.toDataURL("image/jpeg", 0.9);
+  function prepare(canvas) {
+    const image = canvas.toDataURL("image/jpeg", .88);
     const key = data.album ? captureKey() : null;
     const fp = fingerprint(canvas);
+    const detected = detectMirror(canvas);
+    return { canvas, image, fp, detected, corners: detected || [], key };
+  }
+  function take(canvas, series) {
+    const next = views.slice();
+    next[camera] = prepare(canvas);
     if (!camera) {
-      const match = sceneOf(fp, entries);
+      const match = sceneOf(next[0].fp, entries);
       found(match);
       if (match) choose(match);
     }
-    const detected = detectMirror(canvas);
-    const next = views.slice();
-    next[camera] = { canvas, image, fp, detected, corners: detected || [], key };
+    if (series) next[1] = prepare(series.at(-1));
+    retain(series ? series.slice(1, -1) : []);
     setViews(next);
     focus(camera);
     open(null);
@@ -138,47 +151,87 @@ export function Body({ data, day, cfg, entries, api, editor }) {
   async function analyse() {
     load(true);
     warn("");
-    const scans = [];
-    let torsoCm =
-      cfg.torsoCm || entries.find((x) => x.scene === scene && x.day <= day && x.torsoCm && !x.manualScale)?.torsoCm;
+    notify("Buscando los contornos…");
+    pending.current = new AbortController();
     try {
       if (!worker.current) worker.current = new Worker(new URL("static/js/nutrition/pose-worker.js", document.baseURI));
-      const readView = async (i) => {
-        focus(i);
-        const v = views[i];
-        const pose = await detect(worker.current, masked(v));
-        torsoCm ||= torsoEstimate(pose);
-        return scan(pose, torsoCm, !!i, rectified ? { width, height, corners: v.corners } : {});
-      };
-      const front = await readView(0);
-      if (closed.current) return;
-      scans.push(front);
-      let dimensions = measure(front);
-      if (paired) {
+      const all = [views[0], ...extra.map(prepare), ...views.slice(1)];
+      const correct = rectified && all.every((v) => plausibleFrame(v.corners, width, height));
+      if (personal != null && !(personal >= 25 && personal <= 85)) throw new Error("Indica de 25 a 85 cm o deja la referencia vacía.");
+      const frames = [];
+      for (const [i, v] of all.entries()) {
+        if (closed.current) return;
+        notify("Analizando vista " + (i + 1) + " de " + all.length + "…");
+        // An automatic frame that fails calibration must never crop away the torso.
+        const useFrame = v.detected !== v.corners || correct;
+        const canvas = useFrame ? masked(v) : v.canvas;
         try {
-          const side = await readView(1);
-          if (closed.current) return;
-          dimensions = measure(front, side);
-          scans.push(side);
+          const pose = await detect(worker.current, canvas);
+          frames.push({ index: i, pose, canvas, calibration: correct ? { width, height, corners: v.corners } : {} });
         } catch (e) {
-          worker.current?.terminate();
-          worker.current = null;
-          warn("Solo se ha medido el frente. Perfil · " + e.message);
+          if (!extra.length && !i) throw e;
+          if (e.message.includes("agotó")) throw e;
         }
+      }
+      if (closed.current || !frames.length) throw new Error("No se pudo aislar el torso. Repite con más luz.");
+      const prior = entries
+        .filter((x) => x.scene === scene && x.day <= day && x.torsoCm && !x.manualScale)
+        .sort((a, b) => a.day.localeCompare(b.day)).at(-1)?.torsoCm;
+      const torsoCm = reference(frames.map((f) => f.pose), personal, prior);
+      const basis = personal ? "Medida personal" : prior && torsoCm === prior ? "Estimación anterior" : "Estimación de pose";
+      let torso = null;
+      let refined = 0, matched = 0;
+      if (gpu && data.worker && data.album) {
+        const points = frames.map(({ pose: { points: p } }) => [.3, .6, .85].map((t) =>
+          ["x", "y"].map((k) => Math.max(.001, Math.min(.999,
+            ((1-t)*(p[11][k]+p[12][k]) + t*(p[23][k]+p[24][k])) / 2)))));
+        try {
+          const input = { preview: true, frames: frames.map((f) => f.canvas.toDataURL("image/jpeg", .80).split(",")[1]), points };
+          const result = await precise(api, "body", input, notify, pending.current.signal);
+          if (closed.current) return;
+          for (const [i, f] of frames.entries()) {
+            if (refineMask(f.pose, result.masks?.[i])) refined++;
+            f.pose.mesh = matchMesh(f.pose, result.mesh?.[i]);
+            if (f.pose.mesh) {
+              matched++;
+              if (f.index <= 1) torso ||= parseTorso(result.mesh[i].torso);
+            }
+          }
+        } catch (e) {
+          if (closed.current || [401,403,409].includes(e.status)) throw e;
+        }
+      }
+      let fit;
+      if (paired && frames.length > 1) {
+        fit = measureTurn(frames, torsoCm);
+      } else {
+        const f = frames[0];
+        if (f.index > 1) throw new Error("Falta una vista frontal clara.");
+        const front = scan(f.pose, torsoCm, false, { ...f.calibration, upright: true });
+        fit = { scans: [front], used: [f.index], dimensions: measure(front) };
+      }
+      const { scans, dimensions } = fit;
+      const used = fit.used.map((i) => all[i]);
+      if (paired && scans.length < 2) warn("Frente medido. Gira un poco más y despeja el costado para medir perímetros.");
+      if (extra.length) {
+        setViews(used);
+        retain([]);
       }
       const values = {
         ...dimensions,
-        definition: visibleDefinition(views[0].canvas, scans[0]),
+        definition: visibleDefinition(used[0].canvas, scans[0]),
+        scanV: 2,
+        samples: fit.views || 1,
         definitionV: DEFINITION_VERSION,
         scene,
         paired: scans.length === 2,
         torsoCm,
-        manualScale: !!cfg.torsoCm,
-        rectified,
+        manualScale: !!personal,
+        rectified: correct,
         sections: scans[0].slices,
       };
       if (values.paired) {
-        values.depths = scans[1].slices;
+        values.depths = fit.depths;
         values.length = (scans[0].length + scans[1].length) / 2;
       }
       const spreads = scans.flatMap((s) =>
@@ -189,7 +242,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
       const history = entries
         .filter((x) => comparable(values, x) && x.day <= day)
         .sort((a, b) => a.day.localeCompare(b.day));
-      set({ scans, values, previous: history.at(-1), history, unstable: spreads.sort((a, b) => b.value - a.value)[0] });
+      set({ scans, values, used, fit, refined, matched, torso, basis, previous: history.at(-1), history, unstable: spreads.sort((a, b) => b.value - a.value)[0] });
       focus(0);
     } catch (e) {
       worker.current?.terminate();
@@ -199,11 +252,14 @@ export function Body({ data, day, cfg, entries, api, editor }) {
       load(false);
     }
   }
-  if (camera !== null)
-    return html`<${LiveCamera} side=${!!camera} kept=${data.album} take=${take} cancel=${views.length ? () => open(null) : null}/>`;
+  if (camera !== null) {
+    const collect = (frames) => take(frames[0], frames);
+    return html`<${LiveCamera} sequence=${!views.length && collect} side=${!!camera}
+      sweep=${!camera && collect} kept=${data.album} take=${take} cancel=${views.length ? () => open(null) : null}/>`;
+  }
   if (working)
     return html`<div class="nu-reading" role="status"><img src=${view.image} alt=""/><i/>
-    <strong>${index ? "Perfil" : "Frente"} · Analizando el torso…</strong></div>`;
+    <strong>${stage}</strong></div>`;
   const { values, previous, history, unstable } = results || {};
   const current = results?.scans[index];
   const frame = view.corners.length > 0;
@@ -240,18 +296,27 @@ export function Body({ data, day, cfg, entries, api, editor }) {
           ? (view.detected === view.corners ? "Marco detectado. " : "") +
             "Arrastra los puntos o los lados. " +
             (rectified
-              ? "Se corregirá la perspectiva."
+              ? "Se corregirá la perspectiva si el marco coincide en las vistas."
               : width
-                ? "Para corregir la perspectiva ajusta las dos vistas."
-                : "El marco aísla el reflejo. Añade sus medidas en ajustes para corregir la perspectiva.")
+                ? "Comprueba que el marco coincide con tu espejo en ambas vistas."
+                : "Sin medidas del espejo, solo se recorta si ajustas el marco a mano.")
           : "Si falta algún borde, continúa sin marco. El torso debe verse completo."
       }</small>
+      ${extra.length > 0 && html`<small>Giro · ${extra.length + 2} vistas. Se elegirá el mejor frente y, si es fiable, un perfil. Tras medir se descartan las demás vistas.</small>`}
+      <div class="nu-inset nu-stack">
+        <${Field} label="Hombro a cadera · cm" value=${personal} onChange=${calibrate} min=25 max=85 placeholder="Estimar con la pose"/>
+        <small>Mide en línea recta del centro del hombro a la articulación de la cadera del mismo lado. Esta referencia se aplica a la captura. Puedes guardarla en Ajustes.</small>
+        <small>${rectified ? "Marco compatible con el espejo de " + width + " × " + height + " cm." :
+          "Puedes seguir sin marco."} El espejo ayuda con la perspectiva. La escala depende de tu torso.</small>
+      </div>
+      ${data.worker && data.album && html`<${WorkerChoice} body enabled=${gpu} change=${enable}/>`}
       <div class="nu-stack nu-scan-actions">
         ${!paired && html`<button class="nu-btn primary" onClick=${() => open(1)}>${ico("camera")} Añadir perfil para perímetros</button>`}
         <button class=${"nu-btn " + (paired ? "primary" : "")} onClick=${analyse}>${ico("sparkles")} ${paired ? "Medir torso y volumen" : "Medir solo anchuras"}</button>
         ${
           paired &&
           html`<button class="nu-link" onClick=${() => {
+            retain([]);
             setViews(views.slice(0, 1));
             set(null);
             focus(0);
@@ -263,6 +328,14 @@ export function Body({ data, day, cfg, entries, api, editor }) {
     `
         : html`
       ${autoSave.status}
+      <div class="nu-vision-meta"><b>${results.basis} · ${fmt(values.torsoCm,1)} cm</b>
+      <small>${values.rectified ? "Perspectiva corregida con el espejo" : "Sin corrección del espejo"} · ${values.manualScale ? "Referencia de cinta" : "Escala aproximada"}</small></div>
+      ${(results.torso || values.paired) && html`<${Surface} torso=${results.torso} values=${values} widths=${values.sections} depths=${values.depths}/>`}
+      ${gpu && html`<small>${results.refined ? "SAM 2.1 · Silueta contrastada en " + results.refined + " vistas." : "Sin máscara fiable del PC. Se utilizó el modelo del dispositivo."}</small>`}
+      ${results.matched > 0 && html`<small>SAM 3D Body · Hombros y cadera coinciden en ${results.matched} vistas.</small>`}
+      ${values.paired && html`<small>Giro compensado · ${values.samples} vistas.${" "}
+        ${results.fit.repeated ? "Dispersión máxima de la profundidad entre vistas aceptadas · " + fmt(results.fit.spread, 1) + " cm." : "Sin repeticiones suficientes para medir la dispersión."}</small>`}
+      ${results.fit.single?.length > 0 && html`<small>Un solo ángulo útil para estimar la profundidad de ${results.fit.single.map((key) => labels[key].toLowerCase()).join(", ")}. Repite el giro para contrastarla.</small>`}
       ${data.album && autoSave.id && !autoSave.error && !autoSave.saving &&
         html`<small>${values.paired ? "Frente y perfil guardados" : "Solo el frente guardado"} en el historial privado.</small>`}
       <${Overlay} view=${view} side=${!!index} scan=${current} values=${values} previous=${previous}/>

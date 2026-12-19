@@ -2708,3 +2708,41 @@ def test_a_broadcast_is_told_by_its_site_and_jumps_stay_within_it():
         }})();
     """
     subprocess.run(["node", "-"], input=script, text=True, check=True, timeout=10)  # noqa: S603, S607
+
+
+async def test_private_compute_wakes_without_display_and_respects_existing_sleep(world, monkeypatch):
+    client, pcs = world
+    item, token = pcs.pair(pcs.new_code()["code"], "AITOR-PC")
+    item.vision_key = "01" * 32
+    item.macs = ["AA:BB:CC:DD:EE:FF"]
+    item.slept = 1
+    stages = []
+    sent = asyncio.Event()
+
+    async def packets(_):
+        sent.set()
+
+    monkeypatch.setattr(pcs, "_packets", packets)
+    job = asyncio.create_task(pcs.compute(item, {"message": "opaque"}, stages.append))
+    await asyncio.wait_for(sent.wait(), 1)
+    ws = await client.ws_connect("/api/pc/agent", headers={"Authorization": f"Bearer {token}"})
+    state = {"idle": 100, "display": "off"}
+    await ws.send_json({"type": "hello", "version": pc.agent_version(), "state": state, "vision": item.vision_key})
+    while True:
+        order = await asyncio.wait_for(ws.receive_json(), 2)
+        assert order["op"] not in ("display", "sleep", "open")
+        if order["op"] == "vision":
+            assert pcs._sleep_due(item, pcs.links[item.id], 1e15) is None
+            await ws.send_json({"type": "reply", "id": order["id"], "ok": True, "result": "sealed"})
+            break
+    assert await job == "sealed"
+    assert stages == ["waking", "gpu"]
+    assert item.id not in pcs._computing and item.id not in pcs._quiet_wake
+    assert pcs._sleep_due(item, pcs.links[item.id], 1e15)
+    assert item.vision_key not in json.dumps(pcs.describe())
+    pcs.links[item.id].state["steam"] = {"game": 123}
+    with pytest.raises(pc.PcError, match="GPU in use"):
+        await pcs.compute(item, {}, stages.append)
+    pcs.links[item.id].vision_key = "02" * 32
+    assert pcs.vision_target() is None
+    await ws.close()

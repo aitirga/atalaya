@@ -34,9 +34,9 @@ function Journal({ person }) {
   const editor = useRef(null);
   const lock = useRef(false),
     serial = useRef(0);
-  async function api(action, params = {}) {
+  async function api(action, params = {}, signal) {
     try {
-      return await requestNutrition(person, action, params);
+      return await requestNutrition(person, action, params, signal);
     } catch (e) {
       if ([401, 403, 409].includes(e.status)) {
         setData(null);

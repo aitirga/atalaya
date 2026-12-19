@@ -224,6 +224,19 @@ function bones(ctx, key, v, opacity) {
 /** The posture's cut lines keep their own colours (steady: mint). */
 function paintPosture(ctx, key, v, opacity, stable) {
   if (key === "profile") return;
+  if (key.startsWith("mirror")) {
+    ctx.save();
+    ctx.globalAlpha = opacity * .85;
+    ctx.strokeStyle = "#93daff";
+    ctx.setLineDash([6, 4]);
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(v[0],v[1]);
+    ctx.lineTo(v[2],v[3]);
+    ctx.stroke();
+    ctx.restore();
+    return;
+  }
   if (key.startsWith("bone")) return bones(ctx, key, v, opacity);
   const [x, y, a, b] = v;
   ctx.strokeStyle = stable ? MINT : AMBER;
@@ -260,7 +273,11 @@ const iconOf = (label) => HINT_ICON.find(([re]) => re.test(label))?.[1] || "info
 
 // Never queue frames. Only a small downsample reaches the worker, separately
 // from the native video and the full-size photograph taken by the shutter.
-export function LiveGuide({ video, food, side }) {
+export function LiveGuide({ video, food, side, step = 0 }) {
+  const phase = useRef(0);
+  phase.current = step;
+  const lateral = useRef(side);
+  lateral.current = side;
   const canvas = useRef();
   const [status, set] = useState({ label: "Preparando guía local…" });
   useEffect(() => {
@@ -281,6 +298,8 @@ export function LiveGuide({ video, food, side }) {
       hasOverlay = false;
     // What the overlay needs between replies: steady since when, the ready flash, which way to move.
     const look = { stable: false, since: 0, flash: 0, toward: false, buzzed: false };
+    const coverage = new Set();
+    let lastSide = lateral.current;
     function close() {
       stopped = true;
       clearTimeout(timeout);
@@ -295,7 +314,7 @@ export function LiveGuide({ video, food, side }) {
     }
     function update(value) {
       set((old) =>
-        old.label === value.label && old.stable === value.stable && old.name === value.name && old.cover === value.cover && old.outlined === value.outlined
+        old.label === value.label && old.stable === value.stable && old.name === value.name && old.cover === value.cover && old.outlined === value.outlined && old.edges === value.edges
           ? old
           : value,
       );
@@ -326,7 +345,7 @@ export function LiveGuide({ video, food, side }) {
           bitmap.close();
           return;
         }
-        worker.postMessage({ bitmap, time: now }, [bitmap]);
+        worker.postMessage({ bitmap, time: now, step: phase.current, side: lateral.current }, [bitmap]);
       } catch {
         fail();
       }
@@ -376,6 +395,13 @@ export function LiveGuide({ video, food, side }) {
           update({ label: food ? "Buscando el plato…" : "Buscando el torso…" });
         } else {
           pending = false;
+          if (data.side !== lateral.current) return;
+          if (lastSide !== data.side) {
+            lastSide = data.side;
+            tracking = tracker();
+            coverage.clear();
+            Object.assign(look, { stable: false, flash: 0, buzzed: false });
+          }
           const now = performance.now();
           if (now - data.time > 600) {
             update({ label: "Guía lenta · Puedes disparar" });
@@ -384,6 +410,15 @@ export function LiveGuide({ video, food, side }) {
           lastReply = now;
           hasOverlay = true;
           const state = tracking.sample(data, now);
+          if (!phase.current || phase.current <= 2) coverage.clear();
+          if (!food && phase.current) {
+            for (const zone of ["chest", "waist", "belly", "hip"]) {
+              if (data.shapes?.["cut" + zone]) coverage.add(zone);
+            }
+            state.label = phase.current < 3 ? "Relaja los hombros" :
+              !data.shapes?.cutwaist && !data.shapes?.cutbelly ? "Despeja el costado" :
+              "Gira despacio · " + coverage.size + " de 4 zonas visibles";
+          }
           if (state.stable && !look.stable) Object.assign(look, { since: now, flash: 0 });
           if (!state.stable) Object.assign(look, { flash: 0, buzzed: false });
           look.stable = state.stable;
@@ -391,6 +426,7 @@ export function LiveGuide({ video, food, side }) {
           const info = data.info;
           update({
             ...state,
+            edges: Object.keys(data.shapes || {}).filter((k) => k.startsWith("mirror")).length,
             name: info?.name || null,
             cover: info?.cover != null ? Math.round(info.cover / 5) * 5 : null,
             outlined: !!data.shapes?.hull,
@@ -398,20 +434,22 @@ export function LiveGuide({ video, food, side }) {
         }
       };
       timeout = setTimeout(fail, 25000);
-      worker.postMessage({ food, side });
+      worker.postMessage({ food });
       raf = requestAnimationFrame(loop);
     } catch {
       fail();
     }
     return close;
-  }, [food, side]);
+  }, [food]);
   return html`<canvas class="nu-tracking" ref=${canvas} aria-hidden="true"/>
     ${
-      food &&
+      food && !step &&
       status.name &&
       html`<div class=${"nu-food-tag" + (status.outlined ? " outlined" : "")}>
       <i/><b>${status.name}</b>${status.cover != null && html`<small>${status.cover} % del plato</small>`}</div>`
     }
-    <div class=${"nu-guidance" + (status.stable ? " steady" : "")} role="status" key=${status.label}>
-      <span class="nu-guidance-icon">${ico(iconOf(status.label))}</span>${status.label}</div>`;
+    ${!food && !step && status.edges >= 2 && html`<div class="nu-food-tag"><b>${status.edges}/4 bordes posibles</b></div>`}
+    ${!step && html`<div class=${"nu-guidance" + (status.stable ? " steady" : "")} role="status" key=${status.label}>
+      <span class="nu-guidance-icon">${ico(iconOf(status.label))}</span>${status.label}</div>`}
+    ${!!step && html`<div class="nu-guidance" role="status">${food ? "Conserva el borde a la vista" : status.label}</div>`}`;
 }

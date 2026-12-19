@@ -94,11 +94,13 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
       at(...hip) > 0.5,
     "Deja a la vista ambos extremos del torso, con margen bajo la cadera.",
   );
-  // Compare horizontal separation only. Lifting the phone can raise one shoulder.
-  const gap = (i) => Math.abs(pt(i)[0] - pt(i + 1)[0]) / axisLength;
-  const level = Math.abs(pt(11)[1] - pt(12)[1]) / axisLength;
+  // Measure separation and shoulder tilt in the torso's coordinate system, independent of phone roll.
+  const dx = hip[0]-shoulder[0], dy = hip[1]-shoulder[1];
+  const component = (i, u, v) => Math.abs((pt(i)[0]-pt(i+1)[0])*u + (pt(i)[1]-pt(i+1)[1])*v) / axisLength ** 2;
+  const gap = (i) => component(i, dy, -dx);
+  const level = component(11, dx, dy);
   const both = (i) => visible(i) && visible(i + 1);
-  if (side) {
+  if (side && !calibration.turn) {
     // At least one pair must support the turn. Ignore a hidden joint only when
     // the other pair confirms it, or both estimated pairs are close together.
     const shoulders = gap(11), hips = gap(23);
@@ -110,11 +112,11 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
         ((trustShoulders && shoulders < 0.31) || (trustHips && hips < 0.19)),
       "Gira también la cadera hasta superponer los dos costados.",
     );
-  } else {
+  } else if (!side) {
     check(gap(11) > 0.46 && both(11), "Mira de frente y deja un hueco entre el brazo libre y la cintura.");
   }
   check(
-    Math.abs(hip[0] - shoulder[0]) < axisLength * 0.25 && (side || level < 0.18),
+    Math.abs(hip[0] - shoulder[0]) < axisLength * (calibration.upright ? .38 : .25) && (side || level < .18),
     "Ponte recto, sin inclinarte. Nivela la cámara a media altura.",
   );
   const project = plane(calibration.corners, calibration.width, calibration.height);
@@ -180,12 +182,14 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
   function overlaps(line) {
     const left = line.a[0],
       right = line.b[0],
-      y = line.a[1];
+      y = (line.a[1] + line.b[1]) / 2;
     const touches = (x, radius) => x >= left && x <= right && Math.min(x - left, right - x) < radius * axisLength;
     function segment(a, b) {
-      const t = Math.max(0, Math.min(1, (y - a[1]) / (b[1] - a[1] || 0.001)));
+      const slope = (line.b[1] - line.a[1]) / (right - left || 1);
+      const offset = (p) => p[1] - line.a[1] - (p[0] - left) * slope;
+      const t = Math.max(0, Math.min(1, -offset(a) / (offset(b) - offset(a) || 0.001)));
       const [x, v] = mix(a, b, t);
-      return Math.abs(y - v) < 0.055 * axisLength && touches(x, side ? 0.135 : 0.235);
+      return Math.abs(offset([x, v])) < 0.055 * axisLength && touches(x, side ? 0.135 : 0.235);
     }
     return arms.some(
       ({ a, elbow, wrist, raised }) =>
@@ -199,8 +203,9 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
     );
   }
   const blocked = [];
+  const cross = calibration.upright ? [hip[1] - shoulder[1], shoulder[0] - hip[0]] : [1, 0];
   function torso(f, key) {
-    const line = section(mix(shoulder, hip, f), [1, 0], side ? 0.83 : 1.03);
+    const line = section(mix(shoulder, hip, f), cross, side ? 0.83 : 1.03);
     if (!line || !overlaps(line)) return line;
     if (key) blocked.push(key);
     return null;

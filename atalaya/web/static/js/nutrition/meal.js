@@ -1,6 +1,9 @@
+import { PlateView, previewOf } from "./plate-view.js";
+import { mealAnalysis, WorkerChoice } from "./precision.js";
+import { mealSweep, replaceView } from "./sweep.js";
 import { useAutosave, validMeal } from "./autosave.js";
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
-import { Field, Remove, Photo, ico, picture, fmt, primeKeyboard, takeFocus, SlotPills } from "./common.js";
+import { Field, Remove, ico, fmt, primeKeyboard, takeFocus, SlotPills } from "./common.js";
 import { descriptive, slotOf } from "./portions.js";
 import { Portion, measure } from "./portion-ui.js";
 import { LiveCamera } from "./live-camera.js";
@@ -130,45 +133,52 @@ export function Search({ api, add, addAll, energy, data, describe, busy }) {
     <small class="nu-credit"><a target="_blank" rel="noopener noreferrer" href="https://fdc.nal.usda.gov/">USDA</a> · también en inglés. Códigos en <a target="_blank" rel="noopener noreferrer" href="https://world.openfoodfacts.org/">Open Food Facts</a> (ODbL).${ai ? " Las descripciones se envían a OpenAI al calcular." : ""}</small>`;
 }
 
-export function PlateScale({ diameter, set, saved }) {
+export function PlateScale({ diameter, set, saved, plates }) {
   return html`<div><${Field} label="Diámetro exterior del plato · cm" value=${diameter} min=5 max=80 placeholder="Opcional" onChange=${set}/>
     ${
       saved &&
       html`<button type="button" class="nu-link" onClick=${() => set(diameter === saved ? null : saved)}>
       ${ico(diameter === saved ? "x" : "check")}${diameter === saved ? "Quitar medida" : "Usar mi plato · " + fmt(saved, 1) + " cm"}</button>`
-    }</div>`;
+    }
+    ${plates?.map((d) => html`<button type="button" class="nu-link" aria-pressed=${diameter === d}
+      onClick=${() => set(diameter === d ? null : d)}>Mi plato · ${fmt(d, 1)} cm</button>`)}
+    </div>`;
 }
 
 function Vision({ data, analyse, busy }) {
   const [text, set] = useState(""),
     [photos, setPhotos] = useState([]),
+    [gpu, enable] = useState(true),
+    [stage, notify] = useState(""),
     [camera, open] = useState(0),
     [diameter, change] = useState(null);
-  const pick = async (i, file) => {
-    const canvas = file instanceof HTMLCanvasElement ? file : await picture(file, 1152);
-    const next = photos.slice(0, i);
-    next[i] = mealPhoto(canvas);
+  const accept = (next) => {
     setPhotos(next);
     open(null);
   };
+  const collect = (frames) => accept(mealSweep(frames, mealPhoto));
   if (camera !== null)
-    return html`<${LiveCamera} food side=${camera === 1} take=${(canvas) => pick(camera, canvas).catch(() => toast("No se pudo preparar la foto. Vuelve a disparar."))} cancel=${() => open(null)}/>
-    <${Photo} title="Elegir de Fotos" onPick=${(f) => pick(camera, f)}/>`;
+    return html`<${LiveCamera} food sequence=${!photos.length && collect} side=${camera === 1}
+      sweep=${!camera && data.ai && collect}
+      take=${(canvas) => accept(replaceView(photos,camera,mealPhoto(canvas)))}
+      cancel=${() => open(null)}/>`;
   return html`<div class="nu-inset nu-stack">
     <div class="nu-fields">
     <button class="nu-file" onClick=${() => open(0)}>${photos[0] ? html`<img src=${photos[0].src} alt=""/>` : ico("camera")} Desde arriba</button>
     ${photos[0] && html`<button class="nu-file" onClick=${() => open(1)}>${photos[1] ? html`<img src=${photos[1].src} alt=""/>` : ico("camera")} De lado</button>`}</div>
     ${
       photos.length > 0 &&
-      html`<small>Incluye el borde completo en ambas vistas para contrastar el volumen.</small>
-     <${PlateScale} diameter=${diameter} set=${change} saved=${data.plate}/>`
+      html`<small>${photos[0].extra?.length ? (2 + photos[0].extra.length) + " tomas · " : ""}Incluye el borde completo para contrastar el volumen.</small>
+     <${PlateScale} diameter=${diameter} set=${change} saved=${data.plate} plates=${data.plates}/>
+     ${data.worker && html`<${WorkerChoice} enabled=${gpu} change=${enable} busy=${busy}/>`}
+     ${busy && stage && html`<small role="status">${stage}</small>`}`
     }
     ${
       data.ai
         ? html`<textarea placeholder="Ej. dos tostadas, medio aguacate y una cucharadita de aceite" maxLength=1000 value=${text} onInput=${(e) => set(e.target.value)}/>
-    <small>Al analizar se envían las fotos sin metadatos y el texto a OpenAI. Atalaya no guarda los archivos. El resultado se guarda solo y puedes ajustar las porciones.</small>
+    <small>Al analizar se envían hasta dos fotos sin metadatos y el texto a OpenAI. Atalaya no guarda los archivos. El resultado se guarda solo y puedes ajustar las porciones.</small>
     <button class="nu-btn" disabled=${busy || !(text.trim() || photos.length)}
-      onClick=${() => analyse(photoRequest(photos, text, diameter))}>${ico("sparkles")} Analizar plato</button>`
+      onClick=${() => analyse(photoRequest(photos, text, diameter), data.worker && gpu, notify)}>${ico("sparkles")} Analizar plato</button>`
         : html`<p>Para interpretar fotos o descripciones activa la IA de Atalaya con la clave de OpenAI en la configuración del servidor. Puedes usar el catálogo y el registro manual sin conexión a la IA.</p>`
     }
   </div>`;
@@ -184,7 +194,7 @@ function Ingredient({ p, edit, remove, energy, locked }) {
       <button class="nu-icon" aria-label="Quitar ingrediente" disabled=${locked} onClick=${remove}>${ico("x")}</button>
     </div>
     <${Portion} food=${p} set=${(grams) => edit({ grams })}/>
-    <details class="nu-exact"><summary>Ajustar a mano · ${p.source}${p.low != null ? " · " + fmt(p.low) + "–" + fmt(p.high) + " g aprox." : ""}${p.ml ? " · ≈ " + p.ml + " ml" : ""}</summary>
+    <details class="nu-exact"><summary>Ajustar a mano · ${p.source}${p.low != null ? " · " + fmt(p.low) + "–" + fmt(p.high) + " g aprox." : ""}${p.ml ? " · ≈ " + p.ml + " ml" : ""}${p.method ? " · " + p.method : ""}</summary>
       <div class="nu-fields"><${Field} label="Cantidad · g" value=${p.grams} min=.1 onChange=${(v) => edit({ grams: v })}/>
       ${energy && html`<${Field} label="kcal / 100 g" value=${p.kcal} min=0 onChange=${(v) => edit({ kcal: v })}/>`}</div>
     ${
@@ -246,6 +256,7 @@ export const slot = () => {
   return h < 11 ? "Desayuno" : h < 16 ? "Comida" : h < 20 ? "Merienda" : "Cena";
 };
 export function Meal({ row, data, api, energy, task, save, busy, day, editor, show }) {
+  const [preview, display] = useState(null);
   const [dish, set] = useState({ name: "", slot: slot(), parts: [], ...row }),
     [mode, choose] = useState(row.mode || (row.id ? "" : "search"));
   const template = row.kind === "recipe",
@@ -312,15 +323,18 @@ export function Meal({ row, data, api, energy, task, save, busy, day, editor, sh
     ${mode === "search" && html`<${Search} api=${api} energy=${energy} add=${add} addAll=${addAll} data=${data} describe=${describe} busy=${busy}/>`}
     ${
       mode === "photo" &&
-      html`<${Vision} data=${data} busy=${busy} analyse=${(params) =>
+      html`<${Vision} data=${data} busy=${busy} analyse=${(params, gpu, notify) =>
         task(
-          () => api("analyse", params),
-          ({ draft }) => {
+          () => mealAnalysis(api, params, gpu, notify),
+          (result) => {
+            const { draft } = result;
+            display(previewOf(result, params.photos[0] && "data:image/jpeg;base64,"+params.photos[0], params.diameter));
             set((v) => ({ ...v, ...draft, parts: [...v.parts, ...draft.parts] }));
             choose("");
           },
         )}/>`
     }
+    ${preview && html`<${PlateView} preview=${preview}/>`}
     ${dish.note && html`<p class="nu-inset">${dish.note}</p>`}
     <${Field} type="text" label="Nombre del plato" placeholder=${dish.parts[0]?.name || "Ej. Ensalada de verano"} value=${dish.name} onChange=${(name) => patch({ name })}/>
     ${

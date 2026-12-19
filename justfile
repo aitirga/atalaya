@@ -185,6 +185,31 @@ expenses-preview:
 nutrition-model:
     @test -s atalaya/pose/pose.task && test -s atalaya/pose/pose-lite.task && test -s atalaya/pose/objects.tflite || uv run python atalaya/install_pose.py
 
+# Prepare or update the private GPU worker on Aitor-PC (Ubuntu WSL, uv and NVIDIA)
+[group('Setup')]
+nutrition-gpu-setup:
+    ssh aitor-pc 'mkdir -p -m 700 ~/atalaya-vision'
+    scp tools/vision/worker.py tools/vision/setup.sh aitor-pc:atalaya-vision/
+    ssh aitor-pc 'cd ~/atalaya-vision && bash setup.sh'
+
+# Install verified SAM 3.1 and SAM 3D Body models from ModelScope on a provisioned worker
+[group('Setup')]
+nutrition-gpu-advanced:
+    scp tools/vision/worker.py tools/vision/advanced.py tools/vision/advanced.sha256 tools/vision/download.sh tools/vision/local_dino.py aitor-pc:atalaya-vision/
+    ssh aitor-pc 'cd ~/atalaya-vision && bash download.sh'
+
+# Add the DA3 Giant 1.1 multi-view model when the GPU has sufficient free memory
+[group('Setup')]
+nutrition-gpu-giant:
+    scp tools/vision/giant.sh aitor-pc:atalaya-vision/
+    ssh aitor-pc 'cd ~/atalaya-vision && bash giant.sh'
+
+# Check the GPU with encrypted synthetic pictures, without opening the diary
+[group('Checks')]
+nutrition-gpu-check:
+    scp atalaya/pc_agent/atalaya_pc/vision.py aitor-pc:atalaya-vision/vision_bridge.py
+    PYTHONPATH=atalaya uv run python tools/vision/check.py
+
 # Preview Nutrition with fictional data, local only
 [group('Development')]
 nutrition-preview port="18183": nutrition-model

@@ -1,0 +1,7 @@
+b3a5a0e2d973ab80e6610ccf1cffc40756050d0ace3cd4fec879b3ec290b2e9b  sam-3d-body-dinov3/LICENSE
+1012fc3f39cb5e90e3f8fbadf7bded31604bfafdce0321d17a7c1a2d3f08b88d  sam-3d-body-dinov3/model_config.yaml
+352e271a6c42729c68554ceaea0c955e866970160c31e35506d782dc0f7377bc  sam-3d-body-dinov3/assets/mhr_model.pt
+b5a2f9d305dd02626b967aa2e86021fba07065df66ce7a7e00ffb9664f150abf  sam-3d-body-dinov3/model.ckpt
+bec48f70bd37bf8280a9d1ebf01642d26086f6122ba735baa08fe03c5a6e7448  sam3.1/LICENSE
+4616385e4b21f2e5e22c875b65679185cbccfa95de42542b9166f7dc3d57160f  sam3.1/config.json
+0567debeec80ba4ac6369540c6c248025283cb3ff2b92827509e57e2b3541cb6  sam3.1/sam3.1_multiplex.pt

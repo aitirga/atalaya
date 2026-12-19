@@ -89,6 +89,8 @@ def config(row, energy):
         ("height", 100, 240),
         ("torsoCm", 25, 85),
         ("plate", 5, 80),
+        ("plate2", 5, 80),
+        ("plate3", 5, 80),
         ("target", 30, 400),
         ("fastHours", 1, 24),
         ("minutes", 1, 10080),
@@ -166,6 +168,8 @@ def entry(row, energy, now):
             result["shoulderSpan"] = number(row["shoulderSpan"], 1, 100)
         require(len(result) > 1, "Añade una medida")
         if row.get("scene") in (1, 2):
+            if row.get("scanV") == 2:
+                result.update(scanV=2, samples=number(row.get("samples"), 1, 8))
             if row.get("definition") is not None:
                 result["definition"] = number(row["definition"], 0, 10)
                 if row.get("definitionV") == 2:
@@ -215,9 +219,11 @@ class Journal:
           DROP TABLE IF EXISTS receipts;
         """)
 
-    def plate(self, person):
+    def plates(self, person):
         row = self.db.execute("SELECT value FROM records WHERE person=? AND id='config'", (person,)).fetchone()
-        return json.loads(row[0]).get("plate") if row else None
+        cfg = json.loads(row[0]) if row else {}
+        others = [cfg[k] for k in ("plate2", "plate3") if cfg.get(k)]
+        return {"plate": cfg.get("plate"), **({"plates": others} if others else {})}
 
     def rows(self, person):
         return [

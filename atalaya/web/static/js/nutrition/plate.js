@@ -210,6 +210,7 @@ export function mealPhoto(canvas) {
 
 export function photoRequest(photos, text, diameter) {
   return {
+    ...(photos[1] && photos[0].extra ? { extra: photos[0].extra } : {}),
     photos: photos.map((p) => p.src.split(",")[1]),
     text: text.trim(),
     diameter,

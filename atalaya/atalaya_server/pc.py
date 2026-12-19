@@ -119,7 +119,9 @@ TV_OFF_MINUTES = 3  # after its TV was switched off, with nobody touching it
 DARK_SECONDS = 60.0  # tolerate display mode changes, HDMI renegotiation and brief dimming
 KEEP_EVERY_SECONDS = 20.0  # how often the PCs and their TVs are looked at
 # What Atalaya asks by itself (reading games, covers, the controllers, sleeping…): not somebody using the PC.
-QUIET_OPS = frozenset({"games", "game_cover", "usb", "sleep", "diagnose", "snapshot", "scout", "scout_recording"})
+QUIET_OPS = frozenset(
+    {"vision", "games", "game_cover", "usb", "sleep", "diagnose", "snapshot", "scout", "scout_recording"}
+)
 GAMES_FRESH_SECONDS = 120.0  # the games the agent said are asked again when the page wants them after this long
 MAX_GAMES = 3000
 STEAM_ACTIONS = frozenset({"bigpicture", "close_bigpicture", "quit_game", "start", "shutdown"})
@@ -351,6 +353,7 @@ class Paired:
     usb_skip: list[str] = field(default_factory=list)  # those left out, by name
     auto_sleep: bool = True  # put to sleep when nobody uses it
     idle_minutes: int = 30  # after this long
+    vision_key: str | None = None
     wake_with_tv: bool = True  # woken when its TV is switched on
 
 
@@ -367,6 +370,7 @@ class Link:
         self.game: int | None = None  # the game running, as last looked at
         self.game_closed: float | None = None  # when the last one closed (monotonic)
         self.lsfg = False
+        self.vision_key: str | None = None
         self.volume_revision = 0
         self._ids = itertools.count(1)
         self._waiting: dict[int, asyncio.Future[Any]] = {}
@@ -421,6 +425,8 @@ class Pcs:
         self._holds: dict[str, asyncio.Task[None]] = {}  # PC id -> keeping the TV on its input a while
         self._late: dict[str, asyncio.Task[None]] = {}  # PC id -> waiting for a TV that did not switch on
         self._waking: dict[str, float] = {}  # PC id -> until when a PC just woken is waited for
+        self._computing: set[str] = set()
+        self._quiet_wake: set[str] = set()
         self._wake_retries: dict[str, asyncio.Task[None]] = {}
         self._missed: set[str] = set()  # PCs woken that did not connect in time: the page says so
         # What the layer's boards show ({view, game, tournament} -> {title, rows}), from the esports
@@ -545,6 +551,7 @@ class Pcs:
         same = next((item for item in self.paired.values() if item.name == name), None)
         if same is not None:
             same.token = _hash(token)
+            same.vision_key = None
             item = same
             if (link := self.links.pop(same.id, None)) is not None:
                 asyncio.ensure_future(link.ws.close())
@@ -857,15 +864,19 @@ class Pcs:
         if not sent:
             raise HubError("could not send Wake-on-LAN to the PC")
 
-    async def wake(self, pc_id: str) -> bool:
+    async def wake(self, pc_id: str, *, quiet: bool = False) -> bool:
         """One bounded wake per PC, even when the TV and the phone ask together."""
         item = self.get(pc_id)
         if not item.macs:
             return False
         if self._waking.get(pc_id, 0) > time.time():
+            if not quiet:
+                self._quiet_wake.discard(pc_id)
             return True
         self._stop_wake(pc_id)
         self._dark_since.pop(pc_id, None)
+        if quiet:
+            self._quiet_wake.add(pc_id)
         until = self._waking[pc_id] = time.time() + WAKE_SECONDS
         try:
             await self._packets(item)
@@ -894,6 +905,7 @@ class Pcs:
                 await self._packets(item)
 
     def _stop_wake(self, pc_id: str) -> None:
+        self._quiet_wake.discard(pc_id)
         self._waking.pop(pc_id, None)
         if task := self._wake_retries.pop(pc_id, None):
             task.cancel()
@@ -1021,7 +1033,8 @@ class Pcs:
             if link:
                 with contextlib.suppress(ConnectionError):
                     await self.sync_motion(item, link)
-            await self._check_display(item, link, now)
+            if item.id not in self._computing:
+                await self._check_display(item, link, now)
             if link is None:
                 if on and was is False and item.wake_with_tv and item.macs and item.id not in self._waking:
                     log.info("its TV was switched on: waking the PC %s", item.name)
@@ -1049,6 +1062,8 @@ class Pcs:
             link.game = game
         elif link.game:
             link.game, link.game_closed = None, now
+        if item.id in self._computing:
+            return None
         if in_use(state):
             link.used = now
             return None
@@ -1086,7 +1101,35 @@ class Pcs:
         log.info("switched off the TV with the PC %s", item.name)
         return "off"
 
-    async def _connected(self, pc_id: str) -> Link:
+    def vision_target(self) -> Paired | None:
+        targets = [
+            item
+            for item in self.paired.values()
+            if item.name.casefold() == "aitor-pc"
+            and item.vision_key
+            and (item.id not in self.links or self.links[item.id].vision_key == item.vision_key)
+        ]
+        return targets[0] if len(targets) == 1 else None
+
+    async def compute(self, item: Paired, payload: dict, progress: Callable[[str], None]) -> str:
+        """Never select an input, turn on the display, or force sleep on a shared machine."""
+        if self.vision_target() is not item or item.id in self._computing:
+            raise PcError("worker unavailable")
+        self._computing.add(item.id)
+        try:
+            if item.id not in self.links or item.slept is not None:
+                progress("waking")
+            link = await self._connected(item.id, quiet=True)
+            if self.vision_target() is not item or not link.vision_key:
+                raise PcError("worker changed")
+            if in_use(link.state) in ("game", "bigpicture"):
+                raise PcError("GPU in use")
+            progress("gpu")
+            return await link.ask("vision", seconds=115, payload=payload)
+        finally:
+            self._computing.discard(item.id)
+
+    async def _connected(self, pc_id: str, *, quiet: bool = False) -> Link:
         """The PC's link once it has said hello (its version and state are known then), waking it if it is off.
 
         A PC that wakes connects a moment before its hello: taken then, it would look like an agent
@@ -1097,7 +1140,7 @@ class Pcs:
         if link is not None and link.version and item.slept is None:
             return link
         if link is None or item.slept is not None:
-            if not await self.wake(pc_id):
+            if not await self.wake(pc_id, quiet=quiet):
                 raise PcError("the PC is not connected, and I do not know how to wake it")
             log.info("woke the PC %s: waiting for it to connect", self.get(pc_id).name)
         try:
@@ -1618,7 +1661,14 @@ class Pcs:
         macs = [str(mac) for mac in data.get("macs") or [] if isinstance(mac, str)][:8]
         if macs and macs != item.macs:
             item.macs = macs
-        waking = item.id in self._waking
+        key = data.get("vision")
+        if isinstance(key, str) and re.fullmatch("[a-f0-9]{64}", key) and item.name.casefold() == "aitor-pc":
+            # Remember the first key for this pairing so a sleeping worker remains discoverable.
+            if not item.vision_key:
+                item.vision_key = key
+            if key == item.vision_key:
+                link.vision_key = key
+        waking = item.id in self._waking and item.id not in self._quiet_wake
         item.slept = None
         self._dark_since.pop(item.id, None)
         self._stop_wake(item.id)
@@ -2218,7 +2268,7 @@ class DemoPcs(Pcs):
             self.asleep[pc_id] = link
             self.changed(save=False)
 
-    async def wake(self, pc_id: str) -> bool:
+    async def wake(self, pc_id: str, *, quiet: bool = False) -> bool:
         item = self.get(pc_id)
         link = self.asleep.get(pc_id)
         if link is None or pc_id in self.links:
@@ -2230,6 +2280,7 @@ class DemoPcs(Pcs):
             if self.asleep.pop(pc_id, None) is not None:
                 self.links[pc_id] = link
                 item.slept = None
+                self._quiet_wake.discard(pc_id)
                 self._waking.pop(pc_id, None)
                 self.changed(save=False)
 

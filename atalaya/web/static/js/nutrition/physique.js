@@ -7,6 +7,7 @@ import { evaluateZones, zonesSummary } from "./zones.js";
 
 export function comparable(a, b) {
   return (
+    a.scanV === b.scanV &&
     a.torsoCm === b.torsoCm &&
     a.manualScale === b.manualScale &&
     a.scene === b.scene &&

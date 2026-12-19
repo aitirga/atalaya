@@ -1,0 +1,194 @@
+"""Private, bounded Nutrition queue. Only the paired worker can read the forwarded images."""
+
+import asyncio
+import base64
+import io
+import json
+import logging
+import time
+from dataclasses import dataclass
+
+from aiohttp import web
+from nacl.exceptions import CryptoError
+from nacl.public import Box, PrivateKey, PublicKey
+from PIL import Image, ImageOps
+
+from ..hub import HubError
+from .records import capture_key, number, require
+from .vision import volume_disputed
+
+
+def encode(public_key, job):
+    sender = PrivateKey.generate()
+    box = Box(sender, PublicKey(bytes.fromhex(public_key)))
+    message = box.encrypt(json.dumps({**job, "time": time.time()}).encode())
+    return box, {"sender": bytes(sender.public_key).hex(), "message": base64.b64encode(message).decode()}
+
+
+def clean_frames(frames):
+    require(isinstance(frames, list) and 1 <= len(frames) <= 8)
+    clean = []
+    for frame in frames:
+        require(isinstance(frame, str) and len(frame) <= 4_000_000)
+        with Image.open(io.BytesIO(base64.b64decode(frame, validate=True)), formats=("JPEG", "PNG", "WEBP")) as img:
+            require(min(img.size) >= 160 and img.width * img.height <= 16_000_000)
+            rgb = ImageOps.exif_transpose(img).convert("RGB")
+        rgb.thumbnail((1152, 1152))
+        buf = io.BytesIO()
+        rgb.save(buf, format="JPEG", quality=86)
+        clean.append(base64.b64encode(buf.getvalue()).decode())
+    require(sum(map(len, clean)) < 8_100_000)
+    return clean
+
+
+def body_job(body):
+    frames = clean_frames(body["frames"])
+    groups = body["points"]
+    require(isinstance(groups, list) and len(groups) == len(frames))
+    prompts = []
+    for group in groups:
+        require(isinstance(group, list) and 1 <= len(group) <= 6)
+        prompts.append([[number(x, 0.001, 0.999), number(y, 0.001, 0.999), 1] for x, y in group])
+    return {"kind": "body", "frames": frames, "points": prompts, "preview": body.get("preview") is True}
+
+
+@dataclass
+class Job:
+    stage: str = "queued"
+    result: dict | None = None
+    task: asyncio.Task | None = None
+
+    def progress(self, stage):
+        self.stage = stage
+
+
+class Queue:
+    def __init__(self, box):
+        self.box = box
+        self.jobs = {}
+        self.slot = asyncio.Lock()
+
+    def available(self):
+        pcs = getattr(self.box, "pcs", None)
+        return bool(pcs and pcs.vision_target())
+
+    async def compute(self, job, progress):
+        progress("queued")
+        try:
+            async with asyncio.timeout(235), self.slot:
+                pcs = self.box.pcs
+                target = pcs.vision_target()
+                if target is None:
+                    return {}
+                box, payload = await asyncio.to_thread(encode, target.vision_key, job)
+                sealed = await pcs.compute(target, payload, progress)
+                result = json.loads(box.decrypt(base64.b64decode(sealed, validate=True)))["result"]
+                return result if isinstance(result, dict) else {}
+        except (HubError, OSError, ValueError, TimeoutError, CryptoError, TypeError, KeyError):
+            return {}
+
+    def submit(self, key, work):
+        require(capture_key(key))
+        if key in self.jobs:
+            return self.status(key)
+        if sum(job.result is None for job in self.jobs.values()) >= 3 or len(self.jobs) >= 20:
+            raise web.HTTPTooManyRequests(text="Hay varios análisis pendientes. Prueba en un momento.")
+        job = self.jobs[key] = Job()
+
+        async def run():
+            try:
+                async with asyncio.timeout(335):
+                    result = await work(job.progress)
+                job.result = result
+                job.stage = "done"
+            except Exception as exc:
+                logging.getLogger("atalaya").warning("Nutrition analysis failed (%s)", type(exc).__name__)
+                job.result = {}
+                job.stage = "failed"
+            finally:
+                asyncio.get_running_loop().call_later(180, self.jobs.pop, key, None)
+
+        job.task = asyncio.create_task(run())
+        return self.status(key)
+
+    def status(self, key):
+        require(capture_key(key))
+        if key not in self.jobs:
+            raise web.HTTPNotFound(text="Análisis caducado. Vuelve a intentarlo.")
+        job = self.jobs[key]
+        return {"stage": job.stage, **(job.result or {})}
+
+    async def close(self, _app):
+        tasks = [job.task for job in self.jobs.values()]
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        self.jobs.clear()
+
+
+def zone_info(region):
+    """Expose the geometric estimates separately from editable nutrition or weighed mass."""
+    if not region:
+        return None
+    info = {"area": region.get("area"), "model": region.get("model")}
+    first, second = region.get("ml"), region.get("otherMl")
+    if first:
+        info["volume"] = first
+        if second:
+            info["other"] = second
+            info["disputed"] = volume_disputed(region)
+    return info
+
+
+async def portions(queue, progress, raw, body, rims, pair, diameter, warnings):
+    """Match the first image's VLM point prompts to disjoint SAM masks, preserving item order."""
+    points = {}
+    for idx, item in enumerate(raw["items"][:40]):
+        x, y = item.get("x"), item.get("y")
+        if all(type(v) in (float, int) and 0 < v < 100 for v in (x, y)):
+            points[idx] = [x / 100, y / 100]
+    if not 1 <= len(points) <= 12:
+        warnings.append("Sin referencias claras para segmentar. Se usa la estimación visual.")
+        return {}, {}
+    rim = rims[0] if rims and rims[0] and rims[0]["ratio"] >= 82 and rims[0]["support"] >= 69 else None
+    scale = diameter if pair and raw.get("scaleVisible") and raw.get("flatPlate") else None
+    frames = body["photos"][:2] + body.get("extra", []) if scale else body["photos"][:1]
+    result = await queue.compute(
+        {
+            "kind": "meal",
+            "points": list(points.values()),
+            "areas": [max(0, min(1, raw["items"][i].get("areaFraction", 0))) for i in points],
+            "labels": [str(raw["items"][i].get("label") or "")[:64] for i in points],
+            "frames": await asyncio.to_thread(clean_frames, frames),
+            "rim": rim,
+            "diameter": scale,
+            "base": number(body.get("base") or 0, 0, 4),
+        },
+        progress,
+    )
+    if result.get("busy") or not result:
+        warnings.append("Aitor-PC no disponible. Se usó el análisis habitual.")
+        return {}, {}
+    regions = result.get("regions", [])
+    matches = {idx: region for idx, region in zip(points, regions, strict=True) if region}
+    if not matches:
+        warnings.append("No se pudieron aislar las porciones. Se conserva la estimación visual.")
+    else:
+        count = sum(region.get("model") == "SAM 3.1" for region in matches.values())
+        note = f" SAM 3.1 confirmó {count}." if count else " SAM 2.1."
+        warnings.append(f"Aitor-PC · {len(matches)} zonas separadas." + note)
+    grid = result.get("relief")
+    visual = {}
+    if scale and isinstance(grid, str) and len(grid) == 27648:
+        visual["relief"] = grid
+        if result.get("depthModel") in ("DA3-GIANT-1.1", "DA3-LARGE-1.1"):
+            visual["depthModel"] = result["depthModel"]
+    if diameter:
+        visual["diameter"] = diameter
+    if matches:
+        visual["zones"] = [zone_info(matches.get(i)) for i in range(len(raw["items"]))]
+        if any(z and z.get("disputed") for z in visual["zones"]):
+            warnings.append(
+                "Los dos modelos de profundidad discrepan. Revisa las porciones señaladas antes de usar los gramos."
+            )
+    return matches, visual

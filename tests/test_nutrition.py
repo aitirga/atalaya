@@ -12,6 +12,7 @@ import pytest
 from aiohttp import web
 from atalaya_server import nutrition
 from atalaya_server.nutrition import foods, forecast, vision
+from atalaya_server.nutrition.compute import zone_info
 from atalaya_server.nutrition.records import AITOR, GERARD, Journal, config, entry
 from atalaya_server.viewer import Viewer
 from PIL import Image
@@ -609,3 +610,143 @@ async def test_measure_photos_are_linked_listed_and_served_only_to_their_owner(a
     other = await api.client.get(nutrition.BASE + "/photos/" + listed[0]["name"], headers=origin)
     assert other.status == 403
     assert (await api.client.get(nutrition.BASE + "/photos", params={"day": today}, headers=origin)).status == 403
+
+
+async def test_precision_queue_encrypted_isolated_idempotent_and_serial(api):
+    import asyncio
+
+    from nacl.public import Box, PrivateKey, PublicKey
+
+    secret = PrivateKey.generate()
+    target = SimpleNamespace(vision_key=bytes(secret.public_key).hex())
+    go = asyncio.Event()
+    entered = asyncio.Event()
+    jobs = []
+
+    async def compute(worker, envelope, progress):
+        assert worker is target
+        assert set(envelope) == {"sender", "message"}
+        box = Box(secret, PublicKey(bytes.fromhex(envelope["sender"])))
+        job = json.loads(box.decrypt(base64.b64decode(envelope["message"])))
+        assert b"Exif" not in base64.b64decode(job["frames"][0])
+        assert job["kind"] == "body" and "person" not in job
+        jobs.append(job)
+        progress("gpu")
+        entered.set()
+        await go.wait()
+        return base64.b64encode(box.encrypt(b'{"result":{"masks":[null]}}')).decode()
+
+    api.box.pcs = SimpleNamespace(vision_target=lambda: target, compute=compute)
+    assert (await api.post("camera"))["worker"]
+    image = io.BytesIO()
+    Image.new("RGB", (240, 240), "blue").save(image, "JPEG", exif=b"Exif\0\0")
+    data = {"kind": "body", "points": [[[0.45, 0.65]]], "frames": [base64.b64encode(image.getvalue()).decode()]}
+    key = "a" * 32
+    await api.post("precision", key=key, **data)
+    await asyncio.wait_for(entered.wait(), 1)
+    assert (await api.post("precision", key=key, **data))["stage"] == "gpu"
+    assert (await api.post("precision", key="b" * 32, preview=True, **data))["stage"] == "queued"
+    assert len(jobs) == 1
+    api.viewer.return_value = Viewer(person=GERARD)
+    await api.post("progress", GERARD, key=key, status=403)
+    await api.post("precision", GERARD, key=key, status=403, **data)
+    assert "worker" not in await api.post("camera", GERARD)
+    api.viewer.return_value = Viewer(person=AITOR)
+    go.set()
+    for _ in range(30):
+        await asyncio.sleep(0.01)
+        if (await api.post("progress", key="b" * 32))["stage"] == "done":
+            break
+    assert len(jobs) == 2
+    assert [job["preview"] for job in jobs] == [False, True]
+    assert await api.post("progress", key=key) == {"stage": "done", "masks": [None]}
+    assert not api.ai.structured.called
+    assert (await api.post())["entries"] == []
+
+
+def test_segmented_volume_respects_net_and_fixed_mass():
+    item = dict(ndb=9040, name="Plátano", grams=100, low=55, high=160, areaFraction=0.3, heightRatio=0.05, density=1)
+    raw = {"items": [item, dict(item, weighed=True)], "scaleVisible": True, "note": "", "dish": "Fruta"}
+    regions = {0: {"area": 0.31, "ml": 120}, 1: {"area": 0.32, "ml": 123}}
+    free, fixed = vision.estimates(raw, True, 20, True, [], regions=regions)["parts"]
+    assert free["ml"] == 120 and "DA3" in free["method"] and free["grams"] > 100
+    assert fixed["grams"] == 100 and "ml" not in fixed
+    assert "disputed" not in zone_info(regions[0])
+    assert not zone_info(regions[0] | {"otherMl": 110})["disputed"]
+    disputed = regions[0] | {"otherMl": 80, "mask": "private"}
+    assert zone_info(disputed) == {"area": 0.31, "volume": 120, "other": 80, "disputed": True, "model": None}
+    fallback = vision.estimates(raw, True, 20, True, [], regions={0: disputed})
+    assert fallback["parts"] == vision.estimates(raw, True, 20, True, [])["parts"]
+    free, fixed = vision.estimates(raw, True, 20, True, [], 207, regions)["parts"]
+    assert (free["grams"], fixed["grams"]) == (107, 100)
+    assert "ml" not in vision.estimates(raw, True, None, True, [], regions=regions)["parts"][0]
+
+
+@pytest.mark.parametrize("available", [True, False])
+async def test_real_queue_meal_uses_only_two_cloud_views_and_falls_back_when_pc_busy(api, available):
+    import asyncio
+
+    from nacl.public import Box, PrivateKey, PublicKey
+
+    secret = PrivateKey.generate()
+    target = SimpleNamespace(vision_key=bytes(secret.public_key).hex())
+    jobs = []
+
+    async def compute(worker, envelope, progress):
+        box = Box(secret, PublicKey(bytes.fromhex(envelope["sender"])))
+        job = json.loads(box.decrypt(base64.b64decode(envelope["message"])))
+        jobs.append(job)
+        value = (
+            {"regions": [{"area": 0.31, "ml": 120, "model": "SAM 3.1", "mask": "sample"}], "relief": "A" * 27648}
+            if available
+            else {"busy": True}
+        )
+        return base64.b64encode(box.encrypt(json.dumps({"result": value}).encode())).decode()
+
+    api.box.pcs = SimpleNamespace(vision_target=lambda: target, compute=compute)
+    photos = []
+    for i in range(5):
+        buf = io.BytesIO()
+        frame = Image.new("RGB", (300, 300), "yellow")
+        frame.paste("red", (40, 30 + 20 * i, 260, 240))
+        frame.save(buf, "JPEG")
+        photos.append(base64.b64encode(buf.getvalue()).decode())
+    api.ai.structured.return_value = {
+        "dish": "Fruta",
+        "note": "",
+        "scaleVisible": True,
+        "flatPlate": True,
+        "items": [
+            dict(
+                ndb=9040,
+                name="Plátano",
+                grams=100,
+                low=55,
+                high=160,
+                areaFraction=0.3,
+                heightRatio=0.05,
+                density=1,
+                x=43,
+                y=52,
+            )
+        ],
+    }
+    key = "e" * 32
+    rims = [dict(x=50, y=50, ratio=ratio, width=95, angle=0, support=95) for ratio in [99, 57]]
+    await api.post("precision", kind="meal", key=key, photos=photos[:2], extra=photos[2:], diameter=20, rims=rims)
+    for _ in range(50):
+        state = await api.post("progress", key=key)
+        if state["stage"] == "done":
+            break
+        await asyncio.sleep(0.01)
+    assert state["stage"] == "done"
+    cloud = api.ai.structured.await_args.kwargs["image"].split(",")[1]
+    assert Image.open(io.BytesIO(base64.b64decode(cloud))).size == (600, 300)
+    assert len(jobs) == 1 and len(jobs[0]["frames"]) == 5 and jobs[0]["points"] == [[0.43, 0.52]]
+    if available:
+        assert len(state["relief"]) == 27648 and "relief" not in state["draft"]
+        assert state["draft"]["parts"][0]["method"] == "SAM 3.1 + DA3"
+        assert state["draft"]["parts"][0]["ml"] == 120 and state["masks"] == ["sample"]
+    else:
+        assert "no disponible" in state["draft"]["note"] and state["masks"] == []
+    assert (await api.post())["entries"] == []
