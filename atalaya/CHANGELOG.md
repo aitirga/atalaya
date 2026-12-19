@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.106
+
+- Nutrition añade accesos rápidos para peso y medidas, mejora la guía de perfil y la lectura de hombros, y permite consultar la evolución y borrar sesiones. Incluye una estimación experimental de definición visual, reintentos para las fotos privadas y guardado automático de comidas y registros.
+
 ## 0.10.105
 
 - Nutrition guarda en privado tus fotos del espejo del escáner corporal para un futuro vídeo de progreso; Atalaya no las muestra.
