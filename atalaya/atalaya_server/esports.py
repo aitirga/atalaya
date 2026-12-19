@@ -931,16 +931,8 @@ class Esports:
             page = await answer.text()
         data = youtube_data(page)
         items = parse_youtube_search(data, time.time()) if data is not None else []
-        if not items:  # nothing at all is rare for a tournament on now: say what the page was
-            results = sum(1 for _ in _renderers(data)) if data is not None else 0
-            log.info(
-                "esports: YouTube's search for %r (live %s) read nothing: %s, %d results, %d bytes",
-                query,
-                live,
-                "data" if data is not None else "no data",
-                results,
-                len(page),
-            )
+        if data is None:  # YouTube changed its page: say so, or the tournaments' videos go missing unseen
+            log.warning("esports: YouTube's search page for %r has no data (%d bytes)", query, len(page))
         if len(self._searches) > 40:
             self._searches = {k: v for k, v in self._searches.items() if v[0] > time.monotonic()}
         self._searches[mark] = (time.monotonic() + (SEARCH_LIVE_SECONDS if live else PAST_SECONDS), items)
@@ -954,8 +946,6 @@ class Esports:
         except (KeyError, TypeError, ValueError) as error:
             log.info("esports %s: no tournaments to look up on YouTube: %s", key, error)
             return []
-        if not events:
-            log.info("esports %s: no tournament on now to look up on YouTube", key)
 
         async def one(event: dict[str, Any]) -> list[dict[str, Any]]:
             wanted, query = event_words(event.get("name")), event_query(event.get("name"))
@@ -974,7 +964,6 @@ class Esports:
                 and names_event(item["title"], wanted)
                 and game.about_it(item["title"])
             ][:MAX_PER_EVENT]
-            log.info("esports %s: YouTube has %d of %d for %r (live %s)", key, len(kept), len(found), query, live)
             return kept
 
         results = await asyncio.gather(*(one(event) for event in events))
