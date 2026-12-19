@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.116
+
+- Esports: la búsqueda en YouTube de los torneos en curso empieza por los más importantes (la Stellar Fest ya no se queda fuera).
+
 ## 0.10.115
 
 - Esports: los torneos en curso se buscan en YouTube por su nombre; sus directos aparecen en En directo y en el torneo, y sus emisiones en Emisiones anteriores.
