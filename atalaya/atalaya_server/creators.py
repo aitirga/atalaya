@@ -435,6 +435,7 @@ class Creators:
         self._pages: dict[tuple[str, str], tuple[float, list[dict[str, Any]], str | None]] = {}  # older archives
         self._locks: dict[str, asyncio.Lock] = {}
         self._slots = asyncio.Semaphore(6)  # YouTube's pages asked at once
+        self._search_cache = content_search.SearchCache()
         self._asking = asyncio.Semaphore(2)  # AI searches at once
         self._digests: dict[str, dict[str, Any]] = {}
         self._load()
@@ -726,22 +727,34 @@ class Creators:
         if self._asking.locked():
             raise CreatorsError("busy")
         async with self._asking:
-            try:
-                self.assistant.budget.take("quick", address)
-            except RuntimeError as error:
-                raise CreatorsError("limit_reached") from error
             games = self.games()
-            language = "English" if self.lang == "en" else "Spanish"
-            raw = await self.assistant.structured(
-                _DISCOVER.format(count=MAX_SUGGESTIONS, language=language),
-                json.dumps({"request": query.strip(), "esports_games": games}, ensure_ascii=False),
-                _DISCOVER_SCHEMA,
-                card=True,
-                model=self.assistant.model,
-                effort="low",
-                web="required",
-                seconds=90,
+
+            async def ask() -> dict[str, Any]:
+                try:
+                    self.assistant.budget.take("quick", address)
+                except RuntimeError as error:
+                    raise CreatorsError("limit_reached") from error
+                language = "English" if self.lang == "en" else "Spanish"
+                return await self.assistant.structured(
+                    _DISCOVER.format(count=MAX_SUGGESTIONS, language=language),
+                    json.dumps({"request": query.strip(), "esports_games": games}, ensure_ascii=False),
+                    _DISCOVER_SCHEMA,
+                    card=True,
+                    model=self.assistant.model,
+                    effort="low",
+                    web="required",
+                    seconds=90,
+                )
+
+            key = (
+                address,
+                person,
+                self.lang,
+                self.assistant.model,
+                tuple(sorted(games.items())),
+                " ".join(query.split()).casefold(),
             )
+            raw = await self._search_cache.suggestions(key, ask)
             said = raw.get("channels") if isinstance(raw, dict) else None
             wanted = []
             for item in said if isinstance(said, list) else []:

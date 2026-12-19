@@ -112,6 +112,9 @@ async def test_ai_search_is_explicit_budgeted_and_only_verified_channels_survive
     data = await (await client.post(path, json=query, headers=header)).json()
     assert len(kept.assistant.budget.taken) == 1
     assert checked_handles == ["@AgeofEmpires", "nonexistent"] and len(data["sources"]) == 1
+    again = await (await client.post(path, json=query, headers=header)).json()
+    assert len(kept.assistant.budget.taken) == 1 and again["proposal"] != data["proposal"]
+    assert checked_handles == ["@AgeofEmpires", "nonexistent"] * 2
     assert not kept.custom
     token = data["proposal"]
     kept.discovery.proposals[token].until = 0

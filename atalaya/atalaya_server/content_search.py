@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
 import re
+import time
+from collections.abc import Awaitable, Callable
 from typing import Any
+from weakref import WeakValueDictionary
 
 from .esports import YOUTUBE_COOKIES, Esports, EsportsError, thumb_path, words, youtube_data
 
@@ -77,3 +81,28 @@ def intent(query: str) -> tuple[str, str | None]:
         return " ".join(tokens), None
     ignored = live | past | {"en", "el", "de", "la", "los", "ver", "pon", "busca"}
     return " ".join(w for w in tokens if w not in ignored), None if now == replay else "live" if now else "past"
+
+
+class SearchCache:
+    """Reuse only model suggestions, never the channel status, viewer state or confirmation tokens.
+
+    Callers bound concurrency with their own semaphores. Waiting tasks keep their lock alive
+    until the last reader leaves.
+    """
+
+    def __init__(self) -> None:
+        self.kept: dict[tuple[Any, ...], tuple[float, dict[str, Any]]] = {}
+        self.locks: WeakValueDictionary[tuple[Any, ...], asyncio.Lock] = WeakValueDictionary()
+
+    async def suggestions(self, key: tuple[Any, ...], ask: Callable[[], Awaitable[dict[str, Any]]]) -> dict[str, Any]:
+        async with self.locks.setdefault(key, asyncio.Lock()):
+            now = time.monotonic()
+            self.kept = {k: v for k, v in self.kept.items() if v[0] > now}
+            if key in self.kept:
+                return self.kept[key][1]
+            result = await ask()
+            if isinstance(result, dict) and (result.get("name") or result.get("channels") or result.get("video_query")):
+                if len(self.kept) >= 32:
+                    self.kept.pop(next(iter(self.kept)))
+                self.kept[key] = (time.monotonic() + 600, result)
+            return result

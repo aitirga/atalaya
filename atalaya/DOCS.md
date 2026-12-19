@@ -935,7 +935,10 @@ like Lofi Girl runs several at once). Esports' own live row now does the same.
   exact logins without one. A pasted channel link goes only to its own site.
   **Search with AI** uses one assistant request to find relevant channels
   on the web and refine the video query. Atalaya checks the proposed channels
-  with their platforms. For La Casa de los Gemelos, Atalaya can check the
+  with their platforms. Repeating the same creator or game query from the
+  same device within ten minutes reuses the AI suggestions in memory.
+  Atalaya checks the providers again for current live status and issues
+  fresh follow confirmations. For La Casa de los Gemelos, Atalaya can check the
   two official channels directly without spending an AI request.
   Filter by platform or live status, then play on the selected device.
   In Esports you can reveal titles for this search without changing the

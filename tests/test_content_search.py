@@ -1,5 +1,6 @@
 """Public results are provider-owned. Search never follows a channel or borrows somebody else's feed."""
 
+import asyncio
 import json
 
 import pytest
@@ -101,3 +102,41 @@ async def test_local_queries_filter_by_kind_and_viewer_and_ignore_stale_live():
     assert not sites.search("directo", ANA)["items"]
     with pytest.raises(CreatorsError):
         await sites.find("https://example.com/abc", ANA)
+
+
+async def test_repeat_search_reuses_only_ai_and_rechecks_live_and_viewer(monkeypatch):
+    assistant = FakeAssistant({"channels": [{"platform": "twitch", "handle": "gothamchess"}]})
+    sites = Sites(assistant=assistant)
+    original = sites.resolve
+    live = False
+
+    async def resolve(kind, value):
+        record, _ = await original(kind, value)
+        return record, [{"url": "https://www.twitch.tv/gothamchess", "live": True}] if live else []
+
+    monkeypatch.setattr(sites, "resolve", resolve)
+    first = await sites.discover("Ajedrez rápido", ANA, "x")
+    assert not first["items"]
+    live = True
+    second = await sites.discover(" ajedrez   rápido ", ANA, "x")
+    assert len(assistant.asked) == len(assistant.budget.taken) == 1
+    assert second["items"][0]["live"] and first["proposals"][0]["proposal"] != second["proposals"][0]["proposal"]
+    await sites.discover("Ajedrez rápido", LEO, "x")
+    assert len(assistant.asked) == 2
+
+
+async def test_concurrent_queries_share_one_call_then_expire():
+    cache = content_search.SearchCache()
+    calls = 0
+
+    async def ask():
+        nonlocal calls
+        calls += 1
+        await asyncio.sleep(0)
+        return {"name": "chess"}
+
+    await asyncio.gather(*(cache.suggestions(("chess",), ask) for _ in range(3)))
+    assert calls == 1
+    cache.kept[("chess",)] = (0, {"name": "old"})
+    assert await cache.suggestions(("chess",), ask) == {"name": "chess"}
+    assert calls == 2

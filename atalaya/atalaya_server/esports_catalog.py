@@ -15,7 +15,7 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from .content_search import intent
+from .content_search import SearchCache, intent
 from .esports import SAID_GAMES, Esports, EsportsError, Game, said_game, words
 
 MAX_CUSTOM = 24
@@ -153,6 +153,7 @@ class Proposal:
 class Discovery:
     def __init__(self) -> None:
         self.proposals: dict[str, Proposal] = {}
+        self._search_cache = SearchCache()
         self.slots = asyncio.Semaphore(3)
 
     async def preview(self, briefing: Any, query: str, manual: str | None, address: str) -> dict[str, Any]:
@@ -170,19 +171,24 @@ class Discovery:
                 if not briefing.smart:
                     raise EsportsError("unavailable")
                 assistant = briefing.assistant
-                try:
-                    assistant.budget.take("quick", address)
-                except RuntimeError as error:
-                    raise EsportsError("limit_reached") from error
-                raw = await assistant.structured(
-                    _DISCOVER,
-                    json.dumps({"query": query}, ensure_ascii=False),
-                    _SCHEMA,
-                    model=assistant.model,
-                    effort="low",
-                    web="required",
-                    seconds=75,
-                )
+
+                async def ask() -> dict[str, Any]:
+                    try:
+                        assistant.budget.take("quick", address)
+                    except RuntimeError as error:
+                        raise EsportsError("limit_reached") from error
+                    return await assistant.structured(
+                        _DISCOVER,
+                        json.dumps({"query": query}, ensure_ascii=False),
+                        _SCHEMA,
+                        model=assistant.model,
+                        effort="low",
+                        web="required",
+                        seconds=75,
+                    )
+
+                key = (address, assistant.model, " ".join(query.split()).casefold())
+                raw = await self._search_cache.suggestions(key, ask)
                 if not isinstance(raw, dict) or not raw.get("name"):
                     raise EsportsError("not_found")
                 name = name_of(raw["name"])
