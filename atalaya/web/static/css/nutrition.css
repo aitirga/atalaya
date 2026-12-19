@@ -750,3 +750,23 @@
 @keyframes nu-pill-in { from { opacity:.4; transform:translateX(-50%) translateY(6px) scale(.96) } }
 @keyframes nu-tag-in { from { opacity:0; transform:translateX(-50%) translateY(-4px) } }
 @media (prefers-reduced-motion:reduce) { .nu-guidance,.nu-food-tag { animation:none } }
+
+/* After the photos: four zones, each with its value, change and trend. */
+.nu-zones { display:grid; gap:10px }
+.nu-zones>.nu-line small { color:var(--text-2) }
+.nu-zone-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px }
+.nu-zone { --tone:var(--text-3); display:grid; gap:2px; align-content:start; padding:12px; border-radius:16px; background:var(--surface-solid); border:1px solid var(--line); position:relative; overflow:hidden }
+.nu-zone::before { content:""; position:absolute; inset:0 auto 0 0; width:4px; background:var(--tone) }
+.nu-zone.good { --tone:var(--ok) }
+.nu-zone.bad { --tone:var(--warn) }
+.nu-zone.still { --tone:#7c8ea6 }
+.nu-zone.first { --tone:var(--mint) }
+.nu-zone em { font-style:normal; font-size:11.5px; font-weight:700; color:var(--tone); padding:2px 8px; border-radius:10px; background:color-mix(in srgb,var(--tone) 13%,transparent) }
+.nu-zone>.nu-line small { font-weight:650; color:var(--text) }
+.nu-zone b { font-size:22px; letter-spacing:-.02em; font-variant-numeric:tabular-nums }
+.nu-zone b small { font-size:13px; font-weight:600; color:var(--text-2) }
+.nu-zone>small { color:var(--text-2); font-size:12px }
+.nu-zone .nu-zone-ratio { color:var(--text); font-weight:600 }
+.nu-zone-none { color:var(--text-3) }
+.nu-zone-trend { width:100%; height:26px; margin-top:4px; stroke:var(--tone); fill:var(--tone) }
+.nu-zone-summary { font-weight:600 }

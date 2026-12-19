@@ -180,7 +180,10 @@ export function Body({ day, cfg, entries, busy, save }) {
         .filter((x) => comparable(values, x) && x.day <= day)
         .sort((a, b) => a.day.localeCompare(b.day))
         .at(-1);
-      set({ scans, values, previous, unstable: spreads.sort((a, b) => b.value - a.value)[0] });
+      const history = entries
+        .filter((x) => comparable(values, x) && x.day <= day)
+        .sort((a, b) => a.day.localeCompare(b.day));
+      set({ scans, values, previous, history, unstable: spreads.sort((a, b) => b.value - a.value)[0] });
       focus(0);
     } catch (e) {
       worker.current?.terminate();
@@ -195,7 +198,7 @@ export function Body({ day, cfg, entries, busy, save }) {
   if (working)
     return html`<div class="nu-reading" role="status"><img src=${view.image} alt=""/><i/>
     <strong>${index ? "Perfil" : "Frente"} · Analizando el torso…</strong></div>`;
-  const { values, previous, unstable } = results || {};
+  const { values, previous, history, unstable } = results || {};
   const current = results?.scans[index];
   const frame = view.corners.length > 0;
   const { width: w, height: h } = view.canvas;
@@ -273,7 +276,7 @@ export function Body({ day, cfg, entries, busy, save }) {
       </div>
       <small>${values.manualScale ? "Escala por medida personal." : "Escala estimada por IA. Puedes indicar la distancia hombro–cadera en ajustes."} Contrasta las medidas con cinta.</small>
       ${unstable && html`<small>Al variar los cortes, ${unstable.name.toLowerCase()} cambió hasta ${fmt(unstable.value, 1)} cm. No indica el error real. ${unstable.value > 1.5 ? "Repite si hay ropa suelta o bordes confusos." : ""}</small>`}
-      <${Physique} row=${values} previous=${previous}/>
+      <${Physique} row=${values} previous=${previous} history=${history}/>
       <button class="nu-btn primary" disabled=${busy} onClick=${() => save({ day, kind: "measure", fingerprint: views[0].fp, ...values })}>Guardar medidas sin fotos</button>
     `
     }

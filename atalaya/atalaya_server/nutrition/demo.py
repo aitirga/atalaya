@@ -38,6 +38,23 @@ def sample(journal, now):
                         belly=87 + i * 0.04,
                         thigh=54,
                     )
+                if i in (0, 14):
+                    # Two mirror sessions a fortnight apart, as the camera leaves them (front widths).
+                    k = 1 if i == 0 else 0
+                    measures.update(
+                        scene=1,
+                        paired=False,
+                        torsoCm=52,
+                        manualScale=False,
+                        rectified=False,
+                        shoulderWidth=46.2 + 0.9 * k,
+                        chestWidth=33.1 + 0.15 * k,
+                        armWidth=10.3 + 0.6 * k,
+                        waistWidth=29.2 - 0.3 * k,
+                        bellyWidth=30.6 - 1.1 * k,
+                        hipWidth=33.4,
+                        sections=[round(33.1 - 4 * math.sin(j / 24 * math.pi) + 0.3 * j / 24, 1) for j in range(25)],
+                    )
                 journal.put(AITOR, f"measure-{i}", "measure", measures)
             if i:
                 journal.put(AITOR, f"closed-{day}", "closed", dict(day=day))

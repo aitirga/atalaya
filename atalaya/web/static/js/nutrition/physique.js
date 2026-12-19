@@ -1,6 +1,7 @@
 import { html, useState } from "../../vendor/preact-htm.js";
 import { sectionModel } from "./sections.js";
 import { fmt, delta, dateLabel } from "./common.js";
+import { evaluateZones, zonesSummary } from "./zones.js";
 
 export function comparable(a, b) {
   return (
@@ -121,12 +122,52 @@ function Torso({ row, previous }) {
   <small>Forma aproximada con secciones elípticas centradas. Desliza para girar entre las dos vistas.</small>`;
 }
 
-export function Physique({ row, previous }) {
+/** A small line of the last sessions, the newest point marked. */
+function Trend({ values, tone }) {
+  if (values.length < 2) return null;
+  const lo = Math.min(...values),
+    hi = Math.max(...values),
+    span = hi - lo || 1;
+  const pts = values.map((v, i) => [(i * 64) / (values.length - 1), 22 - ((v - lo) / span) * 18]);
+  const [x, y] = pts.at(-1);
+  return html`<svg class=${"nu-zone-trend " + tone} viewBox="-3 0 70 26" aria-hidden="true">
+    <polyline points=${pts.map((p) => p.map((n) => n.toFixed(1)).join(",")).join(" ")} fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx=${x} cy=${y} r="3"/></svg>`;
+}
+
+/** Shoulders, chest, biceps and abdomen, each read on its own: value, proportion, change and trend. */
+export function Zones({ row, previous, history = [] }) {
+  const zones = evaluateZones(row, previous, history);
+  if (!zones.some((z) => z.cm != null)) return null;
+  const summary = zonesSummary(zones);
+  return html`<div class="nu-zones">
+    <div class="nu-line nu-space"><strong>Evaluación por zonas</strong>${previous && html`<small>Frente al ${dateLabel(previous.day)}</small>`}</div>
+    <div class="nu-zone-grid">
+      ${zones.map(
+        (z) => html`<div class=${"nu-zone " + z.tone}>
+        <div class="nu-line nu-space"><small>${z.name}</small><em>${z.status}</em></div>
+        ${
+          z.cm == null
+            ? html`<b class="nu-zone-none">—</b><small>Repite con el torso despejado</small>`
+            : html`<b>${fmt(z.cm, 1)}<small> cm</small></b>
+          <small>${z.kind}${z.change != null ? " · " + delta(z.change, " cm") : ""}</small>
+          ${z.proportion && html`<small class="nu-zone-ratio">${z.proportion}</small>`}
+          <${Trend} values=${z.trend} tone=${z.tone}/>`
+        }
+      </div>`,
+      )}
+    </div>
+    ${summary && html`<p class="nu-zone-summary">${summary}</p>`}
+  </div>`;
+}
+
+export function Physique({ row, previous, history = [] }) {
   if (!row?.scene) return null;
   const messages = describeShape(row, previous);
   const samples = row.sections?.filter(Boolean).length || 0;
   return html`<div class="nu-inset nu-stack">
     <strong>Lectura del físico · Espejo ${row.scene}</strong>
+    <${Zones} row=${row} previous=${previous} history=${history}/>
     ${
       row.volume && row.depths?.every(Boolean) && row.sections?.every(Boolean)
         ? html`<${Torso} row=${row} previous=${previous}/>`

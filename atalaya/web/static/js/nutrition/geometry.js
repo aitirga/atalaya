@@ -52,11 +52,12 @@ export function sceneOf(fp, records) {
 
 export const levels = { chest: 0.39, waist: 0.6, belly: 0.78, hip: 1.04 };
 export const labels = {
+  shoulder: "Hombros",
   chest: "Pecho",
   waist: "Cintura",
   belly: "Abdomen",
   hip: "Cadera",
-  arm: "Brazo",
+  arm: "Bíceps",
   thigh: "Muslo",
 };
 // Pose Landmarker world coordinates are model predictions, not a depth sensor.
@@ -196,6 +197,9 @@ export function scan({ w, h, pixels, points }, torsoCm, side = false, calibratio
     .map(({ a, elbow }) => section(mix(a, elbow, 0.65), [a[1] - elbow[1], elbow[0] - a[0]], 0.35))
     .filter(Boolean);
   lines.arm = candidates.sort((a, b) => a.spread - b.spread)[0] || null;
+  // Shoulders: across the deltoids, just under the joints. The arms make this edge, so they are not
+  // checked against it; only the raised arm's hand could, and it is above this line.
+  lines.shoulder = section(mix(shoulder, hip, 0.07), [1, 0], side ? 0.9 : 1.45);
   const bands = Array.from({ length: 25 }, (_, i) => torso(0.39 + (i * 0.65) / 24));
   const slices = bands.map((b) => b?.cm ?? null);
   const length = distance(project(mix(shoulder, hip, 0.39)), project(mix(shoulder, hip, 1.04))) * scale;

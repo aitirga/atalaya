@@ -9,7 +9,7 @@ from datetime import date, datetime
 AITOR = "person.geraitor"
 GERARD = "person.gerard"
 PEOPLE = {AITOR: "Aitor", GERARD: "Gerard"}
-MEASURES = ("chest", "waist", "belly", "hip", "arm", "thigh")
+MEASURES = ("shoulder", "chest", "waist", "belly", "hip", "arm", "thigh")
 NUTRIENTS = ("kcal", "protein", "carbs", "fat")
 WIDTHS = tuple(f"{key}Width" for key in MEASURES)
 

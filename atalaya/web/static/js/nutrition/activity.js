@@ -14,8 +14,14 @@ const metrics = {
 };
 const unit = (k) => (k === "weight" ? " kg" : k === "volume" ? " l" : " cm");
 
-export function Log({ row, kind, day, energy, busy, save }) {
+export function Log({ row, kind, day, energy, busy, save, entries = [] }) {
   const [values, set] = useState({ ...row });
+  // A mirror session is read against the comparable ones before it, as right after the photos.
+  const earlier = row.scene
+    ? entries
+        .filter((x) => x.kind === "measure" && x.id !== row.id && x.day < row.day && comparable(row, x))
+        .sort((a, b) => a.day.localeCompare(b.day))
+    : [];
   const field = (k, label, type = "number") =>
     html`<${Field} label=${label} type=${type} value=${values[k]} onChange=${(v) => set({ ...values, [k]: v })}/>`;
   const isApple = row.source === "Apple";
@@ -25,7 +31,7 @@ export function Log({ row, kind, day, energy, busy, save }) {
   }}>
    ${
      row.scene
-       ? html`<${Physique} row=${row}/>`
+       ? html`<${Physique} row=${row} previous=${earlier.at(-1)} history=${earlier}/>`
        : isApple
          ? html`<p>Dato sincronizado con Apple. Si se vuelve a importar tras borrarlo, aparecerá de nuevo.</p>`
          : html`<div class="nu-fields">${
