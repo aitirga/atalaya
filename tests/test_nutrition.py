@@ -13,7 +13,7 @@ from aiohttp import web
 from atalaya_server import nutrition
 from atalaya_server.nutrition import foods, forecast, vision
 from atalaya_server.nutrition.compute import zone_info
-from atalaya_server.nutrition.records import AITOR, GERARD, Journal, config, entry
+from atalaya_server.nutrition.records import AITOR, GERARD, Journal, config, entry, weekly_review
 from atalaya_server.viewer import Viewer
 from PIL import Image
 
@@ -129,8 +129,9 @@ def test_validation_and_fasting():
     assert config({"base": 1900, "adaptive": True, "height": 167}, False) == {"height": 167}
     plan = dict(base=2300, adaptive=True, adult=True, height=175, target=70)
     assert config(dict(plan, pace=1), True)["pace"] == 1
+    assert config(dict(plan, pace=1.25), True)["pace"] == 1.25
     for params in [
-        dict(plan, pace=1.01),
+        dict(plan, pace=1.26),
         dict(plan, pace=-0.05),
         dict(base=800),
         dict(base=2000, adaptive=True),
@@ -213,6 +214,61 @@ def test_forward_only_and_no_future_revision():
     assert "Ingesta" not in str(other) and len(other["live"]) == 1
     assert forecast.record(store, GERARD, NOW, [])["live"] == []
     store.db.close()
+
+
+def test_adaptive_review_uses_completed_weeks_and_never_raises_pace_after_a_miss():
+    store = Journal(":memory:")
+    plan = dict(kind="config", base=3600, height=180, target=70, adult=True, adaptive=True, pace=1.25)
+    store.change(AITOR, plan, NOW)
+    store.change(AITOR, plan | {"plate": 26}, NOW + timedelta(days=2))
+    cfg = store.rows(AITOR)[0]
+    assert cfg["paceSince"] == NOW.date().isoformat()
+    rows = [cfg]
+    for week, weight in enumerate([86, 84.75, 83.5, 83.8], start=-1):
+        for day in (0, 2, 4):
+            stamp = (NOW + timedelta(weeks=week, days=day)).date().isoformat()
+            rows.append(dict(kind="measure", day=stamp, weight=weight))
+            rows.append(dict(kind="measure", day=stamp, weight=95, source="Apple"))
+    weekly_review(rows, NOW.date() + timedelta(days=13))
+    assert "relaxedOn" not in cfg["review"]
+    weekly_review(rows, NOW.date() + timedelta(days=21))
+    assert cfg["review"]["loss"] == -0.3
+    assert cfg["review"]["relaxedOn"] == (NOW.date() + timedelta(days=14)).isoformat()
+    weekly_review(rows[:7] + rows[9:], NOW.date() + timedelta(days=21))
+    assert "relaxedOn" not in cfg["review"]
+    store.change(AITOR, plan | {"pace": 1.1}, NOW + timedelta(days=21))
+    assert store.rows(AITOR)[0]["paceSince"] == (NOW.date() + timedelta(days=21)).isoformat()
+
+
+async def test_guided_plan_validation_and_summary(api):
+    plan = dict(
+        kind="config",
+        base=3600,
+        height=180,
+        target=80,
+        adult=True,
+        adaptive=True,
+        pace=1.25,
+        guided=True,
+        intakeFloor=2200,
+        deficitLimit=1400,
+    )
+    for invalid in [
+        dict(intakeFloor=1199),
+        dict(deficitLimit=-1),
+        dict(intakeFloor=3601),
+        dict(deficitLimit=None),
+        dict(adult=False),
+        dict(pace=1.251),
+    ]:
+        await api.post("save", row=plan | invalid, status=400)
+    await api.post("autosave", key="d" * 32, row=plan)
+    summary = (await api.post("summary"))["entries"][0]
+    assert summary["pace"] == 1.25 and summary["guided"]
+    assert summary["deficitLimit"] == 1400 and summary["intakeFloor"] == 2200
+    assert "height" not in summary
+    for disabled in [dict(adaptive=False), dict(guided=False)]:
+        assert not {"guided", "intakeFloor", "deficitLimit"}.intersection(config(plan | disabled, True))
 
 
 async def test_life_minimal_and_no_picture_records(api):

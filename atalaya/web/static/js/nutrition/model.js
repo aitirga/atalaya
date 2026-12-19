@@ -1,6 +1,11 @@
-export const MAX_WEEKLY_LOSS = 1;
+export const MAX_WEEKLY_LOSS = 1.25;
 const KCAL_PER_KG = 7700;
 const DAILY_PER_WEEKLY_KG = KCAL_PER_KG / 7;
+
+export function validGuidance(cfg) {
+  return Number.isFinite(cfg.intakeFloor) && cfg.intakeFloor >= 1200 && cfg.intakeFloor <= cfg.base &&
+    Number.isFinite(cfg.deficitLimit) && cfg.deficitLimit >= 0 && cfg.deficitLimit <= cfg.base;
+}
 
 // Calendar arithmetic deliberately ignores DST. Dates in the journal belong to the home's day.
 export const dayIndex = (day) => Math.round(Date.parse(day) / 86400000);
@@ -159,8 +164,20 @@ export function model(days, end, cfg, energy) {
   }
   const learned = observed != null ? clamp((observed - cfg.base) * 0.5, -250, 250) : 0;
   const total = cfg.base + learned;
-  const canLose = cfg.pace > 0 && recent && fit.latest.weight > cfg.target && (fit.estimate ?? fit.latest.weight) > cfg.target;
-  const requested = canLose ? Math.min(cfg.pace, MAX_WEEKLY_LOSS) * DAILY_PER_WEEKLY_KG : 0;
+  const selectedPace = clamp(cfg.pace || 0, 0, MAX_WEEKLY_LOSS);
+  const review = cfg.review?.pace === selectedPace && cfg.review.target === cfg.target ? cfg.review : null;
+  const relaxed = !!review?.relaxedOn && end >= review.relaxedOn && selectedPace > 1;
+  const desiredPace = relaxed ? 1 : selectedPace;
+  let paceReason = null;
+  if (desiredPace > 0) {
+    // The summary omits height after server validation. Only the editor has an unvalidated profile.
+    if (!cfg.target || ("height" in cfg && (!cfg.height || cfg.target < 18.5 * (cfg.height / 100) ** 2)))
+      paceReason = "profile";
+    else if (!recent) paceReason = "weight";
+    else if (Math.min(fit.latest.weight, fit.estimate ?? fit.latest.weight) <= cfg.target) paceReason = "target";
+  }
+  const remaining = paceReason || !desiredPace ? 0 : Math.min(fit.latest.weight, fit.estimate ?? fit.latest.weight) - cfg.target;
+  const requested = Math.min(desiredPace, remaining) * DAILY_PER_WEEKLY_KG;
   const apple = past.filter((d) => d.active != null);
   const reference = apple.length >= 7 ? median(apple.map((d) => d.active)) : null;
   // Today's running total may be incomplete. Only credit activity above a typical full day.
@@ -174,12 +191,20 @@ export function model(days, end, cfg, energy) {
         ? (today.motion ?? 0) - mean(sameSource.map((d) => d.motion || 0))
         : 0;
   const credit = clamp(extra * 0.5, 0, 300);
-  const floor = Math.max(1200, 0.8 * cfg.base);
-  const deficit = Math.min(requested, total * 0.18, Math.max(0, total + credit - floor));
-  const goal = Math.max(floor, total - deficit + credit);
+  // The closest feasible deficit is the smallest of the requested amount and each upper bound.
+  const guided = cfg.guided === true && validGuidance(cfg);
+  if (cfg.guided && !guided && desiredPace) paceReason = "guidance";
+  const floor = guided ? cfg.intakeFloor : Math.max(1200, 0.8 * cfg.base);
+  const limit = guided ? cfg.deficitLimit : total * 0.18;
+  const room = Math.max(0, total + credit - floor);
+  const deficit = paceReason ? 0 : Math.min(requested, limit, room);
+  if (!paceReason && deficit < requested) {
+    paceReason = room < limit ? "floor" : guided ? "limit" : "percent";
+  } else if (!paceReason && remaining < desiredPace) paceReason = "remaining";
+  const goal = Math.max(Math.ceil(floor), Math.round(total - deficit + credit));
   return {
     ...result,
-    goal: Math.round(goal),
+    goal,
     observed,
     learned,
     total,
@@ -189,8 +214,13 @@ export function model(days, end, cfg, energy) {
     closed: closed.length,
     span: fitted.span,
     weights: measured.length,
+    desiredPace,
+    review,
+    relaxed,
+    paceReason,
+    floor,
     appliedPace: deficit / DAILY_PER_WEEKLY_KG,
-    paceLimited: deficit < requested,
+    paceLimited: paceReason !== null,
   };
 }
 

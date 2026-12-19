@@ -2,6 +2,7 @@ import { posture } from "../../atalaya/web/static/js/nutrition/live-analysis.js"
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  MAX_WEEKLY_LOSS,
   association,
   daysOf,
   history,
@@ -23,7 +24,7 @@ import { sectionModel } from "../../atalaya/web/static/js/nutrition/sections.js"
 import { evaluation, overview, periodStats } from "../../atalaya/web/static/js/nutrition/score.js";
 
 const end = "2026-03-30";
-const cfg = { base: 2300, adult: true, adaptive: true, target: 70, pace: 0.25, minutes: 120 };
+const cfg = { height: 175, base: 2300, adult: true, adaptive: true, target: 70, pace: 0.25, minutes: 120 };
 const makeDays = () =>
   Object.fromEntries(
     history({}, end, 44).map((d, i) => [
@@ -65,9 +66,12 @@ test("energy calibrates on complete historic days and ignores today, double coun
   assert.equal(model({}, end, cfg, true).deficit, 0);
 });
 
-test("weekly loss supports 1 kg and reports the adjustment after energy limits", () => {
+test("weekly loss supports a 1.25 kg target and reports the adjustment after energy limits", () => {
   const days = { [end]: { ...makeDays()[end], weight: 80 } };
   const plan = (base, pace = 1) => model(days, end, { ...cfg, base, pace }, true);
+  assert.equal(MAX_WEEKLY_LOSS, 1.25);
+  assert.equal(plan(6500, 1.25).paceLimited, true);
+  close(plan(6500, 1.25).appliedPace, 1170 / 1100);
   assert.equal(plan(6500).goal, 5400);
   assert.equal(plan(6500).appliedPace, 1);
   assert.equal(plan(6500, 0.75).deficit, 825);
@@ -79,6 +83,55 @@ test("weekly loss supports 1 kg and reports the adjustment after energy limits",
   const historyDays = makeDays();
   Object.values(historyDays).forEach((d, i) => (d.weight = 80 - i / 7));
   close(model(historyDays, end, { ...cfg, pace: 1 }, true).observed, 3100);
+});
+
+test("weekly target stays visible when today's deficit is capped or paused", () => {
+  const days = { [end]: { ...makeDays()[end], weight: 80 } };
+  const plan = (opts = {}, rows = days) => model(rows, end, { ...cfg, pace: 1.25, ...opts }, true);
+  assert.equal(plan().desiredPace, 1.25);
+  assert.equal(plan().paceReason, "percent");
+  assert.equal(plan().goal, 1886);
+  close(plan().appliedPace, 414 / 1100);
+  assert.equal(plan({ base: 1300 }).paceReason, "floor");
+  assert.equal(plan({ target: 80 }).paceReason, "target");
+  assert.equal(plan({ height: null }).paceReason, "profile");
+  const summary = { ...cfg, pace: 1.25 };
+  delete summary.height;
+  assert.equal(model(days, end, summary, true).goal, plan().goal);
+  assert.equal(plan({}, {}).paceReason, "weight");
+  assert.equal(plan({}, {}).appliedPace, 0);
+  assert.equal(plan({ pace: 0.25 }).paceReason, null);
+  assert.equal(plan({ pace: 0 }).paceLimited, false);
+});
+
+test("guided adjustment applies the nearest feasible weekly target without adding usual activity twice", () => {
+  const days = { [end]: { ...makeDays()[end], weight: 85 } };
+  const guided = { ...cfg, base: 3600, pace: 1.25, guided: true, intakeFloor: 2200, deficitLimit: 1400 };
+  const plan = (opts = {}, rows = days) => model(rows, end, { ...guided, ...opts }, true);
+  const review = { pace: 1.25, target: 70, relaxedOn: end };
+  assert.equal(plan({ review }).goal, 2500);
+  assert.equal(plan({ review }).appliedPace, 1);
+  assert.equal(plan({ review, pace: 0.5 }).desiredPace, 0.5);
+  assert.equal(plan({ review, target: 75 }).desiredPace, 1.25);
+  assert.equal(plan({ review: { ...review, relaxedOn: shift(end, 1) } }).desiredPace, 1.25);
+  assert.equal(plan().goal, 2225);
+  assert.equal(plan().appliedPace, 1.25);
+  assert.equal(plan().paceLimited, false);
+  assert.equal(plan({ intakeFloor: 2500 }).appliedPace, 1);
+  assert.equal(plan({ intakeFloor: 2500 }).paceReason, "floor");
+  assert.equal(plan({ deficitLimit: 550 }).appliedPace, 0.5);
+  assert.equal(plan({ deficitLimit: 550 }).paceReason, "limit");
+  assert.equal(plan({ target: 84.75 }).appliedPace, 0.25);
+  assert.equal(plan({ target: 84.75 }).paceReason, "remaining");
+  assert.equal(plan({ target: 85 }).deficit, 0);
+  assert.equal(plan({ intakeFloor: null }).deficit, 0);
+  assert.equal(plan({}, {}).deficit, 0);
+  assert.equal(plan({ guided: false }).deficit, 648);
+  const active = makeDays();
+  active[end].active = 1000;
+  const adjusted = plan({}, active);
+  assert.equal(adjusted.credit, 290);
+  assert.equal(adjusted.goal, adjusted.total - adjusted.deficit + 290);
 });
 
 test("regression shrugs off a single extreme point and refuses sparse data", () => {

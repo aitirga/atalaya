@@ -14,7 +14,7 @@ from ..assistant_routes import _same_origin, _viewer
 from ..hub import HubError
 from . import album, companion, compute, foods, forecast, places, vision
 from .demo import sample
-from .records import AITOR, GERARD, NUTRIENTS, PEOPLE, Journal, number, require, text
+from .records import AITOR, GERARD, NUTRIENTS, PEOPLE, Journal, number, require, text, weekly_review
 
 BASE = "/api/nutrition"
 PRIVATE = {"Cache-Control": "private, no-store"}
@@ -212,9 +212,25 @@ def setup(app, folder, box, assistant, *, demo=False):
             today = now().date()
             start = (today - timedelta(days=43)).isoformat()
             summary = []
-            for row in journal.rows(person):
+            rows = journal.rows(person)
+            weekly_review(rows, today)
+            for row in rows:
                 if row["kind"] == "config":
-                    keys = ("kind", "minutes", "target", "fastHours", "meals", "base", "pace", "adaptive", "adult")
+                    keys = (
+                        "kind",
+                        "minutes",
+                        "target",
+                        "fastHours",
+                        "meals",
+                        "base",
+                        "pace",
+                        "adaptive",
+                        "adult",
+                        "guided",
+                        "intakeFloor",
+                        "deficitLimit",
+                        "review",
+                    )
                     summary.append({k: row[k] for k in keys if k in row})
                 elif start <= row.get("endDay", row.get("day", "")) < today.isoformat():
                     subset = {
@@ -279,6 +295,7 @@ def setup(app, folder, box, assistant, *, demo=False):
             result["companion"], _ = companion.sync(journal, box.hub, now())
         rows = journal.rows(person)
         result["forecasts"] = forecast.record(journal, person, now(), rows)
+        weekly_review(rows, now().date())
         dishes = foods.recipes()
         for d in dishes:
             d["parts"] = safe_parts(d["parts"], energy)

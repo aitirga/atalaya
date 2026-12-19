@@ -5,7 +5,8 @@ import math
 import secrets
 import sqlite3
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from statistics import median
 
 AITOR = "person.geraitor"
 GERARD = "person.gerard"
@@ -99,6 +100,43 @@ def calibration(row):
     return out
 
 
+def weekly_review(rows, today):
+    """Compare completed seven-day blocks anchored to the saved goal, never the open week."""
+    cfg = next((r for r in rows if r["kind"] == "config"), None)
+    if not cfg or not cfg.get("paceSince"):
+        return
+    start = date.fromisoformat(cfg["paceSince"])
+    completed = (today - start).days // 7
+    if completed < 0:
+        return
+    # Match daysOf: one value per date, with manual entries taking priority over Apple.
+    manual, apple = {}, {}
+    for row in rows:
+        if row["kind"] == "measure" and row.get("weight"):
+            (apple if row.get("source") == "Apple" else manual)[row["day"]] = row["weight"]
+    weeks = {}
+    for day, weight in (apple | manual).items():
+        week = (date.fromisoformat(day) - start).days // 7
+        if -1 <= week < completed:
+            weeks.setdefault(week, []).append(weight)
+    weights = {k: median(v) for k, v in weeks.items() if len(v) >= 3}
+    review = {
+        "pace": cfg["pace"],
+        "target": cfg["target"],
+        "next": (start + timedelta(weeks=completed + 1)).isoformat(),
+    }
+    previous_met = False
+    for week in range(completed):
+        loss = round(weights[week - 1] - weights[week], 3) if week in weights and week - 1 in weights else None
+        if week == completed - 1:
+            review["loss"] = loss
+        met = loss is not None and loss >= cfg["pace"]
+        if met and previous_met and cfg["pace"] > 1 and "relaxedOn" not in review:
+            review["relaxedOn"] = (start + timedelta(weeks=week + 1)).isoformat()
+        previous_met = met
+    cfg["review"] = review
+
+
 def config(row, energy):
     # Keep the original household fields in place for existing profiles.
     out = calibration(row)
@@ -121,10 +159,14 @@ def config(row, energy):
     if energy and row.get("base") is not None:
         out["base"] = number(row["base"], 1200, 6500)
         out["adaptive"] = row.get("adaptive") is True
-        out["pace"] = number(row["pace"] if row.get("pace") is not None else 0, 0, 1)
+        out["pace"] = number(row["pace"] if row.get("pace") is not None else 0, 0, 1.25)
         if out["adaptive"]:
             require(row.get("adult") is True, "Confirma que puedes usar el ajuste")
             out["adult"] = True
+            if row.get("guided") is True:
+                out["guided"] = True
+                out["intakeFloor"] = number(row.get("intakeFloor"), 1200, out["base"])
+                out["deficitLimit"] = number(row.get("deficitLimit"), 0, out["base"])
             if out["pace"]:
                 require(
                     "target" in out and "height" in out and out["target"] >= 18.5 * (out["height"] / 100) ** 2,
@@ -380,6 +422,13 @@ class Journal:
                         self.reopen(person, json.loads(old[1])["day"])
             if kind == "config":
                 key = "config"
+                if data.get("adaptive") and data.get("pace"):
+                    old = self.db.execute(
+                        "SELECT value FROM records WHERE person=? AND id='config'", (person,)
+                    ).fetchone()
+                    prior = json.loads(old[0]) if old else {}
+                    same_goal = all(data[k] == prior.get(k) for k in ("pace", "target"))
+                    data["paceSince"] = (same_goal and prior.get("paceSince")) or now.date().isoformat()
             if kind == "closed":
                 key = "closed-" + data["day"]
             if kind == "fast":

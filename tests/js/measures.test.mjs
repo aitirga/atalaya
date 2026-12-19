@@ -5,6 +5,8 @@ import { defaults, indexed, series } from "../../atalaya/web/static/js/nutrition
 
 test("a typed number reads with a comma or a point, whatever the keyboard gives", () => {
   for (const [text, n] of [
+    ["1.25", 1.25],
+    ["1,25", 1.25],
     ["78,5", 78.5],
     ["78.5", 78.5],
     [" 78,5 kg", 78.5],

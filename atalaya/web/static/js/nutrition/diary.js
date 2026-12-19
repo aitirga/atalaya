@@ -38,10 +38,11 @@ function Ring({ value, max, burned = 0, children }) {
 function Balance({ stats, energy, cfg, show }) {
   const { today: d } = stats;
   const kcal = Math.round(d.kcal || 0);
-  // Active calories come off what was eaten; the goal then leaves out the share of them it had added.
+  // Adaptive maintenance already includes usual activity and the goal includes today's extra credit.
+  const adaptive = stats.total != null;
   const active = energy ? Math.max(0, Math.round(d.motion || 0)) : 0;
-  const goal = stats.goal ? Math.round(stats.goal - (stats.credit || 0)) : 0;
-  const net = kcal - active,
+  const goal = stats.goal || 0;
+  const net = adaptive ? kcal : kcal - active,
     diff = goal - net;
   const grams = sum(
     d.meals.flatMap((m) => m.parts),
@@ -56,15 +57,16 @@ function Balance({ stats, energy, cfg, show }) {
     <div class="nu-line nu-space"><span class="nu-kicker">${ico("sun")}${energy ? "Balance diario" : "Mi diario"}</span>
       <button onClick=${() => show("settings", "Mis objetivos", cfg)}>${energy ? (goal ? "Meta · " + fmt(goal) + " kcal" : "Fijar meta") : "Mis objetivos"} ${ico("pen")}</button></div>
     <div class="nu-balance">
-      <${Ring} value=${energy ? net : d.meals.length} burned=${energy ? Math.min(active, kcal) : 0} max=${energy ? goal : cfg.meals}>
+      <${Ring} value=${energy ? net : d.meals.length} burned=${energy && !adaptive ? Math.min(active, kcal) : 0} max=${energy ? goal : cfg.meals}>
       <strong>${energy ? fmt(goal ? Math.abs(diff) : net) : d.meals.length}</strong><small>${energy ? (goal ? (diff >= 0 ? "kcal libres" : "kcal sobre meta") : "kcal netas") : "comidas"}</small></${Ring}>
       <div class="nu-stack">
       ${
         energy
           ? html`<div class="nu-sum">
           <span><i class="eat"></i><b>${fmt(kcal)}</b> comidas</span>
-          <span><i class="burn"></i><b>− ${fmt(active)}</b> activas</span>
-          <span class="net"><b>${fmt(net)}</b> kcal netas</span></div>
+          <span><i class="burn"></i><b>${adaptive ? "" : "− "}${fmt(active)}</b> activas</span>
+          ${adaptive ? html`<span class="net"><b>${fmt(goal)}</b> kcal de meta</span>`
+            : html`<span class="net"><b>${fmt(net)}</b> kcal netas</span>`}</div>
         <div class="nu-macros">${macros.map(
           ([
             label,
@@ -80,8 +82,9 @@ function Balance({ stats, energy, cfg, show }) {
     </div>
     ${
       energy &&
-      html`<div class="nu-hero-foot">${ico("bolt")}${d.motion != null ? fmt(d.motion) + " kcal activas, restadas de lo comido" : "Sin actividad registrada"}</div>`
+      html`<div class="nu-hero-foot">${ico("bolt")}${adaptive ? "Actividad habitual incluida · Extra aplicado +" + fmt(stats.credit) + " kcal" : d.motion != null ? fmt(d.motion) + " kcal activas, restadas de lo comido" : "Sin actividad registrada"}</div>`
     }
+    ${energy && stats.desiredPace > 0 && html`<small>${stats.relaxed ? "Objetivo relajado" : "Objetivo"} · ${fmt(stats.desiredPace, 2)} kg/semana · ${stats.deficit ? "Déficit equivalente a ≈ " + fmt(stats.appliedPace, 2) + " kg/semana" : "Déficit en pausa"}</small>`}
   </div>`;
 }
 const duration = (ms) =>
