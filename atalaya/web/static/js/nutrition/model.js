@@ -193,3 +193,19 @@ export function model(days, end, cfg, energy) {
     paceLimited: deficit < requested,
   };
 }
+
+/** What was eaten lately, newest first and each food once, with the amount it had then. */
+export function recentFoods(entries, limit = 10) {
+  const seen = new Set(),
+    out = [];
+  const meals = (entries || []).filter((r) => r.kind === "meal").sort((a, b) => (b.day || "").localeCompare(a.day || "") || (b.at || 0) - (a.at || 0));
+  for (const m of meals)
+    for (const p of m.parts || []) {
+      const key = (p.name || "").trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      out.push(p);
+      if (out.length >= limit) return out;
+    }
+  return out;
+}

@@ -398,3 +398,5 @@
 .sp-output button:disabled { opacity: 0.7; }
 .sp-output details { line-height: 1.5; }
 .sp-output summary { cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.sp-target { flex-wrap: wrap; max-width: 100%; }
+.sp-target .choice { min-width: 0; max-width: 100%; }

@@ -5,6 +5,7 @@ import { LiveCamera } from "./live-camera.js";
 import { detectMirror } from "./mirror.js";
 import { FrameEditor } from "./frame-editor.js";
 import { fmt, delta, ico } from "./common.js";
+import { Pills } from "../pills.js";
 
 // Coarse colour samples from the left/right background, excluding the subject's central region.
 function fingerprint(canvas) {
@@ -218,9 +219,8 @@ export function Body({ day, cfg, entries, busy, save }) {
         ? html`
       <${FrameEditor} key=${index} view=${view} change=${change}/>
       <div class="nu-line nu-space nu-mirror-controls">
-        <select value=${scene} aria-label="Espejo" onChange=${(e) => choose(Number(e.target.value))}>
-          ${[1, 2].map((n) => html`<option value=${n}>Espejo ${n}${auto === n ? " · Auto" : ""}</option>`)}
-        </select>
+        <${Pills} label="Espejo" value=${scene} onChange=${(n) => choose(Number(n))}
+          options=${[1, 2].map((n) => ({ value: n, label: "Espejo " + n, hint: auto === n ? "Auto" : null }))}/>
         ${frame && html`<button class="nu-link" onClick=${() => change(view.detected || inset)}>Restablecer</button>`}
         <button class="nu-link" onClick=${() => change(frame ? [] : view.detected || inset)}>${frame ? "Sin marco" : "Ajustar marco"}</button>
       </div>

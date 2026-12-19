@@ -12,6 +12,7 @@ import { Settings } from "./settings.js";
 import { Apple } from "./apple.js";
 
 const applePath = "#/casa/tools/nutrition/salud";
+const addPath = "#/casa/tools/nutrition/anadir"; // Live's «Añadir comida»: the search, keyboard up
 const profiles = ["person.geraitor", "person.gerard"];
 export const canSeeNutrition = () =>
   !store.guest &&
@@ -53,6 +54,11 @@ function Journal({ person }) {
           setDay(payload.today);
           setTab(1);
           if (payload.energy) open({ kind: "apple", title: "Salud de Apple", row: {} });
+        } else if (location.hash === addPath) {
+          history.replaceState(null, "", "#/casa/tools/nutrition");
+          setDay(payload.today);
+          setTab(0);
+          open({ kind: "meal", title: "Añadir comida", row: { mode: "search" } });
         } else if (location.hash === "#/casa/tools/nutrition/ayer") {
           const yesterday = shift(payload.today, -1);
           history.replaceState(null, "", "#/casa/tools/nutrition");
@@ -71,7 +77,7 @@ function Journal({ person }) {
       if (!document.hidden && !sheet && !lock.current) load();
     };
     const followLink = () => {
-      if (!lock.current && location.hash === applePath) load();
+      if (!lock.current && (location.hash === applePath || location.hash === addPath)) load();
     };
     addEventListener("hashchange", followLink);
     const t = setInterval(refresh, 60000);

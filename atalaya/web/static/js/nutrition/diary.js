@@ -1,5 +1,5 @@
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
-import { ico, fmt, Remove, primeKeyboard } from "./common.js";
+import { ico, fmt, Remove, primeKeyboard, SLOTS, SLOT_ICON } from "./common.js";
 import { nutrients, shift, sum } from "./model.js";
 
 /**
@@ -138,8 +138,6 @@ function Moving({ stats, days, day, cfg, energy, show }) {
   </div>`;
 }
 
-const SLOTS = ["Desayuno", "Comida", "Merienda", "Cena", "Otro"];
-const SLOT_ICON = { Desayuno: "sun", Comida: "pot", Merienda: "plant", Cena: "moon", Otro: "layers" };
 
 /** The day's meals under the moment they were for, each moment with its total and a quick add. */
 function Meals({ d, energy, show, add, busy, save, day }) {

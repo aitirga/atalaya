@@ -10,7 +10,7 @@ address on port 8099. There is nothing to set up: it shows the areas defined in
 Home Assistant and the devices assigned to them. A device with no area appears
 under "No area"; hidden entities are not shown.
 
-The bottom bar has four tabs. **Life** is the summary of the moment: the sky
+The bottom bar has four tabs. **Live** is the summary of the moment: the sky
 with today's forecast (tomorrow's from 18:00) and who is home, notifications,
 what is going on right now (the robot while it cleans or needs somebody, an
 appliance while it runs, the TV while it is on, lights or heating left on with
@@ -24,7 +24,14 @@ one. **Tools** is a hub of tiles: **Spotify**, **Robot** and **Interfono** open 
 under it (`#/casa/tools/robot`), with a button back to the hub, and the oven,
 the washer and every other appliance open their sheet. Holding **Casa** in the
 bottom bar lists the panels and those three pages to jump to one, and so does
-holding **Tools** in Casa's own switch. Then **Compra**
+holding **Tools** in Casa's own switch. Holding **Live** offers a meal (the
+search with the keyboard up, `#/casa/tools/nutrition/anadir`), the meal photo,
+the scenes of this moment, lights off, the intercom and the assistant. Each strip
+in Live holds its own menu too (hold it, or right click): the TV pauses, changes
+volume, opens its remote or turns off; the empty house turns its lights or
+heating off; the robot pauses or goes back to its dock; a match reminder goes to
+the TV or is dropped; the shopping list adds what is running out. A tap still
+opens the strip's place. Choices are pills, never dropdowns. Then **Compra**
 and **Gasto**. Old addresses (`#/climate`, `#/robot`, `#/casa/robot`,
 `#/casa/interfono`) open their place in Casa.
 
@@ -480,7 +487,7 @@ screen. Under the card, the TV's volume ends in its power key, as on its own
 remote, which turns it off now; then **Turn off later**. Under everything, one block keeps
 «Modo cine» and, while the TV shows the PC, **Clear the screen**, **Close Chrome**
 and **Back as it was**. The sheet opens on that tab when the TV is off, plays something or
-shows the PC. The room's block in Life keeps its own TV strip.
+shows the PC. The room's block in Live keeps its own TV strip.
 
 With an Apple TV joined to the TV, the TV's sheet (and Casa's TV panel) has a
 **Library**. A tap on a card shows its card (the ficha), where it starts; the
@@ -740,7 +747,7 @@ person's Home Assistant app; else the phones in `esports_notify`; else every
 phone), **Alexa says it** (a chime and «T1 contra GEN empieza en 5 minutos», on
 the Echo of each room where somebody is seen, or in every room when nobody is),
 or both; when it starts, or 5, 15 or 30 minutes before. A bell marks the match,
-and the same hold changes or removes it. Life shows the next two as strips until
+and the same hold changes or removes it. Live shows the next two as strips until
 the match ends; a tap opens the TV's **Esports** tab. A reminder missed while
 Atalaya was restarting is not given more than ten minutes late. `GET
 /api/reminders` lists them.
@@ -1743,7 +1750,7 @@ after the keeper has run once (it remembers the rooms).
 
 What needs somebody is a notice: no or little water, the dirty tank, an error,
 a robot that does not answer or did not go out. Casa's Robot panel shows them,
-the Casa tab and the Robot panel count them, Life shows the first one, and the phones in `robot_notify` are told once a day.
+the Casa tab and the Robot panel count them, Live shows the first one, and the phones in `robot_notify` are told once a day.
 `/api/robot/keeper` shows what the keeper sees and remembers. The water rules
 need the Dreame Vacuum integration (also MOVA); any other robot is still sent
 out and resumed.

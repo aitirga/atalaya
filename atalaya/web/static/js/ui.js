@@ -2,6 +2,7 @@
 
 import { html, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { Icon } from "./icons.js";
+import { Pills } from "./pills.js";
 import { degrees, num, stateLabel, t } from "./i18n.js";
 import { COLOR_PRESETS, brightnessPct, coverTraits, isDown, isOn, kelvinToRgb, lightColor, lightTraits, shortName } from "./model.js";
 import { call, readPref, writePref } from "./store.js";
@@ -406,15 +407,14 @@ export function Thermostat({ item, title, subtitle, fold, children }) {
     </div>`}
     ${fans.length > 0 &&
     html`<div class="thermo-extra">
-      <select
-        class="select"
-        aria-label=${t("climate.fan")}
+      <span class="thermo-extra-label"><${Icon} name="wind" />${t("climate.fan")}</span>
+      <${Pills}
+        label=${t("climate.fan")}
         value=${attributes.fan_mode}
         disabled=${down}
-        onChange=${(event) => call("climate", "set_fan_mode", id, { fan_mode: event.target.value })}
-      >
-        ${fans.map((mode) => html`<option value=${mode}>${t("climate.fan")}: ${mode}</option>`)}
-      </select>
+        onChange=${(mode) => call("climate", "set_fan_mode", id, { fan_mode: mode })}
+        options=${fans}
+      />
     </div>`}
     ${children}
   </article>`;

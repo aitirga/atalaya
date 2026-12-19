@@ -21,6 +21,7 @@ import { getJson, post } from "../assistant.js";
 import { DaysBar, LiveMark, compactNumber, dayLabel, daysAway, durationLabel, hourLabel, localDay, shortDate, useNow } from "../blocks.js";
 import { streamChoices, tournamentMatches } from "../esports-streams.js";
 import { Icon } from "../icons.js";
+import { Pills } from "../pills.js";
 import { t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
 import { BertsoChampionship, BertsoStandings, PhaseList, Points } from "./esports-bertso.js";
@@ -177,10 +178,8 @@ export function TournamentShelf({ keys, gameName, now, onExplore, feeds, opening
     <form class="tn-search" onSubmit=${(e) => { e.preventDefault(); if (smart && !finding) { setFilter("all"); find(lookFor, query.trim()); } }}>
       <input type="search" maxlength="80" placeholder=${t("esports.tn.query")} aria-label=${t("esports.tn.query")}
         value=${query} onInput=${(e) => { setQuery(e.target.value); setFilter("all"); }} />
-      ${smart && several && html`<select class="es-select" aria-label=${t("esports.tn.target")} value=${lookFor} disabled=${!!finding}
-        onChange=${(e) => setTarget(e.target.value)}>
-        ${keys.map((key) => html`<option value=${key} key=${key}>${gameName(key)}</option>`)}
-      </select>`}
+      ${smart && several && html`<${Pills} className="tn-target" label=${t("esports.tn.target")} value=${lookFor} disabled=${!!finding}
+        onChange=${setTarget} options=${keys.map((key) => ({ value: key, label: gameName(key) }))} />`}
       ${smart && html`<button class="btn small" type="submit" disabled=${!!finding}>
         <${Icon} name="sparkles" />${t(finding ? "esports.tn.finding" : "esports.tn.find")}
       </button>`}

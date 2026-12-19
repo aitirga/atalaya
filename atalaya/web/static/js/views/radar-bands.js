@@ -9,6 +9,7 @@ import { Icon } from "../icons.js";
 import { clock, num, t } from "../i18n.js";
 import { request, store, toast } from "../store.js";
 import { Bar, Toggle } from "../ui.js";
+import { Pills } from "../pills.js";
 
 const REACH = 400; // cm: the far edge of the last band
 const HALF_ANGLE = Math.PI / 3; // the fan is drawn 120° wide; the sensor does not say its own
@@ -375,10 +376,9 @@ export function BandsEditor({ radar, onDone }) {
     <p class="radar-hint">${t("bands.delay_hint")}</p>
     ${radar.lamp &&
     html`<div class="group-title"><span>${t("lamp.which")}</span></div>
-      <select class="lamp-select" value=${radar.lamp.light || ""} onChange=${(event) => request("radar", { action: "lamp", radar: radar.id, light: event.currentTarget.value }).catch((error) => toast(error.message))}>
-        <option value="">${t("lamp.no_light")}</option>
-        ${(radar.lamp.choices || []).map((light) => html`<option value=${light.id}>${light.name}</option>`)}
-      </select>
+      <${Pills} wrap label=${t("lamp.which")} value=${radar.lamp.light || ""}
+        onChange=${(light) => request("radar", { action: "lamp", radar: radar.id, light }).catch((error) => toast(error.message))}
+        options=${[{ value: "", label: t("lamp.no_light") }, ...(radar.lamp.choices || []).map((light) => ({ value: light.id, label: light.name, icon: "bulb" }))]} />
       <p class="radar-hint">${t(radar.lamp.kind === "room" ? "lamp.which_hint_room" : "lamp.which_hint")}</p>`}
     <div class="group-title"><span>${t("bands.sensitivity")}</span></div>
     <${Bar} value=${sensitivity} min=${-6} max=${6} step=${1} unit="" name=${t("bands.sensitivity")} label=${t("bands.sensitivity")} onCommit=${setSensitivity} />

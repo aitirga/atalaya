@@ -72,3 +72,4 @@
   .expenses .ex-primary { width: 100%; }
   .expenses .ex-new { padding: 0 10px; font-size: 13px; }
 }
+.ex-form .ex-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; font-size: 13px; font-weight: 560; color: var(--text-2); }

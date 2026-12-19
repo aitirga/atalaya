@@ -20,6 +20,7 @@ import { channelOf, isOn, matchLine, matchesNow, versus } from "../esports-model
 import { Sheet } from "../sheet.js";
 import { agendaStream, streamChoices, youtubeChannel } from "../esports-streams.js";
 import { Icon } from "../icons.js";
+import { Pills } from "../pills.js";
 import { longDate, t } from "../i18n.js";
 import { readPref, store, toast, writePref } from "../store.js";
 import "../strings-creators.js";
@@ -203,9 +204,13 @@ function NowCard({ game, match, streams, showGame, opening, canWatch, onOpen, on
       ${match.followed && html`<${Icon} name="star" />`}
     </header>
     ${sides ? html`<div class="es-versus"><${Side} name=${match.a} logo=${match.a_logo} first /><i>vs</i><${Side} name=${match.b} logo=${match.b_logo} /></div>` : html`<div class="es-versus"><b>${match.title}</b></div>`}
-    ${choices.length > 1 && html`<select class="es-select" aria-label=${t("esports.channel")} value=${selected.url} onChange=${(e) => setPicked(e.target.value)}>
-      ${choices.map((s) => html`<option key=${s.id} value=${s.url}>${[s.live && t("esports.live"), s.language?.toUpperCase(), s.platform === "youtube" ? "YouTube" : "Twitch", s.name !== "YouTube" && s.name, store.esports?.spoilers ? s.variant : s.variantNumber, s.official && t("esports.tn.official")].filter(Boolean).join(" · ")}</option>`)}
-    </select>`}
+    ${choices.length > 1 && html`<${Pills} wrap className="es-channels" label=${t("esports.channel")} value=${selected.url} onChange=${setPicked}
+      options=${choices.map((s) => ({
+        value: s.url,
+        icon: s.live ? "antenna" : null,
+        label: [s.language?.toUpperCase(), s.platform === "youtube" ? "YouTube" : "Twitch", s.name !== "YouTube" && s.name].filter(Boolean).join(" · "),
+        hint: [store.esports?.spoilers ? s.variant : s.variantNumber, s.official && t("esports.tn.official")].filter(Boolean).join(" · ") || null,
+      }))} />`}
     ${!selected && html`<button type="button" class="btn" disabled=${!!opening} onClick=${onFind}>
       <${Icon} name="search" />${t("esports.agenda.find")}
     </button>`}

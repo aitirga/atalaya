@@ -13,8 +13,8 @@ import { Portal } from "../sheet.js";
 
 export const GO = "go:"; // a shortcut that is a place in the app: "go:compra/gastos" opens #/compra/gastos
 
-addStrings("es", { "quick.title": "Accesos rápidos" });
-addStrings("en", { "quick.title": "Shortcuts" });
+addStrings("es", { "quick.title": "Accesos rápidos", "quick.actions": "Acciones" });
+addStrings("en", { "quick.title": "Shortcuts", "quick.actions": "Actions" });
 
 const HOLD_MS = 380;
 const SLOP_PX = 10;
@@ -319,4 +319,29 @@ export function QuickMenu({ actions, anchor, active, held, onPick, onClose, labe
         </button>`,
       )}
     </div>`;
+}
+
+/**
+ * Holding a strip (or a right click) opens what can be done with it right there: `menu` is a list of
+ * { id, label, icon, place, run }. A tap stays the strip's own: it opens its place in Casa.
+ */
+export function useStripMenu(menu) {
+  const actions = (menu || []).filter(Boolean);
+  const run = (id) => actions.find((action) => action.id === id)?.run();
+  const [open, hold, close] = useHoldMenu(run, actions.length > 0);
+  const floating =
+    open &&
+    html`<${FloatingMenu}
+      actions=${actions}
+      anchor=${open.anchor}
+      active=${open.active}
+      held=${open.held}
+      label=${t("quick.actions")}
+      onPick=${(id) => {
+        close();
+        run(id);
+      }}
+      onClose=${close}
+    />`;
+  return [hold, floating, actions.length > 0];
 }

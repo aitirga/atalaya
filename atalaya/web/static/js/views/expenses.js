@@ -1,5 +1,6 @@
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
+import { Pills } from "../pills.js";
 import { Sheet } from "../sheet.js";
 import { store, toast } from "../store.js";
 
@@ -80,10 +81,8 @@ function Editor({ data, sheet, item, close, save, remove }) {
     <input type=${type} required=${required} maxLength=${key === "currency" ? 3 : 120}
       min=${type === "number" ? "0.0000000001" : null} step=${key === "amount" ? "0.01" : "any"}
       value=${draft[key] || ""} onInput=${e => patch(key === "currency" ? { currency: e.target.value.toUpperCase(), rate: "" } : { [key]: e.target.value })}/></label>`;
-  const select = (key, label, options) => html`<label>${label}<select value=${draft[key]}
-    onChange=${e => patch({ [key]: e.target.value })}>
-    ${Object.entries(options).map(([v, title]) => html`<option value=${v}>${title}</option>`)}
-  </select></label>`;
+  const select = (key, label, options) => html`<div class="ex-choice"><span>${label}</span><${Pills} wrap label=${label} value=${draft[key]}
+    onChange=${v => patch({ [key]: v })} options=${Object.entries(options).map(([value, title]) => ({ value, label: title }))}/></div>`;
   const title = item ? (item.id ? "Revisar gasto" : "Nuevo gasto") : sheet.id ? "Datos de la hoja" : "Nueva hoja";
   const run = async action => {
     wait(true);
@@ -96,19 +95,18 @@ function Editor({ data, sheet, item, close, save, remove }) {
         ${field("concept", "Concepto")}
         <div>${field("amount", "Importe", "number")}${field("currency", "Moneda")}</div>
         ${draft.currency.toUpperCase() !== "EUR" && field("rate", "Cambio · euros por unidad", "number")}
-        <div>${field("date", "Fecha", "date")}${select("category", "Categoría", Object.fromEntries(data.categories.map(k => [k, k])))}</div>
+        ${field("date", "Fecha", "date")}${select("category", "Categoría", Object.fromEntries(data.categories.map(k => [k, k])))}
       ` : html`
         ${field("title", "Nombre de la hoja")}
         <div>${field("date", "Fecha de firma", "date")}${select("payment", "Pago", captions)}</div>
         ${field("name", "Nombre y apellidos")}
         <div>${field("manager", "Responsable directo")}${field("direction", "Dirección (opcional)", "text", false)}</div>
       `}
-      <label>Imputar a<select value=${custom ? "+" : draft.number}
-        onChange=${e => { const key = e.target.value; change(key === "+"); patch(data.choices.find(p => p.number === key) || blankProject); }}>
-        <option value="">${item ? sheet.project || "Proyecto de la hoja" : "Elegir más tarde"}</option>
-        ${data.choices.map(p => html`<option value=${p.number}>${p.number} · ${p.project}</option>`)}
-        <option value="+">＋ Nuevo proyecto</option>
-      </select></label>
+      <div class="ex-choice"><span>Imputar a</span><${Pills} wrap label="Imputar a" value=${custom ? "+" : draft.number || ""}
+        onChange=${key => { change(key === "+"); patch(data.choices.find(p => p.number === key) || blankProject); }}
+        options=${[{ value: "", label: item ? sheet.project || "Proyecto de la hoja" : "Elegir más tarde" },
+          ...data.choices.map(p => ({ value: p.number, label: p.project, hint: p.number })),
+          { value: "+", label: "Nuevo proyecto", icon: "plus" }]}/></div>
       ${(custom || draft.number) && html`<div>${field("number", "N.º de proyecto")}${field("project", "Acrónimo")}</div>
         ${field("director", "Director de proyecto")}`}
       ${error && html`<p role="alert">${error}</p>`}

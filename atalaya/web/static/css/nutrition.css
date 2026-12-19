@@ -691,3 +691,41 @@
 @media(max-width:620px) {
   .nu .nu-summary { grid-template-columns:repeat(2,minmax(0,1fr)) }
 }
+
+/* Moment of the day as pills, in the meal's colours. */
+.nu .choice-pill { min-height:40px; border-radius:999px; padding:7px 14px; background:var(--surface-2); border:1px solid transparent; font-weight:650; color:var(--text) }
+.nu .choice-pill.on { background:var(--nu-ink); color:#fff; box-shadow:0 4px 12px #0b3b3233 }
+.nu .choice-pill.on .icon { color:#aefd9f }
+.nu-slots { margin:2px 0 }
+
+/* Before typing: recent foods and one's dishes as chips. */
+.nu-picks { display:grid; gap:12px; padding:4px 0 6px }
+.nu-picks-row { display:grid; gap:7px; min-width:0 }
+.nu-picks-row>small { display:flex; align-items:center; gap:6px; color:var(--text-2); font-weight:650; font-size:12.5px; text-transform:uppercase; letter-spacing:.04em }
+.nu-picks-row>small .icon { width:14px; height:14px }
+.nu-chips { display:flex; gap:7px; overflow-x:auto; scrollbar-width:none; margin:0 -2px; padding:2px; scroll-snap-type:x proximity }
+.nu-chips::-webkit-scrollbar { display:none }
+.nu .nu-chip { flex:none; display:inline-flex; align-items:center; gap:6px; max-width:230px; padding:8px 12px 8px 9px; border-radius:16px; background:var(--surface); border:1px solid var(--line); font-size:14px; font-weight:600; scroll-snap-align:start }
+.nu-chip>span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.nu-chip>small { color:var(--text-2); font-weight:520; white-space:nowrap }
+.nu-chip>.icon { width:16px; height:16px; color:var(--mint); flex:none }
+.nu .nu-chip.dish { background:color-mix(in srgb,var(--mint) 9%,var(--surface)) }
+
+/* Live: Nutrition, the recap, a meal and the camera in one row. */
+.nu-life-head .nu-life-add { flex:1 }
+.nu-life-head .nu-life-photo { padding-inline:13px }
+.nu-life-open { -webkit-touch-callout:none; user-select:none }
+.nu-graph-head .choice { flex:1; min-width:0 }
+.nu .nu-chip.taken { background:color-mix(in srgb,var(--mint) 14%,var(--surface)); border-color:color-mix(in srgb,var(--mint) 40%,transparent) }
+/* Five moments side by side: the icon over the word, all in sight on a phone. */
+.nu .nu-slots { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px; overflow:visible }
+.nu .nu-slots .choice-pill { display:grid; justify-items:center; gap:3px; padding:9px 0 8px; border-radius:16px; font-size:12px; letter-spacing:-.01em; min-width:0 }
+.nu .nu-slots .choice-pill span { overflow:hidden; text-overflow:ellipsis; max-width:100% }
+.nu .nu-slots .choice-pill .icon { width:19px; height:19px }
+/* Search, photo and manual: one row of three. */
+.nu .nu-options { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.nu .nu-options .nu-btn { justify-content:center; min-width:0; padding-inline:8px; white-space:nowrap }
+.nu-graph-head { flex-wrap:wrap; row-gap:10px }
+.nu-graph-head .choice { flex:1 1 100% }
+.nu .nu-graph .choice-pill { background:rgb(255 255 255 / .1); color:#e9fff6; min-height:36px }
+.nu .nu-graph .choice-pill.on { background:#aefd9f; color:var(--nu-ink); box-shadow:none }

@@ -5,6 +5,7 @@ import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { clock, num, t } from "../i18n.js";
 import { call, effectiveLang, store } from "../store.js";
+import { useStripMenu } from "./quick-actions.js";
 
 const MAP_REFRESH_BUSY_MS = 4000;
 const MAP_REFRESH_IDLE_MS = 60_000;
@@ -428,8 +429,13 @@ export function RobotStrip({ robot, now = robotNow(robot) }) {
       : now.phase === "paused"
         ? ["start", "play", t("robot.resume")]
         : ["start", "play", t("robot.clean_all")];
+  const [hold, floating] = useStripMenu([
+    now.phase !== "off" && { id: "go", label, icon, run: () => call("vacuum", service, robot.entity) },
+    !["docked", "off", "returning"].includes(now.phase) && { id: "dock", label: t("life.menu.robot_dock"), icon: "dock", run: () => call("vacuum", "return_to_base", robot.entity) },
+    { id: "open", label: t("life.menu.robot_open"), icon: "robot", place: robot.name, run: () => (location.hash = "#/casa/tools/robot") },
+  ]);
   return html`<div class=${`robot-strip ${now.phase}${notice ? " needs" : ""}`}>
-    <a class="robot-strip-main" href="#/casa/tools/robot">
+    <a class="robot-strip-main" href="#/casa/tools/robot" aria-haspopup="menu" ...${hold}>
       <span class="robot-strip-icon"><${Icon} name=${notice ? NOTICE_ICON[notice.kind] || "alert" : "robot"} /></span>
       <span class="robot-strip-text"><b>${robot.name}</b><small>${notice ? t(`robot.notice.${notice.kind}`) : robotSummary(robot, now)}</small></span>
       ${now.busy && now.progress != null && html`<span class="robot-strip-bar" style=${{ "--p": `${Math.min(100, now.progress)}%` }}><i></i></span>`}
@@ -438,5 +444,6 @@ export function RobotStrip({ robot, now = robotNow(robot) }) {
     html`<button type="button" class="power" aria-label=${label} title=${label} aria-pressed=${String(now.phase === "cleaning")} onClick=${() => call("vacuum", service, robot.entity)}>
       <${Icon} name=${icon} />
     </button>`}
+    ${floating}
   </div>`;
 }

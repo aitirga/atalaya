@@ -1,5 +1,5 @@
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
-import { Field, dateLabel, fmt, ico, picture, requestNutrition } from "./common.js";
+import { Field, SlotPills, dateLabel, fmt, ico, picture, requestNutrition } from "./common.js";
 import { LiveCamera } from "./live-camera.js";
 import { Search, slot, PlateScale } from "./meal.js";
 import { mealPhoto, photoRequest } from "./plate.js";
@@ -68,10 +68,8 @@ function Review({ draft, patch, api, data, busy, save, back, photo }) {
       disabled=${busy}
       onInput=${(e) => patch({ name: e.target.value })}
     ></textarea>
+    <${SlotPills} value=${draft.slot} disabled=${busy} onChange=${(slot) => patch({ slot })}/>
     <div class="nu-fields">
-      <select disabled=${busy} aria-label="Momento del día" value=${draft.slot} onChange=${(e) => patch({ slot: e.target.value })}>
-        ${["Desayuno", "Comida", "Merienda", "Cena", "Otro"].map((s) => html`<option value=${s}>${s}</option>`)}
-      </select>
       <input
         type="date"
         disabled=${busy}
@@ -232,7 +230,7 @@ export function QuickMeal({ person }) {
     <div class="nu-line nu-space">
       <a class="nu-line" href="#/casa/tools/nutrition"><span class="nu-logo">${ico("pulse")}</span>Nutrition</a>
       ${data && html`<span class="nu-person">${data.name} · ${data.demo ? "Demo" : dateLabel(data.today)}</span>`}
-      <a class="nu-icon" aria-label="Cerrar e ir a Life" href="#/">${ico("x")}</a>
+      <a class="nu-icon" aria-label="Cerrar e ir a Live" href="#/">${ico("x")}</a>
     </div>
     ${
       data &&

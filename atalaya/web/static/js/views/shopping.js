@@ -26,6 +26,7 @@ import { Sheet } from "../sheet.js";
 import { effectiveLang, store } from "../store.js";
 import { secureUrl } from "../assistant.js";
 import { SectionHead } from "../ui.js";
+import { useStripMenu } from "./quick-actions.js";
 
 const TICK_MS = 900; // a ticked item lingers in its aisle before it moves to the cart
 const FRESH_MS = 2600;
@@ -424,7 +425,18 @@ export function ShoppingGlance() {
   const due = store.shopping.suggestions || [];
   if (todo.length === 0 && due.length === 0) return null;
   const emojis = todo.slice(0, 7).map((item) => item.emoji);
-  return html`<a class="shop-glance card" href="#/compra">
+  // Holding it: what is running out goes onto the list from here, one tap each.
+  const [hold, floating] = useStripMenu([
+    ...due.slice(0, 4).map((entry) => ({
+      id: `add:${entry.name}`,
+      label: t("life.menu.shop_add", { name: entry.name }),
+      icon: "plus",
+      place: entry.emoji,
+      run: () => addItem({ name: entry.name, category: entry.category, emoji: entry.emoji }, "suggestion"),
+    })),
+    { id: "open", label: t("life.menu.shop_open"), icon: "cart", place: countText(todo.length), run: () => (location.hash = "#/compra") },
+  ]);
+  return html`<a class="shop-glance card" href="#/compra" aria-haspopup="menu" ...${hold}>
     <span class="shop-glance-icon"><${Icon} name="cart" /></span>
     <span class="shop-glance-text">
       <b>${t("shop.title")} · ${countText(todo.length)}</b>
@@ -439,7 +451,7 @@ export function ShoppingGlance() {
       ${todo.length > emojis.length && html`<span class="more">+${todo.length - emojis.length}</span>`}
     </span>
     <${Icon} name="chevron" />
-  </a>`;
+  </a>${floating}`;
 }
 
 const CARD_TITLE = { bought: "shop.card.bought", remove: "shop.card.removed", not_bought: "shop.card.back" };

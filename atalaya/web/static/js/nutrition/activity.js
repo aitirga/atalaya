@@ -1,5 +1,6 @@
 import { html, useState } from "../../vendor/preact-htm.js";
 import { Field, Remove, ico, fmt, dateLabel, delta } from "./common.js";
+import { Pills } from "../pills.js";
 import { Forecast } from "./brief.js";
 import { Physique, comparable } from "./physique.js";
 import { labels } from "./geometry.js";
@@ -70,13 +71,12 @@ function Graph({ days, day, cfg, energy }) {
     maxSport = Math.max(1, ...items.map((d) => d.minutes || 0));
   const bar = 300 / (count + look);
   return html`<div class="nu-card nu-graph">
-    <div class="nu-line nu-space"><select aria-label="Medida en la curva" value=${metric} onChange=${(e) => {
-      select(e.target.value);
+    <div class="nu-line nu-space nu-graph-head"><${Pills} label="Medida en la curva" value=${metric} onChange=${(k) => {
+      select(k);
       pick(null);
-    }}>
-      ${Object.keys(metrics)
-        .filter((k) => k === "weight" || Object.values(days).some((d) => d.measures.some((m) => m[k])))
-        .map((k) => html`<option value=${k}>${metrics[k]}</option>`)}</select>
+    }} options=${Object.keys(metrics)
+      .filter((k) => k === "weight" || Object.values(days).some((d) => d.measures.some((m) => m[k])))
+      .map((k) => ({ value: k, label: metrics[k] }))}/>
       <div class="nu-range">${[14, 30, 90].map(
         (n) =>
           html`<button aria-pressed=${count === n} onClick=${() => {

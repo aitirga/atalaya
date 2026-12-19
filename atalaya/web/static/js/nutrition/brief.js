@@ -1,5 +1,6 @@
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
-import { fmt, delta, dateLabel, ico } from "./common.js";
+import { fmt, delta, dateLabel, ico, primeKeyboard } from "./common.js";
+import { useStripMenu } from "../views/quick-actions.js";
 import { Factors, ForecastFit } from "./fit.js";
 import { daysOf, shift, history } from "./model.js";
 import { evaluation, overview, periodStats, calendarRange, calendarStats, comparePeriods } from "./score.js";
@@ -55,16 +56,29 @@ export function LifeSummary({ person }) {
       document.removeEventListener("visibilitychange", hide);
     };
   }, [open, person]);
+  const addMeal = () => {
+    primeKeyboard(); // inside the tap: the keyboard comes up with the search field
+    location.hash = "#/casa/tools/nutrition/anadir";
+  };
+  // Holding Nutrition: the diary's ways in, straight from Live.
+  const [hold, floating] = useStripMenu([
+    { id: "add", label: "Añadir comida", icon: "plus", kind: "pulse", place: "Buscar, escanear o describir", run: addMeal },
+    { id: "photo", label: "Foto de comida", icon: "camera", kind: "pulse", run: () => (location.hash = "#/foto-comida") },
+    { id: "today", label: "Diario de hoy", icon: "calendar", run: () => (location.hash = "#/casa/tools/nutrition") },
+    { id: "yesterday", label: "Resumen de ayer", icon: "eye", run: () => (location.hash = "#/casa/tools/nutrition/ayer") },
+  ]);
   return html`<section class="nu nu-life">
     <div class="nu-life-head">
-    <a class="nu-btn" href="#/casa/tools/nutrition">${ico("pulse")} Nutrition</a>
+    <a class="nu-btn nu-life-open" href="#/casa/tools/nutrition" aria-haspopup="menu" title="Nutrition · mantén pulsado para más" ...${hold}>${ico("pulse")} Nutrition</a>
+    ${floating}
     <button class="nu-reveal" aria-label="Resumen de ayer" aria-expanded=${open} onClick=${() => {
       set(null);
       warn("");
       toggle(!open);
     }}>
       ${ico(open ? "eyeoff" : "eye")}<small>${open ? "Ocultar" : "Ayer"}</small></button>
-    <a class="nu-btn primary" href="#/foto-comida" aria-label="Foto de comida">${ico("camera")} Foto</a>
+    <button class="nu-btn primary nu-life-add" onClick=${addMeal}>${ico("plus")} Comida</button>
+    <a class="nu-btn nu-life-photo" href="#/foto-comida" aria-label="Foto de comida" title="Foto de comida">${ico("camera")}</a>
     </div>
     ${
       open &&

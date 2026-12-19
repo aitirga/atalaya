@@ -1948,3 +1948,20 @@ button.boost > .icon { width: 18px; height: 18px; color: var(--tone); flex: none
   .tile.boosted, .boost-fx::before, .boost-fx::after { animation: none; }
   .boost-fx i, .boost-fx b, .boost-fx.cool::after { display: none; }
 }
+
+/* Pills instead of dropdowns (pills.js): the options in sight, the chosen one filled. */
+.choice { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px; margin: -2px; overscroll-behavior-x: contain; scroll-snap-type: x proximity; }
+.choice::-webkit-scrollbar { display: none; }
+.choice.wrap { flex-wrap: wrap; overflow: visible; }
+.choice-pill { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); font-size: 14px; font-weight: 600; white-space: nowrap; scroll-snap-align: start; transition: background 0.18s ease, color 0.18s ease, transform 0.12s ease; touch-action: manipulation; }
+.choice-pill .icon { width: 16px; height: 16px; flex: none; }
+.choice-pill small { font-size: 12px; font-weight: 520; opacity: 0.72; }
+.choice-pill.on { background: var(--text); border-color: transparent; color: var(--surface-solid, #fff); box-shadow: 0 3px 10px rgb(0 0 0 / 0.14); }
+.choice-pill:active:not(:disabled) { transform: scale(0.96); }
+.choice-pill:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.choice.wrap .choice-pill { white-space: normal; text-align: left; }
+@media (hover: hover) { .choice-pill:not(.on):hover { background: color-mix(in srgb, var(--text) 9%, transparent); } }
+.thermo-extra { flex-direction: column; align-items: center; gap: 8px; }
+.thermo-extra-label { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text-2); }
+.thermo-extra-label .icon { width: 15px; height: 15px; }
+.thermo-extra .choice { max-width: 100%; }

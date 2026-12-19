@@ -34,6 +34,8 @@ async function keep(body) {
   }
 }
 
+export const dropReminder = (key) => drop(key);
+
 async function drop(key) {
   try {
     store.reminders = await post(`api/reminders?key=${encodeURIComponent(key)}`, undefined, "DELETE");

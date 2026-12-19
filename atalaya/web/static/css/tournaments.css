@@ -342,3 +342,6 @@
 @media (prefers-reduced-motion: reduce) {
   .tn-orbit, .tn-orbit .icon, .pc-seg.looking, .pc-seg.on::after, .pc-live-dot, .pc-matches-dot, .pc-matches-pick { animation: none; }
 }
+.es-channels { margin: 4px 0 2px; }
+.es-channels .choice-pill { min-height: 34px; font-size: 13px; padding: 6px 12px; }
+.tn-target { max-width: 100%; }

@@ -12,6 +12,7 @@ import { Art, Cover, Equalizer, NowPlaying, SongRow, Spotify, fold, hours, hueOf
 import { effectiveLang, toast } from "../store.js";
 import "../strings-music.js";
 import { Bar, SectionHead } from "../ui.js";
+import { Pills } from "../pills.js";
 
 const HUES = [8, 28, 45, 95, 150, 185, 210, 240, 275, 320];
 const FILTERS = [
@@ -211,12 +212,11 @@ function Search({ ctx, query, setQuery, inputRef }) {
         html`<div class="seg" role="group">
           ${FILTERS.map(([key, label]) => html`<button type="button" aria-pressed=${String(filter === key)} onClick=${() => setFilter(key)}>${t(label)}</button>`)}
         </div>`}
-        <label class="sp-target">
+        <div class="sp-target">
           <span>${t("music.add.to")}</span>
-          <select value=${into.id} onChange=${(e) => ctx.setTarget(e.target.value)}>
-            ${data.lists.map((list) => html`<option key=${list.id} value=${list.id}>${list.name}</option>`)}
-          </select>
-        </label>
+          <${Pills} label=${t("music.add.to")} value=${into.id} onChange=${ctx.setTarget}
+            options=${data.lists.map((list) => ({ value: list.id, label: list.name }))} />
+        </div>
       </div>
       ${!rich && html`<small class="sp-muted">${t("music.search.only")}</small>`}
       <${Results} ctx=${ctx} found=${found} filter=${filter} />`}

@@ -1,7 +1,14 @@
 import { html, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
+import { Pills } from "../pills.js";
 
 export const ico = (name) => html`<${Icon} name=${name} />`;
+export const SLOTS = ["Desayuno", "Comida", "Merienda", "Cena", "Otro"];
+export const SLOT_ICON = { Desayuno: "sun", Comida: "pot", Merienda: "plant", Cena: "moon", Otro: "layers" };
+/** The moment of the day as pills, each with the icon the diary groups it under. */
+export const SlotPills = ({ value, onChange, disabled = false }) =>
+  html`<${Pills} className="nu-slots" label="Momento del día" value=${value} disabled=${disabled} onChange=${onChange}
+    options=${SLOTS.map((s) => ({ value: s, label: s, icon: SLOT_ICON[s] }))}/>`;
 export const fmt = (val, n = 0) => (val == null ? "—" : val.toLocaleString("es-ES", { maximumFractionDigits: n }));
 export const delta = (x, unit = "") => (x == null ? "—" : (x > 0 ? "+" : "") + fmt(x, 1) + unit);
 export const dateLabel = (day) => new Date(day + "T12:00").toLocaleDateString("es-ES", { day: "numeric", month: "short" });

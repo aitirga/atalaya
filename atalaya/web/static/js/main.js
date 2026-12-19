@@ -4,9 +4,9 @@ import { Icon } from "./icons.js";
 import { t } from "./i18n.js";
 import { buildHome } from "./model.js";
 import { startLocation } from "./location.js";
-import { applyTheme, connect, toast, useStore, writePref } from "./store.js";
+import { applyTheme, call, connect, toast, useStore, writePref } from "./store.js";
 import { AutomationsView } from "./views/automations.js";
-import { HomeView, RoomPanel } from "./views/home.js";
+import { HomeView, RoomPanel, scenesNow } from "./views/home.js";
 import { IntegrationsView } from "./views/integrations.js";
 import { NotificationsPanel } from "./views/notifications.js";
 import { SystemView } from "./views/system.js";
@@ -41,6 +41,7 @@ import { askPane } from "./views/tv-guide.js";
 import { useGlassNav } from "./glass-nav.js";
 import { QuickMeal } from "./nutrition/camera.js";
 import { canSeeNutrition, nutritionPerson } from "./nutrition/page.js";
+import { primeKeyboard } from "./nutrition/common.js";
 import { GuestApp } from "./views/guest.js";
 
 // What you use every day is in the navigation; the rest sits behind the settings button. Life is
@@ -201,17 +202,57 @@ function App() {
       ? compraActions({ list: toBuy ? t("shop.panel_hint", { n: toBuy }) : t("shop.panel_none"), split: splitHint(store.split) })
       : quick.actions;
   const closeQuick = useCallback(() => setQuick(null), []);
+  const runs = useRef(new Map()); // the Live tab's actions that do something instead of going somewhere
   const pickQuick = useCallback((id) => {
     setQuick(null);
-    if (id.startsWith(GO)) location.hash = `#/${id.slice(GO.length)}`;
+    if (runs.current.has(id)) runs.current.get(id)();
+    else if (id.startsWith(GO)) location.hash = `#/${id.slice(GO.length)}`;
     else if (id.startsWith(appliancePrefix)) openAppliance(id.slice(appliancePrefix.length));
   }, [openAppliance]);
-  useTabLongPress(navRef, loaded ? ["casa", "compra"] : [], {
+  // Holding Live: what one does from it in a gesture — a meal, the intercom, a scene of this moment, lights off.
+  const liveActions = () => {
+    const lit = home.lightsOn;
+    const intercom = casaQuickPages(home).some((page) => page.id === "tools/interfono") || home.rooms.some((room) => room.speakers?.length);
+    const list = [
+      canSeeNutrition() && {
+        id: "do:meal",
+        label: t("life.quick.meal"),
+        icon: "plus",
+        kind: "pulse",
+        place: "Buscar, escanear o describir",
+        run: () => {
+          primeKeyboard(); // inside the tap, so the keyboard opens with the search field
+          location.hash = "#/casa/tools/nutrition/anadir";
+        },
+      },
+      canSeeNutrition() && { id: `${GO}foto-comida`, label: t("life.quick.photo"), icon: "camera", kind: "pulse" },
+      ...scenesNow(home.runnables, new Date())
+        .slice(0, 2)
+        .map((item) => ({
+          id: `do:scene:${item.id}`,
+          label: item.name,
+          icon: item.id.startsWith("scene.") ? "sparkles" : "play",
+          run: () => call(item.id.split(".")[0], "turn_on", item.id),
+        })),
+      lit.length > 0 && {
+        id: "do:lights",
+        label: t("life.quick.lights"),
+        icon: "power",
+        place: lit.length === 1 ? t("life.away.light") : t("life.away.lights", { n: lit.length }),
+        run: () => call("light", "turn_off", lit.map((light) => light.id)),
+      },
+      intercom && { id: `${GO}casa/tools/interfono`, label: t("life.quick.intercom"), icon: "speaker" },
+      { id: "do:assistant", label: t("life.quick.assistant"), icon: "sparkles", kind: "assistant", run: () => setAssistantOpen(true) },
+    ].filter(Boolean);
+    runs.current = new Map(list.filter((action) => action.run).map((action) => [action.id, action.run]));
+    return list;
+  };
+  useTabLongPress(navRef, loaded ? ["", "casa", "compra"] : [], {
     isOpen: () => quickOpen.current,
     onOpen: ({ route, bar, tab, held }) => {
       if (route === "compra") loadSplit().catch(() => {}); // so Gastos can say who owes whom
       // Keep the fourth action still under the finger if an appliance finishes mid-gesture.
-      const actions = route === "casa" ? casaActions(casaQuickPages(home)) : [];
+      const actions = route === "casa" ? casaActions(casaQuickPages(home)) : route === "" ? liveActions() : [];
       setQuick({ route, actions, anchor: { bar, tab }, held, active: null });
     },
     onHover: (id) => setQuick((menu) => menu && { ...menu, active: id }),
@@ -352,8 +393,8 @@ function Root() {
   }, []);
   if (store.guest) return html`<${GuestApp} />`;
   if (camera) {
-    if (store.mode === null) return html`<div class="loading" role="status">Abriendo la cámara de Nutrition… <a href="#/">Life</a></div>`;
-    if (!canSeeNutrition()) return html`<div class="card empty">Abre la cámara en un dispositivo vinculado a tu perfil. <a href="#/">Life</a></div>`;
+    if (store.mode === null) return html`<div class="loading" role="status">Abriendo la cámara de Nutrition… <a href="#/">Live</a></div>`;
+    if (!canSeeNutrition()) return html`<div class="card empty">Abre la cámara en un dispositivo vinculado a tu perfil. <a href="#/">Live</a></div>`;
     return html`<${QuickMeal} key=${nutritionPerson()} person=${nutritionPerson()} />`;
   }
   return html`<${App} />`;

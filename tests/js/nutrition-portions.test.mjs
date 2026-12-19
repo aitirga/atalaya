@@ -70,3 +70,17 @@ test("a slider with its marks evenly spaced and pulling the thumb", async () => 
   assert.equal(s.grams(0), 5, "never zero");
   assert.equal(s.grams(1), 360);
 });
+
+test("recent foods come newest first, each once, with the amount they had", async () => {
+  const { recentFoods } = await import("../../atalaya/web/static/js/nutrition/model.js");
+  const entries = [
+    { kind: "meal", day: "2026-12-17", parts: [{ name: "Arroz", grams: 150 }, { name: "Huevo", grams: 50 }] },
+    { kind: "meal", day: "2026-12-18", parts: [{ name: "arroz ", grams: 200 }, { name: "Manzana", grams: 180 }] },
+    { kind: "workout", day: "2026-12-18" },
+    { kind: "meal", day: "2026-12-18", parts: [{ name: "", grams: 10 }] },
+  ];
+  const foods = recentFoods(entries);
+  assert.deepEqual(foods.map((p) => [p.name, p.grams]), [["arroz ", 200], ["Manzana", 180], ["Huevo", 50]]);
+  assert.equal(recentFoods(entries, 1).length, 1);
+  assert.deepEqual(recentFoods(undefined), []);
+});

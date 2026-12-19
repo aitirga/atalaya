@@ -1,10 +1,10 @@
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
-import { Field, Remove, Photo, ico, picture, fmt, primeKeyboard, takeFocus } from "./common.js";
+import { Field, Remove, Photo, ico, picture, fmt, primeKeyboard, takeFocus, SlotPills } from "./common.js";
 import { descriptive, slotOf } from "./portions.js";
 import { Portion, measure } from "./portion-ui.js";
 import { LiveCamera } from "./live-camera.js";
 import { ScanButton } from "./scanner.js";
-import { nutrients, sum } from "./model.js";
+import { nutrients, recentFoods, sum } from "./model.js";
 import { mealPhoto, photoRequest } from "./plate.js";
 import { toast } from "../store.js";
 
@@ -12,7 +12,30 @@ import { toast } from "../store.js";
  * One field for everything: a food from the catalog, a barcode (typed or scanned), or a whole meal
  * in words for the AI («una cena con 50 piezas de sushi y un poco de yakisoba»).
  */
-export function Search({ api, add, energy, data, describe, busy }) {
+/** Before typing: the foods of late and one's dishes, one tap each. */
+function QuickPicks({ data, add, addAll, energy }) {
+  const [taken, take] = useState([]);
+  const foods = recentFoods(data?.entries);
+  const dishes = [...(data?.entries || []).filter((r) => r.kind === "recipe").reverse(), ...(data?.recipes || [])].slice(0, 8);
+  if (!foods.length && !dishes.length) return html`<p class="nu-hint">Escribe un alimento, escanea su código o describe la comida entera.</p>`;
+  return html`<div class="nu-picks">
+    ${foods.length > 0 && html`<div class="nu-picks-row"><small>${ico("repeat")} Recientes</small><div class="nu-chips">
+      ${foods.map(
+        (p) => html`<button type="button" class=${"nu-chip" + (taken.includes(p.name) ? " taken" : "")} onClick=${() => {
+          add(p, true);
+          take([...taken, p.name]);
+        }}>${ico(taken.includes(p.name) ? "check" : "plus")}<span>${p.name}</span><small>${fmt(p.grams)} ${measure(p)}</small></button>`,
+      )}</div></div>`}
+    ${dishes.length > 0 && addAll && html`<div class="nu-picks-row"><small>${ico("pot")} Mis platos</small><div class="nu-chips">
+      ${dishes.map(
+        (m) => html`<button type="button" class="nu-chip dish" onClick=${() => {
+          addAll(m.parts, m.name);
+        }}>${ico("plus")}<span>${m.name}</span>${energy && html`<small>${fmt(nutrients(m.parts).kcal)} kcal</small>`}</button>`,
+      )}</div></div>`}
+  </div>`;
+}
+
+export function Search({ api, add, addAll, energy, data, describe, busy }) {
   const [term, type] = useState(""),
     [results, set] = useState(null),
     [error, warn] = useState("");
@@ -28,7 +51,7 @@ export function Search({ api, add, energy, data, describe, busy }) {
     let live = true;
     set(null);
     warn("");
-    if (!lookup) return;
+    if (!lookup || !text) return;
     const id = setTimeout(
       async () => {
         if (/^\d+$/.test(text) && !/^\d{8,14}$/.test(text)) {
@@ -88,7 +111,9 @@ export function Search({ api, add, energy, data, describe, busy }) {
       ${
         error
           ? html`<p class="nu-hint">${error}</p>`
-          : !lookup
+          : !text
+            ? html`<${QuickPicks} data=${data} add=${add} addAll=${addAll} energy=${energy}/>`
+            : !lookup
             ? ""
             : !results
               ? html`<p class="nu-hint">Buscando…</p>`
@@ -225,8 +250,17 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
   const [template, keep] = useState(row.kind === "recipe"),
     end = useRef();
   const patch = (p) => set((v) => ({ ...v, ...p }));
-  const add = (p) => {
-    patch({ parts: [...dish.parts, p], name: dish.name || p.name });
+  // `stay` keeps the search open, so several recent foods go in one after another.
+  const add = (p, stay = false) => {
+    const { id, ...food } = p;
+    set((v) => ({ ...v, parts: [...v.parts, food], name: v.name || food.name }));
+    if (stay) return;
+    choose("");
+    requestAnimationFrame(() => end.current?.scrollIntoView({ block: "nearest" }));
+  };
+  // A whole dish of «Mis platos» at once, its name too when the meal has none.
+  const addAll = (parts, name) => {
+    set((v) => ({ ...v, parts: [...v.parts, ...parts.map(({ id, ...p }) => p)], name: v.name || name }));
     choose("");
     requestAnimationFrame(() => end.current?.scrollIntoView({ block: "nearest" }));
   };
@@ -266,10 +300,10 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
     dish.parts.length > 0 && dish.parts.every((p) => p.name.trim() && p.grams > 0 && (!energy || p.kcal != null));
   const totals = energy ? nutrients(dish.parts) : null;
   return html`<div class="nu-line nu-options">
-    <button class="nu-btn" aria-pressed=${mode === "search"} onClick=${search}>${ico("search")} Buscar o describir</button>
+    <button class="nu-btn" aria-pressed=${mode === "search"} onClick=${search}>${ico("search")} Buscar</button>
     <button class="nu-btn" aria-pressed=${mode === "photo"} onClick=${() => choose("photo")}>${ico("camera")} Foto</button>
     <button class="nu-btn" onClick=${() => add({ name: "", grams: 100, source: "Manual" })}>${ico("pen")} Manual</button></div>
-    ${mode === "search" && html`<${Search} api=${api} energy=${energy} add=${add} data=${data} describe=${describe} busy=${busy}/>`}
+    ${mode === "search" && html`<${Search} api=${api} energy=${energy} add=${add} addAll=${addAll} data=${data} describe=${describe} busy=${busy}/>`}
     ${
       mode === "photo" &&
       html`<${Vision} data=${data} busy=${busy} analyse=${(params) =>
@@ -285,8 +319,7 @@ export function Meal({ row, data, api, energy, task, save, busy, day, ...props }
     <${Field} type="text" label="Nombre del plato" placeholder=${dish.parts[0]?.name || "Ej. Ensalada de verano"} value=${dish.name} onChange=${(name) => patch({ name })}/>
     ${
       !template &&
-      html`<select aria-label="Momento del día" value=${dish.slot} onChange=${(e) => patch({ slot: e.target.value })}>
-      ${["Desayuno", "Comida", "Merienda", "Cena", "Otro"].map((s) => html`<option value=${s}>${s}</option>`)}</select>`
+      html`<${SlotPills} value=${dish.slot} onChange=${(slot) => patch({ slot })}/>`
     }
     ${dish.parts.map(
       (p, i) => html`<${Ingredient} p=${p} energy=${energy}
