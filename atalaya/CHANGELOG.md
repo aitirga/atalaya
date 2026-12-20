@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.120
+
+- Nutrition puede estimar el mantenimiento con Apple Salud, comidas y pesajes. Permite marcar excesos y comparar su relación con el peso del día siguiente.
+
 ## 0.10.119
 
 - Nutrition admite objetivos de hasta 1,25 kg/semana, revisa el ritmo con los pesajes y unifica la meta diaria. El mapa del plato permite ampliar, seleccionar áreas y ocultar los nombres.
