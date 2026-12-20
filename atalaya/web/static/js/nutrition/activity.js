@@ -1,3 +1,4 @@
+import { EventPatterns } from "./events.js";
 import { names } from "./places.js";
 import { useAutosave } from "./autosave.js";
 import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
@@ -143,6 +144,7 @@ export function Activity(props) {
     <div class="nu-stack"><${Graph} ...${props}/>
       <${Shortcuts} show=${show}/>
       <${MeasuresSummary} ...${props}/>
+      <${EventPatterns} ...${props}/>
     </div>
     <div class="nu-card nu-training">
       <div class="nu-line nu-space"><h3>Últimos 7 días</h3>${ico("pulse")}</div>
@@ -179,7 +181,7 @@ export function Activity(props) {
       ${
         energy &&
         html`<details><summary>Balance y tendencias · 42 días</summary>
-      <p>Gasto total estimado · ${fmt(s.observed)} kcal/día. Reposo típico de Apple · ${fmt(s.resting)} kcal/día.</p>
+      <p>Mantenimiento estimado · ${fmt(s.total ?? s.observed)} kcal/día. Reposo típico de Apple · ${fmt(s.resting)} kcal/día.</p>
       ${s.remainder != null && html`<p>Al descontar las kcal activas de Apple quedan unas ${fmt(s.remainder)} kcal diarias. Incluyen digestión y actividad no registrada. El metabolismo basal no se puede aislar con estos datos.</p>`}
       ${s.correlations.map((p, i) => html`<p>${i ? "Ingesta menos actividad y cambio de peso semanal" : "Minutos de deporte e ingesta diaria"} · ${p ? "ρ " + fmt(p.r, 2) + " (" + p.n + " pares)" : "faltan datos"}</p>`)}
       <small>Correlaciones de Spearman con al menos diez pares y variación. Las ventanas semanales se solapan. Una asociación no demuestra la causa.</small></details>`

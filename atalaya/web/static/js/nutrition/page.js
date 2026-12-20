@@ -1,3 +1,4 @@
+import { EventEditor } from "./events.js";
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Portal, Sheet } from "../sheet.js";
 import { store, toast } from "../store.js";
@@ -141,6 +142,7 @@ function Journal({ person }) {
   const dialog = {
     brief: Brief,
     settings: Settings,
+    event: EventEditor,
     meal: Meal,
     workout: Log,
     measure: Log,

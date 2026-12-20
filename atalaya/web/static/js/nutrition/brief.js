@@ -211,7 +211,8 @@ function PeriodView({ days, data, cfg, mode, a, baseline, sample, move }) {
       ? Math.abs(sample.meanWeight - cfg.target) - Math.abs(baseline.meanWeight - cfg.target)
       : null;
   const eligible = history(days, a.end, a.n).filter((d) => (data.energy ? d.closed && d.kcal > 0 : d.meals.length));
-  const inRange = eligible.filter((d) => overview(data, days, cfg, d.day)[0].tone === "met").length;
+  const evaluated = eligible.map((d) => overview(data, days, cfg, d.day)[0]).filter((item) => item.status !== "Sin meta");
+  const inRange = evaluated.filter((item) => item.tone === "met").length;
   return html`<div class="nu-stack nu-period">
     <div class="nu-line nu-space">
       <button class="nu-icon" aria-label="Periodo anterior" disabled=${a.start <= "2000-01-01"} onClick=${() => move(shift(a.start, -1))}>${ico("back")}</button>
@@ -255,7 +256,7 @@ function PeriodView({ days, data, cfg, mode, a, baseline, sample, move }) {
         <small>${a.minutes >= goal ? "Objetivo alcanzado" : partial ? (a.minutes >= (goal * a.n) / a.size ? "Al ritmo previsto" : "Por debajo del ritmo previsto") + " · quedan " + fmt(goal - a.minutes) + " min" : "Objetivo sin alcanzar"}${weekly ? "" : " · meta proporcional a los días del mes"}</small></div>`
       }
       ${!a.minutes && html`<p>Sin sesiones registradas. Puede haber descansos o entrenamientos pendientes de sincronización.</p>`}
-      ${(data.energy ? cfg.base : cfg.meals) && eligible.length > 0 && html`<p>${data.energy ? "Ingesta en rango" : "Meta de comidas cumplida"} en ${inRange} de ${eligible.length} días evaluables.</p>`}
+      ${evaluated.length > 0 && html`<p>${data.energy ? "Ingesta en rango" : "Meta de comidas cumplida"} en ${inRange} de ${evaluated.length} días evaluables.</p>`}
       ${change != null && html`<p>Peso medio · ${Math.abs(change) < 0.01 ? "A la misma distancia del objetivo" : fmt(Math.abs(change), 2) + " kg " + (change < 0 ? "más cerca" : "más lejos") + " del objetivo"}.</p>`}
       <small>Hay comidas en ${a.logged} de ${a.n} días. Los huecos en peso, ayuno o alimentación quedan fuera de las medias. El ritmo de actividad usa los minutos registrados por cada siete días.</small>
     </div>

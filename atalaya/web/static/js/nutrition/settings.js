@@ -28,7 +28,7 @@ function PaceSummary({ stats: s }) {
 }
 
 export function Settings({ data, row, energy, api, editor, days, day }) {
-  const [values, set] = useState({ pace: 0, ...row });
+  const [values, set] = useState({ pace: 0, autoBase: row.base == null, ...row });
   const [place, locate] = useState(data.place === "alegia" ? "alegia" : "home");
   const home = place === "home";
   const refs = home ? values : values.alegia || {};
@@ -43,43 +43,45 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
     (p["mirror"+n+"W"] == null) === (p["mirror"+n+"H"] == null)));
   const validPace = values.pace == null || (values.pace >= 0 && values.pace <= MAX_WEEKLY_LOSS);
   const completePlan = !values.adaptive || !values.guided || validGuidance(values);
-  const ready = s.paceReason !== "profile" && completePlan && validPace && (!energy || !values.adaptive || (values.adult && values.base)) && complete;
+  const validProfile = !values.adaptive || !values.pace || (values.height && values.target && values.target >= 18.5 * (values.height / 100) ** 2);
+  const ready = validProfile && completePlan && validPace && (!energy || !values.adaptive || (values.adult && (values.autoBase || values.base))) && complete;
   const auto = useAutosave({ api, editor, id: row.id, draft: ready ? { ...values, kind: "config" } : null });
   return html`<div class="nu-stack">
     <div class="nu-fields">${field("height", "Altura · cm", { min: 100, max: 240 })}${field("target", "Peso objetivo · kg", { min: 30, max: 400 })}
       ${field("fastHours", "Ayuno · horas", { min: 1, max: 24, placeholder: "Opcional" })}
       ${field("minutes", "Deporte · min/semana", { min: 1, step: 1, placeholder: "Sin meta" })}
       ${!energy && field("meals", "Comidas al día", { min: 1, max: 30, step: 1 })}
-      ${energy && field("base", values.adaptive ? "Mantenimiento · kcal" : "Meta diaria · kcal", { min: 1200, max: 6500, placeholder: "Sin meta" })}</div>
+      ${energy && !(values.adaptive && values.autoBase) && field("base", values.adaptive ? "Mantenimiento · kcal" : "Meta diaria · kcal", { min: 1200, max: 6500, placeholder: "Sin meta" })}</div>
     ${
       energy &&
       html`<div class="nu-inset nu-stack">
       ${toggle("adaptive", "Ajustar según peso y actividad")}
+      ${values.adaptive && toggle("autoBase", "Calcular mi mantenimiento automáticamente")}
+      ${values.adaptive && values.autoBase && html`<div class="nu-stack">
+        <strong>${s.total ? "Mantenimiento estimado · " + fmt(s.total) + " kcal/día" : "Calculando el mantenimiento"}</strong>
+        <small>${s.appleBase ? "Apple Salud · reposo + actividad de " + s.watchDays + " días, mediana de " + fmt(s.appleBase) + " kcal/día."
+          : "Apple Salud · " + s.watchDays + " de 7 días necesarios con reposo y actividad en las últimas dos semanas."}</small>
+        ${s.observed != null && html`<small>Comidas y peso · ${fmt(s.observed)} kcal/día según la tendencia de ${s.span} días.</small>`}
+        ${values.adult && !s.total && html`<small>Se guardará tu objetivo sin aplicar un déficit hasta tener datos de Apple o suficientes pesajes y comidas. Cierra el diario al terminar cada día.</small>`}
+      </div>`}
       ${
         values.adaptive &&
-        s.appleBase >= 1200 &&
-        s.appleBase <= 6500 &&
-        html`<button type="button" class="nu-link"
-        onClick=${() => set({ ...values, base: s.appleBase })}>Usar mediana de reposo + actividad · ${fmt(s.appleBase)} kcal</button>`
-      }
-      ${values.adaptive && s.appleBase && html`<small>Comprueba que el reloj cubra días completos antes de usar su estimación.</small>`}
-      ${
-        values.adaptive &&
-        html`<small>Introduce tu mantenimiento habitual, incluido tu ejercicio normal. Elige entre 0 (mantener peso) y ${fmt(MAX_WEEKLY_LOSS, 2)} kg/semana. La meta se recalcula con tus pesajes y la actividad registrada.</small>
+        html`<small>Elige entre 0 (mantener peso) y ${fmt(MAX_WEEKLY_LOSS, 2)} kg/semana. La meta se recalcula con tus pesajes y la actividad registrada.</small>
       ${field("pace", "Bajada deseada · kg/semana", { min: 0, max: MAX_WEEKLY_LOSS, step: 0.05, placeholder: "0" })}
+      ${!validProfile && html`<small role="alert">Revisa la altura y el peso objetivo para guardar la bajada deseada.</small>`}
       ${!validPace && html`<small role="alert">Indica entre 0 y ${fmt(MAX_WEEKLY_LOSS, 2)} kg/semana para guardar.</small>`}
       ${values.pace > 1 && validPace && html`<small>Tras dos semanas seguidas cumpliendo el objetivo, el ritmo baja a 1 kg/semana. Se comparan las medianas de semanas completas con al menos tres días de pesaje en cada una.</small>`}
       ${toggle("adult", "Soy adulto y no estoy en embarazo ni lactancia")}
       ${toggle("guided", "Usar los límites de mi pauta profesional")}
       ${values.guided && html`<small>Introduce los dos límites acordados con tu profesional. Sustituyen los topes del 18 % y del 80 %. El ajuste nunca baja de 1.200 kcal/día.</small>
-        ${field("intakeFloor", "Ingesta mínima · kcal/día", {min:1200, max:values.base})}
-        ${field("deficitLimit", "Déficit máximo · kcal/día", {min:0, max:values.base})}
-        ${!completePlan && html`<small role="alert">Indica ambos límites sin superar el mantenimiento. El mínimo de ingesta debe ser de al menos 1.200 kcal.</small>`}`}
+        ${field("intakeFloor", "Ingesta mínima · kcal/día", {min:1200, max:values.autoBase ? 6500 : values.base})}
+        ${field("deficitLimit", "Déficit máximo · kcal/día", {min:0, max:values.autoBase ? 6500 : values.base})}
+        ${!completePlan && html`<small role="alert">Revisa ambos límites de la pauta. El mínimo de ingesta debe ser de al menos 1.200 kcal.</small>`}`}
       <small>Solo orientativo. Si tienes necesidades clínicas o antecedentes de trastornos alimentarios, evita el ajuste automático.</small>
       ${
         !validPace || !completePlan ? null : s.total
           ? html`<strong>Meta estimada · ${fmt(s.goal)} kcal</strong>
-        <div>Base ${fmt(values.base)} · corrección ${fmt(s.learned)} · déficit ${fmt(s.deficit)} · extra ${fmt(s.credit)}</div>
+        <div>Base ${fmt(s.base)} · corrección ${fmt(s.learned)} · déficit ${fmt(s.deficit)} · extra ${fmt(s.credit)}</div>
         <${PaceSummary} stats=${s}/>
         <small>${
           s.observed != null
@@ -88,7 +90,9 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
         }
           ${s.weights} pesajes en ${s.span} días · ${s.closed} diarios cerrados en el intervalo.
           El déficit requiere peso reciente, altura y objetivo.</small>`
-          : html`<small>Indica mantenimiento y confirma el uso para activar el modelo.</small>`
+          : !values.adult ? html`<small>Confirma el uso para activar el cálculo.</small>` : values.autoBase
+            ? html`<small>Balance · ${s.weights} pesajes en ${s.span} días y ${s.closed} diarios cerrados. Se requieren 20 pesajes, 28 días entre pesajes y el 90 % de diarios completos.</small>`
+            : html`<small>Indica el mantenimiento o activa el cálculo automático.</small>`
       }`
       }
       </div>`

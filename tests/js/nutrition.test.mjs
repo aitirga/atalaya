@@ -1,3 +1,4 @@
+import { eventPatterns } from "../../atalaya/web/static/js/nutrition/events.js";
 import { posture } from "../../atalaya/web/static/js/nutrition/live-analysis.js";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -419,4 +420,42 @@ test("Companion exercise fills gaps without adding minutes to workouts", () => {
   assert.equal(periodStats(days, end, 7).minutes, 40);
   rows.push({ day: end, kind: "workout", minutes: 25 });
   assert.equal(daysOf(rows, true)[end].minutes, 25);
+});
+
+test("maintenance starts without a manual value and recalibrates from completed days", () => {
+  const { base, ...plan } = { ...cfg, autoBase: true };
+  const days = makeDays();
+  const stats = () => model(days, end, plan, true);
+  close(stats().total, 2308);
+  for (let n = 0; n <= 7; n++) days[shift(end, -n)].resting = 1680;
+  days[end].resting = 4500;
+  days[shift(end, -1)].resting = 4000;
+  assert.equal(stats().watchDays, 7);
+  assert.equal(stats().appleBase, 2100);
+  close(stats().total, 2204);
+  for (const d of Object.values(days)) d.closed = false;
+  assert.equal(stats().total, 2100);
+  days[shift(end, -1)].resting = 100;
+  assert.equal(stats().goal, undefined);
+  assert.equal(stats().deficit, undefined);
+  assert.equal(model(days, end, { ...plan, base: 2700 }, true).goal, undefined);
+  assert.equal(model(days, end, cfg, true).base, base);
+  assert.equal(model(days, end, plan, false).goal, undefined);
+});
+
+test("marked days compare consecutive weights only and do not invent calories", () => {
+  const rows = history({}, end, 12).flatMap(({day}, i) => [
+    {kind:"measure", day, weight: 80 + Math.floor((i+2)/4)},
+    ...(i%4 === 1 ? [{kind:"event", day, tags:["party","late"]}] : []),
+  ]);
+  const days = daysOf(rows, true);
+  const groups = eventPatterns(days, end);
+  assert.equal(groups.length, 2);
+  assert.equal(groups[0].pairs, 3);
+  assert.equal(groups[0].controls, 8);
+  assert.equal(groups[0].difference, 1);
+  assert.equal(days[shift(end, -2)].kcal, 0);
+  delete days[shift(end,-1)].weight;
+  assert.equal(eventPatterns(days, end)[0].difference, null);
+  assert.equal(eventPatterns(days, shift(end,-2))[0].pairs, 2);
 });

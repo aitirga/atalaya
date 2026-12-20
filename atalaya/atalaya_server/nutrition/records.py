@@ -11,6 +11,13 @@ from statistics import median
 AITOR = "person.geraitor"
 GERARD = "person.gerard"
 PEOPLE = {AITOR: "Aitor", GERARD: "Gerard"}
+EVENTS = {
+    "party": "Fiesta",
+    "feast": "Comida abundante",
+    "drinks": "Alcohol",
+    "late": "Cena tardía",
+    "other": "Otro exceso",
+}
 MEASURES = ("shoulder", "chest", "waist", "belly", "hip", "arm", "thigh")
 NUTRIENTS = ("kcal", "protein", "carbs", "fat")
 WIDTHS = tuple(f"{key}Width" for key in MEASURES)
@@ -156,8 +163,12 @@ def config(row, energy):
             out[k] = number(row[k], low, high)
     if row.get("physique") is not None:
         out["physique"] = physique(row["physique"])
-    if energy and row.get("base") is not None:
-        out["base"] = number(row["base"], 1200, 6500)
+    automatic = row.get("adaptive") is True and row.get("autoBase") is True
+    if energy and (automatic or row.get("base") is not None):
+        if automatic:
+            out["autoBase"] = True
+        else:
+            out["base"] = number(row["base"], 1200, 6500)
         out["adaptive"] = row.get("adaptive") is True
         out["pace"] = number(row["pace"] if row.get("pace") is not None else 0, 0, 1.25)
         if out["adaptive"]:
@@ -165,8 +176,8 @@ def config(row, energy):
             out["adult"] = True
             if row.get("guided") is True:
                 out["guided"] = True
-                out["intakeFloor"] = number(row.get("intakeFloor"), 1200, out["base"])
-                out["deficitLimit"] = number(row.get("deficitLimit"), 0, out["base"])
+                out["intakeFloor"] = number(row.get("intakeFloor"), 1200, out.get("base", 6500))
+                out["deficitLimit"] = number(row.get("deficitLimit"), 0, out.get("base", 6500))
             if out["pace"]:
                 require(
                     "target" in out and "height" in out and out["target"] >= 18.5 * (out["height"] / 100) ** 2,
@@ -214,6 +225,13 @@ def entry(row, energy, now):
                 "Usa el enlace de receta de cookidoo.es sin parámetros",
             )
             result["cookidoo"] = link
+    elif kind == "event":
+        tags = row.get("tags")
+        require(isinstance(tags, list) and 1 <= len(tags) <= len(EVENTS))
+        require(all(isinstance(tag, str) and tag in EVENTS for tag in tags))
+        result["tags"] = list(dict.fromkeys(tags))
+        if row.get("note"):
+            result["note"] = text(row["note"], 250)
     elif kind == "workout":
         result.update(name=text(row.get("name")), minutes=number(row.get("minutes"), 0.01, 1440))
         if energy and row.get("kcal") is not None:
@@ -429,6 +447,10 @@ class Journal:
                     prior = json.loads(old[0]) if old else {}
                     same_goal = all(data[k] == prior.get(k) for k in ("pace", "target"))
                     data["paceSince"] = (same_goal and prior.get("paceSince")) or now.date().isoformat()
+            if kind == "event":
+                event_key = "event-" + data["day"]
+                require(key is None or key == event_key)
+                key = event_key
             if kind == "closed":
                 key = "closed-" + data["day"]
             if kind == "fast":

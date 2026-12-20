@@ -3,8 +3,9 @@ const KCAL_PER_KG = 7700;
 const DAILY_PER_WEEKLY_KG = KCAL_PER_KG / 7;
 
 export function validGuidance(cfg) {
-  return Number.isFinite(cfg.intakeFloor) && cfg.intakeFloor >= 1200 && cfg.intakeFloor <= cfg.base &&
-    Number.isFinite(cfg.deficitLimit) && cfg.deficitLimit >= 0 && cfg.deficitLimit <= cfg.base;
+  const maximum = cfg.autoBase ? 6500 : cfg.base;
+  return Number.isFinite(cfg.intakeFloor) && cfg.intakeFloor >= 1200 && cfg.intakeFloor <= maximum &&
+    Number.isFinite(cfg.deficitLimit) && cfg.deficitLimit >= 0 && cfg.deficitLimit <= maximum;
 }
 
 // Calendar arithmetic deliberately ignores DST. Dates in the journal belong to the home's day.
@@ -34,6 +35,7 @@ export function daysOf(entries, energy) {
     const d = (days[r.day] ??= { day: r.day, meals: [], workouts: [], measures: [], fasts: [] });
     if (r.kind === "meal") d.meals.push(r);
     if (r.kind === "workout") d.workouts.push(r);
+    if (r.kind === "event") d.event = r;
     if (r.kind === "closed") d.closed = r;
     if (r.kind === "fast") d.fasts.push(r);
     if (r.kind === "measure") d.measures.push(r);
@@ -133,11 +135,16 @@ export function model(days, end, cfg, energy) {
     })
     .filter(Boolean);
   result.correlations = [association(pairs.map((d) => [d.minutes, d.kcal])), association(deltas)];
-  const watch = past.filter((d) => d.active != null && d.resting > 0);
+  // Exclude the open day and incomplete or stale Apple pairs.
+  const watch = past.slice(-14).filter((d) => Number.isFinite(d.active) && d.active >= 0 && d.resting >= 1000 &&
+    d.resting + d.active >= 1200 && d.resting + d.active <= 6500);
+  result.watchDays = watch.length;
   result.resting = median(past.filter((d) => d.resting > 0).map((d) => d.resting));
   if (watch.length >= 7) result.appleBase = Math.round(median(watch.map((d) => d.active + d.resting)));
-  if (cfg.base) result.goal = cfg.base;
-  if (!cfg.adaptive || !cfg.adult || !cfg.base) return result;
+  if (!cfg.adaptive || !cfg.adult) {
+    if (cfg.base) result.goal = cfg.base;
+    return result;
+  }
   const fitted = trend(past);
   const measured = fitted.points;
   const window = measured.length ? past.filter((d) => d.day >= measured[0].day && d.day < measured.at(-1).day) : [];
@@ -152,7 +159,7 @@ export function model(days, end, cfg, energy) {
     measured.length >= 20 &&
     closed.length >= Math.ceil(0.9 * window.length) &&
     fitted.slope != null &&
-    Math.abs(fitted.slope) < 0.15 &&
+    Math.abs(fitted.slope) < (cfg.autoBase ? 0.2 : 0.15) &&
     fitted.spread < 1.6;
   // Local energy-balance approximation, never an RMR/BMR measurement or a long-term weight model.
   const estimate = ready ? avg - fitted.slope * KCAL_PER_KG : null;
@@ -162,8 +169,11 @@ export function model(days, end, cfg, energy) {
     const remainder = observed - mean(movement.map((d) => d.active));
     if (remainder > 0) result.remainder = remainder;
   }
-  const learned = observed != null ? clamp((observed - cfg.base) * 0.5, -250, 250) : 0;
-  const total = cfg.base + learned;
+  const base = cfg.autoBase ? result.appleBase ?? observed : cfg.base;
+  Object.assign(result, { observed, closed: closed.length, span: fitted.span, weights: measured.length });
+  if (!base) return result;
+  const learned = observed != null ? clamp((observed - base) * 0.5, -250, 250) : 0;
+  const total = base + learned;
   const selectedPace = clamp(cfg.pace || 0, 0, MAX_WEEKLY_LOSS);
   const review = cfg.review?.pace === selectedPace && cfg.review.target === cfg.target ? cfg.review : null;
   const relaxed = !!review?.relaxedOn && end >= review.relaxedOn && selectedPace > 1;
@@ -178,7 +188,7 @@ export function model(days, end, cfg, energy) {
   }
   const remaining = paceReason || !desiredPace ? 0 : Math.min(fit.latest.weight, fit.estimate ?? fit.latest.weight) - cfg.target;
   const requested = Math.min(desiredPace, remaining) * DAILY_PER_WEEKLY_KG;
-  const apple = past.filter((d) => d.active != null);
+  const apple = cfg.autoBase && result.appleBase ? watch : past.filter((d) => d.active != null);
   const reference = apple.length >= 7 ? median(apple.map((d) => d.active)) : null;
   // Today's running total may be incomplete. Only credit activity above a typical full day.
   const sameSource = past.filter((d) => d.active == null && valid(d));
@@ -194,7 +204,7 @@ export function model(days, end, cfg, energy) {
   // The closest feasible deficit is the smallest of the requested amount and each upper bound.
   const guided = cfg.guided === true && validGuidance(cfg);
   if (cfg.guided && !guided && desiredPace) paceReason = "guidance";
-  const floor = guided ? cfg.intakeFloor : Math.max(1200, 0.8 * cfg.base);
+  const floor = guided ? cfg.intakeFloor : Math.max(1200, 0.8 * base);
   const limit = guided ? cfg.deficitLimit : total * 0.18;
   const room = Math.max(0, total + credit - floor);
   const deficit = paceReason ? 0 : Math.min(requested, limit, room);
@@ -205,15 +215,12 @@ export function model(days, end, cfg, energy) {
   return {
     ...result,
     goal,
-    observed,
+    base,
     learned,
     total,
     deficit,
     credit,
     reference,
-    closed: closed.length,
-    span: fitted.span,
-    weights: measured.length,
     desiredPace,
     review,
     relaxed,

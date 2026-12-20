@@ -1,3 +1,4 @@
+import { EventButton } from "./events.js";
 import { useAutosave } from "./autosave.js";
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
 import { Shortcuts, ico, fmt, Remove, primeKeyboard, SLOTS, SLOT_ICON } from "./common.js";
@@ -84,6 +85,9 @@ function Balance({ stats, energy, cfg, show }) {
       energy &&
       html`<div class="nu-hero-foot">${ico("bolt")}${adaptive ? "Actividad habitual incluida · Extra aplicado +" + fmt(stats.credit) + " kcal" : d.motion != null ? fmt(d.motion) + " kcal activas, restadas de lo comido" : "Sin actividad registrada"}</div>`
     }
+    ${energy && cfg.adaptive && cfg.autoBase && html`<small>${stats.total
+      ? "Mantenimiento automático · " + fmt(stats.total) + " kcal/día"
+      : "Calculando el mantenimiento · faltan días de Apple o del diario"}</small>`}
     ${energy && stats.desiredPace > 0 && html`<small>${stats.relaxed ? "Objetivo relajado" : "Objetivo"} · ${fmt(stats.desiredPace, 2)} kg/semana · ${stats.deficit ? "Déficit equivalente a ≈ " + fmt(stats.appliedPace, 2) + " kg/semana" : "Déficit en pausa"}</small>`}
   </div>`;
 }
@@ -191,7 +195,7 @@ export function Diary(props) {
       ? html`<a class="nu-btn" href="#/foto-comida">${ico("camera")} Foto</a>`
       : html`<button class="nu-btn" onClick=${() => add("photo")}>${ico("camera")} Foto</button>`;
   return html`<div class="nu-grid">
-    <div class="nu-stack"><${Balance} ...${props}/><${Shortcuts} show=${show} evolution=${props.evolution}/></div>
+    <div class="nu-stack"><${Balance} ...${props}/><${Shortcuts} show=${show} evolution=${props.evolution}/><${EventButton} ...${props}/></div>
     <div class="nu-line nu-mobile-actions"><button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir comida</button>
     ${camera}</div>
     <${Meals} d=${d} energy=${energy} show=${show} add=${add} busy=${busy} save=${save} day=${day}/>

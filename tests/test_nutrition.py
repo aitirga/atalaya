@@ -948,3 +948,38 @@ def test_live_metadata_does_not_assign_current_gps_to_imports_or_stale_captures(
         hub, AITOR, [older, {"source": "file", "latitude": 91, "longitude": 3}], NOW
     )
     assert "latitude" not in stale and "place" not in stale and "latitude" not in invalid
+
+
+async def test_auto_maintenance_and_day_tags(api):
+    plan = dict(kind="config", adaptive=True, autoBase=True, adult=True, height=180, target=75, pace=0.25)
+    await api.post("autosave", key="c" * 32, row=plan)
+    await api.post("save", row=plan | {"adult": False}, status=400)
+    day = (datetime.now(ZONE) - timedelta(days=1)).date().isoformat()
+    event = dict(kind="event", day=day, tags=["party", "drinks", "party"], note="Cena privada")
+    result = await api.post("save", row=event)
+    saved = next(x for x in result["entries"] if x["kind"] == "event")
+    assert saved["tags"] == ["party", "drinks"]
+    summary = await api.post("summary")
+    assert summary["entries"][0]["autoBase"] and "base" not in summary["entries"][0]
+    assert "Cena privada" not in str(summary) and "party" not in str(summary)
+    for bad in [{"tags": []}, {"tags": ["bogus"]}, {"note": "x" * 251}]:
+        await api.post("save", row=event | bad, status=400)
+    changed = await api.post("save", row=event | {"tags": ["late"]})
+    assert [r["tags"] for r in changed["entries"] if r["kind"] == "event"] == [["late"]]
+    removed = await api.post("save", row={"kind": "delete", "id": saved["id"]})
+    assert not any(r["kind"] == "event" for r in removed["entries"])
+
+
+def test_forecast_learns_from_repeated_events_without_using_notes():
+    rows = []
+    for n in range(50):
+        day = (NOW.date() - timedelta(days=49 - n)).isoformat()
+        rows.append(dict(kind="measure", day=day, weight=80.5 if n % 4 == 2 else 80))
+        if n % 4 == 1:
+            rows.append(dict(kind="event", day=day, tags=["party"], note="private"))
+    daily = forecast.aggregate(rows, True)
+    result = forecast.replay(daily, NOW.date(), True)
+    assert "private" not in str(daily)
+    assert result[-1]["factors"]["Fiesta"] > 0
+    assert result[-2]["factors"]["Fiesta"] == 0
+    assert result[:-1] == forecast.replay(daily, NOW.date() - timedelta(days=1), True)

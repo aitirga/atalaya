@@ -225,6 +225,7 @@ def setup(app, folder, box, assistant, *, demo=False):
                         "base",
                         "pace",
                         "adaptive",
+                        "autoBase",
                         "adult",
                         "guided",
                         "intakeFloor",
@@ -232,7 +233,7 @@ def setup(app, folder, box, assistant, *, demo=False):
                         "review",
                     )
                     summary.append({k: row[k] for k in keys if k in row})
-                elif start <= row.get("endDay", row.get("day", "")) < today.isoformat():
+                elif row["kind"] != "event" and start <= row.get("endDay", row.get("day", "")) < today.isoformat():
                     subset = {
                         k: row[k]
                         for k in (
@@ -243,6 +244,7 @@ def setup(app, folder, box, assistant, *, demo=False):
                             "minutes",
                             "kcal",
                             "active",
+                            "resting",
                             "exercise",
                             "start",
                             "end",

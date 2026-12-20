@@ -9,10 +9,10 @@ import math
 from datetime import date, timedelta
 from statistics import median
 
-from .records import AITOR
+from .records import AITOR, EVENTS
 
 DAY = timedelta(days=1)
-VERSION = 2
+VERSION = 3
 
 
 def bounded(x, limit):
@@ -50,6 +50,8 @@ def aggregate(rows, energy):
         d = daily.setdefault(date.fromisoformat(r["day"]), {})
         if r["kind"] == "measure" and r.get("weight") and (r.get("source") != "Apple" or "weight" not in d):
             d["weight"] = r["weight"]
+        elif r["kind"] == "event":
+            d["events"] = r["tags"]
         elif r["kind"] == "workout":
             d["minutes"] = d.get("minutes", 0) + r["minutes"]
         elif energy:
@@ -90,6 +92,8 @@ def inputs(current, prior, energy):
     if energy:
         x["Ingesta"] = diff("intake", 500) if current.get("closed") else 0
         x["Actividad"] = diff("active", 350)
+    for tag, label in EVENTS.items():
+        x[label] = int(tag in current.get("events", ()))
     return x
 
 
@@ -114,8 +118,9 @@ def support(gains, default, minimum, margin):
 
 
 def replay(daily, today, energy):
-    learner = Regression(8 if energy else 6)
-    weekly = Regression(10 if energy else 8)
+    size = (8 if energy else 6) + len(EVENTS)
+    learner = Regression(size)
+    weekly = Regression(size + 2)
     past, result, errors = [], [], []
     adjustments, seasonality = [], []
     # Consume observations in temporal order. Never fill gaps using later measurements.

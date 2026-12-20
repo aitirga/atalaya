@@ -83,7 +83,13 @@ En **Ajuste a tus pesajes** elige 7, 30 o 90 días. Toca la curva o usa las flec
 
 `just nutrition-benchmark` ejecuta 128 series sintéticas de 180 días y compara el error del día siguiente con el de repetir el último pesaje. En la prueba local, el modelo mejoró la referencia en siete de ocho escenarios. En la deriva aleatoria el error fue 176 g frente a 175 g. Estas cifras prueban el comportamiento del código bajo las hipótesis del simulador. La evaluación personal se obtiene en **Emitidas**.
 
-El ajuste energético opcional parte del mantenimiento indicado. La báscula y el diario permiten estimar el gasto total con mucha incertidumbre. Se requieren 28 días entre pesajes, 20 pesajes y 90 % de diarios completos en la ventana usada. [Hall y Chow](https://pubmed.ncbi.nlm.nih.gov/21562087/) estudian lo difícil que es identificar cambios de ingesta a partir del peso. Aquí se usa una aproximación local de 7.700 kcal por kg con pendiente de Theil–Sen. La corrección hacia ese balance es parcial y se limita a 250 kcal. Con ajuste automático, el anillo compara las calorías comidas con la misma meta de Ajustes y del resumen. El mantenimiento incluye la actividad normal. Con siete días de referencia de la misma fuente se suma la mitad de la actividad extra, hasta 300 kcal, una sola vez. En modo manual el anillo sigue mostrando la ingesta neta.
+### Mantenimiento automático
+
+En **Mis objetivos → Ajustar según peso y actividad** puedes activar **Calcular mi mantenimiento automáticamente** sin introducir calorías. Los perfiles con mantenimiento manual conservan su modo. La estimación de mantenimiento incluye la actividad normal y se calcula al abrir o actualizar el diario. No mide el metabolismo basal.
+
+La referencia de Apple es la mediana de reposo y actividad sumados en cada fecha. Se requieren siete días en los 14 anteriores al elegido. Se excluyen el día en curso, las fechas sin ambas lecturas, el reposo por debajo de 1.000 kcal y los totales fuera de 1.200–6.500 kcal. El filtro no puede garantizar que el reloj cubra todo el día. Cuando hay además un balance válido de comidas y peso, la referencia se corrige hacia él. Si solo hay balance válido, se usa ese valor directamente. Sin ninguna fuente suficiente se guarda el objetivo y se espera antes de calcular una meta diaria.
+
+ La báscula y el diario permiten estimar el gasto total con mucha incertidumbre. Se requieren 28 días entre pesajes, 20 pesajes y 90 % de diarios completos en la ventana usada. [Hall y Chow](https://pubmed.ncbi.nlm.nih.gov/21562087/) estudian lo difícil que es identificar cambios de ingesta a partir del peso. Aquí se usa una aproximación local de 7.700 kcal por kg con pendiente de Theil–Sen. La corrección hacia ese balance es parcial y se limita a 250 kcal. Con ajuste automático, el anillo compara las calorías comidas con la misma meta de Ajustes y del resumen. El mantenimiento incluye la actividad normal. Con siete días de referencia de la misma fuente se suma la mitad de la actividad extra, hasta 300 kcal, una sola vez. En modo manual el anillo sigue mostrando la ingesta neta.
 
 El objetivo admite entre 0 y 1,25 kg/semana. El ajuste usa el menor valor entre el ritmo solicitado y el peso pendiente según el último pesaje y la tendencia. Se pausa sin pesaje en los últimos siete días o al alcanzar el peso objetivo. El modo habitual limita el déficit al 18 % del mantenimiento corregido y mantiene la ingesta por encima del mayor de dos mínimos, 1.200 kcal y el 80 % del mantenimiento indicado.
 
@@ -92,6 +98,12 @@ El objetivo admite entre 0 y 1,25 kg/semana. El ajuste usa el menor valor entre 
 En **Mis objetivos → Ajustar según peso y actividad → Usar los límites de mi pauta profesional**, introduce la ingesta mínima y el déficit máximo diarios acordados con tu profesional. Ambos sustituyen los límites porcentuales. La app conserva el mínimo absoluto de 1.200 kcal. Cada día aplica el menor déficit entre el solicitado, el máximo de la pauta y el margen disponible sobre la ingesta mínima. Si falta margen, indica el motivo y el equivalente semanal aplicado. El ritmo es una estimación del modelo y la evolución real se muestra aparte.
 
 La predicción de mañana se basa en los registros y no presupone que se cumpla la meta. La aplicación no mide metabolismo basal. Una variación diaria de peso no equivale por sí sola a una variación de grasa. El ajuste es orientativo para adultos, fuera del embarazo y la lactancia. Para un modelo fisiológico más detallado consulta el [planificador del NIDDK](https://www.niddk.nih.gov/bwp).
+
+### Excesos y pesajes
+
+En **Comidas y ayuno → Marcar un exceso**, elige una o varias marcas para el día de inicio. Puedes añadir una nota, editar las opciones o quitar la marca. Las marcas no añaden calorías ni modifican el déficit. La nota privada no interviene en la previsión. Las marcas y la nota quedan fuera del resumen de la casa.
+
+**Deporte y peso → Peso después de un exceso** compara la mediana del cambio entre el peso de ese día y el del siguiente con la mediana de días sin marca. Se usan hasta 90 días con tres pares por tipo y siete sin marca como mínimo. Las marcas pueden coincidir y los días sin marca pueden incluir excesos no registrados. Una diferencia no establece causalidad. La versión 3 del predictor diario aprende de cada etiqueta por separado junto con los demás factores y conserva las previsiones ya emitidas.
 
 ## Escáner corporal
 
