@@ -90,8 +90,8 @@ def page_files(static_dir: Path) -> tuple[str, list[str]]:
     paths = sorted(path for path in files if path.is_file() and not path.name.startswith("."))
     digest = hashlib.sha256(__version__.encode())
     for path in [static_dir / "index.html", static_dir / "sw.js", *paths]:
-        stat = path.stat()
-        digest.update(f"{path.relative_to(static_dir).as_posix()}:{stat.st_size}:{stat.st_mtime_ns};".encode())
+        digest.update(path.relative_to(static_dir).as_posix().encode())
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
     return digest.hexdigest()[:16], ["./", *(path.relative_to(static_dir).as_posix() for path in paths)]
 
 
@@ -156,21 +156,26 @@ def create_app(
                 response.headers["Content-Security-Policy"] = policy
         return response
 
-    async def index(_request: web.Request) -> web.FileResponse:
-        return web.FileResponse(static_dir / "index.html")
+    build, files = page_files(static_dir)
+    shell = (
+        (static_dir / "index.html").read_text().replace("</head>", f'<meta name="app-build" content="{build}"></head>')
+    )
+    page_headers = {"Cache-Control": "no-store", "X-App-Build": build}
+
+    async def index(_request: web.Request) -> web.Response:
+        return web.Response(text=shell, content_type="text/html", headers=page_headers)
 
     # An installed app may still serve modules from a previous release. Use a fresh
     # module graph for the direct link, including relative imports, without clearing offline data.
     direct_assets = f"/assets-{__version__}"
 
     async def direct_page(_request: web.Request) -> web.Response:
-        html = (static_dir / "index.html").read_text()
+        html = shell
         for directory in ("js", "vendor", "css"):
             html = html.replace(f"./static/{directory}/", f".{direct_assets}/{directory}/")
-        return web.Response(text=html, content_type="text/html", headers={"Cache-Control": "no-store"})
+        return web.Response(text=html, content_type="text/html", headers=page_headers)
 
     async def service_worker(_request: web.Request) -> web.Response:
-        build, files = page_files(static_dir)
         script = (static_dir / "sw.js").read_text().replace("__BUILD__", build).replace("__FILES__", json.dumps(files))
         # Served from the root so it may look after the whole page; never kept by the browser.
         return web.Response(text=script, content_type="text/javascript", headers={"Cache-Control": "no-cache"})

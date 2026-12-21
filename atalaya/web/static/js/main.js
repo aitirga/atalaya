@@ -1,3 +1,4 @@
+import { watchUpdates } from "./updates.js";
 import { html, render, useCallback, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { appliancePrefix } from "./casa-shortcuts.js";
 import { Icon } from "./icons.js";
@@ -350,30 +351,10 @@ for (const gesture of ["gesturestart", "gesturechange", "gestureend"]) {
 }
 document.addEventListener("dblclick", (event) => typing(event.target) || event.preventDefault(), { passive: false });
 
-// The page's files kept on the device, so it opens without a connection (sw.js). Browsers only allow
-// it on a secure address with a certificate they trust: the public one, not the home network's.
-if ("serviceWorker" in navigator) {
-  const had = !!navigator.serviceWorker.controller;
-  const registration = navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" }).catch(() => null);
-  // A standalone iPhone app may resume the same document for days without navigating.
-  let checked = Date.now();
-  const editing = () => typing(document.activeElement) || document.querySelector('[role="dialog"], .expenses, .nu-camera')
-    || [...document.querySelectorAll('input[type="text"], input[type="search"], textarea')].some(input => input.value !== input.defaultValue);
-  function refreshWorker() {
-    if (document.hidden || Date.now() - checked < 60000 || editing()) return;
-    checked = Date.now();
-    registration.then(worker => worker?.update()).catch(() => {});
-  }
-  document.addEventListener("visibilitychange", refreshWorker);
-  addEventListener("pageshow", event => { if (event.persisted) refreshWorker(); });
-  // A new version took over while this page was loading the old files: load again, once.
-  let reloaded = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
-    if (!had || reloaded || editing()) return;
-    reloaded = true;
-    location.reload();
-  });
-}
+watchUpdates(() => typing(document.activeElement)
+  || document.querySelector('[role="dialog"], .expenses, .nu-camera, .nu-scanner, [aria-busy="true"]')
+  || [...document.querySelectorAll('input:not([type]), input[type="text"], input[type="search"], textarea')].some(input => input.value !== input.defaultValue)
+  || [...document.querySelectorAll("video, audio")].some(media => !media.paused && !media.ended));
 
 applyTheme();
 connect();

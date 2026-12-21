@@ -289,3 +289,12 @@ async def test_direct_link_loads_current_modules_even_with_an_old_offline_shell(
     assert "./static/js/" not in html and "./static/manifest.json" in html
     for path in ["js/main.js", "js/views/expenses.js", "vendor/preact-htm.js", "css/expenses.css"]:
         assert (await client.get(root + "/" + path)).status == 200
+
+
+async def test_page_worker_and_resume_check_share_build(client):
+    page = await client.get("/")
+    build = page.headers["X-App-Build"]
+    assert f'name="app-build" content="{build}"' in await page.text()
+    assert (await client.head("/")).headers["X-App-Build"] == build
+    assert (await client.head("/gastos")).headers["X-App-Build"] == build
+    assert f'const BUILD = "{build}"' in await (await client.get("/sw.js")).text()
