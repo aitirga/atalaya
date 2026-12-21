@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.128
+
+- Permitir ajustar el basal inicial, aprender del reposo diario y revisar e importar entrenamientos de Salud de Apple sin duplicar la actividad.
+
 ## 0.10.127
 
 - Mostrar el margen aportado por la actividad del día y simular una comida sin alterar el diario.
