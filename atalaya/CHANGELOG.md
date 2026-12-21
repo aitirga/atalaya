@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.127
+
+- Mostrar el margen aportado por la actividad del día y simular una comida sin alterar el diario.
+
 ## 0.10.126
 
 - Guiar en Auto el frente y los dos perfiles con OK verde, aprovechar hasta cuatro ángulos intermedios y orientar la cámara con un solo borde del espejo.
