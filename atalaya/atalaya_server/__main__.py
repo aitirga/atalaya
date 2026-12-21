@@ -64,6 +64,8 @@ from . import (
     expenses,
     floorplan,
     live_matches,
+    mac_play,
+    macs,
     now_brief,
     nutrition,
     pc,
@@ -471,6 +473,10 @@ def main() -> None:
     # A Windows PC on the TV, driven from the TV's own block (pc.py, and its agent in pc_agent/).
     pcs = pc.demo_pcs(hub, toolbox.appliances) if hub.mode == "demo" else pc.create(hub, toolbox, pc_dir)
     pc.setup(app, pcs)
+    # Its Steam games played on a Mac (mac_play.py), and the Macs paired for it (macs.py, its agent in mac_agent/).
+    on_mac = mac_play.demo(pcs) if hub.mode == "demo" else mac_play.create(pcs, pc_dir)
+    macs.setup(app, on_mac.macs)
+    mac_play.setup(app, on_mac)
     # The phones told about esports: the morning's briefing, and the reminders of who has no phone of their own.
     esports_notify = [str(name) for name in options.get("esports_notify") or []]
     esports_notify += [n.strip() for n in os.environ.get("ATALAYA_ESPORTS_NOTIFY", "").split(",") if n.strip()]

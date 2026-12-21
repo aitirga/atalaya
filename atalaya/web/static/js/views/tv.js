@@ -26,7 +26,9 @@ import { Bar } from "../ui.js";
 import "../strings-esports.js";
 import { useWatchTarget } from "./player.js";
 import { EsportsPane, WhereToWatch } from "./esports.js";
+import { macGame } from "../mac-play.js";
 import { GamesPicker, GamesRows, gameName, hasGames } from "./games.js";
+import { MacGame } from "./mac-games.js";
 import { PcRemote, PcScreen, PcSettings, offLabel, pcOf, pcShown, pcSite, pcTitle, usePc } from "./pc.js";
 import { FloatingMenu, useHoldMenu } from "./quick-actions.js";
 import { AppMark, appLabel, brandOf, localLink, hasSearchApp, streamerApps } from "./tv-brands.js";
@@ -1252,7 +1254,8 @@ function RemotePane({ appliance, now, launcher, energy }) {
       <button type="button" class="btn small" onClick=${() => open(null)}><${Icon} name="tv" />${t(opening === "box" ? "tv.opening_box" : "tv.remote.wake")}</button>
     </div>`;
   else if (now.on) body = html`<${TvOwnRemote} appliance=${appliance} now=${now} />`;
-  return html`<${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
+  return html`${pc && !store.guest && html`<${MacGame} pc=${pc} />`}
+    <${SourceRail} appliance=${appliance} now=${now} launcher=${launcher} pcOrders=${pcOrders} />
     <${TvPlayer} appliance=${appliance} now=${now} remote=${body} />
     ${now.on && html`<div class="tv-sheet-volume"><${TvVolume} appliance=${appliance} entity=${entity} media=${now.media} now=${now} /><${OffKey} entity=${entity} /></div>`}
     ${now.on && !store.guest && (now.onPc && pc?.online || now.onBox && now.hasBox) && html`
@@ -1501,7 +1504,7 @@ export function TvControls({ appliance, energy }) {
   // What was asked for from the room's block (a series' card), or the remote, which says what is on,
   // when something is on or the TV is off (it switches it on).
   const [info, setInfo] = useState(() => takeInfo(appliance.id));
-  const [asked, setPane] = useState(() => takePane(appliance.id) || (info ? "library" : !now.on || (connected && hasMedia(now.playing)) || (now.onPc && (pc.state?.page || pc.state?.steam?.game)) ? "remote" : null));
+  const [asked, setPane] = useState(() => takePane(appliance.id) || (info ? "library" : macGame(store.pc, pc) || !now.on || (connected && hasMedia(now.playing)) || (now.onPc && (pc.state?.page || pc.state?.steam?.game)) ? "remote" : null));
   const pane = panes.includes(asked) ? asked : !now.hasBox && !pc ? "remote" : panes[0];
   // Which way the last switch went, so the new tab slides in from that side.
   const [step, setStep] = useState(0);
@@ -1536,10 +1539,13 @@ export function TvControls({ appliance, energy }) {
   const live = panes.includes("esports") ? matchesNow().length : 0;
   const halfway = (store.watched || []).filter((item) => !item.tv || item.tv === appliance.id).length;
   const listed = (store.wanted || []).length;
+  const onMac = !store.guest && macGame(store.pc, pc);
   const playingGame = now.onPc && gameName(pc);
   const games = (pc?.games || []).length;
   const hints = {
-    library: playingGame
+    library: onMac
+      ? t("mac.tab", { name: onMac.name })
+      : playingGame
       ? t("pc.gaming", { name: playingGame })
       : fresh
         ? t(fresh === 1 ? "tv.tab.fresh_one" : "tv.tab.fresh", { n: fresh })
@@ -1551,7 +1557,7 @@ export function TvControls({ appliance, energy }) {
               ? t("tv.tab.games", { n: games })
               : "",
     esports: panes.includes("esports") ? esportsHint(live) : "",
-    remote: remoteHint(now),
+    remote: onMac ? t("mac.tab", { name: onMac.name }) : remoteHint(now),
     find: t(store.assistant?.enabled ? "tv.tab.find_ai" : "tv.tab.find"),
   };
   const badges = {

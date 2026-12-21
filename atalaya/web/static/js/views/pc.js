@@ -25,6 +25,7 @@ import { pcInputNotice, showsPc } from "../pc-input.js";
 import "../strings-pc.js";
 import { Chapters, LangTag, chaptersShown, clockLabel, languageName } from "./esports-tournaments.js";
 import { SteamRemote, gameName } from "./games.js";
+import { MacSettings } from "./mac-games.js";
 import { UsbChip, UsbSettings, usbOf } from "./usb.js";
 import { FloatingMenu, useHoldMenu } from "./quick-actions.js";
 import { episodeOf } from "../embed.js";
@@ -877,6 +878,7 @@ export function PcSettings({ pc }) {
       : html`<small class="hint">${t("pc.input.none")}</small>`}
     <${PcPower} pc=${pc} />
     <${UsbSettings} pc=${pc} />
+    <${MacSettings} />
     <div class="pc-row">
       ${pc.version && html`<small class="hint">${t("pc.version", { version: pc.version })}</small>`}
       <button type="button" class=${`btn small quiet${sure ? " danger" : ""}`} onClick=${forget}><${Icon} name="trash" />${t(sure ? "pc.forget.confirm" : "pc.forget")}</button>

@@ -37,6 +37,10 @@ VirtualHere (atalaya-pc 0.11 on, its virtualhere.py): the controllers and keyboa
 are taken by the PC when anything is opened on it (a game before it starts) and kept from then on; the
 page says whether they are all with the PC and can leave some out (by name), take them now or let go.
 
+Played on a Mac (atalaya-pc 0.16 on, its mac_play.py): mac_play.py asks the PC for a game with its monitor
+ready to be streamed, and the Mac (macs.py) for Moonlight. The TV is not touched, and meanwhile nothing else
+is opened on the PC nor is it put to sleep.
+
 None of this answers from outside the house (the public door): neither the pairing nor the agent.
 """
 
@@ -112,6 +116,7 @@ LSFG_VERSION = (0, 14)
 USB_VERSION = (0, 11)  # VirtualHere
 USB_ACTIONS = frozenset({"connect", "release", "check"})
 MAX_USB_SKIP = 20
+MAC_VERSION = (0, 16)  # a game played on a Mac
 AUTO_SLEEP_VERSION = (0, 12)  # the agent says how many minutes nobody touched the PC
 IDLE_CHOICES = (15, 30, 60, 120)  # minutes of nothing before it is put to sleep
 GAME_CLOSED_MINUTES = 5  # after a game closes, with nobody touching it since
@@ -151,7 +156,16 @@ def in_use(state: dict[str, Any]) -> str | None:
     video = page.get("video") if isinstance(page.get("video"), dict) else None
     if video and not video.get("paused") and not video.get("ended"):
         return "video"
+    if mac_session(state) or (state.get("mac") or {}).get("clients"):
+        return "mac"
     return None
+
+
+def mac_session(state: dict[str, Any]) -> dict[str, Any] | None:
+    """The game of this PC being played on a Mac, as its agent says it: {id, appid, name, phase, left…}."""
+    mac = state.get("mac")
+    session = mac.get("session") if isinstance(mac, dict) else None
+    return session if isinstance(session, dict) else None
 
 
 def at_least(version: str | None, wanted: tuple[int, int]) -> bool:
@@ -178,10 +192,10 @@ def agent_version(folder: Path = AGENT_DIR) -> str:
         return "0.0.0"
 
 
-def agent_package(folder: Path = AGENT_DIR) -> tuple[str, bytes]:
+def agent_package(folder: Path = AGENT_DIR, name: str = "atalaya_pc") -> tuple[str, bytes]:
     """The agent as a source package (atalaya_pc-0.1.0.tar.gz) that uv installs on the PC."""
     version = agent_version(folder)
-    root = f"atalaya_pc-{version}"
+    root = f"{name}-{version}"
     buffer = io.BytesIO()
     # A fixed date, so that the same folder always gives the same bytes.
     with (
@@ -452,6 +466,8 @@ class Pcs:
         # reports it, and every address opened with the person who asked (None: not known).
         self.on_state: list[Callable[[dict[str, Any] | None], None]] = []
         self.on_open: list[Callable[[str, str | None], None]] = []
+        self.on_link: list[Callable[[str, dict[str, Any]], None]] = []  # each PC's whole state, as it says it
+        self.macs: Callable[[], dict[str, Any]] | None = None  # what the page sees of the Macs (mac_play.py)
         self._covers: dict[str, tuple[float, bytes]] = {}  # with nowhere to keep them (the demo house)
         self._started = time.time()  # a cover missing before a restart (a new version) is looked for again
         self._reading: dict[str, asyncio.Future[Any]] = {}  # PC id -> asking its agent for its games
@@ -535,7 +551,18 @@ class Pcs:
                     "steam": bool(item.games) or bool((link.state if link else {}).get("steam")),
                 }
             )
-        return {"pcs": pcs, "pairing": {"code": code[0], "until": code[1]} if code else None}
+        return {
+            "pcs": pcs,
+            "pairing": {"code": code[0], "until": code[1]} if code else None,
+            "mac": self.macs() if self.macs is not None else None,
+        }
+
+    def not_on_mac(self, item: Paired) -> None:
+        """Refuse what would take the PC's screen from a game played on a Mac, before the TV is touched."""
+        link = self.links.get(item.id)
+        session = mac_session(link.state) if link else None
+        if session:
+            raise PcError(f"El PC está con {session.get('name') or 'un juego'} en el Mac")
 
     # --- pairing ---------------------------------------------------------------------------------
 
@@ -1180,6 +1207,7 @@ class Pcs:
         if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname or len(url) > MAX_URL:
             raise PcError("only web links can be opened")
         item = self.get(pc_id)
+        self.not_on_mac(item)
 
         # Older agents ignore the flag. Check before switching inputs or showing their desktop.
         choice = self._choose(item)
@@ -1218,6 +1246,7 @@ class Pcs:
     async def show(self, pc_id: str) -> dict[str, Any]:
         """The TV on the PC's input, as it is: nothing is opened or put away on the PC, which is woken when off."""
         item = self.get(pc_id)
+        self.not_on_mac(item)
         choice = self._choose(item)
 
         async def wake_pc() -> tuple[bool, bool]:
@@ -1505,6 +1534,7 @@ class Pcs:
         game = next((game for game in item.games if game["appid"] == appid), None) if _appid(appid) else None
         if game is None:
             raise PcError("no such game on this PC")
+        self.not_on_mac(item)
         choice = self._choose(item)
         link = await self._connected(pc_id)
         if choice and not choice.current:
@@ -1531,6 +1561,7 @@ class Pcs:
         if not isinstance(action, str) or action not in STEAM_ACTIONS:
             raise PcError(f"the Steam actions are {sorted(STEAM_ACTIONS)}")
         item = self.get(pc_id)
+        self.not_on_mac(item)
         choice = self._choose(item) if action == "bigpicture" else None
         link = await self._connected(pc_id) if action == "bigpicture" else self.link(pc_id)
         if choice and not choice.current:
@@ -1642,6 +1673,7 @@ class Pcs:
                 elif kind == "state" and isinstance(data.get("state"), dict):
                     self._game_running(item, link.state, data["state"])
                     link.state = data["state"]
+                    self._linked(item, link)
                     await self.sync_motion(item, link)
                     if item.id in self._dark_since and not self._dark(item, link):
                         self._dark_since.pop(item.id, None)
@@ -1654,6 +1686,13 @@ class Pcs:
                 log.info("the PC %s went away", item.name)
                 self.changed(save=False)
         return ws
+
+    def _linked(self, item: Paired, link: Link) -> None:
+        for observer in self.on_link:
+            try:
+                observer(item.id, link.state)
+            except Exception:  # noqa: BLE001 - an observer never stops the PC's socket
+                log.exception("an observer of the PC failed")
 
     def _observe(self, link: Link) -> None:
         for observer in self.on_state:
@@ -1676,6 +1715,7 @@ class Pcs:
         if isinstance(data.get("state"), dict):
             link.state = data["state"]
             self._observe(link)
+            self._linked(item, link)
         macs = [str(mac) for mac in data.get("macs") or [] if isinstance(mac, str)][:8]
         if macs and macs != item.macs:
             item.macs = macs
@@ -2256,6 +2296,20 @@ class DemoLink(Link):
             elif action == "shutdown":
                 steam = {"running": False, "game": None, "name": None, "bigpicture": False}
             self.state = {**self.state, "steam": steam}
+        elif op == "mac":
+            steam = dict(self.state.get("steam") or {})
+            if args.get("action") == "start":
+                name = next((name for appid, name, *_ in DEMO_GAMES if appid == args.get("appid")), None)
+                keep = ("appid", "width", "height", "hz", "frames")
+                session = {key: args.get(key) for key in keep} | {"id": args.get("session"), "name": name}
+                session |= {"phase": "playing", "left": None, "lsfg": "off", "reason": None}
+                steam |= {"running": True, "game": args.get("appid"), "name": name}
+                self.state = {**self.state, "page": None, "mac": {"clients": 1, "session": session, "last": None}}
+            elif now := mac_session(self.state):
+                last = {key: now[key] for key in ("id", "appid", "name")} | {"reason": "asked"}
+                steam |= {"game": None, "name": None}
+                self.state = {**self.state, "mac": {"clients": 0, "session": None, "last": last}}
+            self.state = {**self.state, "steam": steam}
         elif op == "usb":
             skip = args.get("skip", self.skip_usb)
             self.skip_usb = skip if isinstance(skip, list) else []
@@ -2329,5 +2383,6 @@ def demo_pcs(hub: Hub, appliances: Callable[[], list[Appliance]]) -> Pcs:
     link.state["power"] = DEMO_POWER
     link.state["steam"] = {"running": True, "game": None, "name": None, "bigpicture": False, "closing": False}
     link.state["usb"] = demo_usb(True)
+    link.state["mac"] = {"clients": 0, "session": None, "last": None}
     pcs.links[item.id] = link
     return pcs

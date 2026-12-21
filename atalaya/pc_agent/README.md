@@ -28,6 +28,13 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   from its folder ended) and Steam started or shut down. The links are opened by Windows' shell, so a
   Steam started from here does not belong to this program's task. What it shows also says the game
   running (the registry's `RunningAppID`) and whether Big Picture is on screen.
+- **mac** (`mac_play.py`): a Steam game streamed to a Mac. `start` puts the windows away, leaves the PC's own
+  monitor alone at the size and rate asked for, and starts the game (or keeps the one running). From there
+  this program looks after it: Vibepollo's log says who is connected, the game waits two minutes for
+  somebody who left, and at the end (the game closed, nobody back, or `close`) the game is closed and the
+  displays, the windows and Lossless Scaling go back to how they were. It is written down, so a restart in
+  the middle goes on with it, or puts all back. Meanwhile nothing else is opened on the screen, nor is this
+  program updated. What it shows says the session and its time left. It asks for no administrator rights.
 - **usb** (`virtualhere.py`): the devices of a VirtualHere hub (controllers, keyboard), taken with the
   client's own command line (`vhui64.exe -t "LIST"`, `"USE,<address>"`) when anything is opened (a game
   before it starts) and kept: every 20 s any that dropped is taken again, unless someone else uses it.

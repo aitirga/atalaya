@@ -2447,6 +2447,7 @@ async def test_display_recovery_skips_sleep_and_correct_layout_and_rechecks_afte
     monkeypatch.setattr(displays, "data_dir", lambda: tmp_path)
     monkeypatch.setattr(displays, "CHECK_SECONDS", 0.01)
     agent = SimpleNamespace(awake=asyncio.Event(), quit=asyncio.Event(), display=SimpleNamespace(state="off"))
+    agent.mac = SimpleNamespace(active=False)
     desired = tuple(ids.values())[:2]
     active = Mock(side_effect=[desired, (*desired, ids["virtual"]), desired])
     restore = Mock(side_effect=lambda _: agent.quit.set())

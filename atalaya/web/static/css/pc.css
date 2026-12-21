@@ -148,6 +148,26 @@ button.pc-upscale:hover { color: var(--accent); }
 .game-now-text small { color: var(--text-2); font-size: 12px; }
 .game-now-text b { overflow: hidden; font: 700 16px var(--display); text-overflow: ellipsis; white-space: nowrap; }
 
+/* ---- a game on the Mac (views/mac-games.js) ---- */
+.mac-where { display: grid; gap: 8px; margin-bottom: 6px; }
+.mac-where .hint { padding: 0 4px; }
+.mac-where .seg button:disabled { opacity: 0.45; }
+.mac-game { display: grid; gap: 10px; margin-bottom: 14px; padding: 12px; border-radius: 22px; background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 17%, var(--surface-solid)), var(--surface-solid) 75%); }
+.mac-game.away { background: linear-gradient(150deg, color-mix(in srgb, var(--warn) 19%, var(--surface-solid)), var(--surface-solid) 75%); }
+.mac-game .game-now { padding: 0; background: none; }
+.mac-game .game-now-text small { display: flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
+.mac-game .game-now-text small .icon { flex: none; width: 14px; height: 14px; }
+.mac-game .game-now-text b { font-size: 19px; }
+.mac-game .pc-row { justify-content: flex-start; margin: 0; }
+.mac-game .btn.small { height: 40px; }
+.mac-back { background: var(--accent) !important; color: var(--on-accent); }
+.mac-back .icon { color: var(--on-accent); }
+.mac-left { height: 4px; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--text) 10%, transparent); }
+.mac-left i { display: block; height: 100%; border-radius: inherit; background: var(--warn); transition: width 1s linear; }
+.mac-left.going i { width: 34%; background: var(--accent); animation: mac-going 1.5s ease-in-out infinite; }
+@keyframes mac-going { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
+@media (prefers-reduced-motion: reduce) { .mac-left.going i { width: 100%; animation: none; opacity: 0.5; } }
+
 /* ---- VirtualHere's controllers (views/usb.js) ---- */
 .usb-chip.ok .icon { color: var(--ok); }
 .usb-chip.warn { color: var(--warn); }

@@ -1,0 +1,284 @@
+"""The Macs where the PC's games can be played (mac_play.py): paired and connected like a PC, but apart.
+
+A Mac runs atalaya-mac (the mac_agent folder: its own README), which dials into /api/mac/agent with the key it
+got when it paired. Pairing is the PC's (pc.py): a one-time code, one line to paste in Terminal, a key. It is
+kept in a list of its own, so that a Mac is never offered as something to put on the TV.
+
+Neither the pairing nor the agent answers from outside the house.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import secrets
+import time
+from collections.abc import Callable
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Any
+
+from aiohttp import WSMsgType, web
+
+from .assistant_routes import _body, _fail, _same_origin
+from .hub import log
+from .pc import CODE_SECONDS, CODE_TRIES, MAX_NAME, Link, PcError, _hash, _inside, agent_package, agent_version
+from .viewer import normalize_address
+
+AGENT_DIR = Path(__file__).resolve().parent.parent / "mac_agent"
+INSTALL_SCRIPT = Path(__file__).resolve().parent / "mac_install.sh"
+PACKAGE = "atalaya_mac"
+MAX_HOSTS = 8
+
+
+@dataclass
+class Mac:
+    id: str
+    name: str
+    token: str  # its key's hash
+    paired: float
+
+
+class Macs:
+    def __init__(self, path: Path | None) -> None:
+        self.path = path
+        self.paired: dict[str, Mac] = {}
+        self.links: dict[str, Link] = {}
+        self.moonlight: dict[str, dict[str, Any]] = {}  # Mac id -> its Moonlight: version and PCs it knows
+        self.code: tuple[str, float, int] | None = None  # the one-time code, until when, tries left
+        self.on_change: Callable[[], None] = lambda: None
+        self._load()
+
+    def _load(self) -> None:
+        if self.path is None:
+            return
+        try:
+            raw = json.loads(self.path.read_text())
+            self.paired = {item["id"]: Mac(**item) for item in raw.get("macs") or []}
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, TypeError, KeyError) as error:
+            log.warning("could not read the Macs in %s: %s", self.path, error)
+
+    def _save(self) -> None:
+        if self.path is None:
+            return
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            self.path.write_text(json.dumps({"macs": [asdict(item) for item in self.paired.values()]}, indent=1))
+        except OSError as error:
+            log.warning("could not keep the Macs: %s", error)
+
+    def describe(self) -> dict[str, Any]:
+        code = self.code if self.code and self.code[1] > time.time() else None
+        return {
+            "macs": [
+                {
+                    "id": item.id,
+                    "name": item.name,
+                    "online": item.id in self.links,
+                    "moonlight": self.moonlight.get(item.id),
+                    "state": self.links[item.id].state if item.id in self.links else {},
+                }
+                for item in self.paired.values()
+            ],
+            "pairing": {"code": code[0], "until": code[1]} if code else None,
+        }
+
+    # --- pairing ---------------------------------------------------------------------------------
+
+    def new_code(self) -> dict[str, Any]:
+        self.code = (f"{secrets.randbelow(1_000_000):06d}", time.time() + CODE_SECONDS, CODE_TRIES)
+        self.on_change()
+        return {"code": self.code[0], "until": self.code[1]}
+
+    def cancel_code(self) -> None:
+        self.code = None
+        self.on_change()
+
+    def code_valid(self, code: str) -> bool:
+        return bool(self.code and self.code[1] > time.time() and secrets.compare_digest(self.code[0], code))
+
+    def pair(self, code: str, name: str) -> tuple[Mac, str]:
+        """Swap the one-time code for a key: a new Mac, or the one of the same name paired again."""
+        if not self.code or self.code[1] <= time.time():
+            raise PcError("no code is waiting: ask Atalaya for a new one")
+        if not secrets.compare_digest(self.code[0].encode(), code.strip().encode()):
+            left = self.code[2] - 1
+            self.code = (self.code[0], self.code[1], left) if left > 0 else None
+            self.on_change()
+            raise PcError("wrong code")
+        self.code = None
+        name = " ".join(name.split())[:MAX_NAME] or "Mac"
+        token = secrets.token_urlsafe(32)
+        item = next((item for item in self.paired.values() if item.name == name), None)
+        if item is None:
+            item = Mac(secrets.token_hex(4), name, _hash(token), time.time())
+            self.paired[item.id] = item
+        else:
+            item.token = _hash(token)
+            self._hang_up(item.id)
+        log.info("paired the Mac %s", name)
+        self._save()
+        self.on_change()
+        return item, token
+
+    def forget(self, mac_id: str) -> None:
+        self.paired.pop(mac_id, None)
+        self.moonlight.pop(mac_id, None)
+        self._hang_up(mac_id)
+        self._save()
+        self.on_change()
+
+    def _hang_up(self, mac_id: str) -> None:
+        if (link := self.links.pop(mac_id, None)) is not None:
+            asyncio.ensure_future(link.ws.close())
+
+    def ready(self, mac_id: str | None = None) -> tuple[Mac, Link]:
+        """A Mac that is connected now: the one asked for, or the first."""
+        wanted = [mac_id] if mac_id else list(self.paired)
+        found = next((key for key in wanted if key in self.links and key in self.paired), None)
+        if found is None:
+            raise PcError("El Mac no está conectado: ábrelo y prueba otra vez" if self.paired else "No hay ningún Mac")
+        return self.paired[found], self.links[found]
+
+    # --- the agent's socket ----------------------------------------------------------------------
+
+    async def serve(self, request: web.Request) -> web.WebSocketResponse:
+        token = request.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        hashed = _hash(token)
+        item = next((item for item in self.paired.values() if secrets.compare_digest(item.token, hashed)), None)
+        if not token or item is None:
+            raise web.HTTPUnauthorized(text="unknown Mac")
+        ws = web.WebSocketResponse(heartbeat=15, max_msg_size=64 * 1024)
+        await ws.prepare(request)
+        link = Link(ws, f"{request.scheme}://{request.host}")
+        if (old := self.links.get(item.id)) is not None:
+            old.drop()
+            await old.ws.close()
+        self.links[item.id] = link
+        log.info("the Mac %s connected from %s", item.name, normalize_address(request.remote))
+        try:
+            async for message in ws:
+                if message.type != WSMsgType.TEXT:
+                    break
+                try:
+                    data = json.loads(message.data)
+                except ValueError:
+                    continue
+                if not isinstance(data, dict):
+                    continue
+                if data.get("type") == "reply":
+                    link.answered(data)
+                    continue
+                if isinstance(data.get("state"), dict):
+                    link.state = data["state"]
+                if data.get("type") == "hello":
+                    await self._hello(item, link, data)
+                self.on_change()
+        finally:
+            link.drop()
+            if self.links.get(item.id) is link:
+                del self.links[item.id]
+                log.info("the Mac %s went away", item.name)
+                self.on_change()
+        return ws
+
+    async def _hello(self, item: Mac, link: Link, data: dict[str, Any]) -> None:
+        link.version = str(data.get("version") or "")
+        about = data.get("moonlight") if isinstance(data.get("moonlight"), dict) else {}
+        hosts = about.get("hosts") if isinstance(about.get("hosts"), list) else []
+        version = about.get("version")
+        self.moonlight[item.id] = {
+            "version": version[:20] if isinstance(version, str) else None,
+            "hosts": [host[:MAX_NAME] for host in hosts if isinstance(host, str)][:MAX_HOSTS],
+        }
+        wanted = agent_version(AGENT_DIR)
+        if link.version and link.version != wanted:
+            package = f"{link.base}/mac/{agent_package(AGENT_DIR, PACKAGE)[0]}"
+            log.info("the Mac %s runs atalaya-mac %s: asking it to update to %s", item.name, link.version, wanted)
+            await link.ws.send_json({"id": 0, "op": "update", "package": package})
+
+
+# --- HTTP ----------------------------------------------------------------------------------------
+
+MACS = web.AppKey("macs", Macs)
+
+
+def setup(app: web.Application, macs: Macs) -> None:
+    app[MACS] = macs
+    app.router.add_get("/mac/install.sh", _install)
+    app.router.add_get("/mac/{file}", _package)
+    app.router.add_post("/api/mac/pair", _pair)
+    app.router.add_get("/api/mac/agent", _agent)
+    app.router.add_post("/api/mac/pairing", _pairing)
+    app.router.add_delete("/api/mac/pairing", _pairing_cancel)
+    app.router.add_delete("/api/mac/{id}", _forget)
+
+    async def close(_app: web.Application) -> None:
+        for link in list(macs.links.values()):
+            await link.ws.close()
+
+    app.on_shutdown.append(close)
+
+
+async def _install(request: web.Request) -> web.Response:
+    """The script that installs and pairs the agent, with this Atalaya's address and the code."""
+    _inside(request)
+    code = request.query.get("code", "")
+    if not code.isdigit() or not request.app[MACS].code_valid(code):
+        script = "echo 'Ese código ya no vale: pide otro en Atalaya.' >&2\nexit 1\n"
+    else:
+        server = f"{request.scheme}://{request.host}"
+        script = (
+            INSTALL_SCRIPT.read_text(encoding="utf-8")
+            .replace("__SERVER__", server)
+            .replace("__CODE__", code)
+            .replace("__PACKAGE__", f"{server}/mac/{agent_package(AGENT_DIR, PACKAGE)[0]}")
+        )
+    return web.Response(text=script, content_type="text/plain", charset="utf-8", headers={"Cache-Control": "no-store"})
+
+
+async def _package(request: web.Request) -> web.Response:
+    _inside(request)
+    name, body = agent_package(AGENT_DIR, PACKAGE)
+    if request.match_info["file"] != name:
+        raise web.HTTPNotFound(text=f"the agent here is {name}")
+    return web.Response(body=body, content_type="application/gzip", headers={"Cache-Control": "no-store"})
+
+
+async def _pair(request: web.Request) -> web.Response:
+    """The agent swaps the one-time code for its key ({code, name} -> {token, id})."""
+    _inside(request)
+    try:
+        body = json.loads(await request.text())
+        item, token = request.app[MACS].pair(str(body.get("code") or ""), str(body.get("name") or ""))
+    except (ValueError, AttributeError) as error:
+        return _fail(str(error), 403 if isinstance(error, PcError) else 400)
+    return web.json_response({"ok": True, "id": item.id, "token": token})
+
+
+async def _agent(request: web.Request) -> web.StreamResponse:
+    _inside(request)
+    return await request.app[MACS].serve(request)
+
+
+async def _pairing(request: web.Request) -> web.Response:
+    """A one-time code for a new Mac, and the line to paste in its Terminal."""
+    await _body(request)
+    _inside(request)
+    answer = request.app[MACS].new_code()
+    command = f"curl -fsSL '{request.scheme}://{request.host}/mac/install.sh?code={answer['code']}' | sh"
+    return web.json_response({"ok": True, **answer, "command": command})
+
+
+async def _pairing_cancel(request: web.Request) -> web.Response:
+    _same_origin(request)
+    request.app[MACS].cancel_code()
+    return web.json_response({"ok": True})
+
+
+async def _forget(request: web.Request) -> web.Response:
+    _same_origin(request)
+    request.app[MACS].forget(request.match_info["id"])
+    return web.json_response({"ok": True})

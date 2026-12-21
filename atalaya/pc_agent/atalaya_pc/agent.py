@@ -35,6 +35,7 @@ from . import (
     displays,
     keys,
     lossless,
+    mac_play,
     nvidia,
     pointer,
     power,
@@ -87,6 +88,8 @@ GUARD_LOST = 0.05
 GUARD_STRIKES = 2
 MPV_LOAD_SECONDS = 45.0  # yt-dlp and the stream may take a while before the video is there
 PLAYERS = ("chrome", "mpv")
+# Refused while a game is played on the Mac: they would take its screen, or close it without undoing anything.
+ON_SCREEN_OPS = frozenset({"open", "stash", "restore", "steam", "sleep"})
 _MAC = re.compile(r"^([0-9A-F]{2}-){5}[0-9A-F]{2}$", re.I)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
@@ -264,6 +267,7 @@ class Agent:
         self.awake.set()
         self._sleeping: asyncio.Task[None] | None = None
         self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self.mac = mac_play.create(self, stash_file.path.parent)  # a game played on a Mac, looked after here
 
     # --- what it shows ---------------------------------------------------------------------------
 
@@ -288,7 +292,14 @@ class Agent:
         state["lsfg"] = {"status": self.motion.status, "hz": self.motion.hz}
         state["display"] = self.display.state
         state["idle"] = power.idle_minutes()  # minutes without a key or the mouse: Atalaya puts it to sleep
+        state["mac"] = self.mac.said()
         return state | {"steam": await asyncio.to_thread(self._steam_status), "usb": self.usb.state}
+
+    async def tell(self) -> None:
+        """Say now what changed, without waiting for the next look."""
+        if self._ws is not None:
+            with contextlib.suppress(ConnectionError, aiohttp.ClientError):
+                await self._send_state(self._ws)
 
     def _steam_status(self) -> dict[str, Any] | None:
         titles: list[str] = []
@@ -365,9 +376,15 @@ class Agent:
             raise OSError("this PC's windows cannot be driven here")
         return self.api
 
-    async def put_away(self) -> int:
+    async def clear_screen(self, keep: set[int] = frozenset()) -> int:
+        """Nothing of Atalaya's nor of anybody on screen, for a game; `keep` are the programs left as they are."""
+        await self._quit_mpv()
+        await self.chrome.quit()
+        return await self.put_away(keep) if self.api is not None else 0
+
+    async def put_away(self, keep: set[int] = frozenset()) -> int:
         """Minimise what is on screen, remembering it; Atalaya's Chrome (and a twin getting ready) is left alone."""
-        skip = await self.chrome.pids()
+        skip = await self.chrome.pids() | keep
         if self._incoming is not None:
             skip |= await self._incoming.pids()
         if self.mpv.process is not None and self.mpv.process.poll() is None:
@@ -1011,12 +1028,22 @@ class Agent:
         self.updating = True
         self.quit.set()
 
+    async def _update_late(self, package: str) -> None:
+        """The update that waited for a game to end: nobody is answering an order, so it hangs up itself."""
+        await self.update(package)
+        if self._ws is not None:
+            await self._ws.close()
+
     async def handle(self, order: dict[str, Any]) -> Any:
         op = order.get("op")
         if op == "ping":
             return {}
         if op == "display":
             return {"requested": power.wake_display()}
+        if op == "mac":
+            return await self.mac.order(order)
+        if op in ON_SCREEN_OPS and self.mac.active:
+            raise ValueError(f"El PC está con {self.mac.session.name} en el Mac")
         if op == "open" or (op == "steam" and order.get("action") in ("launch", "bigpicture")):
             power.wake_display()
         if op == "status":
@@ -1141,6 +1168,9 @@ class Agent:
             package = str(order.get("package") or "")
             if not re.match(r"^https?://[^'\s]+$", package):
                 raise ValueError("bad package link")
+            if self.mac.active:  # nothing is replaced under a game: it waits for it to end
+                self.mac.after = lambda: self._update_late(package)
+                return {"waiting": True}
             await self.update(package)
             return {}
         raise ValueError(f"unknown order {op!r}")
@@ -1246,10 +1276,12 @@ class Agent:
         usb_keeper = asyncio.create_task(self.keep_usb())
         self.display.start()
         layout = asyncio.create_task(displays.keep(self))
+        mac_keeper = asyncio.create_task(self.mac.watch())
         try:
             await self._connect()
         finally:
             layout.cancel()
+            mac_keeper.cancel()
             self.display.close()
             usb_keeper.cancel()
             pointer_keeper.cancel()

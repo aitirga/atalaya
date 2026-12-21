@@ -723,6 +723,25 @@ closes it again. The PC reads all of this from Steam's own files, with no Steam
 account or key. Covers come from the PC's Steam or from Steam's servers and are
 kept in Atalaya. A game started on the PC by hand also counts as played last.
 
+**Playing on the Mac.** Over the games, **Play on: TV · Mac** chooses where a tap plays
+them; each device remembers its own. On the Mac, the game still runs on the PC and
+[Moonlight](https://moonlight-stream.org) shows it, already set up, whatever device you
+asked from. The TV is not touched, and a PC that sleeps is woken. Atalaya measures how far
+from home the Mac is and picks the picture: 1440p at 120 fps at home, 1440p at 60 away and
+1080p at 60 on a poor network (**Lighter picture** switches to that one while you play).
+
+The **Remote** shows the game: how it is opening, where it is being played and **Close the
+game**. Close Moonlight and the game waits two minutes, with **Back to the game** and
+**Close now**; after that it is closed, and what was not saved is lost. However it ends
+(from the game, from Moonlight or from Atalaya), the PC's displays, refresh rate and windows
+go back to how they were, and so does the Mac's Wi-Fi. A PC that Atalaya woke for this goes
+back to sleep. The PC looks after all of it, so a restart of Atalaya does not stop the game.
+
+It needs Sunshine, Apollo or Vibepollo on the PC and Moonlight on the Mac, already paired
+with each other. Choose **Mac** the first time and Atalaya shows the line to paste in the
+Mac's Terminal: it installs a small program (`atalaya/mac_agent`) that opens and closes
+Moonlight, and nothing else. The PC's settings list the Macs and forget them.
+
 **Sleeping by itself.** Atalaya puts the PC to sleep when nobody is using it: after
 30 minutes of nothing (15 min, 1 h or 2 h in the PC's settings), 5 minutes after a game
 closes, or 3 minutes after its TV is switched off, as long as nobody touches the keyboard

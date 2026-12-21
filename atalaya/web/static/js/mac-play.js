@@ -1,0 +1,51 @@
+// A PC's game played on a Mac, without the page: what the server says (store.pc.mac and each PC's
+// state.mac) made into what the selector and the card show (views/mac-games.js).
+
+/** The Mac to play on: the one connected, or the first paired, or null. */
+export const macOf = (house) => house?.mac?.macs?.find((mac) => mac.online) || house?.mac?.macs?.[0] || null;
+
+/** Why the Mac cannot be chosen now: "none" (none paired yet), "offline", or null when it can. */
+export function whyNotMac(house) {
+  const mac = macOf(house);
+  if (!mac) return "none";
+  return mac.online ? null : "offline";
+}
+
+/** Where a tap on a game plays it: this device's choice; on a Mac, the Mac; else the TV. */
+export function playTarget(house, choice, onMac = false) {
+  if (whyNotMac(house)) return "tv";
+  if (choice === "mac" || choice === "tv") return choice;
+  return onMac ? "mac" : "tv";
+}
+
+const SIZES = { home: "1440p 120 fps", away: "1440p 60 fps", light: "1080p 60 fps" };
+
+/**
+ * The game of this PC on the Mac, for its card: { phase, step, appid, name, left, picture, mac } or null.
+ * `phase` is starting, playing, away (Moonlight was closed: `left` seconds to come back) or ending.
+ */
+export function macGame(house, pc) {
+  const mac = house?.mac;
+  if (!mac || !pc) return null;
+  const kept = mac.session?.pc === pc.id ? mac.session : null;
+  const name = (mac.macs || []).find((item) => item.id === kept?.mac)?.name || macOf(house)?.name || "Mac";
+  const shape = { step: null, left: null, picture: kept?.picture || null, size: SIZES[kept?.picture] || null, mac: name };
+  if (mac.starting?.pc === pc.id) {
+    const { appid, step } = mac.starting;
+    return { ...shape, phase: "starting", step, appid, name: mac.starting.name };
+  }
+  const now = pc.online ? pc.state?.mac?.session : null;
+  if (!now) return null;
+  const phase = ["playing", "away", "ending"].includes(now.phase) ? now.phase : "starting";
+  return { ...shape, phase, step: phase === "starting" ? "opening" : null, appid: now.appid, name: now.name, left: now.left ?? null };
+}
+
+/** «1:43», for the time left to come back. */
+export const clock = (seconds) => `${Math.floor(Math.max(0, seconds) / 60)}:${String(Math.max(0, seconds) % 60).padStart(2, "0")}`;
+
+/** Another game the PC runs, which would be closed to play `appid` on the Mac: { appid, name } or null. */
+export function inTheWay(pc, appid) {
+  const steam = pc?.online ? pc.state?.steam : null;
+  if (!steam?.game || steam.game === appid || pc.state?.mac?.session) return null;
+  return { appid: steam.game, name: steam.name || (pc.games || []).find((game) => game.appid === steam.game)?.name || null };
+}

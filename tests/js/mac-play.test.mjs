@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { clock, inTheWay, macGame, macOf, playTarget, whyNotMac } from "../../atalaya/web/static/js/mac-play.js";
+
+const mac = { id: "m1", name: "MacBook Pro", online: true };
+const house = (more = {}) => ({ mac: { macs: [mac], session: null, starting: null, ...more } });
+const pc = (state = {}) => ({ id: "p1", online: true, games: [{ appid: 620, name: "Portal 2" }], state });
+
+test("each device keeps where it plays, a Mac plays on itself, and one that is off never", () => {
+  assert.equal(playTarget(house(), null), "tv");
+  assert.equal(playTarget(house(), null, true), "mac");
+  assert.equal(playTarget(house(), "tv", true), "tv");
+  assert.equal(playTarget(house(), "mac"), "mac");
+  const off = house({ macs: [{ ...mac, online: false }] });
+  assert.equal(whyNotMac(off), "offline");
+  assert.equal(playTarget(off, "mac"), "tv");
+  assert.equal(whyNotMac(house({ macs: [] })), "none");
+  assert.equal(whyNotMac(null), "none");
+  assert.equal(playTarget(null, "mac", true), "tv");
+  assert.equal(macOf(house({ macs: [{ id: "old", online: false }, mac] })).id, "m1");
+});
+
+test("the card follows the game: getting ready, played, waiting, and gone", () => {
+  assert.equal(macGame(house(), pc()), null);
+  assert.equal(macGame(null, pc()), null);
+  const kept = { id: "s", pc: "p1", mac: "m1", appid: 1, picture: "home" };
+  const starting = macGame(house({ starting: { pc: "p1", appid: 1, name: "Hades", step: "waking" } }), { id: "p1", online: false });
+  assert.deepEqual([starting.phase, starting.step, starting.name], ["starting", "waking", "Hades"]);
+  assert.equal(macGame(house({ starting: { pc: "other", appid: 1, name: "Hades", step: "waking" } }), pc()), null);
+  const session = { id: "s", appid: 1, name: "Hades", phase: "playing", left: null };
+  const playing = macGame(house({ session: kept }), pc({ mac: { session } }));
+  assert.deepEqual([playing.phase, playing.size, playing.mac], ["playing", "1440p 120 fps", "MacBook Pro"]);
+  const away = macGame(house({ session: kept }), pc({ mac: { session: { ...session, phase: "away", left: 103 } } }));
+  assert.deepEqual([away.phase, away.left], ["away", 103]);
+  assert.equal(macGame(house({ session: kept }), pc({ mac: { session: null } })), null);
+});
+
+test("another game is said before it is closed, and the time left reads as a clock", () => {
+  assert.equal(inTheWay(pc({ steam: { game: 620 } }), 1).name, "Portal 2");
+  assert.equal(inTheWay(pc({ steam: { game: 1 } }), 1), null);
+  assert.equal(inTheWay(pc({ steam: { game: 620 }, mac: { session: { appid: 620 } } }), 1), null);
+  assert.equal(inTheWay({ ...pc({ steam: { game: 620 } }), online: false }, 1), null);
+  assert.deepEqual([clock(103), clock(60), clock(5), clock(-3)], ["1:43", "1:00", "0:05", "0:00"]);
+});

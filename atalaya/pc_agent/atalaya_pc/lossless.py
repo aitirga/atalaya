@@ -1,5 +1,7 @@
 """Lossless Scaling 3.3 on Windows. Capture the player's finished picture with WGC.
 
+Used for videos (the player's window) and for games played on a Mac (mac_play.py), each with its own profile.
+
 LS has one settings file per Windows user. Start a private instance with a single
 frame-generation-only profile and put the original file back as soon as LS reads it.
 Never toggle or close a copy the user already had running.
@@ -24,13 +26,18 @@ log = logging.getLogger("atalaya-pc")
 Sample = Callable[[], Awaitable[tuple[int, float] | None]]
 
 
-def profile(hz: int) -> bytes:
+# What each mode scales with, besides generating frames up to the screen's rate: «smooth» leaves the game's
+# picture alone; «retro» is for old games that only draw a small window, enlarged by LS1 to the whole screen.
+GAME_MODES = {"smooth": "Off", "retro": "LS1"}
+
+
+def profile(hz: int, mode: str = "smooth") -> bytes:
     # LS 3.3 retains the LSFG3 names for adaptive mode and target with LSFG 4.
     return f"""<Settings>
   <MinimizeToTray>true</MinimizeToTray>
   <Hotkey>F24</Hotkey><HotkeyModifierKeys>Alt Control</HotkeyModifierKeys>
   <GameProfiles><Profile>
-    <Title>Default</Title><ScalingType>Off</ScalingType>
+    <Title>Default</Title><ScalingType>{GAME_MODES[mode]}</ScalingType>
     <FrameGeneration>LSFG4</FrameGeneration><LSFG3Mode1>ADAPTIVE</LSFG3Mode1>
     <LSFG3Target>{hz}</LSFG3Target><CaptureApi>WGC</CaptureApi>
     <HdrSupport>true</HdrSupport><DrawFps>false</DrawFps><ClipCursor>false</ClipCursor>
@@ -39,14 +46,14 @@ def profile(hz: int) -> bytes:
 
 
 @contextlib.contextmanager
-def temporary_profile(path: Path, hz: int):
+def temporary_profile(path: Path, hz: int, mode: str = "smooth"):
     path.parent.mkdir(parents=True, exist_ok=True)
     backup = path.with_name("Settings.atalaya-backup")
     incoming = path.with_name("Settings.atalaya-new")
     # Keep a recoverable original even if Windows shuts down in the middle of startup.
     if backup.exists():
         backup.replace(path)
-    incoming.write_bytes(profile(hz))
+    incoming.write_bytes(profile(hz, mode))
     original = path.exists()
     if original:
         path.rename(backup)
@@ -101,6 +108,7 @@ class Lossless:
         self.process: subprocess.Popen | None = None
         self.status = "off"
         self.hz = 0
+        self.mode = "smooth"  # one of GAME_MODES
         self.target: int | None = None
 
     def overlay(self) -> bool:
@@ -123,7 +131,7 @@ class Lossless:
             return
         settings = Path(os.environ["LOCALAPPDATA"]) / "Lossless Scaling/Settings.xml"
         self.status = "starting"
-        with temporary_profile(settings, self.hz):
+        with temporary_profile(settings, self.hz, self.mode):
             try:
                 self.process = subprocess.Popen([exe, "-StartMinimized"], cwd=exe.parent)  # noqa: S603
                 # LS expands the minimal XML several times during WPF startup. Allow the
@@ -183,9 +191,13 @@ class Lossless:
         elif self.target is None:
             await self.start(hwnd)
 
-    async def watch(self, sample: Sample) -> None:
-        """One owner for startup, monitoring and teardown, including a cancelled startup."""
+    async def watch(self, sample: Sample, tries: int | None = None) -> None:
+        """One owner for startup, monitoring and teardown, including a cancelled startup.
+
+        With `tries`, it gives up after failing that many times: starting over again and again would take
+        the focus from a game that cannot be captured."""
         self.status = "waiting"
+        failed = 0
         try:
             while True:
                 try:
@@ -196,7 +208,10 @@ class Lossless:
                     log.info("LSFG: %s", error)
                     self.status = "failed"
                     self.stop()
+                    failed += 1
+                    if tries is not None and failed >= tries:
+                        return
                 await asyncio.sleep(15 if self.status in ("failed", "busy", "missing") else 1)
         finally:
             self.stop()
-            self.status = "off"
+            self.status = "failed" if tries is not None and failed >= tries else "off"

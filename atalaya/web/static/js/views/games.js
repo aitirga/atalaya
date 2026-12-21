@@ -3,19 +3,22 @@
 // show; a tap puts the TV on the PC and starts the game there. «Elegir» opens every game installed on
 // the PC, to choose which ones the library shows and which ones are being played. In «Mando», while a
 // game runs, the remote says which and can close it; Big Picture (Steam's own view for a gamepad) goes
-// on and off from both.
+// on and off from both. With «Jugar en: Mac» (views/mac-games.js) a tap plays it on the Mac instead, and the
+// TV is left alone.
 
 import { html, useEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { effectiveLang, toast } from "../store.js";
+import { effectiveLang, store, toast } from "../store.js";
 import { pcInputNotice } from "../pc-input.js";
+import { macGame } from "../mac-play.js";
 import "../strings-games.js";
+import { Cover } from "./game-cover.js";
+import { MacGame, WhereToPlay, useMacPlay, usePlayTarget } from "./mac-games.js";
 import { UsbChip } from "./usb.js";
 
 const api = (pc, what) => `api/pc/${encodeURIComponent(pc.id)}/${what}`;
-const coverUrl = (pc, appid, wide = false) => api(pc, `games/${appid}/cover${wide ? "?wide=1" : ""}`);
 
 /** Whether the PC has Steam games to offer (its agent read them, or says Steam is there). */
 export const hasGames = (pc) => !!pc?.steam;
@@ -47,22 +50,6 @@ function playedLine(game) {
 
 const sizeLabel = (bytes) => (bytes >= 1 << 30 ? `${(bytes / (1 << 30)).toLocaleString(effectiveLang(), { maximumFractionDigits: 0 })} GB` : bytes > 0 ? `${Math.max(1, Math.round(bytes / (1 << 20)))} MB` : "");
 
-/**
- * A game's cover: the tall one Steam shows in its library; failing that its wide header, laid over a
- * blurred copy of itself; failing that its name.
- */
-function Cover({ pc, game, small = false, children = null }) {
-  const [step, setStep] = useState(0); // 0: tall, 1: wide, 2: none
-  useEffect(() => setStep(0), [pc.id, game.appid]);
-  const src = coverUrl(pc, game.appid, step === 1);
-  const fail = () => setStep((now) => now + 1);
-  return html`<span class=${`tv-show-art steam${step === 1 ? " wide" : ""}${small ? " small" : ""}`}>
-    ${step === 1 && html`<img class="game-blur" src=${src} alt="" aria-hidden="true" draggable=${false} />`}
-    ${step < 2 ? html`<img key=${step} src=${src} alt="" loading="lazy" draggable=${false} onError=${fail} />` : html`<span class="tv-show-initials" aria-hidden="true">${game.name}</span>`}
-    ${children}
-  </span>`;
-}
-
 /** Start a game on the TV: [the one starting, play(game)]. The game already running is just put on the TV. */
 function usePlay(pc, onPlayed) {
   const [starting, setStarting] = useState(null);
@@ -87,15 +74,15 @@ function usePlay(pc, onPlayed) {
   return [starting, play];
 }
 
-/** One game of the library: its cover, name and when it was played; a tap starts it on the TV. */
-function GameCard({ pc, game, starting, onPlay }) {
+/** One game of the library: its cover, name and when it was played; a tap starts it on the TV, or on the Mac. */
+function GameCard({ pc, game, starting, where, onPlay }) {
   const running = steamOf(pc)?.game === game.appid;
-  const label = t(running ? "games.to_tv" : "games.play", { name: game.name });
+  const label = t(where === "mac" ? "mac.play" : running ? "games.to_tv" : "games.play", { name: game.name });
   return html`<div class=${`tv-show game${running ? " now" : ""}${starting === game.appid ? " opening" : ""}`} role="listitem">
     <button type="button" class="tv-show-open" title=${label} aria-label=${label} disabled=${(!!starting && starting !== game.appid) || game.installed === false} onClick=${() => onPlay(game)}>
       <${Cover} pc=${pc} game=${game}>
         ${running ? html`<span class="tv-show-badge">${t("games.running")}</span>` : null}
-        <span class="game-play" aria-hidden="true"><${Icon} name=${running ? "monitor" : "play"} /></span>
+        <span class="game-play" aria-hidden="true"><${Icon} name=${where === "mac" ? "laptop" : running ? "monitor" : "play"} /></span>
       </${Cover}>
       <b>${game.name}</b>
       <small>${playedLine(game)}</small>
@@ -128,7 +115,10 @@ function useBigPicture(pc) {
  * follows a game started (the sheet goes to the remote).
  */
 export function GamesRows({ pc, onPick, onPlayed }) {
-  const [starting, play] = usePlay(pc, onPlayed);
+  const [starting, playOnTv] = usePlay(pc, onPlayed);
+  const [where, chooseWhere] = usePlayTarget();
+  const playOnMac = useMacPlay(pc, onPlayed);
+  const play = where === "mac" ? playOnMac : playOnTv;
   const big = useBigPicture(pc);
   const games = pc.games || [];
   const playing = games.filter((game) => game.playing);
@@ -137,9 +127,11 @@ export function GamesRows({ pc, onPick, onPlayed }) {
     <button type="button" class="chip small quiet" onClick=${onPick}><${Icon} name="settings" />${t("games.pick")}</button>
   </span>`;
   const row = (list) => html`<div class="tv-continue big"><div class="tv-shows" role="list">
-    ${list.map((game) => html`<${GameCard} key=${game.appid} pc=${pc} game=${game} starting=${starting} onPlay=${play} />`)}
+    ${list.map((game) => html`<${GameCard} key=${game.appid} pc=${pc} game=${game} starting=${starting} where=${where} onPlay=${play} />`)}
   </div></div>`;
   return html`<div class="games">
+    ${games.length > 0 && store.pc?.mac && html`<${WhereToPlay} where=${where} onChange=${chooseWhere} />`}
+    <${MacGame} pc=${pc} />
     ${playing.length > 0 && html`<div class="group-title tv-group"><span>${t("games.playing")}</span>${choose}</div>${row(playing)}`}
     <div class="group-title tv-group">
       <span>${t(playing.length ? "games.more" : "games.title")}</span>${!playing.length && games.length > 0 && choose}
@@ -254,7 +246,8 @@ export function SteamRemote({ pc }) {
   const timer = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   if (!steam) return null;
-  const game = steam.game ? (pc.games || []).find((item) => item.appid === steam.game) || { appid: steam.game, name: gameName(pc) } : null;
+  // Played on the Mac, it has its own card over the remote.
+  const game = steam.game && !macGame(store.pc, pc) ? (pc.games || []).find((item) => item.appid === steam.game) || { appid: steam.game, name: gameName(pc) } : null;
   const quit = () => {
     if (!sure) {
       setSure(true);

@@ -1,0 +1,377 @@
+"""A Steam game of the PC played on a Mac: one tap, from any device, and everything back afterwards.
+
+The PC is woken if it sleeps (never the TV) while the Mac says how far home is, which chooses the picture. The
+PC's agent then clears its screen, prepares its monitor and starts the game (its mac_play.py), and the Mac's
+opens Moonlight on it. From there on the PC looks after the session by itself: it knows from Vibepollo who is
+connected, waits two minutes for somebody who left, closes the game and puts everything back. Atalaya follows
+what it says: it closes the Mac's Moonlight when the game is over, and puts to sleep again a PC it had woken
+for this. What was being played is kept, so that a restart of Atalaya in the middle changes nothing.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import json
+import secrets
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from aiohttp import web
+
+from .hub import HubError, log
+from .macs import Mac, Macs
+from .pc import MAC_VERSION, Link, PcError, Pcs, _appid, _hash, _NoSocket, _run, at_least, in_use, mac_session
+
+# The picture for each network. The PC's monitor and the Mac agent know only these sizes and rates.
+PICTURES: dict[str, dict[str, int]] = {
+    "home": {"width": 2560, "height": 1440, "hz": 120, "kbps": 70_000},
+    "away": {"width": 2560, "height": 1440, "hz": 60, "kbps": 30_000},
+    "light": {"width": 1920, "height": 1080, "hz": 60, "kbps": 20_000},
+}
+HOME_MS, AWAY_MS = 12.0, 60.0  # a connection to Atalaya: at home up to the first, a poor network past the second
+SCREEN = {"width": 2560, "height": 1440}  # the PC's monitor, whatever is sent of it
+# What Lossless Scaling does with each game: the house's choice, or «auto».
+FRAMES = frozenset({"auto", "native", "smooth", "retro"})
+AUTO_FRAMES = {"home": "native", "away": "native", "light": "native"}
+PC_SECONDS = 90.0  # closing another game, the displays, Steam starting
+MAC_SECONDS = 45.0
+SLEEP_AFTER_SECONDS = 120.0  # a PC woken for a game: Steam has this long to save it to the cloud
+MISSING_SECONDS = 15.0  # a PC that no longer speaks of the session, nor of how it ended (its agent started again)
+
+
+def network(ms: float | None) -> str:
+    """Which of the PICTURES suits a Mac this far from home."""
+    if ms is None or ms > AWAY_MS:
+        return "light"
+    return "home" if ms <= HOME_MS else "away"
+
+
+class MacPlay:
+    def __init__(self, pcs: Pcs, macs: Macs, path: Path | None) -> None:
+        self.pcs = pcs
+        self.macs = macs
+        self.path = path
+        self.frames: dict[str, str] = {}  # appid -> one of FRAMES, when not auto
+        self.session: dict[str, Any] | None = None  # {id, pc, mac, appid, picture, woke}
+        self.starting: dict[str, Any] | None = None  # {pc, appid, name, step}: what the page shows meanwhile
+        self._lock = asyncio.Lock()
+        self._jobs: set[asyncio.Task[Any]] = set()
+        self._missing: set[str] = set()
+        self._load()
+        pcs.macs = self.describe
+        pcs.on_link.append(self.seen)
+        macs.on_change = lambda: pcs.changed(save=False)
+
+    def _load(self) -> None:
+        if self.path is None:
+            return
+        try:
+            raw = json.loads(self.path.read_text())
+            self.frames = {str(k): v for k, v in (raw.get("frames") or {}).items() if v in FRAMES}
+            session = raw.get("session")
+            if isinstance(session, dict) and {"id", "pc", "mac", "appid", "picture", "woke"} <= set(session):
+                self.session = session
+        except FileNotFoundError:
+            pass
+        except (OSError, ValueError, AttributeError) as error:
+            log.warning("could not read %s: %s", self.path, error)
+
+    def _changed(self, save: bool = True) -> None:
+        if save and self.path is not None:
+            try:
+                self.path.parent.mkdir(parents=True, exist_ok=True)
+                self.path.write_text(json.dumps({"frames": self.frames, "session": self.session}, indent=1))
+            except OSError as error:
+                log.warning("could not keep the Mac's game: %s", error)
+        self.pcs.changed(save=False)
+
+    def describe(self) -> dict[str, Any]:
+        """What the page sees, besides what each PC says of its own session (its state's «mac»)."""
+        session = self.session
+        shown = {key: session[key] for key in ("id", "pc", "mac", "appid", "picture")} if session else None
+        return {**self.macs.describe(), "session": shown, "starting": self.starting, "frames": self.frames}
+
+    def _later(self, job: Any) -> None:
+        task = asyncio.ensure_future(job)
+        self._jobs.add(task)
+        task.add_done_callback(self._jobs.discard)
+
+    # --- what is asked ---------------------------------------------------------------------------
+
+    async def play(
+        self, pc_id: str, appid: Any, actor: str = "", mac_id: str | None = None, replace: bool = False
+    ) -> dict[str, Any]:
+        """The game on the Mac. The one already being played there is just opened again."""
+        item = self.pcs.get(pc_id)
+        game = next((game for game in item.games if game["appid"] == appid), None) if _appid(appid) else None
+        if game is None:
+            raise PcError("no such game on this PC")
+        if self._lock.locked():
+            raise PcError("Ya se está abriendo un juego en el Mac")
+        async with self._lock:
+            mac, mac_link = self.macs.ready(mac_id)
+            if self._alive(pc_id) and self.session["appid"] == appid:
+                return await self._open(mac_link, item.name)
+            link = self.pcs.links.get(pc_id)
+            woke = link is None or item.slept is not None
+            if link is not None and not woke:
+                self._refuse_busy(link, appid, replace)
+            step = self._step(pc_id, game, "waking" if woke else "preparing")
+            try:
+                probe, link = await asyncio.gather(
+                    self._distance(mac_link),
+                    self.pcs._connected(pc_id, quiet=True),  # noqa: SLF001 - quiet: the TV stays as it is
+                )
+                if not at_least(link.version, MAC_VERSION):
+                    raise PcError("El PC está terminando de actualizarse: prueba en un momento")
+                self._refuse_busy(link, appid, replace)
+                step("preparing")
+                picture = network(probe)
+                self.session = {
+                    **{"id": secrets.token_hex(4), "pc": pc_id, "mac": mac.id, "appid": appid},
+                    **{"picture": picture, "woke": woke},
+                }
+                self._changed()  # kept before the PC changes: a restart here still follows it
+                started = await self._start_pc(link, replace)
+                step("opening")
+                try:
+                    await self._open(mac_link, item.name)
+                except PcError:
+                    with contextlib.suppress(PcError):
+                        await link.ask("mac", seconds=PC_SECONDS, action="close")
+                    raise
+            except BaseException:
+                self.session = None
+                raise
+            finally:
+                self.starting = None
+                self._changed()
+        game["last_played"] = int(time.time())
+        self.seen(pc_id, link.state)  # it may have ended while Moonlight opened
+        log.info("%s started %s on the Mac %s (%s, %s ms)", actor or "someone", game["name"], mac.name, picture, probe)
+        self.pcs.changed()
+        return {"ok": True, "picture": picture, "running": started.get("running") is True}
+
+    def _step(self, pc_id: str, game: dict[str, Any], first: str) -> Callable[[str], None]:
+        def say(step: str) -> None:
+            self.starting = {"pc": pc_id, "appid": game["appid"], "name": game["name"], "step": step}
+            self._changed(save=False)
+
+        say(first)
+        return say
+
+    @staticmethod
+    def _refuse_busy(link: Link, appid: int, replace: bool) -> None:
+        """What the page asks about first, said before anything is woken or closed."""
+        state = link.state
+        if session := mac_session(state):
+            raise PcError(f"{session.get('name') or 'Otro juego'} sigue abierto en el Mac")
+        steam = state.get("steam") if isinstance(state.get("steam"), dict) else {}
+        if steam.get("game") and steam["game"] != appid and not replace:
+            raise PcError(f"El PC está con {steam.get('name') or 'otro juego'}")
+        if "mac" in state and state["mac"] is None:
+            raise PcError("El PC no tiene Vibepollo, que es lo que envía el juego al Mac")
+        if (state.get("mac") or {}).get("clients"):
+            raise PcError("Ya hay un Moonlight conectado al PC. Ciérralo y vuelve a probar.")
+
+    @staticmethod
+    async def _distance(mac_link: Link) -> float | None:
+        with contextlib.suppress(PcError):
+            said = await mac_link.ask("probe", seconds=12)
+            ms = said.get("ms") if isinstance(said, dict) else None
+            return float(ms) if isinstance(ms, int | float) and not isinstance(ms, bool) else None
+        return None
+
+    async def _start_pc(self, link: Link, replace: bool) -> dict[str, Any]:
+        session = self.session
+        frames = self.frames.get(str(session["appid"]), "auto")
+        if frames == "auto":
+            frames = AUTO_FRAMES[session["picture"]]
+        # The monitor always runs at 120: at 60 a finished frame could wait a whole one more to be captured.
+        # Not with generated frames, made up to the monitor's rate: those past the stream's would be thrown away.
+        hz = 120 if frames == "native" else PICTURES[session["picture"]]["hz"]
+        done = await link.ask(
+            "mac",
+            seconds=PC_SECONDS,
+            action="start",
+            session=session["id"],
+            appid=session["appid"],
+            hz=hz,
+            frames=frames,
+            replace=replace,
+            **SCREEN,
+        )
+        return done if isinstance(done, dict) else {}
+
+    async def _open(self, mac_link: Link, host: str) -> dict[str, Any]:
+        session = self.session
+        await mac_link.ask(
+            "open", seconds=MAC_SECONDS, session=session["id"], host=host, **PICTURES[session["picture"]]
+        )
+        return {"ok": True, "picture": session["picture"], "running": True}
+
+    def _alive(self, pc_id: str) -> bool:
+        """Whether the PC still has the session kept here, and it is not being closed."""
+        link = self.pcs.links.get(pc_id)
+        now = mac_session(link.state) if link else None
+        kept = self.session
+        if now is None or kept is None or kept["pc"] != pc_id:
+            return False
+        return now.get("id") == kept["id"] and now.get("phase") != "ending"
+
+    async def resume(self, pc_id: str, light: bool = False) -> dict[str, Any]:
+        """Back to the game that waits, on the Mac it was on; `light` opens it again with a smaller picture."""
+        async with self._lock:
+            if self.session is None or self.session["pc"] != pc_id or not self._alive(pc_id):
+                raise PcError("Ya no hay ningún juego esperando")
+            _mac, mac_link = self.macs.ready(self.session["mac"])
+            if light and self.session["picture"] != "light":
+                self.session["picture"] = "light"
+                self._changed()
+                await mac_link.ask("close", seconds=MAC_SECONDS)
+            return await self._open(mac_link, self.pcs.get(pc_id).name)
+
+    async def close(self, pc_id: str) -> dict[str, Any]:
+        """The game closed and everything back. The PC does it; its Moonlight goes when it says it is over."""
+        self.pcs.get(pc_id)
+        done = await self.pcs.link(pc_id).ask("mac", seconds=PC_SECONDS, action="close")
+        return {"ok": True, "result": done}
+
+    def choose_frames(self, appid: Any, frames: Any) -> dict[str, Any]:
+        if not _appid(appid) or not isinstance(frames, str) or frames not in FRAMES:
+            raise PcError(f"frames is one of {sorted(FRAMES)}")
+        if frames == "auto":
+            self.frames.pop(str(appid), None)
+        else:
+            self.frames[str(appid)] = frames
+        self._changed()
+        return {"ok": True, "frames": self.frames}
+
+    # --- what the PC says ------------------------------------------------------------------------
+
+    def seen(self, pc_id: str, state: dict[str, Any]) -> None:
+        """The PC's state: once its session is over, the Mac's Moonlight and the PC's sleep are seen to."""
+        session = self.session
+        if session is None or session["pc"] != pc_id or self._lock.locked() or "mac" not in state:
+            return
+        now = mac_session(state)
+        if now is not None and now.get("id") == session["id"]:
+            return
+        last = (state["mac"] or {}).get("last") or {}
+        if last.get("id") == session["id"]:
+            self._end(session)
+        elif session["id"] not in self._missing:  # a state from just before it started may arrive late
+            self._missing.add(session["id"])
+            self._later(self._check_missing(session))
+
+    async def _check_missing(self, session: dict[str, Any]) -> None:
+        await asyncio.sleep(MISSING_SECONDS)
+        self._missing.discard(session["id"])
+        link = self.pcs.links.get(session["pc"])
+        if link is not None and self.session is session and not self._lock.locked():
+            now = mac_session(link.state)
+            if now is None or now.get("id") != session["id"]:
+                self._end(session)
+
+    def _end(self, session: dict[str, Any]) -> None:
+        self.session = None
+        self._changed()
+        self._later(self._over(session))
+
+    async def _over(self, session: dict[str, Any]) -> None:
+        log.info("the game on the Mac is over")
+        if (mac_link := self.macs.links.get(session["mac"])) is not None:
+            with contextlib.suppress(PcError):
+                await mac_link.ask("close", seconds=MAC_SECONDS)
+        if session["woke"]:
+            await asyncio.sleep(SLEEP_AFTER_SECONDS)
+            link = self.pcs.links.get(session["pc"])
+            if link is None or self.session is not None or in_use(link.state) or self._touched(link):
+                return
+            with contextlib.suppress(PcError, HubError):
+                await self.pcs.sleep(session["pc"], actor="Atalaya (woken for a game on the Mac)")
+
+    @staticmethod
+    def _touched(link: Link) -> bool:
+        """Whether somebody asked the PC anything since the game ended, or used its keyboard in the last minute
+        (its agent counts whole minutes; the game's own last keys are older than that by now)."""
+        idle = link.state.get("idle")
+        return time.monotonic() - link.used < SLEEP_AFTER_SECONDS - 5 or idle == 0
+
+
+# --- HTTP ----------------------------------------------------------------------------------------
+
+MAC_PLAY = web.AppKey("mac_play", MacPlay)
+
+
+def setup(app: web.Application, play: MacPlay) -> None:
+    app[MAC_PLAY] = play
+    app.router.add_post("/api/pc/{id}/mac", _mac)
+
+
+async def _mac(request: web.Request) -> web.Response:
+    """{action: play, appid, replace?} | {action: resume|lighter|close} | {action: frames, appid, frames}."""
+    play, pc_id = request.app[MAC_PLAY], request.match_info["id"]
+
+    async def job(_pcs: Pcs, body: dict[str, Any]) -> Any:
+        action = body.get("action")
+        if action == "play":
+            mac = body.get("mac")
+            return await play.play(
+                pc_id,
+                body.get("appid"),
+                request.remote or "",
+                mac_id=mac if isinstance(mac, str) else None,
+                replace=body.get("replace") is True,
+            )
+        if action in ("resume", "lighter"):
+            return await play.resume(pc_id, light=action == "lighter")
+        if action == "close":
+            return await play.close(pc_id)
+        if action == "frames":
+            return play.choose_frames(body.get("appid"), body.get("frames"))
+        raise PcError("unknown action")
+
+    return await _run(request, job)
+
+
+def create(pcs: Pcs, folder: Path | None) -> MacPlay:
+    return MacPlay(pcs, Macs(folder / "macs.json" if folder else None), folder / "mac-play.json" if folder else None)
+
+
+class DemoMac(Link):
+    """The demo house's MacBook: at home, and Moonlight opens at once."""
+
+    def __init__(self) -> None:
+        super().__init__(_NoSocket())  # type: ignore[arg-type]
+        self.state = {"phase": "off", "session": None, "error": None}
+
+    async def ask(self, op: str, seconds: float = 0, *, on_progress: Any = None, **args: Any) -> Any:
+        if op == "probe":
+            await asyncio.sleep(0.6)
+            return {"ms": 4.0}
+        if op == "open":
+            await asyncio.sleep(0.6)
+            self.state = {"phase": "open", "session": args.get("session"), "error": None}
+        elif op == "close":
+            self.state = {"phase": "off", "session": None, "error": None}
+        return {"ok": True}
+
+
+def demo(pcs: Pcs) -> MacPlay:
+    play = create(pcs, None)
+    item = Mac("demo-mac", "MacBook Pro", _hash(secrets.token_urlsafe(8)), time.time())
+    play.macs.paired[item.id], play.macs.links[item.id] = item, DemoMac()
+    play.macs.moonlight[item.id] = {"version": "6.2.0", "hosts": ["PC del salón"]}
+    original = pcs.changed
+
+    def changed(save: bool = True) -> None:
+        original(save)
+        for pc_id, link in list(pcs.links.items()):  # the demo PC has no socket to say its state on
+            play.seen(pc_id, link.state)
+
+    pcs.changed = changed  # type: ignore[method-assign]
+    return play

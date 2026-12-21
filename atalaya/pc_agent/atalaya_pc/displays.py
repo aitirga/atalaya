@@ -118,6 +118,8 @@ async def keep(agent) -> None:
         await asyncio.sleep(CHECK_SECONDS)
         if not agent.awake.is_set() or agent.display.state in ("dim", "off"):
             continue
+        if agent.mac.active:  # a game on the Mac has the monitor alone, and puts this back itself
+            continue
         try:
             current = await asyncio.to_thread(active)
             if not current or current == models[:2]:
