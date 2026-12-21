@@ -1,0 +1,66 @@
+<!doctype html>
+<!--
+  Vision lab UI: mounts Nutrition's real PlateView with the results of tools/vision/lab.py.
+  Serve the repository root (python3 -m http.server) with the lab output linked as ./.lab, then open
+  /tools/vision/lab-ui.html. Development only.
+-->
+<html lang="es" data-theme="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Nutrition · laboratorio de interfaz</title>
+    <link rel="stylesheet" href="../../atalaya/web/static/css/app.css" />
+    <link rel="stylesheet" href="../../atalaya/web/static/css/nutrition.css" />
+    <style>
+      body { margin: 0; padding: 18px; background: #090d18; color: #e6edf3; font-family: system-ui }
+      .lab-pick { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px }
+      .lab-pick button { border: 1px solid #30363d; background: #161b22; color: #e6edf3; border-radius: 10px; padding: 6px 10px; cursor: pointer }
+      .lab-pick button[aria-pressed=true] { background: #bafa7b; color: #10210f }
+      .lab-row { display: flex; gap: 28px; align-items: flex-start; flex-wrap: wrap }
+      .lab-phone { width: 390px; flex: none }
+      .lab-phone.small { width: 340px }
+      .lab-phone h3 { font: 12px system-ui; color: #8b949e; margin: 0 0 6px }
+    </style>
+  </head>
+  <body>
+    <div id="app"></div>
+    <script type="module">
+      import { html, render, useEffect, useState } from "../../atalaya/web/static/vendor/preact-htm.js";
+      import { PlateView, previewOf } from "../../atalaya/web/static/js/nutrition/plate-view.js";
+
+      const base = new URLSearchParams(location.search).get("lab") || "../../.lab";
+
+      function Lab() {
+        const [cases, setCases] = useState([]);
+        const [pick, choose] = useState(new URLSearchParams(location.search).get("case"));
+        const [result, setResult] = useState(null);
+        useEffect(() => {
+          fetch(base + "/cases.json").then((r) => r.json()).then((list) => {
+            setCases(list);
+            if (!pick && list.length) choose(list[0].name);
+          });
+        }, []);
+        useEffect(() => {
+          if (!pick) return;
+          setResult(null);
+          fetch(base + "/" + pick + ".result.json").then((r) => r.json()).then(setResult);
+          history.replaceState(null, "", "?case=" + pick + (base !== "../../.lab" ? "&lab=" + base : ""));
+        }, [pick]);
+        const item = cases.find((c) => c.name === pick);
+        const preview = result && item && previewOf(result, base + "/" + item.photo, result.diameter);
+        return html`<div class="lab-pick">
+            ${cases.map((c) => html`<button aria-pressed=${c.name === pick} onClick=${() => choose(c.name)}>${c.name}</button>`)}
+          </div>
+          <div class="lab-row">
+            ${[["", "390 px"], ["small", "340 px"]].map(
+              ([size, label]) => html`<div class=${"lab-phone " + size}>
+                <h3>${label}</h3>
+                <div class="nu">${preview ? html`<${PlateView} preview=${preview} />` : "…"}</div>
+              </div>`,
+            )}
+          </div>`;
+      }
+      render(html`<${Lab} />`, document.getElementById("app"));
+    </script>
+  </body>
+</html>

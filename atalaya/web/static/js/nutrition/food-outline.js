@@ -133,7 +133,8 @@ function mask(frame, look) {
     sizes.push(size);
   }
   const largest = Math.max(0, ...sizes);
-  const keep = sizes.map((s) => s >= Math.max(6, 0.12 * largest));
+  // A main course can dwarf each piece of a side. Cap the crumb cutoff by the visible plate area.
+  const keep = sizes.map((s) => s >= Math.max(6, Math.min(0.12 * largest, 0.003 * cells)));
   const kept = [];
   for (let k = 0; k < label.length; k++) if (label[k] && keep[label[k]]) kept.push(k);
   return { kept, cols, cells, pieces: keep.filter(Boolean).length };

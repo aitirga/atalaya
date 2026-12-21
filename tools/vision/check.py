@@ -26,6 +26,41 @@ async def remote(command, data=b""):
     return out.strip()
 
 
+def side_dish():
+    """Eight detached pieces beside one larger portion. No expected area hint."""
+    centers = [(x, y) for x in (216, 282) for y in (144, 208, 272, 336)]
+    image = Image.new("RGB", (640, 480), "#484444")
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((115, 35, 525, 445), "white")
+    for x, y in centers:
+        draw.ellipse((x - 24, y - 22, x + 24, y + 22), "#e8ac36")
+    draw.ellipse((335, 130, 435, 350), "#4a792f")
+    buffer = io.BytesIO()
+    image.save(buffer, format="JPEG")
+    pieces = [[x / 640, y / 480] for x, y in centers]
+    other = [385 / 640, 0.5]
+    return {
+        "kind": "meal",
+        "frames": [base64.b64encode(buffer.getvalue()).decode()],
+        "points": [pieces[0], other],
+        "pieces": [pieces, [other]],
+        "labels": ["potato", "vegetable"],
+        "rim": {"x": 50, "y": 50, "width": 64, "ratio": 100, "angle": 0},
+    }
+
+
+def check_pieces(result):
+    side, main = result["regions"]
+    if not side or not main or side.get("pieces") != 8 or side.get("partial"):
+        raise RuntimeError("The side dish must include all eight pieces")
+    # Eight ellipses cover about 10% of the plate, without their gaps.
+    if not 0.09 < side.get("area", 0) < 0.115:
+        raise RuntimeError("Unexpected side dish area")
+    first, second = (base64.b64decode(r["mask"]) for r in (side, main))
+    if any(a & b for a, b in zip(first, second, strict=True)):
+        raise RuntimeError("Overlapping ingredients")
+
+
 async def main():
     key = (await remote("cat /mnt/c/Users/aitor/AppData/Local/atalaya-pc/vision.pub")).decode()
     frames = []
@@ -39,6 +74,7 @@ async def main():
         image.save(buffer, format="JPEG")
         frames.append(base64.b64encode(buffer.getvalue()).decode())
     for job in [
+        side_dish(),
         {"kind": "body", "frames": (frames * 2)[:8], "points": [[[0.42, 0.5, 1], [0.42, 0.53, 1]]] * 8},
         {
             "kind": "meal",
@@ -60,6 +96,8 @@ async def main():
             json.dumps(payload).encode(),
         )
         result = json.loads(box.decrypt(base64.b64decode(raw, validate=True)))["result"]
+        if "pieces" in job:
+            check_pieces(result)
         masks = result.get("masks") or [r["mask"] for r in result["regions"]]
         if len(masks) != (8 if job["kind"] == "body" else 2) or not all(
             m and len(base64.b64decode(m)) == 8192 for m in masks

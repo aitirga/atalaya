@@ -15,7 +15,7 @@ from PIL import Image, ImageOps
 
 from ..hub import HubError
 from .records import capture_key, number, require
-from .vision import volume_disputed
+from .vision import GROUPS, volume_disputed
 
 
 def encode(public_key, job):
@@ -131,6 +131,9 @@ def zone_info(region):
     if not region:
         return None
     info = {"area": region.get("area"), "model": region.get("model")}
+    for key in ("pieces", "partial", "share", "outside"):
+        if region.get(key):
+            info[key] = region[key]
     first, second = region.get("ml"), region.get("otherMl")
     if first:
         info["volume"] = first
@@ -140,13 +143,44 @@ def zone_info(region):
     return info
 
 
+def plate_info(plate):
+    """The plate the PC found when the camera had no rim: kind, outline and, if round, its ellipse."""
+    if not isinstance(plate, dict) or plate.get("kind") not in ("plate", "bowl", "tray"):
+        return None
+    info = {"kind": plate["kind"]}
+    rim = plate.get("rim")
+    bounds = {"x": (0, 100), "y": (0, 100), "width": (1, 300), "ratio": (1, 100), "angle": (-90, 90)}
+    if isinstance(rim, dict) and all(isinstance(rim.get(k), (int, float)) for k in bounds):
+        info["rim"] = {k: round(min(max(float(rim[k]), lo), hi), 2) for k, (lo, hi) in bounds.items()}
+    outline = plate.get("outline")
+    if isinstance(outline, list) and 8 <= len(outline) <= 64:
+        points = [p for p in outline if isinstance(p, list) and len(p) == 2]
+        if len(points) == len(outline) and all(isinstance(v, (int, float)) and 0 <= v <= 1 for p in points for v in p):
+            info["outline"] = [[round(float(x), 4), round(float(y), 4)] for x, y in points]
+    return info
+
+
+def piece_points(item):
+    """One anchor per distinct visible piece in the first view, in image coordinates."""
+    points = []
+    extras = item.get("pieces")
+    for piece in [item, *(extras[:15] if isinstance(extras, list) else [])]:
+        if not isinstance(piece, dict):
+            continue
+        x, y = piece.get("x"), piece.get("y")
+        if not all(type(v) in (float, int) and 0 < v < 100 for v in (x, y)):
+            continue
+        if all((x / 100 - u) ** 2 + (y / 100 - v) ** 2 > 0.0001 for u, v in points):
+            points.append([x / 100, y / 100])
+    return points
+
+
 async def portions(queue, progress, raw, body, rims, pair, diameter, warnings):
     """Match the first image's VLM point prompts to disjoint SAM masks, preserving item order."""
     points = {}
     for idx, item in enumerate(raw["items"][:40]):
-        x, y = item.get("x"), item.get("y")
-        if all(type(v) in (float, int) and 0 < v < 100 for v in (x, y)):
-            points[idx] = [x / 100, y / 100]
+        if anchors := piece_points(item):
+            points[idx] = anchors
     if not 1 <= len(points) <= 12:
         warnings.append("Sin referencias claras para segmentar. Se usa la estimación visual.")
         return {}, {}
@@ -156,7 +190,8 @@ async def portions(queue, progress, raw, body, rims, pair, diameter, warnings):
     result = await queue.compute(
         {
             "kind": "meal",
-            "points": list(points.values()),
+            "points": [group[0] for group in points.values()],
+            "pieces": list(points.values()),
             "areas": [max(0, min(1, raw["items"][i].get("areaFraction", 0))) for i in points],
             "labels": [str(raw["items"][i].get("label") or "")[:64] for i in points],
             "frames": await asyncio.to_thread(clean_frames, frames),
@@ -178,7 +213,11 @@ async def portions(queue, progress, raw, body, rims, pair, diameter, warnings):
         note = f" SAM 3.1 confirmó {count}." if count else " SAM 2.1."
         warnings.append(f"Aitor-PC · {len(matches)} zonas separadas." + note)
     grid = result.get("relief")
-    visual = {}
+    visual = {"aspect": result["aspect"]} if result.get("aspect") else {}
+    if rim:
+        visual["rim"] = rim
+    elif plate := plate_info(result.get("plate")):
+        visual["plate"] = plate
     if scale and isinstance(grid, str) and len(grid) == 27648:
         visual["relief"] = grid
         if result.get("depthModel") in ("DA3-GIANT-1.1", "DA3-LARGE-1.1"):
@@ -187,6 +226,9 @@ async def portions(queue, progress, raw, body, rims, pair, diameter, warnings):
         visual["diameter"] = diameter
     if matches:
         visual["zones"] = [zone_info(matches.get(i)) for i in range(len(raw["items"]))]
+        visual["groups"] = [item.get("group") if item.get("group") in GROUPS else None for item in raw["items"]]
+        if any(z and z.get("partial") for z in visual["zones"]):
+            warnings.append("Hay piezas sin confirmar. Revisa las zonas marcadas y los gramos del conjunto.")
         if any(z and z.get("disputed") for z in visual["zones"]):
             warnings.append(
                 "Los dos modelos de profundidad discrepan. Revisa las porciones señaladas antes de usar los gramos."

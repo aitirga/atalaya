@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { writer, validMeal } from "../../atalaya/web/static/js/nutrition/autosave.js";
 import { relief } from "../../atalaya/web/static/js/nutrition/definition.js";
 import { scan, measure } from "../../atalaya/web/static/js/nutrition/geometry.js";
-import { posture } from "../../atalaya/web/static/js/nutrition/live-analysis.js";
+import { mainPerson, posture } from "../../atalaya/web/static/js/nutrition/live-analysis.js";
 import { tracker } from "../../atalaya/web/static/js/nutrition/tracking.js";
 import { evaluateZones } from "../../atalaya/web/static/js/nutrition/zones.js";
 
@@ -110,4 +110,17 @@ test("autosave drains rapid edits with one id and retries a lost reply using the
   assert.equal(validMeal(row, false), true);
   row.parts[0].grams = null;
   assert.equal(validMeal(row, false), false);
+});
+
+test("a much smaller second figure does not block the scan, two similar people do", () => {
+  const person = (top, bottom) => {
+    const points = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5 }));
+    for (const i of [11, 12]) points[i] = { x: 0.5, y: top };
+    for (const i of [23, 24]) points[i] = { x: 0.5, y: bottom };
+    return points;
+  };
+  assert.equal(mainPerson([person(0.3, 0.6)]), 0);
+  assert.equal(mainPerson([person(0.1, 0.2), person(0.3, 0.7)]), 1);
+  assert.equal(mainPerson([person(0.3, 0.6), person(0.32, 0.58)]), -1);
+  assert.equal(mainPerson([]), -1);
 });

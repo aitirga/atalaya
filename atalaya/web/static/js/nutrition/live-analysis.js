@@ -2,6 +2,20 @@ import { scan } from "./geometry.js";
 import { fitRim, contrast } from "./plate.js";
 import { foodOutline } from "./food-outline.js";
 
+/** Which detected person to measure: the only one, or one clearly larger than the rest (a poster, a
+ * screen or someone far behind), measured by the shoulder-to-hip height. -1 when it is ambiguous. */
+export function mainPerson(people) {
+  const size = (points) => {
+    const y = (i) => points[i]?.y;
+    const height = Math.abs((y(23) + y(24)) / 2 - (y(11) + y(12)) / 2);
+    return Number.isFinite(height) ? height : 0;
+  };
+  if (people.length === 1) return 0;
+  const sizes = people.map(size);
+  const order = sizes.map((s, i) => i).sort((a, b) => sizes[b] - sizes[a]);
+  return order.length && sizes[order[0]] > 0 && sizes[order[0]] >= 1.8 * (sizes[order[1]] || 0) ? order[0] : -1;
+}
+
 // Keep the final scan's pose and occlusion checks. No dimensions from this
 // lower-resolution mask survive capture. The 50 cm unit cancels in ratios.
 export function posture(pose, side, turn = false) {

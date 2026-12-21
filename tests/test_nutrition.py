@@ -12,7 +12,7 @@ import pytest
 from aiohttp import web
 from atalaya_server import nutrition
 from atalaya_server.nutrition import foods, forecast, vision
-from atalaya_server.nutrition.compute import zone_info
+from atalaya_server.nutrition.compute import piece_points, plate_info, zone_info
 from atalaya_server.nutrition.records import AITOR, GERARD, Journal, config, entry, weekly_review
 from atalaya_server.viewer import Viewer
 from PIL import Image
@@ -720,6 +720,36 @@ async def test_precision_queue_encrypted_isolated_idempotent_and_serial(api):
     assert (await api.post())["entries"] == []
 
 
+def test_one_bounded_prompt_group_for_all_visible_pieces():
+    props = vision.prompt(True, True)[1]["properties"]["items"]["items"]["properties"]
+    assert props["pieces"]["maxItems"] == 15
+    parts = [{"x": n * 5, "y": 45} for n in range(1, 9)]
+    anchors = piece_points(parts[0] | {"pieces": [None, {"x": 100}, {"x": 5.2, "y": 45}, *parts]})
+    assert anchors == [[n * 5 / 100, 0.45] for n in range(1, 9)]
+    assert not piece_points(dict(x=0, y=0, pieces=[]))
+    assert piece_points(dict(x=50, y=33)) == [[0.5, 0.33]]
+    # Percentages are bounded in the schema itself, so a model thinking in pixels cannot send them.
+    assert props["x"] == {"type": "number", "minimum": 0, "maximum": 100}
+    assert props["pieces"]["items"]["properties"]["y"]["maximum"] == 100
+    assert props["group"]["enum"] == list(vision.GROUPS)
+    assert "group" not in vision.prompt(True)[1]["properties"]["items"]["items"]["properties"]
+
+
+def test_found_plate_and_shares_reach_the_browser_only_when_well_formed():
+    region = {"area": 0.2, "share": 0.42, "pieces": 2, "outside": True, "mask": "private"}
+    assert zone_info(region) == {"area": 0.2, "model": None, "share": 0.42, "pieces": 2, "outside": True}
+    outline = [[i / 10, 0.5] for i in range(10)]
+    rim = {"x": 50, "y": 140, "width": 80, "ratio": 91.234, "angle": -120}
+    assert plate_info({"kind": "bowl", "rim": rim, "outline": outline, "cover": 0.4}) == {
+        "kind": "bowl",
+        "rim": {"x": 50, "y": 100, "width": 80, "ratio": 91.23, "angle": -90},
+        "outline": outline,
+    }
+    assert plate_info({"kind": "table"}) is None and plate_info(None) is None
+    assert plate_info({"kind": "plate", "rim": {"x": 1}, "outline": outline[:4]}) == {"kind": "plate"}
+    assert "outline" not in plate_info({"kind": "tray", "outline": [[1.5, 0.2]] * 10})
+
+
 def test_segmented_volume_respects_net_and_fixed_mass():
     item = dict(ndb=9040, name="Plátano", grams=100, low=55, high=160, areaFraction=0.3, heightRatio=0.05, density=1)
     raw = {"items": [item, dict(item, weighed=True)], "scaleVisible": True, "note": "", "dish": "Fruta"}
@@ -731,6 +761,9 @@ def test_segmented_volume_respects_net_and_fixed_mass():
     assert not zone_info(regions[0] | {"otherMl": 110})["disputed"]
     disputed = regions[0] | {"otherMl": 80, "mask": "private"}
     assert zone_info(disputed) == {"area": 0.31, "volume": 120, "other": 80, "disputed": True, "model": None}
+    partial = regions[0] | {"pieces": 4, "partial": True}
+    assert zone_info(partial)["pieces"] == 4 and zone_info(partial)["partial"]
+    assert vision.estimates(raw, True, 20, True, [], regions={0: partial}) == vision.estimates(raw, True, 20, True, [])
     fallback = vision.estimates(raw, True, 20, True, [], regions={0: disputed})
     assert fallback["parts"] == vision.estimates(raw, True, 20, True, [])["parts"]
     free, fixed = vision.estimates(raw, True, 20, True, [], 207, regions)["parts"]
@@ -784,6 +817,7 @@ async def test_real_queue_meal_uses_only_two_cloud_views_and_falls_back_when_pc_
                 density=1,
                 x=43,
                 y=52,
+                pieces=[dict(x=60, y=52)],
             )
         ],
     }
@@ -800,6 +834,8 @@ async def test_real_queue_meal_uses_only_two_cloud_views_and_falls_back_when_pc_
     assert Image.open(io.BytesIO(base64.b64decode(cloud))).size == (600, 300)
     assert len(jobs) == 1 and len(jobs[0]["frames"]) == 5 and jobs[0]["points"] == [[0.43, 0.52]]
     if available:
+        assert jobs[0]["pieces"] == [[[0.43, 0.52], [0.6, 0.52]]]
+        assert state["rim"]["width"] == 95 and "rim" not in state["draft"]
         assert len(state["relief"]) == 27648 and "relief" not in state["draft"]
         assert state["draft"]["parts"][0]["method"] == "SAM 3.1 + DA3"
         assert state["draft"]["parts"][0]["ml"] == 120 and state["masks"] == ["sample"]

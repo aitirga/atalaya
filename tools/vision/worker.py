@@ -33,8 +33,12 @@ def provision():
     print(bytes(PrivateKey(KEY.read_bytes()).public_key).hex())
 
 
-def segment(image, groups, processor, model, torch):
-    """Groups contain one or more positive points and optional competing negative points."""
+def segment(image, groups, processor, model, torch, floor=0.65):
+    """Groups contain one or more positive points and optional competing negative points.
+
+    Yields (mask, score). Rice, curry or pasta get low IoU estimates even when the mask is right, so a
+    caller may accept a lower `floor`. A mask scoring under 0.65 is then only a proposal (weak).
+    """
     import numpy as np
 
     points = [[[x * image.width, y * image.height] for x, y, _ in group] for group in groups]
@@ -48,17 +52,13 @@ def segment(image, groups, processor, model, torch):
         def hit(mask, x, y):
             return mask[int(y * image.height), int(x * image.width)]
 
-        best = next(
-            (
-                i
-                for i in np.argsort(-scores)
-                if scores[i] >= 0.65
-                and all(hit(options[i], x, y) == label for x, y, label in group)
-                and 0.001 < options[i].mean() < 0.92
-            ),
-            None,
-        )
-        yield None if best is None else options[best]
+        valid = [
+            i
+            for i in np.argsort(-scores)
+            if all(hit(options[i], x, y) == label for x, y, label in group) and 0.001 < options[i].mean() < 0.92
+        ]
+        best = next((i for i in valid if scores[i] >= floor), None)
+        yield (None, 0.0) if best is None else (options[best], float(scores[best]))
 
 
 def pack(mask):
@@ -153,31 +153,119 @@ def portion_volume(patch, heights, diameter, fraction):
     return None
 
 
+def piece_masks(image, groups, processor, model, torch, disk, strict=True):
+    """Segment independent pieces in bounded batches. Return the masks and which ones are weak.
+
+    `disk` is the plate. With the camera's rim or a round plate (`strict`), pieces must lie on it; an
+    outline found on a cropped photo is rougher, so it only has to hold half of each piece.
+    """
+    # Keep one prompt per ingredient even on a crowded plate. Each batch has equal prompt lengths.
+    requests = [(i, group[k]) for k in range(16) for i, group in enumerate(groups) if k < len(group)][:40]
+    masks = [None] * len(groups)
+    weak = [False] * len(groups)
+    for start in range(0, len(requests), 10):
+        batch = requests[start : start + 10]
+        prompts = [[[x, y, 1]] + [[*other[0], 0] for j, other in enumerate(groups) if i != j] for i, (x, y) in batch]
+        answers = segment(image, prompts, processor, model, torch, floor=0.3)
+        for (i, _), (mask, score) in zip(batch, answers, strict=True):
+            if mask is None:
+                continue
+            # Carrot slices may lie on the rice: only another food's main point means the mask spilled over.
+            if any(hits(mask, other[:1]) for j, other in enumerate(groups) if i != j):
+                continue
+            if disk is not None:
+                inside = disk[mask].mean()
+                if len(groups[i]) > 1 and (inside < (0.8 if strict else 0.5) or mask.sum() > disk.sum() * 0.85):
+                    continue
+                # An unsure mask that is mostly the plate itself is the plate, not a portion.
+                if score < 0.65 and (mask & disk).sum() >= 0.7 * (mask | disk).sum():
+                    continue
+            masks[i] = mask if masks[i] is None else masks[i] | mask
+            weak[i] = weak[i] or score < 0.65
+    return masks, weak
+
+
+def layered(masks, groups):
+    """Resolve overlaps as layers: a smaller mask lies on top (sauce on pasta, carrots on rice).
+
+    Pixels are never counted twice. A mask that loses its main point or most of its area was a duplicate.
+    """
+    import numpy as np
+
+    order = sorted((i for i, m in enumerate(masks) if m is not None), key=lambda i: masks[i].sum())
+    result = [None] * len(masks)
+    claimed = None
+    for i in order:
+        mask = masks[i] if claimed is None else masks[i] & ~claimed
+        anchored = hits(mask, groups[i][:1]) or hits(mask, groups[i]) >= max(2, len(groups[i]) / 2)
+        if anchored and mask.sum() >= 0.3 * masks[i].sum():
+            result[i] = mask
+        claimed = masks[i].copy() if claimed is None else claimed | masks[i]
+    return [m if m is None else np.asarray(m, dtype=bool) for m in result]
+
+
+def hits(mask, anchors):
+    h, w = mask.shape
+    return sum(bool(mask[int(y * h), int(x * w)]) for x, y in anchors)
+
+
+def piece_count(mask):
+    """Connected visible regions, ignoring crumbs and isolated mask noise."""
+    import cv2
+    import numpy as np
+
+    _, _, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8))
+    return int(np.count_nonzero(stats[1:, cv2.CC_STAT_AREA] >= max(6, mask.size * 0.0003)))
+
+
 def portions(images, job, processor, model, torch):
     from PIL import Image
 
     points = job["points"]
     if not 1 <= len(points) <= 12:
         raise ValueError
-    groups = [[[x, y, int(i == j)] for j, (x, y) in enumerate(points)] for i in range(len(points))]
-    masks = list(segment(images[0], groups, processor, model, torch))
-    enhanced = [False] * len(points)
+    groups = job.get("pieces") or [[point] for point in points]
+    if len(groups) != len(points) or any(not 1 <= len(group) <= 16 for group in groups):
+        raise ValueError
+    shape = (images[0].height, images[0].width)
+    rim = job.get("rim")
+    scene = plate = None
     if Path("advanced/.ready").exists() and torch.cuda.mem_get_info()[0] >= 6 * 1024**3:
         try:
             progress("sam31")
+            from advanced import find_plate, open_scene
+
+            scene = open_scene(images[0])
+            # Without the camera's rim, find the plate ourselves: areas then read as a share of the plate.
+            if not rim:
+                plate = find_plate(*scene, [group[0] for group in groups], shape)
+        except Exception as exc:
+            print("SAM 3.1 unavailable", type(exc).__name__, file=sys.stderr)
+            scene = None
+    if rim:
+        disk = plate_coordinates(shape, rim) <= 1
+        surface_area = float(disk.sum())
+    elif plate:
+        disk, surface_area = plate["region"], plate["area"]
+    else:
+        disk = surface_area = None
+    strict = bool(rim or (plate and plate.get("rim")))
+    masks, weak = piece_masks(images[0], groups, processor, model, torch, disk, strict)
+    enhanced = [False] * len(points)
+    if scene:
+        try:
             from advanced import improve
 
             expected = None
-            if job.get("rim") and job.get("areas"):
-                w, h = images[0].size
-                disk = plate_coordinates((h, w), job["rim"]) <= 1
-                expected = [area * disk.mean() for area in job["areas"]]
-            masks, enhanced = improve(images[0], masks, points, job.get("labels"), expected)
+            if disk is not None and job.get("areas"):
+                expected = [area * surface_area / disk.size for area in job["areas"]]
+            masks, enhanced = improve(*scene, images[0], masks, weak, groups, job.get("labels"), expected, disk, strict)
         except Exception as exc:
             print("SAM 3.1 unavailable", type(exc).__name__, file=sys.stderr)
+        scene = None
         gc.collect()
         torch.cuda.empty_cache()
-    rim = job.get("rim")
+    masks = layered(masks, groups)
     diameter = job.get("diameter")
     heights = alternate = None
     if rim and diameter and len(images) > 1:
@@ -204,19 +292,26 @@ def portions(images, job, processor, model, torch):
             gc.collect()
             torch.cuda.empty_cache()
     results = []
-    overlap = sum((m.astype(int) for m in masks if m is not None), start=0)
-    disk = plate_coordinates((images[0].height, images[0].width), rim) <= 1 if rim else None
-    for mask, upgraded in zip(masks, enhanced, strict=True):
-        if mask is None or (overlap[mask] > 1).mean() > 0.12:
+    food = sum(int(m.sum()) for m in masks if m is not None)
+    for mask, upgraded, group in zip(masks, enhanced, groups, strict=True):
+        if mask is None:
             results.append(None)
             continue
-        mask = mask & (overlap == 1)
         result = {"mask": pack(mask), "model": "SAM 3.1" if upgraded else "SAM 2.1"}
-        if disk is not None and disk.any() and disk[mask].mean() >= 0.95:
-            fraction = float((mask & disk).sum() / disk.sum())
+        result["pieces"] = piece_count(mask)
+        result["share"] = round(mask.sum() / food, 4)
+        if hits(mask, group) < len(group):
+            result["partial"] = True
+        # The camera's rim needs the whole portion on the plate. A found plate allows some overhang, and an
+        # outline cut by the photo's edge more.
+        inside = disk[mask].mean() if disk is not None and disk.any() else None
+        if inside is not None and inside < 0.3:
+            result["outside"] = True
+        if inside is not None and inside >= (0.95 if rim else 0.8 if strict else 0.5):
+            fraction = float((mask & disk).sum() / surface_area)
             if 0.003 <= fraction <= 0.85:
-                result["area"] = fraction
-                if heights is not None:
+                result["area"] = round(fraction, 4)
+                if rim and heights is not None and not result.get("partial"):
                     patch = Image.fromarray(mask & disk)
                     volume = portion_volume(patch, heights, diameter, fraction)
                     if volume:
@@ -226,11 +321,30 @@ def portions(images, job, processor, model, torch):
                             if check:
                                 result["otherMl"] = check
         results.append(result)
-    output = {"regions": results}
+    output = {"regions": results, "aspect": images[0].width / images[0].height}
+    if plate:
+        output["plate"] = {"kind": plate["kind"], "cover": round(float(disk.sum()) / disk.size, 4)}
+        if plate.get("rim"):
+            output["plate"]["rim"] = plate["rim"]
+        output["plate"]["outline"] = outline(plate["region"])
     if heights is not None and any(r and r.get("ml") for r in results):
         output["depthModel"] = Path(version).name
         output["relief"] = relief(heights, rim, diameter)
     return output
+
+
+def outline(region, points=48):
+    """A light polygon of the plate in photo fractions, for drawing it without sending its mask."""
+    import cv2
+    import numpy as np
+
+    contours, _ = cv2.findContours(region.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    if not contours:
+        return []
+    contour = max(contours, key=cv2.contourArea)[:, 0, :]
+    h, w = region.shape
+    step = max(1, len(contour) // points)
+    return [[round(float(x) / w, 4), round(float(y) / h, 4)] for x, y in contour[::step][:points]]
 
 
 def infer(job):
@@ -258,7 +372,7 @@ def infer(job):
     masks = []
     for i, (image, group) in enumerate(zip(images, job["points"], strict=True)):
         progress(f"mask-{i + 1}-{len(images)}")
-        masks.append(next(segment(image, [group], processor, model, torch)))
+        masks.append(next(segment(image, [group], processor, model, torch))[0])
     del model, processor
     torch.cuda.empty_cache()
     result = {"masks": [pack(mask) for mask in masks]}

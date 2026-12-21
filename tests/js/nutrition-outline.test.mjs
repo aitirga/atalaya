@@ -73,3 +73,16 @@ test("the meal guide sends the envelope with what it sees", () => {
   assert.equal(guide.info.name, "Plato");
   assert.ok(guide.info.cover > 10);
 });
+
+test("the live outline keeps eight smaller sides beside a large main course and drops crumbs", () => {
+  const pieces = [[112,80],[139,80],[99,110],[129,110],[99,140],[129,140],[112,170],[139,170]];
+  const frame = raster((x,y) => {
+    const main = Math.hypot(x-194,y-130) < 38;
+    const side = pieces.some(([u,v]) => Math.hypot(x-u,y-v) < 9);
+    const crumb = Math.hypot(x-162,y-60) < 3;
+    return main || side || crumb ? [202,125,72] : [228,230,226];
+  });
+  const result = foodOutline(frame, { rim });
+  assert.equal(result.pieces, 9);
+  assert.ok(result.box[0] < 95 && result.box[1] > 65);
+});
