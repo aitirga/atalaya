@@ -68,7 +68,8 @@ async def save_scan(folder, journal, person, row, moment, draft):
     created = []
     try:
         for i, image in enumerate(images):
-            path = await asyncio.to_thread(keep, folder, person, image, SIDES[i], stamp, clean["photos"][i])
+            side = "perfil" if i else "frente"
+            path = await asyncio.to_thread(keep, folder, person, image, side, stamp, clean["photos"][i])
             if path:
                 created.append(path)
         old = next((r for r in journal.rows(person) if r["id"] == "draft-" + draft), None)

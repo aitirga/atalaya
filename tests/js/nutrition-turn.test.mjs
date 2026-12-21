@@ -262,3 +262,21 @@ test("keep the second front if the rest of the sweep failed, never promote a lon
   assert.throws(() => measureTurn([{ index: 1, pose: pose(32) }], 50, 8), /frente/);
   assert.deepEqual(measureTurn([second], 50, 8).used, [1]);
 });
+
+test("opposite profiles at equal angles are independent, same-side duplicates are not", () => {
+  const frames = [0, 48, -56, 80, -80].map((a, index) => ({ index, pose: pose(a) }));
+  const r = measureTurn(frames, 50, 5, true);
+  assert.deepEqual(r.used, [0, 3, 4]);
+  assert.equal(r.views, 5);
+  assert.ok(r.repeated && r.dimensions.waist && r.dimensions.volume);
+  frames[4].pose = pose(80);
+  assert.deepEqual(measureTurn(frames, 50, 5, true).used, [0, 3]);
+});
+
+test("one mirror edge is a roll reference only, conflicting edges are ignored", async () => {
+  const { mirrorTilt } = await import("../../atalaya/web/static/js/nutrition/mirror.js");
+  assert.equal(mirrorTilt({}), null);
+  const edge = { mirror0: [10, 0, 30, 200] };
+  assert.ok(Math.abs(mirrorTilt(edge) + Math.atan(0.1)) < 1e-6);
+  assert.equal(mirrorTilt({ ...edge, mirror2: [0, 0, 200, 30] }), null);
+});

@@ -30,3 +30,17 @@ test("auto waits through motion, forgets an old pose and allows persistent parti
   }
   assert.equal(view.consider({}, sample(3500, partial), true, 5).data.time, 3500);
 });
+
+test("the other profile ignores the same direction and retains distinct oblique samples", () => {
+  const view = bestView(-1);
+  const offer = (t, yaw, detail = 5) => view.consider(t, { ...sample(t), side: true, yaw }, true, detail);
+  for (const t of [0, 300, 600, 900, 1200]) assert.equal(offer(t, 1.4), undefined);
+  offer(1300, -0.75);
+  offer(1500, -0.8, 3);
+  offer(1600, -0.98);
+  for (const t of [1800, 2100, 2400]) assert.equal(offer(t, -1.32), undefined);
+  const winner = offer(2700, -1.4, 8);
+  assert.deepEqual(winner.extra, [1300, 1600]);
+  assert.equal(winner.sign, -1);
+  assert.equal(winner.frame, 2700);
+});

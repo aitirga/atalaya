@@ -111,7 +111,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
   const autoSave = useAutosave({ api, editor, draft: results
     ? { day, kind: "measure", fingerprint: results.used[0].fp, ...results.values, ...scanPhotos(results.used, results.scans) } : null });
   const view = results?.used[index] || views[index],
-    paired = views.length === 2;
+    paired = views.length >= 2;
   const width = refs["mirror" + scene + "W"],
     height = refs["mirror" + scene + "H"];
   const rectified = views.every((v) => plausibleFrame(v.corners, width, height));
@@ -132,7 +132,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
     const detected = detectMirror(canvas);
     return { canvas, image, fp, detected, corners: detected || [], key };
   }
-  function take(canvas, series) {
+  function take(canvas, series, angles) {
     const next = views.slice();
     next[camera] = prepare(canvas);
     if (!camera) {
@@ -140,8 +140,9 @@ export function Body({ data, day, cfg, entries, api, editor }) {
       found(match);
       if (match) choose(match);
     }
-    if (series) next[1] = prepare(series.at(-1));
-    retain(series ? series.slice(1, -1) : []);
+    if (angles) next.splice(1, next.length, ...series.slice(1).map(prepare));
+    else if (series) next.splice(1, next.length, prepare(series.at(-1)));
+    retain(angles ?? (series ? series.slice(1, -1) : []));
     setViews(next);
     focus(camera);
     open(null);
@@ -174,7 +175,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
           const pose = await detect(worker.current, canvas);
           frames.push({ index: i, pose, canvas, calibration: correct ? { width, height, corners: v.corners } : {} });
         } catch (e) {
-          if (!extra.length && !i) throw e;
+          if ((!extra.length || views.length === 3) && !i) throw e;
           if (e.message.includes("agotó")) throw e;
         }
       }
@@ -205,11 +206,12 @@ export function Body({ data, day, cfg, entries, api, editor }) {
           if (closed.current || [401,403,409].includes(e.status)) throw e;
         }
       }
-      const fit = measureTurn(frames, torsoCm, all.length);
+      const fit = measureTurn(frames, torsoCm, all.length, views.length === 3);
       const torso = frames.find((f) => f.index === fit.used[0]).torso;
       const { scans, dimensions } = fit;
       const used = fit.used.map((i) => all[i]);
       if (paired && scans.length < 2) warn("Frente medido. Gira un poco más y despeja el costado para medir perímetros.");
+      if (views.length === 3 && scans.length === 2) warn("Solo un perfil fue fiable. Se ha usado junto al frente.");
       // A rejected profile must not remain selectable as an analysed view.
       setViews(used);
       retain([]);
@@ -221,7 +223,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
         definitionV: DEFINITION_VERSION,
         scene,
         place,
-        paired: scans.length === 2,
+        paired: scans.length >= 2,
         torsoCm,
         manualScale: !!personal,
         rectified: correct,
@@ -229,7 +231,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
       };
       if (values.paired) {
         values.depths = fit.depths;
-        values.length = (scans[0].length + scans[1].length) / 2;
+        values.length = fit.length;
       }
       const spreads = scans.flatMap((s) =>
         Object.entries(s.lines)
@@ -250,7 +252,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
     }
   }
   if (camera !== null) {
-    const collect = (frames) => take(frames[0], frames);
+    const collect = (frames, angles) => take(frames[0], frames, angles);
     return html`<${LiveCamera} sequence=${!views.length && collect} side=${!!camera}
       sweep=${!camera && collect} kept=${data.album} take=${take} cancel=${views.length ? () => open(null) : null}/>`;
   }
@@ -269,7 +271,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
   ];
   return html`<div class="nu-stack nu-scan-review">
     <div class="nu-line nu-space">
-      <div class="nu-switch">${["Frente", "Perfil"].map(
+      <div class="nu-switch">${(views.length === 3 ? ["Frente", "Perfil 1", "Perfil 2"] : ["Frente", "Perfil"]).map(
         (label, i) => html`<button aria-pressed=${index === i}
         onClick=${() => (views[i] ? focus(i) : open(i))}>${!views[i] ? "+ " : ""}${label}</button>`,
       )}</div>
@@ -277,7 +279,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
     </div>
     ${data.album && !results && html`<small>Solo se guardarán las fotos que se usen al medir.</small>`}
     ${error && html`<div role="alert" class="nu-error">${error}
-      ${results && html`<button class="nu-link" onClick=${() => open(1)}>Repetir solo el perfil</button>`}</div>`}
+      ${results && html`<button class="nu-link" onClick=${() => open(views.length)}>Repetir solo el perfil</button>`}</div>`}
     ${
       !current
         ? html`
@@ -306,9 +308,9 @@ export function Body({ data, day, cfg, entries, api, editor }) {
               : width
                 ? "Comprueba que el marco coincide con tu espejo en ambas vistas."
                 : "Sin medidas del espejo, solo se recorta si ajustas el marco a mano.")
-          : "Si falta algún borde, continúa sin marco. El torso debe verse completo."
+          : "Con un solo borde puedes medir. La escala se obtiene del torso. Solo se corrige la perspectiva con las cuatro esquinas."
       }</small>
-      ${extra.length > 0 && html`<small>Giro · ${extra.length + 2} vistas. Se elegirá el mejor frente y, si es fiable, un perfil. Tras medir se descartan las demás vistas.</small>`}
+      ${extra.length > 0 && html`<small>Giro · ${extra.length + views.length} vistas. Los ángulos intermedios ayudan a calcular la profundidad y se descartan tras medir.</small>`}
       <div class="nu-inset nu-stack">
         <${Field} label="Hombro a cadera · cm" value=${personal} onChange=${calibrate} min=25 max=85 placeholder="Estimar con la pose"/>
         <small>Mide en línea recta del centro del hombro a la articulación de la cadera del mismo lado. Esta referencia se aplica a la captura. Puedes guardarla en Ajustes.</small>
@@ -343,7 +345,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
         ${results.fit.repeated ? "Dispersión máxima de la profundidad entre vistas aceptadas · " + fmt(results.fit.spread, 1) + " cm." : "Sin repeticiones suficientes para medir la dispersión."}</small>`}
       ${results.fit.single?.length > 0 && html`<small>Un solo ángulo útil para estimar la profundidad de ${results.fit.single.map((key) => labels[key].toLowerCase()).join(", ")}. Repite el giro para contrastarla.</small>`}
       ${data.album && autoSave.id && !autoSave.error && !autoSave.saving &&
-        html`<small>${values.paired ? "Frente y perfil guardados" : "Solo el frente guardado"} en el historial privado.</small>`}
+        html`<small>${views.length === 3 ? "Frente y dos perfiles guardados" : values.paired ? "Frente y perfil guardados" : "Solo el frente guardado"} en el historial privado.</small>`}
       <${Overlay} view=${view} side=${!!index} scan=${current} values=${values} previous=${previous}/>
       <div class="nu-line nu-space"><small>${previous ? "Anterior en ámbar" : ""}</small>
         <button class="nu-link" onClick=${() => set(null)}>Ajustar marco</button></div>

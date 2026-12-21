@@ -6,7 +6,7 @@ import { snapshot, burstSample } from "./sweep.js";
 import { bestView } from "./best-view.js";
 import { LiveGuide, AcceptedView } from "./live-guide.js";
 
-function Guide({ side, food }) {
+function Guide({ side, food, other }) {
   if (food)
     return html`<svg class="nu-guide" viewBox="0 0 300 400" fill="none" stroke="currentColor">
       <ellipse cx="150" cy="200" rx="118" ry=${side ? 60 : 118} stroke-dasharray="6 6" stroke-width="1.8" />
@@ -67,12 +67,21 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
   const limit = food ? 1152 : 1280;
   const firstLabel = food ? "Desde arriba" : "Frente";
   const secondLabel = food ? "De lado" : "Perfil";
-  const remaining = sequence ? total - shots.length : 1;
+  const bilateral = !food && sequence && picker;
+  const canStart = shots.length < 2 || (shots.length === 2 && shots[1].sign);
+  const goal = bilateral ? 3 : total;
+  const remaining = sequence ? goal - shots.length : 1;
+  const other = !!picker?.target;
+  const poseTitle = !side ? "Frente" : other ? "Segundo perfil" : "Perfil";
+  const autoStep = !sequence ? poseTitle : other ? "3/3 · Perfil contrario" : side ? "2/3 · Ponte de perfil" : "1/3 · De frente";
+  const instruction = other ? "Vuelve al frente y muestra el otro costado. Mantén los brazos adelantados." : side
+    ? "Gira hombros y cadera juntos. Adelanta los brazos y deja libre la cintura."
+    : "Hombros nivelados, móvil junto a la cara y brazo libre separado del cuerpo.";
   const strip = useRef();
   useEffect(() => {
     if (strip.current) strip.current.scrollLeft = strip.current.scrollWidth;
   }, [shots.length]);
-  function capture(canvases) {
+  function capture(canvases, selection) {
     tick(0);
     explain("");
     if (canvases.some((c) => Math.min(c.width, c.height) < 180)) return explain("La foto es demasiado pequeña.");
@@ -83,7 +92,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
       thumb.width = Math.max(1, Math.round(canvas.width * scale));
       thumb.height = Math.max(1, Math.round(canvas.height * scale));
       thumb.getContext("2d").drawImage(canvas, 0, 0, thumb.width, thumb.height);
-      return { canvas, src: thumb.toDataURL("image/jpeg", 0.76) };
+      return { canvas, sign: selection?.sign, extra: selection?.extra, src: thumb.toDataURL("image/jpeg", 0.76) };
     });
     keep([...shots, ...added]);
   }
@@ -93,20 +102,23 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
       if (document.hidden) return;
       confirmView(null);
       try {
-        if (ready && !error) pick(chosen.frame);
+        if (ready && !error) pick(chosen);
       } catch (e) {
         explain(e.message || "No se pudieron preparar las vistas.");
       }
     }, 1100);
     return () => clearTimeout(timer);
   }, [chosen]);
-  function pick(canvas) {
+  function pick(selection) {
+    const canvas = selection.frame;
     select(null);
     if (Math.min(canvas.width, canvas.height) < 180) return explain("La foto es demasiado pequeña.");
     if (!sequence) return take(canvas);
-    if (shots.length) return sequence([shots[0].canvas, canvas]);
-    capture([canvas]);
-    select(bestView());
+    if (shots.length === 2) {
+      return sequence([shots[0].canvas, shots[1].canvas, canvas], [...shots[1].extra, ...selection.extra]);
+    }
+    capture([canvas], selection);
+    select(bestView(-selection.sign));
   }
   function finish() {
     try {
@@ -291,11 +303,11 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
   return html`<div class="nu-scan-live">
       <div class="nu-viewfinder">
         <video ref=${video} muted playsinline autoplay></video>
-        ${!error && !step && html`<${Guide} side=${side} food=${food} />`}
+        ${!error && !step && html`<${Guide} side=${side} food=${food} other=${other} />`}
         ${ready && !error && html`<${LiveGuide} key=${facing + attempt + lens} video=${video} food=${food} side=${side} step=${step}
           picker=${chosen ? null : picker} onPick=${confirmView}
           unavailable=${() => { confirmView(null); select(null); setGuideFailed(true); }} />`}
-        ${chosen && html`<${AcceptedView} chosen=${chosen} label=${side ? "Perfil" : "Frente"} />`}
+        ${chosen && html`<${AcceptedView} chosen=${chosen} label=${poseTitle} />`}
         ${
           wide && !picker &&
           !count &&
@@ -316,7 +328,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
         <div class="nu-live-badge" aria-live="polite">
           <i />${
             picker
-              ? side ? "Gira de perfil" : "Auto · Mira de frente"
+              ? autoStep
               : step
               ? food
                 ? "Baja el móvil en arco"
@@ -376,13 +388,13 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
             ${remaining > 0 && html`<span>${shots.length + 1}</span>`}
           </div>
           <div aria-live="polite">
-            <b>${shots.length} / ${total}</b>
+            <b>${shots.length} / ${goal}</b>
             <small
               >${
                 !shots.length
                   ? firstLabel + " y después " + secondLabel.toLowerCase()
                   : remaining
-                    ? shots.length === 1
+                    ? other ? "Otro perfil" : shots.length === 1
                       ? secondLabel
                       : "Ángulo distinto"
                     : "Listo"
@@ -391,10 +403,13 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
           </div>
         </div>`
       }
+      ${!food && !step && html`<div class="nu-pose-tip" role="status">
+        <b>${poseTitle}</b><span>${instruction}</span>
+      </div>`}
       <div class="nu-shoot">
         ${!food && html`<button type="button" class="nu-auto" aria-pressed=${!!picker}
-          disabled=${!!chosen || !ready || !!step || reading || guideFailed || shots.length >= 2}
-          onClick=${() => select(picker ? null : bestView())}>${picker ? "Parar" : "Auto"}</button>`}
+          disabled=${!!chosen || !ready || !!step || reading || guideFailed || (!picker && !canStart)}
+          onClick=${() => select(picker ? null : bestView(shots.length === 2 ? -shots[1].sign : 0))}>${picker ? "Parar" : "Auto"}</button>`}
         ${food && html`<button
           aria-label=${"Temporizador " + seconds + " segundos"}
           disabled=${!!count || !!step || reading}
@@ -441,6 +456,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
         >
       </div>`
     }
+    ${!food && sequence && !picker && !shots.length && !step && html`<small>Auto elige el frente y los dos perfiles. Gira despacio tras cada OK verde. El vídeo se queda en el móvil.</small>`}
     ${
       sweep && !picker &&
       !shots.length &&
@@ -480,10 +496,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
         />
       </label>`
     }
-    ${!food && ready && !step && !guideFailed && shots.length < 2 && html`<small role="status">${picker
-      ? side ? "Mantén el perfil. Se elegirá la toma más clara." : "Mantén el frente. Se elegirá la toma más clara."
-      : sequence && !shots.length ? "Auto elige primero el frente y después el perfil. El vídeo se queda en el móvil."
-      : "Auto elige la mejor toma de esta vista."}</small>`}
+
     ${notice && html`<small role="alert">${notice}</small>`}
     ${
       food
@@ -492,9 +505,9 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
             ${cancel && html`<button class="nu-link" onClick=${cancel}>Volver sin capturar</button>`}
           </div>`
         : html`<div class="nu-scan-hint">
-            <strong>${side ? "Gira hacia un costado" : "Encuadra de hombros a cadera"}</strong>
+            <strong>${sequence ? "Auto · Frente y ambos perfiles" : "Auto · Elige la toma más clara"}</strong>
             <p>
-              ${side ? "Gira hombros y cadera juntos. Adelanta los brazos y mantén el móvil a la altura de la cara." : "Móvil junto a la cara y brazo libre algo separado. Las líneas azules sugieren bordes del espejo. Puedes disparar sin marco."}
+              Encuadra de hombros a cadera. Espera al OK verde antes de girar. Puedes medir aunque solo se vea un borde del espejo.
             </p>
             <small
               >${kept ? "Solo se guardan en privado las fotos usadas en la medición." : "Solo en este dispositivo · La foto no se guarda."}</small

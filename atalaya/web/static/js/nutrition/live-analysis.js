@@ -1,3 +1,4 @@
+import { yawOf } from "./best-view.js";
 import { scan } from "./geometry.js";
 import { fitRim, contrast } from "./plate.js";
 import { foodOutline } from "./food-outline.js";
@@ -35,11 +36,12 @@ export function posture(pose, side, turn = false) {
   ]) {
     if (visible(a) && visible(b)) shapes["bone" + a + "-" + b] = [...point(a), ...point(b)];
   }
+  const yaw = yawOf(pose);
   let cuts;
   try {
     cuts = scan(pose, 50, side, { upright: true, turn });
   } catch (e) {
-    return { shapes, hint: e.message.split(".")[0] };
+    return { shapes, yaw, hint: e.message.split(".")[0] };
   }
   for (const [key, line] of Object.entries(cuts.lines)) {
     // When both arms are down the final scan may pick either arm based
@@ -61,7 +63,7 @@ export function posture(pose, side, turn = false) {
       shapes.profile = [waist, belly].flatMap(({ a, b }) => [(a[0] + b[0]) / 2, a[1]]);
     }
     return {
-      shapes, alignment,
+      shapes, yaw, alignment,
       ready: [chest, waist, belly, hip].filter(Boolean).length >= 2,
       hint: waist && belly ? "" : "Adelanta los brazos y despeja el abdomen",
       readyLabel: !waist || !belly ? "Perfil parcial · Puedes disparar" :
@@ -77,7 +79,7 @@ export function posture(pose, side, turn = false) {
           ? "Deja margen bajo la cadera"
           : "";
   const partial = ["chest", "waist", "belly", "hip"].filter((k) => cuts.lines[k]).length >= 2;
-  return { shapes, alignment, hint, ready: !hint || partial, readyLabel: hint ? "Frente parcial · Puedes disparar" : cuts.lines.shoulder ? "Listo para la foto" : "Frente válido · Nivela los hombros" };
+  return { shapes, yaw, alignment, hint, ready: !hint || partial, readyLabel: hint ? "Frente parcial · Puedes disparar" : cuts.lines.shoulder ? "Listo para la foto" : "Frente válido · Nivela los hombros" };
 }
 
 const edible = new Set([

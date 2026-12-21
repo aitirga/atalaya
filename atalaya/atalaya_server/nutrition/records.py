@@ -62,7 +62,7 @@ def capture_key(value):
 
 def photo_lines(views, photos, paired):
     """Normalized endpoints in the original frame and the measured distance in cm."""
-    require(isinstance(views, list) and len(views) == len(photos) == (2 if paired else 1))
+    require(isinstance(views, list) and len(views) == len(photos) and len(views) in ((2, 3) if paired else (1,)))
     require(len(set(photos)) == len(photos))
     cleaned = []
     for i, lines in enumerate(views):
@@ -252,7 +252,11 @@ def entry(row, energy, now):
                     result["definitionV"] = 2
             if row.get("photos"):
                 photos = row["photos"]
-                require(isinstance(photos, list) and len(photos) <= 2 and all(map(capture_key, photos)))
+                require(
+                    isinstance(photos, list)
+                    and len(photos) <= (3 if "photoLines" in row else 2)
+                    and all(map(capture_key, photos))
+                )
                 result["photos"] = photos
                 if "photoLines" in row:
                     result["photoLines"] = photo_lines(row["photoLines"], photos, row.get("paired") is True)

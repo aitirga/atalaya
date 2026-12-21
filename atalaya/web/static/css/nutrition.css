@@ -1111,3 +1111,7 @@
   .nu-accepted { animation:nu-accept .2s ease-out }
   @keyframes nu-accept { from { opacity:0 } }
 }
+.nu-pose-tip { display:flex; align-items:center; gap:10px; padding:9px 14px; background:#0a2b36; color:#f1fffb; font-size:13px; line-height:1.35 }
+.nu-pose-tip b { color:#a1ffdc; flex:none; max-width:76px }
+.nu-scan-review .nu-line:has(.nu-switch button:nth-child(3)) { flex-wrap:wrap }
+.nu-scan-review .nu-switch:has(button:nth-child(3)) button { padding-inline:9px }

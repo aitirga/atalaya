@@ -1019,3 +1019,22 @@ def test_forecast_learns_from_repeated_events_without_using_notes():
     assert result[-1]["factors"]["Fiesta"] > 0
     assert result[-2]["factors"]["Fiesta"] == 0
     assert result[:-1] == forecast.replay(daily, NOW.date() - timedelta(days=1), True)
+
+
+async def test_scan_with_both_profiles_keeps_three_distinct_photos_and_lines(api, tmp_path):
+    picture = io.BytesIO()
+    Image.new("RGB", (240, 320), "gray").save(picture, "JPEG")
+    image = "data:image/jpeg;base64," + base64.b64encode(picture.getvalue()).decode()
+    row = mirror_scan(image)
+    row["photos"].append("c" * 32)
+    row["images"].append(image)
+    row["photoLines"].append({"waist": [0.3, 0.6, 0.7, 0.6, 21]})
+    key = "a" * 32
+    await api.post("autosave", key=key, row=row)
+    saved = (await api.post())["entries"][0]
+    assert saved["photos"] == row["photos"] and saved["photoLines"] == row["photoLines"]
+    album = tmp_path / "physique" / "geraitor"
+    assert len(list(album.glob("*_perfil-*.jpg"))) == 2
+    await api.post("autosave", key=key, row=row | {"images": [image] * 2}, status=400)
+    await api.post("autosave", key=key, row=mirror_scan(image))
+    assert len(list(album.glob("*_perfil-*.jpg"))) == 1

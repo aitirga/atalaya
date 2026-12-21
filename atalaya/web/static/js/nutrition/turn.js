@@ -1,3 +1,4 @@
+import { yawOf } from "./best-view.js";
 import { levels, measure, scan, torsoEstimate } from "./geometry.js";
 
 const round = (v) => Math.round(v * 10) / 10;
@@ -104,10 +105,10 @@ export function reference(poses, manual, prior) {
   return round(center);
 }
 
-export function measureTurn(frames, cm, captured = Math.max(...frames.map((f) => f.index)) + 1) {
+export function measureTurn(frames, cm, captured = Math.max(...frames.map((f) => f.index)) + 1, bilateral = false) {
   // A sweep starts with two front candidates. Detection failures leave gaps
   // in the original indices, so the surviving frame count cannot tell us this.
-  const fronts = captured > 2 ? 2 : 1;
+  const fronts = !bilateral && captured > 2 ? 2 : 1;
   const good = [];
   for (const frame of frames) {
     if (frame.index >= fronts) continue;
@@ -133,7 +134,9 @@ export function measureTurn(frames, cm, captured = Math.max(...frames.map((f) =>
       const side = scan(frame.pose, cm, true, { ...frame.calibration, upright: true, turn: true });
       if (Math.abs(front.length / side.length - 1) >= 0.18) continue;
       const visible = Object.keys(levels).filter((k) => side.lines[k]).length;
-      candidates.push({ frame, side, angle, score: visible + 4 * Math.sin(angle(0.6)) ** 2 });
+      const yaw = yawOf(frame.pose);
+      const direction = Math.abs(yaw) > 0.6 ? Math.sign(yaw) : 0;
+      candidates.push({ frame, side, angle, direction, score: visible + 4 * Math.sin(angle(0.6)) ** 2 });
     } catch {
       /* Occluded frames do not invalidate the sweep. */
     }
@@ -142,7 +145,8 @@ export function measureTurn(frames, cm, captured = Math.max(...frames.map((f) =>
   // one within three degrees so those copies cannot corroborate an oblique cut.
   const views = [];
   for (const candidate of candidates.sort((a, b) => b.score - a.score)) {
-    if (!views.some((v) => Math.abs(candidate.angle(0.6) - v.angle(0.6)) < Math.PI / 60)) views.push(candidate);
+    if (!views.some((v) => v.direction * candidate.direction >= 0 &&
+      Math.abs(candidate.angle(0.6) - v.angle(0.6)) < Math.PI / 60)) views.push(candidate);
   }
   const main = views.find((v) => v.angle(0.6) >= 1.01);
   const base = { scans: [front], used: [chosen.frame.index], dimensions: measure(front) };
@@ -160,12 +164,16 @@ export function measureTurn(frames, cm, captured = Math.max(...frames.map((f) =>
   const depths = front.bands.map((_, i) => fit(0.39 + (i * 0.65) / 24, (s) => s.bands[i])?.cm ?? null);
   const fitted = Object.values(lines).filter(Boolean);
   if (!fitted.length) return base;
-  // Never draw a synthetic cut on the photograph. The album keeps the actual two views.
+  // Keep the clearest actual profile on either side. Obliques only support the fit.
+  const opposite = views.find((v) => v.direction * main.direction < 0 && v.angle(0.6) >= 1.01);
+  const profiles = opposite ? [main, opposite].sort((a, b) => a.frame.index - b.frame.index) : [main];
+  const length = profiles.reduce((sum, v) => sum + v.side.length, 0) / profiles.length;
   if (main.angle(0.4) >= 1.35) lines.arm = main.side.lines.arm;
-  const dimensions = measure(front, { ...main.side, lines, slices: depths });
+  const dimensions = measure(front, { ...main.side, length, lines, slices: depths });
   return {
-    scans: [front, main.side],
-    used: [chosen.frame.index, main.frame.index],
+    scans: [front, ...profiles.map((v) => v.side)],
+    length: (front.length + length) / 2,
+    used: [chosen.frame.index, ...profiles.map((v) => v.frame.index)],
     dimensions,
     depths,
     views: views.length + 1,

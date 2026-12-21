@@ -33,7 +33,7 @@ function analyse(bitmap, time, step, side) {
     }
     const mask = result.segmentationMasks?.[0];
     if (!mask || !result.landmarks[0]) return { shapes: {}, hint: "Encuadra de hombros a cadera" };
-    const pose = { w: mask.width, h: mask.height, pixels: mask.getAsFloat32Array(), points: result.landmarks[0] };
+    const pose = { w: mask.width, h: mask.height, pixels: mask.getAsFloat32Array(), points: result.landmarks[0], world: result.worldLandmarks?.[0] };
     const guidance = analysis.posture(pose, side || step >= 3, step >= 3);
     if (mirror && time >= nextMirror) {
       nextMirror = time + 470;

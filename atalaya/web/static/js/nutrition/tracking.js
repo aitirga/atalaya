@@ -1,3 +1,5 @@
+import { mirrorTilt } from "./mirror.js";
+
 // Exponential filters in elapsed time, not frame counts. At rest absorb
 // subpixel noise; follow deliberate moves faster. A missed inference fades
 // instead of flashing the overlay off, and a long gap starts a fresh track.
@@ -98,11 +100,12 @@ function postureGuide() {
     if (!label || wasStable !== stable || now - since >= 500) label = next;
 
     const count = Object.keys(shapes).filter((key) => key.startsWith("mirror")).length;
-    if (count !== pendingEdges) {
-      pendingEdges = count;
+    const nextEdges = Math.abs(mirrorTilt(shapes)) > 0.105 ? -count : count;
+    if (nextEdges !== pendingEdges) {
+      pendingEdges = nextEdges;
       edgeSince = now;
     }
-    if (now - edgeSince >= 500) edges = count;
+    if (now - edgeSince >= 500) edges = nextEdges;
     return { label, stable, edges };
   };
 }

@@ -121,14 +121,16 @@ export function MeasurePhotos({ row }) {
   }, [row.day, (row.photos || []).join()]);
   if (!row.photos?.length) return null;
   if (!photos?.length) return photos ? null : html`<small>Cargando fotos…</small>`;
+  const viewLabel = (p) => p.side !== "perfil" ? "Frente" :
+    row.photos.length === 3 ? "Perfil " + row.photos.indexOf(p.key) : "Perfil";
   const src = (p) => "api/nutrition/photos/" + encodeURIComponent(p.name);
   return html`<div class="nu-mphotos">
     ${photos.map(
       (p) => html`<button type="button" onClick=${() => show(p)} aria-label=${"Ver la foto de " + p.side + " de las " + p.time}>
-      <img src=${src(p)} alt="" loading="lazy" decoding="async"/><small>${p.side === "perfil" ? "Perfil" : "Frente"} · ${p.time}</small></button>`,
+      <img src=${src(p)} alt="" loading="lazy" decoding="async"/><small>${viewLabel(p)} · ${p.time}</small></button>`,
     )}
     <dialog ref=${dialog} class="nu-photo-full" aria-label="Foto de la medición" onClose=${() => show(null)}>
-      ${open && html`<header><strong>${open.side === "perfil" ? "Perfil" : "Frente"} · ${dateLabel(row.day)} · ${open.time}</strong>
+      ${open && html`<header><strong>${viewLabel(open)} · ${dateLabel(row.day)} · ${open.time}</strong>
         <button type="button" onClick=${() => show(null)}>Cerrar</button></header>
         <${MeasuredPhoto} src=${src(open)} side=${open.side === "perfil"} row=${row}
           lines=${row.photoLines?.[row.photos.indexOf(open.key)]}/>`}

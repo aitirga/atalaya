@@ -1,4 +1,5 @@
 import { html, useLayoutEffect, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { profileSign } from "./best-view.js";
 import { detail, snapshot } from "./sweep.js";
 import { tracker } from "./tracking.js";
 import { ico } from "./common.js";
@@ -441,11 +442,24 @@ export function LiveGuide({ video, food, side, step = 0, picker, onPick, unavail
           }
           lastReply = now;
           hasOverlay = true;
+          if (currentPicker && data.ready) {
+            const sign = profileSign(data.yaw);
+            if (data.side && currentPicker.target && sign && sign !== currentPicker.target) {
+              data.ready = false;
+              data.hint = "Vuelve al frente y gira al otro lado";
+            } else if (data.side && !sign) {
+              data.ready = false;
+              data.hint = "Gira un poco más de perfil";
+            } else if (!data.side && Math.abs(data.yaw) > 0.48) {
+              data.ready = false;
+              data.hint = "Mira de frente al espejo";
+            }
+          }
           const state = tracking.sample(data, now);
 
           if (currentPicker && currentPicker === selection.current.picker && !document.hidden) {
             const w = source.width, h = source.height;
-            const sharpness = tracking.settled
+            const sharpness = tracking.settled || (data.side && Math.abs(data.yaw) >= 0.67)
               ? detail(source.getContext("2d").getImageData(w / 4, h / 5, w / 2, h * 0.6))
               : 0;
             const chosen = currentPicker.consider(currentFrame, data, tracking.settled, sharpness);
@@ -489,7 +503,8 @@ export function LiveGuide({ video, food, side, step = 0, picker, onPick, unavail
       html`<div class=${"nu-food-tag" + (status.outlined ? " outlined" : "")}>
       <i/><b>${status.name}</b>${status.cover != null && html`<small>${status.cover} % del plato</small>`}</div>`
     }
-    ${!food && !step && status.edges >= 2 && html`<div class="nu-food-tag"><b>${status.edges}/4 bordes posibles</b></div>`}
+    ${!food && !step && !!status.edges && html`<div class="nu-food-tag"><b>${status.edges < 0
+      ? "Nivela el móvil con el borde" : status.edges === 1 ? "Un borde · Puedes medir" : status.edges + "/4 bordes posibles"}</b></div>`}
     ${!step && html`<div class=${"nu-guidance" + (status.stable ? " steady" : "")} role="status" key=${food ? status.label : "posture"}>
       <span class="nu-guidance-icon">${ico(!food && status.stable ? "check" : iconOf(status.label))}</span>${label}</div>`}
     ${!!step && html`<div class="nu-guidance" role="status">${food ? "Conserva el borde a la vista" : status.label}</div>`}`;

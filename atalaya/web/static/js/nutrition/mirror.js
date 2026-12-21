@@ -165,3 +165,18 @@ export function plausibleFrame(corners, width, height) {
     Math.abs(Math.log(left / right)) < 0.42
   );
 }
+
+// A single line can guide phone roll. It cannot determine scale or perspective.
+// Ignore contradictory edges rather than inferring the missing corners.
+export function mirrorTilt(shapes) {
+  const angles = [];
+  for (let i = 0; i < 4; i++) {
+    const line = shapes["mirror" + i];
+    if (!line) continue;
+    const [x, y, a, b] = line;
+    const tilt = i < 2 ? Math.atan2(x - a, b - y) : Math.atan2(b - y, a - x);
+    if (Number.isFinite(tilt) && Math.abs(tilt) <= 0.32) angles.push(tilt);
+  }
+  if (!angles.length || Math.max(...angles) - Math.min(...angles) > 0.16) return null;
+  return angles.reduce((sum, angle) => sum + angle, 0) / angles.length;
+}
