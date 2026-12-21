@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.137
+
+- En la partida del Mac puedes elegir Nativo, Más fluido o Juego antiguo: Lossless Scaling genera los fotogramas que faltan, y cada juego lo recuerda. Abrir otro juego justo después de cerrar uno ya no da error.
+
 ## 0.10.136
 
 - Si el programa del PC se cae, Windows lo vuelve a arrancar en menos de un minuto y termina de dejarlo todo como estaba.
