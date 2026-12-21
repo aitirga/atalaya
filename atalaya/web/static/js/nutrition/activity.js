@@ -5,7 +5,7 @@ import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Shortcuts, takeFocus, Field, Remove, DecimalInput, ico, fmt, dateLabel, delta } from "./common.js";
 import { Forecast } from "./brief.js";
 import { Physique, comparable } from "./physique.js";
-import { history, trend, dayIndex, shift } from "./model.js";
+import { activityWeek, history, trend, dayIndex, shift } from "./model.js";
 import { MeasurePhotos } from "./album.js";
 import { MeasuresSummary, metrics, fields, summary } from "./measures.js";
 
@@ -117,23 +117,47 @@ function Graph({ days, day, cfg, energy }) {
   </div>`;
 }
 
-function Week({ days, day, cfg, visit, stats }) {
-  const values = history(days, day, 7);
-  const max = Math.max(1, ...values.map((d) => d.minutes || 0));
-  const pending = cfg.minutes ? Math.max(0, cfg.minutes - stats.week.minutes) : null;
+function Week({ days, day, cfg, visit, data, energy, refresh, busy }) {
+  const [metric, choose] = useState("minutes");
+  const [refreshing, setRefreshing] = useState(false);
+  const { values, week, before } = activityWeek(days, data.today);
+  const minutes = metric === "minutes";
+  const labels = { minutes: "min", motion: "kcal activas", steps: "pasos" };
+  const max = Math.max(1, ...values.map((d) => d[metric] || 0));
+  const pending = cfg.minutes ? Math.max(0, cfg.minutes - week.minutes) : null;
+  const stale = data.companion?.stale?.exercise;
+  const known = (d, key) => key === "minutes" ? d.exercise != null || d.workouts.length > 0 : d[key] != null;
+  const coverage = values.filter((d) => known(d, metric)).length;
+  const reload = async () => {
+    setRefreshing(true);
+    try { await refresh(); } finally { setRefreshing(false); }
+  };
   return html`<div class="nu-stack">
-    <div class="nu-week">
-      ${values.map(
-        (
-          d,
-        ) => html`<button onClick=${() => visit(d.day)} aria-label=${dateLabel(d.day) + " · " + (d.minutes ? fmt(d.minutes) + " minutos" : "Sin sesión registrada")}>
-        <b>${d.minutes ? fmt(d.minutes) : "—"}</b>
-        <span><i style=${{ height: ((d.minutes || 0) * 100) / max + "%" }}/></span>
-        <small>${new Date(d.day + "T12:00").toLocaleDateString("es-ES", { weekday: "short" }).slice(0, 2)}</small>
-      </button>`,
-      )}
+    <div class="nu-line nu-space"><h3>Últimos 7 días</h3>
+      <button class="nu-icon" aria-label="Actualizar actividad" disabled=${busy || refreshing} onClick=${reload}>${ico("refresh")}</button>
     </div>
-    ${pending != null && html`<small>${pending > 0 ? fmt(pending) + " min para alcanzar la meta semanal." : "Meta semanal cumplida."} Los días sin sesión pueden ser descanso.</small>`}
+    <small>${dateLabel(values[0].day)} – Hoy · ${dateLabel(data.today)}${refreshing ? " · Actualizando…" : ""}</small>
+    ${energy ? html`<div class="nu-week-totals" role="group" aria-label="Actividad de los últimos 7 días">
+      ${Object.entries(labels).map(([key, label]) => html`<button aria-pressed=${metric === key} onClick=${() => choose(key)}>
+        <b>${values.some((d) => known(d, key)) ? fmt(week[key]) : "—"}</b>${label}</button>`)}
+    </div>` : html`<div class="nu-big">${fmt(week.minutes)} <small>min</small></div>`}
+    <div class="nu-week">
+      ${values.map((d) => {
+        const measured = known(d, metric);
+        const label = measured ? fmt(d[metric]) + " " + labels[metric] : "Sin datos";
+        return html`<button key=${d.day} onClick=${() => visit(d.day)} aria-pressed=${d.day === day}
+          aria-label=${dateLabel(d.day) + " · " + label} title=${label}>
+          <b>${measured ? fmt(d[metric]) : "—"}</b>
+          <span><i style=${{ height: ((d[metric] || 0) * 100) / max + "%" }}/></span>
+          <small>${d.day === data.today ? "Hoy" : new Date(d.day + "T12:00").toLocaleDateString("es-ES", { weekday: "short", day: "numeric" })}</small>
+        </button>`;
+      })}
+    </div>
+    ${minutes && pending != null && (!energy || coverage > 0) && html`<progress aria-label="Minutos de la semana" max=${cfg.minutes} value=${week.minutes}/>
+      <small>${fmt(week.minutes)} / ${fmt(cfg.minutes)} min · ${pending > 0 ? fmt(pending) + " min para alcanzar la meta semanal." : "Meta semanal cumplida."}</small>`}
+    <small>${coverage} de 7 días con datos${coverage < 7 ? " · — indica que falta la lectura" : ""}</small>
+    ${minutes && html`<small>${week.sessions} sesiones registradas · ${week.days} días con ejercicio${coverage ? " · " + delta(week.minutes - before.minutes, " min") + " frente a los 7 anteriores" : ""}</small>`}
+    ${energy && stale && html`<small>Últimos minutos de Apple · ${dateLabel(stale)}. Los pasos y las kcal se actualizan por separado.</small>`}
   </div>`;
 }
 
@@ -154,11 +178,7 @@ export function Activity(props) {
       <${EventPatterns} ...${props}/>
     </div>
     <div class="nu-card nu-training">
-      <div class="nu-line nu-space"><h3>Últimos 7 días</h3>${ico("pulse")}</div>
-      <div class="nu-big">${fmt(s.week.minutes)} <small>${props.cfg.minutes ? "/ " + props.cfg.minutes + " min" : "min"}</small></div>
-      ${props.cfg.minutes && html`<progress aria-label="Minutos de la semana" max=${props.cfg.minutes} value=${s.week.minutes}/>`}
       <${Week} ...${props}/>
-      <small>${s.week.sessions} sesiones registradas · ${s.week.days} días activos · ${delta(s.week.minutes - s.before.minutes, " min")} frente a los 7 anteriores</small>
       ${
         energy &&
         html`<button class="nu-item" onClick=${() => show("apple", "Salud de Apple")}><span class="nu-badge">${ico("phone")}</span>

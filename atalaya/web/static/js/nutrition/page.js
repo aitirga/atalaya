@@ -27,11 +27,15 @@ export function Nutrition() {
 }
 function Journal({ person }) {
   const [data, setData] = useState(null),
-    [day, setDay] = useState(null),
+    [selected, select] = useState(null),
     [tab, setTab] = useState(0);
   const [sheet, open] = useState(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  // A null selection follows the server's local day across midnight, including
+  // responses from the Apple panel and saves, not just the periodic reload.
+  const day = selected ?? data?.today;
+  const setDay = (value) => select(value === data?.today ? null : value);
   const editor = useRef(null);
   const lock = useRef(false),
     serial = useRef(0);
@@ -54,20 +58,20 @@ function Journal({ person }) {
         setData(payload);
         if (location.hash === applePath) {
           history.replaceState(null, "", "#/casa/tools/nutrition");
-          setDay(payload.today);
+          select(null);
           setTab(1);
           if (payload.energy) open({ kind: "apple", title: "Salud de Apple", row: {} });
         } else if (location.hash === addPath) {
           history.replaceState(null, "", "#/casa/tools/nutrition");
-          setDay(payload.today);
+          select(null);
           setTab(0);
           open({ kind: "meal", title: "Añadir comida", row: { mode: "search" } });
         } else if (location.hash === "#/casa/tools/nutrition/ayer") {
           const yesterday = shift(payload.today, -1);
           history.replaceState(null, "", "#/casa/tools/nutrition");
-          setDay(yesterday);
+          select(yesterday);
           open({ kind: "brief", title: "Resumen personal", row: { end: yesterday } });
-        } else setDay((d) => (!d || d === data?.today ? payload.today : d));
+        }
         setError("");
       }
     } catch (e) {
@@ -83,11 +87,15 @@ function Journal({ person }) {
       if (!lock.current && (location.hash === applePath || location.hash === addPath)) load();
     };
     addEventListener("hashchange", followLink);
-    const t = setInterval(refresh, 60000);
+    const t = setInterval(refresh, 30000);
+    addEventListener("online", refresh);
+    addEventListener("pageshow", refresh);
     document.addEventListener("visibilitychange", refresh);
     return () => {
       removeEventListener("hashchange", followLink);
       clearInterval(t);
+      removeEventListener("online", refresh);
+      removeEventListener("pageshow", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };
   }, [sheet, data?.today]);
@@ -138,7 +146,7 @@ function Journal({ person }) {
     open(null);
     requestAnimationFrame(() => document.querySelector(".nu-calendar")?.scrollIntoView({ block: "center" }));
   };
-  const common = { data, editor, entries, energy, cfg, stats, days, day, show, api, save, busy, task, setData, visit };
+  const common = { data, refresh: load, editor, entries, energy, cfg, stats, days, day, show, api, save, busy, task, setData, visit };
   const dialog = {
     brief: Brief,
     settings: Settings,
@@ -160,7 +168,7 @@ function Journal({ person }) {
       <div class="nu-switch" role="group" aria-label="Sección">
         ${["Comidas y ayuno", "Deporte y peso"].map(
           (t, i) => html`<button aria-pressed=${tab === i}
-          onClick=${() => setTab(i)}>${ico(i ? "walk" : "pot")}${t}</button>`,
+          onClick=${() => { setTab(i); if (!lock.current) load(); }}>${ico(i ? "walk" : "pot")}${t}</button>`,
         )}
       </div>
       <button class="nu-icon" aria-label="Ajustes de Nutrition" onClick=${() => show("settings", "Mis objetivos", cfg)}>${ico("settings")}</button>
@@ -189,7 +197,7 @@ function Journal({ person }) {
         className="nu-panel" beforeClose=${() => !lock.current && (editor.current?.() ?? true)} onClose=${() => {
           open(null);
           setError("");
-          if (editor.current) load();
+          load();
         }}>
        <div class="nu nu-editor">${alert}<${dialog} key=${sheet.kind + (sheet.row.copy ? "-copy" : "")} ...${common} row=${sheet.row} kind=${sheet.kind}/>
        ${busy && html`<p role="status">Procesando…</p>`}</div>

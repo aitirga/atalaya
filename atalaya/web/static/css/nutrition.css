@@ -172,10 +172,17 @@
 .nu-training .nu-btn { flex:1 }
 .nu-week { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:6px }
 .nu .nu-week button { display:grid; grid-template-columns:1fr; gap:5px; background:var(--surface-2); padding:7px 0; border-radius:15px; text-align:center; font-size:12px }
-.nu-week small { text-transform:capitalize }
+.nu-week small { text-transform:capitalize; line-height:1.15; font-size:11px }
+.nu-week-totals { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:5px }
+.nu .nu-week-totals button { display:grid; justify-items:center; gap:1px; border-radius:14px; padding:9px 2px; font-size:12px; background:var(--surface-2) }
+.nu .nu-week-totals button[aria-pressed=true] { color:white; background:#087560 }
+.nu-week-totals b { font-size:clamp(16px,2vw,21px); letter-spacing:-.03em }
+.nu-week { container-type:inline-size }
+.nu-week b { font-size:clamp(9px,3.5cqi,13px); letter-spacing:-.04em }
+@container (max-width:330px) { .nu .nu-week small { font-size:10px } }
 .nu-week span { position:relative; height:37px; width:12px; margin:auto; border-radius:6px; background:#8491b117 }
 .nu-week i { position:absolute; bottom:0; left:0; width:100%; border-radius:6px; background:linear-gradient(180deg,#38cb9f,#138566) }
-.nu .nu-week button:last-child { outline:1.5px solid var(--mint); outline-offset:-1px }
+.nu .nu-week button[aria-pressed=true] { outline:1.5px solid var(--mint); outline-offset:-1px }
 .nu .nu-week button:hover { background:#35bb9d22 }
 .nu-torso {
   border-radius:20px; padding:16px; color:#e4fffc; background:radial-gradient(ellipse at 68% 28%,#215568,#0e273b);
@@ -631,12 +638,12 @@
 
 /* The day's energy: eaten, minus active, makes net. */
 .nu-sum { display:grid; gap:4px; font-size:14px; color:#d5e7ee }
-.nu-sum span { display:flex; align-items:center; gap:7px }
+.nu-sum span { flex-wrap:wrap; display:flex; align-items:center; gap:7px }
 .nu-sum i { width:10px; height:10px; border-radius:50%; flex:none }
 .nu-sum i.eat { background:#aff691 }
 .nu-sum i.burn { background:#b9a9ff }
 .nu-sum b { font-size:15px; color:white; font-variant-numeric:tabular-nums }
-.nu-sum .net { margin-top:3px; padding-top:6px; border-top:1px solid #ffffff26; padding-left:17px }
+.nu-sum .net { margin-top:3px; padding-top:6px; border-top:1px solid #ffffff26 }
 .nu-sum .net b { font-size:19px }
 
 /* Diary layout: balance, then the meals, then the fast and the day's activity side by side. */
@@ -1118,11 +1125,6 @@
 
 .nu-motion,.nu-plan-meal { border-top:1px solid #ffffff24; padding-top:12px; font-size:13px }
 .nu-motion { display:grid; gap:7px }
-.nu-motion>div:first-child,.nu-motion>div>b { display:flex; align-items:center; justify-content:space-between; gap:5px; flex-wrap:wrap }
-.nu-motion>div>b { color:#d5c9ff; font-size:15px }
-.nu-motion .icon { width:16px; height:16px }
-.nu-motion-bar { display:flex; justify-content:flex-end; background:#80d2c8; height:8px; border-radius:8px; overflow:hidden }
-.nu-motion-bar i { background:#bcadff; box-shadow:-2px 0 #10343c }
 .nu-plan-meal summary { cursor:pointer; font-weight:650; color:#aff6d4; padding-block:4px }
 .nu-plan-fields { display:flex; gap:10px; margin:9px 0 }
 .nu-plan-fields label { flex:1; color:#c0d7dc; font-size:12px }

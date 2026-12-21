@@ -112,19 +112,29 @@ export function history(days, end, count) {
   });
 }
 
+function activityTotals(list) {
+  return {
+    minutes: sum(list, "minutes"),
+    sessions: list.reduce((n, d) => n + d.workouts.length, 0),
+    days: list.filter((d) => d.minutes > 0).length,
+    motion: sum(list, "motion"),
+    steps: sum(list, "steps"),
+  };
+}
+
+// The live card follows the home's date, even while inspecting a past day.
+export function activityWeek(days, end) {
+  const fortnight = history(days, end, 14);
+  const values = fortnight.slice(7);
+  return { values, week: activityTotals(values), before: activityTotals(fortnight.slice(0, 7)) };
+}
+
 export function model(days, end, cfg, energy) {
   const period = history(days, end, 43),
     today = period.at(-1),
     past = period.slice(0, -1);
-  const fit = trend(period),
-    lastWeek = period.slice(-7),
-    before = period.slice(-14, -7);
-  const stats = (list) => ({
-    minutes: sum(list, "minutes"),
-    sessions: list.reduce((n, d) => n + d.workouts.length, 0),
-    days: list.filter((d) => d.minutes > 0).length,
-  });
-  const result = { fit, week: stats(lastWeek), before: stats(before), today };
+  const fit = trend(period);
+  const result = { fit, week: activityTotals(period.slice(-7)), before: activityTotals(period.slice(-14, -7)), today };
   if (!energy) return result;
   const valid = (d) => d.closed && d.kcal > 0;
   const pairs = past.filter((d) => valid(d) && d.motion != null);
@@ -275,16 +285,17 @@ export function recentFoods(entries, limit = 10) {
   return out;
 }
 
-// The ring and preview share the same budget. An adaptive goal already
-// contains today's motion. For a fixed goal, add it exactly once here.
+// Keep the ring's target fixed. Only subtract the increase above the
+// applicable minimum. The gross food limit remains available to the recap.
 export function calorieBalance(stats, meal = 0, additional = 0) {
   const { today, goal, live, target, floor, startingGoal } = stats;
   const manual = stats.total == null;
-  const limit = manual ? goal + Math.round(today.active ?? today.motion ?? 0) + additional
-    : live ? Math.max(Math.ceil(floor), Math.round(target + additional)) : goal;
+  const base = live ? startingGoal : goal;
+  const credit = manual ? Math.round(today.active ?? today.motion ?? 0) + additional
+    : live ? Math.max(Math.ceil(floor), Math.round(target + additional)) - base : null;
   const eaten = Math.round(today.kcal || 0) + meal;
-  const credit = manual ? limit - goal : live ? limit - startingGoal : null;
-  return { limit, eaten, credit, remaining: limit - eaten };
+  const net = eaten - (credit ?? 0);
+  return { base, net, limit: base + (credit ?? 0), eaten, credit, remaining: base - net };
 }
 
 export function mealMargin(stats, meal = 0, additional = 0) {

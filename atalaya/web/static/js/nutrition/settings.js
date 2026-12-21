@@ -90,7 +90,8 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
       <small>Solo orientativo. Si tienes necesidades clínicas o antecedentes de trastornos alimentarios, evita el ajuste automático.</small>
       ${
         !validPace || !completePlan ? null : s.total
-          ? html`<strong>Meta estimada · ${fmt(s.goal)} kcal</strong>
+          ? html`<strong>Meta del círculo · ${fmt(s.live ? s.startingGoal : s.goal)} kcal</strong>
+        ${s.live && html`<small>Actividad descontada · ${fmt(s.credit)} kcal. Meta de ingesta con actividad · ${fmt(s.goal)} kcal.</small>`}
         <div>Base ${fmt(s.base)} · corrección ${fmt(s.learned)}</div>
         ${s.live && html`<div>Sin actividad ${fmt(s.baseline)} + activas ${fmt(s.today.active ?? s.today.motion)} = gasto estimado ${fmt(s.daily)} kcal</div>
           <small>La actividad del día sustituye a las ${fmt(s.reference)} kcal habituales. El déficit aplicado es de ${fmt(s.deficit)} kcal. Mínimo de ingesta · ${fmt(s.floor)} kcal.</small>`}

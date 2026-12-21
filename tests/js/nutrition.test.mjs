@@ -7,6 +7,7 @@ import {
   association,
   daysOf,
   history,
+  activityWeek,
   calorieBalance,
   mealMargin,
   model,
@@ -535,8 +536,8 @@ test("fixed goal, diary ring and recap include the same activity even with Apple
   const days = daysOf(entries, true);
   const plan = { base: 2200 };
   const stats = model(days, end, plan, true);
-  assert.deepEqual(calorieBalance(stats), { limit: 2700, eaten: 2700, credit: 500, remaining: 0 });
-  assert.deepEqual(calorieBalance(stats, 100, 300), { limit: 3000, eaten: 2800, credit: 800, remaining: 200 });
+  assert.deepEqual(calorieBalance(stats), { base: 2200, net: 2200, limit: 2700, eaten: 2700, credit: 500, remaining: 0 });
+  assert.deepEqual(calorieBalance(stats, 100, 300), { base: 2200, net: 2000, limit: 3000, eaten: 2800, credit: 800, remaining: 200 });
   assert.equal(calorieBalance(stats).remaining, 0);
   const [item] = overview({ entries, energy: true }, days, plan, end);
   assert.equal(item.goal, "Meta 2700 ±10 %");
@@ -555,4 +556,36 @@ test("ring shows only the effective increase, even at the minimum or with no bas
   const pending = model({ [end]: days[end] }, end, cfg, true);
   assert.equal(calorieBalance(pending).credit, null);
   assert.equal(calorieBalance(pending, 0, 300).limit, pending.goal);
+});
+
+test("activity reduces net intake while the ring target stays fixed throughout the preview", () => {
+  const entries = history({}, end, 10).map(({ day }) => ({ day, kind: "energy", active: day === end ? 600 : 400 }));
+  entries.push({ day: end, kind: "meal", parts: [{ grams: 200, kcal: 800 }] });
+  const stats = model(daysOf(entries, true), end, { ...cfg, pace: 0 }, true);
+  assert.deepEqual(calorieBalance(stats), { base: 1900, net: 1000, limit: 2500, eaten: 1600, credit: 600, remaining: 900 });
+  const preview = calorieBalance(stats, 0, 1200);
+  assert.equal(preview.base, 1900);
+  assert.equal(preview.net, -200);
+  assert.equal(preview.remaining, 2100);
+  assert.equal(calorieBalance(stats).net, 1000);
+});
+
+test("rolling activity follows home midnight, keeps missing exercise distinct from zero and refreshes each metric", () => {
+  const rows = [
+    { day: shift(end, -7), kind: "energy", exercise: 50 },
+    { day: shift(end, -6), kind: "energy", exercise: 15, active: 300, steps: 1200 },
+    { day: shift(end, -1), kind: "energy", exercise: 0 },
+    { day: end, kind: "energy", active: 200, steps: 4000 },
+  ];
+  const stats = () => activityWeek(daysOf(rows, true), end);
+  assert.equal(stats().values.at(-1).exercise, undefined);
+  assert.equal(stats().values.at(-2).exercise, 0);
+  assert.equal(stats().before.minutes, 50);
+  assert.equal(stats().week.minutes, 15);
+  rows.push({ day: end, kind: "workout", minutes: 25, kcal: 120 }, { day: end, kind: "energy", exercise: 30 });
+  assert.deepEqual(stats().week, { minutes: 45, sessions: 1, days: 2, motion: 500, steps: 5200 });
+  const tomorrow = activityWeek(daysOf(rows, true), shift(end, 1));
+  assert.equal(tomorrow.week.minutes, 30);
+  assert.equal(tomorrow.week.steps, 4000);
+  assert.equal(tomorrow.values.at(-1).day, shift(end, 1));
 });

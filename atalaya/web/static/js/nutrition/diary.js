@@ -2,25 +2,22 @@ import { EventButton } from "./events.js";
 import { useAutosave } from "./autosave.js";
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
 import { Shortcuts, ico, fmt, Remove, primeKeyboard, SLOTS, SLOT_ICON } from "./common.js";
-import { calorieBalance, nutrients, shift, sum } from "./model.js";
+import { activityWeek, calorieBalance, nutrients, sum } from "./model.js";
 
-// Independent tracks keep the activity credit visible before eating and over budget.
+// Draw gross intake behind net intake. Only the recovered stretch stays violet.
 function Ring({ value, max, credit, active, preview, children }) {
   const C = 2 * Math.PI * 67;
   const net = max ? Math.min(Math.max(value, 0) / max, 1) : 0;
   const angle = 2 * Math.PI * net;
   const color = value > max ? "#ffc380" : "#aff691";
-  const arc = max && credit > 0 ? 2 * Math.PI * 55 * credit / max : 0;
+  const gross = max && credit > 0 ? Math.min((value + credit) / max, 1) : 0;
   return html`<div class="nu-ring"><svg viewBox="0 0 160 160" aria-hidden="true">
     <circle cx="80" cy="80" r="67" fill="none" stroke="#ffffff22" stroke-width="12"/>
     <circle cx="80" cy="80" r="55" fill="none" stroke="#ffffff42" stroke-width="5" stroke-dasharray="1 6"/>
-    ${arc > 0 && html`<circle class="nu-credit-arc" cx="80" cy="80" r="55" fill="none" stroke="#c6b7ff" stroke-width="6"
-      stroke-linecap="round" stroke-dasharray=${arc + " 346"} transform="rotate(-90 80 80)"/>`}
-    ${
-      net > 0 &&
-      html`<circle cx="80" cy="80" r="67" fill="none" stroke=${color}
-      stroke-width="12" stroke-linecap="round" stroke-dasharray=${C * net + " " + (C + 1)} transform="rotate(-90 80 80)"/>`
-    }
+    ${gross > net && html`<circle class="nu-credit-arc" cx="80" cy="80" r="67" fill="none" stroke="#bcadff" stroke-width="12"
+      stroke-dasharray=${C * (gross - net) + " " + (C + 1)} stroke-dashoffset=${-C * net} transform="rotate(-90 80 80)"/>`}
+    ${net > 0 && html`<circle class="nu-net-arc" cx="80" cy="80" r="67" fill="none" stroke=${color}
+      stroke-width="12" stroke-linecap="round" stroke-dasharray=${C * net + " " + (C + 1)} transform="rotate(-90 80 80)"/>`}
     ${
       max > 0 &&
       html`<path d="M80 2v12" stroke="white" stroke-width="2.5" stroke-linecap="round"/>
@@ -32,7 +29,7 @@ function Ring({ value, max, credit, active, preview, children }) {
         : max > 0 && html`<b style=${{ color }}>${fmt((Math.max(value, 0) / max) * 100, 1)} %</b>`}
       ${children}
       ${credit == null && active > 0 && html`<b class="nu-ring-credit">${fmt(active)} activas</b>`}
-      ${credit != null && html`<b class="nu-ring-credit" aria-label=${"Margen por actividad, " + fmt(credit) + " kcal"}>+${fmt(credit)} kcal</b>`}
+      ${credit != null && html`<b class="nu-ring-credit" aria-label=${"Actividad descontada, " + fmt(credit) + " kcal"}>${credit ? "−" : ""}${fmt(credit)} kcal</b>`}
     </div></div>`;
 }
 
@@ -63,18 +60,17 @@ function PlanMeal({ adjustable, margin, plan, setPlan }) {
 
 function Movement({ stats, balance, active, preview, actual }) {
   const { today } = stats;
-  const { credit, limit } = balance;
+  const { credit } = balance;
   const source = today.active != null ? "Salud de Apple" : "Entrenamientos";
   const covered = credit == null ? 0 : active - credit;
   return html`<div class="nu-motion">
     ${credit == null ? html`<small>${today.motion == null && today.active == null
       ? "Sin lectura de actividad. Se muestra la meta habitual."
       : "La meta incluye la actividad habitual. El margen se separa tras 7 días comparables o al indicar tu basal."}</small>`
-    : html`<div><span>Base <b>${fmt(limit - credit)}</b></span><b>${ico("bolt")} +${fmt(credit)} por actividad</b></div>
-      <div class="nu-motion-bar" aria-hidden="true"><i style=${{ width: 100 * credit / limit + "%" }}/></div>
+    : html`
       ${covered > 0 && html`<small>El mínimo de ${fmt(Math.ceil(stats.floor))} kcal ya cubre ${fmt(covered)} de las ${fmt(active)} kcal activas.</small>`}
       ${!preview && html`<small>${today.motion == null && today.active == null ? "Sin actividad registrada."
-        : source + " · " + fmt(active) + " kcal activas. El margen ya está incluido en el círculo."}</small>`}`}
+        : source + " · " + fmt(active) + " kcal activas. " + (credit ? "El círculo descuenta " + fmt(credit) + " kcal." : "")}</small>`}`}
     ${preview && html`<small>Saldo real · ${fmt(Math.abs(actual.remaining))} kcal ${actual.remaining < 0 ? "sobre la meta" : "libres"}</small>`}
   </div>`;
 }
@@ -103,18 +99,19 @@ function Balance({ stats, energy, cfg, show }) {
   ];
   return html`<div class="nu-card nu-hero">
     <div class="nu-line nu-space"><span class="nu-kicker">${ico("sun")}${energy ? "Balance diario" : "Mi diario"}</span>
-      <button onClick=${() => show("settings", "Mis objetivos", cfg)}>${energy ? (goal ? (preview ? "Meta real · " : "Meta · ") + fmt(actual.limit) + " kcal" : "Fijar meta") : "Mis objetivos"} ${ico("pen")}</button></div>
+      <button onClick=${() => show("settings", "Mis objetivos", cfg)}>${energy ? (goal ? "Meta · " + fmt(actual.base) + " kcal" : "Fijar meta") : "Mis objetivos"} ${ico("pen")}</button></div>
     <div class="nu-balance">
-      <${Ring} value=${energy ? kcal : d.meals.length} active=${active} credit=${balance?.credit} preview=${preview} max=${energy ? balance?.limit : cfg.meals}>
+      <${Ring} value=${energy ? balance?.net ?? kcal : d.meals.length} active=${active} credit=${balance?.credit} preview=${preview} max=${energy ? balance?.base : cfg.meals}>
       <strong>${energy ? fmt(goal ? Math.abs(diff) : kcal - active) : d.meals.length}</strong><small>${energy ? (goal ? (diff >= 0 ? "kcal libres" : "kcal de más") : "kcal netas") : "comidas"}</small></${Ring}>
       <div class="nu-stack">
       ${
         energy
           ? html`<div class="nu-sum">
-          <span><i class="eat"></i><b>${fmt(kcal)}</b> comidas</span>
-          <span><i class="burn"></i><b>${fmt(active)}</b> activas</span>
-          ${balance ? html`<span class="net"><b>${fmt(balance.limit)}</b> kcal de meta</span>`
-            : html`<span class="net"><b>${fmt(kcal - active)}</b> kcal netas</span>`}</div>
+          <span><b>${fmt(kcal)}</b> comidas</span>
+          ${balance?.credit == null && balance
+            ? html`<span><b>${fmt(active)}</b> activas</span><span class="net"><b>${fmt(balance.limit)}</b> de meta</span>`
+            : html`<span><i class="burn"></i><b>${(balance?.credit ?? active) ? "−" : ""}${fmt(balance?.credit ?? active)}</b> actividad</span>
+              <span class="net"><i class="eat"></i><b>${fmt(balance?.net ?? kcal - active)}</b> kcal netas</span>`}</div>
         <div class="nu-macros">${macros.map(
           ([
             label,
@@ -179,10 +176,9 @@ function Fasting({ entries, stats, show, cfg, save, busy, day }) {
 }
 
 /** Beside the fast: what the day moved, the same violet the ring takes off what was eaten. */
-function Moving({ stats, days, day, cfg, energy, show }) {
+function Moving({ stats, days, data, cfg, energy, show }) {
   const d = stats.today;
-  let week = 0;
-  for (let i = 0; i < 7; i++) week += days[shift(day, -i)]?.minutes || 0;
+  const week = activityWeek(days, data.today).week.minutes;
   const goal = cfg.minutes || 0;
   return html`<div class="nu-card nu-moving nu-half">
     <div class="nu-line nu-space"><div class="nu-kicker">${ico("bolt")} Actividad</div>
