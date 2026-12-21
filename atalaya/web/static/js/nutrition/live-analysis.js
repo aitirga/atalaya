@@ -46,6 +46,13 @@ export function posture(pose, side, turn = false) {
     // on edge quality. Never interpolate a cut across the chest.
     if (line && (key !== "arm" || cuts.held)) shapes["cut" + key] = [...line.a, ...line.b];
   }
+  // Prefer square shoulders in front, overlapping joints in profile.
+  // Ignore the far shoulder if the hips provide the only reliable pair.
+  const pair = visible(11) && visible(12) ? 11 : 23;
+  const a = points[pair], b = points[pair + 1];
+  const gap = Math.abs(a.x - b.x) * w;
+  const depth = Math.abs((a.z ?? 0) - (b.z ?? 0)) * w;
+  const alignment = side ? 1 - Math.min(1, gap / (0.25 * h)) : gap / (Math.hypot(gap, depth) || 1);
   if (side) {
     const { waist, belly, hip, chest } = cuts.lines;
     // Use the axis rather than two nearly coincident joints for stability.
@@ -54,7 +61,7 @@ export function posture(pose, side, turn = false) {
       shapes.profile = [waist, belly].flatMap(({ a, b }) => [(a[0] + b[0]) / 2, a[1]]);
     }
     return {
-      shapes,
+      shapes, alignment,
       ready: [chest, waist, belly, hip].filter(Boolean).length >= 2,
       hint: waist && belly ? "" : "Adelanta los brazos y despeja el abdomen",
       readyLabel: !waist || !belly ? "Perfil parcial · Puedes disparar" :
@@ -70,7 +77,7 @@ export function posture(pose, side, turn = false) {
           ? "Deja margen bajo la cadera"
           : "";
   const partial = ["chest", "waist", "belly", "hip"].filter((k) => cuts.lines[k]).length >= 2;
-  return { shapes, hint, ready: !hint || partial, readyLabel: hint ? "Frente parcial · Puedes disparar" : cuts.lines.shoulder ? "Listo para la foto" : "Frente válido · Nivela los hombros" };
+  return { shapes, alignment, hint, ready: !hint || partial, readyLabel: hint ? "Frente parcial · Puedes disparar" : cuts.lines.shoulder ? "Listo para la foto" : "Frente válido · Nivela los hombros" };
 }
 
 const edible = new Set([

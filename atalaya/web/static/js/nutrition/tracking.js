@@ -9,6 +9,7 @@ export function tracker(body = false) {
     pending = "",
     since = 0,
     stable = false,
+    settled = false,
     previous = 0,
     lastGood = 0;
   function sample({ shapes, hint, ready, readyLabel, w, h }, now) {
@@ -36,6 +37,7 @@ export function tracker(body = false) {
     if (body) {
       const state = guide(now, ready && !moving, moving ? "Mantén el móvil quieto" : hint, readyLabel, shapes);
       stable = state.stable;
+      settled = stable && !!ready && !moving;
       return state;
     }
     if (ready && !moving) lastGood = now;
@@ -68,7 +70,7 @@ export function tracker(body = false) {
     }
     return tracks.size;
   }
-  return { sample, draw };
+  return { sample, draw, get settled() { return settled; } };
 }
 
 // The low-resolution preview can lose a joint or a cut for a few frames.

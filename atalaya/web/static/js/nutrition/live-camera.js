@@ -3,7 +3,8 @@ import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { ico, picture } from "./common.js";
 
 import { snapshot, burstSample } from "./sweep.js";
-import { LiveGuide } from "./live-guide.js";
+import { bestView } from "./best-view.js";
+import { LiveGuide, AcceptedView } from "./live-guide.js";
 
 function Guide({ side, food }) {
   if (food)
@@ -56,6 +57,9 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
   // Keep the stream and the local model alive between shots. Nothing leaves
   // the browser until the user finishes capture and starts the analysis.
   const total = food ? 5 : 8;
+  const [chosen, confirmView] = useState(null);
+  const [picker, select] = useState(null);
+  const [guideFailed, setGuideFailed] = useState(false);
   const [shots, keep] = useState([]);
   const [reading, read] = useState(false),
     [notice, explain] = useState("");
@@ -82,6 +86,27 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
       return { canvas, src: thumb.toDataURL("image/jpeg", 0.76) };
     });
     keep([...shots, ...added]);
+  }
+  useEffect(() => {
+    if (!chosen) return;
+    const timer = setTimeout(() => {
+      if (document.hidden) return;
+      confirmView(null);
+      try {
+        if (ready && !error) pick(chosen.frame);
+      } catch (e) {
+        explain(e.message || "No se pudieron preparar las vistas.");
+      }
+    }, 1100);
+    return () => clearTimeout(timer);
+  }, [chosen]);
+  function pick(canvas) {
+    select(null);
+    if (Math.min(canvas.width, canvas.height) < 180) return explain("La foto es demasiado pequeña.");
+    if (!sequence) return take(canvas);
+    if (shots.length) return sequence([shots[0].canvas, canvas]);
+    capture([canvas]);
+    select(bestView());
   }
   function finish() {
     try {
@@ -129,6 +154,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
     let closed = false,
       stream;
     const player = video.current;
+    setGuideFailed(false);
     function stop() {
       stream?.getTracks().forEach((track) => track.stop());
       player.srcObject = null;
@@ -136,6 +162,8 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
     function hide() {
       if (!document.hidden) return;
       closed = true;
+      confirmView(null);
+      select(null);
       stop();
       advance(0);
       frames.current = [];
@@ -188,6 +216,8 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
         player.srcObject = stream;
         stream.getVideoTracks()[0].onended = () => {
           if (closed) return;
+          confirmView(null);
+          select(null);
           setReady(false);
           advance(0);
           frames.current = [];
@@ -215,6 +245,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
     };
   }, [facing, attempt, lens]);
   function shoot() {
+    select(null);
     const player = video.current;
     if (!player?.videoWidth || player.readyState < 2) {
       player?.srcObject?.getTracks().forEach((track) => track.stop());
@@ -261,9 +292,12 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
       <div class="nu-viewfinder">
         <video ref=${video} muted playsinline autoplay></video>
         ${!error && !step && html`<${Guide} side=${side} food=${food} />`}
-        ${ready && !error && html`<${LiveGuide} key=${facing + attempt + lens} video=${video} food=${food} side=${side} step=${step} />`}
+        ${ready && !error && html`<${LiveGuide} key=${facing + attempt + lens} video=${video} food=${food} side=${side} step=${step}
+          picker=${chosen ? null : picker} onPick=${confirmView}
+          unavailable=${() => { confirmView(null); select(null); setGuideFailed(true); }} />`}
+        ${chosen && html`<${AcceptedView} chosen=${chosen} label=${side ? "Perfil" : "Frente"} />`}
         ${
-          wide &&
+          wide && !picker &&
           !count &&
           !step &&
           html`<button
@@ -281,7 +315,9 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
         }
         <div class="nu-live-badge" aria-live="polite">
           <i />${
-            step
+            picker
+              ? side ? "Gira de perfil" : "Auto · Mira de frente"
+              : step
               ? food
                 ? "Baja el móvil en arco"
                 : step < 3
@@ -328,7 +364,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
                 html`<button
                   type="button"
                   aria-label=${"Quitar toma " + (i + 1)}
-                  disabled=${!!count || reading}
+                  disabled=${!!picker || !!count || reading}
                   onClick=${() => {
                     keep(shots.filter((_, j) => i !== j));
                     explain("");
@@ -356,6 +392,9 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
         </div>`
       }
       <div class="nu-shoot">
+        ${!food && html`<button type="button" class="nu-auto" aria-pressed=${!!picker}
+          disabled=${!!chosen || !ready || !!step || reading || guideFailed || shots.length >= 2}
+          onClick=${() => select(picker ? null : bestView())}>${picker ? "Parar" : "Auto"}</button>`}
         ${food && html`<button
           aria-label=${"Temporizador " + seconds + " segundos"}
           disabled=${!!count || !!step || reading}
@@ -365,7 +404,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
         </button>`}
         <button
           class="nu-trigger"
-          disabled=${!ready || !!error || !!step || reading || !remaining}
+          disabled=${!!chosen || !ready || !!error || !!step || reading || !remaining}
           aria-label=${count ? "Cancelar cuenta atrás" : "Capturar " + (food ? (side ? "lateral" : "plato") : side ? "perfil" : "frente")}
           onClick=${food ? () => (count ? tick(0) : seconds ? tick(seconds) : shoot()) : shoot}
         >
@@ -373,7 +412,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
         </button>
         <button
           aria-label="Cambiar cámara"
-          disabled=${!!count || !!step || reading}
+          disabled=${!!picker || !!count || !!step || reading}
           onClick=${() => flip(facing === "user" ? "environment" : "user")}
         >
           ${ico("refresh")}
@@ -381,7 +420,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
       </div>
     </div>
     ${
-      shots.length > 0 &&
+      shots.length > 0 && !picker &&
       html`<div class="nu-pair-next">
         <button type="button" class="nu-btn primary" disabled=${!!count || reading} onClick=${finish}>
           ${shots.length === 1 ? (food ? "Usar solo la primera foto" : "Seguir solo con el frente") : "Usar " + shots.length + " fotos"}
@@ -403,7 +442,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
       </div>`
     }
     ${
-      sweep &&
+      sweep && !picker &&
       !shots.length &&
       ready &&
       !error &&
@@ -427,7 +466,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
       </div>`
     }
     ${
-      remaining > 0 &&
+      remaining > 0 && !picker &&
       !step &&
       html`<label class="nu-btn nu-file nu-gallery">
         ${ico("gallery")}${reading ? "Preparando…" : remaining > 1 ? "Elegir fotos · hasta " + remaining : "Elegir de Fotos"}
@@ -441,6 +480,10 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
         />
       </label>`
     }
+    ${!food && ready && !step && !guideFailed && shots.length < 2 && html`<small role="status">${picker
+      ? side ? "Mantén el perfil. Se elegirá la toma más clara." : "Mantén el frente. Se elegirá la toma más clara."
+      : sequence && !shots.length ? "Auto elige primero el frente y después el perfil. El vídeo se queda en el móvil."
+      : "Auto elige la mejor toma de esta vista."}</small>`}
     ${notice && html`<small role="alert">${notice}</small>`}
     ${
       food

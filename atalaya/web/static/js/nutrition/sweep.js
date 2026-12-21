@@ -1,10 +1,11 @@
 import { timestamp } from "./photo-info.js";
 // Only the selected stills survive the sweep. The video stream never leaves the browser.
-export function snapshot(player, limit) {
-  const canvas = document.createElement("canvas");
+export function snapshot(player, limit, canvas = document.createElement("canvas")) {
   const scale = Math.min(1, limit / Math.max(player.videoWidth, player.videoHeight));
-  canvas.width = Math.round((player.videoWidth * scale) / 16) * 16;
-  canvas.height = Math.round((player.videoHeight * scale) / 16) * 16;
+  const width = Math.round((player.videoWidth * scale) / 16) * 16;
+  const height = Math.round((player.videoHeight * scale) / 16) * 16;
+  if (canvas.width !== width) canvas.width = width;
+  if (canvas.height !== height) canvas.height = height;
   canvas.getContext("2d").drawImage(player, 0, 0, canvas.width, canvas.height);
   timestamp(canvas);
   return canvas;

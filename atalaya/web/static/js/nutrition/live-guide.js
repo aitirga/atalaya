@@ -1,4 +1,5 @@
-import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { html, useLayoutEffect, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { detail, snapshot } from "./sweep.js";
 import { tracker } from "./tracking.js";
 import { ico } from "./common.js";
 
@@ -259,6 +260,25 @@ function paintPosture(ctx, key, v, opacity, stable) {
   ctx.stroke();
 }
 
+// Paint a separate preview so the green confirmation and lines never enter the photo.
+export function AcceptedView({ chosen, label }) {
+  const preview = useRef();
+  useLayoutEffect(() => {
+    const { frame, data: { shapes, w, h } } = chosen;
+    const canvas = preview.current;
+    canvas.width = frame.width;
+    canvas.height = frame.height;
+    const ctx = canvas.getContext("2d");
+    ctx.drawImage(frame, 0, 0);
+    ctx.scale(frame.width / w, frame.height / h);
+    for (const [key, coords] of Object.entries(shapes)) paintPosture(ctx, key, coords, 1, true);
+  }, [chosen]);
+  return html`<div class="nu-accepted" role="status">
+    <canvas ref=${preview} aria-hidden="true"/>
+    <b>${ico("check")} OK · ${label}</b>
+  </div>`;
+}
+
 const HINT_ICON = [
   [/^Listo|^Perfil/, "check"],
   [/quieto/, "clock"],
@@ -273,7 +293,9 @@ const iconOf = (label) => HINT_ICON.find(([re]) => re.test(label))?.[1] || "info
 
 // Never queue frames. Only a small downsample reaches the worker, separately
 // from the native video and the full-size photograph taken by the shutter.
-export function LiveGuide({ video, food, side, step = 0 }) {
+export function LiveGuide({ video, food, side, step = 0, picker, onPick, unavailable }) {
+  const selection = useRef();
+  selection.current = { picker, onPick, unavailable };
   const phase = useRef(0);
   phase.current = step;
   const lateral = useRef(side);
@@ -285,7 +307,7 @@ export function LiveGuide({ video, food, side, step = 0 }) {
       layer = canvas.current;
     const source = document.createElement("canvas");
     const ctx = layer.getContext("2d");
-    let worker,
+    let sampled, frame, worker,
       raf,
       stopped = false,
       pending = false,
@@ -310,6 +332,7 @@ export function LiveGuide({ video, food, side, step = 0 }) {
     function fail() {
       if (stopped) return;
       close();
+      selection.current.unavailable?.();
       set({ label: "Guía no disponible · Puedes disparar" });
     }
     function update(value) {
@@ -338,14 +361,17 @@ export function LiveGuide({ video, food, side, step = 0 }) {
           ctx.shadowBlur = 5;
           tracking = tracker(!food);
         }
-        source.getContext("2d").drawImage(player, 0, 0, w, h);
+        sampled = selection.current.picker;
+        frame = sampled ? snapshot(player, 1280, sampled.buffer) : null;
+        source.getContext("2d").drawImage(frame || player, 0, 0, w, h);
         timeout = setTimeout(fail, 4000);
+        const step = phase.current, side = lateral.current;
         const bitmap = await createImageBitmap(source);
         if (stopped) {
           bitmap.close();
           return;
         }
-        worker.postMessage({ bitmap, time: now, step: phase.current, side: lateral.current }, [bitmap]);
+        worker.postMessage({ bitmap, time: now, step, side }, [bitmap]);
       } catch {
         fail();
       }
@@ -395,6 +421,8 @@ export function LiveGuide({ video, food, side, step = 0 }) {
           update({ label: food ? "Buscando el plato…" : "Buscando el torso…" });
         } else {
           pending = false;
+          const currentPicker = sampled, currentFrame = frame;
+          sampled = frame = null;
           if (data.side !== lateral.current) return;
           const turn = !food && phase.current >= 3;
           if (!food && (data.step >= 3) !== turn) return;
@@ -415,6 +443,14 @@ export function LiveGuide({ video, food, side, step = 0 }) {
           hasOverlay = true;
           const state = tracking.sample(data, now);
 
+          if (currentPicker && currentPicker === selection.current.picker && !document.hidden) {
+            const w = source.width, h = source.height;
+            const sharpness = tracking.settled
+              ? detail(source.getContext("2d").getImageData(w / 4, h / 5, w / 2, h * 0.6))
+              : 0;
+            const chosen = currentPicker.consider(currentFrame, data, tracking.settled, sharpness);
+            if (chosen) selection.current.onPick(chosen);
+          }
           if (!food && phase.current) {
             for (const zone of ["chest", "waist", "belly", "hip"]) {
               if (data.shapes?.["cut" + zone]) coverage.add(zone);
@@ -445,6 +481,7 @@ export function LiveGuide({ video, food, side, step = 0 }) {
     }
     return close;
   }, [food]);
+  const label = picker && status.stable ? "Eligiendo la mejor toma…" : status.label;
   return html`<canvas class="nu-tracking" ref=${canvas} aria-hidden="true"/>
     ${
       food && !step &&
@@ -454,6 +491,6 @@ export function LiveGuide({ video, food, side, step = 0 }) {
     }
     ${!food && !step && status.edges >= 2 && html`<div class="nu-food-tag"><b>${status.edges}/4 bordes posibles</b></div>`}
     ${!step && html`<div class=${"nu-guidance" + (status.stable ? " steady" : "")} role="status" key=${food ? status.label : "posture"}>
-      <span class="nu-guidance-icon">${ico(!food && status.stable ? "check" : iconOf(status.label))}</span>${status.label}</div>`}
+      <span class="nu-guidance-icon">${ico(!food && status.stable ? "check" : iconOf(status.label))}</span>${label}</div>`}
     ${!!step && html`<div class="nu-guidance" role="status">${food ? "Conserva el borde a la vista" : status.label}</div>`}`;
 }
