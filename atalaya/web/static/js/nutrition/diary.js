@@ -5,7 +5,7 @@ import { Shortcuts, ico, fmt, Remove, primeKeyboard, SLOTS, SLOT_ICON } from "./
 import { activityWeek, calorieBalance, nutrients, sum } from "./model.js";
 
 // Draw gross intake behind net intake. Only the recovered stretch stays violet.
-function Ring({ value, max, credit, active, preview, children }) {
+function Ring({ value, max, credit, preview, children }) {
   const C = 2 * Math.PI * 67;
   const net = max ? Math.min(Math.max(value, 0) / max, 1) : 0;
   const angle = 2 * Math.PI * net;
@@ -28,12 +28,11 @@ function Ring({ value, max, credit, active, preview, children }) {
       ${preview ? html`<b class="nu-scenario">Simulación</b>`
         : max > 0 && html`<b style=${{ color }}>${fmt((Math.max(value, 0) / max) * 100, 1)} %</b>`}
       ${children}
-      ${credit == null && active > 0 && html`<b class="nu-ring-credit">${fmt(active)} activas</b>`}
-      ${credit != null && html`<b class="nu-ring-credit" aria-label=${"Actividad descontada, " + fmt(credit) + " kcal"}>${credit ? "−" : ""}${fmt(credit)} kcal</b>`}
+      ${credit != null && html`<b class="nu-ring-credit" aria-label=${"Entrenamientos descontados, " + fmt(credit) + " kcal"}>${credit ? "−" : ""}${fmt(credit)} kcal</b>`}
     </div></div>`;
 }
 
-function PlanMeal({ adjustable, margin, plan, setPlan }) {
+function PlanMeal({ margin, plan, setPlan }) {
   const update = (e, key) => {
     const input = e.currentTarget;
     const value = input.value.trim().split(/[.,]/)[0];
@@ -50,43 +49,38 @@ function PlanMeal({ adjustable, margin, plan, setPlan }) {
     <summary>Simular una comida</summary>
     <div class="nu-plan-fields">
       ${field("Comida · kcal", "meal")}
-      ${adjustable && field("Actividad extra · kcal", "activity")}
+      ${field("Entreno extra · kcal", "workout")}
     </div>
     <div class="nu-line nu-space"><output aria-live="polite">${fmt(Math.abs(margin))} kcal ${margin < 0 ? "sobre la meta" : "libres después"}</output>
-      <button type="button" onClick=${() => setPlan({ ...plan, meal: "", activity: "" })}>Limpiar</button></div>
+      <button type="button" onClick=${() => setPlan({ ...plan, meal: "", workout: "" })}>Limpiar</button></div>
     <small>El círculo muestra la simulación. Ciérrala para volver al saldo real.</small>
   </details>`;
 }
 
-function Movement({ stats, balance, active, preview, actual }) {
-  const { today } = stats;
-  const { credit } = balance;
-  const source = today.active != null ? "Salud de Apple" : "Entrenamientos";
-  const covered = credit == null ? 0 : active - credit;
+function WorkoutSummary({ today, preview, actual, show, demo }) {
+  const missing = today.workouts.some((r) => r.kcal == null);
   return html`<div class="nu-motion">
-    ${credit == null ? html`<small>${today.motion == null && today.active == null
-      ? "Sin lectura de actividad. Se muestra la meta habitual."
-      : "La meta incluye la actividad habitual. El margen se separa tras 7 días comparables o al indicar tu basal."}</small>`
-    : html`
-      ${covered > 0 && html`<small>El mínimo de ${fmt(Math.ceil(stats.floor))} kcal ya cubre ${fmt(covered)} de las ${fmt(active)} kcal activas.</small>`}
-      ${!preview && html`<small>${today.motion == null && today.active == null ? "Sin actividad registrada."
-        : source + " · " + fmt(active) + " kcal activas. " + (credit ? "El círculo descuenta " + fmt(credit) + " kcal." : "")}</small>`}`}
-    ${preview && html`<small>Saldo real · ${fmt(Math.abs(actual.remaining))} kcal ${actual.remaining < 0 ? "sobre la meta" : "libres"}</small>`}
+    ${preview ? html`<small>Saldo real · ${fmt(Math.abs(actual.remaining))} kcal ${actual.remaining < 0 ? "sobre la meta" : "libres"}</small>`
+      : !today.workouts.length ? html`<small>Sin entrenamientos registrados. Las kcal activas del día no se descuentan.</small>
+        <div class="nu-line nu-space">
+          <button class="nu-link" onClick=${() => show("workout", "Entrenamiento")}>Registrar entreno</button>
+          ${!demo && html`<button class="nu-link" onClick=${() => show("apple", "Salud de Apple")}>Importar de Salud</button>`}
+        </div>`
+      : html`<small>${today.workouts.map((r) => r.name + (r.kcal == null ? " · sin kcal" : " · " + fmt(r.kcal) + " kcal")).join(" / ")}</small>
+        ${missing && html`<small>Solo se descuentan las sesiones con kcal registradas.</small>`}`}
   </div>`;
 }
 
-function Balance({ stats, energy, cfg, show }) {
+function Balance({ stats, energy, cfg, show, data }) {
   const { today: d } = stats;
-  const [plan, setPlan] = useState({ open: false, meal: "", activity: "" });
-  const { open, meal, activity } = plan;
+  const [plan, setPlan] = useState({ open: false, meal: "", workout: "" });
+  const { open, meal, workout } = plan;
   const goal = stats.goal || 0;
-  const adjustable = stats.live || stats.total == null;
-  const extra = goal && open && adjustable ? Number(activity) : 0;
+  const extra = goal && open ? Number(workout) : 0;
   const preview = !!(energy && goal && open && (Number(meal) || extra));
-  const active = energy ? Math.round(d.active ?? d.motion ?? 0) + extra : 0;
-  const actual = energy && goal ? calorieBalance(stats) : null;
+  const actual = energy ? calorieBalance(stats) : null;
   const balance = preview ? calorieBalance(stats, Number(meal), extra) : actual;
-  const kcal = balance?.eaten ?? Math.round(d.kcal || 0);
+  const kcal = balance?.eaten;
   const diff = balance?.remaining;
   const grams = sum(
     d.meals.flatMap((m) => m.parts),
@@ -101,17 +95,15 @@ function Balance({ stats, energy, cfg, show }) {
     <div class="nu-line nu-space"><span class="nu-kicker">${ico("sun")}${energy ? "Balance diario" : "Mi diario"}</span>
       <button onClick=${() => show("settings", "Mis objetivos", cfg)}>${energy ? (goal ? "Meta · " + fmt(actual.base) + " kcal" : "Fijar meta") : "Mis objetivos"} ${ico("pen")}</button></div>
     <div class="nu-balance">
-      <${Ring} value=${energy ? balance?.net ?? kcal : d.meals.length} active=${active} credit=${balance?.credit} preview=${preview} max=${energy ? balance?.base : cfg.meals}>
-      <strong>${energy ? fmt(goal ? Math.abs(diff) : kcal - active) : d.meals.length}</strong><small>${energy ? (goal ? (diff >= 0 ? "kcal libres" : "kcal de más") : "kcal netas") : "comidas"}</small></${Ring}>
+      <${Ring} value=${energy ? balance.net : d.meals.length} credit=${balance?.credit} preview=${preview} max=${energy ? balance?.base : cfg.meals}>
+      <strong>${energy ? fmt(goal ? Math.abs(diff) : balance.net) : d.meals.length}</strong><small>${energy ? (goal ? (diff >= 0 ? "kcal libres" : "kcal de más") : "kcal netas") : "comidas"}</small></${Ring}>
       <div class="nu-stack">
       ${
         energy
           ? html`<div class="nu-sum">
           <span><b>${fmt(kcal)}</b> comidas</span>
-          ${balance?.credit == null && balance
-            ? html`<span><b>${fmt(active)}</b> activas</span><span class="net"><b>${fmt(balance.limit)}</b> de meta</span>`
-            : html`<span><i class="burn"></i><b>${(balance?.credit ?? active) ? "−" : ""}${fmt(balance?.credit ?? active)}</b> actividad</span>
-              <span class="net"><i class="eat"></i><b>${fmt(balance?.net ?? kcal - active)}</b> kcal netas</span>`}</div>
+          <span><i class="burn"></i><b>${balance.credit ? "−" : ""}${fmt(balance.credit)}</b> entrenos</span>
+          <span class="net"><i class="eat"></i><b>${fmt(balance.net)}</b> kcal netas</span></div>
         <div class="nu-macros">${macros.map(
           ([
             label,
@@ -125,9 +117,8 @@ function Balance({ stats, energy, cfg, show }) {
       }
       </div>
     </div>
-    ${balance && html`<${Movement} stats=${stats} balance=${balance} active=${active} preview=${preview} actual=${actual}/>
-      <${PlanMeal} adjustable=${adjustable} margin=${diff} plan=${plan} setPlan=${setPlan}/>`}
-    ${energy && !balance && html`<div class="nu-hero-foot">${ico("bolt")}${d.motion != null ? fmt(active) + " kcal activas, restadas de lo comido" : "Sin actividad registrada"}</div>`}
+    ${energy && html`<${WorkoutSummary} today=${d} preview=${preview} actual=${actual} show=${show} demo=${data.demo}/>`}
+    ${energy && !!goal && html`<${PlanMeal} margin=${diff} plan=${plan} setPlan=${setPlan}/>`}
     ${energy && cfg.adaptive && cfg.autoBase && html`<small>${stats.total
       ? "Mantenimiento habitual estimado · " + fmt(stats.total) + " kcal/día"
       : "Calculando el mantenimiento · añade tu basal en Mis objetivos o espera a tener más datos"}</small>`}
@@ -175,7 +166,7 @@ function Fasting({ entries, stats, show, cfg, save, busy, day }) {
   </div>`;
 }
 
-/** Beside the fast: what the day moved, the same violet the ring takes off what was eaten. */
+/** Total movement is informational and can include activity outside workouts. */
 function Moving({ stats, days, data, cfg, energy, show }) {
   const d = stats.today;
   const week = activityWeek(days, data.today).week.minutes;
@@ -183,7 +174,7 @@ function Moving({ stats, days, data, cfg, energy, show }) {
   return html`<div class="nu-card nu-moving nu-half">
     <div class="nu-line nu-space"><div class="nu-kicker">${ico("bolt")} Actividad</div>
       <button class="nu-mini" aria-label="Registrar deporte" onClick=${() => show("workout", "Entrenamiento")}>${ico("plus")}</button></div>
-    <div class="nu-fasttime">${energy && d.motion != null ? fmt(d.motion) : fmt(d.minutes || 0)}<small>${energy && d.motion != null ? " kcal" : " min"}</small></div>
+    <div class="nu-fasttime">${energy && d.motion != null ? fmt(d.motion) : fmt(d.minutes || 0)}<small>${energy && d.motion != null ? (d.active != null ? " kcal activas" : " kcal de entreno") : " min"}</small></div>
     ${energy && d.exercise != null && html`<button class="nu-link" onClick=${() => show("apple", "Salud de Apple")}>
       Apple · ${fmt(d.exercise)} min de ejercicio</button>`}
     ${!!d.workouts.length && html`<small>${d.workouts.map((r) => r.name + " " + fmt(r.minutes) + " min").join(" · ")}</small>`}

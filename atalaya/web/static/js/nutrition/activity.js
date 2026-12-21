@@ -35,7 +35,7 @@ export function Log({ row, kind, day, energy, busy, save, entries = [], api, edi
               <${DecimalInput} inputRef=${input} placeholder="0,0" enterkeyhint="done"
                 onKeyDown=${(e) => { if (e.key === "Enter" && valid) e.currentTarget.closest(".panel").querySelector(".panel-head button.round")?.click(); }}
                 value=${values.weight} onValue=${(weight) => set({ ...values, weight })}/></label>`}`
-          : html`<div class="nu-fields">${field("name", "Actividad", "text")}${field("minutes", "Minutos")}${energy && field("kcal", "Kcal activas (opcional)")}</div>`}
+          : html`<div class="nu-fields">${field("name", "Actividad", "text")}${field("minutes", "Minutos")}${energy && field("kcal", "Kcal del entreno (opcional)")}</div>`}
     ${!readOnly && (weight && !values.weight && !auto.error ? html`<small>Se guarda automáticamente al escribir.</small>` : auto.status)}
     <${Remove} row=${{ ...record, id: auto.id }} busy=${busy || auto.saving || !!auto.error} save=${save}/>
   </div>`;

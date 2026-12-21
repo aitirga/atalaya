@@ -136,6 +136,9 @@ export function model(days, end, cfg, energy) {
   const fit = trend(period);
   const result = { fit, week: activityTotals(period.slice(-7)), before: activityTotals(period.slice(-14, -7)), today };
   if (!energy) return result;
+  // The daily activity sensor includes movement outside workouts. Only
+  // recorded sessions earn credit, even when Apple reports zero or no total.
+  result.credit = Math.round(sum(today.workouts, "kcal"));
   const valid = (d) => d.closed && d.kcal > 0;
   const pairs = past.filter((d) => valid(d) && d.motion != null);
   const deltas = past
@@ -197,14 +200,13 @@ export function model(days, end, cfg, energy) {
   const sessionActivity = sessions.length >= 7 ? mean(sessions.map((d) => d.motion || 0)) : null;
   const seeded = cfg.autoBase && Number.isFinite(cfg.basal) && cfg.basal >= 1000 && cfg.basal <= 6500;
   let base = cfg.autoBase ? result.appleBase ?? observed : cfg.base;
-  let reference = today.active != null ? appleActivity : sessionActivity;
+  const usualActivity = appleActivity ?? sessionActivity ?? 0;
   if (seeded) {
     // The editable starting estimate keeps the weight of seven readings.
     // Recompute from original inputs, never feed yesterday's estimate back in.
     const weight = rests.length / (rests.length + 7);
     result.basal = Math.round(cfg.basal + weight * clamp((result.resting ?? cfg.basal) - cfg.basal, -500, 500));
-    reference = appleActivity ?? sessionActivity ?? 0;
-    base = result.basal + reference;
+    base = result.basal + usualActivity;
   }
   Object.assign(result, { observed, closed: closed.length, span: fitted.span, weights: measured.length });
   if (!base) return result;
@@ -225,39 +227,31 @@ export function model(days, end, cfg, energy) {
   }
   const remaining = paceReason || !desiredPace ? 0 : Math.min(fit.latest.weight, fit.estimate ?? fit.latest.weight) - cfg.target;
   const requested = Math.min(desiredPace, remaining) * DAILY_PER_WEEKLY_KG;
-  // A basal input contains no movement, so it works from the first session.
-  const motion = today.active ?? today.motion ?? (seeded && !reference ? 0 : null);
-  const live = motion != null && reference != null && reference < total;
-  const baseline = live ? total - reference : total;
-  const daily = baseline + (live ? motion : 0);
+  // Keep the starting goal independent of today's activity sensor.
+  const reference = usualActivity < total ? usualActivity : 0;
+  const baseline = total - reference;
   // The closest feasible deficit is the smallest of the requested amount and each upper bound.
   const guided = cfg.guided === true && validGuidance(cfg);
   if (cfg.guided && !guided && desiredPace) paceReason = "guidance";
   const floor = guided ? cfg.intakeFloor : Math.max(1200, 0.8 * base);
   const limit = guided ? cfg.deficitLimit : total * 0.18;
   const planned = paceReason ? 0 : Math.min(requested, limit);
-  const room = Math.max(0, daily - floor);
+  const room = Math.max(0, baseline - floor);
   const deficit = Math.min(planned, room);
   if (!paceReason && deficit < requested) {
     paceReason = room < limit ? "floor" : guided ? "limit" : "percent";
   } else if (!paceReason && remaining < desiredPace) paceReason = "remaining";
-  const target = daily - planned;
-  const goal = Math.max(Math.ceil(floor), Math.round(target));
+  // Apply the minimum before crediting workouts so it cannot absorb a session.
   const startingGoal = Math.max(Math.ceil(floor), Math.round(baseline - planned));
-  const credit = goal - startingGoal;
   return {
     ...result,
-    goal,
+    goal: startingGoal + result.credit,
     base,
     learned,
     total,
     deficit,
-    credit,
     startingGoal,
-    target,
-    daily,
     baseline,
-    live,
     reference,
     desiredPace,
     review,
@@ -285,17 +279,13 @@ export function recentFoods(entries, limit = 10) {
   return out;
 }
 
-// Keep the ring's target fixed. Only subtract the increase above the
-// applicable minimum. The gross food limit remains available to the recap.
+// Keep the ring target fixed and compare gross food intake in the recap.
 export function calorieBalance(stats, meal = 0, additional = 0) {
-  const { today, goal, live, target, floor, startingGoal } = stats;
-  const manual = stats.total == null;
-  const base = live ? startingGoal : goal;
-  const credit = manual ? Math.round(today.active ?? today.motion ?? 0) + additional
-    : live ? Math.max(Math.ceil(floor), Math.round(target + additional)) - base : null;
-  const eaten = Math.round(today.kcal || 0) + meal;
-  const net = eaten - (credit ?? 0);
-  return { base, net, limit: base + (credit ?? 0), eaten, credit, remaining: base - net };
+  const base = stats.startingGoal ?? stats.goal;
+  const credit = stats.credit + additional;
+  const eaten = Math.round(stats.today.kcal || 0) + meal;
+  const net = eaten - credit;
+  return { base, net, limit: base ? base + credit : null, eaten, credit, remaining: base ? base - net : null };
 }
 
 export function mealMargin(stats, meal = 0, additional = 0) {

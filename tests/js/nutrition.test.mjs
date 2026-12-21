@@ -61,8 +61,8 @@ test("energy calibrates on complete historic days and ignores today, double coun
   days[end].kcal = 100;
   const s = model(days, end, cfg, true);
   close(s.observed, 2308);
-  assert.equal(s.credit, 769);
-  assert.equal(s.goal, 2609);
+  assert.equal(s.credit, 0);
+  assert.equal(s.goal, 1840);
   assert.equal(model(days, end, { ...cfg, target: 80 }, true).deficit, 0);
   assert.equal(model(days, end, cfg, false).goal, undefined);
   for (let i = 1; i <= 9; i++) days[shift(end, -i)].closed = false;
@@ -133,9 +133,12 @@ test("guided adjustment applies the nearest feasible weekly target without addin
   assert.equal(plan({ guided: false }).deficit, 648);
   const active = makeDays();
   active[end].active = 1000;
+  active[end].workouts = [{ kcal: 400 }];
   const adjusted = plan({}, active);
-  assert.equal(adjusted.credit, 355);
-  assert.equal(adjusted.goal, adjusted.total - adjusted.deficit + 580);
+  assert.equal(adjusted.credit, 400);
+  assert.equal(adjusted.startingGoal, guided.intakeFloor);
+  assert.equal(adjusted.goal, 2600);
+  assert.equal(adjusted.deficit, adjusted.baseline - guided.intakeFloor);
 });
 
 test("regression shrugs off a single extreme point and refuses sparse data", () => {
@@ -463,39 +466,37 @@ test("marked days compare consecutive weights only and do not invent calories", 
   assert.equal(eventPatterns(days, shift(end,-2))[0].pairs, 2);
 });
 
-test("adaptive goal replaces usual activity, including below-average days and high activity", () => {
-  const days = makeDays();
-  const plan = (active) => {
-    days[end].active = active;
-    return model(days, end, { ...cfg, pace: 0 }, true);
-  };
-  const still = plan(0);
-  assert.equal(still.goal, 1884);
-  assert.equal(plan(200).goal, still.goal + 200);
-  assert.equal(plan(420).goal, 2304);
-  const busy = plan(1300);
-  assert.equal(busy.goal, 3184);
-  assert.equal(busy.credit, 1300);
-  assert.equal(mealMargin(busy, 1200), -16);
-  assert.equal(mealMargin(busy, 1200, 100), 84);
-  assert.equal(busy.goal, 3184);
-  const pending = plan(null);
-  assert.equal(pending.live, false);
-  assert.equal(pending.goal, 2304);
+test("only today's workouts change the margin, independent of Apple totals and exercise minutes", () => {
+  const rows = history({}, end, 10).slice(0, -1).map(({ day }) => ({ day, kind: "energy", active: 400 }));
+  rows.push({ day: shift(end, -1), kind: "workout", kcal: 800, minutes: 60 });
+  rows.push({ day: end, kind: "meal", parts: [{ grams: 200, kcal: 800 }] });
+  for (const plan of [{ base: 1900 }, { ...cfg, pace: 0 }]) {
+    for (const active of [null, 0, 200, 1300]) {
+      const entries = [...rows, { day: end, kind: "energy", active, exercise: 85, steps: 8000 }];
+      const balance = () => calorieBalance(model(daysOf(entries, true), end, plan, true));
+      assert.equal(balance().remaining, 300);
+      entries.push({ day: end, kind: "workout", minutes: 30 });
+      assert.equal(balance().credit, 0);
+      entries.push({ day: end, kind: "workout", source: "Apple", kcal: 310.4, minutes: 35 },
+        { day: end, kind: "workout", kcal: 189.6, minutes: 20 });
+      assert.deepEqual(balance(), { base: 1900, net: 1100, limit: 2400, eaten: 1600, credit: 500, remaining: 800 });
+    }
+  }
 });
 
-test("meal preview respects the minimum, non-adaptive net intake and workout source", () => {
+test("meal preview uses workout calories with and without a history of Apple readings", () => {
   const days = makeDays();
-  days[end].active = 0;
   const s = model(days, end, cfg, true);
   assert.equal(s.goal, 1840);
-  assert.equal(mealMargin(s, 100, 100), -260);
-  assert.equal(mealMargin(s, 100, 400), -91);
+  assert.equal(mealMargin(s, 100, 100), -160);
+  assert.equal(mealMargin(s, 100, 400), 140);
   for (const d of Object.values(days)) {
     delete d.active;
     d.motion = 200;
+    d.workouts = [{ kcal: 200 }];
   }
   days[end].motion = 600;
+  days[end].workouts = [{ kcal: 600 }];
   const trained = model(days, end, { ...cfg, pace: 0 }, true);
   assert.equal(trained.reference, 200);
   assert.equal(trained.goal, 2704);
@@ -511,7 +512,7 @@ test("editable resting estimate works on day one and learns once per completed d
   const rows = [{ day: end, kind: "workout", minutes: 45, kcal: 200 }];
   assert.equal(estimate(rows).goal, 2000);
   rows.push({ day: end, kind: "energy", resting: 2300, active: 300, exercise: 20 });
-  assert.equal(estimate(rows).goal, 2100);
+  assert.equal(estimate(rows).goal, 2000);
   assert.equal(estimate(rows).week.minutes, 45);
   for (let i = 1; i <= 8; i++) rows.push({
     day: shift(end, -i), kind: "energy", active: 400, resting: 2000, restingHour: i === 1 ? 17 : 23,
@@ -520,13 +521,13 @@ test("editable resting estimate works on day one and learns once per completed d
   assert.equal(result.restDays, 7);
   assert.equal(result.basal, 1900);
   assert.equal(result.total, 2300);
-  assert.equal(result.goal, 2200);
+  assert.equal(result.goal, 2100);
   assert.equal(plan.basal, 1800);
   assert.equal(estimate(rows).basal, result.basal);
   assert.equal(model(daysOf(rows, true), end, { ...plan, autoBase: false }, true).basal, undefined);
 });
 
-test("fixed goal, diary ring and recap include the same activity even with Apple and a workout", () => {
+test("fixed goal, diary ring and recap credit the workout once and ignore the daily active total", () => {
   const entries = [
     { day: end, kind: "energy", active: 500 },
     { day: end, kind: "workout", minutes: 45, kcal: 400 },
@@ -536,30 +537,33 @@ test("fixed goal, diary ring and recap include the same activity even with Apple
   const days = daysOf(entries, true);
   const plan = { base: 2200 };
   const stats = model(days, end, plan, true);
-  assert.deepEqual(calorieBalance(stats), { base: 2200, net: 2200, limit: 2700, eaten: 2700, credit: 500, remaining: 0 });
-  assert.deepEqual(calorieBalance(stats, 100, 300), { base: 2200, net: 2000, limit: 3000, eaten: 2800, credit: 800, remaining: 200 });
-  assert.equal(calorieBalance(stats).remaining, 0);
+  assert.deepEqual(calorieBalance(stats), { base: 2200, net: 2300, limit: 2600, eaten: 2700, credit: 400, remaining: -100 });
+  assert.deepEqual(calorieBalance(stats, 100, 300), { base: 2200, net: 2100, limit: 2900, eaten: 2800, credit: 700, remaining: 100 });
+  assert.equal(calorieBalance(stats).remaining, -100);
   const [item] = overview({ entries, energy: true }, days, plan, end);
-  assert.equal(item.goal, "Meta 2700 ±10 %");
+  assert.equal(item.goal, "Meta 2600 ±10 %");
   assert.equal(item.status, "En rango");
 });
 
-test("ring shows only the effective increase, even at the minimum or with no baseline", () => {
+test("the full workout counts at the intake floor, on day one and before setting a goal", () => {
   const days = makeDays();
-  days[end].active = 100;
+  days[end].workouts = [{ kcal: 100 }];
   const stats = model(days, end, cfg, true);
-  assert.equal(calorieBalance(stats).credit, 0);
+  assert.equal(calorieBalance(stats).credit, 100);
   const preview = calorieBalance(stats, 0, 300);
-  assert.equal(preview.credit, 169);
-  assert.equal(preview.remaining, 9);
-  assert.equal(calorieBalance(stats).remaining, -160);
-  const pending = model({ [end]: days[end] }, end, cfg, true);
-  assert.equal(calorieBalance(pending).credit, null);
-  assert.equal(calorieBalance(pending, 0, 300).limit, pending.goal);
+  assert.equal(preview.credit, 400);
+  assert.equal(preview.remaining, 240);
+  assert.equal(calorieBalance(stats).remaining, -60);
+  const first = model({ [end]: days[end] }, end, cfg, true);
+  assert.equal(calorieBalance(first).credit, 100);
+  assert.equal(calorieBalance(first, 0, 300).limit, first.goal + 300);
+  const pending = model({ [end]: days[end] }, end, {}, true);
+  assert.deepEqual(calorieBalance(pending), { base: undefined, net: 1900, limit: null, eaten: 2000, credit: 100, remaining: null });
 });
 
-test("activity reduces net intake while the ring target stays fixed throughout the preview", () => {
-  const entries = history({}, end, 10).map(({ day }) => ({ day, kind: "energy", active: day === end ? 600 : 400 }));
+test("workouts reduce net intake while the ring target stays fixed throughout the preview", () => {
+  const entries = history({}, end, 10).map(({ day }) => ({ day, kind: "energy", active: 400 }));
+  entries.push({ day: end, kind: "workout", kcal: 600, minutes: 60 });
   entries.push({ day: end, kind: "meal", parts: [{ grams: 200, kcal: 800 }] });
   const stats = model(daysOf(entries, true), end, { ...cfg, pace: 0 }, true);
   assert.deepEqual(calorieBalance(stats), { base: 1900, net: 1000, limit: 2500, eaten: 1600, credit: 600, remaining: 900 });
