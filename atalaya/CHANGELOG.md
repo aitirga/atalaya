@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.126
+
+- Guiar en Auto el frente y los dos perfiles con OK verde, aprovechar hasta cuatro ángulos intermedios y orientar la cámara con un solo borde del espejo.
+
 ## 0.10.125
 
 - Nutrition: la rueda de calorías del diario vuelve a verse centrada.
