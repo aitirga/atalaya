@@ -2,26 +2,20 @@ import { EventButton } from "./events.js";
 import { useAutosave } from "./autosave.js";
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
 import { Shortcuts, ico, fmt, Remove, primeKeyboard, SLOTS, SLOT_ICON } from "./common.js";
-import { mealMargin, nutrients, shift, sum } from "./model.js";
+import { calorieBalance, nutrients, shift, sum } from "./model.js";
 
-/**
- * The day's ring: what was eaten runs round it, and its last stretch, as long as the active
- * calories, is drawn in violet: they are taken off, so the green is what counts against the goal.
- */
-function Ring({ value, max, burned = 0, children }) {
-  const C = 421; // 2π · 67
-  const eaten = max ? Math.min((value + burned) / max, 1) : 0;
+// Independent tracks keep the activity credit visible before eating and over budget.
+function Ring({ value, max, credit, active, preview, children }) {
+  const C = 2 * Math.PI * 67;
   const net = max ? Math.min(Math.max(value, 0) / max, 1) : 0;
   const angle = 2 * Math.PI * net;
   const color = value > max ? "#ffc380" : "#aff691";
+  const arc = max && credit > 0 ? 2 * Math.PI * 55 * credit / max : 0;
   return html`<div class="nu-ring"><svg viewBox="0 0 160 160" aria-hidden="true">
     <circle cx="80" cy="80" r="67" fill="none" stroke="#ffffff22" stroke-width="12"/>
-    <circle cx="80" cy="80" r="53" fill="none" stroke="#ffffff42" stroke-width="5" stroke-dasharray="1 6"/>
-    ${
-      eaten > net &&
-      html`<circle cx="80" cy="80" r="67" fill="none" stroke="#b9a9ff" stroke-width="12" stroke-linecap="butt"
-      stroke-dasharray=${C * (eaten - net) + " " + (C + 1)} stroke-dashoffset=${-C * net} transform="rotate(-90 80 80)"/>`
-    }
+    <circle cx="80" cy="80" r="55" fill="none" stroke="#ffffff42" stroke-width="5" stroke-dasharray="1 6"/>
+    ${arc > 0 && html`<circle class="nu-credit-arc" cx="80" cy="80" r="55" fill="none" stroke="#c6b7ff" stroke-width="6"
+      stroke-linecap="round" stroke-dasharray=${arc + " 346"} transform="rotate(-90 80 80)"/>`}
     ${
       net > 0 &&
       html`<circle cx="80" cy="80" r="67" fill="none" stroke=${color}
@@ -33,60 +27,71 @@ function Ring({ value, max, burned = 0, children }) {
       <circle cx=${80 + 67 * Math.sin(angle)} cy=${80 - 67 * Math.cos(angle)} r="6.5" fill="#10343c" stroke=${color} stroke-width="3"/>
       <circle cx=${80 + 67 * Math.sin(angle)} cy=${80 - 67 * Math.cos(angle)} r="2.8" fill="white"/>`
     }
-    </svg><div>${max > 0 && html`<b style=${{ color }}>${fmt((Math.max(value, 0) / max) * 100, 1)} %</b>`}${children}</div></div>`;
+    </svg><div aria-live="polite">
+      ${preview ? html`<b class="nu-scenario">Simulación</b>`
+        : max > 0 && html`<b style=${{ color }}>${fmt((Math.max(value, 0) / max) * 100, 1)} %</b>`}
+      ${children}
+      ${credit == null && active > 0 && html`<b class="nu-ring-credit">${fmt(active)} activas</b>`}
+      ${credit != null && html`<b class="nu-ring-credit" aria-label=${"Margen por actividad, " + fmt(credit) + " kcal"}>+${fmt(credit)} kcal</b>`}
+    </div></div>`;
 }
 
-function PlanMeal({ stats }) {
-  const [meal, setMeal] = useState("");
-  const [activity, setActivity] = useState("");
-  const adjustable = stats.live || stats.total == null;
-  const margin = mealMargin(stats, Number(meal), Number(activity));
-  const update = (e, set) => {
+function PlanMeal({ adjustable, margin, plan, setPlan }) {
+  const update = (e, key) => {
     const input = e.currentTarget;
     const value = input.value.trim().split(/[.,]/)[0];
-    set(input.value = /^\d{0,5}$/.test(value) ? value : "");
+    input.value = /^\d{0,5}$/.test(value) ? value : "";
+    setPlan({ ...plan, [key]: input.value });
   };
-  const field = (label, value, set) => html`<label>${label}
-    <input type="text" inputmode="numeric" placeholder="0" value=${value}
-      onInput=${(e) => update(e, set)}/></label>`;
-  return html`<details class="nu-plan-meal">
+  const field = (label, key) => html`<label>${label}
+    <input type="text" inputmode="numeric" placeholder="0" value=${plan[key]}
+      onInput=${(e) => update(e, key)}/></label>`;
+  return html`<details class="nu-plan-meal" onToggle=${(e) => {
+    const open = e.currentTarget.open;
+    setPlan((current) => ({ ...current, open }));
+  }}>
     <summary>Simular una comida</summary>
     <div class="nu-plan-fields">
-      ${field("Comida · kcal", meal, setMeal)}
-      ${adjustable && field("Actividad extra · kcal", activity, setActivity)}
+      ${field("Comida · kcal", "meal")}
+      ${adjustable && field("Actividad extra · kcal", "activity")}
     </div>
     <div class="nu-line nu-space"><output aria-live="polite">${fmt(Math.abs(margin))} kcal ${margin < 0 ? "sobre la meta" : "libres después"}</output>
-      <button type="button" onClick=${() => { setMeal(""); setActivity(""); }}>Limpiar</button></div>
-    <small>Solo una simulación. No modifica el diario.</small>
+      <button type="button" onClick=${() => setPlan({ ...plan, meal: "", activity: "" })}>Limpiar</button></div>
+    <small>El círculo muestra la simulación. Ciérrala para volver al saldo real.</small>
   </details>`;
 }
 
-function Movement({ stats }) {
-  if (stats.live && stats.today.motion == null && stats.today.active == null)
-    return html`<small>Sin actividad registrada. La meta parte de tu reposo estimado.</small>`;
-  if (!stats.live) return html`<small>${stats.today.motion == null && stats.today.active == null
-    ? "Sin lectura de actividad. Se muestra la meta habitual."
-    : "Meta habitual hasta reunir 7 días comparables de actividad."}</small>`;
-  const { credit, startingGoal, goal, today } = stats;
-  const active = Math.round(today.active ?? today.motion);
+function Movement({ stats, balance, active, preview, actual }) {
+  const { today } = stats;
+  const { credit, limit } = balance;
+  const source = today.active != null ? "Salud de Apple" : "Entrenamientos";
+  const covered = credit == null ? 0 : active - credit;
   return html`<div class="nu-motion">
-    <div><span>Meta sin actividad <b>${fmt(startingGoal)}</b></span><b>${ico("bolt")} +${fmt(credit)} kcal</b></div>
-    <div class="nu-motion-bar" aria-hidden="true"><i style=${{ width: 100 * credit / goal + "%" }}/></div>
-    <small>${today.active != null ? "Apple Salud" : "Entrenamientos"} · ${fmt(active)} kcal activas${credit < active - 1
-      ? " · " + fmt(active - credit) + " kcal ya cubiertas por el mínimo de " + fmt(stats.floor) + "."
-      : " · Incluidas una vez en la meta."}</small>
+    ${credit == null ? html`<small>${today.motion == null && today.active == null
+      ? "Sin lectura de actividad. Se muestra la meta habitual."
+      : "La meta incluye la actividad habitual. El margen se separa tras 7 días comparables o al indicar tu basal."}</small>`
+    : html`<div><span>Base <b>${fmt(limit - credit)}</b></span><b>${ico("bolt")} +${fmt(credit)} por actividad</b></div>
+      <div class="nu-motion-bar" aria-hidden="true"><i style=${{ width: 100 * credit / limit + "%" }}/></div>
+      ${covered > 0 && html`<small>El mínimo de ${fmt(Math.ceil(stats.floor))} kcal ya cubre ${fmt(covered)} de las ${fmt(active)} kcal activas.</small>`}
+      ${!preview && html`<small>${today.motion == null && today.active == null ? "Sin actividad registrada."
+        : source + " · " + fmt(active) + " kcal activas. El margen ya está incluido en el círculo."}</small>`}`}
+    ${preview && html`<small>Saldo real · ${fmt(Math.abs(actual.remaining))} kcal ${actual.remaining < 0 ? "sobre la meta" : "libres"}</small>`}
   </div>`;
 }
 
 function Balance({ stats, energy, cfg, show }) {
   const { today: d } = stats;
-  const kcal = Math.round(d.kcal || 0);
-  // The adaptive goal already accounts for movement. Manual goals use net intake.
-  const adaptive = stats.total != null;
-  const active = energy ? Math.max(0, Math.round(d.motion || 0)) : 0;
+  const [plan, setPlan] = useState({ open: false, meal: "", activity: "" });
+  const { open, meal, activity } = plan;
   const goal = stats.goal || 0;
-  const net = adaptive ? kcal : kcal - active,
-    diff = goal - net;
+  const adjustable = stats.live || stats.total == null;
+  const extra = goal && open && adjustable ? Number(activity) : 0;
+  const preview = !!(energy && goal && open && (Number(meal) || extra));
+  const active = energy ? Math.round(d.active ?? d.motion ?? 0) + extra : 0;
+  const actual = energy && goal ? calorieBalance(stats) : null;
+  const balance = preview ? calorieBalance(stats, Number(meal), extra) : actual;
+  const kcal = balance?.eaten ?? Math.round(d.kcal || 0);
+  const diff = balance?.remaining;
   const grams = sum(
     d.meals.flatMap((m) => m.parts),
     "grams",
@@ -98,24 +103,24 @@ function Balance({ stats, energy, cfg, show }) {
   ];
   return html`<div class="nu-card nu-hero">
     <div class="nu-line nu-space"><span class="nu-kicker">${ico("sun")}${energy ? "Balance diario" : "Mi diario"}</span>
-      <button onClick=${() => show("settings", "Mis objetivos", cfg)}>${energy ? (goal ? "Meta · " + fmt(goal) + " kcal" : "Fijar meta") : "Mis objetivos"} ${ico("pen")}</button></div>
+      <button onClick=${() => show("settings", "Mis objetivos", cfg)}>${energy ? (goal ? (preview ? "Meta real · " : "Meta · ") + fmt(actual.limit) + " kcal" : "Fijar meta") : "Mis objetivos"} ${ico("pen")}</button></div>
     <div class="nu-balance">
-      <${Ring} value=${energy ? net : d.meals.length} burned=${energy && !adaptive ? Math.min(active, kcal) : 0} max=${energy ? goal : cfg.meals}>
-      <strong>${energy ? fmt(goal ? Math.abs(diff) : net) : d.meals.length}</strong><small>${energy ? (goal ? (diff >= 0 ? "kcal libres" : "kcal sobre meta") : "kcal netas") : "comidas"}</small></${Ring}>
+      <${Ring} value=${energy ? kcal : d.meals.length} active=${active} credit=${balance?.credit} preview=${preview} max=${energy ? balance?.limit : cfg.meals}>
+      <strong>${energy ? fmt(goal ? Math.abs(diff) : kcal - active) : d.meals.length}</strong><small>${energy ? (goal ? (diff >= 0 ? "kcal libres" : "kcal de más") : "kcal netas") : "comidas"}</small></${Ring}>
       <div class="nu-stack">
       ${
         energy
           ? html`<div class="nu-sum">
           <span><i class="eat"></i><b>${fmt(kcal)}</b> comidas</span>
-          <span><i class="burn"></i><b>${adaptive ? "" : "− "}${fmt(active)}</b> activas</span>
-          ${adaptive ? html`<span class="net"><b>${fmt(goal)}</b> kcal de meta</span>`
-            : html`<span class="net"><b>${fmt(net)}</b> kcal netas</span>`}</div>
+          <span><i class="burn"></i><b>${fmt(active)}</b> activas</span>
+          ${balance ? html`<span class="net"><b>${fmt(balance.limit)}</b> kcal de meta</span>`
+            : html`<span class="net"><b>${fmt(kcal - active)}</b> kcal netas</span>`}</div>
         <div class="nu-macros">${macros.map(
           ([
             label,
             g,
             f,
-          ]) => html`<div><i style=${{ width: Math.min(100, (((g || 0) * f) / Math.max(1, kcal)) * 100) + "%" }}/>
+          ]) => html`<div><i style=${{ width: Math.min(100, (((g || 0) * f) / Math.max(1, d.kcal || 0)) * 100) + "%" }}/>
           <span>${label}</span><b>${fmt(g)} g</b></div>`,
         )}</div>
         ${macros.some((m) => m[1] == null) && html`<small>Faltan datos de la etiqueta.</small>`}`
@@ -123,11 +128,9 @@ function Balance({ stats, energy, cfg, show }) {
       }
       </div>
     </div>
-    ${
-      energy &&
-      (adaptive ? html`<${Movement} stats=${stats}/>` : html`<div class="nu-hero-foot">${ico("bolt")}${d.motion != null ? fmt(d.motion) + " kcal activas, restadas de lo comido" : "Sin actividad registrada"}</div>`)
-    }
-    ${energy && goal > 0 && html`<${PlanMeal} key=${d.day} stats=${stats}/>`}
+    ${balance && html`<${Movement} stats=${stats} balance=${balance} active=${active} preview=${preview} actual=${actual}/>
+      <${PlanMeal} adjustable=${adjustable} margin=${diff} plan=${plan} setPlan=${setPlan}/>`}
+    ${energy && !balance && html`<div class="nu-hero-foot">${ico("bolt")}${d.motion != null ? fmt(active) + " kcal activas, restadas de lo comido" : "Sin actividad registrada"}</div>`}
     ${energy && cfg.adaptive && cfg.autoBase && html`<small>${stats.total
       ? "Mantenimiento habitual estimado · " + fmt(stats.total) + " kcal/día"
       : "Calculando el mantenimiento · añade tu basal en Mis objetivos o espera a tener más datos"}</small>`}
@@ -241,7 +244,7 @@ export function Diary(props) {
       ? html`<a class="nu-btn" href="#/foto-comida">${ico("camera")} Foto</a>`
       : html`<button class="nu-btn" onClick=${() => add("photo")}>${ico("camera")} Foto</button>`;
   return html`<div class="nu-grid">
-    <div class="nu-stack"><${Balance} ...${props}/><${Shortcuts} show=${show} evolution=${props.evolution}/><${EventButton} ...${props}/></div>
+    <div class="nu-stack"><${Balance} key=${day} ...${props}/><${Shortcuts} show=${show} evolution=${props.evolution}/><${EventButton} ...${props}/></div>
     <div class="nu-line nu-mobile-actions"><button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir comida</button>
     ${camera}</div>
     <${Meals} d=${d} energy=${energy} show=${show} add=${add} busy=${busy} save=${save} day=${day}/>

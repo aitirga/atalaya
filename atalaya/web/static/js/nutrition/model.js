@@ -275,10 +275,18 @@ export function recentFoods(entries, limit = 10) {
   return out;
 }
 
-// Scenario only. The projected activity is incremental and never enters the diary.
-export function mealMargin(stats, meal = 0, additional = 0) {
-  const { today, goal, live, target, floor } = stats;
-  const available = stats.total == null ? goal + Math.round(today.motion ?? 0) + additional
+// The ring and preview share the same budget. An adaptive goal already
+// contains today's motion. For a fixed goal, add it exactly once here.
+export function calorieBalance(stats, meal = 0, additional = 0) {
+  const { today, goal, live, target, floor, startingGoal } = stats;
+  const manual = stats.total == null;
+  const limit = manual ? goal + Math.round(today.active ?? today.motion ?? 0) + additional
     : live ? Math.max(Math.ceil(floor), Math.round(target + additional)) : goal;
-  return available - Math.round(today.kcal || 0) - meal;
+  const eaten = Math.round(today.kcal || 0) + meal;
+  const credit = manual ? limit - goal : live ? limit - startingGoal : null;
+  return { limit, eaten, credit, remaining: limit - eaten };
+}
+
+export function mealMargin(stats, meal = 0, additional = 0) {
+  return calorieBalance(stats, meal, additional).remaining;
 }

@@ -1133,3 +1133,12 @@
 .nu-apple-import[open]>*+* { display:block; margin-top:12px }
 .nu-apple-import[open]>.nu-range,.nu-apple-import[open]>.nu-btn { display:flex }
 .nu-import-list { max-height:220px; overflow:auto; font-size:13px; padding-block:8px }
+
+.nu-ring>div { text-align:center; line-height:1.2 }
+.nu-ring .nu-ring-credit { color:#e0d9ff; background:#a693ff30; padding:2px 7px; border-radius:12px; margin-top:4px; white-space:nowrap }
+.nu-ring .nu-scenario { color:#ffdd9c }
+@media(max-width:380px) {
+  .nu-ring .nu-ring-credit,.nu-ring .nu-scenario { font-size:10px }
+  .nu-ring .nu-ring-credit { margin-top:2px; padding:1px 5px }
+  .nu-sum span { flex-wrap:wrap; gap:4px }
+}

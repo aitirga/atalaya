@@ -7,6 +7,7 @@ import {
   association,
   daysOf,
   history,
+  calorieBalance,
   mealMargin,
   model,
   nutrients,
@@ -522,4 +523,36 @@ test("editable resting estimate works on day one and learns once per completed d
   assert.equal(plan.basal, 1800);
   assert.equal(estimate(rows).basal, result.basal);
   assert.equal(model(daysOf(rows, true), end, { ...plan, autoBase: false }, true).basal, undefined);
+});
+
+test("fixed goal, diary ring and recap include the same activity even with Apple and a workout", () => {
+  const entries = [
+    { day: end, kind: "energy", active: 500 },
+    { day: end, kind: "workout", minutes: 45, kcal: 400 },
+    { day: end, kind: "meal", parts: [{ grams: 300, kcal: 900 }] },
+    { day: end, kind: "closed" },
+  ];
+  const days = daysOf(entries, true);
+  const plan = { base: 2200 };
+  const stats = model(days, end, plan, true);
+  assert.deepEqual(calorieBalance(stats), { limit: 2700, eaten: 2700, credit: 500, remaining: 0 });
+  assert.deepEqual(calorieBalance(stats, 100, 300), { limit: 3000, eaten: 2800, credit: 800, remaining: 200 });
+  assert.equal(calorieBalance(stats).remaining, 0);
+  const [item] = overview({ entries, energy: true }, days, plan, end);
+  assert.equal(item.goal, "Meta 2700 ±10 %");
+  assert.equal(item.status, "En rango");
+});
+
+test("ring shows only the effective increase, even at the minimum or with no baseline", () => {
+  const days = makeDays();
+  days[end].active = 100;
+  const stats = model(days, end, cfg, true);
+  assert.equal(calorieBalance(stats).credit, 0);
+  const preview = calorieBalance(stats, 0, 300);
+  assert.equal(preview.credit, 169);
+  assert.equal(preview.remaining, 9);
+  assert.equal(calorieBalance(stats).remaining, -160);
+  const pending = model({ [end]: days[end] }, end, cfg, true);
+  assert.equal(calorieBalance(pending).credit, null);
+  assert.equal(calorieBalance(pending, 0, 300).limit, pending.goal);
 });

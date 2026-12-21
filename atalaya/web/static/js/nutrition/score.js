@@ -1,4 +1,4 @@
-import { history, shift, trend, sum, model, dayIndex } from "./model.js";
+import { calorieBalance, history, shift, trend, sum, model, dayIndex } from "./model.js";
 
 export function evaluation(predictions, days, end, count = 30) {
   const window = predictions.filter((p) => p.day <= end && p.day > shift(end, -count));
@@ -38,17 +38,18 @@ export function overview(data, days, cfg, end) {
   const grade = (a, b) =>
     a == null ? ["Sin datos"] : b == null ? ["Sin meta"] : a >= b ? ["Cumplido", "met"] : ["Pendiente", "near"];
   if (data.energy) {
+    const limit = s.goal ? calorieBalance(s).limit : null;
     const value = d.meals.length ? Math.round(d.kcal) : null;
     const tag = !value
       ? ["Sin datos"]
       : !d.closed
         ? ["Por cerrar", "open"]
-        : !s.goal
+        : !limit
           ? ["Sin meta"]
-          : Math.abs(value / s.goal - 1) <= 0.1
+          : Math.abs(value / limit - 1) <= 0.1
             ? ["En rango", "met"]
-            : [value < s.goal ? "Por debajo" : "Por encima", "near"];
-    item("Energía", value == null ? "—" : value + " kcal", s.goal ? "Meta " + s.goal + " ±10 %" : "Sin meta", ...tag);
+            : [value < limit ? "Por debajo" : "Por encima", "near"];
+    item("Energía", value == null ? "—" : value + " kcal", limit ? "Meta " + limit + " ±10 %" : "Sin meta", ...tag);
   } else {
     const n = d.meals.length;
     item(
