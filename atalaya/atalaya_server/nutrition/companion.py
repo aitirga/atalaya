@@ -69,7 +69,7 @@ def sync(store, hub, now, selection=...):
             key, seen = selection, {}
     elif not row and len(phones) == 1:
         key = next(iter(phones))
-    result = dict(phones=[dict(id=k, name=p["name"]) for k, p in phones.items()], phone=key, readings={})
+    result = dict(phones=[dict(id=k, name=p["name"]) for k, p in phones.items()], phone=key, readings={}, stale={})
     today = now.date().isoformat()
     connected = getattr(hub, "connected", False)
     updates = {}
@@ -80,6 +80,7 @@ def sync(store, hub, now, selection=...):
             except (KeyError, ValueError, TypeError, OverflowError):
                 continue
             if field in DAILY and item["day"] != today:
+                result["stale"][field] = item["day"]
                 continue
             result["readings"][field] = item
             if field not in DAILY and field != "weight":

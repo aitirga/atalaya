@@ -1,7 +1,7 @@
 import { readWorkouts } from "./apple-workouts.js";
 import { shift } from "./model.js";
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
-import { ico, fmt } from "./common.js";
+import { ico, fmt, dateLabel } from "./common.js";
 
 const metrics = [
   ["active", "Energía activa", "kcal"],
@@ -79,7 +79,7 @@ function ImportWorkouts({ data, task, api, busy, setData }) {
 
 export function Apple(props) {
   const { data, task, api, busy, setData } = props;
-  const { phone, phones = [], readings = {}, available } = data.companion || {};
+  const { phone, phones = [], readings = {}, stale = {}, available } = data.companion || {};
   const device = phones.find((p) => p.id === phone);
   const connect = (id) => task(() => api("companion", { phone: id }), setData);
   const refresh = () => task(() => api("load"), setData);
@@ -103,11 +103,13 @@ export function Apple(props) {
       ${metrics.map(([key, label, unit]) => {
         const item = readings[key];
         return html`<div class="nu-inset"><small>${label}</small>
-          <strong>${item ? fmt(item.value, 2) + " " + unit : "Sin datos"}</strong>
+          <strong>${item ? fmt(item.value, 2) + " " + unit : stale[key] ? "Sin lectura hoy" : "Sin datos"}</strong>
+          ${stale[key] && html`<small>Última lectura · ${dateLabel(stale[key])}</small>`}
           ${item && html`<small>${new Date(item.changed).toLocaleString("es-ES", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small>`}
         </div>`;
       })}
     </div>
+    ${Object.keys(stale).length > 0 && html`<small>Los totales de otros días quedan fuera del cálculo de hoy. Si faltan lecturas, abre Home Assistant en el iPhone desbloqueado y comprueba los permisos de Salud.</small>`}
     <small>Las fechas indican cambios del sensor. Solo se anotan cambios de peso desde la conexión. Se usa el mayor de los minutos de Apple y las sesiones, sin sumarlos. Sueño y composición corporal son solo de consulta.</small>`}
     <small>Home Assistant recibe totales del día. Para ver cada deporte, importa los entrenamientos desde Salud.</small>
     ${!data.demo && html`<${ImportWorkouts} ...${props}/>`}

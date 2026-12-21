@@ -140,6 +140,13 @@ function Week({ days, day, cfg, visit, stats }) {
 export function Activity(props) {
   const { energy, entries, stats: s, show, data } = props;
   const d = s.today;
+  const lastExercise = d.day === data.today && data.companion?.stale?.exercise;
+  const details = [
+    d.distanceKm != null && fmt(d.distanceKm, 2) + " km andando o corriendo",
+    d.floors != null && fmt(d.floors) + " pisos",
+    d.standHours != null && fmt(d.standHours) + " h de pie",
+  ].filter(Boolean).join(" · ");
+  const activity = energy && (d.exercise != null || details || lastExercise);
   return html`<div class="nu-grid">
     <div class="nu-stack"><${Graph} ...${props}/>
       <${Shortcuts} show=${show}/>
@@ -163,14 +170,14 @@ export function Activity(props) {
     </div>
     ${props.children}
     <div class="nu-card nu-log"><h3>Registro del día</h3>
-      ${energy && d.exercise != null && html`<div class="nu-inset nu-stack">
-        <strong>Apple Salud · ${fmt(d.exercise)} min de ejercicio</strong>
-        <small>${[d.distanceKm != null && fmt(d.distanceKm, 2) + " km andando o corriendo", d.floors != null && fmt(d.floors) + " pisos", d.standHours != null && fmt(d.standHours) + " h de pie"].filter(Boolean).join(" · ")}</small>
-        <small>${d.workouts.length
-          ? "Sesiones · " + fmt(d.sessionMinutes) + " min. Se cuenta el mayor de los dos totales."
-          : "El reloj informa del tiempo total. Importa las sesiones para ver cada deporte."}</small>
+      ${!!activity && html`<div class="nu-inset nu-stack">
+        <strong>Salud de Apple · ${d.exercise != null ? fmt(d.exercise) + " min de ejercicio" : "Sin lectura de ejercicio del día"}</strong>
+        ${d.exercise == null && lastExercise && html`<small>Última lectura de ejercicio · ${dateLabel(lastExercise)}. No se cuenta hoy.</small>`}
+        ${details && html`<small>${details}</small>`}
+        ${!!d.workouts.length && d.exercise != null && html`<small>Sesiones · ${fmt(d.sessionMinutes)} min. Se cuenta el mayor de los dos totales.</small>`}
+        ${!d.workouts.length && html`<button class="nu-link" onClick=${() => show("apple", "Salud de Apple")}>Importar deportes desde Salud</button>`}
       </div>`}
-      ${!d.workouts.length && !d.measures.length && d.exercise == null && html`<p>Sin entrenamientos ni medidas.</p>`}
+      ${!d.workouts.length && !d.measures.length && !activity && html`<p>Sin entrenamientos ni medidas.</p>`}
       ${[...d.workouts, ...d.measures].map(
         (r) => html`<button class="nu-item" onClick=${() => show(r.kind, r.name || (r.scene || !r.weight ? "Medidas" : "Peso"), r)}>
        <span class="nu-badge">${ico(r.name ? "walk" : "user")}</span>

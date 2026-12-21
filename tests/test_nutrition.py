@@ -488,6 +488,7 @@ def test_companion_daily_totals_and_new_weights_only():
     hub.health_states["sensor.exercise"]["s"] = "unavailable"
     readings, updated = sync(journal, hub, tomorrow)
     assert list(readings["readings"]) == ["weight"]
+    assert readings["stale"] == {"active": NOW.date().isoformat()}
     assert not updated
     journal.db.close()
 
@@ -1080,4 +1081,10 @@ def test_rest_hour_and_daily_apple_activity():
     nutrition.companion.sync(journal, hub, NOW)
     rows = {k: v for row in journal.rows(AITOR) for k, v in row.items()}
     assert (rows["distanceKm"], rows["floors"], rows["standHours"], rows["restingHour"]) == (2.6, 12, 7, 12)
+    tomorrow = NOW + timedelta(days=1)
+    hub.health_states["distance_walking_running"]["lc"] = tomorrow.isoformat()
+    result, _ = nutrition.companion.sync(journal, hub, tomorrow)
+    assert result["stale"]["exercise"] == NOW.date().isoformat()
+    current = [r for r in journal.rows(AITOR) if r["day"] == tomorrow.date().isoformat()]
+    assert len(current) == 1 and current[0]["distanceKm"] == 2.6 and "exercise" not in current[0]
     journal.db.close()
