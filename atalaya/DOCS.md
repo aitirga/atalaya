@@ -737,7 +737,7 @@ game**. Close Moonlight and the game waits two minutes, with **Back to the game*
 go back to how they were, and so does the Mac's Wi-Fi. A PC that Atalaya woke for this goes
 back to sleep. The PC looks after all of it, so a restart of Atalaya does not stop the game.
 
-It needs Sunshine, Apollo or Vibepollo on the PC and Moonlight on the Mac, already paired
+It needs Vibepollo on the PC and Moonlight on the Mac, already paired
 with each other. Choose **Mac** the first time and Atalaya shows the line to paste in the
 Mac's Terminal: it installs a small program (`atalaya/mac_agent`) that opens and closes
 Moonlight, and nothing else. The PC's settings list the Macs and forget them.
