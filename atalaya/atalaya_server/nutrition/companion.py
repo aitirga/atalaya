@@ -163,17 +163,20 @@ async def workouts(store, hub, now):
     unit = str((hub.health_states.get(active) or {}).get("a", {}).get("unit_of_measurement")).lower()
 
     def series(entity, scale=1.0):
-        found = []
+        found, yesterday = [], None
         state = hub.health_states.get(entity)
         latest = [(datetime.fromisoformat(state["lc"]).timestamp(), state["s"])] if state else []
-        # The first row is the state at midnight, still yesterday's total. The live state
-        # may be newer than what the recorder has written.
+        # The first row is the state at midnight, still yesterday's total. A restart repeats
+        # it with a new time until the phone sends today's. The live state may be newer than
+        # what the recorder has written.
         for when, value in [*changes.get(entity, []), *latest]:
             try:
                 value = float(value) * scale
             except (TypeError, ValueError):
                 continue
-            if when > midnight.timestamp() + 1 and (not found or when > found[-1][0]):
+            if when <= midnight.timestamp() + 1:
+                yesterday = value
+            elif when > found[-1][0] if found else value != yesterday:
                 found.append((when, value))
         return found
 

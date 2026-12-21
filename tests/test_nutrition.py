@@ -539,6 +539,34 @@ async def test_detected_workouts_are_kept_per_day_from_the_phone_history():
     journal.db.close()
 
 
+async def test_yesterdays_totals_repeated_after_a_restart_are_not_a_workout_today():
+    moment = NOW.replace(hour=9)
+    hub = SimpleNamespace()
+    mobile(hub, moment)
+    midnight = moment.replace(hour=0).timestamp()
+    # Home Assistant restarts at 07:00, before the phone sends anything of today.
+    restart = midnight + 7 * 3600
+    history = {
+        "sensor.activa": [(midnight, "498"), (restart, "unavailable"), (restart + 20, "498")],
+        "sensor.exercise": [(midnight, "46"), (restart, "unavailable"), (restart + 20, "46")],
+    }
+    hub.state_changes = AsyncMock(return_value=history)
+    for entity, value in (("sensor.activa", "498"), ("sensor.exercise", "46")):
+        hub.health_states[entity].update(s=value, lc=moment.replace(hour=7, minute=0, second=20).isoformat())
+    journal = Journal(":memory:")
+    nutrition.companion.sync(journal, hub, moment)
+    assert not await nutrition.companion.workouts(journal, hub, moment)
+    assert not [r for r in journal.rows(AITOR) if "workoutKcal" in r]
+    # The phone's first totals of today replace them, and a real workout still counts.
+    for entity, first, later in (("sensor.activa", "20", "320"), ("sensor.exercise", "0", "40")):
+        history[entity] += [(midnight + 7.5 * 3600, first), (midnight + 8.75 * 3600, later)]
+        hub.health_states[entity].update(s=later, lc=moment.replace(hour=8, minute=45).isoformat())
+    assert await nutrition.companion.workouts(journal, hub, moment)
+    (row,) = [r for r in journal.rows(AITOR) if "workoutKcal" in r]
+    assert row["workoutMinutes"] == 40
+    journal.db.close()
+
+
 def test_label_serving_becomes_the_default_amount():
     serving_grams = foods.serving_grams
     assert serving_grams("33") == 33
