@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.133
+
+- Detectar los entrenos del Apple Watch a partir de los minutos de ejercicio y descontar sus kcal estimadas del círculo de Nutrition. Una sesión con las kcal del reloj sustituye a la estimación.
+
 ## 0.10.132
 
 - El círculo de Nutrition descuenta de las comidas solo las kcal de los entrenamientos registrados ese día. Se aplica el mismo cálculo al resumen y al simulador.
