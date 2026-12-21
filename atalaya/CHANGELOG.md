@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.125
+
+- Nutrition: la rueda de calorías del diario vuelve a verse centrada.
+
 ## 0.10.124
 
 - Añadir Auto a Medidas para elegir frente y perfil del vídeo local y confirmar cada toma con sus líneas y un OK en verde.
