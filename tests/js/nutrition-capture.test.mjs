@@ -61,7 +61,7 @@ test("a partial profile turns green on stable waist and abdomen, without inventi
   assert.ok(result.waist && result.belly);
   assert.equal(result.chest, undefined);
   assert.equal(result.volume, undefined);
-  const track = tracker();
+  const track = tracker(true);
   let state;
   for (let t = 100; t <= 900; t += 100) {
     side.joint(12, 204, 80, t % 200 ? 0.4 : 1);
@@ -70,6 +70,9 @@ test("a partial profile turns green on stable waist and abdomen, without inventi
   assert.ok(state.stable);
   assert.match(state.label, /Cintura/);
   side.fill(0, 400, 190, 210, 0);
+  assert.match(posture(side, true).readyLabel, /parcial/);
+  assert.ok(posture(side, true).ready);
+  side.fill(0, 400, 225, 250, 0);
   assert.equal(posture(side, true).ready, false);
 });
 
@@ -123,4 +126,32 @@ test("a much smaller second figure does not block the scan, two similar people d
   assert.equal(mainPerson([person(0.1, 0.2), person(0.3, 0.7)]), 1);
   assert.equal(mainPerson([person(0.3, 0.6), person(0.32, 0.58)]), -1);
   assert.equal(mainPerson([]), -1);
+});
+
+test("body guidance holds through dropouts, updates persistent hints and fades a lost pose", () => {
+  const track = tracker(true);
+  const shapes = { cutwaist: [20, 100, 100, 100], mirror0: [1, 2, 1, 300], mirror1: [200, 2, 200, 300] };
+  const full = { w: 240, h: 400, shapes, ready: true, readyLabel: "Perfil completo" };
+  const partial = { ...full, readyLabel: "Perfil parcial", shapes: { cutwaist: shapes.cutwaist } };
+  const lost = { ...full, shapes: {}, ready: false, hint: "Encuadra el torso" };
+  for (let t = 0; t <= 600; t += 100) track.sample(full, t);
+  for (let t = 700; t <= 2000; t += 100) {
+    const frame = t % 400 === 0 ? lost : t % 200 ? partial : full;
+    assert.deepEqual(track.sample(frame, t), { stable: true, label: "Perfil completo", edges: 2 });
+  }
+  for (let t = 2100; t <= 2700; t += 100) track.sample(partial, t);
+  assert.deepEqual(track.sample(partial, 2800), { stable: true, label: "Perfil parcial", edges: 0 });
+  for (let t = 2900; t <= 3100; t += 100) assert.ok(track.sample(lost, t).stable);
+  track.draw(3120, (_, v, opacity) => assert.equal(opacity, 1));
+  assert.deepEqual(track.sample(lost, 3300), { stable: false, label: lost.hint, edges: 0 });
+  assert.equal(track.draw(3350, (_, v, opacity) => assert.ok(opacity > 0 && opacity < 1)), 1);
+  assert.equal(track.draw(3600, () => assert.fail()), 0);
+});
+
+test("a frontal pose cannot advertise a usable profile outside the sweep", () => {
+  const front = torso(false);
+  front.fill(110, 125, 50, 330, 0);
+  front.fill(275, 290, 50, 330, 0);
+  assert.equal(!!posture(front, true).ready, false);
+  assert.ok(posture(front, true, true).ready);
 });

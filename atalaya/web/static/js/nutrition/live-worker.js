@@ -34,7 +34,7 @@ function analyse(bitmap, time, step, side) {
     const mask = result.segmentationMasks?.[0];
     if (!mask || !result.landmarks[0]) return { shapes: {}, hint: "Encuadra de hombros a cadera" };
     const pose = { w: mask.width, h: mask.height, pixels: mask.getAsFloat32Array(), points: result.landmarks[0] };
-    const guidance = analysis.posture(pose, side || step >= 3, side || step >= 3);
+    const guidance = analysis.posture(pose, side || step >= 3, step >= 3);
     if (mirror && time >= nextMirror) {
       nextMirror = time + 470;
       try {
@@ -56,7 +56,7 @@ self.onmessage = async ({ data }) => {
   const { bitmap, time } = data;
   try {
     if (!bitmap) return await start(data);
-    self.postMessage({ ...analyse(bitmap, time, data.step, data.side), side: data.side, w: bitmap.width, h: bitmap.height, time });
+    self.postMessage({ ...analyse(bitmap, time, data.step, data.side), side: data.side, step: data.step, w: bitmap.width, h: bitmap.height, time });
   } catch (e) {
     console.warn("Nutrition live", e.message);
     self.postMessage({ failed: true });

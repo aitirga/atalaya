@@ -8,7 +8,7 @@ import { visibleDefinition, DEFINITION_VERSION } from "./definition.js";
 import { useAutosave, captureKey } from "./autosave.js";
 import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Physique, comparable } from "./physique.js";
-import { scan, measure, sceneOf, labels } from "./geometry.js";
+import { sceneOf, labels } from "./geometry.js";
 import { LiveCamera } from "./live-camera.js";
 import { detectMirror, plausibleFrame } from "./mirror.js";
 import { FrameEditor } from "./frame-editor.js";
@@ -184,7 +184,6 @@ export function Body({ data, day, cfg, entries, api, editor }) {
         .sort((a, b) => a.day.localeCompare(b.day)).at(-1)?.torsoCm;
       const torsoCm = reference(frames.map((f) => f.pose), personal, prior);
       const basis = personal ? "Medida personal" : prior && torsoCm === prior ? "Estimación anterior" : "Estimación de pose";
-      let torso = null;
       let refined = 0, matched = 0;
       if (gpu && data.worker && data.album) {
         const points = frames.map(({ pose: { points: p } }) => [.3, .6, .85].map((t) =>
@@ -199,29 +198,21 @@ export function Body({ data, day, cfg, entries, api, editor }) {
             f.pose.mesh = matchMesh(f.pose, result.mesh?.[i]);
             if (f.pose.mesh) {
               matched++;
-              if (f.index <= 1) torso ||= parseTorso(result.mesh[i].torso);
+              if (f.index <= 1) f.torso = parseTorso(result.mesh[i].torso);
             }
           }
         } catch (e) {
           if (closed.current || [401,403,409].includes(e.status)) throw e;
         }
       }
-      let fit;
-      if (paired && frames.length > 1) {
-        fit = measureTurn(frames, torsoCm);
-      } else {
-        const f = frames[0];
-        if (f.index > 1) throw new Error("Falta una vista frontal clara.");
-        const front = scan(f.pose, torsoCm, false, { ...f.calibration, upright: true });
-        fit = { scans: [front], used: [f.index], dimensions: measure(front) };
-      }
+      const fit = measureTurn(frames, torsoCm, all.length);
+      const torso = frames.find((f) => f.index === fit.used[0]).torso;
       const { scans, dimensions } = fit;
       const used = fit.used.map((i) => all[i]);
       if (paired && scans.length < 2) warn("Frente medido. Gira un poco más y despeja el costado para medir perímetros.");
-      if (extra.length) {
-        setViews(used);
-        retain([]);
-      }
+      // A rejected profile must not remain selectable as an analysed view.
+      setViews(used);
+      retain([]);
       const values = {
         ...dimensions,
         definition: visibleDefinition(used[0].canvas, scans[0]),
@@ -246,7 +237,7 @@ export function Body({ data, day, cfg, entries, api, editor }) {
           .map(([k, v]) => ({ name: labels[k], value: v.spread })),
       );
       const history = entries
-        .filter((x) => comparable(values, x) && x.day <= day)
+        .filter((x) => (!autoSave.id || x.id !== autoSave.id) && comparable(values, x) && x.day <= day)
         .sort((a, b) => a.day.localeCompare(b.day));
       set({ scans, values, used, fit, refined, matched, torso, basis, previous: history.at(-1), history, unstable: spreads.sort((a, b) => b.value - a.value)[0] });
       focus(0);

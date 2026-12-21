@@ -251,3 +251,14 @@ test("plate zoom anchors the pinch and clamps panning to the image", () => {
   assert.deepEqual(plateZoom(zoom, 0.5), start);
   assert.equal(plateZoom(start, 10).scale, 4);
 });
+
+test("keep the second front if the rest of the sweep failed, never promote a lone side", () => {
+  const first = { index: 0, pose: pose(70) };
+  const second = { index: 1, pose: pose(0) };
+  const fit = measureTurn([first, second], 50, 8);
+  assert.equal(fit.used[0], 1);
+  assert.ok(fit.dimensions.waistWidth);
+  assert.throws(() => measureTurn([second], 50, 2), /frente/);
+  assert.throws(() => measureTurn([{ index: 1, pose: pose(32) }], 50, 8), /frente/);
+  assert.deepEqual(measureTurn([second], 50, 8).used, [1]);
+});

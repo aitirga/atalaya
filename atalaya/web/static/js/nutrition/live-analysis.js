@@ -55,7 +55,7 @@ export function posture(pose, side, turn = false) {
     }
     return {
       shapes,
-      ready: !!(waist && belly) || (turn && [chest, waist, belly, hip].filter(Boolean).length >= 2),
+      ready: [chest, waist, belly, hip].filter(Boolean).length >= 2,
       hint: waist && belly ? "" : "Adelanta los brazos y despeja el abdomen",
       readyLabel: !waist || !belly ? "Perfil parcial · Puedes disparar" :
         chest && hip ? "Perfil completo" : "Perfil válido · Cintura y abdomen",

@@ -293,13 +293,13 @@ export function LiveGuide({ video, food, side, step = 0 }) {
       timeout;
     let last = 0,
       mediaTime = -1,
-      tracking = tracker(),
+      tracking = tracker(!food),
       lastReply = 0,
       hasOverlay = false;
     // What the overlay needs between replies: steady since when, the ready flash, which way to move.
     const look = { stable: false, since: 0, flash: 0, toward: false, buzzed: false };
     const coverage = new Set();
-    let lastSide = lateral.current;
+    let lastSide = lateral.current, turning = false, lastClear = 0;
     function close() {
       stopped = true;
       clearTimeout(timeout);
@@ -336,7 +336,7 @@ export function LiveGuide({ video, food, side, step = 0 }) {
           ctx.lineCap = ctx.lineJoin = "round";
           ctx.shadowColor = "#00172bce";
           ctx.shadowBlur = 5;
-          tracking = tracker();
+          tracking = tracker(!food);
         }
         source.getContext("2d").drawImage(player, 0, 0, w, h);
         timeout = setTimeout(fail, 4000);
@@ -377,10 +377,10 @@ export function LiveGuide({ video, food, side, step = 0 }) {
           hasOverlay = !!tracking.draw(now, (...args) => paintPosture(ctx, ...args));
         }
       }
-      if (lastReply && now - lastReply > 750) {
+      if (lastReply && now - lastReply > (food ? 750 : 1100)) {
         update({ label: "Buscando de nuevo…" });
         lastReply = 0;
-        tracking = tracker();
+        tracking = tracker(!food);
       }
     }
     try {
@@ -396,27 +396,32 @@ export function LiveGuide({ video, food, side, step = 0 }) {
         } else {
           pending = false;
           if (data.side !== lateral.current) return;
-          if (lastSide !== data.side) {
+          const turn = !food && phase.current >= 3;
+          if (!food && (data.step >= 3) !== turn) return;
+          if (lastSide !== data.side || turning !== turn) {
+            turning = turn;
+            lastClear = 0;
             lastSide = data.side;
-            tracking = tracker();
+            tracking = tracker(!food);
             coverage.clear();
             Object.assign(look, { stable: false, flash: 0, buzzed: false });
           }
           const now = performance.now();
-          if (now - data.time > 600) {
+          if (now - data.time > (food ? 600 : 950)) {
             update({ label: "Guía lenta · Puedes disparar" });
             return;
           }
           lastReply = now;
           hasOverlay = true;
           const state = tracking.sample(data, now);
-          if (!phase.current || phase.current <= 2) coverage.clear();
+
           if (!food && phase.current) {
             for (const zone of ["chest", "waist", "belly", "hip"]) {
               if (data.shapes?.["cut" + zone]) coverage.add(zone);
             }
+            if (data.shapes?.cutwaist || data.shapes?.cutbelly) lastClear = now;
             state.label = phase.current < 3 ? "Relaja los hombros" :
-              !data.shapes?.cutwaist && !data.shapes?.cutbelly ? "Despeja el costado" :
+              !lastClear || now - lastClear > 650 ? "Despeja el costado" :
               "Gira despacio · " + coverage.size + " de 4 zonas visibles";
           }
           if (state.stable && !look.stable) Object.assign(look, { since: now, flash: 0 });
@@ -426,7 +431,6 @@ export function LiveGuide({ video, food, side, step = 0 }) {
           const info = data.info;
           update({
             ...state,
-            edges: Object.keys(data.shapes || {}).filter((k) => k.startsWith("mirror")).length,
             name: info?.name || null,
             cover: info?.cover != null ? Math.round(info.cover / 5) * 5 : null,
             outlined: !!data.shapes?.hull,
@@ -449,7 +453,7 @@ export function LiveGuide({ video, food, side, step = 0 }) {
       <i/><b>${status.name}</b>${status.cover != null && html`<small>${status.cover} % del plato</small>`}</div>`
     }
     ${!food && !step && status.edges >= 2 && html`<div class="nu-food-tag"><b>${status.edges}/4 bordes posibles</b></div>`}
-    ${!step && html`<div class=${"nu-guidance" + (status.stable ? " steady" : "")} role="status" key=${status.label}>
-      <span class="nu-guidance-icon">${ico(iconOf(status.label))}</span>${status.label}</div>`}
+    ${!step && html`<div class=${"nu-guidance" + (status.stable ? " steady" : "")} role="status" key=${food ? status.label : "posture"}>
+      <span class="nu-guidance-icon">${ico(!food && status.stable ? "check" : iconOf(status.label))}</span>${status.label}</div>`}
     ${!!step && html`<div class="nu-guidance" role="status">${food ? "Conserva el borde a la vista" : status.label}</div>`}`;
 }

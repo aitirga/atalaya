@@ -104,18 +104,21 @@ export function reference(poses, manual, prior) {
   return round(center);
 }
 
-export function measureTurn(frames, cm) {
+export function measureTurn(frames, cm, captured = Math.max(...frames.map((f) => f.index)) + 1) {
+  // A sweep starts with two front candidates. Detection failures leave gaps
+  // in the original indices, so the surviving frame count cannot tell us this.
+  const fronts = captured > 2 ? 2 : 1;
   const good = [];
   for (const frame of frames) {
-    if (frame.index > 1 || (frame.index === 1 && frames.length === 2 && frames[0].index === 0)) continue;
+    if (frame.index >= fronts) continue;
     try {
       const front = scan(frame.pose, cm, false, { ...frame.calibration, upright: true });
       const marks = landmarks(frame.pose);
       if (marks[0]?.yaw > 0.48) continue;
       const score = Object.values(front.lines).filter(Boolean).length + (marks[0]?.projected || 0);
       good.push({ frame, front, marks, score });
-    } catch {
-      /* other front candidate */
+    } catch (error) {
+      if (fronts === 1) throw error;
     }
   }
   const chosen = good.sort((a, b) => b.score - a.score)[0];
