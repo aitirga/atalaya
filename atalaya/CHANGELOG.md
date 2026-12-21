@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.131
+
+- Restar la actividad del consumo en el círculo de calorías y mantener actualizados los últimos siete días de ejercicio, energía activa y pasos.
+
 ## 0.10.130
 
 - Mostrar el margen por actividad en el círculo de calorías, previsualizar comidas y ejercicio y unificar el cálculo con el resumen diario.
