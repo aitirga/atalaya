@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.124
+
+- Añadir Auto a Medidas para elegir frente y perfil del vídeo local y confirmar cada toma con sus líneas y un OK en verde.
+
 ## 0.10.123
 
 - Capturar frente y perfil al pulsar, sin cuenta atrás en Medidas.
