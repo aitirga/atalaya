@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.132
+
+- El círculo de Nutrition descuenta de las comidas solo las kcal de los entrenamientos registrados ese día. Se aplica el mismo cálculo al resumen y al simulador.
+
 ## 0.10.131
 
 - Restar la actividad del consumo en el círculo de calorías y mantener actualizados los últimos siete días de ejercicio, energía activa y pasos.
