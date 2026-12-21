@@ -160,6 +160,9 @@ button.pc-upscale:hover { color: var(--accent); }
 .mac-game .game-now-text b { font-size: 19px; }
 .mac-game .pc-row { justify-content: flex-start; margin: 0; }
 .mac-game .btn.small { height: 40px; }
+.mac-frames { display: grid; grid-template-columns: repeat(3, 1fr); width: 100%; }
+.mac-frames button { justify-content: center; height: 38px; padding: 0 6px; }
+.mac-game .hint { padding: 0 4px; }
 .mac-back { background: var(--accent) !important; color: var(--on-accent); }
 .mac-back .icon { color: var(--on-accent); }
 .mac-left { height: 4px; overflow: hidden; border-radius: 4px; background: color-mix(in srgb, var(--text) 10%, transparent); }

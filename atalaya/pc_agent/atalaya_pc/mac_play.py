@@ -290,7 +290,28 @@ class MacPlay:
                 await self._finish("asked")
             await self._afterwards()
             return {"closed": True}
+        if action == "frames":
+            return await self.choose_frames(order)
         raise ValueError(f"unknown Mac action {action!r}")
+
+    async def choose_frames(self, order: dict[str, Any]) -> dict[str, Any]:
+        """Lossless Scaling on, off or another way, without leaving the game."""
+        frames, hz = order.get("frames"), order.get("hz")
+        if frames not in FRAMES or type(hz) is not int or hz not in RATES:
+            raise ValueError("unknown frames")
+        async with self._lock:
+            session = self.session
+            if session is None or session.id != order.get("session") or session.phase == "ending":
+                raise ValueError("Ese juego ya no está en el Mac")
+            if (session.frames, session.hz) != (frames, hz):
+                await self._stop_frames()
+                if session.hz != hz:
+                    await asyncio.to_thread(self.screen.prepare, session.width, session.height, hz)
+                session.frames, session.hz = frames, hz
+                self._save()
+                self._start_frames()
+        await self.agent.tell()
+        return {"frames": frames}
 
     @staticmethod
     def _wanted(order: dict[str, Any]) -> Session:

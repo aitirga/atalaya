@@ -8,7 +8,7 @@ import { post } from "../assistant.js";
 import { useNow } from "../blocks.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { clock, inTheWay, macGame, macOf, playTarget, whyNotMac } from "../mac-play.js";
+import { FRAMES, clock, inTheWay, macGame, macOf, playTarget, whyNotMac } from "../mac-play.js";
 import { readPref, store, toast, writePref } from "../store.js";
 import "../strings-mac.js";
 import { Cover } from "./game-cover.js";
@@ -155,6 +155,14 @@ export function MacGame({ pc }) {
       .catch((error) => toast(error.message))
       .finally(() => setBusy(null));
   };
+  const choose = (frames) => {
+    if (frames === game.frames) return;
+    navigator.vibrate?.(8);
+    setBusy(frames);
+    ask(pc, { action: "frames", appid: game.appid, frames })
+      .catch((error) => toast(error.message))
+      .finally(() => setBusy(null));
+  };
   const close = () => {
     clearTimeout(timer.current);
     if (!sure && phase === "playing") {
@@ -182,6 +190,11 @@ export function MacGame({ pc }) {
       ${phase === "playing" && game.picture && game.picture !== "light" && html`<button type="button" class="btn small quiet" title=${t("mac.lighter.hint")} disabled=${!!busy} onClick=${() => run("lighter")}><${Icon} name="wave" />${t(busy === "lighter" ? "mac.opening" : "mac.lighter")}</button>`}
       <button type="button" class=${`btn small quiet${sure ? " danger" : ""}`} disabled=${!!busy} onClick=${close}><${Icon} name="x" />${t(busy === "close" ? "games.closing" : sure ? "games.close.confirm" : phase === "away" ? "mac.close_now" : "games.close")}</button>
     </div>`}
+    ${phase === "playing" &&
+    html`<span class="seg mac-frames" role="group" aria-label=${t("mac.frames")}>
+        ${FRAMES.map((frames) => html`<button type="button" key=${frames} aria-pressed=${String((FRAMES.includes(busy) ? busy : game.frames) === frames)} disabled=${!!busy} onClick=${() => choose(frames)}>${t(`mac.frames.${frames}`)}</button>`)}
+      </span>
+      ${game.frames !== "native" && html`<small class="hint" role="status">${t(game.lost ? `mac.frames.${game.lost}` : "mac.frames.hint")}</small>`}`}
   </section>`;
 }
 

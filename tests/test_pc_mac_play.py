@@ -337,6 +337,32 @@ def test_old_games_are_enlarged_and_the_rest_only_get_more_frames():
     assert b"<LSFG3Target>120</LSFG3Target>" in lossless.profile(120, "retro")
 
 
+async def test_the_frames_change_without_leaving_the_game(house, monkeypatch):
+    ran = []
+
+    async def watch(_sample, _tries):
+        ran.append(house.agent.mac.motion.mode)
+        try:
+            await asyncio.Event().wait()
+        finally:
+            ran.append("stopped")
+
+    monkeypatch.setattr(house.agent.mac.motion, "watch", watch)
+    await playing(house)
+    order = {"op": "mac", "action": "frames", "session": "abcd1234", "frames": "smooth", "hz": 60}
+    assert await house.agent.handle(order) == {"frames": "smooth"}
+    await asyncio.sleep(0)
+    assert ran == ["smooth"] and house.screen.said == ["2560x1440@120", "2560x1440@60"]
+    assert json.loads((house.root / "mac-play.json").read_text())["frames"] == "smooth"
+    await house.agent.handle(order)  # the same again changes nothing
+    assert ran == ["smooth"] and len(house.screen.said) == 2
+    await house.agent.handle({**order, "frames": "native", "hz": 120})
+    assert ran == ["smooth", "stopped"] and house.screen.said[-1] == "2560x1440@120"
+    for wrong in ({"session": "ffff0000"}, {"frames": "x"}, {"hz": 75}):
+        with pytest.raises(ValueError):
+            await house.agent.handle({**order, **wrong})
+
+
 async def test_lossless_scaling_that_cannot_capture_a_game_is_left_alone(house, monkeypatch):
     motion = house.agent.mac.motion
     tries = []

@@ -2305,7 +2305,10 @@ class DemoLink(Link):
                 session |= {"phase": "playing", "left": None, "lsfg": "off", "reason": None}
                 steam |= {"running": True, "game": args.get("appid"), "name": name}
                 self.state = {**self.state, "page": None, "mac": {"clients": 1, "session": session, "last": None}}
-            elif now := mac_session(self.state):
+            elif (now := mac_session(self.state)) and args.get("action") == "frames":
+                now = now | {"frames": args["frames"], "lsfg": "off" if args["frames"] == "native" else "active"}
+                self.state = {**self.state, "mac": {**self.state["mac"], "session": now}}
+            elif now:
                 last = {key: now[key] for key in ("id", "appid", "name")} | {"reason": "asked"}
                 steam |= {"game": None, "name": None}
                 self.state = {**self.state, "mac": {"clients": 0, "session": None, "last": last}}

@@ -20,4 +20,4 @@ without a password; without that, or with `moonlight_awdl_disabler` running, it 
 when Moonlight closes, also after a crash of this program.
 
 `atalaya-mac status` says whether it is paired. Its log is `~/Library/Logs/atalaya-mac.log`; what
-Moonlight said of the last game, with the frames it lost, is in `atalaya-moonlight.log`, next to it.
+Moonlight says of each game, with the frames it lost, is in `/tmp/Moonlight-*.log`.

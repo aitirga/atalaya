@@ -33,12 +33,13 @@ PICTURES: dict[str, dict[str, int]] = {
 }
 HOME_MS, AWAY_MS = 12.0, 60.0  # a connection to Atalaya: at home up to the first, a poor network past the second
 SCREEN = {"width": 2560, "height": 1440}  # the PC's monitor, whatever is sent of it
-# What Lossless Scaling does with each game: the house's choice, or «auto».
+# What Lossless Scaling does with each game: the house's choice, or «auto». Never on by itself: a game that
+# reaches the picture's rate on its own would only get lag, and nothing says beforehand which one does.
 FRAMES = frozenset({"auto", "native", "smooth", "retro"})
-AUTO_FRAMES = {"home": "native", "away": "native", "light": "native"}
 PC_SECONDS = 90.0  # closing another game, the displays, Steam starting
 MAC_SECONDS = 45.0
 SLEEP_AFTER_SECONDS = 120.0  # a PC woken for a game: Steam has this long to save it to the cloud
+LET_GO_SECONDS = 20.0  # after a game: Vibepollo takes some 10 s to see that its Moonlight is gone
 MISSING_SECONDS = 15.0  # a PC that no longer speaks of the session, nor of how it ended (its agent started again)
 
 
@@ -61,6 +62,7 @@ class MacPlay:
         self._jobs: set[asyncio.Task[Any]] = set()
         self._missing: set[str] = set()
         self._closing: set[str] = set()  # sessions whose Moonlight is being closed late
+        self._ended = float("-inf")  # when the last game was over
         self._load()
         pcs.macs = self.describe
         pcs.on_link.append(self.seen)
@@ -129,8 +131,9 @@ class MacPlay:
                 )
                 if not at_least(link.version, MAC_VERSION):
                     raise PcError("El PC está terminando de actualizarse: prueba en un momento")
-                self._refuse_busy(link, appid, replace)
                 step("preparing")
+                link = await self._let_go(pc_id, link)
+                self._refuse_busy(link, appid, replace)
                 picture = network(probe)
                 self.session = {
                     **{"id": secrets.token_hex(4), "pc": pc_id, "mac": mac.id, "appid": appid},
@@ -165,8 +168,17 @@ class MacPlay:
         say(first)
         return say
 
-    @staticmethod
-    def _refuse_busy(link: Link, appid: int, replace: bool) -> None:
+    def _leaving(self) -> bool:
+        return time.monotonic() - self._ended < LET_GO_SECONDS
+
+    async def _let_go(self, pc_id: str, link: Link) -> Link:
+        """Wait for the Moonlight of the game that was just closed to leave the PC, instead of refusing."""
+        while (link.state.get("mac") or {}).get("clients") and self._leaving():
+            await asyncio.sleep(0.25)
+            link = self.pcs.links.get(pc_id, link)
+        return link
+
+    def _refuse_busy(self, link: Link, appid: int, replace: bool) -> None:
         """What the page asks about first, said before anything is woken or closed."""
         state = link.state
         if session := mac_session(state):
@@ -176,7 +188,7 @@ class MacPlay:
             raise PcError(f"El PC está con {steam.get('name') or 'otro juego'}")
         if "mac" in state and state["mac"] is None:
             raise PcError("El PC no tiene Vibepollo, que es lo que envía el juego al Mac")
-        if (state.get("mac") or {}).get("clients"):
+        if (state.get("mac") or {}).get("clients") and not self._leaving():
             raise PcError("Ya hay un Moonlight conectado al PC. Ciérralo y vuelve a probar.")
 
     @staticmethod
@@ -189,24 +201,33 @@ class MacPlay:
 
     async def _start_pc(self, link: Link, replace: bool) -> dict[str, Any]:
         session = self.session
-        frames = self.frames.get(str(session["appid"]), "auto")
-        if frames == "auto":
-            frames = AUTO_FRAMES[session["picture"]]
-        # The monitor always runs at 120: at 60 a finished frame could wait a whole one more to be captured.
-        # Not with generated frames, made up to the monitor's rate: those past the stream's would be thrown away.
-        hz = 120 if frames == "native" else PICTURES[session["picture"]]["hz"]
         done = await link.ask(
             "mac",
             seconds=PC_SECONDS,
             action="start",
             session=session["id"],
             appid=session["appid"],
-            hz=hz,
-            frames=frames,
+            **self._motion(session),
             replace=replace,
             **SCREEN,
         )
         return done if isinstance(done, dict) else {}
+
+    def _motion(self, session: dict[str, Any]) -> dict[str, Any]:
+        """How the game's frames are made, and the rate of the PC's monitor for it."""
+        frames = self.frames.get(str(session["appid"]), "auto")
+        if frames == "auto":
+            frames = "native"
+        # The monitor always runs at 120: at 60 a finished frame could wait a whole one more to be captured.
+        # Not with generated frames, made up to the monitor's rate: those past the stream's would be thrown away.
+        return {"frames": frames, "hz": 120 if frames == "native" else PICTURES[session["picture"]]["hz"]}
+
+    async def _move(self, pc_id: str) -> None:
+        """The game being played, with its frames made as chosen now."""
+        session = self.session
+        await self.pcs.link(pc_id).ask(
+            "mac", seconds=PC_SECONDS, action="frames", session=session["id"], **self._motion(session)
+        )
 
     async def _open(self, mac_link: Link, host: str) -> dict[str, Any]:
         session = self.session
@@ -234,6 +255,8 @@ class MacPlay:
                 self.session["picture"] = "light"
                 self._changed()
                 await mac_link.ask("close", seconds=MAC_SECONDS)
+                if self._motion(self.session)["frames"] != "native":  # made up to a rate that has just changed
+                    await self._move(pc_id)
             return await self._open(mac_link, self.pcs.get(pc_id).name)
 
     async def close(self, pc_id: str) -> dict[str, Any]:
@@ -242,7 +265,8 @@ class MacPlay:
         done = await self.pcs.link(pc_id).ask("mac", seconds=PC_SECONDS, action="close")
         return {"ok": True, "result": done}
 
-    def choose_frames(self, appid: Any, frames: Any) -> dict[str, Any]:
+    async def choose_frames(self, pc_id: str, appid: Any, frames: Any) -> dict[str, Any]:
+        """Remembered for the game, and done at once if it is the one being played."""
         if not _appid(appid) or not isinstance(frames, str) or frames not in FRAMES:
             raise PcError(f"frames is one of {sorted(FRAMES)}")
         if frames == "auto":
@@ -250,6 +274,8 @@ class MacPlay:
         else:
             self.frames[str(appid)] = frames
         self._changed()
+        if self._alive(pc_id) and self.session["appid"] == appid and not self._lock.locked():
+            await self._move(pc_id)
         return {"ok": True, "frames": self.frames}
 
     # --- what the PC says ------------------------------------------------------------------------
@@ -280,6 +306,7 @@ class MacPlay:
 
     def _end(self, session: dict[str, Any]) -> None:
         self.session = None
+        self._ended = time.monotonic()
         self._changed()
         self._later(self._over(session))
 
@@ -354,7 +381,7 @@ async def _mac(request: web.Request) -> web.Response:
         if action == "close":
             return await play.close(pc_id)
         if action == "frames":
-            return play.choose_frames(body.get("appid"), body.get("frames"))
+            return await play.choose_frames(pc_id, body.get("appid"), body.get("frames"))
         raise PcError("unknown action")
 
     return await _run(request, job)

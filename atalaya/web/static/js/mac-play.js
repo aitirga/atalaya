@@ -18,6 +18,9 @@ export function playTarget(house, choice, onMac = false) {
   return onMac ? "mac" : "tv";
 }
 
+/** How a game's frames can be made: as they are, up to the picture's rate, or that and enlarged (old games). */
+export const FRAMES = ["native", "smooth", "retro"];
+
 const SIZES = { home: "1440p 120 fps", away: "1440p 60 fps", light: "1080p 60 fps" };
 
 /**
@@ -37,7 +40,9 @@ export function macGame(house, pc) {
   const now = pc.online ? pc.state?.mac?.session : null;
   if (!now) return null;
   const phase = ["playing", "away", "ending"].includes(now.phase) ? now.phase : "starting";
-  return { ...shape, phase, step: phase === "starting" ? "opening" : null, appid: now.appid, name: now.name, left: now.left ?? null };
+  const frames = FRAMES.includes(now.frames) ? now.frames : "native";
+  const lost = frames !== "native" && (now.lsfg === "missing" || now.lsfg === "failed") ? now.lsfg : null; // why there are none
+  return { ...shape, phase, step: phase === "starting" ? "opening" : null, appid: now.appid, name: now.name, left: now.left ?? null, frames, lost };
 }
 
 /** «1:43», for the time left to come back. */

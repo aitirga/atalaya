@@ -295,6 +295,45 @@ async def test_each_game_keeps_how_its_frames_are_made(world, tmp_path):
     assert world.play.frames == {}
 
 
+async def test_the_frames_change_while_the_game_is_played(world):
+    world.ms = 30.0
+    await world.ask(action="play", appid=HADES)
+    await world.pc.say(world.session())
+    assert (await world.ask(action="frames", appid=HADES, frames="smooth"))[0] == 200
+    order = world.pc.asked("mac")[-1]
+    assert (order["action"], order["frames"], order["hz"]) == ("frames", "smooth", 60)
+    assert order["session"] == world.play.session["id"]
+    await world.ask(action="frames", appid=PORTAL, frames="smooth")  # another game: only remembered
+    assert world.pc.asked("mac")[-1] is order
+
+
+async def test_a_lighter_picture_also_slows_the_generated_frames(world):
+    await world.ask(action="frames", appid=HADES, frames="smooth")
+    await world.ask(action="play", appid=HADES)
+    assert world.pc.asked("mac")[0]["hz"] == 120  # at home the picture goes at 120
+    await world.pc.say(world.session())
+    assert (await world.ask(action="lighter"))[0] == 200
+    assert [(order["action"], order["hz"]) for order in world.pc.asked("mac")] == [("start", 120), ("frames", 60)]
+
+
+async def test_another_game_right_after_one_waits_for_its_moonlight_to_leave(world):
+    await world.ask(action="play", appid=HADES)
+    await world.pc.say(world.session())
+    leaving = {**world.over("asked"), "mac": {**world.over("asked")["mac"], "clients": 1}}
+    await world.pc.say(leaving)  # over, but Vibepollo has not seen its Moonlight go
+    asked = asyncio.create_task(world.ask(action="play", appid=PORTAL))
+    await asyncio.sleep(0.4)
+    assert not asked.done() and len(world.pc.asked("mac")) == 1
+    await world.pc.say(world.over("asked"))
+    assert (await asked)[0] == 200 and world.pc.asked("mac")[-1]["appid"] == PORTAL
+
+
+async def test_somebody_elses_moonlight_is_said_at_once(world):
+    await world.pc.say({**IDLE, "mac": {"clients": 1, "session": None, "last": None}})
+    status, answer = await world.ask(action="play", appid=HADES)
+    assert status != 200 and "Moonlight" in answer["error"] and world.pc.asked("mac") == []
+
+
 async def test_an_unknown_key_does_not_connect_and_a_code_works_once(world):
     from aiohttp import WSServerHandshakeError
 

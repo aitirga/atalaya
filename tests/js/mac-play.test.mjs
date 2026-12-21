@@ -42,3 +42,11 @@ test("another game is said before it is closed, and the time left reads as a clo
   assert.equal(inTheWay({ ...pc({ steam: { game: 620 } }), online: false }, 1), null);
   assert.deepEqual([clock(103), clock(60), clock(5), clock(-3)], ["1:43", "1:00", "0:05", "0:00"]);
 });
+
+test("the card says how the frames are made, and why there are none", () => {
+  const card = (more) => macGame(house(), pc({ mac: { session: { id: "s", appid: 1, name: "Undertale", phase: "playing", ...more } } }));
+  assert.deepEqual([card({}).frames, card({}).lost], ["native", null]);
+  assert.deepEqual([card({ frames: "smooth", lsfg: "active" }).frames, card({ frames: "smooth", lsfg: "active" }).lost], ["smooth", null]);
+  assert.equal(card({ frames: "retro", lsfg: "failed" }).lost, "failed");
+  assert.equal(card({ frames: "native", lsfg: "failed" }).lost, null);
+});

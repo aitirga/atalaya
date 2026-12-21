@@ -26,7 +26,6 @@ APP = Path("/Applications/Moonlight.app")
 PREFERENCES = "com.moonlight-stream.Moonlight"
 HOST_APP = "Desktop"  # Vibepollo's plain desktop: the game itself is started by the PC's agent
 LOOK_SECONDS = 2.0
-LOG = Path.home() / "Library" / "Logs" / "atalaya-moonlight.log"
 OPEN_SECONDS = 20.0  # for its process to be there
 CLOSE_SECONDS = 6.0  # asked to close, before it is ended
 AWDL_EVERY = 5.0  # macOS switches it on again by itself
@@ -256,14 +255,8 @@ class MacSystem:
         return {int(pid) for pid in re.findall(r"pid (\d+)\(Moonlight\).*DisplaySleep", said)}
 
     def open(self, args: list[str]) -> None:
-        # What Moonlight says of the last game: how it connected and how many frames it lost.
-        with contextlib.suppress(OSError):
-            LOG.unlink(missing_ok=True)
         subprocess.run(  # noqa: S603 - Moonlight, with checked arguments
-            ["/usr/bin/open", "-n", "--stderr", str(LOG), "-a", str(self.app), "--args", *args],
-            check=True,
-            capture_output=True,
-            timeout=15,
+            ["/usr/bin/open", "-n", "-a", str(self.app), "--args", *args], check=True, capture_output=True, timeout=15
         )
 
     def end(self, pid: int, force: bool) -> None:
