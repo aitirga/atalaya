@@ -62,6 +62,8 @@ function PlanMeal({ stats }) {
 }
 
 function Movement({ stats }) {
+  if (stats.live && stats.today.motion == null && stats.today.active == null)
+    return html`<small>Sin actividad registrada. La meta parte de tu reposo estimado.</small>`;
   if (!stats.live) return html`<small>${stats.today.motion == null && stats.today.active == null
     ? "Sin lectura de actividad. Se muestra la meta habitual."
     : "Meta habitual hasta reunir 7 días comparables de actividad."}</small>`;
@@ -128,7 +130,7 @@ function Balance({ stats, energy, cfg, show }) {
     ${energy && goal > 0 && html`<${PlanMeal} key=${d.day} stats=${stats}/>`}
     ${energy && cfg.adaptive && cfg.autoBase && html`<small>${stats.total
       ? "Mantenimiento habitual estimado · " + fmt(stats.total) + " kcal/día"
-      : "Calculando el mantenimiento · faltan días de Apple o del diario"}</small>`}
+      : "Calculando el mantenimiento · añade tu basal en Mis objetivos o espera a tener más datos"}</small>`}
     ${energy && stats.desiredPace > 0 && html`<small>${stats.relaxed ? "Objetivo relajado" : "Objetivo"} · ${fmt(stats.desiredPace, 2)} kg/semana · ${stats.deficit ? "Déficit equivalente a ≈ " + fmt(stats.appliedPace, 2) + " kg/semana" : "Déficit en pausa"}</small>`}
   </div>`;
 }
@@ -183,6 +185,9 @@ function Moving({ stats, days, day, cfg, energy, show }) {
     <div class="nu-line nu-space"><div class="nu-kicker">${ico("bolt")} Actividad</div>
       <button class="nu-mini" aria-label="Registrar deporte" onClick=${() => show("workout", "Entrenamiento")}>${ico("plus")}</button></div>
     <div class="nu-fasttime">${energy && d.motion != null ? fmt(d.motion) : fmt(d.minutes || 0)}<small>${energy && d.motion != null ? " kcal" : " min"}</small></div>
+    ${energy && d.exercise != null && html`<button class="nu-link" onClick=${() => show("apple", "Salud de Apple")}>
+      Apple · ${fmt(d.exercise)} min de ejercicio</button>`}
+    ${!!d.workouts.length && html`<small>${d.workouts.map((r) => r.name + " " + fmt(r.minutes) + " min").join(" · ")}</small>`}
     <small>${energy && d.motion != null ? (d.minutes ? fmt(d.minutes) + " min de deporte" : "Activas hoy") : "Deporte hoy"}${d.steps ? " · " + fmt(d.steps) + " pasos" : ""}</small>
     ${goal > 0 && html`<progress value=${Math.min(week, goal)} max=${goal}/>`}
     <small>${goal ? fmt(week) + " / " + fmt(goal) + " min en 7 días" : fmt(week) + " min en 7 días"}</small>

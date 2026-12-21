@@ -43,13 +43,19 @@ export function daysOf(entries, energy) {
       if (r.exercise != null) d.exercise = r.exercise;
       if (r.steps != null) d.steps = r.steps;
       if (r.active != null) d.active = r.active;
-      if (r.resting != null) d.resting = r.resting;
+      if (r.resting != null) {
+        d.resting = r.resting;
+        d.restingHour = r.restingHour;
+      }
+      for (const k of ["distanceKm", "floors", "standHours"]) if (r[k] != null) d[k] = r[k];
     }
   }
   for (const d of Object.values(days)) {
     const weights = d.measures.filter((x) => x.weight);
     d.weight = (weights.filter((x) => x.source !== "Apple").at(-1) || weights.at(-1))?.weight;
-    d.minutes = d.workouts.length ? sum(d.workouts, "minutes") : (d.exercise ?? 0);
+    d.sessionMinutes = sum(d.workouts, "minutes");
+    // Apple exercise can overlap any session. Use the larger total, never their sum.
+    d.minutes = Math.max(d.sessionMinutes, d.exercise ?? 0);
     if (energy) {
       Object.assign(d, nutrients(d.meals.flatMap((m) => m.parts)));
       // Apple active totals already include workout calories. Never add resting or total workout energy.
@@ -135,12 +141,18 @@ export function model(days, end, cfg, energy) {
     })
     .filter(Boolean);
   result.correlations = [association(pairs.map((d) => [d.minutes, d.kcal])), association(deltas)];
-  // Exclude the open day and incomplete or stale Apple pairs.
-  const watch = past.slice(-14).filter((d) => Number.isFinite(d.active) && d.active >= 0 && d.resting >= 1000 &&
-    d.resting + d.active >= 1200 && d.resting + d.active <= 6500);
+  // The phone reports cumulative resting energy. A recent midday sync is
+  // not a full day. Legacy entries have no hour, so apply the range checks.
+  const rests = past.slice(-28).filter((d) => d.resting >= 1000 && d.resting <= 6500 &&
+    (d.restingHour == null || d.restingHour >= 22));
+  const watch = rests.filter((d) => dayIndex(end) - dayIndex(d.day) <= 14 &&
+    Number.isFinite(d.active) && d.active >= 0 && d.resting + d.active >= 1200 && d.resting + d.active <= 6500);
   result.watchDays = watch.length;
-  result.resting = median(past.filter((d) => d.resting > 0).map((d) => d.resting));
-  if (watch.length >= 7) result.appleBase = Math.round(median(watch.map((d) => d.active + d.resting)));
+  result.resting = median(rests.map((d) => d.resting));
+  result.restDays = rests.length;
+  // Separate medians keep the movement term reversible on variable days.
+  if (watch.length >= 7) result.appleBase = Math.round(median(watch.map((d) => d.resting)) +
+    median(watch.map((d) => d.active)));
   if (!cfg.adaptive || !cfg.adult) {
     if (cfg.base) result.goal = cfg.base;
     return result;
@@ -169,9 +181,24 @@ export function model(days, end, cfg, energy) {
     const remainder = observed - mean(movement.map((d) => d.active));
     if (remainder > 0) result.remainder = remainder;
   }
-  const base = cfg.autoBase ? result.appleBase ?? observed : cfg.base;
+  const apple = cfg.autoBase && result.appleBase ? watch : past.filter((d) => d.active != null && d.active >= 0 && d.active <= 6500);
+  const sessions = past.filter((d) => d.active == null && valid(d));
+  const appleActivity = apple.length >= 7 ? median(apple.map((d) => d.active)) : null;
+  const sessionActivity = sessions.length >= 7 ? mean(sessions.map((d) => d.motion || 0)) : null;
+  const seeded = cfg.autoBase && Number.isFinite(cfg.basal) && cfg.basal >= 1000 && cfg.basal <= 6500;
+  let base = cfg.autoBase ? result.appleBase ?? observed : cfg.base;
+  let reference = today.active != null ? appleActivity : sessionActivity;
+  if (seeded) {
+    // The editable starting estimate keeps the weight of seven readings.
+    // Recompute from original inputs, never feed yesterday's estimate back in.
+    const weight = rests.length / (rests.length + 7);
+    result.basal = Math.round(cfg.basal + weight * clamp((result.resting ?? cfg.basal) - cfg.basal, -500, 500));
+    reference = appleActivity ?? sessionActivity ?? 0;
+    base = result.basal + reference;
+  }
   Object.assign(result, { observed, closed: closed.length, span: fitted.span, weights: measured.length });
   if (!base) return result;
+  // Food and weight estimate total expenditure, not basal metabolism.
   const learned = observed != null ? clamp((observed - base) * 0.5, -250, 250) : 0;
   const total = base + learned;
   const selectedPace = clamp(cfg.pace || 0, 0, MAX_WEEKLY_LOSS);
@@ -188,14 +215,8 @@ export function model(days, end, cfg, energy) {
   }
   const remaining = paceReason || !desiredPace ? 0 : Math.min(fit.latest.weight, fit.estimate ?? fit.latest.weight) - cfg.target;
   const requested = Math.min(desiredPace, remaining) * DAILY_PER_WEEKLY_KG;
-  const apple = cfg.autoBase && result.appleBase ? watch : past.filter((d) => d.active != null);
-  // Replace the movement already in maintenance with this day's reading.
-  // Never add workouts on top of Apple active energy, even when it reads zero.
-  const sessions = past.filter((d) => d.active == null && valid(d));
-  const motion = today.active ?? today.motion;
-  const reference = today.active != null
-    ? apple.length >= 7 ? median(apple.map((d) => d.active)) : null
-    : sessions.length >= 7 ? mean(sessions.map((d) => d.motion || 0)) : null;
+  // A basal input contains no movement, so it works from the first session.
+  const motion = today.active ?? today.motion ?? (seeded && !reference ? 0 : null);
   const live = motion != null && reference != null && reference < total;
   const baseline = live ? total - reference : total;
   const daily = baseline + (live ? motion : 0);

@@ -61,11 +61,11 @@ def aggregate(rows, energy):
                 d["closed"] = True
             elif "active" in r:
                 d["active"] = r["active"]
-            elif "exercise" in r:
+            if "exercise" in r:
                 d["exercise"] = r["exercise"]
     for day in daily.values():
         if "exercise" in day:
-            day.setdefault("minutes", day.pop("exercise"))
+            day["minutes"] = max(day.get("minutes", 0), day.pop("exercise"))
     return daily
 
 

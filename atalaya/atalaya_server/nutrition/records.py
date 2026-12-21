@@ -167,6 +167,8 @@ def config(row, energy):
     if energy and (automatic or row.get("base") is not None):
         if automatic:
             out["autoBase"] = True
+            if row.get("basal") is not None:
+                out["basal"] = number(row["basal"], 1000, 6500)
         else:
             out["base"] = number(row["base"], 1200, 6500)
         out["adaptive"] = row.get("adaptive") is True
@@ -384,6 +386,23 @@ class Journal:
             "INSERT INTO records VALUES (?,?,?,?) ON CONFLICT(person,id) DO UPDATE SET value=excluded.value",
             (person, key, kind, json.dumps(value, ensure_ascii=False, allow_nan=False)),
         )
+
+    def import_workouts(self, person, workouts, now):
+        """Accept only the selected summaries, atomically and once per session."""
+        require(person == AITOR and isinstance(workouts, list) and 1 <= len(workouts) <= 5000)
+        added = 0
+        with self.db:
+            for row in workouts:
+                require(isinstance(row, dict))
+                start = int(number(row["start"], 946684800000, now.timestamp() * 1000))
+                day = datetime.fromtimestamp(start / 1000, now.tzinfo).date().isoformat()
+                data = entry({**row, "day": day, "kind": "workout"}, True, now)
+                data.update(source="Apple", start=start)
+                added += self.db.execute(
+                    "INSERT OR IGNORE INTO records VALUES (?,?,?,?)",
+                    (person, f"apple-workout-{start}", "workout", json.dumps(data, ensure_ascii=False)),
+                ).rowcount
+        return added
 
     def capture(self, person, key, row, now):
         """One record per capture, including after a dropped response and a retry."""

@@ -28,7 +28,7 @@ export function Log({ row, kind, day, energy, busy, save, entries = [], api, edi
     ${row.scene
       ? html`${data?.album && html`<${MeasurePhotos} row=${row}/>`}<${Physique} row=${row} previous=${earlier.at(-1)} history=${earlier}/>`
       : row.source === "Apple"
-        ? html`<p>Dato sincronizado con Apple. Si se vuelve a importar tras borrarlo, aparecerá de nuevo.</p>`
+        ? html`<p>${weight ? "Dato sincronizado con Apple." : "Entrenamiento de Salud · " + fmt(row.minutes) + " min" + (row.kcal != null ? " · " + fmt(row.kcal) + " kcal activas" : "") + "."} Si se vuelve a importar tras borrarlo, aparecerá de nuevo.</p>`
         : weight
           ? html`${row.id && fields(row).some((k) => k !== "weight") && html`<p>${summary(row)}</p>`}
             ${!readOnly && html`<label class="nu-field nu-weight">Peso · kg
@@ -151,7 +151,7 @@ export function Activity(props) {
       <div class="nu-big">${fmt(s.week.minutes)} <small>${props.cfg.minutes ? "/ " + props.cfg.minutes + " min" : "min"}</small></div>
       ${props.cfg.minutes && html`<progress aria-label="Minutos de la semana" max=${props.cfg.minutes} value=${s.week.minutes}/>`}
       <${Week} ...${props}/>
-      <small>${s.week.sessions} sesiones · ${s.week.days} días activos · ${delta(s.week.minutes - s.before.minutes, " min")} frente a los 7 anteriores</small>
+      <small>${s.week.sessions} sesiones registradas · ${s.week.days} días activos · ${delta(s.week.minutes - s.before.minutes, " min")} frente a los 7 anteriores</small>
       ${
         energy &&
         html`<button class="nu-item" onClick=${() => show("apple", "Salud de Apple")}><span class="nu-badge">${ico("phone")}</span>
@@ -163,14 +163,21 @@ export function Activity(props) {
     </div>
     ${props.children}
     <div class="nu-card nu-log"><h3>Registro del día</h3>
-      ${!d.workouts.length && !d.measures.length && html`<p>Sin entrenamientos ni medidas.</p>`}
+      ${energy && d.exercise != null && html`<div class="nu-inset nu-stack">
+        <strong>Apple Salud · ${fmt(d.exercise)} min de ejercicio</strong>
+        <small>${[d.distanceKm != null && fmt(d.distanceKm, 2) + " km andando o corriendo", d.floors != null && fmt(d.floors) + " pisos", d.standHours != null && fmt(d.standHours) + " h de pie"].filter(Boolean).join(" · ")}</small>
+        <small>${d.workouts.length
+          ? "Sesiones · " + fmt(d.sessionMinutes) + " min. Se cuenta el mayor de los dos totales."
+          : "El reloj informa del tiempo total. Importa las sesiones para ver cada deporte."}</small>
+      </div>`}
+      ${!d.workouts.length && !d.measures.length && d.exercise == null && html`<p>Sin entrenamientos ni medidas.</p>`}
       ${[...d.workouts, ...d.measures].map(
         (r) => html`<button class="nu-item" onClick=${() => show(r.kind, r.name || (r.scene || !r.weight ? "Medidas" : "Peso"), r)}>
        <span class="nu-badge">${ico(r.name ? "walk" : "user")}</span>
        <span><strong>${r.name || [r.weight ? fmt(r.weight, 1) + " kg" : "Medidas", r.scene ? names[r.place || "home"] + (r.place==="away" ? "" : " · Espejo " + r.scene) : ""].join(" ")}</strong>
        <small>${r.source || (r.scene ? "Foto" : "Manual")} · ${
          r.name
-           ? fmt(r.minutes) + " min"
+           ? fmt(r.minutes) + " min" + (r.start ? " · " + new Date(r.start).toLocaleTimeString("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" }) : "")
            : Object.keys(metrics)
                .filter((k) => r[k] != null && k !== "weight")
                .map((k) => metrics[k])

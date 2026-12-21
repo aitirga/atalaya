@@ -226,6 +226,7 @@ def setup(app, folder, box, assistant, *, demo=False):
                         "pace",
                         "adaptive",
                         "autoBase",
+                        "basal",
                         "adult",
                         "guided",
                         "intakeFloor",
@@ -245,6 +246,7 @@ def setup(app, folder, box, assistant, *, demo=False):
                             "kcal",
                             "active",
                             "resting",
+                            "restingHour",
                             "exercise",
                             "start",
                             "end",
@@ -288,6 +290,10 @@ def setup(app, folder, box, assistant, *, demo=False):
             if not energy or demo:
                 raise web.HTTPForbidden()
             result["companion"], _ = companion.sync(journal, box.hub, now(), body["phone"])
+        elif action == "importWorkouts":
+            if not energy or demo:
+                raise web.HTTPForbidden()
+            result["imported"] = journal.import_workouts(person, body["workouts"], now())
         elif action == "save":
             require(isinstance(body.get("row"), dict))
             journal.change(person, body["row"], now())

@@ -482,7 +482,7 @@ def test_companion_daily_totals_and_new_weights_only():
     rows = journal.rows(AITOR)
     assert len(rows) == 3
     rows.append(dict(kind="workout", minutes=24, day=NOW.date().isoformat()))
-    assert forecast.aggregate(rows, True)[NOW.date()] == {"active": 200, "minutes": 24, "weight": 79}
+    assert forecast.aggregate(rows, True)[NOW.date()] == {"active": 200, "minutes": 32, "weight": 79}
     tomorrow = NOW + timedelta(days=1)
     hub.health_states["sensor.peso"]["lc"] = tomorrow.isoformat()
     hub.health_states["sensor.exercise"]["s"] = "unavailable"
@@ -1038,3 +1038,46 @@ async def test_scan_with_both_profiles_keeps_three_distinct_photos_and_lines(api
     await api.post("autosave", key=key, row=row | {"images": [image] * 2}, status=400)
     await api.post("autosave", key=key, row=mirror_scan(image))
     assert len(list(album.glob("*_perfil-*.jpg"))) == 1
+
+
+async def test_optional_basal_saved_and_cleared(api):
+    row = dict(kind="config", adult=True, adaptive=True, autoBase=True, basal=1850)
+    await api.post("autosave", key="c" * 32, row=row)
+    assert (await api.post("summary"))["entries"][0]["basal"] == 1850
+    await api.post("save", row={**row, "basal": 999}, status=400)
+    assert "basal" not in (await api.post("save", row={**row, "basal": None}))["entries"][0]
+    assert "basal" not in config(row, False)
+
+
+async def test_apple_workouts_import_atomic_private_and_repeatable(api):
+    start = int(datetime(2025, 1, 13, 0, 10, tzinfo=ZONE).timestamp() * 1000)
+    row = dict(start=start, name="Carrera", minutes=39, kcal=230, route="private", day="2025-01-12")
+    await api.post("importWorkouts", workouts=[row, {**row, "minutes": -5}], status=400)
+    assert not (await api.post())["entries"]
+    result = await api.post("importWorkouts", workouts=[row, row])
+    assert result["imported"] == 1
+    (record,) = result["entries"]
+    assert record["day"] == "2025-01-13" and record["source"] == "Apple"
+    assert record["kind"] == "workout" and record["minutes"] == 39 and record["kcal"] == 230
+    assert "route" not in record
+    assert (await api.post("importWorkouts", workouts=[row]))["imported"] == 0
+    api.viewer.return_value = Viewer(person=GERARD)
+    await api.post("importWorkouts", person=GERARD, workouts=[row], status=403)
+
+
+def test_rest_hour_and_daily_apple_activity():
+    hub = SimpleNamespace()
+    mobile(hub, NOW)
+    journal = Journal(":memory:")
+    for metric, value, unit in [
+        ("distance_walking_running", 2600, "m"),
+        ("flights_climbed", 12, "floors"),
+        ("apple_stand_hours", 7, "hours"),
+        ("basal_energy_burned", 1400, "kcal"),
+    ]:
+        hub.health_sensors[metric] = ("mine", metric)
+        hub.health_states[metric] = {"s": value, "lc": NOW.isoformat(), "a": {"unit_of_measurement": unit}}
+    nutrition.companion.sync(journal, hub, NOW)
+    rows = {k: v for row in journal.rows(AITOR) for k, v in row.items()}
+    assert (rows["distanceKm"], rows["floors"], rows["standHours"], rows["restingHour"]) == (2.6, 12, 7, 12)
+    journal.db.close()

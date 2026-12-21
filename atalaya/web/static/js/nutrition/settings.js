@@ -44,7 +44,9 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
   const validPace = values.pace == null || (values.pace >= 0 && values.pace <= MAX_WEEKLY_LOSS);
   const completePlan = !values.adaptive || !values.guided || validGuidance(values);
   const validProfile = !values.adaptive || !values.pace || (values.height && values.target && values.target >= 18.5 * (values.height / 100) ** 2);
-  const ready = validProfile && completePlan && validPace && (!energy || !values.adaptive || (values.adult && (values.autoBase || values.base))) && complete;
+  const validBasal = !values.adaptive || !values.autoBase || values.basal == null ||
+    (values.basal >= 1000 && values.basal <= 6500);
+  const ready = validBasal && validProfile && completePlan && validPace && (!energy || !values.adaptive || (values.adult && (values.autoBase || values.base))) && complete;
   const auto = useAutosave({ api, editor, id: row.id, draft: ready ? { ...values, kind: "config" } : null });
   return html`<div class="nu-stack">
     <div class="nu-fields">${field("height", "Altura · cm", { min: 100, max: 240 })}${field("target", "Peso objetivo · kg", { min: 30, max: 400 })}
@@ -56,11 +58,19 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
       energy &&
       html`<div class="nu-inset nu-stack">
       ${toggle("adaptive", "Ajustar según peso y actividad")}
-      ${values.adaptive && toggle("autoBase", "Calcular mi mantenimiento automáticamente")}
+      ${values.adaptive && toggle("autoBase", "Aprender mi mantenimiento automáticamente")}
       ${values.adaptive && values.autoBase && html`<div class="nu-stack">
+        ${field("basal", "Basal aproximado · kcal/día", { min: 1000, max: 6500, placeholder: "Opcional, sin actividad" })}
+        ${!validBasal && html`<small role="alert">Indica entre 1.000 y 6.500 kcal o deja el campo vacío.</small>`}
+        <small>Introduce tu estimación en reposo. Puedes cambiarla o borrarla. La actividad se añade aparte.</small>
+        ${s.basal && html`<div class="nu-inset nu-stack">
+          <strong>Reposo estimado · ${fmt(s.basal)} kcal/día</strong>
+          <small>Inicio ${fmt(values.basal)} · ${s.restDays ? "Apple Salud " + fmt(s.resting) + " kcal de mediana en " + s.restDays + " días" : "Esperando días completos de Apple Salud"}.</small>
+          <small>Tu cifra inicial pesa como siete días. Se actualiza con el reposo de las últimas cuatro semanas. El peso y las comidas ajustan el mantenimiento total.</small>
+        </div>`}
         <strong>${s.total ? "Mantenimiento estimado · " + fmt(s.total) + " kcal/día" : "Calculando el mantenimiento"}</strong>
-        <small>${s.appleBase ? "Apple Salud · reposo + actividad de " + s.watchDays + " días, mediana de " + fmt(s.appleBase) + " kcal/día."
-          : "Apple Salud · " + s.watchDays + " de 7 días necesarios con reposo y actividad en las últimas dos semanas."}</small>
+        ${!s.basal && html`<small>${s.appleBase ? "Apple Salud · reposo + actividad de " + s.watchDays + " días, suma de medianas de " + fmt(s.appleBase) + " kcal/día."
+          : "Apple Salud · " + s.watchDays + " de 7 días necesarios con reposo y actividad en las últimas dos semanas."}</small>`}
         ${s.observed != null && html`<small>Comidas y peso · ${fmt(s.observed)} kcal/día según la tendencia de ${s.span} días.</small>`}
         ${values.adult && !s.total && html`<small>Se guardará tu objetivo sin aplicar un déficit hasta tener datos de Apple o suficientes pesajes y comidas. Cierra el diario al terminar cada día.</small>`}
       </div>`}

@@ -413,14 +413,14 @@ test("prediction coverage keeps unweighed days separate and excludes pairs witho
   close(score.gain, score.base - score.mae);
 });
 
-test("Companion exercise fills gaps without adding minutes to workouts", () => {
+test("Companion exercise and workout minutes use the larger total, never their sum", () => {
   const rows = [{ day: end, kind: "energy", exercise: 40, steps: 7000 }];
   const days = daysOf(rows, true);
   assert.equal(days[end].steps, 7000);
   assert.equal(model(days, end, cfg, true).week.days, 1);
   assert.equal(periodStats(days, end, 7).minutes, 40);
   rows.push({ day: end, kind: "workout", minutes: 25 });
-  assert.equal(daysOf(rows, true)[end].minutes, 25);
+  assert.equal(daysOf(rows, true)[end].minutes, 40);
 });
 
 test("maintenance starts without a manual value and recalibrates from completed days", () => {
@@ -499,4 +499,27 @@ test("meal preview respects the minimum, non-adaptive net intake and workout sou
   assert.equal(trained.goal, 2704);
   const manual = model(days, end, { base: 2200 }, true);
   assert.equal(mealMargin(manual, 300, 100), 600);
+});
+
+test("editable resting estimate works on day one and learns once per completed day", () => {
+  const plan = { ...cfg, pace: 0, autoBase: true, basal: 1800 };
+  const estimate = (rows) => model(daysOf(rows, true), end, plan, true);
+  assert.equal(estimate([]).goal, 1800);
+  assert.equal(mealMargin(estimate([]), 1000, 100), 900);
+  const rows = [{ day: end, kind: "workout", minutes: 45, kcal: 200 }];
+  assert.equal(estimate(rows).goal, 2000);
+  rows.push({ day: end, kind: "energy", resting: 2300, active: 300, exercise: 20 });
+  assert.equal(estimate(rows).goal, 2100);
+  assert.equal(estimate(rows).week.minutes, 45);
+  for (let i = 1; i <= 8; i++) rows.push({
+    day: shift(end, -i), kind: "energy", active: 400, resting: 2000, restingHour: i === 1 ? 17 : 23,
+  });
+  const result = estimate(rows);
+  assert.equal(result.restDays, 7);
+  assert.equal(result.basal, 1900);
+  assert.equal(result.total, 2300);
+  assert.equal(result.goal, 2200);
+  assert.equal(plan.basal, 1800);
+  assert.equal(estimate(rows).basal, result.basal);
+  assert.equal(model(daysOf(rows, true), end, { ...plan, autoBase: false }, true).basal, undefined);
 });

@@ -10,12 +10,15 @@ FIELDS = {
     "basal_energy_burned": ("resting", "kcal", 100000),
     "apple_exercise_time": ("exercise", "min", 1500),
     "steps": ("steps", "steps", 500000),
+    "distance_walking_running": ("distanceKm", "km", 1000),
+    "flights_climbed": ("floors", "floors", 5000),
+    "apple_stand_hours": ("standHours", "hours", 25),
     "body_mass": ("weight", "kg", 500),
     "sleep_duration": ("sleep", "min", 1500),
     "body_fat_percentage": ("fat", "%", 100),
     "lean_body_mass": ("lean", "kg", 500),
 }
-DAILY = {"active", "resting", "exercise", "steps"}
+DAILY = {"active", "resting", "exercise", "steps", "distanceKm", "floors", "standHours"}
 
 
 def devices(hub):
@@ -47,6 +50,8 @@ def reading(metric, state, now):
         require(actual in ("kcal", "kj", "calories"))
         value = number(raw, 0, limit) / (4.184 if actual == "kj" else 1)
     else:
+        if unit == "km" and actual in ("mi", "m"):
+            raw, actual = raw * (1.609344 if actual == "mi" else 0.001), "km"
         if unit == "kg" and actual in ("lb", "lbs"):
             raw, actual = raw * 0.45359237, "kg"
         require(actual == unit)
@@ -97,5 +102,8 @@ def sync(store, hub, now, selection=...):
                 store.db.execute("INSERT OR REPLACE INTO companion VALUES (?,?,?)", (AITOR, key, raw))
                 for field, value in updates.items():
                     kind = "measure" if field == "weight" else "energy"
-                    store.put(AITOR, f"apple-{field}-{today}", kind, dict(day=today, source="Apple", **{field: value}))
+                    data = dict(day=today, source="Apple", **{field: value})
+                    if field == "resting":
+                        data["restingHour"] = datetime.fromisoformat(seen[field]["changed"]).hour
+                    store.put(AITOR, f"apple-{field}-{today}", kind, data)
     return result, bool(updates)

@@ -1129,3 +1129,7 @@
 .nu .nu-plan-fields input { display:block; box-sizing:border-box; margin-top:4px; background:#ffffff13; color:white; border:1px solid #ffffff45; border-radius:10px; font-size:16px; padding:9px; width:100% }
 .nu-plan-fields input::placeholder { color:#bcd3da }
 .nu-plan-meal output { font-size:15px; font-weight:700 }
+.nu-apple-import>summary { cursor:pointer; font-weight:650 }
+.nu-apple-import[open]>*+* { display:block; margin-top:12px }
+.nu-apple-import[open]>.nu-range,.nu-apple-import[open]>.nu-btn { display:flex }
+.nu-import-list { max-height:220px; overflow:auto; font-size:13px; padding-block:8px }
