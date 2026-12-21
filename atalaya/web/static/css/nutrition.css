@@ -468,6 +468,7 @@
 .nu-viewfinder p { color:white }
 .nu-viewfinder .nu-file { min-height:44px; border:none; background:#a1f9d9; color:#0a2432 }
 .nu-shoot { display:flex; align-items:center; justify-content:space-evenly; padding:14px 0 18px; background:#071d2c66 }
+.nu-shoot:has(.nu-trigger:first-child)::before { content:""; width:68px }
 .nu-shoot button { background:#ffffff14; border-radius:28px; min-height:48px; width:68px; font-size:13px }
 .nu-shoot .icon { width:20px }
 .nu-shoot .nu-trigger { background:none; border:3px solid #92fada; height:72px; width:72px; border-radius:50%; box-shadow:0 0 30px #4bfacf40 }

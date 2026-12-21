@@ -122,7 +122,7 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
     [wide, canWiden] = useState(false);
   const [ready, setReady] = useState(false),
     [error, fail] = useState("");
-  const [seconds, timer] = useState(food ? 0 : 3),
+  const [seconds, timer] = useState(0),
     [count, tick] = useState(0),
     [attempt, retry] = useState(0);
   useEffect(() => {
@@ -356,18 +356,18 @@ export function LiveCamera({ side: lateral, take, cancel, sweep, food = false, k
         </div>`
       }
       <div class="nu-shoot">
-        <button
+        ${food && html`<button
           aria-label=${"Temporizador " + seconds + " segundos"}
           disabled=${!!count || !!step || reading}
           onClick=${() => timer(seconds === 3 ? 10 : seconds === 10 ? 0 : 3)}
         >
           ${ico("clock")}${seconds ? seconds + " s" : "0 s"}
-        </button>
+        </button>`}
         <button
           class="nu-trigger"
           disabled=${!ready || !!error || !!step || reading || !remaining}
           aria-label=${count ? "Cancelar cuenta atrás" : "Capturar " + (food ? (side ? "lateral" : "plato") : side ? "perfil" : "frente")}
-          onClick=${() => (count ? tick(0) : seconds ? tick(seconds) : shoot())}
+          onClick=${food ? () => (count ? tick(0) : seconds ? tick(seconds) : shoot()) : shoot}
         >
           <i class=${count ? "stop" : ""} />
         </button>
