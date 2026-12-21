@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.134
+
+- Jugar en el Mac a los juegos de Steam del PC: se elige en la Biblioteca, se abre Moonlight ya preparado y, al terminar, el PC vuelve a como estaba.
+
 ## 0.10.133
 
 - Detectar los entrenos del Apple Watch a partir de los minutos de ejercicio y descontar sus kcal estimadas del círculo de Nutrition. Una sesión con las kcal del reloj sustituye a la estimación.
