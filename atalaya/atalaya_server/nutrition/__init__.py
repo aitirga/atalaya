@@ -95,12 +95,19 @@ def setup(app, folder, box, assistant, *, demo=False):
         sample(journal, now())
 
     async def poll():
+        estimated = None
         while True:
             try:
                 moment = now()
-                _, changed = companion.sync(journal, box.hub, moment)
+                state, changed = companion.sync(journal, box.hub, moment)
                 if changed:
                     forecast.record(journal, AITOR, moment, journal.rows(AITOR))
+                # A load may sync first, so follow the readings rather than `changed`.
+                totals = state["readings"]
+                mark = (moment.date(), *(totals.get(k, {}).get("changed") for k in ("active", "exercise")))
+                if mark != estimated:
+                    await companion.workouts(journal, box.hub, moment)
+                    estimated = mark
             except Exception:
                 logging.getLogger("atalaya").exception("Companion sync failed")
             await asyncio.sleep(30)

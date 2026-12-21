@@ -545,6 +545,25 @@ test("fixed goal, diary ring and recap credit the workout once and ignore the da
   assert.equal(item.status, "En rango");
 });
 
+test("an Apple Watch workout detected by Atalaya counts until a session with kcal replaces it", () => {
+  const entries = [
+    { day: end, kind: "energy", active: 500, exercise: 46 },
+    { day: end, kind: "energy", workoutKcal: 260, workoutMinutes: 46 },
+    { day: end, kind: "meal", parts: [{ grams: 300, kcal: 600 }] },
+  ];
+  const plan = { base: 2000 };
+  let stats = model(daysOf(entries, true), end, plan, true);
+  assert.equal(stats.estimated, true);
+  assert.equal(calorieBalance(stats).credit, 260);
+  entries.push({ day: end, kind: "workout", name: "Entreno", minutes: 46 });
+  assert.equal(calorieBalance(model(daysOf(entries, true), end, plan, true)).credit, 260);
+  entries.at(-1).kcal = 200;
+  stats = model(daysOf(entries, true), end, plan, true);
+  assert.equal(stats.estimated, false);
+  assert.equal(calorieBalance(stats).credit, 200);
+  assert.equal(model(daysOf(entries, false), end, plan, false).credit, undefined);
+});
+
 test("the full workout counts at the intake floor, on day one and before setting a goal", () => {
   const days = makeDays();
   days[end].workouts = [{ kcal: 100 }];

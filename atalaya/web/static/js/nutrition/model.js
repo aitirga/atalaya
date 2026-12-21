@@ -43,6 +43,7 @@ export function daysOf(entries, energy) {
       if (r.exercise != null) d.exercise = r.exercise;
       if (r.steps != null) d.steps = r.steps;
       if (r.active != null) d.active = r.active;
+      if (r.workoutKcal != null) d.appleWorkouts = { kcal: r.workoutKcal, minutes: r.workoutMinutes };
       if (r.resting != null) {
         d.resting = r.resting;
         d.restingHour = r.restingHour;
@@ -136,9 +137,12 @@ export function model(days, end, cfg, energy) {
   const fit = trend(period);
   const result = { fit, week: activityTotals(period.slice(-7)), before: activityTotals(period.slice(-14, -7)), today };
   if (!energy) return result;
-  // The daily activity sensor includes movement outside workouts. Only
-  // recorded sessions earn credit, even when Apple reports zero or no total.
-  result.credit = Math.round(sum(today.workouts, "kcal"));
+  // The daily activity sensor includes movement outside workouts. Only sessions
+  // earn credit: recorded ones with kcal, otherwise the workouts Atalaya detected
+  // in Apple's exercise minutes. Never both, so a session counts once.
+  const logged = today.workouts.filter((r) => r.kcal != null);
+  result.estimated = !logged.length && today.appleWorkouts?.kcal > 0;
+  result.credit = Math.round(result.estimated ? today.appleWorkouts.kcal : sum(logged, "kcal"));
   const valid = (d) => d.closed && d.kcal > 0;
   const pairs = past.filter((d) => valid(d) && d.motion != null);
   const deltas = past

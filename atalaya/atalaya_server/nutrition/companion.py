@@ -19,6 +19,10 @@ FIELDS = {
     "lean_body_mass": ("lean", "kg", 500),
 }
 DAILY = {"active", "resting", "exercise", "steps", "distanceKm", "floors", "standHours"}
+SYNC = 120  # seconds: the phone sends its Health totals together
+SESSION = 15  # exercise minutes between two syncs that make a workout, not a brisk walk
+QUIET = 240  # minutes: a longer stretch without exercise is mostly sleep
+LIGHT = 0.4  # kcal/min of light movement when the day gives no rate of its own
 
 
 def devices(hub):
@@ -108,3 +112,78 @@ def sync(store, hub, now, selection=...):
                         data["restingHour"] = datetime.fromisoformat(seen[field]["changed"]).hour
                     store.put(AITOR, f"apple-{field}-{today}", kind, data)
     return result, bool(updates)
+
+
+def sessions(active, exercise, midnight):
+    """Kcal and minutes of the day's workouts, from the syncs where Apple's exercise minutes jumped.
+
+    `active` and `exercise` are today's (timestamp, value) changes of the two daily totals.
+    Home Assistant gets no workouts, only these totals. A stretch between two syncs is a
+    workout when it added SESSION exercise minutes or more. Its non-exercise minutes pay
+    the day's own quiet rate, at most QUIET minutes of it, and the rest is the workout.
+    """
+    syncs = []
+    for t in sorted({t for t, _ in (*active, *exercise)}):
+        if syncs and t - syncs[-1] <= SYNC:
+            syncs[-1] = t
+        else:
+            syncs.append(t)
+
+    def at(series, t):
+        return next((v for when, v in reversed(series) if when <= t), 0.0)
+
+    points = [(midnight, 0.0, 0.0)] + [(t, at(active, t), at(exercise, t)) for t in syncs]
+    workouts, quiet_kcal, quiet_minutes = [], 0.0, 0.0
+    for (t0, a0, e0), (t1, a1, e1) in zip(points, points[1:], strict=False):
+        minutes, kcal, moved = (t1 - t0) / 60, a1 - a0, e1 - e0
+        if kcal < 0 or moved < 0:  # a reset or a correction
+            continue
+        if moved >= SESSION:
+            workouts.append((minutes, kcal, moved))
+        elif not moved and minutes <= QUIET:
+            quiet_kcal += kcal
+            quiet_minutes += minutes
+    rate = min(quiet_kcal / quiet_minutes, 1.5) if quiet_minutes >= 60 else LIGHT
+    kcal = sum(max(0.0, k - rate * min(QUIET, max(0.0, m - e))) for m, k, e in workouts)
+    return round(kcal), round(sum(e for *_, e in workouts))
+
+
+async def workouts(store, hub, now):
+    """Keep today's Apple workout estimate beside the daily totals. True when it changed."""
+    row = store.db.execute("SELECT phone FROM companion WHERE person=?", (AITOR,)).fetchone()
+    phones = devices(hub)
+    if not row or row[0] not in phones or not getattr(hub, "connected", False):
+        return False
+    sensors = phones[row[0]]["sensors"]
+    active, exercise = sensors.get("active_energy_burned"), sensors.get("apple_exercise_time")
+    if not active or not exercise:
+        return False
+    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    changes = await hub.state_changes([active, exercise], (now - midnight).total_seconds() / 3600)
+    unit = str((hub.health_states.get(active) or {}).get("a", {}).get("unit_of_measurement")).lower()
+
+    def series(entity, scale=1.0):
+        found = []
+        state = hub.health_states.get(entity)
+        latest = [(datetime.fromisoformat(state["lc"]).timestamp(), state["s"])] if state else []
+        # The first row is the state at midnight, still yesterday's total. The live state
+        # may be newer than what the recorder has written.
+        for when, value in [*changes.get(entity, []), *latest]:
+            try:
+                value = float(value) * scale
+            except (TypeError, ValueError):
+                continue
+            if when > midnight.timestamp() + 1 and (not found or when > found[-1][0]):
+                found.append((when, value))
+        return found
+
+    kcal, minutes = sessions(series(active, 1 / 4.184 if unit == "kj" else 1), series(exercise), midnight.timestamp())
+    today = now.date().isoformat()
+    key = f"apple-workouts-{today}"
+    data = dict(day=today, source="Apple", workoutKcal=kcal, workoutMinutes=minutes)
+    old = store.db.execute("SELECT value FROM records WHERE person=? AND id=?", (AITOR, key)).fetchone()
+    if (not old and not minutes) or (old and json.loads(old[0]) == data):
+        return False
+    with store.db:
+        store.put(AITOR, key, "energy", data)
+    return True

@@ -493,6 +493,52 @@ def test_companion_daily_totals_and_new_weights_only():
     journal.db.close()
 
 
+def test_workouts_are_the_jumps_in_apple_exercise_minutes_not_the_day_movement():
+    sessions = nutrition.companion.sessions
+    midnight = NOW.replace(hour=0).timestamp()
+
+    def at(hour, minute=0):
+        return midnight + hour * 3600 + minute * 60
+
+    # Quiet day at 0.3 kcal/min, then 45 exercise minutes between the 17:00 and 19:00 syncs.
+    active = [(at(9), 30), (at(11), 66), (at(13), 102), (at(15), 138), (at(17), 174), (at(19), 474)]
+    exercise = [(at(19), 45)]
+    assert sessions(active, exercise, midnight) == (300 - round(0.3 * 75), 45)
+    # Brisk minutes scattered through the day are not a workout. A walk adds no exercise at all.
+    assert sessions(active, [(at(13), 6), (at(17), 12)], midnight) == (0, 0)
+    assert sessions(active, [], midnight) == (0, 0)
+    # The phone sends the two totals a few seconds apart: still one sync.
+    assert sessions(active, [(at(19) + 20, 45)], midnight)[1] == 45
+
+
+async def test_detected_workouts_are_kept_per_day_from_the_phone_history():
+    moment = NOW.replace(hour=20)
+    hub = SimpleNamespace()
+    mobile(hub, moment)
+    midnight = moment.replace(hour=0).timestamp()
+    history = {
+        # The first row is the state at midnight: yesterday's totals, never today's.
+        "sensor.activa": [(midnight, "900"), (midnight + 9 * 3600, "30"), (midnight + 17 * 3600, "200")],
+        "sensor.exercise": [(midnight, "60"), (midnight + 19 * 3600, "45")],
+    }
+    hub.state_changes = AsyncMock(return_value=history)
+    hub.health_states["sensor.activa"].update(
+        s="500", lc=moment.replace(hour=19).isoformat(), a={"unit_of_measurement": "kcal"}
+    )
+    journal = Journal(":memory:")
+    workouts = nutrition.companion.workouts
+    assert not await workouts(journal, hub, moment)
+    nutrition.companion.sync(journal, hub, moment)
+    assert await workouts(journal, hub, moment)
+    assert not await workouts(journal, hub, moment)
+    (row,) = [r for r in journal.rows(AITOR) if "workoutKcal" in r]
+    assert row["day"] == moment.date().isoformat() and row["workoutMinutes"] == 45
+    assert 200 < row["workoutKcal"] < 300
+    hub.connected = False
+    assert not await workouts(journal, hub, moment)
+    journal.db.close()
+
+
 def test_label_serving_becomes_the_default_amount():
     serving_grams = foods.serving_grams
     assert serving_grams("33") == 33
