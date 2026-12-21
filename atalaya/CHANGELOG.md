@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.121
+
+- Nutrition muestra las proporciones del plato aunque la cámara no vea el borde: el PC encuentra el plato y da el % de cada alimento. El análisis del plato es nuevo, con contornos, etiquetas con % y comparación con el plato saludable. Mejor segmentación de alimentos.
+
 ## 0.10.120
 
 - Nutrition puede estimar el mantenimiento con Apple Salud, comidas y pesajes. Permite marcar excesos y comparar su relación con el peso del día siguiente.
