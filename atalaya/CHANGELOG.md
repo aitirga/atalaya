@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.136
+
+- Si el programa del PC se cae, Windows lo vuelve a arrancar en menos de un minuto y termina de dejarlo todo como estaba.
+
 ## 0.10.135
 
 - Al acabar un juego en el Mac, el PC recupera la frecuencia de su monitor y Moonlight se cierra aunque el Mac perdiera la red un momento.
