@@ -23,7 +23,12 @@
 
     # 2. The program, from Atalaya itself (the same version it expects).
     $running = Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
-    if ($running) { Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue }
+    if ($running) {
+        # Not started again by itself while its files are replaced (step 4 leaves the task as it should be).
+        Set-ScheduledTask -TaskName $task -Trigger (New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME") `
+            -ErrorAction SilentlyContinue | Out-Null
+        Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+    }
     Write-Host '  - Instalando atalaya-pc'
     & $uv tool install --force $package
     if ($LASTEXITCODE -ne 0) { throw 'uv no pudo instalar atalaya-pc' }
@@ -39,7 +44,10 @@
     #    without a window, restarted every minute if it stops.
     $user = "$env:USERDOMAIN\$env:USERNAME"
     $action = New-ScheduledTaskAction -Execute $quiet -Argument 'run'
-    $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+    $trigger = @(
+        (New-ScheduledTaskTrigger -AtLogOn -User $user),
+        (New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1))
+    )
     $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
         -StartWhenAvailable -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
         -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew

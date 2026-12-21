@@ -111,6 +111,34 @@ def mac_addresses() -> list[str]:
     return found
 
 
+# Windows does not start a task again when its program dies, only when it could not start it. So, besides at
+# sign-in, the task is started every minute: while it runs, that does nothing (MultipleInstances IgnoreNew).
+_KEEP_ALIVE = f"""
+$ErrorActionPreference = 'Stop'
+$task = Get-ScheduledTask -TaskName '{TASK_NAME}'
+if (!($task.Triggers | Where-Object {{ $_.Repetition.Interval }})) {{
+    $every = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 1)
+    Set-ScheduledTask -TaskName '{TASK_NAME}' -Trigger (@($task.Triggers) + $every) | Out-Null
+}}
+"""
+# Not while its files are being replaced. If the updater dies halfway, starting at sign-in is still there.
+_SIGN_IN_ONLY = (
+    f"$t = @((Get-ScheduledTask -TaskName '{TASK_NAME}').Triggers | Where-Object {{ !$_.Repetition.Interval }}); "
+    f"if ($t.Count) {{ Set-ScheduledTask -TaskName '{TASK_NAME}' -Trigger $t | Out-Null }}; "
+)
+
+
+def keep_alive() -> None:
+    """Have Windows bring this program back within a minute if it dies."""
+    if sys.platform != "win32":
+        return
+    command = ["powershell", "-NoProfile", "-NonInteractive", "-Command", _KEEP_ALIVE]
+    try:
+        subprocess.run(command, creationflags=_NO_WINDOW, capture_output=True, check=True, timeout=30)  # noqa: S603
+    except (OSError, subprocess.SubprocessError) as error:
+        log.warning("Windows will not start this program again if it dies: %s", error)
+
+
 def update_command(package: str, uv: str | None = None) -> list[str]:
     """PowerShell that has Windows (WMI) start the updater, so it is not a child of this program.
 
@@ -123,7 +151,7 @@ def update_command(package: str, uv: str | None = None) -> list[str]:
     uv = uv or shutil.which("uv") or str(Path.home() / ".local" / "bin" / "uv.exe")
     uv = uv.replace("'", "''")
     script = (
-        "Start-Sleep -Seconds 5; "
+        f"{_SIGN_IN_ONLY}Start-Sleep -Seconds 5; "
         f"& '{uv}' tool install --force '{package}'; "
         f"Start-ScheduledTask -TaskName '{TASK_NAME}'"
     )
@@ -1272,6 +1300,7 @@ class Agent:
     async def run(self) -> None:
         await asyncio.to_thread(scalers.retire_gameup, mpv_exe())
         self.chrome = await self.chrome.current()  # the twin, if it took over last time
+        alive = asyncio.create_task(asyncio.to_thread(keep_alive))
         pointer_keeper = asyncio.create_task(self.keep_pointer())
         usb_keeper = asyncio.create_task(self.keep_usb())
         self.display.start()
@@ -1280,6 +1309,7 @@ class Agent:
         try:
             await self._connect()
         finally:
+            alive.cancel()
             layout.cancel()
             mac_keeper.cancel()
             self.display.close()

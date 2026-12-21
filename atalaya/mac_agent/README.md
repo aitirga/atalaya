@@ -11,9 +11,13 @@ Atalaya and follows only these orders:
 - **close**: that Moonlight, and no other.
 - **probe**: how far home is (the time a connection to Atalaya takes), to choose the picture.
 
+If the PC is also reached from outside home, add it in Moonlight by its Tailscale address (`100.…`) and not by
+its short name: Moonlight tries its addresses one by one, and a name the Mac cannot resolve costs it 7 s each time.
+
 While Moonlight streams, Apple's peer-to-peer Wi-Fi (AWDL: AirDrop, Sidecar) is kept off, because it makes the
 Wi-Fi jump between channels and the picture stutter. It needs `sudo` to run `ifconfig awdl0 down` and `up`
 without a password; without that, or with `moonlight_awdl_disabler` running, it is left alone. It goes back on
 when Moonlight closes, also after a crash of this program.
 
-`atalaya-mac status` says whether it is paired. Its log is `~/Library/Logs/atalaya-mac.log`.
+`atalaya-mac status` says whether it is paired. Its log is `~/Library/Logs/atalaya-mac.log`; what
+Moonlight said of the last game, with the frames it lost, is in `atalaya-moonlight.log`, next to it.

@@ -807,6 +807,8 @@ def test_the_updater_is_started_by_windows_not_as_a_child_of_the_agent():
     script = base64.b64decode(encoded).decode("utf-16-le")
     assert "tool install --force 'http://ha.local:8099/pc/atalaya_pc-0.2.0.tar.gz'" in script
     assert script.endswith("Start-ScheduledTask -TaskName 'Atalaya PC'")
+    # Windows starts the task every minute: not while uv replaces its files.
+    assert script.index("!$_.Repetition.Interval") < script.index("tool install")
     assert "$p.ReturnValue" in command[-1] and "$p.ProcessId" in command[-1]
 
 
