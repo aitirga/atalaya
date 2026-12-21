@@ -2,7 +2,7 @@ import { EventButton } from "./events.js";
 import { useAutosave } from "./autosave.js";
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
 import { Shortcuts, ico, fmt, Remove, primeKeyboard, SLOTS, SLOT_ICON } from "./common.js";
-import { nutrients, shift, sum } from "./model.js";
+import { mealMargin, nutrients, shift, sum } from "./model.js";
 
 /**
  * The day's ring: what was eaten runs round it, and its last stretch, as long as the active
@@ -36,10 +36,50 @@ function Ring({ value, max, burned = 0, children }) {
     </svg><div>${max > 0 && html`<b style=${{ color }}>${fmt((Math.max(value, 0) / max) * 100, 1)} %</b>`}${children}</div></div>`;
 }
 
+function PlanMeal({ stats }) {
+  const [meal, setMeal] = useState("");
+  const [activity, setActivity] = useState("");
+  const adjustable = stats.live || stats.total == null;
+  const margin = mealMargin(stats, Number(meal), Number(activity));
+  const update = (e, set) => {
+    const input = e.currentTarget;
+    const value = input.value.trim().split(/[.,]/)[0];
+    set(input.value = /^\d{0,5}$/.test(value) ? value : "");
+  };
+  const field = (label, value, set) => html`<label>${label}
+    <input type="text" inputmode="numeric" placeholder="0" value=${value}
+      onInput=${(e) => update(e, set)}/></label>`;
+  return html`<details class="nu-plan-meal">
+    <summary>Simular una comida</summary>
+    <div class="nu-plan-fields">
+      ${field("Comida · kcal", meal, setMeal)}
+      ${adjustable && field("Actividad extra · kcal", activity, setActivity)}
+    </div>
+    <div class="nu-line nu-space"><output aria-live="polite">${fmt(Math.abs(margin))} kcal ${margin < 0 ? "sobre la meta" : "libres después"}</output>
+      <button type="button" onClick=${() => { setMeal(""); setActivity(""); }}>Limpiar</button></div>
+    <small>Solo una simulación. No modifica el diario.</small>
+  </details>`;
+}
+
+function Movement({ stats }) {
+  if (!stats.live) return html`<small>${stats.today.motion == null && stats.today.active == null
+    ? "Sin lectura de actividad. Se muestra la meta habitual."
+    : "Meta habitual hasta reunir 7 días comparables de actividad."}</small>`;
+  const { credit, startingGoal, goal, today } = stats;
+  const active = Math.round(today.active ?? today.motion);
+  return html`<div class="nu-motion">
+    <div><span>Meta sin actividad <b>${fmt(startingGoal)}</b></span><b>${ico("bolt")} +${fmt(credit)} kcal</b></div>
+    <div class="nu-motion-bar" aria-hidden="true"><i style=${{ width: 100 * credit / goal + "%" }}/></div>
+    <small>${today.active != null ? "Apple Salud" : "Entrenamientos"} · ${fmt(active)} kcal activas${credit < active - 1
+      ? " · " + fmt(active - credit) + " kcal ya cubiertas por el mínimo de " + fmt(stats.floor) + "."
+      : " · Incluidas una vez en la meta."}</small>
+  </div>`;
+}
+
 function Balance({ stats, energy, cfg, show }) {
   const { today: d } = stats;
   const kcal = Math.round(d.kcal || 0);
-  // Adaptive maintenance already includes usual activity and the goal includes today's extra credit.
+  // The adaptive goal already accounts for movement. Manual goals use net intake.
   const adaptive = stats.total != null;
   const active = energy ? Math.max(0, Math.round(d.motion || 0)) : 0;
   const goal = stats.goal || 0;
@@ -83,10 +123,11 @@ function Balance({ stats, energy, cfg, show }) {
     </div>
     ${
       energy &&
-      html`<div class="nu-hero-foot">${ico("bolt")}${adaptive ? "Actividad habitual incluida · Extra aplicado +" + fmt(stats.credit) + " kcal" : d.motion != null ? fmt(d.motion) + " kcal activas, restadas de lo comido" : "Sin actividad registrada"}</div>`
+      (adaptive ? html`<${Movement} stats=${stats}/>` : html`<div class="nu-hero-foot">${ico("bolt")}${d.motion != null ? fmt(d.motion) + " kcal activas, restadas de lo comido" : "Sin actividad registrada"}</div>`)
     }
+    ${energy && goal > 0 && html`<${PlanMeal} key=${d.day} stats=${stats}/>`}
     ${energy && cfg.adaptive && cfg.autoBase && html`<small>${stats.total
-      ? "Mantenimiento automático · " + fmt(stats.total) + " kcal/día"
+      ? "Mantenimiento habitual estimado · " + fmt(stats.total) + " kcal/día"
       : "Calculando el mantenimiento · faltan días de Apple o del diario"}</small>`}
     ${energy && stats.desiredPace > 0 && html`<small>${stats.relaxed ? "Objetivo relajado" : "Objetivo"} · ${fmt(stats.desiredPace, 2)} kg/semana · ${stats.deficit ? "Déficit equivalente a ≈ " + fmt(stats.appliedPace, 2) + " kg/semana" : "Déficit en pausa"}</small>`}
   </div>`;

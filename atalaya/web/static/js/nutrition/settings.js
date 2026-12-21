@@ -81,7 +81,9 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
       ${
         !validPace || !completePlan ? null : s.total
           ? html`<strong>Meta estimada · ${fmt(s.goal)} kcal</strong>
-        <div>Base ${fmt(s.base)} · corrección ${fmt(s.learned)} · déficit ${fmt(s.deficit)} · extra ${fmt(s.credit)}</div>
+        <div>Base ${fmt(s.base)} · corrección ${fmt(s.learned)}</div>
+        ${s.live && html`<div>Sin actividad ${fmt(s.baseline)} + activas ${fmt(s.today.active ?? s.today.motion)} = gasto estimado ${fmt(s.daily)} kcal</div>
+          <small>La actividad del día sustituye a las ${fmt(s.reference)} kcal habituales. El déficit aplicado es de ${fmt(s.deficit)} kcal. Mínimo de ingesta · ${fmt(s.floor)} kcal.</small>`}
         <${PaceSummary} stats=${s}/>
         <small>${
           s.observed != null

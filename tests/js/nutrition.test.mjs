@@ -7,6 +7,7 @@ import {
   association,
   daysOf,
   history,
+  mealMargin,
   model,
   nutrients,
   shift,
@@ -58,8 +59,8 @@ test("energy calibrates on complete historic days and ignores today, double coun
   days[end].kcal = 100;
   const s = model(days, end, cfg, true);
   close(s.observed, 2308);
-  assert.equal(s.credit, 290);
-  assert.equal(s.goal, 2319);
+  assert.equal(s.credit, 769);
+  assert.equal(s.goal, 2609);
   assert.equal(model(days, end, { ...cfg, target: 80 }, true).deficit, 0);
   assert.equal(model(days, end, cfg, false).goal, undefined);
   for (let i = 1; i <= 9; i++) days[shift(end, -i)].closed = false;
@@ -131,8 +132,8 @@ test("guided adjustment applies the nearest feasible weekly target without addin
   const active = makeDays();
   active[end].active = 1000;
   const adjusted = plan({}, active);
-  assert.equal(adjusted.credit, 290);
-  assert.equal(adjusted.goal, adjusted.total - adjusted.deficit + 290);
+  assert.equal(adjusted.credit, 355);
+  assert.equal(adjusted.goal, adjusted.total - adjusted.deficit + 580);
 });
 
 test("regression shrugs off a single extreme point and refuses sparse data", () => {
@@ -458,4 +459,44 @@ test("marked days compare consecutive weights only and do not invent calories", 
   delete days[shift(end,-1)].weight;
   assert.equal(eventPatterns(days, end)[0].difference, null);
   assert.equal(eventPatterns(days, shift(end,-2))[0].pairs, 2);
+});
+
+test("adaptive goal replaces usual activity, including below-average days and high activity", () => {
+  const days = makeDays();
+  const plan = (active) => {
+    days[end].active = active;
+    return model(days, end, { ...cfg, pace: 0 }, true);
+  };
+  const still = plan(0);
+  assert.equal(still.goal, 1884);
+  assert.equal(plan(200).goal, still.goal + 200);
+  assert.equal(plan(420).goal, 2304);
+  const busy = plan(1300);
+  assert.equal(busy.goal, 3184);
+  assert.equal(busy.credit, 1300);
+  assert.equal(mealMargin(busy, 1200), -16);
+  assert.equal(mealMargin(busy, 1200, 100), 84);
+  assert.equal(busy.goal, 3184);
+  const pending = plan(null);
+  assert.equal(pending.live, false);
+  assert.equal(pending.goal, 2304);
+});
+
+test("meal preview respects the minimum, non-adaptive net intake and workout source", () => {
+  const days = makeDays();
+  days[end].active = 0;
+  const s = model(days, end, cfg, true);
+  assert.equal(s.goal, 1840);
+  assert.equal(mealMargin(s, 100, 100), -260);
+  assert.equal(mealMargin(s, 100, 400), -91);
+  for (const d of Object.values(days)) {
+    delete d.active;
+    d.motion = 200;
+  }
+  days[end].motion = 600;
+  const trained = model(days, end, { ...cfg, pace: 0 }, true);
+  assert.equal(trained.reference, 200);
+  assert.equal(trained.goal, 2704);
+  const manual = model(days, end, { base: 2200 }, true);
+  assert.equal(mealMargin(manual, 300, 100), 600);
 });

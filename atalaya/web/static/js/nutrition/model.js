@@ -189,29 +189,31 @@ export function model(days, end, cfg, energy) {
   const remaining = paceReason || !desiredPace ? 0 : Math.min(fit.latest.weight, fit.estimate ?? fit.latest.weight) - cfg.target;
   const requested = Math.min(desiredPace, remaining) * DAILY_PER_WEEKLY_KG;
   const apple = cfg.autoBase && result.appleBase ? watch : past.filter((d) => d.active != null);
-  const reference = apple.length >= 7 ? median(apple.map((d) => d.active)) : null;
-  // Today's running total may be incomplete. Only credit activity above a typical full day.
-  const sameSource = past.filter((d) => d.active == null && valid(d));
-  const extra =
-    today.active != null
-      ? reference != null
-        ? today.active - reference
-        : 0
-      : sameSource.length >= 7
-        ? (today.motion ?? 0) - mean(sameSource.map((d) => d.motion || 0))
-        : 0;
-  const credit = clamp(extra * 0.5, 0, 300);
+  // Replace the movement already in maintenance with this day's reading.
+  // Never add workouts on top of Apple active energy, even when it reads zero.
+  const sessions = past.filter((d) => d.active == null && valid(d));
+  const motion = today.active ?? today.motion;
+  const reference = today.active != null
+    ? apple.length >= 7 ? median(apple.map((d) => d.active)) : null
+    : sessions.length >= 7 ? mean(sessions.map((d) => d.motion || 0)) : null;
+  const live = motion != null && reference != null && reference < total;
+  const baseline = live ? total - reference : total;
+  const daily = baseline + (live ? motion : 0);
   // The closest feasible deficit is the smallest of the requested amount and each upper bound.
   const guided = cfg.guided === true && validGuidance(cfg);
   if (cfg.guided && !guided && desiredPace) paceReason = "guidance";
   const floor = guided ? cfg.intakeFloor : Math.max(1200, 0.8 * base);
   const limit = guided ? cfg.deficitLimit : total * 0.18;
-  const room = Math.max(0, total + credit - floor);
-  const deficit = paceReason ? 0 : Math.min(requested, limit, room);
+  const planned = paceReason ? 0 : Math.min(requested, limit);
+  const room = Math.max(0, daily - floor);
+  const deficit = Math.min(planned, room);
   if (!paceReason && deficit < requested) {
     paceReason = room < limit ? "floor" : guided ? "limit" : "percent";
   } else if (!paceReason && remaining < desiredPace) paceReason = "remaining";
-  const goal = Math.max(Math.ceil(floor), Math.round(total - deficit + credit));
+  const target = daily - planned;
+  const goal = Math.max(Math.ceil(floor), Math.round(target));
+  const startingGoal = Math.max(Math.ceil(floor), Math.round(baseline - planned));
+  const credit = goal - startingGoal;
   return {
     ...result,
     goal,
@@ -220,6 +222,11 @@ export function model(days, end, cfg, energy) {
     total,
     deficit,
     credit,
+    startingGoal,
+    target,
+    daily,
+    baseline,
+    live,
     reference,
     desiredPace,
     review,
@@ -245,4 +252,12 @@ export function recentFoods(entries, limit = 10) {
       if (out.length >= limit) return out;
     }
   return out;
+}
+
+// Scenario only. The projected activity is incremental and never enters the diary.
+export function mealMargin(stats, meal = 0, additional = 0) {
+  const { today, goal, live, target, floor } = stats;
+  const available = stats.total == null ? goal + Math.round(today.motion ?? 0) + additional
+    : live ? Math.max(Math.ceil(floor), Math.round(target + additional)) : goal;
+  return available - Math.round(today.kcal || 0) - meal;
 }

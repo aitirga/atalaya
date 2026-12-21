@@ -1115,3 +1115,17 @@
 .nu-pose-tip b { color:#a1ffdc; flex:none; max-width:76px }
 .nu-scan-review .nu-line:has(.nu-switch button:nth-child(3)) { flex-wrap:wrap }
 .nu-scan-review .nu-switch:has(button:nth-child(3)) button { padding-inline:9px }
+
+.nu-motion,.nu-plan-meal { border-top:1px solid #ffffff24; padding-top:12px; font-size:13px }
+.nu-motion { display:grid; gap:7px }
+.nu-motion>div:first-child,.nu-motion>div>b { display:flex; align-items:center; justify-content:space-between; gap:5px; flex-wrap:wrap }
+.nu-motion>div>b { color:#d5c9ff; font-size:15px }
+.nu-motion .icon { width:16px; height:16px }
+.nu-motion-bar { display:flex; justify-content:flex-end; background:#80d2c8; height:8px; border-radius:8px; overflow:hidden }
+.nu-motion-bar i { background:#bcadff; box-shadow:-2px 0 #10343c }
+.nu-plan-meal summary { cursor:pointer; font-weight:650; color:#aff6d4; padding-block:4px }
+.nu-plan-fields { display:flex; gap:10px; margin:9px 0 }
+.nu-plan-fields label { flex:1; color:#c0d7dc; font-size:12px }
+.nu .nu-plan-fields input { display:block; box-sizing:border-box; margin-top:4px; background:#ffffff13; color:white; border:1px solid #ffffff45; border-radius:10px; font-size:16px; padding:9px; width:100% }
+.nu-plan-fields input::placeholder { color:#bcd3da }
+.nu-plan-meal output { font-size:15px; font-weight:700 }
