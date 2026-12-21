@@ -489,7 +489,7 @@ export function PlateView({ preview }) {
         <b>Análisis del plato</b>
         <small>${regions.length} ${regions.length === 1 ? "alimento separado" : "alimentos separados"}</small>
       </div>
-      <span class="nu-chip" data-on=${!!(diameter || preview.plate)}>${scaleNote}</span>
+      <span class="nu-vision-chip" data-on=${!!(diameter || preview.plate)}>${scaleNote}</span>
     </div>
     <div class="nu-vision-tabs">
       ${available.map(([k, title, yes]) =>
@@ -633,7 +633,7 @@ export function PlateView({ preview }) {
       (mode === "map" || mode === "dish") &&
       html`<button
         type="button"
-        class="nu-focus"
+        class="nu-plate-focus"
         style=${{ "--zone": focus.color }}
         onClick=${() => {
           select(-1);

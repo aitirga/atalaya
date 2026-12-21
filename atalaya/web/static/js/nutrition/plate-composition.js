@@ -74,27 +74,27 @@ function useGrow(deps) {
 function Balance({ balance, ready }) {
   const shown = balance.filter((b) => b.target || b.value >= 0.005);
   const veg = balance[0];
-  return html`<div class="nu-balance">
+  return html`<div class="nu-harvard">
     <svg viewBox="0 0 120 120" role="img" aria-label=${"Verdura y fruta " + percent(veg.value)}>
-      <circle class="nu-balance-base" cx="60" cy="60" r="41" />
-      ${ring(balance, "target", 55, 4, ready, "nu-balance-goal")}
-      ${ring(balance, "value", 41, 17, ready, "nu-balance-arc")}
-      <text x="60" y="61" class="nu-balance-value">${percent(veg.value)}</text>
-      <text x="60" y="76" class="nu-balance-label">verdura</text>
+      <circle class="nu-harvard-base" cx="60" cy="60" r="41" />
+      ${ring(balance, "target", 55, 4, ready, "nu-harvard-goal")}
+      ${ring(balance, "value", 41, 17, ready, "nu-harvard-arc")}
+      <text x="60" y="61" class="nu-harvard-value">${percent(veg.value)}</text>
+      <text x="60" y="76" class="nu-harvard-label">verdura</text>
     </svg>
-    <div class="nu-balance-rows">
+    <div class="nu-harvard-rows">
       ${shown.map(
-        (b) => html`<div class="nu-balance-row" style=${{ "--tone": b.color }}>
+        (b) => html`<div class="nu-harvard-row" style=${{ "--tone": b.color }}>
           <span><i />${b.name}</span>
           <b>${percent(b.value)}</b>
-          <div class="nu-balance-track">
+          <div class="nu-harvard-track">
             <div style=${{ width: (ready ? b.value * 100 : 0) + "%" }} />
             ${b.target ? html`<u style=${{ left: b.target * 100 + "%" }} />` : null}
           </div>
         </div>`,
       )}
     </div>
-    <small class="nu-balance-note"
+    <small class="nu-harvard-note"
       >${balanceNote(balance)} Referencia del plato saludable: ½ verdura y fruta, ¼ proteína, ¼ hidratos.</small
     >
   </div>`;
