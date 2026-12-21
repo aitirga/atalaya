@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.122
+
+- Estabilizar la guía de medidas ante pérdidas breves de detección, admitir perfiles parciales, corregir la selección de vistas y aplazar actualizaciones durante la captura.
+
 ## 0.10.121
 
 - Nutrition muestra las proporciones del plato aunque la cámara no vea el borde: el PC encuentra el plato y da el % de cada alimento. El análisis del plato es nuevo, con contornos, etiquetas con % y comparación con el plato saludable. Mejor segmentación de alimentos.
