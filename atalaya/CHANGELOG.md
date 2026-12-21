@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.130
+
+- Mostrar el margen por actividad en el círculo de calorías, previsualizar comidas y ejercicio y unificar el cálculo con el resumen diario.
+
 ## 0.10.129
 
 - Mostrar los datos de actividad aunque falten los minutos de ejercicio e indicar la última fecha de los sensores de Salud pendientes.
