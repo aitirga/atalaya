@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.129
+
+- Mostrar los datos de actividad aunque falten los minutos de ejercicio e indicar la última fecha de los sensores de Salud pendientes.
+
 ## 0.10.128
 
 - Permitir ajustar el basal inicial, aprender del reposo diario y revisar e importar entrenamientos de Salud de Apple sin duplicar la actividad.
