@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.123
+
+- Capturar frente y perfil al pulsar, sin cuenta atrás en Medidas.
+
 ## 0.10.122
 
 - Estabilizar la guía de medidas ante pérdidas breves de detección, admitir perfiles parciales, corregir la selección de vistas y aplazar actualizaciones durante la captura.
