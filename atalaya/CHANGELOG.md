@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.135
+
+- Al acabar un juego en el Mac, el PC recupera la frecuencia de su monitor y Moonlight se cierra aunque el Mac perdiera la red un momento.
+
 ## 0.10.134
 
 - Jugar en el Mac a los juegos de Steam del PC: se elige en la Biblioteca, se abre Moonlight ya preparado y, al terminar, el PC vuelve a como estaba.
