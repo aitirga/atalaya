@@ -60,10 +60,12 @@ class MacPlay:
         self._lock = asyncio.Lock()
         self._jobs: set[asyncio.Task[Any]] = set()
         self._missing: set[str] = set()
+        self._closing: set[str] = set()  # sessions whose Moonlight is being closed late
         self._load()
         pcs.macs = self.describe
         pcs.on_link.append(self.seen)
         macs.on_change = lambda: pcs.changed(save=False)
+        macs.on_state = self.mac_said
 
     def _load(self) -> None:
         if self.path is None:
@@ -280,6 +282,26 @@ class MacPlay:
         self.session = None
         self._changed()
         self._later(self._over(session))
+
+    def mac_said(self, mac_id: str, state: dict[str, Any]) -> None:
+        """A Mac with the Moonlight of a game that is over (it had no network when it was told) closes it now."""
+        left = state.get("session")
+        if not isinstance(left, str) or left in self._closing or self._lock.locked():
+            return
+        known = [mac_session(link.state) for link in self.pcs.links.values()]
+        if (self.session and self.session["id"] == left) or any(now and now.get("id") == left for now in known):
+            return
+        self._closing.add(left)
+        self._later(self._close_left(mac_id, left))
+
+    async def _close_left(self, mac_id: str, session_id: str) -> None:
+        log.info("closing the Moonlight left open on the Mac")
+        try:
+            if (link := self.macs.links.get(mac_id)) is not None:
+                with contextlib.suppress(PcError):
+                    await link.ask("close", seconds=MAC_SECONDS)
+        finally:
+            self._closing.discard(session_id)
 
     async def _over(self, session: dict[str, Any]) -> None:
         log.info("the game on the Mac is over")

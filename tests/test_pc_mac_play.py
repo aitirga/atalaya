@@ -4,6 +4,7 @@ import asyncio
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_pc import FakeDesktop, win
@@ -261,6 +262,37 @@ async def test_an_update_waits_for_the_game_to_end(house, monkeypatch):
     assert updated == []
     await house.agent.handle({"op": "mac", "action": "close"})
     assert updated == [link]
+
+
+def test_the_displays_are_read_with_the_whole_module_and_only_changed_with_a_way_back(tmp_path, monkeypatch):
+    module = tmp_path / "displays" / "DisplayConfig"
+    module.mkdir(parents=True)
+    (tmp_path / "displays" / "layout.json").write_text(
+        '{"primary": "GSM83CD", "secondary": "GBT2729", "virtual": "SDD5429"}'
+    )
+    ran = []
+
+    def run(command, env, **_more):
+        ran.append((command, env))
+        return SimpleNamespace(returncode=0, stdout="2560x1440", stderr="")
+
+    monkeypatch.setenv("SYSTEMROOT", "C:/Windows")
+    monkeypatch.setattr(mac_play.subprocess, "run", run)
+    screen = mac_play.WinScreen(tmp_path)
+    (module / "DisplayConfig.dll").touch()
+    assert screen.prepare(2560, 1440, 120) is False and ran == []  # the DLL alone cannot read a layout back
+    (module / "DisplayConfig.psd1").touch()
+    assert screen.prepare(2560, 1440, 120) is True
+    command, env = ran[0]
+    assert command[command.index("-ExecutionPolicy") + 1] == "Bypass"
+    assert env["ATALAYA_DISPLAYCONFIG"].endswith("DisplayConfig.psd1") and env["ATALAYA_MONITOR"] == "GBT2729"
+    script = command[-1]
+    assert script.index("-isnot") < script.index("Enable-Display") < script.index("Set-DisplayResolution")
+    screen.restore()
+    assert len(ran) == 1  # nothing kept, nothing to put back
+    screen.before.touch()
+    screen.restore()
+    assert "Use-DisplayConfig" in ran[1][0][-1] and not screen.before.exists()
 
 
 async def test_the_tvs_layout_is_not_put_back_during_the_game(house, monkeypatch):

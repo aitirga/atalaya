@@ -240,6 +240,22 @@ async def test_atalaya_restarted_in_the_middle_still_follows_the_game(world, tmp
     assert again.session is None and len(world.mac.asked("close")) == 1
 
 
+async def test_a_mac_without_network_when_the_game_ended_closes_moonlight_when_it_is_back(world):
+    await world.ask(action="play", appid=HADES)
+    await world.pc.say(world.session())
+    session = world.mac.asked("open")[0]["session"]
+    await world.mac.say({"phase": "open", "session": session})
+    assert world.mac.asked("close") == []
+    await world.mac.ws.close()
+    await world.pc.say(world.over())
+    await world.mac_connects()
+    assert world.mac.asked("close") == []  # what it says when it dials in is empty here
+    await world.mac.say({"phase": "open", "session": session})
+    assert len(world.mac.asked("close")) == 1
+    await world.mac.say({"phase": "off", "session": None})
+    assert len(world.mac.asked("close")) == 1
+
+
 async def test_a_late_state_does_not_end_a_game_but_one_missing_for_good_does(world):
     await world.ask(action="play", appid=HADES)
     await world.pc.ws.send_json({"type": "state", "state": IDLE})  # sent before the game started

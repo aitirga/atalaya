@@ -99,7 +99,8 @@ class Screen(Protocol):
 
 
 # The monitor alone, so whatever starts opens on it and Vibepollo captures it. The layout before is
-# written once: a second preparation (after a restart) must not take the changed one for the original.
+# written once: a second preparation (after a restart) must not take the changed one for the original. Nothing
+# changes until that copy is known to be good for going back.
 _PREPARE = r"""
 $ErrorActionPreference = 'Stop'
 Import-Module $env:ATALAYA_DISPLAYCONFIG
@@ -107,6 +108,8 @@ $model = "*DISPLAY#$($env:ATALAYA_MONITOR)#*"
 function Find-Panel { @(Get-DisplayInfo | Where-Object { $_.DevicePath -like $model })[0] }
 if (!(Test-Path $env:ATALAYA_BEFORE)) {
     Get-DisplayConfig | Export-Clixml "$env:ATALAYA_BEFORE.new"
+    $kept = Import-Clixml "$env:ATALAYA_BEFORE.new"
+    if ($kept -isnot [MartinGC94.DisplayConfig.API.DisplayConfig]) { throw 'its copy could not be put back' }
     Move-Item "$env:ATALAYA_BEFORE.new" $env:ATALAYA_BEFORE
 }
 $panel = Find-Panel
@@ -131,7 +134,8 @@ class WinScreen:
     """The displays through the DisplayConfig module that displays.py uses, when this PC has it set up."""
 
     def __init__(self, folder: Path) -> None:
-        self.module = folder / "displays" / "DisplayConfig" / "DisplayConfig.dll"
+        # The manifest, not the DLL alone: with it come the types that let a saved layout be read back.
+        self.module = folder / "displays" / "DisplayConfig" / "DisplayConfig.psd1"
         self.before = folder / "mac-displays.xml"
         self.layout = folder / "displays" / "layout.json"
 
@@ -140,7 +144,8 @@ class WinScreen:
         env = {f"ATALAYA_{key.upper()}": str(value) for key, value in values.items()}
         env |= {"ATALAYA_DISPLAYCONFIG": str(self.module), "ATALAYA_BEFORE": str(self.before)}
         done = subprocess.run(  # noqa: S603 - fixed script, checked values passed as data
-            [str(shell), "-NoProfile", "-NonInteractive", "-Command", script],
+            # Bypass, for this process alone: Windows' usual policy does not load the module's types.
+            [str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
             env={**os.environ, **env},
             capture_output=True,
             text=True,

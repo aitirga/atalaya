@@ -47,6 +47,7 @@ class Macs:
         self.moonlight: dict[str, dict[str, Any]] = {}  # Mac id -> its Moonlight: version and PCs it knows
         self.code: tuple[str, float, int] | None = None  # the one-time code, until when, tries left
         self.on_change: Callable[[], None] = lambda: None
+        self.on_state: Callable[[str, dict[str, Any]], None] = lambda _mac_id, _state: None  # what each has open
         self._load()
 
     def _load(self) -> None:
@@ -173,6 +174,7 @@ class Macs:
                     continue
                 if isinstance(data.get("state"), dict):
                     link.state = data["state"]
+                    self.on_state(item.id, link.state)
                 if data.get("type") == "hello":
                     await self._hello(item, link, data)
                 self.on_change()
