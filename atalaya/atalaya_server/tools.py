@@ -133,6 +133,7 @@ class Tool:
     handler: Callable[[Toolbox, Context, dict[str, Any]], Awaitable[Any]]
     audiences: frozenset[str] = EVERYONE
     writes: bool = False
+    on_mac: bool = False  # for the Macs (macs.py): offered only to the person they are of
 
     def schema(self) -> dict[str, Any]:
         return {"name": self.name, "description": self.description, "parameters": self.parameters}
@@ -176,12 +177,17 @@ class Toolbox:
 
     # -- the list ------------------------------------------------------------
 
-    def for_audience(self, audience: str) -> list[Tool]:
-        return [tool for tool in self.tools.values() if audience in tool.audiences]
+    def for_audience(self, audience: str, person: str | None = None) -> list[Tool]:
+        return [tool for tool in self.tools.values() if self._offered(tool, audience, person)]
+
+    def _offered(self, tool: Tool, audience: str, person: str | None) -> bool:
+        if tool.on_mac and (self.macs is None or not self.macs.theirs(person)):
+            return False
+        return audience in tool.audiences
 
     async def run(self, name: str, arguments: Any, context: Context) -> Any:
         tool = self.tools.get(name)
-        if tool is None or context.audience not in tool.audiences:
+        if tool is None or not self._offered(tool, context.audience, context.viewer.person):
             raise ToolError(f"there is no tool called {name!r}")
         if not isinstance(arguments, dict):
             raise ToolError("the arguments must be an object")
@@ -719,37 +725,44 @@ async def _esports_replays(box: Toolbox, _ctx: Context, args: dict[str, Any]) ->
     }
 
 
-async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
-    on_mac = args.get("where") == "mac"
-    pc_id = box.pcs.first() if box.pcs is not None else None
-    if box.esports is None or (on_mac and box.macs is None):
-        raise ToolError("esports are not set up in this house")
-    if pc_id is None and not on_mac:
-        raise ToolError("no PC is paired with the TV: streams are opened on it")
+async def _broadcast(box: Toolbox, args: dict[str, Any]) -> dict[str, Any]:
+    """The broadcast asked for: the address given, or the match being played now."""
     requested = said_game(args.get("game"), getattr(box.briefing, "catalog", None))
     asked = args.get("url")
     if asked:
         url = stream_link(asked)
         if url is None:
             raise ToolError("only Twitch, YouTube and Kick addresses can be put on")
-        stream = {"name": url, "url": url}
-    else:
-        keys = requested or list(getattr(box.briefing, "games", None) or DEFAULT_GAMES)
-        stream = None
-        try:
-            for key in keys:
-                match = box.briefing.on_air(key) if box.briefing is not None else None
-                if stream := await box.esports.pick(key, match):
-                    break
-        except EsportsError as error:
-            raise ToolError(str(error)) from None
-        if stream is None:
-            raise ToolError("nothing is live right now in the games followed")
+        return {"name": url, "url": url}
+    keys = requested or list(getattr(box.briefing, "games", None) or DEFAULT_GAMES)
     try:
-        if on_mac:
-            item, _link = box.macs.ready()
-            await box.macs.watch(item.id, stream["url"], ctx.actor, shield=True, person=ctx.viewer.person)
-            return {"ok": True, "on_mac": stream["name"], "mac": item.name, "url": stream["url"]}
+        for key in keys:
+            match = box.briefing.on_air(key) if box.briefing is not None else None
+            if stream := await box.esports.pick(key, match):
+                return stream
+    except EsportsError as error:
+        raise ToolError(str(error)) from None
+    raise ToolError("nothing is live right now in the games followed")
+
+
+async def _mac_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    if box.esports is None:
+        raise ToolError("esports are not set up in this house")
+    stream = await _broadcast(box, args)
+    try:
+        item, _link = box.macs.ready()
+        await box.macs.watch(item.id, stream["url"], ctx.actor, shield=True, person=ctx.viewer.person)
+    except (ValueError, HubError) as error:
+        raise ToolError(str(error)) from None
+    return {"ok": True, "on_mac": stream["name"], "mac": item.name, "url": stream["url"]}
+
+
+async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    pc_id = box.pcs.first() if box.pcs is not None else None
+    if pc_id is None or box.esports is None:
+        raise ToolError("no PC is paired with the TV: streams are opened on it")
+    stream = await _broadcast(box, args)
+    try:
         result = await box.pcs.watch(pc_id, stream["url"], ctx.actor, shield=True)
     except (ValueError, HubError) as error:
         raise ToolError(str(error)) from None
@@ -1548,18 +1561,31 @@ _TOOLS: list[Tool] = [
         "esports_watch",
         "Put an esports broadcast on the TV through the PC plugged into it: the match being played now in `game` "
         "(key from esports_search, null for any followed game), or the Twitch, YouTube or Kick address given in `url`. "
-        "It turns the TV on and puts the PC's input. `where` is tv unless the person asks for the Mac («ponlo en el "
-        "Mac», «en el portátil»): then mac, at full screen there, and the TV is not touched.",
+        "It turns the TV on and puts the PC's input.",
         _object(
             {
                 "game": {"type": ["string", "null"]},
                 "url": {"type": ["string", "null"]},
-                "where": {"type": "string", "enum": ["tv", "mac"]},
             },
-            ["game", "url", "where"],
+            ["game", "url"],
         ),
         _esports_watch,
         writes=True,
+    ),
+    Tool(
+        "mac_watch",
+        "The same as esports_watch, on the person's Mac instead of the TV, at full screen: only when they ask for the "
+        "Mac or the laptop («ponlo en el Mac», «en el portátil»). The TV is not touched.",
+        _object(
+            {
+                "game": {"type": ["string", "null"]},
+                "url": {"type": ["string", "null"]},
+            },
+            ["game", "url"],
+        ),
+        _mac_watch,
+        writes=True,
+        on_mac=True,
     ),
     Tool(
         "creators_feed",

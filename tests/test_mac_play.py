@@ -103,6 +103,7 @@ async def world(hub, tmp_path, aiohttp_client, monkeypatch):  # noqa: F811
     pcs = pc.Pcs(hub, Toolbox(hub).appliances, tmp_path / "pcs.json")
     pc.setup(app, pcs)
     play = mac_play.create(pcs, tmp_path)
+    play.macs.person = "person.ana"  # whom the demo house takes these browsers for
     macs.setup(app, play.macs)
     mac_play.setup(app, play)
     client = await aiohttp_client(app)
@@ -307,7 +308,7 @@ async def test_meanwhile_the_pc_is_in_use_and_not_for_the_tv(world, hub):  # noq
     hub.states[TV_ENTITY]["s"] = "off"
     for path, body in (("play", {"appid": PORTAL}), ("show", {}), ("watch", {"url": "https://twitch.tv/x"})):
         answer = await world.post(f"/api/pc/{world.pc_id}/{path}", body)
-        assert answer.status != 200 and "Hades" in await answer.text()
+        assert answer.status != 200 and (await answer.json())["error"] == pc.BUSY
     assert hub.states[TV_ENTITY]["s"] == "off"
     assert pc.in_use({"mac": {"clients": 1, "session": None}}) == "mac"  # Moonlight opened by hand
     assert pc.in_use({"mac": {"clients": 0, "session": {"phase": "away"}}}) == "mac"

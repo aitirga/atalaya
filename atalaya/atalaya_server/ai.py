@@ -336,7 +336,7 @@ class Assistant:
             text += f"\n\nYou are talking with {name} ({viewer.person}): 'I', 'me' and 'when I leave' mean them."
         return text + (_BUILD if mode == "build" else "")
 
-    def _function_tools(self, audience: str) -> list[dict[str, Any]]:
+    def _function_tools(self, audience: str, person: str | None = None) -> list[dict[str, Any]]:
         return [
             {
                 "type": "function",
@@ -345,7 +345,7 @@ class Assistant:
                 "parameters": tool.parameters,
                 "strict": strict_schema(tool.parameters),
             }
-            for tool in self.toolbox.for_audience(audience)
+            for tool in self.toolbox.for_audience(audience, person)
         ]
 
     # -- chat ------------------------------------------------------------------
@@ -365,7 +365,7 @@ class Assistant:
                 return
         context = Context(self.toolbox.hub, viewer, CHAT, actor)
         conversation: list[dict[str, Any]] = list(history)
-        tools = self._function_tools(CHAT)
+        tools = self._function_tools(CHAT, viewer.person)
         # Web chat only. Short orders, drafts, Alexa and voice keep their plain-text protocol.
         styled = cards and mode == "chat" and len(history[-1]["content"]) >= 32
         started = time.monotonic()
@@ -557,7 +557,7 @@ class Assistant:
             instructions += f"\n\nThe chat so far, for context:\n{recent[-4000:]}"
         tools = [
             {"type": "function", "name": t.name, "description": t.description, "parameters": t.parameters}
-            for t in self.toolbox.for_audience(VOICE)
+            for t in self.toolbox.for_audience(VOICE, viewer.person)
         ]
         return await self._open_call(
             sdp,

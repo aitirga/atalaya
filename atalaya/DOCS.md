@@ -723,7 +723,10 @@ closes it again. The PC reads all of this from Steam's own files, with no Steam
 account or key. Covers come from the PC's Steam or from Steam's servers and are
 kept in Atalaya. A game started on the PC by hand also counts as played last.
 
-**Playing on the Mac.** Over the games, **Play on: TV · Mac** chooses where a tap plays
+**Playing on the Mac.** The Macs are one person's (`PERSON` in `atalaya_server/macs.py`): everything
+below, games and videos, is shown and answers only to them, and the assistant offers it to nobody else. The
+others, and devices nobody recognises, are not told that there is a Mac; while a game is played on it they
+only read that the PC is busy if they try to use it. Over the games, **Play on: TV · Mac** chooses where a tap plays
 them; each device remembers its own. On the Mac, the game still runs on the PC and
 [Moonlight](https://moonlight-stream.org) shows it, already set up, whatever device you
 asked from. The TV is not touched, and a PC that sleeps is woken. Atalaya measures how far

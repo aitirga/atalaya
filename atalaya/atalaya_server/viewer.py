@@ -82,6 +82,28 @@ def channels_seen(described: Mapping[str, Any], viewer: Viewer) -> dict[str, Any
     return {**described, "channels": channels, "me": viewer.person}
 
 
+def pc_seen(described: Mapping[str, Any] | None, person: str | None) -> Mapping[str, Any] | None:
+    """The PCs as a visitor is sent them: the Macs, and what is played on them, reach only the person they are of.
+
+    Nobody else's page is told that there is a Mac (macs.py). A PC with a game being played on one is, for them,
+    a PC with nothing on: what would take it from the game is refused by the server (pc.py).
+    """
+    if not described:
+        return described
+    mac = described.get("mac")
+    if mac and person is not None and mac.get("person") == person:
+        return described
+    return {**described, "mac": None, "pcs": [_without_mac(item) for item in described.get("pcs") or []]}
+
+
+def _without_mac(item: Mapping[str, Any]) -> dict[str, Any]:
+    state = dict(item.get("state") or {})
+    mac = state.pop("mac", None)
+    if isinstance(mac, dict) and (mac.get("session") or mac.get("clients")) and isinstance(state.get("steam"), dict):
+        state["steam"] = {**state["steam"], "game": None, "name": None, "closing": False}
+    return {**item, "state": state}
+
+
 def normalize_address(remote: str | None) -> str:
     """An address as trackers and options write it: no IPv6 zone, IPv4 out of its IPv6 wrapping."""
     text = (remote or "").strip().strip("[]").split("%", 1)[0]

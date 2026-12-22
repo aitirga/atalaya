@@ -74,7 +74,7 @@ from .access import ACCESS, DEVICE
 from .appliances import Appliance, is_streamer_input
 from .assistant_routes import _body, _fail, _same_origin
 from .hub import Hub, HubError, log
-from .viewer import normalize_address
+from .viewer import normalize_address, pc_seen
 from .volume import percent
 
 AGENT_DIR = Path(__file__).resolve().parent.parent / "pc_agent"
@@ -95,6 +95,7 @@ HOLD_SECONDS = 25.0  # one fixed window, including all corrections
 HOLD_TRIES = 4
 HOLD_SETTLE_SECONDS = 0.4  # give a transient source change or an explicit choice time to settle
 MAX_URL = 2048
+BUSY = "El PC está ocupado con una partida"  # one played on a Mac, which only its person knows of
 MAX_NAME = 60
 MEDIA = frozenset({"play_pause", "play", "pause", "mute", "back10", "fwd10", "live", "fullscreen"})
 KEYS = frozenset({"volume_up", "volume_down", "volume_mute", "media_play_pause", "media_next", "media_previous"})
@@ -563,7 +564,15 @@ class Pcs:
         link = self.links.get(item.id)
         session = mac_session(link.state) if link else None
         if session:
-            raise PcError(f"El PC está con {session.get('name') or 'un juego'} en el Mac")
+            raise PcError(BUSY)
+
+    def kept_from(self, pc_id: str, person: str | None) -> None:
+        """Refuse what would end a game played on a Mac to anybody else: they are not told that it is on."""
+        link = self.links.get(pc_id)
+        if link is None or self.macs is None or not mac_session(link.state):
+            return
+        if person is None or self.macs().get("person") != person:
+            raise PcError(BUSY)
 
     # --- pairing ---------------------------------------------------------------------------------
 
@@ -1914,7 +1923,7 @@ async def _settle(request: web.Request) -> web.Response:
                 await pcs.sync_motion(item, link)
             if ("usb_keep" in body or "usb_skip" in body) and at_least(link.version, USB_VERSION):
                 await pcs.order(item.id, "usb", keep=item.usb_keep, skip=item.usb_skip)
-        return {"ok": True, "pc": pcs.describe()}
+        return {"ok": True, "pc": pc_seen(pcs.describe(), await _person(request, pcs))}
 
     return await _run(request, job)
 
@@ -1997,7 +2006,11 @@ async def _show(request: web.Request) -> web.Response:
 
 
 async def _back(request: web.Request) -> web.Response:
-    return await _run(request, lambda pcs, _body: pcs.back(request.match_info["id"]))
+    async def job(pcs: Pcs, _body: dict[str, Any]) -> Any:
+        pcs.kept_from(request.match_info["id"], await _person(request, pcs))
+        return await pcs.back(request.match_info["id"])
+
+    return await _run(request, job)
 
 
 async def _media(request: web.Request) -> web.Response:
@@ -2042,7 +2055,11 @@ async def _diagnose(request: web.Request) -> web.Response:
 
 
 async def _stash(request: web.Request) -> web.Response:
-    return await _run(request, lambda pcs, _body: pcs.order(request.match_info["id"], "stash"))
+    async def job(pcs: Pcs, _body: dict[str, Any]) -> Any:
+        pcs.kept_from(request.match_info["id"], await _person(request, pcs))
+        return await pcs.order(request.match_info["id"], "stash")
+
+    return await _run(request, job)
 
 
 async def _close(request: web.Request) -> web.Response:
@@ -2061,7 +2078,12 @@ async def _wake(request: web.Request) -> web.Response:
 async def _sleep(request: web.Request) -> web.Response:
     """Put the PC to sleep (the remote's «Suspender»)."""
     actor = normalize_address(request.remote)
-    return await _run(request, lambda pcs, _body: pcs.sleep(request.match_info["id"], actor))
+
+    async def job(pcs: Pcs, _body: dict[str, Any]) -> Any:
+        pcs.kept_from(request.match_info["id"], await _person(request, pcs))
+        return await pcs.sleep(request.match_info["id"], actor)
+
+    return await _run(request, job)
 
 
 def _appid_in(request: web.Request) -> int:

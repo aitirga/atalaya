@@ -34,7 +34,7 @@ from .radar import RADARS, RadarError
 from .reminders import REMINDERS
 from .robot_keeper import KEEPER
 from .vacuums import LAST_RUN_DAYS, find_vacuums, last_run, map_camera
-from .viewer import Viewer, normalize_address
+from .viewer import Viewer, normalize_address, pc_seen
 from .zigbee import GUARD
 
 HUB = web.AppKey("hub", Hub)
@@ -282,7 +282,7 @@ async def _websocket(request: web.Request) -> web.WebSocketResponse:
             "radars": request.app[RADARS].describe() if RADARS in request.app else [],
             "robot_keeper": request.app[KEEPER].describe() if request.app.get(KEEPER) else {},
             "zigbee": request.app[GUARD].describe() if request.app.get(GUARD) else None,
-            "pc": request.app[PCS].describe() if PCS in request.app else None,
+            "pc": pc_seen(request.app[PCS].describe(), viewer.person) if PCS in request.app else None,
             "esports": request.app[BRIEFING].describe() if BRIEFING in request.app else None,
             "creators": request.app[CREATORS].seen_by(viewer) if CREATORS in request.app else None,
             "cinema": request.app[CINEMA].state() if request.app.get(CINEMA) else None,

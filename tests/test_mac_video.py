@@ -1,7 +1,9 @@
 """A video on the Mac: the agent's Chrome at full screen, the server's orders for it, and who was watching."""
 
+import asyncio
 import hashlib
 import io
+import json
 import sys
 import tarfile
 import tomllib
@@ -9,7 +11,10 @@ from pathlib import Path
 
 import pytest
 from atalaya_server import macs, pc
-from test_mac_play import TV_ENTITY, hub, world  # noqa: F401
+from atalaya_server.tools import CHAT, VOICE, Context, Toolbox, ToolError
+from atalaya_server.viewer import Viewer
+from test_assistant import origin
+from test_mac_play import HADES, TV_ENTITY, hub, world  # noqa: F401
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "atalaya" / "mac_agent"))
 from atalaya_mac import agent, video  # noqa: E402
@@ -261,3 +266,76 @@ async def test_what_cannot_be_put_there_is_said(with_chrome):
     del world.play.macs.links[world.mac_id]
     status, answer = await order(world, "watch", {"url": VIDEO})
     assert status == 400 and "no está conectado" in answer["error"]
+
+
+# ---- whose the Mac is -------------------------------------------------------------------------------
+
+
+async def test_nobody_but_its_person_is_told_there_is_a_mac_nor_can_use_it(with_chrome, hub):  # noqa: F811
+    world = with_chrome  # noqa: F811
+    await world.mac.ws.send_json({"type": "state", "state": {"phase": "off", "video": page()}})
+    await world.ask(action="play", appid=HADES)
+    await world.pc.ws.send_json({"type": "state", "state": world.session()})
+    await asyncio.sleep(0.05)
+
+    async def seen(person):
+        hub.unrecognised_person = person
+        socket = await world.client.ws_connect("/api/ws", headers=origin(world.client))
+        first = await socket.receive_json()
+        world.pcs.changed(save=False)
+        while (later := await socket.receive_json()).get("type") != "pc":
+            pass
+        await socket.close()
+        return first["pc"], later["pc"]
+
+    for shown in await seen("person.ana"):
+        assert shown["mac"]["macs"][0]["state"]["video"] and shown["pcs"][0]["state"]["mac"]["session"]
+    for person in ("person.leo", None):
+        for shown in await seen(person):
+            assert shown["mac"] is None and "mac" not in shown["pcs"][0]["state"]
+            assert shown["pcs"][0]["state"]["steam"]["game"] is None and "MacBook" not in json.dumps(shown)
+
+    asked = len(world.mac.orders)
+    for person in ("person.leo", None):
+        hub.unrecognised_person = person
+        mac, computer = f"/api/mac/{world.mac_id}", f"/api/pc/{world.pc_id}"
+        for path, body in (
+            (f"{mac}/watch", {"url": VIDEO}),
+            (f"{mac}/seek_to", {"url": VIDEO, "at": 3}),
+            (f"{mac}/video", {"do": "close"}),
+            (mac, {"client": "moonlight"}),
+            ("/api/mac/pairing", {}),
+            (f"{computer}/mac", {"action": "close"}),
+        ):
+            assert (await world.post(path, body)).status == 403, path
+        assert (await world.client.delete(mac, headers=origin(world.client))).status == 403
+        for what in ("sleep", "back", "stash", "watch"):  # what would end the game says only that the PC is busy
+            answer = await world.post(f"{computer}/{what}", {"url": VIDEO})
+            assert answer.status == 400 and (await answer.json())["error"] == pc.BUSY
+    assert len(world.mac.orders) == asked and "Mac" not in pc.BUSY
+
+
+async def test_the_assistant_offers_the_mac_only_to_its_person(with_chrome, hub):  # noqa: F811
+    box = Toolbox(hub)
+    box.macs = with_chrome.play.macs
+
+    class Esports:
+        async def pick(self, key, match):
+            return {"name": "LVP", "url": "https://www.twitch.tv/lvpes"}
+
+    box.esports = Esports()
+    for audience in (CHAT, VOICE):
+        assert "mac_watch" in {tool.name for tool in box.for_audience(audience, "person.ana")}
+        for person in ("person.leo", None):
+            offered = box.for_audience(audience, person)
+            assert "mac_watch" not in {tool.name for tool in offered}
+            assert not any("the Mac" in tool.description for tool in offered)
+    theirs = Context(hub, Viewer(person="person.ana"), CHAT, "test")
+    done = await box.run("mac_watch", {"game": "lol", "url": None}, theirs)
+    assert done["on_mac"] == "LVP" and with_chrome.mac.asked("video")[-1]["shield"] is True
+    with pytest.raises(ToolError, match="no tool"):
+        await box.run("mac_watch", {"game": "lol", "url": None}, Context(hub, Viewer(person="person.leo"), CHAT, "x"))
+
+
+def test_the_macs_of_the_house_are_aitors():
+    assert macs.Macs(None).person == macs.PERSON == "person.geraitor"

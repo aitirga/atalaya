@@ -23,6 +23,7 @@ from .viewer import (
     channels_seen,
     needs_mac,
     normalize_mac,
+    pc_seen,
     person_of,
 )
 from .volume import Stepper, steps_only
@@ -422,6 +423,8 @@ class Hub:
             return presence_for(message, viewer.may_see, viewer.everyone)
         if message.get("type") == "creators":  # each person's own channels go to them alone (creators.py)
             return {**message, "creators": channels_seen(message["creators"], viewer)}
+        if message.get("type") == "pc":  # the Macs are one person's (macs.py)
+            return {**message, "pc": pc_seen(message["pc"], viewer.person)}
         if viewer.everyone or message.get("type") != "states":
             return message
         changed = message["changed"]

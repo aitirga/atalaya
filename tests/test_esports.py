@@ -438,12 +438,12 @@ async def test_the_assistant_tells_the_briefing_and_puts_a_stream_on(tmp_path):
     replays = await box.run("esports_replays", {"game": "chess"}, context)
     assert replays["games"]["chess"][0]["title"] == "Mundial de Rápidas · Día 2 · Rondas 5 a 9"
     assert replays["games"]["chess"][0]["url"] == "https://www.youtube.com/@chess"
-    on = await box.run("esports_watch", {"game": "lol", "url": None, "where": "tv"}, context)
+    on = await box.run("esports_watch", {"game": "lol", "url": None}, context)
     assert on["on_tv"] == "Movistar KOI contra Team Heretics" and watched == [("pc1", "https://www.twitch.tv/lvpes")]
-    await box.run("esports_watch", {"game": None, "url": "youtube.com/@chess", "where": "tv"}, context)
+    await box.run("esports_watch", {"game": None, "url": "youtube.com/@chess"}, context)
     assert watched[-1] == ("pc1", "https://youtube.com/@chess")
     with pytest.raises(ToolError):
-        await box.run("esports_watch", {"game": None, "url": "https://example.com/x", "where": "tv"}, context)
+        await box.run("esports_watch", {"game": None, "url": "https://example.com/x"}, context)
     await box.sleep.stop()
 
 

@@ -4,6 +4,9 @@ A Mac runs atalaya-mac (the mac_agent folder: its own README), which dials into 
 got when it paired. Pairing is the PC's (pc.py): a one-time code, one line to paste in Terminal, a key. It is
 kept in a list of its own, so that a Mac is never offered as something to put on the TV.
 
+They are one person's: only their page shows them, only they can put something on them, and the assistant offers
+it to nobody else (`theirs`; viewer.py's pc_seen keeps them out of what the other pages are sent).
+
 A video goes to the Mac's own Chrome, at full screen, whatever device it is asked from (`watch`), with the PC's
 shield and jumps; what it shows comes back in the agent's state, under `video`. It is watched like the PC's:
 where it was left is kept for who asked for it (episodes.py, through `on_open` and `on_page`).
@@ -56,6 +59,7 @@ CLIENTS = ("enhanced", "moonlight")  # the Moonlights a Mac may have; the other 
 OPEN_SECONDS = 90.0  # Chrome's start, YouTube's notices and the wait for the video
 VIDEO_SECONDS = 20.0
 MEDIA = frozenset({"play_pause", "mute", "live", "fullscreen"})
+PERSON = "person.geraitor"  # whose the Macs are
 # What the link with an agent says, in the words of who asked for a video.
 SAID = {
     "the PC did not answer": "El Mac no ha contestado",
@@ -80,6 +84,7 @@ class Macs:
         self.links: dict[str, Link] = {}
         self.moonlight: dict[str, dict[str, Any]] = {}  # Mac id -> its Moonlight: version and PCs it knows
         self.chrome: dict[str, str] = {}  # Mac id -> its Chrome's version: the ones that can show a video
+        self.person = PERSON
         self.hub: Any = None  # who is asking, by their address (pc.py's _person)
         self.on_open: list[Callable[[str, str | None], None]] = []  # (address, who asked)
         self.on_page: list[Callable[[dict[str, Any] | None], None]] = []  # what a Mac shows, as it says it
@@ -108,6 +113,10 @@ class Macs:
         except OSError as error:
             log.warning("could not keep the Macs: %s", error)
 
+    def theirs(self, person: str | None) -> bool:
+        """Whether the Macs are this person's. A device nobody recognises is nobody's."""
+        return person is not None and person == self.person
+
     def describe(self) -> dict[str, Any]:
         code = self.code if self.code and self.code[1] > time.time() else None
         return {
@@ -124,6 +133,7 @@ class Macs:
                 for item in self.paired.values()
             ],
             "pairing": {"code": code[0], "until": code[1]} if code else None,
+            "person": self.person,
         }
 
     # --- pairing ---------------------------------------------------------------------------------
@@ -405,10 +415,20 @@ async def _agent(request: web.Request) -> web.StreamResponse:
     return await request.app[MACS].serve(request)
 
 
+async def only_theirs(request: web.Request) -> str:
+    """The person asking, when the Macs are theirs; anybody else gets nowhere."""
+    macs = request.app[MACS]
+    person = await _person(request, macs)
+    if not macs.theirs(person):
+        raise web.HTTPForbidden(text="not yours")
+    return person
+
+
 async def _pairing(request: web.Request) -> web.Response:
     """A one-time code for a new Mac, and the line to paste in its Terminal."""
     await _body(request)
     _inside(request)
+    await only_theirs(request)
     answer = request.app[MACS].new_code()
     command = f"curl -fsSL '{request.scheme}://{request.host}/mac/install.sh?code={answer['code']}' | sh"
     return web.json_response({"ok": True, **answer, "command": command})
@@ -416,6 +436,7 @@ async def _pairing(request: web.Request) -> web.Response:
 
 async def _pairing_cancel(request: web.Request) -> web.Response:
     _same_origin(request)
+    await only_theirs(request)
     request.app[MACS].cancel_code()
     return web.json_response({"ok": True})
 
@@ -423,6 +444,7 @@ async def _pairing_cancel(request: web.Request) -> web.Response:
 async def _prefer(request: web.Request) -> web.Response:
     """The Moonlight that opens first on a Mac ({client})."""
     body = await _body(request)
+    await only_theirs(request)
     try:
         request.app[MACS].prefer(request.match_info["id"], body.get("client"))
     except PcError as error:
@@ -441,7 +463,7 @@ async def _answer(job: Awaitable[Any]) -> web.Response:
 async def _watch(request: web.Request) -> web.Response:
     """Put {url} on the Mac's screen; {shield: true} shows the video alone."""
     body = await _body(request)
-    person = await _person(request, request.app[MACS])
+    person = await only_theirs(request)
     url, shield = str(body.get("url") or ""), body.get("shield") is True
     actor = normalize_address(request.remote)
     return await _answer(request.app[MACS].watch(request.match_info["id"], url, actor, shield, person))
@@ -450,7 +472,7 @@ async def _watch(request: web.Request) -> web.Response:
 async def _seek_to(request: web.Request) -> web.Response:
     """{url, at, shield?}: that video from a moment (seconds)."""
     body = await _body(request)
-    person = await _person(request, request.app[MACS])
+    person = await only_theirs(request)
     url, shield = str(body.get("url") or ""), body.get("shield") is not False
     actor = normalize_address(request.remote)
     return await _answer(
@@ -462,6 +484,7 @@ async def _video(request: web.Request) -> web.Response:
     """The Mac's remote: {do: media, action} | {do: seek, by} | {do: speed, rate} | {do: shield, on} |
     {do: volume, level} | {do: close} | {do: signin}."""
     body = await _body(request)
+    await only_theirs(request)
     do, args = body.get("do"), {}
     if do == "media" and body.get("action") in MEDIA:
         args = {"action": body["action"]}
@@ -480,5 +503,6 @@ async def _video(request: web.Request) -> web.Response:
 
 async def _forget(request: web.Request) -> web.Response:
     _same_origin(request)
+    await only_theirs(request)
     request.app[MACS].forget(request.match_info["id"])
     return web.json_response({"ok": True})

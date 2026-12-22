@@ -31,6 +31,7 @@ from .pc import (
     _appid,
     _hash,
     _NoSocket,
+    _person,
     _run,
     at_least,
     in_use,
@@ -388,7 +389,9 @@ async def _mac(request: web.Request) -> web.Response:
     """{action: play, appid, replace?} | {action: resume|lighter|close} | {action: frames, appid, frames}."""
     play, pc_id = request.app[MAC_PLAY], request.match_info["id"]
 
-    async def job(_pcs: Pcs, body: dict[str, Any]) -> Any:
+    async def job(pcs: Pcs, body: dict[str, Any]) -> Any:
+        if not play.macs.theirs(await _person(request, pcs)):
+            raise web.HTTPForbidden(text="not yours")
         action = body.get("action")
         if action == "play":
             mac = body.get("mac")
@@ -479,6 +482,7 @@ class DemoMac(Link):
 def demo(pcs: Pcs) -> MacPlay:
     play = create(pcs, None)
     item = Mac("demo-mac", "MacBook Pro", _hash(secrets.token_urlsafe(8)), time.time())
+    play.macs.person = "person.ana"  # who visits the demo house
     link = DemoMac()
     link.said = lambda: pcs.changed(save=False)
     play.macs.paired[item.id], play.macs.links[item.id] = item, link
