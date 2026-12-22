@@ -2,6 +2,7 @@ import { EventButton } from "./events.js";
 import { useAutosave } from "./autosave.js";
 import { html, useState, useEffect } from "../../vendor/preact-htm.js";
 import { Shortcuts, ico, fmt, Remove, primeKeyboard, SLOTS, SLOT_ICON } from "./common.js";
+import { Menu } from "./menu-card.js";
 import { activityWeek, calorieBalance, nutrients, sum } from "./model.js";
 
 // Draw gross intake behind net intake. Only the recovered stretch stays violet.
@@ -242,6 +243,7 @@ export function Diary(props) {
     <div class="nu-stack"><${Balance} key=${day} ...${props}/><${Shortcuts} show=${show} evolution=${props.evolution}/><${EventButton} ...${props}/></div>
     <div class="nu-line nu-mobile-actions"><button class="nu-btn primary" onClick=${() => add("search")}>${ico("plus")} Añadir comida</button>
     ${camera}</div>
+    <${Menu} ...${props}/>
     <${Meals} d=${d} energy=${energy} show=${show} add=${add} busy=${busy} save=${save} day=${day}/>
     <div class="nu-pair"><${Fasting} ...${props}/><${Moving} ...${props}/></div>
     ${props.children}

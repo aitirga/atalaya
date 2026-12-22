@@ -237,3 +237,101 @@ def recipes():
             (9152, 15),
         ),
     ]
+
+
+def ideas():
+    """Everyday dishes the page proposes for the rest of the day, with the moments each one suits."""
+
+    def idea(slots, name, steps, *ingredients):
+        return {**template(name, steps, *ingredients), "slots": slots}
+
+    moments = (["Desayuno", "Merienda"], ["Comida"], ["Merienda"], ["Comida", "Cena"])
+    return [
+        *({**dish, "slots": slots} for dish, slots in zip(recipes(), moments, strict=True)),
+        idea(
+            ["Desayuno"],
+            "Tostadas con huevo y tomate",
+            "Tuesta el pan. Reparte el tomate en rodajas y el huevo cocido, y termina con el aceite.",
+            (18075, 80),
+            (1129, 100),
+            (11529, 120),
+            (4053, 5),
+        ),
+        idea(
+            ["Desayuno", "Merienda"],
+            "Yogur con avena y plátano",
+            "Mezcla el yogur con la avena y añade el plátano en rodajas y las nueces.",
+            (1256, 250),
+            (8120, 40),
+            (9040, 120),
+            (12155, 10),
+        ),
+        idea(
+            ["Merienda"],
+            "Queso cottage con fresas",
+            "Lava y corta las fresas. Sirve con el queso y las almendras.",
+            (1012, 160),
+            (9316, 150),
+            (12061, 10),
+        ),
+        idea(
+            ["Merienda"], "Manzana con nueces", "Lava la manzana y acompáñala con las nueces.", (9003, 150), (12155, 20)
+        ),
+        idea(
+            ["Comida"],
+            "Lentejas con verduras",
+            "Sofríe la cebolla, la zanahoria y el pimiento en el aceite. Añade las lentejas y calienta 10 minutos.",
+            (16070, 300),
+            (11124, 80),
+            (11282, 60),
+            (11821, 80),
+            (4053, 10),
+        ),
+        idea(
+            ["Comida"],
+            "Pasta con atún y tomate",
+            "Mezcla la pasta cocida con la salsa caliente y el atún escurrido. Sirve con la rúcula y el aceite.",
+            (20121, 230),
+            (15121, 112),
+            (11549, 120),
+            (11959, 40),
+            (4053, 7),
+        ),
+        idea(
+            ["Comida", "Cena"],
+            "Salmón con patata y brócoli",
+            "Haz el salmón a la plancha hasta que se separe en lascas. Sirve con la patata, el brócoli y el aceite.",
+            (15076, 180),
+            (11367, 200),
+            (11091, 180),
+            (4053, 10),
+        ),
+        idea(
+            ["Comida", "Cena"],
+            "Solomillo con champiñones y arroz",
+            "Saltea los champiñones en el aceite. Sirve con el solomillo cocinado en filetes y el arroz.",
+            (10061, 150),
+            (11260, 150),
+            (20045, 150),
+            (4053, 10),
+        ),
+        idea(
+            ["Cena"],
+            "Tortilla francesa con ensalada",
+            "Prepara la tortilla. Aliña el tomate y el pepino con el aceite y acompaña con el pan.",
+            (1130, 150),
+            (11529, 120),
+            (11205, 120),
+            (18075, 40),
+            (4053, 7),
+        ),
+        idea(
+            ["Cena"],
+            "Bacalao con calabacín y patata",
+            "Asa el calabacín y el bacalao con el aceite, hasta que se separe en lascas. Sirve con la patata cocida.",
+            (15015, 220),
+            (11477, 200),
+            (11367, 180),
+            (4053, 12),
+        ),
+    ]

@@ -345,6 +345,7 @@ def setup(app, folder, box, assistant, *, demo=False):
             energy=energy,
             entries=rows,
             recipes=dishes,
+            ideas=foods.ideas() if energy else [],
             place="away" if demo else places.suggest(box.hub, person),
             **journal.plates(person),
             ai=assistant.enabled,

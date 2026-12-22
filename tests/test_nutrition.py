@@ -509,6 +509,19 @@ async def test_body_estimates_reach_the_page_and_only_a_day_reaches_the_summary(
     assert "energy" not in other["body"] and "kcal" not in str(other["body"])
 
 
+async def test_dish_ideas_have_kcal_and_a_moment_and_need_the_calories(api):
+    ideas = (await api.post())["ideas"]
+    assert len({d["name"] for d in ideas}) == len(ideas)
+    for d in ideas:
+        assert set(d["slots"]) <= {"Desayuno", "Comida", "Merienda", "Cena"} and d["steps"]
+        assert 150 < sum(p["kcal"] * p["grams"] for p in d["parts"]) / 100 < 900
+    # Every meal has a choice even with an empty diary.
+    for slot in ("Desayuno", "Comida", "Merienda", "Cena"):
+        assert sum(slot in d["slots"] for d in ideas) >= 3
+    api.viewer.return_value = Viewer(person=GERARD)
+    assert (await api.post(person=GERARD))["ideas"] == []
+
+
 def test_profile_for_the_equations_is_optional_and_checked():
     assert config({"born": 1988, "sex": "female"}, True) == {"born": 1988, "sex": "female"}
     for wrong in ({"born": 1700}, {"sex": "x"}):

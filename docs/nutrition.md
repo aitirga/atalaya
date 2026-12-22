@@ -49,6 +49,16 @@ Para contrastar el volumen, confirma un diámetro medido. La cámara rápida adm
 - Inicia y detén el ayuno o corrige sus horas manualmente. El resumen lo cuenta al terminar. No se admiten intervalos solapados.
 - Al acabar, marca el **día completo** para que la ingesta pueda usarse en la calibración. Editar o eliminar una comida vuelve a abrir el día.
 
+### Lo que queda de hoy
+
+Con una meta de kcal, el diario de hoy propone un plato para cada comida que falta. Reparte lo que queda para la meta, con los entrenamientos ya sumados, según lo que sueles comer en cada momento (mediana de los días cerrados de seis semanas). Las comidas que casi nunca haces no se proponen. Si ha pasado la hora de una y no está apuntada, se le reserva su parte y se avisa, para que la cena no crezca por un olvido.
+
+Los platos salen de tu diario y de «Mis platos», y después de una lista de ideas con datos del USDA. Puntúa mejor el que encaja en kcal con una ración entre 0,7 y 1,35 veces la habitual, el que comes a menudo en ese momento, el que no se repite de los últimos tres días y el conjunto que llega a la proteína del día. **Registrar** lo apunta en un toque y se puede editar después. **Otra** cambia solo esa comida. Al tocar el nombre se abre la receta, con sus raciones y el envío a la compra. Todo se vuelve a calcular con cada comida, entreno o pesaje.
+
+La proteína apunta a 1,6 g/kg si entrenas al menos 90 minutos por semana o quieres bajar de peso, y a 1,3 g/kg en el resto. Por encima de un IMC de 25 se cuentan los kilos de ese IMC. Se basa en [Morton et al. 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC5867436/), que no halla más ganancia de masa magra por encima de 1,62 g/kg, y en un [metaanálisis de 2024](https://pubmed.ncbi.nlm.nih.gov/39002131/) en adultos con sobrepeso. Con una enfermedad renal u otra indicación médica manda la de tu médico. Atalaya no conoce alergias ni intolerancias.
+
+Si ya vas por encima de la meta, propone una cena normal y no pide compensar. La fecha del objetivo es la proyección de comer la meta media cada día.
+
 ### Guía de encuadre en directo
 
 El [detector de objetos de MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/object_detector) con EfficientDet Lite0 busca algunos alimentos y recipientes. Se combina con la detección del borde y del contraste interior. Una línea fina marca el borde del plato. Lo que no tiene el color del plato, o de la mesa alrededor de lo detectado, se toma como comida: se limpia de motas y se dibuja su envolvente, que sigue la forma de lo que hay encima, no un recuadro. Fuera de ella la imagen se oscurece. En ámbar, con el trazo en marcha, la guía aún busca; una flecha indica hacia dónde centrar. En verde, el contorno se cierra mientras sujetas el móvil quieto y un destello, con una vibración corta, avisa de que la foto está lista. Arriba se ve qué ha encontrado y qué parte del plato ocupa la comida. Los platos estampados no se contornean. La guía verde indica un encuadre estable según las pistas disponibles. Puede confundir objetos circulares o perder comida de poco contraste. Solo se estiman los ingredientes y cantidades al pulsar **Analizar plato**.
