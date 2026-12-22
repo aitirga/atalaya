@@ -53,7 +53,7 @@ from typing import Any
 import aiohttp
 from aiohttp import web
 
-from . import card_design, esports_board, esports_broadcasts
+from . import card_design, esports_board, esports_broadcasts, esports_sources
 from . import esports_catalog as catalog
 from .ai import MAX_MESSAGE_CHARS, BudgetError, uncited
 from .assistant_routes import _body, _fail, _same_origin
@@ -70,7 +70,7 @@ from .esports import (
     words,
 )
 from .hub import log
-from .pandascore import VIDEOGAMES, PandaScore, PandaScoreError
+from .pandascore import MORE_VIDEOGAMES, VIDEOGAMES, PandaScore, PandaScoreError
 from .viewer import normalize_address
 
 CHECK_SECONDS = 300.0
@@ -639,6 +639,9 @@ class Briefing:
         self.send = send  # tells the phones what is played today (title, message)
         self.briefs: dict[str, dict[str, Any]] = {}
         self.catalog = esports.catalog if esports else dict(GAMES)
+        self.extra: dict[str, dict[str, Any]] = {}  # game -> the sources a thorough look found (esports_sources.py)
+        self.on_new_game: Callable[[str, str], None] = lambda _key, _address: None  # (esports_tournaments.py)
+        self._sourcing: set[str] = set()
         self.custom: dict[str, dict[str, str]] = {}
         self.discovery = catalog.Discovery()
         self.games: list[str] = list(DEFAULT_GAMES)
@@ -714,6 +717,11 @@ class Briefing:
                 key = catalog.game_key(game.name)
                 self.custom[key], self.catalog[key], self.follows[key] = record, game, []
             self._take_prefs(prefs)
+            extra = prefs.get("sources")
+            for key, found in extra.items() if isinstance(extra, dict) else ():
+                if key in self.catalog and isinstance(found, dict):
+                    self.extra[key] = esports_sources.clean(found)
+                    self.catalog[key] = esports_sources.with_sources(self.catalog[key], self.extra[key])
         kept = self._read("briefing.json")
         if isinstance(kept, dict) and isinstance(kept.get("games"), dict):
             self.briefs = {
@@ -765,6 +773,7 @@ class Briefing:
                     "follows": self.follows,
                     "spoilers": self.spoilers,
                     "custom": list(self.custom.values()),
+                    "sources": self.extra,
                 },
             )
         except EsportsError:
@@ -815,8 +824,51 @@ class Briefing:
             del self.discovery.proposals[token]
         return key
 
+    async def find_sources(self, key: str, address: str) -> dict[str, Any]:
+        """Look thoroughly for everywhere a game's championships can be watched, and use what is found from now
+        on: {added: the channels not known before}. The AI is asked when there is one."""
+        if key not in self.catalog:
+            raise EsportsError("unknown_game")
+        if self.demo or self.esports is None:
+            raise EsportsError("unavailable")
+        if key in self._sourcing:
+            raise EsportsError("busy")
+        self._sourcing.add(key)
+        try:
+            game = self.catalog[key]
+            known = [handle for handle, _ in (*game.library, *game.archives)] + [*game.youtube, *game.channels]
+            said: dict[str, Any] = {}
+            if self.smart:
+                self.assistant.budget.take("quick", address)
+                try:
+                    said = await esports_sources.ask(self.assistant, game.name, list(dict.fromkeys(known)))
+                except (RuntimeError, ValueError, TimeoutError, aiohttp.ClientError) as error:
+                    log.warning("esports %s: the AI did not say its sources: %s", key, error)
+            skip = {handle.casefold() for handle in known}
+            found = await esports_sources.gather(self, key, game, said, skip, catalog.verify)
+            before = self.extra.get(key)
+            self.extra[key] = esports_sources.merged(before or {}, found)
+            self.catalog[key] = esports_sources.with_sources(game, found)
+            try:
+                self.set_prefs({})
+            except EsportsError:
+                self.catalog[key] = game
+                if before is None:
+                    del self.extra[key]
+                else:
+                    self.extra[key] = before
+                raise
+            return {"added": [*found["youtube"], *found["twitch"]]}
+        finally:
+            self._sourcing.discard(key)
+
     def available(self, key: str) -> bool:
-        return self.smart or (self.pandascore is not None and key in VIDEOGAMES)
+        return self.smart or (self.pandascore is not None and self.slug(key) is not None)
+
+    def slug(self, key: str) -> str | None:
+        """PandaScore's slug of a game of the catalog, one the house added included; None when it is not covered."""
+        game = self.catalog.get(key)
+        return VIDEOGAMES.get(key) or (MORE_VIDEOGAMES.get(words(game.name)) if game else None)
 
     # -- what the page, Alexa and the assistant see -------------------------------------------------
 
@@ -855,12 +907,12 @@ class Briefing:
                     "name": game.name,
                     **glance(self.briefs.get(key) or {}, streams(key), now, zone),
                     "custom": key in self.custom,
-                    "schedule": bool(self.pandascore and key in VIDEOGAMES),
-                    "standings": key in (DEMO_STANDINGS if self.demo else VIDEOGAMES)
-                    and (self.demo or bool(self.pandascore)),
+                    "schedule": bool(self.pandascore and self.slug(key)),
+                    "standings": key in DEMO_STANDINGS if self.demo else bool(self.pandascore and self.slug(key)),
                     "twitch": list(game.channels),
                     "on_twitch": game.on_twitch,
                     "youtube": list(game.youtube),
+                    "library": [{"handle": handle, "language": code} for handle, code in game.library],
                     "archives": bool(game.archives or (game.broadcasters and self.esports and self.esports.twitch)),
                 }
                 for key, game in self.catalog.items()
@@ -1024,13 +1076,14 @@ class Briefing:
         """The game's tables (PandaScore), kept a few minutes; none without a token or when it fails."""
         if self.demo:
             return DEMO_STANDINGS.get(key, [])
-        if self.pandascore is None or key not in VIDEOGAMES:
+        slug = self.slug(key)
+        if self.pandascore is None or slug is None:
             return []
         kept = self._standings.get(key)
         if kept and kept[0] > time.monotonic():
             return kept[1]
         try:
-            tables = await self.pandascore.standings(key)
+            tables = await self.pandascore.standings(key if key in VIDEOGAMES else slug)
         except (PandaScoreError, aiohttp.ClientError, TimeoutError, ValueError) as error:
             log.warning("esports: no standings of %s from PandaScore: %s", key, error)
             return kept[1] if kept else []
@@ -1394,11 +1447,12 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
 
     async def _facts(self, key: str, now: float, zone: tzinfo) -> dict[str, Any] | None:
         """PandaScore's matches and results of the game, or None (not covered, no token, or it failed)."""
-        if self.pandascore is None or key not in VIDEOGAMES:
+        slug = self.slug(key)
+        if self.pandascore is None or slug is None:
             return None
         try:
             return await self.pandascore.facts(
-                key,
+                key if key in VIDEOGAMES else slug,
                 self.follows.get(key) or [],
                 now,
                 zone,
@@ -1691,6 +1745,22 @@ async def _discover(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, **result}, headers={"Cache-Control": "no-store"})
 
 
+async def _sources(request: web.Request) -> web.Response:
+    """{game}: a thorough look for where its championships are broadcast and kept; {added} is what was new."""
+    body = await _body(request)
+    briefing = request.app[BRIEFING]
+    key = body.get("game")
+    if not isinstance(key, str) or key not in briefing.catalog:
+        return _fail("unknown_game")
+    try:
+        found = await briefing.find_sources(key, normalize_address(request.remote))
+    except BudgetError as error:
+        return _fail(str(error), 429)
+    except EsportsError as error:
+        return _fail(str(error), 429 if str(error) == "busy" else 503)
+    return web.json_response({"ok": True, **found, **briefing.describe()}, headers={"Cache-Control": "no-store"})
+
+
 async def _follow(request: web.Request) -> web.Response:
     body = await _body(request)
     briefing = request.app[BRIEFING]
@@ -1700,6 +1770,7 @@ async def _follow(request: web.Request) -> web.Response:
         key = briefing.follow_game(body.get("key"), body.get("proposal"), body["follow"])
         if body["follow"]:
             await _brief_new(briefing, key)
+            briefing.on_new_game(key, normalize_address(request.remote))
     except EsportsError as error:
         return _fail(str(error))
     return web.json_response({"ok": True, "key": key, **briefing.describe()})
@@ -1716,6 +1787,7 @@ def setup(app: web.Application, esports: Esports, briefing: Briefing) -> None:
     app.router.add_get("/api/esports/search", _search)
     app.router.add_post("/api/esports/discover", _discover)
     app.router.add_post("/api/esports/follow", _follow)
+    app.router.add_post("/api/esports/sources", _sources)
     app.router.add_get("/api/esports/live", _live)
     app.router.add_post("/api/esports/broadcast", _broadcast)
     app.router.add_post("/api/esports/channel-videos", _channel_videos)

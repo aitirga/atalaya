@@ -837,31 +837,52 @@ Atalaya was restarting is not given more than ten minutes late. `GET
   Filter by platform or **Live only**. When PandaScore lists several streams,
   select the broadcaster and language above the match's play button. A live
   badge means the channel is broadcasting. It may be showing a different match.
-- **Tournaments to explore.** A poster per tournament, the ones on now first, then
-  those coming and those already played (the list keeps every tournament the
-  briefing named for five months). Typing filters saved tournaments locally.
-  Choose a game and use **Search with AI** to look up a tournament, team or
-  player, or leave the field blank for a general search. Identical searches
-  share one request for ten minutes. A single live channel opens directly from
-  the poster. Opening a tournament asks the AI once where it can be
-  watched, and keeps the answer: the channels that broadcast it live, each with its
-  language and casters; the **whole sessions** already broadcast (a day or a block,
-  with their casters), grouped by day with a version per language; and the
-  **matches by stage**. Inside a session, a timeline gives the moment each match
-  starts, to jump from one to the next. A switch picks the casters' language
-  (Castellano, English, all) wherever there is a choice, and each match offers the
-  other language too. Nothing is kept as the model says it: every address must be
-  Twitch's or YouTube's, every video is asked of its site first (YouTube's page
-  must exist and play; it also gives the video's length and the chapters in its
-  description, the exact moment of each match), a Twitch video is checked with the
-  Twitch app's key when there is one, and a link to a match at a moment of the
-  day's broadcast (as Liquipedia gives them) becomes a jump inside that session.
-  Moments marked ≈ are the AI's, not the video's. One AI request per tournament
-  opened, kept three hours while it is on and four days once it ended; the round
-  arrow asks again. Without spoilers the explorer shows no lengths, pictures or
-  the sites' own titles, only the chapters that give nothing away («Game 3», a
-  winner's interview or a ceremony are left out), and the sides of a match decided
-  by an earlier result (a semifinal, a final) are covered until tapped.
+- **Championships, past and present.** A poster per tournament, the ones on now
+  first, then those coming and those already played. Typing filters the ones
+  listed; **Search** finds any championship of any year by the name people give it
+  («Worlds 2023», «mundial 2022», «LEC verano 2024», «GSL»). The games PandaScore
+  covers (LoL, StarCraft II, Counter-Strike 2, Valorant, Dota 2, Rocket League and
+  several you can add) answer at once from their official editions and use no AI.
+  Other games, and **Search the web too**, ask the AI; identical searches share one
+  request for ten minutes. A championship's page lists its **other editions**, so
+  from one being played now you can go to last year's.
+- **A championship day by day.** Its days are in a row, under the stage they belong
+  to. A tick marks a day already watched, a half circle one left halfway, and the
+  dots are its matches. The day you pick shows its **whole broadcasts**, one per
+  channel and language, and its **matches along the video**: tap one, or one of its
+  games, and the broadcast opens there. The other tab lists every match by stage.
+  - **Finding the broadcasts.** Opening a championship starts the search: YouTube,
+    the channels known to keep that game's championships, and Twitch (which keeps
+    its videos for some weeks). It needs no AI and takes about 20 seconds; days
+    appear as they are found. Each video is checked on its own page before it is
+    shown. The answer is kept: one being played is searched again every hour, one
+    from past years only with **Find more broadcasts**. Every 15 minutes the
+    server also looks ahead for one of the big tournaments on now.
+  - **The moment each match starts** comes from PandaScore's clock and the time the
+    broadcast began, so it is exact for a video that was not cut. Otherwise it comes
+    from the chapters in the video's description. Moments marked ≈ are the AI's. A
+    video that was cut and has no chapters offers no jumps.
+  - **Where to watch, with AI.** For a tournament PandaScore does not cover, or one
+    on now, the AI can add the channels that broadcast it with their casters. One
+    request per tournament, kept three hours while it is on and four days after.
+- **Going on where you left it.** The house keeps how far each broadcast was watched
+  on the TV, on this page or on the Mac. **Pick up where you left off** sits above the
+  posters with the day, the match and the next day once one is finished. Each device
+  also remembers the day and tab open in every championship, and opens the last one
+  again when you come back to Esports within half an hour.
+- **From match to match while it plays.** The TV's remote and the video on this page
+  show the day's matches: previous, next, or any of them, the same moment with other
+  casters, and the day before or after.
+- **No spoilers.** The page shows no lengths, pictures or the sites' own titles, a
+  best of five always offers three games, and the sides of a match decided by an
+  earlier result (a semifinal, a final) are covered until tapped.
+- **Where each game is watched.** Following a new game looks thoroughly for the
+  channels that broadcast and keep its championships, in Spanish and in English: the
+  AI reads the web, YouTube shows which channels really hold whole broadcasts, and
+  every channel is checked with its site. Its championships are then looked up in
+  the background. In **Games I follow**, the antenna button lists a game's channels
+  and **Find more sources** looks again (one AI request; without AI, YouTube
+  alone).
 - **Schedule and broadcasts.** Tap anywhere on a match to open its broadcast,
   including a scheduled YouTube video before it starts. If only a YouTube
   channel is known, a future match opens its streams page. When multiple

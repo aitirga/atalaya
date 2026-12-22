@@ -1021,6 +1021,10 @@ class DemoEpisodes(Episodes):
             f"{self.KURZ}:v0": {"at": 412.0, "length": 720.0, "when": now - 3600, "done": False},
             f"{self.COOK}:v0": {"at": 1200.0, "length": 1260.0, "when": now - 86400, "done": True},
             f"{self.LOFI}:v0": {"at": 1800.0, "length": 10800.0, "when": now - 7200, "done": False},
+            # Two days of a championship seen and the third left halfway (esports_demo.archives).
+            "yt:dmWrl601esx": {"at": 15000.0, "length": 15180.0, "when": now - 4 * 86400, "done": True},
+            "yt:dmWrl602esx": {"at": 15000.0, "length": 15180.0, "when": now - 3 * 86400, "done": True},
+            "yt:dmWrl603esx": {"at": 7100.0, "length": 14100.0, "when": now - 5400, "done": False},
         }
         self.seen = {"person.ana": {f"{self.COOK}:v0": now - 86400}}
         self.ratings = {

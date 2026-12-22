@@ -371,7 +371,7 @@ def test_the_demo_house_has_guides_without_a_key():
     names = {item["name"]: item for item in tournaments.listed("lol")["tournaments"]}
     assert names["KeSPA Cup"]["guide"]["sessions"] == 4 and names["Worlds 2026"]["status"] == "over"
     worlds = tournaments.described(names["Worlds 2026"]["id"])
-    final = next(m for m in worlds["matches"] if m["stage"] == "Final")
+    final = next(m for m in worlds["matches"] if m["round"] == "Grand final")
     assert final["spoiler"] and final["in"]  # covered, and there to jump to in both languages
 
 

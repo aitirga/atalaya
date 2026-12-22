@@ -288,6 +288,20 @@ def _past_events(today: Any) -> list[dict[str, Any]]:
             "note": "El campeonato del mundo: dieciséis equipos y un mes de series al mejor de cinco.",
         },
         {
+            "game": "lol",
+            "name": "Worlds 2025",
+            "stage": None,
+            "start": on(-426),
+            "end": on(-402),
+            "place": None,
+            "tier": "top",
+            "prize": "5 M$",
+            "channel": "https://www.youtube.com/@lolesports",
+            "url": "https://liquipedia.net/leagueoflegends/World_Championship/2025",
+            "note": "La edición anterior del campeonato del mundo.",
+            "asked": 1,  # somebody looked for it: it stays on the list however old it is
+        },
+        {
             "game": "chess",
             "name": "Grand Chess Tour · Final",
             "stage": None,
@@ -586,3 +600,132 @@ def guides(today: Any, now: float) -> dict[str, dict[str, Any]]:
         key = tournament_id(game, name)
         found[key] = {**guide, "id": key, "game": game, "at": int(now)}
     return found
+
+
+# (days ago, hour, stage, round, [(a, b, best of, score)]) of the demo's championships, as PandaScore names them.
+_WORLDS_DAYS: tuple[tuple[int, int, str, str, tuple[tuple[str, str, int, str], ...]], ...] = (
+    (62, 9, "Play-In", "", (("Fnatic", "Team Liquid", 3, "2-1"), ("PSG Talon", "LOUD", 3, "2-0"))),
+    (61, 9, "Play-In", "", (("Fnatic", "PSG Talon", 3, "2-0"), ("Team Liquid", "LOUD", 3, "2-1"))),
+    (
+        57,
+        9,
+        "Swiss Stage",
+        "Round 1",
+        (
+            ("T1", "FlyQuest", 1, "1-0"),
+            ("G2 Esports", "Hanwha Life", 1, "0-1"),
+            ("Gen.G", "Fnatic", 1, "1-0"),
+            ("Bilibili Gaming", "Movistar KOI", 1, "0-1"),
+        ),
+    ),
+    (
+        56,
+        9,
+        "Swiss Stage",
+        "Round 2",
+        (
+            ("Gen.G", "Hanwha Life", 1, "1-0"),
+            ("T1", "Movistar KOI", 1, "0-1"),
+            ("G2 Esports", "FlyQuest", 1, "1-0"),
+            ("Top Esports", "Anyone's Legend", 1, "1-0"),
+        ),
+    ),
+    (
+        55,
+        9,
+        "Swiss Stage",
+        "Round 3",
+        (("Movistar KOI", "Gen.G", 3, "1-2"), ("T1", "Top Esports", 3, "2-1"), ("G2 Esports", "Fnatic", 3, "2-0")),
+    ),
+    (46, 9, "Playoffs", "Quarterfinal", (("T1", "Bilibili Gaming", 5, "3-2"), ("G2 Esports", "Top Esports", 5, "3-1"))),
+    (
+        45,
+        9,
+        "Playoffs",
+        "Quarterfinal",
+        (("Gen.G", "Hanwha Life", 5, "3-0"), ("Anyone's Legend", "Movistar KOI", 5, "3-2")),
+    ),
+    (40, 9, "Playoffs", "Semifinal", (("T1", "G2 Esports", 5, "3-1"),)),
+    (39, 9, "Playoffs", "Semifinal", (("Gen.G", "Anyone's Legend", 5, "3-0"),)),
+    (38, 9, "Playoffs", "Grand final", (("T1", "Gen.G", 5, "3-2"),)),
+)
+_WORLDS_BEFORE = tuple((days + 364, *rest) for days, *rest in _WORLDS_DAYS if days not in (61, 55, 39))
+# Whose broadcasts there are, and of which days (None: all): (id ending, channel, handle, language, official, days).
+_WORLDS_CASTS: tuple[tuple[str, str, str, str, bool, tuple[int, ...] | None], ...] = (
+    ("es", "LVP", "@lvpes", "es", True, None),
+    ("en", "LoL Esports", "@lolesports", "en", True, None),
+    ("co", "Marta Ruiz", "@martaruizcasts", "es", False, (57, 55, 46, 40, 38)),
+)
+
+
+def archives(today: Any, zone: Any) -> dict[str, dict[str, Any]]:
+    """What the archive would have found of the demo's past championships: every match at its hour and the whole
+    broadcasts of each day, so that each match has its moment inside them (esports_archive.py)."""
+    from .esports_tournaments import tournament_id  # noqa: PLC0415
+
+    def made(year: int, short: str, plan: Any, away: int) -> dict[str, Any]:
+        matches: list[dict[str, Any]] = []
+        videos: dict[str, dict[str, Any]] = {}
+        for n, (days, hour, stage, which, rows) in enumerate(plan, 1):
+            day = today - timedelta(days=days)
+            opened = int(datetime(day.year, day.month, day.day, hour, 0, tzinfo=zone).timestamp())
+            at = opened + 40 * 60
+            for a, b, best, score in rows:
+                won = [int(points) for points in score.split("-")]
+                games = [at + 46 * 60 * game for game in range(sum(won))]
+                until = games[-1] + 38 * 60
+                matches.append(
+                    {
+                        "id": f"ps{short}{len(matches) + 1}",
+                        "stage": stage,
+                        "round": which or None,
+                        "begin": at,
+                        "until": until,
+                        "status": "over",
+                        "a": a,
+                        "b": b,
+                        "names": [[a], [b]],
+                        "logos": [None, None],
+                        "format": f"Bo{best}",
+                        "spoiler": which in ("Semifinal", "Grand final"),
+                        "score": score,
+                        "winner": "a" if won[0] > won[1] else "b",
+                        "games": games,
+                        "streams": [],
+                    }
+                )
+                at = until + 15 * 60
+            for code, channel, handle, language, official, only in _WORLDS_CASTS:
+                if (only is not None and days - away not in only) or (year % 2 and code == "es" and n in (2, 4)):
+                    continue
+                if not away and official and days in (46, 40, 38):
+                    continue  # the guide has these days' own (_guide_answers)
+                video = f"dm{short}{n:02d}{code}x"
+                videos[f"yt:{video}"] = {
+                    "id": f"yt:{video}",
+                    "kind": "session",
+                    "date": day.isoformat(),
+                    "platform": "youtube",
+                    "video": video,
+                    "url": f"https://www.youtube.com/watch?v={video}",
+                    "named": f"WORLDS {year} | {stage} | Day {n}",
+                    "label": [stage, f"Day {n}"],
+                    "language": language,
+                    "channel": channel,
+                    "handle": handle,
+                    "official": official,
+                    "start": opened,
+                    "end": at,
+                    "seconds": at - opened,
+                    "views": {"es": 240_000, "en": 1_300_000}.get(code, 90_000),
+                    "thumb": "",
+                    "chapters": [],
+                    "clock": True,
+                    "streamed": True,
+                }
+        return {"official": None, "matches": matches, "videos": videos, "refused": [], "at": int(at)}
+
+    return {
+        tournament_id("lol", "Worlds 2026"): made(2026, "Wrl6", _WORLDS_DAYS, 0),
+        tournament_id("lol", "Worlds 2025"): made(2025, "Wrl5", _WORLDS_BEFORE, 364),
+    }

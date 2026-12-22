@@ -45,6 +45,16 @@ function Hit({ item, onOpen, onSelect, onMatch }) {
   </button>`;
 }
 
+/** Where a game's championships can be watched, each channel with what it is and its language. */
+export function SourceList({ sources }) {
+  return html`<ul class="es-sources">
+    ${sources.map((s) => html`<li key=${s.url}><a href=${s.url} target="_blank" rel="noopener noreferrer">
+      ${s.language ? html`<span class="tn-lang">${s.language.toUpperCase()}</span>` : html`<${Icon} name="antenna" />`}
+      <span><b>${s.label}</b><small>${[s.role && t(`esports.src.${s.role}`), new URL(s.url).hostname.replace(/^www\./, "")].filter(Boolean).join(" · ")}</small></span>
+      <${Icon} name="external" /></a></li>`)}
+  </ul>`;
+}
+
 /** `onChannels(q)`, when given, hands the search over to the channels each person follows (views/creators.js). */
 export function EsportsSearch({ ContentResults, SearchIdeas, canWatch, esports, onClose, onSelect, onOpen, onMatch, onChannels, initialQuery }) {
   const [text, setText] = useState(initialQuery.slice(0, 100));
@@ -128,7 +138,7 @@ export function EsportsSearch({ ContentResults, SearchIdeas, canWatch, esports, 
         ${busy && html`<small class="hint" role="status">${label(busy)}</small>`}
         ${preview?.existing && row(game(preview.existing))}
         ${preview?.proposal && html`<b>${preview.name}</b>
-          ${preview.sources.map((s) => html`<a href=${s.url} target="_blank" rel="noopener noreferrer">${s.label} · ${new URL(s.url).hostname.replace(/^www\./, "")} <${Icon} name="external" /></a>`)}
+          <${SourceList} sources=${preview.sources} />
           <small class="hint">${label("review")}</small>
           <button type="button" class="btn" disabled=${!!busy} onClick=${() => follow({ proposal: preview.proposal, follow: true })}>${label("add")}</button>`}
       </section></details>`}

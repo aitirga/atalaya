@@ -10,6 +10,8 @@
 // takes the whole screen. A whole bertso session of bertsoa.eus plays its clips back to back in a
 // <video> of the page's own (views/bertso-player.js).
 //
+// A broadcast of a championship brings its matches to jump between, and its other days (views/session-jumps.js).
+//
 // While a YouTube video plays here the layer tells the house where it is (episodes.py), every quarter
 // of a minute and when it pauses, ends or closes, so it can be resumed later here or on the TV. A live
 // stream is not told, nor Twitch, whose player says nothing of where it is.
@@ -17,6 +19,7 @@
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { post } from "../assistant.js";
 import { embedOf, episodeOf, linkOf } from "../embed.js";
+import { JumpStrip } from "./session-jumps.js";
 import { Timeline } from "./timeline.js";
 import { shouldReport } from "../episodes-model.js";
 import { Icon } from "../icons.js";
@@ -283,6 +286,7 @@ function PlayerLayer({ player }) {
         ${screenButton()}
       </div>
     </div>
+    ${youtube && html`<${JumpStrip} url=${player.url} time=${time} seek=${seek} onSwitch=${(to) => playHere(to, { shield, link: to })} />`}
     ${youtube && duration > 0 && html`<${Timeline} time=${time} duration=${duration} seek=${seek}/>`}
     ${youtube &&
     html`<div class="player-controls" role="group" aria-label=${title}>

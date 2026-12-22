@@ -98,8 +98,11 @@
 /* ---- the explorer ----------------------------------------------------------------------------- */
 
 .panel.tn-panel { background: radial-gradient(120% 30% at 100% 0%, color-mix(in srgb, var(--tn-a) 22%, transparent), transparent 70%), var(--panel); }
+@media (max-width: 760px) { /* over the page, not beside it: nothing shows through */
+  .panel.tn-panel { background: radial-gradient(120% 30% at 100% 0%, color-mix(in srgb, var(--tn-a) 22%, transparent), transparent 70%), var(--surface-solid); }
+}
 @media (min-width: 761px) {
-  .panel.tn-panel { width: min(620px, 100vw - 32px); }
+  .panel.tn-panel { width: min(680px, 100vw - 32px); }
 }
 .tn-explorer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding-bottom: 20px; }
 .tn-explorer > .group-title { gap: 7px; min-height: 26px; margin-top: 4px; }
@@ -136,17 +139,6 @@
 
 .tn-error { display: grid; justify-items: start; gap: 10px; padding: 14px 16px; border-radius: var(--r-m); background: var(--surface-2); }
 
-/* While the AI works: its steps, one after another. */
-.tn-waiting { display: grid; justify-items: center; gap: 14px; padding: 22px 16px; border-radius: var(--r-l); background: color-mix(in srgb, var(--ai) 7%, var(--surface-2)); }
-.tn-orbit { display: grid; place-items: center; width: 58px; height: 58px; border-radius: 50%; background: conic-gradient(from 0deg, var(--ai), transparent 60%, var(--ai)); animation: spin 2.4s linear infinite; }
-.tn-orbit .icon { width: 26px; height: 26px; padding: 13px; border-radius: 50%; background: var(--surface-2); color: var(--ai); animation: spin 2.4s linear infinite reverse; box-sizing: content-box; }
-.tn-waiting ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; justify-self: stretch; }
-.tn-waiting li { display: flex; align-items: center; gap: 9px; color: var(--text-3, var(--text-2)); font-size: 14px; opacity: 0.55; transition: opacity 0.3s, color 0.3s; }
-.tn-waiting li .icon { flex: none; width: 16px; height: 16px; }
-.tn-waiting li.now { color: var(--text); opacity: 1; }
-.tn-waiting li.now .icon { color: var(--ai); animation: pulse 1.2s ease-in-out infinite; }
-.tn-waiting li.done { color: var(--text-2); opacity: 0.9; }
-.tn-waiting li.done .icon { color: var(--ok); }
 
 /* The broadcasts live, a card per channel with its language and casters. */
 .tn-broadcasts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); gap: 8px; }
@@ -165,27 +157,13 @@
 .tn-broadcast > small { display: flex; align-items: center; gap: 5px; color: var(--text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tn-broadcast > small .icon { flex: none; width: 13px; height: 13px; }
 
-/* Sessions and matches, behind two tabs. */
+/* Days and matches, behind two tabs. */
 .tn-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-2); }
 .tn-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; border: 0; border-radius: 11px; background: none; color: var(--text-2); font: inherit; font-size: 14px; font-weight: 620; transition: background 0.2s, color 0.2s, box-shadow 0.2s; }
 .tn-tabs button .icon { width: 16px; height: 16px; }
 .tn-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 6px 16px -10px rgb(0 0 0 / 0.45); }
 .tn-tabs button:disabled { opacity: 0.4; }
 
-.tn-sessions { display: grid; gap: 12px; }
-.tn-session { display: grid; gap: 10px; min-width: 0; padding: 14px; border-radius: var(--r-l); background: var(--surface-2); }
-.tn-session.on-tv { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
-.tn-session header { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.tn-day { display: grid; place-items: center; align-content: center; flex: none; width: 48px; height: 52px; border-radius: 14px; background: linear-gradient(160deg, color-mix(in srgb, var(--tn-a) 30%, var(--surface-3)), color-mix(in srgb, var(--tn-b) 22%, var(--surface-3))); line-height: 1; }
-.tn-day b { font: 720 20px/1 var(--display); }
-.tn-day small { margin-top: 3px; color: var(--text-2); font-size: 11px; font-weight: 650; text-transform: uppercase; letter-spacing: 0.05em; }
-.tn-day .icon { width: 20px; height: 20px; }
-.tn-session-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.tn-session-text b { font-size: 15.5px; font-weight: 660; line-height: 1.25; }
-.tn-session-text small { color: var(--text-2); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tn-versions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.tn-versions::-webkit-scrollbar { display: none; }
-.tn-versions .chip { flex: none; gap: 7px; }
 .tn-who { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px 8px; color: var(--text); font-size: 13.5px; font-weight: 580; }
 .tn-who .icon { width: 15px; height: 15px; color: var(--text-2); }
 .tn-who small { grid-column: 2; color: var(--text-2); font-size: 12px; font-weight: 500; }
@@ -340,8 +318,175 @@
 
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) {
-  .tn-orbit, .tn-orbit .icon, .pc-seg.looking, .pc-seg.on::after, .pc-live-dot, .pc-matches-dot, .pc-matches-pick { animation: none; }
+  .tl-spin, .tl-ghost i, .tl-day.air .tl-knot, .pc-seg.looking, .pc-seg.on::after, .pc-live-dot, .pc-matches-dot, .pc-matches-pick { animation: none; }
 }
 .es-channels { margin: 4px 0 2px; }
 .es-channels .choice-pill { min-height: 34px; font-size: 13px; padding: 6px 12px; }
 .tn-target { max-width: 100%; }
+
+/* ---- a championship day by day (views/esports-explorer.js) -------------------------------------- */
+
+/* The thread: the days in a row that swipes, under the stage each stretch is of. A line runs through the knots. */
+.tl-thread { --tl-gap: 6px; display: flex; gap: 18px; margin: 0 -20px; padding: 4px 20px 12px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; }
+.tl-thread::-webkit-scrollbar { display: none; }
+.tl-stretch { align-content: start; --tl-tone: color-mix(in srgb, var(--tn-a), var(--tn-b) calc(var(--tl-shift, 0) * 33%)); display: grid; grid-template-rows: auto auto; gap: 8px; flex: none; min-width: 0; }
+.tl-stage { position: relative; display: block; min-width: 0; height: 20px; border-bottom: 2px solid color-mix(in srgb, var(--tl-tone) 60%, transparent); }
+.tl-stage span { position: sticky; left: 0; display: inline-block; max-width: 100%; padding-right: 8px; color: color-mix(in srgb, var(--tl-tone) 62%, var(--text)); font: 700 11px/16px var(--display); letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tl-days { display: flex; align-items: start; gap: var(--tl-gap); }
+.tl-day { position: relative; display: grid; grid-template-rows: 14px 28px 13px 18px 6px; justify-items: center; align-items: center; gap: 1px; width: 58px; padding: 9px 0 10px; border: 0; border-radius: 18px; background: var(--surface-2); color: var(--text); font: inherit; scroll-snap-align: center; transition: background 0.2s, color 0.2s, transform 0.12s, box-shadow 0.2s; }
+.tl-stretch > .tl-days:only-child, .tl-days:has(> :only-child) { min-width: 88px; }
+/* A long stage over one day keeps its name to the day's width and a bit. */
+.tl-day > small { color: var(--text-2); font-size: 11px; font-weight: 640; line-height: 1; text-transform: capitalize; }
+.tl-day > b { font: 700 23px/1 var(--display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.tl-month { text-transform: uppercase !important; letter-spacing: 0.05em; font-size: 10px !important; }
+/* The knot: hollow to see, half filled halfway, a tick once seen; the thread goes from one to the next. */
+.tl-knot { position: relative; z-index: 1; display: grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; background: var(--surface-3); box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--tl-tone) 70%, transparent); }
+.tl-day::after { content: ""; position: absolute; z-index: 0; top: 75px; left: calc(50% + 7px); width: calc(100% + var(--tl-gap) - 14px); height: 2px; background: color-mix(in srgb, var(--tl-tone) 45%, transparent); pointer-events: none; }
+.tl-day:last-child::after { display: none; }
+.tl-day.half .tl-knot { background: linear-gradient(90deg, var(--tl-tone) 50%, var(--surface-3) 50%); }
+.tl-day.seen .tl-knot { width: 18px; height: 18px; background: var(--ok); box-shadow: none; color: #fff; }
+.tl-day.seen .tl-knot .icon { width: 11px; height: 11px; stroke-width: 3.4; }
+.tl-day.unfilmed:not(.on) > b, .tl-day.unfilmed:not(.on) > small { opacity: 0.5; }
+.tl-day.soon .tl-knot { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 18%, transparent); }
+.tl-day.today > small:first-child { color: var(--bad); font-weight: 740; }
+.tl-day.air .tl-knot { background: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); animation: pulse 1.6s ease-in-out infinite; }
+.tl-beads { display: flex; gap: 3px; height: 5px; }
+.tl-beads i { width: 5px; height: 5px; border-radius: 50%; background: color-mix(in srgb, var(--tl-tone) 75%, var(--text)); }
+.tl-beads i.soon { background: none; box-shadow: inset 0 0 0 1.2px color-mix(in srgb, var(--text) 35%, transparent); }
+.tl-day.on { background: linear-gradient(165deg, var(--tn-a), var(--tn-b)); color: #fff; box-shadow: 0 16px 28px -18px var(--tn-b); }
+.tl-day.on > small { color: rgb(255 255 255 / 0.82); }
+.tl-day.on .tl-knot { background: rgb(255 255 255 / 0.25); box-shadow: inset 0 0 0 2px #fff; }
+.tl-day.on.half .tl-knot { background: linear-gradient(90deg, #fff 50%, rgb(255 255 255 / 0.2) 50%); }
+.tl-day.on.seen .tl-knot { background: #fff; color: var(--tn-b); }
+.tl-day.on .tl-beads i { background: rgb(255 255 255 / 0.9); }
+.tl-day:active { transform: scale(0.95); }
+.tl-day:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (hover: hover) { .tl-day:not(.on):hover { background: var(--surface-3); } }
+
+/* The day under it. */
+.tl-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px; border-radius: var(--r-l); background: radial-gradient(120% 220px at 50% 0%, color-mix(in srgb, var(--tn-a) 13%, transparent), transparent 100%), var(--surface-2); animation: tl-in 0.28s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.tl-panel.on-tv { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 50%, transparent); }
+@keyframes tl-in { from { opacity: 0; transform: translateY(6px); } }
+.tl-head { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; align-items: center; gap: 8px; text-align: center; }
+.tl-title { display: grid; gap: 3px; min-width: 0; }
+.tl-title small { color: var(--text-2); font-size: 12.5px; font-weight: 600; }
+.tl-title small::first-letter { text-transform: uppercase; }
+.tl-title b { font: 680 19px/1.2 var(--display); letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.tl-step { width: 44px; height: 44px; background: color-mix(in srgb, var(--text) 6%, transparent); }
+.tl-step:disabled { opacity: 0.25; }
+
+.tl-versions { display: flex; gap: 8px; margin: 0 -14px; padding: 2px 14px; overflow-x: auto; scrollbar-width: none; }
+.tl-versions::-webkit-scrollbar { display: none; }
+.tl-version { display: inline-flex; flex: none; align-items: center; gap: 8px; max-width: 240px; min-height: 44px; padding: 6px 12px 6px 10px; border: 0; border-radius: 14px; background: color-mix(in srgb, var(--text) 6%, transparent); color: var(--text); font: inherit; text-align: left; transition: background 0.2s, box-shadow 0.2s; }
+.tl-version > span:not(.tn-lang) { display: grid; min-width: 0; }
+.tl-version b { font-size: 13.5px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-version small { color: var(--text-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-version > .icon { width: 14px; height: 14px; color: var(--ok); stroke-width: 3; }
+.tl-version[aria-checked="true"] { background: var(--surface-solid, var(--surface)); box-shadow: inset 0 0 0 2px var(--accent); }
+.tl-half { flex: none; width: 11px; height: 11px; border-radius: 50%; background: linear-gradient(90deg, var(--accent) 50%, transparent 50%); box-shadow: inset 0 0 0 1.5px var(--accent); }
+
+.tl-actions { display: flex; gap: 8px; min-width: 0; }
+.tl-actions .tn-watch { flex: 1; min-width: 0; height: auto; min-height: 54px; gap: 12px; padding: 8px 16px; }
+.tl-actions .tn-watch > span { display: grid; min-width: 0; text-align: left; line-height: 1.25; }
+.tl-actions .tn-watch b { font-size: 15.5px; font-weight: 680; }
+.tl-actions .tn-watch small { color: inherit; opacity: 0.85; font-size: 12.5px; font-weight: 560; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-actions .tn-watch:disabled { opacity: 0.75; }
+.tl-again, .tl-next { flex: none; min-height: 54px; height: auto; justify-content: center; }
+.tl-again { width: 54px; padding: 0; }
+
+/* The matches along the video. */
+.tl-track { position: relative; display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.tl-track::before { content: ""; position: absolute; top: 20px; bottom: 26px; left: 8px; width: 2px; border-radius: 2px; background: linear-gradient(color-mix(in srgb, var(--tn-a) 70%, transparent), color-mix(in srgb, var(--tn-b) 55%, transparent)); }
+.tl-match { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 10px; }
+.tl-node { z-index: 1; align-self: start; width: 12px; height: 12px; margin: 15px 0 0 3px; border-radius: 50%; background: var(--surface-solid, var(--surface-3)); box-shadow: inset 0 0 0 3px var(--tn-a), 0 0 0 3px var(--surface-2); }
+.tl-card { position: relative; display: grid; gap: 8px; min-width: 0; padding: 10px 12px 12px; border-radius: 16px; background: color-mix(in srgb, var(--text) 4%, transparent); }
+/* The whole card jumps to its match; the covered sides and the games stay over it. */
+.tl-hit { position: absolute; inset: 0; border: 0; border-radius: inherit; background: none; cursor: pointer; transition: background 0.15s; }
+.tl-hit:active { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tl-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.tl-card > :not(.tl-hit) { position: relative; pointer-events: none; }
+.tl-card .tn-cover, .tl-games button { pointer-events: auto; }
+.tl-play { display: grid; place-items: center; flex: none; width: 30px; height: 30px; margin: -3px -3px -3px auto; border-radius: 50%; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+.tl-play .icon { width: 12px; height: 12px; fill: currentColor; }
+.tl-match.followed .tl-card { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--lit) 55%, transparent); }
+.tl-match.quiet .tl-node { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--text) 30%, transparent), 0 0 0 3px var(--surface-2); }
+.tl-line { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 20px; }
+.tl-line small { color: var(--text-2); font-size: 12px; font-weight: 560; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-when { flex: none; color: color-mix(in srgb, var(--tn-a) 45%, var(--text)); font: 680 13px/1.2 var(--display); font-variant-numeric: tabular-nums; }
+.tl-when i { margin-left: 2px; font-style: normal; opacity: 0.6; }
+.tl-line .live-mark { color: var(--bad); font-size: 11px; }
+.tl-here, .tl-left { flex: none; display: inline-flex; align-items: center; gap: 4px; color: var(--accent); font-size: 11.5px; font-weight: 680; }
+.tl-here .live-mark { color: inherit; }
+.tl-here .live-mark i { background: var(--accent); }
+.tl-left .icon { width: 13px; height: 13px; }
+.tl-sides { display: grid; grid-template-columns: auto minmax(0, 400px) auto; justify-content: center; align-items: center; gap: 10px; }
+.tl-logo { display: grid; place-items: center; width: 30px; height: 30px; object-fit: contain; }
+.tl-logo.none { border-radius: 10px; background: color-mix(in srgb, var(--tn-a) 18%, transparent); color: var(--text-2); font: 700 14px var(--display); }
+.tl-sides .tn-sides b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 15px; font-weight: 660; line-height: 1.2; white-space: normal; text-wrap: balance; overflow-wrap: anywhere; }
+.tl-sides .tn-sides b.lost { font-weight: 520; }
+.tl-games { display: flex; flex-wrap: wrap; gap: 6px; }
+.tl-games button { min-height: 32px; padding: 0 11px; border: 0; border-radius: 999px; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--text-2); font: inherit; font-size: 12.5px; font-weight: 620; transition: background 0.15s, color 0.15s; }
+.tl-games button:active { background: var(--accent-soft); color: var(--accent); }
+.tl-go { flex: none; width: 44px; height: 44px; background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
+.tl-go .icon { width: 16px; height: 16px; fill: currentColor; }
+.tl-match.here .tl-card { background: var(--accent-soft); }
+.tl-match.here .tl-node, .tl-mark.here .tl-node { background: var(--accent); box-shadow: 0 0 0 3px var(--surface-2), 0 0 0 6px var(--accent-soft); }
+@media (hover: hover) {
+  .tl-games button:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+  .tl-hit:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 4%, transparent); }
+  .tl-hit:hover:not(:disabled) ~ .tl-line .tl-play { background: var(--accent); color: var(--on-accent); }
+}
+.tl-mark { position: relative; display: grid; grid-template-columns: 18px minmax(0, 1fr); align-items: center; gap: 10px; }
+.tl-mark .tl-node { align-self: center; margin-top: 0; width: 10px; height: 10px; margin-left: 4px; }
+.tl-mark button { display: grid; grid-template-columns: 62px minmax(0, 1fr) auto; align-items: center; gap: 8px; min-height: 44px; padding: 4px 12px; border: 0; border-radius: 12px; background: none; color: var(--text); font: inherit; text-align: left; }
+.tl-mark button > b { font-size: 14px; font-weight: 580; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-mark button > .icon { width: 13px; height: 13px; color: var(--text-2); fill: currentColor; }
+.tl-mark.here button { background: var(--accent-soft); }
+.tl-track:has(.tl-mark) { gap: 2px; }
+.tl-none { padding: 8px 4px; text-align: center; }
+
+/* How the search goes; the other editions; before anything is known. */
+.tl-looking { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 44px; padding: 8px 14px; border-radius: var(--r-m); background: var(--surface-2); }
+.tl-looking.on { justify-content: start; background: color-mix(in srgb, var(--ai) 9%, var(--surface-2)); }
+.tl-looking > span:not(.tl-spin) { display: grid; min-width: 0; }
+.tl-looking b { font-size: 14px; font-weight: 640; }
+.tl-looking small { color: var(--text-2); font-size: 12.5px; }
+.tl-spin { flex: none; width: 22px; height: 22px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--ai) 25%, transparent); border-top-color: var(--ai); animation: spin 0.9s linear infinite; }
+.tl-ghost { display: flex; gap: 6px; overflow: hidden; }
+.tl-ghost i { flex: none; width: 58px; height: 100px; border-radius: 18px; background: var(--surface-2); animation: pulse 1.4s ease-in-out infinite; }
+.tl-unsaid { display: flex; flex-wrap: wrap; gap: 8px; }
+.tl-editions { display: grid; gap: 8px; min-width: 0; }
+.tl-years { display: flex; gap: 8px; margin: 0 -20px; padding: 2px 20px 6px; overflow-x: auto; scrollbar-width: none; }
+.tl-years::-webkit-scrollbar { display: none; }
+.tl-year { display: grid; flex: none; gap: 2px; min-width: 84px; padding: 11px 16px; border: 0; border-radius: 16px; background: linear-gradient(150deg, color-mix(in srgb, var(--tn-a) 16%, var(--surface-2)), color-mix(in srgb, var(--tn-b) 10%, var(--surface-2))); color: var(--text); font: inherit; text-align: left; }
+.tl-year b { font: 700 17px/1.1 var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tl-year small { color: var(--text-2); font-size: 11.5px; white-space: nowrap; }
+.tl-year:active { transform: scale(0.96); }
+.tl-year.busy { animation: pulse 1s ease-in-out infinite; }
+
+/* What was left half watched, over the shelf. */
+.tl-left-row { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(min(100%, 290px), 420px); gap: 10px; margin: 0 -16px 12px; padding: 2px 16px; overflow-x: auto; scrollbar-width: none; }
+.tl-left-row::-webkit-scrollbar { display: none; }
+.tl-left-card { --tn-a: rgb(120 132 160); --tn-b: rgb(62 70 92); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 12px 14px; border-radius: var(--r-l); background: radial-gradient(130% 160% at 0% 0%, color-mix(in srgb, var(--tn-a) 26%, transparent), transparent 64%), var(--surface-2); }
+.tl-left-card.major { --tn-a: rgb(84 132 255); --tn-b: rgb(118 76 230); }
+.tl-left-card.top { --tn-a: rgb(255 184 64); --tn-b: rgb(214 74 130); }
+.tl-left-text { display: grid; gap: 3px; min-width: 0; padding: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; }
+.tl-left-text b { font: 680 17px/1.2 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-left-text small { color: var(--text-2); font-size: 12.5px; font-weight: 580; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tl-left-beads { display: flex; gap: 4px; margin-top: 5px; }
+.tl-left-beads i { flex: 0 1 16px; height: 4px; border-radius: 2px; background: color-mix(in srgb, var(--text) 14%, transparent); }
+.tl-left-beads i.seen { background: color-mix(in srgb, var(--tn-a) 65%, transparent); }
+.tl-left-beads i.on { background: linear-gradient(90deg, var(--tn-a), var(--tn-b)); box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--tn-a) 45%, transparent); }
+.tl-left-card .tl-go { width: 50px; height: 50px; background: var(--accent); color: var(--on-accent); }
+.tl-left-card .tl-go.busy { animation: pulse 1s ease-in-out infinite; }
+.tn-web { justify-self: start; }
+
+.pc-days { display: flex; justify-content: space-between; gap: 8px; }
+.pc-days .chip { gap: 6px; }
+
+@media (max-width: 380px) {
+  .tl-sides { gap: 7px; }
+  .tl-logo { width: 24px; height: 24px; }
+  .tl-sides .tn-sides b { font-size: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .tl-panel { animation: none; } }

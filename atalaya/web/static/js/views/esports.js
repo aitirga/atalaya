@@ -1,8 +1,8 @@
 // The TV's «Esports» tab: the games and channels the house follows. Search lives in esports-search.js.
 // At the top, the briefing the assistant writes each morning from the web
 // (esports_brief.py); then what is being played now, the streams live (esports.py), the agenda of
-// the coming days, the tournaments to explore (esports-tournaments.js: their whole sessions with the
-// casters in Spanish or English, and a jump to each match), the last results, what was already broadcast and the news. A
+// the coming days, the tournaments to explore (esports-tournaments.js, and esports-explorer.js day by day:
+// their whole broadcasts in Spanish or English, and a jump to each match), the last results, what was already broadcast and the news. A
 // tap on anything that is broadcast, now or before, puts it on the TV through its PC (views/pc.js), or
 // plays it on this device inside the page (views/player.js) when this device chose «En el móvil» or the
 // TV has no PC.
@@ -28,7 +28,9 @@ import "../strings-esports.js";
 import { ContentResults, CreatorsPane, SearchIdeas, SharedChannel, creatorLives, creatorsLiveCount, creatorsOfGames, takeShared, useCreatorsFeed } from "./creators.js";
 import { GamesSheet, followedKeys } from "./esports-games.js";
 import { EsportsSearch, gameName } from "./esports-search.js";
-import { TournamentExplorer, TournamentShelf, atLink } from "./esports-tournaments.js";
+import { LeftHalfway, TournamentExplorer } from "./esports-explorer.js";
+import { TournamentShelf, atLink } from "./esports-tournaments.js";
+import { leftOpen } from "../esports-timeline.js";
 import { labelOn } from "../watch-target.js";
 import { videoMac } from "../mac-play.js";
 import { MacVideo, seekOnMac, watchOnMac } from "./mac-video.js";
@@ -455,7 +457,10 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
   const [opening, setOpening] = useState(null);
   const [channel, setChannel] = useState(null);
   const [link, setLink] = useState("");
-  const [exploring, setExploring] = useState(null);
+  // The championship open: left without closing it, this device opens it again for a while.
+  const [exploring, setExploring] = useState(() => leftOpen(readPref));
+  const [exploringDay, setExploringDay] = useState(null);
+  const explore = (item, day = null) => { setExploringDay(day); setExploring(item); };
   const [looking, setLooking] = useState(null);
   const [reminding, setReminding] = useState(null); // the match a hold asked to be reminded of (reminders.js)
   const now = useNow();
@@ -720,9 +725,10 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
     ${reminding && html`<${RemindSheet} event=${reminding} onClose=${() => setReminding(null)} />`}
 
     <div class="group-title"><span>${t("esports.events")}</span></div>
-    <${TournamentShelf} key=${game} keys=${keys} gameName=${gameName} now=${now} onExplore=${setExploring} feeds=${live} opening=${opening} onOpen=${open} />
+    <${LeftHalfway} game=${game === ALL ? null : game} gameName=${gameName} opening=${opening} onSeek=${seek} onOpen=${open} onExplore=${explore} />
+    <${TournamentShelf} key=${game} keys=${keys} gameName=${gameName} now=${now} onExplore=${explore} feeds=${live} opening=${opening} onOpen=${open} />
     ${exploring &&
-    html`<${TournamentExplorer} item=${exploring} streams=${live[exploring.game]?.items || []} gameName=${gameName} pc=${mac ? { state: { page: mac.state?.video } } : canWatch ? pc : null} opening=${opening} onOpen=${open} onSeek=${seek} onClose=${() => setExploring(null)} />`}
+    html`<${TournamentExplorer} key=${exploring.id} item=${exploring} day=${exploringDay} streams=${live[exploring.game]?.items || []} gameName=${gameName} pc=${mac ? { state: { page: mac.state?.video } } : canWatch ? pc : null} opening=${opening} onOpen=${open} onSeek=${seek} onExplore=${explore} onClose=${() => setExploring(null)} />`}
 
     ${results.length > 0 &&
     html`<div class="group-title">

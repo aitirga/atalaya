@@ -114,6 +114,9 @@ class Game:
     keywords: tuple[str, ...] = ()
     uploads: bool = False  # its archives are the channels' uploads, not only their finished live streams
     about: str = ""  # what the day's briefing is told of it when it is not a videogame (esports_brief.py)
+    # YouTube channels that keep the whole broadcasts of its championships, years of them: (@handle, language).
+    # Only searched when a championship is opened (esports_archive.py), never asked on their own.
+    library: tuple[tuple[str, str], ...] = ()
 
     @property
     def on_twitch(self) -> bool:
@@ -141,6 +144,21 @@ GAMES: dict[str, Game] = {
             ("@lolesports", "UCvqRdlKsE5Q8mf8YXbdIJLw"),
             ("@LEC", "UCWWZjhmokTbezUQr1kbbEYQ"),
         ),
+        library=(
+            ("@LESESPORTS", "es"),
+            ("@lolesportsla", "es"),
+            ("@LVPward", "es"),
+            ("@Ibai_Extra", "es"),
+            ("@lolesports", "en"),
+            ("@LEC", "en"),
+            ("@LCKglobal", "en"),
+            ("@LPL_English", "en"),
+            ("@LCS", "en"),
+            ("@EpicSkillshot", "en"),
+            ("@Caedrel", "en"),
+            ("@lolpacificen", "en"),
+            ("@eventvods", "en"),
+        ),
         broadcasters=("les", "lec", "lck", "lvpes"),
         follows=("G2 Esports", "Movistar KOI", "T1"),
         sources=(
@@ -157,6 +175,21 @@ GAMES: dict[str, Game] = {
             ("@ChesscomES", "UC3Pi-wg_YPjnd3RSEDQ2V8w"),
             ("@chess", "UC5kS0l76kC0xOzMPtOmSFGw"),
         ),
+        library=(
+            ("@ChesscomESEventos", "es"),
+            ("@ChesscomES", "es"),
+            ("@FIDE_chess", "en"),
+            ("@ChesscomEvents", "en"),
+            ("@chess", "en"),
+            ("@ChessBaseIndiachannel", "en"),
+            ("@STLChessClub", "en"),
+            ("@freestyle_chess", "en"),
+            ("@tatasteelchesstournament", "en"),
+            ("@maestroluison", "es"),
+            ("@TakeTakeTakeApp", "en"),
+            ("@NorwayChess", "en"),
+            ("@EWC_Extra", "en"),
+        ),
         follows=("Magnus Carlsen", "Hikaru Nakamura", "Gukesh"),
         sources="chess.com/events, fide.com, lichess.org/broadcast, theweekinchess.com, chessbase.com",
         hours=4.0,
@@ -167,6 +200,22 @@ GAMES: dict[str, Game] = {
         ("esl_sc2", "wardiii", "harstem", "rotterdam08", "starcraft"),
         ("@WardiTV", "@StarCraft"),
         archives=(("@WardiTV", "UC-kJ4M7QkznEU9nUDepR1Lw"),),
+        library=(
+            ("@EnkiAlexanderTV", "es"),
+            ("@SOOPesports_EN", "en"),
+            ("@WardiTV", "en"),
+            ("@ReviveSC2", "en"),
+            ("@taketv", "en"),
+            ("@PiGCasts", "en"),
+            ("@esl", "en"),
+            ("@ESLArchives", "en"),
+            ("@EWC_Extra", "en"),
+            ("@StarCraftEsports", "en"),
+            ("@WinterStarcraft", "en"),
+            ("@CranKyDucklings", "en"),
+            ("@ZombieGrub", "en"),
+            ("@steadfastsc2", "en"),
+        ),
         broadcasters=("esl_sc2", "wardiii"),
         follows=("Serral", "Clem", "Maru"),
         sources=(
@@ -181,6 +230,15 @@ GAMES: dict[str, Game] = {
         ("valorant", "valorant_emea"),
         ("@ValorantEsports",),
         archives=(("@ValorantEsports", "UCA1d3HFGFUmkKr2JIUA5Vlw"),),
+        library=(
+            ("@VALORANTEsportsLA", "es"),
+            ("@ValorantEsports", "en"),
+            ("@valorant_americas", "en"),
+            ("@vctemea", "en"),
+            ("@VCTPacific", "en"),
+            ("@VALORANTEsportsCN", "en"),
+            ("@VALORANTChallengersAmericas", "en"),
+        ),
         broadcasters=("valorant",),
         sources="valorantesports.com, vlr.gg",
     ),
@@ -193,6 +251,16 @@ GAMES: dict[str, Game] = {
             ("@BLASTPremier", "UC9k--dE_UE0Faxzgb_DDkYQ"),
             ("@ESLCS", "UCPq2ETz4aAGo2Z-8JisDPIA"),
         ),
+        library=(
+            ("@Peluso33YT", "es"),
+            ("@ESLCS", "en"),
+            ("@BLASTPremier", "en"),
+            ("@pgl", "en"),
+            ("@ESLArchives", "en"),
+            ("@BLASTPremierVOD", "en"),
+            ("@PGL_VODs", "en"),
+            ("@EWC_Extra", "en"),
+        ),
         broadcasters=("eslcs", "blastpremier"),
         sources="hltv.org, blast.tv/cs/tournaments, pro.eslgaming.com",
     ),
@@ -202,6 +270,16 @@ GAMES: dict[str, Game] = {
         ("dota2ti",),
         ("@dota2",),
         archives=(("@dota2", "UCTQKT5QqO3h7y32G8VzuySQ"),),
+        library=(
+            ("@americaesportsdota2", "es"),
+            ("@dota2", "en"),
+            ("@PGL_DOTA2", "en"),
+            ("@ESLDota2", "en"),
+            ("@BLASTDota", "en"),
+            ("@ESLArchives", "en"),
+            ("@wxcdota", "en"),
+            ("@EWC_Extra", "en"),
+        ),
         broadcasters=("dota2ti",),
         sources="dota2.com/esports, Liquipedia Dota 2",
     ),
@@ -211,6 +289,13 @@ GAMES: dict[str, Game] = {
         ("rocketleague",),
         ("@rlesports",),
         archives=(("@rlesports", "UCdKuPY64fEpI4cdlBSyvEJw"),),
+        library=(
+            ("@RocketCaliente", "es"),
+            ("@rlesports", "en"),
+            ("@EWC_Extra", "en"),
+            ("@gezzlyrl", "en"),
+            ("@joejonrl", "en"),
+        ),
         broadcasters=("rocketleague",),
         sources="rocketleague.com, Liquipedia Rocket League",
     ),
@@ -622,6 +707,14 @@ def ago(text: Any, now: float) -> int | None:
     return int(now - int(found.group(1)) * AGO_UNITS[key])
 
 
+def _about(text: str) -> int:
+    """How far off «3 years ago» can be: one of its unit and a half (YouTube rounds down)."""
+    now = 10**10
+    said = ago(text, now)
+    count = int(found.group()) if (found := re.search(r"\d+", text)) else 1
+    return int(1.5 * (now - said) / max(count, 1)) if said is not None else 0
+
+
 def clock_length(text: Any) -> int | None:
     """«6:45:57» as seconds."""
     parts = str(text or "").strip().split(":")
@@ -640,11 +733,13 @@ def title_language(title: Any) -> str:
     return {"kr": "ko", "cn": "zh", "jp": "ja", "br": "pt"}.get(code, code)
 
 
-def parse_youtube_search(data: Any, now: float) -> list[dict[str, Any]]:
+def parse_youtube_search(data: Any, now: float, uploads: bool = False) -> list[dict[str, Any]]:
     """The live videos and the finished live broadcasts of a YouTube search page, in its order.
 
     A live one carries the «LIVE» badge and «N watching»; a finished broadcast says «Streamed … ago» and
-    its length. Uploads (highlights, recaps), announced streams and short fragments are left out."""
+    its length. Uploads (highlights, recaps), announced streams and short fragments are left out; with
+    `uploads`, the long ones are kept too, each row saying whether it was `streamed`, and `about` how far off
+    the day it gives can be, in seconds («3 years ago»)."""
     items: dict[str, dict[str, Any]] = {}
     for found in _renderers(data):
         video = str(found.get("videoId") or "")
@@ -658,6 +753,8 @@ def parse_youtube_search(data: Any, now: float) -> list[dict[str, Any]]:
             handle = base
         elif re.fullmatch(r"UC[\w-]{22}", uid):
             handle = f"channel/{uid}"
+        elif uploads and owner.get("text"):
+            handle = ""  # a video two channels sign has no address of either: its own page says whose it is
         else:
             continue
         title = html.unescape(_plain(found.get("title")))
@@ -687,8 +784,11 @@ def parse_youtube_search(data: Any, now: float) -> list[dict[str, Any]]:
         when = _plain(found.get("publishedTimeText"))
         seconds = clock_length(_plain(found.get("lengthText")))
         start = ago(when, now)
-        if not when.startswith("Streamed") or start is None or (seconds or 0) < MIN_BROADCAST_SECONDS:
+        streamed = when.startswith("Streamed")
+        if start is None or not (streamed or uploads) or (seconds or 0) < MIN_BROADCAST_SECONDS:
             continue
+        if uploads:
+            row |= {"streamed": streamed, "about": _about(when)}
         items[row["id"]] = {
             **row,
             "title": broadcast_title(title),
@@ -787,6 +887,7 @@ class Esports:
         self._thumbs: OrderedDict[str, tuple[float, bytes, str]] = OrderedDict()
         self._locks: dict[str, asyncio.Lock] = {}
         self._searches: dict[tuple[str, bool], tuple[float, list[dict[str, Any]]]] = {}
+        self._archives: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
         self._aired: dict[tuple[str, int], list[dict[str, Any]]] = {}  # what each archive had when it last answered
         # The tournaments of a game to look up on YouTube: (game, live) -> [{id, name}]. Set by
         # esports_tournaments.py; live=True wants the ones on now, False also those ended these weeks.
@@ -940,6 +1041,53 @@ class Esports:
             self._searches = {k: v for k, v in self._searches.items() if v[0] > time.monotonic()}
         self._searches[mark] = (time.monotonic() + (SEARCH_LIVE_SECONDS if live else PAST_SECONDS), items)
         return items
+
+    async def youtube_archive(self, query: str, handle: str = "") -> list[dict[str, Any]]:
+        """The long videos YouTube finds for `query`, in everything or inside one channel (`handle`), however old:
+        finished broadcasts and uploads of half an hour or more. Kept half an hour, also when there are none."""
+        mark = (handle.casefold(), query.casefold())
+        kept = self._archives.get(mark)
+        if kept and kept[0] > time.monotonic():
+            return kept[1]
+        url = f"https://www.youtube.com/{handle}/search" if handle else "https://www.youtube.com/results"
+        params = {"query" if handle else "search_query": query, "hl": "en", "gl": "ES"}
+        headers = {"Accept-Language": "en-US,en;q=0.9"}
+        async with self.session().get(url, params=params, cookies=YOUTUBE_COOKIES, headers=headers) as answer:
+            if answer.status == 404:  # the channel has gone
+                return []
+            if answer.status != 200:
+                raise EsportsError(f"YouTube's search answered {answer.status}")
+            page = await answer.text()
+        data = youtube_data(page)
+        if data is None:
+            raise EsportsError("YouTube's search page had no data")
+        items = [item for item in parse_youtube_search(data, time.time(), uploads=True) if "start" in item]
+        if len(self._archives) > 160:
+            self._archives = {k: v for k, v in self._archives.items() if v[0] > time.monotonic()}
+        self._archives[mark] = (time.monotonic() + PAST_SECONDS, items)
+        return items
+
+    async def twitch_archive(self, logins: list[str], since: float, until: float) -> list[dict[str, Any]]:
+        """What those Twitch channels broadcast between two moments and still keep (weeks; more when they saved it)."""
+        if not self.twitch or not logins:
+            return []
+        users = await self._helix([("login", login) for login in logins[:20]], "users")
+
+        async def one(user: str) -> list[dict[str, Any]]:
+            found: list[dict[str, Any]] = []
+            cursor = ""
+            for _page in range(4):
+                asked = [("user_id", user), ("type", "all"), ("sort", "time"), ("first", "100")]
+                body = await self._helix_body([*asked, *([("after", cursor)] if cursor else [])], "videos") or {}
+                rows = [item for row in body.get("data") or [] if (item := twitch_video(row))]
+                found += [row for row in rows if since <= row["start"] <= until]
+                cursor = str((body.get("pagination") or {}).get("cursor") or "")
+                if not cursor or not rows or rows[-1]["start"] < since:
+                    break
+            return found
+
+        results = await asyncio.gather(*(one(str(u["id"])) for u in users if u.get("id")), return_exceptions=True)
+        return [item for result in results if isinstance(result, list) for item in result]
 
     async def _event_videos(self, key: str, game: Game, live: bool) -> list[dict[str, Any]]:
         """The YouTube videos of the game's tournaments on now (live) or these weeks (past), by their names.
@@ -1198,6 +1346,12 @@ class DemoEsports(Esports):
             ("youtube", "@EitbEus", "eitb", "HITZETIK HORTZERA: Euskal Herriko Bertsolari Txapelketa", 7, 1.0),
         ),
     }
+
+    async def youtube_archive(self, query: str, handle: str = "") -> list[dict[str, Any]]:
+        return []  # the demo never asks the sites
+
+    async def twitch_archive(self, logins: list[str], since: float, until: float) -> list[dict[str, Any]]:
+        return []
 
     def _past_items(self, key: str) -> list[dict[str, Any]]:
         now = time.time()

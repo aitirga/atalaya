@@ -179,3 +179,18 @@
 @media (max-width: 760px) {
   .panel.es-search-panel { height: 68dvh; }
 }
+
+/* Where a game's championships can be watched: its channels, and the look for more of them. */
+.es-sources { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+.es-sources a { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 9px; min-height: 44px; padding: 5px 10px; border-radius: 12px; background: color-mix(in srgb, var(--text) 5%, transparent); color: var(--text); text-decoration: none; }
+.es-sources a > span:not(.tn-lang) { display: grid; min-width: 0; }
+.es-sources b { font-size: 13.5px; font-weight: 620; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.es-sources small { color: var(--text-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.es-sources .tn-lang { justify-self: center; white-space: nowrap; }
+.es-discover > .btn { justify-self: start; }
+.es-sources .icon { width: 14px; height: 14px; color: var(--text-2); justify-self: center; }
+.es-game-sources { display: grid; gap: 10px; justify-items: stretch; padding: 4px 14px 14px; }
+.es-game-sources .btn { justify-self: start; }
+.es-src { width: 38px; height: 38px; background: none; color: var(--text-2); }
+.es-src[aria-expanded="true"] { background: var(--accent-soft); color: var(--accent); }
+.es-src .icon { width: 17px; height: 17px; }

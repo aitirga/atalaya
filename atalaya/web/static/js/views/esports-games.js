@@ -12,7 +12,7 @@ import { t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
 import { refresh, store, toast } from "../store.js";
 import "../strings-esports.js";
-import { gameName } from "./esports-search.js";
+import { SourceList, gameName } from "./esports-search.js";
 
 let wanted = null; // the games being saved, ahead of the server's answer
 let saving = 0;
@@ -74,8 +74,36 @@ function Glance({ game, glance }) {
   return html`<small class="es-glance">${where.length ? where.join(" · ") : t("esports.games.nothing")}</small>`;
 }
 
+/** A game's channels, and a thorough look for more of them: the AI on the web and YouTube's own evidence. */
+function Sources({ game }) {
+  const [busy, setBusy] = useState(false);
+  const name = gameName(game.key);
+  const known = (game.library || []).map((one) => ({ url: `https://www.youtube.com/${one.handle}`, label: one.handle.slice(1), language: one.language }));
+  const handles = new Set(known.map((one) => one.label.toLowerCase()));
+  const sources = [
+    ...game.youtube.filter((handle) => !handles.has(handle.slice(1).toLowerCase())).map((handle) => ({ url: `https://www.youtube.com/${handle}`, label: handle.slice(1) })),
+    ...known,
+    ...game.twitch.map((login) => ({ url: `https://www.twitch.tv/${login}`, label: login })),
+  ];
+  const find = () => {
+    setBusy(true);
+    post("api/esports/sources", { game: game.key })
+      .then(({ added, ok, ...state }) => {
+        store.esports = state;
+        toast(!added.length ? t("esports.src.nothing") : t(added.length === 1 ? "esports.src.added.one" : "esports.src.added", { n: added.length }));
+      })
+      .catch((error) => toast(t(error.message === "busy" ? "esports.find.busy" : /limit|tomorrow|requests/i.test(error.message) ? "esports.find.limit_reached" : "esports.find.unavailable")))
+      .finally(() => setBusy(false));
+  };
+  return html`<div class="es-game-sources" role="group" aria-label=${`${t("esports.src")}: ${name}`}>
+    ${sources.length ? html`<${SourceList} sources=${sources} />` : html`<small class="hint">${t("esports.src.none")}</small>`}
+    ${!store.esports?.demo && html`<button type="button" class="btn small" disabled=${busy} onClick=${find}><${Icon} name="search" />${t(busy ? "esports.src.finding" : "esports.src.find")}</button>`}
+  </div>`;
+}
+
 function GameRow({ game, on, glance, first, last, reorder, onToggle, onMove, onOpen }) {
   const name = gameName(game.key);
+  const [showing, setShowing] = useState(false);
   return html`<div class=${`row es-game${on ? "" : " dim"}${glance.live ? " live" : ""}`}>
     <span class="row-icon es-mono" aria-hidden="true">${monogram(game.key, name)}</span>
     ${on
@@ -84,6 +112,7 @@ function GameRow({ game, on, glance, first, last, reorder, onToggle, onMove, onO
         </button>`
       : html`<span class="row-text"><b>${name}</b><${Glance} game=${game} glance=${glance} /></span>`}
     <span class="row-end">
+      ${on && html`<button type="button" class="round es-src" aria-expanded=${String(showing)} aria-label=${t("esports.src.open", { name })} title=${t("esports.src")} onClick=${() => setShowing(!showing)}><${Icon} name="antenna" /></button>`}
       ${reorder &&
       html`<span class="sp-mini">
         <button type="button" disabled=${first} aria-label=${t("esports.games.up", { name })} title=${t("esports.games.up", { name })} onClick=${() => onMove(game.key, -1)}><${Icon} name="up" /></button>
@@ -91,7 +120,8 @@ function GameRow({ game, on, glance, first, last, reorder, onToggle, onMove, onO
       </span>`}
       <button type="button" role="switch" class="toggle" aria-checked=${String(on)} aria-label=${t("esports.games.follow", { name })} title=${t("esports.games.follow", { name })} onClick=${() => onToggle(game.key, !on)}></button>
     </span>
-  </div>`;
+  </div>
+  ${on && showing && html`<${Sources} game=${game} />`}`;
 }
 
 /**

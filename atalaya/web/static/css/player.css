@@ -100,6 +100,19 @@ html.playing, html.playing body { overflow: hidden; }
 .player-controls .main .icon { width: 28px; height: 28px; color: #000; fill: currentColor; }
 .player-controls .jump span { font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* A championship's broadcast: the match on, the ones at its sides, and every match a tap away. */
+.player-jumps { position: relative; flex: none; width: min(100%, 520px); margin: 0 auto; padding: 0 12px; box-sizing: border-box; }
+.player-jump-bar { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 8px; }
+.player-jump-bar > .player-btn { width: 44px; padding: 0; }
+.player-jump-bar > .player-btn:disabled { opacity: 0.3; }
+.player-match { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: 8px; min-height: 48px; padding: 5px 14px; border: 0; border-radius: 16px; background: rgb(255 255 255 / 0.12); color: #fff; font: inherit; text-align: left; cursor: pointer; }
+.player-match small { color: rgb(255 255 255 / 0.62); font-size: 11.5px; font-weight: 600; line-height: 1.2; }
+.player-match b { grid-column: 1; font: 650 15px/1.25 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-match .icon { grid-column: 2; grid-row: 1 / 3; width: 16px; height: 16px; color: rgb(255 255 255 / 0.7); }
+.player-matches { position: absolute; z-index: 3; bottom: calc(100% + 8px); left: 12px; right: 12px; display: grid; gap: 10px; max-height: min(52dvh, 420px); padding: 12px; border-radius: 20px; background: #15171d; box-shadow: 0 24px 60px -20px #000, inset 0 0 0 1px rgb(255 255 255 / 0.1); overflow-y: auto; overscroll-behavior: contain; --text: #fff; --text-2: rgb(255 255 255 / 0.62); --surface-2: #15171d; --surface-3: #262a34; color: #fff; }
+
+.player.youtube:has(.player-jumps) .player-stage iframe { max-width: calc((100dvh - 246px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9); }
+
 /* Only render the seek slider and both times after an explicit reveal. */
 .player-timeline {
   display: flex; flex: none; align-items: center; justify-content: center; gap: 10px;
@@ -117,13 +130,27 @@ html.playing, html.playing body { overflow: hidden; }
   max-width: calc((100dvh - 234px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9);
 }
 
+.player.youtube:has(.player-jumps):has(.player-timeline) .player-stage iframe {
+  max-width: calc((100dvh - 290px - env(safe-area-inset-top) - env(safe-area-inset-bottom)) * 16 / 9);
+}
+
 /* On rotation only the controls need the safe insets. Keep the same iframe
    playing, and center any crop inside the actual stage, including in fullscreen. */
 .player-float { display: none; }
 @media (orientation: landscape) and (max-height: 560px) and (max-width: 1024px), (orientation: landscape) and (pointer: coarse) {
   .player { padding: 0; }
   .player-bar, .player-controls { display: none; }
-  .player.youtube:has(.player-timeline) .player-stage iframe { max-width: none; }
+  .player.youtube:has(.player-timeline) .player-stage iframe,
+  .player.youtube:has(.player-jumps) .player-stage iframe,
+  .player.youtube:has(.player-jumps):has(.player-timeline) .player-stage iframe { max-width: none; }
+  /* The matches over the video, between the buttons of its corners, dimmed with them while it plays. */
+  .player-jumps { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: 50%; width: min(42vw, 340px); padding: 0; transform: translateX(-50%); }
+  .player-jumps .player-btn, .player-match { background: rgb(0 0 0 / 0.55); }
+  .player-jump-bar { gap: 4px; }
+  .player-match { min-height: 44px; padding: 4px 12px; }
+  .player-matches { top: calc(100% + 8px); bottom: auto; left: 0; right: 0; max-height: calc(100dvh - 84px); }
+  .player-stage:has(.player-float.playing) ~ .player-jumps:not(.open) { animation: player-dim 0.35s 2.5s both; }
+  .player-stage:has(.player-float.playing) ~ .player-jumps:has(:focus-visible) { animation: none; }
   .player > .player-timeline {
     position: absolute; bottom: calc(8px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
     max-width: calc(100% - 32px - env(safe-area-inset-left) - env(safe-area-inset-right));

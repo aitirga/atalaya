@@ -3,6 +3,9 @@
 With `pandascore_token`, games listed in VIDEOGAMES get their matches, results and logos from
 the provider. When enabled, the assistant uses these rows as facts for the daily briefing.
 
+It also keeps every edition of each championship since years ago, with the moment each match really began:
+what esports_archive.py needs to find a past championship and to jump to a match inside its broadcasts.
+
 Only the top of each scene comes (tiers S, A and B), plus every match of whoever the house follows.
 Rows come out in the shape the model answers in (esports_brief's _SCHEMA), so they go through the same
 checks (esports_brief.clean); the logos go apart, by team name.
@@ -11,6 +14,8 @@ checks (esports_brief.clean); the logos go apart, by team name.
 from __future__ import annotations
 
 import asyncio
+import re
+import time
 from datetime import UTC, datetime, timedelta, tzinfo
 from typing import Any
 from urllib.parse import urlsplit
@@ -26,16 +31,50 @@ VIDEOGAMES = {
     "cs2": "csgo",
     "dota2": "dota2",
     "valorant": "valorant",
+    "rl": "rl",
 }  # esports.GAMES' key -> PandaScore's slug
+# The games a house can add that PandaScore covers too, by the name they are added with (esports.words).
+MORE_VIDEOGAMES = {
+    "overwatch": "ow",
+    "overwatch 2": "ow",
+    "rainbow six siege": "r6siege",
+    "rainbow 6 siege": "r6siege",
+    "tom clancy s rainbow six siege": "r6siege",
+    "tom clancy s rainbow six siege x": "r6siege",
+    "rainbow six siege x": "r6siege",
+    "call of duty": "codmw",
+    "ea sports fc": "fifa",
+    "mobile legends": "mlbb",
+    "mobile legends bang bang": "mlbb",
+    "honor of kings": "kog",
+    "arena of valor": "kog",
+    "starcraft brood war": "starcraft-brood-war",
+    "starcraft": "starcraft-brood-war",
+    "league of legends wild rift": "lol-wild-rift",
+    "wild rift": "lol-wild-rift",
+}
+SLUGS = frozenset({*VIDEOGAMES.values(), *MORE_VIDEOGAMES.values()})
 TIERS = frozenset({"s", "a", "b"})
 LOGO_HOSTS = frozenset({"cdn.pandascore.co", "cdn-api.pandascore.co"})
 MAX_TABLES = 3  # the standings of a game: the tournaments running now, or else the last one that had any
 PER_PAGE = 100
+MAX_PAGES = 6  # of an edition's matches: a league's whole season
+LEAGUES_SECONDS = 12 * 3600.0  # a game's leagues and their editions are asked again after this long
+EDITION_TIERS = {"s": "top", "a": "major"}  # any other is minor
 TIMEOUT = aiohttp.ClientTimeout(total=20)
+
+
+# Leagues whose everyday name is another one.
+LEAGUE_NAMES = {"Global StarCraft II League": "GSL", "LVP SL": "Superliga LVP"}
 
 
 class PandaScoreError(RuntimeError):
     pass
+
+
+def slug_of(key: str) -> str | None:
+    """PandaScore's slug of a game: by its key in esports.GAMES, or the slug itself; None when not covered."""
+    return VIDEOGAMES.get(key) or (key if key in SLUGS else None)
 
 
 def _iso(moment: datetime) -> str:
@@ -155,6 +194,17 @@ def logos_of(matches: list[dict[str, Any]]) -> dict[str, str]:
     return found
 
 
+def _best_tiers(tournaments: list[dict[str, Any]]) -> dict[int, str]:
+    order = {"top": 0, "major": 1, "minor": 2}
+    found: dict[int, str] = {}
+    for one in tournaments:
+        serie = one.get("serie_id") or (one.get("serie") or {}).get("id")
+        tier = EDITION_TIERS.get(str(one.get("tier") or "").lower(), "minor")
+        if isinstance(serie, int) and order[tier] < order.get(found.get(serie, ""), 3):
+            found[serie] = tier
+    return found
+
+
 def tournament_title(tournament: dict[str, Any]) -> str:
     """LEC Winter 2027 · Regular Season."""
     league = str((tournament.get("league") or {}).get("name") or "").strip()
@@ -195,9 +245,107 @@ def once(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return kept
 
 
+def epoch(value: Any) -> int | None:
+    try:
+        return int(datetime.fromisoformat(str(value or "").replace("Z", "+00:00")).timestamp())
+    except ValueError:
+        return None
+
+
+# A pairing that an earlier result decided: knowing who plays it tells who won before.
+_DECIDED = re.compile(
+    r"\b(?:quarter ?-?finals?|semi ?-?finals?|finals?|lower|upper|winners?|losers?|elimination|decider|"
+    r"advancement|third place|3rd place|tie ?-?breaker|round (?:[2-9]|\d\d))\b",
+    re.I,
+)
+
+
+def match_round(match: dict[str, Any]) -> str:
+    """«Quarterfinal 2» of «Quarterfinal 2: NRG vs WB»; "" when the name is only its two sides."""
+    name = str(match.get("name") or "")
+    return " ".join(name.split(":", 1)[0].split())[:40] if ":" in name else ""
+
+
+def edition_match(match: dict[str, Any]) -> dict[str, Any] | None:
+    """One match of an edition with the moment it (and each of its games) began, or None when it was not played
+    nor is to be. `spoiler`: who plays it gives away an earlier result."""
+    status = match.get("status")
+    begin = epoch(match.get("begin_at") or match.get("scheduled_at"))
+    if begin is None or status not in ("finished", "running", "not_started"):
+        return None
+    sides = [*_sides(match), {}, {}][:2]
+    a, b = side_name(sides[0]), side_name(sides[1])
+    if status != "not_started" and not (a and b):
+        return None
+    stage = " ".join(str((match.get("tournament") or {}).get("name") or "").split())[:40]
+    which = match_round(match)
+    score = {r.get("team_id") or r.get("player_id"): r.get("score") for r in match.get("results") or []}
+    points = [score.get(side.get("id")) for side in sides]
+    ids = [side.get("id") for side in sides]
+    games = match.get("number_of_games")
+    done = status == "finished"
+    winner = match.get("winner_id") if done else None
+    full = [str(side.get("name") or "").strip() for side in sides]
+    return {
+        "id": f"ps{match.get('id')}",
+        "stage": stage or None,
+        "round": which or None,
+        "begin": begin,
+        "until": epoch(match.get("end_at")) if done else None,
+        "status": {"finished": "over", "running": "live"}.get(str(status), "soon"),
+        "a": a or "TBD",
+        "b": b or "TBD",
+        "names": [[name for name in pair if name] for pair in ((a, full[0]), (b, full[1]))],
+        "logos": [
+            url if urlsplit(url).scheme == "https" and urlsplit(url).hostname in LOGO_HOSTS else None
+            for url in (str(side.get("image_url") or "") for side in sides)
+        ],
+        "format": f"Bo{games}" if match.get("match_type") == "best_of" and games else None,
+        "spoiler": bool(_DECIDED.search(which) or (not which and _DECIDED.search(f"{stage} {_playoffs(stage)}"))),
+        "score": f"{points[0]}-{points[1]}" if done and None not in points else None,
+        "winner": None if not winner else "a" if winner == ids[0] else "b" if winner == ids[1] else None,
+        "games": [
+            at
+            for game in sorted(match.get("games") or [], key=lambda g: g.get("position") or 0)
+            if (at := epoch(game.get("begin_at"))) is not None
+        ],
+        "streams": [
+            url
+            for stream in match.get("streams_list") or []
+            if isinstance(stream, dict) and (url := stream_link(stream.get("raw_url")))
+        ][:12],
+    }
+
+
+def _playoffs(stage: str) -> str:
+    """A match of the playoffs whose name says no round was decided by the stage before."""
+    return "finals" if "playoff" in stage.casefold() else ""
+
+
+def edition(league: dict[str, Any], serie: dict[str, Any]) -> dict[str, Any] | None:
+    """One edition of a league («Worlds» + «2023») as a tournament of the list, or None without its dates."""
+    start = str(serie.get("begin_at") or "")[:10]
+    if not re.fullmatch(r"\d{4}-\d\d-\d\d", start) or not isinstance(serie.get("id"), int):
+        return None
+    end = str(serie.get("end_at") or "")[:10]
+    name = " ".join(str(league.get("name") or "").split())
+    name = LEAGUE_NAMES.get(name, name)
+    full = " ".join(str(serie.get("full_name") or serie.get("name") or "").split())
+    title = f"{name} {full}".strip() if full.casefold() not in name.casefold() else name
+    if not re.search(r"\b(?:19|20)\d\d\b", title):
+        title = f"{title} {start[:4]}"
+    return {
+        "name": title[:70],
+        "start": start,
+        "end": end if end >= start else start,
+        "official": {"league": league.get("id"), "serie": serie["id"], "name": name},
+    }
+
+
 class PandaScore:
     def __init__(self, token: str) -> None:
         self.token = token.strip()
+        self._leagues: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self._session: aiohttp.ClientSession | None = None
 
     def session(self) -> aiohttp.ClientSession:
@@ -209,12 +357,63 @@ class PandaScore:
         if self._session is not None:
             await self._session.close()
 
+    async def leagues(self, key: str) -> list[dict[str, Any]]:
+        """Every league of the game with its editions: [{id, name, series: [{id, full_name, begin_at, end_at}]}]."""
+        slug = slug_of(key)
+        if slug is None:
+            return []
+        kept = self._leagues.get(slug)
+        if kept and kept[0] > time.monotonic():
+            return kept[1]
+        found: list[dict[str, Any]] = []
+        for page in range(1, MAX_PAGES + 1):
+            rows = await self._get(f"/{slug}/leagues", {"per_page": str(PER_PAGE), "page": str(page)})
+            found += rows
+            if len(rows) < PER_PAGE:
+                break
+        self._leagues[slug] = (time.monotonic() + LEAGUES_SECONDS, found)
+        return found
+
+    async def edition_matches(self, key: str, serie: int) -> list[dict[str, Any]]:
+        """The matches of one edition, in the order they were played (edition_match)."""
+        slug = slug_of(key)
+        if slug is None:
+            return []
+        found: list[dict[str, Any]] = []
+        for page in range(1, MAX_PAGES + 1):
+            asked = {"filter[serie_id]": str(serie), "per_page": str(PER_PAGE), "page": str(page), "sort": "begin_at"}
+            rows = await self._get(f"/{slug}/matches", asked)
+            found += [row for match in rows if (row := edition_match(match))]
+            if len(rows) < PER_PAGE:
+                break
+        return sorted(found, key=lambda row: row["begin"])
+
+    async def tiers(self, key: str, series: list[int]) -> dict[int, str]:
+        """How big each edition is («top», «major», «minor»), by its best tournament."""
+        slug = slug_of(key)
+        if slug is None or not series:
+            return {}
+        asked = {"filter[serie_id]": ",".join(str(one) for one in series), "per_page": str(PER_PAGE)}
+        return _best_tiers(await self._get(f"/{slug}/tournaments", asked))
+
+    async def of_year(self, key: str, year: int) -> dict[int, str]:
+        """The editions of the top two tiers that began in `year`: {serie id: tier}."""
+        slug = slug_of(key)
+        if slug is None:
+            return {}
+        asked = {
+            "filter[tier]": "s,a",
+            "range[begin_at]": f"{year}-01-01T00:00:00Z,{year}-12-31T23:59:59Z",
+            "per_page": str(PER_PAGE),
+        }
+        return _best_tiers(await self._get(f"/{slug}/tournaments", asked))
+
     async def standings(self, key: str) -> list[dict[str, Any]]:
         """The tables of the game's top tournaments running now, or else of the last ones that had one.
 
         [{id, title, rows: [{rank, team, logo, record}]}]. A playoff with no team placed yet has none.
         """
-        slug = VIDEOGAMES.get(key)
+        slug = slug_of(key)
         if slug is None:
             return []
         running = await self._get(f"/{slug}/tournaments/running", {"per_page": "50"})
@@ -265,7 +464,7 @@ class PandaScore:
         behind_days: int = 4,
     ) -> dict[str, Any] | None:
         """{matches, results, logos} of that game, or None when PandaScore does not cover it."""
-        slug = VIDEOGAMES.get(key)
+        slug = slug_of(key)
         if slug is None:
             return None
         moment = datetime.fromtimestamp(now, UTC)
