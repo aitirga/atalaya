@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.140
+
+- Nutrition te propone los platos que quedan del día para llegar a tu meta, primero los tuyos y con la ración ajustada. La meta sale de un modelo nuevo de peso y metabolismo que separa el agua del peso real, aprende tu mantenimiento de tus comidas y tu báscula, y proyecta tu peso con su margen. También ves qué ha cambiado y qué pasaría comiendo distinto.
+
 ## 0.10.139
 
 - Jugar en el Mac ya no pierde de vista la partida cuando macOS entra en Modo Juego: la red se mantiene estable y al cerrar desde Atalaya se cierra siempre. Lossless Scaling tampoco dice que no puede con un juego que aún se está abriendo.
