@@ -9,7 +9,7 @@ const body = {
   now: { level: 80, margin: 0.4 },
   days: { "2026-03-29": [80.1, 0.5], [end]: [80, 0.4] },
   energy: { total: 2400 },
-  upkeep: { [end]: [2400, 120, 1700, 2500], "2026-03-29": [2900, 120, 1700, 2300] },
+  upkeep: { [end]: [2400, 120, 1700, 2500], "2026-03-29": [2900, 120, 1700, 2000] },
   ahead: Array.from({ length: 52 }, (_, i) => ({ days: 7 * (i + 1), mid: 80, steady: 80 - 0.1 * (i + 1), margin: 1 + i / 10, per: i + 1, error: 0.5 })),
 };
 const cfg = { height: 178, adult: true, adaptive: true, autoBase: true, target: 75, pace: 0.5 };
@@ -51,13 +51,13 @@ test("the goal follows the server's maintenance day by day, inside its bounds", 
   assert.equal(s.total, 2400);
   assert.equal(s.basal, 1700);
   assert.equal(s.learned, -100);
-  assert.equal(s.floor, 0.8 * 2500);
-  assert.equal(s.startingGoal, 2000);
+  assert.equal(s.floor, 0.8 * 2400);
+  assert.equal(s.startingGoal, 1968);
   // Far from the equations it stops, and a manual maintenance is left alone.
-  assert.equal(model(days, shift(end, -1), cfg, true, body).total, 2800);
+  assert.equal(model(days, shift(end, -1), cfg, true, body).total, 2600);
   assert.equal(model(days, end, { ...cfg, autoBase: false, base: 2300 }, true, body).total, 2300);
   assert.equal(model(days, end, cfg, true).goal, undefined);
   assert.equal(model(days, end, cfg, false, body).goal, undefined);
   const energy = overview({ entries, energy: true, body }, days, cfg, end)[0];
-  assert.match(energy.goal, /2000/);
+  assert.match(energy.goal, /1968/);
 });

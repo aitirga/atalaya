@@ -78,7 +78,7 @@ export function Metabolism({ data, show, cfg }) {
 /** What eating this much every day would do. */
 export function WhatIf({ data, stats, cfg }) {
   const e = data.body?.energy;
-  const floor = Math.ceil(Math.max(1200, stats.floor ?? 0.8 * (e?.equations ?? 0)) / 50) * 50;
+  const floor = Math.ceil(Math.max(1200, stats.floor ?? 0.8 * (e?.total ?? 0)) / 50) * 50;
   // The goal of the ring plus the workouts of a usual day. Without a goal, the maintenance.
   const planned = e && Math.round((stats.startingGoal ? stats.startingGoal + stats.usualCredit : e.total) / 50) * 50;
   const [chosen, choose] = useState(null);

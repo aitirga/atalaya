@@ -36,17 +36,18 @@ SIZE = FIRST + len(DRIVERS)
 # The weekly rhythm of 1,421 people with a connected scale, in parts of the weight: highest on
 # Monday, lowest on Friday (Turicchi et al., PLoS ONE 2020;15:e0232152, table 2).
 RHYTHM = (0.00167, 0.00013, 0.00053, -0.00021)
+# Fitted by tools/nutrition_lab/tune.py. The trained file (net.py) brings the latest ones.
 NOISE = dict(
-    scale=0.0026,  # of the weight: the scale, the clothes, the moment
-    water=0.0036,  # of the weight: a day's change in water nobody recorded
-    stay=0.5,  # share of the water left the next day
-    closed=0.3,  # Mcal: a closed day still has guesses in it
-    open=0.55,  # Mcal: a day without a diary
-    drift=0.012,  # Mcal: how much the maintenance wanders in a day
-    swing=0.075,  # Mcal: how much the imbalance changes in a day without a diary
-    memory=60,  # days: an imbalance does not last for ever
-    follow=0.08,  # how fast the recent imbalance follows the diary
-    noted=0.93,  # share of the food that a diary usually holds
+    scale=0.0046,  # of the weight: the scale, the clothes, the moment
+    water=0.0027,  # of the weight: a day's change in water nobody recorded
+    stay=0.36,  # share of the water left the next day
+    closed=0.5,  # Mcal: a closed day still has guesses in it
+    open=1.15,  # Mcal: a day without a diary
+    drift=0.0063,  # Mcal: how much the maintenance wanders in a day
+    swing=0.2,  # Mcal: how much the imbalance changes in a day without a diary
+    memory=8,  # days: an imbalance does not last for ever
+    follow=0.16,  # how fast the recent imbalance follows the diary
+    noted=0.78,  # share of the food that a diary usually holds
 )
 
 
@@ -287,7 +288,9 @@ def run(daily, today, profile, *, noise=NOISE, keep=True, watch=None):
         if keep:
             step["p"] = state.p
         rhythm = dot(week(day), state.x[WEEK:FIRST])
-        step.update(lasting=state.lasting, carried=state.recent.value or 0.0, prior=state.equations()[0])
+        step.update(
+            lasting=state.lasting, carried=state.recent.value or 0.0, prior=state.equations()[0] / noise["noted"]
+        )
         step["transition"], step["moved"] = state.advance(row)
         state.learn(row)
         mean, variance, _ = expected(state, day + DAY)

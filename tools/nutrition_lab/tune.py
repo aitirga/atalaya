@@ -27,7 +27,7 @@ FREE = dict(
     open=(0.1, 1.5),
     drift=(0.002, 0.06),
     swing=(0.01, 0.3),
-    memory=(8, 200),
+    memory=(3, 200),
     follow=(0.01, 0.4),
     noted=(0.75, 1.0),
 )

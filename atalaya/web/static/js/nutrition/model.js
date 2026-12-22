@@ -1,6 +1,6 @@
 export const MAX_WEEKLY_LOSS = 1.25;
 const KCAL_PER_KG = 7700;
-const LEARNED_LIMIT = 500;
+const LEARNED_BOUNDS = [0.65, 1.3]; // of what the equations and the watch say
 const DAILY_PER_WEEKLY_KG = KCAL_PER_KG / 7;
 
 export function validGuidance(cfg) {
@@ -222,10 +222,10 @@ export function model(days, end, cfg, energy, body = null) {
   let learned = observed != null ? clamp((observed - base) * 0.5, -250, 250) : 0;
   const filtered = cfg.autoBase && body?.upkeep?.[end];
   if (filtered) {
-    // The equations and the watch set the ground, the diary and the scale correct it.
-    // The bounds keep a careless diary from taking the goal far away.
+    // The equations and the watch set the ground, the diary and the scale correct it, in the kcal
+    // of the diary: most people write down less than they eat. The bounds stop a wild one.
     base = filtered[3];
-    learned = clamp(filtered[0] - base, -LEARNED_LIMIT, LEARNED_LIMIT);
+    learned = clamp(filtered[0], LEARNED_BOUNDS[0] * base, LEARNED_BOUNDS[1] * base) - base;
     result.margin = filtered[1];
     result.basal = filtered[2];
   }
@@ -250,7 +250,7 @@ export function model(days, end, cfg, energy, body = null) {
   // The closest feasible deficit is the smallest of the requested amount and each upper bound.
   const guided = cfg.guided === true && validGuidance(cfg);
   if (cfg.guided && !guided && desiredPace) paceReason = "guidance";
-  const floor = guided ? cfg.intakeFloor : Math.max(1200, 0.8 * base);
+  const floor = guided ? cfg.intakeFloor : Math.max(1200, 0.8 * (filtered ? total : base));
   const limit = guided ? cfg.deficitLimit : total * 0.18;
   const planned = paceReason ? 0 : Math.min(requested, limit);
   const room = Math.max(0, baseline - floor);

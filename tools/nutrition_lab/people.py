@@ -59,7 +59,7 @@ def person(seed, days=240, *, energy=True, shifted=False):
     everyday = basal * rng.triangular(0.12, 0.6, 0.25)
     compensated = min(0.6, max(-0.05, rng.gauss(0.28, 0.14)))
     watch = rng.random() < (0.9 if energy else 0)
-    watch_bias = math.exp(rng.gauss(0, 0.3 if shifted else 0.2))
+    watch_bias = math.exp(rng.gauss(0, 0.35 if shifted else 0.25))
     rest_bias = 1 + rng.gauss(0, 0.07)
     burn = rng.uniform(5.5, 11) * weight / 75
     # Food, and what the diary makes of it.
@@ -71,6 +71,9 @@ def person(seed, days=240, *, energy=True, shifted=False):
     diary = rng.choice([0.0, 0.25, 0.6, 0.85, 0.95, 0.98]) if energy else 0
     forgets = min(0.5, max(-0.08, rng.gauss(0.14, 0.11)))
     forgets_more = rng.gauss(0, 0.0012) if shifted else 0
+    # Nobody keeps the same diary, or moves the same, all year: both wander, and jump now and then.
+    careless, restless = rng.choice([0, 0.001, 0.003, 0.005]), rng.choice([0, 0.004, 0.01])
+    stir = 1.0
     # The scale.
     steady = rng.choice([0.35, 0.6, 0.8, 0.92, 0.98])
     clothes = rng.choice([0.05, 0.1, 0.2, 0.4])
@@ -122,7 +125,9 @@ def person(seed, days=240, *, energy=True, shifted=False):
         habit, mood = intended[i]
         works = schedule[weekday] if rng.random() < 0.85 else not schedule[weekday] and trains
         minutes = max(10, rng.gauss(48, 18)) if works and rng.random() < 0.9 else 0
-        move = everyday * math.exp(rng.gauss(0, 0.22)) + minutes * burn
+        forgets = min(0.55, max(-0.1, forgets + rng.gauss(0, careless) + (rng.random() < 0.004) * rng.gauss(0, 0.07)))
+        stir = min(2.0, max(0.5, stir * math.exp(rng.gauss(0, restless) + (rng.random() < 0.003) * rng.gauss(0, 0.2))))
+        move = everyday * stir * math.exp(rng.gauss(0, 0.22)) + minutes * burn
         resting = basal + (13 * (fat - f0) + 92 * (lean - l0)) / KJ
         # Food.
         party = rng.random() < party_rate * (2.2 if weekday >= 4 else 0.5)
@@ -176,7 +181,7 @@ def person(seed, days=240, *, energy=True, shifted=False):
         elif energy and diary and rng.random() < 0.3:
             row["intake"] = round(eaten * rng.uniform(0.2, 0.8))
         daily[day] = row
-        typical = resting + (1 - compensated) * moving + adapt
+        typical = resting + (1 - compensated) * (moving + everyday * (stir - 1)) + adapt
         truth.append(
             dict(
                 day=day,
