@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.141
+
+- En Nutrition los entrenamientos van solos: la tarjeta del día ya no pide registrarlos ni importarlos de Salud, y descuenta los que detecta el Apple Watch.
+
 ## 0.10.140
 
 - Nutrition te propone los platos que quedan del día para llegar a tu meta, primero los tuyos y con la ración ajustada. La meta sale de un modelo nuevo de peso y metabolismo que separa el agua del peso real, aprende tu mantenimiento de tus comidas y tu báscula, y proyecta tu peso con su margen. También ves qué ha cambiado y qué pasaría comiendo distinto.
