@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.148
+
+- Acceso desde fuera: aviso en el móvil cuando un dispositivo nuevo consigue entrar, con su nombre y de quién es. Los intentos automáticos de internet quedan en el registro en una sola línea.
+
 ## 0.10.147
 
 - Esports: el cuadro de cada campeonato sin nombres, para ir directo a una semifinal o a una ronda sin spoilers; las búsquedas de directos van por turnos y se repiten si YouTube las corta. Nutrition: un entreno que el iPhone manda en dos partes ya cuenta entero.
