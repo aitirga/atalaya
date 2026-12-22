@@ -81,14 +81,19 @@ class Filter:
         self.carbs, self.recent = Usual(90), Usual(10)
         self.spread, self.seen = 1.0, 0
         self.closed = 0
-        # Before any reading: people of this size, or a wide guess.
-        guess = energy.labelled_water(profile, weight)
-        self.x = [weight, (guess or 2300 + 14 * (weight - 75)) / 1000, 0.0, 0.0, 1 - energy.COMPENSATED]
+        self.watched = False
+        self.body(weight)
+        # Before any diary, what the equations say, next to people of this size if they can be named.
+        total, sd = self.equations()
+        measured = energy.labelled_water(profile, weight)
+        if measured:
+            sd = max(sd, 0.12 * total)
+            total, sd, _ = energy.combine([("", total, sd), ("", measured * noise["noted"], 0.2 * measured)])
+        self.x = [weight, total / 1000, 0.0, 0.0, 1 - energy.COMPENSATED]
         self.x += [weight * r for r in RHYTHM] + [mean for _, mean, _ in DRIVERS.values()]
-        spread = [1.2, 0.45 if guess else 0.6, 0.35, weight * 0.005, 0.22]
+        spread = [1.2, sd / 1000, 0.35, weight * 0.005, 0.22]
         spread += [weight * 0.0013] * 4 + [sd for _, _, sd in DRIVERS.values()]
         self.p = [[spread[i] ** 2 if i == j else 0.0 for j in range(SIZE)] for i in range(SIZE)]
-        self.body(weight)
 
     def body(self, weight):
         """Refresh what the equations say of this body with the readings so far."""
@@ -125,20 +130,25 @@ class Filter:
         self.spread = min(3.0, max(0.35, self.spread * math.sqrt(1 + rate * (min(z, 3) ** 2 - 1))))
         return h, error, s, gain
 
-    def anchor(self):
-        """The equations and the watch are one more piece of evidence, spread over two months."""
-        if self.active.value is None:
-            total, sd = 1.6 * self.basal, 0.2 * self.basal
+    def equations(self):
+        """The maintenance the equations and the watch would give, in the diary's kcal, and its error."""
+        eat = 1 - energy.DIGESTION
+        if self.active.count < 7:
+            total, sd = 1.6 * self.basal, 0.17 * self.basal
         else:
-            keep = 1 - energy.COMPENSATED / 2
-            total = (self.basal + keep * self.active.value) / (1 - energy.DIGESTION)
-            sd = math.hypot(self.basal_sd, 0.25 * self.active.value) / (1 - energy.DIGESTION)
+            total = (self.basal + (1 - energy.COMPENSATED / 2) * self.active.value) / eat
+            sd = math.hypot(self.basal_sd, 0.25 * self.active.value) / eat
         # What people write down is below what they eat.
-        total, sd = total * self.noise["noted"], math.hypot(sd, 0.09 * total)
-        self.prior = (total, sd)
+        return total * self.noise["noted"], math.hypot(sd, 0.09 * total)
+
+    def anchor(self):
+        """Once a week they count as evidence: in full the first time the watch has a week, then lightly."""
+        total, sd = self.equations()
+        fresh = self.active.count >= 7 and not self.watched
+        self.watched = self.watched or fresh
         h = [0.0] * SIZE
         h[M] = 1.0
-        return (h, *self.observe(h, total / 1000, (sd / 1000) ** 2 * 60 / 7))
+        return (h, *self.observe(h, total / 1000, (sd / 1000) ** 2 * (1.3 if fresh else 60 / 7)))
 
     def learn(self, row):
         """What a finished day adds to the person's usual values."""
