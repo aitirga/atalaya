@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.147
+
+- Esports: el cuadro de cada campeonato sin nombres, para ir directo a una semifinal o a una ronda sin spoilers; las búsquedas de directos van por turnos y se repiten si YouTube las corta. Nutrition: un entreno que el iPhone manda en dos partes ya cuenta entero.
+
 ## 0.10.146
 
 - Esports: campeonatos de cualquier año, día a día, con sus directos en castellano y en inglés, salto de partida a partida dentro del vídeo y seguir donde se dejó. Búsqueda a fondo de las fuentes de cada juego.
