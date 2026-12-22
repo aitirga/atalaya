@@ -216,10 +216,16 @@ nutrition-preview port="18183": nutrition-model
     @printf '%s\n' 'http://127.0.0.1:{{port}}/#/casa/tools/nutrition'
     cd atalaya && ATALAYA_HOST=127.0.0.1 ATALAYA_DEMO=1 ATALAYA_PORT={{quote(port)}} uv run python -m atalaya_server
 
-# Compare next-day predictions to repeating the last weight using fictional records
+# Judge the weight models on invented people, next to the previous ones (just nutrition-benchmark 200)
 [group('Checks')]
-nutrition-benchmark:
-    PYTHONPATH=atalaya uv run python tools/nutrition_benchmark.py
+nutrition-benchmark people="60":
+    PYTHONPATH=tools/nutrition_lab:atalaya uv run python tools/nutrition_lab/judge.py --people {{people}}
+
+# Train the weight models again in GitHub Actions, on invented people only
+[group('Data')]
+nutrition-train people="2000":
+    gh workflow run nutrition-lab.yml -f people={{people}}
+    @echo "Follow it with 'gh run watch'. Then: gh run download RUN -n weight -D atalaya/atalaya_server/nutrition"
 
 # Create the Food photo iPhone shortcut for an Atalaya origin (signed on macOS)
 [group('Data')]

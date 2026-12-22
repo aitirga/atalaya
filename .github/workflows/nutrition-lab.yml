@@ -1,0 +1,109 @@
+name: Nutrition lab
+
+# Trains and judges the weight models of Nutrition on invented people (tools/nutrition_lab),
+# never on anybody's diary: fit the filter, simulate lives, train the network, and measure both
+# on people and on a world that the training did not see. The result is one small file to
+# commit as atalaya/atalaya_server/nutrition/weight.json.gz, and a report.
+#
+# Runs by hand, or on a push to a lab/ branch.
+
+on:
+  push:
+    branches: ["lab/**"]
+  workflow_dispatch:
+    inputs:
+      people:
+        description: Invented people per shard (there are 12)
+        default: "2000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PYTHONPATH: tools/nutrition_lab:atalaya
+  PEOPLE: ${{ inputs.people || '2000' }}
+
+jobs:
+  tune:
+    name: Fit the filter
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked
+      - run: uv run python tools/nutrition_lab/tune.py --people 240 --rounds 30 --minutes 18 --out filter.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: filter
+          path: filter.json
+
+  simulate:
+    name: Lives ${{ matrix.shard }}
+    needs: tune
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked
+      - uses: actions/download-artifact@v8
+        with:
+          name: filter
+      - run: >
+          uv run --with numpy python tools/nutrition_lab/train.py data --filter filter.json
+          --people "$PEOPLE" --first $((1000000 + 100000 * ${{ matrix.shard }})) --out shard-${{ matrix.shard }}.npz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shard-${{ matrix.shard }}
+          path: shard-*.npz
+          retention-days: 3
+
+  train:
+    name: Train the network
+    needs: simulate
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked
+      - uses: actions/download-artifact@v8
+        with:
+          merge-multiple: true
+      - run: >
+          uv run --with numpy --with torch --index https://download.pytorch.org/whl/cpu
+          python tools/nutrition_lab/train.py fit --filter filter.json --out weight.json.gz
+      - uses: actions/upload-artifact@v7
+        with:
+          name: weight
+          path: weight.json.gz
+
+  judge:
+    name: Judge · ${{ matrix.world }}
+    needs: train
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      matrix:
+        world: [kcal, kcal-shifted, weight, weight-shifted]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.0
+      - run: uv sync --locked
+      - uses: actions/download-artifact@v8
+        with:
+          name: weight
+          path: atalaya/atalaya_server/nutrition
+      - run: uv run python tools/nutrition_lab/judge.py --people 1500 --world ${{ matrix.world }} --out report-${{ matrix.world }}.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: report-${{ matrix.world }}
+          path: report-*.json
