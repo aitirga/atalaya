@@ -73,11 +73,11 @@ def test_the_past_tells_tissue_from_water():
     rows = life(120, intake=lambda i: 2500 if i < 90 else 2500 - 770)
     month = lambda: next(c for c in studied(rows)["changes"] if c["days"] == 30)  # noqa: E731
     before = month()
-    # The scale jumps on the last morning: mostly water, not fat.
+    # The scale jumps on the last morning: most of it is not body, and the page says so.
     rows[max(rows)]["weight"] += 1.3
     change = month()
     assert before["tissue"] == pytest.approx(-3, abs=0.6)
-    assert change["tissue"] - before["tissue"] < 0.35 < change["water"] - before["water"]
+    assert change["tissue"] - before["tissue"] < 0.35 and change["water"] > before["water"] + 0.1
     assert abs(change["fat"]) < abs(change["tissue"])
 
 

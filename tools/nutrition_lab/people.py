@@ -24,20 +24,26 @@ def mifflin(weight, height, age, male):
 
 
 def plan(rng, days):
-    """Intended daily imbalance (kcal) of a life: stretches of diet, of holding and of letting go."""
+    """Intended daily imbalance (kcal) of a life: stretches of diet, of holding and of letting go.
+
+    From two weeks to most of a year each, because nobody knows how long a stranger's diet lasts.
+    """
+    stretch = lambda low, high: round(math.exp(rng.uniform(math.log(low), math.log(high))))  # noqa: E731
     out = []
     mood = rng.choice(["hold", "diet", "hold", "gain"])
     while len(out) < days:
         if mood == "hold":
-            length, target = rng.randint(20, 120), rng.gauss(20, 90)
+            length, target = stretch(20, 300), rng.gauss(20, 90)
         elif mood == "diet":
-            length, target = rng.randint(18, 130), -rng.uniform(200, 950)
+            length, target = stretch(14, 330), -rng.uniform(150, 950)
         else:
-            length, target = rng.randint(14, 80), rng.uniform(120, 500)
+            length, target = stretch(14, 200), rng.uniform(100, 500)
         # A diet is followed less and less.
         tired = rng.uniform(0.0, 0.5) if mood == "diet" else 0
         out += [(target * (1 - tired * i / length), mood) for i in range(length)]
-        mood = rng.choice({"hold": ["diet", "gain", "hold"], "diet": ["hold", "gain"], "gain": ["diet", "hold"]}[mood])
+        mood = rng.choice(
+            {"hold": ["diet", "gain", "hold"], "diet": ["hold", "gain", "diet"], "gain": ["diet", "hold"]}[mood]
+        )
     return out[:days]
 
 
@@ -100,7 +106,8 @@ def person(seed, days=240, *, energy=True, shifted=False):
     daily, truth = {}, []
     start = START + DAY * rng.randrange(7)
     f0, l0 = fat, lean
-    appetite = rng.uniform(0, 60)
+    # Polidori 2016: hunger grows with the weight lost. How much differs, and some hold it off.
+    appetite = rng.choice([0, 1]) * rng.uniform(0, 60)
     for i in range(days):
         day = start + DAY * i
         weekday = day.weekday()

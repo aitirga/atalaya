@@ -81,7 +81,7 @@ El panel **Emitidas** compara la previsión para el día siguiente con el peso r
 
 La versión 4 separa lo que la báscula mezcla. Un **filtro de Kalman** sigue cada día cuatro cosas que no se ven: el peso de fondo (tejido), el agua de paso, el mantenimiento y el desequilibrio reciente entre lo que se come y lo que se gasta. Aprende además el ritmo de la semana y cuánto mueven tu báscula los hidratos, el entrenamiento, la cena, el sueño y cada tipo de exceso. Cada pesaje pesa según lo fiable que es: uno raro cuenta menos. Funciona sin calorías, solo con el peso, para el otro perfil.
 
-Encima, una **red neuronal recurrente** pequeña (GRU, menos de 100 kB) lee las sorpresas del filtro día a día y corrige la previsión, los próximos dos meses, el mantenimiento y sus márgenes. No conoce tu peso ni tus comidas, solo valores relativos al margen del filtro. La inferencia es Python puro y ocurre en casa.
+Encima, una **red neuronal recurrente** pequeña (GRU, 16 kB) lee las sorpresas del filtro día a día y corrige la previsión, los próximos dos meses, el mantenimiento y sus márgenes. No conoce tu peso ni tus comidas, solo valores relativos al margen del filtro. La inferencia es Python puro y ocurre en casa.
 
 La previsión de mañana combina tres cálculos: repetir el último peso, el filtro y el filtro con la red. Los pesos de la mezcla se aprenden con tus propios pesajes, así que una corrección que no te sirve se apaga sola. El margen apunta a acertar cuatro de cada cinco pesajes con [inferencia conforme adaptativa](https://arxiv.org/abs/2208.08401): se ensancha al fallar y se estrecha al acertar. La ficha de cada previsión muestra el reparto y las contribuciones, que son estadísticas y no demuestran causas. Las previsiones ya emitidas por versiones anteriores se conservan.
 
@@ -91,7 +91,19 @@ La previsión de mañana combina tres cálculos: repetir el último peso, el fil
 
 `tools/nutrition_lab` simula personas inventadas con el modelo fisiológico completo de Hall (glucógeno, sodio, agua, adaptación, grasa y masa magra), sus rutinas, los olvidos del diario, el error del reloj y el de la báscula. GitHub Actions ajusta el filtro, entrena la red y la juzga con personas que no ha visto, también en un mundo con hábitos y errores distintos a los del entrenamiento. **Ningún dato personal sale de casa ni interviene en el entrenamiento.** `just nutrition-train` repite el proceso y `just nutrition-benchmark` compara los modelos en local.
 
-@@RESULTS@@
+Entrenamiento de diciembre de 2026 con 22.000 personas inventadas. Error absoluto medio en otras 1.500 con calorías:
+
+| | Repetir el último peso | Versión 3 | Versión 4 | Aciertos del margen (objetivo 80 %) |
+|---|---|---|---|---|
+| Mañana | 0,98 kg | 0,84 kg | **0,63 kg** | 80 % |
+| 7 días | 0,83 kg | 0,73 kg | **0,49 kg** | 82 % |
+| 30 días | 1,38 kg | 1,72 kg | **1,07 kg** | 81 % |
+| 90 días | 2,27 kg | 4,42 kg | **2,01 kg** | 79 % |
+| Mantenimiento | | 303 kcal | **59 kcal** | 80 % |
+
+La versión 3 no proyectaba más allá de siete días; en 30 y 90 se prolonga su recta. Solo con el peso, sin calorías, mañana falla 0,74 kg y a 30 días 1,18 kg. El cambio de tejido en un mes se estima con 0,36 kg de error, frente a 1,20 kg al restar dos pesajes.
+
+**Dónde falla más.** En el mundo distinto, donde el diario se descuida cada vez más y el reloj se equivoca más, el peso conserva su margen (77–81 %), pero el del mantenimiento acierta solo el 60 %, con 95 kcal de error. Si cambias mucho tu forma de apuntar, ese margen se queda corto.
 
 Son cifras del simulador, no una medida de tu caso. La evaluación personal se obtiene en **Emitidas**.
 

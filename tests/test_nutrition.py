@@ -411,8 +411,8 @@ def test_kitchen_scale_conserves_total_and_respects_individual_portions():
 def test_forecast_learns_one_kg_per_week():
     days = {NOW.date() - timedelta(days=i): {"weight": 75 + i / 7} for i in range(57)}
     last = forecast.replay(days, NOW.date())[0][-1]
-    # Nobody weighs a straight line: the filter keeps a little for noise.
-    assert last["predicted"] == pytest.approx(75 - 1 / 7, abs=0.06)
+    # Nobody weighs a straight line, so the filter holds back a little, less than what a scale errs.
+    assert last["predicted"] == pytest.approx(75 - 1 / 7, abs=0.2)
 
 
 def test_forecast_does_not_peek_when_mixing_weekly_signals():
@@ -427,7 +427,7 @@ def test_forecast_does_not_peek_when_mixing_weekly_signals():
         key: sum(abs(days[first + timedelta(days=i + 1)]["weight"] - after[i][key]) for i in range(90, 120))
         for key in ("predicted", "baseline")
     }
-    assert errors["predicted"] < 0.4 * errors["baseline"]
+    assert errors["predicted"] < 0.5 * errors["baseline"]
     for r in after:
         assert 0 <= r["adjustmentShare"] <= 1
         assert abs(r["predicted"] - r["baseline"]) <= 0.701

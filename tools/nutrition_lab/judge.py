@@ -9,7 +9,7 @@ from datetime import timedelta
 
 import people
 import previous
-from atalaya_server.nutrition import body, forecast, net
+from atalaya_server.nutrition import body, course, forecast
 
 DAY = timedelta(days=1)
 AHEAD = (7, 14, 30, 60, 90)
@@ -67,6 +67,7 @@ def judge(job):
             out["past 30 smooth"].append(abs(smooth[i]["tissue"][0] - smooth[i - 30]["tissue"][0] - change))
     # Weeks ahead, from the last day of the diary, against the tissue that was really there.
     path = body.outlook(state, max(AHEAD), noise=forecast.FILTER)
+    record = course.Course(state, steps, answers)
     points = [(k - 42, seen[d]["weight"]) for k, d in enumerate(days[length - 43 : length]) if "weight" in seen[d]]
     rate, level = previous.slope(points) if points else (None, None)
     last = [seen[d]["weight"] for d in days[:length] if "weight" in seen[d]][-1]
@@ -76,10 +77,12 @@ def judge(job):
         out[f"+{h} line"].append(abs((level + rate * h if rate is not None else last) - fact))
         out[f"+{h} filter"].append(abs(path[h - 1]["mid"] - fact))
         out[f"+{h} filter in80"].append(abs(path[h - 1]["mid"] - fact) < 1.2816 * path[h - 1]["sd"])
-        shift, widen = answers[-1].get(min(h, net.AHEAD[-1]), (0, 1))
-        mid, sd = path[h - 1]["mid"] + shift * path[h - 1]["sd"], path[h - 1]["sd"] * widen
+        mid, margin = record.at(h)
+        out[f"+{h} pace"].append(abs(record.guesses(length - 1, h, 0.0)["pace"] - fact))
+        shift, widen = answers[-1].get(min(h, 60), (0.0, 1.0))
+        out[f"+{h} network"].append(abs(path[h - 1]["mid"] + shift * path[h - 1]["sd"] - fact))
         out[f"+{h} v4"].append(abs(mid - fact))
-        out[f"+{h} v4 in80"].append(abs(mid - fact) < 1.2816 * sd)
+        out[f"+{h} v4 in80"].append(abs(mid - fact) < margin)
     return {k: (sum(map(float, v)), len(v)) for k, v in out.items()}
 
 

@@ -12,7 +12,7 @@ import json
 import math
 from datetime import date, timedelta
 
-from . import body, net
+from . import body, course, net
 from .records import AITOR, WIDTHS
 
 DAY = timedelta(days=1)
@@ -130,7 +130,7 @@ def replay(daily, today, who=None):
     """Every day as it would have been forecast. Returns the forecasts and what the filter knows."""
     start = today - 730 * DAY
     recent = {d: row for d, row in daily.items() if start <= d <= today}
-    state, steps = body.run(recent, today, who or profile({}), noise=FILTER)
+    state, steps = body.run(recent, today, who or profile({}), noise=FILTER, watch=course.watcher(FILTER))
     answers = net.read(steps, LEARNED.get("net"))
     judge, result, pending = Judge(), [], None
     for step, answer in zip(steps, answers, strict=True):

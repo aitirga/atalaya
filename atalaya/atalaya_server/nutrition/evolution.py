@@ -7,12 +7,12 @@ numbers the page draws. Everything about energy stays out for a person without c
 import math
 from datetime import timedelta
 
-from . import body, energy, forecast, net
+from . import body, course, energy
 
 DAY = timedelta(days=1)
-INSIDE = 1.2816  # standard deviations for four in five
 WEEKS = 52
 YEAR = 366
+INSIDE = course.INSIDE
 WINDOWS = (7, 30, 90)
 
 
@@ -40,24 +40,18 @@ def upkeep(steps, answers):
     return result
 
 
-def ahead(state, answers, level, pace):
+def ahead(state, steps, answers, level, pace):
     """Every week for a year: what is likely, the same pace kept up, and what each extra Mcal a day would change."""
-    path = body.outlook(state, 7 * WEEKS, noise=forecast.FILTER)
-    known = [(0, (0.0, 1.0)), *((h, answers.get(h, (0.0, 1.0))) for h in net.AHEAD)]
+    record = course.Course(state, steps, answers)
     result = []
     for days in range(7, 7 * WEEKS + 1, 7):
-        point = path[days - 1]
-        # Between the horizons the network was taught, a straight line. Past the last, the same.
-        after = next((i for i, (h, _) in enumerate(known) if h >= days), len(known) - 1)
-        (h0, a), (h1, b) = known[after - 1], known[after]
-        part = min(1.0, (days - h0) / (h1 - h0))
-        shift, widen = (x + part * (y - x) for x, y in zip(a, b, strict=True))
-        mid, sd = corrected(point["mid"], point["sd"], (shift, widen))
+        point = record.path[days - 1]
+        mid, margin = record.at(days)
         result.append(
             dict(
                 days=days,
                 mid=round(mid, 2),
-                margin=round(INSIDE * sd, 2),
+                margin=round(margin, 2),
                 steady=round(level + point["kept"] * pace, 2),
                 per=round(point["per"], 2),
                 error=round(INSIDE * point["error"], 2),
@@ -111,7 +105,7 @@ def describe(daily, state, steps, answers, *, kcal):
             fatMargin=round(100 * INSIDE * spread, 1),
         ),
         changes=changes,
-        ahead=ahead(state, answers[-1], days[today.isoformat()][0], pace),
+        ahead=ahead(state, steps, answers, days[today.isoformat()][0], pace),
     )
     if not kcal:
         return result

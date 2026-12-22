@@ -38,16 +38,16 @@ SIZE = FIRST + len(DRIVERS)
 RHYTHM = (0.00167, 0.00013, 0.00053, -0.00021)
 # Fitted by tools/nutrition_lab/tune.py. The trained file (net.py) brings the latest ones.
 NOISE = dict(
-    scale=0.0046,  # of the weight: the scale, the clothes, the moment
-    water=0.0027,  # of the weight: a day's change in water nobody recorded
-    stay=0.36,  # share of the water left the next day
-    closed=0.5,  # Mcal: a closed day still has guesses in it
-    open=1.15,  # Mcal: a day without a diary
-    drift=0.0063,  # Mcal: how much the maintenance wanders in a day
-    swing=0.2,  # Mcal: how much the imbalance changes in a day without a diary
-    memory=8,  # days: an imbalance does not last for ever
-    follow=0.16,  # how fast the recent imbalance follows the diary
-    noted=0.78,  # share of the food that a diary usually holds
+    scale=0.0064,  # of the weight: the scale, the clothes, the moment
+    water=0.0047,  # of the weight: a day's change in water nobody recorded
+    stay=0.27,  # share of the water left the next day
+    closed=0.57,  # Mcal: a closed day still has guesses in it
+    open=1.5,  # Mcal: a day without a diary
+    drift=0.012,  # Mcal: how much the maintenance wanders in a day
+    swing=0.1,  # Mcal: how much the imbalance changes in a day without a diary
+    memory=3,  # days: an imbalance does not last for ever
+    follow=0.4,  # how fast the recent imbalance follows the diary
+    noted=0.79,  # share of the food that a diary usually holds
 )
 
 
@@ -275,7 +275,7 @@ def run(daily, today, profile, *, noise=NOISE, keep=True, watch=None):
     for i in range((today - first).days + 1):
         day = first + DAY * i
         row = daily.get(day, {})
-        step = {"day": day, "updates": []}
+        step = {"day": day, "index": i, "updates": []}
         state.profile = profile(day)
         if "weight" in row:
             step["updates"].append(state.weigh(day, row["weight"]))
