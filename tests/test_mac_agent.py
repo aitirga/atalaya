@@ -1,6 +1,8 @@
 """atalaya-mac: Moonlight opened with the picture asked for, watched, closed, and the Mac left as it was."""
 
 import json
+import plistlib
+import sqlite3
 import stat
 import sys
 from pathlib import Path
@@ -12,11 +14,15 @@ from atalaya_mac import agent, moonlight  # noqa: E402
 from atalaya_mac.config import Config  # noqa: E402
 
 PROGRAM = "/Applications/Moonlight.app/Contents/MacOS/Moonlight"
+ENHANCED = "/Applications/MoonlightEnhanced.app/Contents/MacOS/MoonlightEnhanced"
 OPEN = {"op": "open", "session": "abcd1234", "host": "salon-pc", "width": 2560, "height": 1440, "hz": 60, "kbps": 30000}
 
 
 class FakeMac:
-    def __init__(self):
+    def __init__(self, name="moonlight"):
+        self.name = name
+        self.program = ENHANCED if name == "enhanced" else PROGRAM
+        self.pids = 700 if name == "enhanced" else 900
         self.running = {}  # pid -> command
         self.awake = set()
         self.names = ["Salon-PC", "Otro"]
@@ -43,7 +49,14 @@ class FakeMac:
     def open(self, args):
         self.asked.append(args)
         if self.opens:
-            self.running[900 + len(self.asked)] = " ".join([PROGRAM, *args])
+            self.running[self.pids + len(self.asked)] = " ".join([self.program, *args])
+
+    def args(self, host, picture):
+        real = moonlight.EnhancedSystem if self.name == "enhanced" else moonlight.MacSystem
+        return real().args(host, picture)
+
+    def mark(self, host):
+        return moonlight.EnhancedSystem().mark(host) if self.name == "enhanced" else moonlight.MacSystem().mark(host)
 
     def end(self, pid, force):
         self.ended.append((pid, force))
@@ -65,16 +78,24 @@ def mac(tmp_path, monkeypatch):
     monkeypatch.setattr(moonlight, "CLOSE_SECONDS", 0.3)
     monkeypatch.setattr(moonlight, "AWDL_EVERY", 0.0)
     system = FakeMac()
-    return system, moonlight.Player(system, tmp_path / "moonlight.json")
+    return system, moonlight.Player([system], tmp_path / "moonlight.json")
+
+
+@pytest.fixture
+def both(mac, tmp_path):
+    normal, enhanced = mac[0], FakeMac("enhanced")
+    return normal, enhanced, moonlight.Player([normal, enhanced], tmp_path / "moonlight.json")
 
 
 async def test_moonlight_opens_on_the_pc_with_the_picture_and_leaves_the_mac_as_it_was(mac):
     system, player = mac
-    assert await player.open(OPEN) == {"open": True}
+    assert await player.open(OPEN) == {"open": True, "client": "moonlight"}
     (args,) = system.asked
     assert args[:3] == ["stream", "Salon-PC", "Desktop"]
     assert args[3:11] == ["--resolution", "2560x1440", "--fps", "60", "--bitrate", "30000", "--video-codec", "HEVC"]
-    assert player.said() == {"phase": "open", "session": "abcd1234", "error": None}
+    assert {"--vsync", "--frame-pacing"} <= set(args)  # without them it stutters
+    kept = {"phase": "open", "session": "abcd1234", "error": None}
+    assert player.said() == kept | {"client": "moonlight", "instead": False}
     assert not system.peer
     system.peer = True  # macOS switches it on by itself now and then
     assert not await player.look() and not system.peer
@@ -83,6 +104,71 @@ async def test_moonlight_opens_on_the_pc_with_the_picture_and_leaves_the_mac_as_
     assert await player.look()
     assert player.said()["phase"] == "off" and system.peer
     assert not await player.look()
+
+
+async def test_enhanced_opens_first_and_moonlight_when_it_is_asked_for(both):
+    normal, enhanced, player = both
+    assert await player.open(OPEN) == {"open": True, "client": "enhanced"}
+    (args,) = enhanced.asked
+    assert args[:4] == ["-launchHost", "Salon-PC", "-launchApp", "Desktop"]
+    assert args[4:] == ["-launchWidth", "2560", "-launchHeight", "1440", "-launchFps", "60", "-launchKbps", "30000"]
+    assert not normal.peer and not normal.asked
+    assert await player.close() == {"closed": True} and not enhanced.running and normal.peer
+    assert await player.open({**OPEN, "client": "moonlight"}) == {"open": True, "client": "moonlight"}
+    assert player.said()["instead"] is False
+
+
+async def test_one_that_does_not_open_gives_way_to_the_other(both):
+    normal, enhanced, player = both
+    enhanced.opens = False
+    assert await player.open(OPEN) == {"open": True, "client": "moonlight"}
+    assert player.said()["instead"] is True
+    await player.close()
+    normal.opens = False
+    with pytest.raises(moonlight.MoonlightError, match="no se ha abierto"):
+        await player.open(OPEN)
+    assert normal.peer and player.said()["phase"] == "off"
+
+
+async def test_one_without_a_picture_gives_way_to_the_other_once(both, monkeypatch):
+    normal, enhanced, player = both
+    results = []
+    player.on_result = lambda *result: results.append(result)
+    await player.open(OPEN)
+    assert not await player.look() and results == []  # it still has time
+    monkeypatch.setattr(moonlight, "PICTURE_SECONDS", -1.0)
+    assert await player.look()
+    assert not enhanced.running and list(normal.running) == [901] and results == [("enhanced", False)]
+    assert player.said() == {**player.said(), "phase": "open", "client": "moonlight", "instead": True}
+    assert not await player.look() and normal.running  # nor does this one: there is no other to go to
+    normal.running.clear()
+    assert await player.look() and player.said()["phase"] == "off" and normal.peer
+
+
+async def test_a_picture_seen_late_is_a_picture(both, monkeypatch):
+    _normal, enhanced, player = both
+    results = []
+    player.on_result = lambda *result: results.append(result)
+    await player.open(OPEN)
+    monkeypatch.setattr(moonlight, "PICTURE_SECONDS", -1.0)  # Game Mode held this program back
+    enhanced.awake = set(enhanced.running)
+    assert not await player.look() and results == [("enhanced", True)]
+    enhanced.awake = set()  # looked at from another space
+    assert not await player.look() and enhanced.running and len(results) == 1
+
+
+async def test_a_look_that_takes_long_is_not_a_missing_picture(both, monkeypatch):
+    _normal, enhanced, player = both
+    await player.open(OPEN)
+    clock = [player._opened + 2.0]
+    monkeypatch.setattr(moonlight.time, "monotonic", lambda: clock[0])
+
+    def slow():
+        clock[0] += 60.0  # asked at 2 s, before the picture was there, and answered a minute later
+        return set()
+
+    monkeypatch.setattr(enhanced, "streaming", slow)
+    assert not await player.look() and enhanced.running
 
 
 async def test_only_the_moonlight_it_opened_is_closed(mac):
@@ -116,10 +202,10 @@ async def test_opening_the_same_session_twice_opens_one(mac):
 async def test_a_program_that_starts_again_finds_its_moonlight_and_what_it_left_off(mac):
     system, player = mac
     await player.open(OPEN)
-    again = moonlight.Player(system, player.path)
+    again = moonlight.Player([system], player.path)
     assert again.said()["session"] == "abcd1234" and not await again.look()
     system.running.clear()
-    third = moonlight.Player(system, player.path)
+    third = moonlight.Player([system], player.path)
     assert await third.look() and system.peer
 
 
@@ -186,6 +272,21 @@ def test_the_key_is_readable_only_by_its_owner(tmp_path):
     assert Config.load(path) == Config("http://atalaya:8099", "secret", "MacBook")
     path.write_text("[]")
     assert Config.load(path) is None
+
+
+def test_the_enhanced_that_takes_orders_and_the_pcs_it_knows(tmp_path):
+    app = tmp_path / "MoonlightEnhanced.app"
+    (app / "Contents").mkdir(parents=True)
+    info = {"CFBundleShortVersionString": "2026.1214.1"}
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info))
+    kept = tmp_path / "hosts.sqlite"
+    system = moonlight.EnhancedSystem(app, kept)
+    assert system.version() is None and system.hosts() == []  # the official one: it cannot be told what to open
+    (app / "Contents" / "Info.plist").write_bytes(plistlib.dumps(info | {"AtalayaLaunch": 1}))
+    with sqlite3.connect(kept) as base:
+        base.execute("create table ZHOST (ZNAME text, ZPAIRSTATE integer)")
+        base.executemany("insert into ZHOST values (?, ?)", [("Salon-PC", 2), ("Visto", 1)])
+    assert system.version() == "2026.1214.1" and system.hosts() == ["Salon-PC"]
 
 
 def test_processes_and_who_streams_are_read_from_the_systems_own_tools(monkeypatch):

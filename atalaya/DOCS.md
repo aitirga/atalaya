@@ -742,6 +742,14 @@ game, at once, and it is remembered for it. **Smoother** makes up the frames mis
 picture's rate, for games stuck at 30 or 60 fps, and adds a little lag; **Old game** also
 enlarges one that only draws a small window. Games are native until you choose otherwise.
 
+There can be two programs on the Mac: Moonlight itself and
+[Moonlight Enhanced](https://github.com/skyhua0224/moonlight-macos-enhanced), which enlarges the
+picture with MetalFX. The PC's settings say which one opens first; when that one shows no picture, the
+other opens in its place and the card says so. The Enhanced that Atalaya opens is built on the Mac
+from its public source, because the official one cannot be told what to open. It looks for new
+versions once a day, takes one after it has been out for three days, prepares it while nobody is
+playing, and goes back to the one before if the new one shows no picture.
+
 It needs Vibepollo on the PC and Moonlight on the Mac, already paired
 with each other. Choose **Mac** the first time and Atalaya shows the line to paste in the
 Mac's Terminal: it installs a small program (`atalaya/mac_agent`) that opens and closes

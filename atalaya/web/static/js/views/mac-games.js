@@ -8,7 +8,7 @@ import { post } from "../assistant.js";
 import { useNow } from "../blocks.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
-import { FRAMES, clock, inTheWay, macGame, macOf, playTarget, whyNotMac } from "../mac-play.js";
+import { CLIENTS, FRAMES, clock, inTheWay, macGame, macOf, moonlights, playTarget, whyNotMac } from "../mac-play.js";
 import { readPref, store, toast, writePref } from "../store.js";
 import "../strings-mac.js";
 import { Cover } from "./game-cover.js";
@@ -190,6 +190,7 @@ export function MacGame({ pc }) {
       ${phase === "playing" && game.picture && game.picture !== "light" && html`<button type="button" class="btn small quiet" title=${t("mac.lighter.hint")} disabled=${!!busy} onClick=${() => run("lighter")}><${Icon} name="wave" />${t(busy === "lighter" ? "mac.opening" : "mac.lighter")}</button>`}
       <button type="button" class=${`btn small quiet${sure ? " danger" : ""}`} disabled=${!!busy} onClick=${close}><${Icon} name="x" />${t(busy === "close" ? "games.closing" : sure ? "games.close.confirm" : phase === "away" ? "mac.close_now" : "games.close")}</button>
     </div>`}
+    ${phase === "playing" && game.instead && html`<small class="hint" role="status">${t(`mac.instead.${game.instead}`)}</small>`}
     ${phase === "playing" &&
     html`<span class="seg mac-frames" role="group" aria-label=${t("mac.frames")}>
         ${FRAMES.map((frames) => html`<button type="button" key=${frames} aria-pressed=${String((FRAMES.includes(busy) ? busy : game.frames) === frames)} disabled=${!!busy} onClick=${() => choose(frames)}>${t(`mac.frames.${frames}`)}</button>`)}
@@ -213,13 +214,25 @@ export function MacSettings() {
     setSure(null);
     return post(`api/mac/${encodeURIComponent(mac.id)}`, undefined, "DELETE").catch((error) => toast(error.message));
   };
+  const prefer = (mac, client) => post(`api/mac/${encodeURIComponent(mac.id)}`, { client }).catch((error) => toast(error.message));
   if (!store.pc?.mac) return null;
   return html`<div class="group-title"><span>${t("mac.settings")}</span></div>
-    ${macs.map(
-      (mac) => html`<div class="pc-row" key=${mac.id}>
-        <small class="hint">${[mac.name, mac.moonlight?.version ? `Moonlight ${mac.moonlight.version}` : t("mac.no_moonlight"), t(mac.online ? "mac.on" : "mac.off")].join(" · ")}</small>
-        <button type="button" class=${`btn small quiet${sure === mac.id ? " danger" : ""}`} onClick=${() => forget(mac)}><${Icon} name="trash" />${t(sure === mac.id ? "mac.forget.confirm" : "mac.forget")}</button>
-      </div>`,
-    )}
+    ${macs.map((mac) => {
+      const { names, client, building, problem } = moonlights(mac);
+      return html`<div class="mac-set" key=${mac.id}>
+        <div class="pc-row">
+          <small class="hint">${[mac.name, ...(names.length ? names : [t("mac.no_moonlight")]), t(mac.online ? "mac.on" : "mac.off")].join(" · ")}</small>
+          <button type="button" class=${`btn small quiet${sure === mac.id ? " danger" : ""}`} onClick=${() => forget(mac)}><${Icon} name="trash" />${t(sure === mac.id ? "mac.forget.confirm" : "mac.forget")}</button>
+        </div>
+        ${client &&
+        html`<div class="es-where">
+          <span>${t("mac.first")}</span>
+          <span class="seg" role="group" aria-label=${t("mac.first")}>
+            ${CLIENTS.map((name) => html`<button type="button" key=${name} aria-pressed=${String(client === name)} onClick=${() => prefer(mac, name)}>${t(`mac.first.${name}`)}</button>`)}
+          </span>
+        </div>`}
+        ${(building || problem) && html`<small class="hint" role="status">${building ? t("mac.building", { version: building }) : t("mac.problem", { version: problem })}</small>`}
+      </div>`;
+    })}
     ${adding ? html`<${PairMac} onCancel=${() => setAdding(false)} />` : html`<div class="chips"><button type="button" class="chip" onClick=${() => setAdding(true)}><${Icon} name="plus" />${t(macs.length ? "mac.pair.other" : "mac.pair.title")}</button></div>`}`;
 }

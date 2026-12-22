@@ -2,8 +2,8 @@
 name = "atalaya-mac"
 # Atalaya serves this folder to the Mac and asks it to update when this version changes: bump it
 # with every change here (the server reads it from this file).
-version = "0.1.2"
-description = "Lets Atalaya open a PC's game on this Mac, in Moonlight"
+version = "0.2.0"
+description = "Lets Atalaya open a PC's game on this Mac, in Moonlight or Moonlight Enhanced"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["aiohttp>=3.9"]

@@ -151,6 +151,8 @@ button.pc-upscale:hover { color: var(--accent); }
 /* ---- a game on the Mac (views/mac-games.js) ---- */
 .mac-where { display: grid; gap: 8px; margin-bottom: 6px; }
 .mac-where .hint { padding: 0 4px; }
+.mac-set { display: grid; gap: 8px; margin-bottom: 10px; }
+.mac-set .es-where { padding: 0; }
 .mac-where .seg button:disabled { opacity: 0.45; }
 .mac-game { display: grid; gap: 10px; margin-bottom: 14px; padding: 12px; border-radius: 22px; background: linear-gradient(150deg, color-mix(in srgb, var(--accent) 17%, var(--surface-solid)), var(--surface-solid) 75%); }
 .mac-game.away { background: linear-gradient(150deg, color-mix(in srgb, var(--warn) 19%, var(--surface-solid)), var(--surface-solid) 75%); }

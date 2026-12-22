@@ -96,6 +96,9 @@ class MacPlay:
         """What the page sees, besides what each PC says of its own session (its state's «mac»)."""
         session = self.session
         shown = {key: session[key] for key in ("id", "pc", "mac", "appid", "picture")} if session else None
+        if shown and (link := self.macs.links.get(session["mac"])) and link.state.get("session") == session["id"]:
+            # The Moonlight wanted showed no picture, and this other one was opened in its place.
+            shown["instead"] = link.state.get("client") if link.state.get("instead") is True else None
         return {**self.macs.describe(), "session": shown, "starting": self.starting, "frames": self.frames}
 
     def _later(self, job: Any) -> None:
@@ -231,8 +234,14 @@ class MacPlay:
 
     async def _open(self, mac_link: Link, host: str) -> dict[str, Any]:
         session = self.session
+        mac = self.macs.paired.get(session["mac"])
         await mac_link.ask(
-            "open", seconds=MAC_SECONDS, session=session["id"], host=host, **PICTURES[session["picture"]]
+            "open",
+            seconds=MAC_SECONDS,
+            session=session["id"],
+            host=host,
+            client=mac.client if mac else None,
+            **PICTURES[session["picture"]],
         )
         return {"ok": True, "picture": session["picture"], "running": True}
 
@@ -404,7 +413,10 @@ class DemoMac(Link):
             return {"ms": 4.0}
         if op == "open":
             await asyncio.sleep(0.6)
-            self.state = {"phase": "open", "session": args.get("session"), "error": None}
+            self.state = {
+                **{"phase": "open", "session": args.get("session"), "error": None},
+                **{"client": args.get("client") or "enhanced", "instead": False},
+            }
         elif op == "close":
             self.state = {"phase": "off", "session": None, "error": None}
         return {"ok": True}
@@ -414,7 +426,10 @@ def demo(pcs: Pcs) -> MacPlay:
     play = create(pcs, None)
     item = Mac("demo-mac", "MacBook Pro", _hash(secrets.token_urlsafe(8)), time.time())
     play.macs.paired[item.id], play.macs.links[item.id] = item, DemoMac()
-    play.macs.moonlight[item.id] = {"version": "6.2.0", "hosts": ["PC del salón"]}
+    play.macs.moonlight[item.id] = {
+        **{"version": "6.2.0", "hosts": ["PC del salón"]},
+        "enhanced": {"version": "2026.1214.74432", "hosts": ["PC del salón"], "building": None, "problem": None},
+    }
     original = pcs.changed
 
     def changed(save: bool = True) -> None:

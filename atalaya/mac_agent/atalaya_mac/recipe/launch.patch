@@ -1,0 +1,338 @@
+diff --git a/Limelight/Stream/VideoDecoderRenderer.m b/Limelight/Stream/VideoDecoderRenderer.m
+index c23be22..12ccf31 100644
+--- a/Limelight/Stream/VideoDecoderRenderer.m
++++ b/Limelight/Stream/VideoDecoderRenderer.m
+@@ -1406,6 +1406,10 @@ static BOOL MLGetSharedMetalPipelines(MTLPixelFormat pixelFormat,
+     BOOL _pendingInterpolatedPresented;
+     uint64_t _deferredCurrentSourceSequence;
+     double _lastDisplayRefreshRate;
++    double _lastRefreshSeconds;     // when the screen last refreshed, as CACurrentMediaTime() counts
++    double _nextShownSeconds;       // when the last frame drawn is shown
++    double _leastWaitSeconds;       // of the frames since the wait was last looked at
++    NSUInteger _framesSinceWait;
+ 
+     // Stats helpers
+     uint64_t _lastFrameReceiveTimeMs;
+@@ -2775,6 +2779,39 @@ static CGDirectDisplayID getDisplayID(NSScreen* screen)
+         reason ?: @"");
+ }
+ 
++// Frames do not arrive evenly, and scaling one takes a little more or less each time. Drawn as they come, some stay
++// for one refresh and others for three. Here each is shown one frame after the one before, on a refresh: the wait
++// grows only when a frame comes late, up to a frame, and shrinks again once none has needed it for a while.
++// 0: as soon as it is drawn, wherever the screen is in its refresh (smoothness not asked for).
++- (CFTimeInterval)timeToShowNextFrame
++{
++    double refresh = _lastDisplayRefreshRate > 0 ? 1.0 / _lastDisplayRefreshRate : 0;
++    double frame = 1.0 / MAX(self.frameRate, 1);
++    if (_smoothnessLatencyMode < 2 || refresh <= 0 || _lastRefreshSeconds <= 0) return 0;
++    // With a frame for each refresh there is nothing to even out: each goes on the next one.
++    double mostWait = frame < refresh * 1.3 ? 0 : frame;
++
++    // The first refresh it can be ready for, aiming half a refresh before it so that small errors do not move it.
++    double now = CACurrentMediaTime() + refresh * 0.75;
++    double ready = _lastRefreshSeconds + (ceil((now - _lastRefreshSeconds) / refresh) - 0.5) * refresh;
++    double next = _nextShownSeconds + frame;
++    if (next < ready - refresh * 0.5) {
++        next = ready;
++        _leastWaitSeconds = frame;
++        _framesSinceWait = 0;
++    } else {
++        next = MIN(next, ready + mostWait);
++        _leastWaitSeconds = MIN(_leastWaitSeconds, next - ready);
++        if (++_framesSinceWait >= (NSUInteger)self.frameRate * 2) {
++            if (_leastWaitSeconds > refresh * 0.75) next -= refresh;
++            _leastWaitSeconds = frame;
++            _framesSinceWait = 0;
++        }
++    }
++    _nextShownSeconds = next;
++    return next;
++}
++
+ - (void)requestEnhancedDraw
+ {
+     if (_activeRendererMode != MLActiveVideoRendererModeEnhanced || _metalView == nil) {
+@@ -3952,11 +3989,8 @@ void decompressionOutputCallback(void *decompressionOutputRefCon, void *sourceFr
+ 
+     float scaleX = (float)targetWidth / (float)sourceWidth;
+     float scaleY = (float)targetHeight / (float)sourceHeight;
+-    if (fabsf(scaleX - scaleY) > 0.02f) {
+-        return 0.0f;
+-    }
+-
+-    return scaleX;
++    // A picture of another shape than the screen is fitted in it (MLAspectFitPixelSize), and grows by the smaller one.
++    return MIN(scaleX, scaleY);
+ }
+ 
+ - (BOOL)floatScaleFactor:(float)scaleFactor isSupportedByValues:(NSArray<NSNumber *> *)values
+@@ -5501,7 +5535,12 @@ void decompressionOutputCallback(void *decompressionOutputRefCon, void *sourceFr
+                 }
+             }];
+         }
+-        [commandBuffer presentDrawable:drawable];
++        const CFTimeInterval shownAt = presentedCount > 0 ? [self timeToShowNextFrame] : 0;
++        if (shownAt > 0) {
++            [commandBuffer presentDrawable:drawable atTime:shownAt];
++        } else {
++            [commandBuffer presentDrawable:drawable];
++        }
+         [commandBuffer commit];
+ 
+         if (presentingInterpolatedFrame) {
+@@ -5639,6 +5678,9 @@ static CVReturn displayLinkCallback(CVDisplayLinkRef displayLink,
+         }
+     }
+     self->_lastDisplayRefreshRate = displayRefreshRate;
++    if (inOutputTime != NULL && (inOutputTime->flags & kCVTimeStampHostTimeValid)) {
++        self->_lastRefreshSeconds = (double)inOutputTime->hostTime / CVGetHostClockFrequency();
++    }
+     int desiredPendingFrames = [self desiredPendingFramesForDisplayRefreshRate:displayRefreshRate];
+     if (self->_lastLoggedPendingTarget != desiredPendingFrames) {
+         self->_lastLoggedPendingTarget = desiredPendingFrames;
+diff --git a/Limelight/macOS/AppDelegateForAppKit.m b/Limelight/macOS/AppDelegateForAppKit.m
+index c384080..77b76c2 100644
+--- a/Limelight/macOS/AppDelegateForAppKit.m
++++ b/Limelight/macOS/AppDelegateForAppKit.m
+@@ -18,6 +18,8 @@
+ #import "AppsViewController.h"
+ #import "AppsWorkspaceViewController.h"
+ #import "TemporaryHost.h"
++#import "TemporaryApp.h"
++#import "DataManager.h"
+ #import "Logger.h"
+ #import "MLAudioBitstreamOutput.h"
+ #import "Ds5HapticsAudioRenderer.h"
+@@ -83,6 +85,97 @@ static const void *MoonlightOriginalToolbarToolTipKey = &MoonlightOriginalToolba
+     return nil;
+ }
+ 
++#pragma mark - Opened to play
++
++// -launchHost <uuid, name or address> -launchApp <id or name>: goes straight into a stream, as a click on the app
++// would, and quits when it ends or when it cannot start. StreamViewController reads the picture.
+++ (BOOL)wasOpenedToPlay {
++    return [NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain][@"launchHost"] != nil;
++}
++
++- (void)startAskedStream {
++    NSDictionary *asked = [NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain];
++    NSString *host = [asked[@"launchHost"] description], *app = [asked[@"launchApp"] description];
++    if (host.length > 0 && app.length > 0) {
++        Log(LOG_I, @"[launch] asked for %@ on %@", app, host);
++        [self openAskedApp:app onHost:host until:[NSDate dateWithTimeIntervalSinceNow:20.0]];
++    }
++}
++
++- (AppsViewController *)appsPageIn:(NSViewController *)viewController {
++    if ([viewController isKindOfClass:[AppsViewController class]]) {
++        return (AppsViewController *)viewController;
++    }
++    for (NSViewController *child in viewController.childViewControllers) {
++        AppsViewController *page = [self appsPageIn:child];
++        if (page != nil) {
++            return page;
++        }
++    }
++    return nil;
++}
++
++static BOOL MLIsAsked(NSString *name, NSArray<NSString *> *candidates) {
++    for (NSString *candidate in candidates) {
++        if ([candidate caseInsensitiveCompare:name] == NSOrderedSame) {
++            return YES;
++        }
++    }
++    return NO;
++}
++
++static BOOL MLIsAskedHost(NSString *name, TemporaryHost *host) {
++    return host != nil && MLIsAsked(name, @[host.uuid ?: @"", host.name ?: @"", host.displayName ?: @"", host.address ?: @""]);
++}
++
++- (void)openAskedApp:(NSString *)app onHost:(NSString *)name until:(NSDate *)deadline {
++    AppsViewController *page = [self appsPageIn:self.hostsWindow.contentViewController];
++    TemporaryHost *host = page.host;
++    if (page != nil && !MLIsAskedHost(name, host)) {
++        for (TemporaryHost *known in [[[DataManager alloc] init] getHosts]) {
++            if (MLIsAskedHost(name, known)) {
++                [[NSNotificationCenter defaultCenter] postNotificationName:@"MLDeckSelectHost" object:nil userInfo:@{@"uuid": known.uuid ?: @""}];
++                break;
++            }
++        }
++    } else if (host.state == StateOnline && host.pairState == PairStatePaired && host.canUseHttps) {
++        for (TemporaryApp *candidate in host.appList) {
++            if (MLIsAsked(app, @[candidate.id ?: @"", candidate.name ?: @""])) {
++                [page openApp:candidate];
++                [self quitAfterStreamOfHost:host.uuid ?: @""];
++                return;
++            }
++        }
++    }
++    if (deadline.timeIntervalSinceNow < 0) {
++        Log(LOG_W, @"[launch] gave up: %@ is not there, not paired, or has no %@", name, app);
++        [NSApp terminate:nil];
++        return;
++    }
++    __weak typeof(self) weakSelf = self;
++    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.2 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
++        [weakSelf openAskedApp:app onHost:name until:deadline];
++    });
++}
++
++// The window outlives a reconnection, so it is what tells a stream that is over from one that is coming back.
++- (void)quitAfterStreamOfHost:(NSString *)uuid {
++    NSDate *patience = [NSDate dateWithTimeIntervalSinceNow:20.0];
++    __block BOOL began = NO;
++    __block int quiet = 0;
++    [NSTimer scheduledTimerWithTimeInterval:0.5 repeats:YES block:^(NSTimer *timer) {
++        StreamingSessionManager *sessions = [StreamingSessionManager shared];
++        if ([sessions liveStreamWindowForHost:uuid] != nil || [sessions isStreamingHost:uuid]) {
++            began = YES;
++            quiet = 0;
++        } else if ((began || patience.timeIntervalSinceNow < 0) && ++quiet >= 3) {
++            [timer invalidate];
++            Log(LOG_I, @"[launch] %@", began ? @"the stream is over" : @"the stream did not start");
++            [NSApp terminate:nil];
++        }
++    }];
++}
++
+ // Opt in explicitly to secure restorable state to avoid the system warning on some macOS versions.
+ - (BOOL)applicationSupportsSecureRestorableState:(NSApplication *)app {
+     return YES;
+@@ -90,6 +183,7 @@ static const void *MoonlightOriginalToolbarToolTipKey = &MoonlightOriginalToolba
+ 
+ - (void)applicationDidFinishLaunching:(NSNotification *)aNotification {
+     [self createMainWindow];
++    [self startAskedStream];
+ 
+     [SparkleUpdateManager startIfConfigured];
+     [self installUpdateMenuItem];
+@@ -225,7 +319,8 @@ static const void *MoonlightOriginalToolbarToolTipKey = &MoonlightOriginalToolba
+ // The welcome sheet asks for Input Monitoring on the first launch. On every later launch, a profile that takes
+ // mouse input from CoreHID needs the permission to be there; if it is not, say so now, not on the first stream.
+ - (void)checkInputMonitoringAtLaunch {
+-    if ([ConceptHarness enabled] || [WelcomePermissionsWindowObjCBridge shouldShowWelcomeWindow]) {
++    // Opened to play, a question would come up over the stream; the mouse works without the permission.
++    if ([ConceptHarness enabled] || [AppDelegateForAppKit wasOpenedToPlay] || [WelcomePermissionsWindowObjCBridge shouldShowWelcomeWindow]) {
+         return;
+     }
+     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+@@ -234,7 +329,7 @@ static const void *MoonlightOriginalToolbarToolTipKey = &MoonlightOriginalToolba
+ }
+ 
+ - (void)showWelcomePermissionsIfNeeded {
+-    if ([ConceptHarness enabled]) {
++    if ([ConceptHarness enabled] || [AppDelegateForAppKit wasOpenedToPlay]) {
+         return;
+     }
+     if (![WelcomePermissionsWindowObjCBridge shouldShowWelcomeWindow]) {
+diff --git a/Limelight/macOS/Helpers/AwdlHelperSetup.swift b/Limelight/macOS/Helpers/AwdlHelperSetup.swift
+index 3c76c55..7e8fb58 100644
+--- a/Limelight/macOS/Helpers/AwdlHelperSetup.swift
++++ b/Limelight/macOS/Helpers/AwdlHelperSetup.swift
+@@ -16,6 +16,11 @@ final class AwdlHelperSetup: NSObject {
+     /// once, whatever happens here; the caller checks that its launch was not cancelled meanwhile.
+     @objc(prepareForStreamThen:)
+     static func prepareForStream(then proceed: @escaping () -> Void) {
++        // Opened by another program to play (-launchHost): nobody is there to answer.
++        if UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["launchHost"] != nil {
++            proceed()
++            return
++        }
+         let manager = AwdlHelperManager.sharedManager
+         manager.setupAction { action in
+             guard action != .none else {
+diff --git a/Limelight/macOS/ViewControllers/AppsViewController.h b/Limelight/macOS/ViewControllers/AppsViewController.h
+index fa0e55a..4e10f94 100644
+--- a/Limelight/macOS/ViewControllers/AppsViewController.h
++++ b/Limelight/macOS/ViewControllers/AppsViewController.h
+@@ -29,6 +29,8 @@
+ @property (nonatomic, copy, nullable) NSString *pendingLaunchAppId;
+ 
+ - (void)switchToHost:(TemporaryHost *)newHost;
++/// What a click on the app does.
++- (void)openApp:(TemporaryApp *)app;
+ 
+ @end
+ 
+diff --git a/Limelight/macOS/ViewControllers/StreamViewController+Diagnostics.m b/Limelight/macOS/ViewControllers/StreamViewController+Diagnostics.m
+index 1fb3713..2a2a714 100644
+--- a/Limelight/macOS/ViewControllers/StreamViewController+Diagnostics.m
++++ b/Limelight/macOS/ViewControllers/StreamViewController+Diagnostics.m
+@@ -1143,6 +1143,7 @@ static NSString *MLDynamicHdrFallbackDisplayName(int fallback) {
+     if (self.waitingForFirstRenderedFrame && self.streamMan.connection.renderer.hasPresentedVideo) {
+         self.waitingForFirstRenderedFrame = NO;
+         dispatch_async(dispatch_get_main_queue(), ^{
++            [self disallowDisplaySleep];
+             self.streamView.statusText = nil;
+             // The renderer inserts its views into the stream view; keep controls above them.
+             [self bringStreamControlsToFront];
+diff --git a/Limelight/macOS/ViewControllers/StreamViewController+MouseCapture.m b/Limelight/macOS/ViewControllers/StreamViewController+MouseCapture.m
+index f874fef..796d766 100644
+--- a/Limelight/macOS/ViewControllers/StreamViewController+MouseCapture.m
++++ b/Limelight/macOS/ViewControllers/StreamViewController+MouseCapture.m
+@@ -3207,8 +3207,6 @@ static inline NSPoint MLClampFreeMousePointToExitEdge(NSPoint point,
+     
+     [self enableMenuItems:YES];
+     
+-    [self allowDisplaySleep];
+-    
+     self.hidSupport.shouldSendInputEvents = NO;
+     self.controllerSupport.shouldSendInputEvents = NO;
+     self.pendingFreeMouseReentryEdge = MLFreeMouseExitEdgeNone;
+diff --git a/Limelight/macOS/ViewControllers/StreamViewController.m b/Limelight/macOS/ViewControllers/StreamViewController.m
+index 893e54e..c3b0f15 100644
+--- a/Limelight/macOS/ViewControllers/StreamViewController.m
++++ b/Limelight/macOS/ViewControllers/StreamViewController.m
+@@ -471,6 +471,23 @@ highFreqMotor:(unsigned short)highFreqMotor {
+ 
+ @end
+ 
++/// The picture asked for on the command line (-launchWidth, -launchHeight, -launchFps, -launchKbps): it wins over the
++/// saved one, for this run only. NO when none was asked for.
++static BOOL MLApplyLaunchPicture(StreamConfiguration *config) {
++    NSDictionary *asked = [NSUserDefaults.standardUserDefaults volatileDomainForName:NSArgumentDomain];
++    int width = [[asked[@"launchWidth"] description] intValue], height = [[asked[@"launchHeight"] description] intValue];
++    int fps = [[asked[@"launchFps"] description] intValue], kbps = [[asked[@"launchKbps"] description] intValue];
++    if (width < 640 || width > 7680 || height < 360 || height > 4320 || fps < 30 || fps > 240 || kbps < 500 || kbps > 500000) {
++        return NO;
++    }
++    config.width = (width / 8) * 8;
++    config.height = (height / 8) * 8;
++    config.frameRate = fps;
++    config.bitRate = kbps;
++    Log(LOG_I, @"[launch] picture asked for: %dx%d at %d fps, %d kbps", config.width, config.height, fps, kbps);
++    return YES;
++}
++
+ @implementation StreamViewController
+ 
+ - (BOOL)useSystemControllerDriver {
+@@ -1505,6 +1522,7 @@ highFreqMotor:(unsigned short)highFreqMotor {
+ 
+     // Default bitrate (may be overridden by auto-adjust below)
+     streamConfig.bitRate = [streamSettings.bitrate intValue];
++    BOOL launchPicture = MLApplyLaunchPicture(streamConfig);
+ 
+     BOOL enableYuv444 = prefs ? [prefs[@"yuv444"] boolValue] : NO;
+     streamConfig.videoRendererMode = prefs[@"videoRendererMode"] != nil ? [prefs[@"videoRendererMode"] intValue] : 2;
+@@ -1628,7 +1646,7 @@ highFreqMotor:(unsigned short)highFreqMotor {
+     self.sessionEffectiveYuv444 = chromaDecision.effectiveYUV444;
+ 
+     // Auto-adjust bitrate (mirrors moonlight-qt default algorithm)
+-    BOOL autoAdjustBitrate = prefs ? [prefs[@"autoAdjustBitrate"] boolValue] : NO;
++    BOOL autoAdjustBitrate = prefs && !launchPicture ? [prefs[@"autoAdjustBitrate"] boolValue] : NO;
+     streamConfig.autoAdjustBitrate = autoAdjustBitrate;
+     if (!autoAdjustBitrate) {
+         self.runtimeAutoBitrateCapKbps = 0;
+@@ -1999,6 +2017,7 @@ highFreqMotor:(unsigned short)highFreqMotor {
+ // Clears the startup loading indicator. Main thread only.
+ - (void)finishWaitingForFirstRenderedFrameVia:(NSString *)source {
+     self.waitingForFirstRenderedFrame = NO;
++    [self disallowDisplaySleep];
+     self.streamView.statusText = nil;
+     Log(LOG_I, @"[diag] First rendered frame observed via %@; clearing loading indicator", source);
+     [self logStartupSummary];

@@ -22,6 +22,7 @@ import aiohttp
 
 from . import __version__
 from .config import Config
+from .enhanced import Enhanced
 from .moonlight import LOOK_SECONDS, MoonlightError, Player
 
 log = logging.getLogger("atalaya-mac")
@@ -58,12 +59,29 @@ async def distance(server: str, times: int = PROBES) -> float | None:
 
 
 class Agent:
-    def __init__(self, config: Config, player: Player) -> None:
+    def __init__(self, config: Config, player: Player, enhanced: Enhanced | None = None) -> None:
         self.config = config
         self.player = player
+        self.enhanced = enhanced
+        if enhanced is not None:
+            enhanced.on_change = self._changed
         self.quit = asyncio.Event()
         self.updating = False
         self._ws: aiohttp.ClientWebSocketResponse | None = None
+        self._telling: set[asyncio.Task[None]] = set()
+
+    def about(self) -> dict[str, Any]:
+        """The Moonlights there are: their versions, the PCs they know, and how the update of Enhanced goes."""
+        about = self.player.about()
+        if self.enhanced is not None and "enhanced" in about:
+            about["enhanced"] |= self.enhanced.said()
+        # Moonlight's own at the top too: what versions of Atalaya before Enhanced read
+        return {**about.get("moonlight", {}), **about}
+
+    def _changed(self) -> None:
+        task = asyncio.get_running_loop().create_task(self.tell(about=True))
+        self._telling.add(task)
+        task.add_done_callback(self._telling.discard)
 
     async def handle(self, order: dict[str, Any]) -> Any:
         op = order.get("op")
@@ -116,10 +134,13 @@ class Agent:
         if self.quit.is_set():
             await ws.close()
 
-    async def tell(self) -> None:
+    async def tell(self, about: bool = False) -> None:
+        said = {"type": "state", "state": self.player.said()}
+        if about:
+            said["moonlight"] = await asyncio.to_thread(self.about)
         if self._ws is not None and not self._ws.closed:
             with contextlib.suppress(ConnectionError, aiohttp.ClientError):
-                await self._ws.send_json({"type": "state", "state": self.player.said()})
+                await self._ws.send_json(said)
 
     async def session(self, http: aiohttp.ClientSession) -> None:
         headers = {"Authorization": f"Bearer {self.config.token}"}
@@ -129,7 +150,7 @@ class Agent:
                     "type": "hello",
                     "version": __version__,
                     "name": self.config.name or platform.node(),
-                    "moonlight": await asyncio.to_thread(self.player.about),
+                    "moonlight": await asyncio.to_thread(self.about),
                     "state": self.player.said(),
                 }
             )
@@ -158,11 +179,15 @@ class Agent:
             await asyncio.sleep(LOOK_SECONDS)
 
     async def run(self) -> None:
-        watcher = asyncio.create_task(self.watch())
+        tasks = [asyncio.create_task(self.watch())]
+        if self.enhanced is not None:
+            tasks.append(asyncio.create_task(self.enhanced.keep()))
         try:
             await self._connect()
         finally:
-            watcher.cancel()
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)  # a build under way is stopped
 
     async def _connect(self) -> None:
         wait = RETRY_MIN_SECONDS

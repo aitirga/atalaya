@@ -11,6 +11,17 @@ export function whyNotMac(house) {
   return mac.online ? null : "offline";
 }
 
+/** The Moonlights a Mac may have, the one that opens first by itself before. */
+export const CLIENTS = ["enhanced", "moonlight"];
+
+/** A Mac's Moonlights for its settings: { names, client, building, problem }; `client` is null with nothing to choose. */
+export function moonlights(mac) {
+  const { version, enhanced } = mac?.moonlight || {};
+  const names = [enhanced?.version && `Enhanced ${enhanced.version}`, version && `Moonlight ${version}`].filter(Boolean);
+  const client = names.length > 1 ? (CLIENTS.includes(mac.client) ? mac.client : CLIENTS[0]) : null;
+  return { names, client, building: enhanced?.building || null, problem: (enhanced?.version && enhanced.problem) || null };
+}
+
 /** Where a tap on a game plays it: this device's choice; on a Mac, the Mac; else the TV. */
 export function playTarget(house, choice, onMac = false) {
   if (whyNotMac(house)) return "tv";
@@ -32,7 +43,7 @@ export function macGame(house, pc) {
   if (!mac || !pc) return null;
   const kept = mac.session?.pc === pc.id ? mac.session : null;
   const name = (mac.macs || []).find((item) => item.id === kept?.mac)?.name || macOf(house)?.name || "Mac";
-  const shape = { step: null, left: null, picture: kept?.picture || null, size: SIZES[kept?.picture] || null, mac: name };
+  const shape = { step: null, left: null, picture: kept?.picture || null, size: SIZES[kept?.picture] || null, mac: name, instead: CLIENTS.includes(kept?.instead) ? kept.instead : null };
   if (mac.starting?.pc === pc.id) {
     const { appid, step } = mac.starting;
     return { ...shape, phase: "starting", step, appid, name: mac.starting.name };

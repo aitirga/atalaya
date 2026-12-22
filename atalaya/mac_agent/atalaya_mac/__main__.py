@@ -1,4 +1,4 @@
-"""atalaya-mac run | pair --server URL --code CODE | status."""
+"""atalaya-mac run | pair --server URL --code CODE | enhanced [--tag TAG] | status."""
 
 from __future__ import annotations
 
@@ -16,7 +16,8 @@ from logging.handlers import RotatingFileHandler
 from . import __version__
 from .agent import UPDATING_EXIT, Agent
 from .config import Config, data_dir, log_file
-from .moonlight import MacSystem, Player
+from .enhanced import Enhanced
+from .moonlight import EnhancedSystem, MacSystem, Player
 
 
 def computer_name() -> str:
@@ -62,10 +63,24 @@ def run() -> int:
     if config is None:
         logging.error("not paired: run «atalaya-mac pair --server URL --code CODE» first")
         return 2
-    agent = Agent(config, Player(MacSystem(), data_dir() / "moonlight.json"))
+    player = Player([MacSystem(), EnhancedSystem()], data_dir() / "moonlight.json")
+    agent = Agent(config, player, Enhanced(player, data_dir()))
     logging.info("atalaya-mac %s starting", __version__)
     asyncio.run(agent.run())
     return UPDATING_EXIT if agent.updating else 0
+
+
+def build_enhanced(tag: str | None) -> int:
+    """Build Moonlight Enhanced with the options Atalaya opens it with, and put it in place."""
+    logging.basicConfig(level=logging.INFO, format="%(message)s")
+    player = Player([MacSystem(), EnhancedSystem()], data_dir() / "moonlight.json")
+    enhanced = Enhanced(player, data_dir())
+    asyncio.run(enhanced.update(tag))
+    if enhanced.kept["problem"]:
+        print(f"It could not be built: see {enhanced.work / 'build.log'}", file=sys.stderr)
+        return 1
+    print(f"Moonlight Enhanced here: {enhanced.version() or 'none that Atalaya can open'}")
+    return 0
 
 
 def main() -> None:
@@ -76,10 +91,14 @@ def main() -> None:
     paired.add_argument("--server", required=True, help="Atalaya's address, e.g. http://homeassistant.local:8099")
     paired.add_argument("--code", required=True)
     paired.add_argument("--name", default=None)
+    built = sub.add_parser("enhanced", help="build Moonlight Enhanced here, or bring it up to date")
+    built.add_argument("--tag", default=None, help="a release of its repository, e.g. v2026.1214.74432")
     sub.add_parser("status", help="say whether this Mac is paired, and with which Atalaya")
     args = parser.parse_args()
     if args.command == "pair":
         sys.exit(pair(args.server, args.code, args.name or computer_name()))
+    if args.command == "enhanced":
+        sys.exit(build_enhanced(args.tag))
     if args.command == "status":
         config = Config.load()
         print(f"atalaya-mac {__version__}")

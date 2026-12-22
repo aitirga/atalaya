@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clock, inTheWay, macGame, macOf, playTarget, whyNotMac } from "../../atalaya/web/static/js/mac-play.js";
+import { clock, inTheWay, macGame, macOf, moonlights, playTarget, whyNotMac } from "../../atalaya/web/static/js/mac-play.js";
 
 const mac = { id: "m1", name: "MacBook Pro", online: true };
 const house = (more = {}) => ({ mac: { macs: [mac], session: null, starting: null, ...more } });
@@ -33,6 +33,19 @@ test("the card follows the game: getting ready, played, waiting, and gone", () =
   const away = macGame(house({ session: kept }), pc({ mac: { session: { ...session, phase: "away", left: 103 } } }));
   assert.deepEqual([away.phase, away.left], ["away", 103]);
   assert.equal(macGame(house({ session: kept }), pc({ mac: { session: null } })), null);
+});
+
+test("a Mac says its Moonlights, and which opens first only when there are two", () => {
+  const enhanced = { version: "2026.1214.1", building: null, problem: null };
+  const both = moonlights({ moonlight: { version: "6.2.0", enhanced }, client: "moonlight" });
+  assert.deepEqual([both.names, both.client], [["Enhanced 2026.1214.1", "Moonlight 6.2.0"], "moonlight"]);
+  assert.equal(moonlights({ moonlight: { version: "6.2.0", enhanced } }).client, "enhanced");
+  const one = moonlights({ moonlight: { version: "6.2.0", enhanced: { version: null, problem: "v3" } }, client: "enhanced" });
+  assert.deepEqual([one.names, one.client, one.problem], [["Moonlight 6.2.0"], null, null]);
+  assert.equal(moonlights({ moonlight: { enhanced: { ...enhanced, problem: "v3" } } }).problem, "v3");
+  assert.deepEqual(moonlights(null).names, []);
+  const instead = macGame(house({ session: { id: "s", pc: "p1", mac: "m1", instead: "moonlight" } }), pc({ mac: { session: { id: "s", phase: "playing" } } }));
+  assert.equal(instead.instead, "moonlight");
 });
 
 test("another game is said before it is closed, and the time left reads as a clock", () => {

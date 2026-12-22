@@ -29,6 +29,7 @@ AGENT_DIR = Path(__file__).resolve().parent.parent / "mac_agent"
 INSTALL_SCRIPT = Path(__file__).resolve().parent / "mac_install.sh"
 PACKAGE = "atalaya_mac"
 MAX_HOSTS = 8
+CLIENTS = ("enhanced", "moonlight")  # the Moonlights a Mac may have; the other one opens when the first cannot
 
 
 @dataclass
@@ -37,6 +38,7 @@ class Mac:
     name: str
     token: str  # its key's hash
     paired: float
+    client: str = CLIENTS[0]  # the Moonlight that opens first
 
 
 class Macs:
@@ -79,6 +81,7 @@ class Macs:
                     "name": item.name,
                     "online": item.id in self.links,
                     "moonlight": self.moonlight.get(item.id),
+                    "client": item.client,
                     "state": self.links[item.id].state if item.id in self.links else {},
                 }
                 for item in self.paired.values()
@@ -123,6 +126,14 @@ class Macs:
         self._save()
         self.on_change()
         return item, token
+
+    def prefer(self, mac_id: str, client: Any) -> None:
+        """Which of its two Moonlights opens first on this Mac."""
+        if client not in CLIENTS or mac_id not in self.paired:
+            raise PcError("no such Mac, or no such Moonlight")
+        self.paired[mac_id].client = client
+        self._save()
+        self.on_change()
 
     def forget(self, mac_id: str) -> None:
         self.paired.pop(mac_id, None)
@@ -175,6 +186,8 @@ class Macs:
                 if isinstance(data.get("state"), dict):
                     link.state = data["state"]
                     self.on_state(item.id, link.state)
+                if isinstance(data.get("moonlight"), dict):
+                    self.moonlight[item.id] = _moonlights(data["moonlight"])
                 if data.get("type") == "hello":
                     await self._hello(item, link, data)
                 self.on_change()
@@ -188,18 +201,37 @@ class Macs:
 
     async def _hello(self, item: Mac, link: Link, data: dict[str, Any]) -> None:
         link.version = str(data.get("version") or "")
-        about = data.get("moonlight") if isinstance(data.get("moonlight"), dict) else {}
-        hosts = about.get("hosts") if isinstance(about.get("hosts"), list) else []
-        version = about.get("version")
-        self.moonlight[item.id] = {
-            "version": version[:20] if isinstance(version, str) else None,
-            "hosts": [host[:MAX_NAME] for host in hosts if isinstance(host, str)][:MAX_HOSTS],
-        }
         wanted = agent_version(AGENT_DIR)
         if link.version and link.version != wanted:
             package = f"{link.base}/mac/{agent_package(AGENT_DIR, PACKAGE)[0]}"
             log.info("the Mac %s runs atalaya-mac %s: asking it to update to %s", item.name, link.version, wanted)
             await link.ws.send_json({"id": 0, "op": "update", "package": package})
+
+
+def _moonlights(about: dict[str, Any]) -> dict[str, Any]:
+    """What a Mac says of its Moonlight, and of Moonlight Enhanced when it is one that can be opened from here."""
+
+    def one(said: dict[str, Any]) -> dict[str, Any]:
+        version, hosts = said.get("version"), said.get("hosts")
+        return {
+            "version": version[:20] if isinstance(version, str) else None,
+            "hosts": [host[:MAX_NAME] for host in hosts if isinstance(host, str)][:MAX_HOSTS]
+            if isinstance(hosts, list)
+            else [],
+        }
+
+    known, enhanced = one(about), about.get("enhanced")
+    if not isinstance(enhanced, dict):
+        return known
+    problem, building = enhanced.get("problem"), enhanced.get("building")
+    tag = problem.get("tag") if isinstance(problem, dict) else None
+    return known | {
+        "enhanced": one(enhanced)
+        | {
+            "building": building[:30] if isinstance(building, str) else None,
+            "problem": tag[:30] if isinstance(tag, str) else None,  # the release that did not work there
+        }
+    }
 
 
 # --- HTTP ----------------------------------------------------------------------------------------
@@ -215,6 +247,7 @@ def setup(app: web.Application, macs: Macs) -> None:
     app.router.add_get("/api/mac/agent", _agent)
     app.router.add_post("/api/mac/pairing", _pairing)
     app.router.add_delete("/api/mac/pairing", _pairing_cancel)
+    app.router.add_post("/api/mac/{id}", _prefer)
     app.router.add_delete("/api/mac/{id}", _forget)
 
     async def close(_app: web.Application) -> None:
@@ -277,6 +310,16 @@ async def _pairing(request: web.Request) -> web.Response:
 async def _pairing_cancel(request: web.Request) -> web.Response:
     _same_origin(request)
     request.app[MACS].cancel_code()
+    return web.json_response({"ok": True})
+
+
+async def _prefer(request: web.Request) -> web.Response:
+    """The Moonlight that opens first on a Mac ({client})."""
+    body = await _body(request)
+    try:
+        request.app[MACS].prefer(request.match_info["id"], body.get("client"))
+    except PcError as error:
+        return _fail(str(error), 400)
     return web.json_response({"ok": True})
 
 

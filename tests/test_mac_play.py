@@ -146,6 +146,38 @@ async def test_the_picture_is_the_one_the_network_can_carry(world, ms, picture, 
     assert world.pc.asked("mac")[0]["hz"] == 120  # the monitor stays quick, so frames are caught sooner
 
 
+async def test_the_moonlight_that_opens_first_is_chosen_for_each_mac(world, tmp_path):
+    assert (await world.ask(action="play", appid=HADES))[0] == 200
+    assert world.mac.asked("open")[0]["client"] == "enhanced"
+    path = f"/api/mac/{world.mac_id}"
+    assert (await world.post(path, {"client": "chrome"})).status == 400
+    assert (await world.post(path, {"client": "moonlight"})).status == 200
+    await world.pc.say(world.session("away", left=60))
+    assert (await world.ask(action="resume"))[0] == 200
+    assert world.mac.asked("open")[-1]["client"] == "moonlight"
+    assert world.play.describe()["macs"][0]["client"] == "moonlight"
+    assert macs.Macs(tmp_path / "macs.json").paired[world.mac_id].client == "moonlight"
+
+
+async def test_the_other_moonlight_and_how_the_update_goes_are_said(world):
+    await world.ask(action="play", appid=HADES)
+    session = world.play.session["id"]
+    assert world.play.describe()["session"].get("instead") is None
+    state = {"phase": "open", "session": session, "client": "moonlight", "instead": True}
+    enhanced = {"version": "2026.1214.1", "hosts": ["PC"], "building": None, "problem": {"tag": "v3", "what": "build"}}
+    await world.mac.ws.send_json(
+        {
+            "type": "state",
+            "state": state,
+            "moonlight": {"version": "6.2.0", "hosts": ["Salon-PC"], "enhanced": enhanced},
+        }
+    )
+    await asyncio.sleep(0.05)
+    assert world.play.describe()["session"]["instead"] == "moonlight"
+    known = world.play.describe()["macs"][0]["moonlight"]
+    assert known["version"] == "6.2.0" and known["enhanced"] == enhanced | {"problem": "v3"}
+
+
 async def test_the_game_over_on_the_pc_closes_moonlight_and_a_pc_that_was_on_stays_on(world):
     await world.ask(action="play", appid=HADES)
     await world.pc.say(world.session())
