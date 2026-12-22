@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.139
+
+- Jugar en el Mac ya no pierde de vista la partida cuando macOS entra en Modo Juego: la red se mantiene estable y al cerrar desde Atalaya se cierra siempre. Lossless Scaling tampoco dice que no puede con un juego que aún se está abriendo.
+
 ## 0.10.138
 
 - Al jugar en el Mac se abre primero Moonlight Enhanced, directo en el juego y con la imagen ampliada con MetalFX a ritmo fijo. Si no da imagen, se abre Moonlight, y al revés. En los ajustes del PC se elige cuál va primero. Enhanced se pone al día solo mientras no juegas y vuelve a la versión anterior si la nueva falla.
