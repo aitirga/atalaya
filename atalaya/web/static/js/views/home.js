@@ -71,15 +71,15 @@ const kindOf = (person) => {
 };
 const minutesAgo = (minutes) => ago(new Date(Date.now() - minutes * 60000).toISOString());
 
-/** Where somebody is: their Wi-Fi first, then the freshest location (their phone's app, or this page), then Home Assistant's word. */
-function Presence({ person, mine }) {
+/** Where the viewer is: their Wi-Fi first, then the freshest location (their phone's app, or this page), then Home Assistant's word. */
+function Presence({ person }) {
   const reading = person.reading;
   const kind = kindOf(person);
-  let text = t(`who.${mine ? "me" : "other"}.${kind}`, { name: person.name, zone: reading?.zone || person.state.s });
+  let text = t(`who.me.${kind}`, { zone: reading?.zone || person.state.s });
   // The server rounds the distance to what the fix is worth: tenths only when it is close and accurate.
   if (kind === "away" && reading?.km != null) text += ` · ${t("who.km", { km: num(reading.km, Number.isInteger(reading.km) ? 0 : 1) })}`;
   // On the way home: in how many minutes, by how fast the distance has been shrinking.
-  if (kind !== "home" && reading?.eta_minutes != null) text += ` · ${t(mine ? "who.eta.me" : "who.eta.other", { n: reading.eta_minutes })}`;
+  if (kind !== "home" && reading?.eta_minutes != null) text += ` · ${t("who.eta.me", { n: reading.eta_minutes })}`;
   // How it is known, in the tooltip: "On the home Wi-Fi", "From the phone's location · 6 minutes ago".
   const how = reading
     ? [
@@ -89,7 +89,7 @@ function Presence({ person, mine }) {
       ]
     : [];
   // Out of the house, this phone can say where it is: the first time, with a tap on one's own pill.
-  const offer = mine && outside() && !optedIn() ? geo.state : null;
+  const offer = outside() && !optedIn() ? geo.state : null;
   const hint = offer === "prompt" ? t("who.share") : offer === "insecure" ? t("who.share.https") : null;
   const since = kind === "unknown" ? null : ago(person.state.lc);
   const title = [text, ...how, since, hint].filter(Boolean).join(" · ");
@@ -231,10 +231,7 @@ function Hero({ home }) {
     </div>
     <div class="glance">
       <${Household} home=${home} />
-      ${home.me && html`<${Presence} person=${home.me} mine />`}
-      ${home.others
-        .filter((person) => !home.household || kindOf(person) !== "home") // the count already says who is home
-        .map((person) => html`<${Presence} key=${person.id} person=${person} />`)}
+      ${home.me && html`<${Presence} person=${home.me} />`}
     </div>
   </header>`;
 }
