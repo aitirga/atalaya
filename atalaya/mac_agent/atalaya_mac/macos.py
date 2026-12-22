@@ -1,4 +1,4 @@
-"""What this program asks macOS while a game is on, without starting other programs to know it.
+"""What this program asks macOS, without starting other programs to know it.
 
 In Game Mode (a stream filling the screen) macOS leaves everything else with very little: a `ps` or a `pmset` may take
 a minute to answer. These are the calls those tools make, and they answer at once.
@@ -11,6 +11,7 @@ import fcntl
 import plistlib
 import socket
 import struct
+import subprocess
 from ctypes import byref, c_int, c_int64, c_long, c_size_t, c_uint32, c_void_p
 from functools import cache
 
@@ -100,3 +101,59 @@ def is_up(interface: str) -> bool | None:
         except OSError:
             return None
     return bool(struct.unpack_from("16sH", said)[1] & _IFF_UP)
+
+
+@cache
+def _session() -> ctypes.CDLL:
+    lib = ctypes.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
+    lib.CGSessionCopyCurrentDictionary.argtypes, lib.CGSessionCopyCurrentDictionary.restype = [], c_void_p
+    return lib
+
+
+def locked() -> bool:
+    """Whether the screen is locked: what is opened then plays behind the password."""
+    core, _power = _frameworks()
+    said = _session().CGSessionCopyCurrentDictionary()
+    data = None
+    if not said:
+        return True  # no session on screen: another user's, or the sign-in window
+    try:
+        data = core.CFPropertyListCreateData(None, said, _CF_XML, 0, None)
+        if not data:
+            return False
+        session = plistlib.loads(ctypes.string_at(core.CFDataGetBytePtr(data), core.CFDataGetLength(data)))
+        return bool(session.get("CGSSessionScreenIsLocked")) or session.get("kCGSSessionOnConsoleKey") is False
+    finally:
+        for one in (data, said):
+            if one:
+                core.CFRelease(one)
+
+
+def wake_screen() -> None:
+    """Switch the screen on, as a key would; it goes off again by itself unless something keeps it on."""
+    subprocess.Popen(  # noqa: S603 - fixed arguments
+        ["/usr/bin/caffeinate", "-u", "-t", "5"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    )
+
+
+def _osascript(line: str) -> str:
+    done = subprocess.run(  # noqa: S603 - fixed lines
+        ["/usr/bin/osascript", "-e", line], capture_output=True, text=True, timeout=5, check=False
+    )
+    return done.stdout.strip()
+
+
+def volume() -> int | None:
+    """The Mac's volume (0 when muted); None when what it sounds through has none of its own, as many monitors."""
+    try:
+        said = _osascript("set s to get volume settings\nreturn (output volume of s) & (output muted of s)")
+    except (OSError, subprocess.SubprocessError):
+        return None
+    level, _, muted = (part.strip() for part in said.partition(","))
+    if not level.isdecimal():
+        return None
+    return 0 if muted == "true" else min(100, int(level))
+
+
+def set_volume(level: int) -> None:
+    _osascript(f"set volume output volume {int(level)} output muted {'false' if level else 'true'}")

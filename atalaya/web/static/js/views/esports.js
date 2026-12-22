@@ -29,6 +29,9 @@ import { ContentResults, CreatorsPane, SearchIdeas, SharedChannel, creatorLives,
 import { GamesSheet, followedKeys } from "./esports-games.js";
 import { EsportsSearch, gameName } from "./esports-search.js";
 import { TournamentExplorer, TournamentShelf, atLink } from "./esports-tournaments.js";
+import { labelOn } from "../watch-target.js";
+import { videoMac } from "../mac-play.js";
+import { MacVideo, seekOnMac, watchOnMac } from "./mac-video.js";
 import { seekOnPc, watchOnPc } from "./pc.js";
 import { PodcastsPane } from "./podcasts.js";
 import { hereName, playHere, seekHere } from "./player.js";
@@ -215,7 +218,7 @@ function NowCard({ game, match, streams, showGame, opening, canWatch, onOpen, on
       <${Icon} name="search" />${t("esports.agenda.find")}
     </button>`}
     ${selected && html`<button type="button" class=${`btn es-watch${opening === selected.url ? " busy" : ""}`} disabled=${!!opening} onClick=${() => onOpen(selected.url)}>
-      <${Icon} name="play" /><span>${t(canWatch ? "esports.watch_tv" : "esports.watch")} · ${selected.name}</span>
+      <${Icon} name="play" /><span>${t(labelOn("esports.watch", canWatch))} · ${selected.name}</span>
     </button>`}
   </article>`;
 }
@@ -250,7 +253,7 @@ function Streams({ items, onAir, opening, canWatch, onOpen }) {
           featured=${broadcasts.has(channelOf(item.url)) || broadcasts.has(item.channel?.toLowerCase())}
           busy=${opening === item.url}
           disabled=${!!opening && opening !== item.url}
-          label=${t(canWatch ? "esports.watch_this_tv" : "esports.watch_this", { name: item.name })}
+          label=${t(labelOn("esports.watch_this", canWatch), { name: item.name })}
           onClick=${() => onOpen(item.url)}
         />`,
       )}
@@ -282,7 +285,7 @@ function Results({ rows, showGame, now, hidden, opening, canWatch, onOpen }) {
         </span>
         <small>${[showGame ? gameName(game) : null, result.event, result.stage, pastDay(localDay(result.date), now)].filter(Boolean).join(" · ")}</small>
         ${result.vod &&
-        html`<button type="button" class=${`round es-replay${opening === result.vod ? " busy" : ""}`} aria-label=${t(canWatch ? "esports.replay_tv" : "esports.replay")} title=${t(canWatch ? "esports.replay_tv" : "esports.replay")} disabled=${!!opening} onClick=${() => onOpen(result.vod)}>
+        html`<button type="button" class=${`round es-replay${opening === result.vod ? " busy" : ""}`} aria-label=${t(labelOn("esports.replay", canWatch))} title=${t(labelOn("esports.replay", canWatch))} disabled=${!!opening} onClick=${() => onOpen(result.vod)}>
           <${Icon} name="play" />
         </button>`}
       </li>`;
@@ -311,7 +314,7 @@ function Past({ items, now, hidden, opening, canWatch, onOpen }) {
           wrap
           busy=${opening === item.url}
           disabled=${!!opening && opening !== item.url}
-          label=${t(canWatch ? "esports.watch_this_tv" : "esports.watch_this", { name: covered ? [item.name, pastDay(item.start * 1000, now), hourLabel(item.start * 1000)].join(" · ") : item.title })}
+          label=${t(labelOn("esports.watch_this", canWatch), { name: covered ? [item.name, pastDay(item.start * 1000, now), hourLabel(item.start * 1000)].join(" · ") : item.title })}
           onClick=${() => onOpen(item.url)}
         />`,
       )}
@@ -395,12 +398,22 @@ function Following({ esports, game, games, onGames, onSearch }) {
 
 // ---- the tab ------------------------------------------------------------------------------------
 
-/** «En la tele · En el móvil»: where this device plays what Esports opens, when the TV has a PC. */
-export function WhereToWatch({ where, onChange }) {
-  return html`<div class="es-where">
+/**
+ * «En la tele · En el Mac · En el móvil»: where this device plays what Esports opens. The TV when it has a PC, and
+ * the Mac when one is paired (`mac`: not for the apps of the library, which it does not open); choosing a Mac
+ * that is not there says what is missing.
+ */
+export function WhereToWatch({ where, onChange, tv = true, mac = false }) {
+  const its = mac && !store.guest ? videoMac(store.pc) : { why: "none" };
+  const toMac = () => {
+    if (!its.why) return onChange("mac");
+    return toast(t(its.why === "offline" ? "mac.video.asleep" : "mac.video.no_chrome", { name: its.mac.name }));
+  };
+  return html`<div class=${`es-where${its.mac && tv ? " three" : ""}`}>
     <span>${t("player.where")}</span>
     <span class="seg" role="group" aria-label=${t("player.where")}>
-      <button type="button" aria-pressed=${String(where === "tv")} onClick=${() => onChange("tv")}><${Icon} name="tv" />${t("player.where.tv")}</button>
+      ${tv && html`<button type="button" aria-pressed=${String(where === "tv")} onClick=${() => onChange("tv")}><${Icon} name="tv" />${t("player.where.tv")}</button>`}
+      ${its.mac && html`<button type="button" class=${its.why ? "away" : ""} aria-pressed=${String(where === "mac")} aria-disabled=${String(!!its.why)} title=${its.mac.name} onClick=${toMac}><${Icon} name="laptop" />${t("player.where.mac")}</button>`}
       <button type="button" aria-pressed=${String(where === "here")} onClick=${() => onChange("here")}><${Icon} name="phone" />${hereName()}</button>
     </span>
   </div>`;
@@ -457,7 +470,8 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
     writePref(GAME_PREF, key);
     setChosen(key);
   };
-  const canWatch = !!pc && where === "tv"; // on the TV; else here
+  const mac = where === "mac" ? videoMac(store.pc).mac : null;
+  const canWatch = mac ? "mac" : pc && where !== "here" ? "tv" : false; // another screen; else here
   // What Esports opens goes on the TV without spoilers (the video alone); a pasted link, as it is.
   const play = (url, shield) => {
     if (!canWatch) {
@@ -465,6 +479,10 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
       return;
     }
     setOpening(url);
+    if (mac) {
+      watchOnMac(mac, url, { shield }).catch((error) => toast(error.message)).finally(() => setOpening(null));
+      return;
+    }
     watchOnPc(pc, url, { shield })
       .then((answer) => { if (!shield || answer.opened?.fullscreen !== false) onOpened?.(); })
       .catch((error) => toast(error.message))
@@ -487,13 +505,17 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
   };
   // A moment inside a whole broadcast: the match it begins with. On the PC the video moves there when it is
   // the one on (no reload), else it is opened there; here, the same in the page's player.
-  const seek = (url, at) => {
+  const seek = (url, at, shield = true) => {
     if (opening) return;
     if (!canWatch) {
       seekHere(url, at, { shield: true, link: atLink(url, at) });
       return;
     }
     setOpening(url);
+    if (mac) {
+      seekOnMac(mac, url, at, shield).catch((error) => toast(error.message)).finally(() => setOpening(null));
+      return;
+    }
     seekOnPc(pc, url, at)
       .then((answer) => answer?.opened !== null && onOpened?.())
       .catch((error) => toast(error.message))
@@ -589,7 +611,7 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
       big: match.big,
       action: {
         icon: stream ? "play" : "search",
-        label: stream ? t(canWatch ? "esports.watch_this_tv" : "esports.watch_this", { name: versus(match) }) : label,
+        label: stream ? t(labelOn("esports.watch_this", canWatch), { name: versus(match) }) : label,
         onClick: () => watchMatch(key, match),
         disabled: !!opening,
         busy: !!opening && opening === stream?.url,
@@ -611,7 +633,8 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
   const onNow = creatorsLiveCount();
   const podcasts = view === "podcasts";
   const switcher = html`
-    ${pc && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}
+    ${(pc || (!store.guest && videoMac(store.pc).mac)) && html`<${WhereToWatch} where=${canWatch || "here"} onChange=${chooseWhere} tv=${!!pc} mac />`}
+    <${MacVideo} />
     <div class=${`seg es-view${store.creators ? " three" : ""}`} role="group" aria-label=${t("esports.view")}>
       <button type="button" aria-pressed=${String(!channels && !podcasts)} onClick=${() => pickView("games")}><${Icon} name="trophy" />${t("esports.view.games")}</button>
       ${store.creators && html`<button type="button" aria-pressed=${String(channels)} onClick=${() => pickView("channels")}>
@@ -644,7 +667,7 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
     return html`<div class="es">
       ${switcher}
       <${CreatorsPane} open=${open} seek=${seek} opening=${opening} canWatch=${canWatch} ask=${askChannels} />
-      ${canWatch && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
+      ${canWatch === "tv" && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
       ${sharedSheet}
       ${options}
     </div>`;
@@ -699,7 +722,7 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
     <div class="group-title"><span>${t("esports.events")}</span></div>
     <${TournamentShelf} key=${game} keys=${keys} gameName=${gameName} now=${now} onExplore=${setExploring} feeds=${live} opening=${opening} onOpen=${open} />
     ${exploring &&
-    html`<${TournamentExplorer} item=${exploring} streams=${live[exploring.game]?.items || []} gameName=${gameName} pc=${canWatch ? pc : null} opening=${opening} onOpen=${open} onSeek=${seek} onClose=${() => setExploring(null)} />`}
+    html`<${TournamentExplorer} item=${exploring} streams=${live[exploring.game]?.items || []} gameName=${gameName} pc=${mac ? { state: { page: mac.state?.video } } : canWatch ? pc : null} opening=${opening} onOpen=${open} onSeek=${seek} onClose=${() => setExploring(null)} />`}
 
     ${results.length > 0 &&
     html`<div class="group-title">
@@ -717,7 +740,7 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
 
     ${news.length > 0 && html`<div class="group-title"><span>${t("esports.news")}</span></div><${News} key=${game} items=${news} hidden=${hidden} />`}
 
-    <div class="group-title"><span>${t(canWatch ? "esports.link.title_tv" : "esports.link.title")}</span></div>
+    <div class="group-title"><span>${t(labelOn("esports.link.title", canWatch))}</span></div>
     <form class="es-link" onSubmit=${submit}>
       <label class="tv-field">
         <${Icon} name="globe" />
@@ -725,7 +748,7 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
       </label>
       <button type="submit" class="btn small" disabled=${!link.trim() || !!opening}><${Icon} name="play" />${t("esports.open")}</button>
     </form>
-    ${canWatch && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
+    ${canWatch === "tv" && !pc.online && html`<small class="hint es-note">${t(pc.wakes ? "esports.pc_off_wakes" : "esports.pc_off")}</small>`}
     <${Following} esports=${esports} game=${game} games=${games} onGames=${() => setPicking(true)} onSearch=${() => setSearch("")} />
   </div>`;
 }

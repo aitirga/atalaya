@@ -1,8 +1,9 @@
 # atalaya-mac
 
-The small program that lets Atalaya open a game of the Windows PC on a Mac, whatever device it is asked from.
+The small program that lets Atalaya put a video, or a game of the Windows PC, on a Mac's screen, whatever
+device it is asked from.
 
-It runs in the signed-in user's session (a LaunchAgent, `com.aitirga.atalaya-mac`), opens one WebSocket to
+It starts by itself when you sign in to the Mac (a LaunchAgent, `com.aitirga.atalaya-mac`), opens one WebSocket to
 Atalaya and follows only these orders:
 
 - **open**: Moonlight, or Moonlight Enhanced, streaming the PC, with the picture Atalaya chose for the network. It
@@ -10,7 +11,28 @@ Atalaya and follows only these orders:
   known ones, and the PC one it is already paired with. When the one asked for shows no picture in 25 s, the
   other one opens instead.
 - **close**: that Moonlight, and no other.
+- **video**: a web link in a Chrome of its own at full screen, and its remote: pause, jumps, speed, the Mac's
+  volume, without spoilers or as it is, and closing it.
 - **probe**: how far home is (the time a connection to Atalaya takes), to choose the picture.
+
+## Videos
+
+A link opens in Google Chrome with a profile of its own (`~/Library/Application Support/atalaya-mac/chrome`), so your
+everyday Chrome, its tabs and its sessions are not touched. It comes to the front at full screen and plays in the
+best quality; YouTube's cookie notice is answered with «Reject all». Closing it gives the front back to the app that
+had it. Chrome goes on playing if this program is updated or restarted.
+
+Without spoilers only the video is seen, and the Mac's keyboard drives it: space, the arrows (10 s, or 30 s with
+Shift), M to mute and Esc to close. With the site's own player on screen, the site's keys work.
+
+To watch without ads with Premium, press «Sign in» in Atalaya's PC settings, under the Mac: YouTube's sign-in
+opens in that Chrome, once. A video is not opened over a game, a Mac that sleeps cannot be woken from here, and on a
+locked one the video waits behind the password (Atalaya says so).
+
+`atalaya_mac/chrome.py`, which drives the page, is the PC agent's file: a link to it, sent whole in the package.
+When it changes, bump the version in `pyproject.toml` and put its new hash there (a test checks it).
+
+## Games
 
 If the PC is also reached from outside home, add it in Moonlight by its Tailscale address (`100.…`) and not by
 its short name: Moonlight tries its addresses one by one, and a name the Mac cannot resolve costs it 7 s each time.

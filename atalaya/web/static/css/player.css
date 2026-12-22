@@ -176,3 +176,6 @@ html.playing, html.playing body { overflow: hidden; }
 .es-where { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; padding: 0 4px; color: var(--text-2); font-size: 14px; }
 .es-where .seg button { gap: 7px; }
 .es-where .seg .icon { width: 16px; height: 16px; }
+.es-where .seg .away { opacity: 0.45; }
+.es-where.three .seg { display: grid; grid-template-columns: repeat(3, auto); flex: 1 1 320px; }
+.es-where.three .seg button { justify-content: center; padding-inline: 8px; white-space: nowrap; }

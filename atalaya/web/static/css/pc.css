@@ -173,6 +173,22 @@ button.pc-upscale:hover { color: var(--accent); }
 @keyframes mac-going { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .mac-left.going i { width: 100%; animation: none; opacity: 0.5; } }
 
+/* ---- a video on the Mac (views/mac-video.js) ---- */
+.mac-video { margin: 2px 0 4px; }
+.mac-video-head { display: flex; align-items: flex-start; gap: 10px; }
+.mac-video-head .game-now-text { flex: 1; min-width: 0; }
+.mac-video .game-now-text b { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.mac-video-close { flex: none; }
+.mac-video-keys { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.mac-video-keys .big { width: 60px; height: 60px; margin: 0 4px; background: var(--accent); color: var(--on-accent); }
+.mac-video-keys .big .icon { width: 26px; height: 26px; color: var(--on-accent); }
+.mac-video-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.mac-volume { display: inline-flex; align-items: center; border-radius: 999px; background: var(--surface-2); }
+.mac-volume .round { background: none; }
+.mac-volume output { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 52px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mac-volume .icon { width: 17px; height: 17px; }
+.mac-signin { justify-content: space-between; }
+
 /* ---- VirtualHere's controllers (views/usb.js) ---- */
 .usb-chip.ok .icon { color: var(--ok); }
 .usb-chip.warn { color: var(--warn); }

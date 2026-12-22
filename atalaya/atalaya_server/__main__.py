@@ -476,6 +476,7 @@ def main() -> None:
     # Its Steam games played on a Mac (mac_play.py), and the Macs paired for it (macs.py, its agent in mac_agent/).
     on_mac = mac_play.demo(pcs) if hub.mode == "demo" else mac_play.create(pcs, pc_dir)
     macs.setup(app, on_mac.macs)
+    toolbox.macs = on_mac.macs
     mac_play.setup(app, on_mac)
     # The phones told about esports: the morning's briefing, and the reminders of who has no phone of their own.
     esports_notify = [str(name) for name in options.get("esports_notify") or []]
@@ -526,6 +527,8 @@ def main() -> None:
     episodes.setup(app, house_episodes, hub)
     pcs.on_state.append(house_episodes.pc_state)
     pcs.on_open.append(lambda url, person: house_episodes.opened(person, url))
+    on_mac.macs.on_page.append(house_episodes.pc_state)
+    on_mac.macs.on_open.append(lambda url, person: house_episodes.opened(person, url))
     toolbox.creators = creators.create(
         hub,
         esports,

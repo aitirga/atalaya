@@ -24,9 +24,11 @@ import { BertsoPlayer } from "./bertso-player.js";
 import { t } from "../i18n.js";
 import { effectiveLang, readPref, refresh, store, writePref } from "../store.js";
 import "../strings-player.js";
+import { macVideo, videoMac } from "../mac-play.js";
 import { watchPresence, watchTarget } from "../watch-target.js";
 
 const WHERE_PREF = "watch.where"; // "tv" or "here", for this device
+const MAC_PREF = "watch.mac"; // "yes" while the last thing this device chose was the Mac
 const INLINE_PREF = "watch.iphone.inline";
 const SIZE_PREF = "watch.youtube.size";
 const YOUTUBE_ORIGIN = "https://www.youtube-nocookie.com";
@@ -35,7 +37,10 @@ const LISTEN_MS = 250; // YouTube's player starts telling its state once asked; 
 const LISTEN_TRIES = 40;
 const REPORT_MS = 15_000; // how often a playing video tells the house where it is
 
-/** Manual choice lasts for this TV panel and this person's current presence. */
+/**
+ * Manual choice lasts for this TV panel and this person's current presence. The Mac also stays chosen on the
+ * device that chose it while it goes on showing a video.
+ */
 export function useWatchTarget() {
   const person = store.viewer?.person;
   const place = watchPresence(store);
@@ -46,9 +51,12 @@ export function useWatchTarget() {
   }, [person, place]);
   const choose = (value) => {
     set({ person, place, value });
-    if (place === "unknown") writePref(WHERE_PREF, value);
+    writePref(MAC_PREF, value === "mac" ? "yes" : "");
+    if (place === "unknown" && value !== "mac") writePref(WHERE_PREF, value);
   };
-  return [watchTarget(place, matches ? picked.value : null, readPref(WHERE_PREF)), choose];
+  const mac = !store.guest && !videoMac(store.pc).why;
+  const kept = readPref(MAC_PREF) === "yes" && macVideo(store.pc) ? "mac" : null;
+  return [watchTarget(place, matches ? picked.value : kept, readPref(WHERE_PREF), mac), choose];
 }
 
 /** «En el móvil» on a phone or a tablet, «Aquí» on a computer. */

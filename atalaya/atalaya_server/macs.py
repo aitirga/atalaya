@@ -1,8 +1,12 @@
-"""The Macs where the PC's games can be played (mac_play.py): paired and connected like a PC, but apart.
+"""The Macs: where the PC's games can be played (mac_play.py) and where a video can be put, as on the TV's PC.
 
 A Mac runs atalaya-mac (the mac_agent folder: its own README), which dials into /api/mac/agent with the key it
 got when it paired. Pairing is the PC's (pc.py): a one-time code, one line to paste in Terminal, a key. It is
 kept in a list of its own, so that a Mac is never offered as something to put on the TV.
+
+A video goes to the Mac's own Chrome, at full screen, whatever device it is asked from (`watch`), with the PC's
+shield and jumps; what it shows comes back in the agent's state, under `video`. It is watched like the PC's:
+where it was left is kept for who asked for it (episodes.py, through `on_open` and `on_page`).
 
 Neither the pairing nor the agent answers from outside the house.
 """
@@ -13,16 +17,35 @@ import asyncio
 import json
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from aiohttp import WSMsgType, web
 
+from . import bertso
 from .assistant_routes import _body, _fail, _same_origin
 from .hub import log
-from .pc import CODE_SECONDS, CODE_TRIES, MAX_NAME, Link, PcError, _hash, _inside, agent_package, agent_version
+from .pc import (
+    AGENT_JUMP,
+    CODE_SECONDS,
+    CODE_TRIES,
+    MAX_AT,
+    MAX_NAME,
+    MAX_URL,
+    RATES,
+    Link,
+    PcError,
+    _hash,
+    _inside,
+    _person,
+    agent_package,
+    agent_version,
+    at_link,
+    video_mark,
+)
 from .viewer import normalize_address
 
 AGENT_DIR = Path(__file__).resolve().parent.parent / "mac_agent"
@@ -30,6 +53,15 @@ INSTALL_SCRIPT = Path(__file__).resolve().parent / "mac_install.sh"
 PACKAGE = "atalaya_mac"
 MAX_HOSTS = 8
 CLIENTS = ("enhanced", "moonlight")  # the Moonlights a Mac may have; the other one opens when the first cannot
+OPEN_SECONDS = 90.0  # Chrome's start, YouTube's notices and the wait for the video
+VIDEO_SECONDS = 20.0
+MEDIA = frozenset({"play_pause", "mute", "live", "fullscreen"})
+# What the link with an agent says, in the words of who asked for a video.
+SAID = {
+    "the PC did not answer": "El Mac no ha contestado",
+    "the PC is not connected": "El Mac no está conectado",
+    "the PC went away": "El Mac se ha desconectado",
+}
 
 
 @dataclass
@@ -47,6 +79,10 @@ class Macs:
         self.paired: dict[str, Mac] = {}
         self.links: dict[str, Link] = {}
         self.moonlight: dict[str, dict[str, Any]] = {}  # Mac id -> its Moonlight: version and PCs it knows
+        self.chrome: dict[str, str] = {}  # Mac id -> its Chrome's version: the ones that can show a video
+        self.hub: Any = None  # who is asking, by their address (pc.py's _person)
+        self.on_open: list[Callable[[str, str | None], None]] = []  # (address, who asked)
+        self.on_page: list[Callable[[dict[str, Any] | None], None]] = []  # what a Mac shows, as it says it
         self.code: tuple[str, float, int] | None = None  # the one-time code, until when, tries left
         self.on_change: Callable[[], None] = lambda: None
         self.on_state: Callable[[str, dict[str, Any]], None] = lambda _mac_id, _state: None  # what each has open
@@ -82,6 +118,7 @@ class Macs:
                     "online": item.id in self.links,
                     "moonlight": self.moonlight.get(item.id),
                     "client": item.client,
+                    "chrome": self.chrome.get(item.id),
                     "state": self.links[item.id].state if item.id in self.links else {},
                 }
                 for item in self.paired.values()
@@ -138,6 +175,7 @@ class Macs:
     def forget(self, mac_id: str) -> None:
         self.paired.pop(mac_id, None)
         self.moonlight.pop(mac_id, None)
+        self.chrome.pop(mac_id, None)
         self._hang_up(mac_id)
         self._save()
         self.on_change()
@@ -153,6 +191,69 @@ class Macs:
         if found is None:
             raise PcError("El Mac no está conectado: ábrelo y prueba otra vez" if self.paired else "No hay ningún Mac")
         return self.paired[found], self.links[found]
+
+    # --- a video on its screen -------------------------------------------------------------------
+
+    async def video(self, mac_id: str, do: str, seconds: float = VIDEO_SECONDS, **args: Any) -> Any:
+        """One of the orders for what the Mac's Chrome shows (its agent's video.py)."""
+        item, link = self.ready(mac_id)
+        if link.version and link.version != agent_version(AGENT_DIR):
+            raise PcError(f"{item.name} se está actualizando: prueba en un minuto")
+        if not self.chrome.get(item.id):
+            raise PcError(f"Para ver vídeos en {item.name} hace falta Google Chrome")
+        try:
+            return await link.ask("video", seconds, do=do, **args)
+        except PcError as error:
+            raise PcError(SAID.get(str(error), str(error))) from None
+
+    async def watch(
+        self, mac_id: str, url: str, actor: str = "", shield: bool = False, person: str | None = None
+    ) -> dict[str, Any]:
+        """`url` at full screen on the Mac; with the shield, the video alone."""
+        url = url.strip()
+        if urlsplit(url).scheme not in ("http", "https") or not urlsplit(url).hostname or len(url) > MAX_URL:
+            raise PcError("only web links can be opened")
+        item, link = self.ready(mac_id)
+        if slug := bertso.session_of(url):  # many clips, which Atalaya's own page plays as one (pc.py's watch)
+            moment = bertso.moment_of(url)
+            url, shield = bertso.tv_link(link.base, slug, moment) if link.base else bertso.page_of(slug), False
+        opened = await self.video(item.id, "open", OPEN_SECONDS, url=url, shield=shield)
+        log.info("%s opened %s on the Mac %s", actor or "someone", url, item.name)
+        for observer in self.on_open:
+            try:
+                observer(url, person)
+            except Exception:  # noqa: BLE001 - an observer never stops what was opened
+                log.exception("an observer of what the Mac opens failed")
+        return {"ok": True, "opened": opened}
+
+    async def seek_to(
+        self, mac_id: str, url: str, at: Any, actor: str = "", shield: bool = True, person: str | None = None
+    ) -> dict[str, Any]:
+        """The video at `url` from the moment `at`: moved there when it is the one on, else opened there."""
+        if type(at) is not int or not 0 <= at <= MAX_AT:
+            raise PcError("the moment is a whole number of seconds")
+        mark = video_mark(url)
+        if mark is None:
+            raise PcError("only a video has moments to jump to")
+        item, link = self.ready(mac_id)
+        page = link.state.get("video") or {}
+        if video_mark(page.get("url")) == mark and not mark.startswith("bz:"):
+            now = await self.video(item.id, "media", action="state")
+            if isinstance(now, dict) and isinstance(now.get("time"), int | float) and not now.get("live"):
+                by = left = round(at - now["time"])
+                while left:
+                    step = max(-AGENT_JUMP, min(AGENT_JUMP, left))
+                    await self.video(item.id, "seek", by=step)
+                    left -= step
+                return {"ok": True, "moved": by, "opened": None}
+        return await self.watch(item.id, at_link(url, at), actor, shield=shield, person=person)
+
+    def _shown(self, page: Any) -> None:
+        for observer in self.on_page:
+            try:
+                observer(page if isinstance(page, dict) else None)
+            except Exception:  # noqa: BLE001 - an observer never stops the Mac's socket
+                log.exception("an observer of what the Mac shows failed")
 
     # --- the agent's socket ----------------------------------------------------------------------
 
@@ -186,9 +287,12 @@ class Macs:
                 if isinstance(data.get("state"), dict):
                     link.state = data["state"]
                     self.on_state(item.id, link.state)
+                    self._shown(link.state.get("video"))
                 if isinstance(data.get("moonlight"), dict):
                     self.moonlight[item.id] = _moonlights(data["moonlight"])
                 if data.get("type") == "hello":
+                    chrome = data.get("chrome")
+                    self.chrome[item.id] = chrome[:20] if isinstance(chrome, str) else ""
                     await self._hello(item, link, data)
                 self.on_change()
         finally:
@@ -248,6 +352,9 @@ def setup(app: web.Application, macs: Macs) -> None:
     app.router.add_post("/api/mac/pairing", _pairing)
     app.router.add_delete("/api/mac/pairing", _pairing_cancel)
     app.router.add_post("/api/mac/{id}", _prefer)
+    app.router.add_post("/api/mac/{id}/watch", _watch)
+    app.router.add_post("/api/mac/{id}/seek_to", _seek_to)
+    app.router.add_post("/api/mac/{id}/video", _video)
     app.router.add_delete("/api/mac/{id}", _forget)
 
     async def close(_app: web.Application) -> None:
@@ -321,6 +428,54 @@ async def _prefer(request: web.Request) -> web.Response:
     except PcError as error:
         return _fail(str(error), 400)
     return web.json_response({"ok": True})
+
+
+async def _answer(job: Awaitable[Any]) -> web.Response:
+    try:
+        result = await job
+    except PcError as error:
+        return _fail(str(error), 400)
+    return web.json_response(result if isinstance(result, dict) and "ok" in result else {"ok": True, "result": result})
+
+
+async def _watch(request: web.Request) -> web.Response:
+    """Put {url} on the Mac's screen; {shield: true} shows the video alone."""
+    body = await _body(request)
+    person = await _person(request, request.app[MACS])
+    url, shield = str(body.get("url") or ""), body.get("shield") is True
+    actor = normalize_address(request.remote)
+    return await _answer(request.app[MACS].watch(request.match_info["id"], url, actor, shield, person))
+
+
+async def _seek_to(request: web.Request) -> web.Response:
+    """{url, at, shield?}: that video from a moment (seconds)."""
+    body = await _body(request)
+    person = await _person(request, request.app[MACS])
+    url, shield = str(body.get("url") or ""), body.get("shield") is not False
+    actor = normalize_address(request.remote)
+    return await _answer(
+        request.app[MACS].seek_to(request.match_info["id"], url, body.get("at"), actor, shield, person)
+    )
+
+
+async def _video(request: web.Request) -> web.Response:
+    """The Mac's remote: {do: media, action} | {do: seek, by} | {do: speed, rate} | {do: shield, on} |
+    {do: volume, level} | {do: close} | {do: signin}."""
+    body = await _body(request)
+    do, args = body.get("do"), {}
+    if do == "media" and body.get("action") in MEDIA:
+        args = {"action": body["action"]}
+    elif do == "seek" and type(body.get("by")) is int and abs(body["by"]) <= AGENT_JUMP:
+        args = {"by": body["by"]}
+    elif do == "speed" and not isinstance(body.get("rate"), bool) and body.get("rate") in RATES:
+        args = {"rate": body["rate"]}
+    elif do == "shield" and isinstance(body.get("on"), bool):
+        args = {"on": body["on"]}
+    elif do == "volume" and type(body.get("level")) is int and 0 <= body["level"] <= 100:
+        args = {"level": body["level"]}
+    elif do not in ("close", "signin"):
+        return _fail("unknown order", 400)
+    return await _answer(request.app[MACS].video(request.match_info["id"], do, **args))
 
 
 async def _forget(request: web.Request) -> web.Response:

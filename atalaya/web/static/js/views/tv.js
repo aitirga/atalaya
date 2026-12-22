@@ -1520,7 +1520,9 @@ export function TvControls({ appliance, energy }) {
   };
   const launcher = useLauncher(appliance, toRemote);
   const [where, chooseWhere] = useWatchTarget();
-  const here = where === "here";
+  // The library's apps open on the TV or here: the Mac is for what Esports and the channels open.
+  const libraryWhere = where === "mac" ? "tv" : where;
+  const here = libraryWhere === "here";
   const libraryLauncher = here ? [null, (app) => {
     const url = localLink(app);
     if (url) window.open(url, "_blank", "noopener,noreferrer");
@@ -1568,7 +1570,7 @@ export function TvControls({ appliance, energy }) {
   return html`${panes.length > 1 && html`<${TvTabs} panes=${panes} pane=${pane} hints=${hints} badges=${badges} onPick=${(name) => show(name)} />`}
     ${pane === "library" &&
     html`<section class=${`tv-pane${slide}`} role="tabpanel">
-      ${now.hasBox && !pickingGames && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}
+      ${now.hasBox && !pickingGames && html`<${WhereToWatch} where=${libraryWhere} onChange=${chooseWhere} />`}
       ${card ||
       (pickingGames && pc
         ? html`<${GamesPicker} pc=${pc} onBack=${() => setPickingGames(false)} />`
@@ -1576,7 +1578,7 @@ export function TvControls({ appliance, energy }) {
     </section>`}
     ${pane === "esports" && html`<section class=${`tv-pane${slide}`} role="tabpanel"><${EsportsPane} where=${where} chooseWhere=${chooseWhere} initialQuery=${gameQuery} pc=${pc} onOpened=${toRemote} /></section>`}
     ${pane === "find" &&
-    html`<section class=${`tv-pane${slide}`} role="tabpanel">${card && html`<${WhereToWatch} where=${where} onChange=${chooseWhere} />`}${card || html`<${Finder} finder=${finder} onEsports=${hasEsports() && ((query) => show("esports", query))} onPick=${(result) => setInfo({ result })} />`}</section>`}
+    html`<section class=${`tv-pane${slide}`} role="tabpanel">${card && html`<${WhereToWatch} where=${libraryWhere} onChange=${chooseWhere} />`}${card || html`<${Finder} finder=${finder} onEsports=${hasEsports() && ((query) => show("esports", query))} onPick=${(result) => setInfo({ result })} />`}</section>`}
     ${pane === "remote" &&
     html`<section class=${`tv-pane tv-remote-pane${slide}`} role="tabpanel">
       <${RemotePane} appliance=${appliance} now=${now} launcher=${launcher} energy=${energy} />

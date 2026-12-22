@@ -753,7 +753,16 @@ playing, and goes back to the one before if the new one shows no picture.
 It needs Vibepollo on the PC and Moonlight on the Mac, already paired
 with each other. Choose **Mac** the first time and Atalaya shows the line to paste in the
 Mac's Terminal: it installs a small program (`atalaya/mac_agent`) that opens and closes
-Moonlight, and nothing else. The PC's settings list the Macs and forget them.
+Moonlight and the videos below, and nothing else. The PC's settings list the Macs and forget them.
+
+**Videos on the Mac.** With a Mac paired, **Where it plays** in Esports and the channels has a third
+place, **On the Mac**, whatever device you ask from. The video opens there by itself, in front and at
+full screen, in the best quality and without spoilers, and the TV is not touched. A card drives it:
+pause, jumps, the Mac's volume, speed, spoilers and close; on the Mac itself, space, the arrows, M and Esc. The
+assistant puts them there too («ponlo en el Mac»), and where you left a video is kept as on the TV.
+It needs Google Chrome on the Mac, which Atalaya opens with a profile of its own: **Sign in**, in the
+PC's settings, signs that one in to YouTube once. The program starts when you sign in to the Mac. The
+Mac has to be awake: it cannot be woken from here.
 
 **Sleeping by itself.** Atalaya puts the PC to sleep when nobody is using it: after
 30 minutes of nothing (15 min, 1 h or 2 h in the PC's settings), 5 minutes after a game

@@ -23,7 +23,20 @@ from aiohttp import web
 
 from .hub import HubError, log
 from .macs import Mac, Macs
-from .pc import MAC_VERSION, Link, PcError, Pcs, _appid, _hash, _NoSocket, _run, at_least, in_use, mac_session
+from .pc import (
+    MAC_VERSION,
+    Link,
+    PcError,
+    Pcs,
+    _appid,
+    _hash,
+    _NoSocket,
+    _run,
+    at_least,
+    in_use,
+    mac_session,
+    video_mark,
+)
 
 # The picture for each network. The PC's monitor and the Mac agent know only these sizes and rates.
 PICTURES: dict[str, dict[str, int]] = {
@@ -65,6 +78,7 @@ class MacPlay:
         self._ended = float("-inf")  # when the last game was over
         self._load()
         pcs.macs = self.describe
+        macs.hub = pcs.hub
         pcs.on_link.append(self.seen)
         macs.on_change = lambda: pcs.changed(save=False)
         macs.on_state = self.mac_said
@@ -401,31 +415,74 @@ def create(pcs: Pcs, folder: Path | None) -> MacPlay:
 
 
 class DemoMac(Link):
-    """The demo house's MacBook: at home, and Moonlight opens at once."""
+    """The demo house's MacBook: at home, and Moonlight and Chrome open at once."""
 
     def __init__(self) -> None:
         super().__init__(_NoSocket())  # type: ignore[arg-type]
-        self.state = {"phase": "off", "session": None, "error": None}
+        self.state = {"phase": "off", "session": None, "error": None, "video": None}
+        self.said: Callable[[], None] = lambda: None
+
+    def _video(self, args: dict[str, Any]) -> Any:
+        """What the agent's video.py would answer, of a video that is not there."""
+        page, do = self.state.get("video"), args.get("do")
+        if do == "open":
+            url = str(args.get("url"))
+            live = video_mark(url) is None and "youtu" not in url
+            video = {"paused": False, "muted": False, "live": live, "rate": 1, "ended": False, "time": 0, "volume": 100}
+            page = {
+                "title": url.rstrip("/").rsplit("/", 1)[-1],
+                "url": url,
+                "shield": args.get("shield") is True,
+                "video": video,
+                "sound": 45,
+            }
+        elif do == "close" or page is None:
+            page = None
+        elif do == "volume":
+            page = {**page, "sound": args["level"]}
+        elif do == "shield":
+            page = {**page, "shield": args["on"]}
+        else:
+            video = dict(page["video"])
+            if do == "seek":
+                video["time"] = max(0, video["time"] + args["by"])
+            elif do == "speed":
+                video["rate"] = args["rate"]
+            elif args.get("action") == "play_pause":
+                video["paused"] = not video["paused"]
+            elif args.get("action") == "mute":
+                video["muted"] = not video["muted"]
+            page = {**page, "video": video}
+        self.state = {**self.state, "video": page}
+        self.said()
+        return dict(page["video"]) if page else {"closed": True}
 
     async def ask(self, op: str, seconds: float = 0, *, on_progress: Any = None, **args: Any) -> Any:
         if op == "probe":
             await asyncio.sleep(0.6)
             return {"ms": 4.0}
+        if op == "video":
+            await asyncio.sleep(0.6 if args.get("do") == "open" else 0.1)
+            return self._video(args)
         if op == "open":
             await asyncio.sleep(0.6)
             self.state = {
+                "video": self.state.get("video"),
                 **{"phase": "open", "session": args.get("session"), "error": None},
                 **{"client": args.get("client") or "enhanced", "instead": False},
             }
         elif op == "close":
-            self.state = {"phase": "off", "session": None, "error": None}
+            self.state = {**self.state, "phase": "off", "session": None, "error": None}
         return {"ok": True}
 
 
 def demo(pcs: Pcs) -> MacPlay:
     play = create(pcs, None)
     item = Mac("demo-mac", "MacBook Pro", _hash(secrets.token_urlsafe(8)), time.time())
-    play.macs.paired[item.id], play.macs.links[item.id] = item, DemoMac()
+    link = DemoMac()
+    link.said = lambda: pcs.changed(save=False)
+    play.macs.paired[item.id], play.macs.links[item.id] = item, link
+    play.macs.chrome[item.id] = "143.0"
     play.macs.moonlight[item.id] = {
         **{"version": "6.2.0", "hosts": ["PC del salón"]},
         "enhanced": {"version": "2026.1214.74432", "hosts": ["PC del salón"], "building": None, "problem": None},

@@ -168,6 +168,7 @@ class Toolbox:
         self.sleep = tv_mod.Sleep(hub, self.appliances)  # the TV's sleep timer; __main__ gives it a folder
         # The PC of the TV, what is live in the games followed and the day's briefing; __main__ gives them.
         self.pcs: Any = None
+        self.macs: Any = None  # macs.py: a video put on a Mac's screen
         self.esports: Any = None
         self.briefing: Any = None
         self.creators: Any = None  # the YouTube and Twitch channels each person follows (creators.py)
@@ -719,8 +720,11 @@ async def _esports_replays(box: Toolbox, _ctx: Context, args: dict[str, Any]) ->
 
 
 async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
+    on_mac = args.get("where") == "mac"
     pc_id = box.pcs.first() if box.pcs is not None else None
-    if pc_id is None or box.esports is None:
+    if box.esports is None or (on_mac and box.macs is None):
+        raise ToolError("esports are not set up in this house")
+    if pc_id is None and not on_mac:
         raise ToolError("no PC is paired with the TV: streams are opened on it")
     requested = said_game(args.get("game"), getattr(box.briefing, "catalog", None))
     asked = args.get("url")
@@ -742,6 +746,10 @@ async def _esports_watch(box: Toolbox, ctx: Context, args: dict[str, Any]) -> An
         if stream is None:
             raise ToolError("nothing is live right now in the games followed")
     try:
+        if on_mac:
+            item, _link = box.macs.ready()
+            await box.macs.watch(item.id, stream["url"], ctx.actor, shield=True, person=ctx.viewer.person)
+            return {"ok": True, "on_mac": stream["name"], "mac": item.name, "url": stream["url"]}
         result = await box.pcs.watch(pc_id, stream["url"], ctx.actor, shield=True)
     except (ValueError, HubError) as error:
         raise ToolError(str(error)) from None
@@ -1540,14 +1548,15 @@ _TOOLS: list[Tool] = [
         "esports_watch",
         "Put an esports broadcast on the TV through the PC plugged into it: the match being played now in `game` "
         "(key from esports_search, null for any followed game), or the Twitch, YouTube or Kick address given in `url`. "
-        "It turns the TV "
-        "on and puts the PC's input.",
+        "It turns the TV on and puts the PC's input. `where` is tv unless the person asks for the Mac («ponlo en el "
+        "Mac», «en el portátil»): then mac, at full screen there, and the TV is not touched.",
         _object(
             {
                 "game": {"type": ["string", "null"]},
                 "url": {"type": ["string", "null"]},
+                "where": {"type": "string", "enum": ["tv", "mac"]},
             },
-            ["game", "url"],
+            ["game", "url", "where"],
         ),
         _esports_watch,
         writes=True,

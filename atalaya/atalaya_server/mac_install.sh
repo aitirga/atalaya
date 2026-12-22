@@ -56,4 +56,8 @@ done
 launchctl print "$domain/$label" >/dev/null
 
 echo ''
-echo 'Listo: el Mac ya aparece en Atalaya (Casa > TV > Biblioteca > Juegos).'
+echo 'Listo: el Mac ya aparece en Atalaya (Casa > TV): «En el Mac» en Esports y Canales, y en los juegos.'
+echo 'Se abre solo cada vez que inicias sesión en este Mac.'
+if [ ! -d '/Applications/Google Chrome.app' ] && [ ! -d "$HOME/Applications/Google Chrome.app" ]; then
+    echo 'Para ver vídeos en él falta Google Chrome: https://www.google.com/chrome/'
+fi

@@ -12,6 +12,7 @@ import { CLIENTS, FRAMES, clock, inTheWay, macGame, macOf, moonlights, playTarge
 import { readPref, store, toast, writePref } from "../store.js";
 import "../strings-mac.js";
 import { Cover } from "./game-cover.js";
+import { MacSignIn } from "./mac-video.js";
 
 const WHERE_PREF = "games.where";
 const AWAY_SECONDS = 120; // what the PC waits for somebody who left (its agent's mac_play.py)
@@ -232,6 +233,7 @@ export function MacSettings() {
           </span>
         </div>`}
         ${(building || problem) && html`<small class="hint" role="status">${building ? t("mac.building", { version: building }) : t("mac.problem", { version: problem })}</small>`}
+        <${MacSignIn} mac=${mac} />
       </div>`;
     })}
     ${adding ? html`<${PairMac} onCancel=${() => setAdding(false)} />` : html`<div class="chips"><button type="button" class="chip" onClick=${() => setAdding(true)}><${Icon} name="plus" />${t(macs.length ? "mac.pair.other" : "mac.pair.title")}</button></div>`}`;

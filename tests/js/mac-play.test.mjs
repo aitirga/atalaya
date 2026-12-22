@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { clock, inTheWay, macGame, macOf, moonlights, playTarget, whyNotMac } from "../../atalaya/web/static/js/mac-play.js";
+import { clock, inTheWay, macGame, macOf, macVideo, moonlights, playTarget, videoMac, whyNotMac } from "../../atalaya/web/static/js/mac-play.js";
 
 const mac = { id: "m1", name: "MacBook Pro", online: true };
 const house = (more = {}) => ({ mac: { macs: [mac], session: null, starting: null, ...more } });
@@ -62,4 +62,16 @@ test("the card says how the frames are made, and why there are none", () => {
   assert.deepEqual([card({ frames: "smooth", lsfg: "active" }).frames, card({ frames: "smooth", lsfg: "active" }).lost], ["smooth", null]);
   assert.equal(card({ frames: "retro", lsfg: "failed" }).lost, "failed");
   assert.equal(card({ frames: "native", lsfg: "failed" }).lost, null);
+});
+
+test("a video goes to a Mac that is there and has Chrome, and what it shows is read from it", () => {
+  const ready = { ...mac, chrome: "143.0" };
+  assert.equal(videoMac(house({ macs: [ready] })).why, null);
+  assert.equal(videoMac(house()).why, "chrome");
+  assert.equal(videoMac(house({ macs: [{ ...ready, online: false }] })).why, "offline");
+  assert.deepEqual(videoMac(null), { mac: null, why: "none" });
+  const video = { url: "https://youtu.be/x" };
+  assert.equal(macVideo(house({ macs: [{ ...ready, state: { video } }] })).page, video);
+  assert.equal(macVideo(house({ macs: [{ ...ready, online: false, state: { video } }] })), null);
+  assert.equal(macVideo(house({ macs: [ready] })), null);
 });

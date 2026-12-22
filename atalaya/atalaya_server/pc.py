@@ -197,10 +197,11 @@ def agent_package(folder: Path = AGENT_DIR, name: str = "atalaya_pc") -> tuple[s
     version = agent_version(folder)
     root = f"{name}-{version}"
     buffer = io.BytesIO()
-    # A fixed date, so that the same folder always gives the same bytes.
+    # A fixed date, so that the same folder always gives the same bytes. The Mac's agent links to this one's
+    # chrome.py: what goes in the package is the file.
     with (
         gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as packed,
-        tarfile.open(fileobj=packed, mode="w") as tar,
+        tarfile.open(fileobj=packed, mode="w", dereference=True) as tar,
     ):
         for path in sorted(folder.rglob("*")):
             if path.is_dir() or "__pycache__" in path.parts or path.suffix == ".pyc":

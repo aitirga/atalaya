@@ -11,6 +11,22 @@ export function whyNotMac(house) {
   return mac.online ? null : "offline";
 }
 
+/**
+ * The Mac a video can be put on: { mac, why }. `why` is null when it can now, "offline", "chrome" (it has none), or
+ * "none" when no Mac is paired. One that is connected goes before.
+ */
+export function videoMac(house) {
+  const mac = macOf(house);
+  if (!mac) return { mac: null, why: "none" };
+  return { mac, why: !mac.online ? "offline" : mac.chrome ? null : "chrome" };
+}
+
+/** What a Mac shows in Atalaya's Chrome: { mac, page }, or null. */
+export function macVideo(house) {
+  const mac = house?.mac?.macs?.find((item) => item.online && item.state?.video);
+  return mac ? { mac, page: mac.state.video } : null;
+}
+
 /** The Moonlights a Mac may have, the one that opens first by itself before. */
 export const CLIENTS = ["enhanced", "moonlight"];
 

@@ -38,6 +38,7 @@ import { Toggle } from "../ui.js";
 import { EpisodeCard, EpisodeRow, EpisodeSheet, RecapCard, Stars, TastesSheet, agoWords, episodeState, nextWords, shieldFor, spanWords, starChannel, useEpisodes, useLooked, useRecap } from "./episode.js";
 import { gameName } from "./esports-search.js";
 import { seekHere } from "./player.js";
+import { labelOn } from "../watch-target.js";
 
 const FEED_MS = 90_000;
 const FRESH_MS = 20_000; // another view asking within this reads what was just asked
@@ -456,7 +457,7 @@ function SearchCards({ design, items, esports, onPlay, canWatch }) {
   const grid = lead ? shown.slice(1) : shown;
   const pick = (value) => { setSite(value); setKind(""); setExpanded(false); };
   return html`<section class="cr-results" ...${cardAttrs(design)}>
-    <div class="group-title"><span>${findLabel("watch")} · ${shown.length}</span><small>${findLabel(canWatch ? "tv" : "here")}</small></div>
+    <div class="group-title"><span>${findLabel("watch")} · ${shown.length}</span><small>${findLabel(canWatch || "here")}</small></div>
     ${platforms.length > 1 && html`<div class="chips">
       ${["", ...platforms].map((id) => html`<button type="button" class="chip small" key=${id} aria-pressed=${String(selected === id)} onClick=${() => pick(id)}>${id ? siteName(id) : findLabel("all")}</button>`)}
     </div>`}
@@ -490,7 +491,7 @@ function SearchCards({ design, items, esports, onPlay, canWatch }) {
           corner=${item.platform && { text: siteName(item.platform), tone: item.platform }}
           title=${title} subtitle=${subtitle} wrap
           meta=${item.live && item.viewers ? compactNumber(item.viewers) : !hidden && (item.duration || (item.seconds && spanWords(item.seconds)))}
-          label=${t(canWatch ? "creators.watch_tv" : "creators.watch", { name: title })}
+          label=${t(labelOn("creators.watch", canWatch), { name: title })}
           onClick=${() => onPlay(item)} />`;
       })}
     </div>
@@ -730,7 +731,7 @@ export function CreatorsPane({ open, seek = null, opening, canWatch, ask = null 
   // channel); anything else here keeps the site's own bar.
   const seekTo = (item, at) => {
     const shield = shieldFor(item);
-    if (seek && (canWatch || shield)) return seek(item.url, at);
+    if (seek && (canWatch || shield)) return seek(item.url, at, shield);
     if (!canWatch) return seekHere(item.url, at, { shield });
     return open(item.url, shield);
   };

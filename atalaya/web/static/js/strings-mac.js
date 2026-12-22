@@ -1,4 +1,4 @@
-// Strings for the PC's games played on the Mac (views/mac-games.js), kept apart from i18n.js.
+// Strings for what the Mac shows: the PC's games (views/mac-games.js) and videos (views/mac-video.js), kept apart from i18n.js.
 
 import { addStrings } from "./i18n.js";
 
@@ -28,7 +28,7 @@ addStrings("es", {
   "mac.frames.missing": "Falta Lossless Scaling 3.3 en el PC",
   "mac.frames.failed": "Lossless Scaling no puede con este juego",
   "mac.tab": "{name} en el Mac",
-  "mac.settings": "Jugar en el Mac",
+  "mac.settings": "En el Mac",
   "mac.on": "conectado",
   "mac.off": "sin conexión",
   "mac.no_moonlight": "sin Moonlight",
@@ -50,6 +50,21 @@ addStrings("es", {
   "mac.pair.other": "Conectar otro Mac",
   "mac.copy": "Copiar",
   "mac.copied": "Copiado",
+  "mac.video.opening": "Abriéndolo en {name}…",
+  "mac.video.card": "Vídeo en {name}",
+  "mac.video.close": "Cerrar el vídeo",
+  "mac.video.locked": "El Mac está bloqueado. Desbloquéalo para verlo",
+  "mac.video.not_started": "No ha arrancado: míralo en el Mac",
+  "mac.video.offline": "No está en directo",
+  "mac.video.no_chrome": "Falta Google Chrome en {name}",
+  "mac.video.asleep": "{name} no está conectado. Ábrelo y vuelve a tocar",
+  "mac.video.volume": "Volumen",
+  "mac.video.volume.down": "Bajar el volumen",
+  "mac.video.volume.up": "Subir el volumen",
+  "mac.video.shield.hint": "Solo el vídeo: sin barra, duración ni recomendados",
+  "mac.video.signin": "Iniciar sesión",
+  "mac.video.signin.hint": "Vídeos: entra una vez en YouTube si tienes Premium",
+  "mac.video.signin.done": "Entra en YouTube en la ventana de {name} y ciérrala",
 });
 
 addStrings("en", {
@@ -100,4 +115,19 @@ addStrings("en", {
   "mac.pair.other": "Connect another Mac",
   "mac.copy": "Copy",
   "mac.copied": "Copied",
+  "mac.video.opening": "Opening it on {name}…",
+  "mac.video.card": "Video on {name}",
+  "mac.video.close": "Close the video",
+  "mac.video.locked": "The Mac is locked. Unlock it to watch",
+  "mac.video.not_started": "It did not start: look at the Mac",
+  "mac.video.offline": "Not live",
+  "mac.video.no_chrome": "{name} has no Google Chrome",
+  "mac.video.asleep": "{name} is not connected. Open it and tap again",
+  "mac.video.volume": "Volume",
+  "mac.video.volume.down": "Volume down",
+  "mac.video.volume.up": "Volume up",
+  "mac.video.shield.hint": "Only the video: no bar, length or suggestions",
+  "mac.video.signin": "Sign in",
+  "mac.video.signin.hint": "Videos: sign in to YouTube once if you have Premium",
+  "mac.video.signin.done": "Sign in to YouTube in the window on {name}, then close it",
 });

@@ -22,6 +22,7 @@ import { Sheet } from "../sheet.js";
 import { store, toast } from "../store.js";
 import "../strings-creators.js";
 import "../strings-player.js";
+import { labelOn } from "../watch-target.js";
 
 const ASK_MAX = 60; // ids asked in one request
 const HIGH_SCORE = 70; // a score worth showing on a card
@@ -246,7 +247,7 @@ export function EpisodeCard({ item, opening, canWatch, onPlay, onOpen, score = f
       meta=${why || meta}
       busy=${opening === item.url}
       disabled=${!!opening && opening !== item.url}
-      label=${t(canWatch ? "creators.watch_tv" : "creators.watch", { name: [item.name, item.title].filter(Boolean).join(" · ") })}
+      label=${t(labelOn("creators.watch", canWatch), { name: [item.name, item.title].filter(Boolean).join(" · ") })}
       onClick=${() => onPlay(item)}
     />`;
   }
@@ -465,7 +466,7 @@ export function EpisodeSheet({ item, opening, canWatch, onPlay, onSeek, onClose,
             </button>
             <button type="button" class="btn ep-again" disabled=${busy} onClick=${() => seek(0)}><${Icon} name="repeat" />${t("creators.ep.from_start")}</button>`
           : html`<button type="button" class=${`btn primary ep-main${opening === item.url ? " busy" : ""}`} disabled=${busy} onClick=${() => onPlay(item)}>
-              <${Icon} name=${canWatch ? "tv" : "play"} /><span>${t(canWatch ? "creators.ep.watch_tv" : "creators.ep.watch_here")}</span>
+              <${Icon} name=${canWatch === "mac" ? "laptop" : canWatch ? "tv" : "play"} /><span>${t(canWatch ? labelOn("creators.ep.watch", canWatch) : "creators.ep.watch_here")}</span>
             </button>`}
       </div>
 

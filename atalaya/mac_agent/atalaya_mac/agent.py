@@ -1,7 +1,7 @@
 """The link with Atalaya: one WebSocket, opened from here, that brings orders and takes answers.
 
 It says hello (its version, its name, Moonlight's), answers each order {id, op, ...} with {id, ok, result |
-error}, and says what Moonlight does when it changes. A dropped connection is dialled again; meanwhile
+error}, and says what Moonlight and the video do when that changes. A dropped connection is dialled again; meanwhile
 Moonlight goes on, and is looked after just the same.
 """
 
@@ -24,6 +24,8 @@ from . import __version__
 from .config import Config
 from .enhanced import Enhanced
 from .moonlight import LOOK_SECONDS, MoonlightError, Player
+from .video import LOOK_SECONDS as VIDEO_SECONDS
+from .video import Video, VideoError, chrome_version
 
 log = logging.getLogger("atalaya-mac")
 
@@ -59,9 +61,12 @@ async def distance(server: str, times: int = PROBES) -> float | None:
 
 
 class Agent:
-    def __init__(self, config: Config, player: Player, enhanced: Enhanced | None = None) -> None:
+    def __init__(
+        self, config: Config, player: Player, enhanced: Enhanced | None = None, video: Video | None = None
+    ) -> None:
         self.config = config
         self.player = player
+        self.video = video
         self.enhanced = enhanced
         if enhanced is not None:
             enhanced.on_change = self._changed
@@ -93,6 +98,10 @@ class Agent:
             return await self.player.open(order)
         if op == "close":
             return await self.player.close()
+        if op == "video":
+            if self.video is None:
+                raise VideoError("this Mac opens no videos")
+            return await self.video.handle(order)
         if op == "update":
             await self.update(str(order.get("package") or ""))
             return {}
@@ -129,13 +138,17 @@ class Agent:
             log.warning("%s failed: %s", order.get("op"), error)
             reply |= {"ok": False, "error": str(error) or type(error).__name__}
         with contextlib.suppress(ConnectionError, aiohttp.ClientError):
-            await ws.send_json({"type": "state", "state": self.player.said()})
+            await ws.send_json({"type": "state", "state": self.state()})
             await ws.send_json(reply)
         if self.quit.is_set():
             await ws.close()
 
+    def state(self) -> dict[str, Any]:
+        """The game's, and under `video` what Chrome shows (None: nothing)."""
+        return {**self.player.said(), "video": self.video.said() if self.video else None}
+
     async def tell(self, about: bool = False) -> None:
-        said = {"type": "state", "state": self.player.said()}
+        said = {"type": "state", "state": self.state()}
         if about:
             said["moonlight"] = await asyncio.to_thread(self.about)
         if self._ws is not None and not self._ws.closed:
@@ -151,7 +164,8 @@ class Agent:
                     "version": __version__,
                     "name": self.config.name or platform.node(),
                     "moonlight": await asyncio.to_thread(self.about),
-                    "state": self.player.said(),
+                    "chrome": await asyncio.to_thread(chrome_version) if self.video else None,
+                    "state": self.state(),
                 }
             )
             log.info("connected to %s", self.config.server)
@@ -178,8 +192,20 @@ class Agent:
                 log.exception("looking after Moonlight failed")
             await asyncio.sleep(LOOK_SECONDS)
 
+    async def watch_video(self) -> None:
+        """What Chrome shows, looked at often only while it shows something."""
+        while not self.quit.is_set():
+            try:
+                if await self.video.look():
+                    await self.tell()
+            except Exception:  # noqa: BLE001 - the one looking after the video never stops
+                log.exception("looking after the video failed")
+            await asyncio.sleep(VIDEO_SECONDS if self.video.said() else LOOK_SECONDS)
+
     async def run(self) -> None:
         tasks = [asyncio.create_task(self.watch())]
+        if self.video is not None:
+            tasks.append(asyncio.create_task(self.watch_video()))
         if self.enhanced is not None:
             tasks.append(asyncio.create_task(self.enhanced.keep()))
         try:
@@ -188,6 +214,8 @@ class Agent:
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)  # a build under way is stopped
+            if self.video is not None:
+                await self.video.chrome.close_session()  # Chrome itself goes on
 
     async def _connect(self) -> None:
         wait = RETRY_MIN_SECONDS

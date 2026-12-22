@@ -18,6 +18,7 @@ from .agent import UPDATING_EXIT, Agent
 from .config import Config, data_dir, log_file
 from .enhanced import Enhanced
 from .moonlight import EnhancedSystem, MacSystem, Player
+from .video import MacChrome, Video
 
 
 def computer_name() -> str:
@@ -64,7 +65,8 @@ def run() -> int:
         logging.error("not paired: run «atalaya-mac pair --server URL --code CODE» first")
         return 2
     player = Player([MacSystem(), EnhancedSystem()], data_dir() / "moonlight.json")
-    agent = Agent(config, player, Enhanced(player, data_dir()))
+    video = Video(MacChrome(data_dir() / "chrome"), player.busy)
+    agent = Agent(config, player, Enhanced(player, data_dir()), video)
     logging.info("atalaya-mac %s starting", __version__)
     asyncio.run(agent.run())
     return UPDATING_EXIT if agent.updating else 0

@@ -10,11 +10,15 @@ export function watchPresence({ viewer, presence, states }) {
   return state === "home" ? "home" : "away";
 }
 
-export function watchTarget(place, choice, fallback) {
-  if (choice === "here" || choice === "tv") return choice;
+/** Where a tap plays: "tv", "mac" or "here". The Mac only when it is chosen, and while it can (`mac`). */
+export function watchTarget(place, choice, fallback, mac = false) {
+  if (choice === "here" || choice === "tv" || (choice === "mac" && mac)) return choice;
   if (place === "unknown") return fallback === "here" ? "here" : "tv";
   return place === "home" ? "tv" : "here";
 }
+
+/** The string that says it for where it plays: «esports.watch», «esports.watch_tv» or «esports.watch_mac». */
+export const labelOn = (key, screen) => (screen === "mac" ? `${key}_mac` : screen ? `${key}_tv` : key);
 
 const providers = {
   disney: "https://www.disneyplus.com/",
