@@ -10,6 +10,7 @@ import tomllib
 from pathlib import Path
 
 import pytest
+from atalaya_server import app as app_module
 from atalaya_server import macs, pc
 from atalaya_server.tools import CHAT, VOICE, Context, Toolbox, ToolError
 from atalaya_server.viewer import Viewer
@@ -313,6 +314,19 @@ async def test_nobody_but_its_person_is_told_there_is_a_mac_nor_can_use_it(with_
             answer = await world.post(f"{computer}/{what}", {"url": VIDEO})
             assert answer.status == 400 and (await answer.json())["error"] == pc.BUSY
     assert len(world.mac.orders) == asked and "Mac" not in pc.BUSY
+
+
+async def test_any_device_taken_for_its_person_shows_it_also_one_recognised_later(with_chrome, hub, monkeypatch):  # noqa: F811
+    world = with_chrome  # noqa: F811
+    monkeypatch.setattr(app_module, "IDENTIFY_RETRY_SECONDS", 0)
+    hub.unrecognised_person = None
+    socket = await world.client.ws_connect("/api/ws", headers=origin(world.client))
+    assert (await socket.receive_json())["pc"]["mac"] is None
+    hub.unrecognised_person = "person.ana"  # its address is now known to be hers; the page stays open
+    world.pcs.changed(save=False)
+    again = await asyncio.wait_for(socket.receive_json(), 3)
+    assert again["type"] == "snapshot" and again["pc"]["mac"]["macs"][0]["online"]
+    await socket.close()
 
 
 async def test_the_assistant_offers_the_mac_only_to_its_person(with_chrome, hub):  # noqa: F811
