@@ -5,7 +5,7 @@ import random
 from datetime import date, timedelta
 
 import pytest
-from atalaya_server.nutrition import body, energy, evolution, forecast, net
+from atalaya_server.nutrition import body, course, energy, evolution, forecast, net
 
 START = date(2026, 1, 5)
 MAN = {"height": 178, "age": 38, "male": True}
@@ -97,6 +97,20 @@ def test_a_steady_pace_is_kept_up():
     told = studied(life(120, intake=2500 - 550))
     quarter = next(p for p in told["ahead"] if p["days"] == 91)
     assert quarter["steady"] - told["now"]["level"] == pytest.approx(-6, abs=1.3)
+
+
+def test_a_long_diet_that_holds_is_not_forecast_to_rebound():
+    """The network only knows invented diets. This person's own record goes first."""
+    rows = life(190, intake=2500 - 300, noise=0.25)
+    today = max(rows)
+    _, state, steps, answers = forecast.replay(rows, today, lambda _: MAN)
+    record = course.Course(state, steps, answers)
+    now = course.level(steps[-1])
+    assert record.weights(30)["pace"] > 0.8 and record.at(60)[0] < now - 1.2
+    # Somebody who has held the same weight all along is expected to go on.
+    held = {d: {"weight": 80 + 0.3 * math.sin(3 * i), "active": 450} for i, d in enumerate(rows)}
+    _, state, steps, answers = forecast.replay(held, today, lambda _: MAN)
+    assert course.Course(state, steps, answers).at(60)[0] == pytest.approx(80, abs=0.8)
 
 
 def test_no_meal_of_the_day_moves_its_goal():
