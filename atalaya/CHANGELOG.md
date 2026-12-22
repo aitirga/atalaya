@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.145
+
+- La cabecera de Life ya no muestra una píldora por cada persona fuera de casa: solo «Nadie en casa» (o cuántos hay) y dónde estás tú.
+
 ## 0.10.144
 
 - Todo lo del Mac, juegos y vídeos, solo lo ve y lo usa la persona de quien es, en cualquier dispositivo que Atalaya reconozca como suyo; los demás solo leen que el PC está ocupado si intentan usarlo durante una partida
