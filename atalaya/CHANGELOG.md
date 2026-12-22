@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.144
+
+- Todo lo del Mac, juegos y vídeos, solo lo ve y lo usa la persona de quien es, en cualquier dispositivo que Atalaya reconozca como suyo; los demás solo leen que el PC está ocupado si intentan usarlo durante una partida
+
 ## 0.10.143
 
 - Esports y Canales se pueden ver también en el Mac: elige «En el Mac» y el vídeo se abre allí solo, a pantalla completa y sin spoilers, con su mando en la página (pausa, saltos, volumen, velocidad y cerrar) y teclas en el propio Mac; el asistente también lo pone allí
