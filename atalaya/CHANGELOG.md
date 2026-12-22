@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.143
+
+- Esports y Canales se pueden ver también en el Mac: elige «En el Mac» y el vídeo se abre allí solo, a pantalla completa y sin spoilers, con su mando en la página (pausa, saltos, volumen, velocidad y cerrar) y teclas en el propio Mac; el asistente también lo pone allí
+
 ## 0.10.142
 
 - Buscar con IA en Esports y Canales contesta en un par de segundos cuándo y dónde se ve algo, ordena lo que encuentra sin destripar resultados y solo va a la web si hace falta; busca directos de Twitch por juego e idioma, entiende «hoy» o «esta noche» y perdona erratas; el resumen diario ya no muestra citas de webs
