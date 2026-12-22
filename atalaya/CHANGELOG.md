@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.142
+
+- Buscar con IA en Esports y Canales contesta en un par de segundos cuándo y dónde se ve algo, ordena lo que encuentra sin destripar resultados y solo va a la web si hace falta; busca directos de Twitch por juego e idioma, entiende «hoy» o «esta noche» y perdona erratas; el resumen diario ya no muestra citas de webs
+
 ## 0.10.141
 
 - En Nutrition los entrenamientos van solos: la tarjeta del día ya no pide registrarlos ni importarlos de Salud, y descuenta los que detecta el Apple Watch.
