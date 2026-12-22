@@ -10,20 +10,23 @@ export function Factors({ row }) {
   return html`<div class="nu-stack">
     <small>Peso de partida · ${kg(row.baseline)}${row.issued ? " · Emitida " + new Date(row.issued).toLocaleString("es-ES") : ""} · Modelo ${row.version || 1}</small>
     ${effects
-      .filter(([, v]) => v)
+      .filter(([, v]) => Math.abs(v) >= 0.005)
+      .slice(0, 7)
       .map(
         ([k, v]) => html`<div class="nu-effect">
       <span>${k}</span><div><i style=${{ width: (Math.abs(v) / max) * 50 + "%", left: v > 0 ? "50%" : 50 + (v / max) * 50 + "%", background: v > 0 ? "#9472e5" : "#1ba987" }} /></div>
       <b>${delta(Math.round(v * 1000), " g")}</b>
     </div>`,
       )}
-    ${!effects.some(([, v]) => v) && html`<small>Sin ajuste sobre el último pesaje.</small>`}
+    ${!effects.some(([, v]) => Math.abs(v) >= 0.005) && html`<small>Sin ajuste sobre el último pesaje.</small>`}
     ${
       row.adjustmentShare != null &&
       row.trained >= 7 &&
+      (row.version || 1) < 4 &&
       html`<small>Se aplicó el ${fmt(row.adjustmentShare * 100)} % de la corrección según el error reciente.
     ${row.weeklyShare > 0 ? "El modelo con ciclo semanal aportó un " + fmt(row.weeklyShare * 100) + " % de esa corrección." : ""}</small>`
     }
+    ${row.version >= 4 && html`<small>Pesan más los cálculos que mejor aciertan contigo: modelo del cuerpo ${fmt((row.adjustmentShare - row.learnedShare) * 100)} %, con corrección aprendida ${fmt(row.learnedShare * 100)} %, repetir el último peso ${fmt((1 - row.adjustmentShare) * 100)} %.</small>`}
     <small>Contribuciones estadísticas. No implican causalidad. La hidratación y el momento del pesaje pueden mover la báscula.</small>
   </div>`;
 }
@@ -117,7 +120,7 @@ export function ForecastFit({ result, count, setCount }) {
       html`<div class="nu-inset nu-stack">
       <div class="nu-line nu-space"><strong>Dentro del margen</strong><b>${hits} de ${bands} · ${fmt((hits * 100) / bands)} %</b></div>
       <progress aria-label="Pesajes dentro del margen" max=${bands} value=${hits}/>
-      <small>Las bandas violetas se calcularon con el percentil 80 de hasta 42 errores previos. Sirven de referencia y pueden fallar.</small>
+      <small>Las bandas violetas se ajustan solas para acertar cuatro de cada cinco pesajes: se ensanchan al fallar y se estrechan al acertar.</small>
     </div>`
     }
     ${change != null && html`<small>${Math.abs(change) < 0.0005 ? "Error estable" : (change < 0 ? "El error bajó " : "El error subió ") + grams(change)} entre las dos mitades de la muestra.</small>`}`

@@ -287,7 +287,7 @@ def run(daily, today, profile, *, noise=NOISE, keep=True, watch=None):
         if keep:
             step["p"] = state.p
         rhythm = dot(week(day), state.x[WEEK:FIRST])
-        step["lasting"] = state.lasting
+        step.update(lasting=state.lasting, carried=state.recent.value or 0.0, prior=state.equations()[0])
         step["transition"], step["moved"] = state.advance(row)
         state.learn(row)
         mean, variance, _ = expected(state, day + DAY)
@@ -352,7 +352,8 @@ def outlook(state, days, *, noise=NOISE):
 
     A steady intake is a straight sum: eating the maintenance keeps today's weight, and `per` is what
     each extra Mcal a day has added by then, water first and then tissue, less what the body gives
-    back by adapting and by weighing more.
+    back by adapting and by weighing more. `kept` is what each Mcal a day that already reaches the
+    tissue adds by then: the pace of now, kept up, only slows down with the weight.
     """
     kcal = state.density / 1000
     eat = 1 - energy.DIGESTION
@@ -361,7 +362,7 @@ def outlook(state, days, *, noise=NOISE):
     bb, bv, vv = p[B][B], p[B][V], p[V][V]
     mm, bm = p[M][M], p[B][M]
     fade = math.exp(-1 / noise["memory"])
-    per, sb, sm = 0.0, bb, bm
+    per, kept, sb, sm = 0.0, 0.0, bb, bm
     # Of each extra Mcal, the usual 45 % is carbs, against this person's usual day.
     usual = state.carbs.value or 0.45 * 1000 * state.x[M] / 4
     soak = 0.45 * 1000 / 4 / max(60.0, usual) * state.x[FIRST] / (1 - noise["stay"])
@@ -375,10 +376,13 @@ def outlook(state, days, *, noise=NOISE):
         v *= fade
         adapted = energy.ADAPTATION * (1 - math.exp(-i / energy.ADAPTATION_DAYS))
         per += (eat - adapted - per * state.slope) / kcal
+        kept += (1 - kept * state.slope) / kcal
         sb = sb * (1 - pull) ** 2 - 2 * (1 - pull) * sm * eat / kcal + mm * (eat / kcal) ** 2
         sb += (noise["closed"] / kcal) ** 2
         sm = sm * (1 - pull) - mm * eat / kcal
         mm += noise["drift"] ** 2
         wet = per + soak * (1 - noise["stay"] ** i)
-        result.append(dict(mid=level + lasting, sd=math.sqrt(max(1e-9, bb)), per=wet, error=math.sqrt(max(1e-9, sb))))
+        result.append(
+            dict(mid=level + lasting, sd=math.sqrt(max(1e-9, bb)), per=wet, kept=kept, error=math.sqrt(max(1e-9, sb)))
+        )
     return result

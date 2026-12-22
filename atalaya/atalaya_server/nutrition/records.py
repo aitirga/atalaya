@@ -161,6 +161,12 @@ def config(row, energy):
     ]:
         if row.get(k) is not None:
             out[k] = number(row[k], low, high)
+    # Only for the resting-energy equations (energy.py), and only if the person wants them.
+    if row.get("born") is not None:
+        out["born"] = int(number(row["born"], 1900, 2020))
+    if row.get("sex") is not None:
+        require(row["sex"] in ("male", "female"), "Revisa el sexo para el cálculo")
+        out["sex"] = row["sex"]
     if row.get("physique") is not None:
         out["physique"] = physique(row["physique"])
     automatic = row.get("adaptive") is True and row.get("autoBase") is True

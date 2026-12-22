@@ -111,7 +111,7 @@ export function Forecast({ data, days, day }) {
       <span>${dateLabel(next.day)}<br/><small>${next.band != null ? "Margen · ±" + format(next.band) + " kg" : "Sin banda aún"}</small></span></div>
       <small>${
         next.trained < 7
-          ? "Aprendiendo · se mantiene el último peso hasta 7 pares de días consecutivos."
+          ? "Empezando a conocerte: de momento mandan los valores habituales de otras personas."
           : "Ajustado con " +
             next.trained +
             " pares de días." +

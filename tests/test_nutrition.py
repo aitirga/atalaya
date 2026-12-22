@@ -332,7 +332,7 @@ def test_regression_learns_a_signal_without_peeking():
         minutes = [60, 0, 60, 60, 0, 0, 0, 60][i % 8]
         data[first + timedelta(days=i)] = dict(weight=weight, minutes=minutes)
         weight += 0.15 if minutes else -0.15
-    results = forecast.replay(data, NOW.date(), False)
+    results = forecast.replay(data, NOW.date())[0]
     errors = [abs(data[first + timedelta(days=i + 1)]["weight"] - r["predicted"]) for i, r in enumerate(results[:-1])]
     assert sum(errors[-20:]) / 20 < sum(errors[:20]) / 20
 
@@ -408,11 +408,11 @@ def test_kitchen_scale_conserves_total_and_respects_individual_portions():
         vision.adjust_mass(parts, [{"weighed": True}] * 4, 600)
 
 
-@pytest.mark.parametrize("energy", [False, True])
-def test_forecast_learns_one_kg_per_week(energy):
+def test_forecast_learns_one_kg_per_week():
     days = {NOW.date() - timedelta(days=i): {"weight": 75 + i / 7} for i in range(57)}
-    last = forecast.replay(days, NOW.date(), energy)[-1]
-    assert last["predicted"] == pytest.approx(75 - 1 / 7, abs=0.01)
+    last = forecast.replay(days, NOW.date())[0][-1]
+    # Nobody weighs a straight line: the filter keeps a little for noise.
+    assert last["predicted"] == pytest.approx(75 - 1 / 7, abs=0.06)
 
 
 def test_forecast_does_not_peek_when_mixing_weekly_signals():
@@ -420,17 +420,18 @@ def test_forecast_does_not_peek_when_mixing_weekly_signals():
 
     first = NOW.date() - timedelta(days=120)
     days = {first + timedelta(days=i): {"weight": 78 + 0.4 * math.sin(i * math.tau / 7)} for i in range(121)}
-    before = forecast.replay(days, first + timedelta(days=70), False)
-    after = forecast.replay(days, NOW.date(), False)
+    before = forecast.replay(days, first + timedelta(days=70))[0]
+    after = forecast.replay(days, NOW.date())[0]
     assert before == after[: len(before)]
-    assert not any(r["weeklyShare"] for r in after[:34])
-    assert max(r["weeklyShare"] for r in after[60:]) > 0
+    errors = {
+        key: sum(abs(days[first + timedelta(days=i + 1)]["weight"] - after[i][key]) for i in range(90, 120))
+        for key in ("predicted", "baseline")
+    }
+    assert errors["predicted"] < 0.4 * errors["baseline"]
     for r in after:
         assert 0 <= r["adjustmentShare"] <= 1
         assert abs(r["predicted"] - r["baseline"]) <= 0.701
         assert abs(sum(r["factors"].values()) - (r["predicted"] - r["baseline"])) <= 0.006
-    assert forecast.support([-0.5] * 20, 1, 12, 0) == 0
-    assert forecast.support([0.1] * 20, 0, 12, 0) == 1
 
 
 def mobile(hub, moment):
@@ -466,6 +467,56 @@ async def test_companion_only_own_phone_and_persistent_pause(api):
     api.viewer.return_value = Viewer(person=GERARD)
     await api.post("companion", person=GERARD, phone="mine", status=403)
     assert "companion" not in await api.post(person=GERARD)
+
+
+def test_companion_keeps_new_sleep_and_body_composition():
+    hub = SimpleNamespace()
+    mobile(hub, NOW)
+    for key, metric, value, unit in [
+        ("sensor.grasa", "body_fat_percentage", "21.4", "%"),
+        ("sensor.sueno", "sleep_duration", "412", "min"),
+    ]:
+        hub.health_sensors[key] = ("mine", metric)
+        hub.health_states[key] = {"s": value, "lc": NOW.isoformat(), "a": {"unit_of_measurement": unit}}
+    journal = Journal(":memory:")
+    nutrition.companion.sync(journal, hub, NOW)
+    # The first reading can be an old one repeated.
+    assert not any(k in row for row in journal.rows(AITOR) for k in ("fat", "sleep"))
+    later = NOW + timedelta(minutes=5)
+    for key, value in (("sensor.grasa", "21.1"), ("sensor.sueno", "430")):
+        hub.health_states[key] |= {"s": value, "lc": later.isoformat()}
+    nutrition.companion.sync(journal, hub, later)
+    day = forecast.aggregate(journal.rows(AITOR), True)[NOW.date()]
+    assert day["fat"] == 21.1 and day["sleep"] == pytest.approx(430 / 60)
+    assert "fat" not in forecast.aggregate(journal.rows(AITOR), False).get(NOW.date(), {})
+    journal.db.close()
+
+
+async def test_body_estimates_reach_the_page_and_only_a_day_reaches_the_summary(api):
+    today = datetime.now(ZONE).date()
+    for n in (2, 1, 0):
+        await api.post(
+            "save", row=dict(kind="measure", weight=80 + n / 10, day=(today - timedelta(days=n)).isoformat())
+        )
+    loaded = await api.post()
+    assert loaded["body"]["now"]["level"] == pytest.approx(80, abs=0.6)
+    assert loaded["body"]["energy"]["total"] > 1200 and len(loaded["body"]["ahead"]) == 52
+    summary = await api.post("summary")
+    assert list(summary["body"]) == ["upkeep"]
+    assert list(summary["body"]["upkeep"]) == [(today - timedelta(days=1)).isoformat()]
+    api.viewer.return_value = Viewer(person=GERARD)
+    other = await api.post("save", person=GERARD, row=dict(kind="measure", weight=70, day=today.isoformat()))
+    assert "energy" not in other["body"] and "kcal" not in str(other["body"])
+
+
+def test_profile_for_the_equations_is_optional_and_checked():
+    assert config({"born": 1988, "sex": "female"}, True) == {"born": 1988, "sex": "female"}
+    for wrong in ({"born": 1700}, {"sex": "x"}):
+        with pytest.raises(ValueError):
+            config(wrong, True)
+    on = forecast.profile({"born": 1988, "sex": "male", "height": 178, "target": 70})
+    assert on(NOW.date()) == {"height": 178, "age": NOW.year - 1988, "male": True}
+    assert forecast.profile({})(NOW.date()) == {}
 
 
 def test_companion_daily_totals_and_new_weights_only():
@@ -1089,11 +1140,11 @@ def test_forecast_learns_from_repeated_events_without_using_notes():
         if n % 4 == 1:
             rows.append(dict(kind="event", day=day, tags=["party"], note="private"))
     daily = forecast.aggregate(rows, True)
-    result = forecast.replay(daily, NOW.date(), True)
+    result = forecast.replay(daily, NOW.date())[0]
     assert "private" not in str(daily)
     assert result[-1]["factors"]["Fiesta"] > 0
     assert result[-2]["factors"]["Fiesta"] == 0
-    assert result[:-1] == forecast.replay(daily, NOW.date() - timedelta(days=1), True)
+    assert result[:-1] == forecast.replay(daily, NOW.date() - timedelta(days=1))[0]
 
 
 async def test_scan_with_both_profiles_keeps_three_distinct_photos_and_lines(api, tmp_path):

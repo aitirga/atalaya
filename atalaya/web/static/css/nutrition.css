@@ -1012,9 +1012,6 @@
 .nu .nu-layers .nu-label-toggle { flex:none; margin-left:auto; padding:0 9px }
 .nu-label-toggle span { font-size:15px; letter-spacing:-.06em }
 .nu-layers small { padding-left:8px }
-.nu .nu-focus { text-align:left; color:#fff; gap:8px; background:#ffffff0b; border-left:3px solid var(--zone); border-radius:10px; padding:10px; font-size:13px }
-.nu-focus strong { overflow-wrap:anywhere; color:var(--zone) }
-.nu-focus span { margin-left:auto; white-space:nowrap; font-size:12px }
 @media(max-width:375px) {
   .nu-vision { padding:10px; gap:9px }
   .nu-label-toggle span { display:none }
@@ -1144,3 +1141,31 @@
   .nu-ring .nu-ring-credit { margin-top:2px; padding:1px 5px }
   .nu-sum span { flex-wrap:wrap; gap:4px }
 }
+
+/* Weight and metabolism: what changed, what the body burns and what would happen. */
+.nu-tiles { grid-column:1 / -1; display:grid; gap:inherit; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); align-items:stretch }
+.nu-metabolism .nu-big small,.nu-whatif .nu-big small { font-size:16px; letter-spacing:0; margin-left:6px; color:var(--text-2) }
+.nu-metabolism,.nu-changes { align-self:stretch }
+.nu-metabolism>.nu-line,.nu-changes>.nu-line { flex-wrap:wrap; row-gap:8px }
+.nu-keys span::before,.nu-spend-keys span::before { background:var(--c) !important }
+.nu-parts { display:grid; gap:14px; padding-block:6px }
+.nu-part { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px 12px; font-size:14px }
+.nu-part>div { grid-column:1 / -1; grid-row:2; position:relative; height:10px; border-radius:6px; background:var(--surface-2) }
+.nu-part>div::after { content:""; position:absolute; left:calc(50% - 1px); top:-3px; width:2px; height:16px; background:var(--text-2); opacity:.5 }
+.nu-part i { position:absolute; inset-block:0; border-radius:6px; transition:left .3s, width .3s }
+.nu-spend { display:flex; gap:2px; height:16px }
+.nu-spend i { min-width:4px; border-radius:4px }
+.nu-spend i:first-child { border-radius:9px 4px 4px 9px }
+.nu-spend i:last-child { border-radius:4px 9px 9px 4px }
+.nu-spend-keys { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px }
+.nu-spend-keys span { display:grid; grid-template-columns:auto 1fr; column-gap:7px; align-items:center }
+.nu-spend-keys span::before { content:""; width:9px; height:9px; border-radius:50% }
+.nu-spend-keys b { grid-column:2; font-size:18px }
+.nu-upkeep svg { display:block; width:100%; touch-action:pan-y; cursor:crosshair }
+.nu-upkeep .nu-space { margin-top:4px }
+.nu-sources { display:grid; gap:10px; padding-block:6px }
+.nu-sources>div { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(0,1fr) auto; gap:10px; align-items:center; font-size:14px }
+.nu-sources progress { width:100%; height:7px; accent-color:var(--mint) }
+.nu-whatif input[type=range] { width:100%; accent-color:var(--mint); min-height:36px }
+.nu .nu-graph .nu-graph-head .choice { flex:0 1 auto }
+.nu-graph .nu-big small { letter-spacing:0; margin-left:4px }

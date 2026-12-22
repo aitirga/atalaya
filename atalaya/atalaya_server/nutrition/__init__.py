@@ -12,7 +12,7 @@ from PIL import Image
 from ..ai import AssistantError, BudgetError
 from ..assistant_routes import _same_origin, _viewer
 from ..hub import HubError
-from . import album, companion, compute, foods, forecast, places, vision
+from . import album, companion, compute, evolution, foods, forecast, places, vision
 from .demo import sample
 from .records import AITOR, GERARD, NUTRIENTS, PEOPLE, Journal, number, require, text, weekly_review
 
@@ -94,6 +94,28 @@ def setup(app, folder, box, assistant, *, demo=False):
     if demo:
         sample(journal, now())
 
+    learning = asyncio.Lock()
+    studied = {}
+
+    def study(rows, today, energy):
+        """Pure sums over a copy of the diary, off the event loop: they take a moment."""
+        cfg = next((r for r in rows if r["kind"] == "config"), {})
+        daily = forecast.aggregate(rows, energy)
+        simulated, state, steps, answers = forecast.replay(daily, today, forecast.profile(cfg))
+        return simulated, evolution.describe(daily, state, steps, answers, kcal=energy)
+
+    async def learn(person):
+        """Read the diary again: tomorrow's forecast is issued, and what the weight says is told."""
+        async with learning:
+            rows, moment = journal.rows(person), now()
+            key = (moment.date(), rows)
+            if person not in studied or studied[person][0] != key:
+                # The rows are changed later for the page (weekly_review): keep them as they were.
+                key = (moment.date(), journal.rows(person))
+                studied[person] = key, await asyncio.to_thread(study, rows, moment.date(), person == AITOR)
+            simulated, told = studied[person][1]
+            return forecast.record(journal, person, moment, rows, simulated), told
+
     async def poll():
         estimated = None
         while True:
@@ -101,7 +123,7 @@ def setup(app, folder, box, assistant, *, demo=False):
                 moment = now()
                 state, changed = companion.sync(journal, box.hub, moment)
                 if changed:
-                    forecast.record(journal, AITOR, moment, journal.rows(AITOR))
+                    await learn(AITOR)
                 # A load may sync first, so follow the readings rather than `changed`.
                 totals = state["readings"]
                 mark = (moment.date(), *(totals.get(k, {}).get("changed") for k in ("active", "exercise")))
@@ -197,7 +219,7 @@ def setup(app, folder, box, assistant, *, demo=False):
             key = body.get("id")
             require(isinstance(key, str) and key.startswith("draft-"))
             journal.change(person, {"kind": "delete", "id": key}, now(), meal_only=True)
-            forecast.record(journal, person, now(), journal.rows(person))
+            await learn(person)
             return reply(deleted=True)
         if action == "autosave":
             require(isinstance(body.get("row"), dict) and isinstance(body.get("key"), str))
@@ -209,16 +231,17 @@ def setup(app, folder, box, assistant, *, demo=False):
                 key = await asyncio.shield(save_scan(person, row, body["key"]))
             else:
                 key = journal.change(person, row, now(), draft=body["key"])
-            forecast.record(journal, person, now(), journal.rows(person))
+            await learn(person)
             return reply(id=key)
         if action == "savePhoto":
             journal.capture(person, body.get("key"), body.get("row"), now())
-            forecast.record(journal, person, now(), journal.rows(person))
+            await learn(person)
             return reply(saved=True)
         if action == "summary":
             today = now().date()
-            start = (today - timedelta(days=43)).isoformat()
+            start, yesterday = ((today - timedelta(days=n)).isoformat() for n in (43, 1))
             summary = []
+            _, told = await learn(person)
             rows = journal.rows(person)
             weekly_review(rows, today)
             for row in rows:
@@ -268,7 +291,9 @@ def setup(app, folder, box, assistant, *, demo=False):
                             else []
                         )
                     summary.append(subset)
-            return reply(entries=summary, energy=energy, today=today.isoformat())
+            # Only yesterday's maintenance goes along, for the goal it had.
+            kept = {d: v for d, v in ((told or {}).get("upkeep") or {}).items() if d == yesterday}
+            return reply(entries=summary, energy=energy, today=today.isoformat(), body={"upkeep": kept})
         if action == "search":
             term = body.get("term", "")
             require(isinstance(term, str) and len(term) <= 150)
@@ -308,8 +333,8 @@ def setup(app, folder, box, assistant, *, demo=False):
             require(action == "load")
         if energy and not demo and "companion" not in result:
             result["companion"], _ = companion.sync(journal, box.hub, now())
+        result["forecasts"], result["body"] = await learn(person)
         rows = journal.rows(person)
-        result["forecasts"] = forecast.record(journal, person, now(), rows)
         weekly_review(rows, now().date())
         dishes = foods.recipes()
         for d in dishes:

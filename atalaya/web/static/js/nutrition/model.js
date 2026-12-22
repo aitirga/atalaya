@@ -1,5 +1,6 @@
 export const MAX_WEEKLY_LOSS = 1.25;
 const KCAL_PER_KG = 7700;
+const LEARNED_LIMIT = 500;
 const DAILY_PER_WEEKLY_KG = KCAL_PER_KG / 7;
 
 export function validGuidance(cfg) {
@@ -130,7 +131,8 @@ export function activityWeek(days, end) {
   return { values, week: activityTotals(values), before: activityTotals(fortnight.slice(0, 7)) };
 }
 
-export function model(days, end, cfg, energy) {
+/** `body` is what the server estimates (evolution.py). Its maintenance goes first, day by day. */
+export function model(days, end, cfg, energy, body = null) {
   const period = history(days, end, 43),
     today = period.at(-1),
     past = period.slice(0, -1);
@@ -140,9 +142,11 @@ export function model(days, end, cfg, energy) {
   // The daily activity sensor includes movement outside workouts. Only sessions
   // earn credit: recorded ones with kcal, otherwise the workouts Atalaya detected
   // in Apple's exercise minutes. Never both, so a session counts once.
-  const logged = today.workouts.filter((r) => r.kcal != null);
-  result.estimated = !logged.length && today.appleWorkouts?.kcal > 0;
-  result.credit = Math.round(result.estimated ? today.appleWorkouts.kcal : sum(logged, "kcal"));
+  const logged = (d) => d.workouts.filter((r) => r.kcal != null);
+  const credit = (d) => (logged(d).length ? sum(logged(d), "kcal") : d.appleWorkouts?.kcal || 0);
+  result.estimated = !logged(today).length && today.appleWorkouts?.kcal > 0;
+  result.credit = Math.round(credit(today));
+  result.usualCredit = Math.round(mean(past.slice(-28).map(credit)));
   const valid = (d) => d.closed && d.kcal > 0;
   const pairs = past.filter((d) => valid(d) && d.motion != null);
   const deltas = past
@@ -213,9 +217,18 @@ export function model(days, end, cfg, energy) {
     base = result.basal + usualActivity;
   }
   Object.assign(result, { observed, closed: closed.length, span: fitted.span, weights: measured.length });
-  if (!base) return result;
+  if (!base && !(cfg.autoBase && body?.upkeep?.[end])) return result;
   // Food and weight estimate total expenditure, not basal metabolism.
-  const learned = observed != null ? clamp((observed - base) * 0.5, -250, 250) : 0;
+  let learned = observed != null ? clamp((observed - base) * 0.5, -250, 250) : 0;
+  const filtered = cfg.autoBase && body?.upkeep?.[end];
+  if (filtered) {
+    // The equations and the watch set the ground, the diary and the scale correct it.
+    // The bounds keep a careless diary from taking the goal far away.
+    base = filtered[3];
+    learned = clamp(filtered[0] - base, -LEARNED_LIMIT, LEARNED_LIMIT);
+    result.margin = filtered[1];
+    result.basal = filtered[2];
+  }
   const total = base + learned;
   const selectedPace = clamp(cfg.pace || 0, 0, MAX_WEEKLY_LOSS);
   const review = cfg.review?.pace === selectedPace && cfg.review.target === cfg.target ? cfg.review : null;

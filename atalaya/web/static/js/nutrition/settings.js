@@ -2,6 +2,7 @@ import { PlacePicker } from "./references.js";
 import { useAutosave } from "./autosave.js";
 import { html, useState } from "../../vendor/preact-htm.js";
 import { Field, fmt } from "./common.js";
+import { Pills } from "../pills.js";
 import { MAX_WEEKLY_LOSS, model, validGuidance } from "./model.js";
 
 function PaceSummary({ stats: s }) {
@@ -38,7 +39,7 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
     html`<${Field} label=${label} value=${values[k]} onChange=${(v) => set({ ...values, [k]: v })} ...${options}/>`;
   const toggle = (k, label) => html`<label class="nu-check"><input type="checkbox" checked=${!!values[k]}
     onChange=${(e) => set({ ...values, [k]: e.target.checked })}/>${label}</label>`;
-  const s = model(days, day, { height: null, ...values }, energy);
+  const s = model(days, day, { height: null, ...values }, energy, data.body);
   const complete = [values,values.alegia || {}].every((p)=>[1,2].every((n)=>
     (p["mirror"+n+"W"] == null) === (p["mirror"+n+"H"] == null)));
   const validPace = values.pace == null || (values.pace >= 0 && values.pace <= MAX_WEEKLY_LOSS);
@@ -46,7 +47,10 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
   const validProfile = !values.adaptive || !values.pace || (values.height && values.target && values.target >= 18.5 * (values.height / 100) ** 2);
   const validBasal = !values.adaptive || !values.autoBase || values.basal == null ||
     (values.basal >= 1000 && values.basal <= 6500);
-  const ready = validBasal && validProfile && completePlan && validPace && (!energy || !values.adaptive || (values.adult && (values.autoBase || values.base))) && complete;
+  const validBorn = values.born == null || (Number.isInteger(values.born) && values.born >= 1900 && values.born <= 2020);
+  // The server's estimate (evolution.py) answers for the automatic maintenance.
+  const body = values.autoBase && data.body?.upkeep?.[day];
+  const ready = validBorn && validBasal && validProfile && completePlan && validPace && (!energy || !values.adaptive || (values.adult && (values.autoBase || values.base))) && complete;
   const auto = useAutosave({ api, editor, id: row.id, draft: ready ? { ...values, kind: "config" } : null });
   return html`<div class="nu-stack">
     <div class="nu-fields">${field("height", "Altura · cm", { min: 100, max: 240 })}${field("target", "Peso objetivo · kg", { min: 30, max: 400 })}
@@ -63,15 +67,23 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
         ${field("basal", "Basal aproximado · kcal/día", { min: 1000, max: 6500, placeholder: "Opcional, sin actividad" })}
         ${!validBasal && html`<small role="alert">Indica entre 1.000 y 6.500 kcal o deja el campo vacío.</small>`}
         <small>Introduce tu estimación en reposo. Puedes cambiarla o borrarla. La actividad se añade aparte.</small>
+        ${field("born", "Año de nacimiento", { min: 1900, max: 2020, placeholder: "Opcional" })}
+        <div class="nu-field">Sexo para el cálculo
+            <${Pills} wrap label="Sexo para el cálculo" value=${values.sex ?? ""} options=${[{ value: "", label: "Sin indicar" }, { value: "female", label: "Mujer" }, { value: "male", label: "Hombre" }]}
+              onChange=${(v) => set({ ...values, sex: v || null })}/></div>
+        <small>Con la edad y el sexo, las ecuaciones de gasto aciertan más. Sin ellos se usa la media de ambas y un margen más ancho.</small>
+        ${!validBorn && html`<small role="alert">Revisa el año de nacimiento.</small>`}
         ${s.basal && html`<div class="nu-inset nu-stack">
           <strong>Reposo estimado · ${fmt(s.basal)} kcal/día</strong>
-          <small>Inicio ${fmt(values.basal)} · ${s.restDays ? "Apple Salud " + fmt(s.resting) + " kcal de mediana en " + s.restDays + " días" : "Esperando días completos de Apple Salud"}.</small>
-          <small>Tu cifra inicial pesa como siete días. Se actualiza con el reposo de las últimas cuatro semanas. El peso y las comidas ajustan el mantenimiento total.</small>
+          ${body ? html`<small>Combina ecuaciones, reloj y tu cifra según lo que suele fallar cada una. Detalle en Deporte y peso › Tu metabolismo.</small>`
+          : html`<small>Inicio ${fmt(values.basal)} · ${s.restDays ? "Apple Salud " + fmt(s.resting) + " kcal de mediana en " + s.restDays + " días" : "Esperando días completos de Apple Salud"}.</small>
+          <small>Tu cifra inicial pesa como siete días. Se actualiza con el reposo de las últimas cuatro semanas. El peso y las comidas ajustan el mantenimiento total.</small>`}
         </div>`}
-        <strong>${s.total ? "Mantenimiento estimado · " + fmt(s.total) + " kcal/día" : "Calculando el mantenimiento"}</strong>
-        ${!s.basal && html`<small>${s.appleBase ? "Apple Salud · reposo + actividad de " + s.watchDays + " días, suma de medianas de " + fmt(s.appleBase) + " kcal/día."
+        <strong>${s.total ? "Mantenimiento estimado · " + fmt(s.total) + (s.margin ? " ± " + fmt(s.margin) : "") + " kcal/día" : "Calculando el mantenimiento"}</strong>
+        ${body && s.total && html`<small>Se corrige cada día con tus pesajes y tus comidas, en las kcal que apuntas en el diario.</small>`}
+        ${!body && !s.basal && html`<small>${s.appleBase ? "Apple Salud · reposo + actividad de " + s.watchDays + " días, suma de medianas de " + fmt(s.appleBase) + " kcal/día."
           : "Apple Salud · " + s.watchDays + " de 7 días necesarios con reposo y actividad en las últimas dos semanas."}</small>`}
-        ${s.observed != null && html`<small>Comidas y peso · ${fmt(s.observed)} kcal/día según la tendencia de ${s.span} días.</small>`}
+        ${!body && s.observed != null && html`<small>Comidas y peso · ${fmt(s.observed)} kcal/día según la tendencia de ${s.span} días.</small>`}
         ${values.adult && !s.total && html`<small>Se guardará tu objetivo sin aplicar un déficit hasta tener datos de Apple o suficientes pesajes y comidas. Cierra el diario al terminar cada día.</small>`}
       </div>`}
       ${
@@ -92,11 +104,13 @@ export function Settings({ data, row, energy, api, editor, days, day }) {
         !validPace || !completePlan ? null : s.total
           ? html`<strong>Meta del círculo · ${fmt(s.startingGoal)} kcal</strong>
         <small>Entrenamientos · ${fmt(s.credit)} kcal. Meta de ingesta con entrenamientos · ${fmt(s.goal)} kcal.</small>
-        <div>Base ${fmt(s.base)} · corrección ${fmt(s.learned)}</div>
+        <div>${body ? "Ecuaciones y reloj" : "Base"} ${fmt(s.base)} · corrección ${fmt(s.learned)}</div>
         <small>Gasto sin actividad habitual · ${fmt(s.baseline)} kcal. Déficit aplicado · ${fmt(s.deficit)} kcal. Mínimo de ingesta · ${fmt(s.floor)} kcal.</small>
         <${PaceSummary} stats=${s}/>
         <small>${
-          s.observed != null
+          body
+            ? "La corrección gana peso con cada diario cerrado y cada pesaje. "
+            : s.observed != null
             ? "Gasto total estimado por balance: " + fmt(s.observed) + " kcal/día."
             : "Calibración en curso. Al menos 28 días entre pesajes, 20 pesajes y 90 % de diarios completos."
         }

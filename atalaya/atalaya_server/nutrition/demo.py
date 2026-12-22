@@ -74,7 +74,18 @@ def sample(journal, now):
             AITOR,
             "config",
             "config",
-            dict(height=178, base=2350, target=73, pace=0.25, adaptive=True, adult=True, minutes=140, fastHours=14),
+            dict(
+                height=178,
+                born=1988,
+                sex="male",
+                target=73,
+                pace=0.25,
+                adaptive=True,
+                autoBase=True,
+                adult=True,
+                minutes=140,
+                fastHours=14,
+            ),
         )
         end = (now - timedelta(days=1)).replace(hour=10, minute=30, second=0, microsecond=0)
         journal.change(

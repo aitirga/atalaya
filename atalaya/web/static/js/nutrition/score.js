@@ -29,7 +29,7 @@ export function evaluation(predictions, days, end, count = 30) {
 }
 
 export function overview(data, days, cfg, end) {
-  const s = model(days, end, cfg, data.energy),
+  const s = model(days, end, cfg, data.energy, data.body),
     d = s.today;
   const out = [];
   function item(label, value, goal, status, tone = "neutral") {

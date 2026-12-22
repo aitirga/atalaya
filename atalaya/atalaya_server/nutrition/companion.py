@@ -19,6 +19,8 @@ FIELDS = {
     "lean_body_mass": ("lean", "kg", 500),
 }
 DAILY = {"active", "resting", "exercise", "steps", "distanceKm", "floors", "standHours"}
+# Readings without a daily total: the phone can repeat an old one after a restart.
+SPARSE = {"weight", "fat", "lean", "sleep"}
 SYNC = 120  # seconds: the phone sends its Health totals together
 SESSION = 15  # exercise minutes between two syncs that make a workout, not a brisk walk
 QUIET = 240  # minutes: a longer stretch without exercise is mostly sleep
@@ -87,16 +89,14 @@ def sync(store, hub, now, selection=...):
                 result["stale"][field] = item["day"]
                 continue
             result["readings"][field] = item
-            if field not in DAILY and field != "weight":
-                continue
             previous = seen.get(field)
             if previous == item or (
                 previous and datetime.fromisoformat(previous["changed"]) > datetime.fromisoformat(item["changed"])
             ):
                 continue
             seen[field] = item
-            # The weight sensor can repeat a reading up to a year old after restarts.
-            if field == "weight" and (not previous or previous["value"] == item["value"] or item["day"] != today):
+            # These sensors can repeat a reading up to a year old after restarts.
+            if field in SPARSE and (not previous or previous["value"] == item["value"] or item["day"] != today):
                 continue
             updates[field] = item["value"]
     result["available"] = connected and key in phones

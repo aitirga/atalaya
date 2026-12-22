@@ -136,7 +136,7 @@ function Journal({ person }) {
   const { entries, energy, today } = data;
   const cfg = entries.find((x) => x.kind === "config") || {};
   const days = daysOf(entries, energy),
-    stats = model(days, day, cfg, energy);
+    stats = model(days, day, cfg, energy, data.body);
   const show = (kind, title, row = {}) => {
     setError("");
     open({ kind, title, row });

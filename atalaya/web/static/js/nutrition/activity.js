@@ -5,7 +5,9 @@ import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Shortcuts, takeFocus, Field, Remove, DecimalInput, ico, fmt, dateLabel, delta } from "./common.js";
 import { Forecast } from "./brief.js";
 import { Physique, comparable } from "./physique.js";
-import { activityWeek, history, trend, dayIndex, shift } from "./model.js";
+import { activityWeek } from "./model.js";
+import { Changes, Graph } from "./weight.js";
+import { Metabolism, WhatIf } from "./metabolism.js";
 import { MeasurePhotos } from "./album.js";
 import { MeasuresSummary, metrics, fields, summary } from "./measures.js";
 
@@ -38,82 +40,6 @@ export function Log({ row, kind, day, energy, busy, save, entries = [], api, edi
           : html`<div class="nu-fields">${field("name", "Actividad", "text")}${field("minutes", "Minutos")}${energy && field("kcal", "Kcal del entreno (opcional)")}</div>`}
     ${!readOnly && (weight && !values.weight && !auto.error ? html`<small>Se guarda automáticamente al escribir.</small>` : auto.status)}
     <${Remove} row=${{ ...record, id: auto.id }} busy=${busy || auto.saving || !!auto.error} save=${save}/>
-  </div>`;
-}
-
-function Graph({ days, day, cfg, energy }) {
-  const [count, range] = useState(30),
-    [selection, pick] = useState(null);
-  useEffect(() => pick(null), [day]);
-  const period = history(days, day, count);
-  const items = period.map((d) => ({
-    ...d,
-  }));
-  const { latest, slope, points, estimate, spread } = trend(items);
-  const forecast =
-    estimate != null && latest.day >= shift(day, -3) && Math.abs(slope) < 0.16 && spread < 1.6;
-  const look = forecast ? 7 : 0;
-  const target = cfg.target;
-  const values = points.map((p) => p.weight);
-  if (forecast) values.push(estimate + slope * 7 - spread, estimate + slope * 7 + spread);
-  if (target && latest && Math.abs(target - latest.weight) < 6) values.push(target);
-  const lo = Math.floor(Math.min(...values) - 0.4),
-    hi = Math.ceil(Math.max(...values) + 0.4);
-  const start = dayIndex(items[0].day);
-  const x = (i) => 48 + (520 * i) / (count - 1 + look),
-    y = (v) => 22 + (145 * (hi - v)) / (hi - lo);
-  const coords = points.map((p) => [x(p.time - start), y(p.smooth)]);
-  const line = coords.map((p) => p.join(",")).join(" ");
-  const current = items.find((r) => r.day === selection) || latest || items.at(-1);
-  const maxFood = Math.max(1, ...items.map((d) => d.kcal || 0)),
-    maxSport = Math.max(1, ...items.map((d) => d.minutes || 0));
-  const bar = 300 / (count + look);
-  return html`<div class="nu-card nu-graph">
-    <div class="nu-line nu-space nu-graph-head"><h3>Evolución del peso</h3>
-      <div class="nu-range">${[14, 30, 90].map(
-        (n) =>
-          html`<button aria-pressed=${count === n} onClick=${() => {
-            range(n);
-            pick(null);
-          }}>${n}d</button>`,
-      )}</div>
-    </div>
-    <div class="nu-line nu-space"><strong class="nu-big">${fmt(current.weight, 1)}<small> kg</small></strong>
-      ${slope != null && html`<span class="nu-person">${delta(slope * 7, " kg")} / semana</span>`}</div>
-    <small>${dateLabel(current.day)} · ${fmt(current.minutes || 0)} min de deporte ${energy && current.meals.length ? " · " + fmt(current.kcal) + " kcal ingeridas" : ""}</small>
-    ${
-      latest
-        ? html`<svg class="nu-plot" viewBox="0 0 600 258" role="img" aria-label="Observaciones, tendencia y registros diarios"
-      onPointerDown=${(e) => {
-        const box = e.currentTarget.getBoundingClientRect();
-        const i = Math.round(((((e.clientX - box.left) * 600) / box.width - 48) * (count - 1 + look)) / 520);
-        if (items[i]) pick(items[i].day);
-      }}>
-      <defs><linearGradient id="nu-fill" x1="0" x2="0" y1="0" y2="1">
-        <stop offset="0%" stop-color="#35e5be" stop-opacity=".36"/><stop offset="100%" stop-color="#35e5be" stop-opacity="0"/>
-      </linearGradient></defs>
-      ${[lo, (lo + hi) / 2, hi].map((v) => html`<path d=${"M44 " + y(v) + "H580"} stroke="#ffffff22"/><text x="0" y=${y(v) + 5}>${fmt(v, 1)}</text>`)}
-      ${target && target >= lo && target <= hi && html`<path d=${"M44 " + y(target) + "H580"} stroke="#baf786" stroke-dasharray="4 5"/>`}
-      <polygon points=${coords[0][0] + ",180 " + line + " " + coords.at(-1)[0] + ",180"} fill="url(#nu-fill)"/>
-      <polyline points=${line} fill="none" stroke="#52e3be" stroke-width="4" stroke-linejoin="round"/>
-      ${points.map((p) => html`<circle cx=${x(p.time - start)} cy=${y(p.weight)} r=${p.day === current.day ? 6 : 3} fill="#fff" opacity=${p.day === current.day ? 1 : 0.6}/>`)}
-      ${
-        forecast &&
-        html`<path d=${"M" + coords.at(-1).join(",") + "L" + x(latest.time - start + 7) + " " + y(estimate + slope * 7)}
-         stroke="#baf786" stroke-width="3" stroke-dasharray="6 6" fill="none"/>`
-      }
-      ${items.map(
-        (d, i) => html`
-        ${energy && d.kcal > 0 && html`<rect x=${x(i) - bar} y=${224 - (d.kcal / maxFood) * 33} width=${bar} height=${(d.kcal / maxFood) * 33} rx="2" fill="#ffb571" opacity=${d.closed ? 1 : 0.45}/>`}
-        <rect x=${x(i)} y=${224 - ((d.minutes || 0) / maxSport) * 33} width=${bar} height=${((d.minutes || 0) / maxSport) * 33} rx="2" fill="#88baff"/>`,
-      )}
-      <path d=${"M" + x(dayIndex(current.day) - start) + " 16V228"} stroke="#ffffff66" stroke-dasharray="3 4"/>
-      <text x="28" y="249">${dateLabel(items[0].day)}</text><text x="550" text-anchor="end" y="249">${dateLabel(day)}</text>
-    </svg>
-    <div class="nu-legend"><span>Media suavizada</span>${energy && html`<span>Comidas</span>`}<span>Deporte</span></div>
-    <small>${forecast ? "Proyección a 7 días · " + fmt(estimate + slope * 7, 1) + " kg si sigue la tendencia. " : ""}Toca un día para consultar sus datos. Barras a escala propia.</small>`
-        : html`<p>Sin mediciones en este periodo. Registra una para empezar la curva.</p>`
-    }
   </div>`;
 }
 
@@ -188,6 +114,9 @@ export function Activity(props) {
       <div class="nu-line"><button class="nu-btn primary" onClick=${() => show("workout", "Entrenamiento")}>${ico("plus")} Deporte</button>
       </div>
     </div>
+    ${data.body && (energy
+      ? html`<${Metabolism} ...${props}/><div class="nu-tiles"><${Changes} ...${props}/><${WhatIf} ...${props}/></div>`
+      : html`<${Changes} ...${props}/>`)}
     ${props.children}
     <div class="nu-card nu-log"><h3>Registro del día</h3>
       ${!!activity && html`<div class="nu-inset nu-stack">
@@ -216,7 +145,7 @@ export function Activity(props) {
         energy &&
         html`<details><summary>Balance y tendencias · 42 días</summary>
       <p>Mantenimiento estimado · ${fmt(s.total ?? s.observed)} kcal/día. Reposo típico de Apple · ${fmt(s.resting)} kcal/día.</p>
-      ${s.remainder != null && html`<p>Al descontar las kcal activas de Apple quedan unas ${fmt(s.remainder)} kcal diarias. Incluyen digestión y actividad no registrada. El metabolismo basal no se puede aislar con estos datos.</p>`}
+      ${s.remainder != null && html`<p>Al descontar las kcal activas de Apple quedan unas ${fmt(s.remainder)} kcal diarias. Incluyen digestión y actividad no registrada. Tu basal está en «Tu metabolismo».</p>`}
       ${s.correlations.map((p, i) => html`<p>${i ? "Ingesta menos actividad y cambio de peso semanal" : "Minutos de deporte e ingesta diaria"} · ${p ? "ρ " + fmt(p.r, 2) + " (" + p.n + " pares)" : "faltan datos"}</p>`)}
       <small>Correlaciones de Spearman con al menos diez pares y variación. Las ventanas semanales se solapan. Una asociación no demuestra la causa.</small></details>`
       }
