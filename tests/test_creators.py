@@ -294,8 +294,14 @@ class FakeAssistant:
         self.budget = FakeBudget()
         self.asked = []
         self.answer = answer
+        self.plan, self.planned = {}, []  # the first move of a search: {} leaves it all to the web
 
     async def structured(self, instructions, text, schema, **options):
+        if "creator" in schema["properties"]:
+            self.planned.append((instructions, json.loads(text), options))
+            if isinstance(self.plan, Exception):
+                raise self.plan
+            return self.plan
         self.asked.append((instructions, json.loads(text), options))
         return self.answer
 
@@ -820,7 +826,7 @@ async def test_the_ai_search_offers_only_channels_their_sites_confirm():
         "request": "música para estudiar y ajedrez",
         "esports_games": {"chess": "Ajedrez", "lol": "League of Legends"},
     }
-    assert options["web"] and assistant.budget.taken == [("quick", "1.2.3.4")]
+    assert options["web"] and assistant.budget.taken == [("quick", "1.2.3.4")] * 2  # the first move, and the web
     item = creators.follow(ANA, proposal=found["proposals"][1]["proposal"])
     assert (item.topic, item.game, item.note) == ("Ajedrez", "chess", "Clases.")
     with pytest.raises(CreatorsError, match="no_ai"):
@@ -917,6 +923,40 @@ async def world(aiohttp_client):
     demo = DemoCreators(DemoEsports())
     creators_mod.setup(app, demo, hub)
     return await aiohttp_client(app), demo, hub
+
+
+async def test_the_ai_search_reaches_the_page_in_parts_and_older_pages_whole(world, monkeypatch):
+    client, demo, _hub = world
+
+    async def discover(query, person, _address, tell=None):
+        if query == "down":
+            raise TimeoutError
+        if query == "x":
+            raise CreatorsError("invalid_query")
+        assert person == ANA
+        if tell:
+            await tell({"answer": "Hoy", "items": [], "more": True})
+        return {"answer": "Hoy", "items": [1]}
+
+    monkeypatch.setattr(demo, "discover", discover)
+
+    async def lines(query):
+        body = {"query": query, "stream": True}
+        answer = await client.post("/api/creators/discover", json=body, headers=origin(client))
+        assert answer.status == 200 and answer.content_type == "application/x-ndjson"
+        return [json.loads(line) for line in (await answer.text()).splitlines()]
+
+    assert await lines("ajedrez") == [
+        {"type": "part", "answer": "Hoy", "items": [], "more": True},
+        {"type": "done", "answer": "Hoy", "items": [1]},
+    ]
+    assert await lines("x") == [{"type": "error", "error": "invalid_query"}]
+    assert await lines("down") == [{"type": "error", "error": "unavailable"}]
+    whole = await client.post("/api/creators/discover", json={"query": "ajedrez"}, headers=origin(client))
+    assert await whole.json() == {"ok": True, "answer": "Hoy", "items": [1]}
+    foreign = {"Origin": "http://evil.example"}
+    asked = await client.post("/api/creators/discover", json={"query": "ajedrez", "stream": True}, headers=foreign)
+    assert asked.status == 403
 
 
 async def test_the_page_follows_shares_and_drops_through_its_routes(world):

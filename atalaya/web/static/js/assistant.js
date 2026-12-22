@@ -49,11 +49,14 @@ export async function getJson(path) {
 }
 
 /** Send the conversation; `onEvent` receives tool calls, drafts and the reply as they come. */
-export async function chat({ messages, mode, lang, cards, onEvent, signal }) {
-  const response = await fetch(url("api/ai/chat"), {
+export const chat = ({ messages, mode, lang, cards, onEvent, signal }) => streamed("api/ai/chat", { messages, mode, lang, cards }, onEvent, signal);
+
+/** Post, and give `onEvent` each JSON line of the answer as it comes. */
+export async function streamed(path, body, onEvent, signal) {
+  const response = await fetch(url(path), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ messages, mode, lang, cards }),
+    body: JSON.stringify(body),
     signal,
   });
   if (!response.ok) {
@@ -74,6 +77,7 @@ export async function chat({ messages, mode, lang, cards, onEvent, signal }) {
       if (line) onEvent(JSON.parse(line));
     }
   }
+  if (buffer.trim()) onEvent(JSON.parse(buffer)); // an answer that is not in lines
 }
 
 export const saveDraft = (draft) => post("api/ai/save", { kind: draft.kind, config: draft.config });

@@ -7,6 +7,7 @@ from datetime import datetime
 import pytest
 from atalaya_server import content_search, kick
 from atalaya_server.creators import CreatorsError
+from atalaya_server.esports import GAMES, Esports
 from test_creators import ANA, LEO, FakeAssistant, Sites, proposal
 from test_esports import MADRID, Clock
 from test_kick import CHANNEL, LIVE, SLUG
@@ -121,7 +122,7 @@ async def test_repeat_search_reuses_only_ai_and_rechecks_live_and_viewer(monkeyp
     assert not first["items"]
     live = True
     second = await sites.discover(" ajedrez   rápido ", ANA, "x")
-    assert len(assistant.asked) == len(assistant.budget.taken) == 1
+    assert len(assistant.asked) == 1
     assert second["items"][0]["live"] and first["proposals"][0]["proposal"] != second["proposals"][0]["proposal"]
     await sites.discover("Ajedrez rápido", LEO, "x")
     assert len(assistant.asked) == 2
@@ -201,9 +202,9 @@ class Reader(FakeAssistant):
         self.picks, self.fail = picks, fail
 
     async def structured(self, instructions, text, schema, **options):
-        await super().structured(instructions, text, schema, **options)
+        answer = await super().structured(instructions, text, schema, **options)
         if "picks" not in schema["properties"]:
-            return self.answer
+            return answer
         if self.fail:
             raise RuntimeError("OpenAI is down")
         return {"picks": self.picks}
@@ -273,7 +274,7 @@ async def test_the_ai_answers_searches_as_it_says_and_a_cheap_model_sorts_what_c
         ("yt:2", "Ronda 1 completa", False),
         ("yt:3", "Última jornada", True),
     ]
-    assert len(assistant.asked) == len(assistant.budget.taken) == 2 and "web" not in assistant.asked[1][2]
+    assert len(assistant.asked) == 2 and "web" not in assistant.asked[1][2]
     await sites.discover("el mundial de rápidas", ANA, "x")
     assert len(assistant.asked) == 2  # the same request and the same results: nothing is asked again
 
@@ -295,6 +296,162 @@ async def test_a_request_only_of_now_also_looks_for_what_is_not_on(monkeypatch):
     request = {**REQUEST, "searches": [{"text": "LEC", "live": True}, {"text": "LEC", "live": True}]}
     await Sites(assistant=Reader(request, [])).discover("la LEC", ANA, "x")
     assert sorted(asked) == [("LEC", False), ("LEC", True)]
+
+
+PLAN = {
+    "answer": "La primera jornada es el 26 a las 12:00.",
+    "web": False,
+    "searches": [{"text": "World Rapid 2026", "live": False}],
+    "streams": [],
+    "creator": None,
+    "follow_ups": ["Resúmenes del Mundial de rápidas"],
+}
+ROUND = [{"id": "r2", "say": "Ronda 1 completa", "spoiler": False}]
+
+
+async def test_what_the_house_knows_is_answered_without_the_web(monkeypatch):
+    asked = searched(monkeypatch)
+    assistant = Reader(REQUEST, ROUND)
+    assistant.plan, told = PLAN, []
+
+    async def tell(part):
+        told.append(part)
+
+    found = await Sites(assistant=assistant).discover("¿Cuándo es el mundial de rápidas?", ANA, "x", tell)
+    assert found["answer"] == PLAN["answer"] and found["follow_ups"] == PLAN["follow_ups"]
+    assert [one["id"] for one in found["items"]] == ["yt:2"] and asked == [("World Rapid 2026", False)]
+    assert not any(options.get("web") for *_, options in [*assistant.planned, *assistant.asked])
+    # The words are told before the platforms answer, in the same shape as the rest.
+    assert [(part["answer"], part["items"], part["more"]) for part in told] == [(PLAN["answer"], [], True)]
+    assert "more" not in found and set(found) | {"more"} == set(told[0])
+    assert (
+        "never state it" in assistant.planned[0][0] and "never say, hint or guess a result" in assistant.planned[0][0]
+    )
+
+
+async def test_what_the_web_adds_goes_after_what_was_already_told(monkeypatch):
+    asked = searched(monkeypatch)
+    web = {
+        **REQUEST,
+        "searches": [{"text": "World Rapid 2026", "live": False}, {"text": "Chess.com ES", "live": True}],
+        "channels": [{"platform": "youtube", "handle": "@LofiGirl", "why": "Radios."}],
+    }
+    assistant = Reader(web, ROUND)
+    assistant.plan, told = {**PLAN, "answer": None, "web": True}, []
+
+    async def tell(part):
+        told.append(part)
+        assistant.picks = [{"id": "r1", "say": "En directo", "spoiler": False}]
+
+    found = await Sites(assistant=assistant).discover("mundial de rápidas", ANA, "x", tell)
+    assert [[one["id"] for one in part["items"]] for part in told] == [["yt:2"]]
+    # Its own search is not made twice, and what was left out the first time does not come back.
+    assert asked == [("World Rapid 2026", False), ("Chess.com ES", True)]
+    assert [said["searched"] for _, said, options in assistant.asked if options.get("web")] == [["World Rapid 2026"]]
+    assert [one["id"] for one in found["items"]] == ["yt:9", "yt:2"]
+    assert found["answer"] == REQUEST["answer"] and found["proposals"][0]["name"] == "Lofi Girl"
+
+
+async def test_when_the_web_fails_what_there_was_stays_and_says_so(monkeypatch):
+    searched(monkeypatch)
+
+    class Down(Reader):
+        async def structured(self, instructions, text, schema, **options):
+            if options.get("web"):
+                raise RuntimeError("OpenAI is down")
+            return await super().structured(instructions, text, schema, **options)
+
+    assistant = Down(REQUEST, ROUND)
+    assistant.plan = {**PLAN, "answer": None, "web": True}
+    found = await Sites(assistant=assistant).discover("mundial de rápidas", ANA, "x")
+    assert [one["id"] for one in found["items"]] == ["yt:2"] and found["failed"] == ["web"]
+    assistant.plan = RuntimeError("OpenAI is down")
+    with pytest.raises(RuntimeError):
+        await Sites(assistant=assistant).discover("mundial de rápidas", ANA, "x")
+
+
+async def test_a_page_that_leaves_stops_the_web_search(monkeypatch):
+    searched(monkeypatch)
+    stopped = asyncio.Event()
+
+    class Slow(Reader):
+        async def structured(self, instructions, text, schema, **options):
+            if not options.get("web"):
+                return await super().structured(instructions, text, schema, **options)
+            try:
+                await asyncio.sleep(60)
+            finally:
+                stopped.set()
+
+    async def gone(_part):
+        await asyncio.sleep(0)
+        raise ConnectionResetError
+
+    assistant = Slow(REQUEST, ROUND)
+    assistant.plan = {**PLAN, "web": True}
+    sites = Sites(assistant=assistant)
+    with pytest.raises(ConnectionResetError):
+        await sites.discover("mundial de rápidas", ANA, "x", gone)
+    async with asyncio.timeout(1):
+        await stopped.wait()
+    assert not sites._asking.locked()  # noqa: SLF001
+
+
+async def test_streamers_of_a_game_in_a_language_come_from_twitchs_own_lists(monkeypatch):
+    calls = []
+
+    async def helix(params, what="streams"):
+        calls.append((what, dict(params)))
+        if what == "search/categories":
+            return [{"id": "1", "name": "Chess Titans"}, {"id": "743", "name": "Chess"}]
+        return [{"user_login": "elo", "user_name": "Elo", "title": "SoloQ", "language": "es", "viewer_count": 9}]
+
+    esports = Esports("id", "secret")
+    monkeypatch.setattr(esports, "_helix", helix)
+    found = await content_search.twitch_top(esports, "league of legends", "es")
+    assert [(one["url"], one["lang"], one["live"], one["kind"]) for one in found] == [
+        ("https://www.twitch.tv/elo", "es", True, "live")
+    ]
+    assert calls == [("streams", {"first": "14", "language": "es", "game_id": GAMES["lol"].twitch_id})]
+    calls.clear()
+    esports.catalog.clear()
+    await content_search.twitch_top(esports, "Chess", "")
+    assert calls[1] == ("streams", {"first": "14", "game_id": "743"})
+    assert await content_search.twitch_top(esports, "Ajedrez rápido", "es") == []  # never another category's
+    calls.clear()
+    await content_search.twitch_top(esports, "", "es")
+    assert calls == [("streams", {"first": "14", "language": "es"})]
+
+
+async def test_the_ai_can_ask_for_streams_by_kind_and_the_web_steps_in_without_twitchs_key(monkeypatch):
+    searched(monkeypatch)
+    kinds = []
+
+    async def top(_esports, category, language):
+        kinds.append((category, language))
+        return [{**video(7, "SoloQ", live=True), "lang": "es"}]
+
+    monkeypatch.setattr(content_search, "twitch_top", top)
+    said = [{"category": "League of Legends", "language": "ES"}, {"category": None, "language": "español"}, "x"]
+    assistant = Reader({**REQUEST, "searches": []}, [{"id": "r1", "say": "SoloQ en español", "spoiler": False}])
+    assistant.plan = {**PLAN, "answer": None, "searches": [], "streams": said}
+    sites = Sites(assistant=assistant)
+    sites.esports = Esports("id", "secret")
+    found = await sites.discover("streamers de LoL en castellano", ANA, "x")
+    assert kinds == [("League of Legends", "es")] and [one["id"] for one in found["items"]] == ["yt:7"]
+    assert assistant.asked[0][1]["found"][0]["lang"] == "es" and not any(o.get("web") for *_, o in assistant.asked)
+    await Sites(assistant=assistant).discover("streamers de LoL en castellano", LEO, "x")
+    assert any(options.get("web") for *_, options in assistant.asked) and len(kinds) == 1
+
+
+async def test_a_creators_name_is_looked_up_on_every_site(monkeypatch):
+    searched(monkeypatch)
+    assistant = Reader(REQUEST, ROUND)
+    assistant.plan = {**PLAN, "answer": None, "searches": [], "creator": "GothamChess"}
+    sites = Sites(assistant=assistant)
+    monkeypatch.setattr(sites, "_candidates", lambda _site, _name: asyncio.sleep(0, []))
+    found = await sites.discover("gothamchess", ANA, "x")
+    assert [(one["platform"], one["name"]) for one in found["proposals"]] == [("twitch", "GothamChess")]
 
 
 async def test_a_live_search_without_ai_asks_for_live_and_an_exact_name_hides_its_namesakes(monkeypatch):

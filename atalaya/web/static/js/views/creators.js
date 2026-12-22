@@ -22,8 +22,8 @@
 // new (not seen first), and the channels. A live stream plays at a tap; anything else opens its sheet
 // (episode.js), where it is continued, marked, rated, jumped along and recapped.
 
-import { html, useEffect, useState } from "../../vendor/preact-htm.js";
-import { getJson, post } from "../assistant.js";
+import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { getJson, post, streamed } from "../assistant.js";
 import { cardAttrs, ChannelFace, LiveMark, MediaCard, compactNumber, shortDate, MediaRow, hourLabel, seedColour, useNow } from "../blocks.js";
 import { channelStatus, continueItems, filterEpisodes, itemFromDetails, since, uniqueById, unseenCount, unseenFirst } from "../episodes-model.js";
 import { mayspoil, mediaResults, scheduleIdeas, withRecent } from "../content-results.js";
@@ -534,8 +534,8 @@ function Answer({ text, followUps, onAsk }) {
 }
 
 /**
- * Shared by the game and creator sheets. Typing only reads this viewer's local snapshot. «Buscar con IA» asks
- * the platforms too, at once: what they give shows while the AI reads the request, and gives way to its own.
+ * Shared by the game and creator sheets. Typing only reads this viewer's local snapshot. «Buscar con IA» shows
+ * what it has as it comes: first what the house knows and the platforms give, then what the web adds (`more`).
  * `onAsk(text)` takes a follow-up; with `auto` the AI is asked as soon as this opens.
  */
 export function ContentResults({ query, esports = false, media = [], onPlay, onOpenChannel, onAsk = null, auto = false, canWatch }) {
@@ -543,6 +543,7 @@ export function ContentResults({ query, esports = false, media = [], onPlay, onO
   const [found, setFound] = useState(null);
   const [asking, setAsking] = useState("");
   const [error, setError] = useState("");
+  const leave = useRef(null);
   const { busy, done, follow } = useFollow();
   useEffect(() => {
     let alive = true;
@@ -558,31 +559,32 @@ export function ContentResults({ query, esports = false, media = [], onPlay, onO
     setError("");
     setAsking(how);
     writePref(RECENT_PREF, JSON.stringify(withRecent(recentSearches(), query)));
-    let quick = found?.how === "find" ? found : null;
-    let over = false;
-    if (how === "discover" && !quick) {
-      post("api/creators/find", { query })
-        .then((result) => {
-          quick = { ...result, how: "find" };
-          // The AI may have ended first: its own results stay, or these when it brought none.
-          setFound((now) => (!over ? quick : now?.how === "discover" && !now.items?.length ? { ...now, items: quick.items } : now));
-        })
-        .catch(() => {}); // the AI's answer is on its way
-    }
     try {
-      const result = await post("api/creators/" + how, { query });
-      over = true;
-      setFound({ ...result, items: result.items?.length ? result.items : quick?.items || [], how });
+      if (how === "find") setFound({ ...(await post("api/creators/find", { query })), how });
+      else {
+        leave.current = new AbortController();
+        await streamed("api/creators/discover", { query, stream: true }, ({ type, ok, ...said }) => {
+          if (type === "error") throw new Error(said.error);
+          setFound({ ...said, how });
+        }, leave.current.signal);
+      }
     } catch (e) {
+      if (e.name === "AbortError") return;
+      setFound((now) => now && { ...now, more: false }); // what had come stays
       setError(failure(e));
     } finally { setAsking(""); }
   };
+  useEffect(() => () => leave.current?.abort(), []); // closed or typing something else: the search stops there
   useEffect(() => {
     if (auto && store.creators?.smart) run("discover");
   }, []);
   const hits = local?.channels || [];
   const proposals = found?.proposals || [];
   const items = mediaResults(found?.items || proposals.flatMap((p) => p.streams || []), media, local?.items || []);
+  // While the web is searched it waits where the news will come: at the top for the answer, or after what is
+  // already there. So what can be tapped barely moves when it goes.
+  const below = !!found?.more && !!found.answer;
+  const thinking = asking && html`<div class="cr-thinking" role="status"><${Icon} name=${asking === "find" ? "search" : "sparkles"} /><b>${findLabel(asking === "find" ? "checking" : found?.more ? "asking" : "sorting")}</b><i></i><i></i></div>`;
   return html`<div class="cr-found">
     <form class="cr-actions" id="content-search" onSubmit=${(e) => { e.preventDefault(); run("find"); }}>
       <button type="submit" class="cr-check" disabled=${!!asking}><${Icon} name="search" /><span><b>${findLabel("platforms")}</b><small>YouTube · Twitch · Kick</small></span></button>
@@ -590,13 +592,14 @@ export function ContentResults({ query, esports = false, media = [], onPlay, onO
         <${Icon} name="sparkles" /><span><b>${findLabel("ai")}</b><small>${findLabel("ai.hint")}</small></span>
       </button>`}
     </form>
-    ${asking && html`<div class="cr-thinking" role="status"><${Icon} name=${asking === "find" ? "search" : "sparkles"} /><b>${findLabel(asking === "find" ? "checking" : found ? "sorting" : "asking")}</b><i></i><i></i></div>`}
+    ${!below && thinking}
     ${found?.how === "discover" && html`<${Answer} text=${found.answer} followUps=${found.follow_ups || []} onAsk=${onAsk} />`}
     ${error && html`<small class="es-error" role="alert">${error}</small>`}
     ${local?.failed && html`<small class="hint">${t("esports.find.unavailable")}</small>`}
     ${found?.failed?.length > 0 && html`<small class="hint" role="status">${findLabel("partial")} · ${found.failed.map(siteName).join(", ")}</small>`}
     ${found && !asking && !proposals.length && !found.items?.length && !found.answer && html`<small class="hint" role="status">${findLabel("none")}</small>`}
     <${SearchCards} design=${found?.design} key=${found?.how || "local"} items=${items} esports=${esports} onPlay=${onPlay} canWatch=${canWatch} />
+    ${below && thinking}
     ${proposals.length > 0 && html`<div class="group-title"><span>${t("esports.view.channels")} · ${proposals.length}</span></div>`}
     ${proposals.map((item, index) => html`<${ProposalCard} design=${!items.length && index === 0 && found.design} key=${item.proposal} item=${item} busy=${busy} done=${done[item.proposal]} onFollow=${follow} />`)}
     ${hits.length > 0 && onOpenChannel && html`<div class="cr-hits">

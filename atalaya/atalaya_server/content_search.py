@@ -100,6 +100,22 @@ async def twitch_live(esports: Esports, query: str) -> list[dict[str, Any]]:
     return sorted(found, key=lambda one: -(one.get("viewers") or 0))
 
 
+async def twitch_top(esports: Esports, category: str, language: str) -> list[dict[str, Any]]:
+    """What is on now on Twitch in a category (a game, «Just Chatting»; "" for any) and a language ("" for any),
+    the most watched first. A category Twitch does not have gives nothing: never another one's streams."""
+    params = [("first", "14"), *([("language", language)] if language else [])]
+    if category:
+        said = words(category)
+        game = next((g.twitch_id for g in esports.catalog.values() if g.twitch_id and words(g.name) == said), None)
+        if game is None:
+            rows = await esports._helix([("query", category), ("first", "10")], "search/categories")  # noqa: SLF001
+            game = next((str(row["id"]) for row in rows if words(str(row.get("name") or "")) == said), None)
+        if game is None:
+            return []
+        params.append(("game_id", game))
+    return [{**twitch_item(one, set()), "kind": "live"} for one in await esports._helix(params)]  # noqa: SLF001
+
+
 def interleaved(lists: list[list[dict[str, Any]]], limit: int) -> list[dict[str, Any]]:
     """The first of each list, then the second of each…, once per address: no search hides the others."""
     found: dict[str, dict[str, Any]] = {}
@@ -202,7 +218,7 @@ class SearchCache:
                 return self.kept[key][1]
             result = await ask()
             if isinstance(result, dict) and any(
-                result.get(key) for key in ("name", "channels", "searches", "answer", "picks")
+                result.get(key) for key in ("name", "channels", "searches", "streams", "creator", "answer", "picks")
             ):
                 if len(self.kept) >= 32:
                     self.kept.pop(next(iter(self.kept)))

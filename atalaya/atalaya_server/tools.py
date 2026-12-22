@@ -1568,7 +1568,7 @@ _TOOLS: list[Tool] = [
         "ajedrez en español», «streamers como Ibai», «el directo de La Casa de los Gemelos»), and answer when and "
         "where something is on when the schedule does not say («¿cuándo es el mundial de rápidas y quién lo da en "
         "español?»). Give the request in the person's own words. Each channel is checked on its site before it is "
-        "given. Use when asked to find new content or a stream missing from creators_feed. May spend two AI requests.",
+        "given. Use when asked to find new content or a stream missing from creators_feed. Spends a few AI requests.",
         _object({"query": {"type": "string"}}, ["query"]),
         _creators_discover,
     ),

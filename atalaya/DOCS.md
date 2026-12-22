@@ -980,17 +980,21 @@ like Lofi Girl runs several at once). Esports' own live row now does the same.
   Kick for channels. Twitch searches by name with an app key and checks
   exact logins without one. A pasted channel link goes only to its own site.
   **Search with AI** understands a request in your own words («¿cuándo es el
-  mundial de rápidas y quién lo da en español?»). It reads it with the date, the
+  mundial de rápidas y quién lo da en español?») and shows what it has as it
+  comes. The quick model goes first, without the web, with the date, the
   schedule, what is live, the channels you follow and your tastes, never a
-  result, and searches the web. It answers in a sentence or two when you ask for
-  something specific, says what to search on the platforms, proposes channels and
-  suggests what to ask next. Meanwhile the plain search's results are shown. A
-  second, small request to the quick model sorts what the platforms gave: it
-  drops what does not fit and describes each video in a few words that spoil
-  nothing, shown instead of a covered title. If it fails, the results stay as they
-  came. So a search uses up to two assistant requests. Atalaya checks the
-  proposed channels with their platforms. Repeating the same creator or game
-  query from the same device within ten minutes reuses the AI's answers in memory.
+  result: in a second or two it answers what the house already knows, and says
+  what to search on the platforms (also Twitch's streams of a game in a language,
+  with its app key: «streamers de LoL en castellano»). What they give is sorted by
+  the same model, which drops what does not fit and describes each video in a few
+  words that spoil nothing, shown instead of a covered title. Only when that is not
+  enough (an event that is not in the schedule, who broadcasts it, channels to
+  follow) the main model searches the web, for some ten seconds more; what it adds
+  goes after what was already there. If one of these steps fails, the rest stays. So
+  a search uses two assistant requests, up to four with the web, and closing the
+  search stops it. Atalaya checks the proposed channels with their platforms.
+  Repeating the same creator or game query from the same device within ten minutes
+  reuses the AI's answers in memory.
   Atalaya checks the providers again for current live status and issues
   fresh follow confirmations. For La Casa de los Gemelos, Atalaya can check the
   two official channels directly without spending an AI request.

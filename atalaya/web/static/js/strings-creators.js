@@ -46,6 +46,7 @@ addStrings("es", {
   "creators.platform.youtube": "YouTube",
   "creators.platform.twitch": "Twitch",
   "creators.platform.kick": "Kick",
+  "creators.platform.web": "la web",
 
   "creators.live_caps": "EN DIRECTO",
   "creators.uptime": "desde hace {time}",
@@ -185,7 +186,7 @@ addStrings("es", {
   "creators.find.answer": "Respuesta de la IA",
   "creators.find.next": "Seguir buscando",
   "creators.find.recent": "Buscado aquí hace poco",
-  "creators.find.sorting": "La IA lo está mirando mejor…",
+  "creators.find.sorting": "La IA lo está mirando…",
   "creators.find.ai.off": "Para buscar con IA hace falta la clave de OpenAI del asistente; un @canal o un enlace se comprueban sin ella.",
   "creators.find.asking": "Buscando en la web…",
   "creators.find.asking.2": "Comprobando cada canal en su web…",
@@ -276,6 +277,7 @@ addStrings("en", {
   "creators.platform.youtube": "YouTube",
   "creators.platform.twitch": "Twitch",
   "creators.platform.kick": "Kick",
+  "creators.platform.web": "the web",
 
   "creators.live_caps": "LIVE",
   "creators.uptime": "for {time}",
@@ -415,7 +417,7 @@ addStrings("en", {
   "creators.find.answer": "The AI's answer",
   "creators.find.next": "Keep searching",
   "creators.find.recent": "Searched here lately",
-  "creators.find.sorting": "The AI is taking a better look…",
+  "creators.find.sorting": "The AI is having a look…",
   "creators.find.ai.off": "Searching with AI needs the assistant's OpenAI key; an @channel or a link is checked without it.",
   "creators.find.asking": "Searching the web…",
   "creators.find.asking.2": "Checking each channel on its site…",
