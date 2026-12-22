@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.138
+
+- Al jugar en el Mac se abre primero Moonlight Enhanced, directo en el juego y con la imagen ampliada con MetalFX a ritmo fijo. Si no da imagen, se abre Moonlight, y al revés. En los ajustes del PC se elige cuál va primero. Enhanced se pone al día solo mientras no juegas y vuelve a la versión anterior si la nueva falla.
+
 ## 0.10.137
 
 - En la partida del Mac puedes elegir Nativo, Más fluido o Juego antiguo: Lossless Scaling genera los fotogramas que faltan, y cada juego lo recuerda. Abrir otro juego justo después de cerrar uno ya no da error.
