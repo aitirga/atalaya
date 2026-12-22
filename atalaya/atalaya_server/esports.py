@@ -51,6 +51,9 @@ from .hub import log
 
 CACHE_SECONDS = 90.0
 PAST_SECONDS = 1800.0  # what was broadcast changes a few times a day
+ARCHIVE_SLOTS = 4  # searches asked of YouTube at once, whoever asks: a crowd of them gets empty pages
+SLIPS_TO_REST = 5  # refused in a row, and the searches stop for a while
+REST_SECONDS = 900
 PAST_AGAIN_SECONDS = 300.0  # and one of its feeds that failed is asked again this much later
 FEED_AGAIN_SECONDS = 0.8  # YouTube's feeds answer 5xx now and then: asked once more after this
 PAST_DAYS = 45  # older broadcasts are not offered
@@ -888,6 +891,9 @@ class Esports:
         self._locks: dict[str, asyncio.Lock] = {}
         self._searches: dict[tuple[str, bool], tuple[float, list[dict[str, Any]]]] = {}
         self._archives: dict[tuple[str, str], tuple[float, list[dict[str, Any]]]] = {}
+        self._archive_slots = asyncio.Semaphore(ARCHIVE_SLOTS)
+        self._slips = 0
+        self._rest_until = 0.0
         self._aired: dict[tuple[str, int], list[dict[str, Any]]] = {}  # what each archive had when it last answered
         # The tournaments of a game to look up on YouTube: (game, live) -> [{id, name}]. Set by
         # esports_tournaments.py; live=True wants the ones on now, False also those ended these weeks.
@@ -1049,6 +1055,24 @@ class Esports:
         kept = self._archives.get(mark)
         if kept and kept[0] > time.monotonic():
             return kept[1]
+        async with self._archive_slots:
+            if self.youtube_rests():
+                raise EsportsError("YouTube asked for a rest")
+            try:
+                async with asyncio.timeout(12):
+                    return await self._ask_archive(mark, query, handle)
+            except EsportsError:  # refused, or a page with nothing in it: too many searches at once
+                self._slips += 1
+                if self._slips >= SLIPS_TO_REST:
+                    self._rest_until, self._slips = time.monotonic() + REST_SECONDS, 0
+                    log.warning("esports: YouTube stopped answering searches; none for %d minutes", REST_SECONDS // 60)
+                raise
+
+    def youtube_rests(self) -> bool:
+        """Whether YouTube stopped answering the searches a moment ago, and they wait."""
+        return time.monotonic() < self._rest_until
+
+    async def _ask_archive(self, mark: tuple[str, str], query: str, handle: str) -> list[dict[str, Any]]:
         url = f"https://www.youtube.com/{handle}/search" if handle else "https://www.youtube.com/results"
         params = {"query" if handle else "search_query": query, "hl": "en", "gl": "ES"}
         headers = {"Accept-Language": "en-US,en;q=0.9"}
@@ -1062,6 +1086,7 @@ class Esports:
         if data is None:
             raise EsportsError("YouTube's search page had no data")
         items = [item for item in parse_youtube_search(data, time.time(), uploads=True) if "start" in item]
+        self._slips = 0
         if len(self._archives) > 160:
             self._archives = {k: v for k, v in self._archives.items() if v[0] > time.monotonic()}
         self._archives[mark] = (time.monotonic() + PAST_SECONDS, items)

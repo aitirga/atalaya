@@ -7,7 +7,7 @@ from datetime import date, datetime
 import pytest
 from atalaya_server import esports_archive as archive
 from atalaya_server import pandascore
-from atalaya_server.esports import DemoEsports, EsportsError
+from atalaya_server.esports import SLIPS_TO_REST, DemoEsports, Esports, EsportsError
 from atalaya_server.esports_tournaments import Tournaments, tournament_id
 from test_esports import MADRID, briefing
 from test_esports_tournaments import GuideAssistant
@@ -381,6 +381,64 @@ async def test_what_was_found_is_kept_and_not_asked_again(house):
     assert not house.archive.running and len(house.briefing.esports.searched) == asked  # one of long ago: once
     again = Tournaments(house.briefing)
     assert len(again.view(key)["sessions"]) == 2
+
+
+async def test_a_search_youtube_cuts_short_is_made_again_later(house, monkeypatch):
+    sites = house.briefing.esports
+    whole = Sites.youtube_archive
+
+    async def refused(_query, _handle=""):
+        raise EsportsError("YouTube's search page had no data")
+
+    monkeypatch.setattr(sites, "youtube_archive", refused)
+    monkeypatch.setattr(sites, "youtube_rests", lambda: True)
+    await house.find("lol", query="Worlds 2023")
+    key = tournament_id("lol", "Worlds 2023")
+    assert not (await looked(house, key))["sessions"]
+    house.look(key, fresh=True)
+    assert not house.archive.running  # not at once, not even when asked
+    house.briefing.clock.now += archive.CUT_SECONDS
+    monkeypatch.setattr(sites, "youtube_archive", lambda query, handle="": whole(sites, query, handle))
+    assert len((await looked(house, key))["sessions"]) == 2 and "again" not in house.archive.kept[key]
+
+
+async def test_championships_take_turns(house, monkeypatch):
+    now = most = 0
+
+    async def slow(_query, _handle=""):
+        nonlocal now, most
+        now += 1
+        most = max(most, now)
+        await asyncio.sleep(0)
+        now -= 1
+        return []
+
+    monkeypatch.setattr(house.briefing.esports, "youtube_archive", slow)
+    await house.find("lol", query="worlds")
+    for name in ("Worlds 2023", "Worlds 2022"):
+        house.look(tournament_id("lol", name))
+    assert len(house.archive.running) == 2  # both are on their way for the page
+    await asyncio.gather(*house.archive.running.values())
+    assert 0 < most <= 5
+
+
+async def test_the_searches_stop_when_youtube_stops_answering(monkeypatch):
+    sites = Esports()
+    asked = []
+
+    async def empty(mark, _query, _handle):
+        asked.append(mark)
+        raise EsportsError("YouTube's search page had no data")
+
+    monkeypatch.setattr(sites, "_ask_archive", empty)
+    for n in range(SLIPS_TO_REST + 4):
+        with pytest.raises(EsportsError):
+            await sites.youtube_archive(f"worlds {n}")
+    assert len(asked) == SLIPS_TO_REST and sites.youtube_rests()
+    monkeypatch.setattr(sites, "_rest_until", 0.0)
+    with pytest.raises(EsportsError, match="no data"):
+        await sites.youtube_archive("worlds")
+    await sites.close()
 
 
 async def test_the_one_on_the_tv_says_its_day_and_the_ones_beside_it(house, monkeypatch):

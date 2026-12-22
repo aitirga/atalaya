@@ -178,7 +178,7 @@ async def witnesses(
     async def one(query: str) -> list[dict[str, Any]]:
         async with slots:
             try:
-                return await asyncio.wait_for(esports.youtube_archive(query), 12)
+                return await esports.youtube_archive(query)
             except (EsportsError, aiohttp.ClientError, OSError, TimeoutError) as error:
                 log.info("esports %s: YouTube's search for its sources: %s", key, error)
                 return []

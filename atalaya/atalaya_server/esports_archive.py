@@ -43,6 +43,7 @@ MAX_SESSIONS = 160  # whole broadcasts kept of one tournament
 MAX_REFUSED = 400  # videos already asked that were not of it
 MAX_CHAPTERS = 40
 ROUND_QUERIES = 16
+CUT_SECONDS = 1200  # a search YouTube cut short is made again this much later
 AGAIN_SECONDS = 600.0  # «Buscar más directos», at most this often per tournament
 DAY_GAP = 5 * 3600  # matches further apart than this are of different days
 DAY_LENGTH = 16 * 3600
@@ -539,6 +540,7 @@ class Archive:
         self.check = check  # Tournaments.check_videos: what the site says of each video
         self.kept: dict[str, dict[str, Any]] = {}  # tournament id -> what was found
         self.running: dict[str, asyncio.Task[Any]] = {}
+        self._turn = asyncio.Semaphore(1)  # one championship at a time: YouTube refuses a crowd of searches
         self._leagues: dict[str, list[dict[str, Any]]] = {}  # as last answered: the page reads them without waiting
 
     # -- kept ---------------------------------------------------------------------------------------
@@ -615,6 +617,8 @@ class Archive:
         row = self.kept.get(item["id"])
         if row is None:
             return item["start"] <= today.isoformat()
+        if row.get("again"):  # YouTube did not let the last search end
+            return now >= row["again"] and item["start"] <= today.isoformat()
         age = now - (row.get("at") or 0)
         ended = (today - date.fromisoformat(item["end"])).days
         if item["start"] > today.isoformat():
@@ -631,7 +635,7 @@ class Archive:
         today = datetime.fromtimestamp(now, self.briefing.zone()).date()
         if self.briefing.demo or self.briefing.esports is None:
             return False
-        if fresh and row and now - (row.get("at") or 0) < AGAIN_SECONDS:
+        if fresh and row and now < (row.get("again") or (row.get("at") or 0) + AGAIN_SECONDS):
             return False
         if not fresh and not self.due(item, today, now):
             return False
@@ -646,6 +650,10 @@ class Archive:
             log.warning("esports: the broadcasts of %s were not looked for: %r", key, error)
 
     async def _look(self, item: dict[str, Any], fresh: bool) -> None:
+        async with self._turn:
+            await self._search(item, fresh)
+
+    async def _search(self, item: dict[str, Any], fresh: bool) -> None:
         key, game = item["id"], item["game"]
         before = self.kept.get(key) or {}
         row: dict[str, Any] = {
@@ -664,6 +672,8 @@ class Archive:
             if more := self._second(game, item, names, row):
                 await self._round(game, info, item, row, more)
         row["at"] = int(self.briefing.clock())
+        if row.pop("cut", False):
+            row["again"] = row["at"] + CUT_SECONDS
         self.save()
 
     async def _official(self, game: str, item: dict[str, Any], row: dict[str, Any]) -> None:
@@ -740,9 +750,10 @@ class Archive:
         async def one(query: str, handle: str) -> list[dict[str, Any]]:
             async with slots:
                 try:
-                    return await asyncio.wait_for(esports.youtube_archive(query, handle), 12)
+                    return await esports.youtube_archive(query, handle)
                 except (EsportsError, aiohttp.ClientError, OSError, TimeoutError) as error:
                     log.info("esports %s: YouTube's search for %s: %s", game, query, error)
+                    row["cut"] = row.get("cut") or esports.youtube_rests()
                     return []
 
         jobs = [one(query, handle) for query, handle in queries]
@@ -762,6 +773,8 @@ class Archive:
         for at in range(0, len(asked), 10):  # a few at a time: the page sees the days fill in
             some = list(asked)[at : at + 10]
             facts = await self.check(some)
+            silent = [m for m in some if m[0] == "youtube" and (facts.get(m) or {}).get("unchecked")]
+            row["cut"] = row.get("cut") or len(silent) > len(some) // 2
             for mark in some:
                 self._take(game, info, item, row, asked[mark], facts.get(mark))
         row["refused"] = row["refused"][-MAX_REFUSED:]
