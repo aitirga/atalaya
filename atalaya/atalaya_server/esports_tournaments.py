@@ -950,6 +950,7 @@ class Tournaments:
             (row or {}).get("at"),
             len((row or {}).get("videos") or {}),
             len((row or {}).get("matches") or []),
+            (row or {}).get("drawn"),
             today,
             tuple(followed),
         )
@@ -1057,6 +1058,7 @@ class Tournaments:
                     **{k: match[k] for k in ("id", "stage", "round", "date", "a", "b", "format", "spoiler")},
                     **{k: match[k] for k in ("score", "winner", "status")},
                     "start": match["begin"],
+                    "prev": match.get("prev") or [],
                     "vods": vods[: MAX_VODS + 1],
                     "in": [],
                     "followed": brief_mod.follows(names_said, followed),

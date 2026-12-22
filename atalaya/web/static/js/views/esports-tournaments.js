@@ -281,11 +281,11 @@ export function Chapters({ chapters, hidden, revealed, onReveal, current = null,
 }
 
 /** Where a match can be seen, in the language wanted first: inside a session at its moment, or a video of its own. */
-function matchOptions(match, sessions, lang) {
+export function matchOptions(match, sessions, lang) {
   const options = [
     ...match.in.map((spot) => {
       const session = sessions.find((item) => item.id === spot.session);
-      return session && { kind: "session", url: session.url, at: spot.at, language: session.language, label: session.channel };
+      return session && { kind: "session", session: session.id, url: session.url, at: spot.at, language: session.language, label: session.channel };
     }),
     ...match.vods.map((vod) => ({ kind: "vod", url: vod.url, at: vod.at || 0, language: vod.language, label: vod.channel })),
   ].filter(Boolean);

@@ -23,6 +23,7 @@ from urllib.parse import urlsplit
 import aiohttp
 
 from .esports import stream_link, words
+from .hub import log
 
 API = "https://api.pandascore.co"
 VIDEOGAMES = {
@@ -59,6 +60,7 @@ LOGO_HOSTS = frozenset({"cdn.pandascore.co", "cdn-api.pandascore.co"})
 MAX_TABLES = 3  # the standings of a game: the tournaments running now, or else the last one that had any
 PER_PAGE = 100
 MAX_PAGES = 6  # of an edition's matches: a league's whole season
+MAX_BRACKETS = 16  # stages of an edition whose bracket is asked for
 LEAGUES_SECONDS = 12 * 3600.0  # a game's leagues and their editions are asked again after this long
 EDITION_TIERS = {"s": "top", "a": "major"}  # any other is minor
 TIMEOUT = aiohttp.ClientTimeout(total=20)
@@ -317,6 +319,12 @@ def edition_match(match: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def _bracketed(matches: list[dict[str, Any]]) -> dict[str, int]:
+    """The matches whose stage (PandaScore's tournament) is drawn as a bracket: {match: stage}."""
+    stages = {f"ps{match.get('id')}": match.get("tournament") or {} for match in matches}
+    return {key: s["id"] for key, s in stages.items() if s.get("has_bracket") and isinstance(s.get("id"), int)}
+
+
 def _playoffs(stage: str) -> str:
     """A match of the playoffs whose name says no round was decided by the stage before."""
     return "finals" if "playoff" in stage.casefold() else ""
@@ -380,13 +388,39 @@ class PandaScore:
         if slug is None:
             return []
         found: list[dict[str, Any]] = []
+        stages: dict[str, int] = {}  # the match -> its stage, for those drawn as a bracket
         for page in range(1, MAX_PAGES + 1):
             asked = {"filter[serie_id]": str(serie), "per_page": str(PER_PAGE), "page": str(page), "sort": "begin_at"}
             rows = await self._get(f"/{slug}/matches", asked)
             found += [row for match in rows if (row := edition_match(match))]
+            stages |= _bracketed(rows)
             if len(rows) < PER_PAGE:
                 break
-        return sorted(found, key=lambda row: row["begin"])
+        return await self._drawn(sorted(found, key=lambda row: row["begin"]), stages)
+
+    async def _drawn(self, matches: list[dict[str, Any]], stages: dict[str, int]) -> list[dict[str, Any]]:
+        """The matches with the ones each comes from (`prev`: [[id, "winner" or "loser"]]). Those of a bracket that did
+        not answer go without `prev`, so it is asked again another time."""
+
+        async def one(stage: int) -> list[dict[str, Any]] | None:
+            try:
+                return await self._get(f"/tournaments/{stage}/brackets", {"per_page": str(PER_PAGE)})
+            except (PandaScoreError, aiohttp.ClientError, TimeoutError) as error:
+                log.info("esports: PandaScore did not say the bracket %s: %s", stage, error)
+                return None
+
+        asked = list(dict.fromkeys(stages.values()))[:MAX_BRACKETS]
+        answers = dict(zip(asked, await asyncio.gather(*(one(stage) for stage in asked)), strict=True))
+        found: dict[str, list[list[str]]] = {}
+        for rows in answers.values():
+            for match in rows or []:
+                found[f"ps{match.get('id')}"] = [
+                    [f"ps{prev['match_id']}", prev["type"]]
+                    for prev in match.get("previous_matches") or []
+                    if isinstance(prev, dict) and prev.get("match_id") and prev.get("type") in ("winner", "loser")
+                ]
+        silent = {match for match, stage in stages.items() if stage in answers and answers[stage] is None}
+        return [m if m["id"] in silent else {**m, "prev": found.get(m["id"], [])} for m in matches]
 
     async def tiers(self, key: str, series: list[int]) -> dict[int, str]:
         """How big each edition is («top», «major», «minor»), by its best tournament."""

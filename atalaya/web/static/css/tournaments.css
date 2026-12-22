@@ -158,7 +158,7 @@
 .tn-broadcast > small .icon { flex: none; width: 13px; height: 13px; }
 
 /* Days and matches, behind two tabs. */
-.tn-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-2); }
+.tn-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: auto; gap: 4px; padding: 4px; border-radius: 14px; background: var(--surface-2); }
 .tn-tabs button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; height: 40px; border: 0; border-radius: 11px; background: none; color: var(--text-2); font: inherit; font-size: 14px; font-weight: 620; transition: background 0.2s, color 0.2s, box-shadow 0.2s; }
 .tn-tabs button .icon { width: 16px; height: 16px; }
 .tn-tabs button[aria-selected="true"] { background: var(--surface); color: var(--text); box-shadow: 0 6px 16px -10px rgb(0 0 0 / 0.45); }
@@ -481,6 +481,60 @@
 .tl-left-card .tl-go.busy { animation: pulse 1s ease-in-out infinite; }
 .tn-web { justify-self: start; }
 
+/* The draw, with nobody's name (views/esports-bracket.js): trees that scroll sideways, and rounds in tiles. */
+.br { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; }
+.br-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.br-top .chip { flex: none; }
+.br-stages { display: flex; gap: 6px; margin: -6px -20px; padding: 2px 20px; overflow-x: auto; scrollbar-width: none; }
+.br-stages::-webkit-scrollbar { display: none; }
+.br-stages .chip { flex: none; min-height: 44px; }
+.br-stage { scroll-margin-top: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.br-stage > h4 { margin: 0; padding-bottom: 6px; border-bottom: 2px solid color-mix(in srgb, var(--tn-a) 50%, transparent); color: color-mix(in srgb, var(--tn-a) 50%, var(--text)); font: 700 12.5px/1.2 var(--display); letter-spacing: 0.05em; text-transform: uppercase; }
+.br-scroll { margin: 0 -20px; padding: 4px 20px 12px; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+.br-scroll::-webkit-scrollbar { display: none; }
+.br-tree { position: relative; }
+.br-lines { position: absolute; inset: 0; pointer-events: none; }
+.br-lines path { fill: none; stroke: color-mix(in srgb, var(--tn-a) 60%, transparent); stroke-width: 2; stroke-linejoin: round; }
+.br-half { position: absolute; left: 0; color: var(--text-2); font-size: 12px; font-weight: 640; line-height: 18px; }
+.br-node, .br-tile { display: grid; align-content: center; gap: 2px; min-width: 0; padding: 6px 11px; border: 0; border-radius: 14px; background: var(--surface-2); box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tn-a) 32%, transparent); color: var(--text); font: inherit; text-align: left; transition: background 0.15s, box-shadow 0.15s, transform 0.12s; }
+.br-node { position: absolute; }
+.br-tile { position: relative; min-height: 50px; }
+.br-node b, .br-tile b { font: 660 13.5px/1.2 var(--display); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-node b i, .br-tile b i { color: var(--text-2); font-size: 11px; font-style: normal; font-weight: 600; }
+.br-node small, .br-tile small { color: var(--text-2); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.br-node small::first-letter, .br-tile small::first-letter { text-transform: uppercase; }
+.br-node.quiet, .br-tile.quiet { background: none; box-shadow: none; outline: 1.5px dashed color-mix(in srgb, var(--text) 18%, transparent); outline-offset: -1.5px; color: var(--text-2); }
+.br-node.seen, .br-tile.seen { background: color-mix(in srgb, var(--ok) 10%, var(--surface-2)); }
+.br-node.on, .br-tile.on { background: linear-gradient(150deg, var(--tn-a), var(--tn-b)); box-shadow: 0 14px 24px -16px var(--tn-b); outline: 0; color: #fff; }
+.br-node.on :is(small, b i), .br-tile.on :is(small, b i) { color: rgb(255 255 255 / 0.85); }
+.br-node:active, .br-tile:active { transform: scale(0.96); }
+.br-node:focus-visible, .br-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.br-mark { position: absolute; top: -5px; right: -3px; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--surface-solid, var(--surface)); }
+.seen > .br-mark { background: var(--ok); color: #fff; }
+.br-mark .icon { width: 11px; height: 11px; stroke-width: 3.4; }
+.br-round { display: grid; grid-template-columns: minmax(0, 1fr); gap: 7px; }
+.br-when { display: flex; align-items: baseline; gap: 8px; }
+.br-when b { font-size: 13.5px; font-weight: 640; }
+.br-when b::first-letter { text-transform: uppercase; }
+.br-when small { color: var(--text-2); font-size: 12px; }
+.br-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; }
+.br-tiles:has(.named) { grid-template-columns: repeat(auto-fill, minmax(134px, 1fr)); }
+.br-pick { display: grid; gap: 12px; padding: 14px; border-radius: var(--r-l); background: radial-gradient(120% 200px at 50% 0%, color-mix(in srgb, var(--tn-a) 15%, transparent), transparent 100%), var(--surface-2); scroll-margin: 16px; animation: tl-in 0.24s cubic-bezier(0.2, 0.85, 0.25, 1); }
+.br-pick header { display: flex; align-items: start; justify-content: space-between; gap: 10px; }
+.br-pick header span { display: grid; gap: 2px; min-width: 0; }
+.br-pick header b { font: 680 17px/1.25 var(--display); }
+.br-pick header small { color: var(--text-2); font-size: 12.5px; }
+.br-pick header small::first-letter { text-transform: uppercase; }
+.br-pick .chip { justify-self: start; }
+.br .chip.small, .br .tl-games button, .br .tn-cover { min-height: 44px; }
+.br-other { flex: none; width: 54px; min-height: 54px; height: auto; padding: 0; justify-content: center; }
+@media (min-width: 761px) { .panel.tn-panel:has(.br) { width: min(900px, 100vw - 32px); } }
+@media (hover: hover) { :is(.br-node, .br-tile):not(.on):hover { background: var(--surface-3); } }
+@media (max-width: 430px) {
+  .tn-tabs button { gap: 5px; padding: 0 6px; font-size: 13.5px; }
+  .tn-tabs:has(> :nth-child(3)) .tn-count { display: none; }
+}
+
 .pc-days { display: flex; justify-content: space-between; gap: 8px; }
 .pc-days .chip { gap: 6px; }
 
@@ -489,4 +543,4 @@
   .tl-logo { width: 24px; height: 24px; }
   .tl-sides .tn-sides b { font-size: 14px; }
 }
-@media (prefers-reduced-motion: reduce) { .tl-panel { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .tl-panel, .br-pick { animation: none; } }

@@ -638,8 +638,12 @@ class Archive:
         if fresh and row and now < (row.get("again") or (row.get("at") or 0) + AGAIN_SECONDS):
             return False
         if not fresh and not self.due(item, today, now):
-            return False
-        task = asyncio.create_task(self._look(dict(item), fresh))
+            undrawn = row and any("prev" not in match for match in row.get("matches") or [])
+            if not undrawn or now < row.get("drawn", 0) + AGAIN_SECONDS or self._slug(item["game"]) is None:
+                return False
+            task = asyncio.create_task(self._redraw(dict(item)))  # kept before its bracket was asked for
+        else:
+            task = asyncio.create_task(self._look(dict(item), fresh))
         self.running[key] = task
         task.add_done_callback(lambda done: self._done(key, done))
         return True
@@ -674,6 +678,15 @@ class Archive:
         row["at"] = int(self.briefing.clock())
         if row.pop("cut", False):
             row["again"] = row["at"] + CUT_SECONDS
+        self.save()
+
+    async def _redraw(self, item: dict[str, Any]) -> None:
+        """Only the official matches again, with where each comes from; its broadcasts stay as they are."""
+        row = self.kept[item["id"]]
+        try:
+            await self._official(item["game"], item, row)
+        finally:  # after it, not before: the page is put together again when this changes
+            row["drawn"] = int(self.briefing.clock())
         self.save()
 
     async def _official(self, game: str, item: dict[str, Any], row: dict[str, Any]) -> None:

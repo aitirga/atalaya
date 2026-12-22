@@ -17,7 +17,7 @@ const IN_SPANISH = [
   [/\bqualif(?:ying|ication)(?: series| stage)?\b/i, "Clasificatoria"],
   [/\belimination match\b/i, "Partido de eliminación"],
   [/\bdeci(?:der|ding)(?: match)?\b/i, "Partido decisivo"],
-  [/\bwinners?'? match\b/i, "Partido de ganadores"],
+  [/\bwinner(?:s|'s|s')? match\b/i, "Partido de ganadores"],
   [/\bopening match\b/i, "Primer partido"],
   [/\belimination\b/i, "eliminatoria"],
   [/\bquarter-?finals?\b/i, "Cuartos"],

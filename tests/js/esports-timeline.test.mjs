@@ -33,6 +33,10 @@ test("groups that take turns are one stretch", () => {
 
 const stageOf = (raw) => line.stageName(raw, "es");
 
+test("the winners' match is said in Spanish however it is written", () => {
+  assert.deepEqual(["Winner's match", "Winners match", "Winners' Match"].map(stageOf), Array(3).fill("Partido de ganadores"));
+});
+
 test("days of the same stage go together, and one that says none stays with those before", () => {
   const days = [day("1", { stages: ["Swiss"] }), day("2"), day("3", { stages: ["Playoffs"] }), day("4", { stages: ["Playoffs"] })];
   assert.deepEqual(line.stretches(days).map((one) => [one.stage, one.days.length]), [["Swiss", 2], ["Playoffs", 2]]);

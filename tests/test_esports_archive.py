@@ -254,7 +254,7 @@ class Panda:
 
     async def edition_matches(self, _slug, serie):
         self.asked.append(serie)
-        return [dict(one) for one in MATCHES]
+        return [{**one, "prev": [["ps1", "winner"]] if one["id"] == "ps4" else []} for one in MATCHES]
 
     async def tiers(self, _slug, series):
         return dict.fromkeys(series, "top")
@@ -381,6 +381,25 @@ async def test_what_was_found_is_kept_and_not_asked_again(house):
     assert not house.archive.running and len(house.briefing.esports.searched) == asked  # one of long ago: once
     again = Tournaments(house.briefing)
     assert len(again.view(key)["sessions"]) == 2
+
+
+async def test_one_kept_before_its_bracket_was_asked_for_gets_it_without_searching_again(house):
+    await house.find("lol", query="Worlds 2023")
+    key = tournament_id("lol", "Worlds 2023")
+    await looked(house, key)
+    kept = house.archive.kept[key]
+    kept["matches"] = [{k: v for k, v in match.items() if k != "prev"} for match in kept["matches"]]
+    searched = len(house.briefing.esports.searched)
+    house._together.clear()  # as after a restart: the page is first put together without the bracket
+    assert not any(match["prev"] for match in house.view(key)["matches"])
+    house.look(key)
+    assert house.view(key)["searching"]  # and asked for again while the bracket is on its way
+    guide = await looked(house, key)
+    final = next(one for one in guide["matches"] if one["id"] == "ps4")
+    assert final["prev"] == [["ps1", "winner"]] and len(guide["sessions"]) == 2
+    assert len(house.briefing.esports.searched) == searched
+    house.look(key)
+    assert not house.archive.running
 
 
 async def test_a_search_youtube_cuts_short_is_made_again_later(house, monkeypatch):

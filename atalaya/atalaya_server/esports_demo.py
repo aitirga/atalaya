@@ -691,6 +691,7 @@ def archives(today: Any, zone: Any) -> dict[str, dict[str, Any]]:
                         "score": score,
                         "winner": "a" if won[0] > won[1] else "b",
                         "games": games,
+                        "prev": [],
                         "streams": [],
                     }
                 )
@@ -723,6 +724,16 @@ def archives(today: Any, zone: Any) -> dict[str, dict[str, Any]]:
                     "clock": True,
                     "streamed": True,
                 }
+        rounds = {
+            name: [m for m in matches if m["round"] == name] for name in ("Quarterfinal", "Semifinal", "Grand final")
+        }
+        for name, rows in rounds.items():
+            for n, match in enumerate(rows, 1):
+                match["round"] = f"{name} {n}" if len(rows) > 1 else name
+        for n, match in enumerate(rounds["Semifinal"]):
+            match["prev"] = [[one["id"], "winner"] for one in rounds["Quarterfinal"][2 * n : 2 * n + 2]]
+        for match in rounds["Grand final"]:
+            match["prev"] = [[one["id"], "winner"] for one in rounds["Semifinal"]]
         return {"official": None, "matches": matches, "videos": videos, "refused": [], "at": int(at)}
 
     return {

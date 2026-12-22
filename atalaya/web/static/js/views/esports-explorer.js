@@ -11,6 +11,8 @@
 // a tap away. The page remembers, on each device, which championship and which day it was at; where each video
 // was left is the house's (episodes.py).
 //
+// The matches also go by their stages, and as the draw with nobody's name on it (views/esports-bracket.js).
+//
 // Without spoilers (the house's «Sin spoilers»): no lengths, no pictures, no titles of the sites' own, only the
 // games played for sure, and the sides of a match that an earlier result decided covered until somebody taps.
 //
@@ -25,6 +27,7 @@ import { dayPlace, editionLabel, keepOpen, keepPlace, openingDay, placeIn, place
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
+import { Bracket } from "./esports-bracket.js";
 import { BertsoChampionship, BertsoStandings, PhaseList, Points } from "./esports-bertso.js";
 import { episodeState, loadEpisodes, useEpisodes } from "./episode.js";
 import { LangTag, MatchRow, Sides, clockLabel, guideError, inLanguage, languageName, span, startLanguage, statusLine, tierName, writeLanguage } from "./esports-tournaments.js";
@@ -421,7 +424,7 @@ export function TournamentExplorer({ item, day: asked = null, streams, gameName,
   const options = [...(guide?.broadcasts || item.guide?.broadcasts || [])];
   if (info.channel) options.push({ url: info.channel });
   const broadcasts = streamChoices(options, streams);
-  const shownTab = tab === "matches" && stages.length ? "matches" : "days";
+  const shownTab = ["matches", "bracket"].includes(tab) && stages.length ? tab : "days";
   const unsaid = sessions.filter((session) => !session.date); // a broadcast nobody says the day of
 
   return html`<${Sheet} className=${`tn-panel tl ${info.tier || "minor"}`} title=${info.name} subtitle=${[gameName(info.game), info.start && span(info), info.place].filter(Boolean).join(" · ")} label=${info.name} onClose=${close}>
@@ -465,6 +468,9 @@ export function TournamentExplorer({ item, day: asked = null, streams, gameName,
           <button type="button" role="tab" aria-selected=${String(shownTab === "matches")} onClick=${() => show("matches")}>
             <${Icon} name="list" />${t("esports.tn.matches")}<span class="tn-count">${guide.matches.length}</span>
           </button>
+          <button type="button" role="tab" aria-selected=${String(shownTab === "bracket")} onClick=${() => show("bracket")}>
+            <${Icon} name="bracket" />${t("esports.br")}
+          </button>
         </div>`}
 
         ${shownTab === "days" && days.length > 0 && html`
@@ -474,6 +480,9 @@ export function TournamentExplorer({ item, day: asked = null, streams, gameName,
         ${shownTab === "days" && unsaid.length > 0 && html`<div class="tl-unsaid">
           ${unsaid.map((session) => html`<button type="button" key=${session.id} class="chip" disabled=${!!opening} onClick=${() => onOpen(session.url)}><${Icon} name="play" /><${LangTag} code=${session.language} />${session.title || session.channel}</button>`)}
         </div>`}
+
+        ${shownTab === "bracket" && html`<${Bracket} key=${item.id} matches=${guide.matches} sessions=${sessions} lang=${current} hidden=${hidden} opening=${opening}
+          onOpen=${opens(onOpen)} onSeek=${opens(onSeek)} onDay=${(date) => { goTo(date); show("days"); }} />`}
 
         ${shownTab === "matches" && html`<div class="tn-stages">
           ${stages.map((stage) => html`<section class="tn-stage" key=${stage.name}>

@@ -274,3 +274,35 @@ def test_broadcasts_drop_unsafe_and_duplicate_links():
     )
     assert len(options) == 3
     assert options[0]["url"] == "https://www.twitch.tv/lec"
+
+
+async def test_an_editions_matches_say_where_each_comes_from(monkeypatch):
+    def played(number, stage, bracket):
+        return match(
+            id=number,
+            name=f"Match {number}: MKOI vs TH",
+            begin_at="2026-12-12T18:00:00Z",
+            status="finished",
+            tournament={"id": stage, "name": "Playoffs", "has_bracket": bracket},
+        )
+
+    asked = []
+
+    async def get(self, path, params):
+        asked.append(path)
+        if path == "/tournaments/7/brackets":
+            before = [{"match_id": 1, "type": "winner"}, {"match_id": 2, "type": "loser"}, {"match_id": None}]
+            return [{"id": 3, "previous_matches": before}]
+        if path.startswith("/tournaments"):
+            raise PandaScoreError("PandaScore answered 500")
+        return [played(1, 7, True), played(2, 8, True), played(3, 7, True), played(4, 9, False)]
+
+    monkeypatch.setattr(pandascore.PandaScore, "_get", get)
+    found = await pandascore.PandaScore("x").edition_matches("lol", 1)
+    assert {one["id"]: one.get("prev") for one in found} == {
+        "ps1": [],
+        "ps2": None,  # its bracket did not answer: asked again another time
+        "ps3": [["ps1", "winner"], ["ps2", "loser"]],
+        "ps4": [],
+    }
+    assert "/tournaments/9/brackets" not in asked  # a round robin has none

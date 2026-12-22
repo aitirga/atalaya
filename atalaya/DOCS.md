@@ -850,7 +850,14 @@ Atalaya was restarting is not given more than ten minutes late. `GET
   to. A tick marks a day already watched, a half circle one left halfway, and the
   dots are its matches. The day you pick shows its **whole broadcasts**, one per
   channel and language, and its **matches along the video**: tap one, or one of its
-  games, and the broadcast opens there. The other tab lists every match by stage.
+  games, and the broadcast opens there. Another tab lists every match by stage.
+  - **The bracket, with nobody's name.** The third tab draws the championship as it
+    was played: brackets with their lines and their lower half, and rounds or days
+    where there is no bracket. Each match says only which one it is and its date,
+    so you can go straight to «Semifinal 2» without learning who got there. Tap it
+    to **watch from there** or go to its day. **Show names** uncovers them all until
+    you leave. Who leads to whom comes from PandaScore; without it (chess), the
+    matches go by rounds or days.
   - **Finding the broadcasts.** Opening a championship starts the search: YouTube,
     the channels known to keep that game's championships, and Twitch (which keeps
     its videos for some weeks). It needs no AI and takes about 20 seconds; days
