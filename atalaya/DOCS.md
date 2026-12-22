@@ -188,6 +188,10 @@ device and for fifteen minutes, and it carries the invitation after the `#`, so
 a chat that previews it learns nothing; treat it like a key all the same and
 send it only to who you want inside.
 
+**You are told.** When a device gets its key, by code or by invitation, the phones
+of whoever sees everyone get a notice with its name and whose it is, through Home
+Assistant's app. A device you did not expect is taken out in the same section.
+
 **Managing the devices.** The section lists every device with a key, with a
 green dot on the ones connected right now. Tap one to rename it, to say whose
 it is (which changes at once what it sees), to pause it (the door stays shut for

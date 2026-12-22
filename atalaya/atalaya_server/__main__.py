@@ -79,7 +79,7 @@ from . import (
     voice_notices,
     zigbee,
 )
-from .access import Access, clean_host
+from .access import NOTICE, Access, QuietStrangers, clean_host
 from .acme import DIRECTORY, PublicCertificate, challenge_app
 from .ai import Assistant
 from .app import create_app
@@ -213,6 +213,7 @@ async def serve(
 
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
+    logging.getLogger("aiohttp.server").addFilter(QuietStrangers())
     supervisor_token = os.environ.get("SUPERVISOR_TOKEN")
     ha_url, ha_token = os.environ.get("HA_URL", "").rstrip("/"), os.environ.get("HA_TOKEN")
     options = read_options() if supervisor_token else {}
@@ -346,6 +347,16 @@ def main() -> None:
         directory = os.environ.get("ATALAYA_ACME_DIRECTORY") or DIRECTORY
         access.certificate = PublicCertificate(access_dir, public_host, directory)
         public = (access.certificate, public_port, public_http_port)
+        access.words = NOTICE.get(language, NOTICE["es"])
+
+        async def tell_owners(title: str, message: str) -> None:
+            """The phones of who sees everyone, which is who can take any key back."""
+            services = await hub.notify_services()
+            for person in sorted(hub.sees_everyone):
+                for service in reminders.person_phones(person, hub.states, services):
+                    await hub.call_service("notify", service, {}, {"title": title, "message": message})
+
+        access.tell = tell_owners
     app = create_app(
         hub,
         static_dir=STATIC_DIR,

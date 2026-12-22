@@ -21,21 +21,25 @@ else), never anything the request says about itself.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import hashlib
 import hmac
 import ipaddress
 import json
+import logging
 import re
 import secrets
 import time
 from collections import deque
+from collections.abc import Awaitable, Callable
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
 from aiohttp import web
+from aiohttp.http_exceptions import HttpProcessingError
 
 from .guests import PASS, Guests
 from .guests import serve as guest_serve
@@ -71,6 +75,22 @@ OPEN_CALLS = ("/api/access/request", "/api/access/wait", "/api/access/join", "/a
 OWN_KEY_CALLS = ("/api/alexa-skill",)
 
 
+# What the phones of who sees everyone are told when a device gets a key: nobody comes in unnoticed.
+NOTICE = {
+    "es": {
+        "title": "Nuevo dispositivo en Atalaya",
+        "body": "{name} ya puede entrar desde fuera. {whose} Si no lo esperabas, quítale el acceso en Ajustes.",
+        "owner": "Es de {person}.",
+        "nobody": "No es de nadie.",
+    },
+    "en": {
+        "title": "New device in Atalaya",
+        "body": "{name} can now come in from outside. {whose} If you did not expect it, take its key back in Settings.",
+        "owner": "It is {person}'s.",
+        "nobody": "It is nobody's.",
+    },
+}
+
 _HOST = re.compile(r"^(?=.{4,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$")
 _SYSTEMS = (
     ("iPhone", "iPhone"),
@@ -94,6 +114,20 @@ def device_name(user_agent: str | None) -> str:
     system = next((name for mark, name in _SYSTEMS if mark in text), "Linux" if "Linux" in text else "")
     browser = next((name for mark, name in _BROWSERS if mark in text), "Safari" if "Safari" in text else "")
     return " · ".join(part for part in (system, browser) if part) or "?"
+
+
+class QuietStrangers(logging.Filter):
+    """The bots of the internet send requests that are not HTTP, and aiohttp logs each with its trace and what
+    it asked for. Here each is a line that says who and what was wrong with it, and nothing of what it sent."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        error = record.exc_info[1] if isinstance(record.exc_info, tuple) else None
+        if isinstance(error, HttpProcessingError):
+            address = record.args[0] if isinstance(record.args, tuple) and record.args else "?"
+            record.msg, record.args = "turned away a malformed request from %s (%s)", (address, type(error).__name__)
+            record.exc_info = record.exc_text = None
+            record.levelno, record.levelname = logging.INFO, "INFO"
+        return True
 
 
 def _is_home_address(address: str) -> bool:
@@ -197,6 +231,9 @@ class Access:
         self.limiter = Limiter()
         self.sockets: dict[str, set[web.WebSocketResponse]] = {}
         self.certificate: Any = None  # what tells the state of the HTTPS certificate (acme.py)
+        self.tell: Callable[[str, str], Awaitable[None]] | None = None  # a title and a message, to the phones
+        self.words = NOTICE["es"]
+        self._telling: set[asyncio.Task[None]] = set()
         self._saved_seen: dict[str, float] = {}
         self._load()
 
@@ -336,6 +373,24 @@ class Access:
         self.devices[device.id] = device
         self._save()
         return device, f"{device.id}.{key}"
+
+    def announce(self, device: Device) -> None:
+        """Tell the house that a device got a key, without making anybody wait for it."""
+        if self.tell is None:
+            return
+        state = self.hub.states.get(device.person or "") or {}
+        person = state.get("a", {}).get("friendly_name") or device.person
+        whose = self.words["owner"].format(person=person) if person else self.words["nobody"]
+        message = self.words["body"].format(name=device.name, whose=whose)
+        task = asyncio.create_task(self._tell(self.words["title"], message))
+        self._telling.add(task)
+        task.add_done_callback(self._telling.discard)
+
+    async def _tell(self, title: str, message: str) -> None:
+        try:
+            await self.tell(title, message)
+        except (HubError, OSError, TimeoutError) as error:
+            log.warning("the phones were not told of a new device: %s", error)
 
     def invite(self, person: str | None, by: str) -> Invite:
         """Somebody inside wants to let a device in without waiting for its code: a link for it."""
@@ -572,6 +627,7 @@ async def _approve(request: web.Request) -> web.Response:
         device = access.approve(str(body.get("code") or ""), person, normalize_address(request.remote))
     except AccessError as error:
         return web.json_response({"ok": False, "error": str(error)}, status=404)
+    access.announce(device)
     return web.json_response({"ok": True, "device": device.describe()})
 
 
@@ -606,6 +662,7 @@ async def _join(request: web.Request) -> web.Response:
         cookie = access.join(str(token or ""), normalize_address(request.remote), request.headers.get("User-Agent"))
     except AccessError as error:
         return web.json_response({"ok": False, "error": str(error)}, status=429 if isinstance(error, TooMany) else 410)
+    access.announce(access.devices[cookie.partition(".")[0]])
     response = web.json_response({"ok": True})
     _cookie(response, cookie)
     return response
