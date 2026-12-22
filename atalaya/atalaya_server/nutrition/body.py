@@ -38,16 +38,16 @@ SIZE = FIRST + len(DRIVERS)
 RHYTHM = (0.00167, 0.00013, 0.00053, -0.00021)
 # Fitted by tools/nutrition_lab/tune.py. The trained file (net.py) brings the latest ones.
 NOISE = dict(
-    scale=0.0064,  # of the weight: the scale, the clothes, the moment
-    water=0.0047,  # of the weight: a day's change in water nobody recorded
-    stay=0.27,  # share of the water left the next day
-    closed=0.57,  # Mcal: a closed day still has guesses in it
-    open=1.5,  # Mcal: a day without a diary
-    drift=0.012,  # Mcal: how much the maintenance wanders in a day
+    scale=0.005,  # of the weight: the scale, the clothes, the moment
+    water=0.0049,  # of the weight: a day's change in water nobody recorded
+    stay=0.17,  # share of the water left the next day
+    closed=0.58,  # Mcal: a closed day still has guesses in it
+    open=1.4,  # Mcal: a day without a diary
+    drift=0.011,  # Mcal: how much the maintenance wanders in a day
     swing=0.1,  # Mcal: how much the imbalance changes in a day without a diary
-    memory=3,  # days: an imbalance does not last for ever
-    follow=0.4,  # how fast the recent imbalance follows the diary
-    noted=0.79,  # share of the food that a diary usually holds
+    memory=13,  # days: an imbalance does not last for ever
+    follow=0.14,  # how fast the recent imbalance follows the diary
+    noted=0.83,  # share of the food that a diary usually holds
 )
 
 

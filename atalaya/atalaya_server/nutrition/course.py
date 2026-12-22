@@ -3,7 +3,7 @@
 Three forecasts: the weight stays, the pace of the last four weeks goes on, or what the filter and
 its network expect. The network learned how long a diet lasts from invented people, and nobody has
 to be like them, so every third day of the diary its forecasts are compared with what came to be.
-Each horizon weighs the three by their record, and widens or narrows its margin by its misses.
+Each horizon weighs the three by their record, and widens its margin when it misses too often.
 Nothing here looks at a day before it has passed.
 """
 
@@ -84,7 +84,8 @@ class Course:
     def learn(self, h, guesses, sd, actual):
         part = EVERY / h  # forecasts that overlap tell almost the same
         missed = abs(actual - blend(guesses, self.weights(h))) > self.radius[h] * sd
-        self.radius[h] = min(3.0, max(0.8, self.radius[h] + 0.5 * part * (missed - OUTSIDE)))
+        # Only wider than announced: `actual` is an estimate too, and flatters the forecast it came from.
+        self.radius[h] = min(3.0, max(INSIDE, self.radius[h] + 0.5 * part * (missed - OUTSIDE)))
         for k, guess in guesses.items():
             self.lost[h][k] = self.lost[h][k] * (1 - part / 8) + TRUST * part * min(4.0, abs(actual - guess) / sd)
 
@@ -100,4 +101,6 @@ class Course:
         weights = {k: w0[k] + part * (w1[k] - w0[k]) for k in PRIOR}
         point = self.path[days - 1]
         guesses = self.guesses(len(self.steps) - 1, days, point["mid"] + shift * point["sd"])
-        return blend(guesses, weights), (r0 + part * (r1 - r0)) * point["sd"] * widen
+        # Past what the network was taught, the doubt grows faster than the filter believes.
+        beyond = max(1.0, days / net.AHEAD[-1]) ** 0.4
+        return blend(guesses, weights), (r0 + part * (r1 - r0)) * point["sd"] * widen * beyond

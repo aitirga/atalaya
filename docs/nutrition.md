@@ -91,19 +91,19 @@ La previsión de mañana combina tres cálculos: repetir el último peso, el fil
 
 `tools/nutrition_lab` simula personas inventadas con el modelo fisiológico completo de Hall (glucógeno, sodio, agua, adaptación, grasa y masa magra), sus rutinas, los olvidos del diario, el error del reloj y el de la báscula. GitHub Actions ajusta el filtro, entrena la red y la juzga con personas que no ha visto, también en un mundo con hábitos y errores distintos a los del entrenamiento. **Ningún dato personal sale de casa ni interviene en el entrenamiento.** `just nutrition-train` repite el proceso y `just nutrition-benchmark` compara los modelos en local.
 
-Entrenamiento de diciembre de 2026 con 22.000 personas inventadas. Error absoluto medio en otras 1.500 con calorías:
+Entrenamiento de diciembre de 2026 con 22.000 personas inventadas. Error absoluto medio en otras 500 con calorías:
 
 | | Repetir el último peso | Versión 3 | Versión 4 | Aciertos del margen (objetivo 80 %) |
 |---|---|---|---|---|
-| Mañana | 0,98 kg | 0,84 kg | **0,63 kg** | 80 % |
-| 7 días | 0,83 kg | 0,73 kg | **0,49 kg** | 82 % |
-| 30 días | 1,38 kg | 1,72 kg | **1,07 kg** | 81 % |
-| 90 días | 2,27 kg | 4,42 kg | **2,01 kg** | 79 % |
-| Mantenimiento | | 303 kcal | **59 kcal** | 80 % |
+| Mañana | 0,98 kg | 0,83 kg | **0,63 kg** | 80 % |
+| 7 días | 0,82 kg | 0,70 kg | **0,48 kg** | 83 % |
+| 30 días | 1,34 kg | 1,47 kg | **0,98 kg** | 82 % |
+| 90 días | 2,73 kg | 3,72 kg | **2,38 kg** | 79 % |
+| Mantenimiento | | 310 kcal | **57 kcal** | 81 % |
 
-La versión 3 no proyectaba más allá de siete días; en 30 y 90 se prolonga su recta. Solo con el peso, sin calorías, mañana falla 0,74 kg y a 30 días 1,18 kg. El cambio de tejido en un mes se estima con 0,36 kg de error, frente a 1,20 kg al restar dos pesajes.
+La versión 3 no proyectaba más allá de siete días; en 30 y 90 se prolonga su recta. Solo con el peso, sin calorías, mañana falla 0,73 kg y a 30 días 1,03 kg. El cambio de tejido en un mes se estima con 0,34 kg de error, frente a 1,14 kg al restar dos pesajes. El basal falla 88 kcal de media.
 
-**Dónde falla más.** En el mundo distinto, donde el diario se descuida cada vez más y el reloj se equivoca más, el peso conserva su margen (77–81 %), pero el del mantenimiento acierta solo el 60 %, con 95 kcal de error. Si cambias mucho tu forma de apuntar, ese margen se queda corto.
+**Dónde falla más.** En el mundo distinto, donde el diario se descuida cada vez más y el reloj se equivoca más, el peso conserva su margen (79–82 %), pero el del mantenimiento acierta solo el 61 %, con 96 kcal de error. Si cambias mucho tu forma de apuntar, ese margen se queda corto. A más de 60 días manda lo que hagas tú, y por eso el margen crece deprisa.
 
 Son cifras del simulador, no una medida de tu caso. La evaluación personal se obtiene en **Emitidas**.
 
