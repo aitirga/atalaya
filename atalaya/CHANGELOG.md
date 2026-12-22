@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.146
+
+- Esports: campeonatos de cualquier año, día a día, con sus directos en castellano y en inglés, salto de partida a partida dentro del vídeo y seguir donde se dejó. Búsqueda a fondo de las fuentes de cada juego.
+
 ## 0.10.145
 
 - La cabecera de Life ya no muestra una píldora por cada persona fuera de casa: solo «Nadie en casa» (o cuántos hay) y dónde estás tú.
