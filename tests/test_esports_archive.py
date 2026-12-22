@@ -7,7 +7,7 @@ from datetime import date, datetime
 import pytest
 from atalaya_server import esports_archive as archive
 from atalaya_server import pandascore
-from atalaya_server.esports import SLIPS_TO_REST, DemoEsports, Esports, EsportsError
+from atalaya_server.esports import SLIPS_TO_REST, DemoEsports, Esports, EsportsError, data_seen, youtube_data
 from atalaya_server.esports_tournaments import Tournaments, tournament_id
 from test_esports import MADRID, briefing
 from test_esports_tournaments import GuideAssistant
@@ -528,3 +528,26 @@ def test_how_often_a_tournament_is_looked_for(house):
     house.archive.kept["x"] = {"at": now - 2 * 3600}
     assert due(item, date(2026, 12, 5), now)  # on now: every hour
     assert not due(item, date(2026, 12, 12), now) and not due(item, date(2027, 6, 1), now)
+
+
+# -- YouTube's page ----------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        'var ytInitialData = {"contents": {"title": "Final «T1» ❤️ it\'s"}};',
+        'window["ytInitialData"] = {"contents": {"title": "Final «T1» ❤️ it\'s"}};',
+        r"var ytInitialData = '\x7b\x22contents\x22: \x7b\x22title\x22: \x22Final «T1» \u2764\ufe0f it\'s\x22\x7d\x7d';"
+        "window['ytInitialData'] = JSON.parse(window['ytInitialData']);",
+    ],
+)
+def test_youtubes_data_is_read_however_it_is_written(script):
+    page = f"<html><script>{script}</script><script>a.ytInitialData,b</script></html>"
+    assert youtube_data(page) == {"contents": {"title": "Final «T1» ❤️ it's"}}
+
+
+def test_a_page_without_data_says_what_it_has_instead():
+    page = "<title>Before you continue</title><script>ytInitialData = 'not json'</script>"
+    assert youtube_data(page) is None and youtube_data("<html></html>") is None
+    assert "Before you continue" in data_seen(page) and "not json" in data_seen(page)

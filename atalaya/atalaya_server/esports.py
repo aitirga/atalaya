@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import asyncio
 import html
+import itertools
 import json
 import re
 import time
@@ -472,17 +473,45 @@ def parse_youtube_live(page: str, handle: str) -> dict[str, Any] | None:
     }
 
 
+_DATA_MARK = re.compile(r"""ytInitialData(?:["']\])?\s*=\s*(?:JSON\.parse\(\s*)?(?=[{'"])""")
+_JS_TEXT = re.compile(r"""'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)\"""", re.S)
+_JS_ESCAPE = re.compile(r"\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|(.))", re.S)
+_JS_LETTERS = {"n": "\n", "r": "\r", "t": "\t", "b": "\b", "f": "\f", "v": "\v", "0": "\0"}
+
+
+def _js_text(text: str) -> str:
+    """What a JavaScript string literal says: «\\x7b\\x22a\\x22» as «{"a"»."""
+
+    def one(found: re.Match[str]) -> str:
+        code = found[1] or found[2]
+        return chr(int(code, 16)) if code else _JS_LETTERS.get(found[3], found[3])
+
+    return _JS_ESCAPE.sub(one, text).encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 def youtube_data(page: str) -> dict[str, Any] | None:
-    """The data a YouTube page is drawn from (ytInitialData), or None when the page has none."""
-    mark = "var ytInitialData = "
-    start = page.find(mark)
-    if start < 0:
-        return None
-    try:
-        data, _ = json.JSONDecoder().raw_decode(page, start + len(mark))
-    except ValueError:
-        return None
-    return data if isinstance(data, dict) else None
+    """The data a YouTube page is drawn from (ytInitialData), or None when the page has none. It comes as an
+    object, or as an object written inside a text: which one depends on who asks and from where."""
+    for mark in _DATA_MARK.finditer(page):
+        try:
+            if page[mark.end()] == "{":
+                data, _ = json.JSONDecoder().raw_decode(page, mark.end())
+            elif text := _JS_TEXT.match(page, mark.end()):
+                data = json.loads(_js_text(text[1] or text[2] or ""))
+            else:
+                continue
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            return data
+    return None
+
+
+def data_seen(page: str) -> str:
+    """What a page with no data has where it should be, for the log: enough to learn a new shape from it."""
+    title = re.search(r"<title>([^<]{0,60})", page)
+    around = [page[m.end() : m.end() + 40] for m in itertools.islice(re.finditer("ytInitialData", page), 3)]
+    return f"{len(page)} bytes, title {title[1] if title else None!r}, after its name: {around}"
 
 
 def _lockups(data: Any) -> Iterator[dict[str, Any]]:
@@ -1042,7 +1071,7 @@ class Esports:
         data = youtube_data(page)
         items = parse_youtube_search(data, time.time()) if data is not None else []
         if data is None:  # YouTube changed its page: say so, or the tournaments' videos go missing unseen
-            log.warning("esports: YouTube's search page for %r has no data (%d bytes)", query, len(page))
+            log.warning("esports: YouTube's search page for %r has no data: %s", query, data_seen(page))
         if len(self._searches) > 40:
             self._searches = {k: v for k, v in self._searches.items() if v[0] > time.monotonic()}
         self._searches[mark] = (time.monotonic() + (SEARCH_LIVE_SECONDS if live else PAST_SECONDS), items)
@@ -1084,6 +1113,8 @@ class Esports:
             page = await answer.text()
         data = youtube_data(page)
         if data is None:
+            if not self._slips:
+                log.warning("esports: YouTube's search page for %r has no data: %s", query, data_seen(page))
             raise EsportsError("YouTube's search page had no data")
         items = [item for item in parse_youtube_search(data, time.time(), uploads=True) if "start" in item]
         self._slips = 0
