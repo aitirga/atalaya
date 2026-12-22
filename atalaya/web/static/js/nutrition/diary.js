@@ -58,7 +58,7 @@ function PlanMeal({ margin, plan, setPlan }) {
   </details>`;
 }
 
-function WorkoutSummary({ today, estimated, preview, actual, show, demo }) {
+function WorkoutSummary({ today, estimated, preview, actual, show }) {
   const missing = today.workouts.some((r) => r.kcal == null);
   const apple = today.appleWorkouts;
   // The detected minutes seed a session. Its kcal stay empty for the watch's own figure.
@@ -69,18 +69,14 @@ function WorkoutSummary({ today, estimated, preview, actual, show, demo }) {
         <div class="nu-line nu-space">
           <button class="nu-link" onClick=${adjust}>Poner las kcal del reloj</button>
         </div>`
-      : !today.workouts.length ? html`<small>Sin entrenamientos. Los pasos y el movimiento del día no se descuentan.</small>
-        <div class="nu-line nu-space">
-          <button class="nu-link" onClick=${() => show("workout", "Entrenamiento")}>Registrar entreno</button>
-          ${!demo && html`<button class="nu-link" onClick=${() => show("apple", "Salud de Apple")}>Importar de Salud</button>`}
-        </div>`
+      : !today.workouts.length ? html`<small>Sin entrenamientos. Los que detecta el Apple Watch se descuentan solos.</small>`
       : html`<small>${today.workouts.map((r) => r.name + (r.kcal == null ? " · sin kcal" : " · " + fmt(r.kcal) + " kcal")).join(" / ")}</small>
         ${estimated ? html`<small>Sin kcal en las sesiones. Se descuenta lo detectado en el Apple Watch · ≈ ${fmt(apple.kcal)} kcal.</small>`
           : missing && html`<small>Solo se descuentan las sesiones con kcal registradas.</small>`}`}
   </div>`;
 }
 
-function Balance({ stats, energy, cfg, show, data }) {
+function Balance({ stats, energy, cfg, show }) {
   const { today: d } = stats;
   const [plan, setPlan] = useState({ open: false, meal: "", workout: "" });
   const { open, meal, workout } = plan;
@@ -126,7 +122,7 @@ function Balance({ stats, energy, cfg, show, data }) {
       }
       </div>
     </div>
-    ${energy && html`<${WorkoutSummary} today=${d} estimated=${stats.estimated} preview=${preview} actual=${actual} show=${show} demo=${data.demo}/>`}
+    ${energy && html`<${WorkoutSummary} today=${d} estimated=${stats.estimated} preview=${preview} actual=${actual} show=${show}/>`}
     ${energy && !!goal && html`<${PlanMeal} margin=${diff} plan=${plan} setPlan=${setPlan}/>`}
     ${energy && cfg.adaptive && cfg.autoBase && html`<small>${stats.total
       ? "Mantenimiento habitual estimado · " + fmt(stats.total) + " kcal/día"

@@ -124,7 +124,6 @@ export function Activity(props) {
         ${d.exercise == null && lastExercise && html`<small>Última lectura de ejercicio · ${dateLabel(lastExercise)}. No se cuenta hoy.</small>`}
         ${details && html`<small>${details}</small>`}
         ${!!d.workouts.length && d.exercise != null && html`<small>Sesiones · ${fmt(d.sessionMinutes)} min. Se cuenta el mayor de los dos totales.</small>`}
-        ${!d.workouts.length && html`<button class="nu-link" onClick=${() => show("apple", "Salud de Apple")}>Importar deportes desde Salud</button>`}
       </div>`}
       ${!d.workouts.length && !d.measures.length && !activity && html`<p>Sin entrenamientos ni medidas.</p>`}
       ${[...d.workouts, ...d.measures].map(
