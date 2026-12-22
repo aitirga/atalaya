@@ -374,8 +374,12 @@ async def test_lossless_scaling_that_cannot_capture_a_game_is_left_alone(house, 
     async def sample():
         return 1, 0.0
 
-    real = asyncio.sleep
+    async def sleep(_seconds):
+        said.append(motion.status)
+
+    said = []
     monkeypatch.setattr(motion, "reconcile", fail)
-    monkeypatch.setattr(lossless.asyncio, "sleep", lambda _seconds: real(0))
+    monkeypatch.setattr(lossless.asyncio, "sleep", sleep)
     await motion.watch(sample, mac_play.FRAME_TRIES)
     assert len(tries) == mac_play.FRAME_TRIES and motion.status == "failed"
+    assert said == ["waiting"]  # its window may not be ready yet: said only when it is given up

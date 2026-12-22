@@ -25,6 +25,7 @@ from typing import Any
 
 import aiohttp
 
+from . import macos
 from .moonlight import ENHANCED_APP, ENHANCED_MARK, Player, _said, app_info
 
 log = logging.getLogger("atalaya-mac")
@@ -140,8 +141,8 @@ class Enhanced:
         return True
 
     def _open(self) -> bool:
-        program = str(self.app / "Contents" / "MacOS")
-        return self.player.busy() or program in _said("/bin/ps", "-axww", "-o", "command=")
+        inside = f"{self.app}/"
+        return self.player.busy() or any(path.startswith(inside) for path in macos.programs().values())
 
     def _busy(self) -> bool:
         return self.player.busy() or "AC Power" not in _said("/usr/bin/pmset", "-g", "batt")

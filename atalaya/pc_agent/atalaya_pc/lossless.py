@@ -206,12 +206,15 @@ class Lossless:
                     await self.reconcile(video)
                 except (OSError, TimeoutError) as error:
                     log.info("LSFG: %s", error)
-                    self.status = "failed"
                     self.stop()
                     failed += 1
                     if tries is not None and failed >= tries:
                         return
-                await asyncio.sleep(15 if self.status in ("failed", "busy", "missing") else 1)
+                    # A game's window may have only just come up: it has not failed until the last try.
+                    self.status = "failed" if tries is None else "waiting"
+                    await asyncio.sleep(15)
+                    continue
+                await asyncio.sleep(15 if self.status in ("busy", "missing") else 1)
         finally:
             self.stop()
             self.status = "failed" if tries is not None and failed >= tries else "off"

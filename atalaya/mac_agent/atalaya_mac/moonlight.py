@@ -26,6 +26,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from . import macos
+
 log = logging.getLogger("atalaya-mac")
 
 APP = Path("/Applications/Moonlight.app")
@@ -39,6 +41,7 @@ OPEN_SECONDS = 20.0  # for its process to be there
 PICTURE_SECONDS = 25.0  # for the picture to come: past them, the other Moonlight is tried
 CLOSE_SECONDS = 6.0  # asked to close, before it is ended
 AWDL_EVERY = 5.0  # macOS switches it on again by itself
+AWDL_WAIT_SECONDS = 2.0  # for it to be off before going on; in Game Mode it may take longer, on its own
 SIZES = {(1280, 720), (1920, 1080), (1920, 1200), (2560, 1440), (2560, 1600), (3840, 2160)}
 RATES = frozenset({60, 120})
 KBPS = (5_000, 150_000)
@@ -63,7 +66,7 @@ class System(Protocol):
     def open(self, args: list[str]) -> None: ...
     def end(self, pid: int, force: bool) -> None: ...
     def awdl(self) -> bool | None: ...  # whether it is on; None when it is none of our business
-    def set_awdl(self, on: bool) -> bool: ...
+    def set_awdl(self, on: bool) -> bool | None: ...  # False: not allowed to; None: not this time
 
 
 @dataclass(frozen=True)
@@ -103,6 +106,7 @@ class Player:
         self._awdl_off = False  # switched off here: to be switched on again
         self._opened = 0.0
         self._awdl_at = float("-inf")
+        self._awdl_job: asyncio.Task[None] | None = None
         self._lock = asyncio.Lock()
         self._load()
 
@@ -239,7 +243,7 @@ class Player:
                     self._awdl_at = time.monotonic()  # left off by a program that stopped
                     await self._over(self.error)
                 return False
-            # Before looking: in Game Mode macOS all but stops this program, and one look may take a minute.
+            # Before looking: in Game Mode this program runs when macOS lets it.
             late = time.monotonic() - self._opened > PICTURE_SECONDS
             mine = await asyncio.to_thread(self._mine)
             if not self._shown:
@@ -283,19 +287,27 @@ class Player:
     async def _over(self, error: str | None = None) -> None:
         self.session, self._host, self.phase, self.error = None, "", "off", error
         self.client, self.instead, self._shown = None, False, True
+        if self._awdl_job is not None:
+            await asyncio.wait({self._awdl_job})  # or it would switch it off after this
         if self._awdl_off and await asyncio.to_thread(self.mac.set_awdl, True):
             self._awdl_off = False
         self._save()
 
     async def _keep_awdl_off(self) -> None:
         now = time.monotonic()
-        if now - self._awdl_at < AWDL_EVERY:
+        if now - self._awdl_at < AWDL_EVERY or (self._awdl_job is not None and not self._awdl_job.done()):
             return
         self._awdl_at = now
-        if await asyncio.to_thread(self.mac.awdl) and not self._awdl_off:
+        self._awdl_job = asyncio.create_task(self._switch_awdl_off())
+        await asyncio.wait({self._awdl_job}, timeout=AWDL_WAIT_SECONDS)
+
+    async def _switch_awdl_off(self) -> None:
+        if not await asyncio.to_thread(self.mac.awdl):
+            return
+        if not self._awdl_off:
             self._awdl_off = True
             self._save()  # before it is off: a crash in between still switches it on again
-        if self._awdl_off and not await asyncio.to_thread(self.mac.set_awdl, False):
+        if await asyncio.to_thread(self.mac.set_awdl, False) is False:
             self._awdl_off = False  # it cannot be changed here: nothing to switch on again either
             self._save()
 
@@ -329,7 +341,6 @@ class MacSystem:
     def __init__(self, app: Path = APP) -> None:
         self.app = app
         self.program = str(app / "Contents" / "MacOS" / app.stem)
-        self._streams = re.compile(rf"pid (\d+)\({re.escape(app.stem)}\).*DisplaySleep")
 
     def version(self) -> str | None:
         return str(app_info(self.app).get("CFBundleShortVersionString") or "") or None
@@ -360,16 +371,12 @@ class MacSystem:
         return [str(name) for key, name in kept.items() if re.fullmatch(r"hosts\.\d+\.hostname", key) and name]
 
     def processes(self) -> dict[int, str]:
-        found = {}
-        for line in _said("/bin/ps", "-axww", "-o", "pid=,command=").splitlines():
-            pid, _, command = line.strip().partition(" ")
-            if pid.isdigit() and command.strip().startswith(self.program):
-                found[int(pid)] = command.strip()
-        return found
+        mine = [pid for pid, path in macos.programs().items() if path == self.program]
+        return {pid: " ".join([self.program, *macos.arguments(pid)[1:]]) for pid in mine}
 
     def streaming(self) -> set[int]:
-        # They keep the screen awake while they play, and only then.
-        return {int(pid) for pid in self._streams.findall(_said("/usr/bin/pmset", "-g", "assertions"))}
+        # They keep the screen on while they play, and only then.
+        return {pid for pid in self.processes() if macos.keeps_screen_on(pid)}
 
     def open(self, args: list[str]) -> None:
         subprocess.run(  # noqa: S603 - Moonlight, with checked arguments
@@ -380,19 +387,20 @@ class MacSystem:
         os.kill(pid, signal.SIGKILL if force else signal.SIGTERM)
 
     def awdl(self) -> bool | None:
-        if re.search(r"^\S*/moonlight_awdl_disabler\.app/Contents", _said("/bin/ps", "-axww", "-o", "command="), re.M):
+        if any("/moonlight_awdl_disabler.app/Contents" in path for path in macos.programs().values()):
             return None
-        first = _said("/sbin/ifconfig", "awdl0").partition("\n")[0]
-        return "UP" in re.split(r"[<>,]", first) if first else None
+        return macos.is_up("awdl0")
 
-    def set_awdl(self, on: bool) -> bool:
+    def set_awdl(self, on: bool) -> bool | None:
         try:
             done = subprocess.run(  # noqa: S603 - fixed arguments; -n: it never asks for a password
                 ["/usr/bin/sudo", "-n", "/sbin/ifconfig", "awdl0", "up" if on else "down"],
                 capture_output=True,
-                timeout=5,
+                timeout=20,
                 check=False,
             )
+        except subprocess.TimeoutExpired:
+            return None
         except (OSError, subprocess.SubprocessError):
             return False
         if done.returncode:

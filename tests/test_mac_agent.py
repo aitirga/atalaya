@@ -1,16 +1,19 @@
 """atalaya-mac: Moonlight opened with the picture asked for, watched, closed, and the Mac left as it was."""
 
 import json
+import os
 import plistlib
 import sqlite3
 import stat
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "atalaya" / "mac_agent"))
-from atalaya_mac import agent, moonlight  # noqa: E402
+from atalaya_mac import agent, macos, moonlight  # noqa: E402
 from atalaya_mac.config import Config  # noqa: E402
 
 PROGRAM = "/Applications/Moonlight.app/Contents/MacOS/Moonlight"
@@ -289,20 +292,54 @@ def test_the_enhanced_that_takes_orders_and_the_pcs_it_knows(tmp_path):
     assert system.version() == "2026.1214.1" and system.hosts() == ["Salon-PC"]
 
 
-def test_processes_and_who_streams_are_read_from_the_systems_own_tools(monkeypatch):
-    said = {
-        "/bin/ps": f"  83592 {PROGRAM}\n  901 {PROGRAM} stream Salon-PC Desktop --fps 60\n  7 /bin/zsh -c {PROGRAM}\n",
-        "/usr/bin/pmset": '   pid 901(Moonlight): [0x0] 02:33:56 PreventUserIdleDisplaySleep named: "SDL"\n'
-        '   pid 44(Safari): [0x0] 00:00:01 PreventUserIdleDisplaySleep named: "x"\n'
-        '   pid 83592(Moonlight): [0x0] 00:00:01 PreventUserIdleSystemSleep named: "x"\n',
-        "/sbin/ifconfig": "awdl0: flags=8863<UP,BROADCAST,SMART> mtu 1500\n",
+def test_processes_and_who_streams_are_asked_of_the_system(monkeypatch):
+    running = {
+        83592: (PROGRAM, []),
+        901: (PROGRAM, ["stream", "Salon-PC", "Desktop", "--fps", "60"]),
+        7: ("/bin/zsh", ["-c", PROGRAM]),
+        44: ("/Applications/Safari.app/Contents/MacOS/Safari", []),
     }
-    monkeypatch.setattr(moonlight, "_said", lambda *command, seconds=5.0: said.get(command[0], ""))
+    monkeypatch.setattr(macos, "programs", lambda: {pid: path for pid, (path, _) in running.items()})
+    monkeypatch.setattr(macos, "arguments", lambda pid: ["Moonlight", *running[pid][1]])
+    monkeypatch.setattr(macos, "keeps_screen_on", lambda pid: pid in {901, 44})
+    monkeypatch.setattr(macos, "is_up", lambda name: name == "awdl0")
     system = moonlight.MacSystem()
-    assert set(system.processes()) == {83592, 901}
-    assert system.streaming() == {901}
+    assert set(system.processes()) == {83592, 901} and system.streaming() == {901}
+    assert system.mark("Salon-PC") in f"{system.processes()[901]} "
     assert system.awdl() is True
-    said["/bin/ps"] = "/bin/zsh -c open /Applications/moonlight_awdl_disabler.app/Contents\n"
-    assert system.awdl() is True
-    said["/bin/ps"] = "/Applications/moonlight_awdl_disabler.app/Contents/MacOS/applet\n"
+    running[8] = ("/Applications/moonlight_awdl_disabler.app/Contents/MacOS/applet", [])
     assert system.awdl() is None
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="macOS itself is asked")
+def test_what_macos_says_of_a_program():
+    with subprocess.Popen(["/usr/bin/caffeinate", "-d", "-t", "20"]) as one:
+        for _ in range(50):
+            if macos.keeps_screen_on(one.pid):
+                break
+            time.sleep(0.1)
+        assert macos.programs()[one.pid] == "/usr/bin/caffeinate"
+        assert macos.arguments(one.pid) == ["/usr/bin/caffeinate", "-d", "-t", "20"]
+        assert macos.keeps_screen_on(one.pid) and not macos.keeps_screen_on(os.getpid())
+        one.terminate()
+    assert macos.arguments(one.pid) == [] and one.pid not in macos.programs()
+    assert macos.is_up("lo0") is True and macos.is_up("none0") is None
+
+
+async def test_awdl_that_takes_long_to_go_off_delays_nothing_and_comes_back(mac, monkeypatch):
+    system, player = mac
+    monkeypatch.setattr(moonlight, "AWDL_WAIT_SECONDS", 0.05)
+    quick, asked = system.set_awdl, []
+
+    def slow(on):
+        asked.append(on)
+        time.sleep(0 if on else 0.4)
+        return quick(on)
+
+    system.set_awdl = slow
+    start = time.monotonic()
+    await player.open(OPEN)
+    assert time.monotonic() - start < 0.3 and system.peer  # still on its way
+    assert not await player.look() and asked == [False]
+    await player.close()
+    assert asked == [False, True] and system.peer
