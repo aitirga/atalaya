@@ -575,6 +575,27 @@ def test_workouts_are_the_jumps_in_apple_exercise_minutes_not_the_day_movement()
     assert sessions(active, [(at(19) + 20, 45)], midnight)[1] == 45
 
 
+def test_a_workout_cut_by_a_sync_counts_whole():
+    sessions = nutrition.companion.sessions
+    midnight = datetime(2026, 12, 22).timestamp()
+
+    def at(hour, minute=0):
+        return midnight + hour * 3600 + minute * 60
+
+    # The real 22 December: 14 minutes until the first sync of the workout and 17 more until the second.
+    before = [(at(8, 5), 52), (at(15, 34), 220), (at(18, 4), 265), (at(19, 40), 327)]
+    active = [*before, (at(20), 428), (at(20, 17), 561)]
+    kcal, minutes = sessions(active, [(at(8, 5), 1), (at(20), 15), (at(20, 17), 32)], midnight)
+    assert minutes == 31 and 225 <= kcal <= 234
+    # Two halves that alone would be too short, and the end of it sent an hour later.
+    assert sessions(active, [(at(20), 10), (at(20, 17), 22)], midnight)[1] == 22
+    later = [*active, (at(21, 20), 640)]
+    assert sessions(later, [(at(20), 14), (at(20, 17), 31), (at(21, 20), 38)], midnight)[1] == 38
+    # Short walks through the day do not add up to one, nor does one apart from the workout join it.
+    assert sessions(active, [(at(15, 34), 7), (at(18, 4), 14), (at(19, 40), 21)], midnight) == (0, 0)
+    assert sessions(active, [(at(15, 34), 8), (at(20), 8), (at(20, 17), 25)], midnight)[1] == 17
+
+
 async def test_detected_workouts_are_kept_per_day_from_the_phone_history():
     moment = NOW.replace(hour=20)
     hub = SimpleNamespace()

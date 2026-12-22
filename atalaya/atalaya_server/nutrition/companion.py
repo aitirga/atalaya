@@ -22,7 +22,8 @@ DAILY = {"active", "resting", "exercise", "steps", "distanceKm", "floors", "stan
 # Readings without a daily total: the phone can repeat an old one after a restart.
 SPARSE = {"weight", "fat", "lean", "sleep"}
 SYNC = 120  # seconds: the phone sends its Health totals together
-SESSION = 15  # exercise minutes between two syncs that make a workout, not a brisk walk
+SESSION = 15  # exercise minutes that make a workout, not a brisk walk
+DENSE = 0.5  # of the minutes between two syncs with exercise: one went on while the phone sent its totals
 QUIET = 240  # minutes: a longer stretch without exercise is mostly sleep
 LIGHT = 0.4  # kcal/min of light movement when the day gives no rate of its own
 
@@ -114,13 +115,34 @@ def sync(store, hub, now, selection=...):
     return result, bool(updates)
 
 
+def _whole(stretches):
+    """The (minutes, kcal, exercise) stretches that belong to a workout."""
+    kept = set()
+    core = [moved >= SESSION or (moved > 0 and moved >= DENSE * minutes) for minutes, _, moved in stretches]
+    n = 0
+    while n < len(stretches):
+        first = n
+        while n < len(stretches) and core[n]:
+            n += 1
+        if n == first:
+            n += 1
+            continue
+        # With what it had begun before the first sync, and what was left of it after the last.
+        run = [i for i in range(max(0, first - 1), min(len(stretches), n + 1)) if stretches[i][2] > 0]
+        if sum(stretches[i][2] for i in run) >= SESSION:
+            kept.update(run)
+    return [stretches[i] for i in sorted(kept)]
+
+
 def sessions(active, exercise, midnight):
     """Kcal and minutes of the day's workouts, from the syncs where Apple's exercise minutes jumped.
 
     `active` and `exercise` are today's (timestamp, value) changes of the two daily totals.
     Home Assistant gets no workouts, only these totals. A stretch between two syncs is a
-    workout when it added SESSION exercise minutes or more. Its non-exercise minutes pay
-    the day's own quiet rate, at most QUIET minutes of it, and the rest is the workout.
+    workout when it added SESSION exercise minutes or more. A sync halfway cuts a workout in
+    two, so the stretches with exercise right before and after one belong to it, and dense
+    ones in a row add up. Its non-exercise minutes pay the day's own quiet rate, at most
+    QUIET minutes of it, and the rest is the workout.
     """
     syncs = []
     for t in sorted({t for t, _ in (*active, *exercise)}):
@@ -133,16 +155,16 @@ def sessions(active, exercise, midnight):
         return next((v for when, v in reversed(series) if when <= t), 0.0)
 
     points = [(midnight, 0.0, 0.0)] + [(t, at(active, t), at(exercise, t)) for t in syncs]
-    workouts, quiet_kcal, quiet_minutes = [], 0.0, 0.0
+    stretches, quiet_kcal, quiet_minutes = [], 0.0, 0.0
     for (t0, a0, e0), (t1, a1, e1) in zip(points, points[1:], strict=False):
         minutes, kcal, moved = (t1 - t0) / 60, a1 - a0, e1 - e0
         if kcal < 0 or moved < 0:  # a reset or a correction
-            continue
-        if moved >= SESSION:
-            workouts.append((minutes, kcal, moved))
+            moved = 0
         elif not moved and minutes <= QUIET:
             quiet_kcal += kcal
             quiet_minutes += minutes
+        stretches.append((minutes, kcal, moved))
+    workouts = _whole(stretches)
     rate = min(quiet_kcal / quiet_minutes, 1.5) if quiet_minutes >= 60 else LIGHT
     kcal = sum(max(0.0, k - rate * min(QUIET, max(0.0, m - e))) for m, k, e in workouts)
     return round(kcal), round(sum(e for *_, e in workouts))
