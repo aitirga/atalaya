@@ -48,6 +48,7 @@ def one(tmp_path, monkeypatch):
     monkeypatch.setattr(enhanced, "SCRIPT", script)
     monkeypatch.setattr(enhanced, "LOOK_SECONDS", 0.05)
     monkeypatch.setattr(enhanced, "_said", lambda *command: "Now drawing from 'AC Power'")
+    monkeypatch.setattr(enhanced.macos, "programs", dict)  # nothing open
     app = tmp_path / "Applications" / "MoonlightEnhanced.app"
     put(app, "1")
     return enhanced.Enhanced(FakePlayer(), tmp_path / "kept", app)
@@ -98,6 +99,13 @@ async def test_a_game_stops_the_build(one, monkeypatch):
     one.on_change = lambda: setattr(one.player, "playing", True)  # it starts right then
     assert not await one.update("v8")
     assert one.version() == "1" and one.said() == {"building": None, "problem": None}
+
+
+async def test_one_that_is_open_is_not_replaced_until_it_is_closed(one, monkeypatch):
+    looks = [{7: f"{one.app}/Contents/MacOS/MoonlightEnhanced"}] * 2 + [{7: "/bin/zsh"}]
+    monkeypatch.setattr(enhanced.macos, "programs", lambda: looks.pop(0))
+    assert await one.update("v2")
+    assert looks == [] and one.version() == "2"
 
 
 async def test_looking_for_a_new_one(one, monkeypatch, aiohttp_server):
