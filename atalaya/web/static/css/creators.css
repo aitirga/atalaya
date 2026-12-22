@@ -160,6 +160,11 @@
 .cr-ideas, .cr-hits, .cr-found { display: grid; gap: 8px; }
 .cr-ideas > small, .cr-hits > small { padding: 0 4px; color: var(--text-2); font-size: 12.5px; font-weight: 600; }
 .cr-ideas .chip .icon { color: var(--ai); }
+.cr-ideas-head { display: flex; align-items: center; justify-content: space-between; padding: 0 4px; color: var(--text-2); font-size: 12.5px; font-weight: 600; }
+.cr-ideas-head small { font-size: inherit; }
+.cr-answer { display: grid; gap: 10px; padding: 14px; border-radius: 18px; background: color-mix(in srgb, var(--ai) 9%, var(--surface-solid)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ai) 18%, transparent); }
+.cr-answer p { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; margin: 0; font-size: 15px; line-height: 1.45; }
+.cr-answer p .icon { width: 18px; height: 18px; margin-top: 2px; color: var(--ai); }
 .cr-hit { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 6px 12px 6px 10px; border: 0; border-radius: 16px; background: var(--surface-2); color: inherit; font: inherit; text-align: left; }
 .cr-hit > span:not(.channel-face) { display: grid; flex: auto; min-width: 0; }
 .cr-hit small { color: var(--text-2); font-size: 12.5px; }

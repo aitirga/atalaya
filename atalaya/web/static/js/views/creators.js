@@ -26,7 +26,7 @@ import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
 import { cardAttrs, ChannelFace, LiveMark, MediaCard, compactNumber, shortDate, MediaRow, hourLabel, seedColour, useNow } from "../blocks.js";
 import { channelStatus, continueItems, filterEpisodes, itemFromDetails, since, uniqueById, unseenCount, unseenFirst } from "../episodes-model.js";
-import { mediaResults } from "../content-results.js";
+import { mayspoil, mediaResults, scheduleIdeas, withRecent } from "../content-results.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { Avatar, AvatarStack, WhoseChips, household, me, personColour, personName } from "../people.js";
@@ -450,8 +450,8 @@ function SearchCards({ design, items, esports, onPlay, canWatch }) {
   const mixed = live > 0 && live < matches.length;
   const shown = !mixed || !kind ? matches : matches.filter((item) => !!item.live === (kind === "live"));
   if (!items.length) return null;
-  const shield = !store.esports?.spoilers && (esports || items.some((item) => item.game));
-  const canReveal = shield && shown.some((item) => (esports || item.game) && (item.thumb || item.title !== item.name || item.seconds));
+  const shield = !store.esports?.spoilers && items.some((item) => mayspoil(item, esports));
+  const canReveal = shield && shown.some((item) => mayspoil(item, esports) && (item.thumb || item.title !== item.name || item.seconds));
   const lead = shown[0]?.live && !shown[1]?.live ? shown[0] : null;
   const grid = lead ? shown.slice(1) : shown;
   const pick = (value) => { setSite(value); setKind(""); setExpanded(false); };
@@ -472,17 +472,19 @@ function SearchCards({ design, items, esports, onPlay, canWatch }) {
       <${ChannelFace} picture=${lead.avatar} name=${lead.name} seed=${lead.name} size="m" />
       <span>
         <${LiveMark} label=${[t("creators.live_caps"), lead.viewers && compactNumber(lead.viewers)].filter(Boolean).join(" · ")} />
-        <b>${shield && !reveal && (esports || lead.game) ? lead.name : lead.title || lead.name}</b>
+        <b>${shield && !reveal && mayspoil(lead, esports) ? lead.say || lead.name : lead.title || lead.name}</b>
         <small>${[lead.platform && siteName(lead.platform), lead.name].filter(Boolean).join(" · ")}</small>
       </span>
       <${Icon} name="play" />
     </button>`}
     <div class="cr-media-grid">
       ${grid.slice(0, expanded ? grid.length : 4).map((item) => {
-        const hidden = shield && !reveal && (esports || item.game);
-        const title = hidden || !item.title ? item.name : item.title;
+        const hidden = shield && !reveal && mayspoil(item, esports);
+        // The AI's few words name it without giving it away; without them, only whose it is.
+        const title = hidden || !item.title ? item.say || item.name : item.title;
         const date = item.published || (item.start && shortDate(item.start * 1000));
-        const subtitle = [item.name !== title && item.name, date, !hidden && item.audience].filter(Boolean).join(" · ");
+        const said = item.say !== title && item.say;
+        const subtitle = [said, item.name !== title && item.name, date, !hidden && !said && item.audience].filter(Boolean).join(" · ");
         const badge = item.live ? html`<${LiveMark} label=${t("creators.live_caps")} />` : null;
         return html`<${MediaCard} key=${item.url} picture=${!hidden && item.thumb} badge=${badge}
           corner=${item.platform && { text: siteName(item.platform), tone: item.platform }}
@@ -496,8 +498,47 @@ function SearchCards({ design, items, esports, onPlay, canWatch }) {
   </section>`;
 }
 
-/** Shared by the game and creator sheets. Typing only reads this viewer's local snapshot. */
-export function ContentResults({ query, esports = false, media = [], onPlay, onOpenChannel, canWatch }) {
+const RECENT_PREF = "creators.recent"; // what this device searched last, a JSON list
+function recentSearches() {
+  try {
+    return withRecent(JSON.parse(readPref(RECENT_PREF) || "[]"), "");
+  } catch {
+    return [];
+  }
+}
+
+/** Before anything is typed: what was searched last here, and what is on these days. `onPick(text)`. */
+export function SearchIdeas({ more = [], onPick }) {
+  const [recent, setRecent] = useState(recentSearches);
+  const ideas = [...new Set([...scheduleIdeas(store.esports?.briefs), ...more])].filter((idea) => !recent.includes(idea));
+  const chips = (list, icon) => html`<div class="chips">
+    ${list.map((idea) => html`<button type="button" class="chip small" key=${idea} onClick=${() => onPick(idea)}>${icon && html`<${Icon} name=${icon} />`}${idea}</button>`)}
+  </div>`;
+  return html`<div class="cr-ideas">
+    ${recent.length > 0 && html`<div class="cr-ideas-head"><small>${findLabel("recent")}</small>
+        <button type="button" class="chip small quiet" onClick=${() => { writePref(RECENT_PREF, null); setRecent([]); }}>${findLabel("clear")}</button></div>
+      ${chips(recent, "clock")}`}
+    ${ideas.length > 0 && html`<small>${findLabel("ideas")}</small>${chips(ideas)}`}
+  </div>`;
+}
+
+/** What the AI says of the request, and what to ask next, a tap away. */
+function Answer({ text, followUps, onAsk }) {
+  if (!text && !(followUps.length && onAsk)) return null;
+  return html`<section class="cr-answer" aria-label=${findLabel("answer")}>
+    ${text && html`<p role="status"><${Icon} name="sparkles" /><span>${text}</span></p>`}
+    ${onAsk && followUps.length > 0 && html`<div class="chips" role="group" aria-label=${findLabel("next")}>
+      ${followUps.map((one) => html`<button type="button" class="chip small" key=${one} onClick=${() => onAsk(one)}>${one}</button>`)}
+    </div>`}
+  </section>`;
+}
+
+/**
+ * Shared by the game and creator sheets. Typing only reads this viewer's local snapshot. «Buscar con IA» asks
+ * the platforms too, at once: what they give shows while the AI reads the request, and gives way to its own.
+ * `onAsk(text)` takes a follow-up; with `auto` the AI is asked as soon as this opens.
+ */
+export function ContentResults({ query, esports = false, media = [], onPlay, onOpenChannel, onAsk = null, auto = false, canWatch }) {
   const [local, setLocal] = useState(null);
   const [found, setFound] = useState(null);
   const [asking, setAsking] = useState("");
@@ -516,13 +557,29 @@ export function ContentResults({ query, esports = false, media = [], onPlay, onO
     if (asking) return;
     setError("");
     setAsking(how);
+    writePref(RECENT_PREF, JSON.stringify(withRecent(recentSearches(), query)));
+    let quick = found?.how === "find" ? found : null;
+    let over = false;
+    if (how === "discover" && !quick) {
+      post("api/creators/find", { query })
+        .then((result) => {
+          quick = { ...result, how: "find" };
+          // The AI may have ended first: its own results stay, or these when it brought none.
+          setFound((now) => (!over ? quick : now?.how === "discover" && !now.items?.length ? { ...now, items: quick.items } : now));
+        })
+        .catch(() => {}); // the AI's answer is on its way
+    }
     try {
       const result = await post("api/creators/" + how, { query });
-      setFound({ ...result, how });
+      over = true;
+      setFound({ ...result, items: result.items?.length ? result.items : quick?.items || [], how });
     } catch (e) {
       setError(failure(e));
     } finally { setAsking(""); }
   };
+  useEffect(() => {
+    if (auto && store.creators?.smart) run("discover");
+  }, []);
   const hits = local?.channels || [];
   const proposals = found?.proposals || [];
   const items = mediaResults(found?.items || proposals.flatMap((p) => p.streams || []), media, local?.items || []);
@@ -533,11 +590,12 @@ export function ContentResults({ query, esports = false, media = [], onPlay, onO
         <${Icon} name="sparkles" /><span><b>${findLabel("ai")}</b><small>${findLabel("ai.hint")}</small></span>
       </button>`}
     </form>
-    ${asking && html`<div class="cr-thinking" role="status"><${Icon} name="search" /><b>${findLabel(asking === "find" ? "checking" : "asking")}</b><i></i><i></i></div>`}
+    ${asking && html`<div class="cr-thinking" role="status"><${Icon} name=${asking === "find" ? "search" : "sparkles"} /><b>${findLabel(asking === "find" ? "checking" : found ? "sorting" : "asking")}</b><i></i><i></i></div>`}
+    ${found?.how === "discover" && html`<${Answer} text=${found.answer} followUps=${found.follow_ups || []} onAsk=${onAsk} />`}
     ${error && html`<small class="es-error" role="alert">${error}</small>`}
     ${local?.failed && html`<small class="hint">${t("esports.find.unavailable")}</small>`}
     ${found?.failed?.length > 0 && html`<small class="hint" role="status">${findLabel("partial")} · ${found.failed.map(siteName).join(", ")}</small>`}
-    ${found && !proposals.length && !found.items?.length && html`<small class="hint" role="status">${findLabel("none")}</small>`}
+    ${found && !asking && !proposals.length && !found.items?.length && !found.answer && html`<small class="hint" role="status">${findLabel("none")}</small>`}
     <${SearchCards} design=${found?.design} key=${found?.how || "local"} items=${items} esports=${esports} onPlay=${onPlay} canWatch=${canWatch} />
     ${proposals.length > 0 && html`<div class="group-title"><span>${t("esports.view.channels")} · ${proposals.length}</span></div>`}
     ${proposals.map((item, index) => html`<${ProposalCard} design=${!items.length && index === 0 && found.design} key=${item.proposal} item=${item} busy=${busy} done=${done[item.proposal]} onFollow=${follow} />`)}
@@ -554,7 +612,9 @@ export function ContentResults({ query, esports = false, media = [], onPlay, onO
 
 export function CreatorFinder({ initialQuery = "", onClose, onOpenChannel, onPlay, canWatch }) {
   const [text, setText] = useState(initialQuery.slice(0, 120));
+  const [asked, setAsked] = useState(""); // a follow-up tapped: the AI is asked at once
   const query = text.trim();
+  const ask = (next) => { setAsked(next); setText(next); };
   return html`<${Sheet} className="cr-finder-panel" title=${findLabel("title")} label=${findLabel("title")} onClose=${onClose}>
     <div class="cr-finder">
       <label class="tv-field">
@@ -563,13 +623,8 @@ export function CreatorFinder({ initialQuery = "", onClose, onOpenChannel, onPla
         ${text && html`<button type="button" class="tv-field-clear" aria-label=${findLabel("clear")} onClick=${() => setText("")}><${Icon} name="x" /></button>`}
       </label>
       ${!me() && html`<small class="cr-nobody">${t("creators.for.nobody")}</small>`}
-      ${!query && html`<div class="cr-ideas">
-        <small>${findLabel("ideas")}</small>
-        <div class="chips">
-          ${["La Casa de los Gemelos VIP", ...[1, 2, 3, 4].map((n) => findLabel("idea." + n))].map((idea) => html`<button type="button" class="chip small" key=${idea} onClick=${() => setText(idea)}>${idea}</button>`)}
-        </div>
-      </div>`}
-      ${query.length >= 2 && html`<${ContentResults} key=${query} query=${query} onOpenChannel=${onOpenChannel} onPlay=${onPlay} canWatch=${canWatch} />`}
+      ${!query && html`<${SearchIdeas} more=${["La Casa de los Gemelos VIP", ...[1, 2, 3, 4].map((n) => findLabel("idea." + n))]} onPick=${setText} />`}
+      ${query.length >= 2 && html`<${ContentResults} key=${query} query=${query} onAsk=${ask} auto=${asked === query} onOpenChannel=${onOpenChannel} onPlay=${onPlay} canWatch=${canWatch} />`}
     </div>
   <//>`;
 }

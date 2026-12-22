@@ -292,3 +292,21 @@ async def test_no_web_search_after_the_ai_budget_is_exhausted(world, monkeypatch
     monkeypatch.setattr(catalog, "verify", checked)
     manual = {"query": "Age of Empires", "channel": "@AgeofEmpires"}
     assert (await client.post(path, json=manual, headers=origin(client))).status == 200
+
+
+async def test_a_day_a_slip_and_small_words_are_understood(world):
+    _client, kept = world
+    await kept.refresh(["lol"])
+    kept.clock = Clock(kept.briefs["lol"]["matches"][0]["start"] - 3600)
+
+    def titles(query):
+        return [item["title"] for item in catalog.search(kept, query)["items"] if item["kind"] == "match"]
+
+    assert titles("lol hoy") == ["Movistar KOI vs Team Heretics"]
+    assert titles("mañana") == ["Hanwha Life vs Dplus KIA"]
+    assert titles("lol") == ["Movistar KOI vs Team Heretics", "Hanwha Life vs Dplus KIA"]
+    assert titles("la final de la superliga") == titles("final superliga") != []
+    assert titles("movisatr") == ["Movistar KOI vs Team Heretics"]  # one slip, only when nothing else matches
+    assert catalog.search(kept, "hoy")["games"] == []  # a day alone is about matches, not the catalogue
+    kept.clock = Clock(kept.clock() - 4 * 86400)
+    assert titles("lol hoy")[0] == "Movistar KOI vs Team Heretics"  # none that day: the next ones

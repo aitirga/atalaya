@@ -51,6 +51,8 @@ from .hub import log
 
 CACHE_SECONDS = 90.0
 PAST_SECONDS = 1800.0  # what was broadcast changes a few times a day
+PAST_AGAIN_SECONDS = 300.0  # and one of its feeds that failed is asked again this much later
+FEED_AGAIN_SECONDS = 0.8  # YouTube's feeds answer 5xx now and then: asked once more after this
 PAST_DAYS = 45  # older broadcasts are not offered
 MAX_PAST = 12
 PAST_PER_CHANNEL = 6
@@ -785,6 +787,7 @@ class Esports:
         self._thumbs: OrderedDict[str, tuple[float, bytes, str]] = OrderedDict()
         self._locks: dict[str, asyncio.Lock] = {}
         self._searches: dict[tuple[str, bool], tuple[float, list[dict[str, Any]]]] = {}
+        self._aired: dict[tuple[str, int], list[dict[str, Any]]] = {}  # what each archive had when it last answered
         # The tournaments of a game to look up on YouTube: (game, live) -> [{id, name}]. Set by
         # esports_tournaments.py; live=True wants the ones on now, False also those ended these weeks.
         self.events: Callable[[str, bool], list[dict[str, Any]]] = lambda _game, _live: []
@@ -1006,15 +1009,29 @@ class Esports:
             self._cache[key] = (time.monotonic() + CACHE_SECONDS, answer)
             return answer
 
-    async def _youtube_past(self, handle: str, channel: str, uploads: bool = False) -> list[dict[str, Any]]:
+    async def youtube_feed(self, params: dict[str, str], handle: str) -> list[dict[str, Any]] | None:
+        """One of YouTube's public feeds (parse_youtube_feed), asked twice when YouTube stumbles; None when
+        there is no such feed."""
         url = "https://www.youtube.com/feeds/videos.xml"
+        for last in (False, True):
+            async with self.session().get(url, params=params) as response:
+                if response.status == 200:
+                    return parse_youtube_feed(await response.text(), handle)
+                if response.status == 404:
+                    return None
+                if last or response.status < 500:
+                    raise EsportsError(f"YouTube answered {response.status} for {handle}'s broadcasts")
+            await asyncio.sleep(FEED_AGAIN_SECONDS)
+        return None
+
+    async def _youtube_past(self, handle: str, channel: str, uploads: bool = False) -> list[dict[str, Any]]:
         # The channel's finished live streams (UULV…); for a game kept in uploads (EITB's programmes), all of them.
         lives = {"playlist_id": "UULV" + channel.removeprefix("UC")}
         params = {"channel_id": channel} if uploads else lives
-        async with self.session().get(url, params=params) as response:
-            if response.status != 200:
-                raise EsportsError(f"YouTube answered {response.status} for {handle}'s broadcasts")
-            return parse_youtube_feed(await response.text(), handle)
+        found = await self.youtube_feed(params, handle)
+        if found is None:
+            raise EsportsError(f"YouTube has no feed of {handle}'s broadcasts")
+        return found
 
     async def _twitch_past(self, logins: tuple[str, ...]) -> list[dict[str, Any]]:
         users = await self._helix([("login", login) for login in logins], "users")
@@ -1056,12 +1073,16 @@ class Esports:
             results = await asyncio.gather(*jobs, return_exceptions=True)
             items: list[dict[str, Any]] = []
             errors = []
-            for result in results:
+            for place, result in enumerate(results):
                 if isinstance(result, BaseException):
                     log.info("esports %s, past broadcasts: %s", key, result)
                     errors.append("provider_unavailable")
+                    # What that channel had the last time it answered is still there to watch.
+                    items.extend(self._aired.get((key, place), []))
                 else:
-                    items.extend([item for item in result if game.about_it(item["title"])][:PAST_PER_CHANNEL])
+                    kept_items = [item for item in result if game.about_it(item["title"])][:PAST_PER_CHANNEL]
+                    self._aired[(key, place)] = kept_items
+                    items.extend(kept_items)
             # What is on now is not past yet: the live list has it.
             on_now = {item["url"] for item in (self._cache.get(key) or (0, {}))[1].get("items") or [] if item["live"]}
             since = time.time() - PAST_DAYS * 86400
@@ -1074,8 +1095,8 @@ class Esports:
             )
             items.sort(key=lambda item: -item["start"])
             answer = {"game": key, "name": game.name, "items": items[:MAX_PAST], "errors": errors}
-            # A look that failed everywhere is tried again soon, not in half an hour.
-            keep = PAST_SECONDS if items or not errors else CACHE_SECONDS
+            # A look that failed is tried again soon, not in half an hour: at once when it brought nothing.
+            keep = PAST_SECONDS if not errors else PAST_AGAIN_SECONDS if items else CACHE_SECONDS
             self._cache[f"past:{key}"] = (time.monotonic() + keep, answer)
             return answer
 

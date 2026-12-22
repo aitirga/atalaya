@@ -793,7 +793,10 @@ Atalaya was restarting is not given more than ten minutes late. `GET
 
 - **Find or add a game.** Start in Esports or carry the text over from the TV
   search with **Search Esports**. Typing searches the local catalog, teams,
-  schedule, tournaments and recently loaded broadcasts. It uses no AI.
+  schedule, tournaments and recently loaded broadcasts. It uses no AI. A day
+  narrows the matches («ajedrez hoy», «LoL mañana», «esta noche», «este finde»);
+  with none that day it shows the next ones. When nothing matches, one slip per
+  word is forgiven («carlsem»).
   **Search the web for channels with AI** sends the query to the configured
   assistant and uses one request from its budget. You can also enter the game
   name and a YouTube @handle or Twitch channel link without an AI key.
@@ -855,7 +858,9 @@ Atalaya was restarting is not given more than ten minutes late. `GET
 - The daily briefing looks up Twitch and YouTube links in the same request as
   the schedule. With `pandascore_token`, PandaScore supplies the fixtures,
   results, logos and preferred channels for supported games. The assistant
-  can add broadcasts to these fixtures. An empty calendar lets the assistant
+  can add broadcasts to these fixtures. The streams that the game's own YouTube
+  channels have already scheduled are given to it with their hour, so a match can
+  have its waiting room days before. An empty calendar lets the assistant
   look up matches on the web while keeping PandaScore results.
 - **Find broadcast.** Tapping a match without a link asks the assistant to
   search the web for that match. This counts as one request. Devices share
@@ -969,13 +974,23 @@ like Lofi Girl runs several at once). Esports' own live row now does the same.
   follows any more forgets it.
 - **Find videos and channels.** Typing searches the local schedule and the
   channels visible to you. Add “live” or “replay” to narrow the results.
+  Before you type, it offers what this device searched last and the tournaments
+  and followed matches of these days.
   **Search platforms** or Enter sends the query to YouTube for videos and
   Kick for channels. Twitch searches by name with an app key and checks
   exact logins without one. A pasted channel link goes only to its own site.
-  **Search with AI** uses one assistant request to find relevant channels
-  on the web and refine the video query. Atalaya checks the proposed channels
-  with their platforms. Repeating the same creator or game query from the
-  same device within ten minutes reuses the AI suggestions in memory.
+  **Search with AI** understands a request in your own words («¿cuándo es el
+  mundial de rápidas y quién lo da en español?»). It reads it with the date, the
+  schedule, what is live, the channels you follow and your tastes, never a
+  result, and searches the web. It answers in a sentence or two when you ask for
+  something specific, says what to search on the platforms, proposes channels and
+  suggests what to ask next. Meanwhile the plain search's results are shown. A
+  second, small request to the quick model sorts what the platforms gave: it
+  drops what does not fit and describes each video in a few words that spoil
+  nothing, shown instead of a covered title. If it fails, the results stay as they
+  came. So a search uses up to two assistant requests. Atalaya checks the
+  proposed channels with their platforms. Repeating the same creator or game
+  query from the same device within ten minutes reuses the AI's answers in memory.
   Atalaya checks the providers again for current live status and issues
   fresh follow confirmations. For La Casa de los Gemelos, Atalaya can check the
   two official channels directly without spending an AI request.
@@ -1046,7 +1061,7 @@ Twitch app's key, Twitch's past streams, moments, schedule and categories are
 not available.
 
 By voice and chat, the assistant's `creators_feed` (what is on now), `creators_discover`
-(the AI's search, checked) and `creators_follow` (follow or leave, for yourself
+(the AI's search, checked, which also says when and where something is on) and `creators_follow` (follow or leave, for yourself
 or the house) tools: «¿qué tienen en directo mis canales?», «sígueme a
 GothamChess en Twitch», «busca canales de cocina rápida», «pon la gala de anoche
 de La Casa de los Gemelos». `creators_news` searches the web about one of the

@@ -46,7 +46,7 @@ function Hit({ item, onOpen, onSelect, onMatch }) {
 }
 
 /** `onChannels(q)`, when given, hands the search over to the channels each person follows (views/creators.js). */
-export function EsportsSearch({ ContentResults, canWatch, esports, onClose, onSelect, onOpen, onMatch, onChannels, initialQuery }) {
+export function EsportsSearch({ ContentResults, SearchIdeas, canWatch, esports, onClose, onSelect, onOpen, onMatch, onChannels, initialQuery }) {
   const [text, setText] = useState(initialQuery.slice(0, 100));
   const [channel, setChannel] = useState("");
   const [found, setFound] = useState(null);
@@ -54,6 +54,7 @@ export function EsportsSearch({ ContentResults, canWatch, esports, onClose, onSe
   const selection = esports.games.map((g) => g.key).join("|");
   const [preview, setPreview] = useState(null);
   const [busy, setBusy] = useState("");
+  const [asked, setAsked] = useState(""); // a follow-up tapped: the AI is asked at once
   const [error, setError] = useState("");
   const query = text.trim();
   const following = new Set(esports.games.map((g) => g.key));
@@ -108,7 +109,9 @@ export function EsportsSearch({ ContentResults, canWatch, esports, onClose, onSe
         <input type="search" form="content-search" enterkeyhint="search" value=${text} maxlength="100" placeholder=${label("hint")} aria-label=${label("hint")} autocomplete="off" disabled=${!!busy} onInput=${(e) => edit(e.target.value)} />
         ${text && html`<button type="button" class="tv-field-clear" aria-label=${label("clear")} disabled=${!!busy} onClick=${() => edit("")}><${Icon} name="x" /></button>`}
       </label>
-      ${cards && html`<${ContentResults} key=${query} query=${query} esports canWatch=${canWatch}
+      ${!query && onChannels && html`<${SearchIdeas} onPick=${edit} />`}
+      ${cards && html`<${ContentResults} key=${query} query=${query} esports canWatch=${canWatch} auto=${asked === query}
+        onAsk=${(next) => { setAsked(next.slice(0, 100).trim()); edit(next.slice(0, 100)); }}
         media=${result?.items?.filter(playable)} onPlay=${(item) => onOpen(item.url)} />`}
       <small class="hint" role="status">${!result ? label("looking") : result.failed ? label("unavailable") : !query ? label("catalog") :
         result.games.length || result.items.length ? label("local") : label("empty")}</small>

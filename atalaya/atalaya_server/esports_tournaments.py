@@ -51,7 +51,7 @@ from aiohttp import web
 
 from . import bertso, card_design
 from . import esports_brief as brief_mod
-from .ai import BudgetError
+from .ai import BudgetError, uncited
 from .assistant_routes import _body, _fail, _same_origin
 from .esports import (
     PAST_DAYS,
@@ -737,6 +737,7 @@ class Tournaments:
             return
         kept = self.briefing._read("tournaments.json")  # noqa: SLF001 - the briefing's own folder
         if isinstance(kept, dict):
+            kept = uncited(kept)  # written before the citations were taken out of the AI's texts
             for game, items in (kept.get("history") or {}).items():
                 if game in self.briefing.catalog and isinstance(items, dict):
                     self.history[game] = {key: item for key, item in items.items() if isinstance(item, dict)}

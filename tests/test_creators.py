@@ -815,6 +815,7 @@ async def test_the_ai_search_offers_only_channels_their_sites_confirm():
         ("GothamChess", "Ajedrez", "Clases.", "chess"),  # the site's name, not the model's
     ]
     instructions, said, options = assistant.asked[0]
+    assert said.pop("now") and said.pop("time_zone")  # the house's date, so «the final» is this year's
     assert said == {
         "request": "música para estudiar y ajedrez",
         "esports_games": {"chess": "Ajedrez", "lol": "League of Legends"},

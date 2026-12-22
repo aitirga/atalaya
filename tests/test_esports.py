@@ -3,13 +3,14 @@
 import asyncio
 import json
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 import pytest
-from atalaya_server import esports_brief
+from atalaya_server import esports as esports_mod
+from atalaya_server import esports_brief, esports_broadcasts
 from atalaya_server.app import create_app
 from atalaya_server.demo import DemoHub
 from atalaya_server.esports import (
@@ -627,6 +628,147 @@ class Helix(Esports):
 
     async def _twitch_preview(self, login):
         raise AssertionError(f"no preview of {login} was due")
+
+
+async def test_the_search_is_told_what_is_coming_and_on_but_never_a_result(tmp_path):
+    kept = briefing(tmp_path)
+    await kept.refresh(["lol"])
+    kept.games = ["lol"]
+    said, live = await kept.outlook()
+    assert said["schedule"][0] == {
+        "at": "2026-12-12 18:00",
+        "game": "League of Legends",
+        "what": "Movistar KOI vs Team Heretics",
+        "event": "Superliga",
+        "stage": "Final",
+        "watch": "https://twitch.tv/lvpes",
+    }
+    assert "G2 Esports" in said["teams_and_players"] and said["tournaments"][0]["name"] == "Superliga"
+    told = json.dumps(said, ensure_ascii=False)
+    for result in kept.briefs["lol"]["results"]:
+        assert f'"{result["score"]}"' not in told and "winner" not in told
+    assert kept.briefs["lol"]["recap"] not in told and live == []
+
+
+def test_with_no_tournament_near_the_next_one_is_told():
+    today = datetime.fromtimestamp(NOW, MADRID).date()
+
+    def event(name, days):
+        start = (today + timedelta(days=days)).isoformat()
+        return {"name": name, "start": start, "end": start, "tier": "major"}
+
+    far, further, never = event("LEC", 40), event("MSI", 140), event("Worlds", 300)
+    assert [e["name"] for e in clean({"events": [never, further, far]}, "lol", [], NOW, MADRID)["events"]] == ["LEC"]
+    near = clean({"events": [far, event("KeSPA", 3)]}, "lol", [], NOW, MADRID)["events"]
+    assert [e["name"] for e in near] == ["KeSPA"]
+
+
+async def test_the_streams_its_channels_announce_are_given_to_the_model_with_their_hour(tmp_path, monkeypatch):
+    announced = [{"url": "https://www.youtube.com/watch?v=abcdefghijk", "channel": "LES", "title": "Final"}]
+
+    async def of(_esports, game, now):
+        assert game.name == "League of Legends" and now == NOW
+        return [{**announced[0], "start": NOW + 3600}]
+
+    async def past(_key):
+        return {"items": []}
+
+    monkeypatch.setattr(esports_broadcasts, "announced", of)
+    monkeypatch.setattr(esports_broadcasts, "verify", lambda *_args: asyncio.sleep(0))
+    esports = Esports()
+    esports.past = past
+    kept = briefing(tmp_path, esports=esports)
+    await kept.refresh(["lol"])
+    instructions, text, _options = kept.assistant.asked[0]
+    start = datetime.fromtimestamp(NOW + 3600, MADRID).isoformat()
+    assert json.loads(text)["announced_broadcasts"] == [{**announced[0], "start": start}]
+    assert "waiting rooms already scheduled" in instructions
+
+
+async def test_announced_streams_are_read_from_the_channels_and_a_broken_one_loses_only_its_own(monkeypatch):
+    class Page:
+        status = 200
+
+        def __init__(self, video):
+            self.video = video
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_error):
+            return False
+
+        async def text(self):
+            return self.video
+
+    class Session:
+        def get(self, _url, params, **_options):
+            return Page(params["v"])
+
+    esports = Esports()
+    esports.session = Session
+    now = int(NOW)
+    starts = {"soon0000000": now + 7200, "far00000000": now + 40 * 86400, "first000000": now + 60}
+    monkeypatch.setattr(esports_broadcasts.creators, "upcoming_start", lambda page, _video: starts.get(page))
+
+    async def streams(handle):
+        if handle == "@broken":
+            raise TimeoutError
+        rows = [{"id": f"yt:{video}", "title": video} for video in [*starts, "nohour00000"]]
+        return [], {"name": "Canal", "upcoming": rows}
+
+    esports.youtube_streams = streams
+    found = await esports_broadcasts.announced(esports, Game("X", "", (), ("@broken", "@canal")), NOW)
+    assert [(row["title"], row["start"]) for row in found] == [
+        ("first000000", NOW + 60),
+        ("soon0000000", NOW + 7200),
+    ]
+
+
+async def test_a_briefing_kept_with_citations_is_read_without_them(tmp_path):
+    kept = briefing(tmp_path)
+    await kept.refresh(["lol"])
+    said = json.loads((tmp_path / "briefing.json").read_text())
+    said["games"]["lol"]["summary"] = "Vuelve la LEC. ([lolesports.com](https://lolesports.com/x?utm_source=openai))"
+    (tmp_path / "briefing.json").write_text(json.dumps(said))
+    assert briefing(tmp_path).briefs["lol"]["summary"] == "Vuelve la LEC."
+
+
+async def test_a_feed_that_stumbles_is_asked_again_and_keeps_what_it_had(monkeypatch):
+    monkeypatch.setattr(esports_mod, "FEED_AGAIN_SECONDS", 0)
+    answers = []
+
+    class Answer:
+        def __init__(self, status):
+            self.status = status
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_error):
+            return False
+
+        async def text(self):
+            return "feed"
+
+    class Session:
+        def get(self, _url, params):
+            return Answer(answers.pop(0))
+
+    item = {"id": "yt:a", "title": "Final", "url": "https://www.youtube.com/watch?v=a", "start": time.time() - 60}
+    monkeypatch.setattr(esports_mod, "parse_youtube_feed", lambda _text, _handle: [dict(item)])
+    found = Esports()
+    found.session = Session
+    found.catalog["verses"] = Game("Verses", "", (), ("@v",), archives=(("@v", "UC1"),))
+    answers[:] = [503, 200]
+    assert (await found.past("verses"))["items"][0]["id"] == "yt:a" and not answers
+    found._cache.clear()  # noqa: SLF001 - half an hour later
+    answers[:] = [503, 503]
+    down = await found.past("verses")
+    assert down["errors"] and down["items"][0]["id"] == "yt:a"  # still there to watch
+    assert found._cache["past:verses"][0] - time.monotonic() <= esports_mod.PAST_AGAIN_SECONDS  # noqa: SLF001
+    answers[:] = [404]
+    assert await found.youtube_feed({"playlist_id": "x"}, "@v") is None
 
 
 async def test_a_competition_without_twitch_is_asked_only_on_youtube():

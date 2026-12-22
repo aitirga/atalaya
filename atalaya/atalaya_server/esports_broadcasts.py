@@ -12,6 +12,8 @@ import aiohttp
 from . import creators, esports_catalog
 from .esports import YOUTUBE_COOKIES, DemoEsports, Esports, Game, channel_of, stream_link
 
+ANNOUNCED_EACH, MAX_ANNOUNCED, ANNOUNCED_DAYS = 4, 12, 10  # streams scheduled: per channel, in all, days ahead
+
 
 def broadcast_url(raw: Any) -> str | None:
     """Only channel and video identities. Never send a search, redirect or arbitrary query to the player."""
@@ -59,6 +61,46 @@ def choices(row: dict[str, Any]) -> list[dict[str, Any]]:
             },
         )
     return list(found.values())[:13]  # up to ten from PandaScore and three from the web
+
+
+async def announced(esports: Esports, game: Game, now: float) -> list[dict[str, Any]]:
+    """The streams the game's own YouTube channels have scheduled, the soonest first: [{url, channel, title,
+    start}]. Their waiting rooms are up days before the match, so they are given to the model as facts. A
+    channel or a page that fails loses only its own."""
+    if isinstance(esports, DemoEsports):
+        return []
+    slots = asyncio.Semaphore(4)
+
+    async def hour(video: str) -> int | None:
+        async with (
+            slots,
+            asyncio.timeout(6),
+            esports.session().get(
+                "https://www.youtube.com/watch", params={"v": video, "hl": "en"}, cookies=YOUTUBE_COOKIES
+            ) as page,
+        ):
+            return creators.upcoming_start(await page.text(), video) if page.status == 200 else None
+
+    async def of(handle: str) -> list[dict[str, Any]]:
+        async with slots, asyncio.timeout(8):
+            _, meta = await esports.youtube_streams(handle)
+        rows = [row for row in meta.get("upcoming") or [] if game.about_it(row.get("title"))][:ANNOUNCED_EACH]
+        ids = [str(row["id"]).removeprefix("yt:") for row in rows]
+        starts = await asyncio.gather(*(hour(video) for video in ids), return_exceptions=True)
+        return [
+            {
+                "url": f"https://www.youtube.com/watch?v={video}",
+                "channel": meta.get("name") or handle,
+                "title": str(row.get("title") or "")[:140],
+                "start": start,
+            }
+            for row, video, start in zip(rows, ids, starts, strict=True)
+            if isinstance(start, int) and now - 3600 <= start <= now + ANNOUNCED_DAYS * 86400
+        ]
+
+    found = await asyncio.gather(*(of(handle) for handle in game.youtube), return_exceptions=True)
+    rows = [row for rows in found if isinstance(rows, list) for row in rows]
+    return sorted(rows, key=lambda row: row["start"])[:MAX_ANNOUNCED]
 
 
 async def _check(esports: Esports, identity: str) -> bool | int:

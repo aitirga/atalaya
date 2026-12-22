@@ -25,7 +25,7 @@ import { longDate, t } from "../i18n.js";
 import { readPref, store, toast, writePref } from "../store.js";
 import "../strings-creators.js";
 import "../strings-esports.js";
-import { ContentResults, CreatorsPane, SharedChannel, creatorLives, creatorsLiveCount, creatorsOfGames, takeShared, useCreatorsFeed } from "./creators.js";
+import { ContentResults, CreatorsPane, SearchIdeas, SharedChannel, creatorLives, creatorsLiveCount, creatorsOfGames, takeShared, useCreatorsFeed } from "./creators.js";
 import { GamesSheet, followedKeys } from "./esports-games.js";
 import { EsportsSearch, gameName } from "./esports-search.js";
 import { TournamentExplorer, TournamentShelf, atLink } from "./esports-tournaments.js";
@@ -655,7 +655,7 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
     <button type="button" class="tv-field es-find" onClick=${() => setSearch("")}><${Icon} name="search" />${t("esports.find.title")}<${Icon} name="plus" /></button>
     ${picking && html`<${GamesSheet} esports=${esports} live=${live} now=${now} onClose=${() => setPicking(false)} onOpen=${choose}
       onDiscover=${(q) => { setPicking(false); setSearch(q); }} />`}
-    ${search !== null && html`<${EsportsSearch} ContentResults=${ContentResults} canWatch=${canWatch} initialQuery=${search} esports=${esports} onClose=${() => setSearch(null)} onChannels=${store.creators ? toChannels : null}
+    ${search !== null && html`<${EsportsSearch} ContentResults=${ContentResults} SearchIdeas=${SearchIdeas} canWatch=${canWatch} initialQuery=${search} esports=${esports} onClose=${() => setSearch(null)} onChannels=${store.creators ? toChannels : null}
       onMatch=${(key, match) => { setSearch(null); watchMatch(key, match); }}
       onSelect=${(key) => { choose(key); setSearch(null); }} onOpen=${(url) => { open(url); setSearch(null); }} />`}
     ${sharedSheet}

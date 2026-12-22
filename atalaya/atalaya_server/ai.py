@@ -25,6 +25,7 @@ from __future__ import annotations
 import base64
 import contextlib
 import json
+import re
 import time
 from collections import deque
 from collections.abc import AsyncIterator
@@ -163,6 +164,29 @@ def meter_answer(raw: dict[str, Any], last: dict[str, Any] | None = None, now: f
 
 class AssistantError(RuntimeError):
     """OpenAI refused or failed; the message is safe to show."""
+
+
+# What a web search leaves in the model's sentences: «([fide.com](https://…?utm_source=openai))», a bare
+# «[fide.com](https://…)» and OpenAI's own marks (private-use characters around «cite turn0search0»).
+_ADDRESS = r"https?://(?:[^()\s]|\([^()\s]*\))*"
+_CITED = re.compile(rf"\s*\(\s*\[[^\]]*\]\({_ADDRESS}\)(?:[\s,;]*\[[^\]]*\]\({_ADDRESS}\))*\s*\)")
+_LINKED = re.compile(rf"\[([^\]]*)\]\({_ADDRESS}\)")
+_MARKED = re.compile("\\s*\ue200[^\ue201]*\ue201")
+_TRACKED = re.compile(r"([?&])utm_source=openai(&?)")
+
+
+def uncited(value: Any) -> Any:
+    """An answer without the citations a web search leaves in its texts: they are read, and said aloud, as
+    they come. Sources have their own fields; an address alone only loses OpenAI's tracking."""
+    if isinstance(value, dict):
+        return {key: uncited(one) for key, one in value.items()}
+    if isinstance(value, list):
+        return [uncited(one) for one in value]
+    if not isinstance(value, str):
+        return value
+    if "](" in value or "\ue200" in value:
+        value = _MARKED.sub("", _LINKED.sub(r"\1", _CITED.sub("", value))).strip()
+    return _TRACKED.sub(lambda found: found[1] if found[2] else "", value)
 
 
 _PERSONA = """You are Atalaya, the voice and chat of a home, running on the owner's Home Assistant.
@@ -467,7 +491,7 @@ class Assistant:
             if part.get("type") == "output_text"
         )
         try:
-            answer = json.loads(raw)
+            answer = uncited(json.loads(raw)) if web else json.loads(raw)
             return card_design.finish(answer, time.monotonic() - started, web=bool(web)) if card else answer
         except ValueError:
             raise AssistantError("the model did not answer in JSON") from None

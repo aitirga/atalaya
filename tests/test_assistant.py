@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from atalaya_server import assistant_routes
-from atalaya_server.ai import MAX_MESSAGE_CHARS, Assistant, AssistantError
+from atalaya_server.ai import MAX_MESSAGE_CHARS, Assistant, AssistantError, uncited
 from atalaya_server.app import create_app
 from atalaya_server.appliances import ApplianceError, control, find_appliances, program_label, running_hours, status
 from atalaya_server.automation import ConfigError, to_yaml, validate_automation, validate_script
@@ -69,6 +69,32 @@ async def test_a_picture_goes_to_the_model_after_the_text():
     await assistant.structured("Check the web.", "GSL", schema, web="required")
     assert assistant.sent[2][1]["tool_choice"] == "required"
     assert assistant.sent[2][1]["tools"] == [{"type": "web_search"}]
+
+
+def test_citations_are_taken_out_of_what_is_read_and_said():
+    cited = "Vuelve el 15. ([lolesports.com](https://lolesports.com/a_(b)?utm_source=openai), [x.com](https://x.com/1))"
+    assert uncited(cited) == "Vuelve el 15."
+    assert uncited("Lo dice [la FIDE](https://fide.com/x) hoy (a las 12)") == "Lo dice la FIDE hoy (a las 12)"
+    assert uncited("Empieza hoy \ue200cite\ue202turn0search0\ue201.") == "Empieza hoy."
+    # An address keeps everything but the tracking; other values and brackets are left alone.
+    assert uncited(
+        {
+            "url": "https://a.es/x?utm_source=openai",
+            "more": ["https://a.es/?utm_source=openai&v=1", "https://a.es/?v=1&utm_source=openai", "[FR] GSL", 3, None],
+        }
+    ) == {"url": "https://a.es/x", "more": ["https://a.es/?v=1", "https://a.es/?v=1", "[FR] GSL", 3, None]}
+
+
+async def test_only_an_answer_from_the_web_loses_its_citations():
+    text = '{"title": "Hoy ([a.es](https://a.es))"}'
+    assistant = FakeAssistant(Toolbox(DemoHub()), [reply(text), reply(text)])
+
+    async def post(_path, _body, seconds=None):
+        return assistant.script.pop(0)
+
+    assistant._post = post  # noqa: SLF001
+    assert await assistant.structured("x", "y", {}, web="required") == {"title": "Hoy"}
+    assert await assistant.structured("x", "y", {}) == {"title": "Hoy ([a.es](https://a.es))"}
 
 
 def function_call(name, arguments, call_id="c1"):

@@ -10,12 +10,13 @@ import re
 import secrets
 import time
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
 
 import aiohttp
 
-from .content_search import SearchCache, intent
+from .content_search import SearchCache, day_of, intent, matcher
 from .esports import SAID_GAMES, Esports, EsportsError, Game, said_game, words
 
 MAX_CUSTOM = 24
@@ -226,22 +227,28 @@ class Discovery:
 
 
 def search(briefing: Any, query: str) -> dict[str, Any]:
-    """Search the house's current snapshot, without asking a provider or sending text to the model."""
+    """Search the house's current snapshot, without asking a provider or sending text to the model.
+
+    A day («hoy», «mañana», «esta noche», «este finde») keeps that day's matches and what is on; with none
+    that day, the next ones. A query that finds nothing is read again forgiving a slip in each word."""
     if not isinstance(query, str) or len(query) > MAX_QUERY:
         raise EsportsError("invalid_query")
-    term, selected = intent(query)
     if query.strip() and not words(query):
         return {"games": [], "items": []}
+    found = _search(briefing, query, loose=False)
+    return found if found["games"] or found["items"] else _search(briefing, query, loose=True)
 
-    def matches(*values: Any) -> bool:
-        haystack = words(" ".join(str(v) for v in values if v))
-        return all(word in haystack for word in term.split())
 
+def _search(briefing: Any, query: str, *, loose: bool) -> dict[str, Any]:
+    now = datetime.fromtimestamp(briefing.clock(), briefing.zone())
+    rest, day = day_of(query, now)
+    term, selected = intent(rest)
+    matches = matcher(term, loose=loose)
     games, items = [], []
     for key, game in briefing.catalog.items():
         aliases = [alias for alias, target in SAID_GAMES.items() if target == key]
         names = [game.name, key if key not in briefing.custom else "", *aliases]
-        if matches(*names, *game.channels, *game.youtube, *briefing.follows.get(key, [])):
+        if (term or day is None) and matches(*names, *game.channels, *game.youtube, *briefing.follows.get(key, [])):
             games.append({"key": key, "name": game.name, "following": key in briefing.games})
         if key not in briefing.games or not query.strip():
             continue
@@ -293,7 +300,12 @@ def search(briefing: Any, query: str) -> dict[str, Any]:
                         )
     if selected:
         items = [i for i in items if i["kind"] == selected]
-    games.sort(key=lambda g: (words(g["name"]) != term, not g["following"]))
+    elif day is not None:
+        coming = sorted((i for i in items if i["kind"] == "match"), key=lambda i: i["start"])
+        that_day = [i for i in coming if day[0] <= i["start"] < day[1]] or coming[:3]
+        on_now = [i for i in items if i["kind"] == "live" and day[0] <= now.timestamp() < day[1]]
+        items = [*on_now, *that_day]
+    games.sort(key=lambda g: (words(g["name"]) != words(rest), not g["following"]))
     priority = {"live": 0, "match": 1, "event": 2, "past": 3}
     items.sort(key=lambda i: (priority[i["kind"]], (i.get("start") or 0) * (-1 if i["kind"] == "past" else 1)))
     return {"games": games, "items": items[:24]}

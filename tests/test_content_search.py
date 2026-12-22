@@ -2,11 +2,13 @@
 
 import asyncio
 import json
+from datetime import datetime
 
 import pytest
 from atalaya_server import content_search, kick
 from atalaya_server.creators import CreatorsError
 from test_creators import ANA, LEO, FakeAssistant, Sites, proposal
+from test_esports import MADRID, Clock
 from test_kick import CHANNEL, LIVE, SLUG
 
 
@@ -68,7 +70,7 @@ async def test_gemelos_checks_both_official_sources_without_ai_and_keeps_kick_on
 async def test_ai_rewrites_video_request_and_discards_invalid_sites(monkeypatch):
     assistant = FakeAssistant(
         {
-            "video_query": "GothamChess blitz",
+            "searches": [{"text": "GothamChess blitz", "live": False}, {"text": "https://evil.example", "live": True}],
             "channels": [
                 {"platform": "fake", "handle": "gothamchess"},
                 {"platform": "kick", "handle": "https://[bad/"},
@@ -140,3 +142,190 @@ async def test_concurrent_queries_share_one_call_then_expire():
     cache.kept[("chess",)] = (0, {"name": "old"})
     assert await cache.suggestions(("chess",), ask) == {"name": "chess"}
     assert calls == 2
+
+
+# -- what a request means ------------------------------------------------------------------------------
+
+
+def video(n, title="Partida", **more):
+    url = f"https://www.youtube.com/watch?v={n:011d}"
+    return {"id": f"yt:{n}", "url": url, "title": title, "name": "Canal", "platform": "youtube", "live": False, **more}
+
+
+def test_a_day_is_read_apart_from_what_is_asked():
+    now = datetime(2026, 12, 22, 15, 0, tzinfo=MADRID)  # a Tuesday
+
+    def day(query, when=now):
+        rest, span = content_search.day_of(query, when)
+        return rest, span and tuple(datetime.fromtimestamp(at, MADRID).strftime("%d %H") for at in span)
+
+    assert day("ajedrez hoy") == ("ajedrez", ("22 00", "23 00"))
+    assert day("¿LoL mañana?") == ("lol", ("23 00", "24 00"))
+    assert day("esta noche") == ("", ("22 19", "23 06"))
+    assert day("LoL este fin de semana") == ("lol", ("26 00", "28 00"))
+    sunday = datetime(2026, 12, 27, 15, 0, tzinfo=MADRID)
+    assert day("lol finde", sunday) == ("lol", ("26 00", "28 00"))  # the one it is
+    assert day("Hoyos y golf") == ("Hoyos y golf", None)
+
+
+@pytest.mark.parametrize(
+    ("said", "word", "same"),
+    [
+        ("carlsem", "carlsen", True),
+        ("worlsd", "worlds", True),
+        ("carlen", "carlsen", True),
+        ("carlssen", "carlsen", True),
+        ("carl", "carlsen", True),
+        ("lck", "lec", False),  # three letters are another league, not a slip
+        ("nakamura", "naroditsky", False),
+        ("clem", "cloe", False),
+    ],
+)
+def test_one_slip_is_forgiven_in_a_long_word(said, word, same):
+    assert content_search.near(said, word) is same
+
+
+def test_what_the_model_reads_is_cut_by_whole_entries_and_searches_take_turns():
+    said = {"now": "hoy", "found": [{"title": "x" * 50}] * 40}
+    text = content_search.fitted(said, ("found",), 600)
+    assert len(text) <= 600 and 0 < len(json.loads(text)["found"]) < 40
+    first, second = [video(1), video(2)], [video(2), video(3)]
+    assert [one["id"] for one in content_search.interleaved([first, second], 9)] == ["yt:1", "yt:2", "yt:3"]
+
+
+class Reader(FakeAssistant):
+    """Answers the request first and the sorting after, each time it is asked."""
+
+    def __init__(self, request, picks, fail=False):
+        super().__init__(request)
+        self.picks, self.fail = picks, fail
+
+    async def structured(self, instructions, text, schema, **options):
+        await super().structured(instructions, text, schema, **options)
+        if "picks" not in schema["properties"]:
+            return self.answer
+        if self.fail:
+            raise RuntimeError("OpenAI is down")
+        return {"picks": self.picks}
+
+
+REQUEST = {
+    "answer": "El Mundial de rápidas empieza el sábado 26 a las 12:00.",
+    "searches": [{"text": "mundial rápidas ajedrez", "live": True}, {"text": "World Rapid 2026", "live": False}],
+    "channels": [],
+    "follow_ups": ["Resúmenes del Mundial", "el mundial de rápidas", "Resúmenes del Mundial"],
+}
+
+
+def searched(monkeypatch):
+    asked = []
+
+    async def videos(_esports, query, _lang, live=False):
+        asked.append((query, live))
+        if live:
+            return [video(9, "Rápidas en directo", live=True)]
+        return [video(1, "Dibujos de ajedrez"), video(2, "Ronda 1 completa"), video(3, "Carlsen campeón")]
+
+    monkeypatch.setattr(content_search, "youtube", videos)
+    return asked
+
+
+async def test_the_ai_answers_searches_as_it_says_and_a_cheap_model_sorts_what_comes(monkeypatch):
+    asked = searched(monkeypatch)
+    picks = [
+        {"id": "r3", "say": "Ronda 1 completa", "spoiler": False},
+        {"id": "r4", "say": "Última jornada", "spoiler": True},
+        {"id": "r1", "say": "En directo", "spoiler": False},
+        {"id": "r77", "say": "Inventado", "spoiler": False},
+    ]
+    assistant = Reader(REQUEST, picks)
+    known = {"url": "https://www.twitch.tv/lck", "name": "LCK", "title": "Final", "live": True, "game": "lol"}
+
+    async def outlook():
+        return {"schedule": [{"at": "2026-12-26 12:00", "what": "Primera jornada"}]}, [known, {**known, "live": False}]
+
+    sites = Sites(
+        assistant=assistant,
+        clock=Clock(),
+        zone=lambda: MADRID,
+        outlook=outlook,
+        taste=lambda _person: {"text": "Me gusta Carlsen", "liked": ["algo que vio"]},
+    )
+    chess = sites.follow(ANA, proposal=await proposal(sites, "twitch.tv/gothamchess"))
+    sites.on_air[chess.id] = [{"id": "tw:chess", "url": chess.url, "live": True, "title": "Blitz"}]
+    found = await sites.discover("El Mundial de rápidas", ANA, "x")
+
+    said = assistant.asked[0][1]
+    assert said["schedule"][0]["what"] == "Primera jornada" and said["likes"] == {"text": "Me gusta Carlsen"}
+    assert said["follows"][0]["channel"] == "GothamChess" and [one["title"] for one in said["live_now"]] == [
+        "Blitz",
+        "Final",
+    ]
+    assert said["time_zone"] == "Europe/Madrid"
+    # What the house knows is live is offered to the sorting too; it left it out here.
+    assert {"Blitz", "Final"} <= {one["title"] for one in assistant.asked[1][1]["found"]}
+    assert "never say, hint or guess a result" in assistant.asked[0][0]
+    assert set(asked) == {("mundial rápidas ajedrez", True), ("World Rapid 2026", False)}
+    assert found["answer"] == REQUEST["answer"] and found["follow_ups"] == ["Resúmenes del Mundial"]
+    # The live one first, then in the model's order; what it left out or made up is not there.
+    assert [(one["id"], one["say"], one["spoiler"]) for one in found["items"]] == [
+        ("yt:9", "En directo", False),
+        ("yt:2", "Ronda 1 completa", False),
+        ("yt:3", "Última jornada", True),
+    ]
+    assert len(assistant.asked) == len(assistant.budget.taken) == 2 and "web" not in assistant.asked[1][2]
+    await sites.discover("el mundial de rápidas", ANA, "x")
+    assert len(assistant.asked) == 2  # the same request and the same results: nothing is asked again
+
+    leo = await sites.discover("El Mundial de rápidas", LEO, "x")
+    assert leo["items"] and "follows" not in assistant.asked[-1][1]  # Ana's channels are not told for Leo
+
+
+async def test_results_stay_as_they_came_when_they_cannot_be_sorted_and_go_when_none_fits(monkeypatch):
+    searched(monkeypatch)
+    found = await Sites(assistant=Reader(REQUEST, [], fail=True)).discover("mundial de rápidas", ANA, "x")
+    assert [one["id"] for one in found["items"]] == ["yt:9", "yt:1", "yt:2", "yt:3"]
+    assert "say" not in found["items"][0] and found["answer"]
+    none = await Sites(assistant=Reader(REQUEST, [])).discover("mundial de rápidas", ANA, "x")
+    assert none["items"] == [] and none["answer"]
+
+
+async def test_a_request_only_of_now_also_looks_for_what_is_not_on(monkeypatch):
+    asked = searched(monkeypatch)
+    request = {**REQUEST, "searches": [{"text": "LEC", "live": True}, {"text": "LEC", "live": True}]}
+    await Sites(assistant=Reader(request, [])).discover("la LEC", ANA, "x")
+    assert sorted(asked) == [("LEC", False), ("LEC", True)]
+
+
+async def test_a_live_search_without_ai_asks_for_live_and_an_exact_name_hides_its_namesakes(monkeypatch):
+    asked = searched(monkeypatch)
+    sites = Sites(assistant=FakeAssistant())
+    sites.esports.client_id = sites.esports.client_secret = "key"  # noqa: S105 - a fake one
+    looked = []
+
+    async def candidates(site, query):
+        looked.append((site, query))
+        return ["gothamchess", "gothamchess_streamss"] if site == "twitch" else []
+
+    async def twitch(_esports, _query):
+        return []
+
+    async def resolve(kind, value):
+        if kind != "twitch":
+            return None
+        return {"platform": "twitch", "handle": value, "name": value, "channel_id": None, "avatar": None}, []
+
+    monkeypatch.setattr(sites, "_candidates", candidates)
+    monkeypatch.setattr(sites, "resolve", resolve)
+    monkeypatch.setattr(content_search, "twitch_live", twitch)
+    found = await sites.find("GothamChess en directo", ANA)
+    assert [one["handle"] for one in found["proposals"]] == ["gothamchess"]
+    assert ("twitch", "gothamchess") in looked and ("gothamchess", True) in asked
+    assert not sites.assistant.asked and not sites.assistant.budget.taken
+
+
+async def test_a_slip_still_finds_what_one_follows():
+    sites = Sites()
+    sites.follow(ANA, proposal=await proposal(sites, "@kurzgesagt"))
+    assert [one["name"] for one in sites.search("kurzgesat", ANA)["channels"]] == ["Kurzgesagt"]
+    assert not sites.search("cocina", ANA)["channels"]
