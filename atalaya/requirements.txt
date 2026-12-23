@@ -2,3 +2,4 @@ aiohttp>=3.11,<4
 segno>=1.6,<2
 pillow>=11,<14
 pynacl>=1.6,<2
+fpdf2>=2.8,<3

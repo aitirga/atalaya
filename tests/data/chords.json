@@ -1,0 +1,13 @@
+{
+  "read": [
+    ["Do", "C"], ["DO", "C"], ["Lam", "Am"], ["LAm", "Am"], ["LAM", "Am"], ["La-", "Am"], ["la menor", "Am"], ["Sol7", "G7"],
+    ["SOL 7", "G7"], ["Sib", "Bb"], ["Sib7", "Bb7"], ["Mib", "Eb"], ["Fa#m", "F#m"], ["Do♯m", "C#m"], ["Re sostenido", "D#"],
+    ["Re7/Fa#", "D7/F#"], ["Dom7", "Cm7"], ["DoM7", "Cmaj7"], ["Do7M", "Cmaj7"], ["Domaj7", "Cmaj7"], ["Sidim", "Bdim"], ["Si°", "Bdim"],
+    ["Resus4", "Dsus4"], ["Mi", "E"], ["Mim", "Em"], ["C", "C"], ["am", "Am"], ["Amin7", "Am7"], ["F#m7b5", "F#m7b5"], ["Fadd9", "Fadd9"],
+    ["Bb", "Bb"], ["C/G", "C/G"], ["C6/9", "C6/9"], ["Eb7", "Eb7"], ["paz", null], ["", null], ["Dime", null], ["El", null]
+  ],
+  "show": [
+    ["Am7", "latin", 0, "Lam7"], ["Am7", "english", 0, "Am7"], ["F#m/C#", "latin", 0, "Fa#m/Do#"], ["C", "latin", 2, "Re"],
+    ["Bb", "english", -1, "A"], ["B7", "english", 1, "C7"], ["G/B", "latin", 5, "Do/Mi"], ["N.C.", "latin", 3, "N.C."]
+  ]
+}

@@ -17,6 +17,7 @@ import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } fro
 import { ClimateView } from "./climate.js";
 import { Nutrition, canSeeNutrition } from "../nutrition/page.js";
 import { WorkExpenses, canSeeExpenses } from "./expenses.js";
+import { Songbook } from "./songs.js";
 import { MusicStudio } from "./music.js";
 import { playingPodcast, PodcastsPane } from "./podcasts.js";
 import { AddPc } from "./pc.js";
@@ -148,18 +149,27 @@ export function casaPanels(home) {
   return PANELS.filter((item) => has[item.id]).map((item) => ({ ...item, title: t(item.title), hint: hints[item.id], badge: badges[item.id] }));
 }
 
-/** All available Tools pages, including those outside Casa’s four shortcuts. */
+/** Tools' tiles by what they are for; the appliances go with the house. */
+const GROUPS = [
+  { id: "music", title: "casa.group.music" },
+  { id: "personal", title: "casa.group.personal" },
+  { id: "home", title: "casa.group.home" },
+];
+
+/** All available Tools pages, including those outside Casa’s four shortcuts, each in its group. */
 export function devicePages() {
   const robots = store.vacuums || [];
   const speakers = store.announce.rooms.length;
   const needs = robotNeeds();
   return [
-    { id: "tools/spotify", title: "Spotify", icon: "spotify", hint: t("casa.spotify") },
-    canSeeNutrition() && { id: "tools/nutrition", title: "Nutrition", icon: "pulse", hint: "Comidas · Deporte · Peso" },
-    canSeeExpenses() && { id: "tools/gastos", title: "Hojas de gastos", icon: "receipt", hint: "Trabajo · Excel" },
-    { id: "tools/podcasts", title: t("casa.podcasts"), icon: "headphones", hint: t("casa.podcasts.hint") },
+    { id: "tools/spotify", group: "music", title: "Spotify", icon: "spotify", hint: t("casa.spotify") },
+    { id: "tools/podcasts", group: "music", title: t("casa.podcasts"), icon: "headphones", hint: t("casa.podcasts.hint") },
+    { id: "tools/canciones", group: "music", title: t("casa.songs"), icon: "note", hint: t("casa.songs.hint") },
+    canSeeNutrition() && { id: "tools/nutrition", group: "personal", title: "Nutrition", icon: "pulse", hint: "Comidas · Deporte · Peso" },
+    canSeeExpenses() && { id: "tools/gastos", group: "personal", title: "Hojas de gastos", icon: "receipt", hint: "Trabajo · Excel" },
     robots.length > 0 && {
       id: "tools/robot",
+      group: "home",
       title: robots.length === 1 ? robots[0].name : t("casa.robot"),
       icon: "robot",
       hint: robotNotice(robots[0]) || robotSummary(robots[0]),
@@ -167,6 +177,7 @@ export function devicePages() {
     },
     speakers > 0 && {
       id: "tools/interfono",
+      group: "home",
       title: t("casa.intercom"),
       icon: "speaker",
       hint: speakers === 1 ? t("casa.hint.speakers.one") : t("casa.hint.speakers", { n: speakers }),
@@ -219,7 +230,7 @@ export function casaQuickPages(home) {
   return casaShortcuts(pages, readPref(LAST));
 }
 
-/** Tools' hub: a tile for the robot and the intercom (a page each), then one per appliance (its sheet). */
+/** Tools' hub: tiles in groups, those with a page of their own first and then one per appliance (its sheet). */
 function DevicesHub({ home, onOpenAppliance }) {
   const robots = store.vacuums || [];
   const placeOf = new Map(appliancesByRoom(home.rooms).flatMap((group) => group.items.map((item) => [item.id, group.name])));
@@ -239,6 +250,7 @@ function DevicesHub({ home, onOpenAppliance }) {
     const now = applianceNow(appliance);
     return {
       id: appliance.id,
+      group: "home",
       title: appliance.name,
       icon: appliance.kind,
       kind: appliance.kind,
@@ -252,7 +264,14 @@ function DevicesHub({ home, onOpenAppliance }) {
   });
   const tiles = [...pages, ...appliances];
   if (!tiles.length) return html`<div class="card empty casa-empty"><${Icon} name="grid" /><span>${t("casa.devices.none")}</span></div>`;
-  return html`<${PanelHub} tiles=${tiles} label=${t("casa.devices")} />`;
+  return html`<div class="hub-groups">
+    ${GROUPS.map((group) => ({ ...group, tiles: tiles.filter((tile) => tile.group === group.id) }))
+      .filter((group) => group.tiles.length > 0)
+      .map((group) => html`<section key=${group.id} aria-label=${t(group.title)}>
+        <h2 class="hub-title">${t(group.title)}</h2>
+        <${PanelHub} tiles=${group.tiles} label=${t(group.title)} />
+      </section>`)}
+  </div>`;
 }
 
 /** Tools: its hub, or the page of one of its tiles with a way back to the hub. */
@@ -265,6 +284,7 @@ function DevicesPanel({ home, onOpenAppliance }) {
     sub === "gastos" ? (canSeeExpenses() ? html`<${WorkExpenses} />`
       : html`<div class="card empty">Las hojas de gastos son privadas. Abre este enlace en el dispositivo vinculado al perfil de propietario de Atalaya.</div>`) :
     sub === "podcasts" ? html`<${PodcastsPane} />` :
+    sub === "canciones" ? html`<${Songbook} />` :
     sub === "robot" && (store.vacuums || []).length
       ? html`<${RobotView} />`
       : sub === "interfono" && store.announce.rooms.length

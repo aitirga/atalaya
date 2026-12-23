@@ -352,7 +352,7 @@ for (const gesture of ["gesturestart", "gesturechange", "gestureend"]) {
 document.addEventListener("dblclick", (event) => typing(event.target) || event.preventDefault(), { passive: false });
 
 watchUpdates(() => typing(document.activeElement)
-  || document.querySelector('[role="dialog"], .expenses, .nu-camera, .nu-scanner, [aria-busy="true"]')
+  || document.querySelector('[role="dialog"], .expenses, .song-editor, .nu-camera, .nu-scanner, [aria-busy="true"]')
   || [...document.querySelectorAll('input:not([type]), input[type="text"], input[type="search"], textarea')].some(input => input.value !== input.defaultValue)
   || [...document.querySelectorAll("video, audio")].some(media => !media.paused && !media.ended));
 

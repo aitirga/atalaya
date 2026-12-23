@@ -440,7 +440,8 @@ class Assistant:
         effort: str = "none",
         web: bool | Literal["required"] = False,
         seconds: float | None = None,
-        image: str | None = None,
+        image: str | list[str] | None = None,
+        detail: str = "high",
         pdf: str | None = None,
         card: bool = False,
     ) -> Any:
@@ -448,8 +449,8 @@ class Assistant:
 
         A job that needs knowledge or taste (what to watch, guide.py) names the main `model` and an `effort`;
         one that needs current facts can require a search with web="required", and one that reads a lot
-        of it says how many `seconds` it may take. One that must see something gives an `image` (a data: URL),
-        which goes after the text.
+        of it says how many `seconds` it may take. One that must see something gives an `image` (a data: URL, or
+        several), which goes after the text; `detail` "original" keeps small handwriting at the photo's own size.
         The caller counts it against the budget (kind "quick"), per device.
         """
         started = time.monotonic()
@@ -463,9 +464,14 @@ class Assistant:
                     "role": "user",
                     "content": [
                         {"type": "input_text", "text": said},
-                        {"type": "input_file", "filename": "ticket.pdf", "file_data": pdf}
-                        if pdf
-                        else {"type": "input_image", "image_url": image, "detail": "high"},
+                        *(
+                            [{"type": "input_file", "filename": "ticket.pdf", "file_data": pdf}]
+                            if pdf
+                            else [
+                                {"type": "input_image", "image_url": picture, "detail": detail}
+                                for picture in ([image] if isinstance(image, str) else image)
+                            ]
+                        ),
                     ],
                 }
             ]

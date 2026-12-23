@@ -1,0 +1,56 @@
+// A song to read: its sections, the chords standing over their letters. Drawn the same in the app and on the
+// page of the songbook's QR.
+
+import { html } from "../vendor/preact-htm.js";
+import { labelOf, layLine, showChord } from "./model.js";
+
+const FACES = { text: '500 100px Lora, Georgia, serif', chord: '800 100px ui-rounded, "SF Pro Rounded", system-ui, sans-serif' };
+const CHORD_SIZE = 0.82; // of the words' size, as in sheet.css
+const widths = new Map();
+let pen = null;
+
+/** The width of some words in em, as the browser draws them. */
+export function measure(text, face) {
+  if (!text) return 0;
+  const key = face + text;
+  if (!widths.has(key)) {
+    pen ??= document.createElement("canvas").getContext("2d");
+    pen.font = FACES[face];
+    widths.set(key, (pen.measureText(text).width / 100) * (face === "chord" ? CHORD_SIZE : 1));
+  }
+  return widths.get(key);
+}
+// The serif comes a moment after the page: what was measured before it no longer holds.
+document.fonts?.addEventListener?.("loadingdone", () => widths.clear());
+
+/** `Chord` draws a chord ({ chord, index, label }); the editor gives its own, which can be dragged. */
+export function Line({ line, notation, steps = 0, chords = true, Chord = null, ...rest }) {
+  const units = layLine(line, { notation, steps, chords, measure });
+  const part = (piece, i) => html`<span class="sb-part" key=${i} style=${piece.push ? `padding-left:${piece.push.toFixed(3)}em` : null} data-dash=${piece.dash ? piece.push.toFixed(2) : null}>
+    ${piece.chord !== null &&
+    (Chord
+      ? html`<${Chord} chord=${line.chords[piece.chord]} index=${piece.chord} label=${showChord(line.chords[piece.chord].name, notation, steps)} push=${piece.push} />`
+      : html`<b class="sb-chord" style=${piece.push ? `left:${(piece.push / CHORD_SIZE).toFixed(3)}em` : null}>${showChord(line.chords[piece.chord].name, notation, steps)}</b>`)}
+    ${piece.dash && html`<i class="sb-dash" style=${`width:${piece.push.toFixed(3)}em`} aria-hidden="true">-</i>`}<span data-from=${piece.from}>${piece.text || "\u200b"}</span></span>`;
+  return html`<p class="sb-line" ...${rest}>${units.map((unit, i) =>
+    unit.parts.some((piece) => piece.chord !== null)
+      ? html`<span class="sb-word" key=${i}>${unit.parts.map(part)}</span>`
+      : html`<span key=${i} data-from=${unit.parts[0].from}>${unit.parts[0].text}</span>`,
+  )}${!line.text && !line.chords.length ? "\u200b" : ""}</p>`;
+}
+
+export function SongSheet({ song, notation, steps = 0, chords = true }) {
+  const verses = song.sections.filter((section) => section.kind === "verse" && section.lines.some((line) => line.text));
+  return html`<div class="sb-sheet">
+    ${song.sections.map((section, i) => {
+      const lines = section.lines.filter((line) => line.text || (chords && line.chords.length));
+      if (section.lines.length && !lines.length) return null;
+      const number = verses.length > 1 ? verses.indexOf(section) + 1 : 0;
+      if (!lines.length) return html`<p key=${i} class="sb-again">${labelOf(section.kind)}</p>`;
+      return html`<section key=${i} class=${`sb-section ${section.kind}`}>
+        ${section.kind !== "verse" ? html`<h3>${labelOf(section.kind)}</h3>` : number > 0 && html`<span class="sb-number">${number}.</span>`}
+        ${lines.map((line, j) => html`<${Line} key=${j} line=${line} notation=${notation} steps=${steps} chords=${chords} />`)}
+      </section>`;
+    })}
+  </div>`;
+}

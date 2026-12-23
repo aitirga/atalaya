@@ -7,6 +7,7 @@ import json
 import logging
 import re
 from pathlib import Path
+from types import SimpleNamespace
 
 import aiohttp
 import pytest
@@ -19,6 +20,7 @@ from atalaya_server.floorplan import FloorPlan, demo_plan
 from atalaya_server.floorplan import setup as floorplan_setup
 from atalaya_server.guests import MAP_CLASSES, MAP_DOMAINS, PASS, placed, qr_pdf
 from atalaya_server.hub import HubError
+from atalaya_server.songs import setup as songs_setup
 
 WEB = Path(__file__).resolve().parent.parent / "atalaya" / "web"
 NAME = "casa.example.com"
@@ -63,6 +65,8 @@ async def house(tmp_path):
     app = create_app(hub, static_dir=WEB, access=access)
     floorplan_setup(app, hub, FloorPlan(tmp_path / "plano.json", demo_plan()))  # the demo's house, for the map
 
+    songs_setup(app, tmp_path, SimpleNamespace(enabled=False), lambda: None, WEB, demo=True)
+
     async def change(_request: web.Request) -> web.Response:  # stands for any request that changes the house
         return web.json_response({"ok": True})
 
@@ -94,6 +98,30 @@ async def test_outside_without_a_key_only_the_gate_answers(house):
             assert response.status == 200, path
     async with house.outside("GET", "/static/gate/../js/main.js") as response:
         assert response.status in (401, 403, 404)
+
+
+async def test_the_songbooks_link_opens_its_page_and_nothing_else_of_the_house(house):
+    async with house.home("POST", "/api/songs/share", json={"open": True}) as response:
+        share = (await response.json())["share"]
+    assert share["url"].startswith(f"https://{NAME}/cancionero#")
+    token = share["url"].split("#")[1]
+    pages = ("/cancionero", *(f"/static/songbook/{name}" for name in ("book.js", "book.css", "sheet.js", "lora.woff2")))
+    for path in (*pages, "/static/vendor/preact-htm.js"):
+        async with house.outside("GET", path) as response:
+            assert response.status == 200, path
+    async with house.outside("POST", "/api/songbook", json={"token": token}) as response:
+        assert response.status == 200 and len((await response.json())["songs"]) == 3
+        assert "Set-Cookie" not in response.headers
+    async with house.outside("POST", "/api/songbook", json={"token": "x" * 32}) as response:
+        assert response.status == 410
+    for method, path in (
+        ("GET", "/api/songs"),
+        ("GET", "/api/songs/book.pdf"),
+        ("POST", "/api/songs/share"),
+        ("GET", "/"),
+    ):
+        async with house.outside(method, path) as response:
+            assert response.status == 401, path
 
 
 async def test_outside_answers_only_to_the_public_name(house):
@@ -257,6 +285,12 @@ async def test_too_many_knocks_from_one_address_are_turned_away(house, monkeypat
         async with house.outside("GET", "/") as response:
             statuses.append(response.status)
     assert statuses == [401] * 5 + [429] * 2
+    # A party opening the songbook from the same Wi-Fi is counted apart, and does not close the door to others.
+    async with house.outside("GET", "/cancionero") as response:
+        assert response.status == 200
+    monkeypatch.setattr(door, "SINGERS", (1, 60))
+    async with house.outside("GET", "/static/songbook/book.js") as response:
+        assert response.status == 429
     # A device with a key is not counted.
     monkeypatch.setattr(door, "KNOCKS", (500, 60))
     cookie = await house.let_in()
@@ -686,6 +720,12 @@ async def test_the_party_qr_gives_a_pass_to_three_things_and_nothing_else(house)
     ):
         async with _guest(house, method, path, token, json={}) as response:
             assert response.status == 403, (method, path)
+
+    # The songbook's own link works for a guest too; the songs behind it do not.
+    async with _guest(house, "GET", "/cancionero", token) as response:
+        assert response.status == 200
+    async with _guest(house, "GET", "/api/songs", token) as response:
+        assert response.status == 403
 
     # The music: search and add, no more.
     async with _guest(house, "POST", "/api/spotify", token, json={"action": "search", "query": "Daft Punk"}) as r:

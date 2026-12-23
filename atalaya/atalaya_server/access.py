@@ -64,12 +64,22 @@ HSTS = "max-age=15552000"
 REQUESTS = (6, 600)
 JOINS = (10, 600)
 KNOCKS = (240, 60)
+# The songbook's page counts apart: a whole party opens it at once, from the one address of the house's Wi-Fi, and
+# each phone asks for some ten files. Its token cannot be guessed by trying.
+SINGERS = (2000, 60)
+SONGBOOK = ("/cancionero", "/api/songbook", "/static/songbook/", "/static/vendor/preact-htm.js")
 
 # What a device without a key may fetch: the page that asks to be let in, the one a party's QR opens
-# (guests.py), and nothing of the house.
-OPEN_FILES = ("/static/gate/", "/static/icon.svg", "/static/icons/")
-OPEN_PAGES = ("/evento", "/spotify/callback")
-OPEN_CALLS = ("/api/access/request", "/api/access/wait", "/api/access/join", "/api/event/join")
+# (guests.py), the one of the songbook's QR (songs/, whose songs need the link's token), and nothing of the house.
+OPEN_FILES = ("/static/gate/", "/static/icon.svg", "/static/icons/", *SONGBOOK[2:])
+OPEN_PAGES = ("/evento", "/spotify/callback", "/cancionero")
+OPEN_CALLS = (
+    "/api/access/request",
+    "/api/access/wait",
+    "/api/access/join",
+    "/api/event/join",
+    "/api/songbook",
+)
 # Calls that are not a device's: they carry a secret of their own and are judged where they are answered
 # (the house's Alexa skill, alexa_skill.py).
 OWN_KEY_CALLS = ("/api/alexa-skill",)
@@ -301,7 +311,8 @@ class Access:
 
     def knock(self, request: web.Request) -> None:
         """Count a request from a device without a key; too many from one address are turned away."""
-        if not self.limiter.allow("knock", normalize_address(request.remote), *KNOCKS, self.clock()):
+        kind, most = ("songbook", SINGERS) if request.path.startswith(SONGBOOK) else ("knock", KNOCKS)
+        if not self.limiter.allow(kind, normalize_address(request.remote), *most, self.clock()):
             raise web.HTTPTooManyRequests(text="too many requests")
 
     async def viewer(self, request: web.Request) -> Viewer:

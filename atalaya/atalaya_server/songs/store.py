@@ -1,0 +1,180 @@
+"""The songs, the book made of them and the link to share it, kept in one file (data/songs/songs.json)."""
+
+from __future__ import annotations
+
+import json
+import secrets
+import time
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+from .demo import demo_songs
+from .music import NOTATIONS, clean_song, words
+from .pdf import LAYOUTS, STYLES
+
+SHARE_SECONDS = 24 * 3600
+MAX_SONGS = 300
+BOOK: dict[str, Any] = {
+    "title": "Cancionero de Navidad",
+    "subtitle": "",
+    "songs": [],
+    "layout": "one",
+    "style": "navidad",
+    "notation": "latin",
+    "chords": True,
+    "cover": True,
+    "index": True,
+}
+
+
+class Stale(Exception):
+    """The song was changed on another device after this one read it."""
+
+
+class Songs:
+    """`folder` holds songs.json and the photos; without one (the demo) nothing outlives the server."""
+
+    def __init__(self, folder: Path | None, clock: Callable[[], float] = time.time) -> None:
+        self.path = folder / "songs.json" if folder else None
+        self.clock = clock
+        kept = json.loads(self.path.read_text()) if self.path and self.path.exists() else {}
+        self.songs: list[dict[str, Any]] = kept.get("songs", [])
+        self.book: dict[str, Any] = {**BOOK, "songs": [], **kept.get("book", {})}
+        self.share: dict[str, Any] | None = kept.get("share")
+        for song in self.songs:
+            if song.pop("pending", False):  # the server stopped while it was being read
+                song["failed"] = "La lectura se interrumpió. Vuelve a leer la foto."
+
+    @classmethod
+    def demo(cls) -> Songs:
+        store = cls(None)
+        for song in reversed(demo_songs()):
+            store.add(song)
+        store.songs[2]["doubts"] = ["Segunda estrofa: comprueba el acorde marcado sobre «aita»."]
+        store.book["songs"] = [song["id"] for song in store.songs]
+        return store
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        temporary = self.path.with_suffix(".tmp")
+        temporary.touch(mode=0o600)
+        temporary.write_text(
+            json.dumps({"songs": self.songs, "book": self.book, "share": self.share}, ensure_ascii=False)
+        )
+        temporary.replace(self.path)
+
+    # ---- songs ---------------------------------------------------------------------------------
+
+    def find(self, ident: str) -> dict[str, Any] | None:
+        return next((song for song in self.songs if song["id"] == ident), None)
+
+    def add(
+        self, song: Any, *, photos: list[str] | None = None, after: str | None = None, **state: Any
+    ) -> dict[str, Any]:
+        """A new song, the newest first or right after another from the same photo; it goes into the book too."""
+        kept = {
+            "id": secrets.token_hex(6),
+            "rev": 1,
+            "changed": int(self.clock()),
+            "photos": photos or [],
+            "doubts": [],
+            **clean_song(song),
+            **state,
+        }
+        place = next((i + 1 for i, other in enumerate(self.songs) if other["id"] == after), 0)
+        self.songs.insert(place, kept)
+        if kept["id"] not in self.book["songs"]:
+            self.book["songs"] = [*self.book["songs"], kept["id"]]
+        self.save()
+        return kept
+
+    def change(self, song: dict[str, Any], raw: Any, rev: Any) -> dict[str, Any]:
+        """What the editor sends; refused when the song changed elsewhere since that editor read it."""
+        if rev != song["rev"]:
+            raise Stale
+        song.update(clean_song(raw), rev=song["rev"] + 1, changed=int(self.clock()))
+        if isinstance(raw, dict) and isinstance(raw.get("doubts"), list):
+            song["doubts"] = [text for doubt in raw["doubts"][:8] if (text := words(doubt, 200))]
+        song.pop("failed", None)
+        self.save()
+        return song
+
+    def remove(self, song: dict[str, Any]) -> list[str]:
+        """Take a song away; returns the photos no other song uses."""
+        self.songs.remove(song)
+        self.book["songs"] = [ident for ident in self.book["songs"] if ident != song["id"]]
+        self.save()
+        return [photo for photo in song["photos"] if photo not in self.used_photos()]
+
+    def used_photos(self) -> set[str]:
+        return {photo for song in self.songs for photo in song["photos"]}
+
+    # ---- the book ------------------------------------------------------------------------------
+
+    def set_book(self, raw: dict[str, Any]) -> None:
+        book = dict(self.book)
+        for name, choices in (("layout", LAYOUTS), ("style", STYLES), ("notation", NOTATIONS)):
+            if raw.get(name) in choices:
+                book[name] = raw[name]
+        for name in ("chords", "cover", "index"):
+            if isinstance(raw.get(name), bool):
+                book[name] = raw[name]
+        if "title" in raw:
+            book["title"] = words(raw["title"], 80) or BOOK["title"]
+        if "subtitle" in raw:
+            book["subtitle"] = words(raw["subtitle"], 100)
+        if isinstance(raw.get("songs"), list):
+            known = {song["id"] for song in self.songs}
+            book["songs"] = [ident for ident in dict.fromkeys(map(str, raw["songs"])) if ident in known]
+        self.book = book
+        self.save()
+
+    def chosen(self) -> list[dict[str, Any]]:
+        """The book's songs in its order, those that can be printed."""
+        found = [self.find(ident) for ident in self.book["songs"]]
+        return [song for song in found if song and not song.get("pending") and song["sections"]]
+
+    # ---- the link ------------------------------------------------------------------------------
+
+    def open_share(self, chords: bool) -> None:
+        """A new link for a day; the one before stops working."""
+        now = int(self.clock())
+        self.share = {"token": secrets.token_urlsafe(24), "end": now + SHARE_SECONDS, "chords": chords}
+        self.save()
+
+    def close_share(self) -> None:
+        self.share = None
+        self.save()
+
+    def shared(self) -> dict[str, Any] | None:
+        """The link that works now; one whose day is over is forgotten."""
+        if self.share and self.clock() >= self.share["end"]:
+            self.close_share()
+        return self.share
+
+    def read_share(self, token: str) -> dict[str, Any] | None:
+        """The book as whoever holds the link sees it, as it is now: no photos, no notes, nothing else."""
+        share = self.shared()
+        if share is None or not token.isascii() or not secrets.compare_digest(share["token"], token):
+            return None
+        songs = [{key: song[key] for key in ("title", "author", "capo", "sections")} for song in self.chosen()]
+        if not share["chords"]:
+            for song in songs:
+                song["capo"] = 0
+                song["sections"] = [_only_words(section) for section in song["sections"]]
+                song["sections"] = [section for section in song["sections"] if section]
+        return {
+            "title": self.book["title"],
+            "subtitle": self.book["subtitle"],
+            "notation": self.book["notation"],
+            "chords": share["chords"],
+            "end": share["end"],
+            "songs": songs,
+        }
+
+
+def _only_words(section: dict[str, Any]) -> dict[str, Any] | None:
+    lines = [{"text": line["text"], "chords": []} for line in section["lines"] if line["text"]]
+    return {"kind": section["kind"], "lines": lines} if lines or not section["lines"] else None

@@ -98,6 +98,10 @@
 .hub-tile-bar { position: absolute; right: 0; bottom: 0; left: 0; height: 4px; background: rgb(var(--glow, 37 99 235) / 0.15); }
 .hub-tile-bar i { display: block; width: var(--p); height: 100%; background: rgb(var(--glow, 37 99 235)); }
 
+/* The groups Tools' tiles come in. */
+.hub-groups { display: grid; gap: 24px; grid-template-columns: minmax(0, 1fr); }
+.hub-title { padding: 0 4px; color: var(--text-2); font: 620 15.5px var(--display); letter-spacing: -0.01em; }
+
 /* A page under the hub, with the way back above it. */
 .sub-page { display: grid; gap: 12px; grid-template-columns: minmax(0, 1fr); }
 .sub-back {

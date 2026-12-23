@@ -6,6 +6,7 @@ description = "A home dashboard served next to Home Assistant"
 requires-python = ">=3.12"
 dependencies = [
     "aiohttp>=3.11,<4",
+    "fpdf2>=2.8,<3",
     "pillow>=11,<14",
     "pynacl>=1.6,<2",
     "segno>=1.6,<2",

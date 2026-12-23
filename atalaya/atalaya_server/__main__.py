@@ -75,6 +75,7 @@ from . import (
     reminders,
     robot_keeper,
     shopping_routes,
+    songs,
     split_routes,
     voice_notices,
     zigbee,
@@ -263,6 +264,10 @@ def main() -> None:
     nutrition_dir.mkdir(exist_ok=True, mode=0o700)
     expenses_dir = data / "expenses"
     expenses_dir.mkdir(exist_ok=True, mode=0o700)
+    # The songbook: its songs, the photos they were read from and the link to share it (songs/).
+    songs_dir = data / "songs"
+    songs_dir.mkdir(exist_ok=True)
+    (songs_dir / "photos").mkdir(exist_ok=True)
     # The rooms whose climate is pushed for an hour (boost.py), so a restart still undoes them.
     boost_dir = data / "boost"
     boost_dir.mkdir(exist_ok=True)
@@ -431,6 +436,7 @@ def main() -> None:
     split_routes.setup(app, demo_split() if hub.mode == "demo" else Split(split_dir / "split.json"), hub, assistant)
     nutrition.setup(app, nutrition_dir, toolbox, assistant, demo=hub.mode == "demo")
     expenses.setup(app, expenses_dir, assistant, local_demo=hub.mode == "demo" and not supervisor_token)
+    songs.setup(app, songs_dir, assistant, toolbox.time_zone, STATIC_DIR, demo=hub.mode == "demo")
     if hub.mode != "demo":
         toolbox.booster = Booster(hub, boost_dir / "boosts.json")
     boost.setup(app, toolbox.booster)

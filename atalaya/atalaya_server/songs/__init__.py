@@ -1,0 +1,403 @@
+"""«Cancionero»: song sheets turned into digital songs, put together in a book to print or to follow on a phone.
+
+A photo of a sheet is read by the assistant's main model (reader.py): the words, and the chords written over
+them. Whoever is at home checks and moves the chords in the page's editor, chooses the songs of the book, and
+gets it as a PDF (pdf.py), the words alone or with the chords. A link with its QR lets anybody read the book on
+their own device for a day: a page of its own (/cancionero) that hands in the token of the link and is given
+the songs' words and chords, and nothing else of the house.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import re
+import secrets
+import shutil
+import subprocess
+import tempfile
+from copy import deepcopy
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+import segno
+from aiohttp import web
+
+from .. import ai
+from ..access import ACCESS
+from ..assistant_routes import _same_origin, _viewer
+from ..hub import log
+from ..viewer import normalize_address
+from . import pdf, reader
+from .music import from_text
+from .store import MAX_SONGS, Songs, Stale
+
+BASE = "/api/songs"
+PRIVATE = {"Cache-Control": "private, no-store"}
+MAX_JSON = 400_000
+WAITING = "Leyendo la foto…"
+DAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+MONTHS = (
+    *("enero", "febrero", "marzo", "abril", "mayo", "junio"),
+    *("julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"),
+)
+
+
+def until(end: float, zone: Any) -> str:
+    moment = datetime.fromtimestamp(end, zone)
+    return f"Hasta el {DAYS[moment.weekday()]} {moment.day} de {MONTHS[moment.month - 1]} a las {moment:%H:%M}"
+
+
+def page_picture(document: bytes, page: int) -> bytes:
+    """One page of the PDF as a PNG, for the preview: the same paper on every device."""
+    tool = shutil.which("pdftoppm")
+    if not tool:
+        raise ValueError("pdftoppm is not installed")
+    with tempfile.TemporaryDirectory() as folder:
+        source = Path(folder) / "book.pdf"
+        source.write_bytes(document)
+        command = [
+            tool,
+            "-png",
+            "-r",
+            "80",
+            "-f",
+            str(page),
+            "-l",
+            str(page),
+            "-singlefile",
+            source,
+            Path(folder) / "p",
+        ]
+        try:
+            subprocess.run(command, capture_output=True, check=True, timeout=30)  # noqa: S603
+            return (Path(folder) / "p.png").read_bytes()
+        except (subprocess.SubprocessError, OSError) as error:
+            raise ValueError("no such page") from error
+
+
+def count_pages(document: bytes) -> int:
+    return len(re.findall(rb"/Type\s*/Page\b", document))
+
+
+async def _raw(request: web.Request, limit: int) -> bytes:
+    data = bytearray()
+    async for chunk in request.content.iter_chunked(65536):
+        data.extend(chunk)
+        if len(data) > limit:
+            raise web.HTTPRequestEntityTooLarge(max_size=limit, actual_size=len(data))
+    return bytes(data)
+
+
+async def _object(request: web.Request, limit: int = MAX_JSON) -> dict[str, Any]:
+    try:
+        body = json.loads(await _raw(request, limit))
+    except ValueError:
+        body = None
+    if not isinstance(body, dict):
+        raise web.HTTPBadRequest(text="Petición no válida")
+    return body
+
+
+def setup(
+    app: web.Application, folder: Path, assistant: Any, zone: Any, static_dir: Path, *, demo: bool = False
+) -> Songs:
+    """`zone` gives the house's time zone. In the demo the songs are invented and the photos go to a passing folder."""
+    songs = Songs.demo() if demo else Songs(folder)
+    if access := app.get(ACCESS):
+        songs.clock = access.clock
+    scratch = tempfile.TemporaryDirectory(prefix="atalaya-songs-") if demo else None
+    photos = Path(scratch.name) if scratch else folder / "photos"
+    photos.mkdir(exist_ok=True)
+    for left in photos.glob("*.jpg"):  # sent, and never read into a song
+        if left.name not in songs.used_photos():
+            left.unlink(missing_ok=True)
+    jobs: set[asyncio.Task[None]] = set()
+    reading = asyncio.Semaphore(3)
+    printed: dict[str, bytes] = {}  # the last books made, by what they hold
+
+    async def close(_app: web.Application) -> None:
+        for job in jobs:
+            job.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
+        if scratch:
+            scratch.cleanup()
+
+    app.on_cleanup.append(close)
+
+    def base(request: web.Request) -> str:
+        access = request.app.get(ACCESS)
+        return f"https://{access.host}" if access else str(request.url.origin())
+
+    def link(request: web.Request) -> str:
+        return f"{base(request)}/cancionero#{songs.share['token']}" if songs.shared() else ""
+
+    def describe(request: web.Request) -> dict[str, Any]:
+        share = songs.shared()
+        return {
+            "songs": songs.songs,
+            "book": songs.book,
+            "ai": assistant.enabled,
+            "public": request.app.get(ACCESS) is not None,  # without a public name the link works on the Wi-Fi only
+            "share": {
+                "end": share["end"],
+                "chords": share["chords"],
+                "url": link(request),
+                "qr": segno.make_qr(link(request), error="m").svg_data_uri(scale=8, light="white", border=2),
+            }
+            if share
+            else None,
+        }
+
+    def reply(request: web.Request, **more: Any) -> web.Response:
+        return web.json_response({"ok": True, **describe(request), **more}, headers=PRIVATE)
+
+    def need(request: web.Request) -> dict[str, Any]:
+        song = songs.find(request.match_info["song"])
+        if song is None:
+            raise web.HTTPNotFound(text="Esa canción ya no está")
+        return song
+
+    # ---- reading photos ----------------------------------------------------------------------
+
+    async def read(song: dict[str, Any], again: bool = False) -> None:
+        before = song["title"]
+        try:
+            async with reading:
+                found = await reader.read(assistant, [photos / name for name in song["photos"]])
+            if song not in songs.songs:
+                return  # deleted meanwhile
+            if not found:
+                song["failed"] = "No se ve ninguna canción en la foto. Prueba con otra más cerca y con luz."
+                return
+            first, *others = found
+            if again:  # the other songs of the sheet are here already
+                first, others = next((one for one in found if one["song"]["title"] == before), first), []
+            song.update(first["song"], doubts=first["doubts"], rev=song["rev"] + 1, changed=int(songs.clock()))
+            song.pop("failed", None)
+            last = song["id"]
+            for other in others:  # several songs on one sheet
+                last = songs.add(other["song"], photos=song["photos"], after=last, doubts=other["doubts"])["id"]
+        except (ai.AssistantError, OSError) as error:
+            log.warning("a song sheet could not be read: %s", error)
+            song["failed"] = "No se pudo leer la foto. Vuelve a intentarlo."
+        except Exception:
+            log.exception("a song sheet could not be read")
+            song["failed"] = "No se pudo leer la foto. Vuelve a intentarlo."
+        finally:
+            song.pop("pending", None)
+            if song["title"] == WAITING:
+                song["title"] = "Sin título"
+            songs.save()
+
+    def start(song: dict[str, Any], again: bool = False) -> None:
+        job = asyncio.create_task(read(song, again))
+        jobs.add(job)
+        job.add_done_callback(jobs.discard)
+
+    def spend(request: web.Request) -> None:
+        if not assistant.enabled:
+            raise web.HTTPServiceUnavailable(text="Falta la clave de OpenAI en la configuración de Atalaya")
+        if len(jobs) >= 40:
+            raise web.HTTPTooManyRequests(text="Hay muchas fotos en curso. Espera un momento.")
+        try:
+            assistant.budget.take("quick", request.remote or "")
+        except ai.BudgetError as error:
+            raise web.HTTPTooManyRequests(text="Se ha llegado al límite de lecturas. Espera unos minutos.") from error
+
+    async def add_photo(request: web.Request) -> web.Response:
+        _same_origin(request)
+        try:
+            picture = await asyncio.to_thread(reader.prepare, await _raw(request, reader.LIMIT))
+        except ValueError as error:
+            raise web.HTTPBadRequest(text=str(error)) from error
+        name = f"{secrets.token_hex(12)}.jpg"
+        await asyncio.to_thread((photos / name).write_bytes, picture)
+        return web.json_response({"ok": True, "photo": name}, headers=PRIVATE)
+
+    async def read_photos(request: web.Request) -> web.Response:
+        """{photos: [...]}: the pages of one song (or a sheet with several), read into a new song."""
+        _same_origin(request)
+        names = (await _object(request)).get("photos")
+        if not isinstance(names, list) or not 1 <= len(names) <= reader.MAX_PHOTOS:
+            raise web.HTTPBadRequest(text=f"Entre 1 y {reader.MAX_PHOTOS} fotos por canción")
+        if not all(re.fullmatch(r"[0-9a-f]{24}\.jpg", str(name)) and (photos / name).exists() for name in names):
+            raise web.HTTPBadRequest(text="Esa foto ya no está. Vuelve a subirla.")
+        full()
+        spend(request)
+        song = songs.add({"title": WAITING}, photos=names, pending=True)
+        start(song)
+        return reply(request, id=song["id"])
+
+    async def read_again(request: web.Request) -> web.Response:
+        _same_origin(request)
+        song = need(request)
+        if not song["photos"] or song.get("pending"):
+            raise web.HTTPConflict(text="No hay ninguna foto que leer")
+        spend(request)
+        song["pending"] = True
+        song.pop("failed", None)
+        start(song, again=True)
+        return reply(request)
+
+    async def photo(request: web.Request) -> web.StreamResponse:
+        _same_origin(request)
+        path = photos / request.match_info["photo"]
+        if not path.exists():
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "private, max-age=604800"})
+
+    # ---- songs ---------------------------------------------------------------------------------
+
+    def full() -> None:
+        if len(songs.songs) >= MAX_SONGS:
+            raise web.HTTPConflict(text=f"El cancionero admite {MAX_SONGS} canciones")
+
+    async def listing(request: web.Request) -> web.Response:
+        _same_origin(request)
+        return reply(request)
+
+    async def create(request: web.Request) -> web.Response:
+        """{title, text}: a song typed or pasted, its chords over the words or in [brackets]."""
+        _same_origin(request)
+        body = await _object(request)
+        full()
+        sections = from_text(str(body.get("text") or "")) or [{"kind": "verse", "lines": [{"text": "", "chords": []}]}]
+        song = songs.add({"title": body.get("title"), "sections": sections})
+        if not song["sections"]:
+            song["sections"] = [{"kind": "verse", "lines": []}]
+        return reply(request, id=song["id"])
+
+    async def change(request: web.Request) -> web.Response:
+        _same_origin(request)
+        song = need(request)
+        body = await _object(request)
+        if song.get("pending"):
+            raise web.HTTPConflict(text="Se está leyendo la foto")
+        try:
+            songs.change(song, body.get("song"), body.get("rev"))
+        except Stale:
+            return web.json_response({"ok": False, "stale": True, "song": song}, status=409, headers=PRIVATE)
+        return web.json_response({"ok": True, "rev": song["rev"], "changed": song["changed"]}, headers=PRIVATE)
+
+    async def remove(request: web.Request) -> web.Response:
+        _same_origin(request)
+        song = need(request)
+        if song.get("pending"):
+            raise web.HTTPConflict(text="Se está leyendo la foto")
+        for name in songs.remove(song):
+            (photos / name).unlink(missing_ok=True)
+        return reply(request)
+
+    # ---- the book ------------------------------------------------------------------------------
+
+    async def set_book(request: web.Request) -> web.Response:
+        _same_origin(request)
+        songs.set_book(await _object(request))
+        return reply(request)
+
+    async def printed_book() -> tuple[str, bytes]:
+        """The book's PDF and a name for exactly that book, which changes with anything in it."""
+        chosen = songs.chosen()
+        if not chosen:
+            raise web.HTTPConflict(text="Elige al menos una canción")
+        key = hashlib.sha256(json.dumps([songs.book, chosen], sort_keys=True).encode()).hexdigest()[:16]
+        if key not in printed:
+            made = await asyncio.to_thread(pdf.book_pdf, deepcopy(chosen), dict(songs.book))
+            while len(printed) >= 2:
+                printed.pop(next(iter(printed)))
+            printed[key] = made
+        return key, printed[key]
+
+    async def book_pages(request: web.Request) -> web.Response:
+        """How many pages the book has now, and the key the preview asks for them with."""
+        _same_origin(request)
+        key, document = await printed_book()
+        return web.json_response({"ok": True, "key": key, "pages": count_pages(document)}, headers=PRIVATE)
+
+    async def book_file(request: web.Request) -> web.Response:
+        _same_origin(request)
+        _, document = await printed_book()
+        name = re.sub(r"[^A-Za-z0-9]+", "-", songs.book["title"]).strip("-") or "Cancionero"
+        name += "-acordes" if songs.book["chords"] else "-letras"
+        headers = {**PRIVATE, "Content-Disposition": f'inline; filename="{name}.pdf"'}
+        return web.Response(body=document, content_type="application/pdf", headers=headers)
+
+    async def preview(request: web.Request) -> web.Response:
+        _same_origin(request)
+        _, document = await printed_book()
+        page = int(request.match_info["page"])
+        if not 1 <= page <= count_pages(document):
+            raise web.HTTPNotFound()
+        try:
+            picture = await asyncio.to_thread(page_picture, document, page)
+        except ValueError as error:
+            raise web.HTTPServiceUnavailable(text=str(error)) from error
+        return web.Response(body=picture, content_type="image/png", headers=PRIVATE)
+
+    # ---- the link for a day --------------------------------------------------------------------
+
+    async def _household(request: web.Request) -> None:
+        """The link opens a page to the internet: only somebody the house recognises makes it or ends it."""
+        _same_origin(request)
+        if (await _viewer(request)).person is None:
+            raise web.HTTPForbidden(text="Hazlo desde un dispositivo de alguien de la casa")
+
+    async def share(request: web.Request) -> web.Response:
+        """{open: true, chords}: a new link for a day; {open: false}: none."""
+        await _household(request)
+        body = await _object(request)
+        if body.get("open"):
+            if not songs.chosen():
+                raise web.HTTPConflict(text="Elige al menos una canción")
+            songs.open_share(body.get("chords") is not False)
+            log.info("%s opened the songbook's link for a day", normalize_address(request.remote))
+        else:
+            songs.close_share()
+            log.info("%s closed the songbook's link", normalize_address(request.remote))
+        return reply(request)
+
+    async def poster(request: web.Request) -> web.Response:
+        await _household(request)
+        if not (current := songs.shared()):
+            raise web.HTTPNotFound(text="No hay ningún enlace abierto")
+        when = until(current["end"], zone())
+        book = songs.book
+        document = await asyncio.to_thread(pdf.poster_pdf, book["title"], link(request), when, book["style"])
+        headers = {**PRIVATE, "Content-Disposition": 'inline; filename="Cancionero-QR.pdf"'}
+        return web.Response(body=document, content_type="application/pdf", headers=headers)
+
+    async def public_page(_request: web.Request) -> web.StreamResponse:
+        return web.FileResponse(static_dir / "songbook.html", headers={"Cache-Control": "no-store"})
+
+    async def public_book(request: web.Request) -> web.Response:
+        """The songs for whoever holds the link. The token comes in the body, so no log keeps it."""
+        _same_origin(request)
+        found = songs.read_share(str((await _object(request, 2048)).get("token") or ""))
+        if found is None:
+            return web.json_response({"ok": False, "error": "closed"}, status=410, headers=PRIVATE)
+        return web.json_response({"ok": True, **found}, headers=PRIVATE)
+
+    app.add_routes(
+        [
+            web.get(BASE, listing, allow_head=False),
+            web.post(BASE, create),
+            web.post(f"{BASE}/photos", add_photo),
+            web.get(BASE + r"/photos/{photo:[0-9a-f]{24}\.jpg}", photo, allow_head=False),
+            web.post(f"{BASE}/read", read_photos),
+            web.get(f"{BASE}/book", book_pages, allow_head=False),
+            web.put(f"{BASE}/book", set_book),
+            web.get(f"{BASE}/book.pdf", book_file, allow_head=False),
+            web.get(BASE + r"/book/{page:\d{1,3}}.png", preview, allow_head=False),
+            web.post(f"{BASE}/share", share),
+            web.get(f"{BASE}/share.pdf", poster, allow_head=False),
+            web.put(BASE + "/{song:[0-9a-f]{12}}", change),
+            web.delete(BASE + "/{song:[0-9a-f]{12}}", remove),
+            web.post(BASE + "/{song:[0-9a-f]{12}}/read", read_again),
+            web.get("/cancionero", public_page),
+            web.post("/api/songbook", public_book),
+        ]
+    )
+    return songs

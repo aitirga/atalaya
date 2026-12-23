@@ -20,7 +20,10 @@ shopping list while it has something), the few scenes of this time of day
 rooms in use as tiles, the quiet ones as small chips. **Casa** holds the house's
 own things in panels chosen at the top: **Clima** (the 3D model, temperatures,
 units and schedule), **TV** and **Tools**, each only when the house has
-one. **Tools** is a hub of tiles: **Spotify**, **Robot** and **Interfono** open their page
+one. **Tools** is a hub of tiles in three groups: **Música y pódcasts** (Spotify,
+Podcasts and the [songbook](#songbook)), **Personal** (Nutrition and the work
+expenses, for whoever has them) and **Casa y aparatos** (the robot, the intercom
+and the appliances). The robot, the intercom and the tools open their page
 under it (`#/casa/tools/robot`), with a button back to the hub, and the oven,
 the washer and every other appliance open their sheet. Holding **Casa** in the
 bottom bar lists the panels and those three pages to jump to one, and so does
@@ -1156,6 +1159,40 @@ e-mail).
 
 Kept in `podimo/` in the app's data (the podcasts followed, and the account's
 token, readable only by Atalaya).
+
+## Songbook
+
+**Casa › Tools › Cancionero** turns the family's song sheets into a songbook to
+print or to follow on a phone.
+
+- **Canciones**: take a photo of a sheet, or choose several (a song in each, or
+  the pages of one, up to 4). The main model reads the words as they are on the
+  paper and the chords written over them, by hand or printed, in Do Re Mi or in
+  C D E, and leaves each chord over the letter it stood on. It takes some ten
+  seconds and one request of the budget. A sheet with several songs gives one
+  song each. What it could not read well is marked to check, in amber. A song
+  can also be typed or pasted, its chords on the line above or in `[brackets]`.
+- **The editor**: drag a chord to its letter, on that line or another; tap one to
+  change it, nudge it or take it away; tap a letter to put one there. It moves
+  the whole song up or down by semitones and copies the chords of a verse to the
+  next by syllable. **Letra** edits the words with the chords staying over
+  theirs, the sections, the title and the capo. The photo stays beside the song
+  to compare. It saves on its own, with undo; when the song changed on another
+  device meanwhile, that version is kept and shown.
+- **Imprimir**: the songs that go in and their order, the words alone or with the
+  chords, and the paper: 1, 2 or 4 songs a page, a booklet to fold (print it on
+  both sides, turning on the short edge) or a compact one with the songs one after
+  another. Each song takes the largest type that fits. The pages are shown as they
+  will be printed.
+- **Compartir**: a QR that opens the book on anybody's device for 24 hours, with
+  or without the chords, with larger or smaller type and the screen kept on. It
+  is a page of its own (`/cancionero`) that is given the songs of the book and
+  nothing else of the house. A new QR ends the one before, and it can be closed at
+  any time. With `public_host` set it works from any network; without it, on the
+  home's Wi-Fi only. Only somebody the house recognises can make one.
+
+Songs and photos stay in `/data/songs`, in the app's backups. The photos go to
+OpenAI only to be read.
 
 ## Assistant
 

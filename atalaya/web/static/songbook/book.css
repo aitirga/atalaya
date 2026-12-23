@@ -1,0 +1,48 @@
+/* The page of the songbook's QR (book.js). On its own: it loads nothing of the app but how a song is drawn. */
+
+:root { color-scheme: light dark; --bg: #fbf8f3; --card: #ffffff; --text: #1f222a; --text-2: #5d6270; --text-3: #868b98; --line: rgb(31 34 42 / 0.1); --red: #b0242c; --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+@media (prefers-color-scheme: dark) { :root { --bg: #14161c; --card: #1e212a; --text: #f3f1ec; --text-2: #b3b6c0; --text-3: #868b98; --line: rgb(255 255 255 / 0.11); --red: #ff8d85; } }
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; min-height: 100dvh; background: var(--bg); color: var(--text); font: 16px/1.45 var(--font); -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+main { max-width: 680px; margin: 0 auto; padding: max(18px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) calc(30px + env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); }
+h1 { font: 700 30px/1.15 Lora, Georgia, serif; letter-spacing: -0.01em; }
+button { color: inherit; font: inherit; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--red); outline-offset: 2px; }
+
+.bk-cover { display: grid; justify-items: center; gap: 6px; padding: 26px 0 24px; text-align: center; }
+.bk-cover h1, .bk-cover p { margin: 0; }
+.bk-cover p { color: var(--text-2); font: italic 500 17px Lora, Georgia, serif; }
+.bk-tree { width: 104px; margin-bottom: 10px; }
+.bk-search { width: 100%; height: 48px; margin-bottom: 14px; padding: 0 18px; border: 1px solid var(--line); border-radius: 24px; background: var(--card); color: inherit; font: 16px var(--font); }
+.bk-list { display: grid; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: var(--card); list-style: none; }
+.bk-list li + li { border-top: 1px solid var(--line); }
+.bk-list button { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 60px; padding: 9px 18px; border: 0; background: none; text-align: left; }
+.bk-list button:active { background: var(--line); }
+.bk-list b { flex: none; min-width: 26px; color: var(--red); font: 700 19px Lora, Georgia, serif; text-align: right; }
+.bk-list span { font-size: 17px; font-weight: 560; line-height: 1.3; }
+.bk-list small { display: block; color: var(--text-2); font-size: 13.5px; font-weight: 420; }
+.bk-until { margin: 20px 0 0; color: var(--text-3); font-size: 13.5px; text-align: center; }
+
+.bk-bar { position: sticky; z-index: 2; top: 0; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 -20px; padding: 10px 14px 10px 10px; background: color-mix(in srgb, var(--bg) 88%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.bk-bar button { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; padding: 0 12px; border: 0; border-radius: 22px; background: none; font-weight: 600; }
+.bk-tools { display: flex; gap: 4px; }
+.bk-tools button { background: var(--line); }
+.bk-tools button[aria-pressed="true"] { background: var(--red); color: var(--bg); }
+.bk-tools button:disabled { opacity: 0.4; }
+.bk-tools small { font-size: 14px; }
+.bk-tools big { font-size: 20px; }
+.bk-back { padding-left: 4px !important; }
+svg:not(.bk-tree) { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+article h1 { display: flex; gap: 12px; margin: 14px 0 4px; }
+article h1 b { color: var(--red); }
+.bk-author { margin: 0; color: var(--text-2); font: italic 500 16px Lora, Georgia, serif; }
+.bk-song { margin-top: 22px; }
+.bk-song .sb-sheet { font-size: var(--size); }
+.bk-next { display: flex; justify-content: space-between; gap: 12px; margin-top: 40px; padding-top: 16px; border-top: 1px solid var(--line); }
+.bk-next button { display: inline-flex; align-items: center; gap: 8px; min-width: 0; min-height: 48px; padding: 0 6px; border: 0; background: none; color: var(--text-2); font-weight: 560; text-align: left; }
+.bk-next span { overflow: hidden; text-overflow: ellipsis; }
+.bk-wait { display: grid; place-content: center; justify-items: center; gap: 10px; min-height: 70dvh; margin: 0; color: var(--text-2); text-align: center; }
+.bk-wait h1 { margin: 0; color: var(--text); font-size: 25px; }
+.bk-wait p { margin: 0; }
+.bk-wait button { min-height: 46px; padding: 0 22px; border: 0; border-radius: 23px; background: var(--red); color: var(--bg); font-weight: 620; }

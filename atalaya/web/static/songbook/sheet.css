@@ -1,0 +1,40 @@
+/* A song to read (songbook/sheet.js), in the app and on the page of the songbook's QR. */
+
+@font-face { font-family: "Lora"; src: url("./lora.woff2") format("woff2"); font-weight: 400 700; font-display: swap; }
+
+.sb-sheet {
+  --sb-chord: #b0242c;
+  --sb-label: #1f6b4a;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.15em;
+  font: 500 18px/1.42 Lora, Georgia, serif;
+  /* Whole pixels, or the words with a chord sit a hair off the others. */
+  line-height: round(1.42em, 1px);
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+.sb-section { position: relative; padding-left: 1.5em; }
+.sb-section h3 { margin: 0 0 0.15em; font: 700 0.68em/1.5 var(--font, system-ui, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; color: var(--sb-label); }
+.sb-section.chorus::before { content: ""; position: absolute; top: 0.1em; bottom: 0.1em; left: 0.45em; width: 3px; border-radius: 3px; background: var(--sb-label); }
+.sb-number { position: absolute; left: 0; bottom: auto; font: 700 0.82em/1.75 var(--font, system-ui, sans-serif); color: var(--sb-label); }
+.sb-number:has(+ .sb-line .sb-chord) { padding-top: 1.32em; }
+.sb-again { margin: 0; padding-left: 1.5em; font-style: italic; color: var(--sb-label); }
+/* A line too long for the screen goes on a little further in. */
+.sb-line { margin: 0; padding-left: 1em; text-indent: -1em; white-space: pre-wrap; }
+.sb-line > * { text-indent: 0; }
+.sb-word { white-space: pre; }
+.sb-word, .sb-part { display: inline-block; }
+.sb-part { position: relative; padding-top: 1.12em; padding-top: round(1.12em, 1px); }
+.sb-chord {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font: 800 0.82em/1.5 ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  color: var(--sb-chord);
+  white-space: nowrap;
+}
+.sb-dash { position: absolute; left: 0; bottom: 0; text-align: center; font-style: normal; color: var(--text-3); }
+
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sb-sheet { --sb-chord: #ff8d85; --sb-label: #5fd3a0; } }
+:root[data-theme="dark"] .sb-sheet { --sb-chord: #ff8d85; --sb-label: #5fd3a0; }
