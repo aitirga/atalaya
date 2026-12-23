@@ -1,26 +1,30 @@
-"""The house's energy bills (electricity and gas), and what they teach about prices and consumption.
+"""The house's bills (electricity, gas and water), and what they teach about prices and consumption.
 
 Atalaya measures some devices and estimates others, but no sensor reads the house's own meters: the
-bills do. Each one says, for a period, how much energy the whole house used and what it cost, split
-in the terms a Spanish bill has: energy (per kWh), fixed (power contracted or the gas standing
-charge, per day), taxes (the electricity tax, the hydrocarbons tax, VAT) and the rest (the meter's
-rent, the social bonus...). A bill comes typed, or read by the assistant's model from its PDF or a
-photo; the owner checks the figures before it is kept.
+bills do. Each one says, for a period, how much the whole house used and what it cost, split in the
+terms a Spanish bill has: energy (per kWh or m³), fixed (power contracted, the standing charge, per
+day), taxes (the electricity tax, the hydrocarbons tax, VAT) and the rest (the meter's rent, the
+social bonus, the waste taxes of a water bill...).
+
+A bill comes typed, or as its PDF, a photo or the supplier's e-mail (bill_mail.py), which the
+assistant's model reads (bill_reader.py). `Bills.receive` keeps the ones whose figures agree with
+each other, joins the ones it already had, and leaves the rest in `reviews` for the owner to look at.
+The PDFs are kept next to the figures (data/bills/files).
 
 From them come the terms Atalaya prices with (`terms`): the energy price with its taxes (what one
-more kWh costs), the fixed charge a day with its taxes, and the kWh a day the whole house used. A gas
+more kWh costs), the fixed charge a day with its taxes, and what the whole house used a day. A gas
 bill also brings the conversion factor and two readings of the meter, which gas.py takes so the days
 between them are measured, not estimated. Bills are spread over calendar months by their days
-(`months`), for the history of what the house spends.
+(`months`), for the history of what the house spends. What they say about the consumption of the
+house is energy_model.py's.
 """
 
 from __future__ import annotations
 
-import base64
+import hashlib
 import json
 import logging
 import os
-import re
 import secrets
 import time
 from collections.abc import Callable
@@ -32,15 +36,28 @@ from zoneinfo import ZoneInfo
 
 from aiohttp import web
 
+from .bill_reader import GROUPS, check, clean_lines, group_sums, read_bill
+
 log = logging.getLogger("atalaya")
 
-KINDS = ("power", "gas")
-MAX_BILLS = 300
+KINDS = ("power", "gas", "water")
+SOURCES = ("manual", "pdf", "photo", "mail")
+MAX_BILLS = 600
+MAX_REVIEWS = 60
 MAX_DAYS = 400  # a bill covers a month or two; a year at most
 MAX_FILE = 12 * 1024 * 1024
-FILE_TYPES = {"application/pdf", "image/jpeg", "image/png", "image/webp", "image/heic", "image/heif"}
+FILE_TYPES = {
+    "application/pdf": "pdf",
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+    "image/heic": "heic",
+    "image/heif": "heif",
+}
 NUMBERS = ("total", "energy_cost", "fixed_cost", "taxes", "other_cost", "kwh", "m3", "factor")
+PERIODS = ("p1", "p2", "p3")  # kWh of punta, llano and valle
 READINGS = ("reading_start", "reading_end")
+FIGURES = (*NUMBERS, *READINGS, *PERIODS, "power_kw")
 LIMITS = {
     "total": (0.0, 20_000.0),
     "energy_cost": (0.0, 20_000.0),
@@ -51,6 +68,7 @@ LIMITS = {
     "m3": (0.0, 20_000.0),
     "factor": (5.0, 20.0),
     "power_kw": (0.0, 100.0),
+    **dict.fromkeys(PERIODS, (0.0, 200_000.0)),
     "reading_start": (0.0, 10_000_000.0),
     "reading_end": (0.0, 10_000_000.0),
 }
@@ -80,12 +98,25 @@ def _number(value: Any, name: str) -> float | None:
     return number
 
 
+def span(bill: dict[str, Any]) -> tuple[date, date]:
+    """The first and last day a bill counts. Printed between two readings, its first date is the bill before's."""
+    end = date.fromisoformat(bill["end"])
+    if bill.get("days"):
+        return end - timedelta(days=bill["days"] - 1), end
+    return date.fromisoformat(bill["start"]), end
+
+
+def used(bill: dict[str, Any]) -> float | None:
+    """What a bill measured, in its unit: m³ of water, kWh of the rest."""
+    return bill.get("m3") if bill["kind"] == "water" else bill.get("kwh")
+
+
 def clean(raw: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     """A bill as it is kept, checked: the period, the total and the energy are needed, the rest helps."""
     today = today or date.today()
     kind = raw.get("kind")
     if kind not in KINDS:
-        raise BillError("a bill is of electricity (power) or gas")
+        raise BillError("a bill is of electricity (power), gas or water")
     start, end = _day(raw.get("start"), "start"), _day(raw.get("end"), "end")
     if end < start:
         raise BillError("the period ends before it starts")
@@ -94,13 +125,23 @@ def clean(raw: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     if end > today + timedelta(days=62) or start < today - timedelta(days=6 * 366):
         raise BillError("that period is too far from today")
     bill: dict[str, Any] = {"kind": kind, "start": start.isoformat(), "end": end.isoformat()}
-    for name in (*NUMBERS, *READINGS, "power_kw"):
+    try:
+        days = int(raw.get("days") or 0)
+    except (TypeError, ValueError):
+        raise BillError("days is a number") from None
+    # The days the bill counts: between its two dates, or one more when it counts both.
+    bill["days"] = days if days > 0 and days in ((end - start).days, (end - start).days + 1) else None
+    for name in FIGURES:
         bill[name] = _number(raw.get(name), name)
     if bill["total"] is None:
         raise BillError("the bill's total is needed")
     if kind == "gas" and bill["kwh"] is None and bill["m3"] is not None:
         bill["kwh"] = round(bill["m3"] * (bill["factor"] or 11.7), 2)
-    if not bill["kwh"]:
+    if kind == "water":
+        bill["kwh"] = bill["factor"] = None
+        if bill["m3"] is None:
+            raise BillError("the water of the bill (m³) is needed")
+    elif not bill["kwh"]:
         raise BillError("the energy of the bill (kWh) is needed" + (" or its m³" if kind == "gas" else ""))
     if (
         bill["reading_start"] is not None
@@ -109,14 +150,23 @@ def clean(raw: dict[str, Any], today: date | None = None) -> dict[str, Any]:
     ):
         raise BillError("the meter cannot read less at the end of the period")
     bill["supplier"] = str(raw.get("supplier") or "").strip()[:80]
-    bill["source"] = raw.get("source") if raw.get("source") in ("manual", "pdf", "photo") else "manual"
+    bill["source"] = raw.get("source") if raw.get("source") in SOURCES else "manual"
+    for name in ("number", "tariff"):
+        bill[name] = str(raw.get(name) or "").strip()[:80]
+    bill["issued"] = _day(raw["issued"], "issued").isoformat() if raw.get("issued") else None
+    bill["estimated"] = bool(raw.get("estimated"))
+    lines = clean_lines(raw.get("lines"))
+    sums = group_sums(lines)  # lines that no longer say what the figures do (changed by hand) are dropped
+    agree = all(abs((bill[name] or 0) - sums.get(name, 0)) < 0.02 for name in GROUPS.values())
+    bill["lines"] = lines if agree else []
     return bill
 
 
 def derived(bill: dict[str, Any]) -> dict[str, Any]:
-    """What a bill says about prices: per kWh, per day, with taxes, and the house's kWh a day."""
-    days = (date.fromisoformat(bill["end"]) - date.fromisoformat(bill["start"])).days + 1
-    kwh, total = bill["kwh"], bill["total"]
+    """What a bill says about prices: per kWh (or m³ of water), per day, with taxes, and the house's use a day."""
+    first, last = span(bill)
+    days = (last - first).days + 1
+    kwh, total = used(bill), bill["total"]
     energy, fixed = bill.get("energy_cost"), bill.get("fixed_cost")
     parts = sum(v for v in (energy, fixed, bill.get("other_cost")) if v is not None)
     # What the taxes add on top of the terms: the electricity tax and VAT (power), the hydrocarbons tax and VAT (gas).
@@ -129,8 +179,12 @@ def derived(bill: dict[str, Any]) -> dict[str, Any]:
         fixed_day = 0.0
     return {
         **bill,
+        "file": bool(bill.get("file")),
         "days": days,
-        "kwh_per_day": round(kwh / days, 3) if kwh else None,
+        "unit": "m³" if bill["kind"] == "water" else "kWh",
+        "used": kwh,
+        "used_per_day": round(kwh / days, 4) if kwh is not None else None,
+        "kwh_per_day": round(kwh / days, 3) if kwh and bill["kind"] != "water" else None,
         "cost_per_day": round(total / days, 3),
         "price": round(price, 5) if price is not None else None,
         "energy_price": round(energy / kwh, 5) if energy is not None and kwh else None,
@@ -140,10 +194,15 @@ def derived(bill: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def digest(document: bytes) -> str:
+    return hashlib.sha256(document).hexdigest()[:24]
+
+
 @dataclass
 class Bills:
     path: Path | None
     bills: list[dict[str, Any]] = field(default_factory=list)
+    reviews: list[dict[str, Any]] = field(default_factory=list)  # read, but something does not agree
 
     def __post_init__(self) -> None:
         if self.path is None or not self.path.exists():
@@ -154,6 +213,7 @@ class Bills:
             log.warning("bills: could not read %s: %s", self.path, error)
             return
         self.bills = [b for b in data.get("bills") or [] if isinstance(b, dict) and b.get("kind") in KINDS]
+        self.reviews = [r for r in data.get("reviews") or [] if isinstance(r, dict) and r.get("draft")]
         self._sort()
 
     def _sort(self) -> None:
@@ -164,7 +224,9 @@ class Bills:
             return
         temporary = self.path.with_suffix(".tmp")
         try:
-            temporary.write_text(json.dumps({"bills": self.bills}, indent=1, ensure_ascii=False))
+            temporary.write_text(
+                json.dumps({"bills": self.bills, "reviews": self.reviews}, indent=1, ensure_ascii=False)
+            )
             os.chmod(temporary, 0o600)
             temporary.replace(self.path)
         except OSError as error:
@@ -175,7 +237,12 @@ class Bills:
         for other in self.bills:
             if other["kind"] == bill["kind"] and other["start"] == bill["start"] and other["end"] == bill["end"]:
                 raise BillError("there is already a bill for that period")
+        review = next((r for r in self.reviews if r["id"] == raw.get("review")), None)
+        if review is not None:  # the owner looked at it: the figures are theirs, the document stays
+            self.reviews.remove(review)
+            bill["source"] = review["source"]
         bill = {"id": secrets.token_hex(4), **bill, "added": round(now or time.time())}
+        bill["file"] = review.get("file") if review is not None else None
         self.bills = [*self.bills, bill][-MAX_BILLS:]
         self._sort()
         self._save()
@@ -186,7 +253,7 @@ class Bills:
         if index is None:
             raise BillError("no such bill")
         old = self.bills[index]
-        bill = {"id": bill_id, **clean({**old, **raw}), "added": old.get("added")}
+        bill = {"id": bill_id, **clean({**old, **raw}), "added": old.get("added"), "file": old.get("file")}
         self.bills[index] = bill
         self._sort()
         self._save()
@@ -198,6 +265,138 @@ class Bills:
             raise BillError("no such bill")
         self.bills = kept
         self._save()
+        self._tidy()
+
+    # -- a bill read from a document ----------------------------------------------------------
+
+    @property
+    def folder(self) -> Path | None:
+        return self.path.parent / "files" if self.path is not None else None
+
+    def _tidy(self) -> None:
+        """Delete the documents no bill refers to any more."""
+        if self.folder is None or not self.folder.is_dir():
+            return
+        kept = {item.get("file") for item in (*self.bills, *self.reviews)}
+        for path in self.folder.iterdir():
+            if path.name not in kept:
+                path.unlink(missing_ok=True)
+
+    def _keep_file(self, document: bytes | None, mime: str) -> str | None:
+        if document is None or self.folder is None or mime not in FILE_TYPES:
+            return None
+        name = f"{digest(document)}.{FILE_TYPES[mime]}"
+        try:
+            self.folder.mkdir(exist_ok=True, mode=0o700)
+            (self.folder / name).write_bytes(document)
+            os.chmod(self.folder / name, 0o600)
+        except OSError as error:
+            log.warning("bills: could not keep the document: %s", error)
+            return None
+        return name
+
+    def known(self, document: bytes) -> dict[str, Any] | None:
+        """The bill or review this very document already gave: it is not read twice."""
+        mark = digest(document)
+        return next((b for b in (*self.bills, *self.reviews) if str(b.get("file") or "").startswith(mark)), None)
+
+    def twin(self, draft: dict[str, Any]) -> dict[str, Any] | None:
+        """The bill kept for the same number, or for (most of) the same days."""
+        try:
+            first, last = span(draft)
+        except (KeyError, TypeError, ValueError):
+            return None
+        for bill in self.bills:
+            if bill["kind"] != draft["kind"]:
+                continue
+            if draft.get("number") and draft["number"] == bill.get("number"):
+                return bill
+            a, b = span(bill)
+            shared = (min(b, last) - max(a, first)).days + 1
+            if shared * 2 > min((b - a).days, (last - first).days) + 1:
+                return bill
+        return None
+
+    def _counted(self, draft: dict[str, Any]) -> dict[str, Any]:
+        """The draft with its days, when it does not say them (an e-mail): its first date is the bill before's,
+        as most print the dates of two readings, unless the bill before ended the day before it."""
+        if draft.get("days") or not draft.get("start") or not draft.get("end"):
+            return draft
+        start = date.fromisoformat(draft["start"])
+        gap = (date.fromisoformat(draft["end"]) - start).days
+        eve = (start - timedelta(days=1)).isoformat()
+        follows = any(b["kind"] == draft["kind"] and b["end"] == eve for b in self.bills)
+        return {**draft, "days": gap + 1 if follows else gap} if gap > 0 else draft
+
+    def receive(
+        self, draft: dict[str, Any], source: str, document: bytes | None = None, mime: str = ""
+    ) -> dict[str, Any]:
+        """What becomes of a bill read by the model: {"status", "bill" or "review"}.
+
+        added: its figures agree, it is kept. updated: it was here with less (the e-mail came first, now the
+        PDF). duplicate: nothing new. review: something does not agree. not_a_bill: something else.
+        """
+        if draft.get("kind") not in KINDS:
+            return {"status": "not_a_bill", "note": draft.get("note") or ""}
+        draft = self._counted(draft)
+        problems = check(draft)
+        twin = self.twin(draft)
+        if twin is not None and draft.get("total") is not None and abs(twin["total"] - draft["total"]) < 0.015:
+            return self._join(twin, draft, source, document, mime)
+        if twin is not None:
+            problems.append("overlap")
+        if not problems:
+            try:
+                bill = self.add({**draft, "source": source})
+            except BillError as error:
+                log.info("bills: a bill read well was not kept: %s", error)
+                problems.append("missing")
+            else:
+                bill["file"] = self._keep_file(document, mime)
+                self._save()
+                return {"status": "added", "bill": bill}
+        review = {
+            "id": secrets.token_hex(4),
+            "draft": draft,
+            "problems": problems,
+            "source": source,
+            "file": self._keep_file(document, mime),
+            "added": round(time.time()),
+        }
+        self.reviews = [*self.reviews, review][-MAX_REVIEWS:]
+        self._save()
+        return {"status": "review", "review": review}
+
+    def _join(
+        self, bill: dict[str, Any], draft: dict[str, Any], source: str, document: bytes | None, mime: str
+    ) -> dict[str, Any]:
+        """Fill in what a kept bill lacks from another reading of it; what it has stays."""
+        old = dict(bill)
+        try:
+            read = clean({**draft, "source": source})
+        except BillError:
+            return {"status": "duplicate", "bill": bill}
+        for name, value in read.items():
+            if bill.get(name) in (None, "", []) and value not in (None, "", []):
+                bill[name] = value
+        if source in ("pdf", "photo") and bill["source"] == "mail" and len(read["lines"]) >= len(bill["lines"]):
+            for name in ("lines", *GROUPS.values(), "source"):
+                bill[name] = read[name]
+        if not bill.get("file"):
+            bill["file"] = self._keep_file(document, mime)
+        if bill == old:
+            return {"status": "duplicate", "bill": bill}
+        self._sort()
+        self._save()
+        return {"status": "updated", "bill": bill}
+
+    def forget_review(self, review_id: str) -> None:
+        kept = [r for r in self.reviews if r["id"] != review_id]
+        if len(kept) == len(self.reviews):
+            raise BillError("no such bill")
+        self.reviews = kept
+        self._save()
+        self._tidy()
 
     # -- what they say -------------------------------------------------------------------
 
@@ -209,8 +408,10 @@ class Bills:
         bill = derived(latest[-1])
         return {
             "bill": bill["id"],
-            "since": bill["start"],
+            "since": span(latest[-1])[0].isoformat(),
             "until": bill["end"],
+            "unit": bill["unit"],
+            "used_per_day": bill["used_per_day"],
             "price": bill["price"],
             "fixed_per_day": bill["fixed_per_day"],
             "kwh_per_day": bill["kwh_per_day"],
@@ -224,14 +425,14 @@ class Bills:
         found: dict[str, dict[str, Any]] = {}
         for bill in self.bills:
             info = derived(bill)
-            day = date.fromisoformat(bill["start"])
-            end = date.fromisoformat(bill["end"])
+            day, end = span(bill)
             while day <= end:
                 key = day.strftime("%Y-%m")
-                month = found.setdefault(key, {"month": key, "power": None, "gas": None, "days": {}})
-                entry = month[bill["kind"]] or {"cost": 0.0, "kwh": 0.0, "days": 0}
+                month = found.setdefault(key, {"month": key, **dict.fromkeys(KINDS)})
+                unit = "m3" if bill["kind"] == "water" else "kwh"
+                entry = month[bill["kind"]] or {"cost": 0.0, unit: 0.0, "days": 0}
                 entry["cost"] += info["cost_per_day"]
-                entry["kwh"] += info["kwh_per_day"] or 0.0
+                entry[unit] += info["used_per_day"] or 0.0
                 entry["days"] += 1
                 month[bill["kind"]] = entry
                 day += timedelta(days=1)
@@ -244,112 +445,19 @@ class Bills:
                 entry = month[kind]
                 if entry is not None:
                     entry["cost"] = round(entry["cost"], 2)
-                    entry["kwh"] = round(entry["kwh"], 1)
+                    unit = "m3" if kind == "water" else "kwh"
+                    entry[unit] = round(entry[unit], 1)
                     entry["whole"] = entry["days"] >= length  # covered by bills from the first day to the last
-            months.append({"month": key, "power": month["power"], "gas": month["gas"], "length": length})
+            months.append({**month, "length": length})
         return months
 
     def describe(self) -> dict[str, Any]:
         return {
             "bills": [derived(b) for b in reversed(self.bills)],
+            "reviews": [{**r, "file": bool(r.get("file"))} for r in reversed(self.reviews)],
             "terms": {kind: self.terms(kind) for kind in KINDS},
             "months": self.months(),
         }
-
-
-# -- reading one --------------------------------------------------------------------------
-
-READ_INSTRUCTIONS = """You read Spanish household energy bills (facturas de luz y de gas: Iberdrola, Endesa, Naturgy,
-Repsol, TotalEnergies, Holaluz, Octopus, curenergía, Comercializadora de Referencia...). Give the figures of
-this one bill, as printed, in euros with the decimal point:
-
-- kind: "power" for electricity, "gas" for natural gas, "other" for anything else.
-- start, end: the billing period (periodo de facturación), as YYYY-MM-DD, both days included.
-- total: the total to pay (total factura / importe total), taxes included.
-- energy_cost: the energy term (término de energía / consumo, energía consumida), before taxes; for an
-  electricity bill with periods P1-P3, their sum. Do not include the power term here.
-- fixed_cost: the fixed terms before taxes: electricity's power term (término de potencia, P1+P2) or gas's
-  fixed term (término fijo). Not the meter rent.
-- taxes: every tax together (impuesto eléctrico / impuesto especial sobre la electricidad, impuesto
-  especial sobre hidrocarburos, IVA or IGIC).
-- other_cost: everything else (alquiler de equipos de medida, bono social, servicios, descuentos as negatives).
-- kwh: the energy used in kWh (for gas, the kWh the bill converts the m³ to).
-- m3: gas only, the m³ used. factor: gas only, the kWh per m³ the bill uses (factor de conversión, about 11-12).
-- reading_start, reading_end: gas only, the meter's readings in m³ at the start and end of the period
-  (lectura anterior / lectura actual), when printed.
-- power_kw: electricity only, the power contracted (potencia contratada) in kW, the highest period.
-- supplier: the company that sends the bill.
-Use null for anything the bill does not show. Never guess a number. sure is false when part of the bill
-is unreadable or the figures do not add up to the total; say why in note (in Spanish, one sentence)."""
-
-_NUMBER = {"type": ["number", "null"]}
-READ_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "kind": {"type": "string", "enum": ["power", "gas", "other"]},
-        "start": {"type": ["string", "null"]},
-        "end": {"type": ["string", "null"]},
-        **{name: _NUMBER for name in (*NUMBERS, *READINGS, "power_kw")},
-        "supplier": {"type": ["string", "null"]},
-        "sure": {"type": "boolean"},
-        "note": {"type": "string"},
-    },
-    "required": ["kind", "start", "end", *NUMBERS, *READINGS, "power_kw", "supplier", "sure", "note"],
-    "additionalProperties": False,
-}
-
-
-def read_answer(raw: Any) -> dict[str, Any]:
-    """The model's reading of a bill, as a draft for the owner to check: nothing is kept yet."""
-    if not isinstance(raw, dict):
-        return {"kind": None, "sure": False, "note": "no answer"}
-    draft: dict[str, Any] = {"kind": raw.get("kind") if raw.get("kind") in KINDS else None}
-    for name in ("start", "end"):
-        value = str(raw.get(name) or "")
-        draft[name] = value if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value) else None
-    for name in (*NUMBERS, *READINGS, "power_kw"):
-        value = raw.get(name)
-        draft[name] = (
-            round(float(value), 4) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
-        )
-    draft["supplier"] = str(raw.get("supplier") or "")[:80]
-    draft["sure"] = bool(raw.get("sure")) and draft["kind"] is not None
-    draft["note"] = str(raw.get("note") or "")[:300]
-    return draft
-
-
-async def read_bill(assistant: Any, document: bytes, mime: str) -> dict[str, Any]:
-    """Ask the assistant's model what a bill (a PDF or a photo) says."""
-    from .ai import AssistantError
-
-    data = f"data:{mime};base64,{base64.b64encode(document).decode()}"
-    part = (
-        {"type": "input_file", "filename": "factura.pdf", "file_data": data}
-        if mime == "application/pdf"
-        else {"type": "input_image", "image_url": data, "detail": "high"}
-    )
-    response = await assistant._post(  # noqa: SLF001 - the same call as the meter's photo (ai.py)
-        "/responses",
-        {
-            "model": assistant.model,
-            "instructions": READ_INSTRUCTIONS,
-            "input": [{"role": "user", "content": [{"type": "input_text", "text": "Read this bill."}, part]}],
-            "store": False,
-            "reasoning": {"effort": "low"},
-            "text": {"format": {"type": "json_schema", "name": "bill", "schema": READ_SCHEMA, "strict": True}},
-        },
-    )
-    text = "".join(
-        piece.get("text", "")
-        for item in response.get("output") or []
-        if item.get("type") == "message"
-        for piece in item.get("content") or []
-        if piece.get("type") == "output_text"
-    )
-    try:
-        return read_answer(json.loads(text))
-    except ValueError:
-        raise AssistantError("the model did not answer in JSON") from None
 
 
 # -- the demo ---------------------------------------------------------------------------
@@ -366,7 +474,7 @@ def demo_bills(today: date | None = None) -> Bills:
         end = (month.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
         days = (end - start).days + 1
         winter = month.month in (11, 12, 1, 2, 3)
-        kwh = round(days * (9.8 if winter else 7.6) * (1 + 0.04 * ((back * 7) % 5 - 2)), 1)
+        kwh = round(days * (15.2 if winter else 12.4) * (1 + 0.04 * ((back * 7) % 5 - 2)), 1)
         energy = round(kwh * (0.128 + 0.006 * (back % 4)), 2)
         fixed = round(days * 0.118, 2)
         other = round(days * 0.027, 2)
@@ -431,6 +539,33 @@ def demo_bills(today: date | None = None) -> Bills:
         )
         reading -= m3
         end = start - timedelta(days=1)
+    # Water every two months too: a quota, the water in brackets, the cànon and the waste taxes.
+    end = (first.replace(day=28) + timedelta(days=4)).replace(day=1) - timedelta(days=1)
+    for back in range(9):
+        start = (end.replace(day=1) - timedelta(days=1)).replace(day=1)
+        days = (end - start).days + 1
+        m3 = round(days * (0.27 + 0.02 * ((back * 5) % 4 - 1)))
+        energy, fixed, other = round(m3 * 1.83, 2), round(days * 0.34, 2), round(days * 0.37, 2)
+        taxes = round((m3 * 1.03 + days * 0.306) * 0.1, 2)
+        bills.bills.append(
+            {
+                **dict.fromkeys(FIGURES),
+                "id": f"w{back}",
+                "kind": "water",
+                "start": start.isoformat(),
+                "end": end.isoformat(),
+                "total": round(energy + fixed + other + taxes, 2),
+                "energy_cost": energy,
+                "fixed_cost": fixed,
+                "taxes": taxes,
+                "other_cost": other,
+                "m3": m3,
+                "supplier": "Aguas Demo",
+                "source": "mail",
+                "added": 0,
+            }
+        )
+        end = start - timedelta(days=1)
     bills._sort()  # noqa: SLF001
     return bills
 
@@ -449,19 +584,22 @@ def setup(
     spending: Any = None,
     assistant: Any = None,
     zone: Callable[[], tzinfo] = lambda: ZoneInfo("UTC"),
+    sources: Callable[[], dict[str, Any]] | None = None,
 ) -> None:
     """/api/bills: the bills, their terms and months; adding one teaches the gas and the electricity its prices."""
     app[BILLS] = bills
-    app[_HOOKS] = {"gas": gas, "spending": spending, "assistant": assistant, "zone": zone}
+    app[_HOOKS] = {"gas": gas, "spending": spending, "assistant": assistant, "zone": zone, "sources": sources}
     if spending is not None:
         spending.bills = bills
-    apply_gas(bills, gas)  # the prices of the latest gas bill, from the start
+    apply_gas(bills, gas, zone=zone())  # the prices of the latest gas bill, from the start
     app.router.add_get("/api/bills", _list)
     app.router.add_post("/api/bills", _add)
     app.router.add_put("/api/bills/{id}", _change)
     app.router.add_delete("/api/bills/{id}", _remove)
+    app.router.add_get("/api/bills/{id}/file", _file)
+    app.router.add_delete("/api/bills/reviews/{id}", _forget_review)
     if assistant is not None and assistant.enabled:
-        app.router.add_post("/api/bills/read", _read)
+        app.router.add_post("/api/bills/import", _import)
 
 
 def apply_gas(bills: Bills, gas: Any, bill: dict[str, Any] | None = None, zone: tzinfo | None = None) -> None:
@@ -469,18 +607,30 @@ def apply_gas(bills: Bills, gas: Any, bill: dict[str, Any] | None = None, zone: 
     if gas is None:
         return
     zone = zone or ZoneInfo("UTC")
+    # A bill without the meter's readings (an e-mail's) still says what its days burned between them all.
+    gas.billed = [
+        (
+            datetime(first.year, first.month, first.day, tzinfo=zone).timestamp(),
+            datetime(after.year, after.month, after.day, tzinfo=zone).timestamp(),
+            b["kwh"],
+        )
+        for b in bills.bills
+        if b["kind"] == "gas" and (b.get("reading_start") is None or b.get("reading_end") is None)
+        for first, after in [(span(b)[0], span(b)[1] + timedelta(days=1))]
+    ]
     terms = bills.terms("gas")
     # On start a price the owner typed stands; a bill added or changed since is newer, and wins.
     if terms and terms["price"] and (bill is not None or gas.price_source != "manual"):
         gas.from_bill(terms["price"], terms["fixed_per_day"], terms.get("factor"))
     if bill is None or bill["kind"] != "gas":
         return
-    for name, day in (("reading_start", bill["start"]), ("reading_end", bill["end"])):
+    first, last = span(bill)
+    for name, day in (("reading_start", first), ("reading_end", last)):
         value = bill.get(name)
         if value is None:
             continue
         # A reading of the start of the period is taken at the start of its first day, the end at the end of its last.
-        moment = date.fromisoformat(day) + timedelta(days=1 if name == "reading_end" else 0)
+        moment = day + timedelta(days=1 if name == "reading_end" else 0)
         at = datetime(moment.year, moment.month, moment.day, tzinfo=zone).timestamp() - (
             60 if name == "reading_end" else 0
         )
@@ -492,16 +642,25 @@ def apply_gas(bills: Bills, gas: Any, bill: dict[str, Any] | None = None, zone: 
             log.info("bills: the gas reading %s of %s was not kept: %s", value, day, error)
 
 
-def _after_change(request: web.Request, bill: dict[str, Any] | None, kind: str | None = None) -> None:
-    hooks = request.app[_HOOKS]
+def changed(app: web.Application, bill: dict[str, Any] | None, kind: str | None = None) -> None:
+    """A bill came, changed or went: the gas takes its prices, and the report is made anew."""
+    hooks = app[_HOOKS]
     if (bill or {}).get("kind", kind) == "gas":
-        apply_gas(request.app[BILLS], hooks["gas"], bill, hooks["zone"]())
+        apply_gas(app[BILLS], hooks["gas"], bill, hooks["zone"]())
     if hooks["spending"] is not None:
         hooks["spending"].forget()
 
 
 def _answer(request: web.Request, extra: dict[str, Any] | None = None) -> web.Response:
-    return web.json_response({"ok": True, **request.app[BILLS].describe(), **(extra or {})})
+    sources = request.app[_HOOKS].get("sources")
+    return web.json_response(
+        {
+            "ok": True,
+            **request.app[BILLS].describe(),
+            "sources": sources() if sources is not None else {},
+            **(extra or {}),
+        }
+    )
 
 
 async def _list(request: web.Request) -> web.Response:
@@ -520,7 +679,7 @@ async def _add(request: web.Request) -> web.Response:
         bill = request.app[BILLS].add(body)
     except BillError as error:
         return _fail(str(error))
-    _after_change(request, bill)
+    changed(request.app, bill)
     log.info("a %s bill of %s–%s was added: %.2f €", bill["kind"], bill["start"], bill["end"], bill["total"])
     return _answer(request, {"bill": bill})
 
@@ -534,7 +693,7 @@ async def _change(request: web.Request) -> web.Response:
         bill = request.app[BILLS].update(request.match_info["id"], body)
     except BillError as error:
         return _fail(str(error), 404 if "no such" in str(error) else 400)
-    _after_change(request, bill)
+    changed(request.app, bill)
     return _answer(request, {"bill": bill})
 
 
@@ -548,17 +707,41 @@ async def _remove(request: web.Request) -> web.Response:
         bills.remove(request.match_info["id"])
     except BillError as error:
         return _fail(str(error), 404)
-    _after_change(request, None, kind)
+    changed(request.app, None, kind)
     return _answer(request)
 
 
-async def _read(request: web.Request) -> web.Response:
-    """Read a bill's PDF or photo with the assistant's model; the page shows the figures to check, nothing is kept."""
+async def _forget_review(request: web.Request) -> web.Response:
+    from .assistant_routes import _fail, _owner_only
+
+    await _owner_only(request)
+    try:
+        request.app[BILLS].forget_review(request.match_info["id"])
+    except BillError as error:
+        return _fail(str(error), 404)
+    return _answer(request)
+
+
+async def _file(request: web.Request) -> web.StreamResponse:
+    """The bill's own PDF or photo. It has names, addresses and part of an account number: only for the owner."""
+    from .assistant_routes import _owner_only
+
+    await _owner_only(request)
+    bills = request.app[BILLS]
+    wanted = request.match_info["id"]
+    name = next((b.get("file") for b in (*bills.bills, *bills.reviews) if b["id"] == wanted), None)
+    if not name or bills.folder is None or not (bills.folder / name).is_file():
+        raise web.HTTPNotFound(text="no document")
+    return web.FileResponse(bills.folder / name, headers={"Cache-Control": "no-store"})
+
+
+async def _import(request: web.Request) -> web.Response:
+    """A bill's PDF or photo: the model reads it, and it is kept when its figures agree (Bills.receive)."""
     from .ai import AssistantError, BudgetError
-    from .assistant_routes import _fail, _same_origin
+    from .assistant_routes import _fail, _owner_only
     from .viewer import normalize_address
 
-    _same_origin(request)
+    await _owner_only(request)
     kind = (request.content_type or "").lower()
     if kind not in FILE_TYPES:
         return _fail("send the bill as a PDF or a photo", 415)
@@ -571,13 +754,21 @@ async def _read(request: web.Request) -> web.Response:
             raise web.HTTPRequestEntityTooLarge(max_size=MAX_FILE, actual_size=len(document))
     if not document:
         return _fail("send the bill as a PDF or a photo")
-    assistant = request.app[_HOOKS]["assistant"]
+    bills, hooks = request.app[BILLS], request.app[_HOOKS]
+    raw = bytes(document)
+    if (known := bills.known(raw)) is not None:
+        found = {"status": "review", "review": known} if "draft" in known else {"status": "duplicate", "bill": known}
+        return _answer(request, {"result": found})
+    assistant = hooks["assistant"]
     try:
         assistant.budget.take("quick", normalize_address(request.remote))
-        draft = await read_bill(assistant, bytes(document), kind)
+        draft = await read_bill(assistant, raw, kind)
     except BudgetError as error:
         return _fail(str(error), 429)
     except AssistantError as error:
         return _fail(str(error), 502)
-    draft["source"] = "pdf" if kind == "application/pdf" else "photo"
-    return web.json_response({"ok": True, "draft": draft}, headers={"Cache-Control": "no-store"})
+    result = bills.receive(draft, "pdf" if kind == "application/pdf" else "photo", raw, kind)
+    log.info("a document was read as a bill: %s", result["status"])
+    if result["status"] in ("added", "updated"):
+        changed(request.app, result["bill"])
+    return _answer(request, {"result": result})

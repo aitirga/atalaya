@@ -442,21 +442,55 @@ an estimate of the month's gas, Spending shows it too. Only the owner removes
 readings or changes the price.
 
 **Bills.** Spending has three panels: Power, Gas and Bills. Under Bills you
-add the house's electricity and gas bills, typed or read by the assistant's
-model from the PDF or a photo (you check the figures before saving; reading
-needs `openai_api_key`). A bill gives what no sensor in the house does: what
-the whole house used and what it cost. The latest bill of each kind sets the
-prices Atalaya uses: the price of one more kWh with its taxes, and the fixed
-charge a day (power contracted, the meter, the gas standing charge). For gas it
-also sets the m³-to-kWh factor and adds the meter readings the bill prints. A
-price you set by hand stays after a restart, but a newer bill replaces it. For
-electricity, the
-kWh a day on the bill minus what Atalaya measured in the same days is the part
-of the house with no meter (fridge, lights, router…). It is added every day, so
-Power shows the whole house and the bill it is heading for. The Bills panel
-shows this month's expected bill, the bills month by month (spread over
-calendar months by their days), what a kWh cost bill after bill, and the list.
-Only the owner adds, changes or removes bills.
+upload the house's electricity, gas and water bills, PDFs or photos, several at
+once (it needs `openai_api_key`; they can also be typed). The model says what
+each one is and copies its figures and lines; Atalaya does the sums: the lines
+must add up to the total, the days fit the dates, the peak, flat and valley kWh
+give the total, the meter's readings give the m³. When everything agrees the
+bill is kept on its own; when something does not, it waits under **To check**
+with the reason. The same document is not read twice, and the PDF of a bill that
+first came by e-mail completes it. The documents stay in Atalaya's data folder.
+The model is sent the whole document and is asked not to copy names, addresses,
+contracts or accounts, and Atalaya does not store them outside the document.
+
+The latest bill of each kind sets the prices Atalaya uses: one more kWh (or m³)
+with its taxes, and the fixed charge a day. For gas it also sets the m³-to-kWh
+factor and adds the meter readings the bill prints. A price you set by hand
+stays after a restart, but a newer bill replaces it. Only the owner adds,
+changes or removes bills.
+
+**What the bills teach.** Home Assistant forgets its history after some days, so
+Atalaya writes down what each day measured and estimated, for good. A small
+model compares that with the bills and learns what no sensor sees: the
+electricity with no meter (and how it changes with the season), how far off the
+estimates of the appliances are, how much gas goes in hot water and cooking and
+how much in each hour of heating, and the water a day. It starts from sensible
+guesses and trusts the bills more as they come. Spending uses it for the whole
+house's figures and for the next bills, each with the range it should fall in 8
+times out of 10. The Bills panel shows each electricity bill split in measured,
+estimated and unseen, and how far off the model is on periods it was not shown,
+next to simply repeating the one before. Bills older than the plugs are compared
+with the plugs' first weeks, and the page says so.
+
+**Bills on their own.** The suppliers' websites are not signed in to: they keep
+automatic visits out with captchas. Two other ways are, every six hours or with
+**Look now**:
+
+- **The mailbox** (`bills_mail_host`, `_user`, `_password`, `_folder`): any
+  mailbox with IMAP, opened read-only. It reads the bill attached or, when there
+  is none, the figures in the message. In `INBOX` it only opens messages from
+  Endesa, Energía XXI and Aigües de Barcelona; in a folder of its own, all of
+  them. In Gmail: turn on two-step verification, create an app password, make a
+  label (`Facturas`) with a filter that puts the suppliers' messages in it, and
+  use `imap.gmail.com` with that label as the folder. An app password opens the
+  whole mailbox, so an account only for bills, which the others forward to, is
+  the safer choice. A message that only says a bill is ready, without figures,
+  brings nothing: upload that PDF.
+- **Datadis** (`datadis_user`, `datadis_password`): the distributors' own
+  platform, with the electricity meter hour by hour. The holder of the
+  electricity contract signs up at datadis.es. Atalaya asks once a day, and the
+  data runs a couple of days late. With it the model learns day by day instead
+  of bill by bill. It covers electricity only.
 
 The climate schedule marks, for today, where the boiler left it: nobody home
 (the away set point), a change by hand, or the heating off.
@@ -1942,6 +1976,11 @@ data. Whoever holds it can save automations, so keep it like a password.
 - `spotify_player`: Music Assistant player or group entity for the living room.
 - `spotify_moderators`: list of person entity IDs. Empty uses Aitor and Gerard.
 - `openai_api_key`: your OpenAI key for the assistant; empty turns it off.
+- `bills_mail_host`, `bills_mail_user`, `bills_mail_password`,
+  `bills_mail_folder`: the mailbox the bills arrive in (IMAP over TLS, read
+  only); empty turns it off. See **Bills on their own**.
+- `datadis_user`, `datadis_password`: your datadis.es account, for the
+  electricity meter's hourly curve; empty turns it off.
 - `ai_model`, `voice_model`, `voice`: the chat model (`gpt-6.1-terra`), the
   Realtime voice model (`gpt-realtime-2.1`) and its voice (`marin`).
 - `quick_model`: the cheap model that sorts typed and spoken shopping items

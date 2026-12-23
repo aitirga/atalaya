@@ -75,6 +75,12 @@ options:
   esports_notify: []
   podimo_email: ""
   podimo_password: ""
+  bills_mail_host: ""
+  bills_mail_user: ""
+  bills_mail_password: ""
+  bills_mail_folder: ""
+  datadis_user: ""
+  datadis_password: ""
 schema:
   language: list(auto|es|en)
   allowed_hosts:
@@ -177,3 +183,12 @@ schema:
   # its app does and keeps the token in its data folder. Empty: podcasts can be found and followed only.
   podimo_email: str?
   podimo_password: password?
+  # A mailbox (IMAP over TLS, read only) where the suppliers' new-bill messages arrive, and the folder of it that
+  # keeps them (Facturas); in the inbox only the suppliers' own messages are opened. See the Documentation tab.
+  bills_mail_host: str?
+  bills_mail_user: str?
+  bills_mail_password: password?
+  bills_mail_folder: str?
+  # The account at datadis.es of the holder of the electricity contract (their NIF): the hourly curve of the meter.
+  datadis_user: str?
+  datadis_password: password?

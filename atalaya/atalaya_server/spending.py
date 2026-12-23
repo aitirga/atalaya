@@ -42,6 +42,8 @@ from datetime import date, datetime, timedelta, tzinfo
 from typing import Any
 
 from .appliances import Appliance, is_running, progressing, status
+from .energy_ledger import Ledger
+from .energy_model import HouseModel
 from .estimates import Device, Estimates, draw_now, find_devices, history_kwh
 from .gas import Gas
 from .plug_blocks import BASE_DAYS, OTHERS, Block, Blocks, draws_now, learn_base, on_spans, shared_kwh, split, timeline
@@ -278,6 +280,8 @@ class Spending:
         self.gas = gas
         self.bills: Any = None  # the bills (bills.py): the latest electricity bill sets the price
         self.estimates: Estimates | None = None  # what the lights and small devices used, looked at each minute
+        self.ledger: Ledger | None = None  # what was counted each day, kept for good (energy_ledger.py)
+        self.model: HouseModel | None = None  # and what explains the bills with it (energy_model.py)
         self._devices: dict[str, Device] = {}
         self._cache: tuple[float, dict[str, Any]] | None = None
         self.blocks = Blocks()  # the plugs with devices behind them and the house's base (plug_blocks.py)
@@ -382,6 +386,9 @@ class Spending:
             heater.pop("targets", None)
             on, full = heating_hours(heater.pop("segments"), bounds)
             heating.append({**heater, "hours_on": on, "hours_full": full})
+        # The model first: it teaches the gas how much of it is hot water.
+        counted = {"days": [d.isoformat() for d in days], "consumers": consumers, "heating": heating}
+        house = self._explain(counted)
         gas, tado_energy = await self._gas(days, bounds, heating)
 
         # The latest electricity bill knows the price better than the app's option: taxes and all.
@@ -389,7 +396,7 @@ class Spending:
         price = terms["price"] if terms and terms.get("price") else settings.price_per_kwh
         result = {
             "generated_at": now.timestamp(),
-            "days": [d.isoformat() for d in days],
+            "days": counted["days"],
             "price_per_kwh": price,
             "price_source": "bill" if terms and terms.get("price") else "option",
             "power_terms": terms,
@@ -398,9 +405,26 @@ class Spending:
             "heating": heating,
             "gas": gas,
             "tado_energy": tado_energy,
+            "house": house,
         }
         self._cache = (time.time(), result)
         return result
+
+    def _told(self, day: date) -> bool:
+        """Whether tado itself reported that day's heating, whatever the recorder has forgotten."""
+        rooms = set(self.rooms().values())
+        return bool(rooms) and self.tado is not None and all(f"{r}|{day.isoformat()}" in self.tado.days for r in rooms)
+
+    def _explain(self, counted: dict[str, Any]) -> dict[str, Any] | None:
+        """Write the days down and put the model to them; the report goes on without it if it fails."""
+        if self.ledger is None or self.model is None:
+            return None
+        try:
+            self.ledger.ingest(counted, self._told)
+            return self.model.describe(counted)
+        except Exception:  # noqa: BLE001 - what the house spends is worth showing without a model
+            log.exception("the model of the house failed")
+            return None
 
     def protect(self) -> list[Block]:
         """The blocks now, with their plugs' switches kept on (hidden, never turned off)."""

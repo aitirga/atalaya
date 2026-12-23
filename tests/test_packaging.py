@@ -70,9 +70,16 @@ def test_the_manifest_is_installable():
             "esports_notify",
             "podimo_email",
             "podimo_password",
+            "bills_mail_host",
+            "bills_mail_user",
+            "bills_mail_password",
+            "bills_mail_folder",
+            "datadis_user",
+            "datadis_password",
         }
     )
-    assert manifest["schema"]["podimo_password"].startswith("password"), "the password must not show in the UI"
+    for name in ("podimo_password", "bills_mail_password", "datadis_password"):
+        assert manifest["schema"][name].startswith("password"), "the password must not show in the UI"
     assert manifest["schema"]["openai_api_key"].startswith("password"), "the key must not show in the UI"
     assert manifest["schema"]["typesafe_api_key"].startswith("password"), "the key must not show in the UI"
     assert "ssl" in manifest["map"], "HTTPS for the microphone reads /ssl"

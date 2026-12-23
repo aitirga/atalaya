@@ -80,16 +80,17 @@ export function MonthRun({ actual, last, forecast, daysInMonth, money, label, to
 }
 
 /**
- * Month by month, electricity and gas stacked. A month the bills do not cover whole is pale; the month
+ * Month by month, electricity, gas and water stacked. A month the bills do not cover whole is pale; the month
  * under way, when given, is its forecast in dashes.
  */
 export function MonthBars({ months, money, label }) {
   const [picked, setPicked] = useState(null);
   if (!months.length) return null;
-  const total = (m) => (m.power || 0) + (m.gas || 0);
+  const total = (m) => (m.power || 0) + (m.gas || 0) + (m.water || 0);
+  const has = (kind) => months.some((m) => m[kind]);
   const top = scale(Math.max(...months.map(total), 0.01));
   const shown = months[picked ?? months.length - 1];
-  const parts = [shown.power != null && t("ec.power_money", { money: money(shown.power) }), shown.gas != null && t("ec.gas_money", { money: money(shown.gas) })].filter(Boolean);
+  const parts = [shown.power != null && t("ec.power_money", { money: money(shown.power) }), shown.gas != null && t("ec.gas_money", { money: money(shown.gas) }), shown.water != null && t("ec.water_money", { money: money(shown.water) })].filter(Boolean);
   return html`<div class="ec ec-months">
     <div class="ec-readout">
       <b>${monthYear(shown.month)}${shown.forecast ? ` · ${t("ec.forecast_short")}` : ""}</b>
@@ -107,6 +108,7 @@ export function MonthBars({ months, money, label }) {
           onPointerEnter=${(event) => event.pointerType === "mouse" && setPicked(i)}
         >
           <span class="stack" style=${`height:${(total(m) / top.max) * 100}%`}>
+            ${m.water ? html`<i class="water" style=${`flex:${m.water}`}></i>` : null}
             ${m.gas ? html`<i class="gas" style=${`flex:${m.gas}`}></i>` : null}
             ${m.power ? html`<i class="luz" style=${`flex:${m.power}`}></i>` : null}
           </span>
@@ -115,8 +117,9 @@ export function MonthBars({ months, money, label }) {
       )}
     </div>
     <div class="ec-legend">
-      <span><i class="luz"></i>${t("ec.power")}</span>
-      <span><i class="gas"></i>${t("ec.gas")}</span>
+      ${has("power") && html`<span><i class="luz"></i>${t("ec.power")}</span>`}
+      ${has("gas") && html`<span><i class="gas"></i>${t("ec.gas")}</span>`}
+      ${has("water") && html`<span><i class="water"></i>${t("ec.water")}</span>`}
       ${months.some((m) => m.forecast) && html`<span><i class="dash"></i>${t("ec.forecast")}</span>`}
     </div>
   </div>`;

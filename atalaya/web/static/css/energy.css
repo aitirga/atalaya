@@ -1,9 +1,9 @@
 /* Gasto's charts (views/energy-charts.js), the whole house against the bill, and the bills (views/bills.js).
    Electricity is orange (--heat), as the rest of Gasto; gas is blue, as its flame. */
 
-:root { --power: var(--heat); --gas: #2f74e0; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --gas: #6fa6ff; } }
-:root[data-theme="dark"] { --gas: #6fa6ff; }
+:root { --power: var(--heat); --gas: #2f74e0; --water: #14a3a8; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --gas: #6fa6ff; --water: #45cdd0; } }
+:root[data-theme="dark"] { --gas: #6fa6ff; --water: #45cdd0; }
 
 /* Two charts side by side on a desk, one under the other on a phone. */
 .ec-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
@@ -29,6 +29,7 @@
 .ec-legend span { display: inline-flex; align-items: center; gap: 6px; }
 .ec-legend i { width: 14px; height: 10px; border-radius: 3px; background: var(--power); }
 .ec-legend i.gas { background: var(--gas); }
+.ec-legend i.water { background: var(--water); }
 .ec-legend i.pale { opacity: 0.4; }
 .ec-legend i.line { height: 3px; border-radius: 2px; background: var(--tone, var(--power)); }
 .ec-legend i.dash { height: 0; border-top: 2px dashed var(--tone, var(--power)); background: none; border-radius: 0; }
@@ -64,6 +65,7 @@
 .ec-bar .stack { grid-area: 1 / 1; display: flex; flex-direction: column; justify-content: flex-end; min-height: 2px; overflow: hidden; border-radius: 6px 6px 2px 2px; opacity: 0.8; transition: opacity 0.15s; }
 .ec-bar .stack i { display: block; flex: 1; min-height: 2px; background: var(--power); }
 .ec-bar .stack i.gas { background: var(--gas); }
+.ec-bar .stack i.water { background: var(--water); }
 .ec-bar .stack i + i { border-top: 2px solid var(--surface-solid); }
 .ec-bar.partial .stack { opacity: 0.42; }
 .ec-bar.on .stack { opacity: 1; }
@@ -138,6 +140,10 @@
 .bills-hero-sub .muted { color: inherit; opacity: 0.8; }
 .bills-add { background: rgb(255 255 255 / 0.95); color: #0f5e46; border-color: transparent; text-shadow: none; }
 .bills-add .icon { color: #0f5e46; }
+.bills-hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.bills-hero-actions label { cursor: pointer; }
+.bills-write { background: rgb(255 255 255 / 0.16); color: #fff; border-color: rgb(255 255 255 / 0.35); text-shadow: none; }
+.bills-write .icon { color: #fff; }
 
 .bills-empty { display: grid; justify-items: center; gap: 10px; padding: 30px 24px; text-align: center; }
 .bills-empty-icon { display: grid; place-items: center; width: 52px; height: 52px; border-radius: 16px; background: color-mix(in srgb, var(--ok) 14%, transparent); color: var(--ok); }
@@ -147,6 +153,40 @@
 .bill-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .bill-row .row-icon.luz { background: color-mix(in srgb, var(--power) 14%, transparent); color: var(--power); }
 .bill-row .row-icon.gas { background: color-mix(in srgb, var(--gas) 14%, transparent); color: var(--gas); }
+.bill-row .row-icon.water, .bill-imported .row-icon.water { background: color-mix(in srgb, var(--water) 14%, transparent); color: var(--water); }
+.bill-imported .row-icon.luz { background: color-mix(in srgb, var(--power) 14%, transparent); color: var(--power); }
+.bill-imported .row-icon.gas { background: color-mix(in srgb, var(--gas) 14%, transparent); color: var(--gas); }
+.bill-row .row-icon.warn { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--warn); }
+.row-text small.bad { color: var(--warn); }
+
+/* The bills to come: a card each, its colour on the edge of the figure. */
+.bill-next { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; }
+.bill-next-card { --tone: var(--power); display: grid; gap: 3px; padding: 16px 18px; font-variant-numeric: tabular-nums; }
+.bill-next-card.gas { --tone: var(--gas); }
+.bill-next-card.water { --tone: var(--water); }
+.bill-next-kind { display: inline-flex; align-items: center; gap: 6px; color: var(--tone); font-size: 13.5px; font-weight: 620; }
+.bill-next-kind .icon { width: 16px; height: 16px; }
+.bill-next-card b { font-family: var(--display); font-size: 32px; font-weight: 300; letter-spacing: -0.02em; line-height: 1.15; }
+.bill-next-card > span:not(.bill-next-kind) { color: var(--text-2); font-size: 13.5px; }
+.bill-next-card small { color: var(--text-3); font-size: 12px; }
+
+/* Each bill against what was counted on its days. */
+.bill-insights { display: grid; gap: 16px; padding: 16px 18px; }
+.bill-cmp { display: grid; gap: 6px; }
+.bill-cmp-head { display: flex; justify-content: space-between; gap: 12px; font-variant-numeric: tabular-nums; }
+.bill-cmp-head b { font-weight: 620; }
+.bill-cmp small { color: var(--text-2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.bill-cmp small.muted { color: var(--text-3); }
+.bill-cmp-bar { display: flex; gap: 2px; height: 14px; overflow: hidden; border-radius: 999px; background: var(--surface-2); }
+.bill-cmp-bar i.measured, .bill-cmp-legend i.measured { background: var(--power); }
+.bill-cmp-bar i.estimated, .bill-cmp-legend i.estimated { background: color-mix(in srgb, var(--power) 52%, var(--surface-solid)); }
+.bill-cmp-bar i.rest, .bill-cmp-legend i.rest { background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--power) 32%, transparent) 0 4px, color-mix(in srgb, var(--power) 14%, transparent) 4px 8px); }
+.bill-cmp-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; color: var(--text-3); font-size: 12px; }
+.bill-cmp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.bill-cmp-legend i { width: 14px; height: 10px; border-radius: 3px; }
+.bill-learnt { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 13.5px; }
+.bill-learnt .muted { color: var(--text-3); }
+
 .bills-more { width: 100%; justify-content: center; border: 0; background: none; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 .bill-total { display: grid; justify-items: end; gap: 1px; font-variant-numeric: tabular-nums; }
 .bill-total b { font-weight: 620; }
@@ -154,9 +194,12 @@
 
 /* The bill's sheet. */
 .bill-form { display: grid; gap: 14px; }
-.bill-read { justify-content: center; background: var(--ai-soft, rgb(109 76 255 / 0.1)); color: var(--ai, #6d4cff); border-color: transparent; cursor: pointer; }
-.bill-read .icon { color: var(--ai, #6d4cff); }
-.bill-read.busy { opacity: 0.7; }
+.bill-open { justify-self: start; }
+.bill-lines { font-size: 13.5px; }
+.bill-lines summary { cursor: pointer; color: var(--text-2); }
+.bill-lines div { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.bill-lines div span { color: var(--text-2); }
+.bill-lines div b { font-weight: 600; white-space: nowrap; }
 .bill-message { margin: 0; padding: 10px 12px; border-radius: var(--r-s); font-size: 13.5px; }
 .bill-message.ai { background: var(--ai-soft, rgb(109 76 255 / 0.1)); color: var(--text); }
 .bill-message.warn { background: color-mix(in srgb, var(--warn) 13%, transparent); color: var(--text); }
@@ -180,5 +223,7 @@
   .ec-days .ec-plot.bars { gap: 1.5px; }
   .bills-hero { padding: 22px 20px; }
   .bills-hero-value { font-size: 46px; }
-  .bills-add { width: 100%; justify-content: center; }
+  .bills-hero-actions { width: 100%; }
+  .bills-hero-actions .btn { flex: 1; justify-content: center; }
+  .bill-next { grid-template-columns: minmax(0, 1fr); }
 }

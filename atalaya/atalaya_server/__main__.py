@@ -53,6 +53,7 @@ from . import (
     announce,
     assistant_routes,
     autopilot,
+    bill_sources,
     bills,
     boost,
     checkup,
@@ -84,10 +85,14 @@ from .access import NOTICE, Access, QuietStrangers, clean_host
 from .acme import DIRECTORY, PublicCertificate, challenge_app
 from .ai import Assistant
 from .app import create_app
+from .bill_mail import Mailbox
 from .boost import Booster
 from .catalog import Catalog
 from .creations import Creations, demo_creations
+from .datadis import Datadis
 from .demo import DemoHub
+from .energy_ledger import Ledger, keep
+from .energy_model import HouseModel
 from .esports import DemoEsports, Esports
 from .floorplan import FloorPlan, demo_plan
 from .gas import Gas, demo_gas
@@ -296,6 +301,9 @@ def main() -> None:
     # What the lights and small devices used each day, looked at each minute (estimates.py).
     estimates_dir = data / "estimates"
     estimates_dir.mkdir(exist_ok=True)
+    # The distributor's hourly curve of the house's meter (datadis.py).
+    energy_dir = data / "energy"
+    energy_dir.mkdir(exist_ok=True)
     # What the owner silenced in the home's checkup (checkup.py).
     checkup_dir = data / "checkup"
     checkup_dir.mkdir(exist_ok=True)
@@ -421,14 +429,40 @@ def main() -> None:
         spending.blocks = plug_blocks.Blocks(estimates_dir / "blocks.json")
     plug_blocks.setup(app, spending.protect)
     estimates.setup(app, spending.estimates)
+    demo = hub.mode == "demo"
+    house_bills = bills.demo_bills() if demo else bills.Bills(bills_dir / "bills.json")
+
+    def secret(name: str) -> str:
+        return str(options.get(name) or os.environ.get(f"ATALAYA_{name.upper()}") or "")
+
+    # The bills that come by e-mail and the meter's hourly curve: looked for on their own (bill_sources.py).
+    mailbox = Mailbox(
+        secret("bills_mail_host"),
+        secret("bills_mail_user"),
+        secret("bills_mail_password"),
+        secret("bills_mail_folder"),
+        bills_dir / "mail.json",
+    )
+    datadis = Datadis(secret("datadis_user"), secret("datadis_password"), energy_dir / "datadis.json")
+    datadis.on_change = spending.forget
+    sources = bill_sources.Sources(None if demo else mailbox, None if demo else datadis, assistant)
     bills.setup(
         app,
-        bills.demo_bills() if hub.mode == "demo" else bills.Bills(bills_dir / "bills.json"),
+        house_bills,
         gas=gas,
-        spending=app[assistant_routes.SPENDING],
+        spending=spending,
         assistant=assistant,
         zone=toolbox.time_zone,
+        sources=sources.describe,
     )
+    # What was counted each day, kept for good, and the model that explains the bills with it. The demo's
+    # history is whole, so all of it counts.
+    spending.ledger = Ledger(None, fresh_days=70) if demo else Ledger(estimates_dir / "ledger.json")
+    spending.model = HouseModel(
+        spending.ledger, house_bills, gas, curve=lambda: {} if demo else datadis.kwh(), night=datadis.night_w
+    )
+    model = spending.model
+    bill_sources.setup(app, sources, *([] if demo else [lambda: keep(spending.ledger, spending, model.needed)]))
     notify = [str(name) for name in options.get("shopping_notify") or []]
     notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)

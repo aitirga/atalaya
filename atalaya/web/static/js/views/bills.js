@@ -1,14 +1,16 @@
-// The bills of electricity and gas (bills.py): add them from their PDF or a photo (the AI reads the
-// figures, the owner checks them) or by hand, see them month by month and what a kWh has cost, and
-// what this month's bills will come to. The latest bill of each kind sets the prices Atalaya uses.
+// The bills of electricity, gas and water (bills.py): their PDFs or photos, several at once, which the AI
+// reads and sorts. The ones whose figures agree are kept; the rest wait here for the owner. Also by hand.
+// Then the bills to come, what each says against what Atalaya counted (bill-insights.js), month by month
+// and what a kWh has cost. The latest bill of each kind sets the prices Atalaya uses.
 
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { num, t } from "../i18n.js";
-import { effectiveLang, toast, useStore } from "../store.js";
+import { toast, useStore } from "../store.js";
 import { Sheet } from "../sheet.js";
 import { SectionHead } from "../ui.js";
+import { AutoSources, Insights, KIND_ICON, NextBills, period } from "./bill-insights.js";
 import { MonthBars, PriceSteps, cls } from "./energy-charts.js";
 import { shrink } from "./gas.js";
 
@@ -54,14 +56,10 @@ async function send(path, method, body) {
   return answer;
 }
 
-const KIND_ICON = { power: "bolt", gas: "flame" };
-const day = (iso, options) => new Date(`${iso}T12:00:00`).toLocaleDateString(effectiveLang(), options);
-export function period(bill) {
-  const sameYear = bill.start.slice(0, 4) === bill.end.slice(0, 4);
-  return `${day(bill.start, sameYear ? { day: "numeric", month: "short" } : { day: "numeric", month: "short", year: "numeric" })} – ${day(bill.end, { day: "numeric", month: "short", year: "numeric" })}`;
-}
-
 // -- the month by month, and the forecast of this one ------------------------------------------
+
+const KINDS = ["power", "gas", "water"];
+const costOf = (month) => KINDS.reduce((sum, kind) => sum + (month[kind]?.cost || 0), 0);
 
 /** The bills' months (the last `count`), with this month's forecast when the bills do not cover it yet. */
 export function monthSeries(data, forecast, count = 12) {
@@ -73,12 +71,13 @@ export function monthSeries(data, forecast, count = 12) {
       month: m.month,
       power: m.power?.cost ?? null,
       gas: m.gas?.cost ?? null,
-      partial: !(m.power?.whole ?? true) || !(m.gas?.whole ?? true),
+      water: m.water?.cost ?? null,
+      partial: KINDS.some((kind) => !(m[kind]?.whole ?? true)),
     }));
   const covered = months.find((m) => m.month === thisMonth);
-  if (forecast && (forecast.power != null || forecast.gas != null) && (!covered || covered.partial)) {
+  if (forecast && KINDS.some((kind) => forecast[kind] != null) && (!covered || covered.partial)) {
     const kept = months.filter((m) => m.month !== thisMonth);
-    kept.push({ month: thisMonth, power: forecast.power, gas: forecast.gas, forecast: true });
+    kept.push({ month: thisMonth, power: forecast.power, gas: forecast.gas, water: forecast.water, forecast: true });
     return kept.slice(-count);
   }
   return months.slice(-count);
@@ -89,8 +88,7 @@ function yearBefore(data) {
   const now = new Date();
   const key = `${now.getFullYear() - 1}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const month = (data?.months || []).find((m) => m.month === key);
-  if (!month) return null;
-  return (month.power?.cost || 0) + (month.gas?.cost || 0);
+  return month ? costOf(month) : null;
 }
 
 function lastTwelve(data) {
@@ -98,28 +96,97 @@ function lastTwelve(data) {
   const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   const months = (data?.months || []).filter((m) => m.month < thisMonth).slice(-12);
   if (!months.length) return null;
-  const power = months.reduce((s, m) => s + (m.power?.cost || 0), 0);
-  const gas = months.reduce((s, m) => s + (m.gas?.cost || 0), 0);
-  return { power, gas, total: power + gas, count: months.length };
+  return { total: months.reduce((sum, month) => sum + costOf(month), 0), count: months.length };
 }
 
 // -- the panel ------------------------------------------------------------------------------------
 
-/** Facturas: this month's forecast, the months, the prices and the bills. `forecast`: {power, gas} in money. */
 const SHOWN = 6;
 
-export function BillsPanel({ forecast, money }) {
+const problemsText = (review) =>
+  [t("bill.review_intro"), ...review.problems.map((code) => t(`bill.problem.${code}`)), review.draft.note].filter(Boolean).join(" ");
+
+/** The files picked, read one after another: how each went is said in the list, and the page follows. */
+function useImport(onDone) {
+  const [files, setFiles] = useState([]); // [{ name, status, note }]
+  const running = files.some((file) => file.status === "waiting" || file.status === "reading");
+  const start = async (picked) => {
+    if (!picked.length || running) return;
+    const list = picked.map((file) => ({ name: file.name, status: "waiting" }));
+    setFiles(list);
+    const mark = (i, values) => {
+      list[i] = { ...list[i], ...values };
+      setFiles([...list]);
+    };
+    for (const [i, file] of picked.entries()) {
+      mark(i, { status: "reading" });
+      try {
+        const answer = await send("api/bills/import", "POST", file.type === "application/pdf" ? file : await shrink(file));
+        const found = answer.result.bill || answer.result.review?.draft;
+        mark(i, { status: answer.result.status, note: answer.result.note, kind: found?.kind, start: found?.start, end: found?.end });
+      } catch (error) {
+        mark(i, { status: "failed", note: error.message });
+      }
+    }
+    await loadBills();
+    onDone();
+  };
+  return { files, running, start, clear: () => setFiles([]) };
+}
+
+function Imported({ files, running, onClear }) {
+  if (!files.length) return null;
+  return html`<div class="card rows bill-imported" aria-live="polite">
+    ${files.map(
+      (file, i) => html`<div class="row" key=${i}>
+        <span class=${`row-icon ${file.kind ? cls(file.kind) : ""}`}><${Icon} name=${KIND_ICON[file.kind] || "receipt"} /></span>
+        <span class="row-text">
+          <b>${file.start && file.end ? `${t(`ec.${file.kind}`)}, ${period(file)}` : file.name}</b>
+          <small class=${file.status === "failed" ? "bad" : ""}>${t(`bill.import.${file.status}`)}${file.note ? `: ${file.note}` : ""}</small>
+        </span>
+      </div>`,
+    )}
+    ${!running && html`<button type="button" class="row bills-more" onClick=${onClear}>${t("bill.import_close")}</button>`}
+  </div>`;
+}
+
+/**
+ * Facturas. `forecast`: this month's money by kind; `house`: what the model says (energy_model.py);
+ * `onChange`: a bill came or changed, so what the house spends has to be asked for again.
+ */
+export function BillsPanel({ forecast, house, money, onChange }) {
   const { data, error } = useBills();
   const store = useStore();
   const [all, setAll] = useState(false);
-  const [sheet, setSheet] = useState(null); // {} to add, { bill } to change
+  const [sheet, setSheet] = useState(null); // {} to add, { bill } to change, { review } to settle
+  const imports = useImport(onChange);
   const canRead = !!store.assistant?.enabled;
   if (!data) return html`<div class="card empty">${error ? t("bill.error", { error }) : t("spend.loading")}</div>`;
   const bills = data.bills || [];
   const months = monthSeries(data, forecast);
   const before = yearBefore(data);
   const year = lastTwelve(data);
-  const total = forecast ? (forecast.power || 0) + (forecast.gas || 0) : null;
+  const total = forecast ? KINDS.reduce((sum, kind) => sum + (forecast[kind] || 0), 0) : null;
+  const reviews = data.reviews || [];
+  const pick = (primary) =>
+    canRead
+      ? html`<label class=${`btn${primary ? " primary" : " bills-add"}${imports.running ? " busy" : ""}`}>
+          <${Icon} name="sparkles" /><span>${t(imports.running ? "bill.reading" : "bill.upload")}</span>
+          <input
+            type="file"
+            accept="application/pdf,image/*"
+            multiple
+            hidden
+            disabled=${imports.running}
+            onChange=${(event) => {
+              const picked = [...event.currentTarget.files];
+              event.currentTarget.value = "";
+              imports.start(picked);
+            }}
+          />
+        </label>`
+      : null;
+  const write = (label, className) => html`<button type="button" class=${`btn ${className}`} onClick=${() => setSheet({})}><${Icon} name=${canRead ? "pen" : "plus"} /><span>${t(label)}</span></button>`;
   const series = ["power", "gas"].map((kind) => ({
     kind,
     points: bills
@@ -136,20 +203,41 @@ export function BillsPanel({ forecast, money }) {
         <span class="bills-hero-sub">
           ${forecast?.power != null && html`<span><${Icon} name="bolt" />${money(forecast.power)}</span>`}
           ${forecast?.gas != null && html`<span><${Icon} name="flame" />${money(forecast.gas)}</span>`}
+          ${forecast?.water != null && html`<span><${Icon} name="drop" />${money(forecast.water)}</span>`}
           ${before != null && total != null && html`<span class="muted">${t("bill.year_before", { money: money(before) })}</span>`}
         </span>
       </div>
-      <button type="button" class="btn bills-add" onClick=${() => setSheet({})}><${Icon} name="plus" /><span>${t("bill.add")}</span></button>
+      <div class="bills-hero-actions">${pick(false)}${write(canRead ? "bill.write" : "bill.add", canRead ? "bills-write" : "bills-add")}</div>
     </section>
+
+    <${Imported} files=${imports.files} running=${imports.running} onClear=${imports.clear} />
+    ${reviews.length > 0 &&
+    html`<section>
+      <${SectionHead} title=${t("bill.reviews")} count=${reviews.length} />
+      <div class="card rows bills-list">
+        ${reviews.map(
+          (review) => html`<button type="button" class="row bill-row" key=${review.id} onClick=${() => setSheet({ review })}>
+            <span class="row-icon warn"><${Icon} name="alert" /></span>
+            <span class="row-text">
+              <b>${[review.draft.kind && t(`ec.${review.draft.kind}`), review.draft.supplier].filter(Boolean).join(" · ")}</b>
+              <small>${review.problems.map((code) => t(`bill.problem.${code}`)).join(" ")}</small>
+            </span>
+            <span class="row-end bill-total"><b>${review.draft.total != null ? money(review.draft.total) : "–"}</b></span>
+          </button>`,
+        )}
+      </div>
+    </section>`}
+    <${NextBills} next=${house?.next} money=${money} />
 
     ${bills.length === 0
       ? html`<div class="card bills-empty">
           <span class="bills-empty-icon"><${Icon} name="receipt" /></span>
           <b>${t("bill.empty_title")}</b>
           <p>${t("bill.empty")}</p>
-          <button type="button" class="btn primary" onClick=${() => setSheet({})}><${Icon} name="plus" /><span>${t("bill.add_first")}</span></button>
+          ${pick(true) || write("bill.add_first", "primary")}
         </div>`
       : html`
+          <${Insights} house=${house} bills=${bills} />
           <section>
             <${SectionHead} title=${t("bill.months")} count=${year ? t("bill.year_total", { money: money(year.total), avg: money(year.total / year.count) }) : null} />
             <div class="card ec-card"><${MonthBars} months=${months} money=${money} label=${t("bill.months")} /></div>
@@ -169,8 +257,9 @@ export function BillsPanel({ forecast, money }) {
                     <b>${period(bill)}</b>
                     <small>${[
                       bill.supplier,
-                      bill.kind === "gas" && bill.m3 != null ? `${num(bill.m3, 0)} m³` : `${num(bill.kwh, 0)} kWh`,
-                      bill.price != null ? t("bill.per_kwh", { price: num(bill.price, 3) }) : null,
+                      bill.kind !== "power" && bill.m3 != null ? `${num(bill.m3, 0)} m³` : `${num(bill.kwh, 0)} kWh`,
+                      bill.price != null ? t(bill.kind === "water" ? "bill.per_m3" : "bill.per_kwh", { price: num(bill.price, bill.kind === "water" ? 2 : 3) }) : null,
+                      bill.source === "mail" && t("bill.by_mail"),
                     ]
                       .filter(Boolean)
                       .join(" · ")}</small>
@@ -187,21 +276,24 @@ export function BillsPanel({ forecast, money }) {
               ${[
                 terms.power && t("bill.uses_power", { price: num(terms.power.price, 3), fixed: num(terms.power.fixed_per_day, 2) }),
                 terms.gas && t("bill.uses_gas", { price: num(terms.gas.price, 3), fixed: num(terms.gas.fixed_per_day, 2) }),
+                terms.water && t("bill.uses_water", { price: num(terms.water.price, 2), fixed: num(terms.water.fixed_per_day, 2) }),
               ]
                 .filter(Boolean)
                 .join(" ")}
             </p>
           </section>
         `}
-    ${sheet && html`<${BillSheet} bill=${sheet.bill} canRead=${canRead} onClose=${() => setSheet(null)} />`}
+    <${AutoSources} sources=${data.sources} onCheck=${() => send("api/bills/check", "POST", {}).then(loadBills)} />
+    ${sheet && html`<${BillSheet} bill=${sheet.bill} review=${sheet.review} onClose=${() => setSheet(null)} onSaved=${onChange} />`}
   `;
 }
 
 // -- adding or changing one ------------------------------------------------------------------------
 
 const FIELDS = {
-  power: ["total", "kwh", "energy_cost", "fixed_cost", "taxes", "other_cost", "power_kw"],
-  gas: ["total", "m3", "kwh", "factor", "energy_cost", "fixed_cost", "taxes", "other_cost", "reading_start", "reading_end"],
+  power: ["total", "kwh", "days", "energy_cost", "fixed_cost", "taxes", "other_cost", "power_kw"],
+  gas: ["total", "m3", "kwh", "days", "factor", "energy_cost", "fixed_cost", "taxes", "other_cost", "reading_start", "reading_end"],
+  water: ["total", "m3", "days", "energy_cost", "fixed_cost", "taxes", "other_cost", "reading_start", "reading_end"],
 };
 const MAIN = new Set(["total", "kwh", "m3"]);
 const blank = () => ({ kind: "power", start: "", end: "", supplier: "", source: "manual" });
@@ -211,12 +303,13 @@ const parse = (value) => {
   return clean === "" ? null : Number(clean);
 };
 
-/** What a draft would teach: price per kWh with taxes, fixed per day, kWh per day (as bills.py derives it). */
+/** What a draft would teach: price per kWh or m³ with taxes, fixed per day, use per day (as bills.py derives it). */
 function preview(draft) {
   const n = (key) => parse(draft[key]);
   if (!draft.start || !draft.end) return null;
-  const days = Math.round((Date.parse(draft.end) - Date.parse(draft.start)) / 86_400_000) + 1;
-  let kwh = n("kwh");
+  const both = Math.round((Date.parse(draft.end) - Date.parse(draft.start)) / 86_400_000) + 1;
+  const days = n("days") === both - 1 ? both - 1 : both; // printed between two readings, its first date is the bill before's
+  let kwh = n(draft.kind === "water" ? "m3" : "kwh");
   if (draft.kind === "gas" && !kwh && n("m3")) kwh = n("m3") * (n("factor") || 11.7);
   const total = n("total");
   if (!(days > 0) || !kwh || total == null) return null;
@@ -228,49 +321,29 @@ function preview(draft) {
   return { days, price, fixed, perDay: kwh / days };
 }
 
-function BillSheet({ bill, canRead, onClose }) {
-  const [draft, setDraft] = useState(() => (bill ? Object.fromEntries(Object.entries(bill).map(([k, v]) => [k, typeof v === "number" ? text(v) : v])) : blank()));
-  const [reading, setReading] = useState(false);
-  const [message, setMessage] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [more, setMore] = useState(!!bill);
-  const set = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
+const asText = (values) => Object.fromEntries(Object.entries(values).map(([k, v]) => [k, typeof v === "number" ? text(v) : v]));
 
-  const onFile = async (event) => {
-    const file = event.currentTarget.files?.[0];
-    event.currentTarget.value = "";
-    if (!file) return;
-    setReading(true);
-    setMessage({ tone: "ai", text: t("bill.reading") });
-    try {
-      const body = file.type === "application/pdf" ? file : await shrink(file);
-      const { draft: read } = await send("api/bills/read", "POST", body);
-      if (!read.kind) {
-        setMessage({ tone: "warn", text: t("bill.read_none", { note: read.note || "" }) });
-        return;
-      }
-      setDraft((current) => ({
-        ...current,
-        ...Object.fromEntries(Object.entries(read).filter(([key, value]) => value != null && value !== "" && !["sure", "note"].includes(key)).map(([k, v]) => [k, typeof v === "number" ? text(v) : v])),
-      }));
-      setMore(true);
-      setMessage({ tone: read.sure ? "ai" : "warn", text: read.sure ? t("bill.read_ok") : t("bill.read_unsure", { note: read.note }) });
-    } catch (error) {
-      setMessage({ tone: "warn", text: t("bill.error", { error: error.message }) });
-    } finally {
-      setReading(false);
-    }
-  };
+/** A bill to write, to change (`bill`), or read by the AI with something that does not agree (`review`). */
+function BillSheet({ bill, review, onClose, onSaved }) {
+  const [draft, setDraft] = useState(() => (bill ? asText(bill) : review ? { ...blank(), ...asText(review.draft), kind: review.draft.kind || "power" } : blank()));
+  const [message, setMessage] = useState(() => (review ? { tone: "warn", text: problemsText(review) } : null));
+  const [busy, setBusy] = useState(false);
+  const [more, setMore] = useState(!!bill || !!review);
+  const set = (key, value) => setDraft((current) => ({ ...current, [key]: value }));
+  const file = bill?.file ? bill.id : review?.file ? review.id : null;
+  const lines = bill?.lines || review?.draft.lines || [];
 
   const save = async (event) => {
     event.preventDefault();
-    const body = { kind: draft.kind, start: draft.start, end: draft.end, supplier: draft.supplier, source: draft.source };
-    for (const key of new Set([...FIELDS.power, ...FIELDS.gas])) body[key] = FIELDS[draft.kind].includes(key) ? parse(draft[key]) : null;
+    // What was read and is not in the form (the lines, the number, the kWh of each period) goes along.
+    const body = { ...(review ? { ...review.draft, review: review.id } : {}), kind: draft.kind, start: draft.start, end: draft.end, supplier: draft.supplier, source: draft.source };
+    for (const key of new Set(Object.values(FIELDS).flat())) body[key] = FIELDS[draft.kind].includes(key) ? parse(draft[key]) : null;
     setBusy(true);
     try {
       await send(bill ? `api/bills/${encodeURIComponent(bill.id)}` : "api/bills", bill ? "PUT" : "POST", body);
       toast(t(bill ? "bill.changed" : "bill.added"));
       await loadBills();
+      onSaved();
       onClose();
     } catch (error) {
       setMessage({ tone: "warn", text: t("bill.error", { error: error.message }) });
@@ -282,9 +355,10 @@ function BillSheet({ bill, canRead, onClose }) {
   const remove = async () => {
     setBusy(true);
     try {
-      await send(`api/bills/${encodeURIComponent(bill.id)}`, "DELETE");
+      await send(bill ? `api/bills/${encodeURIComponent(bill.id)}` : `api/bills/reviews/${encodeURIComponent(review.id)}`, "DELETE");
       toast(t("bill.removed"));
       await loadBills();
+      onSaved();
       onClose();
     } catch (error) {
       setMessage({ tone: "warn", text: t("bill.error", { error: error.message }) });
@@ -298,22 +372,19 @@ function BillSheet({ bill, canRead, onClose }) {
   </label>`;
   const shown = FIELDS[draft.kind];
   const told = preview(draft);
+  const title = t(bill ? "bill.sheet_edit" : review ? "bill.sheet_review" : "bill.sheet");
   return html`<${Sheet}
-    label=${t(bill ? "bill.sheet_edit" : "bill.sheet")}
-    title=${t(bill ? "bill.sheet_edit" : "bill.sheet")}
-    subtitle=${bill ? period(bill) : t("bill.sheet_sub")}
+    label=${title}
+    title=${title}
+    subtitle=${bill ? period(bill) : t(review ? "bill.sheet_review_sub" : "bill.sheet_sub")}
     onClose=${onClose}
     className="bill-sheet"
   >
     <form class="gas-form bill-form" onSubmit=${save}>
-      ${canRead &&
-      html`<label class=${`btn bill-read${reading ? " busy" : ""}`}>
-        <${Icon} name="sparkles" /><span>${reading ? t("bill.reading") : t("bill.read")}</span>
-        <input type="file" accept="application/pdf,image/*" hidden onChange=${onFile} disabled=${reading} />
-      </label>`}
+      ${file && html`<a class="btn small bill-open" href=${`api/bills/${encodeURIComponent(file)}/file`} target="_blank" rel="noopener"><${Icon} name="receipt" /><span>${t("bill.open_file")}</span></a>`}
       ${message && html`<p class=${`bill-message ${message.tone}`}>${message.text}</p>`}
       <div class="seg bill-kind" role="group" aria-label=${t("bill.kind")}>
-        ${["power", "gas"].map(
+        ${KINDS.map(
           (kind) => html`<button type="button" key=${kind} aria-pressed=${String(draft.kind === kind)} onClick=${() => set("kind", kind)}>
             <${Icon} name=${KIND_ICON[kind]} />${t(`ec.${kind}`)}
           </button>`,
@@ -334,12 +405,17 @@ function BillSheet({ bill, canRead, onClose }) {
       </div>`}
       ${told &&
       html`<p class="bill-preview">
-        ${t("bill.preview", { price: num(told.price, 3), fixed: num(told.fixed, 2), per_day: num(told.perDay, 1), days: told.days })}
+        ${t(draft.kind === "water" ? "bill.preview_water" : "bill.preview", { price: num(told.price, 3), fixed: num(told.fixed, 2), per_day: num(told.perDay, draft.kind === "water" ? 2 : 1), days: told.days })}
       </p>`}
+      ${lines.length > 0 &&
+      html`<details class="bill-lines">
+        <summary>${t("bill.lines", { n: lines.length })}</summary>
+        ${lines.map((line) => html`<div><span>${line.label}</span><b>${num(line.amount, 2)} €</b></div>`)}
+      </details>`}
       <div class="bill-actions">
-        ${bill && html`<button type="button" class="btn small quiet" disabled=${busy} onClick=${remove}><${Icon} name="trash" /><span>${t("bill.remove")}</span></button>`}
+        ${(bill || review) && html`<button type="button" class="btn small quiet" disabled=${busy} onClick=${remove}><${Icon} name="trash" /><span>${t("bill.remove")}</span></button>`}
         <span class="grow"></span>
-        <button type="submit" class="btn primary" disabled=${busy || reading || !draft.start || !draft.end || !draft.total}>${t(bill ? "bill.save" : "bill.keep")}</button>
+        <button type="submit" class="btn primary" disabled=${busy || !draft.start || !draft.end || !draft.total}>${t(bill ? "bill.save" : "bill.keep")}</button>
       </div>
     </form>
   <//>`;

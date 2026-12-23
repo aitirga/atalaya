@@ -321,7 +321,9 @@ def test_the_spending_measured_only():
 def test_the_spending_of_the_whole_house_from_the_bill():
     terms = {"price": 0.2, "kwh_per_day": 10.0, "fixed_per_day": 0.5}
     # base 8 kWh a day unmeasured: (8 × 10.5 + 22) × 0.2 + 0.5 × 10.5 = 26.45; (8 × 31 + 22 + 41) × 0.2 + 15.5 = 77.7
-    text = spending_text(report_of(2.0, terms), None, NOW)
+    report = report_of(2.0, terms)
+    report["house"] = {"power": {"rest": [8.0] * (len(report["days"]) - 1), "rest_day": 8.0, "day": 10.0}}
+    text = spending_text(report, None, NOW)
     assert text == "Este mes llevas unos 26 euros de luz; a este ritmo, unos 78 euros a fin de mes."
 
 

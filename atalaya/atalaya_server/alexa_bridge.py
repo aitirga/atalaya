@@ -250,12 +250,14 @@ def spending_text(report: dict[str, Any], gas: dict[str, Any] | None, now: datet
     month_kwh = sum(totals[i] for i in month_idx)
     terms = report.get("power_terms") or {}
     parts = []
-    if terms.get("price") and terms.get("kwh_per_day"):
-        # The whole house, from the latest bill: what Atalaya does not measure goes on as the bill says.
+    house = (report.get("house") or {}).get("power")
+    if terms.get("price") and house:
+        # The whole house: what Atalaya does not count is what the model of the bills says (energy_model.py).
         price, fixed = float(terms["price"]), float(terms.get("fixed_per_day") or 0.0)
-        base = max(0.0, float(terms["kwh_per_day"]) - pace(totals))
-        so_far = (base * elapsed + month_kwh) * price + fixed * elapsed
-        heading = (base * days_in_month + month_kwh + pace(totals) * left) * price + fixed * days_in_month
+        rest = [*house["rest"], house["rest_day"] * done_today]
+        whole = month_kwh + sum(rest[i] for i in month_idx)
+        so_far = whole * price + fixed * elapsed
+        heading = (whole + house["day"] * left) * price + fixed * days_in_month
         parts.append(f"Este mes llevas unos {euros(so_far)} de luz; a este ritmo, unos {euros(heading)} a fin de mes.")
     elif month_kwh > 0 and report.get("price_per_kwh"):
         price = float(report["price_per_kwh"])

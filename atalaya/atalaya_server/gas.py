@@ -48,6 +48,10 @@ class Gas:
     fixed_per_day: float = 0.0
     priced: bool = False  # whether the owner or a bill set the price (else tado's tariff, when there is one, may)
     price_source: str = "default"  # where the price came from: default, tado, bill or manual
+    # What the bills without readings burned, [(from, to, kWh)] (bills.py), and the hot water and hob learnt from
+    # all of it, in hours at full power an hour (energy_model.py). Neither is kept here: they come again on start.
+    billed: list[tuple[float, float, float]] = field(default_factory=list)
+    base_per_hour: float = BASE_PER_HOUR
 
     def __post_init__(self) -> None:
         if self.path is None or not self.path.exists():
@@ -179,7 +183,7 @@ class Gas:
         `work` is each day's heating in hours at full power.
         """
         days = len(bounds) - 1
-        weight = [work[i] + BASE_PER_HOUR * (bounds[i + 1] - bounds[i]) / 3600 for i in range(days)]
+        weight = [work[i] + self.base_per_hour * (bounds[i + 1] - bounds[i]) / 3600 for i in range(days)]
         kwh = [0.0] * days
         measured = [False] * days
 
@@ -189,41 +193,48 @@ class Gas:
             overlap = min(until, bounds[i + 1]) - max(since, bounds[i])
             return weight[i] * overlap / span if overlap > 0 and span > 0 else 0.0
 
-        # The rate: kWh per unit of weight over the recent pairs of readings that fall in the days known.
+        # What is known: between two readings, and over a bill's days that no two readings span.
+        pairs = [
+            (a["at"], b["at"], (b["m3"] - a["m3"]) * self.factor)
+            for a, b in zip(self.readings, self.readings[1:], strict=False)
+        ]
+        read = (self.readings[0]["at"], self.readings[-1]["at"]) if pairs else (0.0, 0.0)
+        spans = sorted([*pairs, *(b for b in self.billed if b[1] <= read[0] + 3600 or b[0] >= read[1] - 3600)])
+
+        # The rate: kWh per unit of weight over the recent ones that fall in the days known.
         used = 0.0
         weighed = 0.0
-        pairs = list(zip(self.readings, self.readings[1:], strict=False))
-        for a, b in pairs:
-            if b["at"] < bounds[-1] - RATE_DAYS * 86400 or a["at"] < bounds[0]:
+        for since, until, burned in spans:
+            if until < bounds[-1] - RATE_DAYS * 86400 or since < bounds[0]:
                 continue
-            w = sum(share(a["at"], b["at"], i) for i in range(days))
+            w = sum(share(since, until, i) for i in range(days))
             if w > 0:
-                used += (b["m3"] - a["m3"]) * self.factor
+                used += burned
                 weighed += w
         rate = used / weighed if weighed > 0 else None
 
-        # Days between two readings take their part of what the meter went up by.
-        for a, b in pairs:
-            whole = sum(share(a["at"], b["at"], i) for i in range(days))
+        # Their days take their part of it.
+        for since, until, burned in spans:
+            whole = sum(share(since, until, i) for i in range(days))
             if whole <= 0:
                 continue
-            gas = (b["m3"] - a["m3"]) * self.factor
-            # The readings may begin before the days known: scale by the part of the time that is inside.
-            inside = (min(b["at"], bounds[-1]) - max(a["at"], bounds[0])) / max(1.0, b["at"] - a["at"])
-            if a["at"] < bounds[0] or b["at"] > bounds[-1]:
-                gas *= max(0.0, min(1.0, inside))
+            # They may begin before the days known: scale by the part of the time that is inside.
+            if since < bounds[0] or until > bounds[-1]:
+                inside = (min(until, bounds[-1]) - max(since, bounds[0])) / max(1.0, until - since)
+                burned *= max(0.0, min(1.0, inside))
             for i in range(days):
-                part = share(a["at"], b["at"], i)
+                part = share(since, until, i)
                 if part > 0:
-                    kwh[i] += gas * part / whole
-                    if a["at"] <= bounds[i] and b["at"] >= bounds[i + 1]:
+                    kwh[i] += burned * part / whole
+                    if since <= bounds[i] and until >= bounds[i + 1]:
                         measured[i] = True
-        # The rest, before the first reading and after the last, at the rate.
+        # The rest, before, after and between them, at the rate.
         if rate is not None:
-            first = self.readings[0]["at"] if self.readings else bounds[-1]
-            last = self.readings[-1]["at"] if self.readings else bounds[0]
-            for i in range(days):
-                kwh[i] += rate * (share(bounds[0], first, i) + share(last, bounds[-1], i))
+            edge = bounds[0]
+            for since, until, _burned in [*spans, (bounds[-1], bounds[-1], 0.0)]:
+                for i in range(days):
+                    kwh[i] += rate * share(edge, since, i)
+                edge = max(edge, until)
         return [round(v, 3) for v in kwh], measured, (round(rate, 3) if rate is not None else None)
 
 

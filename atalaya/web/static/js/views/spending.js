@@ -209,40 +209,41 @@ export function spendingFigures(report, nowMs, wattsOf) {
 }
 
 /**
- * The whole house, from the latest electricity bill: what it used a day that Atalaya does not measure
- * (the fridge, the lights, the router...) is the bill's kWh a day less what was measured over the bill's
- * days, and is taken to go on the same; what is measured comes on top, day by day. Priced as the bill:
- * the kWh with its taxes, and the fixed charge of each day.
+ * The whole house: what Atalaya counts, plus what the model of the bills (energy_model.py) says it does
+ * not, day by day (`rest`) and from today on (`rest_day`). Priced as the latest bill: the kWh with its
+ * taxes, and the fixed charge of each day.
  */
 export function houseFigures(report, f) {
-  const terms = report.power_terms;
-  if (!f || !terms?.price || !terms.kwh_per_day) return null;
+  const model = report.house?.power;
+  if (!f || !model) return null;
   const n = f.days.length;
-  const overlap = f.days.map((day, i) => (i < n - 1 && day >= terms.since && day <= terms.until ? i : -1)).filter((i) => i >= 0);
-  const measuredDay = overlap.length >= 5 ? sum(overlap.map((i) => f.totals[i])) / overlap.length : f.pace;
-  const base = Math.max(0, terms.kwh_per_day - measuredDay);
-  const price = terms.price;
-  const fixed = terms.fixed_per_day || 0;
+  const price = report.power_terms?.price || report.price_per_kwh;
+  const fixed = report.power_terms?.fixed_per_day || 0;
+  const base = model.rest_day;
+  const whole = f.totals.map((counted, i) => Math.max(0, counted + (i === n - 1 ? base * f.doneToday : model.rest[i] || 0)));
   const elapsed = f.dayOfMonth - 1 + f.doneToday;
   const cost = (kwhUsed, days) => kwhUsed * price + fixed * days;
-  const dayCost = (i) => cost(base + f.totals[i], 1);
-  const monthKwh = base * elapsed + f.month;
-  const lastKwh = f.lastMonth != null ? base * f.lastIdx.length + f.lastMonth : null;
+  const today = whole[n - 1];
+  const todayForecast = f.todayForecast + base;
+  const monthKwh = sum(f.monthIdx.map((i) => whole[i]));
+  const sameDay = f.lastIdx.find((i) => dayOf(f.days[i]) === f.dayOfMonth);
+  const lastSoFar = sum(f.lastIdx.filter((i) => dayOf(f.days[i]) < f.dayOfMonth).map((i) => whole[i])) + f.doneToday * (whole[sameDay] || 0);
   return {
-    base,
     price,
     fixed,
-    measuredShare: terms.kwh_per_day > 0 ? Math.min(1, measuredDay / terms.kwh_per_day) : null,
-    billPerDay: terms.kwh_per_day,
-    today: cost(base * f.doneToday + f.today, f.doneToday),
-    todayForecast: cost(base + f.todayForecast, 1),
+    measuredShare: model.measured_share,
+    perDay: model.day,
+    unmeasured: model.day * (1 - (model.measured_share || 0)),
+    today: cost(today, f.doneToday),
+    todayKwh: today,
+    todayForecast: cost(todayForecast, 1),
     month: cost(monthKwh, elapsed),
     monthKwh,
-    monthForecast: cost(base * f.daysInMonth + f.monthForecast, f.daysInMonth),
-    lastMonth: lastKwh != null ? cost(lastKwh, f.lastIdx.length) : null,
-    lastSoFar: f.lastSoFar != null ? cost(base * elapsed + f.lastSoFar, elapsed) : null,
-    run: running(f.monthIdx.map((i) => (i === n - 1 ? cost(base * f.doneToday + f.totals[i], f.doneToday) : dayCost(i)))),
-    lastRun: running(f.lastIdx.map(dayCost)),
+    monthForecast: cost(monthKwh - today + todayForecast + model.day * (f.daysInMonth - f.dayOfMonth), f.daysInMonth),
+    lastMonth: f.lastIdx.length ? cost(sum(f.lastIdx.map((i) => whole[i])), f.lastIdx.length) : null,
+    lastSoFar: f.lastIdx.length ? cost(lastSoFar, elapsed) : null,
+    run: running(f.monthIdx.map((i) => cost(whole[i], i === n - 1 ? f.doneToday : 1))),
+    lastRun: running(f.lastIdx.map((i) => cost(whole[i], 1))),
   };
 }
 
@@ -396,16 +397,17 @@ export function SpendingView() {
   const forecast = {
     power: house ? house.monthForecast : f ? f.monthForecast * f.price : null,
     gas: gas?.known ? gas.monthForecastCost : null,
+    water: report?.house?.water?.month_cost ?? null,
   };
   const hints = {
     "": house ? t("spend.hint_month", { money: money(house.month) }) : f ? t("spend.hint_month", { money: money(f.month * f.price) }) : "",
     gas: gas?.known ? t("spend.hint_month", { money: money(gas.monthCost) }) : t("spend.hint_gas_none"),
-    facturas: forecast.power != null || forecast.gas != null ? t("spend.hint_forecast", { money: money((forecast.power || 0) + (forecast.gas || 0)) }) : "",
+    facturas: forecast.power != null || forecast.gas != null ? t("spend.hint_forecast", { money: money((forecast.power || 0) + (forecast.gas || 0) + (forecast.water || 0)) }) : "",
   };
   const panels = PANELS.map((item) => ({ ...item, title: t(item.title), hint: hints[item.id] }));
   const body =
     panel.id === "facturas"
-      ? html`<${BillsPanel} forecast=${forecast} money=${money} />`
+      ? html`<${BillsPanel} forecast=${forecast} house=${report?.house} money=${money} onChange=${reload} />`
       : !report
         ? html`<div class="card empty">${error ? t("spend.error", { error }) : t("spend.loading")}</div>`
         : panel.id === "gas"
@@ -422,10 +424,10 @@ function Coverage({ house, money }) {
   const share = house.measuredShare;
   return html`<div class="card spend-house">
     <div class="spend-house-text">
-      <b>${t("spend.house_title", { kwh: kwh(house.billPerDay) })}</b>
-      <small>${t("spend.house_sub", { pct: num((share || 0) * 100), base: kwh(house.base), money: money(house.base * house.price) })}</small>
+      <b>${t("spend.house_title", { kwh: kwh(house.perDay) })}</b>
+      <small>${t("spend.house_sub", { pct: num((share || 0) * 100), base: kwh(house.unmeasured), money: money(house.unmeasured * house.price) })}</small>
     </div>
-    <div class="spend-house-bar" role="img" aria-label=${t("spend.house_title", { kwh: kwh(house.billPerDay) })}>
+    <div class="spend-house-bar" role="img" aria-label=${t("spend.house_title", { kwh: kwh(house.perDay) })}>
       <i class="measured" style=${`width:${((share || 0) * 100).toFixed(1)}%`}></i><i class="rest"></i>
     </div>
     <div class="spend-house-legend"><span><i class="measured"></i>${t("spend.house_measured")}</span><span><i class="rest"></i>${t("spend.house_rest")}</span></div>
@@ -439,7 +441,7 @@ function PowerPanel({ report, f, house, money, onSaved }) {
   const k = house
     ? {
         today: house.today,
-        todaySub: t("spend.forecast", { money: money(house.todayForecast), kwh: kwh(house.base * f.doneToday + f.today) }),
+        todaySub: t("spend.forecast", { money: money(house.todayForecast), kwh: kwh(house.todayKwh) }),
         month: house.month,
         monthSub: t("spend.forecast_bill", { money: money(house.monthForecast) }),
         last: house.lastMonth,
@@ -465,7 +467,7 @@ function PowerPanel({ report, f, house, money, onSaved }) {
         sub=${vsLast != null ? t("spend.vs_last", { pct: signed(vsLast) }) : t("spend.kwh", { kwh: kwh(f.lastMonth) })}
       />`}
     </div>
-    ${house && house.base >= 0.3 && html`<${Coverage} house=${house} money=${money} />`}
+    ${house && house.unmeasured >= 0.3 && html`<${Coverage} house=${house} money=${money} />`}
     <div class="ec-pair">
       <section>
         <${SectionHead} title=${t(house ? "spend.chart_month_house" : "spend.chart_month")} count=${t("spend.chart_month_hint", { money: money(house ? house.monthForecast : f.monthForecast * f.price) })} />

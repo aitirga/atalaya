@@ -1,5 +1,6 @@
 """The energy bills: what is kept, what they say about prices, and how gas and electricity take them."""
 
+import json
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -8,7 +9,8 @@ import pytest
 from atalaya_server import assistant_routes, bills
 from atalaya_server.ai import Assistant
 from atalaya_server.app import create_app
-from atalaya_server.bills import BillError, Bills, apply_gas, clean, demo_bills, derived, read_answer
+from atalaya_server.bill_reader import check, read_answer
+from atalaya_server.bills import BillError, Bills, apply_gas, clean, demo_bills, derived, span
 from atalaya_server.demo import DemoHub
 from atalaya_server.gas import Gas
 from atalaya_server.mcp import MCPServer
@@ -27,6 +29,8 @@ def test_a_bill_needs_its_period_its_total_and_its_energy():
     assert bill["total"] == 48.9 and bill["kwh"] == 270 and bill["supplier"] == "Luz SA"
     assert bill["source"] == "manual" and bill["m3"] is None
     with pytest.raises(BillError, match="electricity"):
+        clean({**power(), "kind": "phone"}, TODAY)
+    with pytest.raises(BillError, match="water"):
         clean({**power(), "kind": "water"}, TODAY)
     with pytest.raises(BillError, match="before it starts"):
         clean(power(end="2026-09-30"), TODAY)
@@ -149,6 +153,7 @@ def test_the_models_reading_is_only_a_draft():
 def test_the_demo_has_a_year_and_a_half_of_bills():
     demo = demo_bills(TODAY)
     assert sum(b["kind"] == "power" for b in demo.bills) == 18 and sum(b["kind"] == "gas" for b in demo.bills) == 9
+    assert sum(b["kind"] == "water" for b in demo.bills) == 9 and 1 < demo.terms("water")["price"] < 4
     assert demo.terms("power")["until"] == "2026-11-30"
     assert 0.1 < demo.terms("power")["price"] < 0.25 and 0.05 < demo.terms("gas")["price"] < 0.12
     assert all(derived(b)["tax"] for b in demo.bills)
@@ -169,7 +174,7 @@ def origin(client):
 
 async def test_a_bill_added_prices_the_electricity(client):
     empty = await (await client.get("/api/bills", headers=origin(client))).json()
-    assert empty["ok"] and empty["bills"] == [] and empty["terms"] == {"power": None, "gas": None}
+    assert empty["ok"] and empty["bills"] == [] and empty["terms"] == {"power": None, "gas": None, "water": None}
     before = await (await client.get("/api/spending", headers=origin(client))).json()
     assert before["price_source"] == "option"
     end = date.today() - timedelta(days=3)
@@ -211,3 +216,177 @@ def test_bill_readings_in_the_future_are_left_out():
     )
     apply_gas(kept, gas, bill)
     assert [r["m3"] for r in gas.readings] == [5] and gas.readings[0]["at"] < time.time()
+
+
+# -- read by the model ---------------------------------------------------------------------------------
+
+
+def told(kind="power", **extra):
+    """What the model answers for a bill whose figures agree: printed between two readings, 30 days."""
+    lines = {
+        "power": [("Potencia", "fixed", 12.0), ("Consumo", "energy", 30.0), ("IVA", "tax", 8.82)],
+        "gas": [("Fijo", "fixed", 10.0), ("Variable", "energy", 30.0), ("IVA", "tax", 8.4)],
+        "water": [("Quota", "fixed", 15.0), ("Consum", "energy", 20.0), ("Residus", "other", 15.0)],
+    }[kind]
+    use = {
+        "power": {"kwh": 250.0, "p1": 60.0, "p2": 70.0, "p3": 120.0},
+        "gas": {"kwh": 466.4, "m3": 40.0, "factor": 11.66, "reading_start": 100, "reading_end": 140},
+        "water": {"m3": 12.0, "reading_start": 80, "reading_end": 92},
+    }[kind]
+    return {
+        "kind": kind,
+        "start": "2026-10-11",
+        "end": "2026-11-10",
+        "days": 30,
+        "number": f"{kind}-1",
+        "supplier": "Luz SA",
+        "total": round(sum(line[2] for line in lines), 2),
+        **use,
+        "lines": [{"label": a, "group": b, "amount": c} for a, b, c in lines],
+        "sure": True,
+        "note": "",
+        **extra,
+    }
+
+
+@pytest.mark.parametrize("kind", ["power", "gas", "water"])
+def test_a_bill_whose_figures_agree_is_kept_on_its_own(kind):
+    kept = Bills(None)
+    result = kept.receive(read_answer(told(kind)), "pdf")
+    assert result["status"] == "added" and result["bill"]["source"] == "pdf" and not kept.reviews
+    info = derived(kept.bills[0])
+    assert info["days"] == 30 and span(kept.bills[0])[0] == date(2026, 10, 12)  # the 11th was the bill before's
+    assert info["unit"] == ("m³" if kind == "water" else "kWh") and info["price"] > 0
+    assert kept.months()[0][kind]["days"] == 20
+
+
+@pytest.mark.parametrize(
+    ("wrong", "problem"),
+    [
+        ({"total": 60.82}, "sum"),
+        ({"days": 45}, "days"),
+        ({"p3": 20.0}, "periods"),
+        ({"kwh": None}, "missing"),
+        ({"kwh": 9000.0, "p1": None}, "price"),
+        ({"sure": False}, "unsure"),
+    ],
+)
+def test_a_bill_whose_figures_do_not_agree_waits_for_the_owner(wrong, problem):
+    kept = Bills(None)
+    draft = read_answer(told(**wrong))
+    assert problem in check(draft)
+    result = kept.receive(draft, "mail")
+    assert result["status"] == "review" and problem in result["review"]["problems"] and not kept.bills
+
+
+def test_the_meter_of_a_bill_has_to_give_its_m3():
+    assert "meter" in check(read_answer(told("gas", reading_end=170)))
+    assert "meter" in check(read_answer(told("gas", kwh=700.0)))
+    assert "meter" in check(read_answer(told("water", reading_end=99)))
+
+
+def test_an_advert_is_not_a_bill():
+    kept = Bills(None)
+    assert kept.receive(read_answer(told(kind="power") | {"kind": "other"}), "mail")["status"] == "not_a_bill"
+    assert not kept.bills and not kept.reviews
+
+
+def test_the_pdf_of_a_bill_that_came_by_mail_completes_it(tmp_path):
+    kept = Bills(tmp_path / "bills.json")
+    mail = told("gas", m3=None, factor=None, reading_start=None, reading_end=None, number=None, days=None)
+    assert kept.receive(read_answer(mail), "mail")["status"] == "added"
+    assert derived(kept.bills[0])["days"] == 30  # unsaid: its first date is taken as the bill before's
+    pdf = b"%PDF-1.4 the bill"
+    result = kept.receive(read_answer(told("gas")), "pdf", pdf, "application/pdf")
+    assert result["status"] == "updated" and len(kept.bills) == 1
+    assert kept.bills[0]["reading_end"] == 140 and kept.bills[0]["source"] == "pdf"
+    assert kept.known(pdf) is kept.bills[0]
+    assert (kept.folder / kept.bills[0]["file"]).read_bytes() == pdf
+    assert (kept.folder / kept.bills[0]["file"]).stat().st_mode & 0o777 == 0o600
+    assert kept.receive(read_answer(told("gas")), "pdf", pdf, "application/pdf")["status"] == "duplicate"
+    kept.remove(kept.bills[0]["id"])
+    assert not list(kept.folder.iterdir())  # and the document goes with it
+
+
+def test_another_bill_for_the_same_days_waits_and_the_owner_settles_it(tmp_path):
+    kept = Bills(tmp_path / "bills.json")
+    kept.receive(read_answer(told()), "pdf")
+    other = told(number="power-2", total=62.82)
+    other["lines"][1]["amount"] = 42.0
+    review = kept.receive(read_answer(other), "pdf", b"%PDF-2", "application/pdf")["review"]
+    assert review["problems"] == ["overlap"]
+    assert Bills(tmp_path / "bills.json").reviews[0]["id"] == review["id"]
+    kept.remove(kept.bills[0]["id"])
+    bill = kept.add({**review["draft"], "review": review["id"]})
+    assert not kept.reviews and bill["source"] == "pdf" and bill["file"] == review["file"]
+    kept.receive(read_answer(told(number="power-3", total=1.0)), "pdf")
+    kept.forget_review(kept.reviews[0]["id"])
+    with pytest.raises(BillError, match="no such"):
+        kept.forget_review("nope")
+
+
+def test_lines_that_no_longer_say_what_the_figures_do_are_dropped():
+    kept = Bills(None)
+    bill = kept.receive(read_answer(told()), "pdf")["bill"]
+    assert len(bill["lines"]) == 3
+    assert len(kept.update(bill["id"], {"supplier": "Otra"})["lines"]) == 3
+    assert kept.update(bill["id"], {"energy_cost": 31})["lines"] == []
+
+
+def test_a_gas_bill_without_readings_still_measures_its_days():
+    kept, gas = Bills(None), Gas(None)
+    mail = told("gas", m3=None, factor=None, reading_start=None, reading_end=None)
+    bill = kept.receive(read_answer(mail), "mail")["bill"]
+    apply_gas(kept, gas, bill)
+    (since, until, kwh) = gas.billed[0]
+    assert kwh == 466.4 and until - since == 30 * 86400
+    bounds = [since - 86400 + i * 86400 for i in range(33)]
+    burned, measured, rate = gas.per_day(bounds, [1.0] * 32)
+    assert sum(burned[1:31]) == pytest.approx(466.4, abs=0.1) and all(measured[1:31])
+    assert not measured[0] and burned[31] == pytest.approx(466.4 / 30, abs=0.1) and rate
+
+
+class Model:
+    """The assistant, answering what it is told to and counting how often it is asked."""
+
+    enabled, model = True, "test"
+
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+        self.budget = type("Budget", (), {"take": lambda *_: None})()
+
+    async def _post(self, _path, body, _seconds=None):
+        self.asked.append(body)
+        text = json.dumps(self.answers.pop(0))
+        return {"output": [{"type": "message", "content": [{"type": "output_text", "text": text}]}]}
+
+
+async def test_a_pdf_is_read_kept_and_given_back(aiohttp_client, tmp_path):
+    toolbox = Toolbox(DemoHub())
+    app = create_app(toolbox.hub, static_dir=WEB)
+    assistant_routes.setup(app, toolbox, Assistant(toolbox, None), MCPServer(toolbox, "token"))
+    model = Model(told(), told(total=1.0, number="x", start="2026-08-10", end="2026-09-09"))
+    kept = Bills(tmp_path / "bills.json")
+    bills.setup(app, kept, gas=Gas(None), spending=app[assistant_routes.SPENDING], assistant=model)
+    client = await aiohttp_client(app)
+    headers = {**origin(client), "Content-Type": "application/pdf"}
+
+    async def send(body, **changed):
+        return await client.post("/api/bills/import", data=body, headers={**headers, **changed})
+
+    answer = await (await send(b"%PDF-1")).json()
+    assert answer["result"]["status"] == "added" and answer["terms"]["power"]["price"]
+    sent = model.asked[0]["input"][0]["content"][1]
+    assert sent["type"] == "input_file" and model.asked[0]["store"] is False
+    assert (await (await send(b"%PDF-1")).json())["result"]["status"] == "duplicate"
+    assert len(model.asked) == 1  # the same document is not paid for twice
+    waiting = await (await send(b"%PDF-2")).json()
+    assert waiting["result"]["status"] == "review" and waiting["reviews"][0]["file"] is True
+    got = await client.get(f"/api/bills/{answer['result']['bill']['id']}/file", headers=origin(client))
+    assert got.status == 200 and await got.read() == b"%PDF-1" and got.content_type == "application/pdf"
+    assert (await client.get("/api/bills/nope/file", headers=origin(client))).status == 404
+    review = waiting["reviews"][0]["id"]
+    gone = await client.delete(f"/api/bills/reviews/{review}", headers=origin(client))
+    assert (await gone.json())["reviews"] == []
+    assert (await send(b"x", **{"Content-Type": "text/html"})).status == 415
+    assert (await send(b"%PDF-3", Origin="http://elsewhere")).status == 403
