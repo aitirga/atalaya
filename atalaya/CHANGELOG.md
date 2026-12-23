@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.151
+
+- Facturas: el botón «Pegar imagen», o ⌘V / Ctrl+V, añade la factura que tengas copiada, por ejemplo una captura de pantalla.
+
 ## 0.10.150
 
 - Gasto: sube tus facturas de luz, gas y agua en PDF o foto, varias a la vez; la IA las clasifica y saca las cifras, y las que no cuadran esperan a que las revises. Atalaya compara lo medido con lo facturado para saber qué gasta lo que no tiene medidor, y calcula las próximas facturas con su margen. También puede recogerlas de un buzón de correo y leer el contador de la luz desde Datadis, si los configuras.
