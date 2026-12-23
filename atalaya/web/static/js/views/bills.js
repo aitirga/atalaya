@@ -1,10 +1,11 @@
-// The bills of electricity, gas and water (bills.py): their PDFs or photos, several at once, which the AI
-// reads and sorts. The ones whose figures agree are kept; the rest wait here for the owner. Also by hand.
+// The bills of electricity, gas and water (bills.py): their PDFs or photos, several at once, or the picture
+// copied last (clipboard.js), which the AI reads and sorts. The ones whose figures agree are kept; the rest wait here for the owner. Also by hand.
 // Then the bills to come, what each says against what Atalaya counted (bill-insights.js), month by month
 // and what a kWh has cost. The latest bill of each kind sets the prices Atalaya uses.
 
-import { html, useEffect, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { getJson } from "../assistant.js";
+import { canAskClipboard, copiedFiles, pastedFiles, pastesInField } from "../clipboard.js";
 import { Icon } from "../icons.js";
 import { num, t } from "../i18n.js";
 import { toast, useStore } from "../store.js";
@@ -134,6 +135,35 @@ function useImport(onDone) {
   return { files, running, start, clear: () => setFiles([]) };
 }
 
+/** The picture copied last, as a bill: pasted on the page, or asked for by the button this returns the click of. */
+function usePaste(active, imports) {
+  const latest = useRef(null);
+  latest.current = (files) => (imports.running ? toast(t("bill.reading")) : imports.start(files));
+  useEffect(() => {
+    if (!active) return undefined;
+    const onPaste = (event) => {
+      // Over a sheet, or in a field, the paste is not for the page.
+      if (event.defaultPrevented || pastesInField(event) || document.querySelector('[aria-modal="true"]')) return;
+      const files = pastedFiles(event, t("bill.pasted"));
+      if (!files.length) return;
+      event.preventDefault();
+      latest.current(files);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  }, [active]);
+  return async () => {
+    if (!canAskClipboard()) return toast(t("bill.paste_keys"));
+    let files;
+    try {
+      files = await copiedFiles(t("bill.pasted"));
+    } catch {
+      return toast(t("bill.paste_denied"));
+    }
+    return files.length ? latest.current(files) : toast(t("bill.paste_none"));
+  };
+}
+
 function Imported({ files, running, onClear }) {
   if (!files.length) return null;
   return html`<div class="card rows bill-imported" aria-live="polite">
@@ -161,6 +191,7 @@ export function BillsPanel({ forecast, house, money, onChange }) {
   const [sheet, setSheet] = useState(null); // {} to add, { bill } to change, { review } to settle
   const imports = useImport(onChange);
   const canRead = !!store.assistant?.enabled;
+  const askPaste = usePaste(canRead && !sheet, imports);
   if (!data) return html`<div class="card empty">${error ? t("bill.error", { error }) : t("spend.loading")}</div>`;
   const bills = data.bills || [];
   const months = monthSeries(data, forecast);
@@ -186,6 +217,11 @@ export function BillsPanel({ forecast, house, money, onChange }) {
           />
         </label>`
       : null;
+  // Without https a phone has no way to paste a picture; a keyboard still does, and the button says so.
+  const paste =
+    canRead && (canAskClipboard() || matchMedia("(hover: hover)").matches)
+      ? html`<button type="button" class="btn bills-write" disabled=${imports.running} onClick=${askPaste}><${Icon} name="copy" /><span>${t("bill.paste")}</span></button>`
+      : null;
   const write = (label, className) => html`<button type="button" class=${`btn ${className}`} onClick=${() => setSheet({})}><${Icon} name=${canRead ? "pen" : "plus"} /><span>${t(label)}</span></button>`;
   const series = ["power", "gas"].map((kind) => ({
     kind,
@@ -207,7 +243,7 @@ export function BillsPanel({ forecast, house, money, onChange }) {
           ${before != null && total != null && html`<span class="muted">${t("bill.year_before", { money: money(before) })}</span>`}
         </span>
       </div>
-      <div class="bills-hero-actions">${pick(false)}${write(canRead ? "bill.write" : "bill.add", canRead ? "bills-write" : "bills-add")}</div>
+      <div class="bills-hero-actions">${pick(false)}${paste}${write(canRead ? "bill.write" : "bill.add", canRead ? "bills-write" : "bills-add")}</div>
     </section>
 
     <${Imported} files=${imports.files} running=${imports.running} onClear=${imports.clear} />

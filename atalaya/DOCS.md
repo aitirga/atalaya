@@ -443,7 +443,9 @@ readings or changes the price.
 
 **Bills.** Spending has three panels: Power, Gas and Bills. Under Bills you
 upload the house's electricity, gas and water bills, PDFs or photos, several at
-once (it needs `openai_api_key`; they can also be typed). The model says what
+once (it needs `openai_api_key`; they can also be typed). A copied picture, such
+as a screenshot, goes in with **Paste image** or ⌘V / Ctrl+V on the page. The
+button needs https; without it, the keys still work. The model says what
 each one is and copies its figures and lines; Atalaya does the sums: the lines
 must add up to the total, the days fit the dates, the peak, flat and valley kWh
 give the total, the meter's readings give the m³. When everything agrees the
