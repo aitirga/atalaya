@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.150
+
+- Gasto: sube tus facturas de luz, gas y agua en PDF o foto, varias a la vez; la IA las clasifica y saca las cifras, y las que no cuadran esperan a que las revises. Atalaya compara lo medido con lo facturado para saber qué gasta lo que no tiene medidor, y calcula las próximas facturas con su margen. También puede recogerlas de un buzón de correo y leer el contador de la luz desde Datadis, si los configuras.
+
 ## 0.10.149
 
 - Cancionero en Casa › Tools: una foto de la hoja se convierte en letra con sus acordes manuscritos encima, que se mueven arrastrándolos. Las canciones elegidas salen en PDF, con o sin acordes y en cinco formatos, con portadas vascas en color o en blanco y negro, y un QR deja seguirlas en cualquier móvil durante 24 horas. Tools agrupa ahora las herramientas por temas.
