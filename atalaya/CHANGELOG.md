@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.149
+
+- Cancionero en Casa › Tools: una foto de la hoja se convierte en letra con sus acordes manuscritos encima, que se mueven arrastrándolos. Las canciones elegidas salen en PDF, con o sin acordes y en cinco formatos, con portadas vascas en color o en blanco y negro, y un QR deja seguirlas en cualquier móvil durante 24 horas. Tools agrupa ahora las herramientas por temas.
+
 ## 0.10.148
 
 - Acceso desde fuera: aviso en el móvil cuando un dispositivo nuevo consigue entrar, con su nombre y de quién es. Los intentos automáticos de internet quedan en el registro en una sola línea.
