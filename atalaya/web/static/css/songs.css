@@ -100,7 +100,7 @@ a.sg-song:active { transform: scale(0.985); }
 .sg-options { display: grid; gap: 10px; }
 .sg-options > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; }
 .sg-options > div > span:first-child { color: var(--text-2); font-size: 14px; font-weight: 560; }
-.sg-fields { display: grid; gap: 12px; }
+.sg-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); gap: 12px; }
 .sg-pages { display: flex; gap: 12px; margin: 0 -4px; padding: 4px 4px 14px; overflow-x: auto; scroll-snap-type: x proximity; }
 .sg-pages img { flex: none; height: 300px; border-radius: 5px; background: #fff; box-shadow: 0 2px 14px rgb(15 25 55 / 0.18); scroll-snap-align: center; }
 .sg-side > .sg-note { margin-top: -12px; text-align: center; }

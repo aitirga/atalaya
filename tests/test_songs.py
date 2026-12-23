@@ -1,6 +1,7 @@
 """The songbook: chords stay on their letters from the photo to the paper, and its link lasts a day and shows nothing else."""
 
 import asyncio
+import datetime
 import io
 import json
 from pathlib import Path
@@ -204,6 +205,25 @@ async def test_the_book_is_printed_as_chosen(api):
     assert (await api.call("GET", "/api/songs/book"))["key"] != first["key"]
     await api.call("PUT", "/api/songs/book", songs=[])
     await api.call("GET", "/api/songs/book.pdf", 409)
+
+
+async def test_the_subtitle_follows_the_year_until_somebody_writes_one(api):
+    def on(year, month):
+        return lambda: datetime.datetime(year, month, 5, 12).timestamp()
+
+    async def subtitle(**change):
+        return (await api.call("PUT", "/api/songs/book", **change))["book"]["subtitle"]
+
+    api.store.clock = on(2026, 12)
+    assert (await api.call("GET", "/api/songs"))["book"]["title"] == "Kantutegia"
+    assert await subtitle() == "Gabonak 2026"
+    api.store.clock = on(2027, 1)
+    assert await subtitle() == "Gabonak 2026"  # the same Christmas
+    assert await subtitle(subtitle="Gabonak 2026") == "Gabonak 2026"  # left as it was, it still follows the year
+    api.store.clock = on(2027, 12)
+    assert await subtitle() == "Gabonak 2027"
+    assert await subtitle(subtitle="En casa de la abuela") == "En casa de la abuela"
+    assert await subtitle(subtitle="") == "" == Songs(api.folder).cover()["subtitle"]
 
 
 async def test_the_link_shows_the_songs_for_a_day_and_nothing_else(api):

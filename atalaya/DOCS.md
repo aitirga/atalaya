@@ -1179,7 +1179,8 @@ print or to follow on a phone.
   theirs, the sections, the title and the capo. The photo stays beside the song
   to compare. It saves on its own, with undo; when the song changed on another
   device meanwhile, that version is kept and shown.
-- **Imprimir**: the songs that go in and their order, the words alone or with the
+- **Imprimir**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
+  this Christmas until somebody writes others), the songs that go in and their order, the words alone or with the
   chords, and the paper: 1, 2 or 4 songs a page, a booklet to fold (print it on
   both sides, turning on the short edge) or a compact one with the songs one after
   another. Each song takes the largest type that fits. The pages are shown as they

@@ -127,25 +127,32 @@ function Preview({ stamp, ready }) {
   <p class="sg-note">${made.pages === 1 ? "1 hoja impresa" : `${made.pages} caras impresas`}</p>`;
 }
 
-/** A line of text that is sent once written, not at each letter. */
-function Field({ label, value, placeholder, onSave }) {
+/** A line of text that is sent once written, not at each letter. A `needed` one left empty goes back to what it was. */
+function Field({ label, value, placeholder, needed = false, onSave }) {
   const [text, setText] = useState(value);
   const timer = useRef(null);
   const last = useRef(value);
+  const input = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
+  // Changed on another device, or put right by the server; never under the fingers of who is writing.
+  useEffect(() => {
+    if (document.activeElement === input.current) return;
+    last.current = value;
+    setText(value);
+  }, [value]);
   const save = (next) => {
     clearTimeout(timer.current);
-    if (next === last.current) return;
+    if (next === last.current || (needed && !next.trim())) return;
     last.current = next;
     onSave(next);
   };
-  return html`<label>${label}<input value=${text} placeholder=${placeholder} maxlength="80"
+  return html`<label>${label}<input ref=${input} value=${text} placeholder=${placeholder} maxlength="80"
     onInput=${(event) => {
       const next = event.target.value;
       setText(next);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => save(next), 900);
-    }} onBlur=${() => save(text)} /></label>`;
+    }} onBlur=${() => (needed && !text.trim() ? setText(last.current) : save(text))} /></label>`;
 }
 
 export function BookTab({ data, act, home }) {
@@ -160,6 +167,10 @@ export function BookTab({ data, act, home }) {
   if (!usable.length) return html`<p class="card empty">Todavía no hay canciones. <a href=${home}>Digitaliza la primera</a>.</p>`;
   return html`<div class="sg-book">
     <div class="sg-column">
+      <div class="card sg-box sg-fields">
+        <${Field} label="Título" needed value=${book.title} onSave=${(title) => set({ title })} />
+        <${Field} label="Subtítulo" value=${book.subtitle} placeholder="Sin subtítulo" onSave=${(subtitle) => set({ subtitle })} />
+      </div>
       <div class="card sg-box">
         <div class="sg-list-head"><h3>${chosen.length === 1 ? "1 canción elegida" : `${chosen.length} canciones elegidas`}</h3>
           <span class="sg-row">
@@ -189,10 +200,6 @@ export function BookTab({ data, act, home }) {
           ${book.chords && html`<div><span>Acordes</span><${Pills} label="Nombre de los acordes" value=${book.notation} onChange=${(notation) => set({ notation })} options=${[{ value: "latin", label: "Do Re Mi" }, { value: "english", label: "C D E" }]} /></div>`}
           <div class="sg-switch"><span>Portada</span><${Toggle} on=${book.cover} label="Portada" onChange=${(cover) => set({ cover })} /></div>
           <div class="sg-switch"><span>Índice</span><${Toggle} on=${book.index} label="Índice" onChange=${(index) => set({ index })} /></div>
-        </div>
-        <div class="sg-fields">
-          <${Field} label="Título" value=${book.title} onSave=${(title) => set({ title })} />
-          <${Field} label="Subtítulo" value=${book.subtitle} placeholder="Navidad 2026 en casa" onSave=${(subtitle) => set({ subtitle })} />
         </div>
       </div>
     </div>

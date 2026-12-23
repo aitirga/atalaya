@@ -138,7 +138,7 @@ def setup(
         share = songs.shared()
         return {
             "songs": songs.songs,
-            "book": songs.book,
+            "book": songs.cover(),
             "ai": assistant.enabled,
             "public": request.app.get(ACCESS) is not None,  # without a public name the link works on the Wi-Fi only
             "share": {
@@ -303,9 +303,10 @@ def setup(
         chosen = songs.chosen()
         if not chosen:
             raise web.HTTPConflict(text="Elige al menos una canción")
-        key = hashlib.sha256(json.dumps([songs.book, chosen], sort_keys=True).encode()).hexdigest()[:16]
+        book = songs.cover()
+        key = hashlib.sha256(json.dumps([book, chosen], sort_keys=True).encode()).hexdigest()[:16]
         if key not in printed:
-            made = await asyncio.to_thread(pdf.book_pdf, deepcopy(chosen), dict(songs.book))
+            made = await asyncio.to_thread(pdf.book_pdf, deepcopy(chosen), book)
             while len(printed) >= 2:
                 printed.pop(next(iter(printed)))
             printed[key] = made

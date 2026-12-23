@@ -6,6 +6,7 @@ import json
 import secrets
 import time
 from collections.abc import Callable
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -16,8 +17,8 @@ from .pdf import LAYOUTS, STYLES
 SHARE_SECONDS = 24 * 3600
 MAX_SONGS = 300
 BOOK: dict[str, Any] = {
-    "title": "Cancionero de Navidad",
-    "subtitle": "",
+    "title": "Kantutegia",
+    "subtitle": None,  # nobody has written one: "Gabonak" and the year of this Christmas
     "songs": [],
     "layout": "one",
     "style": "navidad",
@@ -26,6 +27,12 @@ BOOK: dict[str, Any] = {
     "cover": True,
     "index": True,
 }
+
+
+def christmas(now: float) -> str:
+    """The subtitle of a book without one of its own. In January it is still the Christmas of the year before."""
+    day = datetime.fromtimestamp(now)
+    return f"Gabonak {day.year - (day.month == 1)}"
 
 
 class Stale(Exception):
@@ -124,12 +131,18 @@ class Songs:
         if "title" in raw:
             book["title"] = words(raw["title"], 80) or BOOK["title"]
         if "subtitle" in raw:
-            book["subtitle"] = words(raw["subtitle"], 100)
+            subtitle = words(raw["subtitle"], 100)  # emptied, it has none; back to the usual one, its year moves on
+            book["subtitle"] = None if subtitle == christmas(self.clock()) else subtitle
         if isinstance(raw.get("songs"), list):
             known = {song["id"] for song in self.songs}
             book["songs"] = [ident for ident in dict.fromkeys(map(str, raw["songs"])) if ident in known]
         self.book = book
         self.save()
+
+    def cover(self) -> dict[str, Any]:
+        """The book as it is shown and printed, with the subtitle it has today."""
+        subtitle = self.book["subtitle"]
+        return {**self.book, "subtitle": christmas(self.clock()) if subtitle is None else subtitle}
 
     def chosen(self) -> list[dict[str, Any]]:
         """The book's songs in its order, those that can be printed."""
@@ -167,7 +180,7 @@ class Songs:
                 song["sections"] = [section for section in song["sections"] if section]
         return {
             "title": self.book["title"],
-            "subtitle": self.book["subtitle"],
+            "subtitle": self.cover()["subtitle"],
             "notation": self.book["notation"],
             "chords": share["chords"],
             "end": share["end"],
