@@ -90,6 +90,11 @@ a.sg-song:active { transform: scale(0.985); }
 .sg-layouts button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
 .sg-layouts b { font: 620 13.5px/1.25 var(--font); }
 .sg-layouts small { color: var(--text-2); font-size: 11.5px; line-height: 1.25; }
+.sg-covers { display: grid; grid-auto-columns: 112px; grid-auto-flow: column; gap: 10px; margin: 0 -18px; padding: 4px 18px 8px; overflow-x: auto; scroll-snap-type: x proximity; scroll-padding: 18px; }
+.sg-covers button { display: grid; align-content: start; gap: 7px; padding: 0; border: 0; background: none; color: var(--text-2); font: 600 12.5px/1.25 var(--font); text-align: center; scroll-snap-align: start; }
+.sg-covers img { display: block; width: 100%; height: auto; border-radius: 9px; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.sg-covers [aria-checked="true"] { color: var(--text); }
+.sg-covers [aria-checked="true"] img { box-shadow: 0 0 0 3px var(--accent); }
 .sg-paper { display: grid; gap: 3px; width: 34px; height: 46px; margin: 0 0 6px; padding: 5px; border-radius: 4px; background: #fff; box-shadow: 0 1px 4px rgb(0 0 0 / 0.25); }
 .sg-paper.wide { width: 50px; height: 36px; margin: 5px 0 11px; }
 .sg-paper i { border-radius: 1px; background: repeating-linear-gradient(#8a93a8 0 1.5px, transparent 1.5px 4.5px); }

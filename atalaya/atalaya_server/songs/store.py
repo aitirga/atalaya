@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .covers import NAMES as COVERS
 from .demo import demo_songs
 from .music import NOTATIONS, clean_song, words
 from .pdf import LAYOUTS, STYLES
@@ -25,6 +26,8 @@ BOOK: dict[str, Any] = {
     "notation": "latin",
     "chords": True,
     "cover": True,
+    "cover_art": "olentzero",
+    "cover_color": True,
     "index": True,
 }
 
@@ -122,10 +125,10 @@ class Songs:
 
     def set_book(self, raw: dict[str, Any]) -> None:
         book = dict(self.book)
-        for name, choices in (("layout", LAYOUTS), ("style", STYLES), ("notation", NOTATIONS)):
+        for name, choices in (("layout", LAYOUTS), ("style", STYLES), ("notation", NOTATIONS), ("cover_art", COVERS)):
             if raw.get(name) in choices:
                 book[name] = raw[name]
-        for name in ("chords", "cover", "index"):
+        for name in ("chords", "cover", "cover_color", "index"):
             if isinstance(raw.get(name), bool):
                 book[name] = raw[name]
         if "title" in raw:
@@ -139,7 +142,7 @@ class Songs:
         self.book = book
         self.save()
 
-    def cover(self) -> dict[str, Any]:
+    def current(self) -> dict[str, Any]:
         """The book as it is shown and printed, with the subtitle it has today."""
         subtitle = self.book["subtitle"]
         return {**self.book, "subtitle": christmas(self.clock()) if subtitle is None else subtitle}
@@ -180,7 +183,8 @@ class Songs:
                 song["sections"] = [section for section in song["sections"] if section]
         return {
             "title": self.book["title"],
-            "subtitle": self.cover()["subtitle"],
+            "subtitle": self.current()["subtitle"],
+            "art": self.book["cover_art"],
             "notation": self.book["notation"],
             "chords": share["chords"],
             "end": share["end"],

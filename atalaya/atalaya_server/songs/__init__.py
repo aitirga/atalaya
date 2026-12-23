@@ -138,7 +138,7 @@ def setup(
         share = songs.shared()
         return {
             "songs": songs.songs,
-            "book": songs.cover(),
+            "book": songs.current(),
             "ai": assistant.enabled,
             "public": request.app.get(ACCESS) is not None,  # without a public name the link works on the Wi-Fi only
             "share": {
@@ -303,7 +303,7 @@ def setup(
         chosen = songs.chosen()
         if not chosen:
             raise web.HTTPConflict(text="Elige al menos una canción")
-        book = songs.cover()
+        book = songs.current()
         key = hashlib.sha256(json.dumps([book, chosen], sort_keys=True).encode()).hexdigest()[:16]
         if key not in printed:
             made = await asyncio.to_thread(pdf.book_pdf, deepcopy(chosen), book)
@@ -366,7 +366,9 @@ def setup(
             raise web.HTTPNotFound(text="No hay ningún enlace abierto")
         when = until(current["end"], zone())
         book = songs.book
-        document = await asyncio.to_thread(pdf.poster_pdf, book["title"], link(request), when, book["style"])
+        document = await asyncio.to_thread(
+            pdf.poster_pdf, book["title"], link(request), when, book["cover_art"], book["cover_color"]
+        )
         headers = {**PRIVATE, "Content-Disposition": 'inline; filename="Cancionero-QR.pdf"'}
         return web.Response(body=document, content_type="application/pdf", headers=headers)
 

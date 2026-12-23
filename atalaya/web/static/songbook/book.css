@@ -14,6 +14,11 @@ button { color: inherit; font: inherit; cursor: pointer; }
 .bk-cover h1, .bk-cover p { margin: 0; }
 .bk-cover p { color: var(--text-2); font: italic 500 17px Lora, Georgia, serif; }
 .bk-tree { width: 104px; margin-bottom: 10px; }
+.bk-art { width: 62%; max-width: 270px; height: auto; margin-bottom: 14px; border-radius: 16px; box-shadow: 0 10px 34px rgb(0 0 0 / 0.16); }
+/* The figures, across the whole page and melting into it. */
+.drawn { padding-top: 0; }
+.drawn .bk-art { width: calc(100% + 40px); max-width: none; height: auto; aspect-ratio: 1 / 0.94; margin: calc(-1 * max(18px, env(safe-area-inset-top))) -20px 0; border-radius: 0; box-shadow: none; object-fit: cover; object-position: 50% 100%; -webkit-mask: linear-gradient(#000 80%, transparent); mask: linear-gradient(#000 80%, transparent); }
+@media (min-width: 640px) { .drawn .bk-art { width: 100%; max-width: 520px; margin: 0; border-radius: 20px; -webkit-mask: none; mask: none; margin-bottom: 16px; } .drawn { padding-top: 26px; } }
 .bk-search { width: 100%; height: 48px; margin-bottom: 14px; padding: 0 18px; border: 1px solid var(--line); border-radius: 24px; background: var(--card); color: inherit; font: 16px var(--font); }
 .bk-list { display: grid; margin: 0; padding: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 20px; background: var(--card); list-style: none; }
 .bk-list li + li { border-top: 1px solid var(--line); }

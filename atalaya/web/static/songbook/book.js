@@ -134,14 +134,16 @@ function Cover({ book, open }) {
   const [search, setSearch] = useState("");
   const words = plain(search.trim());
   const until = new Date(book.end * 1000).toLocaleString("es", { weekday: "long", hour: "2-digit", minute: "2-digit" });
-  return html`<header class="bk-cover">
-      <svg class="bk-tree" viewBox="0 0 100 112" aria-hidden="true">
+  const scene = SCENES.includes(book.art);
+  return html`<header class=${`bk-cover${scene ? " drawn" : ""}`}>
+      ${(scene || book.art === "koroa") && html`<img class="bk-art" src=${`/static/songbook/covers/${book.art}-screen.webp`} alt="" width="900" height="1275" />`}
+      ${book.art === "arbola" && html`<svg class="bk-tree" viewBox="0 0 100 112" aria-hidden="true">
         <path d="M46 96h8v14h-8z" fill="#785232" />
         <path d="M50 46 86 98H14z M50 25 78 71H22z M50 8l19 37H31z" fill="#1f6b4a" />
         <path d="M50 1l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L50 14.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z" fill="#c9972b" />
         <g fill="#c9972b"><circle cx="45" cy="34" r="2.3" /><circle cx="63" cy="63" r="2.3" /><circle cx="31" cy="87" r="2.3" /><circle cx="70" cy="88" r="2.3" /></g>
         <g fill="#d9574a"><circle cx="56" cy="41" r="2.3" /><circle cx="38" cy="60" r="2.3" /><circle cx="50" cy="78" r="2.3" /></g>
-      </svg>
+      </svg>`}
       <h1>${book.title}</h1>
       ${book.subtitle && html`<p>${book.subtitle}</p>`}
     </header>
@@ -151,6 +153,9 @@ function Cover({ book, open }) {
     </ol>
     <p class="bk-until">Disponible hasta el ${until}</p>`;
 }
+
+// The covers whose drawing has figures at its foot, under the sky kept for a title; the wreath is shown whole.
+const SCENES = ["olentzero", "bikotea", "baserria", "kantuz"];
 
 const PROBLEMS = {
   closed: ["Este cancionero ya no está abierto", "El enlace dura un día. Pide un QR nuevo a quien te lo pasó."],

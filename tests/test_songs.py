@@ -13,7 +13,7 @@ import pytest
 from aiohttp import web
 from atalaya_server import songs
 from atalaya_server.ai import AssistantError
-from atalaya_server.songs import pdf, reader
+from atalaya_server.songs import covers, pdf, reader
 from atalaya_server.songs.demo import demo_songs
 from atalaya_server.songs.music import clean_song, from_text, inline_line, read_chord, show_chord
 from atalaya_server.songs.store import BOOK, SHARE_SECONDS, Songs
@@ -83,6 +83,23 @@ def test_what_comes_from_a_browser_is_made_to_fit():
 
 
 # ---- the paper ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("color", [True, False])
+@pytest.mark.parametrize("art", covers.NAMES)
+def test_every_cover_fits_any_title(art, color):
+    for layout in ("one", "four"):
+        width, height, *_ = pdf._PANELS[layout]
+        for title in ("Kantutegia", "Cancionero de Navidad de la familia al completo, con primos y vecinos incluidos"):
+            ops = pdf.cover(title, "Gabonak 2026", layout, art, color)
+            written = [op for op in ops if op[0] == "text"]
+            assert " ".join(op[-1] for op in written) == f"{title} Gabonak 2026"
+            for _, face, size, _, x, y, text in written:
+                assert x > 0 and x + pdf.wide(face, size, text) < width and size < y < height
+    for name in covers.ARTS:
+        assert covers.picture(name, color).exists()
+        assert covers.picture(name, color).with_name(f"{name}-screen.webp").exists()
+    assert (covers.FOLDER / f"{art}{'' if color else '-ink'}-small.webp").exists()
 
 
 @pytest.mark.parametrize("chords", [True, False])
@@ -223,7 +240,7 @@ async def test_the_subtitle_follows_the_year_until_somebody_writes_one(api):
     api.store.clock = on(2027, 12)
     assert await subtitle() == "Gabonak 2027"
     assert await subtitle(subtitle="En casa de la abuela") == "En casa de la abuela"
-    assert await subtitle(subtitle="") == "" == Songs(api.folder).cover()["subtitle"]
+    assert await subtitle(subtitle="") == "" == Songs(api.folder).current()["subtitle"]
 
 
 async def test_the_link_shows_the_songs_for_a_day_and_nothing_else(api):

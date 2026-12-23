@@ -20,6 +20,7 @@ from typing import Any
 import segno
 from fpdf import FPDF
 
+from . import covers
 from .music import LABELS, show_chord
 
 A4 = (595.28, 841.89)
@@ -487,7 +488,16 @@ def _flake(x: float, y: float, radius: float, color: Color) -> list[Op]:
 
 def _tree(x: float, top: float, height: float, look: Look) -> list[Op]:
     """A Christmas tree of three tiers with its star and a few baubles, `x` being its middle."""
-    ops: list[Op] = [("rect", x - height * 0.045, top + height * 0.86, height * 0.09, height * 0.14, (120, 82, 50))]
+    ops: list[Op] = [
+        (
+            "rect",
+            x - height * 0.045,
+            top + height * 0.86,
+            height * 0.09,
+            height * 0.14,
+            (120, 82, 50) if look.festive else look.label,
+        )
+    ]
     for start, end, half in ((0.42, 0.88, 0.36), (0.22, 0.64, 0.28), (0.04, 0.4, 0.19)):
         ops.append(
             (
@@ -520,20 +530,44 @@ def _centred(face: str, size: float, color: Color, x: float, y: float, text: str
     return ("text", face, size, color, x - wide(face, size, text) / 2, y, text)
 
 
-def cover(title: str, subtitle: str, layout: str, look: Look) -> list[Op]:
+def _title(
+    title: str, subtitle: str, room: float, tall: float, biggest: float
+) -> tuple[list[str], float, list[str], float]:
+    """The title and the subtitle as lines, and their sizes: as big as they fit in `room` and `tall`."""
+    size = biggest
+    while True:
+        lines = wrap("bold", size, title, room)
+        small = size * 0.4
+        under = wrap("italic", small, subtitle, room) if subtitle else []
+        height = len(lines) * size * 1.12 + len(under) * small * 1.35
+        if size < 8 or (len(lines) <= 3 and height <= tall and all(wide("bold", size, line) <= room for line in lines)):
+            return lines, size, under, small
+        size *= 0.95
+
+
+def cover(title: str, subtitle: str, layout: str, art: str, color: bool) -> list[Op]:
     width, height, *_ = _PANELS[layout]
     middle = width / 2
     unit = width / 100
-    size = unit * 9.2
-    lines = wrap("bold", size, title, width * 0.74)
-    while len(lines) > 3 or any(wide("bold", size, line) > width * 0.78 for line in lines):
-        size *= 0.92
-        lines = wrap("bold", size, title, width * 0.74)
-        if size < unit * 3:
-            break
-    ops: list[Op] = []
-    if look.festive:
-        for inset, pen, color in ((unit * 5, unit * 0.32, look.chord), (unit * 6.4, unit * 0.12, look.gold)):
+    if drawing := covers.ARTS.get(art):
+        ops: list[Op] = [("image", covers.picture(art, color), 0, 0, width, height, 0, 1)]
+        lines, size, under, small = _title(title, subtitle, width * drawing.wide, height * drawing.tall, unit * 14)
+        y = height * drawing.middle - (len(lines) * size * 1.12 + len(under) * small * 1.35) / 2 + size * 0.86
+        for line in lines:
+            ops.append(_centred("bold", size, drawing.title if color else covers.BLACK, middle, y, line))
+            y += size * 1.12
+        for line in under:
+            ops.append(
+                _centred("italic", small, drawing.subtitle if color else covers.BLACK, middle, y - size * 0.3, line)
+            )
+            y += small * 1.35
+        return ops
+
+    look = LOOKS["navidad" if color else "sencillo"]
+    lines, size, under, small = _title(title, subtitle, width * 0.76, height * 0.3, unit * 9.2)
+    ops = []
+    if art == "arbola":
+        for inset, pen, line_color in ((unit * 5, unit * 0.32, look.chord), (unit * 6.4, unit * 0.12, look.gold)):
             left, top, right, bottom = inset, inset, width - inset, height - inset
             for line in (
                 (left, top, right, top),
@@ -541,8 +575,8 @@ def cover(title: str, subtitle: str, layout: str, look: Look) -> list[Op]:
                 (right, bottom, left, bottom),
                 (left, bottom, left, top),
             ):
-                ops.append(("line", *line, pen, color))
-        pale = (178, 202, 214)
+                ops.append(("line", *line, pen, line_color))
+        pale = (178, 202, 214) if color else (190, 190, 190)
         for fx, fy, radius in (
             (0.18, 0.13, 3.4),
             (0.82, 0.17, 4.6),
@@ -562,12 +596,10 @@ def cover(title: str, subtitle: str, layout: str, look: Look) -> list[Op]:
     for line in lines:
         ops.append(_centred("bold", size, look.ink, middle, y, line))
         y += size * 1.18
-    if subtitle:
-        small = min(size * 0.42, unit * 3.6)
-        for line in wrap("italic", small, subtitle, width * 0.7):
-            ops.append(_centred("italic", small, look.soft, middle, y + small * 0.5, line))
-            y += small * 1.35
-    if not look.festive:
+    for line in under:
+        ops.append(_centred("italic", small, look.soft, middle, y + small * 0.5, line))
+        y += small * 1.35
+    if art != "arbola":
         ops.append(("line", width * 0.2, y + size * 0.3, width * 0.8, y + size * 0.3, 1, look.ink))
     return ops
 
@@ -641,6 +673,11 @@ def paint(pdf: FPDF, ops: list[Op], dx: float = 0, dy: float = 0) -> None:
             _, x, y, radius, color = op
             pdf.set_fill_color(*color)
             pdf.ellipse(x - radius + dx, y - radius + dy, 2 * radius, 2 * radius, style="F")
+        elif kind == "image":  # the part of it from `top` to `bottom`
+            _, path, x, y, w, h, top, bottom = op
+            whole = h / (bottom - top)
+            with pdf.rect_clip(x + dx, y + dy, w, h):
+                pdf.image(path, x + dx, y + dy - top * whole, w, whole)
         else:
             _, points, color = op
             pdf.set_fill_color(*color)
@@ -651,7 +688,9 @@ def book_panels(songs: list[dict[str, Any]], book: dict[str, Any]) -> list[list[
     """The book's panels in reading order: cover, index, songs."""
     layout = book["layout"]
     how = Setting(chords=book["chords"], notation=book["notation"], look=LOOKS[book["style"]])
-    front = [cover(book["title"], book["subtitle"], layout, how.look)] if book["cover"] else []
+    front = []
+    if book["cover"]:
+        front = [cover(book["title"], book["subtitle"], layout, book["cover_art"], book["cover_color"])]
     if layout == "flow":
         body, starts = flow_panels(songs, how)
     else:
@@ -726,19 +765,24 @@ def book_pdf(songs: list[dict[str, Any]], book: dict[str, Any]) -> bytes:
     return bytes(pdf.output())
 
 
-def poster_pdf(title: str, url: str, until: str, style: str) -> bytes:
-    """An A4 sheet to hang up: the book's name, the QR and until when it works."""
-    look = LOOKS[style]
+def poster_pdf(title: str, url: str, until: str, art: str, color: bool) -> bytes:
+    """An A4 sheet to hang up: the book's cover in small, its name, the QR and until when it works."""
+    look = LOOKS["navidad" if color else "sencillo"]
     pdf = _Paper(A4)
     pdf.set_title(f"{title} · QR")
     pdf.add_page()
     middle = A4[0] / 2
     ops: list[Op] = []
-    if look.festive:
+    if drawing := covers.ARTS.get(art):
+        top, bottom = drawing.scene
+        tall = 200.0
+        across = tall / (bottom - top) * A4[0] / A4[1]
+        ops.append(("image", covers.picture(art, color), middle - across / 2, 34, across, tall, top, bottom))
+    elif art == "arbola":
         for fx, fy, radius in ((0.14, 0.09, 20), (0.86, 0.11, 26), (0.24, 0.2, 12), (0.78, 0.22, 13)):
-            ops += _flake(fx * A4[0], fy * A4[1], radius, (178, 202, 214))
+            ops += _flake(fx * A4[0], fy * A4[1], radius, (178, 202, 214) if color else (190, 190, 190))
         ops += _tree(middle, 62, 150, look)
-    y, size = 276.0, 38.0
+    y, size = 286.0, 38.0
     for line in wrap("bold", size, title, A4[0] - 120)[:3]:
         ops.append(_centred("bold", size, look.ink, middle, y, line))
         y += size * 1.2
