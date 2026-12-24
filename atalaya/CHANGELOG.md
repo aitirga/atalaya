@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.164
+
+- Cancionero: al copiar acordes de una estrofa a otra, los que van muy juntos ya no se cambian de orden.
+
 ## 0.10.163
 
 - Cancionero: con acordes, los bis también salen escritos enteros. En el editor, la segunda vuelta puede llevar otros acordes y se elige cuántas líneas se repiten.
