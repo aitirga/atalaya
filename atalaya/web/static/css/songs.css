@@ -525,7 +525,8 @@ html.singing .panel { z-index: 59; }
 /* A song put right without leaving: the editor is in the page, under a bar that says so. */
 .songs:has(> .sl-editing) > .sg-head { display: none; }
 .sl-editing { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.sl-editing-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 12px 14px 12px 18px; }
+html:has(.sl-editing-bar) .nav { display: none; } /* the bar takes its place */
+.sl-editing-bar { position: sticky; z-index: 30; top: calc(8px + env(safe-area-inset-top)); background: var(--surface-solid); display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 12px 14px 12px 18px; }
 .sl-editing-bar > div { display: grid; flex: 1 1 240px; }
 .sl-editing-bar b { font: 640 17px/1.25 var(--display); }
 .sl-editing-bar small { color: var(--text-2); font-size: 13.5px; line-height: 1.35; }

@@ -263,6 +263,8 @@ def setup(
             more["url"] = more["clickAction"] = f"https://{access.host}/#/casa/tools/canciones/directo"
         try:
             phones = person_phones(now["by"], hub.states, await hub.notify_services())
+            if not phones:
+                log.warning("whoever leads the songbook has no phone to be told that a song is ready")
             for phone in phones:
                 said = {"title": f"Lista: {song['title']}", "message": f"{how} {where}", "data": more}
                 await hub.call_service("notify", phone, {}, said)

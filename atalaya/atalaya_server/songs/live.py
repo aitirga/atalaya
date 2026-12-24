@@ -153,7 +153,13 @@ class Live:
             self._adders.clear()
             self._sought.clear()
             self._arrived.clear()
-        share["live"] = {**FRESH, "session": secrets.token_hex(3), **(share.get("live") or {}), "by": person, "name": name}
+        share["live"] = {
+            **FRESH,
+            "session": secrets.token_hex(3),
+            **(share.get("live") or {}),
+            "by": person,
+            "name": name,
+        }
         self._changed()
 
     def end(self) -> None:

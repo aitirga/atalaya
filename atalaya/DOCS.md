@@ -1307,15 +1307,31 @@ print or to follow on a phone.
   on every phone with the QR, and the part they tap is marked and brought into
   view. While it lasts only whoever leads sees the chords, in the tone they
   choose: the phones and the TV are given the words. Whoever turns to another
-  song is left there, with a button to go back to the one being sung. Guests see
-  the songs of the book, put a heart on those they would like, and under **Ver
-  todas** find the rest of the house's songs and add them (up to 8 a phone; taking
-  the heart back takes the song out). What is added is sung with the others and
-  forgotten at the end: the book stays as it was. Whoever leads sees the hearts
-  counted, how many follow and which songs have been sung, can pick any song of the
-  house and take out an added one. The arrow keys, or a page turner's pedal, go from
-  part to part. One person leads at a time, and another of the house can take over;
-  it outlives a restart and ends with the link.
+  song is left there, with a button to go back to the one being sung. One person
+  leads at a time, and another of the house can take over; it outlives a restart
+  and ends with the link.
+- **What the guests ask for**: a heart on a song of the book, or on any other of
+  the house's; and one the house does not have, looked for on the internet from
+  the phone (up to 8 a phone, taking the heart back takes the song out). They see
+  how each of theirs goes: chords being looked for, ready, in the queue, sung or
+  not today. What is added is forgotten at the end: the book stays as it was.
+- **The queue**: a song reaches whoever leads when it is ready, its chords looked
+  for and checked (that they are chords, fit the key, are not too few and agree
+  where the words repeat; if not, the AI goes over them once). It is told on the
+  page or, when they are not looking at it, by a notice on their phone. Swiping
+  the song right puts it in the queue, left leaves it for another day, and the
+  same goes for any song of the list; there are buttons too. The queue is sung
+  first, in the order it is dragged to, and then the book goes on where it was.
+  The checks do not know the tune: such chords are called approximate until
+  somebody goes over them.
+- **Putting a song right while singing**: **Editar** opens the one being sung in
+  the editor and comes back to the same place; the phones and the TV get what
+  changes. **Revisar los acordes antes** opens one that has just come, with
+  **A la cola** and **Hoy no** over it.
+- **On a tablet** the song takes the whole screen, with the list beside it when it
+  is wide: the letter larger, smaller or as large as the whole song fits, the tone,
+  the part and the song before and after. The arrow keys, or a page turner's
+  pedal, go from part to part.
 - **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large
   as they fit, the part being sung beside the one that comes; between songs, the cover with the QR and the songs most asked for. The
   same page (`/cancionero#tv`) opens on any device that can open Atalaya; it
@@ -1323,7 +1339,8 @@ print or to follow on a phone.
 
 The phones keep one question open on the server (`/api/songbook/live`), which
 answers when there is something new, so nothing has to be reconnected when a
-phone wakes up. Hearts and how many follow are kept in memory only.
+phone wakes up. How many follow is kept in
+memory only; the queue, what has been sung and what was asked for, until the end.
 
 Songs and photos stay in `/data/songs`, in the app's backups. The photos go to
 OpenAI only to be read.
