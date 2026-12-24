@@ -1330,8 +1330,8 @@ print or to follow on a phone.
   home's Wi-Fi only. Only somebody the house recognises can make one.
 
 - **En directo**: somebody of the house leads. The song they pick opens at once
-  on every phone with the QR, and the part they tap is marked and brought into
-  view. While it lasts only whoever leads sees the chords, in the tone they
+  on every phone with the QR and on the TV, whole: the part being sung is not marked
+  (`MARKS_PARTS` in songs/live.py brings that back for the screens). While it lasts only whoever leads sees the chords, in the tone they
   choose: the phones and the TV are given the words. Whoever turns to another
   song is left there, with a button to go back to the one being sung. One person
   leads at a time, and another of the house can take over; it outlives a restart
@@ -1356,10 +1356,10 @@ print or to follow on a phone.
   **A la cola** and **Hoy no** over it.
 - **On a tablet** the song takes the whole screen, with the list beside it when it
   is wide: the letter larger, smaller or as large as the whole song fits, the tone,
-  the part and the song before and after. The arrow keys, or a page turner's
-  pedal, go from part to part.
+  and the song before and after. The arrow keys, or a page turner's pedal, move down
+  a song that does not fit and, from its end, go to the next one.
 - **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large
-  as they fit, the part being sung beside the one that comes; between songs, the cover with the QR and the songs most asked for. The
+  as they fit; between songs, the cover with the QR and the songs most asked for. The
   same page (`/cancionero#tv`) opens on any device that can open Atalaya; it
   carries no token, and answers nobody from outside without a key.
 

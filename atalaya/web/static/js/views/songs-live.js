@@ -75,33 +75,25 @@ function Begin({ data, send, home }) {
   </div>`;
 }
 
-/** Going from part to part of the song, with the buttons, the keys or a page turner's pedal. */
-function useParts(song, live, send) {
-  const parts = song ? song.sections.map((section, i) => ({ section, i })).filter(({ section }) => section.kind === "chorus" || section.lines.some((line) => line.text || line.chords.length)) : [];
-  const at = parts.findIndex(({ i }) => i === live.section);
-  const part = (step) => {
-    const next = at < 0 ? (step > 0 ? 0 : -1) : at + step;
-    if (next >= parts.length) return live.next && send({ song: live.next });
-    send({ section: next < 0 ? null : parts[next].i });
-  };
+/** The keys, or a page turner's pedal: on through a song that does not fit, and from its end to the next one. */
+function useTurn(song, live, send, scroller) {
   const keys = useRef(null);
   keys.current = (event) => {
     if (!song || event.target.closest?.("input, textarea, .sg-grip") || event.metaKey || event.ctrlKey || event.altKey) return;
-    // A page turner's pedal sends these.
-    const act = { ArrowRight: () => part(1), ArrowDown: () => part(1), PageDown: () => part(1), " ": () => part(1), ArrowLeft: () => part(-1), ArrowUp: () => part(-1), PageUp: () => part(-1) }[event.key];
-    if (!act || (event.key === " " && event.target.closest?.("button, a, [role=button]"))) return;
+    const step = { ArrowRight: 1, ArrowDown: 1, PageDown: 1, " ": 1, ArrowLeft: -1, ArrowUp: -1, PageUp: -1 }[event.key];
+    if (!step || (event.key === " " && event.target.closest?.("button, a, [role=button]"))) return;
     event.preventDefault();
-    act();
+    const paper = scroller() || document.scrollingElement;
+    const left = step > 0 ? paper.scrollHeight - paper.clientHeight - paper.scrollTop : paper.scrollTop;
+    if (left > 4) paper.scrollBy({ top: step * paper.clientHeight * 0.7, behavior: "smooth" });
+    else if (step > 0 && live.next && !event.repeat) send({ song: live.next });
   };
   useEffect(() => {
     const onKey = (event) => keys.current(event);
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
-  return { part, none: at < 0, last: at >= 0 && at === parts.length - 1 };
 }
-
-const partLabel = ({ none, last }, live) => (last ? (live.next ? "Canción siguiente" : "Fin") : none ? "Marcar la primera parte" : "Parte siguiente");
 
 /** The tone of what is sung and what is known of its chords. */
 function Tools({ song, live, notation, home, send, leave }) {
@@ -112,17 +104,12 @@ function Tools({ song, live, notation, home, send, leave }) {
     <a class="btn small" href=${`${home}/${song.id}/directo`} onClick=${leave}><${Icon} name="pen" />Editar</a></div>`;
 }
 
-const Paper = ({ song, live, notation, send }) => html`<${SongSheet} song=${song} notation=${notation} steps=${live.steps} mine now=${live.section} onSection=${(i) => send({ section: i === live.section ? null : i })} />`;
+const Paper = ({ song, live, notation }) => html`<${SongSheet} song=${song} notation=${notation} steps=${live.steps} mine />`;
 
 /** On a phone: the song in the page, with the controls at its foot. */
 function Singing({ song, number, live, notation, home, send, back, leave, returned }) {
-  const parts = useParts(song, live, send);
+  useTurn(song, live, send, () => null);
   const paper = useRef(null);
-  const first = useRef(true);
-  useEffect(() => {
-    if (live.section === null || first.current) return void (first.current = false); // where they were, or at its beginning
-    paper.current?.querySelector(`[data-section="${live.section}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [live.section]);
   useEffect(() => {
     const top = returned(song.id);
     if (top === null) paper.current?.closest(".sl-now").scrollIntoView({ block: "start" });
@@ -132,13 +119,11 @@ function Singing({ song, number, live, notation, home, send, back, leave, return
   return html`<div class="card se-paper sl-now">
     <div class="sl-title"><span><small>Sonando</small><h3>${number}. ${song.title}</h3></span><button type="button" class="btn small sl-other" onClick=${back}><${Icon} name="list" />Lista${waiting > 0 && html`<span class="sq-count">${waiting}</span>`}</button></div>
     <${Tools} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(scrollY)} />
-    <p class="sg-note">Toca una parte para marcarla en todas las pantallas.</p>
-    <div class="sl-sheet" ref=${paper}><${Paper} song=${song} live=${live} notation=${notation} send=${send} /></div>
+    <div class="sl-sheet" ref=${paper}><${Paper} song=${song} live=${live} notation=${notation} /></div>
   </div>
   <div class="sl-bar" role="group" aria-label="Mandos">
     <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
-    <button type="button" class="sl-next" onClick=${() => parts.part(1)} disabled=${parts.last && !live.next}>${partLabel(parts, live)}</button>
-    <button type="button" aria-label="Canción siguiente" disabled=${!live.next} onClick=${() => send({ song: live.next })}><${Icon} name="next" /></button>
+    <button type="button" class="sl-next" disabled=${!live.next} onClick=${() => send({ song: live.next })}>${live.next ? "Canción siguiente" : "No quedan más"}</button>
   </div>`;
 }
 
@@ -180,16 +165,15 @@ function useSize() {
 }
 
 /** The song in all the room there is: whole, as large as it fits, or at the size chosen and moving down. */
-function Stand({ song, live, notation, size, send, box, returned }) {
+function Stand({ song, live, notation, size, box, returned }) {
   useEffect(() => {
     const paper = box.current?.firstElementChild;
     const top = returned(song.id);
     if (top !== null) return paper?.scrollTo({ top });
     if (paper?.matches(".fit:not(.over)")) return; // it is all in sight
-    if (live.section === null) paper?.scrollTo({ top: 0 });
-    else paper?.querySelector(`[data-section="${live.section}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [live.section, song.id]);
-  const paper = html`<${Paper} song=${song} live=${live} notation=${notation} send=${send} />`;
+    paper?.scrollTo({ top: 0 });
+  }, [song.id]);
+  const paper = html`<${Paper} song=${song} live=${live} notation=${notation} />`;
   return html`<div class="sv-stand" ref=${box}>${size === null
     ? html`<${Fit} key="fit" className="sv-paper fit" columns=${3} most=${0.045} least=${15} what=${`${song.id} ${song.rev} ${live.steps} ${notation}`}>${paper}<//>`
     : html`<div key="free" class="sv-paper free" style=${{ "--size": `${size}px` }}>${paper}</div>`}</div>`;
@@ -198,7 +182,7 @@ function Stand({ song, live, notation, size, send, box, returned }) {
 /** An iPad on the piano: nothing but the song, what it is led with, and the list. */
 function Stage({ song, number, songs, others, live, tv, notation, home, send, pick, seek, share, onCode, onPeek, stop, open, setOpen, leave, returned }) {
   const box = useRef(null);
-  const parts = useParts(song, live, send);
+  useTurn(song, live, send, () => box.current?.firstElementChild);
   const beside = useMedia(BESIDE);
   const [size, setSize] = useSize();
   const [more, setMore] = useState(false);
@@ -231,7 +215,7 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
     <main class="sv-song">
       ${song
         ? html`<div class="sv-title"><h2><b>${number}</b>${song.title}</h2><${Tools} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(box.current?.firstElementChild?.scrollTop || 0)} /></div>
-            <${Stand} song=${song} live=${live} notation=${notation} size=${size} send=${send} box=${box} returned=${returned} />`
+            <${Stand} song=${song} live=${live} notation=${notation} size=${size} box=${box} returned=${returned} />`
         : html`<div class="sv-idle">
             ${share && html`<img class="sg-qr" src=${share.qr} alt="QR del cancionero" />`}
             <h2>${live.sung.length || live.trail.length ? "¿Cuál es la siguiente?" : "¿Con cuál empezamos?"}</h2>
@@ -240,8 +224,6 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
     </main>
     ${song && html`<div class="sv-bar" role="group" aria-label="Mandos">
       <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
-      <button type="button" aria-label="Parte anterior" disabled=${parts.none} onClick=${() => parts.part(-1)}><${Icon} name="left" /></button>
-      <button type="button" class="sl-next" onClick=${() => parts.part(1)} disabled=${parts.last && !live.next}>${partLabel(parts, live)}</button>
       <button type="button" class="sv-after" disabled=${!next} onClick=${() => send({ song: next.id })}><span><small>${next ? "Siguiente" : "No quedan más"}</small>${next && html`<b>${next.title}</b>`}</span><${Icon} name="next" /></button>
     </div>`}
     ${over && html`<div class="sv-shade" onClick=${() => setOpen(false)}></div>`}
