@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.160
+
+- Cancionero: todo en euskera, con 2 canciones por página sale entero en horizontal, la portada ocupa la primera página, el índice nunca pasa de una y los «bis» van en su propia pastilla.
+
 ## 0.10.159
 
 - Cancionero: las canciones sin acordes reciben unos sencillos propuestos por la IA, también las que ya estaban, marcados «Acordes aproximados» hasta que alguien los repase.
