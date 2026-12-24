@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.174
+
+- El Cancionero retira los acordes generados sin revisar, compara hojas de casa y muestra la fuente. Busca también en EuskalTab, Acords Català, LaCuerda y AcordesWeb.
+
 ## 0.10.173
 
 - Cancionero: el libro impreso usa letra más grande en las canciones largas, repite su título al pasar de página y ya no corta títulos ni acordes. Cada copia espera a que la impresora acabe la anterior. Los acordes de otras páginas llegan con su tono y su cejilla bien leídos. Si una canción cambia en otro dispositivo mientras la editas, Deshacer recupera lo tuyo.
