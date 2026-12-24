@@ -4,11 +4,11 @@
 // (songbook/model.js, reflow). Each line is shown as it is on the sheet, cut out of its photo, beside what was
 // read, and the chords the reader was not sure of are settled one after another. It saves by itself.
 
-import { createContext, html, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { createContext, html, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import {
-  KINDS, KINDS_OF_CHORD, ROOTS, TENSIONS, bassesOf, carryOver, chordLabel, chordsOf, chordsOfKey, copyChords, countDoubts,
-  doubtsOf, dropChord, editChord, hasChords, keyOf, labelOf, moveChord, pressKind, pressedKinds, putChord, reachOf, readChord,
-  reflow, replaceChord, shiftSong, showChord, splitChord, splitQuality, splitSection, swapChord, textOf, toggleTension, twinsOf,
+  KINDS, KINDS_OF_CHORD, ROOTS, TENSIONS, bassesOf, carryOver, chordLabel, chordsOf, chordsOfKey, closed, copyChords, countDoubts,
+  doubtsOf, dropChord, echo, echoesOf, editChord, hasChords, keyOf, labelOf, moveChord, opened, pressKind, pressedKinds, putChord, reachOf, readChord,
+  reflow, replaceChord, shiftSong, showChord, splitChord, splitQuality, splitSection, stretchBis, swapChord, textOf, toggleTension, twinsOf,
 } from "../../songbook/model.js";
 import { Line } from "../../songbook/sheet.js";
 import { Icon } from "../icons.js";
@@ -224,7 +224,7 @@ function Chip({ chord, index, label, push }) {
     aria-label=${chord.doubt ? `${label}, dudoso` : label}>${label}</button>`;
 }
 
-function ChordSheet({ song, notation, selection, twins, onSelect, change, update }) {
+function ChordSheet({ song, notation, selection, twins, onSelect, change, update, stretch }) {
   const sheet = useRef(null);
   const onPointerDown = (event) => {
     if (event.button > 0 || !event.target.closest(".se-chip")) return;
@@ -283,8 +283,9 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
         ${section.lines.length
           ? section.lines.map((line, l) => {
               const mine = selection && selection.s === s && selection.l === l;
-              return html`<${Here.Provider} key=${l} value=${{ s, l, selected: mine ? selection.index : null, twins: twins.filter((one) => one.s === s && one.l === l).map((one) => one.index) }}>
-                <${Line} line=${line} notation=${notation} mine Chord=${Chip} data-s=${s} data-l=${l} />
+              const bis = line.again && section.lines[l - 1].bis;
+              return html`${bis && html`<${Bis} key=${`bis ${l}`} bis=${bis} onStretch=${(count) => stretch(s, bis.l, count)} />`}<${Here.Provider} key=${l} value=${{ s, l, selected: mine ? selection.index : null, twins: twins.filter((one) => one.s === s && one.l === l).map((one) => one.index) }}>
+                <${Line} line=${line} notation=${notation} mine Chord=${Chip} data-s=${s} data-l=${l} data-again=${line.again ? "" : null} />
               <//>`;
             })
           : html`<p class="se-again">Se vuelve a cantar</p>`}
@@ -293,6 +294,12 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
     ${selection && selection.index === undefined && html`<${Caret} sheet=${sheet} selection=${selection} />`}
   </div>`;
 }
+
+/** Over what a «(bis)» sings again: how many lines it takes. */
+const Bis = ({ bis: { count, most }, onStretch }) => html`<div class="se-bis" role="group" aria-label="Lo que se repite">
+  <b>Bis</b>${most > 1 && html`<button type="button" class="round" aria-label="Repetir una línea menos" disabled=${count === 1} onClick=${() => onStretch(count - 1)}>−</button>`}
+  <output>${count === 1 ? "1 línea" : `${count} líneas`}</output>${most > 1 && html`<button type="button" class="round" aria-label="Repetir una línea más" disabled=${count === most} onClick=${() => onStretch(count + 1)}>+</button>`}
+</div>`;
 
 /** Another one that has chords, and not the ones it would have from this. */
 const differ = (section, other) => hasChords(other) && copyChords(section, other).lines.some((line, i) => line.chords.map((chord) => chord.name).join() !== other.lines[i].chords.map((chord) => chord.name).join());
@@ -586,8 +593,13 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
   const select = useCallback((next) => setSelection(next), []);
   const [apart, setApart] = useState(null); // the section changed by itself, its like left alone
   /** A change in the chords of section `s`, done too in the ones that have the same. */
-  const change = (next, s = selection.s, stroke = null) => update(apart === s ? next : carryOver(song, next, s), stroke);
-  const twins = selection?.index === undefined || !selection || apart === selection.s ? [] : twinsOf(song, selection.s, selection.l, selection.index);
+  // Its chords are edited with each «(bis)» written out, and kept without: `selection` counts those lines too.
+  const full = useMemo(() => opened(song), [song]);
+  const updateFull = (next, stroke) => update(closed(next), stroke);
+  const change = (next, s = selection.s, stroke = null) => updateFull(apart === s ? next : carryOver(full, echo(full, next, s), s), stroke);
+  const twins = selection?.index === undefined || !selection || apart === selection.s ? []
+    : [[selection.l, selection.index], ...echoesOf(full, selection.s, selection.l, selection.index).map((one) => [one.l, one.index])].flatMap(([l, index], i) => [...(i ? [{ s: selection.s, l, index }] : []), ...twinsOf(full, selection.s, l, index)]);
+  const stretch = (s, l, count) => { setSelection(null); update(stretchBis(song, s, l, count)); };
   const back = (step) => {
     setSelection(null);
     step();
@@ -609,7 +621,7 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
   }));
   const review = () => {
     setMode("chords");
-    setSelection(doubtsOf(song)[0]);
+    setSelection(doubtsOf(full)[0]);
   };
   const confirmed = (what, run) => () => (asking === what ? (setAsking(null), run()) : setAsking(what));
   return html`<div class=${`song-editor${photo ? " with-photo" : ""}${selection && mode === "chords" ? " choosing" : ""}`}>
@@ -654,7 +666,7 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
       </div>
       <span class="sg-row">
         <button type="button" class="btn small primary" onClick=${() => update((now) => ({ ...now }))}>Están bien</button>
-        <button type="button" class="btn small" onClick=${() => { setSelection(null); update((now) => ({ ...now, key: "", sections: now.sections.map((section) => ({ ...section, lines: section.lines.map((line) => ({ ...line, chords: [] })) })) })); }}>Quitarlos</button>
+        <button type="button" class="btn small" onClick=${() => { setSelection(null); update((now) => ({ ...now, key: "", sections: now.sections.map((section) => ({ ...section, lines: section.lines.map(({ rep, ...line }) => ({ ...line, chords: [] })) })) })); }}>Quitarlos</button>
       </span>
     </div>`}
     ${ai && !song.sections.some(hasChords) && song.sections.some((section) => textOf(section).trim()) && html`<div class="card se-doubts" role="note">
@@ -663,7 +675,7 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
       ${!playing && html`<span class="sg-row"><button type="button" class="btn small primary" disabled=${status !== "saved"} onClick=${onPlay}>Proponer acordes</button></span>`}
     </div>`}
     <div class="se-body">
-      ${photo && html`<${Photo} photos=${kept.photos} line=${selection && song.sections[selection.s]?.lines[selection.l]} onClose=${() => setPhoto(false)} />`}
+      ${photo && html`<${Photo} photos=${kept.photos} line=${selection && full.sections[selection.s]?.lines[selection.l]} onClose=${() => setPhoto(false)} />`}
       <div class="se-main">
         ${mode === "words"
           ? html`<${WordsView} song=${song} notation=${notation} update=${update} />`
@@ -673,9 +685,9 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
                 ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}
                 <${Pills} label="Nombre de los acordes" value=${notation} onChange=${onNotation} options=${NAMES} />
               </div>
-              <p class="sg-note">Arrastra un acorde para moverlo. Toca una letra para añadir uno. Se copia a las estrofas iguales.</p>
+              <p class="sg-note">Arrastra un acorde para moverlo. Toca una letra para añadir uno. Se copia a las estrofas iguales.${full.sections.some((section) => section.lines.some((line) => line.bis)) ? " Un bis sale escrito entero: cambia ahí los acordes de la segunda vuelta." : ""}</p>
               ${song.sections.length
-                ? html`<${ChordSheet} song=${song} notation=${notation} selection=${selection} twins=${twins} onSelect=${select} change=${change} update=${update} />`
+                ? html`<${ChordSheet} song=${full} notation=${notation} selection=${selection} twins=${twins} onSelect=${select} change=${change} update=${updateFull} stretch=${stretch} />`
                 : html`<p class="empty">Escribe primero la letra.</p>`}
             </div>`}
         <div class="sg-row sg-center se-end">
@@ -684,6 +696,6 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
         </div>
       </div>
     </div>
-    ${selection && mode === "chords" && html`<${Tray} song=${song} photos=${kept.photos} notation=${notation} selection=${selection} change=${change} update=${update} alone=${apart === selection.s} setAlone=${(alone) => setApart(alone ? selection.s : null)} onSelect=${select} onUndo=${canUndo ? () => back(undo) : null} />`}
+    ${selection && mode === "chords" && html`<${Tray} song=${full} photos=${kept.photos} notation=${notation} selection=${selection} change=${change} update=${updateFull} alone=${apart === selection.s} setAlone=${(alone) => setApart(alone ? selection.s : null)} onSelect=${select} onUndo=${canUndo ? () => back(undo) : null} />`}
   </div>`;
 }

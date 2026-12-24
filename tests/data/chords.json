@@ -154,6 +154,11 @@
     ["dots that name nothing", [["verse", "[C]Bat", "bi"], ["end", "la la..."]], [1, ["la la..."]]],
     ["the same words, but one, without chords", [["chorus", "[Fm7]euskera [G7]askatze[C]ko", "[G]orain[C]"], ["chorus", "Euskadi askatzeko,", "orain."]], [1, ["[Fm7]Euskadi [G7]askatze[C]ko,", "[G]orain.[C]"]]],
     ["other words without chords", [["verse", "[C]Bat eta bi"], ["verse", "Hiru eta lau"]], [1, ["Hiru eta lau"]]],
-    ["its own chords", [["chorus", "[C]Bat"], ["chorus", "[F]Bat"]], [1, ["[F]Bat"]]]
+    ["its own chords", [["chorus", "[C]Bat"], ["chorus", "[F]Bat"]], [1, ["[F]Bat"]]],
+    ["a short line again, with the one before", [["verse", "[Cm]Donostiako hiru damatxo", "[Ab]Errenderian den[Cm]dari. (Bis)", "[Fm]Josten"]], [0, ["[Cm]Donostiako hiru damatxo", "[Ab]Errenderian den[Cm]dari.", "[Cm]Donostiako hiru damatxo", "[Ab]Errenderian den[Cm]dari.", "[Fm]Josten"]]],
+    ["a long line again, alone", [["verse", "Mesias sarritan agindu zana", "aingeru artian dator gu[G]gana (bis)"]], [0, ["Mesias sarritan agindu zana", "aingeru artian dator gu[G]gana", "aingeru artian dator gu[G]gana"]]],
+    ["never past another bis, and three times", [["verse", "bat", "bi (bis)", "[C]hiru (x3)"]], [0, ["bat", "bi", "bat", "bi", "[C]hiru", "[C]hiru", "[C]hiru"]]],
+    ["a chorus with a bis, named", [["chorus", "[C]Hator", "mu[G]til (bis)"], ["chorus"]], [1, ["[C]Hator", "mu[G]til", "[C]Hator", "mu[G]til"]]],
+    ["a bis without chords takes those of the first", [["verse", "[C]Bat", "[F]bi (bis)"], ["verse", "Bat", "bi (bis)"]], [1, ["[C]Bat", "[F]bi", "[C]Bat", "[F]bi"]]]
   ]
 }

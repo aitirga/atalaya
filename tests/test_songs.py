@@ -198,6 +198,33 @@ def test_whoever_plays_reads_what_is_sung_again_in_full(what, sections, expected
     assert len(read) == len(sections)
 
 
+def test_the_second_time_of_a_bis_keeps_its_own_chords():
+    rep = [[{"at": 99, "name": "Fa", "mine": True}, {"at": 0, "name": "lam"}], [{"at": 2, "name": "G", "doubt": True}]]
+    lines = [inline_line("[C]Bat"), {**inline_line("[F]bi (bis)"), "rep": rep}, {**inline_line("hiru"), "rep": rep}]
+    song = clean_song({"title": "Bat", "sections": [{"lines": lines}]})
+    kept = song["sections"][0]["lines"]
+    assert [chord["name"] for chord in kept[1]["rep"][0]] == ["Am", "F"] and "rep" not in kept[2]
+    read = [(line["text"], [(one["at"], one["name"]) for one in line["chords"]]) for line in _lines(unfolded(song))]
+    assert read[2:4] == [("Bat", [(0, "Am"), (3, "F")]), ("bi", [(2, "G")])]
+    guest = as_sung(song["sections"][0])
+    assert guest["lines"][1]["rep"] == [[{"at": 0, "name": "Am"}], [{"at": 2, "name": "G"}]]
+    assert "rep" not in as_sung(song["sections"][0], chords=False)["lines"][1]
+    how = {**BOOK, "subtitle": "", "cover": False, "index": False}
+
+    def printed(again):
+        panels, _ = pdf.book_panels([song], {**how, "again": again})
+        ops = [op for ops in panels for op in ops if op[0] == "text"]
+        return sum(op[1:2] + op[-1:] == ("text", "Bat") for op in ops), any(op[-1] == "BIS" for op in ops)
+
+    assert printed(True) == printed(False) == (2, False)  # other chords: always written out
+    del kept[1]["rep"]
+    assert printed(True) == (2, False) and printed(False) == (1, True)
+
+
+def _lines(song):
+    return [line for section in song["sections"] for line in section["lines"]]
+
+
 def test_the_paper_with_chords_writes_out_or_only_names_what_comes_again():
     chorus = {"kind": "chorus", "lines": [inline_line("[C]Hator, ha[G]tor"), inline_line("mutil")]}
     verse = {"kind": "verse", "lines": [inline_line("[F]Araban bagare"), inline_line("Gipuzkun bagera")]}

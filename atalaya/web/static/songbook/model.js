@@ -4,7 +4,8 @@
 //
 // A line is { text, chords: [{ at, name, doubt?, alt?, or?, mine? }], box? }: each chord stands over the letter
 // `at`; one the reader was not sure of may bring what else it could say (`alt`). Whoever plays has a version of
-// their own, with another chord for the same place (`or`) and chords that are only in it (`mine`). Names are kept in
+// their own, with another chord for the same place (`or`) and chords that are only in it (`mine`). A line that ends
+// in «(bis)» may have in `rep` the chords of each line sung again, when they are not the ones of the first time. Names are kept in
 // English notation (Am7, C/G, Cmaj7) and shown as C D E or as Do Re Mi. `box` is where the line is on its photo: [photo, left, top, right, bottom], the last
 // four in thousandths of its size.
 
@@ -425,13 +426,15 @@ export function swapChord(song, s, l, index, by) {
   }), to];
 }
 
+const shiftAll = (chords, steps, letters) => chords.map((chord) => ({ ...chord, ...Object.fromEntries(["name", "alt", "or"].filter((one) => chord[one]).map((one) => [one, shiftChord(chord[one], steps, letters)])) }));
+
 /** The song in another key, with its chords written as they are in it. */
 export const shiftSong = (song, steps, letters = lettersFor(song, steps)) => ({
   ...song,
   ...(song.key && { key: shiftKey(song.key, steps) }),
   sections: song.sections.map((section) => ({
     ...section,
-    lines: section.lines.map((line) => ({ ...line, chords: line.chords.map((chord) => ({ ...chord, ...Object.fromEntries(["name", "alt", "or"].filter((one) => chord[one]).map((one) => [one, shiftChord(chord[one], steps, letters)])) })) })),
+    lines: section.lines.map((line) => ({ ...line, chords: shiftAll(line.chords, steps, letters), ...(line.rep && { rep: line.rep.map((chords) => shiftAll(chords, steps, letters)) }) })),
   })),
 });
 
@@ -497,7 +500,7 @@ export function reflow(lines, text) {
     const mine = chords.filter(([place]) => place >= base && place <= base + words.length).map(([place, chord]) => ({ ...chord, at: place - base }));
     base += words.length + 1;
     const was = i < first || (i === first && !pushed) ? lines[i] : i >= last ? lines[i - texts.length + lines.length] : null;
-    return { text: words, chords: sorted(mine), ...(was?.box && { box: was.box }) };
+    return { text: words, chords: sorted(mine), ...(was?.box && { box: was.box }), ...(was?.rep && { rep: was.rep }) };
   });
 }
 
@@ -731,26 +734,107 @@ function namedBy(sections, index) {
 /** The words of a section as they are sung: one only named again is the one written out before it. */
 export const wholeSection = (song, index) => (song.sections[index] && namedBy(song.sections, index)) || song.sections[index];
 
+// A «(bis)»: the sheet does not say how many lines it takes. A long one is sung again alone; a short one is half of
+// what is sung, and comes with the one before it. Whoever plays may say otherwise.
+const LONG = 10; // syllables
+
+const sameChords = (one, other) => one.length === other.length && one.every((chord, i) => ["at", "name", "or", "mine"].every((what) => chord[what] === other[i][what]));
+
+/** What a line with a «(bis)» sings again: { times, count, usual, most }, `count` being its lines; null without one. */
+function bisOf(lines, l) {
+  const [plain, again] = sungAgain(lines[l]);
+  const times = again === "bis" ? 2 : Number(again.slice(1));
+  if (!plain.text || times < 2) return null;
+  let most = 1;
+  while (most <= l && !sungAgain(lines[l - most])[1]) most++;
+  const usual = most === 1 || !lines[l - 1].text || syllables(plain.text).length >= LONG ? 1 : 2;
+  const kept = (lines[l].rep?.length || 0) / (times - 1);
+  return { times, usual, most, count: kept && Number.isInteger(kept) && kept <= most ? kept : usual };
+}
+
+/** The lines of a section with every «(bis)» written out. The line that had it keeps in `bis` what to put back, and
+ * each one sung again says in `again` how many lines above its first time is. */
+function openLines(lines) {
+  return lines.flatMap((line, l) => {
+    const bis = bisOf(lines, l);
+    if (!bis) return [line];
+    const { rep, ...plain } = sungAgain(line)[0];
+    const kept = rep?.length === bis.count * (bis.times - 1) ? rep : null;
+    const more = Array.from({ length: bis.count * (bis.times - 1) }, (_, i) => {
+      const { text, chords, box } = sungAgain(lines[l - bis.count + 1 + (i % bis.count)])[0];
+      return { text, chords: (kept?.[i] || chords).map((chord) => ({ ...settled(chord), at: Math.min(chord.at, text.length) })), ...(box && { box }), again: bis.count * (Math.floor(i / bis.count) + 1) };
+    });
+    return [{ ...plain, bis: { ...bis, l, text: line.text } }, ...more];
+  });
+}
+
+/** The song as its chords are edited: with what each «(bis)» sings again in lines of its own. */
+export const opened = (song) => ({ ...song, sections: song.sections.map((section) => (section.lines.some((_, l) => bisOf(section.lines, l)) ? { ...section, lines: openLines(section.lines) } : section)) });
+
+/** Back from `opened`: a «(bis)» keeps the chords of the second time only if they are others, or other lines. */
+export const closed = (song) => ({ ...song, sections: song.sections.map((section) => {
+  if (!section.lines.some((line) => line.bis)) return section;
+  return { ...section, lines: section.lines.flatMap(({ bis, again, ...line }, i) => {
+    if (again) return [];
+    if (!bis) return [line];
+    const more = section.lines.slice(i + 1, i + 1 + bis.count * (bis.times - 1));
+    const same = more.every((one, j) => sameChords(one.chords, section.lines[i + 1 + j - one.again].chords));
+    return [{ ...line, text: bis.text, ...((bis.count !== bis.usual || !same) && { rep: more.map((one) => one.chords) }) }];
+  }) };
+}) });
+
+/** The «(bis)» of line `l` takes `count` lines, there and in the parts like it. The song is as it is kept. */
+export function stretchBis(song, s, l, count) {
+  const from = song.sections[s];
+  const was = bisOf(from.lines, l);
+  return { ...song, sections: song.sections.map((section) => {
+    const bis = section.kind === from.kind && section.lines.length === from.lines.length ? bisOf(section.lines, l) : null;
+    if (!bis || bis.count !== was.count || bis.times !== was.times || count > bis.most) return section;
+    const old = section.lines[l].rep || [];
+    const rep = Array.from({ length: count * (bis.times - 1) }, (_, i) => {
+      const back = count - (i % count); // lines from the end of what is sung again
+      const kept = back <= bis.count && old[Math.floor(i / count) * bis.count + bis.count - back];
+      return kept || section.lines[l + 1 - back].chords.map(settled);
+    });
+    return { ...section, lines: section.lines.map((line, i) => (i === l ? { ...line, rep } : line)) };
+  }) };
+}
+
+/** `after` with what changed in the first time of a «(bis)» done in the others too, while they had the same chords. */
+export function echo(before, after, s) {
+  const [from, now] = [before.sections[s].lines, after.sections[s].lines];
+  if (from.length !== now.length || !now.some((line) => line.again)) return after;
+  const lines = now.map((line, i) => {
+    const first = i - line.again;
+    if (!line.again || !sameChords(from[i].chords, line.chords) || !sameChords(from[i].chords, from[first].chords) || sameChords(from[first].chords, now[first].chords)) return line;
+    return { ...line, chords: now[first].chords.map(settled) };
+  });
+  return { ...after, sections: after.sections.map((section, i) => (i === s ? { ...section, lines } : section)) };
+}
+
+/** The same chord of a first time in the others: [{ s, l, index }]. */
+export const echoesOf = (song, s, l, index) => (song.sections[s]?.lines || []).flatMap((line, i, lines) => (line.again && i - line.again === l && sameChords(line.chords, lines[l].chords) ? [{ s, l: i, index }] : []));
+
 const wordsIn = (text) => [...text.matchAll(/\S+/g)].map((match) => [match.index, match[0]]);
 
 /** The chords of a line over another with the same words, or all but one of them; null if they are others. */
 function sameWords(from, to) {
   const [a, b] = [wordsIn(from.text), wordsIn(to.text)];
   if (a.length !== b.length || a.filter(([, word], i) => bare(word) !== bare(b[i][1])).length > (a.length > 1 ? 1 : 0)) return null;
-  return from.chords.map(({ doubt, alt, ...chord }) => {
+  return from.chords.map((chord) => {
     const i = a.findLastIndex(([start]) => start <= chord.at);
-    if (chord.at >= from.text.length || i < 0) return { ...chord, at: i < 0 ? 0 : to.text.length };
+    if (chord.at >= from.text.length || i < 0) return { ...settled(chord), at: i < 0 ? 0 : to.text.length };
     const [start, word] = b[i];
-    return { ...chord, at: Math.min(start + Math.min(chord.at - a[i][0], word.length), to.text.length) };
+    return { ...settled(chord), at: Math.min(start + Math.min(chord.at - a[i][0], word.length), to.text.length) };
   });
 }
 
-/** The song as whoever plays reads it, from top to bottom: every part that comes again is written out where it is
- * sung, with its chords. The sections keep their places. */
+/** The song as whoever plays reads it, from top to bottom: every part or line that comes again is written out where
+ * it is sung, with its chords. The sections keep their places. */
 export function unfolded(song) {
   const sections = song.sections.map((section, i) => {
-    const whole = namedBy(song.sections, i);
-    return whole ? { ...section, lines: whole.lines } : section;
+    const { lines } = namedBy(song.sections, i) || section;
+    return { ...section, lines: openLines(lines).map(({ bis, again, ...line }) => line) };
   });
   sections.forEach((section, i) => {
     if (!section.lines.length || hasChords(section)) return;

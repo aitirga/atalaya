@@ -1283,7 +1283,9 @@ print or to follow on a phone.
 - **What is sung again**: with the chords, on paper and on every screen, a chorus only named
   («Leloa») or a part only begun («Araban bagare…») is written out in full where it is sung,
   and one written again with the same words but no chords takes them from the time before, so
-  whoever plays reads straight down. «Repeticiones enteras», on by default, goes off to print
+  whoever plays reads straight down. A «(bis)» is written out too: a long line again by itself,
+  a short one with the one before it, or as many as somebody says in the editor, where the second
+  time can have chords of its own. «Repeticiones enteras», on by default, goes off to print
   them only named. The words alone stay as they were written, and so does the song in the editor.
 - **The order** of the book: by title, by author, as the songs came on their sheets or as
   somebody drags them; those kept by a rule put a new song in its place. At random, they are

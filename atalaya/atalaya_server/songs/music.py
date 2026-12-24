@@ -170,6 +170,11 @@ def as_sung(section: dict[str, Any], chords: bool = True) -> dict[str, Any] | No
         over = [{"at": one["at"], "name": one["name"]} for one in line["chords"] if chords and not one.get("mine")]
         if line["text"] or over:
             lines.append({"text": line["text"], "chords": over})
+            if chords and line.get("rep"):
+                lines[-1]["rep"] = [
+                    [{"at": one["at"], "name": one["name"]} for one in again if not one.get("mine")]
+                    for again in line["rep"]
+                ]
     return {"kind": section["kind"], "lines": lines} if lines or not section["lines"] else None
 
 
@@ -191,15 +196,13 @@ def _letters(value: Any) -> str:
     return "".join(letter for letter in text if ord(letter) < 0x10000)
 
 
-def clean_line(line: Any) -> dict[str, Any]:
-    line = line if isinstance(line, dict) else {"text": line}
-    text = _letters(line.get("text"))[:MAX_TEXT].rstrip()
+def _clean_chords(raw: Any, length: int) -> list[dict[str, Any]]:
     chords = []
-    for chord in (line.get("chords") if isinstance(line.get("chords"), list) else [])[:MAX_CHORDS]:
+    for chord in (raw if isinstance(raw, list) else [])[:MAX_CHORDS]:
         if not isinstance(chord, dict) or not (written := words(chord.get("name"), MAX_NAME)):
             continue
         at = chord.get("at")
-        at = min(max(at, 0), len(text)) if isinstance(at, int) and not isinstance(at, bool) else 0
+        at = min(max(at, 0), length) if isinstance(at, int) and not isinstance(at, bool) else 0
         kept = {"at": at, "name": read_chord(written) or written}
         if chord.get("doubt"):
             kept["doubt"] = True
@@ -212,10 +215,19 @@ def clean_line(line: Any) -> dict[str, Any]:
         if other and (other := read_chord(other) or other) != kept["name"]:
             kept["or"] = other
         chords.append(kept)
-    clean = {"text": text, "chords": sorted(chords, key=lambda chord: chord["at"])}
+    return sorted(chords, key=lambda chord: chord["at"])
+
+
+def clean_line(line: Any) -> dict[str, Any]:
+    line = line if isinstance(line, dict) else {"text": line}
+    text = _letters(line.get("text"))[:MAX_TEXT].rstrip()
+    clean: dict[str, Any] = {"text": text, "chords": _clean_chords(line.get("chords"), len(text))}
     box = line.get("box")  # where it is on the sheet: the photo, and left, top, right and bottom in thousandths
     if isinstance(box, list) and len(box) == 5 and all(type(side) is int and 0 <= side <= 1000 for side in box):
         clean["box"] = box
+    rep = line.get("rep")  # with a «(bis)», the chords of each line sung again, if they are not those of the first time
+    if isinstance(rep, list) and 0 < len(rep) <= MAX_LINES and sung_again(clean)[1]:
+        clean["rep"] = [_clean_chords(chords, MAX_TEXT) for chords in rep]
     return clean
 
 
@@ -321,6 +333,54 @@ def _named_by(sections: list[dict[str, Any]], index: int) -> dict[str, Any] | No
     )
 
 
+# A «(bis)»: the sheet does not say how many lines it takes. A long one is sung again alone; a short one is half of
+# what is sung, and comes with the one before it. Whoever plays may say otherwise.
+_LONG = 10  # syllables
+_VOWELS = re.compile(r"[aeiouáéíóúàèìòùäëïöüâêîôûy]+", re.I)
+
+
+def _settled(chords: list[dict[str, Any]], length: int) -> list[dict[str, Any]]:
+    return [
+        {
+            **{name: value for name, value in chord.items() if name not in ("doubt", "alt")},
+            "at": min(chord["at"], length),
+        }
+        for chord in chords
+    ]
+
+
+def _open_lines(lines: list[dict[str, Any]], every: bool) -> list[dict[str, Any]]:
+    """The lines with every «(bis)» written out, or only those whose second time has other chords."""
+    out: list[dict[str, Any]] = []
+    most = 0  # the lines since the last one with a «(bis)», this one too
+    for index, line in enumerate(lines):
+        plain_line, again = sung_again(line)
+        times = 0 if not again else 2 if again == "bis" else int(again[1:])
+        most += 1
+        if not plain_line["text"] or times < 2:
+            out.append(line)
+            most = 0 if again else most
+            continue
+        alone = most == 1 or not lines[index - 1]["text"] or len(_VOWELS.findall(plain_line["text"])) >= _LONG
+        rep = line.get("rep") or []
+        count, rest = divmod(len(rep), times - 1)
+        if rest or not 0 < count <= most:
+            count, rep = 1 if alone else 2, []
+        most = 0
+        more = []
+        for i in range(count * (times - 1)):
+            source, _ = sung_again(lines[index - count + 1 + i % count])
+            chords = _settled(rep[i] if rep else source["chords"], len(source["text"]))
+            box = {"box": source["box"]} if "box" in source else {}
+            more.append({"text": source["text"], "chords": chords, **box})
+        first = [_settled(one["chords"], MAX_TEXT) for one in (sung_again(one)[0] for one in lines[: index + 1])]
+        if every or any(one["chords"] != first[index - count + 1 + i % count] for i, one in enumerate(more)):
+            out += [{name: value for name, value in plain_line.items() if name != "rep"}, *more]
+        else:
+            out.append(line)
+    return out
+
+
 def _same_words(source: dict[str, Any], target: dict[str, Any]) -> list[dict[str, Any]] | None:
     """The chords of a line over another with the same words, or all but one of them; None if they are others."""
     a, b = (list(re.finditer(r"\S+", line["text"])) for line in (source, target))
@@ -337,22 +397,21 @@ def _same_words(source: dict[str, Any], target: dict[str, Any]) -> list[dict[str
             at = len(target["text"])
         else:
             at = b[i].start() + min(chord["at"] - a[i].start(), len(b[i][0]))
-        kept = {name: value for name, value in chord.items() if name not in ("doubt", "alt")}
-        chords.append({**kept, "at": min(at, len(target["text"]))})
-    return chords
+        chords.append({**chord, "at": at})
+    return _settled(chords, len(target["text"]))
 
 
 def _sounds(section: dict[str, Any]) -> bool:
     return any(line["chords"] for line in section["lines"])
 
 
-def unfolded(song: dict[str, Any]) -> dict[str, Any]:
-    """The song as whoever plays reads it, from top to bottom: every part that comes again is written out where it
-    is sung, with its chords."""
+def unfolded(song: dict[str, Any], every: bool = True) -> dict[str, Any]:
+    """The song as whoever plays reads it, from top to bottom: every part or line that comes again is written out
+    where it is sung, with its chords. Without `every`, a «(bis)» with the same chords stays as it is."""
     sections = []
     for index, section in enumerate(song["sections"]):
-        whole = _named_by(song["sections"], index)
-        sections.append({**section, "lines": whole["lines"]} if whole else section)
+        whole = _named_by(song["sections"], index) or section
+        sections.append({**section, "lines": _open_lines(whole["lines"], every)})
     for index, section in enumerate(sections):
         if not section["lines"] or _sounds(section):
             continue
@@ -372,8 +431,9 @@ def folded(song: dict[str, Any]) -> dict[str, Any]:
     stays."""
     seen: list[tuple[str, list[str]]] = []
     sections = []
-    for kept, section in zip(song["sections"], unfolded(song)["sections"], strict=True):
-        if section["kind"] != "chorus" and len(kept["lines"]) != len(section["lines"]):
+    for index, section in enumerate(unfolded(song, every=False)["sections"]):
+        kept = song["sections"][index]
+        if section["kind"] != "chorus" and _named_by(song["sections"], index):
             section = {**kept, "lines": [{**line, "chords": []} for line in kept["lines"]]}  # «Araban bagare...»
         elif section["kind"] == "chorus" and section["lines"]:
             this = (_words_of(section), [chord["name"] for line in section["lines"] for chord in line["chords"]])

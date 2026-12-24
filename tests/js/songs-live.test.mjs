@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../../atalaya/web/static/songbook/model.js", import.meta.url), "utf8");
-const { carryOver, chordsOfKey, dropChord, editChord, pairLines, pressKind, pressedKinds, putChord, reachOf, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { carryOver, chordsOfKey, closed, dropChord, echo, echoesOf, editChord, opened, stretchBis, pairLines, pressKind, pressedKinds, putChord, reachOf, reflow, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("a sheet for a capo goes to the tone the song sounds in", () => {
   const written = { capo: 3, sections: [{ kind: "verse", lines: [{ text: "Noche de paz", chords: [{ at: 0, name: "C" }, { at: 9, name: "Am7/G", doubt: true, alt: "Am" }] }] }] };
@@ -38,6 +38,43 @@ test("whoever plays reads what is sung again in full, with its chords", () => {
     assert.deepEqual(read[index], { kind: sections[index][0], lines: lines.map(inline) }, what);
     assert.equal(read.length, sections.length, "each part keeps its place, to follow who leads");
   }
+});
+
+test("the second time of a bis has chords of its own", () => {
+  const kept = { sections: [{ kind: "verse", lines: ["[C]Bat eta", "bi eta (bis)", "[G]hiru"].map(inline) }, { kind: "verse", lines: ["[C]Lau eta", "bost da (bis)", "[G]sei"].map(inline) }] };
+  const names = (song, s = 0) => song.sections[s].lines.map((line) => line.chords.map((chord) => chord.name).join(" "));
+  const full = opened(kept);
+  assert.deepEqual(full.sections[0].lines.map((line) => line.text), ["Bat eta", "bi eta", "Bat eta", "bi eta", "hiru"]);
+  assert.deepEqual(closed(full), kept, "nothing is kept of what is the same");
+  /** As the editor does it: in the other times, and in the verses alike. */
+  const edit = (song, l, name, s = 0) => {
+    const before = opened(song);
+    return closed(carryOver(before, echo(before, editChord(before, s, l, 0, { name }), s), s));
+  };
+  const first = edit(kept, 0, "Am");
+  assert.deepEqual([names(opened(first)), names(opened(first), 1)], [["Am", "", "Am", "", "G"], ["Am", "", "Am", "", "G"]], "the first time takes the second along");
+  assert.equal(first.sections[0].lines[1].rep, undefined);
+  assert.deepEqual(echoesOf(opened(first), 0, 0, 0), [{ s: 0, l: 2, index: 0 }]);
+  const second = edit(first, 2, "F");
+  assert.deepEqual([names(opened(second)), names(opened(second), 1)], [["Am", "", "F", "", "G"], ["Am", "", "F", "", "G"]]);
+  assert.deepEqual(second.sections[0].lines[1].rep, [[{ at: 0, name: "F" }], []]);
+  assert.deepEqual(names(unfolded(second)), ["Am", "", "F", "", "G"]);
+  assert.deepEqual(names(opened(edit(second, 0, "C"))), ["C", "", "F", "", "G"], "once apart, each its own");
+  assert.deepEqual(names(opened(shiftSong(second, 2))), ["Bm", "", "G", "", "A"]);
+  assert.deepEqual(reflow(second.sections[0].lines, "Bat eta\nbi eta! (bis)\nhiru")[1].rep, second.sections[0].lines[1].rep);
+});
+
+test("how many lines a bis takes is chosen, there and in the parts like it", () => {
+  const verse = () => ({ kind: "verse", lines: ["[C]Bat", "[F]bi", "[G]hiru (bis)"].map(inline) });
+  const texts = (song, s) => opened(song).sections[s].lines.map((line) => line.text);
+  const kept = { sections: [verse(), verse(), { ...verse(), kind: "chorus" }] };
+  const [one, all] = [stretchBis(kept, 0, 2, 1), stretchBis(kept, 0, 2, 3)];
+  assert.deepEqual([texts(one, 0), texts(one, 1)], [["Bat", "bi", "hiru", "hiru"], ["Bat", "bi", "hiru", "hiru"]]);
+  assert.deepEqual(texts(all, 1), ["Bat", "bi", "hiru", "Bat", "bi", "hiru"]);
+  assert.deepEqual(texts(all, 2), ["Bat", "bi", "hiru", "bi", "hiru"], "the chorus is another part");
+  assert.deepEqual(closed(opened(stretchBis(all, 0, 2, 2))), kept, "and back");
+  const own = closed(editChord(opened(kept), 0, 4, 0, { name: "Dm" }));
+  assert.deepEqual(opened(stretchBis(own, 0, 2, 3)).sections[0].lines.map((line) => line.chords[0].name), ["C", "F", "G", "C", "F", "Dm"], "its own chords stay");
 });
 
 const song = (...names) => ({ sections: [{ kind: "verse", lines: [{ text: "", chords: names.map((name) => ({ at: 0, name })) }] }] });
