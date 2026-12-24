@@ -6,6 +6,7 @@ import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { copyText } from "../share.js";
 import { Toggle } from "../ui.js";
+import { Chooser } from "./songs-cards.js";
 import { songsApi } from "./songs.js";
 
 const LAYOUTS = [
@@ -173,6 +174,7 @@ export function BookTab({ data, act, home }) {
   const usable = data.songs.filter((song) => !song.pending && song.sections.length);
   const chosen = book.songs.map((id) => usable.find((song) => song.id === id)).filter(Boolean);
   const rest = usable.filter((song) => !book.songs.includes(song.id));
+  const [choosing, setChoosing] = useState(false);
   // One after another: an answer that comes late must not undo what was tapped after it.
   const turn = useRef(Promise.resolve());
   const set = (changes) => (turn.current = turn.current.then(() => act("/book", "PUT", changes)));
@@ -201,12 +203,12 @@ export function BookTab({ data, act, home }) {
         <div class="sg-list-head"><h3>${chosen.length === 1 ? "1 canción elegida" : `${chosen.length} canciones elegidas`}</h3>
           <span class="sg-row">
             ${chosen.length > 2 && html`<button type="button" class="btn small" onClick=${() => set({ order: [...chosen].sort((a, b) => a.title.localeCompare(b.title, "es")).map((song) => song.id) })}>Ordenar A–Z</button>`}
-            ${rest.length > 1 && html`<button type="button" class="btn small" onClick=${() => set({ add: rest.map((song) => song.id) })}>Añadir todas</button>`}
           </span>
         </div>
         ${chosen.length > 0 && html`<${Order} songs=${chosen} onChange=${(order) => set({ order })} onDrop=${(drop) => set({ drop })} />`}
-        ${rest.length > 0 && html`<div class="sg-rest"><small>Fuera del cancionero</small>
-          ${rest.map((song) => html`<button type="button" key=${song.id} onClick=${() => set({ add: [song.id] })}><${Icon} name="plus" /><span>${song.title}</span></button>`)}</div>`}
+        <button type="button" class="btn sc-choose" onClick=${() => setChoosing(true)}><${Icon} name="list" />${rest.length ? `Elegir canciones · ${rest.length} fuera` : "Elegir canciones"}</button>
+        ${choosing && html`<${Chooser} songs=${usable} chosen=${chosen.map((song) => song.id)} repeated=${data.repeated} onClose=${() => setChoosing(false)}
+          onAdd=${(add) => set({ add })} onDrop=${(ids) => (ids.length === 1 ? set({ drop: ids[0] }) : set({ songs: book.songs.filter((id) => !ids.includes(id)) }))} />`}
       </div>
       <div class="card sg-box">
         <h3>Cómo se imprime</h3>
@@ -246,6 +248,7 @@ const when = (seconds) => {
 export function ShareTab({ data, act, home }) {
   const { share, book } = data;
   const [chords, setChords] = useState(share ? share.chords : true);
+  const led = !!data.live;
   const [busy, setBusy] = useState(false);
   const count = data.songs.filter((song) => book.songs.includes(song.id) && !song.pending && song.sections.length).length;
   const poster = usePdf("api/songs/share.pdf", "Cancionero-QR.pdf", share?.url || "");
@@ -260,7 +263,7 @@ export function ShareTab({ data, act, home }) {
     ${share
       ? html`<img class="sg-qr" src=${share.qr} alt="QR del cancionero" />
         <h3>Abierto hasta ${when(share.end)}</h3>
-        <p>Quien lo escanee ve ${songs}${share.chords ? ", con acordes" : ", solo la letra"}. Los cambios que hagas también le llegan.</p>
+        <p>Quien lo escanee ve ${songs}${share.chords && !led ? ", con acordes" : ", solo la letra"}${led ? " mientras se canta en directo" : ""}. Los cambios que hagas también le llegan.</p>
         ${!data.public && html`<p class="sg-warn">Solo funciona en el Wi‑Fi de casa: Atalaya no tiene dirección pública (public_host).</p>`}
         <div class="sg-row sg-center">
           <button type="button" class="sg-primary" onClick=${async () => {

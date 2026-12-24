@@ -35,7 +35,7 @@ LAST_SECOND = 253402300799  # 9999-12-31
 # What a guest may ask for, and nothing more: the page, its files, the live feed, the TV's remote and the music,
 # and the songbook's page, which asks for the token of its own link (songs/).
 _GET = re.compile(r"/(|sw\.js|evento|cancionero|api/ws|api/health|api/heating|api/tv/art/[\w.]+|static/[\w./-]+)")
-_POST = re.compile(r"/api/(spotify|songbook(/live|/ask)?|event/(join|leave)|tv/[\w-]+/(key|app|text|seek|sound))")
+_POST = re.compile(r"/api/(spotify|songbook(/live|/ask|/add)?|event/(join|leave)|tv/[\w-]+/(key|app|text|seek|sound))")
 # What a guest may do through the live feed: lights, and the TVs' own players.
 SERVICES = {
     "light": frozenset({"turn_on", "turn_off", "toggle"}),

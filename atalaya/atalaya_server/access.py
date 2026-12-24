@@ -81,6 +81,7 @@ OPEN_CALLS = (
     "/api/songbook",
     "/api/songbook/live",
     "/api/songbook/ask",
+    "/api/songbook/add",
 )
 # Calls that are not a device's: they carry a secret of their own and are judged where they are answered
 # (the house's Alexa skill, alexa_skill.py).

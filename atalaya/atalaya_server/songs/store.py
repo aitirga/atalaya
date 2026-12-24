@@ -6,6 +6,7 @@ import hashlib
 import json
 import secrets
 import time
+import unicodedata
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -35,7 +36,7 @@ BOOK: dict[str, Any] = {
 
 
 # The defaults that changed since a book was first kept: it takes them once, and keeps what is chosen later.
-VERSION = 2
+VERSION = 3
 CHANGED = ("notation", "cover_art")
 
 
@@ -49,6 +50,43 @@ class Stale(Exception):
     """The song was changed on another device after this one read it."""
 
 
+def plain(text: str) -> str:
+    """Without accents or capitals, to put names in order."""
+    return "".join(one for one in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(one))
+
+
+def first_words(song: dict[str, Any]) -> str:
+    return next((line["text"] for section in song["sections"] for line in section["lines"] if line["text"]), "")[:80]
+
+
+def runs(song: dict[str, Any], length: int = 6) -> set[str]:
+    """Every six letters in a row of its words: the same song has most of them, even written in another spelling."""
+    found = set()
+    for section in song["sections"]:
+        text = "".join(one for line in section["lines"] for one in plain(line["text"]) if one.isalnum())
+        found.update(text[i : i + length] for i in range(len(text) - length + 1))
+    return found
+
+
+def alike(one: set[str], other: set[str]) -> bool:
+    """Of 57 real songs the repeated ones shared from 71 % up, and the rest 10 % at most."""
+    least = min(len(one), len(other))
+    return least >= 30 and len(one & other) >= 0.45 * least
+
+
+def fullest_first(group: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """By their chords, which count double, and their words; the one that was here before if it is a tie."""
+    lines = {song["id"]: [line for section in song["sections"] for line in section["lines"]] for song in group}
+    chords = {ident: sum(len(line["chords"]) for line in found) for ident, found in lines.items()}
+    letters = {ident: sum(len(line["text"]) for line in found) for ident, found in lines.items()}
+    most, longest = max(chords.values()) or 1, max(letters.values()) or 1
+
+    def full(song: dict[str, Any]) -> float:
+        return round(2 * chords[song["id"]] / most + letters[song["id"]] / longest, 1)
+
+    return sorted(group, key=lambda song: (-full(song), group.index(song) * -1))  # the newest are first in the list
+
+
 class Songs:
     """`folder` holds songs.json and the photos; without one (the demo) nothing outlives the server."""
 
@@ -58,7 +96,7 @@ class Songs:
         kept = json.loads(self.path.read_text()) if self.path and self.path.exists() else {}
         self.songs: list[dict[str, Any]] = kept.get("songs", [])
         self.book: dict[str, Any] = {**BOOK, "songs": [], **kept.get("book", {})}
-        if kept.get("version", 1) < VERSION:
+        if kept.get("version", 1) < 2:
             self.book.update({name: BOOK[name] for name in CHANGED})
         self.share: dict[str, Any] | None = kept.get("share")
         self.watchers: list[Callable[[], None]] = []  # told when anything is saved
@@ -68,6 +106,10 @@ class Songs:
                 song["trans"] = transpose(song["trans"])
             if song.pop("pending", False):  # the server stopped while it was being read
                 song["failed"] = "La lectura se interrumpió. Vuelve a leer la foto."
+        self._runs: dict[str, tuple[int, set[str]]] = {}  # song -> its letters as they were at a revision
+        self._twins: tuple[Any, list[list[dict[str, Any]]]] = (None, [])
+        if kept.get("version", VERSION) < 3:
+            self.keep_best()
 
     @classmethod
     def demo(cls) -> Songs:
@@ -144,6 +186,46 @@ class Songs:
     def used_photos(self) -> set[str]:
         return {photo for song in self.songs for photo in song["photos"]}
 
+    # ---- the same song twice -------------------------------------------------------------------
+
+    def twins(self) -> list[list[dict[str, Any]]]:
+        """The songs that are here more than once, told by their words whatever their title: the most complete
+        of each first."""
+        ready = [song for song in self.songs if not song.get("pending") and song["sections"]]
+        key = [(song["id"], song["rev"]) for song in ready]
+        if self._twins[0] == key:
+            return self._twins[1]
+        kept = self._runs
+        self._runs = {
+            song["id"]: old if (old := kept.get(song["id"])) and old[0] == song["rev"] else (song["rev"], runs(song))
+            for song in ready
+        }
+        groups: list[list[dict[str, Any]]] = []
+        for song in ready:
+            mine = self._runs[song["id"]][1]
+            same = [group for group in groups if any(alike(mine, self._runs[one["id"]][1]) for one in group)]
+            groups = [group for group in groups if group not in same] + [
+                [*(one for group in same for one in group), song]
+            ]
+        self._twins = (key, [fullest_first(group) for group in groups if len(group) > 1])
+        return self._twins[1]
+
+    def repeated(self) -> dict[str, str]:
+        """The songs there is a more complete one of: { its id: that one's }."""
+        return {song["id"]: best["id"] for best, *rest in self.twins() for song in rest}
+
+    def keep_best(self, idents: set[str] | None = None) -> None:
+        """Of a song that is here twice only the most complete stays in the book, where the first was. Nothing is
+        deleted. Only done as a song comes (`idents`): what somebody puts in the book later stays there."""
+        for group in self.twins():
+            ids = [song["id"] for song in group]
+            places = [i for i, ident in enumerate(self.book["songs"]) if ident in ids]
+            if not places or (idents is not None and not idents & set(ids)):
+                continue
+            songs: list[str | None] = [None if ident in ids else ident for ident in self.book["songs"]]
+            songs[places[0]] = ids[0]
+            self.book["songs"] = [ident for ident in songs if ident]
+
     # ---- the book ------------------------------------------------------------------------------
 
     def set_book(self, raw: dict[str, Any]) -> None:
@@ -184,6 +266,25 @@ class Songs:
         found = [self.find(ident) for ident in self.book["songs"]]
         return [song for song in found if song and not song.get("pending") and song["sections"]]
 
+    def ready(self) -> list[dict[str, Any]]:
+        """Every song that can be sung, by its title."""
+        return sorted(
+            (song for song in self.songs if not song.get("pending") and first_words(song)),
+            key=lambda song: plain(song["title"]),
+        )
+
+    def listed(self) -> list[dict[str, Any]]:
+        """What the link shows: the book's songs and, while somebody leads, those added to sing them now."""
+        book = self.chosen()
+        added = ((self.share or {}).get("live") or {}).get("added", [])
+        known = {song["id"]: song for song in self.ready()}
+        inside = {song["id"] for song in book}
+        return book + [known[ident] for ident in added if ident in known and ident not in inside]
+
+    def gives_chords(self) -> bool:
+        """Whether the link shows the chords: while somebody leads they are only for who plays."""
+        return bool(self.share) and self.share["chords"] and not self.share.get("live")
+
     # ---- the link ------------------------------------------------------------------------------
 
     def open_share(self, chords: bool) -> None:
@@ -216,6 +317,10 @@ class Songs:
         """Which of its sections somebody outside is given."""
         return [i for i, section in enumerate(song["sections"]) if as_sung(section, chords)]
 
+    def remark(self) -> None:
+        """What the link shows may be another thing now."""
+        self._marked = None
+
     def mark(self) -> str:
         """A name for exactly what the link shows now: it changes when any of it does."""
         share = self.shared()
@@ -229,19 +334,38 @@ class Songs:
         share = self.shared()
         if share is None:
             return None
+        chords = self.gives_chords()
+        inside = {song["id"] for song in self.listed()}
+        # Of one that is here twice, one is enough.
+        hidden = {
+            one["id"]
+            for best, *rest in self.twins()
+            for one in ([best, *rest] if inside & {best["id"], *(x["id"] for x in rest)} else rest)
+        }
         songs = [
-            {"key": song.get("key", ""), **{name: song[name] for name in ("id", "title", "author", "sections")}}
-            for song in self.chosen()
+            {
+                "key": song.get("key", "") if chords else "",
+                **{name: song[name] for name in ("id", "title", "author", "sections")},
+            }
+            for song in self.listed()
         ]
         for song in songs:
-            sections = [as_sung(section, share["chords"]) for section in song["sections"]]
+            sections = [as_sung(section, chords) for section in song["sections"]]
             song["sections"] = [section for section in sections if section]
         return {
             "title": self.book["title"],
             "subtitle": self.current()["subtitle"],
             "art": self.book["cover_art"],
             "notation": self.book["notation"],
-            "chords": share["chords"],
+            "chords": chords,
             "end": share["end"],
             "songs": songs,
+            # The rest of the house's songs, by their name and first words, to ask for one while it is sung live.
+            "more": [
+                {"id": song["id"], "title": song["title"], "author": song["author"], "first": first_words(song)}
+                for song in self.ready()
+                if song["id"] not in inside | hidden
+            ]
+            if share.get("live")
+            else [],
         }

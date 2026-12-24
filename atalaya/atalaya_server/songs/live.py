@@ -3,7 +3,8 @@
 The state is a part of the open link (store.py), so it ends with it and outlives a restart. Each page keeps one
 question open and is answered when there is something new (or after a while, to be asked again): nothing to
 reconnect when a phone wakes up, and the link's token stays in the body, out of every log. What the guests ask
-for with a heart stays in memory.
+for with a heart stays in memory. They can also add a song of the house that is not in the book: it is sung with
+the rest while this lasts, and the book stays as it was. The chords are only for who leads.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ SUNG_SECONDS = 45  # less than this and the song was only passed by
 MAX_WAITING = 400
 MAX_DEVICES = 500
 MAX_STEPS = 11
+MAX_ADDED = 8  # songs one phone can add
 DEVICE = re.compile(r"[0-9a-f]{16}")
 
 
@@ -36,6 +38,7 @@ class Live:
         self.closing = False
         self.waiting = 0
         self.asks: dict[str, set[str]] = {}  # song -> the devices that would like it
+        self._adders: dict[str, str] = {}  # song added -> the device that did
         self._here: dict[str, tuple[float, bool]] = {}  # device -> until when it counts, and whether it follows
         self._born = secrets.token_hex(3)
         self._turn = 0  # what everybody sees
@@ -97,9 +100,10 @@ class Live:
         share = self.songs.shared()
         if share is None:
             raise ValueError("Falta el enlace del cancionero")
-        fresh = {"song": None, "section": None, "since": 0, "tones": {}, "sung": [], "tv_chords": False}
+        fresh = {"song": None, "section": None, "since": 0, "tones": {}, "sung": [], "added": []}
         if not share.get("live"):
             self.asks.clear()
+            self._adders.clear()
         share["live"] = {**fresh, **(share.get("live") or {}), "by": person, "name": name}
         self._changed()
 
@@ -109,7 +113,8 @@ class Live:
         self._changed()
 
     def lead(self, change: dict[str, Any]) -> None:
-        """{song, section, steps, tv_chords, fresh}: any of them. A section or a tone is of the song being sung."""
+        """{song, section, steps, drop, fresh}: any of them. A section or a tone is of the song being sung. A song
+        that was not in the list is added to it; `drop` takes one of those out."""
         live = self.state
         if live is None:
             raise ValueError("No hay nadie dirigiendo")
@@ -123,15 +128,17 @@ class Live:
         if song and _whole(change.get("steps")):
             steps = max(-MAX_STEPS, min(MAX_STEPS, change["steps"]))
             live["tones"] = {**live["tones"], song["id"]: steps}
-        if isinstance(change.get("tv_chords"), bool):
-            live["tv_chords"] = change["tv_chords"]
+        if "drop" in change and change["drop"] != live["song"]:
+            self._drop(live, change["drop"])
         if change.get("fresh") is True:
             live["sung"] = []
         self._changed(keep=set(change) != {"section"})  # where they are in it is gone in a moment anyway
 
     def _choose(self, live: dict[str, Any], ident: Any) -> None:
-        if ident is not None and ident not in {song["id"] for song in self.songs.chosen()}:
-            raise ValueError("Esa canción no está en el cancionero")
+        if ident is not None and ident not in {song["id"] for song in self.songs.listed()}:
+            if ident not in {song["id"] for song in self.songs.ready()}:
+                raise ValueError("Esa canción no está en el cancionero")
+            live["added"] = [*live.get("added", []), ident]
         before, now = live["song"], self.songs.clock()
         if ident == before:
             return
@@ -144,15 +151,41 @@ class Live:
         """Somebody would like a song, or no longer."""
         if not isinstance(device, str) or not DEVICE.fullmatch(device):
             return
-        if ident not in {song["id"] for song in self.songs.chosen()}:
+        if ident not in {song["id"] for song in self.songs.listed()}:
             return
         fans = self.asks.setdefault(ident, set())
         if not on:
             fans.discard(device)
+            live = self.state
+            if live and not fans and self._adders.get(ident) == device and ident not in (live["song"], *live["sung"]):
+                self._drop(live, ident)  # who added it thought better of it, and nobody else wants it
+                self._changed()
         elif len(fans) < MAX_DEVICES:
             fans.add(device)
         self._own_turn += 1  # the other phones hear of it when they next ask: a party of hearts is a lot of asking
         self.wake()
+
+    def add(self, device: Any, ident: Any) -> None:
+        """Somebody adds a song that was not in the list, which is also asking for it."""
+        live = self.state
+        if live is None:
+            raise ValueError("Ya no se está cantando en directo")
+        if not isinstance(device, str) or not DEVICE.fullmatch(device):
+            raise ValueError("No se pudo añadir")
+        if ident not in {song["id"] for song in self.songs.ready()}:
+            raise ValueError("Esa canción ya no está")
+        if ident not in {song["id"] for song in self.songs.listed()}:
+            if sum(1 for one in self._adders.values() if one == device) >= MAX_ADDED:
+                raise ValueError(f"Ya has añadido {MAX_ADDED} canciones. Deja alguna para los demás.")
+            live["added"] = [*live.get("added", []), ident]
+            self._adders[ident] = device
+            self._changed()
+        self.ask(device, ident, True)
+
+    def _drop(self, live: dict[str, Any], ident: Any) -> None:
+        live["added"] = [one for one in live.get("added", []) if one != ident]
+        self._adders.pop(ident, None)
+        self.asks.pop(ident, None)
 
     def put_on_tv(self, state: str) -> None:
         self.tv = state
@@ -162,6 +195,7 @@ class Live:
     def _changed(self, keep: bool = True) -> None:
         self._turn += 1
         if keep:
+            self.songs.remark()
             self.songs.write()
         self.wake()
 
@@ -171,7 +205,7 @@ class Live:
         return {ident: len(fans) for ident, fans in self.asks.items() if fans and self.songs.find(ident)}
 
     def _told(self, live: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
-        song = next((one for one in self.songs.chosen() if one["id"] == live["song"]), None)
+        song = next((one for one in self.songs.listed() if one["id"] == live["song"]), None)
         return {
             "by": live["name"],
             "song": song and song["id"],
@@ -185,13 +219,13 @@ class Live:
         if (live := self.state) is None:
             return None
         told, song = self._told(live)
-        shown = self.songs.shown_sections(song, self.songs.share["chords"]) if song else []
+        shown = self.songs.shown_sections(song, self.songs.gives_chords()) if song else []
         return {**told, "section": shown.index(live["section"]) if live["section"] in shown else None}
 
     def screen(self) -> dict[str, Any] | None:
         """For the big screen, which also says how many follow."""
         told = self.public()
-        return told and {**told, "people": self.people(), "chords": self.state["tv_chords"]}
+        return told and {**told, "people": self.people()}
 
     def own(self, person: str | None) -> dict[str, Any] | None:
         """For the house: the section by its place in the song."""
@@ -204,7 +238,7 @@ class Live:
             "section": section,
             "mine": live["by"] == person,
             "people": self.people(),
-            "tv_chords": live["tv_chords"],
+            "added": live.get("added", []),
         }
 
 

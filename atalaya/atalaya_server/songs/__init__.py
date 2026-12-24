@@ -170,6 +170,7 @@ def setup(
         return {
             "songs": songs.songs,
             "book": songs.current(),
+            "repeated": songs.repeated(),
             "ai": assistant.enabled,
             "public": request.app.get(ACCESS) is not None,  # without a public name the link works on the Wi-Fi only
             "share": {
@@ -205,6 +206,7 @@ def setup(
                     (photos / old).unlink(missing_ok=True)
 
     async def read(song: dict[str, Any]) -> None:
+        come: set[str] = set()
         again = bool(song["sections"])  # not the first time, unless that one failed
         try:
             async with reading:
@@ -232,10 +234,12 @@ def setup(
             song["place"] = places[0]
             song.pop("failed", None)
             last = song["id"]
+            come.add(last)
             for place, other in enumerate(others, 1):  # several songs on one sheet
                 last = songs.add(
                     other["song"], photos=[*song["photos"]], after=last, doubts=other["doubts"], place=place
                 )["id"]
+                come.add(last)
         except (ai.AssistantError, OSError) as error:
             log.warning("a song sheet could not be read: %s", error)
             song["failed"] = "No se pudo leer la foto. Vuelve a intentarlo."
@@ -246,6 +250,8 @@ def setup(
             song.pop("pending", None)
             if song["title"] == WAITING:
                 song["title"] = "Sin título"
+            if not again:
+                songs.keep_best(come)
             songs.save()
 
     def start(song: dict[str, Any]) -> None:
@@ -482,6 +488,18 @@ def setup(
         live.ask(body.get("device"), body.get("song"), body.get("on") is True)
         return web.json_response({"ok": True, "live": live.public()}, headers=PRIVATE)
 
+    async def public_add(request: web.Request) -> web.Response:
+        """{token, device, song}: a song that was not in the list, to sing it too."""
+        _same_origin(request)
+        body = await _object(request, 2048)
+        if not songs.opens(body.get("token")):
+            return closed()
+        try:
+            live.add(body.get("device"), body.get("song"))
+        except ValueError as error:
+            raise web.HTTPConflict(text=str(error)) from error
+        return web.json_response(told(live.public()), headers=PRIVATE)
+
     async def screen(request: web.Request) -> web.Response:
         """The book for a big screen of the house, which needs no token; with the QR for whoever comes in."""
         _same_origin(request)
@@ -522,8 +540,9 @@ def setup(
         return web.json_response(leading(person), headers=PRIVATE)
 
     async def lead(request: web.Request) -> web.Response:
-        """{on: true, chords}: lead from now on, opening the link if there is none; {on: false}: stop. Anything
-        else (live.py) is of who leads: one at a time, so that nobody pulls the song from under the rest."""
+        """{on: true}: lead from now on, opening the link if there is none (`chords`, for once it is over);
+        {on: false}: stop. Anything else (live.py) is of who leads: one at a time, so that nobody pulls the song
+        from under the rest."""
         await _household(request)
         person = (await _viewer(request)).person
         body = await _object(request, 4096)
@@ -531,7 +550,7 @@ def setup(
             if not songs.chosen():
                 raise web.HTTPConflict(text="Elige al menos una canción")
             if not songs.shared():
-                songs.open_share(body.get("chords") is not False)
+                songs.open_share(body.get("chords") is True)
                 log.info("%s opened the songbook's link for a day", normalize_address(request.remote))
             known = request.app[TOOLBOX].hub.states.get(person) or {}
             name = str((known.get("a") or {}).get("friendly_name") or person.partition(".")[2]).split()[0]
@@ -623,6 +642,7 @@ def setup(
             web.post("/api/songbook", public_book),
             web.post("/api/songbook/live", public_live),
             web.post("/api/songbook/ask", public_ask),
+            web.post("/api/songbook/add", public_add),
             web.post(f"{BASE}/screen", screen),
             web.post(f"{BASE}/screen/live", screen_live),
             web.post(f"{BASE}/live", lead),

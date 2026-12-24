@@ -1240,6 +1240,14 @@ print or to follow on a phone.
   shown and never applied. It saves on its own, with undo; what is changed with no connection is kept in the browser and
   sent when it is back. When the song changed on another device meanwhile, that
   version is kept and shown.
+- **Finding a song**: the songs are cards with a button that puts them in the book or
+  takes them out, and filters (in it, out of it, repeated, to check, without
+  chords). The search looks in the title, the author and the words, without
+  accents and with a letter wrong, and shows the line it found. **Elegir
+  canciones**, in Imprimir, has them all to tap.
+- **The same song twice** is told by its words, whatever its title or spelling.
+  When it comes, the book keeps the most complete one (its chords count double);
+  the other stays in the list, marked **Repetida**. Nothing is deleted.
 - **Imprimir**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
   this Christmas until somebody writes others), the cover, in colour or in black
   and white (Olentzero, as a cartoon, on the mountain or with Mari Domingi, a snowed-in baserria, a singing
@@ -1259,16 +1267,20 @@ print or to follow on a phone.
   home's Wi-Fi only. Only somebody the house recognises can make one.
 
 - **En directo**: somebody of the house leads. The song they pick opens at once
-  on every phone with the QR, the part they tap is marked and brought into view,
-  and the tone they move is moved for all. Whoever turns to another song is left
-  there, with a button to go back to the one being sung. Guests put a heart on
-  the songs they would like, which whoever leads sees counted, with how many
-  follow and which songs have been sung. The arrow keys, or a page turner's
-  pedal, go from part to part. One person leads at a time, and another of the
-  house can take over; it outlives a restart and ends with the link.
+  on every phone with the QR, and the part they tap is marked and brought into
+  view. While it lasts only whoever leads sees the chords, in the tone they
+  choose: the phones and the TV are given the words. Whoever turns to another
+  song is left there, with a button to go back to the one being sung. Guests see
+  the songs of the book, put a heart on those they would like, and under **Ver
+  todas** find the rest of the house's songs and add them (up to 8 a phone; taking
+  the heart back takes the song out). What is added is sung with the others and
+  forgotten at the end: the book stays as it was. Whoever leads sees the hearts
+  counted, how many follow and which songs have been sung, can pick any song of the
+  house and take out an added one. The arrow keys, or a page turner's pedal, go from
+  part to part. One person leads at a time, and another of the house can take over;
+  it outlives a restart and ends with the link.
 - **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large
-  as they fit, the part being sung beside the one that comes, with or without
-  chords; between songs, the cover with the QR and the songs most asked for. The
+  as they fit, the part being sung beside the one that comes; between songs, the cover with the QR and the songs most asked for. The
   same page (`/cancionero#tv`) opens on any device that can open Atalaya; it
   carries no token, and answers nobody from outside without a key.
 

@@ -5,8 +5,9 @@
 // screen of the house (tv.js).
 
 import { html, render, useEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { Found, find } from "./find.js";
 import { call, useAwake, useBook } from "./follow.js";
-import { keyOf, shiftKey, showChord } from "./model.js";
+import { firstWords, keyOf, shiftKey, showChord } from "./model.js";
 import { SongSheet } from "./sheet.js";
 
 const SIZES = [15, 17, 19, 22, 26, 31];
@@ -42,13 +43,16 @@ const DEVICE = (() => {
   return made;
 })();
 
-const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 const token = () => location.hash.slice(1);
 
 const Arrow = ({ d }) => html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d=${d} /></svg>`;
 const LEFT = "M15 5l-7 7 7 7";
 const RIGHT = "M9 5l7 7-7 7";
 const DOWN = "M12 5v13M6 13l6 6 6-6";
+const UP = "M6 15l6-6 6 6";
+const CHEVRON = "M6 9l6 6 6-6";
+const PLUS = "M12 5v14M5 12h14";
+const LENS = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5";
 const PAUSE = "M8 5v14M16 5v14";
 const HEART = "M12 20.3S4 15.6 4 9.9A4.4 4.4 0 0 1 12 7.4a4.4 4.4 0 0 1 8 2.5c0 5.7-8 10.4-8 10.4z";
 
@@ -163,9 +167,25 @@ function Song({ book, live, following, index, open, prefs }) {
   </article>`;
 }
 
-function Cover({ book, live, open, hearts, love }) {
+function Cover({ book, live, open, hearts, love, add }) {
   const [search, setSearch] = useState("");
-  const words = plain(search.trim());
+  const [all, setAll] = useState(false);
+  const [adding, setAdding] = useState(null);
+  const [note, setNote] = useState("");
+  useEffect(() => {
+    if (!note) return;
+    const timer = setTimeout(() => setNote(""), 4000);
+    return () => clearTimeout(timer);
+  }, [note]);
+  const words = search.trim();
+  const more = book.more || [];
+  const shown = find(book.songs, words, true);
+  const others = words ? find(more, words) : all ? more.map((song) => ({ song })) : [];
+  const bring = async (song) => {
+    setAdding(song.id);
+    setNote((await add(song.id)) || `Añadida: ${song.title}`);
+    setAdding(null);
+  };
   const until = new Date(book.end * 1000).toLocaleString("es", { weekday: "long", hour: "2-digit", minute: "2-digit" });
   const scene = SCENES.includes(book.art);
   return html`<header class=${`bk-cover${scene ? " drawn" : ""}`}>
@@ -181,19 +201,27 @@ function Cover({ book, live, open, hearts, love }) {
       ${book.subtitle && html`<p>${book.subtitle}</p>`}
     </header>
     ${live && html`<p class="bk-hint">Marca con un corazón las que te apetezcan. ${live.by} lo ve al momento.</p>`}
-    ${book.songs.length > 9 && html`<input type="search" class="bk-search" placeholder="Buscar canción" aria-label="Buscar canción" value=${search} onInput=${(event) => setSearch(event.target.value)} />`}
-    <ol class="bk-list">
-      ${book.songs.map((song, i) => {
-        if (words && !plain(`${i + 1} ${song.title}`).includes(words)) return null;
+    ${book.songs.length + more.length > 9 && html`<label class="bk-search"><${Arrow} d=${LENS} /><input type="search" enterkeyhint="search" placeholder="Título o letra" aria-label="Buscar canción" value=${search} onInput=${(event) => setSearch(event.target.value)} /></label>`}
+    <ol class="bk-cards">
+      ${shown.map(({ song, line }) => {
+        const i = book.songs.indexOf(song);
         const mine = hearts.includes(song.id);
         const count = Math.max(live?.asks[song.id] || 0, mine ? 1 : 0);
         const now = live?.song === song.id;
         const sung = !now && live?.sung.includes(song.id);
-        const under = [now ? "Suena ahora" : sung ? "Ya cantada" : "", song.author].filter(Boolean).join(" · ");
-        return html`<li key=${song.id} class=${`${now ? "now" : ""}${sung ? " sung" : ""}`}><button type="button" class="bk-pick" onClick=${() => open(i)}><b>${i + 1}</b><span>${song.title}${under && html`<small>${under}</small>`}</span></button>
+        return html`<li key=${song.id} class=${`${now ? "now" : ""}${sung ? " sung" : ""}`}><button type="button" class="bk-pick" onClick=${() => open(i)}>
+            <b>${i + 1}</b><span><${Found} text=${song.title} query=${search} /></span>
+            <small>${now ? "Suena ahora" : sung ? "Ya cantada" : html`<${Found} text=${line || song.author || firstWords(song)} query=${search} />`}</small></button>
           ${live && !now && html`<button type="button" class="bk-heart" aria-pressed=${String(mine)} aria-label=${`Me apetece ${song.title}`} onClick=${() => love(song.id, !mine)}><${Arrow} d=${HEART} />${count > 0 && html`<small>${count}</small>`}</button>`}</li>`;
       })}
     </ol>
+    ${words && !shown.length && !others.length && html`<p class="bk-hint">No está en el cancionero.</p>`}
+    ${more.length > 0 && !words && html`<button type="button" class="bk-more" aria-expanded=${String(all)} onClick=${() => setAll(!all)}>${all ? "Ocultar las demás" : `Ver todas: ${more.length} más`}<${Arrow} d=${all ? UP : CHEVRON} /></button>`}
+    ${others.length > 0 && html`<section class="bk-others"><h2>Añade la que quieras cantar</h2>
+      <ol class="bk-cards">${others.map(({ song, line }) => html`<li key=${song.id}><button type="button" class="bk-pick" disabled=${adding === song.id} onClick=${() => bring(song)}>
+        <span><${Found} text=${song.title} query=${search} /></span><small><${Found} text=${line || song.author || song.first} query=${search} /></small>
+        <i>${adding === song.id ? "Añadiendo…" : html`<${Arrow} d=${PLUS} />Añadir`}</i></button></li>`)}</ol></section>`}
+    ${note && html`<p class="bk-note" role="status">${note}</p>`}
     <p class="bk-until">Disponible hasta el ${until}</p>`;
 }
 
@@ -214,7 +242,7 @@ function Leader({ book, live, following, follow }) {
 
 function Book() {
   const following = useRef(true);
-  const [{ book, live, problem }, setLive] = useBook({ ...PLACES, who: () => ({ token: token(), device: DEVICE, follows: following.current }) });
+  const [{ book, live, problem }, setLive, take] = useBook({ ...PLACES, who: () => ({ token: token(), device: DEVICE, follows: following.current }) });
   const [, redraw] = useState(0);
   const [ident, setIdent] = useState(() => history.state?.song ?? null); // the song open: its place may change meanwhile
   const [hearts, setHearts] = useKept("hearts", []);
@@ -271,9 +299,16 @@ function Book() {
     setHearts(on ? [...hearts, song] : hearts.filter((id) => id !== song));
     call("/api/songbook/ask", { token: token(), device: DEVICE, song, on }).then((answer) => answer.live && setLive(answer.live), () => {});
   };
+  /** A song of the house that was not in the list; what went wrong, if it did. */
+  const add = (song) => call("/api/songbook/add", { token: token(), device: DEVICE, song }).then((answer) => {
+    if (answer.closed) return PROBLEMS.closed[0];
+    setHearts([...hearts, song]);
+    take(answer);
+    return "";
+  }, (error) => (error.status === 409 ? error.message : "") || "No se pudo añadir. Vuelve a intentarlo.");
   const index = book.songs.findIndex((song) => song.id === ident);
   return html`${index < 0
-      ? html`<${Cover} book=${book} live=${live} open=${open} hearts=${hearts} love=${love} />`
+      ? html`<${Cover} book=${book} live=${live} open=${open} hearts=${hearts} love=${love} add=${add} />`
       : html`<${Song} book=${book} live=${live} following=${following.current} index=${index} open=${open} prefs=${prefs} />`}
     ${live && html`<${Leader} book=${book} live=${live} following=${following.current} follow=${() => setFollowing(true)} />`}`;
 }

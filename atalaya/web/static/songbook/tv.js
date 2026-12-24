@@ -98,7 +98,7 @@ function Waiting({ book, live }) {
 
 function Singing({ book, live, index }) {
   const song = book.songs[index];
-  const chords = book.chords && live.chords;
+  const { chords } = book; // none while somebody leads: they are only for who plays
   const next = book.songs.slice(index + 1).find((one) => !live.sung.includes(one.id));
   const part = live.section === null ? null : wholeSection(song, live.section);
   // The part being sung and the one after it; the whole song while no part is marked.

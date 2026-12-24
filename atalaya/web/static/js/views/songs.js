@@ -4,13 +4,15 @@
 // The server's side is atalaya_server/songs/.
 
 import { html, useCallback, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
-import { chordsOf, countDoubts, firstWords, showChord } from "../../songbook/model.js";
+import { find } from "../../songbook/find.js";
+import { chordsOf, countDoubts, keyOf, showChord } from "../../songbook/model.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { Sheet } from "../sheet.js";
 import { toast } from "../store.js";
 import { forget, resume } from "../songs-saver.js";
 import { BookTab, ShareTab } from "./songs-book.js";
+import { Search, SongWords } from "./songs-cards.js";
 import { SongEditor } from "./song-editor.js";
 import { LiveTab } from "./songs-live.js";
 
@@ -200,7 +202,7 @@ function WriteSheet({ onClose, onCreate }) {
 
 // ---- the songs ------------------------------------------------------------------------------------
 
-function SongCard({ song, notation, onRetry, onRemove }) {
+function SongCard({ song, line, query, notation, inside, repeated, onBook, onRetry, onRemove }) {
   const doubts = song.pending ? 0 : countDoubts(song) + song.doubts.length;
   const chords = song.pending ? [] : chordsOf(song);
   const picture = song.photos[0]
@@ -217,26 +219,34 @@ function SongCard({ song, notation, onRetry, onRemove }) {
       </span>`}
     </div>`;
   }
-  return html`<a class="card sg-song" href=${`${HOME}/${song.id}`}>
-    ${picture}
-    <span class="sg-song-text"><b>${song.title}</b>
-      <small>${firstWords(song) || song.author || "Sin letra todavía"}</small>
-      <span class="sg-tags">
-        ${doubts > 0 && html`<span class="sg-tag warn">${doubts === 1 ? "1 duda por revisar" : `${doubts} dudas por revisar`}</span>`}
-        ${song.trans && html`<span class="sg-tag">${song.trans}</span>`}
-        ${song.capo > 0 && chords.length > 0 && html`<span class="sg-tag warn">Tono por ajustar</span>`}
-        ${chords.length ? html`<span class="sg-tag">${chords.slice(0, 5).map((name) => showChord(name, notation)).join(" · ")}</span>` : html`<span class="sg-tag quiet">Sin acordes</span>`}
-      </span>
+  return html`<article class="card sc-card">
+    ${song.photos[0] && html`<img src=${`api/songs/photos/${song.photos[0]}?small`} alt="" loading="lazy" />`}
+    <a class="sc-open" href=${`${HOME}/${song.id}`}><${SongWords} song=${song} line=${line} query=${query} /></a>
+    <span class="sg-tags">
+      ${repeated && html`<span class="sg-tag warn">Repetida</span>`}
+      ${doubts > 0 && html`<span class="sg-tag warn">${doubts === 1 ? "1 duda" : `${doubts} dudas`}</span>`}
+      ${song.capo > 0 && chords.length > 0 && html`<span class="sg-tag warn">Tono por ajustar</span>`}
+      ${chords.length ? html`<span class="sg-tag">${showChord(keyOf(song) || chords[0], notation)}</span>` : html`<span class="sg-tag quiet">Sin acordes</span>`}
+      ${song.trans && html`<span class="sg-tag">${song.trans}</span>`}
     </span>
-    <${Icon} name="chevron" />
-  </a>`;
+    <button type="button" class="sc-in" aria-pressed=${String(inside)} aria-label=${inside ? `Quitar ${song.title} del cancionero` : `Poner ${song.title} en el cancionero`} title=${inside ? "En el cancionero" : "Poner en el cancionero"} onClick=${onBook}><${Icon} name=${inside ? "check" : "plus"} /></button>
+  </article>`;
 }
 
-const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const FILTERS = [
+  { value: "all", label: "Todas", is: () => true },
+  { value: "in", label: "En el cancionero", is: (song, book) => book.songs.includes(song.id) },
+  { value: "out", label: "Fuera", is: (song, book) => !book.songs.includes(song.id) },
+  { value: "twice", label: "Repetidas", is: (song, book, repeated) => !!repeated[song.id] },
+  { value: "doubts", label: "Por revisar", is: (song) => countDoubts(song) + song.doubts.length > 0 },
+  { value: "bare", label: "Sin acordes", is: (song) => !chordsOf(song).length },
+];
 
 function Library({ data, act, setData }) {
   const [writing, setWriting] = useState(false);
   const [search, setSearch] = useState("");
+  const [filter, setFilter] = useState("all");
+  const [byName, setByName] = useState(false);
   const create = async (song) => {
     const answer = await act("", "POST", song);
     if (!answer) return false;
@@ -244,18 +254,30 @@ function Library({ data, act, setData }) {
     location.hash = `${HOME}/${answer.id}`;
     return true;
   };
-  const words = plain(search.trim());
-  const shown = data.songs.filter((song) => !words || plain(`${song.title} ${song.author} ${firstWords(song)}`).includes(words));
+  const { book } = data;
+  const read = data.songs.filter((song) => !song.pending && (song.sections.length || !song.failed));
+  const waiting = data.songs.filter((song) => !read.includes(song)); // being read, or that could not be
+  const filters = FILTERS.map(({ is, ...item }) => ({ ...item, hint: String(read.filter((song) => is(song, book, data.repeated)).length) })).filter((item) => item.value === "all" || item.value === filter || (item.hint !== "0" && item.hint !== String(read.length)));
+  const { is } = FILTERS.find((item) => item.value === filter);
+  const listed = read.filter((song) => is(song, book, data.repeated));
+  if (byName) listed.sort((a, b) => a.title.localeCompare(b.title, "es"));
+  const shown = find(listed, search);
+  const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]}
+    onBook=${() => act("/book", "PUT", book.songs.includes(song.id) ? { drop: song.id } : { add: [song.id] })}
+    onRetry=${() => act(`/${song.id}/read`, "POST", {})}
+    onRemove=${() => act(`/${song.id}`, "DELETE")} />`;
   return html`
     <${Capture} ai=${data.ai} onSent=${setData} onWrite=${() => setWriting(true)} />
-    ${data.songs.length > 0 &&
-    html`<div class="sg-list-head"><h3>${data.songs.length === 1 ? "1 canción" : `${data.songs.length} canciones`}</h3>
-      ${data.songs.length > 8 && html`<label class="sg-search"><${Icon} name="search" /><input type="search" placeholder="Buscar" aria-label="Buscar canción" value=${search} onInput=${(event) => setSearch(event.target.value)} /></label>`}
-    </div>
-    <div class="sg-list">${shown.map((song) => html`<${SongCard} key=${song.id} song=${song} notation=${data.book.notation}
-      onRetry=${() => act(`/${song.id}/read`, "POST", {})}
-      onRemove=${() => act(`/${song.id}`, "DELETE")} />`)}</div>
-    ${!shown.length && html`<p class="card empty">Ninguna canción se llama así.</p>`}`}
+    ${waiting.length > 0 && html`<div class="sg-list">${waiting.map((song) => card(song))}</div>`}
+    ${read.length > 0 && html`<div class="sc-find">
+        <div class="sc-row">
+          ${read.length > 5 && html`<${Search} value=${search} onChange=${setSearch} onEnter=${() => shown.length && (location.hash = `${HOME}/${shown[0].song.id}`)} />`}
+          ${read.length > 2 && html`<button type="button" class="btn small" title="Cambiar el orden" onClick=${() => setByName(!byName)}>${byName ? "A–Z" : "Recientes"}</button>`}
+        </div>
+        <${Pills} label="Qué canciones" value=${filter} onChange=${setFilter} options=${filters} />
+      </div>
+      <div class="sc-cards">${shown.map(({ song, line }) => card(song, line))}</div>
+      ${!shown.length && html`<p class="card empty">${search ? "No hay ninguna con esas palabras." : "Aquí no hay ninguna."}</p>`}`}
     ${writing && html`<${WriteSheet} onClose=${() => setWriting(false)} onCreate=${create} />`}
   `;
 }

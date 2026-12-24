@@ -59,17 +59,21 @@ export function useBook({ book: path, news, who }) {
   const [state, setState] = useState({ book: null, live: null, problem: "" });
   const seen = useRef({ seen: "", mark: "" });
   const [round, setRound] = useState(0); // the link in the address changed
+  const again = useRef(() => {});
   useEffect(() => {
     let alive = true;
     let later = 0;
+    const take = ({ live, seen: at, mark, ok, ...book }) => {
+      seen.current = { seen: at, mark };
+      setState({ book, live, problem: "" });
+    };
+    again.current = take;
     const load = async () => {
       try {
         const answer = await call(path, who());
         if (!alive) return;
         if (answer.closed) return setState({ book: null, live: null, problem: "closed" });
-        const { live, seen: at, mark, ok, ...book } = answer;
-        seen.current = { seen: at, mark };
-        setState({ book, live, problem: "" });
+        take(answer);
       } catch {
         if (alive) setState((now) => (now.book ? now : { ...now, problem: "offline" }));
       }
@@ -93,7 +97,7 @@ export function useBook({ book: path, news, who }) {
       removeEventListener("hashchange", moved);
     };
   }, [round]);
-  return [state, (live) => setState((now) => ({ ...now, live }))];
+  return [state, (live) => setState((now) => ({ ...now, live })), (answer) => again.current(answer)];
 }
 
 /** The screen stays on, where the browser allows it. */

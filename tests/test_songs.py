@@ -543,15 +543,133 @@ async def test_hearts_are_counted_once_a_phone_and_go_when_the_song_is_sung(api)
     assert (await api.call("POST", "/api/songs/live", fresh=True))["live"]["sung"] == []
 
 
+VERSE = (
+    "Sorlekhia ützirik gazte nintzalarik\nParisen sarthü nintzan korajez betherik\nplazerez gose eta bürian hartürik"
+)
+SAME = "Sor lekua utzirik gazte nintzalarik\nParisen sartu nintzan kurajez beterik\nplazerez gose eta burian harturik"
+
+
+async def test_of_a_song_that_comes_twice_the_book_keeps_the_most_complete(api):
+    async def write(title, text):
+        return (await api.call("POST", "/api/songs", title=title, text=text))["id"]
+
+    chorded = VERSE.replace("Sorlekhia", "[C]Sorlekhia").replace("Parisen", "[G7]Parisen")
+    bare, other, full = (
+        await write("Agur Zuberoa", SAME),
+        await write("Otra", "Lara lara la"),
+        await write("Agur", chorded),
+    )
+    third = await write("Agur Xiberua", VERSE)
+    listing = await api.call("GET", "/api/songs")
+    assert listing["repeated"] == {bare: full, third: full} and len(listing["book"]["songs"]) == 4
+    api.store.keep_best({other})
+    assert len(api.store.book["songs"]) == 4  # not the one that came
+    api.store.keep_best({third})
+    assert api.store.book["songs"] == [full, other] and len(api.store.songs) == 4  # none is deleted
+    # Somebody who prefers the other puts it, and no phone is offered the same song again.
+    await api.call("PUT", "/api/songs/book", songs=[third])
+    await api.call("POST", "/api/songs/live", on=True)
+    token = (await api.call("GET", "/api/songs"))["share"]["url"].split("#")[1]
+    assert [song["title"] for song in (await api.call("POST", "/api/songbook", token=token))["more"]] == ["Otra"]
+    # Those already here when this came are looked at once, and what was chosen about the book stays.
+    api.store.set_book({"songs": [bare, full, third], "layout": "two", "cover_art": "koroa", "notation": "latin"})
+    old = json.loads(api.store.path.read_text()) | {"version": 2}
+    api.store.path.write_text(json.dumps(old))
+    again = Songs(api.folder)
+    assert again.book["songs"] == [full] and again.book["cover_art"] == "koroa" and again.book["notation"] == "latin"
+
+
+def test_with_as_many_chords_the_longer_or_the_older_is_kept(tmp_path):
+    kept = Songs(tmp_path)
+
+    def put(text):
+        return kept.add(
+            {"title": "A", "sections": [{"kind": "verse", "lines": [{"text": t} for t in text.split("\n")]}]}
+        )
+
+    first, second = put(VERSE), put(VERSE)
+    assert kept.repeated() == {second["id"]: first["id"]}
+    longer = put(f"{VERSE}\n{SAME}")
+    assert set(kept.repeated().values()) == {longer["id"]}
+
+
+async def test_whoever_follows_adds_songs_and_the_book_stays_as_it_was(api):
+    ids, token = await singing(api)
+    more = {}
+    for title in ("Zu", "Árbol", "Casa"):
+        more[title] = (await api.call("POST", "/api/songs", title=title, text=f"[Do]{title} de noche"))["id"]
+    await api.call("POST", "/api/songs", title="Vacía", text="")
+    await api.call("PUT", "/api/songs/book", drop=more["Zu"])  # a new song goes in the book by itself
+    await api.call("PUT", "/api/songs/book", songs=ids)
+    book = await api.call("POST", "/api/songbook", token=token)
+    assert [song["title"] for song in book["more"]] == ["Árbol", "Casa", "Zu"]
+    assert book["more"][0] == {"id": more["Árbol"], "title": "Árbol", "author": "", "first": "Árbol de noche"}
+
+    told = await api.call("POST", "/api/songbook/add", token=token, device=PHONE, song=more["Casa"])
+    assert [song["id"] for song in told["songs"]] == [*ids, more["Casa"]] and told["mark"] != book["mark"]
+    assert told["live"]["asks"] == {more["Casa"]: 1} and len(told["more"]) == 2  # adding it is asking for it
+    assert (await api.call("GET", "/api/songs"))["book"]["songs"] == ids
+    assert (await api.call("POST", "/api/songs/live", song=more["Casa"]))["live"]["added"] == [more["Casa"]]
+    # Whoever leads picks any, and takes out what was added, but not what is being sung.
+    led = (await api.call("POST", "/api/songs/live", song=more["Zu"]))["live"]
+    assert led["song"] == more["Zu"] and led["added"] == [more["Casa"], more["Zu"]]
+    assert more["Zu"] in (await api.call("POST", "/api/songs/live", drop=more["Zu"]))["live"]["added"]
+    assert (await api.call("POST", "/api/songs/live", drop=more["Casa"]))["live"]["added"] == [more["Zu"]]
+    # A tap by mistake is taken back with the heart, unless somebody else wants it too.
+    for phone in (PHONE, OTHER_PHONE):
+        await api.call("POST", "/api/songbook/add", token=token, device=phone, song=more["Árbol"])
+    await api.call("POST", "/api/songbook/ask", token=token, device=PHONE, song=more["Árbol"], on=False)
+    assert len((await api.call("POST", "/api/songbook", token=token))["songs"]) == 5
+    await api.call("POST", "/api/songbook/ask", token=token, device=OTHER_PHONE, song=more["Árbol"], on=False)
+    assert len((await api.call("POST", "/api/songbook", token=token))["songs"]) == 5  # it was not theirs to take out
+    await api.call("POST", "/api/songbook/add", token=token, device=PHONE, song=more["Casa"])
+    await api.call("POST", "/api/songbook/ask", token=token, device=PHONE, song=more["Casa"], on=False)
+    assert more["Casa"] in [song["id"] for song in (await api.call("POST", "/api/songbook", token=token))["more"]]
+
+    assert Songs(api.folder).share["live"]["added"] == [more["Zu"], more["Árbol"]]
+    await api.call("POST", "/api/songbook/add", 409, token=token, device=PHONE, song="0" * 12)
+    await api.call("POST", "/api/songbook/add", 409, token=token, device="me", song=more["Casa"])
+    await api.call("POST", "/api/songbook/add", 410, token="x", device=PHONE, song=more["Casa"])
+    await api.call("POST", "/api/songs/live", on=False)
+    over = await api.call("POST", "/api/songbook", token=token)
+    assert len(over["songs"]) == 3 and over["more"] == []
+    await api.call("POST", "/api/songbook/add", 409, token=token, device=PHONE, song=more["Casa"])
+
+
+async def test_one_phone_does_not_fill_the_list(api):
+    ids, token = await singing(api)
+    more = [(await api.call("POST", "/api/songs", title=f"N{i}", text="La"))["id"] for i in range(9)]
+    await api.call("PUT", "/api/songs/book", songs=ids)
+    for ident in more[:8]:
+        await api.call("POST", "/api/songbook/add", token=token, device=PHONE, song=ident)
+    await api.call("POST", "/api/songbook/add", 409, token=token, device=PHONE, song=more[8])
+    await api.call("POST", "/api/songbook/add", token=token, device=OTHER_PHONE, song=more[8])
+
+
+async def test_while_somebody_leads_only_they_see_the_chords(api):
+    ids, token = await singing(api)  # the link was made with chords
+
+    def chords(book):
+        return [
+            chord for song in book["songs"] for s in song["sections"] for line in s["lines"] for chord in line["chords"]
+        ]
+
+    for path in ("/api/songbook", "/api/songs/screen"):
+        shown = await api.call("POST", path, token=token)
+        assert not shown["chords"] and not chords(shown) and not any(song["key"] for song in shown["songs"])
+    assert any(line["chords"] for s in api.store.find(ids[0])["sections"] for line in s["lines"])
+    await api.call("POST", "/api/songs/live", on=False)
+    after = await api.call("POST", "/api/songbook", token=token)
+    assert after["chords"] and chords(after)
+
+
 async def test_the_big_screen_needs_no_token_and_the_pc_puts_it_on_the_tv(api):
     await api.call("POST", "/api/songs", title="Nana", text="[Do]Duerme")
     await api.call("POST", "/api/songs/screen", 410)
     await api.call("POST", "/api/songs/live/tv", 409, on=True)
     await singing(api)
     shown = await api.call("POST", "/api/songs/screen")
-    assert shown["qr"].startswith("data:image/svg+xml") and shown["live"]["people"] == 0 and not shown["live"]["chords"]
-    assert (await api.call("POST", "/api/songs/live", tv_chords=True))["live"]["tv_chords"]
-    assert (await api.call("POST", "/api/songs/screen/live", seen=shown["seen"]))["live"]["chords"]
+    assert shown["qr"].startswith("data:image/svg+xml") and shown["live"]["people"] == 0 and not shown["chords"]
 
     awake = asyncio.Event()
 
