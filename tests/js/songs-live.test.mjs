@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../../atalaya/web/static/songbook/model.js", import.meta.url), "utf8");
-const { bisHere, dropSection, setBis, carryOver, chordsOfKey, closed, dropChord, echo, echoesOf, editChord, opened, stretchBis, pairLines, pressKind, pressedKinds, putChord, reachOf, readChords, reflow, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { notesOf, bisHere, dropSection, setBis, carryOver, chordsOfKey, closed, dropChord, echo, echoesOf, editChord, opened, stretchBis, pairLines, pressKind, pressedKinds, putChord, reachOf, readChords, reflow, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("a sheet for a capo goes to the tone the song sounds in", () => {
   const written = { capo: 3, sections: [{ kind: "verse", lines: [{ text: "Noche de paz", chords: [{ at: 0, name: "C" }, { at: 9, name: "Am7/G", doubt: true, alt: "Am" }] }] }] };
@@ -85,6 +85,25 @@ test("a part taken away leaves its words to the one that named it", () => {
   assert.deepEqual(dropSection(song, 0).sections.map((one) => one.lines.length), [1, 1, 0]);
   assert.deepEqual(unfolded(dropSection(song, 0)).sections[2].lines, chorus.lines);
   assert.deepEqual(dropSection(song, 1).sections, [chorus, song.sections[2], song.sections[3]]);
+});
+
+test("the notes a chord is heard with", () => {
+  const heard = (name) => { const [low, ...rest] = notesOf(name); return [low % 12, ...new Set(rest.map((note) => note % 12))]; };
+  assert.deepEqual(notesOf("C"), [48, 60, 64, 67]);
+  assert.deepEqual(notesOf("Am7"), [45, 57, 60, 64, 67]);
+  assert.deepEqual(heard("C/E"), [4, 0, 4, 7]);
+  assert.deepEqual(heard("Bb"), [10, 10, 2, 5]);
+  assert.deepEqual(heard("G7b9"), [7, 7, 11, 2, 5, 8]);
+  assert.deepEqual(heard("Cmaj9"), [0, 0, 4, 7, 11, 2]);
+  assert.deepEqual(heard("Bm7b5"), [11, 11, 2, 5, 9]);
+  assert.deepEqual(heard("C7#5"), [0, 0, 4, 8, 10]);
+  assert.deepEqual(heard("C5"), [0, 0, 7]);
+  assert.deepEqual(heard("Csus4"), [0, 0, 5, 7]);
+  assert.deepEqual(notesOf("kaixo"), []);
+  for (const root of ["C", "F#", "Bb"]) for (const quality of ["", "m", "6/9", "m(add9)", "13", "7(b9,#11)", "9sus4", "dim7", "aug7", "alt", "mmaj7", "m11", "2"]) {
+    const notes = notesOf(root + quality);
+    assert.ok(notes.length >= 4 && notes.every((note) => note >= 40 && note < 90), root + quality);
+  }
 });
 
 test("several chords are written in a row", () => {

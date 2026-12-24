@@ -1290,6 +1290,8 @@ print or to follow on a phone.
   foot add a block that is played and not sung, with as many lines as it needs. Holding a part
   (or a right click) offers one before or after it. Several chords can be written at once there
   («C G Am F»). The words alone leave those blocks out.
+- **Sound**: «Sonido», in the same place, plays a chord as a piano would when it is touched or changed; each
+  device remembers whether it is on.
 - **Parts**: holding a part also repeats it below, takes it away (a later «Leloa» that only named it
   keeps its words), and changes what it is or gives it a name of its own, which takes the place of
   «Leloa» or of the verse's number on the screens and in the printed book. Holding a line puts a

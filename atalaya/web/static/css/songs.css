@@ -181,6 +181,7 @@ a.sg-song:active { transform: scale(0.985); }
 .se-main { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .se-paper { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px; }
 .se-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.se-sound[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .se-tone { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 14px; font-weight: 580; }
 .se-tone .round { width: 36px; height: 36px; }
 .se-key { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 13px; border: 0; border-radius: 999px; background: var(--surface-3); color: var(--text); font: 580 14px var(--font); }

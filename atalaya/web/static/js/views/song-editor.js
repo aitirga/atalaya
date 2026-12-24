@@ -12,11 +12,12 @@ import {
 } from "../../songbook/model.js";
 import { Line } from "../../songbook/sheet.js";
 import { useLongPress } from "../blocks.js";
+import { playChord } from "../chord-sound.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { saverOf } from "../songs-saver.js";
 import { splitTips, stands } from "../song-tips.js";
-import { toast } from "../store.js";
+import { readPref, toast, writePref } from "../store.js";
 import { FloatingMenu } from "./quick-actions.js";
 import { SongAudio } from "./song-audio.js";
 import { ChordSearch, Credit, Tips } from "./song-chords.js";
@@ -230,7 +231,7 @@ function Chip({ chord, index, label, push }) {
     aria-label=${chord.doubt ? `${label}, dudoso` : label}>${label}</button>`;
 }
 
-function ChordSheet({ song, notation, selection, twins, onSelect, change, update, keep, stretch }) {
+function ChordSheet({ song, notation, selection, twins, onSelect, change, update, keep, stretch, hear }) {
   const sheet = useRef(null);
   const onPointerDown = (event) => {
     if (event.button > 0 || !event.target.closest(".se-chip")) return;
@@ -241,7 +242,7 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
       sheet: sheet.current,
       song,
       label: chordLabel(chord, { notation, mine: true }),
-      onTap: onSelect,
+      onTap: (from) => { onSelect(from); hear(chord.name); },
       onDrop: (from, to) => {
         const [next, index] = moveChord(song, from, to);
         change(next, to.s);
@@ -252,7 +253,10 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
   const onClick = (event) => {
     if (event.target.closest(".se-chip")) {
       // A key press on a chord arrives as a click with no pointer before it.
-      if (event.detail === 0) onSelect({ ...lineOf(event.target.closest(".sb-line")), index: Number(event.target.closest(".se-chip").dataset.index) });
+      if (event.detail !== 0) return;
+      const here = { ...lineOf(event.target.closest(".sb-line")), index: Number(event.target.closest(".se-chip").dataset.index) };
+      onSelect(here);
+      hear(song.sections[here.s].lines[here.l].chords[here.index].name);
       return;
     }
     const element = event.target.closest(".sb-line");
@@ -267,6 +271,7 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
     const { at } = spots.reduce((best, spot) => (far(spot) <= best.far ? { at: spot.at, far: far(spot) } : best), { at: 0, far: Infinity });
     const index = line.text && at < line.text.length ? line.chords.findIndex((chord) => chord.at === at) : -1;
     onSelect(index >= 0 ? { s, l, index } : { s, l, at });
+    if (index >= 0) hear(line.chords[index].name);
   };
   const verses = song.sections.filter((section) => section.kind === "verse");
   const titleOf = (section) => section.name || (section.kind === "verse" && verses.length > 1 ? `${verses.indexOf(section) + 1}. ahapaldia` : labelOf(section.kind));
@@ -439,7 +444,7 @@ const spreadName = (song, s, reach) => {
 };
 const PANES = [["kind", "Tipo"], ["more", "Tensiones"], ["bass", "Bajo"], ["mine", "Mi versión"]];
 
-function Tray({ song, photos, notation, selection, change, update, alone, setAlone, onSelect, onUndo }) {
+function Tray({ song, photos, notation, selection, change, update, alone, setAlone, onSelect, onUndo, hear }) {
   const [typed, setTyped] = useState(null);
   const tray = useRef(null);
   const field = useRef(null);
@@ -475,6 +480,7 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
     onSelect(left.find((one) => one.s > s || (one.s === s && (one.l > l || (one.l === l && one.index > index)))) || left[0] || null);
   };
   const set = (name) => {
+    hear(name);
     if (side === "or") return change(editChord(song, s, l, index, { or: name === chord.name ? undefined : name }));
     if (chord?.doubt) return settle({ name });
     if (chord) return change(editChord(song, s, l, index, { name }));
@@ -735,6 +741,13 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
   const stretch = (s, l, count) => { setSelection(null); update(stretchBis(song, s, l, count)); };
   /** A change in the song as it is kept: what was chosen or left apart was told by its place. */
   const keep = (make, stroke) => { setSelection(null); setApart(null); update(make, stroke); };
+  const [sound, setSound] = useState(() => readPref("songs.sound") === "on");
+  const hear = (name) => { if (sound) playChord(name); };
+  const switchSound = () => {
+    setSound(!sound);
+    writePref("songs.sound", sound ? null : "on");
+    if (!sound) playChord(chordsOf(song)[0] || "C"); // so it is known at once whether it is heard
+  };
   const back = (step) => {
     setSelection(null);
     step();
@@ -833,12 +846,13 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
               <div class="se-tools">
                 <${Tone} song=${song} notation=${notation} onShift=${(steps) => update((now) => shiftSong(now, steps))} onKey=${(key) => update((now) => ({ ...now, key }))} />
                 ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}
+                <button type="button" class="btn small se-sound" aria-pressed=${String(sound)} title="Oír cada acorde al tocarlo" onClick=${switchSound}><${Icon} name=${sound ? "volume" : "mute"} />Sonido</button>
                 <${Pills} label="Nombre de los acordes" value=${notation} onChange=${onNotation} options=${NAMES} />
               </div>
               <p class="sg-note">Arrastra un acorde para moverlo. Toca una letra para añadir uno. Se copia a las estrofas iguales. Mantén pulsada una línea para el bis, el nombre de la parte y más.${full.sections.some((section) => section.lines.some((line) => line.bis)) ? " Un bis sale escrito entero: cambia ahí los acordes de la segunda vuelta." : ""}</p>
               ${song.source && song.sections.some(hasChords) && html`<${Credit} source=${song.source} />`}
               ${song.sections.length
-                ? html`<${ChordSheet} song=${full} notation=${notation} selection=${selection} twins=${twins} onSelect=${select} change=${change} update=${updateFull} keep=${keep} stretch=${stretch} />`
+                ? html`<${ChordSheet} song=${full} notation=${notation} selection=${selection} twins=${twins} onSelect=${select} change=${change} update=${updateFull} keep=${keep} stretch=${stretch} hear=${hear} />`
                 : html`<p class="empty">Escribe primero la letra.</p>`}
             </div>`}
         <div class="sg-row sg-center se-end">
@@ -850,6 +864,6 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
     </div>
     ${sheet === "search" && html`<${ChordSearch} id=${kept.id} song=${song} notation=${notation} ai=${ai} onTake=${(found) => update((now) => ({ ...now, ...found, capo: 0 }))} onClose=${() => setSheet(null)} />`}
     ${sheet === "tips" && told && html`<${Tips} id=${kept.id} song=${song} told=${told} notation=${notation} update=${update} onRefused=${setTold} onClose=${() => setSheet(null)} />`}
-    ${selection && mode === "chords" && html`<${Tray} song=${full} photos=${kept.photos} notation=${notation} selection=${selection} change=${change} update=${updateFull} alone=${apart === selection.s} setAlone=${(alone) => setApart(alone ? selection.s : null)} onSelect=${select} onUndo=${canUndo ? () => back(undo) : null} />`}
+    ${selection && mode === "chords" && html`<${Tray} song=${full} photos=${kept.photos} notation=${notation} selection=${selection} change=${change} update=${updateFull} alone=${apart === selection.s} setAlone=${(alone) => setApart(alone ? selection.s : null)} onSelect=${select} onUndo=${canUndo ? () => back(undo) : null} hear=${hear} />`}
   </div>`;
 }

@@ -194,6 +194,33 @@ export function joinQuality(base, tensions) {
   return rest.length === 1 && !others.length && /[#b]/.test(rest[0]) && start ? start + rest[0] : `${start}(${rest.join(",")})`;
 }
 
+// Semitones over the root.
+const HEARD = {
+  "": [0, 4, 7], maj: [0, 4, 7], m: [0, 3, 7], dim: [0, 3, 6], aug: [0, 4, 8], sus: [0, 5, 7], sus4: [0, 5, 7], sus2: [0, 2, 7],
+  6: [0, 4, 7, 9], m6: [0, 3, 7, 9], "6sus4": [0, 5, 7, 9], "6sus2": [0, 2, 7, 9], 7: [0, 4, 7, 10], m7: [0, 3, 7, 10], maj7: [0, 4, 7, 11],
+  "m(maj7)": [0, 3, 7, 11], "7sus4": [0, 5, 7, 10], "7sus2": [0, 2, 7, 10], "maj7sus4": [0, 5, 7, 11], "maj7sus2": [0, 2, 7, 11],
+  m7b5: [0, 3, 6, 10], dim7: [0, 3, 6, 9], "7alt": [0, 4, 10, 13, 20], alt: [0, 4, 10, 13, 20], add9: [0, 4, 7, 14],
+};
+const OVER = { b9: 13, 9: 14, "#9": 15, 11: 17, "#11": 18, b13: 20, 13: 21 };
+
+/** The notes a chord is heard with, as MIDI numbers from the lowest: its bass, and the chord around middle C. */
+export function notesOf(name) {
+  const parts = splitChord(name);
+  if (!parts) return [];
+  const pitch = (note) => STEPS[note[0]] + ({ "#": 1, b: -1 }[note[1]] || 0);
+  const from = (low, note) => low + mod(pitch(note) - low); // the first one from `low` up
+  const heard = (quality) => {
+    if (quality === "5") return [0, 7]; // no third
+    const made = splitQuality(quality) || { base: /^m(?!aj)/.test(quality) ? "m" : "", tensions: [] };
+    const fifths = made.tensions.filter((one) => /5$/.test(one)).map((one) => ({ b5: 6, 5: 7, "#5": 8 })[one]);
+    return [...HEARD[made.base].filter((step) => !(fifths.length && step === 7)), ...fifths, ...made.tensions.map((one) => OVER[one]).filter(Boolean)];
+  };
+  const under = parts.bass ? splitChord(parts.bass) : null; // C/Daug has a whole chord under it
+  const low = from(40, (under || parts).root);
+  const upper = from(55, parts.root);
+  return [...new Set([...(under?.quality ? heard(under.quality) : [0]).map((step) => low + step), ...heard(parts.quality).map((step) => upper + step)])].sort((a, b) => a - b);
+}
+
 /** What a chord becomes when one tension is put or taken. On a plain chord it makes a seventh, as C9 or C7b9. */
 export function toggleTension(quality, tension) {
   const made = splitQuality(quality);
