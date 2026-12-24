@@ -5,7 +5,7 @@ import { html, useEffect, useLayoutEffect, useRef, useState } from "../vendor/pr
 
 /** `most` is the largest type, as a share of the screen's height. What does not fit even with the `least` one is
  * marked "over", for its style to say what then. */
-export function Fit({ columns = 3, most = 0.11, least = 12, what, className = "tv-fit", children }) {
+export function Fit({ columns = 3, most: tallest = 0.11, least = 12, what, className = "tv-fit", children }) {
   const box = useRef(null);
   const [font, setFont] = useState(0); // measured again once the serif is here
   useEffect(() => { document.fonts.ready.then(() => setFont((n) => n + 1)); }, []);
@@ -20,18 +20,28 @@ export function Fit({ columns = 3, most = 0.11, least = 12, what, className = "t
       };
       el.classList.remove("over");
       let best = { score: 0, size: least + 2, count: 1 };
-      for (let count = 1; count <= columns; count += 1) {
-        el.style.columnCount = count;
-        let [low, high] = [least, Math.round(innerHeight * most)];
+      // The share of the lines that break in two at the size it has now.
+      const broken = (size) => {
+        const lines = [...el.querySelectorAll(":not(.tv-after) > .sb-sheet .sb-line")];
+        return lines.filter((line) => line.offsetHeight > size * (line.querySelector(".sb-chord") ? 3.2 : 2.1)).length / (lines.length || 1);
+      };
+      const largest = (low, high, good) => {
         while (high - low > 1) {
           const middle = Math.floor((low + high) / 2);
-          if (holds(middle)) low = middle;
+          if (good(middle)) low = middle;
           else high = middle;
         }
-        for (const size of [low, Math.round(low * 0.88), Math.round(low * 0.76)]) { // a little smaller may keep its lines whole
-          if (size < least || !holds(size)) continue;
-          const broken = [...el.querySelectorAll(":not(.tv-after) > .sb-sheet .sb-line")].some((line) => line.offsetHeight > size * (line.querySelector(".sb-chord") ? 3.2 : 2.1));
-          const score = size * (broken ? 0.7 : 1);
+        return low;
+      };
+      for (let count = 1; count <= columns; count += 1) {
+        el.style.columnCount = count;
+        const most = largest(least, Math.round(innerHeight * tallest), holds);
+        if (!holds(most)) continue;
+        // As large as it goes, or somewhat smaller for its lines to be whole: one broken among many matters little.
+        const whole = broken(most) ? largest(least, most, (size) => holds(size) && !broken(size)) : most;
+        for (const size of new Set([most, Math.round((2 * most + whole) / 3), Math.round((most + 2 * whole) / 3), whole])) {
+          if (!holds(size)) continue;
+          const score = size * (1 - Math.min(0.35, broken(size) * 3));
           if (score > best.score) best = { score, size, count };
         }
       }

@@ -3,7 +3,7 @@
 
 import { html, useEffect, useRef } from "../vendor/preact-htm.js";
 import { Fit } from "./fit.js";
-import { useAwake, useBook } from "./follow.js";
+import { useAwake, useBook, useFresh } from "./follow.js";
 import { keyOf, wholeSection } from "./model.js";
 import { SongSheet } from "./sheet.js";
 
@@ -71,20 +71,20 @@ function Singing({ book, live, index }) {
   const verse = (section) => song.sections.filter((one) => one.kind === "verse").indexOf(section) + 1;
   const alone = (section) => ({ ...song, key: keyOf(song), sections: [section] }); // a part does not tell the key
   return html`<section class="tv-song" key=${song.id}>
-    <header><b>${index + 1}</b><h1>${song.title}</h1></header>
-    <${Fit} what=${`${song.id} ${live.section} ${chords} ${live.steps} ${JSON.stringify(shown.sections).length}`} columns=${part ? 1 : 3} most=${part ? 0.13 : 0.075}>
+    <header><b>${index + 1}</b><h1>${song.title}</h1><aside>${next && html`<span>Hurrengoa · <b>${next.title}</b></span>`}<small>Eskaneatu mugikorrean ikusteko</small><img src=${book.qr} alt="" /></aside></header>
+    <${Fit} what=${`${song.id} ${live.section} ${chords} ${live.steps} ${JSON.stringify(shown.sections).length}`} columns=${part ? 1 : 4} most=${part ? 0.13 : 0.075}>
       ${part
         ? html`<div class="tv-part" key=${live.section}><div>${part.kind === "verse" && !part.name && verse(part) > 0 && html`<h3>${verse(part)}. ahapaldia</h3>`}<${SongSheet} song=${alone(part)} ...${drawn} /></div>
             ${after && html`<div class="tv-after"><${SongSheet} song=${alone(after)} ...${drawn} /></div>`}</div>`
         : html`<${SongSheet} song=${song} ...${drawn} />`}
     </${Fit}>
-    <footer><span>${next ? html`Hurrengoa · <b>${next.title}</b>` : ""}</span><div><small>Eskaneatu mugikorrean ikusteko</small><img src=${book.qr} alt="" /></div></footer>
   </section>`;
 }
 
 export function Screen() {
   const [{ book, live, problem }] = useBook({ ...PLACES, who: () => ({}) });
   useAwake();
+  useFresh(!!book, [live?.song, !live?.song && live]); // from one song to the next, or while none is sung
   useEffect(() => { document.title = "Kantutegia telebistan"; }, []);
   useEffect(() => { // opened before anybody began, or the connection came and went: it looks again by itself
     if (!problem) return;

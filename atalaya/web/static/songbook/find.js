@@ -26,8 +26,13 @@ function rank(song, asked, number) {
   if (every(asked, name, begins)) return { at: 3 };
   if (every(asked, [...name, title.join("")], (word, one) => begins(word, one) || resembles(word, one))) return { at: 4 };
   if (asked.join("").length < 3) return null; // two letters are in every lyric
-  const line = linesOf(song).find((text) => every(asked, wordsOf(text), begins));
-  return line ? { at: 5, line } : null;
+  const lines = linesOf(song);
+  const line = lines.find((text) => every(asked, wordsOf(text), begins));
+  if (line) return { at: 5, line };
+  // What they remember may go over from one line to the next, or be of two places.
+  if (asked.length < 2 || !every(asked, [...name, ...lines.flatMap(wordsOf)], begins)) return null;
+  const hits = (text) => asked.filter((one) => wordsOf(text).some((word) => begins(word, one))).length;
+  return { at: 6, line: lines.reduce((best, text) => (hits(text) > hits(best) ? text : best), "") };
 }
 
 /** The songs that answer, the best first: [{ song, line }], with the line of the lyrics it was found in, if any. */

@@ -63,8 +63,9 @@ export function useBook({ book: path, news, who }) {
   useEffect(() => {
     let alive = true;
     let later = 0;
-    const take = ({ live, seen: at, mark, ok, ...book }) => {
+    const take = ({ live, seen: at, mark, ok, build, ...book }) => {
       seen.current = { seen: at, mark };
+      heed({ build });
       setState({ book, live, problem: "" });
     };
     again.current = take;
@@ -81,6 +82,7 @@ export function useBook({ book: path, news, who }) {
     const onNews = (answer) => {
       if (answer.closed) return load();
       seen.current.seen = answer.seen;
+      heed(answer);
       setState((now) => (now.book ? { ...now, live: answer.live } : now));
       if (answer.mark === seen.current.mark || later) return;
       // A song was put right, or the link's book came back: not every phone at the same instant.
@@ -98,6 +100,34 @@ export function useBook({ book: path, news, who }) {
     };
   }, [round]);
   return [state, (live) => setState((now) => ({ ...now, live })), (answer) => again.current(answer)];
+}
+
+const BUILD = document.querySelector('meta[name="songbook-build"]')?.content;
+let newer = null; // the version the server has, if it is not this one
+
+/** This page may be open for a whole evening: the server says its version in every answer. */
+const heed = ({ build }) => { newer = BUILD && build && build !== BUILD ? build : null; };
+
+/** Open the new version when nothing is lost with it: `calm` says so, and it is looked at each time one of the
+ * `moments` changes and when the page comes back in sight. What this reader has chosen is kept on the phone. */
+export function useFresh(calm, moments) {
+  const now = useRef(calm);
+  now.current = calm;
+  useEffect(() => {
+    const look = () => {
+      if (!newer || document.hidden || !now.current) return;
+      try {
+        if (sessionStorage.getItem("cancionero.build") === newer) return; // tried already: never in a circle
+        sessionStorage.setItem("cancionero.build", newer);
+      } catch {
+        return;
+      }
+      location.reload();
+    };
+    look();
+    document.addEventListener("visibilitychange", look);
+    return () => document.removeEventListener("visibilitychange", look);
+  }, moments);
 }
 
 /** The screen stays on, where the browser allows it. */

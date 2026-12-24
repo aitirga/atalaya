@@ -2,7 +2,7 @@
 // server's side is songs/live.py; the page the others see, songbook/book.js. With room for it, on an iPad or a
 // computer, whoever leads has the whole screen for the song, the controls and what is asked for (songs-panel.js).
 
-import { html, useCallback, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { html, useCallback, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Fit } from "../../songbook/fit.js";
 import { listen, useAwake } from "../../songbook/follow.js";
 import { keyOf, shiftKey, showChord } from "../../songbook/model.js";
@@ -10,8 +10,10 @@ import { SongSheet } from "../../songbook/sheet.js";
 import { Icon } from "../icons.js";
 import { Portal, Sheet } from "../sheet.js";
 import { foresee, readiness } from "../songs-queue.js";
+import { useRoll } from "../songs-roll.js";
 import { toast } from "../store.js";
 import { Tone } from "./song-tone.js";
+import { Sure } from "./songs-cards.js";
 import { News, Panel, Peek } from "./songs-panel.js";
 import { songsApi } from "./songs.js";
 
@@ -106,10 +108,18 @@ function Tools({ song, live, notation, home, send, leave }) {
 
 const Paper = ({ song, live, notation }) => html`<${SongSheet} song=${song} notation=${notation} steps=${live.steps} mine />`;
 
+/** The song going down by itself, and how fast. */
+function Roll({ roll }) {
+  if (!roll.can) return null;
+  return html`<button type="button" class="sl-roll" aria-pressed=${String(roll.on)} aria-label=${roll.on ? "Parar la letra" : "Que la letra baje sola"} onClick=${roll.toggle}><${Icon} name=${roll.on ? "pause" : "down"} /><span>${roll.on ? "Parar" : "Baja sola"}</span></button>
+    ${roll.on && html`<div class="sl-pace" role="group" aria-label="Velocidad"><button type="button" aria-label="Más despacio" disabled=${!roll.slower} onClick=${roll.slower || null}>−</button><output>${String(roll.pace).replace(".", ",")}×</output><button type="button" aria-label="Más deprisa" disabled=${!roll.faster} onClick=${roll.faster || null}>+</button></div>`}`;
+}
+
 /** On a phone: the song in the page, with the controls at its foot. */
 function Singing({ song, number, live, notation, home, send, back, leave, returned }) {
   useTurn(song, live, send, () => null);
   const paper = useRef(null);
+  const roll = useRoll({ song, frame: () => document.scrollingElement, sheet: () => paper.current, inset: [20, 100] });
   useEffect(() => {
     const top = returned(song.id);
     if (top === null) paper.current?.closest(".sl-now").scrollIntoView({ block: "start" });
@@ -123,6 +133,7 @@ function Singing({ song, number, live, notation, home, send, back, leave, return
   </div>
   <div class="sl-bar" role="group" aria-label="Mandos">
     <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
+    <${Roll} roll=${roll} />
     <button type="button" class="sl-next" disabled=${!live.next} onClick=${() => send({ song: live.next })}>${live.next ? "Canción siguiente" : "No quedan más"}</button>
   </div>`;
 }
@@ -166,6 +177,19 @@ function useSize() {
 
 /** The song in all the room there is: whole, as large as it fits, or at the size chosen and moving down. */
 function Stand({ song, live, notation, size, box, returned }) {
+  // In columns only when no more is to be seen: going down one to come up again for the next is not for who is playing.
+  useLayoutEffect(() => {
+    const paper = box.current?.firstElementChild;
+    if (size === null || !paper) return undefined;
+    const look = () => {
+      paper.classList.add("whole");
+      paper.classList.toggle("whole", paper.scrollHeight <= paper.clientHeight + 1);
+    };
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(paper);
+    return () => watch.disconnect();
+  }, [size, song.id, song.rev, live.steps, notation]);
   useEffect(() => {
     const paper = box.current?.firstElementChild;
     const top = returned(song.id);
@@ -182,7 +206,9 @@ function Stand({ song, live, notation, size, box, returned }) {
 /** An iPad on the piano: nothing but the song, what it is led with, and the list. */
 function Stage({ song, number, songs, others, live, tv, notation, home, send, pick, seek, share, onCode, onPeek, stop, open, setOpen, leave, returned }) {
   const box = useRef(null);
-  useTurn(song, live, send, () => box.current?.firstElementChild);
+  const scroller = () => box.current?.firstElementChild;
+  useTurn(song, live, send, scroller);
+  const roll = useRoll({ song, frame: scroller, sheet: () => box.current?.querySelector(".sb-sheet"), inset: [10, 14] });
   const beside = useMedia(BESIDE);
   const [size, setSize] = useSize();
   const [more, setMore] = useState(false);
@@ -224,6 +250,7 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
     </main>
     ${song && html`<div class="sv-bar" role="group" aria-label="Mandos">
       <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
+      <${Roll} roll=${roll} />
       <button type="button" class="sv-after" disabled=${!next} onClick=${() => send({ song: next.id })}><span><small>${next ? "Siguiente" : "No quedan más"}</small>${next && html`<b>${next.title}</b>`}</span><${Icon} name="next" /></button>
     </div>`}
     ${over && html`<div class="sv-shade" onClick=${() => setOpen(false)}></div>`}
@@ -232,7 +259,7 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
       ${song && html`<button type="button" class="btn" onClick=${() => { setMore(false); send({ song: null }); }}><${Icon} name="pause" />Pausa: mostrar la portada</button>`}
       <button type="button" class="btn" disabled=${!live.sung.length && !live.no.length} onClick=${() => { setMore(false); send({ fresh: true }); }}><${Icon} name="refresh" />Quitar las marcas de «Cantada» y «Hoy no»</button>
       <a class="btn" href="cancionero#tv" target="_blank" rel="noopener"><${Icon} name="expand" />Abrir la pantalla grande aquí</a>
-      <button type="button" class="btn" onClick=${stop}><${Icon} name="stop" />Terminar el directo</button>
+      <${Sure} class="btn" icon="stop" ask="¿Terminarlo para todos?" run=${stop}>Terminar el directo<//>
     </div><//>`}
   </div>`;
 }
@@ -317,8 +344,8 @@ export function LiveTab({ data, load, home, edited, editor }) {
         ${tv !== null && live.mine && html`<button type="button" class=${`btn small${tv === "on" ? " on" : ""}`} aria-pressed=${String(tv === "on")} disabled=${tv === "opening"} onClick=${() => send({ on: tv !== "on" }, "/live/tv")}><${Icon} name="tv" />${tv === "opening" ? "Abriendo…" : "Tele"}</button>`}
         <a class="btn small" href="cancionero#tv" target="_blank" rel="noopener" aria-label="Abrir la pantalla grande aquí"><${Icon} name="expand" /></a>
         ${live.mine
-          ? html`<button type="button" class="btn small quiet" onClick=${stop}><${Icon} name="stop" />Terminar</button>`
-          : html`<button type="button" class="btn small" onClick=${() => send({ on: true })}>Dirigir yo</button>`}
+          ? html`<${Sure} class="btn small quiet" icon="stop" ask="¿Seguro?" run=${stop}>Terminar<//>`
+          : html`<${Sure} class="btn small" icon="users" ask=${`Ahora dirige ${live.by}. ¿Seguir tú?`} run=${() => send({ on: true })}>Dirigir yo<//>`}
       </div>
       ${tv && tv !== "on" && tv !== "opening" && html`<p class="sg-warn">${tv}</p>`}
     </div>

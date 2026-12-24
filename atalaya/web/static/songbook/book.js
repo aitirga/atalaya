@@ -6,7 +6,7 @@
 
 import { html, render, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { Found, find } from "./find.js";
-import { call, useAwake, useBook } from "./follow.js";
+import { call, useAwake, useBook, useFresh } from "./follow.js";
 import { firstWords, keyOf, shiftKey, showChord } from "./model.js";
 import { SongSheet } from "./sheet.js";
 import { wishOf, wishSaid } from "./wish.js";
@@ -32,7 +32,12 @@ const keep = (key, value) => {
 /** What is remembered on this device. */
 const useKept = (key, fallback) => {
   const [value, setValue] = useState(() => read(key, fallback));
-  return [value, (next) => { keep(key, next); setValue(next); }];
+  /** `next` may be a function of what there is then: an answer that took long must not undo what was tapped meanwhile. */
+  return [value, (next) => setValue((now) => {
+    const made = typeof next === "function" ? next(now) : next;
+    keep(key, made);
+    return made;
+  })];
 };
 
 // This phone among the others, so that its heart counts once: a number of its own, made up here.
@@ -312,6 +317,8 @@ function Book() {
     addEventListener("popstate", back);
     return () => removeEventListener("popstate", back);
   }, []);
+  // Between songs, or back from another app: not in the middle of one, nor of what they are writing.
+  useFresh(!!book && (following.current || ident === null) && !document.activeElement?.matches("input") && !document.querySelector(".bk-search input")?.value, [live?.song, ident, !live]);
   const target = live ? live.song : undefined;
   useEffect(() => {
     if (!book || target === undefined || !following.current) return;
@@ -342,21 +349,23 @@ function Book() {
     show(id);
   };
   const ask = () => { open(null); setAsking((n) => n + 1); };
+  const heart = (song, on) => setHearts((now) => (on ? [...now.filter((id) => id !== song), song] : now.filter((id) => id !== song)));
   const love = (song, on) => {
-    setHearts(on ? [...hearts, song] : hearts.filter((id) => id !== song));
-    call("/api/songbook/ask", { token: token(), device: DEVICE, song, on }).then((answer) => answer.live && setLive(answer.live), () => {});
+    heart(song, on);
+    // Not heard: the heart goes back, so that nobody waits for a song that was never asked for.
+    call("/api/songbook/ask", { token: token(), device: DEVICE, song, on }).then((answer) => answer.live && setLive(answer.live), () => heart(song, !on));
   };
   /** A song of the house that was not in the list; what went wrong, if it did. */
   const add = (song) => call("/api/songbook/add", { token: token(), device: DEVICE, song }).then((answer) => {
     if (answer.closed) return PROBLEMS.closed[0];
-    setHearts([...hearts, song]);
+    heart(song, true);
     take(answer);
     return "";
   }, (error) => (error.status === 409 ? error.message : "") || "Ezin izan da gehitu. Saiatu berriro.");
   /** One that is not even here, by what they remember of it: its title, or what went wrong. */
   const seek = (words) => call("/api/songbook/seek", { token: token(), device: DEVICE, words }).then(({ found, ...answer }) => {
     if (answer.closed) return ["", PROBLEMS.closed[0]];
-    setHearts([...hearts, found.id]);
+    heart(found.id, true);
     take(answer);
     return [found.title, ""];
   }, (error) => ["", (error.status && error.status < 504 && error.status !== 500 && error.message) || "Ezin izan da bilatu. Saiatu berriro."]);

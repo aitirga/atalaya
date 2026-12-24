@@ -23,6 +23,17 @@ export function measure(text, face) {
 // The serif comes a moment after the page: what was measured before it no longer holds.
 document.fonts?.addEventListener?.("loadingdone", () => widths.clear());
 
+/** How far the last chord of a word goes past its end, in em: at the edge of a phone it would be cut. */
+function overhang({ parts }, line, how) {
+  let after = 0;
+  for (const piece of [...parts].reverse()) {
+    after += measure(piece.text, "text");
+    if (piece.chord !== null) return Math.max(0, measure(chordLabel(line.chords[piece.chord], how), "chord") - after);
+    after += piece.push;
+  }
+  return 0;
+}
+
 /** `Chord` draws a chord ({ chord, index, label }); the editor gives its own, which can be dragged. */
 export function Line({ line, notation, steps = 0, letters = null, mine = false, chords = true, Chord = null, again = "", ...rest }) {
   const how = { notation, steps, letters, mine };
@@ -33,11 +44,14 @@ export function Line({ line, notation, steps = 0, letters = null, mine = false, 
       ? html`<${Chord} chord=${line.chords[piece.chord]} index=${piece.chord} label=${chordLabel(line.chords[piece.chord], how)} push=${piece.push} />`
       : html`<b class="sb-chord" style=${piece.push ? `left:${(piece.push / CHORD_SIZE).toFixed(3)}em` : null}>${chordLabel(line.chords[piece.chord], how)}</b>`)}
     ${piece.dash && html`<i class="sb-dash" style=${`width:${piece.push.toFixed(3)}em`} aria-hidden="true">-</i>`}<span data-from=${piece.from}>${piece.text || "\u200b"}</span></span>`;
-  return html`<p class="sb-line" ...${rest}>${units.map((unit, i) =>
-    unit.parts.some((piece) => piece.chord !== null)
-      ? html`<span class="sb-word" key=${i}>${unit.parts.map(part)}</span>`
-      : html`<span key=${i} data-from=${unit.parts[0].from}>${unit.parts[0].text}</span>`,
-  )}${!line.text && !line.chords.length && !again ? "\u200b" : ""}${again && html`<span class="sb-bis">${again}</span>`}</p>`;
+  return html`<p class="sb-line" ...${rest}>${units.flatMap((unit, i) => {
+    if (unit.parts.every((piece) => piece.chord === null)) return [html`<span key=${i} data-from=${unit.parts[0].from}>${unit.parts[0].text}</span>`];
+    // The word takes the room of what hangs over its end, so that it goes to the next row if it does not fit; what
+    // comes after it stays where it was.
+    const over = overhang(unit, line, how).toFixed(3);
+    const word = html`<span class="sb-word" key=${i} style=${over > 0 ? `padding-right:${over}em` : null}>${unit.parts.map(part)}</span>`;
+    return over > 0 && i < units.length - 1 ? [word, html`<i class="sb-back" key=${`${i} back`} style=${`margin-left:-${over}em`}></i>`] : [word];
+  })}${!line.text && !line.chords.length && !again ? "\u200b" : ""}${again && html`<span class="sb-bis">${again}</span>`}</p>`;
 }
 
 /** `now` is the section being sung, which stands out; with `onSection` each one can be chosen. `mine` shows the

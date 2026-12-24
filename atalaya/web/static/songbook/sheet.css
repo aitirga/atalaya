@@ -19,6 +19,9 @@
 /* A chorus is on tinted paper, with a bar at its side. */
 .sb-section.chorus::before { content: ""; position: absolute; inset: -0.35em -0.3em -0.35em 0.45em; border-left: 3px solid var(--sb-label); border-radius: 4px 0.6em 0.6em 4px; background: color-mix(in srgb, var(--sb-label) 7%, transparent); pointer-events: none; }
 .sb-section.chorus > * { position: relative; }
+/* In columns nothing may stick out over the part: it would show at the foot of the column before. */
+:is(.tv-fit, .sv-paper) .sb-section.chorus { padding-block: 0.35em; }
+:is(.tv-fit, .sv-paper) .sb-section.chorus::before { inset-block: 0; }
 .sb-number { position: absolute; left: 0; bottom: auto; font: 700 0.82em/1.75 var(--font, system-ui, sans-serif); color: var(--sb-label); }
 .sb-number:has(+ .sb-line .sb-chord) { padding-top: 1.32em; }
 /* The part being sung, when somebody leads: its paper is tinted, and nothing moves. */
@@ -37,7 +40,7 @@
 .sb-line { margin: 0; padding-left: 1em; text-indent: -1em; white-space: pre-wrap; }
 .sb-line > * { text-indent: 0; }
 .sb-word { white-space: pre; }
-.sb-word, .sb-part { display: inline-block; }
+.sb-word, .sb-part, .sb-back { display: inline-block; }
 .sb-part { position: relative; padding-top: 1.12em; padding-top: round(1.12em, 1px); }
 .sb-chord {
   position: absolute;
