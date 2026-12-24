@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.170
+
+- Cancionero: botón «Sonido» en el editor de acordes. Al tocar o cambiar un acorde, suena como en un piano.
+
 ## 0.10.169
 
 - Cancionero en directo: las pantallas siguen la canción entera y ya no se marca la parte que se canta.
