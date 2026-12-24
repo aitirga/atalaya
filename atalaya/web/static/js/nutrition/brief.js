@@ -108,7 +108,7 @@ export function Forecast({ data, days, day }) {
     ${mode === "replay" && html`<small>Reconstrucción con los registros actuales en orden temporal. Puede incluir correcciones posteriores.</small>`}
     ${
       next
-        ? html`<div class="nu-line nu-space"><strong class="nu-big">${format(next.predicted)}<small> kg</small></strong>
+        ? html`<div class="nu-line nu-space"><strong class="nu-big nu-ahead">${format(next.predicted)}<small> kg</small></strong>
       <span>${dateLabel(next.day)}<br/><small>${next.band != null ? "Margen · ±" + format(next.band) + " kg" : "Sin banda aún"}</small></span></div>
       <small>${
         next.trained < 7

@@ -78,7 +78,7 @@ export function Graph({ days, day, cfg, energy, data }) {
     <div class="nu-line nu-space nu-graph-head"><h3>Evolución del peso</h3>
       <${Pills} label="Periodo" value=${picked} options=${RANGES} onChange=${(n) => { range(n); pick(null); }}/></div>
     <div class="nu-line nu-space" aria-live="polite">
-      <strong class="nu-big">${ahead ? "≈ " + fmt(ahead.kg, 1) : fmt(level?.[0] ?? current?.weight, 1)}<small> kg${ahead ? " ± " + fmt(ahead.margin, 1) : ""}</small></strong>
+      <strong class=${"nu-big" + (ahead ? " nu-ahead" : "")}>${ahead ? "≈ " + fmt(ahead.kg, 1) : fmt(level?.[0] ?? current?.weight, 1)}<small> kg${ahead ? " ± " + fmt(ahead.margin, 1) : ""}</small></strong>
       <span class="nu-person">${dateLabel(chosen)}${current?.weight ? " · báscula " + fmt(current.weight, 1) : ""}</span></div>
     ${
       values.length

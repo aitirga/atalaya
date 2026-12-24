@@ -1169,6 +1169,9 @@
 .nu-whatif input[type=range] { width:100%; accent-color:var(--mint); min-height:36px }
 .nu .nu-graph .nu-graph-head .choice { flex:0 1 auto }
 .nu-graph .nu-big small { letter-spacing:0; margin-left:4px }
+/* A weight still to come wears the colour of its line; what was measured keeps the text's. */
+.nu-graph .nu-ahead { color:#baf786 }
+.nu-forecast .nu-ahead { color:#9871ef }
 
 /* The rest of the day: one dish per meal to come. */
 .nu-grid>.nu-menu { grid-column:1 / -1 }
