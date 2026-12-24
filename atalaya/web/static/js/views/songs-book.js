@@ -17,6 +17,14 @@ const LAYOUTS = [
   { value: "flow", label: "Compacto", hint: "Seguidas, menos papel", cells: 2, flow: true },
 ];
 
+const SORTS = [
+  { value: "title", label: "A–Z" },
+  { value: "author", label: "Autor" },
+  { value: "sheets", label: "Como las hojas" },
+  { value: "random", label: "Al azar" },
+  { value: "hand", label: "A mano" },
+];
+
 // The drawings are songbook/covers/ (songs/covers.py): each in colour, and in black ink to print at home or colour in.
 const COVERS = [
   { value: "alaia", label: "Olentzero alaia" },
@@ -122,13 +130,75 @@ function Order({ songs, onChange, onDrop }) {
   </ol>`;
 }
 
-function Preview({ stamp, ready }) {
+/** The house's printer: how many copies, on which sheets, and how it goes (songs/printer.py). */
+function Print({ pages, book, stamp }) {
+  const [paper, setPaper] = useState(null); // { there, name, busy, job }
+  const [problem, setProblem] = useState("");
+  const [copies, setCopies] = useState(1);
+  const [both, setBoth] = useState(true);
+  const [color, setColor] = useState("false");
+  const [which, setWhich] = useState("all");
+  const [range, setRange] = useState([1, 1]);
+  const [sure, setSure] = useState(false);
+  const look = () => songsApi("/printer").then((answer) => { setPaper(answer); setProblem(""); }, (error) => setProblem(error.message));
+  useEffect(() => { look(); }, []);
+  useEffect(() => {
+    if (!paper?.busy) return;
+    const timer = setInterval(look, 2000);
+    return () => clearInterval(timer);
+  }, [paper?.busy]);
+  const duplex = both || book.layout === "booklet";
+  const sheets = Math.max(1, Math.ceil(pages / (duplex ? 2 : 1)));
+  const clamp = (value) => Math.min(sheets, Math.max(1, Math.round(value) || 1));
+  const [first, last] = which === "all" ? [1, sheets] : which === "one" ? [1, 1] : [clamp(range[0]), Math.max(clamp(range[0]), clamp(range[1]))];
+  const total = (last - first + 1) * copies;
+  const many = total === 1 ? "1 hoja" : `${total} hojas`;
+  useEffect(() => setSure(false), [copies, both, color, which, range, stamp, pages]);
+  const send = async () => {
+    if (!sure) return setSure(true);
+    setSure(false);
+    try {
+      setPaper(await songsApi("/printer", "POST", { copies, duplex, color: color === "true", first, last }));
+      setProblem("");
+    } catch (error) {
+      setProblem(error.message);
+    }
+  };
+  const stop = () => songsApi("/printer", "DELETE").then(setPaper, (error) => setProblem(error.message));
+  if (!paper) return problem ? null : html`<div class="card sg-box"><h3>Imprimir en casa</h3><p class="sg-note">Buscando la impresora…</p></div>`;
+  const { job } = paper;
+  const copy = job?.copies > 1 ? ` · copia ${job.copy} de ${job.copies}` : "";
+  return html`<div class="card sg-box sg-print">
+    <div class="sg-list-head"><h3>Imprimir en casa</h3><small>${paper.there ? paper.name : "No se encuentra"}</small></div>
+    ${!paper.there
+      ? html`<p class="sg-note">Enciende la impresora y comprueba que está en el Wi‑Fi de casa.</p><button type="button" class="btn" onClick=${look}><${Icon} name="refresh" />Buscar otra vez</button>`
+      : paper.busy
+        ? html`<div role="status"><b>${job.state === "making" ? "Preparando las páginas…" : `Enviando a la impresora${copy}`}</b>
+            <progress max="1" value=${job.state === "making" ? null : job.part}></progress></div>
+          <p class="sg-note">Para parar lo que ya está saliendo, pulsa Stop en la impresora.</p>
+          ${(job.copies > 1 || job.state === "making") && html`<button type="button" class="btn" onClick=${stop}><${Icon} name="x" />${job.state === "making" ? "Cancelar" : "No enviar más copias"}</button>`}`
+        : html`${job?.state === "sent" && html`<p class="sg-note" role="status">Enviado a la impresora: ${job.sheets * job.copies === 1 ? "1 hoja" : `${job.sheets * job.copies} hojas`}.</p>`}
+          ${job?.state === "stopped" && html`<p class="sg-note" role="status">Cancelado.</p>`}
+          ${job?.state === "failed" && html`<p class="sg-warn" role="alert">${job.error}</p>`}
+          <div class="sg-options">
+            <div><span>Copias</span><span class="sg-count"><button type="button" class="round" aria-label="Una copia menos" disabled=${copies < 2} onClick=${() => setCopies(copies - 1)}>−</button><output>${copies}</output><button type="button" class="round" aria-label="Una copia más" disabled=${copies > 19} onClick=${() => setCopies(copies + 1)}>+</button></span></div>
+            <div><span>Hojas</span><${Pills} label="Qué hojas" value=${which} onChange=${setWhich} options=${[{ value: "all", label: "Todas" }, { value: "one", label: "Una" }, { value: "some", label: "Algunas" }]} /></div>
+            ${which === "some" && html`<div><span>De la</span><span class="sg-count">${[0, 1].map((i) => html`${i === 1 && "a la"}<input type="number" inputmode="numeric" min="1" max=${sheets} value=${range[i]} aria-label=${i ? "Última hoja" : "Primera hoja"} onInput=${(event) => setRange(range.map((one, j) => (j === i ? Number(event.target.value) : one)))} />`)}</span></div>`}
+            <div><span>Tinta</span><${Pills} label="Tinta" value=${color} onChange=${setColor} options=${[{ value: "false", label: "Solo negro" }, { value: "true", label: "Color" }]} /></div>
+            <div class="sg-switch"><span>A doble cara</span><${Toggle} on=${duplex} disabled=${book.layout === "booklet"} label="A doble cara" onChange=${setBoth} /></div>
+          </div>
+          <button type="button" class="sg-primary" disabled=${!pages} onClick=${send}><${Icon} name="print" />${sure ? `¿Seguro? Saldrán ${many}` : `Imprimir ${many}`}</button>`}
+    ${problem && html`<p class="sg-warn" role="alert">${problem}</p>`}
+  </div>`;
+}
+
+function Preview({ stamp, ready, onMade }) {
   const [made, setMade] = useState(null);
   const [error, setError] = useState("");
   useEffect(() => {
     if (!ready) return setMade(null);
     let alive = true;
-    songsApi("/book").then((answer) => { if (alive) { setMade(answer); setError(""); } }, (problem) => alive && setError(problem.message));
+    songsApi("/book").then((answer) => { if (alive) { setMade(answer); onMade(answer.pages); setError(""); } }, (problem) => alive && setError(problem.message));
     return () => { alive = false; };
   }, [stamp, ready]);
   if (!ready) return html`<p class="card empty">Elige al menos una canción para ver el cancionero.</p>`;
@@ -175,6 +245,7 @@ export function BookTab({ data, act, home }) {
   const chosen = book.songs.map((id) => usable.find((song) => song.id === id)).filter(Boolean);
   const rest = usable.filter((song) => !book.songs.includes(song.id));
   const [choosing, setChoosing] = useState(false);
+  const [pages, setPages] = useState(0);
   // One after another: an answer that comes late must not undo what was tapped after it.
   const turn = useRef(Promise.resolve());
   const set = (changes) => (turn.current = turn.current.then(() => act("/book", "PUT", changes)));
@@ -201,10 +272,10 @@ export function BookTab({ data, act, home }) {
       </div>
       <div class="card sg-box">
         <div class="sg-list-head"><h3>${chosen.length === 1 ? "1 canción elegida" : `${chosen.length} canciones elegidas`}</h3>
-          <span class="sg-row">
-            ${chosen.length > 2 && html`<button type="button" class="btn small" onClick=${() => set({ order: [...chosen].sort((a, b) => a.title.localeCompare(b.title, "es")).map((song) => song.id) })}>Ordenar A–Z</button>`}
-          </span>
         </div>
+        ${chosen.length > 2 && html`<${Pills} label="Orden de las canciones" value=${book.sort} onChange=${(sort) => set({ sort })} options=${SORTS} />
+          <div class="sg-row"><p class="sg-note">${{ hand: "Arrástralas para ordenarlas.", title: "Por título. Las nuevas entran en su sitio.", author: "Por autor, y las que no tienen al final.", sheets: "Como venían en las hojas, tanda a tanda.", random: "Mezcladas. Las nuevas van al final." }[book.sort]}</p>
+          ${book.sort === "random" && html`<button type="button" class="btn small" onClick=${() => set({ sort: "random" })}><${Icon} name="refresh" />Mezclar otra vez</button>`}</div>`}
         ${chosen.length > 0 && html`<${Order} songs=${chosen} onChange=${(order) => set({ order })} onDrop=${(drop) => set({ drop })} />`}
         <button type="button" class="btn sc-choose" onClick=${() => setChoosing(true)}><${Icon} name="list" />${rest.length ? `Elegir canciones · ${rest.length} fuera` : "Elegir canciones"}</button>
         ${choosing && html`<${Chooser} songs=${usable} chosen=${chosen.map((song) => song.id)} repeated=${data.repeated} batches=${data.batches} onClose=${() => setChoosing(false)}
@@ -230,11 +301,13 @@ export function BookTab({ data, act, home }) {
           <div><span>Páginas</span><${Pills} label="Páginas" value=${book.style} onChange=${(style) => set({ style, cover_color: style === "navidad" })} options=${[{ value: "navidad", label: "En color" }, { value: "sencillo", label: "En negro" }]} /></div>
           ${book.chords && html`<div><span>Acordes</span><${Pills} label="Nombre de los acordes" value=${book.notation} onChange=${(notation) => set({ notation })} options=${[{ value: "english", label: "C D E" }, { value: "latin", label: "Do Re Mi" }]} /></div>`}
           <div class="sg-switch"><span>Índice</span><${Toggle} on=${book.index} label="Índice" onChange=${(index) => set({ index })} /></div>
+          ${book.index && book.sort !== "title" && html`<div class="sg-switch"><span>Índice de la A a la Z</span><${Toggle} on=${book.index_az} label="Índice de la A a la Z" onChange=${(index_az) => set({ index_az })} /></div>`}
         </div>
       </div>
     </div>
     <div class="sg-column sg-side">
-      <${Preview} stamp=${stamp} ready=${chosen.length > 0} />
+      ${chosen.length > 0 && html`<${Print} pages=${pages} book=${book} stamp=${stamp} />`}
+      <${Preview} stamp=${stamp} ready=${chosen.length > 0} onMade=${setPages} />
       ${chosen.length > 0 && html`<a class="sg-primary sg-wide" ...${pdf}><${Icon} name="download" />${{ words: "PDF solo letra", chords: "PDF con acordes", mine: "PDF de mi versión" }[version]}</a>`}
     </div>
   </div>`;

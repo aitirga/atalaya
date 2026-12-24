@@ -78,6 +78,10 @@ a.sg-song:active { transform: scale(0.985); }
 .sg-grip .icon { stroke-width: 2.6; }
 .sg-version { flex-wrap: nowrap; }
 .sg-version .choice-pill { flex: 1 1 0; justify-content: center; min-height: 44px; }
+.sg-count { display: inline-flex; white-space: nowrap; align-items: center; gap: 10px; }
+.sg-count output { min-width: 1.4em; text-align: center; font: 650 18px/1 var(--font); }
+.sg-count input { width: 64px; padding: 8px; border: 0; border-radius: 12px; background: var(--surface-2); color: var(--text); font: 600 16px/1.2 var(--font); text-align: center; }
+.sg-print progress { width: 100%; margin-top: 10px; accent-color: var(--accent); }
 .sg-layouts { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 8px; }
 .sg-layouts button { display: grid; justify-items: center; align-content: start; gap: 3px; padding: 12px 6px 10px; border: 1.5px solid transparent; border-radius: 16px; background: var(--surface-2); color: var(--text); font: inherit; text-align: center; }
 .sg-layouts button[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }

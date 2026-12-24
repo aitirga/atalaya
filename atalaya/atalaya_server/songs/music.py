@@ -258,6 +258,16 @@ def sounds(song: dict[str, Any]) -> bool:
     return any(line["chords"] for section in song["sections"] for line in section["lines"])
 
 
+def plain(text: str) -> str:
+    """Without accents or capitals, to put names in order."""
+    return "".join(one for one in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(one))
+
+
+def by_title(song: dict[str, Any]) -> str:
+    """To put titles in order: «¡Ay!» goes with the A."""
+    return re.sub(r"^\W+", "", plain(song["title"]))
+
+
 _AGAIN = re.compile(
     r"\s*(?:\(\s*(?:(bis)|[x×]\s*(\d)|(\d)\s*(?:[x×]|aldiz|veces))\s*\)|(?<=\s)(bis))([.,;:!?]*)\s*$", re.I
 )

@@ -936,3 +936,59 @@ async def test_the_songs_that_were_here_are_given_theirs_when_it_starts(aiohttp_
     assert assistant.structured.await_count == 1
     assert "guess" not in store.find(short["id"]) and store.find(sung["id"])["rev"] == 1
     assert Songs(tmp_path).bare() == []
+
+
+# ---- the order of the book, and its paper ----------------------------------------------------------
+
+
+async def test_the_book_keeps_its_order_by_itself(api):
+    async def make(title, author=""):
+        body = {"title": title, "sections": from_text(f"[C]{title} abestu dezagun denok batera")}
+        return api.store.add({**body, "author": author})["id"]
+
+    zu, arbola, bagare = await make("Zu"), await make("¡Árbola!", "Laboa"), await make("Bagare", "Benito")
+    assert api.store.book["songs"] == [zu, arbola, bagare] and api.store.book["sort"] == "hand"
+    book = (await api.call("PUT", "/api/songs/book", sort="title"))["book"]
+    assert book["songs"] == [arbola, bagare, zu]
+    izar = await make("Izar")  # a new one goes in its place
+    assert api.store.book["songs"] == [arbola, bagare, izar, zu]
+    assert (await api.call("PUT", "/api/songs/book", sort="author"))["book"]["songs"] == [bagare, arbola, izar, zu]
+    assert (await api.call("PUT", "/api/songs/book", sort="sheets"))["book"]["songs"] == [zu, arbola, bagare, izar]
+    mixed = (await api.call("PUT", "/api/songs/book", sort="random"))["book"]["songs"]
+    assert sorted(mixed) == sorted([zu, arbola, bagare, izar])
+    assert (await api.call("PUT", "/api/songs/book", title="Beste bat"))["book"]["songs"] == mixed  # it stays so
+    book = (await api.call("PUT", "/api/songs/book", order=[izar, zu, bagare, arbola]))["book"]
+    assert book["sort"] == "hand" and book["songs"] == [izar, zu, bagare, arbola]
+    assert (await api.call("PUT", "/api/songs/book", sort="nonsense"))["book"]["sort"] == "hand"
+
+
+def test_the_index_may_go_by_title_whatever_the_order():
+    made = [clean_song({"title": title, "sections": [{"lines": ["la"]}]}) for title in ("Zu", "Árbola")]
+
+    def index(**more):
+        panels, _ = pdf.book_panels(made, {**BOOK, "subtitle": "", "cover": False, **more})
+        return [op[-1] for op in panels[0] if op[0] == "text"][1:7]
+
+    assert index() == ["1", "Zu", "2", "2", "Árbola", "3"]
+    assert index(index_az=True) == ["2", "Árbola", "3", "1", "Zu", "2"]
+
+
+async def test_the_book_is_printed_at_home(api, monkeypatch):
+    api.store.add({"title": "Zu", "sections": from_text("[C]Zu")})
+    paper = songs.printer.Printer
+    monkeypatch.setattr(paper, "find", AsyncMock(return_value=False))
+    assert not (await api.call("GET", "/api/songs/printer"))["there"]
+    await api.call("POST", "/api/songs/printer", 409)
+    monkeypatch.setattr(paper, "find", AsyncMock(return_value=True))
+    start = Mock()
+    monkeypatch.setattr(paper, "start", start)
+    monkeypatch.setattr(songs.printer, "cut", lambda document, first, last: (first, last))
+    await api.call("POST", "/api/songs/printer", copies=2)  # cover, index and the song: two sheets
+    assert start.call_args.args[1:3] == (2, 2) and "DuplexNoTumble ColorModel=Gray" in start.call_args.args[3]
+    await api.call("POST", "/api/songs/printer", first=2, last=2, color=True)
+    assert start.call_args.args[:3] == ((3, 3), 1, 1) and "RGB" in start.call_args.args[3]
+    for bad in ({"copies": 0}, {"copies": 21}, {"copies": True}, {"first": 3}):
+        await api.call("POST", "/api/songs/printer", 400, **bad)
+    monkeypatch.setattr(songs, "_viewer", AsyncMock(return_value=Viewer(person=None)))
+    for method in ("GET", "POST", "DELETE"):  # a guest on the Wi-Fi
+        await api.call(method, "/api/songs/printer", 403)

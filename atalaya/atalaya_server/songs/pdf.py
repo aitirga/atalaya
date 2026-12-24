@@ -21,7 +21,7 @@ import segno
 from fpdf import FPDF
 
 from . import covers
-from .music import LABELS, chord_label, sung_again
+from .music import LABELS, by_title, chord_label, sung_again
 
 A4 = (595.28, 841.89)
 FONTS = Path(__file__).parent / "fonts"
@@ -784,6 +784,8 @@ def book_panels(songs: list[dict[str, Any]], book: dict[str, Any]) -> tuple[list
     if book["index"] and songs:
         before = len(front) + 1
         entries = [(n, song["title"], before + starts[n - 1] + 1) for n, song in enumerate(songs, start=1)]
+        if book.get("index_az"):
+            entries.sort(key=lambda entry: by_title({"title": entry[1]}))
         front.append(index_panel(entries, whole, how.look))
     panels = [*front, *body]
     for page, ops in enumerate(panels, start=1):

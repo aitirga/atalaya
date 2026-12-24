@@ -1280,6 +1280,13 @@ print or to follow on a phone.
   say is in Basque (Leloa, Zubia, Aurkibidea…); the tool itself stays in Spanish. A «(bis)», «(x3)» or «(2 aldiz)» at the end of
   a line is shown as a pill, on paper and on the screens, and stays as text in the editor; a chorus is on tinted paper. Each song takes the largest type that fits. The pages are shown as they
   will be printed.
+- **The order** of the book: by title, by author, as the songs came on their sheets or as
+  somebody drags them; those kept by a rule put a new song in its place. At random, they are
+  shuffled when asked. The index can go by title whatever the order.
+- **Printing at home**: whoever lives there prints the book on the house's Canon PIXMA
+  (MG6100 series), found on the network by itself, from any device: copies, which sheets, on
+  both sides and in black or colour. Atalaya makes the pages with the free Gutenprint driver and
+  sends them itself; it knows what the printer has taken, not what has come out. A job that breaks is not repeated.
 - **Compartir**: a QR that opens the book on anybody's device for 24 hours, with
   or without the chords, and the screen kept on. Each reader has larger or
   smaller type, the names of the chords, a tone of their own and a button that

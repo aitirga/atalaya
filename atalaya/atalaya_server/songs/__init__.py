@@ -35,7 +35,7 @@ from ..assistant_routes import TOOLBOX, _same_origin, _viewer
 from ..hub import HubError, log
 from ..pc import PCS, PcError
 from ..viewer import normalize_address
-from . import batches, finder, pdf, reader
+from . import batches, finder, pdf, printer, reader
 from .live import GONE_SECONDS, LOOK_SECONDS, MAX_WAITING, WAIT_SECONDS, Live
 from .music import from_text, sounds, words
 from .store import MAX_SONGS, Songs, Stale, first_words, plain
@@ -144,6 +144,7 @@ def setup(
     printing = asyncio.Lock()
     printed: dict[str, bytes] = {}  # the last books made, by what they hold
     live = Live(songs)
+    paper = printer.Printer()
     screens: set[asyncio.Task[None]] = set()  # the one that looks after the TV, if any
 
     async def stop(_app: web.Application) -> None:
@@ -152,6 +153,7 @@ def setup(
     app.on_shutdown.append(stop)
 
     async def close(_app: web.Application) -> None:
+        await paper.close()
         for job in (*jobs, *screens):
             job.cancel()
         await asyncio.gather(*jobs, *screens, return_exceptions=True)
@@ -496,6 +498,49 @@ def setup(
         headers = {**PRIVATE, "Content-Disposition": f'inline; filename="{name}.pdf"'}
         return web.Response(body=document, content_type="application/pdf", headers=headers)
 
+    async def printer_state(request: web.Request) -> web.Response:
+        """Whether the printer of the house is there, and what it is doing."""
+        await _household(request)
+        there = not demo and await paper.find()
+        return web.json_response({"ok": True, "there": there, **paper.describe()}, headers=PRIVATE)
+
+    async def print_book(request: web.Request) -> web.Response:
+        """{copies, duplex, color, first, last}: the book, or some of its sheets, on the printer of the house."""
+        await _household(request)
+        body = await _object(request, 1024)
+        copies = body.get("copies", 1)
+        if type(copies) is not int or not 1 <= copies <= printer.MAX_COPIES:
+            raise web.HTTPBadRequest(text=f"Entre 1 y {printer.MAX_COPIES} copias")
+        _, document = await printed_book()
+        duplex = body.get("duplex") is not False or songs.book["layout"] == "booklet"
+        sides = 2 if duplex else 1
+        pages = count_pages(document)
+        if demo or not await paper.find():
+            raise web.HTTPConflict(text="No encuentro la impresora. ¿Está encendida y en el Wi‑Fi de casa?")
+        if paper.busy:
+            raise web.HTTPConflict(text="Ya se está imprimiendo un cancionero")
+        try:
+            first, last = printer.sheets_of(body, -(-pages // sides))
+            wide = printer.is_wide(document)
+            if (first, last) != (1, -(-pages // sides)):
+                start, end = (first - 1) * sides + 1, min(pages, last * sides)
+                document = await asyncio.to_thread(printer.cut, document, start, end)
+        except printer.PrintError as error:
+            raise web.HTTPBadRequest(text=str(error)) from error
+        if paper.busy:  # two at once
+            raise web.HTTPConflict(text="Ya se está imprimiendo un cancionero")
+        how = printer.options(wide=wide, duplex=duplex, color=body.get("color") is True)
+        paper.start(document, last - first + 1, copies, how)
+        log.info(
+            "%s prints the songbook: %d sheets, %d copies", normalize_address(request.remote), last - first + 1, copies
+        )
+        return web.json_response({"ok": True, "there": True, **paper.describe()}, headers=PRIVATE)
+
+    async def stop_printing(request: web.Request) -> web.Response:
+        await _household(request)
+        paper.stop()
+        return web.json_response({"ok": True, "there": True, **paper.describe()}, headers=PRIVATE)
+
     async def preview(request: web.Request) -> web.Response:
         _same_origin(request)
         _, document = await printed_book()
@@ -837,6 +882,9 @@ def setup(
             web.put(f"{BASE}/book", set_book),
             web.get(f"{BASE}/book.pdf", book_file, allow_head=False),
             web.get(BASE + r"/book/{page:\d{1,3}}.png", preview, allow_head=False),
+            web.get(f"{BASE}/printer", printer_state, allow_head=False),
+            web.post(f"{BASE}/printer", print_book),
+            web.delete(f"{BASE}/printer", stop_printing),
             web.post(f"{BASE}/share", share),
             web.get(f"{BASE}/share.pdf", poster, allow_head=False),
             web.put(BASE + "/{song:[0-9a-f]{12}}", change),

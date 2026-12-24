@@ -68,6 +68,7 @@ const PATHS = {
   up: ["M6 15l6-6 6 6"],
   down: ["M6 9l6 6 6-6"],
   // An arrow into a tray: save a file.
+  print: ["M7 9V4h10v5", "M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2", "M7 14h10v6H7z"],
   download: ["M12 4v11", "M7.5 10.5 12 15l4.5-4.5", "M5 19h14"],
   left: ["M15 6l-6 6 6 6"],
   back: ["M19 12H5", "M11 6l-6 6 6 6"],

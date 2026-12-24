@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import secrets
 import time
-import unicodedata
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -15,7 +15,7 @@ from typing import Any
 from . import batches
 from .covers import NAMES as COVERS
 from .demo import demo_songs
-from .music import NOTATIONS, as_sung, clean_song, sounds, transpose, words
+from .music import NOTATIONS, as_sung, by_title, clean_song, plain, sounds, transpose, words
 from .pdf import LAYOUTS, STYLES
 
 SHARE_SECONDS = 24 * 3600
@@ -24,6 +24,7 @@ BOOK: dict[str, Any] = {
     "title": "Kantutegia",
     "subtitle": None,  # nobody has written one: "Gabonak" and the year of this Christmas
     "songs": [],
+    "sort": "hand",  # as they were put; or by itself, also the ones that come later (SORTS)
     "layout": "one",
     "style": "navidad",
     "notation": "english",
@@ -33,7 +34,9 @@ BOOK: dict[str, Any] = {
     "cover_art": "alaia",
     "cover_color": True,
     "index": True,
+    "index_az": False,  # the index by title, whatever the order of the songs
 }
+SORTS = ("hand", "title", "author", "sheets", "random")
 
 
 # The defaults that changed since a book was first kept: it takes them once, and keeps what is chosen later.
@@ -49,11 +52,6 @@ def christmas(now: float) -> str:
 
 class Stale(Exception):
     """The song was changed on another device after this one read it."""
-
-
-def plain(text: str) -> str:
-    """Without accents or capitals, to put names in order."""
-    return "".join(one for one in unicodedata.normalize("NFD", text.casefold()) if not unicodedata.combining(one))
 
 
 def first_words(song: dict[str, Any]) -> str:
@@ -130,9 +128,22 @@ class Songs:
 
     def save(self) -> None:
         self._marked = None
+        self.arrange()
         self.write()
         for tell in self.watchers:
             tell()
+
+    def arrange(self) -> None:
+        """The book's songs in the order it keeps by itself. At random they were shuffled once: they stay so."""
+        keys: dict[str, Callable[[dict[str, Any]], Any]] = {
+            "title": by_title,
+            "author": lambda song: (not song["author"], plain(song["author"]), by_title(song)),
+            "sheets": lambda song: (song.get("came", 0), song.get("place") or 0, -places[song["id"]]),
+        }
+        if key := keys.get(self.book["sort"]):
+            places = {song["id"]: i for i, song in enumerate(self.songs)}
+            found = [song for ident in self.book["songs"] if (song := self.find(ident))]
+            self.book["songs"] = [song["id"] for song in sorted(found, key=key)]
 
     def write(self) -> None:
         if self.path is None:
@@ -304,7 +315,7 @@ class Songs:
         for name, choices in (("layout", LAYOUTS), ("style", STYLES), ("notation", NOTATIONS), ("cover_art", COVERS)):
             if raw.get(name) in choices:
                 book[name] = raw[name]
-        for name in ("chords", "mine", "cover", "cover_color", "index"):
+        for name in ("chords", "mine", "cover", "cover_color", "index", "index_az"):
             if isinstance(raw.get(name), bool):
                 book[name] = raw[name]
         if "title" in raw:
@@ -319,9 +330,15 @@ class Songs:
         if isinstance(raw.get("order"), list):
             order = [ident for ident in dict.fromkeys(map(str, raw["order"])) if ident in book["songs"]]
             book["songs"] = [*order, *(ident for ident in book["songs"] if ident not in order)]
+            book["sort"] = "hand"  # somebody moved one
         if isinstance(raw.get("add"), list):
             more = [ident for ident in dict.fromkeys(map(str, raw["add"])) if self.find(ident)]
             book["songs"] = [*book["songs"], *(ident for ident in more if ident not in book["songs"])]
+        if raw.get("sort") in SORTS:
+            book["sort"] = raw["sort"]
+            if raw["sort"] == "random":  # another order each time it is asked for
+                random.shuffle(shuffled := [*book["songs"]])
+                book["songs"] = shuffled
         if isinstance(raw.get("drop"), str):
             book["songs"] = [ident for ident in book["songs"] if ident != raw["drop"]]
         self.book = book
