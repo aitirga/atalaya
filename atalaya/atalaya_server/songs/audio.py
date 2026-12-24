@@ -78,7 +78,11 @@ def rank(song: dict[str, Any], found: list[dict[str, Any]], asked: str = "") -> 
 def chosen(raw: Any) -> dict[str, Any] | None:
     """What somebody picks for a song, or the address they paste; None if it is not a recording."""
     if isinstance(raw, str):
-        parts = urlsplit(raw.strip())
+        raw = raw.strip()
+        try:
+            parts = urlsplit(raw if "://" in raw else f"https://{raw}")
+        except ValueError:  # http://[
+            return None
         host = (parts.hostname or "").removeprefix("www.").removeprefix("m.").removeprefix("music.")
         path = [one for one in parts.path.split("/") if one]
         ident = ""
@@ -92,7 +96,7 @@ def chosen(raw: Any) -> dict[str, Any] | None:
             return {"kind": "youtube", "id": ident, "title": "", "by": "", "seconds": 0}
         if parts.scheme == "https" and host and re.search(r"\.(mp3|m4a|ogg|opus|wav|aac)$", parts.path, re.I):
             name = path[-1].rsplit(".", 1)[0].replace("_", " ").replace("-", " ")
-            return {"kind": "file", "url": raw.strip()[:500], "title": words(name, 120), "by": host, "seconds": 0}
+            return {"kind": "file", "url": parts.geturl()[:500], "title": words(name, 120), "by": host, "seconds": 0}
         return None
     if not isinstance(raw, dict):
         return None

@@ -21,6 +21,7 @@ import socket
 import subprocess
 import time
 from collections import Counter
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote, urljoin, urlsplit
@@ -28,7 +29,7 @@ from urllib.parse import quote, urljoin, urlsplit
 import aiohttp
 
 from .music import clean_song, from_text, plain, read_chord, shift_chord, sounds, words
-from .tune import key_of, lay, names_of, spread
+from .tune import key_of, lay, letters_for, names_of, spread
 
 log = logging.getLogger(__name__)
 
@@ -190,16 +191,19 @@ class Library:
     def __init__(self, folder: Path | None) -> None:
         self.folder = folder
         self.songs: list[dict[str, Any]] = []  # { book, title, artist, first, last, words }
+        self._read: dict[str, list[dict[str, Any]]] = {}  # the songs of each songbook already here
         self._coming: asyncio.Task[None] | None = None
         self._next = float("-inf")
 
     async def ready(self, wait: float = 20.0) -> bool:
-        """Whether they can be searched. The first time they are fetched: nobody waits for that long, it goes on."""
-        if self.folder is None or self.songs:
+        """Whether they can be searched. The first time they are fetched: nobody waits for that long, it goes on.
+        One that could not be fetched is tried again later, while the others are used."""
+        if self.folder is None or len(self._read) == len(BOOKS):
             return bool(self.songs)
         if self._coming is None or self._coming.done():
             self._coming = asyncio.create_task(self._come())
-        await asyncio.wait({self._coming}, timeout=wait)
+        if not self.songs:
+            await asyncio.wait({self._coming}, timeout=wait)
         return bool(self.songs)
 
     async def close(self) -> None:
@@ -212,15 +216,16 @@ class Library:
             return
         self._next = time.monotonic() + AGAIN
         self.folder.mkdir(exist_ok=True)
-        songs = []
         for name, url in BOOKS.items():
+            if name in self._read:
+                continue
             try:
                 if not (path := self.folder / f"{name}.pdf").exists():
                     await self._fetch(url, path)
-                songs += await asyncio.to_thread(self._index, name)
+                self._read[name] = await asyncio.to_thread(self._index, name)
             except (aiohttp.ClientError, TimeoutError, OSError, ValueError, subprocess.SubprocessError) as error:
                 log.warning("a songbook with chords is missing: %s", error)
-        self.songs = songs
+        self.songs = [song for name in BOOKS for song in self._read.get(name, [])]
 
     async def _fetch(self, url: str, path: Path) -> None:
         timeout = aiohttp.ClientTimeout(total=180)
@@ -236,13 +241,16 @@ class Library:
         path = self.folder / f"{name}.pdf"
         kept = self.folder / f"{name}.json"
         if kept.exists() and kept.stat().st_mtime >= path.stat().st_mtime:
-            return json.loads(kept.read_text())
+            with suppress(ValueError):  # half written when the server stopped: it is made again
+                return json.loads(kept.read_text())
         text = _run("pdftotext", "-layout", str(path), "-").decode("utf-8", "replace")
         pages = text.split("\f")
         songs = index_of(name, pages)
         if not songs:
             raise ValueError(f"no songs in {path.name}")
-        kept.write_text(json.dumps(songs, ensure_ascii=False))
+        temporary = kept.with_suffix(".part")
+        temporary.write_text(json.dumps(songs, ensure_ascii=False))
+        temporary.replace(kept)
         return songs
 
     def sheet(self, one: dict[str, Any]) -> Found | None:
@@ -344,9 +352,12 @@ def _found(
     song = clean_song({"title": title, "author": artist, "sections": sections})
     if not sounds(song):
         return None
+    letters = letters_for(key_of(names_of(song)), capo)
     for part in song["sections"]:
         for line in part["lines"]:
-            line["chords"] = [{"at": one["at"], "name": shift_chord(one["name"], capo)} for one in line["chords"]]
+            line["chords"] = [
+                {"at": one["at"], "name": shift_chord(one["name"], capo, letters)} for one in line["chords"]
+            ]
     guessed = key_of(names_of(song))
     song["key"] = guessed if not key or guessed.rstrip("m") != key.rstrip("m") else key
     return {"source": source, "url": url, "title": song["title"], "artist": song["author"], "song": song}
@@ -368,7 +379,11 @@ async def _read(response: aiohttp.ClientResponse, limit: int) -> bytes:
 
 async def _page(session: aiohttp.ClientSession, url: str) -> str:
     async with session.get(url) as response:
-        return (await _read(response, MAX_PAGE)).decode(response.charset or "utf-8", "replace")
+        data, charset = await _read(response, MAX_PAGE), response.charset or "utf-8"
+    try:
+        return data.decode(charset, "replace")
+    except LookupError:  # one that nobody knows
+        return data.decode("utf-8", "replace")
 
 
 def _said(markup: str) -> str:
@@ -378,7 +393,17 @@ def _said(markup: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", text)
 
 
-_CAPO = re.compile(r"(?i)\b(?:cejilla|cejuela|capo(?:traste|daster)?|zubitoa|cella)\b[^\n\d]{0,25}(\d{1,2})")
+_CAPO = re.compile(
+    r"(?i)(?<!\bsin )(?<!\bno )(?<!\bwithout )(?<!\bgabe )"
+    r"\b(?:cejilla|cejuela|capo(?:traste|daster)?|zubitoa|cella)\b(?!\s*:?\s*(?:no|sin|none|gabe)\b)"
+    r"[^\n\d]{0,25}(\d{1,2})(?!\d|[^\S\n]*(?:/|acordes?|chords?|akorde))"
+)
+
+
+def _capo(*texts: str) -> int:
+    """The fret somebody's sheet says its chords are played from."""
+    match = next((found for text in texts if (found := _CAPO.search(text))), None)
+    return int(match[1]) if match and int(match[1]) <= 11 else 0
 
 
 def sheet_in(page: str) -> tuple[str, int]:
@@ -392,9 +417,7 @@ def sheet_in(page: str) -> tuple[str, int]:
         chords = sum(1 for part in sections for line in part["lines"] if line["text"] for _ in line["chords"])
         if chords > most:
             best, most = text, chords
-    match = _CAPO.search(best) or _CAPO.search(_said(page)[:4000])
-    fret = int(match[1]) if match and int(match[1]) <= 11 else 0
-    return best, fret
+    return best, _capo(best, _said(page)[:4000])
 
 
 def _ours(source: str, url: str, title: str, artist: str, page: str) -> Found | None:
@@ -436,7 +459,8 @@ async def _lacuerda(session: aiohttp.ClientSession, title: str) -> list[Found]:
 async def _sheets(session: aiohttp.ClientSession, source: str, pages: list[tuple[str, str, str]]) -> list[Found]:
     async def one(url: str, title: str, artist: str) -> Found | None:
         try:
-            return _ours(source, url, title, artist, await _page(session, url))
+            page = await _page(session, url)
+            return await asyncio.to_thread(_ours, source, url, title, artist, page)
         except (aiohttp.ClientError, TimeoutError, ValueError) as error:
             log.info("a page with chords could not be read: %s", error)
             return None
@@ -506,7 +530,7 @@ async def open_page(url: str) -> Found | None:
     host = urlsplit(url).hostname.removeprefix("www.")
     if kind == "application/pdf" or data.startswith(b"%PDF"):
         text = await asyncio.to_thread(_pdf_text, data)
-        return _found(host, url, "", "", from_text(text))
+        return _found(host, url, "", "", from_text(text), _capo(text))
     try:
         page = data.decode(charset, "replace")
     except LookupError:
@@ -522,9 +546,7 @@ def _pdf_text(data: bytes) -> str:
 
 def pasted(text: str) -> Found | None:
     """Words with their chords that somebody copied from somewhere."""
-    match = _CAPO.search(text)
-    fret = int(match[1]) if match and int(match[1]) <= 11 else 0
-    return _found("Pegado", "", "", "", from_text(text), fret)
+    return _found("Pegado", "", "", "", from_text(text), _capo(text))
 
 
 # ---- looking for them ---------------------------------------------------------------------------------

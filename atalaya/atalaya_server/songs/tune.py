@@ -12,7 +12,7 @@ import re
 from difflib import SequenceMatcher
 from typing import Any
 
-from .music import CANONICAL, clean_song, plain, sounds, sung_again
+from .music import CANONICAL, clean_song, plain, shift_chord, sounds, sung_again
 
 ALIKE = 0.55  # how much of a line's letters must be in the sheet, in threes, to be that line
 _STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
@@ -38,6 +38,35 @@ def key_of(names: list[str]) -> str:
             if points > most + 1e-9:
                 best, most = key, points
     return best
+
+
+def _tonic(key: str) -> int:
+    return (_STEPS[key[0]] + {"#": 1, "b": -1}.get(key[1:2], 0)) % 12
+
+
+def letters_for(key: str, steps: int) -> int | None:
+    """How many letters a song in this key moves with those semitones, for shift_chord; None if it is not known."""
+    if not key:
+        return None
+    keys = _MINOR_KEYS if key.endswith("m") else _KEYS
+    return "CDEFGAB".index(keys[(_tonic(key) + steps) % 12][0]) - "CDEFGAB".index(key[0])
+
+
+def _between(mine: str, theirs: str) -> int:
+    """The semitones from one key to another; a minor one is as far as the major with its same notes."""
+    if not mine or not theirs:
+        return 0
+    return (_tonic(theirs) + 3 * theirs.endswith("m") - _tonic(mine) - 3 * mine.endswith("m")) % 12
+
+
+def _moved(line: dict[str, Any], steps: int, letters: int | None) -> dict[str, Any]:
+    return {
+        **line,
+        "chords": [
+            {**one, **{name: shift_chord(one[name], steps, letters) for name in ("name", "alt", "or") if one.get(name)}}
+            for one in line["chords"]
+        ],
+    }
 
 
 def names_of(song: dict[str, Any]) -> list[str]:
@@ -223,9 +252,16 @@ def lay(song: dict[str, Any], sheet: dict[str, Any], *, key: str = "") -> dict[s
     if not theirs.text or not theirs.chords:
         return None
     sections, after, sung, found = [], 0, 0, 0
+    # What is played and not sung is ours, whatever they have: it goes on in the tone of their chords.
+    ours = key_of(names_of(song))
+    steps = _between(ours, key or key_of(names_of(sheet)))
+    letters_moved = letters_for(ours, steps)
     for part in song["sections"]:
         lines = []
         for line in part["lines"]:
+            if not line["text"]:
+                lines.append(_moved(line, steps, letters_moved))
+                continue
             text = sung_again(line)[0]["text"]
             letters, places = _letters(text)
             line = {**{name: value for name, value in line.items() if name != "rep"}, "chords": []}
@@ -238,7 +274,7 @@ def lay(song: dict[str, Any], sheet: dict[str, Any], *, key: str = "") -> dict[s
                     line["chords"] = _over(theirs, start, letters, places, text)
             lines.append(line)
         sections.append({**part, "lines": lines})
-    if not found:
+    if not found or not any(line["chords"] for part in sections for line in part["lines"] if line["text"]):
         return None
     laid = clean_song({**song, "capo": 0, "sections": spread(sections)})
     if not sounds(laid):

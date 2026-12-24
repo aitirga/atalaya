@@ -144,7 +144,8 @@ async def _library(session: aiohttp.ClientSession, **query: str) -> list[dict[st
 def stanzas(verses: Iterable[Iterable[str]]) -> list[dict[str, Any]]:
     """The words as sections: one that comes again is the chorus."""
     parts = [[line for raw in verse if (line := " ".join(str(raw).split()))] for verse in verses]
-    parts = [part for part in parts if part]
+    # Some have their words all together, and a part has its most lines (music.MAX_LINES).
+    parts = [part[at : at + 40] for part in parts for at in range(0, len(part), 40 if len(part) > 80 else 80)]
     times = Counter(tuple(_tokens(" ".join(part))) for part in parts)
     return [
         {
@@ -190,7 +191,9 @@ async def play(
     they are, for the ones somebody has parted already; `patient` is slower and costs half. They are gone over
     (`troubles`), which costs nothing, and only if something is wrong is the pianist asked once more: it is `rough`
     if something still is."""
-    lines = [line["text"] for section in song["sections"] for line in section["lines"]][:MOST_LINES]
+    lines = [line["text"] for section in song["sections"] for line in section["lines"]]
+    keep = keep or len(lines) > MOST_LINES  # what is not told of a very long one stays, with no chords
+    lines = lines[:MOST_LINES]
     starts, begins = set(), 0
     for section in song["sections"]:
         starts.add(begins)

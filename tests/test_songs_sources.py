@@ -354,3 +354,25 @@ async def test_the_link_gives_nobody_the_sources_nor_the_recordings(house):
     token = home.store.share["token"]
     told = await home.call("POST", "/../songbook", token=token)
     assert "abcdefghijk" not in json.dumps(told) and "Hojas" not in json.dumps(told)
+
+
+async def test_a_songbook_that_could_not_be_fetched_is_tried_again(tmp_path, monkeypatch):
+    library, down, asked = sources.Library(tmp_path), {"haurrak"}, []
+
+    async def fetch(_url, path):
+        asked.append(path.stem)
+        if path.stem in down:
+            raise OSError("no internet")
+        path.write_bytes(b"%PDF")
+
+    monkeypatch.setattr(library, "_fetch", fetch)
+    monkeypatch.setattr(library, "_index", lambda name: [{"book": name}])
+    assert await library.ready() and library.songs == [{"book": "kantak"}], "what there is can be used"
+    down.clear()
+    await library.ready()
+    await library._coming
+    assert asked == ["kantak", "haurrak"], "not at once"
+    library._next = float("-inf")
+    assert await library.ready()
+    await library._coming
+    assert library.songs == [{"book": "kantak"}, {"book": "haurrak"}] and asked == ["kantak", "haurrak", "haurrak"]

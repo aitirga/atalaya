@@ -32,6 +32,8 @@ MAX_PART = 30  # letters in the name given to a part
 _LATIN = {"do": "C", "re": "D", "ré": "D", "mi": "E", "fa": "F", "sol": "G", "la": "A", "si": "B"}
 _TO_LATIN = {"C": "Do", "D": "Re", "E": "Mi", "F": "Fa", "G": "Sol", "A": "La", "B": "Si"}
 _STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+_ORDER = "CDEFGAB"
+_LETTERS = (0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6)  # that each interval over a root moves: E to G# is a third
 _NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
 
 _ROOT = "sol|do|re|ré|mi|fa|la|si|[a-g]"
@@ -126,17 +128,31 @@ def _known(name: str) -> re.Match[str] | None:
     return match if match and _QUALITY.fullmatch(match[3]) and _QUALITY.fullmatch(match[6] or "") else None
 
 
-def shift_chord(name: str, steps: int) -> str:
-    """The chord `steps` semitones up (or down); what is not a chord stays as it is."""
+def _moved(letter: str, accidental: str, steps: int, letters: int | None) -> str:
+    to = (_STEPS[letter] + {"#": 1, "b": -1, "": 0}[accidental] + steps) % 12
+    if letters is None:
+        return _NAMES[to]
+    named = _ORDER[(_ORDER.index(letter) + letters) % 7]
+    sign = {1: "#", -1: "b", 0: ""}.get((to - _STEPS[named] + 6) % 12 - 6)
+    return _NAMES[to] if sign is None or named + sign in ("E#", "B#", "Cb", "Fb") else named + sign
+
+
+def shift_chord(name: str, steps: int, letters: int | None = None) -> str:
+    """The chord `steps` semitones up (or down); what is not a chord stays as it is. `letters` says how many letters
+    that is in the song's key (tune.letters_for), so that each note keeps the name it has there: F# in D is G# in E,
+    never Ab. The same as shiftChord in songbook/model.js."""
     match = _known(name)
     if not match or steps % 12 == 0:
         return name
-
-    def moved(letter: str, accidental: str) -> str:
-        return _NAMES[(_STEPS[letter] + {"#": 1, "b": -1, "": 0}[accidental] + steps) % 12]
-
-    bass = f"/{moved(match[4], match[5])}{match[6]}" if match[4] else ""
-    return moved(match[1], match[2]) + match[3] + bass
+    root = _moved(match[1], match[2], steps, letters)
+    if not match[4]:
+        return root + match[3]
+    bass = _moved(match[4], match[5], steps, letters)
+    if letters is not None:  # the bass is named from its chord: the third under an E is G#
+        over = {"#": 1, "b": -1, "": 0}
+        at = _STEPS[match[4]] + over[match[5]] + steps - _STEPS[root[0]] - over[root[1:]]
+        bass = _moved(root[0], root[1:], at % 12, _LETTERS[at % 12]) if at % 12 else root
+    return f"{root}{match[3]}/{bass}{match[6]}"
 
 
 def _delta(quality: str) -> str:
@@ -466,7 +482,7 @@ def inline_line(text: Any) -> dict[str, Any]:
 
 
 _HEADING = re.compile(
-    r"\W*(?:(estribillo|coro|chorus|refr[aá]n|leloa|errepika|tornada)|(puente|bridge|zubia)|(intro\w*|sarrera)"
+    r"\W*(?:(estribillo|coro|chorus|refr[aá]n|refrain|leloa|errepika|tornada)|(puente|bridge|zubia)|(intro\w*|sarrera)"
     r"|(final|outro|coda|amaiera)|(?:estrofa|verso|verse|ahapaldia|strofa)\s*\d*)\s*\d*\W*",
     re.I,
 )
@@ -529,7 +545,13 @@ def from_text(text: str) -> list[dict[str, Any]]:
     for number, line in enumerate(written):
         if not line.strip():
             flush()
-            if current is not None and current["lines"]:
+            # A chorus only named, once it has been written, says «sing it again»: what comes next is another part.
+            named = (
+                current is not None
+                and current["kind"] == "chorus"
+                and any(one["kind"] == "chorus" and one["lines"] for one in sections)
+            )
+            if current is not None and (current["lines"] or named):
                 current = None
             continue
         if (kind := _heading(line)) is not None:

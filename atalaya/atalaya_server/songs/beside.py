@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from .music import CANONICAL, plain, shift_chord, sounds
-from .tune import _STEPS, _syllables, spread
+from .tune import _STEPS, _syllables, key_of, letters_for, names_of, spread
 
 ANOTHER = 0.6  # sharing less than this, theirs is another way to play the song, and says nothing of ours
 ALIKE = 0.75  # and less than this, its other chords are more likely a choice than a mistake
@@ -109,6 +109,10 @@ def _pairs(mine: list[Any], theirs: list[Any], steps: int) -> list[tuple[int | N
     return best[len(mine), len(theirs)][1]
 
 
+def _key(sections: list[dict[str, Any]]) -> str:
+    return key_of(names_of({"sections": sections}))
+
+
 def _bare(part: dict[str, Any]) -> bool:
     return any(line["text"] for line in part["lines"]) and not any(line["chords"] for line in part["lines"])
 
@@ -121,14 +125,16 @@ def _filled(song: dict[str, Any], sections: list[dict[str, Any]], steps: int | N
         if not _bare(part):
             continue
         if any(line["chords"] for line in ours[s]["lines"]):
-            source, up = ours[s]["lines"], 0
+            source, up, letters = ours[s]["lines"], 0, None
         elif steps is not None and s < len(sections):
-            source, up = sections[s]["lines"], steps
+            source, up, letters = sections[s]["lines"], steps, letters_for(_key(sections), steps)
         else:
             continue
         for row, line in enumerate(source):
             edits = [
-                {"at": one["at"], "name": shift_chord(one["name"], up)} for one in line["chords"] if not one.get("mine")
+                {"at": one["at"], "name": shift_chord(one["name"], up, letters)}
+                for one in line["chords"]
+                if not one.get("mine")
             ]
             if edits:
                 lines.append({"s": s, "l": row, "edits": edits})
@@ -161,6 +167,7 @@ def compare(song: dict[str, Any], sections: list[dict[str, Any]] | None = None) 
         )
 
     steps = max(range(12), key=lambda one: (shared(one), one == 0))
+    letters = letters_for(_key(sections), steps)
     found: list[tuple[int, int, list[dict[str, Any]]]] = []
     good = bad = 0
     sounding = ""  # the chord of ours that goes on from the line before
@@ -178,7 +185,7 @@ def compare(song: dict[str, Any], sections: list[dict[str, Any]] | None = None) 
                 sounding = mine[i][1]["name"]
                 continue
             other = theirs[j][1]
-            name = shift_chord(other["name"], steps)
+            name = shift_chord(other["name"], steps, letters)
             if i is None:
                 if not sounding or not _goes(sounding, name):
                     edits.append({"at": min(other["at"], len(text)), "name": name})

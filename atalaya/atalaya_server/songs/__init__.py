@@ -408,6 +408,17 @@ def setup(
         """How many things others' chords say of the ones a song has; of those the AI thought of, nothing."""
         return 0 if song.get("pending") or song.get("guess") else beside.count(song, sources.ENOUGH)
 
+    async def look_over(_app: web.Application) -> None:
+        async def look() -> None:  # it is slow the first time: whoever opens the list first does not wait for it
+            for song in list(songs.songs):
+                await asyncio.to_thread(tips_of, song)
+
+        job = asyncio.create_task(look())
+        jobs.add(job)
+        job.add_done_callback(jobs.discard)
+
+    app.on_startup.append(look_over)
+
     def describe(request: web.Request) -> dict[str, Any]:
         share = songs.shared()
         return {
