@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.166
+
+- Cancionero: los acordes se buscan en cancioneros de verdad (Kitarraz Kantuak, AcordesWeb, LaCuerda) y solo si no están los propone la IA. Los tuyos se comparan con ellos y las diferencias se proponen línea a línea, sin cambiar nada sin tu sí. «Buscar acordes» en el editor, también desde un enlace o un texto pegado, y cada canción con su grabación para oírla.
+
 ## 0.10.165
 
 - Cancionero en directo: desde el móvil se piden canciones, también de internet; llegan preparadas, con aviso, y quien dirige decide deslizando si van a la cola. Pantalla para el iPad con la lista al lado, y editar la canción que suena o revisar los acordes de una nueva sin salir del directo.
