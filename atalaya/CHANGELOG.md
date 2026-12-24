@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.154
+
+- Nutrition: la predicción de peso ya no desaparece a medianoche. Hasta que te peses se ve la previsión de hoy, y al apuntar el peso, la de mañana.
+
 ## 0.10.153
 
 - Cancionero en directo: quien dirige marca la canción, la parte y el tono, y se abren solos en los móviles del QR y en la tele. Los invitados piden canciones con un corazón. Fuera todo lo de guitarra; las hojas con cejilla se pasan a su tono real.
