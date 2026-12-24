@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.159
+
+- Cancionero: las canciones sin acordes reciben unos sencillos propuestos por la IA, también las que ya estaban, marcados «Acordes aproximados» hasta que alguien los repase.
+
 ## 0.10.158
 
 - Cancionero: las canciones se agrupan en tandas según el cancionero del que vienen, con nombre y para poner o quitar enteras. En el directo, cualquiera puede buscar una canción que no está: llega la letra a todos y los acordes aproximados a quien dirige.
