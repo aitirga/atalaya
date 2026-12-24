@@ -11,6 +11,7 @@ between them (with a hyphen inside a word), so they can always be told apart.
 
 from __future__ import annotations
 
+import json
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -181,6 +182,12 @@ def _atoms(line: dict[str, Any], how: Setting) -> list[list[tuple[str, str | Non
     return units
 
 
+def _ready(line: dict[str, Any], how: Setting) -> tuple[dict[str, Any], str, list[list[tuple[str, str | None]]]]:
+    """What there is to place of a line, whatever its size: without its «(bis)», the «(bis)», and its pieces."""
+    line, again = sung_again(line)
+    return line, again, _atoms(line, how)
+
+
 def _pill(x: float, base: float, size: float, words: str, color: Color) -> tuple[list[Op], float]:
     """A short word in a rounded box, `base` being the foot of its letters; and how wide it is."""
     side, tall = size * 0.62, size * 1.62
@@ -214,7 +221,7 @@ def _here(label: str, left: float, width: float, size: float, look: Look) -> Row
 
 def set_line(line: dict[str, Any], width: float, size: float, how: Setting) -> list[Row]:
     """A line of a song in as many rows as it needs, the chords over their letters; a «(bis)» goes in its own pill."""
-    line, again = sung_again(line)
+    line, again, units = line.get("ready") or _ready(line, how)
     chord_size = size * 0.86
     space = wide("chord", chord_size, " ") * (1.4 if line["text"] else 4)  # with no words under them, apart
     rows: list[Row] = []
@@ -247,7 +254,7 @@ def set_line(line: dict[str, Any], width: float, size: float, how: Setting) -> l
         rows.append(Row(over + size * (0.42 if played else 1.34), ops, wrapped=bool(rows), width=end))
         placed = []
 
-    for unit in _atoms(line, how):
+    for unit in units:
         blank = not "".join(text for text, _ in unit).strip() and any(text for text, _ in unit)
         for attempt in (0, 1):
             here, end, new = x, chord_end, []
@@ -491,36 +498,48 @@ def _split(blocks: list[Block], height: float) -> list[Block]:
 
 def song_panels(song: dict[str, Any], number: int, layout: str, how: Setting) -> list[list[Op]]:
     """The panels a song takes: one, unless it is very long."""
+    wide_, _, margin, biggest, smallest = _PANELS[layout]
+    width = wide_ - 2 * margin
+    head = heading(song, number, width, max(smallest * 1.25, biggest * 0.95), how)
+    body = _body(json.dumps(song["sections"]), layout, head.height + head.gap, how)
+    again = _going_on(song, number, width, how)
+    return [[*_stack([again if index else head], margin, margin), *ops] for index, ops in enumerate(body)]
+
+
+@lru_cache(maxsize=160)
+def _body(sections: str, layout: str, top: float, how: Setting) -> list[list[Op]]:
+    """What goes under the title of a song in each of its panels, the title taking `top`. Finding how large it can be
+    is the slow part of a book: it is kept, so putting the songs in another order or changing the cover is quick."""
+    song = {"sections": json.loads(sections)}
+    for line in (line for section in song["sections"] for line in section["lines"]):
+        line["ready"] = _ready(line, how)  # it will be tried in many sizes
     wide_, tall, margin, biggest, smallest = _PANELS[layout]
     width, height = wide_ - 2 * margin, tall - 2 * margin - 12  # the page number sits under it
-    head = heading(song, number, width, max(smallest * 1.25, biggest * 0.95), how)
-    top = head.height + head.gap
     found = fit(song, width, height - top, biggest, smallest, how)
     if found is not None:
-        ops = _stack([head], margin, margin)
         step = found.column_width + found.size * 1.6
+        ops: list[Op] = []
         for index, column in enumerate(found.columns):
             ops += _stack(column, margin + index * step, margin + top)
         return [ops]
     # Too long for one: it goes on in the next ones, as few as they can be, and in them as large as it goes.
-    again = _going_on(song, number, width, how)
-    tried = _laid_on(song, smallest * 1.15, width, height, top, again.height + again.gap, how)
+    tried = _laid_on(song, smallest * 1.15, width, height, top, how)
     size = biggest
     while size > smallest * 1.15:
-        larger = _laid_on(song, size, width, height, top, again.height + again.gap, how)
+        larger = _laid_on(song, size, width, height, top, how)
         if len(larger) <= len(tried):
             tried = larger
             break
         size -= 0.25
-    return [
-        _stack([again if index else head], margin, margin) + [_shift(op, margin, margin) for op in ops]
-        for index, ops in enumerate(tried)
-    ]
+    return [[_shift(op, margin, margin) for op in ops] for ops in tried]
+
+
+_ON = 9.0  # the size of the title over the pages after the first
 
 
 def _going_on(song: dict[str, Any], number: int, width: float, how: Setting) -> Block:
     """Over the pages after the first of a song: which one it is."""
-    size = 9.0
+    size = _ON
     name = wrap("italic", size, song["title"], width - size * 3)[0]
     ops: list[Op] = [
         ("text", "label", size, how.look.chord, 0, size, str(number)),
@@ -530,11 +549,11 @@ def _going_on(song: dict[str, Any], number: int, width: float, how: Setting) -> 
 
 
 def _laid_on(
-    song: dict[str, Any], size: float, width: float, height: float, top: float, after: float, how: Setting
+    song: dict[str, Any], size: float, width: float, height: float, top: float, how: Setting
 ) -> list[list[Op]]:
     """A song over as many panels as it takes at a size, in two columns where its lines fit in them. On the first
-    one there is `top` over it, and on the others `after`."""
-    gutter = size * 1.6
+    one there is `top` over it, and on the others `_going_on`."""
+    gutter, after = size * 1.6, _ON * 1.9
     column, count = (width - gutter) / 2, 2
     rows = [row for block in set_sections(song, column, size, how) for row in block.rows]
     if any(row.wrapped or row.width > column + 0.5 for row in rows):
