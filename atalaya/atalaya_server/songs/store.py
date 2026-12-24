@@ -13,7 +13,7 @@ from typing import Any
 
 from .covers import NAMES as COVERS
 from .demo import demo_songs
-from .music import NOTATIONS, as_sung, clean_song, words
+from .music import NOTATIONS, as_sung, clean_song, transpose, words
 from .pdf import LAYOUTS, STYLES
 
 SHARE_SECONDS = 24 * 3600
@@ -64,6 +64,8 @@ class Songs:
         self.watchers: list[Callable[[], None]] = []  # told when anything is saved
         self._marked: str | None = None
         for song in self.songs:
+            if song.get("trans"):
+                song["trans"] = transpose(song["trans"])
             if song.pop("pending", False):  # the server stopped while it was being read
                 song["failed"] = "La lectura se interrumpió. Vuelve a leer la foto."
 

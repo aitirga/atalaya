@@ -213,6 +213,15 @@ def clean_line(line: Any) -> dict[str, Any]:
     return clean
 
 
+def transpose(raw: Any) -> str:
+    """How the piano's button is set, always written alike: "TRANS -2", "Transpo - 2" and "-2" are "Trans -2"."""
+    text = words(raw, 24)
+    match = re.fullmatch(r"(?:t|tr|trans[a-z]*)?\W{0,2}?\s*([+\-–−]?)\s*(\d{1,2})", text, re.I)
+    if not match:
+        return text
+    return f"Trans {'-' if match[1] in ('-', '–', '−') else match[1]}{match[2]}"
+
+
 def clean_song(raw: Any) -> dict[str, Any]:
     """What a song may hold, whoever sends it: the page or the reader."""
     raw = raw if isinstance(raw, dict) else {}
@@ -232,7 +241,7 @@ def clean_song(raw: Any) -> dict[str, Any]:
         "title": words(raw.get("title")) or "Sin título",
         "author": words(raw.get("author")),
         "key": key if isinstance(key := raw.get("key"), str) and KEY.fullmatch(key) else "",
-        "trans": words(raw.get("trans"), 24),
+        "trans": transpose(raw.get("trans")),
         "capo": capo if isinstance(capo, int) and not isinstance(capo, bool) and 0 <= capo <= 11 else 0,
         "sections": sections,
     }

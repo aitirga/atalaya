@@ -287,6 +287,11 @@ export function Songbook() {
     const timer = setInterval(load, 2000);
     return () => clearInterval(timer);
   }, [reading]);
+  // Somebody else at home may be adding songs at the same time.
+  useEffect(() => {
+    const timer = setInterval(() => document.hidden || load(), 15_000);
+    return () => clearInterval(timer);
+  }, []);
   // Coming back to the tool, or to a tab: another device may have changed the songs.
   useEffect(() => {
     const back = () => document.hidden || load();

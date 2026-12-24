@@ -319,3 +319,13 @@ a.sg-song:active { transform: scale(0.985); }
   .choosing .se-photo-body { max-height: 24dvh; }
 }
 @media (max-width: 480px) { .sg-version { display: grid; grid-template-columns: repeat(3, auto); } .sg-version button { padding-inline: 8px; } .sg-version .icon { display: none; } }
+.se-keys.grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; padding: 0; overflow: visible; }
+.se-keys.grid button { min-width: 0; padding: 0; font-size: 15px; letter-spacing: -0.01em; }
+.se-keys.grid.seven { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.se-keys.known .of-key { background: none; box-shadow: inset 0 0 0 1.5px var(--line); color: var(--text-2); }
+.se-spread { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.se-spread > div { display: flex; padding: 3px; border-radius: 999px; background: var(--surface-3); }
+.se-spread button { height: 32px; padding: 0 13px; border: 0; border-radius: 999px; background: none; color: var(--text-2); font: 620 13.5px var(--font); white-space: nowrap; }
+.se-spread button[aria-checked="true"] { background: var(--surface-solid); color: var(--text); box-shadow: var(--shadow-1, 0 1px 4px rgb(0 0 0 / 0.12)); }
+.se-spread > button { background: color-mix(in srgb, var(--accent) 14%, transparent); color: var(--accent); }
+.se-chip.twin { box-shadow: 0 0 0 1.5px var(--sb-chord); }

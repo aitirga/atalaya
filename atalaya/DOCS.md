@@ -1222,8 +1222,14 @@ print or to follow on a phone.
   key and takes the whole song straight to another, its chords spelled as they are
   written there, or up and down by semitones. A chord is built from its root, its
   kind, its tensions (b9, #11, 13...) and its bass, or typed (`C7b9/E`, `CΔ`, `C/D`);
-  major sevenths are shown as Δ. It copies the chords of a verse, by
-  syllable, to another or to all those without them. **Letra** edits the words
+  major sevenths are shown as Δ. The
+  buttons add up (`m` and then `7` is m7), the chords of the key are at hand, and a
+  chord can be changed for another wherever it is. Verses with the same tune change
+  together: a chord put, moved, changed or dropped in one goes to those with the same
+  chords, or to all of them while the song has none, over the same syllable, their
+  lines paired by number and length; **Solo aquí** changes that one alone. The chords
+  of a verse can also be copied to those without them, or put over the ones of the
+  rest. **Letra** edits the words
   with the chords staying over theirs, the sections (an empty line cuts one in
   two; they can be joined and repeated; a bridge can be of chords alone), the
   title and the piano's transpose. A sheet written for a

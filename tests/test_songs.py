@@ -192,6 +192,20 @@ def test_a_book_kept_before_takes_the_new_defaults_once(tmp_path):
     assert Songs(tmp_path).book["notation"] == "latin"
 
 
+@pytest.mark.parametrize(
+    "written, shown",
+    [
+        *((one, "Trans -2") for one in ("TRANS -2", "Transpose - 2", "Transpo -2", "-2", "Trans: −2", "T-2")),
+        ("+5", "Trans +5"),
+        ("Trans 3", "Trans 3"),
+        ("un tono abajo", "un tono abajo"),
+        ("", ""),
+    ],
+)
+def test_the_pianos_transpose_is_always_written_alike(written, shown):
+    assert clean_song({"trans": written})["trans"] == shown
+
+
 # ---- the server -----------------------------------------------------------------------------------
 
 

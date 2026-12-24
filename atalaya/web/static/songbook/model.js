@@ -18,7 +18,6 @@ export const KINDS = [
 export const labelOf = (kind) => KINDS.find((item) => item.value === kind)?.label || "Estrofa";
 
 export const ROOTS = ["C", "D", "E", "F", "G", "A", "B"];
-export const QUALITIES = ["", "m", "7", "maj7", "m7", "m7b5", "dim", "dim7", "aug", "sus4", "7sus4", "sus2", "6", "m6", "add9", "m(maj7)", "7alt"];
 export const TENSIONS = ["b9", "9", "#9", "11", "#11", "b13", "13", "b5", "#5"];
 const LONGEST_NAME = 24; // as songs/music.py
 const LATIN = { C: "Do", D: "Re", E: "Mi", F: "Fa", G: "Sol", A: "La", B: "Si" };
@@ -138,13 +137,18 @@ export function chordLabel(chord, { notation, steps = 0, letters = null, mine = 
 
 // ---- what a chord is made of --------------------------------------------------------------------------
 
-const BASES = ["m(maj7)", "7sus4", "m7b5", "maj7", "dim7", "7alt", "add9", "sus4", "sus2", "dim", "aug", "alt", "sus", "maj", "m7", "m6", "m", "7", "6", ""];
+const BASES = ["m(maj7)", "maj7sus4", "maj7sus2", "7sus4", "7sus2", "6sus4", "6sus2", "m7b5", "maj7", "dim7", "7alt", "add9", "sus4", "sus2", "dim", "aug", "alt", "sus", "maj", "m7", "m6", "m", "7", "6", ""];
 const ninth = { "": "7", m: "m7", maj: "maj7" }; // C9 is C7 with a ninth
 
 /** { base: "7", tensions: ["b9", "#11"] }, or null when it is made in some other way. */
 export function splitQuality(quality) {
   const whole = quality === "alt" ? "7alt" : quality === "6/9" ? "69" : quality === "mmaj7" ? "m(maj7)" : quality;
-  if (/^add9/.test(whole)) return { base: "", tensions: ["9"], added: true };
+  const plain = /^(m?)\(?add9\)?$/.exec(whole);
+  if (plain) return { base: plain[1], tensions: ["9"], added: true };
+  const fifth = /^(maj7|7)?aug(7?)$/.exec(whole);
+  if (fifth && (fifth[1] || fifth[2])) return { base: fifth[1] || "7", tensions: ["#5"] };
+  const sus = /^(9|11|13)(sus[24])$/.exec(whole);
+  if (sus) return { base: `7${sus[2]}`, tensions: [sus[1]] };
   const base = BASES.find((one) => whole.startsWith(one));
   const rest = whole.slice(base.length).replace(/[(),/]/g, "");
   const tensions = rest.match(/[#b]?(?:11|13|5|9)/g) || [];
@@ -157,7 +161,9 @@ export function splitQuality(quality) {
 export function joinQuality(base, tensions) {
   const kept = TENSIONS.filter((one) => tensions.includes(one));
   if (!kept.length) return base;
-  if (base === "6" && kept.length === 1 && kept[0] === "9") return "6/9";
+  const [only] = kept.length === 1 ? kept : [];
+  if (only === "9" && base in { "": 1, 6: 1, m: 1 }) return { "": "add9", 6: "6/9", m: "m(add9)" }[base];
+  if (only && !/[#b]/.test(only) && /^7sus/.test(base)) return only + base.slice(1);
   const [natural, ...others] = kept.filter((one) => !/[#b]/.test(one)).reverse(); // the highest says it has a seventh
   const short = { 7: "", m7: "m", maj7: "maj" }[base];
   const rest = kept.filter((one) => one !== natural || short === undefined);
@@ -170,7 +176,7 @@ export function joinQuality(base, tensions) {
 export function toggleTension(quality, tension) {
   const made = splitQuality(quality);
   if (!made) return quality + tension;
-  if (made.added) return tension === "9" ? "" : joinQuality("7", ["9", tension]);
+  if (made.added) return tension === "9" ? made.base : joinQuality(`${made.base}7`, ["9", tension]);
   const { base, tensions } = made;
   if (tensions.includes(tension)) return joinQuality(base, tensions.filter((one) => one !== tension));
   if (base === "" && tension === "#5") return "aug";
@@ -178,6 +184,61 @@ export function toggleTension(quality, tension) {
   if (base === "m7" && tension === "b5" && !tensions.length) return "m7b5";
   const under = { "": "7", m: "m7", "7alt": "7", sus4: "7sus4" }[base] ?? base;
   return joinQuality(tension === "b5" && base === "" ? "" : under, [...tensions, tension]);
+}
+
+/** The buttons of a chord's kind: a third, a seventh or a ninth, each put over what the chord already has. */
+export const KINDS_OF_CHORD = ["", "m", "7", "maj7", "6", "9", "sus4", "sus2", "dim", "m7b5", "aug", "7alt"];
+const SEVENTHS = ["6", "7", "maj7"];
+
+/** { third: "m", seventh: "7", tensions: [], added } of "m7"; null when it is made in some other way. */
+export function kindOfChord(quality) {
+  const made = splitQuality(quality);
+  if (!made) return null;
+  const { base, added = false } = made;
+  let { tensions } = made;
+  if (base === "7alt" || base === "m7b5") return { third: base, seventh: "7", tensions, added };
+  if (base === "dim" || base === "dim7") return { third: "dim", seventh: base === "dim7" ? "7" : "", tensions, added };
+  if (base === "aug" || (tensions.includes("#5") && ["7", "maj7", "6"].includes(base))) {
+    tensions = tensions.filter((one) => one !== "#5");
+    return { third: "aug", seventh: base === "aug" ? "" : base, tensions, added };
+  }
+  const sus = /^(maj7|7|6|)(sus[24]?)$/.exec(base);
+  if (sus) return { third: sus[2] === "sus2" ? "sus2" : "sus4", seventh: sus[1], tensions, added };
+  if (/^m(?!aj)/.test(base)) return { third: "m", seventh: base === "m(maj7)" ? "maj7" : base.slice(1), tensions, added };
+  return { third: "", seventh: base === "maj" ? "" : base, tensions, added };
+}
+
+const baseOf = ({ third, seventh }) => {
+  if (third === "7alt" || third === "m7b5") return third;
+  if (third === "dim") return seventh ? "dim7" : "dim";
+  if (third === "m") return seventh === "maj7" ? "m(maj7)" : `m${seventh}`;
+  return third === "aug" ? seventh : seventh + third;
+};
+
+/** Which of the buttons a chord has on. */
+export function pressedKinds(quality) {
+  const kind = kindOfChord(quality);
+  if (!quality || !kind) return quality ? [] : [""];
+  const whole = kind.third === "7alt" || kind.third === "m7b5"; // they bring their seventh
+  return [kind.third, whole ? "" : kind.seventh, kind.tensions.includes("9") && !kind.added ? "9" : ""].filter(Boolean);
+}
+
+/** What a chord becomes with one of those buttons: m and then 7 is m7, 7 and then sus4 is 7sus4, m7 without m is 7. */
+export function pressKind(quality, button) {
+  if (button === "" || !quality) return button;
+  if (button === "9") return kindOfChord(quality)?.added ? joinQuality(splitQuality(quality).base === "m" ? "m7" : "7", ["9"]) : toggleTension(quality, "9");
+  const kind = kindOfChord(quality);
+  if (!kind) return button;
+  const on = SEVENTHS.includes(button) ? "seventh" : "third";
+  if (on === "seventh" && kind.third === "m7b5") return quality; // it is its seventh already
+  if (on === "seventh" && kind.third === "7alt") return button;
+  const next = { ...kind, [on]: kind[on] === button ? "" : button };
+  if (kind.third === "m7b5" && next.third === "") next.seventh = "";
+  if (button === "7alt" || button === "m7b5") return button === kind.third ? "" : button;
+  if (button === "dim") next.tensions = kind.tensions.filter((one) => one !== "b5");
+  if (button === "dim" && kind.third === "m7b5") next.seventh = "";
+  const tensions = next.third === "aug" && next.seventh ? [...next.tensions, "#5"] : next.tensions;
+  return next.third === "aug" && !next.seventh ? joinQuality("aug", next.tensions) : joinQuality(baseOf(next), tensions);
 }
 
 // ---- the song's key -------------------------------------------------------------------------------------
@@ -228,6 +289,17 @@ export function lettersFor(song, steps) {
 const LETTERS = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6]; // that each interval over a root moves: E to G# is a third
 /** The twelve notes from C, named as the basses of a chord: G# under an E, Ab under an F minor. */
 export const bassesOf = (root) => Array.from({ length: 12 }, (_, at) => shiftChord(root, mod(at - pitch(root)), LETTERS[mod(at - pitch(root))]));
+
+/** The chords that belong to a key, with their sevenths if the song uses them: what one looks for first. */
+export function chordsOfKey(key, sevenths) {
+  if (!key) return [];
+  const minor = key.endsWith("m");
+  const root = minor ? key.slice(0, -1) : key;
+  const steps = minor
+    ? [["m", "m7", 0, 0], ["dim", "m7b5", 2, 1], ["", "maj7", 3, 2], ["m", "m7", 5, 3], ["7", "7", 7, 4], ["", "maj7", 8, 5], ["", "7", 10, 6]]
+    : [["", "maj7", 0, 0], ["m", "m7", 2, 1], ["m", "m7", 4, 2], ["", "maj7", 5, 3], ["7", "7", 7, 4], ["m", "m7", 9, 5], ["dim", "m7b5", 11, 6]];
+  return steps.map(([plain, seventh, step, letters]) => shiftChord(root, step, letters) + (sevenths ? seventh : plain));
+}
 
 /** The shortest way from one key to another, in semitones: from C to A it is three down. */
 export const wayTo = (from, to) => mod(pitch(to) - pitch(from) + 5) - 5;
@@ -469,21 +541,152 @@ export function sameBeat(from, at, to) {
   return end > there.after ? Math.min(there.after + place - mine.after, end - 1) : there.vowel;
 }
 
-/** The chords of one section over the words of another with the same tune, line by line. */
-export const copyChords = (from, to) => ({
-  ...to,
-  lines: to.lines.map((line, i) => {
-    const model = from.lines[i];
-    if (!model) return line;
-    const chords = [];
-    for (const { at, doubt, alt, ...kept } of model.chords) {
-      let place = sameBeat(model.text, at, line.text);
-      while (place < line.text.length && chords.some((other) => other.at === place)) place++; // two in a shorter word
-      chords.push({ ...kept, at: place });
+const lengthOf = (line) => syllables(line.text).length;
+const away = (pairs) => pairs.reduce((sum, [a, b]) => sum + Math.abs(a - b), 0) / pairs.length;
+
+/**
+ * Which lines of two sections go together: [[lines of one], [lines of the other]]. As many in both, one with one.
+ * With more in one, the tune may be sung again, or each line be written in two; otherwise those whose number of
+ * syllables is most alike go together, in their order, and what is left over goes with none.
+ */
+export function pairLines(from, to) {
+  const a = from.map(lengthOf);
+  const b = to.map(lengthOf);
+  if (a.length === b.length) return a.map((_, i) => [[i], [i]]);
+  const [few, many] = a.length < b.length ? [a, b] : [b, a];
+  const flip = (pairs) => (few === a ? pairs : pairs.map(([x, y]) => [y, x]));
+  if (few.length > 1 && many.length % few.length === 0) {
+    const times = many.length / few.length;
+    if (away(many.map((count, i) => [count, few[i % few.length]])) <= 2) {
+      return few === a ? many.map((_, i) => [[i % few.length], [i]]) : few.map((_, i) => [[i], [i]]);
     }
-    return { ...line, chords: sorted(chords) };
-  }),
-});
+    if (times === 2 && away(few.map((count, i) => [count, many[2 * i] + many[2 * i + 1]])) <= 3) return flip(few.map((_, i) => [[i], [2 * i, 2 * i + 1]]));
+  }
+  const GAP = 3;
+  const cost = Array.from({ length: a.length + 1 }, (_, i) => Array.from({ length: b.length + 1 }, (_, j) => (i && j ? 0 : (i + j) * GAP)));
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) cost[i][j] = Math.min(cost[i - 1][j - 1] + Math.abs(a[i - 1] - b[j - 1]), cost[i - 1][j] + GAP, cost[i][j - 1] + GAP);
+  }
+  const pairs = [];
+  for (let i = a.length, j = b.length; i && j; ) {
+    if (cost[i][j] === cost[i - 1][j - 1] + Math.abs(a[i - 1] - b[j - 1])) pairs.unshift([[--i], [--j]]);
+    else if (cost[i][j] === cost[i - 1][j] + GAP) i--;
+    else j--;
+  }
+  return pairs;
+}
+
+/** Where the chords of one section go in another, line by line: [{ at, chord }], or null for a line with no pair. */
+function project(from, to) {
+  const placed = to.lines.map(() => null);
+  for (const [mine, theirs] of pairLines(from.lines, to.lines)) {
+    const join = (lines) => lines.map((line) => line.text).join(" ");
+    const source = join(mine.map((i) => from.lines[i]));
+    const target = join(theirs.map((i) => to.lines[i]));
+    const chords = [];
+    let base = 0;
+    for (const i of mine) {
+      for (const chord of from.lines[i].chords) {
+        let place = sameBeat(source, base + Math.min(chord.at, from.lines[i].text.length), target);
+        while (place < target.length && chords.some((other) => other.place === place)) place++; // two in a shorter word
+        chords.push({ place, chord });
+      }
+      base += from.lines[i].text.length + 1;
+    }
+    base = 0;
+    theirs.forEach((i, n) => {
+      const { length } = to.lines[i].text;
+      const last = n === theirs.length - 1;
+      placed[i] = chords.filter(({ place }) => place >= base && (last || place <= base + length)).map(({ place, chord }) => ({ at: Math.min(place - base, length), chord }))
+        .sort((one, other) => one.at - other.at);
+      base += length + 1;
+    });
+  }
+  return placed;
+}
+
+const settled = ({ doubt, alt, ...sure }) => sure;
+
+/** The chords of one section over the words of another with the same tune. A line with no pair keeps its own. */
+export function copyChords(from, to) {
+  const placed = project(from, to);
+  return { ...to, lines: to.lines.map((line, i) => (placed[i] ? { ...line, chords: placed[i].map(({ at, chord }) => ({ ...settled(chord), at })) } : line)) };
+}
+
+// ---- verses with the same tune change together ----------------------------------------------------------
+
+const said = (chords) => chords.map((chord) => chord.name).join(" ");
+const alike = (placed, line) => said(placed.map(({ chord }) => chord)) === said(line.chords);
+
+/** Whether a section has the chords of another: both none yet, or at least half of its lines the same. */
+function follows(from, to) {
+  if (!hasChords(from)) return !hasChords(to) && ["verse", "chorus"].includes(from.kind);
+  if (!hasChords(to)) return false;
+  const lines = project(from, to).map((placed, i) => [placed || [], to.lines[i]]).filter(([placed, line]) => placed.length || line.chords.length);
+  return lines.filter(([placed, line]) => alike(placed, line)).length * 2 >= lines.length;
+}
+
+/** The other sections of its kind that a change in this line reaches, those that have the same chords there. */
+export function reachOf(song, s, l) {
+  const from = song.sections[s];
+  if (!from?.lines.length) return [];
+  return song.sections.flatMap((to, i) => {
+    if (i === s || to.kind !== from.kind || !to.lines.length || !follows(from, to)) return [];
+    const placed = project(from, to);
+    const there = pairLines(from.lines, to.lines).filter(([mine]) => mine.includes(l)).flatMap(([, theirs]) => theirs);
+    return there.some((j) => alike(placed[j], to.lines[j])) ? [i] : [];
+  });
+}
+
+/** Where a chord is in the sections it reaches: [{ s, l, index }]. */
+export function twinsOf(song, s, l, index) {
+  const chord = song.sections[s]?.lines[l]?.chords[index];
+  if (!chord) return [];
+  return reachOf(song, s, l).flatMap((i) => project(song.sections[s], song.sections[i]).flatMap((placed, j) => {
+    const there = placed && alike(placed, song.sections[i].lines[j]) ? placed.findIndex((one) => one.chord === chord) : -1;
+    return there < 0 ? [] : [{ s: i, l: j, index: there }];
+  }));
+}
+
+/**
+ * `after` with what changed in the chords of section `s` since `before` done too in the sections with the same
+ * chords. Only the lines that had the same change, and there only what changed: the rest stay where they were.
+ */
+export function carryOver(before, after, s) {
+  const from = before.sections[s];
+  const now = after.sections[s];
+  if (from === now || before.sections.some((section, i) => i !== s && section !== after.sections[i])) return after;
+  return { ...after, sections: after.sections.map((to, i) => {
+    if (i === s || to.kind !== from.kind || !to.lines.length || !follows(from, to)) return to;
+    const was = project(from, to);
+    const is = project(now, to);
+    return { ...to, lines: to.lines.map((line, j) => {
+      if (!was[j] || !alike(was[j], line)) return line;
+      const gone = was[j].filter((one) => !is[j].some((other) => other.chord === one.chord));
+      const come = is[j].filter((one) => !was[j].some((other) => other.chord === one.chord));
+      const order = is[j].map((one) => was[j].findIndex((other) => other.chord === one.chord));
+      if (!gone.length && !come.length && order.every((at, n) => at === n)) return line;
+      const made = is[j].map((one, n) => {
+        if (order[n] >= 0) return { ...line.chords[order[n]] };
+        const old = gone.length === come.length ? gone[come.indexOf(one)] : null;
+        if (!old) return { ...settled(one.chord), at: one.at, fresh: true };
+        const own = line.chords[was[j].indexOf(old)];
+        const same = ["name", "or", "mine"].every((what) => old.chord[what] === one.chord[what]);
+        return { ...(same ? own : settled(one.chord)), at: old.at === one.at ? own.at : one.at, fresh: old.at !== one.at };
+      });
+      made.forEach((chord, n) => { // between its neighbours, whatever the syllables say
+        const least = n ? made[n - 1].at + (made[n - 1].at < line.text.length ? 1 : 0) : 0;
+        const next = made.slice(n + 1).find((other) => !other.fresh)?.at;
+        if (chord.fresh && next !== undefined && next < line.text.length) chord.at = Math.min(chord.at, next - 1);
+        chord.at = Math.min(line.text.length, Math.max(chord.at, least));
+      });
+      return { ...line, chords: made.map(({ fresh, ...chord }) => chord) };
+    }) };
+  }) };
+}
+
+/** A chord changed for another wherever it is. */
+export const replaceChord = (song, from, to) => ({ ...song, sections: song.sections.map((section) => ({ ...section, lines: section.lines.map((line) => (line.chords.some((chord) => chord.name === from) ? { ...line, chords: line.chords.map((chord) => (chord.name === from ? { ...settled(chord), name: to } : chord)) } : line)) })) });
 
 export const hasChords = (section) => section.lines.some((line) => line.chords.length > 0);
 /** Every doubtful chord, in the order they are read: [{ s, l, index }]. */

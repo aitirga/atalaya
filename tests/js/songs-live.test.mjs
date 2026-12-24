@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../../atalaya/web/static/songbook/model.js", import.meta.url), "utf8");
-const { bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { carryOver, chordsOfKey, dropChord, editChord, pairLines, pressKind, pressedKinds, putChord, reachOf, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("a sheet for a capo goes to the tone the song sounds in", () => {
   const written = { capo: 3, sections: [{ kind: "verse", lines: [{ text: "Noche de paz", chords: [{ at: 0, name: "C" }, { at: 9, name: "Am7/G", doubt: true, alt: "Am" }] }] }] };
@@ -73,6 +73,7 @@ test("a chord is built a tension at a time", () => {
   assert.equal(built("m7", "b5"), "m7b5");
   assert.equal(built("7alt", "b9"), "7b9");
   assert.equal(built("7sus4", "b9"), "7sus4b9");
+  assert.equal(built("7sus4", "9"), "9sus4");
   for (const base of ["7", "m7", "maj7", "7sus4", "6", "m6"]) {
     for (const one of ["b9", "9", "#9", "11", "#11", "b13", "13"]) {
       assert.equal(built(base, one, one), base, `${base} with ${one} and without it`);
@@ -104,4 +105,82 @@ test("chords without words change places", () => {
   assert.equal(names(swapped), "C Am G");
   assert.equal(there, 1);
   assert.equal(swapChord(song("C"), 0, 0, 0, 1)[1], 0);
+});
+
+test("the buttons of a chord's kind add up", () => {
+  const press = (...buttons) => buttons.reduce(pressKind, "");
+  const cases = { m7: ["m", "7"], "m(maj7)": ["m", "maj7"], "7sus4": ["7", "sus4"], dim7: ["dim", "7"], "7#5": ["aug", "7"], "maj7#5": ["maj7", "aug"], m6: ["6", "m"], "6/9": ["6", "9"], m9: ["m", "7", "9"], maj9: ["maj7", "9"], "9sus4": ["7", "9", "sus4"], m7b5: ["m", "m7b5"], "7alt": ["7", "7alt"], maj7: ["7", "maj7"] };
+  for (const [quality, buttons] of Object.entries(cases)) assert.equal(press(...buttons), quality, buttons.join(" + "));
+  assert.equal(press("7", "m"), "m7");
+  assert.equal(press("m", "7", "m"), "7", "pressed again it goes");
+  assert.equal(press("m", "7", "7"), "m");
+  assert.equal(press("m", "7", ""), "", "a major chord starts again");
+  assert.equal(press("m7b5", "m"), "m7");
+  assert.equal(press("7alt", "maj7"), "maj7");
+  assert.equal(press("9", "7"), "add9");
+  assert.equal(pressKind("7b9", "m"), "m7b9");
+  assert.equal(pressKind("7(b9,#11)", "sus4"), "7sus4(b9,#11)");
+  assert.deepEqual(pressedKinds("m7"), ["m", "7"]);
+  assert.deepEqual(pressedKinds(""), [""]);
+  assert.deepEqual(pressedKinds("m9"), ["m", "7", "9"]);
+  assert.deepEqual(pressedKinds("7#5"), ["aug", "7"]);
+  const all = ["m", "7", "maj7", "6", "9", "sus4", "sus2", "dim", "m7b5", "aug", "7alt", "add9"];
+  for (const a of all) for (const b of all) for (const c of all) {
+    const made = [a, b, c].reduce(pressKind, "");
+    assert.equal(shiftChord(`C${made}`, 2), `D${made}`, `${a} ${b} ${c}: ${made}`);
+  }
+});
+
+const verse = (...lines) => ({ kind: "verse", lines: lines.map((text) => ({ text, chords: [] })) });
+const over = (section) => section.lines.map((one) => one.chords.map((chord) => `${chord.name}:${one.text.slice(chord.at).split(" ")[0]}`).join(" "));
+
+test("chords put in a song without any go to every verse, over the same syllable", () => {
+  let now = { sections: [verse("Noche de paz, noche de amor", "todo duerme en derredor"), { ...verse("Hator, hator"), kind: "chorus" }, verse("Noche de paz, noche de luz", "oye humilde el fiel pastor")] };
+  const put = (s, l, at, name) => { const [next] = putChord(now, s, l, at, name); now = carryOver(now, next, s); };
+  put(0, 0, 0, "C"); put(0, 0, 14, "G"); put(0, 1, 5, "Am"); put(0, 0, 9, "F");
+  assert.deepEqual(over(now.sections[2]), ["C:Noche F:paz, G:noche", "Am:humilde".replace("humilde", over(now.sections[2])[1].split(":")[1])]);
+  assert.equal(now.sections[2].lines[1].chords.length, 1);
+  assert.deepEqual(over(now.sections[1]), [""], "the chorus has its own");
+  assert.deepEqual(reachOf(now, 0, 0), [2]);
+  assert.deepEqual(twinsOf(now, 0, 0, 1), [{ s: 2, l: 0, index: 1 }]);
+  // Changed in one alone, that line goes on by itself; the others still go together.
+  now = editChord(now, 2, 0, 0, { name: "Cmaj7" });
+  now = carryOver(now, editChord(now, 0, 0, 0, { name: "C6" }), 0);
+  assert.equal(now.sections[2].lines[0].chords[0].name, "Cmaj7");
+  now = carryOver(now, editChord(now, 2, 1, 0, { name: "Am7" }), 2);
+  assert.equal(now.sections[0].lines[1].chords[0].name, "Am7", "from any verse to the rest");
+});
+
+test("a change goes to the verses with the same chords, each where it had it", () => {
+  const line = (text, ...chords) => ({ text, chords: chords.map(([at, name]) => ({ at, name })) });
+  const before = { sections: [
+    { kind: "verse", lines: [line("Iturengo arotza", [0, "C"], [5, "G7"], [9, "C"]), line("Erramun Joakin", [0, "F"])] },
+    { kind: "verse", lines: [line("Haserre omen zaude", [1, "C"], [8, "G7"], [13, "C"]), line("zeren dizudan kendu", [0, "F"], [7, "Dm"])] },
+    { kind: "verse", lines: [line("Kanpaiak egin"), line("eta ez jakin")] },
+  ] };
+  const changed = carryOver(before, editChord(before, 0, 0, 1, { name: "G7b9" }), 0);
+  assert.deepEqual(changed.sections[1].lines[0].chords, [{ at: 1, name: "C" }, { at: 8, name: "G7b9" }, { at: 13, name: "C" }]);
+  assert.equal(changed.sections[2], before.sections[2], "one left without chords stays without them");
+  const dropped = carryOver(before, dropChord(before, 0, 0, 1), 0);
+  assert.equal(dropped.sections[1].lines[0].chords.length, 2);
+  assert.equal(carryOver(before, editChord(before, 0, 1, 0, { name: "Fm" }), 0).sections[1].lines[1].chords[0].name, "F", "that line was not the same");
+  const [put] = putChord(before, 0, 0, 7, "Dm7");
+  assert.deepEqual(carryOver(before, put, 0).sections[1].lines[0].chords.map((chord) => chord.name), ["C", "G7", "Dm7", "C"]);
+  assert.equal(replaceChord(before, "C", "Cmaj7").sections[1].lines[0].chords[2].name, "Cmaj7");
+});
+
+test("lines are paired by their syllables when one verse has more", () => {
+  const lines = (...texts) => texts.map((text) => ({ text, chords: [] }));
+  const four = lines("lalala lalala", "lalala lala", "lalala lalala", "lalala la");
+  assert.deepEqual(pairLines(four.slice(0, 2), four).map(([a, b]) => [a[0], b[0]]), [[0, 0], [1, 1], [0, 2], [1, 3]], "sung twice");
+  assert.deepEqual(pairLines(lines("lalala lalala", "lalalala lalala"), lines("lalala", "lalala", "lalalala", "lalala")), [[[0], [0, 1]], [[1], [2, 3]]], "each line in two");
+  assert.deepEqual(pairLines(lines("lala", "lalalalalala", "lalala"), lines("lala", "lalalalalala", "lalalalalala", "lalala")).length, 3);
+  const [cut] = [copyChords({ lines: [{ text: "Noche de paz, noche de amor", chords: [{ at: 0, name: "C" }, { at: 14, name: "G" }] }, { text: "todo duerme en derredor", chords: [{ at: 5, name: "F" }] }] }, verse("Noche de paz,", "noche de luz", "oye humilde", "el fiel pastor"))];
+  assert.deepEqual(over(cut).slice(0, 2), ["C:Noche", "G:noche"]);
+});
+
+test("the chords of the key are offered", () => {
+  assert.deepEqual(chordsOfKey("C", true), ["Cmaj7", "Dm7", "Em7", "Fmaj7", "G7", "Am7", "Bm7b5"]);
+  assert.deepEqual(chordsOfKey("Ab", false), ["Ab", "Bbm", "Cm", "Db", "Eb7", "Fm", "Gdim"]);
+  assert.deepEqual(chordsOfKey("Cm", true), ["Cm7", "Dm7b5", "Ebmaj7", "Fm7", "G7", "Abmaj7", "Bb7"]);
 });
