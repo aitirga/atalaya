@@ -1240,12 +1240,30 @@ print or to follow on a phone.
   shown and never applied. It saves on its own, with undo; what is changed with no connection is kept in the browser and
   sent when it is back. When the song changed on another device meanwhile, that
   version is kept and shown.
-- **Songs without chords** are given simple ones by the assistant's main model, once each: when they come, and those
-  that were here before when Atalaya starts, a few at a time and at the slow, cheaper tier. Their words and sections
-  are not touched. When the model does not know a song it proposes a harmony that suits the words, and the editor
-  says so. They are marked «Acordes aproximados», with a filter of their own, until somebody edits them or
-  says they are right; whoever takes them out is not offered others unless they ask for them in the editor. A song
+- **Songs without chords** first get the ones somebody else has written for them. They are looked for in two
+  songbooks of Basque songs that kitarrazkantuak.weebly.com gives away as PDF (some 880 songs, fetched once and kept
+  in the songbook's folder, 15 MB) by their words, and by title in AcordesWeb and LaCuerda. It costs nothing. They are put
+  over the house's own words, whatever the spelling or the line breaks of the sheet, and verses it does not have take
+  those of a verse sung like them; a sheet with a capo is given in the tone it sounds in. The editor says whose they
+  are, with a link. Only when there are none does the assistant's main model propose simple ones, once each and at the
+  slow, cheaper tier. When it does not know the song it proposes a harmony that suits the words, and the editor
+  says so. These are marked «Acordes aproximados», with a filter of their own, until somebody edits them or
+  says they are right; whoever takes them out is not offered others unless they ask for them in the editor. The ones
+  the AI proposed before are changed for written ones when there are. A song
   that is here twice gets them only once, and one with chords in some of its verses is left as it is.
+- **Buscar acordes**, in the editor: the versions there are, each with how much of the song's words it has and how much
+  it is like the chords there now, seen over the song's own words and in any key before taking it (it can be undone).
+  By another title too, or from the address of a page or a text that is pasted. «Buscar en toda la web» has the AI
+  find pages with the song; the chords are read from them, never from its memory.
+- **Proposals**: the chords somebody has put are compared with those versions, in the song's own key, and what is
+  different is offered one line at a time, as it is and as it would be: a chord that is missing, another chord, or the
+  verses with none. Nothing changes until it is said yes to, and what gets a no is not offered again. A chord that can be
+  played for the other (Am7 for C) is not mentioned, and what looks done on purpose (altered chords, the same change
+  all through the song, another way to play it) is kept apart. «Con propuestas» filters the songs that have some.
+- **Recordings**: each song has one to hear how it goes, over the editor: play, ten seconds back, the place, and slower.
+  They are found on YouTube by title and author, one every half minute, and heard through its own player, small as a stamp;
+  nothing is downloaded. One that YouTube does not let be heard there is changed for the next by itself. The list
+  has others, and takes the address of a video or of an audio file.
 - **Finding a song**: the songs are cards with a button that puts them in the book or
   takes them out, and filters (in it, out of it, repeated, to check, without
   chords). The search looks in the title, the author and the words, without
@@ -1261,12 +1279,12 @@ print or to follow on a phone.
   joins it with the one before, or moves a song; a whole batch goes in the book
   or out of it with one button.
 - **Songs from outside**: in the live mode, guests and whoever leads can look for a
-  song that is not here by its title or a piece of its words. The words come from
+  song that is not here by its title or a piece of its words. One that is in the
+  Basque songbooks comes from there, words and chords. If not, the words come from
   LRCLIB, a free library, to which only the search goes. The assistant's cheap model
   is asked only when the title is not found there, and the web is searched only for a
-  traditional song that is not in it. The song joins the session at once; its simple
-  chords, one more question to the assistant's main model, follow for whoever leads,
-  marked «Acordes aproximados» until somebody edits them. It stays in the list as
+  traditional song that is not in it. The song joins the session at once; its
+  chords, the written ones or the assistant's simple ones, follow for whoever leads. It stays in the list as
   «Pedida», outside the printed book. At most 4 searches a phone and 30 a session.
 - **Imprimir**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
   this Christmas until somebody writes others), the cover, in colour or in black

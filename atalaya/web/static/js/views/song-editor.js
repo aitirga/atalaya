@@ -14,13 +14,17 @@ import { Line } from "../../songbook/sheet.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { saverOf } from "../songs-saver.js";
+import { splitTips, stands } from "../song-tips.js";
 import { toast } from "../store.js";
+import { SongAudio } from "./song-audio.js";
+import { ChordSearch, Credit, Tips } from "./song-chords.js";
 import { Tone } from "./song-tone.js";
+import { songsApi } from "./songs.js";
 
 export const NAMES = [{ value: "english", label: "C D E" }, { value: "latin", label: "Do Re Mi" }];
 const TOGETHER_MS = 1200; // letters typed in a row are undone at once
 const STEPS = 200; // how far back one can undo
-const editable = ({ title, author, key = "", trans = "", capo, sections, doubts }) => ({ title, author, key, trans, capo, sections, doubts });
+const editable = ({ title, author, key = "", trans = "", capo, sections, doubts, source = null }) => ({ title, author, key, trans, capo, sections, doubts, source });
 
 /** The song being edited, with undo and a save that follows every change (songs-saver.js). */
 function useSong(kept) {
@@ -582,6 +586,29 @@ function Photo({ photos, line, onClose }) {
   </aside>`;
 }
 
+const LOOK_MS = 20_000; // the server looks for a song's chords a while after its words change
+
+/** What the chords others have written say of this song's own: asked again each time it is saved. */
+function useTips(id, rev, status) {
+  const [told, setTold] = useState(null);
+  useEffect(() => {
+    if (status !== "saved") return undefined;
+    let timer = null;
+    let gone = false;
+    const ask = (tries) => songsApi(`/${id}/tips`, "POST", {}).then((answer) => {
+      if (gone) return;
+      setTold(answer.told);
+      if (!answer.looked && tries > 0) timer = setTimeout(() => ask(tries - 1), LOOK_MS);
+    }, () => {}); // with no words yet there is nothing to say
+    ask(6);
+    return () => {
+      gone = true;
+      clearTimeout(timer);
+    };
+  }, [rev, status]);
+  return [told, setTold];
+}
+
 const SAVED = { saved: "Guardado", saving: "Guardando…", error: "Sin conexión, se guardará al volver" };
 
 export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, onRead, onRemove, home }) {
@@ -623,6 +650,11 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
     setMode("chords");
     setSelection(doubtsOf(full)[0]);
   };
+  const [told, setTold] = useTips(kept.id, kept.rev, status);
+  const [sheet, setSheet] = useState(null); // "search" | "tips"
+  const sung = song.sections.some((section) => textOf(section).trim());
+  const tips = told && !kept.guess ? splitTips(told.tips.filter((tip) => stands(song, tip))) : [[], []];
+  const show = (next) => { setSelection(null); setSheet(next); };
   const confirmed = (what, run) => () => (asking === what ? (setAsking(null), run()) : setAsking(what));
   return html`<div class=${`song-editor${photo ? " with-photo" : ""}${selection && mode === "chords" ? " choosing" : ""}`}>
     <header class="se-head">
@@ -633,8 +665,10 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
     </header>
     <div class="se-bar">
       <${Pills} label="Qué se edita" value=${mode} onChange=${(next) => { setSelection(null); setMode(next); }} options=${[{ value: "chords", label: "Acordes", icon: "note" }, { value: "words", label: "Letra", icon: "pen" }]} />
-      ${kept.photos.length > 0 && html`<button type="button" class="btn small" aria-pressed=${String(photo)} onClick=${() => setPhoto(!photo)}><${Icon} name="gallery" />${photo ? "Ocultar foto" : "Ver foto"}</button>`}
+      ${sung && html`<button type="button" class="btn small se-look" aria-label="Buscar acordes" onClick=${() => show("search")}><${Icon} name="search" /><span>Buscar<i> acordes</i></span></button>`}
+      ${kept.photos.length > 0 && html`<button type="button" class="btn small se-see" aria-label=${photo ? "Ocultar la foto" : "Ver la foto"} aria-pressed=${String(photo)} onClick=${() => setPhoto(!photo)}><${Icon} name="gallery" /><span>${photo ? "Ocultar foto" : "Ver foto"}</span></button>`}
     </div>
+    ${sung && html`<${SongAudio} id=${kept.id} audio=${kept.audio || null} title=${song.title} />`}
     ${song.capo > 0 && song.sections.some(hasChords) && html`<div class="card se-doubts" role="note">
       <${Icon} name="note" />
       <div class="grow">
@@ -666,12 +700,20 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
       </div>
       <span class="sg-row">
         <button type="button" class="btn small primary" onClick=${() => update((now) => ({ ...now }))}>Están bien</button>
-        <button type="button" class="btn small" onClick=${() => { setSelection(null); update((now) => ({ ...now, key: "", sections: now.sections.map((section) => ({ ...section, lines: section.lines.map(({ rep, ...line }) => ({ ...line, chords: [] })) })) })); }}>Quitarlos</button>
+        <button type="button" class="btn small" onClick=${() => { setSelection(null); update((now) => ({ ...now, key: "", source: null, sections: now.sections.map((section) => ({ ...section, lines: section.lines.map(({ rep, ...line }) => ({ ...line, chords: [] })) })) })); }}>Quitarlos</button>
       </span>
+    </div>`}
+    ${tips[0].length > 0 && html`<div class="card se-doubts" role="note">
+      <${Icon} name="sparkles" />
+      <div class="grow">
+        <b>${tips[0].length === 1 ? "1 propuesta para tus acordes" : `${tips[0].length} propuestas para tus acordes`}</b>
+        <p>${told.source ? `Comparados con ${[told.source, told.artist].filter(Boolean).join(", ")}: coinciden en un ${Math.round(told.same * 100)} %.` : "Hay partes sin acordes que se cantan como otras que sí los tienen."} Nada cambia sin tu sí.</p>
+      </div>
+      <span class="sg-row"><button type="button" class="btn small primary" onClick=${() => show("tips")}>${tips[0].length === 1 ? "Verla" : "Ver una a una"}</button></span>
     </div>`}
     ${ai && !song.sections.some(hasChords) && song.sections.some((section) => textOf(section).trim()) && html`<div class="card se-doubts" role="note">
       <${Icon} name="note" />
-      <div class="grow"><b>${playing ? "Buscando acordes…" : "Sin acordes"}</b><p>${playing ? "Aparecerán aquí en un momento." : "La IA puede proponer unos sencillos para empezar."}</p></div>
+      <div class="grow"><b>${playing ? "Buscando acordes…" : "Sin acordes"}</b><p>${playing ? "Aparecerán aquí en un momento." : "Se buscan en los cancioneros y, si no están, la IA propone unos sencillos."}</p></div>
       ${!playing && html`<span class="sg-row"><button type="button" class="btn small primary" disabled=${status !== "saved"} onClick=${onPlay}>Proponer acordes</button></span>`}
     </div>`}
     <div class="se-body">
@@ -686,16 +728,20 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
                 <${Pills} label="Nombre de los acordes" value=${notation} onChange=${onNotation} options=${NAMES} />
               </div>
               <p class="sg-note">Arrastra un acorde para moverlo. Toca una letra para añadir uno. Se copia a las estrofas iguales.${full.sections.some((section) => section.lines.some((line) => line.bis)) ? " Un bis sale escrito entero: cambia ahí los acordes de la segunda vuelta." : ""}</p>
+              ${song.source && song.sections.some(hasChords) && html`<${Credit} source=${song.source} />`}
               ${song.sections.length
                 ? html`<${ChordSheet} song=${full} notation=${notation} selection=${selection} twins=${twins} onSelect=${select} change=${change} update=${updateFull} stretch=${stretch} />`
                 : html`<p class="empty">Escribe primero la letra.</p>`}
             </div>`}
         <div class="sg-row sg-center se-end">
+          ${!tips[0].length && tips[1].length > 0 && html`<button type="button" class="btn small quiet" onClick=${() => show("tips")}><${Icon} name="sparkles" />Comparar con ${told.source}</button>`}
           ${ai && kept.photos.length > 0 && html`<button type="button" class="btn small quiet" onClick=${confirmed("read", onRead)}><${Icon} name="refresh" />${asking === "read" ? "Se perderán los cambios. ¿Leer otra vez?" : "Leer la foto otra vez"}</button>`}
           <button type="button" class="btn small quiet" onClick=${confirmed("remove", onRemove)}><${Icon} name="trash" />${asking === "remove" ? "¿Eliminar del todo?" : "Eliminar canción"}</button>
         </div>
       </div>
     </div>
+    ${sheet === "search" && html`<${ChordSearch} id=${kept.id} song=${song} notation=${notation} ai=${ai} onTake=${(found) => update((now) => ({ ...now, ...found, capo: 0 }))} onClose=${() => setSheet(null)} />`}
+    ${sheet === "tips" && told && html`<${Tips} id=${kept.id} song=${song} told=${told} notation=${notation} update=${update} onRefused=${setTold} onClose=${() => setSheet(null)} />`}
     ${selection && mode === "chords" && html`<${Tray} song=${full} photos=${kept.photos} notation=${notation} selection=${selection} change=${change} update=${updateFull} alone=${apart === selection.s} setAlone=${(alone) => setApart(alone ? selection.s : null)} onSelect=${select} onUndo=${canUndo ? () => back(undo) : null} />`}
   </div>`;
 }

@@ -17,6 +17,7 @@ from .covers import NAMES as COVERS
 from .demo import demo_songs
 from .music import NOTATIONS, as_sung, by_title, clean_song, plain, sounds, transpose, words
 from .pdf import LAYOUTS, STYLES
+from .sources import source_of
 
 SHARE_SECONDS = 24 * 3600
 MAX_SONGS = 300
@@ -209,8 +210,18 @@ class Songs:
         song.pop("failed", None)
         for name in ("guess", "rough"):  # its chords are somebody's now
             song.pop(name, None)
+        if isinstance(raw, dict) and "source" in raw:  # an editor of before says nothing of it
+            self.credit(song, raw["source"])
         self.save()
         return song
+
+    @staticmethod
+    def credit(song: dict[str, Any], source: Any) -> None:
+        """Whose its chords are, when somebody else wrote them (sources.py)."""
+        if source := source_of(source):
+            song["source"] = source
+        else:
+            song.pop("source", None)
 
     def like(self, song: dict[str, Any]) -> dict[str, Any] | None:
         """The one of the house that is this same song, if it is here: the most complete."""
@@ -222,10 +233,14 @@ class Songs:
         """Chords the AI thinks of for a song that had none: a `guess` until somebody goes over it. They are in
         the tone the song sounds in, whatever its sheet said of a capo. The guess is "known" or, when the AI does
         not know the song and only made them suit its words, "new". They are `rough` when something in them is
-        still wrong after going over them (finder.py)."""
-        guess = "known" if found["known"] else "new"
-        song.update(key=found["key"], sections=found["sections"], rev=song["rev"] + 1, capo=0, guess=guess)
-        song.pop("rough", None)
+        still wrong after going over them (finder.py). With a `source` nobody thought of them: they are the ones
+        somebody wrote for it, and no guess."""
+        song.update(key=found["key"], sections=found["sections"], rev=song["rev"] + 1, capo=0)
+        for name in ("guess", "rough"):
+            song.pop(name, None)
+        self.credit(song, found.get("source"))
+        if "source" not in song:
+            song["guess"] = "known" if found["known"] else "new"
         if found.get("rough"):
             song["rough"] = True
         self.save()

@@ -470,7 +470,9 @@ def main() -> None:
     split_routes.setup(app, demo_split() if hub.mode == "demo" else Split(split_dir / "split.json"), hub, assistant)
     nutrition.setup(app, nutrition_dir, toolbox, assistant, demo=hub.mode == "demo")
     expenses.setup(app, expenses_dir, assistant, local_demo=hub.mode == "demo" and not supervisor_token)
-    songs.setup(app, songs_dir, assistant, toolbox.time_zone, STATIC_DIR, demo=hub.mode == "demo")
+    songs.setup(
+        app, songs_dir, assistant, toolbox.time_zone, STATIC_DIR, demo=hub.mode == "demo", outside=hub.mode != "demo"
+    )
     if hub.mode != "demo":
         toolbox.booster = Booster(hub, boost_dir / "boosts.json")
     boost.setup(app, toolbox.booster)
