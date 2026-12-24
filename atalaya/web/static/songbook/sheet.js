@@ -39,15 +39,21 @@ export function Line({ line, notation, steps = 0, chords = true, Chord = null, .
   )}${!line.text && !line.chords.length ? "\u200b" : ""}</p>`;
 }
 
-export function SongSheet({ song, notation, steps = 0, chords = true }) {
+/** `now` is the section being sung, which stands out; with `onSection` each one can be chosen. */
+export function SongSheet({ song, notation, steps = 0, chords = true, now = null, onSection = null }) {
   const verses = song.sections.filter((section) => section.kind === "verse" && section.lines.some((line) => line.text));
-  return html`<div class="sb-sheet">
+  const place = (i) => ({
+    "data-section": i,
+    ...(onSection && { role: "button", tabindex: 0, "aria-pressed": String(i === now), onClick: () => onSection(i), onKeyDown: (event) => event.key === "Enter" && onSection(i) }),
+  });
+  const mark = (i) => (i === now ? " now" : "");
+  return html`<div class=${`sb-sheet${now === null ? "" : " led"}`}>
     ${song.sections.map((section, i) => {
       const lines = section.lines.filter((line) => line.text || (chords && line.chords.length));
       if (!lines.length && (section.lines.length || section.kind !== "chorus")) return null;
       const number = verses.length > 1 ? verses.indexOf(section) + 1 : 0;
-      if (!lines.length) return html`<p key=${i} class="sb-again">${labelOf(section.kind)}</p>`;
-      return html`<section key=${i} class=${`sb-section ${section.kind}`}>
+      if (!lines.length) return html`<p key=${i} class=${`sb-again${mark(i)}`} ...${place(i)}>${labelOf(section.kind)}</p>`;
+      return html`<section key=${i} class=${`sb-section ${section.kind}${mark(i)}`} ...${place(i)}>
         ${section.kind !== "verse" ? html`<h3>${labelOf(section.kind)}</h3>` : number > 0 && html`<span class="sb-number">${number}.</span>`}
         ${lines.map((line, j) => html`<${Line} key=${j} line=${line} notation=${notation} steps=${steps} chords=${chords} />`)}
       </section>`;

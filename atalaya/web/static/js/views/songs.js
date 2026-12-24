@@ -1,5 +1,6 @@
 // «Cancionero» (Casa › Tools): song sheets photographed and read by the AI, their chords put right in an
-// editor (song-editor.js), and the chosen songs as a book to print or to share with a QR (songs-book.js).
+// editor (song-editor.js), the chosen songs as a book to print or to share with a QR (songs-book.js), and that
+// book sung together, with somebody leading (songs-live.js).
 // The server's side is atalaya_server/songs/.
 
 import { html, useCallback, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
@@ -11,12 +12,14 @@ import { toast } from "../store.js";
 import { forget, resume } from "../songs-saver.js";
 import { BookTab, ShareTab } from "./songs-book.js";
 import { SongEditor } from "./song-editor.js";
+import { LiveTab } from "./songs-live.js";
 
 const HOME = "#/casa/tools/canciones";
 const TABS = [
   { value: "", label: "Canciones", icon: "note" },
   { value: "libro", label: "Imprimir", icon: "book" },
   { value: "qr", label: "Compartir", icon: "qr" },
+  { value: "directo", label: "En directo", icon: "users" },
 ];
 const PHOTO_SIDE = 3200; // px, as the server keeps them (songs/reader.py)
 const PAGES = 4; // photos of one song at most
@@ -313,10 +316,11 @@ export function Songbook() {
     <div class="sg-head">
       <h2>Cancionero</h2>
       <nav class="seg" aria-label="Cancionero">${TABS.map((item) => html`<a key=${item.value} href=${`${HOME}${item.value && `/${item.value}`}`} aria-current=${item.value === tab ? "page" : null}
-        onClick=${(event) => { event.preventDefault(); location.replace(event.currentTarget.href); }}><${Icon} name=${item.icon} />${item.label}</a>`)}</nav>
+        onClick=${(event) => { event.preventDefault(); location.replace(event.currentTarget.href); }}><${Icon} name=${item.icon} />${item.label}${item.value === "directo" && data.live && html`<i class="sl-dot" title=${`Dirige ${data.live}`}></i>`}</a>`)}</nav>
     </div>
     ${tab === "libro" ? html`<${BookTab} data=${data} act=${act} home=${HOME} />`
       : tab === "qr" ? html`<${ShareTab} data=${data} act=${act} home=${HOME} />`
+      : tab === "directo" ? html`<${LiveTab} data=${data} load=${load} home=${HOME} />`
       : html`<${Library} data=${data} act=${act} setData=${setData} />`}
   </div>`;
 }

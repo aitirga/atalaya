@@ -345,4 +345,11 @@ export function chordsOf(song) {
 }
 
 /** The first words of a song, for its card. */
+/** The words of a section as they are sung: a chorus only named again is the one written out before it. */
+export function wholeSection(song, index) {
+  const section = song.sections[index];
+  if (!section || section.lines.length || section.kind !== "chorus") return section;
+  return song.sections.slice(0, index).findLast((one) => one.kind === "chorus" && one.lines.length) || section;
+}
+
 export const firstWords = (song) => song.sections.flatMap((section) => section.lines).find((line) => line.text)?.text || "";

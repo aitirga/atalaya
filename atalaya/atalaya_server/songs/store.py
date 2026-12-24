@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import secrets
 import time
@@ -52,6 +53,8 @@ class Songs:
         self.songs: list[dict[str, Any]] = kept.get("songs", [])
         self.book: dict[str, Any] = {**BOOK, "songs": [], **kept.get("book", {})}
         self.share: dict[str, Any] | None = kept.get("share")
+        self.watchers: list[Callable[[], None]] = []  # told when anything is saved
+        self._marked: str | None = None
         for song in self.songs:
             if song.pop("pending", False):  # the server stopped while it was being read
                 song["failed"] = "La lectura se interrumpió. Vuelve a leer la foto."
@@ -66,6 +69,12 @@ class Songs:
         return store
 
     def save(self) -> None:
+        self._marked = None
+        self.write()
+        for tell in self.watchers:
+            tell()
+
+    def write(self) -> None:
         if self.path is None:
             return
         temporary = self.path.with_suffix(".tmp")
@@ -166,9 +175,12 @@ class Songs:
     # ---- the link ------------------------------------------------------------------------------
 
     def open_share(self, chords: bool) -> None:
-        """A new link for a day; the one before stops working."""
+        """A new link for a day; the one before stops working. Whoever was leading still leads."""
         now = int(self.clock())
+        live = (self.share or {}).get("live")
         self.share = {"token": secrets.token_urlsafe(24), "end": now + SHARE_SECONDS, "chords": chords}
+        if live:
+            self.share["live"] = live
         self.save()
 
     def close_share(self) -> None:
@@ -181,10 +193,29 @@ class Songs:
             self.close_share()
         return self.share
 
-    def read_share(self, token: str) -> dict[str, Any] | None:
+    def opens(self, token: Any) -> bool:
+        """Whether this is the token of the link that works now."""
+        share = self.shared()
+        return (
+            bool(share) and isinstance(token, str) and token.isascii() and secrets.compare_digest(share["token"], token)
+        )
+
+    def shown_sections(self, song: dict[str, Any], chords: bool) -> list[int]:
+        """Which of its sections somebody outside is given."""
+        return [i for i, section in enumerate(song["sections"]) if _as_sung(section, chords)]
+
+    def mark(self) -> str:
+        """A name for exactly what the link shows now: it changes when any of it does."""
+        share = self.shared()
+        if self._marked is None:
+            told = json.dumps(self.read_shared(), sort_keys=True) if share else ""
+            self._marked = hashlib.sha256(told.encode()).hexdigest()[:12]
+        return self._marked
+
+    def read_shared(self) -> dict[str, Any] | None:
         """The book as whoever holds the link sees it, as it is now: no photos, no notes, nothing else."""
         share = self.shared()
-        if share is None or not token.isascii() or not secrets.compare_digest(share["token"], token):
+        if share is None:
             return None
         songs = [{key: song[key] for key in ("id", "title", "author", "capo", "sections")} for song in self.chosen()]
         for song in songs:

@@ -13,7 +13,9 @@ import pytest
 from aiohttp import web
 from atalaya_server import songs
 from atalaya_server.ai import AssistantError
-from atalaya_server.songs import covers, pdf, reader
+from atalaya_server.assistant_routes import TOOLBOX
+from atalaya_server.pc import PCS, PcError
+from atalaya_server.songs import covers, live, pdf, reader
 from atalaya_server.songs.demo import demo_songs
 from atalaya_server.songs.music import clean_song, from_text, inline_line, read_chord, show_chord
 from atalaya_server.songs.store import BOOK, SHARE_SECONDS, Songs
@@ -164,6 +166,11 @@ async def api(aiohttp_client, tmp_path, monkeypatch):
         enabled=True, model="big", budget=Mock(), structured=AsyncMock(return_value={"songs": [SHEET]})
     )
     app = web.Application()
+    people = {f"person.{name.lower()}": {"a": {"friendly_name": f"{name} Etxea"}} for name in ("Somebody", "Other")}
+    app[TOOLBOX] = SimpleNamespace(hub=SimpleNamespace(states=people))
+    app[PCS] = pcs = SimpleNamespace(
+        first=lambda: "pc1", show_page=AsyncMock(), keep_page=AsyncMock(return_value=True), back=AsyncMock()
+    )
     store = songs.setup(app, tmp_path, assistant, lambda: ZoneInfo("Europe/Madrid"), WEB)
     client = await aiohttp_client(app)
     headers = {"Origin": str(client.make_url("/")).rstrip("/")}
@@ -175,7 +182,7 @@ async def api(aiohttp_client, tmp_path, monkeypatch):
         assert response.status == status, await response.text()
         return await response.json() if "json" in response.content_type else await response.read()
 
-    return SimpleNamespace(call=call, store=store, assistant=assistant, client=client, folder=tmp_path)
+    return SimpleNamespace(call=call, store=store, assistant=assistant, client=client, folder=tmp_path, pcs=pcs)
 
 
 async def settled(api):
@@ -372,3 +379,154 @@ async def test_only_the_household_opens_the_link(api, monkeypatch):
     await api.call("POST", "/api/songs/share", 403, open=True)
     response = await api.client.post("/api/songs", json={"title": "x"}, headers={"Origin": "https://elsewhere.test"})
     assert response.status == 403
+
+
+# ---- singing together ------------------------------------------------------------------------------
+
+PHONE, OTHER_PHONE = "a" * 16, "b" * 16
+
+
+async def singing(api):
+    """Three songs, somebody leading, and the link's token."""
+    text = "[Do]Una\n\nEstribillo\n[Sol]Dos\n\n[Fa]\n\nTres"
+    ids = [(await api.call("POST", "/api/songs", title=title, text=text))["id"] for title in "ABC"]
+    await api.call("PUT", "/api/songs/book", songs=ids)
+    begun = await api.call("POST", "/api/songs/live", on=True, chords=True)
+    assert begun["live"]["mine"] and begun["live"]["by"] == "Somebody" and begun["live"]["song"] is None
+    return ids, (await api.call("GET", "/api/songs"))["share"]["url"].split("#")[1]
+
+
+async def test_the_song_picked_reaches_every_phone_at_once(api):
+    ids, token = await singing(api)
+    book = await api.call("POST", "/api/songbook", token=token)
+    assert book["live"] == {"by": "Somebody", "song": None, "section": None, "steps": 0, "sung": [], "asks": {}}
+    waits = [
+        asyncio.create_task(
+            api.call("POST", "/api/songbook/live", token=token, seen=book["seen"], device=phone, follows=True)
+        )
+        for phone in (PHONE, OTHER_PHONE)
+    ]
+    await asyncio.sleep(0.1)
+    assert not any(wait.done() for wait in waits)  # nothing new: they are kept waiting
+    await api.call("POST", "/api/songs/live", song=ids[1])
+    async with asyncio.timeout(1):
+        first, second = await asyncio.gather(*waits)
+    assert first["live"]["song"] == second["live"]["song"] == ids[1]
+    assert first["mark"] == book["mark"]  # the songs are the same: nobody fetches them again
+    told = await api.call("POST", "/api/songs/live/watch", seen="")
+    assert told["live"]["people"] == 2 and "people" not in first["live"]
+
+    await api.call("POST", "/api/songs/live", steps=2)
+    now = await api.call("POST", "/api/songs/live", section=1)
+    assert now["live"]["section"] == 1 and now["live"]["steps"] == 2
+    moved = await api.call("POST", "/api/songs/live", song=ids[0])
+    assert moved["live"]["section"] is None and moved["live"]["steps"] == 0
+    assert (await api.call("POST", "/api/songs/live", song=ids[1]))["live"]["steps"] == 2  # each song keeps its tone
+    await api.call("POST", "/api/songs/live", 409, song="0" * 12)
+
+    # A song put right reaches them too, and the end of it all.
+    song = api.store.find(ids[1])
+    await api.call("PUT", f"/api/songs/{ids[1]}", rev=song["rev"], song={**song, "title": "Otra"})
+    assert (await api.call("POST", "/api/songbook/live", token=token, seen=""))["mark"] != book["mark"]
+    assert (await api.call("POST", "/api/songs/live", on=False))["live"] is None
+    assert (await api.call("POST", "/api/songbook", token=token))["live"] is None
+    await api.call("POST", "/api/songbook/live", 410, token="x" * 32, seen="")
+
+
+async def test_a_part_is_marked_by_its_place_in_what_the_guests_are_given(api):
+    ids, _ = await singing(api)
+    token = (await api.call("POST", "/api/songs/share", open=True, chords=False))["share"]["url"].split("#")[1]
+    kinds = [section["lines"][0]["text"] for section in api.store.find(ids[0])["sections"]]
+    assert kinds == ["Una", "Dos", "", "Tres"]
+    await api.call("POST", "/api/songs/live", song=ids[0])  # whoever led still leads with the new link
+    await api.call("POST", "/api/songs/live", section=3)
+    book = await api.call("POST", "/api/songbook", token=token)
+    assert book["songs"][0]["sections"][book["live"]["section"]]["lines"][0]["text"] == "Tres"
+    await api.call("POST", "/api/songs/live", section=2)  # only chords: the words alone do not have it
+    assert (await api.call("POST", "/api/songbook", token=token))["live"]["section"] is None
+    assert (await api.call("POST", "/api/songs/live", section=9))["live"]["section"] is None
+
+
+async def test_one_leads_at_a_time_and_only_from_the_house(api, monkeypatch):
+    ids, _ = await singing(api)
+    monkeypatch.setattr(songs, "_viewer", AsyncMock(return_value=Viewer(person="person.other")))
+    refused = await api.client.post(
+        "/api/songs/live", json={"song": ids[0]}, headers={"Origin": str(api.client.make_url("/")).rstrip("/")}
+    )
+    assert refused.status == 403 and "Somebody" in await refused.text()
+    taken = await api.call("POST", "/api/songs/live", on=True)
+    assert taken["live"]["mine"] and taken["live"]["by"] == "Other"
+    monkeypatch.setattr(songs, "_viewer", AsyncMock(return_value=Viewer()))
+    await api.call("POST", "/api/songs/live", 403, on=True)
+    await api.call("POST", "/api/songs/live/tv", 403, on=True)
+
+
+async def test_hearts_are_counted_once_a_phone_and_go_when_the_song_is_sung(api):
+    now = [1_800_000_000.0]
+    api.store.clock = lambda: now[0]
+    ids, token = await singing(api)
+    for phone in (PHONE, PHONE, OTHER_PHONE, "not a phone"):
+        await api.call("POST", "/api/songbook/ask", token=token, device=phone, song=ids[2], on=True)
+    await api.call("POST", "/api/songbook/ask", token=token, device=PHONE, song="0" * 12, on=True)
+    answer = await api.call("POST", "/api/songbook/ask", token=token, device=PHONE, song=ids[0], on=True)
+    assert answer["live"]["asks"] == {ids[2]: 2, ids[0]: 1}
+    await api.call("POST", "/api/songbook/ask", token=token, device=PHONE, song=ids[0], on=False)
+    await api.call("POST", "/api/songbook/ask", 410, token="x", device=PHONE, song=ids[0], on=True)
+
+    await api.call("POST", "/api/songs/live", song=ids[2])
+    now[0] += 10
+    passed = (await api.call("POST", "/api/songs/live", song=ids[0]))["live"]
+    assert passed["sung"] == [] and passed["asks"] == {ids[2]: 2}  # only passed by
+    await api.call("POST", "/api/songs/live", song=ids[2])
+    now[0] += 100
+    sung = (await api.call("POST", "/api/songs/live", song=None))["live"]
+    assert sung["sung"] == [ids[2]] and sung["asks"] == {} and sung["song"] is None
+    kept = Songs(api.folder).share["live"]  # a restart in the middle of the party loses nobody
+    assert kept["by"] == "person.somebody" and kept["sung"] == [ids[2]]
+    assert (await api.call("POST", "/api/songs/live", fresh=True))["live"]["sung"] == []
+
+
+async def test_the_big_screen_needs_no_token_and_the_pc_puts_it_on_the_tv(api):
+    await api.call("POST", "/api/songs", title="Nana", text="[Do]Duerme")
+    await api.call("POST", "/api/songs/screen", 410)
+    await api.call("POST", "/api/songs/live/tv", 409, on=True)
+    await singing(api)
+    shown = await api.call("POST", "/api/songs/screen")
+    assert shown["qr"].startswith("data:image/svg+xml") and shown["live"]["people"] == 0 and not shown["live"]["chords"]
+    assert (await api.call("POST", "/api/songs/live", tv_chords=True))["live"]["tv_chords"]
+    assert (await api.call("POST", "/api/songs/screen/live", seen=shown["seen"]))["live"]["chords"]
+
+    awake = asyncio.Event()
+
+    async def wake_up(*_):
+        await awake.wait()
+
+    api.pcs.show_page.side_effect = wake_up
+    assert (await api.call("POST", "/api/songs/live/tv", on=True))["tv"] == "opening"  # the PC may be asleep
+    awake.set()
+    await asyncio.sleep(0.05)
+    assert api.pcs.show_page.await_args.args[:2] == ("pc1", "/cancionero#tv")  # an address without the token
+    assert (await api.call("POST", "/api/songs/live/watch", seen=""))["tv"] == "on"
+    assert (await api.call("POST", "/api/songs/live/tv", on=False))["tv"] == ""
+    api.pcs.back.assert_awaited_once_with("pc1")
+    api.pcs.show_page.side_effect = PcError("asleep")
+    await api.call("POST", "/api/songs/live/tv", on=True)
+    await asyncio.sleep(0.05)
+    assert "PC" in (await api.call("POST", "/api/songs/live/watch", seen=""))["tv"]
+
+
+async def test_a_phone_that_stops_asking_is_no_longer_here(tmp_path):
+    ticks = [0.0]
+    party = live.Live(Songs(None), ticks=lambda: ticks[0])
+    party.here(PHONE, True, 10)
+    party.here(OTHER_PHONE, False, 10)  # it looks at another song
+    party.here({"not": "one"}, True, 10)
+    assert party.people() == 1
+    ticks[0] = 11
+    assert party.people() == 0
+    waiting = asyncio.create_task(party.wait(party.version(), party.version))
+    await asyncio.sleep(0)
+    party.close()  # the server stops: nobody holds it back
+    async with asyncio.timeout(1):
+        await waiting
+    assert party.waiting == 0

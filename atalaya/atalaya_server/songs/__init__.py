@@ -4,7 +4,8 @@ A photo of a sheet is read by the assistant's main model (reader.py): the words,
 them. Whoever is at home checks and moves the chords in the page's editor, chooses the songs of the book, and
 gets it as a PDF (pdf.py), the words alone or with the chords. A link with its QR lets anybody read the book on
 their own device for a day: a page of its own (/cancionero) that hands in the token of the link and is given
-the songs' words and chords, and nothing else of the house.
+the songs' words and chords, and nothing else of the house. While the link is open somebody of the house can
+lead (live.py): the song they pick opens on every one of those devices and on the TV (/cancionero#tv).
 """
 
 from __future__ import annotations
@@ -28,10 +29,12 @@ from aiohttp import web
 
 from .. import ai
 from ..access import ACCESS
-from ..assistant_routes import _same_origin, _viewer
-from ..hub import log
+from ..assistant_routes import TOOLBOX, _same_origin, _viewer
+from ..hub import HubError, log
+from ..pc import PCS, PcError
 from ..viewer import normalize_address
 from . import pdf, reader
+from .live import GONE_SECONDS, LOOK_SECONDS, MAX_WAITING, WAIT_SECONDS, Live
 from .music import from_text
 from .store import MAX_SONGS, Songs, Stale
 
@@ -39,6 +42,8 @@ BASE = "/api/songs"
 PRIVATE = {"Cache-Control": "private, no-store"}
 MAX_JSON = 400_000
 WAITING = "Leyendo la foto…"
+SCREEN = "/cancionero#tv"
+SCREEN_SECONDS = 50.0  # how often the TV's picture is kept from going off
 DAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
 MONTHS = (
     *("enero", "febrero", "marzo", "abril", "mayo", "junio"),
@@ -136,11 +141,18 @@ def setup(
     reading = asyncio.Semaphore(3)
     printing = asyncio.Lock()
     printed: dict[str, bytes] = {}  # the last books made, by what they hold
+    live = Live(songs)
+    screens: set[asyncio.Task[None]] = set()  # the one that looks after the TV, if any
+
+    async def stop(_app: web.Application) -> None:
+        live.close()
+
+    app.on_shutdown.append(stop)
 
     async def close(_app: web.Application) -> None:
-        for job in jobs:
+        for job in (*jobs, *screens):
             job.cancel()
-        await asyncio.gather(*jobs, return_exceptions=True)
+        await asyncio.gather(*jobs, *screens, return_exceptions=True)
         if scratch:
             scratch.cleanup()
 
@@ -168,6 +180,7 @@ def setup(
             }
             if share
             else None,
+            "live": live.state and live.state["name"],
         }
 
     def reply(request: web.Request, **more: Any) -> web.Response:
@@ -427,10 +440,168 @@ def setup(
     async def public_book(request: web.Request) -> web.Response:
         """The songs for whoever holds the link. The token comes in the body, so no log keeps it."""
         _same_origin(request)
-        found = songs.read_share(str((await _object(request, 2048)).get("token") or ""))
-        if found is None:
-            return web.json_response({"ok": False, "error": "closed"}, status=410, headers=PRIVATE)
-        return web.json_response({"ok": True, **found}, headers=PRIVATE)
+        if not songs.opens((await _object(request, 2048)).get("token")):
+            return closed()
+        return web.json_response(told(live.public()), headers=PRIVATE)
+
+    # ---- singing together ------------------------------------------------------------------------
+
+    def closed() -> web.Response:
+        return web.json_response({"ok": False, "error": "closed"}, status=410, headers=PRIVATE)
+
+    def told(now: dict[str, Any] | None) -> dict[str, Any]:
+        return {"ok": True, **songs.read_shared(), "seen": live.version(), "mark": songs.mark(), "live": now}
+
+    def busy() -> None:
+        if live.waiting >= MAX_WAITING:
+            raise web.HTTPServiceUnavailable(text="Hay demasiada gente a la vez")
+
+    async def public_live(request: web.Request) -> web.Response:
+        """What is sung now, for whoever holds the link; answered when it is no longer what they have `seen`."""
+        _same_origin(request)
+        body = await _object(request, 2048)
+        if not songs.opens(body.get("token")):
+            return closed()
+        busy()
+        device, follows = body.get("device"), body.get("follows") is True
+        live.here(device, follows, WAIT_SECONDS + GONE_SECONDS)
+        await live.wait(str(body.get("seen") or ""), live.version)
+        live.here(device, follows, GONE_SECONDS)
+        if not songs.opens(body.get("token")):  # closed meanwhile
+            return closed()
+        return web.json_response(
+            {"ok": True, "seen": live.version(), "mark": songs.mark(), "live": live.public()}, headers=PRIVATE
+        )
+
+    async def public_ask(request: web.Request) -> web.Response:
+        """{token, device, song, on}: a heart for a song they would like, or taken back."""
+        _same_origin(request)
+        body = await _object(request, 2048)
+        if not songs.opens(body.get("token")):
+            return closed()
+        live.ask(body.get("device"), body.get("song"), body.get("on") is True)
+        return web.json_response({"ok": True, "live": live.public()}, headers=PRIVATE)
+
+    async def screen(request: web.Request) -> web.Response:
+        """The book for a big screen of the house, which needs no token; with the QR for whoever comes in."""
+        _same_origin(request)
+        if not songs.shared():
+            return closed()
+        code = segno.make_qr(link(request), error="m").svg_data_uri(scale=8, light="white", border=2)
+        return web.json_response({**told(live.screen()), "seen": live.own_version(), "qr": code}, headers=PRIVATE)
+
+    async def screen_live(request: web.Request) -> web.Response:
+        _same_origin(request)
+        seen = str((await _object(request, 2048)).get("seen") or "")
+        busy()
+        look_after_tv()
+        await live.wait(seen, live.own_version, LOOK_SECONDS)
+        if not songs.shared():
+            return closed()
+        return web.json_response(
+            {"ok": True, "seen": live.own_version(), "mark": songs.mark(), "live": live.screen()}, headers=PRIVATE
+        )
+
+    def leading(person: str | None) -> dict[str, Any]:
+        pcs = app.get(PCS)
+        return {
+            "ok": True,
+            "seen": live.own_version(),
+            "mark": songs.mark(),
+            "live": live.own(person),
+            "tv": live.tv if pcs is not None and pcs.first() else None,
+        }
+
+    async def lead_watch(request: web.Request) -> web.Response:
+        """The same for whoever leads, with how many follow and what they ask for."""
+        _same_origin(request)
+        seen = str((await _object(request, 2048)).get("seen") or "")
+        person = (await _viewer(request)).person
+        busy()
+        await live.wait(seen, live.own_version, LOOK_SECONDS)
+        return web.json_response(leading(person), headers=PRIVATE)
+
+    async def lead(request: web.Request) -> web.Response:
+        """{on: true, chords}: lead from now on, opening the link if there is none; {on: false}: stop. Anything
+        else (live.py) is of who leads: one at a time, so that nobody pulls the song from under the rest."""
+        await _household(request)
+        person = (await _viewer(request)).person
+        body = await _object(request, 4096)
+        if body.get("on") is True:
+            if not songs.chosen():
+                raise web.HTTPConflict(text="Elige al menos una canción")
+            if not songs.shared():
+                songs.open_share(body.get("chords") is not False)
+                log.info("%s opened the songbook's link for a day", normalize_address(request.remote))
+            known = request.app[TOOLBOX].hub.states.get(person) or {}
+            name = str((known.get("a") or {}).get("friendly_name") or person.partition(".")[2]).split()[0]
+            live.begin(person, name)
+            return web.json_response(leading(person), headers=PRIVATE)
+        now = live.state
+        if now is None:
+            raise web.HTTPConflict(text="Ya no se está cantando en directo")
+        if now["by"] != person:
+            raise web.HTTPForbidden(text=f"Ahora dirige {now['name']}")
+        if body.get("on") is False:
+            live.end()
+        else:
+            try:
+                live.lead(body)
+            except ValueError as error:
+                raise web.HTTPConflict(text=str(error)) from error
+        return web.json_response(leading(person), headers=PRIVATE)
+
+    def look_after_tv(first: str | None = None, actor: str = "") -> None:
+        """Keep the lyrics' picture on the TV for as long as they are there; `first`, the PC to put them on."""
+        pcs = app.get(PCS)
+        if screens or pcs is None or not (ident := first or pcs.first()):
+            return
+
+        async def keep() -> None:
+            try:
+                if first:
+                    live.put_on_tv("opening")
+                    await pcs.show_page(ident, SCREEN, actor)
+                    live.put_on_tv("on")
+                    await asyncio.sleep(SCREEN_SECONDS)
+                while await pcs.keep_page(ident, SCREEN):
+                    if live.tv != "on":
+                        live.put_on_tv("on")
+                    await asyncio.sleep(SCREEN_SECONDS)
+                if live.tv:
+                    live.put_on_tv("")
+            except (PcError, HubError) as error:
+                log.warning("the songbook could not be put on the TV: %s", error)
+                live.put_on_tv("No se pudo abrir en la tele. ¿Está encendido el PC?")
+
+        job = asyncio.create_task(keep())
+        screens.add(job)
+        job.add_done_callback(screens.discard)
+
+    async def tv(request: web.Request) -> web.Response:
+        """{on}: the lyrics on the TV, through its PC, or the TV as it was."""
+        await _household(request)
+        on = (await _object(request, 1024)).get("on") is not False
+        pcs = request.app.get(PCS)
+        ident = pcs.first() if pcs is not None else None
+        if ident is None:
+            raise web.HTTPConflict(text="No hay ningún PC en la tele")
+        if on and not songs.shared():
+            raise web.HTTPConflict(text="Empieza antes a cantar en directo")
+        for job in screens:
+            job.cancel()
+        await asyncio.gather(*screens, return_exceptions=True)
+        screens.clear()
+        if on:
+            look_after_tv(ident, normalize_address(request.remote))
+            await asyncio.sleep(0)  # it says at once that it is on its way
+        else:
+            live.put_on_tv("")
+            try:
+                await pcs.back(ident)
+            except (PcError, HubError) as error:
+                raise web.HTTPConflict(text="No se pudo devolver la tele a como estaba") from error
+        return web.json_response(leading((await _viewer(request)).person), headers=PRIVATE)
 
     app.add_routes(
         [
@@ -450,6 +621,13 @@ def setup(
             web.post(BASE + "/{song:[0-9a-f]{12}}/read", read_again),
             web.get("/cancionero", public_page),
             web.post("/api/songbook", public_book),
+            web.post("/api/songbook/live", public_live),
+            web.post("/api/songbook/ask", public_ask),
+            web.post(f"{BASE}/screen", screen),
+            web.post(f"{BASE}/screen/live", screen_live),
+            web.post(f"{BASE}/live", lead),
+            web.post(f"{BASE}/live/watch", lead_watch),
+            web.post(f"{BASE}/live/tv", tv),
         ]
     )
     return songs

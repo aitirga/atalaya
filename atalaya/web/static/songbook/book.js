@@ -1,12 +1,18 @@
 // The page a songbook's QR opens (songs/): the songs of the book to follow on any phone, for a day. It hands in
 // the token of its link, which stays after the # where no server log sees it, and is given the songs and nothing
-// else. The link stays in the address, so the page can be opened again or passed on while it lasts.
+// else. The link stays in the address, so the page can be opened again or passed on while it lasts. While
+// somebody leads, the page goes where they go until its reader turns to another song. With #tv it is the big
+// screen of the house (tv.js).
 
 import { html, render, useEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { call, useAwake, useBook } from "./follow.js";
+import { chordsOf, shiftChord, showChord } from "./model.js";
+import { Shape, shapeOf } from "./shapes.js";
 import { SongSheet } from "./sheet.js";
 
-const AGAIN_MS = 60_000; // the songs may be put right while people sing
 const SIZES = [15, 17, 19, 22, 26, 31];
+const SPEEDS = [14, 24, 38]; // px a second at the middle size
+const PLACES = { book: "/api/songbook", news: "/api/songbook/live" };
 
 const read = (key, fallback) => {
   try {
@@ -22,85 +28,112 @@ const keep = (key, value) => {
     // a private window keeps nothing
   }
 };
+/** What is remembered on this device. */
+const useKept = (key, fallback) => {
+  const [value, setValue] = useState(() => read(key, fallback));
+  return [value, (next) => { keep(key, next); setValue(next); }];
+};
+
+// This phone among the others, so that its heart counts once: a number of its own, made up here.
+const DEVICE = (() => {
+  const kept = read("device", "");
+  if (/^[0-9a-f]{16}$/.test(kept)) return kept;
+  const made = [...crypto.getRandomValues(new Uint8Array(8))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  keep("device", made);
+  return made;
+})();
 
 const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-
-function useBook() {
-  const [state, setState] = useState({ book: null, problem: "" });
-  useEffect(() => {
-    let alive = true;
-    const load = async () => {
-      const token = location.hash.slice(1);
-      try {
-        const response = await fetch("/api/songbook", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token }),
-          cache: "no-store",
-        });
-        if (!alive) return;
-        if (response.status === 410) return setState({ book: null, problem: "closed" });
-        if (!response.ok) throw new Error();
-        const book = await response.json();
-        if (alive) setState((now) => (JSON.stringify(now.book) === JSON.stringify(book) ? now : { book, problem: "" }));
-      } catch {
-        // Songs already here stay: a weak signal must not stop the singing.
-        if (alive) setState((now) => (now.book ? now : { book: null, problem: "offline" }));
-      }
-    };
-    load();
-    const timer = setInterval(() => document.hidden || load(), AGAIN_MS);
-    const back = () => document.hidden || load();
-    document.addEventListener("visibilitychange", back);
-    addEventListener("hashchange", load);
-    addEventListener("online", load);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", back);
-      removeEventListener("hashchange", load);
-      removeEventListener("online", load);
-    };
-  }, []);
-  return state;
-}
-
-/** The screen stays on while a song is open, where the browser allows it. */
-function useAwake(on) {
-  useEffect(() => {
-    if (!on || !navigator.wakeLock) return;
-    let lock = null;
-    let alive = true;
-    const ask = () => document.hidden || navigator.wakeLock.request("screen").then((got) => (alive ? (lock = got) : got.release()), () => {});
-    ask();
-    document.addEventListener("visibilitychange", ask);
-    return () => {
-      alive = false;
-      document.removeEventListener("visibilitychange", ask);
-      lock?.release().catch(() => {});
-    };
-  }, [on]);
-}
+const token = () => location.hash.slice(1);
 
 const Arrow = ({ d }) => html`<svg viewBox="0 0 24 24" aria-hidden="true"><path d=${d} /></svg>`;
 const LEFT = "M15 5l-7 7 7 7";
 const RIGHT = "M9 5l7 7-7 7";
+const DOWN = "M12 5v13M6 13l6 6 6-6";
+const PAUSE = "M8 5v14M16 5v14";
+const HEART = "M12 20.3S4 15.6 4 9.9A4.4 4.4 0 0 1 12 7.4a4.4 4.4 0 0 1 8 2.5c0 5.7-8 10.4-8 10.4z";
 
-function Song({ book, index, open, chords, setChords, size, setSize }) {
+/** The page goes down on its own while it is sung, at a speed that goes with the size of the words. */
+function useRoll(on, pace, stop) {
+  useEffect(() => {
+    if (!on) return;
+    let frame = 0;
+    let last = performance.now();
+    let owed = 0;
+    const step = (now) => {
+      owed += (Math.min(now - last, 200) / 1000) * pace; // after a pause of the browser's, no jump
+      last = now;
+      if (owed >= 1) {
+        scrollBy({ top: Math.floor(owed), behavior: "instant" });
+        owed %= 1;
+      }
+      if (scrollY + innerHeight >= document.documentElement.scrollHeight - 2) return stop();
+      frame = requestAnimationFrame(step);
+    };
+    frame = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frame);
+  }, [on, pace]);
+}
+
+function Panel({ book, prefs, steps, setSteps, close }) {
+  const { chords, setChords, size, setSize, notation, setNotation, shapes, setShapes, speed, setSpeed } = prefs;
+  const Choice = ({ label, value, onPick, options }) => html`<div class="bk-choice" role="group" aria-label=${label}><span>${label}</span><div>
+    ${options.map(([one, name]) => html`<button type="button" key=${String(one)} aria-pressed=${String(one === value)} onClick=${() => onPick(one)}>${name}</button>`)}</div></div>`;
+  return html`<div class="bk-shade" onClick=${close}></div>
+    <section class="bk-panel" role="dialog" aria-label="Cómo se ve">
+      <div class="bk-choice"><span>Letra</span><div>
+        <button type="button" aria-label="Letra más pequeña" disabled=${size === 0} onClick=${() => setSize(size - 1)}><small>A</small></button>
+        <button type="button" aria-label="Letra más grande" disabled=${size === SIZES.length - 1} onClick=${() => setSize(size + 1)}><big>A</big></button>
+      </div></div>
+      <${Choice} label="Deslizar" value=${speed} onPick=${setSpeed} options=${[[0, "Lento"], [1, "Medio"], [2, "Rápido"]]} />
+      ${book.chords && html`<${Choice} label="Acordes" value=${chords} onPick=${setChords} options=${[[true, "Sí"], [false, "No"]]} />`}
+      ${book.chords && chords && html`<${Choice} label="Nombres" value=${notation} onPick=${setNotation} options=${[["latin", "Do Re Mi"], ["english", "C D E"]]} />
+        <${Choice} label="Guitarra" value=${shapes} onPick=${setShapes} options=${[[true, "Con posturas"], [false, "Sin"]]} />
+        <div class="bk-choice"><span>Tono</span><div>
+          <button type="button" aria-label="Medio tono menos" onClick=${() => setSteps(steps - 1)}>−</button>
+          <output>${steps > 0 ? `+${steps}` : steps || "Original"}</output>
+          <button type="button" aria-label="Medio tono más" onClick=${() => setSteps(steps + 1)}>+</button>
+        </div></div>`}
+    </section>`;
+}
+
+function Song({ book, live, following, index, open, prefs }) {
   const song = book.songs[index];
   const touch = useRef(null);
-  useAwake(true);
-  useEffect(() => scrollTo(0, 0), [index]);
+  const paper = useRef(null);
+  const [panel, setPanel] = useState(false);
+  const [own, setOwn] = useState(0); // half tones of this reader's, over the ones of who leads
+  const [rolling, setRolling] = useState(false);
+  const [long, setLong] = useState(false);
+  const { chords, size, notation, shapes, speed } = prefs;
+  const sung = live?.song === song.id;
+  const section = sung ? live.section : null;
+  const steps = (sung ? live.steps : 0) + own;
+  const tuned = book.chords && chords;
+  useAwake();
+  useRoll(rolling, SPEEDS[speed] * (SIZES[size] / 19), () => setRolling(false));
+  useEffect(() => { scrollTo(0, 0); setOwn(0); setRolling(false); }, [song.id]);
+  useEffect(() => {
+    const look = () => setLong(document.documentElement.scrollHeight > innerHeight + 60);
+    look();
+    const watch = new ResizeObserver(look);
+    watch.observe(document.body);
+    return () => watch.disconnect();
+  }, []);
+  useEffect(() => {
+    if (section === null || !following) return;
+    paper.current?.querySelector(`[data-section="${section}"]`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [section, following]);
   useEffect(() => {
     const onKey = (event) => {
       if (event.key === "ArrowLeft" && index > 0) open(index - 1);
       if (event.key === "ArrowRight" && index < book.songs.length - 1) open(index + 1);
-      if (event.key === "Escape") open(null);
+      if (event.key === "Escape") panel ? setPanel(false) : open(null);
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
-  }, [index]);
-  const start = (event) => { touch.current = event.touches.length === 1 && !(window.visualViewport?.scale > 1.05) ? event.touches[0] : null; }; // enlarged, a finger only looks around
+  }, [index, panel, open]);
+  const start = (event) => { touch.current = event.touches.length === 1 && !event.target.closest(".bk-panel, .bk-shapes") && !(window.visualViewport?.scale > 1.05) ? event.touches[0] : null; }; // enlarged, a finger only looks around
   const end = (event) => {
     if (!touch.current) return;
     const dx = event.changedTouches[0].clientX - touch.current.clientX;
@@ -110,27 +143,31 @@ function Song({ book, index, open, chords, setChords, size, setSize }) {
     const next = index + (dx < 0 ? 1 : -1);
     if (book.songs[next]) open(next);
   };
-  const notes = [song.author, book.chords && chords && song.capo ? `Cejilla en el traste ${song.capo}` : ""].filter(Boolean).join(" · ");
+  const tone = steps % 12 ? `${steps > 0 ? "+" : "−"}${Math.abs(steps)} ${Math.abs(steps) === 1 ? "semitono" : "semitonos"}` : "";
+  const notes = [song.author, tuned && song.capo ? `Cejilla en el traste ${song.capo}` : "", tuned && tone].filter(Boolean).join(" · ");
+  const held = tuned && shapes ? [...new Set(chordsOf(song).map((name) => shiftChord(name, steps)))].filter(shapeOf) : [];
   return html`<article onTouchStart=${start} onTouchEnd=${end}>
     <header class="bk-bar">
       <button type="button" class="bk-back" onClick=${() => open(null)}><${Arrow} d=${LEFT} />Canciones</button>
       <span class="bk-tools">
-        ${book.chords && html`<button type="button" aria-pressed=${String(chords)} onClick=${() => setChords(!chords)}>Acordes</button>`}
-        <button type="button" aria-label="Letra más pequeña" disabled=${size === 0} onClick=${() => setSize(size - 1)}><small>A</small></button>
-        <button type="button" aria-label="Letra más grande" disabled=${size === SIZES.length - 1} onClick=${() => setSize(size + 1)}><big>A</big></button>
+        ${book.chords && html`<button type="button" aria-pressed=${String(chords)} onClick=${() => prefs.setChords(!chords)}>Acordes</button>`}
+        <button type="button" aria-label="Letra, tono y más" aria-expanded=${String(panel)} onClick=${() => setPanel(!panel)}><small>A</small><big>A</big></button>
       </span>
     </header>
+    ${panel && html`<${Panel} book=${book} prefs=${prefs} steps=${own} setSteps=${setOwn} close=${() => setPanel(false)} />`}
     <h1><b>${index + 1}</b>${song.title}</h1>
     ${notes && html`<p class="bk-author">${notes}</p>`}
-    <div style=${`--size:${SIZES[size]}px`} class="bk-song"><${SongSheet} song=${song} notation=${book.notation} chords=${book.chords && chords} /></div>
+    ${held.length > 0 && html`<div class="bk-shapes">${held.map((name) => html`<${Shape} key=${name} name=${name} label=${showChord(name, notation)} />`)}</div>`}
+    <div ref=${paper} style=${`--size:${SIZES[size]}px`} class="bk-song"><${SongSheet} song=${song} notation=${notation} steps=${steps} chords=${tuned} now=${section} /></div>
     <nav class="bk-next">
       ${book.songs[index - 1] ? html`<button type="button" onClick=${() => open(index - 1)}><${Arrow} d=${LEFT} /><span>${book.songs[index - 1].title}</span></button>` : html`<span></span>`}
       ${book.songs[index + 1] ? html`<button type="button" onClick=${() => open(index + 1)}><span>${book.songs[index + 1].title}</span><${Arrow} d=${RIGHT} /></button>` : html`<span></span>`}
     </nav>
+    ${(long || rolling) && html`<button type="button" class=${`bk-roll${rolling ? " on" : ""}`} aria-pressed=${String(rolling)} aria-label=${rolling ? "Parar" : "Deslizar sola"} onClick=${() => setRolling(!rolling)}><${Arrow} d=${rolling ? PAUSE : DOWN} /></button>`}
   </article>`;
 }
 
-function Cover({ book, open }) {
+function Cover({ book, live, open, hearts, love }) {
   const [search, setSearch] = useState("");
   const words = plain(search.trim());
   const until = new Date(book.end * 1000).toLocaleString("es", { weekday: "long", hour: "2-digit", minute: "2-digit" });
@@ -147,9 +184,19 @@ function Cover({ book, open }) {
       <h1>${book.title}</h1>
       ${book.subtitle && html`<p>${book.subtitle}</p>`}
     </header>
+    ${live && html`<p class="bk-hint">Marca con un corazón las que te apetezcan. ${live.by} lo ve al momento.</p>`}
     ${book.songs.length > 9 && html`<input type="search" class="bk-search" placeholder="Buscar canción" aria-label="Buscar canción" value=${search} onInput=${(event) => setSearch(event.target.value)} />`}
     <ol class="bk-list">
-      ${book.songs.map((song, i) => (!words || plain(`${i + 1} ${song.title}`).includes(words)) && html`<li key=${song.id}><button type="button" onClick=${() => open(i)}><b>${i + 1}</b><span>${song.title}${song.author && html`<small>${song.author}</small>`}</span></button></li>`)}
+      ${book.songs.map((song, i) => {
+        if (words && !plain(`${i + 1} ${song.title}`).includes(words)) return null;
+        const mine = hearts.includes(song.id);
+        const count = Math.max(live?.asks[song.id] || 0, mine ? 1 : 0);
+        const now = live?.song === song.id;
+        const sung = !now && live?.sung.includes(song.id);
+        const under = [now ? "Suena ahora" : sung ? "Ya cantada" : "", song.author].filter(Boolean).join(" · ");
+        return html`<li key=${song.id} class=${`${now ? "now" : ""}${sung ? " sung" : ""}`}><button type="button" class="bk-pick" onClick=${() => open(i)}><b>${i + 1}</b><span>${song.title}${under && html`<small>${under}</small>`}</span></button>
+          ${live && !now && html`<button type="button" class="bk-heart" aria-pressed=${String(mine)} aria-label=${`Me apetece ${song.title}`} onClick=${() => love(song.id, !mine)}><${Arrow} d=${HEART} />${count > 0 && html`<small>${count}</small>`}</button>`}</li>`;
+      })}
     </ol>
     <p class="bk-until">Disponible hasta el ${until}</p>`;
 }
@@ -162,34 +209,80 @@ const PROBLEMS = {
   offline: ["No hay conexión", "Comprueba la red y vuelve a intentarlo."],
 };
 
+/** Where whoever leads is, and the way back to them after looking at another song. */
+function Leader({ book, live, following, follow }) {
+  const at = book.songs.findIndex((song) => song.id === live.song);
+  if (following) return html`<div class="bk-lead on" role="status"><i></i>${at < 0 ? `${live.by} elige la próxima` : `En directo con ${live.by}`}</div>`;
+  return html`<button type="button" class="bk-lead" onClick=${follow}><i></i><span>${at < 0 ? `${live.by} elige la próxima` : html`${live.by} va por <b>${book.songs[at].title}</b>`}</span><strong>Seguir</strong></button>`;
+}
+
 function Book() {
-  const { book, problem } = useBook();
+  const following = useRef(true);
+  const [{ book, live, problem }, setLive] = useBook({ ...PLACES, who: () => ({ token: token(), device: DEVICE, follows: following.current }) });
+  const [, redraw] = useState(0);
   const [ident, setIdent] = useState(() => history.state?.song ?? null); // the song open: its place may change meanwhile
-  const [chords, setChords] = useState(() => read("chords", true));
-  const [size, setSize] = useState(() => Math.min(SIZES.length - 1, Math.max(0, read("size", 2))));
+  const [hearts, setHearts] = useKept("hearts", []);
+  const [chords, setChords] = useKept("chords", true);
+  const [size, setSize] = useKept("size", 2);
+  const [names, setNotation] = useKept("notation", null); // until they choose, as the book is printed
+  const [shapes, setShapes] = useKept("shapes", false);
+  const [speed, setSpeed] = useKept("speed", 1);
+  const prefs = { chords, setChords, size: Math.min(SIZES.length - 1, Math.max(0, size)), setSize, notation: names || book?.notation || "latin", setNotation, shapes, setShapes, speed: SPEEDS[speed] ? speed : 1, setSpeed };
+  const setFollowing = (on) => { following.current = on; redraw((n) => n + 1); };
   useEffect(() => { document.title = book?.title || "Cancionero"; }, [book?.title]);
-  useEffect(() => {
-    const back = (event) => setIdent(event.state?.song ?? null);
-    addEventListener("popstate", back);
-    return () => removeEventListener("popstate", back);
-  }, []);
   // A song is a step forward from the list, and going to the next one is not another.
-  const open = (next) => {
-    if (next === null) return history.state?.fromList ? history.back() : (history.replaceState(null, ""), setIdent(null));
-    const { id } = book.songs[next];
-    if (ident === null) history.pushState({ song: id, fromList: true }, "");
+  const show = (id) => {
+    if (id === ident) return;
+    if (id === null) {
+      if (history.state?.fromList) return history.back();
+      history.replaceState(null, "");
+    } else if (ident === null) history.pushState({ song: id, fromList: true }, "");
     else history.replaceState({ ...history.state, song: id }, "");
     setIdent(id);
   };
+  const led = useRef(null); // the song this page was last taken to, so that its own way back is told from the reader's
+  useEffect(() => {
+    const back = (event) => {
+      const id = event.state?.song ?? null;
+      setIdent(id);
+      if (id !== led.current) setFollowing(false);
+    };
+    addEventListener("popstate", back);
+    return () => removeEventListener("popstate", back);
+  }, []);
+  const target = live ? live.song : undefined;
+  useEffect(() => {
+    if (!book || target === undefined || !following.current) return;
+    led.current = target;
+    show(target);
+  }, [target, !!book, following.current]);
+  // A heart already sung has done its job.
+  useEffect(() => {
+    const left = hearts.filter((id) => !live?.sung.includes(id));
+    if (live && left.length !== hearts.length) setHearts(left);
+  }, [live?.sung.length]);
   if (!book) {
     if (!problem) return html`<p class="bk-wait">Abriendo el cancionero…</p>`;
     const [title, text] = PROBLEMS[problem];
     return html`<div class="bk-wait"><h1>${title}</h1><p>${text}</p>${problem === "offline" && html`<button type="button" onClick=${() => location.reload()}>Reintentar</button>`}</div>`;
   }
+  const open = (next) => {
+    const id = next === null ? null : book.songs[next].id;
+    if (live) setFollowing(id === live.song);
+    led.current = id;
+    show(id);
+  };
+  const love = (song, on) => {
+    setHearts(on ? [...hearts, song] : hearts.filter((id) => id !== song));
+    call("/api/songbook/ask", { token: token(), device: DEVICE, song, on }).then((answer) => answer.live && setLive(answer.live), () => {});
+  };
   const index = book.songs.findIndex((song) => song.id === ident);
-  if (index < 0) return html`<${Cover} book=${book} open=${open} />`;
-  return html`<${Song} book=${book} index=${index} open=${open} chords=${chords} size=${size}
-    setChords=${(on) => { keep("chords", on); setChords(on); }} setSize=${(next) => { keep("size", next); setSize(next); }} />`;
+  return html`${index < 0
+      ? html`<${Cover} book=${book} live=${live} open=${open} hearts=${hearts} love=${love} />`
+      : html`<${Song} book=${book} live=${live} following=${following.current} index=${index} open=${open} prefs=${prefs} />`}
+    ${live && html`<${Leader} book=${book} live=${live} following=${following.current} follow=${() => setFollowing(true)} />`}`;
 }
 
-render(html`<${Book} />`, document.getElementById("book"));
+const place = document.getElementById("book");
+if (location.hash === "#tv") import("./tv.js").then(({ Screen }) => { document.documentElement.classList.add("tv"); render(html`<${Screen} />`, place); });
+else render(html`<${Book} />`, place);

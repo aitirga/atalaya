@@ -1236,11 +1236,31 @@ print or to follow on a phone.
   another. Each song takes the largest type that fits. The pages are shown as they
   will be printed.
 - **Compartir**: a QR that opens the book on anybody's device for 24 hours, with
-  or without the chords, with larger or smaller type and the screen kept on. It
+  or without the chords, and the screen kept on. Each reader has larger or
+  smaller type, the names of the chords, a tone of their own, how each chord is
+  held on a guitar and a button that moves the page down by itself. It
   is a page of its own (`/cancionero`) that is given the songs of the book and
   nothing else of the house. A new QR ends the one before, and it can be closed at
   any time. With `public_host` set it works from any network; without it, on the
   home's Wi-Fi only. Only somebody the house recognises can make one.
+
+- **En directo**: somebody of the house leads. The song they pick opens at once
+  on every phone with the QR, the part they tap is marked and brought into view,
+  and the tone they move is moved for all. Whoever turns to another song is left
+  there, with a button to go back to the one being sung. Guests put a heart on
+  the songs they would like, which whoever leads sees counted, with how many
+  follow and which songs have been sung. The arrow keys, or a page turner's
+  pedal, go from part to part. One person leads at a time, and another of the
+  house can take over; it outlives a restart and ends with the link.
+- **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large
+  as they fit, the part being sung beside the one that comes, with or without
+  chords; between songs, the cover with the QR and the songs most asked for. The
+  same page (`/cancionero#tv`) opens on any device that can open Atalaya; it
+  carries no token, and answers nobody from outside without a key.
+
+The phones keep one question open on the server (`/api/songbook/live`), which
+answers when there is something new, so nothing has to be reconnected when a
+phone wakes up. Hearts and how many follow are kept in memory only.
 
 Songs and photos stay in `/data/songs`, in the app's backups. The photos go to
 OpenAI only to be read.

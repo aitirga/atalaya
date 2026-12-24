@@ -1253,6 +1253,25 @@ class Pcs:
         self.changed()
         return {"ok": True, **tv_result, "opened": opened}
 
+    async def show_page(self, pc_id: str, path: str, actor: str = "") -> dict[str, Any]:
+        """One of Atalaya's own pages on the TV (the songbook's, songs/), by the address the PC knows us by."""
+        link = await self._connected(pc_id)
+        if not link.base:
+            raise PcError("the PC has not said how it reaches Atalaya")
+        return await self.watch(pc_id, link.base.rstrip("/") + path, actor)
+
+    async def keep_page(self, pc_id: str, path: str) -> bool:
+        """Whether that page is still what the PC shows, and if so its picture stays on: there is no video on it
+        for Windows to see that somebody is looking."""
+        link = self.links.get(pc_id)
+        url = str(((link.state.get("page") if link else None) or {}).get("url") or "")
+        if link is None or not url.startswith(link.base.rstrip("/") + path):
+            return False
+        link.used = time.monotonic()
+        with contextlib.suppress(PcError):
+            await link.ask("display", seconds=3)
+        return True
+
     async def show(self, pc_id: str) -> dict[str, Any]:
         """The TV on the PC's input, as it is: nothing is opened or put away on the PC, which is woken when off."""
         item = self.get(pc_id)

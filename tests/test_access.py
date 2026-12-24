@@ -105,7 +105,13 @@ async def test_the_songbooks_link_opens_its_page_and_nothing_else_of_the_house(h
         share = (await response.json())["share"]
     assert share["url"].startswith(f"https://{NAME}/cancionero#")
     token = share["url"].split("#")[1]
-    pages = ("/cancionero", *(f"/static/songbook/{name}" for name in ("book.js", "book.css", "sheet.js", "lora.woff2")))
+    pages = (
+        "/cancionero",
+        *(
+            f"/static/songbook/{name}"
+            for name in ("book.js", "follow.js", "shapes.js", "tv.js", "book.css", "lora.woff2")
+        ),
+    )
     for path in (*pages, "/static/vendor/preact-htm.js"):
         async with house.outside("GET", path) as response:
             assert response.status == 200, path
@@ -114,10 +120,21 @@ async def test_the_songbooks_link_opens_its_page_and_nothing_else_of_the_house(h
         assert "Set-Cookie" not in response.headers
     async with house.outside("POST", "/api/songbook", json={"token": "x" * 32}) as response:
         assert response.status == 410
+    # What is sung now, and a heart for a song, go with the same token.
+    for path in ("/api/songbook/live", "/api/songbook/ask"):
+        async with house.outside("POST", path, json={"token": token}) as response:
+            assert response.status == 200, path
+        async with house.outside("POST", path, json={"token": "x" * 32}) as response:
+            assert response.status == 410, path
     for method, path in (
         ("GET", "/api/songs"),
         ("GET", "/api/songs/book.pdf"),
         ("POST", "/api/songs/share"),
+        ("POST", "/api/songs/live"),
+        ("POST", "/api/songs/live/watch"),
+        ("POST", "/api/songs/live/tv"),
+        ("POST", "/api/songs/screen"),
+        ("POST", "/api/songs/screen/live"),
         ("GET", "/"),
     ):
         async with house.outside(method, path) as response:

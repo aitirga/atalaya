@@ -19,6 +19,9 @@
 .sb-section.chorus::before { content: ""; position: absolute; top: 0.1em; bottom: 0.1em; left: 0.45em; width: 3px; border-radius: 3px; background: var(--sb-label); }
 .sb-number { position: absolute; left: 0; bottom: auto; font: 700 0.82em/1.75 var(--font, system-ui, sans-serif); color: var(--sb-label); }
 .sb-number:has(+ .sb-line .sb-chord) { padding-top: 1.32em; }
+/* The part being sung, when somebody leads: its paper is tinted, and nothing moves. */
+.sb-section.now, .sb-again.now { border-radius: 0.6em; background: color-mix(in srgb, var(--sb-label) 13%, transparent); box-shadow: 0 0 0 0.4em color-mix(in srgb, var(--sb-label) 13%, transparent); }
+.sb-sheet [role="button"] { cursor: pointer; }
 .sb-again { margin: 0; padding-left: 1.5em; font-style: italic; color: var(--sb-label); }
 /* A line too long for the screen goes on a little further in. */
 .sb-line { margin: 0; padding-left: 1em; text-indent: -1em; white-space: pre-wrap; }

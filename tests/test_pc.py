@@ -391,6 +391,14 @@ async def test_watching_puts_the_tv_on_the_pc_and_back_puts_it_as_it_was(world, 
     assert pcs.paired[pc_id].before["on"] is False
     assert pcs.describe()["pcs"][0]["on_tv"] and pcs.describe()["pcs"][0]["before"]
 
+    # One of Atalaya's own pages goes by the address the PC knows, and its picture is kept on while it is there.
+    base = str(client.make_url("/")).rstrip("/")
+    await pcs.show_page(pc_id, "/cancionero#tv")
+    assert agent.orders[-1]["url"] == f"{base}/cancionero#tv"
+    assert not await pcs.keep_page(pc_id, "/cancionero#tv")  # the PC does not say so yet
+    pcs.links[pc_id].state["page"] = {"url": f"{base}/cancionero#tv"}
+    assert await pcs.keep_page(pc_id, "/cancionero#tv") and agent.orders[-1]["op"] == "display"
+
     # A second stream keeps what the TV showed before the first.
     await client.post(f"/api/pc/{pc_id}/watch", json={"url": "https://youtu.be/x"}, headers=origin(client))
     assert pcs.paired[pc_id].before["on"] is False
