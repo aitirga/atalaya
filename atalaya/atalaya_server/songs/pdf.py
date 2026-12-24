@@ -21,7 +21,7 @@ import segno
 from fpdf import FPDF
 
 from . import covers
-from .music import LABELS, show_chord
+from .music import LABELS, chord_label
 
 A4 = (595.28, 841.89)
 FONTS = Path(__file__).parent / "fonts"
@@ -124,16 +124,22 @@ class Setting:
     """How a book is printed."""
 
     chords: bool = True
-    notation: str = "latin"
+    notation: str = "english"
+    mine: bool = False  # the player's own version
     look: Look = LOOKS["navidad"]
 
 
-def _atoms(line: dict[str, Any], chords: bool) -> list[list[tuple[str, str | None]]]:
+def _shown(line: dict[str, Any], how: Setting) -> list[dict[str, Any]]:
+    """The chords of a line that this version prints."""
+    return [chord for chord in line["chords"] if how.mine or not chord.get("mine")] if how.chords else []
+
+
+def _atoms(line: dict[str, Any], how: Setting) -> list[list[tuple[str, str | None]]]:
     """The line as words and gaps in turn, cut where a chord stands: [[("No", "C"), ("che", None)], [(" ", None)]]."""
     text = line["text"]
     at: dict[int, list[str]] = {}
-    for chord in line["chords"] if chords else ():
-        at.setdefault(min(chord["at"], len(text)), []).append(chord["name"])
+    for chord in _shown(line, how):
+        at.setdefault(min(chord["at"], len(text)), []).append(chord_label(chord, how.notation, how.mine))
     units = []
     for match in re.finditer(r"\S+|\s+", text):
         cuts = [match.start(), *(i for i in range(match.start() + 1, match.end()) if i in at), match.end()]
@@ -174,20 +180,19 @@ def set_line(line: dict[str, Any], width: float, size: float, how: Setting) -> l
         rows.append(Row(over + size * 1.34, ops, wrapped=bool(rows), width=end))
         placed = []
 
-    for unit in _atoms(line, how.chords):
+    for unit in _atoms(line, how):
         blank = not "".join(text for text, _ in unit).strip() and any(text for text, _ in unit)
         for attempt in (0, 1):
             here, end, new = x, chord_end, []
             for index, (text, chord) in enumerate(unit):
                 if chord:
-                    name = show_chord(chord, how.notation)
                     if new or placed:
                         free = max(here, end + space) if end else here
                         if free - here > size * 0.42 and index and text and unit[index - 1][0].strip():
                             new.append(("dash", (here + free - wide("text", size, "-")) / 2, "-"))
                         here = free
-                    new.append(("chord", here, name))
-                    end = here + wide("chord", chord_size, name)
+                    new.append(("chord", here, chord))
+                    end = here + wide("chord", chord_size, chord)
                 if text:
                     new.append(("text", here, text))
                     here += wide("text", size, text)
@@ -217,7 +222,7 @@ def set_sections(song: dict[str, Any], width: float, size: float, how: Setting) 
     ]
     number = 0
     for section in song["sections"]:
-        lines = [line for line in section["lines"] if line["text"] or (how.chords and line["chords"])]
+        lines = [line for line in section["lines"] if line["text"] or _shown(line, how)]
         if section["lines"] and not lines:
             continue  # an intro has nothing to sing
         if not section["lines"] and section["kind"] != "chorus":
@@ -287,6 +292,8 @@ def heading(song: dict[str, Any], number: int | None, width: float, size: float,
         if lead and index == 0:
             ops.insert(0, ("text", "bold", title_size, look.chord, 0, title_size, lead))
         rows.append(Row(title_size * 1.22, ops))
+    if how.chords and how.mine and song.get("trans"):
+        rows.append(Row(size * 1.3, [("text", "chord", size * 0.95, look.chord, left, size, song["trans"])]))
     if song["author"]:
         for words in wrap("italic", size * 0.86, song["author"], width - left):
             rows.append(Row(size * 1.2, [("text", "italic", size * 0.86, look.soft, left, size * 0.9, words)]))
@@ -686,7 +693,7 @@ def paint(pdf: FPDF, ops: list[Op], dx: float = 0, dy: float = 0) -> None:
 def book_panels(songs: list[dict[str, Any]], book: dict[str, Any]) -> list[list[Op]]:
     """The book's panels in reading order: cover, index, songs."""
     layout = book["layout"]
-    how = Setting(chords=book["chords"], notation=book["notation"], look=LOOKS[book["style"]])
+    how = Setting(book["chords"], book["notation"], book["mine"], LOOKS[book["style"]])
     front = []
     if book["cover"]:
         front = [cover(book["title"], book["subtitle"], layout, book["cover_art"], book["cover_color"])]

@@ -6,6 +6,7 @@
 
 import { html, render, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { call, useAwake, useBook } from "./follow.js";
+import { keyOf, shiftKey, showChord } from "./model.js";
 import { SongSheet } from "./sheet.js";
 
 const SIZES = [15, 17, 19, 22, 26, 31];
@@ -73,7 +74,7 @@ function useRoll(on, pace, stop) {
   }, [on, pace]);
 }
 
-function Panel({ book, prefs, steps, setSteps, close }) {
+function Panel({ book, prefs, tone, steps, setSteps, close }) {
   const { chords, setChords, size, setSize, notation, setNotation, speed, setSpeed } = prefs;
   const Choice = ({ label, value, onPick, options }) => html`<div class="bk-choice" role="group" aria-label=${label}><span>${label}</span><div>
     ${options.map(([one, name]) => html`<button type="button" key=${String(one)} aria-pressed=${String(one === value)} onClick=${() => onPick(one)}>${name}</button>`)}</div></div>`;
@@ -85,10 +86,10 @@ function Panel({ book, prefs, steps, setSteps, close }) {
       </div></div>
       <${Choice} label="Deslizar" value=${speed} onPick=${setSpeed} options=${[[0, "Lento"], [1, "Medio"], [2, "Rápido"]]} />
       ${book.chords && html`<${Choice} label="Acordes" value=${chords} onPick=${setChords} options=${[[true, "Sí"], [false, "No"]]} />`}
-      ${book.chords && chords && html`<${Choice} label="Nombres" value=${notation} onPick=${setNotation} options=${[["latin", "Do Re Mi"], ["english", "C D E"]]} />
+      ${book.chords && chords && html`<${Choice} label="Nombres" value=${notation} onPick=${setNotation} options=${[["english", "C D E"], ["latin", "Do Re Mi"]]} />
         <div class="bk-choice"><span>Tono</span><div>
           <button type="button" aria-label="Medio tono menos" onClick=${() => setSteps(steps - 1)}>−</button>
-          <output>${steps > 0 ? `+${steps}` : steps || "Original"}</output>
+          <output>${tone || "Original"}${steps ? ` (${steps > 0 ? "+" : "−"}${Math.abs(steps)})` : ""}</output>
           <button type="button" aria-label="Medio tono más" onClick=${() => setSteps(steps + 1)}>+</button>
         </div></div>`}
     </section>`;
@@ -150,7 +151,7 @@ function Song({ book, live, following, index, open, prefs }) {
         <button type="button" aria-label="Letra, tono y más" aria-expanded=${String(panel)} onClick=${() => setPanel(!panel)}><small>A</small><big>A</big></button>
       </span>
     </header>
-    ${panel && html`<${Panel} book=${book} prefs=${prefs} steps=${own} setSteps=${setOwn} close=${() => setPanel(false)} />`}
+    ${panel && html`<${Panel} book=${book} prefs=${prefs} tone=${showChord(shiftKey(keyOf(song), steps) || "", notation)} steps=${own} setSteps=${setOwn} close=${() => setPanel(false)} />`}
     <h1><b>${index + 1}</b>${song.title}</h1>
     ${notes && html`<p class="bk-author">${notes}</p>`}
     <div ref=${paper} style=${`--size:${SIZES[size]}px`} class="bk-song"><${SongSheet} song=${song} notation=${notation} steps=${steps} chords=${tuned} now=${section} /></div>
@@ -197,7 +198,7 @@ function Cover({ book, live, open, hearts, love }) {
 }
 
 // The covers whose drawing has figures at its foot, under the sky kept for a title; the wreath is shown whole.
-const SCENES = ["olentzero", "bikotea", "baserria", "kantuz"];
+const SCENES = ["alaia", "olentzero", "bikotea", "baserria", "kantuz"];
 
 const PROBLEMS = {
   closed: ["Este cancionero ya no está abierto", "El enlace dura un día. Pide un QR nuevo a quien te lo pasó."],
@@ -221,7 +222,7 @@ function Book() {
   const [size, setSize] = useKept("size", 2);
   const [names, setNotation] = useKept("notation", null); // until they choose, as the book is printed
   const [speed, setSpeed] = useKept("speed", 1);
-  const prefs = { chords, setChords, size: Math.min(SIZES.length - 1, Math.max(0, size)), setSize, notation: names || book?.notation || "latin", setNotation, speed: SPEEDS[speed] ? speed : 1, setSpeed };
+  const prefs = { chords, setChords, size: Math.min(SIZES.length - 1, Math.max(0, size)), setSize, notation: names || book?.notation || "english", setNotation, speed: SPEEDS[speed] ? speed : 1, setSpeed };
   const setFollowing = (on) => { following.current = on; redraw((n) => n + 1); };
   useEffect(() => { document.title = book?.title || "Cancionero"; }, [book?.title]);
   // A song is a step forward from the list, and going to the next one is not another.

@@ -17,7 +17,7 @@ from PIL import Image, ImageOps
 
 from ..ai import AssistantError
 from ..hub import log
-from .music import KINDS, NOTATIONS, clean_song, inline_line, words
+from .music import KINDS, clean_song, inline_line, words
 
 # December 2026, seven models over 12 hard sheets with 226 handwritten chords: 99 % right for 2 cents a photo, as good
 # as those that cost three times more. A second look at each line, enlarged, doubled the cost and put nothing right.
@@ -33,13 +33,19 @@ _CHORDS = """\
   the middle of the word. If it stands over a gap or past the last word, put it there.
 - Always use English notation in the brackets, whatever the sheet uses: Do=C, Re=D, Mi=E, Fa=F, Sol=G, La=A, Si=B;
   minor is a lower-case m (lam, La-, LAm, Lam = Am), sib = Bb, fa#=F#. A short dash after the name means minor, and is
-  easy to miss. If the sheet writes major chords in capitals and minor ones in lower case, honour it. Keep sevenths,
-  sus4, dim, bass notes (G/B) and so on.
+  easy to miss. If the sheet writes major chords in capitals and minor ones in lower case, honour it. Keep all that
+  follows the root, however complex: 7, m7, maj7 (also written as a triangle: Δ), m7b5 (ø), dim (°), aug (+), sus4, alt,
+  6/9, 9, b9, #9, 11, #11, 13, b13, and after a slash the bass or the chord under it (C/D, C/Daug).
 - A chord crossed out does not count. The one written beside or above it to replace it takes its place: put it over the
   letter where the crossed-out one started.
 - When you hesitate between two readings, write both, the likelier first, with a question mark: [Am?A]. With only a
   guess, [Em?]. Only for a real doubt about that chord. The other chords of the song and a verse with the same tune
-  may help you to choose between two readings, never to add a chord that is not on the paper."""
+  may help you to choose between two readings, never to add a chord that is not on the paper.
+- The player may note another version: a second chord for the same place (above or below the first, in parentheses,
+  after "o" or "ó", or in another ink), or a second row of chords over a line. Write both after a bar, the main
+  one first: [C|Am]. One that is only in the second version, with none of the first beside it, goes alone after the
+  bar: [|G7]. A chord in parentheses, to be played if one likes, too. A bar is for two chords that are both there;
+  the question mark is for one that you cannot read well. A chord crossed out is no version."""
 
 INSTRUCTIONS = f"""You turn photos of song sheets (Christmas carols in Spanish, Basque, Catalan or any other
 language) into clean digital lyrics with chords. The words are usually printed; the chords are often written by
@@ -64,9 +70,15 @@ CHORDS
 - Look closely over every line, first for handwriting and then for print: pencil may be almost rubbed out, small,
   or written on top of the words. Do not invent chords the sheet does not have: a verse with none stays without them.
 {_CHORDS}
-- Chords alone on a line (an intro) are a line with only brackets: "[C][G][Am][F]". Chords listed in the margin beside
-  a line go after its last word, in their order.
-- notation: "latin" if the sheet writes Do Re Mi, "english" if it writes C D E; "latin" when it has no chords.
+- Chords listed in the margin beside a line, for that line, go after its last word, in their order.
+- Passages that are played and not sung are easy to miss: an intro, a bridge between two verses, a solo, an ending.
+  Often only the player's handwriting tells of them: a row of chords between two verses, at the foot of the page or
+  in a margin, with or without a word (Intro, Puente, Zubia, Solo, Final, Coda, "2 veces"), an arrow or an asterisk.
+  Each is a section of its own with kind "intro", "bridge" or "end", its lines only brackets: "[C][G][Am][F]". Put it
+  where it is played, as its arrow, its mark or its place says; if that is not clear, say so in doubts.
+- trans: how the piano's transpose button is set, when somebody noted it anywhere on the sheet ("Trans +2",
+  "Transp. -3", "TR 5", "Transpose: +1"): copy it as it is written. The player does it on the piano: never move the
+  chords because of it, and leave it out of the title, the lines and the doubts. "" if there is none.
 - capo: the fret of the capo ("cejilla") if the sheet says so, else 0.
 
 WHERE
@@ -101,7 +113,7 @@ SCHEMA = _object(
             title=_TEXT,
             author=_TEXT,
             capo=_WHOLE,
-            notation={"type": "string", "enum": list(NOTATIONS)},
+            trans=_TEXT,
             sections=_list(
                 _object(
                     kind={"type": "string", "enum": list(KINDS)},
@@ -179,7 +191,7 @@ def _box(raw: Any, degrees: int) -> list[int] | None:
 
 
 def songs_from(answer: Any, pages: int = 1) -> list[dict[str, Any]]:
-    """The model's answer as songs, each with its "notation" and "doubts" beside it and its lines' places in "box"."""
+    """The model's answer as songs, each with its "doubts" beside it and its lines' places in "box"."""
     answer = answer if isinstance(answer, dict) else {}
     turns = turns_from(answer, pages)
     found = []
@@ -206,7 +218,6 @@ def songs_from(answer: Any, pages: int = 1) -> list[dict[str, Any]]:
         found.append(
             {
                 "song": song,
-                "notation": raw.get("notation") if raw.get("notation") in NOTATIONS else "latin",
                 "doubts": [doubt for doubt in doubts if doubt][:8],
             }
         )

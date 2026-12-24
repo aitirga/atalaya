@@ -3,7 +3,7 @@
 
 import { html, useEffect, useLayoutEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { useAwake, useBook } from "./follow.js";
-import { wholeSection } from "./model.js";
+import { keyOf, wholeSection } from "./model.js";
 import { SongSheet } from "./sheet.js";
 
 const PLACES = { book: "/api/songs/screen", news: "/api/songs/screen/live" };
@@ -106,7 +106,7 @@ function Singing({ book, live, index }) {
   const shown = part ? { ...song, sections: [part, ...(after ? [after] : [])] } : song;
   const drawn = { notation: book.notation, steps: live.steps, chords };
   const verse = (section) => song.sections.filter((one) => one.kind === "verse").indexOf(section) + 1;
-  const alone = (section) => ({ ...song, sections: [section] });
+  const alone = (section) => ({ ...song, key: keyOf(song), sections: [section] }); // a part does not tell the key
   return html`<section class="tv-song" key=${song.id}>
     <header><b>${index + 1}</b><h1>${song.title}</h1></header>
     <${Fit} what=${`${song.id} ${live.section} ${chords} ${live.steps} ${JSON.stringify(shown.sections).length}`} columns=${part ? 1 : 3} most=${part ? 0.13 : 0.075}>

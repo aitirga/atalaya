@@ -1208,7 +1208,7 @@ print or to follow on a phone.
   the pages of one, up to 4). GPT-6.2 Sol, the best value of seven models tried
   on hard sheets (the assistant's own model if the account does not have it),
   reads the words as they are on the paper and the chords written over them, by
-  hand or printed, in Do Re Mi or in C D E, and leaves each chord over the letter
+  hand or printed, in C D E or in Do Re Mi, and leaves each chord over the letter
   it stood on. It takes some twenty seconds, 2 or 3 cents and one request of the
   budget. A sheet with several songs gives one song each, and one photographed
   sideways is turned. What it could not read well is marked to check, in amber,
@@ -1218,22 +1218,28 @@ print or to follow on a phone.
 - **The editor**: drag a chord to its letter, on that line or another; tap one to
   change it, nudge it or take it away; tap a letter to put one there. The line is
   shown as it is on the sheet, cut out of its photo, beside its chord. **Revisar**
-  goes from one doubtful chord to the next, each settled with a tap. It moves the
-  whole song up or down by semitones and copies the chords of a verse, by
+  goes from one doubtful chord to the next, each settled with a tap. **Tono** says the
+  key and takes the whole song straight to another, its chords spelled as they are
+  written there, or up and down by semitones. A chord is built from its root, its
+  kind, its tensions (b9, #11, 13...) and its bass, or typed (`C7b9/E`, `CΔ`, `C/D`);
+  major sevenths are shown as Δ. It copies the chords of a verse, by
   syllable, to another or to all those without them. **Letra** edits the words
   with the chords staying over theirs, the sections (an empty line cuts one in
-  two; they can be joined and repeated), and the title. A sheet written for a
+  two; they can be joined and repeated; a bridge can be of chords alone), the
+  title and the piano's transpose. A sheet written for a
   guitar's capo is said to be so, and one tap moves its chords to the tone the
-  song sounds in; nothing else speaks of guitars. It saves on its
-  own, with undo; what is changed with no connection is kept in the browser and
+  song sounds in; nothing else speaks of guitars. **Mi versión** is the player's: another chord for the same place, in
+  parentheses, and chords that only they see. The reader looks for them on the
+  sheet, and for bridges noted in a margin and the «Trans» of the piano, which is
+  shown and never applied. It saves on its own, with undo; what is changed with no connection is kept in the browser and
   sent when it is back. When the song changed on another device meanwhile, that
   version is kept and shown.
 - **Imprimir**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
   this Christmas until somebody writes others), the cover, in colour or in black
-  and white (Olentzero, alone or with Mari Domingi, a snowed-in baserria, a singing
+  and white (Olentzero, as a cartoon, on the mountain or with Mari Domingi, a snowed-in baserria, a singing
   round, a wreath, a tree or the title alone; drawn once with an image model by
   `tools/songbook_covers.py`, nothing is spent on them later), the songs that go in
-  and their order, the words alone or with the chords, and the paper: 1, 2 or 4 songs a page, a booklet to fold (print it on
+  and their order, the words alone, with the chords or the player's own version, and the paper: 1, 2 or 4 songs a page, a booklet to fold (print it on
   both sides, turning on the short edge) or a compact one with the songs one after
   another. Each song takes the largest type that fits. The pages are shown as they
   will be printed.

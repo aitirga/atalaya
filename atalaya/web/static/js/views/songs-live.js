@@ -8,6 +8,7 @@ import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { Sheet } from "../sheet.js";
 import { toast } from "../store.js";
+import { Tone } from "./song-tone.js";
 import { songsApi } from "./songs.js";
 
 const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
@@ -121,12 +122,10 @@ function Singing({ song, songs, live, notation, chords, send, back }) {
   const last = at === parts.length - 1 && at >= 0;
   return html`<div class="card se-paper sl-now">
     <div class="sl-title"><span><small>Sonando</small><h3>${index + 1}. ${song.title}</h3></span><button type="button" class="btn small sl-other" onClick=${back}><${Icon} name="list" />Elegir otra</button></div>
-    ${chords && html`<div class="se-tools"><span class="se-tone">
-      <button type="button" class="round" aria-label="Medio tono menos" onClick=${() => send({ steps: live.steps - 1 })}><${Icon} name="minus" /></button>
-      ${live.steps ? `Tono ${live.steps > 0 ? "+" : "−"}${Math.abs(live.steps)}` : "Tono"}
-      <button type="button" class="round" aria-label="Medio tono más" onClick=${() => send({ steps: live.steps + 1 })}><${Icon} name="plus" /></button></span></div>`}
+    ${chords && html`<div class="se-tools"><${Tone} key=${song.id} song=${song} steps=${live.steps} notation=${notation} onShift=${(by) => send({ steps: (live.steps + by) % 12 })} />
+      ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}</div>`}
     <p class="sg-note">Toca una parte para marcarla en todas las pantallas.</p>
-    <div class="sl-sheet" ref=${paper}><${SongSheet} song=${song} notation=${notation} steps=${live.steps} chords=${chords} now=${live.section} onSection=${(i) => send({ section: i === live.section ? null : i })} /></div>
+    <div class="sl-sheet" ref=${paper}><${SongSheet} song=${song} notation=${notation} steps=${live.steps} chords=${chords} mine now=${live.section} onSection=${(i) => send({ section: i === live.section ? null : i })} /></div>
   </div>
   <div class="sl-bar" role="group" aria-label="Mandos">
     <button type="button" aria-label="Canción anterior" disabled=${index === 0} onClick=${() => go(-1)}><${Icon} name="prev" /></button>

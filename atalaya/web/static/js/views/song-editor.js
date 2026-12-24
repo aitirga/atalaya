@@ -6,18 +6,21 @@
 
 import { createContext, html, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import {
-  KINDS, QUALITIES, ROOTS, chordsOf, copyChords, countDoubts, doubtsOf, dropChord, editChord, hasChords, labelOf, moveChord,
-  putChord, readChord, reflow, shiftSong, showChord, splitChord, splitSection, textOf,
+  KINDS, QUALITIES, ROOTS, TENSIONS, bassesOf, chordLabel, chordsOf, copyChords, countDoubts, doubtsOf, dropChord, editChord,
+  hasChords, labelOf, moveChord, putChord, readChord, reflow, shiftSong, showChord, splitChord, splitQuality, splitSection,
+  swapChord, textOf, toggleTension,
 } from "../../songbook/model.js";
 import { Line } from "../../songbook/sheet.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { saverOf } from "../songs-saver.js";
 import { toast } from "../store.js";
+import { Tone } from "./song-tone.js";
 
+export const NAMES = [{ value: "english", label: "C D E" }, { value: "latin", label: "Do Re Mi" }];
 const TOGETHER_MS = 1200; // letters typed in a row are undone at once
 const STEPS = 200; // how far back one can undo
-const editable = ({ title, author, capo, sections, doubts }) => ({ title, author, capo, sections, doubts });
+const editable = ({ title, author, key = "", trans = "", capo, sections, doubts }) => ({ title, author, key, trans, capo, sections, doubts });
 
 /** The song being edited, with undo and a save that follows every change (songs-saver.js). */
 function useSong(kept) {
@@ -231,7 +234,7 @@ function ChordSheet({ song, notation, selection, onSelect, update }) {
     carry(event, {
       sheet: sheet.current,
       song,
-      label: showChord(chord.name, notation),
+      label: chordLabel(chord, { notation, mine: true }),
       onTap: onSelect,
       onDrop: (from, to) => {
         const [next, index] = moveChord(song, from, to);
@@ -278,7 +281,7 @@ function ChordSheet({ song, notation, selection, onSelect, update }) {
           ? section.lines.map((line, l) => {
               const mine = selection && selection.s === s && selection.l === l;
               return html`<${Here.Provider} key=${l} value=${{ s, l, selected: mine ? selection.index : null }}>
-                <${Line} line=${line} notation=${notation} Chord=${Chip} data-s=${s} data-l=${l} />
+                <${Line} line=${line} notation=${notation} mine Chord=${Chip} data-s=${s} data-l=${l} />
               <//>`;
             })
           : html`<p class="se-again">Se vuelve a cantar</p>`}
@@ -319,6 +322,8 @@ function Strip({ photo, box: [, left, top, right, bottom] }) {
 }
 
 /** What can be done with the chord chosen, or put over the letter chosen: always one or two taps. */
+const PANES = [["kind", "Tipo"], ["more", "Tensiones"], ["bass", "Bajo"], ["mine", "Mi versión"]];
+
 function Tray({ song, photos, notation, selection, update, onSelect, onUndo }) {
   const [typed, setTyped] = useState(null);
   const tray = useRef(null);
@@ -326,11 +331,15 @@ function Tray({ song, photos, notation, selection, update, onSelect, onUndo }) {
   const line = song.sections[selection.s]?.lines[selection.l];
   const chord = selection.index === undefined ? null : line?.chords[selection.index];
   const at = chord ? chord.at : selection.at;
-  const parts = chord ? splitChord(chord.name) : null;
+  const [pane, setPane] = useState("kind");
+  const [side, setSide] = useState("name"); // which of its two chords is being changed: "name" | "or"
+  const shown = chord?.[side];
+  const parts = shown ? splitChord(shown) : null;
+  const made = parts && splitQuality(parts.quality);
   const root = parts?.root[0];
   const sign = parts?.root[1] || "";
   const key = `${selection.s}.${selection.l}.${selection.index ?? `at${selection.at}`}`;
-  useEffect(() => setTyped(null), [key]);
+  useEffect(() => { setTyped(null); setSide("name"); }, [key]);
   useLayoutEffect(() => field.current?.select(), [typed === null]);
   // The line being edited stays above the tray.
   useEffect(() => {
@@ -348,14 +357,22 @@ function Tray({ song, photos, notation, selection, update, onSelect, onUndo }) {
     onSelect(left.find((one) => one.s > s || (one.s === s && (one.l > l || (one.l === l && one.index > index)))) || left[0] || null);
   };
   const set = (name) => {
+    if (side === "or") return update(editChord(song, s, l, index, { or: name === chord.name ? undefined : name }));
     if (chord?.doubt) return settle({ name });
     if (chord) return update(editChord(song, s, l, index, { name }));
     const [next, there] = putChord(song, s, l, at, name);
     update(next);
     onSelect({ s, l, index: there });
   };
+  const build = ({ root = parts.root, quality = parts.quality, bass = parts.bass }) => set(root + quality + (bass ? `/${bass}` : ""));
   const step = (by) => {
     if (!line) return;
+    if (!line.text) { // no letters to go along: before or after its neighbour
+      if (!chord) return;
+      const [swapped, there] = swapChord(song, s, l, index, by);
+      if (there !== index) update(swapped, `move ${s}.${l}`);
+      return onSelect({ s, l, index: there });
+    }
     const next = Math.min(line.text.length, Math.max(0, at + by));
     if (next === at) return;
     if (!chord) return onSelect({ s, l, at: next });
@@ -386,13 +403,18 @@ function Tray({ song, photos, notation, selection, update, onSelect, onUndo }) {
   const known = chordsOf(song).slice(0, 12);
   const [before, letter, after] = around(line.text, at);
   const write = () => {
-    const name = readChord(typed) || (typed || "").trim().slice(0, 16);
+    const name = readChord(typed) || (typed || "").trim().slice(0, 24);
     if (name) set(name);
     setTyped(null);
   };
   return html`<div class="se-tray" ref=${tray} role="toolbar" aria-label="Acorde">
     <div class="se-tray-head">
-      <span class="se-where"><b>${chord ? showChord(chord.name, notation) : "Acorde nuevo"}</b>${line.text && html`<small>${before}<mark>${letter}</mark>${after}</small>`}</span>
+      <span class="se-where">${chord?.or || side === "or"
+          ? html`<span class="se-sides" role="radiogroup" aria-label="Qué acorde se cambia">
+              <button type="button" role="radio" aria-checked=${String(side === "name")} onClick=${() => setSide("name")}>${showChord(chord.name, notation)}</button><i>o</i>
+              <button type="button" role="radio" aria-checked=${String(side === "or")} onClick=${() => setSide("or")}>${chord.or ? showChord(chord.or, notation) : "…"}</button></span>`
+          : html`<b>${chord ? chordLabel(chord, { notation, mine: true }) : "Acorde nuevo"}</b>`}${line.text && html`<small>${before}<mark>${letter}</mark>${after}</small>`}</span>
+      ${!line.text && chord && html`<button type="button" class="round" aria-label="Añadir otro acorde detrás" title="Otro acorde" onClick=${() => onSelect({ s, l, at: 0 })}><${Icon} name="plus" /></button>`}
       ${onUndo && !chord?.doubt && html`<button type="button" class="round" aria-label="Deshacer lo último" title="Deshacer" onClick=${onUndo}><${Icon} name="undo" /></button>`}
       <button type="button" class="round" aria-label="Una letra a la izquierda" onClick=${() => step(-1)}><${Icon} name="left" /></button>
       <button type="button" class="round" aria-label="Una letra a la derecha" onClick=${() => step(1)}><${Icon} name="chevron" /></button>
@@ -407,19 +429,32 @@ function Tray({ song, photos, notation, selection, update, onSelect, onUndo }) {
       <button type="button" class="se-none" onClick=${() => { const next = dropChord(song, s, l, index); update(next); onSelect(doubtsOf(next)[0] || null); }}>Ninguno</button>
     </div>`}
     ${known.length > 0 && html`<div class="se-keys known" role="group" aria-label="Acordes de la canción">
-      ${known.map((name) => html`<button type="button" key=${name} aria-pressed=${String(chord?.name === name)} onClick=${() => set(name)}>${showChord(name, notation)}</button>`)}
+      ${known.map((name) => html`<button type="button" key=${name} aria-pressed=${String(shown === name)} onClick=${() => set(name)}>${showChord(name, notation)}</button>`)}
     </div>`}
     <div class="se-keys roots" role="group" aria-label="Nota">
       ${ROOTS.map((note) => html`<button type="button" key=${note} aria-pressed=${String(root === note)} onClick=${() => set(note + (parts?.quality || ""))}>${showChord(note, notation)}</button>`)}
+      ${["#", "b"].map((mark) => html`<button type="button" key=${mark} class="sign" disabled=${!parts} aria-label=${mark === "#" ? "Sostenido" : "Bemol"} aria-pressed=${String(!!parts && sign === mark)} onClick=${() => set(root + (sign === mark ? "" : mark) + parts.quality)}>${mark === "#" ? "♯" : "♭"}</button>`)}
     </div>
-    <div class="se-keys" role="group" aria-label="Tipo">
-      ${["#", "b"].map((mark) => html`<button type="button" key=${mark} class="sign" disabled=${!parts} aria-pressed=${String(!!parts && sign === mark)} onClick=${() => set(root + (sign === mark ? "" : mark) + parts.quality)}>${mark === "#" ? "♯" : "♭"}</button>`)}
-      ${QUALITIES.map((quality) => html`<button type="button" key=${quality || "major"} disabled=${!parts} aria-pressed=${String(!!parts && parts.quality === quality)} onClick=${() => set(parts.root + quality)}>${quality || "Mayor"}</button>`)}
-      ${typed === null
-        ? html`<button type="button" onClick=${() => setTyped(chord ? showChord(chord.name, notation) : "")}><${Icon} name="keyboard" />Otro</button>`
-        : html`<input ref=${field} value=${typed} maxlength="16" placeholder="Re7/Fa#" aria-label="Escribe el acorde" autocapitalize="off" autocorrect="off" spellcheck="false"
-            onInput=${(event) => setTyped(event.target.value)} onBlur=${write} onKeyDown=${(event) => event.key === "Enter" && event.target.blur()} />`}
+    <div class="se-panes">
+      <div role="tablist" aria-label="Qué se le pone">${PANES.map(([value, label]) => html`<button type="button" role="tab" key=${value} aria-selected=${String(pane === value)} onClick=${() => { setTyped(null); setPane(value); }}>${label}</button>`)}</div>
+      <button type="button" aria-label="Escribir el acorde" title="Escribir el acorde" aria-pressed=${String(typed !== null)} onClick=${() => setTyped(typed === null ? (shown ? showChord(shown, notation) : "") : null)}><${Icon} name="keyboard" /></button>
     </div>
+    ${typed !== null
+      ? html`<div class="se-keys"><input ref=${field} value=${typed} maxlength="24" placeholder=${notation === "latin" ? "Do7b9/Mi" : "C7b9/E"} aria-label="Escribe el acorde" autocapitalize="off" autocorrect="off" spellcheck="false"
+          onInput=${(event) => setTyped(event.target.value)} onBlur=${write} onKeyDown=${(event) => event.key === "Enter" && event.target.blur()} /></div>`
+      : pane === "kind" ? html`<div class="se-keys" role="group" aria-label="Tipo">
+          ${QUALITIES.map((quality) => html`<button type="button" key=${quality || "major"} disabled=${!parts} aria-pressed=${String(!!parts && (parts.quality === quality || (!!made && !made.added && made.base === quality)))} onClick=${() => build({ quality })}>${quality ? showChord(`C${quality}`).slice(1) : "Mayor"}</button>`)}</div>`
+      : pane === "more" ? html`<div class="se-keys" role="group" aria-label="Tensiones">
+          ${TENSIONS.map((one) => html`<button type="button" key=${one} disabled=${!parts} aria-pressed=${String(!!made && made.tensions.includes(one))} onClick=${() => build({ quality: toggleTension(parts.quality, one) })}>${one.replace("b", "♭").replace("#", "♯")}</button>`)}</div>`
+      : pane === "bass" ? html`<div class="se-keys" role="group" aria-label="Bajo">
+          <button type="button" disabled=${!parts?.bass} onClick=${() => build({ bass: "" })}>Sin bajo</button>
+          ${bassesOf(parts?.root || "C").map((note) => html`<button type="button" key=${note} disabled=${!parts} aria-pressed=${String(parts?.bass === note)} onClick=${() => build({ bass: note })}>/${showChord(note, notation)}</button>`)}</div>`
+      : html`<div class="se-keys" role="group" aria-label="Mi versión">
+          ${!chord?.mine && (chord?.or
+            ? html`<button type="button" onClick=${() => { setSide("name"); update(editChord(song, s, l, index, { or: undefined })); }}><${Icon} name="x" />Quitar la otra opción</button>`
+            : html`<button type="button" disabled=${!chord} aria-pressed=${String(side === "or")} onClick=${() => setSide(side === "or" ? "name" : "or")}><${Icon} name="plus" />Otra opción aquí</button>`)}
+          <button type="button" disabled=${!chord} aria-pressed=${String(!!chord?.mine)} onClick=${() => { setSide("name"); update(editChord(song, s, l, index, { mine: chord.mine ? undefined : true })); }}>Solo en mi versión</button>
+        </div>`}
   </div>`;
 }
 
@@ -450,15 +485,15 @@ function WordsView({ song, notation, update }) {
   });
   const split = (s) => splitSection(song.sections[s]).length > 1 && swap(s, 1, (all) => splitSection(all[s]));
   const add = (kind) => update((now) => ({ ...now, sections: [...now.sections, { kind, lines: [{ text: "", chords: [] }] }] }));
-  const field = (name, label, placeholder = "") => html`<label>${label}<input value=${song[name]} placeholder=${placeholder} maxlength="120" onInput=${(event) => update((now) => ({ ...now, [name]: event.target.value }), name)} /></label>`;
+  const field = (name, label, placeholder = "") => html`<label>${label}<input value=${song[name] || ""} placeholder=${placeholder} maxlength="120" onInput=${(event) => update((now) => ({ ...now, [name]: event.target.value }), name)} /></label>`;
   return html`<div class="se-words">
     <div class="card se-fields">
-      ${field("title", "Título")}${field("author", "Autor u origen", "Tradicional")}
+      ${field("title", "Título")}${field("author", "Autor u origen", "Tradicional")}${field("trans", "Trans del piano", "Trans +2")}
     </div>
     ${song.sections.map((section, s) => html`<div class="card se-block" key=${s}>
       <${Pills} label="Tipo de sección" value=${section.kind} onChange=${(kind) => setSection(s, (now) => ({ ...now, kind }))} options=${KINDS.map(({ value, label }) => ({ value, label }))} />
       <${Words} label=${labelOf(section.kind)} value=${textOf(section)} onInput=${(text) => setSection(s, (now) => ({ ...now, lines: reflow(now.lines.length ? now.lines : [{ text: "", chords: [] }], text) }), `words ${s}`)} onBlur=${() => split(s)} />
-      ${section.lines.map((line, l) => !line.text && line.chords.length > 0 && html`<p class="sg-note" key=${l}>La línea ${l + 1} solo tiene acordes: ${line.chords.map((chord) => showChord(chord.name, notation)).join(" · ")}</p>`)}
+      ${section.lines.map((line, l) => !line.text && line.chords.length > 0 && html`<p class="sg-note" key=${l}>La línea ${l + 1} solo tiene acordes: ${line.chords.map((chord) => chordLabel(chord, { notation, mine: true })).join(" · ")}</p>`)}
       ${section.kind === "chorus" && !textOf(section) && html`<p class="sg-note">Vacío, se imprime «Estribillo» para volver a cantarlo.</p>`}
       <div class="se-block-foot">
         <button type="button" class="round" aria-label="Subir sección" disabled=${s === 0} onClick=${() => move(s, -1)}><${Icon} name="up" /></button>
@@ -473,6 +508,7 @@ function WordsView({ song, notation, update }) {
     <div class="sg-row sg-center">
       <button type="button" class="btn" onClick=${() => add("verse")}><${Icon} name="plus" />Estrofa</button>
       <button type="button" class="btn" onClick=${() => add("chorus")}><${Icon} name="plus" />Estribillo</button>
+      <button type="button" class="btn" onClick=${() => add("bridge")}><${Icon} name="plus" />Puente</button>
     </div>
   </div>`;
 }
@@ -528,7 +564,7 @@ export function SongEditor({ kept, ai, notation, onNotation, onRead, onRemove, h
   const settle = () => update((now) => ({
     ...now,
     doubts: [],
-    sections: now.sections.map((section) => ({ ...section, lines: section.lines.map((line) => ({ ...line, chords: line.chords.map(({ at, name }) => ({ at, name })) })) })),
+    sections: now.sections.map((section) => ({ ...section, lines: section.lines.map((line) => ({ ...line, chords: line.chords.map(({ doubt, alt, ...sure }) => sure) })) })),
   }));
   const review = () => {
     setMode("chords");
@@ -576,10 +612,9 @@ export function SongEditor({ kept, ai, notation, onNotation, onRead, onRemove, h
           ? html`<${WordsView} song=${song} notation=${notation} update=${update} />`
           : html`<div class="card se-paper">
               <div class="se-tools">
-                <span class="se-tone"><button type="button" class="round" aria-label="Medio tono menos" onClick=${() => update(shiftSong(song, -1))}><${Icon} name="minus" /></button>
-                  <span>Tono</span>
-                  <button type="button" class="round" aria-label="Medio tono más" onClick=${() => update(shiftSong(song, 1))}><${Icon} name="plus" /></button></span>
-                <${Pills} label="Nombre de los acordes" value=${notation} onChange=${onNotation} options=${[{ value: "latin", label: "Do Re Mi" }, { value: "english", label: "C D E" }]} />
+                <${Tone} song=${song} notation=${notation} onShift=${(steps) => update((now) => shiftSong(now, steps))} onKey=${(key) => update((now) => ({ ...now, key }))} />
+                ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}
+                <${Pills} label="Nombre de los acordes" value=${notation} onChange=${onNotation} options=${NAMES} />
               </div>
               <p class="sg-note">Arrastra un acorde para moverlo. Toca una letra para añadir uno.</p>
               ${song.sections.length

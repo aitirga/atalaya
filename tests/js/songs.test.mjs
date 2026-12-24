@@ -18,7 +18,7 @@ test("reads, names and moves chords as the server does", () => {
 });
 
 test("a line is cut where its chords stand", () => {
-  const units = layLine(line("Noche de paz", [0, "C"], [2, "G"], [9, "Am"]), { measure });
+  const units = layLine(line("Noche de paz", [0, "C"], [2, "G"], [9, "Am"]), { measure, notation: "latin" });
   assert.deepEqual(units.map((unit) => unit.parts.map((part) => part.text)), [["No", "che"], [" "], ["de"], [" "], ["paz"]]);
   assert.ok(units[0].parts[1].push > 0 && units[0].parts[1].dash, "two chords that would touch open the word");
   assert.equal(units[4].parts[0].push, 0);

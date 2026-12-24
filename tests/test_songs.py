@@ -17,7 +17,7 @@ from atalaya_server.assistant_routes import TOOLBOX
 from atalaya_server.pc import PCS, PcError
 from atalaya_server.songs import covers, live, pdf, reader
 from atalaya_server.songs.demo import demo_songs
-from atalaya_server.songs.music import clean_song, from_text, inline_line, read_chord, show_chord
+from atalaya_server.songs.music import as_sung, clean_song, from_text, inline_line, read_chord, show_chord
 from atalaya_server.songs.store import BOOK, SHARE_SECONDS, Songs
 from atalaya_server.viewer import Viewer
 from PIL import Image
@@ -28,7 +28,6 @@ SHEET = {
     "title": "La vaca del portal",
     "author": "",
     "capo": 2,
-    "notation": "latin",
     "sections": [
         {"kind": "verse", "lines": ["La [D]vaca del portal [A7]tiene frío,", "[G?]muu"]},
         {"kind": "chorus", "lines": []},
@@ -140,13 +139,57 @@ def test_a_booklet_reads_in_order_once_folded():
 
 
 def test_a_chord_is_printed_over_its_letter():
-    how = pdf.Setting(chords=True, notation="latin", look=pdf.LOOKS["navidad"])
+    how = pdf.Setting(notation="latin")
     line = {"text": "Noche de paz", "chords": [{"at": 0, "name": "C"}, {"at": 9, "name": "G7"}]}
     (row,) = pdf.set_line(line, 500, 12, how)
     texts = {op[-1]: op for op in row.ops if op[0] == "text"}
     start = pdf.wide("text", 12, "Noche de ")
     placed = [value for value in texts["Sol7"] if isinstance(value, (int, float))]
     assert any(abs(value - start) < 1 for value in placed), texts
+
+
+def test_the_players_own_version_and_the_pianos_transpose_are_read_and_kept_apart():
+    sheet = {
+        **SHEET,
+        "capo": 0,
+        "trans": "Trans +2",
+        "sections": [
+            {"kind": "verse", "lines": ["[C|Am7]Noche de [|G7]paz, [CΔ?C7|F]amor"]},
+            {"kind": "bridge", "lines": ["[C][G7b9][C/D]"]},
+        ],
+    }
+    (found,) = reader.songs_from({"songs": [sheet]})
+    song = found["song"]
+    assert song["trans"] == "Trans +2"
+    verse, bridge = song["sections"]
+    assert verse["lines"][0]["chords"] == [
+        {"at": 0, "name": "C", "or": "Am7"},
+        {"at": 9, "name": "G7", "mine": True},
+        {"at": 14, "name": "Cmaj7", "doubt": True, "alt": "C7", "or": "F"},
+    ]
+    assert [chord["name"] for chord in bridge["lines"][0]["chords"]] == ["C", "G7b9", "C/D"]  # as on the sheet
+    assert as_sung(verse)["lines"][0]["chords"] == [{"at": 0, "name": "C"}, {"at": 14, "name": "Cmaj7"}]
+    assert as_sung(bridge, chords=False) is None
+
+    def printed(**how):
+        setting = pdf.Setting(**how)
+        rows = pdf.heading(song, 1, 500, 12, setting).rows
+        rows += [row for block in pdf.set_sections(song, 500, 12, setting) for row in block.rows]
+        return [op[-1] for row in rows for op in row.ops if op[0] == "text"]
+
+    assert {"C (Am7)", "(G7)", "CΔ (F)", "Trans +2"} <= set(printed(mine=True))
+    plain = printed()
+    assert {"C", "CΔ"} <= set(plain) and not {"(G7)", "Trans +2"} & set(plain)
+
+
+def test_a_book_kept_before_takes_the_new_defaults_once(tmp_path):
+    kept = {"songs": [], "book": {"notation": "latin", "cover_art": "olentzero", "layout": "two"}}
+    (tmp_path / "songs.json").write_text(json.dumps(kept))
+    store = Songs(tmp_path)
+    assert (store.book["notation"], store.book["cover_art"], store.book["layout"]) == ("english", "alaia", "two")
+    store.set_book({"notation": "latin"})
+    store.save()
+    assert Songs(tmp_path).book["notation"] == "latin"
 
 
 # ---- the server -----------------------------------------------------------------------------------
@@ -354,7 +397,7 @@ async def test_the_link_shows_the_songs_for_a_day_and_nothing_else(api):
     assert page.endswith("/cancionero") and len(token) >= 32
 
     book = await api.call("POST", "/api/songbook", token=token)
-    assert [set(song) for song in book["songs"]] == [{"id", "title", "author", "sections"}]
+    assert [set(song) for song in book["songs"]] == [{"id", "key", "title", "author", "sections"}]
     assert "Secreta" not in json.dumps(book) and hidden["id"] not in json.dumps(book)
     assert book["songs"][0]["sections"][0]["lines"] == [{"text": "Duerme ya", "chords": [{"at": 0, "name": "C"}]}]
     await api.call("POST", "/api/songbook", 410, token=token[:-1])

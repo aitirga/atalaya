@@ -2,9 +2,10 @@
 // does to a song. No page here: the app's editor (js/views/song-editor.js) and the page of the songbook's QR
 // (book.js) use the same. The server's side is songs/music.py, and both tests share their examples.
 //
-// A line is { text, chords: [{ at, name, doubt?, alt? }], box? }: each chord stands over the letter `at`; one the
-// reader was not sure of may bring what else it could say. Names are kept in English notation (Am7, C/G) and shown
-// as Do Re Mi or as C D E. `box` is where the line is on its photo: [photo, left, top, right, bottom], the last
+// A line is { text, chords: [{ at, name, doubt?, alt?, or?, mine? }], box? }: each chord stands over the letter
+// `at`; one the reader was not sure of may bring what else it could say (`alt`). Whoever plays has a version of
+// their own, with another chord for the same place (`or`) and chords that are only in it (`mine`). Names are kept in
+// English notation (Am7, C/G, Cmaj7) and shown as C D E or as Do Re Mi. `box` is where the line is on its photo: [photo, left, top, right, bottom], the last
 // four in thousandths of its size.
 
 export const KINDS = [
@@ -17,41 +18,55 @@ export const KINDS = [
 export const labelOf = (kind) => KINDS.find((item) => item.value === kind)?.label || "Estrofa";
 
 export const ROOTS = ["C", "D", "E", "F", "G", "A", "B"];
-export const QUALITIES = ["", "m", "7", "m7", "maj7", "sus4", "sus2", "add9", "6", "dim", "aug"];
+export const QUALITIES = ["", "m", "7", "maj7", "m7", "m7b5", "dim", "dim7", "aug", "sus4", "7sus4", "sus2", "6", "m6", "add9", "m(maj7)", "7alt"];
+export const TENSIONS = ["b9", "9", "#9", "11", "#11", "b13", "13", "b5", "#5"];
+const LONGEST_NAME = 24; // as songs/music.py
 const LATIN = { C: "Do", D: "Re", E: "Mi", F: "Fa", G: "Sol", A: "La", B: "Si" };
 const FROM_LATIN = { do: "C", re: "D", ré: "D", mi: "E", fa: "F", sol: "G", la: "A", si: "B" };
 const STEPS = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
 const NAMES = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
-const CANONICAL = /^([A-G])([#b]?)([^/]*(?:\/\d+)?)(?:\/([A-G])([#b]?))?$/;
+// The root, what follows it, and after a slash the bass, or the chord under it (C/Daug).
+const CANONICAL = /^([A-G])([#b]?)([^/]*(?:\/\d+)?)(?:\/([A-G])([#b]?)([^/]*))?$/;
+const ORDER = "CDEFGAB";
+const mod = (steps) => ((steps % 12) + 12) % 12;
 const ROOT = "sol|do|re|ré|mi|fa|la|si|[a-g]";
-const QUALITY = /^m?(?:maj|dim|aug|sus|add|[#b]?\d{1,2}|[()/,])*$/;
+const QUALITY = /^m?(?:maj|dim|aug|sus|add|alt|[#b]?\d{1,2}|[()/,])*$/;
 
 /** The parts of a chord; null for what only starts like one ("Fin"). */
 const known = (name) => {
   const match = CANONICAL.exec(name || "");
-  return match && QUALITY.test(match[3]) ? match : null;
+  return match && QUALITY.test(match[3]) && QUALITY.test(match[6] || "") ? match : null;
 };
 
 /** { root: "F#", quality: "m7", bass: "C#" }, or null when it is not a chord we know. */
 export function splitChord(name) {
   const match = known(name);
-  return match ? { root: match[1] + match[2], quality: match[3], bass: match[4] ? match[4] + match[5] : "" } : null;
+  return match ? { root: match[1] + match[2], quality: match[3], bass: match[4] ? match[4] + match[5] + match[6] : "" } : null;
 }
 
 function readRoot(text) {
-  const match = /^(sol|do|re|ré|mi|fa|la|si)(b(?!\d)|#)?/i.exec(text) || /^([a-g])(b(?!\d)|#)?/i.exec(text);
+  const match = /^(sol|do|re|ré|mi|fa|la|si)/i.exec(text) || /^[a-g]/i.exec(text);
   if (!match) return null;
-  const root = match[1].toLowerCase();
-  return { name: (FROM_LATIN[root] || root.toUpperCase()) + (match[2] || "").toLowerCase(), rest: text.slice(match[0].length), latin: root in FROM_LATIN };
+  const root = match[0].toLowerCase();
+  const name = FROM_LATIN[root] || root.toUpperCase();
+  const rest = text.slice(root.length);
+  // Bb9 is the ninth of B flat, but nobody writes C flat nor F flat: Cb9 is C with its ninth lowered.
+  const signed = /^[#b]/i.test(rest) && !("CF".includes(name) && /^b(5|9|13)/.test(rest));
+  return { name: name + (signed ? rest[0].toLowerCase() : ""), rest: signed ? rest.slice(1) : rest, latin: root in FROM_LATIN };
 }
 
 function readQuality(rest, shouted) {
   if (/^\s+M$/.test(rest)) return ""; // "DO M" says it is major; "LAM", all together, is A minor
-  let text = rest.replace(/\s+/g, "").replaceAll("Δ", "maj7").replace(/[°º]/g, "dim").replaceAll("ø", "m7b5").replaceAll("+", "aug").replaceAll("ª", "").replace(/^7M$/, "maj7")
+  let text = rest.replace(/(?<=\d)\s+(?=\d)/g, ",").replace(/\s+/g, "") // "Sol7 9"
+    .replace(/[∆△]/g, "Δ").replace(/(?:Δ|7M)(?=9|11|13)/g, "maj").replace(/Δ7?|7M(?![aA])/g, "maj7").replace(/ø7?/g, "m7b5")
+    .replace(/^\+5$/, "aug").replace(/(?<=[\d(,/])\+(?=\d)/g, "#") // C7+9
+    .replace(/[°º]/g, "dim").replaceAll("+", "aug").replaceAll("ª", "")
     .replace(/^(mayor|major)(?=7)/i, "maj").replace(/^(mayor|major)/i, "").replace(/^(menor|minor|min)/i, "m");
   if (/^M(?!aj|AJ)/.test(text)) text = (shouted ? "m" : "maj") + text.slice(1);
   text = text.toLowerCase().replace(/^(mi|-)/, "m").replace(/aum(entado)?/g, "aug").replace(/dis(m(inuido)?)?/g, "dim").replaceAll("-", "b");
+  text = text.replace(/\/(?=[#b])/g, ","); // C7(b9/b13): that slash is not a bass
   if (text === "maj") text = "";
+  if (/^[#b]\d/.test(text)) text = `(${text.replace(/[()]/g, "")})`; // Cb5 would be the fifth of C flat
   return QUALITY.test(text) ? text : null;
 }
 
@@ -60,11 +75,13 @@ export function readChord(written) {
   const text = String(written || "").replace(/[–−—]/g, "-").replaceAll("♯", "#").replaceAll("♭", "b")
     .replace(/[\s*.,;:]+$/, "").trim().replace(/^\(([^()]*)\)$/, "$1").trim()
     .replace(new RegExp(`^(${ROOT})\\s*(sostenido|bemol)`, "i"), (_, root, sign) => root + (sign.toLowerCase() === "sostenido" ? "#" : "b"))
-    .replace(new RegExp(`(^|/)\\s*(${ROOT})\\s+(#|b(?!\\d))`, "gi"), "$1$2$3"); // "Si b", "Re/Fa #"
-  if (!text || text.length > 16) return null;
+    .replace(new RegExp(`(^|/)\\s*(${ROOT})\\s+(#|b(?!5|9|13))`, "gi"), "$1$2$3"); // "Si b", "Re/Fa #"
+  if (!text || text.length > LONGEST_NAME) return null;
   const slash = text.lastIndexOf("/");
-  const low = slash > 0 ? readRoot(text.slice(slash + 1)) : null;
-  const bass = low && !low.rest.trim() ? low.name : "";
+  const closed = text.slice(0, slash).split("(").length === text.slice(0, slash).split(")").length;
+  const low = slash > 0 && closed ? readRoot(text.slice(slash + 1)) : null;
+  const under = low && readQuality(low.rest, false); // C6/9 has none: its slash is part of the chord
+  const bass = low && under !== null ? low.name + under : "";
   const head = bass ? text.slice(0, slash) : text;
   const tries = [readRoot(head)];
   if (tries[0]?.latin && head[0].toUpperCase() in STEPS) {
@@ -79,20 +96,141 @@ export function readChord(written) {
   return null;
 }
 
-export function shiftChord(name, steps) {
+/**
+ * The chord `steps` semitones up or down. `letters` says how many letters that is in the song's key (tones below),
+ * so that each note keeps the name it has there: F in C is Bb in F, never A#.
+ */
+export function shiftChord(name, steps, letters = null) {
   const match = known(name);
   if (!match || steps % 12 === 0) return name;
-  const moved = (letter, sign) => NAMES[(((STEPS[letter] + ({ "#": 1, b: -1 }[sign] || 0) + steps) % 12) + 12) % 12];
-  return moved(match[1], match[2]) + match[3] + (match[4] ? `/${moved(match[4], match[5])}` : "");
+  const moved = (letter, sign) => {
+    const to = mod(STEPS[letter] + ({ "#": 1, b: -1 }[sign] || 0) + steps);
+    if (letters === null) return NAMES[to];
+    const named = ORDER[(((ORDER.indexOf(letter) + letters) % 7) + 7) % 7];
+    const off = mod(to - STEPS[named] + 6) - 6;
+    const spelled = named + ({ 1: "#", "-1": "b", 0: "" }[off] ?? "x");
+    return /x|E#|B#|Cb|Fb/.test(spelled) ? NAMES[to] : spelled;
+  };
+  const root = moved(match[1], match[2]);
+  if (!match[4]) return root + match[3];
+  // The bass is named from its chord: the third under an E is G#, wherever the song came from.
+  const bass = letters === null ? moved(match[4], match[5]) : bassesOf(root)[mod(pitch(match[4] + match[5]) + steps)];
+  return `${root}${match[3]}/${bass}${match[6]}`;
 }
 
-/** The chord as it is read: "Am7" is "Lam7" for who reads Do Re Mi. */
-export function showChord(name, notation = "latin", steps = 0) {
-  const shifted = shiftChord(name, steps);
+const delta = (quality) => quality.replace(/\(maj7\)|maj7/g, "Δ").replace(/maj(?=\d)/g, "Δ"); // Δ, mΔ, Δ9
+
+/** The chord as it is read: "Cmaj7" is "CΔ", or "DoΔ" for who reads Do Re Mi. */
+export function showChord(name, notation = "english", steps = 0, letters = null) {
+  const shifted = shiftChord(name, steps, letters);
   const match = known(shifted);
-  if (!match || notation !== "latin") return shifted;
-  return LATIN[match[1]] + match[2] + match[3] + (match[4] ? `/${LATIN[match[4]]}${match[5]}` : "");
+  if (!match) return shifted;
+  const said = (letter) => (notation === "latin" ? LATIN[letter] : letter);
+  return said(match[1]) + match[2] + delta(match[3]) + (match[4] ? `/${said(match[4])}${match[5]}${delta(match[6])}` : "");
 }
+
+/** What is written over the letter; in the player's own version, with the other chord that can go there. */
+export function chordLabel(chord, { notation, steps = 0, letters = null, mine = false } = {}) {
+  const name = showChord(chord.name, notation, steps, letters);
+  if (mine && chord.mine) return `(${name})`;
+  return mine && chord.or ? `${name} (${showChord(chord.or, notation, steps, letters)})` : name;
+}
+
+// ---- what a chord is made of --------------------------------------------------------------------------
+
+const BASES = ["m(maj7)", "7sus4", "m7b5", "maj7", "dim7", "7alt", "add9", "sus4", "sus2", "dim", "aug", "alt", "sus", "maj", "m7", "m6", "m", "7", "6", ""];
+const ninth = { "": "7", m: "m7", maj: "maj7" }; // C9 is C7 with a ninth
+
+/** { base: "7", tensions: ["b9", "#11"] }, or null when it is made in some other way. */
+export function splitQuality(quality) {
+  const whole = quality === "alt" ? "7alt" : quality === "6/9" ? "69" : quality === "mmaj7" ? "m(maj7)" : quality;
+  if (/^add9/.test(whole)) return { base: "", tensions: ["9"], added: true };
+  const base = BASES.find((one) => whole.startsWith(one));
+  const rest = whole.slice(base.length).replace(/[(),/]/g, "");
+  const tensions = rest.match(/[#b]?(?:11|13|5|9)/g) || [];
+  if (tensions.join("") !== rest) return null;
+  const natural = tensions.some((one) => !/[#b]/.test(one));
+  return { base: natural && base in ninth ? ninth[base] : base, tensions };
+}
+
+/** The quality of a base with its tensions: 7 and 9 are "9", 7 with b9 and #11 is "7(b9,#11)". */
+export function joinQuality(base, tensions) {
+  const kept = TENSIONS.filter((one) => tensions.includes(one));
+  if (!kept.length) return base;
+  if (base === "6" && kept.length === 1 && kept[0] === "9") return "6/9";
+  const [natural, ...others] = kept.filter((one) => !/[#b]/.test(one)).reverse(); // the highest says it has a seventh
+  const short = { 7: "", m7: "m", maj7: "maj" }[base];
+  const rest = kept.filter((one) => one !== natural || short === undefined);
+  const start = natural && short !== undefined ? short + natural : base;
+  if (!rest.length) return start;
+  return rest.length === 1 && !others.length && /[#b]/.test(rest[0]) && start ? start + rest[0] : `${start}(${rest.join(",")})`;
+}
+
+/** What a chord becomes when one tension is put or taken. On a plain chord it makes a seventh, as C9 or C7b9. */
+export function toggleTension(quality, tension) {
+  const made = splitQuality(quality);
+  if (!made) return quality + tension;
+  if (made.added) return tension === "9" ? "" : joinQuality("7", ["9", tension]);
+  const { base, tensions } = made;
+  if (tensions.includes(tension)) return joinQuality(base, tensions.filter((one) => one !== tension));
+  if (base === "" && tension === "#5") return "aug";
+  if (base === "m" && tension === "b5") return "dim";
+  if (base === "m7" && tension === "b5" && !tensions.length) return "m7b5";
+  const under = { "": "7", m: "m7", "7alt": "7", sus4: "7sus4" }[base] ?? base;
+  return joinQuality(tension === "b5" && base === "" ? "" : under, [...tensions, tension]);
+}
+
+// ---- the song's key -------------------------------------------------------------------------------------
+
+export const KEYS = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+const MINOR_KEYS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "G#", "A", "Bb", "B"];
+const MAJOR = [["", 0], ["m", 2], ["m", 4], ["", 5], ["", 7], ["m", 9], ["dim", 11]];
+const MINOR = [["m", 0], ["dim", 2], ["", 3], ["m", 5], ["m", 7], ["", 7], ["", 8], ["", 10]];
+const pitch = (name) => mod(STEPS[name[0]] + ({ "#": 1, b: -1 }[name[1]] || 0));
+const kindOf = (quality) => (/^(dim|m7b5)/.test(quality) ? "dim" : /^m(?!aj)/.test(quality) ? "m" : "");
+
+/** The key a song is in: the one somebody chose, or the one its chords fit best. Null without chords. */
+export function keyOf(song) {
+  if (song.key) return song.key;
+  const chords = song.sections.flatMap((section) => section.lines.flatMap((line) => line.chords.filter((chord) => !chord.mine).map((chord) => splitChord(chord.name)))).filter(Boolean)
+    .map(({ root, quality }) => ({ at: pitch(root), kind: kindOf(quality), seventh: /^(7|9|13)/.test(quality) }));
+  if (!chords.length) return null;
+  let best = { score: -1 };
+  for (const minor of [false, true]) {
+    for (let tonic = 0; tonic < 12; tonic++) {
+      const scale = minor ? MINOR : MAJOR;
+      const home = minor ? "m" : "";
+      const fits = chords.reduce((sum, { at, kind, seventh }) => {
+        const degree = mod(at - tonic);
+        return sum + (scale.some(([one, step]) => one === kind && step === degree) ? 1 : 0) + (seventh && degree === 7 ? 0.5 : 0) + (degree === 0 && kind === home ? 0.3 : 0);
+      }, 0) / chords.length;
+      const end = (chord, worth) => (chord.at === tonic && chord.kind === home ? worth : 0);
+      const score = fits + end(chords.at(-1), 0.35) + end(chords[0], 0.2);
+      if (score > best.score + 1e-9) best = { score, tonic, minor };
+    }
+  }
+  return best.minor ? `${MINOR_KEYS[best.tonic]}m` : KEYS[best.tonic];
+}
+
+/** The key `steps` semitones away, with the name it is usually written with. */
+export const shiftKey = (key, steps) => {
+  if (!key || mod(steps) === 0) return key;
+  const to = mod(pitch(key) + steps);
+  return key.endsWith("m") ? `${MINOR_KEYS[to]}m` : KEYS[to];
+};
+
+/** How many letters the song moves with those semitones, for shiftChord; null when its key is not known. */
+export function lettersFor(song, steps) {
+  const key = keyOf(song);
+  return key ? ORDER.indexOf(shiftKey(key, steps)[0]) - ORDER.indexOf(key[0]) : null;
+}
+
+const LETTERS = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6]; // that each interval over a root moves: E to G# is a third
+/** The twelve notes from C, named as the basses of a chord: G# under an E, Ab under an F minor. */
+export const bassesOf = (root) => Array.from({ length: 12 }, (_, at) => shiftChord(root, mod(at - pitch(root)), LETTERS[mod(at - pitch(root))]));
+
+/** The shortest way from one key to another, in semitones: from C to A it is three down. */
+export const wayTo = (from, to) => mod(pitch(to) - pitch(from) + 5) - 5;
 
 // ---- a line on the page -----------------------------------------------------------------------------
 
@@ -100,13 +238,14 @@ export function showChord(name, notation = "latin", steps = 0) {
  * The line as words and gaps, cut where a chord stands:
  * [{ blank, parts: [{ text, from, chord: index | null, push, dash }] }]. `push` (in em) opens room before a
  * chord that would touch the one before it, and `dash` says that the room is inside a word. `measure(text, face)`
- * gives a width in em ("text" or "chord").
+ * gives a width in em ("text" or "chord"). `mine` is the player's own version.
  */
-export function layLine(line, { notation = "latin", steps = 0, chords = true, measure }) {
+export function layLine(line, { chords = true, measure, ...how }) {
   const { text } = line;
   const at = new Map();
   if (chords) {
     line.chords.forEach((chord, index) => {
+      if (chord.mine && !how.mine) return;
       const where = Math.min(chord.at, text.length);
       at.set(where, [...(at.get(where) || []), index]);
     });
@@ -120,7 +259,7 @@ export function layLine(line, { notation = "latin", steps = 0, chords = true, me
       let push = 0;
       if (chord !== null) {
         push = Math.max(0, end - x);
-        end = x + push + measure(showChord(line.chords[chord].name, notation, steps), "chord") + 0.35;
+        end = x + push + measure(chordLabel(line.chords[chord], how), "chord") + 0.35;
       }
       const piece = last ? words : "";
       parts.push({ text: piece, from, chord, push, dash: push > 0.42 && parts.length > 0 && !!piece.trim() });
@@ -159,10 +298,10 @@ export const withLine = (song, s, l, change) => ({
 });
 
 /** A chord put over a letter; one already there gives way to it. Returns [song, its index]. */
-export function putChord(song, s, l, at, name) {
+export function putChord(song, s, l, at, name, more = {}) {
   let index = -1;
   const next = withLine(song, s, l, (line) => {
-    const chord = { at: Math.min(at, line.text.length), name };
+    const chord = { ...more, at: Math.min(at, line.text.length), name };
     const rest = line.text ? line.chords.filter((other) => other.at !== chord.at || chord.at === line.text.length) : line.chords;
     const chords = sorted([...rest, chord]);
     index = chords.indexOf(chord);
@@ -188,14 +327,28 @@ export function moveChord(song, from, to) {
   const chord = song.sections[from.s].lines[from.l].chords[from.index];
   const same = from.s === to.s && from.l === to.l;
   if (same && chord.at === to.at) return [song, from.index];
-  return putChord(dropChord(song, from.s, from.l, from.index), to.s, to.l, to.at, chord.name);
+  const { doubt, alt, ...sure } = chord;
+  return putChord(dropChord(song, from.s, from.l, from.index), to.s, to.l, to.at, chord.name, sure);
 }
 
-export const shiftSong = (song, steps) => ({
+/** In a line without words the chords have no letters: one goes before or after its neighbour. */
+export function swapChord(song, s, l, index, by) {
+  const to = index + by;
+  if (!song.sections[s].lines[l].chords[to]) return [song, index];
+  return [withLine(song, s, l, (line) => {
+    const chords = [...line.chords];
+    [chords[index], chords[to]] = [chords[to], chords[index]];
+    return { ...line, chords };
+  }), to];
+}
+
+/** The song in another key, with its chords written as they are in it. */
+export const shiftSong = (song, steps, letters = lettersFor(song, steps)) => ({
   ...song,
+  ...(song.key && { key: shiftKey(song.key, steps) }),
   sections: song.sections.map((section) => ({
     ...section,
-    lines: section.lines.map((line) => ({ ...line, chords: line.chords.map((chord) => ({ ...chord, name: shiftChord(chord.name, steps), ...(chord.alt && { alt: shiftChord(chord.alt, steps) }) })) })),
+    lines: section.lines.map((line) => ({ ...line, chords: line.chords.map((chord) => ({ ...chord, ...Object.fromEntries(["name", "alt", "or"].filter((one) => chord[one]).map((one) => [one, shiftChord(chord[one], steps, letters)])) })) })),
   })),
 });
 
@@ -323,10 +476,10 @@ export const copyChords = (from, to) => ({
     const model = from.lines[i];
     if (!model) return line;
     const chords = [];
-    for (const { at, name } of model.chords) {
+    for (const { at, doubt, alt, ...kept } of model.chords) {
       let place = sameBeat(model.text, at, line.text);
       while (place < line.text.length && chords.some((other) => other.at === place)) place++; // two in a shorter word
-      chords.push({ at: place, name });
+      chords.push({ ...kept, at: place });
     }
     return { ...line, chords: sorted(chords) };
   }),
@@ -344,7 +497,6 @@ export function chordsOf(song) {
   return [...seen].sort((a, b) => b[1] - a[1]).map(([name]) => name);
 }
 
-/** The first words of a song, for its card. */
 /** The words of a section as they are sung: a chorus only named again is the one written out before it. */
 export function wholeSection(song, index) {
   const section = song.sections[index];
@@ -352,4 +504,5 @@ export function wholeSection(song, index) {
   return song.sections.slice(0, index).findLast((one) => one.kind === "chorus" && one.lines.length) || section;
 }
 
+/** The first words of a song, for its card. */
 export const firstWords = (song) => song.sections.flatMap((section) => section.lines).find((line) => line.text)?.text || "";

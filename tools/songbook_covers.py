@@ -4,8 +4,8 @@
     OPENAI_API_KEY=... uv run python tools/songbook_covers.py ink FOLDER [name...]    # the same ones in black ink
     uv run python tools/songbook_covers.py export FOLDER                              # the files the app serves
 
-The title is not in the drawing: Atalaya writes it over the calm part each one keeps (songs/covers.py), so that it
-can change.
+The title is not in the drawing: Atalaya writes it over the calm part each one keeps (songs/covers.py), so so that it
+can change. A cover with a picture to look like (FOLDER/<name>-like.jpg) is drawn after it.
 """
 
 from __future__ import annotations
@@ -46,7 +46,25 @@ SKY = (
     "The top 38% of the picture is only calm, nearly flat {}, left empty for a title: nothing but a few tiny {} there."
 )
 
+# After a cartoon of an old family songbook: its own look, not the others'.
+COMIC = """Draw a new cover in the spirit of the attached cartoon, which was photographed from an old songbook: the same
+kind of friendly comic character and the same technique, freshly drawn and clean. Bold, even black ink outlines, flat
+bright colours without gradients or texture, big round eyes, a big round nose. Ignore the photo's paper, shadows and
+light.
+The character is Olentzero, the Basque Christmas charcoal burner: a very big round belly, a wide black beret (txapela)
+with its little stalk, thick brown beard and moustache, a curved yellow pipe in his mouth, a blue-and-white checked
+neckerchief, a white shirt with a row of small round buttons, an open black jacket, blue knee breeches, white socks
+bound with crossed black laces and black abarka shoes. One hand holds a long wooden walking stick, the other a full
+brown sack over his shoulder. He stands facing us, whole from beret to shoes, good-humoured, about 58% of the page's
+height, centred in its lower part.
+Around him, kept simple and in the same outlines and flat colours: he stands on a white snowy hill, with a small white
+Basque farmhouse (red timber frame, low tiled roof, smoke from its chimney) and two or three round snowy mountains and
+pines far behind him.
+Portrait A4 cover, full bleed, no border, no frame. Absolutely no text, letters, numbers, signatures or logos."""
+
 COVERS = {
+    "alaia": f"""{COMIC}
+{SKY.format("pale winter-blue sky", "white snowflakes")}""",
     "olentzero": f"""{OLENTZERO}. He strides down a snowy mountain path towards us with a full burlap sack of charcoal
 and wrapped wooden toys on his shoulder and a glowing lantern in his hand. Behind and below him, a small Basque village
 with a stone church tower and lit windows, beech trees and round mountains. Night.
@@ -83,6 +101,7 @@ letters, border or signature."""
 
 # In black ink a star behind the title reads as one more dot of a letter: these parts are left white.
 WHITE = {
+    "alaia": (0.06, 0.05, 0.94, 0.3),
     "olentzero": (0.1, 0.08, 0.9, 0.26),
     "bikotea": (0.08, 0.09, 0.92, 0.2),
     "baserria": (0.08, 0.13, 0.92, 0.28),
@@ -105,21 +124,31 @@ def _ask(path: str, body: bytes, kind: str) -> bytes:
     return base64.b64decode(answer["data"][0]["b64_json"])
 
 
-def draw(folder: Path, name: str) -> None:
-    body = {"model": MODEL, "prompt": f"{STYLE}\n\n{COVERS[name]}", "size": SIZE, "quality": "high"}
-    (folder / f"{name}.png").write_bytes(_ask("generations", json.dumps(body).encode(), "application/json"))
-
-
-def ink(folder: Path, name: str) -> None:
+def _edit(picture: bytes, kind: str, prompt: str) -> bytes:
+    """A drawing made from another picture."""
     edge = uuid.uuid4().hex
-    fields = {"model": MODEL, "prompt": INK, "size": SIZE, "quality": "high"}
+    fields = {"model": MODEL, "prompt": prompt, "size": SIZE, "quality": "high"}
     parts = [
         f'--{edge}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n' for key, value in fields.items()
     ]
-    parts.append(f'--{edge}\r\nContent-Disposition: form-data; name="image"; filename="{name}.png"\r\n')
-    parts.append("Content-Type: image/png\r\n\r\n")
-    body = "".join(parts).encode() + (folder / f"{name}.png").read_bytes() + f"\r\n--{edge}--\r\n".encode()
-    (folder / f"{name}-ink.png").write_bytes(_ask("edits", body, f"multipart/form-data; boundary={edge}"))
+    parts.append(f'--{edge}\r\nContent-Disposition: form-data; name="image"; filename="picture.{kind}"\r\n')
+    parts.append(f"Content-Type: image/{kind}\r\n\r\n")
+    body = "".join(parts).encode() + picture + f"\r\n--{edge}--\r\n".encode()
+    return _ask("edits", body, f"multipart/form-data; boundary={edge}")
+
+
+def draw(folder: Path, name: str) -> None:
+    like = folder / f"{name}-like.jpg"
+    if like.exists():
+        made = _edit(like.read_bytes(), "jpeg", COVERS[name])
+    else:
+        body = {"model": MODEL, "prompt": f"{STYLE}\n\n{COVERS[name]}", "size": SIZE, "quality": "high"}
+        made = _ask("generations", json.dumps(body).encode(), "application/json")
+    (folder / f"{name}.png").write_bytes(made)
+
+
+def ink(folder: Path, name: str) -> None:
+    (folder / f"{name}-ink.png").write_bytes(_edit((folder / f"{name}.png").read_bytes(), "png", INK))
 
 
 def export(folder: Path) -> None:

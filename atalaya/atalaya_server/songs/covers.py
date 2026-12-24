@@ -30,6 +30,7 @@ class Art:
 
 
 ARTS: dict[str, Art] = {
+    "alaia": Art(0.17, 0.84, 0.24, NIGHT, (150, 34, 32), (0.3, 1)),
     "olentzero": Art(0.19, 0.82, 0.24, CREAM, (240, 190, 92), (0.36, 1)),
     "bikotea": Art(0.2, 0.84, 0.24, (150, 34, 32), NIGHT, (0.36, 1)),
     "baserria": Art(0.21, 0.82, 0.22, CREAM, (240, 190, 92), (0.34, 1)),

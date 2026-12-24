@@ -191,6 +191,17 @@ a.sg-song:active { transform: scale(0.985); }
 .se-tools { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 .se-tone { display: inline-flex; align-items: center; gap: 8px; color: var(--text-2); font-size: 14px; font-weight: 580; }
 .se-tone .round { width: 36px; height: 36px; }
+.se-key { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 13px; border: 0; border-radius: 999px; background: var(--surface-3); color: var(--text); font: 580 14px var(--font); }
+.se-key small { color: var(--text-2); font-size: 13px; }
+.se-key b { min-width: 1.3em; font: 760 16px var(--display); text-align: center; }
+.se-key .icon { width: 14px; height: 14px; color: var(--text-3); }
+.se-keyboard { display: grid; order: 9; flex: 1 0 100%; gap: 10px; padding: 14px; border-radius: 18px; background: var(--surface-3); }
+.se-keyboard-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 32px; font: 620 15px var(--font); }
+.se-tones { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.se-tones button { height: 44px; padding: 0; border: 0; border-radius: 13px; background: var(--surface-solid); color: var(--text); font: 680 16px var(--font); }
+.se-tones button[aria-pressed="true"] { background: var(--text); color: var(--surface-solid); }
+.se-keyboard .se-link { justify-self: start; }
+.se-trans { display: inline-flex; align-items: center; height: 32px; padding: 0 13px; border-radius: 999px; background: color-mix(in srgb, var(--warn) 20%, transparent); color: var(--text); font: 720 14.5px var(--font); white-space: nowrap; }
 .se-sheet { position: relative; gap: 1.3em; padding: 6px 0; font-size: 19px; }
 .se-sheet .sb-section { display: block; padding-left: 1em; }
 .se-sheet .sb-section.chorus::before { left: 0; }
@@ -240,8 +251,20 @@ a.sg-song:active { transform: scale(0.985); }
 .se-keys button[aria-pressed="true"] { background: var(--text); color: var(--surface-solid); }
 .se-keys.known button { background: color-mix(in srgb, #b0242c 16%, transparent); }
 .se-keys.known button[aria-pressed="true"] { background: #b0242c; color: #fff; }
-.se-keys.roots { margin: 0; padding: 0; }
+.se-keys.roots { gap: 5px; margin: 0; padding: 0; }
 .se-keys.roots button { flex: 1 1 0; min-width: 0; padding: 0; }
+.se-keys.roots .sign { font-size: 18px; }
+.se-keys button:disabled { opacity: 0.4; }
+.se-panes { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.se-panes > div { display: flex; gap: 2px; min-width: 0; overflow-x: auto; }
+.se-panes button { flex: none; height: 34px; padding: 0 11px; border: 0; border-radius: 999px; background: none; color: var(--text-2); font: 620 14px var(--font); }
+.se-panes button[aria-selected="true"], .se-panes button[aria-pressed="true"] { background: var(--surface-3); color: var(--text); }
+.se-panes > button { display: grid; place-items: center; width: 40px; padding: 0; }
+.se-panes .icon { width: 19px; height: 19px; }
+.se-sides { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; }
+.se-sides i { color: var(--text-3); font: 500 14px var(--font); }
+.se-sides button { flex: none; min-width: 40px; height: 34px; padding: 0 11px; border: 0; border-radius: 11px; background: var(--surface-3); color: var(--text); font: 720 17px var(--display); }
+.se-sides button[aria-checked="true"] { background: var(--text); color: var(--surface-solid); }
 .se-keys .icon { width: 17px; height: 17px; }
 .se-keys input { flex: none; width: 130px; height: 44px; padding: 0 12px; border: 1.5px solid var(--accent); border-radius: 13px; background: var(--surface-solid); font: 600 16px var(--font); outline: none; }
 
@@ -295,3 +318,4 @@ a.sg-song:active { transform: scale(0.985); }
   /* With the photo and the tray both in sight, the song needs the rest. */
   .choosing .se-photo-body { max-height: 24dvh; }
 }
+@media (max-width: 480px) { .sg-version { display: grid; grid-template-columns: repeat(3, auto); } .sg-version button { padding-inline: 8px; } .sg-version .icon { display: none; } }

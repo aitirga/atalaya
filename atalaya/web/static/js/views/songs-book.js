@@ -18,6 +18,7 @@ const LAYOUTS = [
 
 // The drawings are songbook/covers/ (songs/covers.py): each in colour, and in black ink to print at home or colour in.
 const COVERS = [
+  { value: "alaia", label: "Olentzero alaia" },
   { value: "olentzero", label: "Olentzero" },
   { value: "bikotea", label: "Olentzero eta Mari Domingi" },
   { value: "baserria", label: "Baserria" },
@@ -168,6 +169,7 @@ function Field({ label, value, placeholder, needed = false, onSave }) {
 
 export function BookTab({ data, act, home }) {
   const { book } = data;
+  const version = !book.chords ? "words" : book.mine ? "mine" : "chords";
   const usable = data.songs.filter((song) => !song.pending && song.sections.length);
   const chosen = book.songs.map((id) => usable.find((song) => song.id === id)).filter(Boolean);
   const rest = usable.filter((song) => !book.songs.includes(song.id));
@@ -208,10 +210,12 @@ export function BookTab({ data, act, home }) {
       </div>
       <div class="card sg-box">
         <h3>Cómo se imprime</h3>
-        <${Pills} label="Versión" className="sg-version" value=${String(book.chords)} onChange=${(value) => set({ chords: value === "true" })} options=${[
-          { value: "false", label: "Solo letra", icon: "list" },
-          { value: "true", label: "Letra y acordes", icon: "note" },
+        <${Pills} label="Versión" className="sg-version" value=${version} onChange=${(value) => set({ chords: value !== "words", mine: value === "mine" })} options=${[
+          { value: "words", label: "Solo letra", icon: "list" },
+          { value: "chords", label: "Con acordes", icon: "note" },
+          { value: "mine", label: "Mi versión", icon: "user" },
         ]} />
+        ${version === "mine" && html`<p class="sg-note">Con acordes, tus otras opciones entre paréntesis y el Trans del piano.</p>`}
         <div class="sg-layouts" role="radiogroup" aria-label="Formato">
           ${LAYOUTS.map((item) => html`<button type="button" role="radio" key=${item.value} aria-checked=${String(item.value === book.layout)} onClick=${() => item.value !== book.layout && set({ layout: item.value })}>
             <span class=${`sg-paper${item.wide ? " wide" : ""}${item.fold ? " fold" : ""}${item.flow ? " flow" : ""} n${item.cells}`} aria-hidden="true">${Array.from({ length: item.cells }, (_, i) => html`<i key=${i}></i>`)}</span>
@@ -221,14 +225,14 @@ export function BookTab({ data, act, home }) {
         ${book.layout === "booklet" && html`<p class="sg-note">Imprime a doble cara, girando por el lado corto. Dobla las hojas por la mitad y grápalas.</p>`}
         <div class="sg-options">
           <div><span>Páginas</span><${Pills} label="Páginas" value=${book.style} onChange=${(style) => set({ style, cover_color: style === "navidad" })} options=${[{ value: "navidad", label: "En color" }, { value: "sencillo", label: "En negro" }]} /></div>
-          ${book.chords && html`<div><span>Acordes</span><${Pills} label="Nombre de los acordes" value=${book.notation} onChange=${(notation) => set({ notation })} options=${[{ value: "latin", label: "Do Re Mi" }, { value: "english", label: "C D E" }]} /></div>`}
+          ${book.chords && html`<div><span>Acordes</span><${Pills} label="Nombre de los acordes" value=${book.notation} onChange=${(notation) => set({ notation })} options=${[{ value: "english", label: "C D E" }, { value: "latin", label: "Do Re Mi" }]} /></div>`}
           <div class="sg-switch"><span>Índice</span><${Toggle} on=${book.index} label="Índice" onChange=${(index) => set({ index })} /></div>
         </div>
       </div>
     </div>
     <div class="sg-column sg-side">
       <${Preview} stamp=${stamp} ready=${chosen.length > 0} />
-      ${chosen.length > 0 && html`<a class="sg-primary sg-wide" ...${pdf}><${Icon} name="download" />${book.chords ? "PDF con acordes" : "PDF solo letra"}</a>`}
+      ${chosen.length > 0 && html`<a class="sg-primary sg-wide" ...${pdf}><${Icon} name="download" />${{ words: "PDF solo letra", chords: "PDF con acordes", mine: "PDF de mi versión" }[version]}</a>`}
     </div>
   </div>`;
 }

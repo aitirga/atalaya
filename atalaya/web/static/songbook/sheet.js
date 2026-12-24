@@ -2,7 +2,7 @@
 // page of the songbook's QR.
 
 import { html } from "../vendor/preact-htm.js";
-import { labelOf, layLine, showChord } from "./model.js";
+import { chordLabel, labelOf, layLine, lettersFor } from "./model.js";
 
 const FACES = { text: '500 100px Lora, Georgia, serif', chord: '800 100px ui-rounded, "SF Pro Rounded", system-ui, sans-serif' };
 const CHORD_SIZE = 0.82; // of the words' size, as in sheet.css
@@ -24,13 +24,14 @@ export function measure(text, face) {
 document.fonts?.addEventListener?.("loadingdone", () => widths.clear());
 
 /** `Chord` draws a chord ({ chord, index, label }); the editor gives its own, which can be dragged. */
-export function Line({ line, notation, steps = 0, chords = true, Chord = null, ...rest }) {
-  const units = layLine(line, { notation, steps, chords, measure });
+export function Line({ line, notation, steps = 0, letters = null, mine = false, chords = true, Chord = null, ...rest }) {
+  const how = { notation, steps, letters, mine };
+  const units = layLine(line, { ...how, chords, measure });
   const part = (piece, i) => html`<span class="sb-part" key=${i} style=${piece.push ? `padding-left:${piece.push.toFixed(3)}em` : null} data-dash=${piece.dash ? piece.push.toFixed(2) : null}>
     ${piece.chord !== null &&
     (Chord
-      ? html`<${Chord} chord=${line.chords[piece.chord]} index=${piece.chord} label=${showChord(line.chords[piece.chord].name, notation, steps)} push=${piece.push} />`
-      : html`<b class="sb-chord" style=${piece.push ? `left:${(piece.push / CHORD_SIZE).toFixed(3)}em` : null}>${showChord(line.chords[piece.chord].name, notation, steps)}</b>`)}
+      ? html`<${Chord} chord=${line.chords[piece.chord]} index=${piece.chord} label=${chordLabel(line.chords[piece.chord], how)} push=${piece.push} />`
+      : html`<b class="sb-chord" style=${piece.push ? `left:${(piece.push / CHORD_SIZE).toFixed(3)}em` : null}>${chordLabel(line.chords[piece.chord], how)}</b>`)}
     ${piece.dash && html`<i class="sb-dash" style=${`width:${piece.push.toFixed(3)}em`} aria-hidden="true">-</i>`}<span data-from=${piece.from}>${piece.text || "\u200b"}</span></span>`;
   return html`<p class="sb-line" ...${rest}>${units.map((unit, i) =>
     unit.parts.some((piece) => piece.chord !== null)
@@ -39,8 +40,10 @@ export function Line({ line, notation, steps = 0, chords = true, Chord = null, .
   )}${!line.text && !line.chords.length ? "\u200b" : ""}</p>`;
 }
 
-/** `now` is the section being sung, which stands out; with `onSection` each one can be chosen. */
-export function SongSheet({ song, notation, steps = 0, chords = true, now = null, onSection = null }) {
+/** `now` is the section being sung, which stands out; with `onSection` each one can be chosen. `mine` shows the
+ * player's own version: the other chords they can play and those that are only theirs. */
+export function SongSheet({ song, notation, steps = 0, chords = true, mine = false, now = null, onSection = null }) {
+  const letters = steps ? lettersFor(song, steps) : null;
   const verses = song.sections.filter((section) => section.kind === "verse" && section.lines.some((line) => line.text));
   const place = (i) => ({
     "data-section": i,
@@ -49,13 +52,13 @@ export function SongSheet({ song, notation, steps = 0, chords = true, now = null
   const mark = (i) => (i === now ? " now" : "");
   return html`<div class=${`sb-sheet${now === null ? "" : " led"}`}>
     ${song.sections.map((section, i) => {
-      const lines = section.lines.filter((line) => line.text || (chords && line.chords.length));
+      const lines = section.lines.filter((line) => line.text || (chords && line.chords.some((chord) => mine || !chord.mine)));
       if (!lines.length && (section.lines.length || section.kind !== "chorus")) return null;
       const number = verses.length > 1 ? verses.indexOf(section) + 1 : 0;
       if (!lines.length) return html`<p key=${i} class=${`sb-again${mark(i)}`} ...${place(i)}>${labelOf(section.kind)}</p>`;
       return html`<section key=${i} class=${`sb-section ${section.kind}${mark(i)}`} ...${place(i)}>
         ${section.kind !== "verse" ? html`<h3>${labelOf(section.kind)}</h3>` : number > 0 && html`<span class="sb-number">${number}.</span>`}
-        ${lines.map((line, j) => html`<${Line} key=${j} line=${line} notation=${notation} steps=${steps} chords=${chords} />`)}
+        ${lines.map((line, j) => html`<${Line} key=${j} line=${line} notation=${notation} steps=${steps} letters=${letters} mine=${mine} chords=${chords} />`)}
       </section>`;
     })}
   </div>`;

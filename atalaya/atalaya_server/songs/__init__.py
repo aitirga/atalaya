@@ -383,7 +383,7 @@ def setup(
         _same_origin(request)
         _, document = await printed_book()
         name = re.sub(r"[^A-Za-z0-9]+", "-", songs.book["title"]).strip("-") or "Cancionero"
-        name += "-acordes" if songs.book["chords"] else "-letras"
+        name += ("-piano" if songs.book["mine"] else "-acordes") if songs.book["chords"] else "-letras"
         headers = {**PRIVATE, "Content-Disposition": f'inline; filename="{name}.pdf"'}
         return web.Response(body=document, content_type="application/pdf", headers=headers)
 

@@ -13,7 +13,7 @@ from typing import Any
 
 from .covers import NAMES as COVERS
 from .demo import demo_songs
-from .music import NOTATIONS, clean_song, words
+from .music import NOTATIONS, as_sung, clean_song, words
 from .pdf import LAYOUTS, STYLES
 
 SHARE_SECONDS = 24 * 3600
@@ -24,13 +24,19 @@ BOOK: dict[str, Any] = {
     "songs": [],
     "layout": "one",
     "style": "navidad",
-    "notation": "latin",
+    "notation": "english",
     "chords": True,
+    "mine": False,  # with the chords, the player's own version: the other ones they can play, and the piano's transpose
     "cover": True,
-    "cover_art": "olentzero",
+    "cover_art": "alaia",
     "cover_color": True,
     "index": True,
 }
+
+
+# The defaults that changed since a book was first kept: it takes them once, and keeps what is chosen later.
+VERSION = 2
+CHANGED = ("notation", "cover_art")
 
 
 def christmas(now: float) -> str:
@@ -52,6 +58,8 @@ class Songs:
         kept = json.loads(self.path.read_text()) if self.path and self.path.exists() else {}
         self.songs: list[dict[str, Any]] = kept.get("songs", [])
         self.book: dict[str, Any] = {**BOOK, "songs": [], **kept.get("book", {})}
+        if kept.get("version", 1) < VERSION:
+            self.book.update({name: BOOK[name] for name in CHANGED})
         self.share: dict[str, Any] | None = kept.get("share")
         self.watchers: list[Callable[[], None]] = []  # told when anything is saved
         self._marked: str | None = None
@@ -80,7 +88,9 @@ class Songs:
         temporary = self.path.with_suffix(".tmp")
         temporary.touch(mode=0o600)
         temporary.write_text(
-            json.dumps({"songs": self.songs, "book": self.book, "share": self.share}, ensure_ascii=False)
+            json.dumps(
+                {"version": VERSION, "songs": self.songs, "book": self.book, "share": self.share}, ensure_ascii=False
+            )
         )
         temporary.replace(self.path)
 
@@ -139,7 +149,7 @@ class Songs:
         for name, choices in (("layout", LAYOUTS), ("style", STYLES), ("notation", NOTATIONS), ("cover_art", COVERS)):
             if raw.get(name) in choices:
                 book[name] = raw[name]
-        for name in ("chords", "cover", "cover_color", "index"):
+        for name in ("chords", "mine", "cover", "cover_color", "index"):
             if isinstance(raw.get(name), bool):
                 book[name] = raw[name]
         if "title" in raw:
@@ -202,7 +212,7 @@ class Songs:
 
     def shown_sections(self, song: dict[str, Any], chords: bool) -> list[int]:
         """Which of its sections somebody outside is given."""
-        return [i for i, section in enumerate(song["sections"]) if _as_sung(section, chords)]
+        return [i for i, section in enumerate(song["sections"]) if as_sung(section, chords)]
 
     def mark(self) -> str:
         """A name for exactly what the link shows now: it changes when any of it does."""
@@ -217,9 +227,12 @@ class Songs:
         share = self.shared()
         if share is None:
             return None
-        songs = [{key: song[key] for key in ("id", "title", "author", "sections")} for song in self.chosen()]
+        songs = [
+            {"key": song.get("key", ""), **{name: song[name] for name in ("id", "title", "author", "sections")}}
+            for song in self.chosen()
+        ]
         for song in songs:
-            sections = [_as_sung(section, share["chords"]) for section in song["sections"]]
+            sections = [as_sung(section, share["chords"]) for section in song["sections"]]
             song["sections"] = [section for section in sections if section]
         return {
             "title": self.book["title"],
@@ -230,13 +243,3 @@ class Songs:
             "end": share["end"],
             "songs": songs,
         }
-
-
-def _as_sung(section: dict[str, Any], chords: bool) -> dict[str, Any] | None:
-    """A section as somebody outside sees it: without doubts nor photos, and only its words if so chosen."""
-    lines = []
-    for line in section["lines"]:
-        over = [{"at": chord["at"], "name": chord["name"]} for chord in line["chords"]] if chords else []
-        if line["text"] or chords:
-            lines.append({"text": line["text"], "chords": over})
-    return {"kind": section["kind"], "lines": lines} if lines or not section["lines"] else None
