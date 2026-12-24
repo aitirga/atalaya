@@ -203,7 +203,7 @@ function Print({ pages, book, stamp }) {
       ? html`<p class="sg-note">Enciende la impresora y comprueba que está en el Wi‑Fi de casa.</p><button type="button" class="btn" onClick=${look}><${Icon} name="refresh" />Buscar otra vez</button>`
       : paper.busy
         ? html`<div role="status"><b>${job.state === "making" ? "Preparando las páginas…" : job.state === "waiting" ? `Esperando a que acabe la copia ${job.copy - 1} de ${job.copies}` : `Enviando a la impresora${copy}`}</b>
-            <progress max="1" value=${["making", "waiting"].includes(job.state) ? null : job.part}></progress></div>
+            ${["making", "waiting"].includes(job.state) ? html`<progress key="some"></progress>` : html`<progress key="part" max="1" value=${job.part}></progress>`}</div>
           <p class="sg-note">Para parar lo que ya está saliendo, pulsa Stop en la impresora.</p>
           ${(job.copies > 1 || job.state === "making") && html`<button type="button" class="btn" onClick=${stop}><${Icon} name="x" />${job.state === "making" ? "Cancelar" : "No enviar más copias"}</button>`}`
         : html`${job?.state === "sent" && html`<p class="sg-note" role="status">Enviado a la impresora: ${job.sheets * job.copies === 1 ? "1 hoja" : `${job.sheets * job.copies} hojas`}.</p>`}

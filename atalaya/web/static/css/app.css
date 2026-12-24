@@ -400,9 +400,10 @@ a.banner { text-decoration: none; }
   left: 50%;
   bottom: calc(28px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  max-width: calc(100vw - 32px);
+  width: max-content; /* being at half the screen, it would only have the other half */
+  max-width: min(calc(100vw - 32px), 460px);
   padding: 12px 18px;
-  border-radius: 999px;
+  border-radius: 23px;
   background: var(--text);
   color: var(--bg);
   font-weight: 520;

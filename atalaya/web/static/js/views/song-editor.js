@@ -34,10 +34,12 @@ function useSong(kept) {
   const saver = saverOf(kept);
   const [song, setSong] = useState(() => saver.song || editable(kept));
   const [status, setStatus] = useState(saver.status);
+  const [why, setWhy] = useState(saver.refused); // it was not kept, and not for lack of connection
   const live = useRef({ song, rev: kept.rev, past: [], future: [], stroke: null }).current;
-  /** The song came changed from elsewhere: there is nothing here to go back to. */
-  const start = (from) => {
-    live.past = [];
+  /** The song came changed from elsewhere: there is nothing here to go back to but `mine`, what was written here
+      and could not stay. */
+  const start = (from, mine = null) => {
+    live.past = mine ? [editable(mine)] : [];
     live.future = [];
     live.song = editable(from);
     live.rev = from.rev;
@@ -69,12 +71,18 @@ function useSong(kept) {
   useEffect(() => {
     saver.listen = (fresh = null) => {
       if (fresh) {
-        start(fresh);
-        toast("La canción cambió en otro dispositivo. Aquí tienes la última versión.");
+        start(fresh, saver.take());
+        toast("La canción cambió en otro dispositivo. Aquí tienes la última versión; con Deshacer vuelves a la tuya.");
       }
       live.rev = Math.max(live.rev, saver.rev);
       setStatus(saver.status);
+      setWhy(saver.refused);
     };
+    const mine = saver.take();
+    if (mine) {
+      start(kept, mine);
+      toast("La canción cambió en otro dispositivo y lo que escribiste aquí no se guardó. Con Deshacer lo recuperas.");
+    }
     return () => {
       saver.listen = null;
       saver.flush();
@@ -84,7 +92,7 @@ function useSong(kept) {
   useEffect(() => {
     if (kept.rev > live.rev && !saver.song) start(kept);
   }, [kept.rev]);
-  return { song, status, update, undo: () => step("past", "future"), redo: () => step("future", "past"), canUndo: live.past.length > 0, canRedo: live.future.length > 0 };
+  return { song, status, why, update, undo: () => step("past", "future"), redo: () => step("future", "past"), canUndo: live.past.length > 0, canRedo: live.future.length > 0 };
 }
 
 // ---- finding letters on the screen -----------------------------------------------------------------
@@ -721,7 +729,7 @@ function useTips(id, rev, status, parts) {
 const SAVED = { saved: "Guardado", saving: "Guardando…", error: "Sin conexión, se guardará al volver" };
 
 export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, onRead, onRemove, home }) {
-  const { song, status, update, undo, redo, canUndo, canRedo } = useSong(kept);
+  const { song, status, why, update, undo, redo, canUndo, canRedo } = useSong(kept);
   const [mode, setMode] = useState("chords");
   const [selection, setSelection] = useState(null); // { s, l, index } a chord, or { s, l, at } a letter
   const [photo, setPhoto] = useState(() => kept.photos.length > 0 && matchMedia("(min-width: 1080px)").matches);
@@ -755,7 +763,7 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
   };
   useEffect(() => {
     const onKey = (event) => {
-      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" || event.target.closest?.("input")) return;
+      if (!(event.metaKey || event.ctrlKey) || event.key.toLowerCase() !== "z" || event.target.closest?.("input, .sf-paste")) return;
       event.preventDefault();
       back(event.shiftKey ? redo : undo);
     };
@@ -774,6 +782,13 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
   };
   const [told, setTold] = useTips(kept.id, kept.rev, status, partsOf(song));
   const [sheet, setSheet] = useState(null); // "search" | "tips"
+  const [none, setNone] = useState(false); // chords were looked for, and there were none
+  const looking = useRef(playing);
+  useEffect(() => {
+    if (playing) setNone(false);
+    else if (looking.current) setNone(true);
+    looking.current = playing;
+  }, [playing]);
   const sung = song.sections.some((section) => textOf(section).trim());
   const tips = told && !kept.guess ? splitTips(told.tips.filter((tip) => stands(song, tip))) : [[], []];
   const show = (next) => { setSelection(null); setSheet(next); };
@@ -781,7 +796,7 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
   return html`<div class=${`song-editor${photo ? " with-photo" : ""}${selection && mode === "chords" ? " choosing" : ""}`}>
     <header class="se-head">
       <a class="round" href=${home} aria-label="Volver a las canciones"><${Icon} name="back" /></a>
-      <div class="grow"><h2>${song.title || "Sin título"}</h2><small class=${status} role="status">${SAVED[status]}</small></div>
+      <div class="grow"><h2>${song.title || "Sin título"}</h2><small class=${status} role="status">${status === "refused" ? `Sin guardar: ${why}` : SAVED[status]}</small></div>
       <button type="button" class="round" aria-label="Deshacer" title="Deshacer" disabled=${!canUndo} onClick=${() => back(undo)}><${Icon} name="undo" /></button>
       <button type="button" class="round" aria-label="Rehacer" title="Rehacer" disabled=${!canRedo} onClick=${() => back(redo)}><${Icon} name="redo" /></button>
     </header>
@@ -835,8 +850,8 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
     </div>`}
     ${ai && !song.sections.some(hasChords) && song.sections.some((section) => textOf(section).trim()) && html`<div class="card se-doubts" role="note">
       <${Icon} name="note" />
-      <div class="grow"><b>${playing ? "Buscando acordes…" : "Sin acordes"}</b><p>${playing ? "Aparecerán aquí en un momento." : "Se buscan en los cancioneros y, si no están, la IA propone unos sencillos."}</p></div>
-      ${!playing && html`<span class="sg-row"><button type="button" class="btn small primary" disabled=${status !== "saved"} onClick=${onPlay}>Proponer acordes</button></span>`}
+      <div class="grow"><b>${playing ? "Buscando acordes…" : none ? "No ha salido ninguna propuesta" : "Sin acordes"}</b><p>${playing ? "Aparecerán aquí en un momento." : none ? "Prueba con «Buscar acordes» y otro título, o vuelve a intentarlo dentro de un rato." : "Se buscan en los cancioneros y, si no están, la IA propone unos sencillos."}</p></div>
+      ${!playing && html`<span class="sg-row"><button type="button" class="btn small primary" disabled=${status !== "saved"} onClick=${onPlay}>${none ? "Intentarlo otra vez" : "Proponer acordes"}</button></span>`}
     </div>`}
     <div class="se-body">
       ${photo && html`<${Photo} photos=${kept.photos} line=${selection && full.sections[selection.s]?.lines[selection.l]} onClose=${() => setPhoto(false)} />`}

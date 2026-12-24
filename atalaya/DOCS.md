@@ -1239,7 +1239,7 @@ print or to follow on a phone.
   sheet, and for bridges noted in a margin and the «Trans» of the piano, which is
   shown and never applied. It saves on its own, with undo; what is changed with no connection is kept in the browser and
   sent when it is back. When the song changed on another device meanwhile, that
-  version is kept and shown.
+  version is kept and shown, and undo brings back what was written here.
 - **Songs without chords** first get the ones somebody else has written for them. They are looked for in two
   songbooks of Basque songs that kitarrazkantuak.weebly.com gives away as PDF (some 880 songs, fetched once and kept
   in the songbook's folder, 15 MB) by their words, and by title in AcordesWeb and LaCuerda. It costs nothing. They are put
@@ -1314,8 +1314,9 @@ print or to follow on a phone.
   another. The cover and the index have a whole page each (of the booklet, in the booklet; lying, with two songs a page), and the index is never
   longer: it goes in two columns when it needs them. What the book, its poster, the page of the QR and the big screen
   say is in Basque (Leloa, Zubia, Aurkibidea…); the tool itself stays in Spanish. A «(bis)», «(x3)» or «(2 aldiz)» at the end of
-  a line is shown as a pill, on paper and on the screens, and stays as text in the editor; a chorus is on tinted paper. Each song takes the largest type that fits. The pages are shown as they
-  will be printed.
+  a line is shown as a pill, on paper and on the screens, and stays as text in the editor; a chorus is on tinted paper. Each song takes the largest type that fits, over as few pages as it can; its number and title are again at the top of
+  the second. The pages are shown as they will be printed. With 2 or 4 songs a page, sheets that are going to be cut
+  are better printed on one side.
 - **What is sung again**: with the chords, on paper and on every screen, a chorus only named
   («Leloa») or a part only begun («Araban bagare…») is written out in full where it is sung,
   and one written again with the same words but no chords takes them from the time before, so
@@ -1329,7 +1330,8 @@ print or to follow on a phone.
 - **Printing at home**: whoever lives there prints the book on the house's Canon PIXMA
   (MG6100 series), found on the network by itself, from any device: copies, which sheets, on
   both sides and in black or colour. Atalaya makes the pages with the free Gutenprint driver and
-  sends them itself; it knows what the printer has taken, not what has come out. A job that breaks is not repeated.
+  sends them itself; it knows what the printer has taken, not what has come out. A job that breaks is not repeated. While the printer is busy
+  with a copy, the next one waits for up to ten minutes.
 - **Compartir**: a QR that opens the book on anybody's device for 24 hours, with
   or without the chords, and the screen kept on. Each reader has larger or
   smaller type, the names of the chords, a tone of their own and a button that

@@ -41,8 +41,9 @@ export async function songsApi(path = "", method = "GET", data, leaving = false)
   });
   const answer = response.headers.get("Content-Type")?.includes("json") ? await response.json() : null;
   if (!response.ok) {
-    const error = new Error(response.status === 413 ? "La foto pesa demasiado" : answer?.error || (await response.text().catch(() => "")).slice(0, 160) || "No hay conexión con Atalaya");
+    const error = new Error(response.status === 413 ? (file ? "La foto pesa demasiado" : "Es demasiado largo") : answer?.error || (await response.text().catch(() => "")).slice(0, 160) || "No hay conexión con Atalaya");
     error.answer = answer;
+    error.status = response.status;
     error.gone = response.status === 404;
     throw error;
   }

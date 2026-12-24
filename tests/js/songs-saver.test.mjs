@@ -71,9 +71,65 @@ test("a song changed on another device comes as it is there", async () => {
   await saver.flush();
   assert.deepEqual(seen, ["De otro"]);
   assert.equal(saver.rev, 5);
+  assert.equal(drafts().c.lost, true, "what was here is kept until the editor offers it");
+  saver.take();
   assert.deepEqual(drafts(), {});
 
   kept.set("atalaya.songs.unsaved", JSON.stringify({ d: { rev: 1, song: song("Vieja"), save: "x" } }));
   const [shown] = (await open()).resume([{ id: "d", rev: 3, ...song("Nueva") }], async () => assert.fail("not sent"), () => {});
   assert.equal(shown.title, "Nueva");
+});
+
+test("what was written here is offered when the song had changed elsewhere", async () => {
+  kept.clear();
+  const page = await open();
+  const there = { id: "e", rev: 5, ...song("De la tableta") };
+  page.resume([{ id: "e", rev: 1, ...song("Antes") }], async () => { throw stale(there); }, () => {});
+  const saver = page.saverOf({ id: "e", rev: 1 });
+  let offered = null;
+  saver.listen = (fresh) => { if (fresh) offered = [fresh.title, saver.take()?.title]; };
+  saver.put(song("Del móvil"));
+  await saver.flush();
+  assert.deepEqual(offered, ["De la tableta", "Del móvil"]);
+  assert.equal(saver.take(), null, "once");
+  assert.deepEqual(drafts(), {});
+
+  // With nobody looking, or from another day: it waits in the browser for the editor to be opened.
+  saver.listen = null;
+  saver.rev = 1;
+  saver.put(song("Otra del móvil"));
+  await saver.flush();
+  const later = await open();
+  const sent = [];
+  const [shown] = later.resume([there], async (...what) => sent.push(what), () => {});
+  assert.equal(shown.title, "De la tableta");
+  assert.equal(later.saverOf(there).status, "saved");
+  await later.saverOf(there).flush();
+  assert.deepEqual(sent, []);
+  assert.equal(later.saverOf(there).take().title, "Otra del móvil");
+  assert.deepEqual(drafts(), {});
+});
+
+test("what the server does not take is said, and not sent again and again", async () => {
+  kept.clear();
+  const page = await open();
+  let sent = 0;
+  let long = true;
+  const api = async () => {
+    sent++;
+    if (long) throw Object.assign(new Error("Demasiado larga"), { status: 400 });
+    return { rev: 2, changed: 1 };
+  };
+  page.resume([{ id: "f", rev: 1, ...song("Larga") }], api, () => {});
+  const saver = page.saverOf({ id: "f", rev: 1 });
+  saver.put(song("Más larga"));
+  await saver.flush();
+  assert.deepEqual([saver.status, saver.refused, sent], ["refused", "Demasiado larga", 1]);
+  assert.equal(drafts().f.song.title, "Más larga", "it is not lost");
+  long = false;
+  saver.put(song("Corta"));
+  assert.deepEqual([saver.refused, saver.status], ["", "saving"]);
+  await saver.flush();
+  clearTimeout(saver.timer);
+  assert.deepEqual([saver.status, sent, drafts()], ["saved", 2, {}]);
 });

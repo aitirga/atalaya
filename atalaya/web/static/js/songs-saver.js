@@ -1,5 +1,6 @@
 // What the songbook's editor saves, one saver for each song. It outlives the editor: a change made with no
-// connection is kept in the browser and sent when it comes back, even if somebody left the editor or the app.
+// connection is kept in the browser and sent when it comes back, even if somebody left the editor or the app. If
+// meanwhile the song was changed elsewhere, that one stays, and the one from here is kept for the editor to offer.
 
 const SAVE_MS = 700;
 const AGAIN_MS = 4000;
@@ -31,7 +32,7 @@ const name = () => Math.random().toString(36).slice(2, 12);
 
 class Saver {
   constructor(id, rev) {
-    Object.assign(this, { id, rev, waiting: null, sending: null, save: null, failed: false, timer: null, listen: null });
+    Object.assign(this, { id, rev, waiting: null, sending: null, save: null, failed: false, refused: "", lost: null, timer: null, listen: null });
   }
 
   /** The song as it was left here, if the server does not have it yet. */
@@ -40,11 +41,20 @@ class Saver {
   }
 
   get status() {
-    return this.failed ? "error" : this.song ? "saving" : "saved";
+    return this.refused ? "refused" : this.failed ? "error" : this.song ? "saving" : "saved";
+  }
+
+  /** What was written here and could not stay, once: whoever asks for it offers it. */
+  take() {
+    const { lost } = this;
+    this.lost = null;
+    if (lost && !this.song) keep(this.id, null);
+    return lost;
   }
 
   put(song) {
     this.waiting = song;
+    if (this.refused) Object.assign(this, { refused: "", failed: false });
     keep(this.id, { rev: this.rev, song, save: this.save });
     this.later(this.failed ? AGAIN_MS : SAVE_MS);
     this.listen?.();
@@ -78,6 +88,7 @@ class Saver {
         this.rev = there.rev;
         this.waiting ??= song;
       } else if (there || error.gone) {
+        if (there) this.lost = this.waiting || song;
         this.waiting = null;
         this.failed = false;
         if (there) {
@@ -88,13 +99,15 @@ class Saver {
       } else {
         this.waiting ??= song;
         this.failed = true;
+        // Not for lack of connection: sending the same again would not help. It waits for the next change.
+        if ([400, 413, 422].includes(error.status) && this.waiting === song) this.refused = error.message;
       }
     }
     this.sending = null;
     if (this.waiting) {
       keep(this.id, { rev: this.rev, song: this.waiting, save: this.save });
-      this.later(this.failed ? AGAIN_MS : 0);
-    } else keep(this.id, null);
+      if (!this.refused) this.later(this.failed ? AGAIN_MS : 0);
+    } else keep(this.id, this.lost && { song: this.lost, lost: true });
     this.listen?.(fresh);
   }
 }
@@ -122,11 +135,16 @@ export function resume(songs, api, onSaved) {
   for (const [id, draft] of Object.entries(read())) {
     if (savers.has(id)) continue;
     const song = songs.find((one) => one.id === id);
-    if (!song || song.pending || (song.rev !== draft.rev && song.save !== draft.save)) {
-      keep(id, null); // deleted, or changed elsewhere since
+    if (!song || song.pending) {
+      keep(id, null); // deleted, or its photo is being read again
       continue;
     }
     const saver = saverOf(song);
+    if (draft.lost || (song.rev !== draft.rev && song.save !== draft.save)) {
+      saver.lost = draft.song; // changed elsewhere since
+      keep(id, { song: draft.song, lost: true });
+      continue;
+    }
     saver.waiting = draft.song;
     saver.save = draft.save;
     saver.later(0);
