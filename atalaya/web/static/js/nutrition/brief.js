@@ -3,7 +3,7 @@ import { fmt, delta, dateLabel, ico, primeKeyboard } from "./common.js";
 import { useStripMenu } from "../views/quick-actions.js";
 import { Factors, ForecastFit } from "./fit.js";
 import { daysOf, shift, history } from "./model.js";
-import { evaluation, overview, periodStats, calendarRange, calendarStats, comparePeriods } from "./score.js";
+import { evaluation, upcoming, overview, periodStats, calendarRange, calendarStats, comparePeriods } from "./score.js";
 
 export function Yesterday({ data, days, cfg, onOpen }) {
   const day = shift(data.today, -1);
@@ -99,7 +99,8 @@ export function Forecast({ data, days, day }) {
   const [count, setCount] = useState(30);
   const source = data.forecasts?.[mode] || [];
   const result = evaluation(source, days, day, count);
-  const next = source.find((p) => p.day === shift(day, 1));
+  const next = upcoming(source, days, day, data.today);
+  const waiting = next?.day === day; // issued yesterday for today, with no weigh-in yet
   return html`<div class="nu-card nu-forecast">
     <div class="nu-line nu-space"><h3>Predicción de peso</h3>
       <div class="nu-switch"><button aria-pressed=${mode === "live"} onClick=${() => pick("live")}>Emitidas</button>
@@ -115,8 +116,9 @@ export function Forecast({ data, days, day }) {
           : "Ajustado con " +
             next.trained +
             " pares de días." +
-            (mode === "live" ? " La estimación se fija a medianoche." : "")
-      }</small>`
+            (mode === "live" && !waiting ? " La estimación se fija a medianoche." : "")
+      }</small>
+      ${waiting && html`<small>Es la previsión para hoy. Registra tu peso de hoy para calcular la de mañana.</small>`}`
         : html`<p>Sin previsión para el día siguiente. Registra el peso del día para calcularla.</p>`
     }
     ${next && html`<details><summary>Qué influyó en la previsión</summary><${Factors} row=${next}/></details>`}

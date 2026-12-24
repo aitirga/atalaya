@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { calendarRange, comparePeriods } from "../../atalaya/web/static/js/nutrition/score.js";
+import { calendarRange, comparePeriods, upcoming } from "../../atalaya/web/static/js/nutrition/score.js";
 import { daysOf } from "../../atalaya/web/static/js/nutrition/model.js";
 
 test("weeks start Monday and cross years and daylight saving", () => {
@@ -49,4 +49,17 @@ test("compare like weekdays, exclude missing weights, open food logs and later w
   assert.equal(baseline.minutes, 60);
   assert.equal(baseline.n, 3);
   assert.equal(comparePeriods(daysOf(entries, false), { entries, today }, today, "week").current.kcal, null);
+});
+
+test("after midnight the forecast for today stays until the weigh-in", () => {
+  const today = { day: "2026-12-24", predicted: 78.8 };
+  const tomorrow = { day: "2026-12-25", predicted: 78.7 };
+  const weighed = { "2026-12-24": { weight: 78.6 } };
+  assert.equal(upcoming([today], {}, "2026-12-24", "2026-12-24"), today);
+  assert.equal(upcoming([today, tomorrow], weighed, "2026-12-24", "2026-12-24"), tomorrow);
+  // Once weighed, today's is in the comparison: it is not offered as what is to come.
+  assert.equal(upcoming([today], weighed, "2026-12-24", "2026-12-24"), undefined);
+  assert.equal(upcoming([today], {}, "2026-12-23", "2026-12-24"), today);
+  // A past day without a weigh-in keeps saying there is none.
+  assert.equal(upcoming([today], {}, "2026-12-24", "2026-12-26"), undefined);
 });
