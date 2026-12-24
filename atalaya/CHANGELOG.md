@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.161
+
+- Cancionero: se imprime en la impresora de casa desde Atalaya (copias, hojas, doble cara, negro o color), se ordena solo de la A a la Z, por autor, como venían las hojas o al azar, y el leloa repetido se marca con una banda y una flecha.
+
 ## 0.10.160
 
 - Cancionero: todo en euskera, con 2 canciones por página sale entero en horizontal, la portada ocupa la primera página, el índice nunca pasa de una y los «bis» van en su propia pastilla.
