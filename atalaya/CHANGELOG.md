@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.152
+
+- Cancionero: lee mejor los acordes a mano, endereza fotos y muestra la línea de la hoja al corregir. Repaso de dudas una a una y cambios sin conexión que no se pierden. Esports: el resumen diario gasta menos.
+
 ## 0.10.151
 
 - Facturas: el botón «Pegar imagen», o ⌘V / Ctrl+V, añade la factura que tengas copiada, por ejemplo una captura de pantalla.
