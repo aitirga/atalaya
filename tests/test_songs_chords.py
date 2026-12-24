@@ -117,3 +117,15 @@ def test_an_address_pasted_any_way():
 
 def test_the_key_of_the_example():
     assert key_of(names_of(OURS)) == "D"
+
+
+def test_a_note_alone_over_the_words_is_a_chord():
+    lines = from_text("Sol\nJin bedi gure artila\n   Do\nbertan goxo\nFa\n\nRe\nLa la la\nSi")[0]["lines"]
+    assert [(line["text"], [chord["name"] for chord in line["chords"]]) for line in lines] == [
+        ("Jin bedi gure artila", ["G"]),
+        ("bertan goxo", ["C"]),
+        ("", ["F"]),
+    ]
+    # With no chords anywhere they are words.
+    assert from_text("El sol\nsol\nLa la la\nLa")[0]["lines"][1]["text"] == "sol"
+    assert [line["text"] for line in from_text("Luna\ny\nSol")[0]["lines"]] == ["Luna", "y", "Sol"]

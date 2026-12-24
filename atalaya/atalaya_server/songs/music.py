@@ -495,8 +495,9 @@ def _heading(line: str) -> str | None:
     return next((kind for kind, group in zip(KINDS[1:], match.groups(), strict=True) if group), "verse")
 
 
-def _chord_row(line: str, words_follow: bool = False) -> list[tuple[int, str]] | None:
-    """The chords of a line that only has chords, each with its column; None when it has words."""
+def _chord_row(line: str, likely: bool = False) -> list[tuple[int, str]] | None:
+    """The chords of a line that only has chords, each with its column; None when it has words. One alone that is a
+    word too («Sol», «La») is a chord where one is `likely`: with words under it, or after others."""
     tokens: list[tuple[int, str]] = []
     end = -1
     for match in re.finditer(r"\S+", line):
@@ -515,8 +516,8 @@ def _chord_row(line: str, words_follow: bool = False) -> list[tuple[int, str]] |
     if line != line.lstrip():
         return tokens  # hanging over the next line: nobody writes words like that
     said = [re.sub(r"\W", "", token) for _, token in tokens]
-    if len(said) == 1 and said[0].lower() in ("la", "si", "mi", "a", "e"):
-        return tokens if said[0][0].isupper() and words_follow else None
+    if len(said) == 1 and said[0].lower() in (*_LATIN, "a", "e"):
+        return tokens if said[0][0].isupper() and likely else None
     if len({token.lower() for token in said}) == 1 and said[0].lower() in _LATIN and "  " not in line:
         return None  # "La la la"
     return tokens
@@ -559,7 +560,10 @@ def from_text(text: str) -> list[dict[str, Any]]:
             current = {"kind": kind, "lines": []}
             sections.append(current)
             continue
-        if (row := _chord_row(line, words_follow=any(written[number + 1 : number + 2]))) is not None:
+        likely = any(written[number + 1 : number + 2]) or any(
+            one["chords"] for part in sections for one in part["lines"]
+        )
+        if (row := _chord_row(line, likely)) is not None:
             flush()
             waiting = row
             continue
