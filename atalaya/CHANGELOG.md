@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.173
+
+- Cancionero: el libro impreso usa letra más grande en las canciones largas, repite su título al pasar de página y ya no corta títulos ni acordes. Cada copia espera a que la impresora acabe la anterior. Los acordes de otras páginas llegan con su tono y su cejilla bien leídos. Si una canción cambia en otro dispositivo mientras la editas, Deshacer recupera lo tuyo.
+
 ## 0.10.172
 
 - Cancionero: los acordes suenan con un piano de cola de verdad, con mejores bajos. Cada canción tiene su portada dibujada, se quita del cancionero manteniéndola pulsada, y «Imprimir» pasa a llamarse «Cancioneros».
