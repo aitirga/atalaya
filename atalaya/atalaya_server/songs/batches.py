@@ -169,6 +169,8 @@ def mark(marks: dict[str, Any], batches: list[dict[str, Any]], ident: str, chang
     names, cuts, moves = (marks.setdefault(what, {}) for what in ("names", "cuts", "moves"))
     at = next(i for i, batch in enumerate(batches) if ident in batch["songs"])
     batch = batches[at]
+    if batch.get("fixed"):  # those asked for in the live mode, which came from no songbook
+        return
     if isinstance(change.get("name"), str):
         for one in batch["songs"]:
             names.pop(one, None)

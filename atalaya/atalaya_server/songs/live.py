@@ -27,6 +27,8 @@ MAX_WAITING = 400
 MAX_DEVICES = 500
 MAX_STEPS = 11
 MAX_ADDED = 8  # songs one phone can add
+MAX_SOUGHT = 4  # songs one phone can have looked for outside, which costs a little
+MAX_SOUGHT_ALL = 30
 DEVICE = re.compile(r"[0-9a-f]{16}")
 
 
@@ -39,6 +41,8 @@ class Live:
         self.waiting = 0
         self.asks: dict[str, set[str]] = {}  # song -> the devices that would like it
         self._adders: dict[str, str] = {}  # song added -> the device that did
+        self._sought: list[str] = []  # who had a song looked for outside, once for each
+        self.playing: list[str] = []  # songs whose chords are being thought of
         self._here: dict[str, tuple[float, bool]] = {}  # device -> until when it counts, and whether it follows
         self._born = secrets.token_hex(3)
         self._turn = 0  # what everybody sees
@@ -104,6 +108,7 @@ class Live:
         if not share.get("live"):
             self.asks.clear()
             self._adders.clear()
+            self._sought.clear()
         share["live"] = {**fresh, **(share.get("live") or {}), "by": person, "name": name}
         self._changed()
 
@@ -182,6 +187,32 @@ class Live:
             self._changed()
         self.ask(device, ident, True)
 
+    def bring(self, ident: str) -> None:
+        """Whoever leads adds a song."""
+        live = self.state
+        if live is not None and ident not in {song["id"] for song in self.songs.listed()}:
+            live["added"] = [*live.get("added", []), ident]
+            self._changed()
+
+    def seek(self, device: Any) -> None:
+        """Whether one more song may be looked for outside; a phone or, None, whoever leads."""
+        if self.state is None:
+            raise ValueError("Ya no se está cantando en directo")
+        if device is not None:
+            if not isinstance(device, str) or not DEVICE.fullmatch(device):
+                raise ValueError("No se pudo buscar")
+            if self._sought.count(device) >= MAX_SOUGHT:
+                raise ValueError(f"Ya has buscado {MAX_SOUGHT} canciones fuera. Deja alguna para los demás.")
+        if len(self._sought) >= MAX_SOUGHT_ALL:
+            raise ValueError("Ya se han buscado muchas canciones fuera en este directo.")
+        self._sought.append(device or "")
+
+    def think(self, ident: str, on: bool) -> None:
+        """The chords of a song are being thought of, or no longer."""
+        self.playing = [*(one for one in self.playing if one != ident), *([ident] if on else [])]
+        self._own_turn += 1
+        self.wake()
+
     def _drop(self, live: dict[str, Any], ident: Any) -> None:
         live["added"] = [one for one in live.get("added", []) if one != ident]
         self._adders.pop(ident, None)
@@ -239,6 +270,7 @@ class Live:
             "mine": live["by"] == person,
             "people": self.people(),
             "added": live.get("added", []),
+            "playing": self.playing,
         }
 
 

@@ -69,6 +69,9 @@ def runs(song: dict[str, Any], length: int = 6) -> set[str]:
     return found
 
 
+ASKED = "Pedidas en directo"
+
+
 def alike(one: set[str], other: set[str]) -> bool:
     """Of 57 real songs the repeated ones shared from 71 % up, and the rest 10 % at most."""
     least = min(len(one), len(other))
@@ -76,9 +79,11 @@ def alike(one: set[str], other: set[str]) -> bool:
 
 
 def fullest_first(group: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """By their chords, which count double, and their words; the one that was here before if it is a tie."""
+    """By their chords, which count double unless the AI thought of them, and their words; the one that was here
+    before if it is a tie."""
     lines = {song["id"]: [line for section in song["sections"] for line in section["lines"]] for song in group}
     chords = {ident: sum(len(line["chords"]) for line in found) for ident, found in lines.items()}
+    chords.update({song["id"]: 0 for song in group if song.get("guess")})
     letters = {ident: sum(len(line["text"]) for line in found) for ident, found in lines.items()}
     most, longest = max(chords.values()) or 1, max(letters.values()) or 1
 
@@ -154,9 +159,15 @@ class Songs:
         return next((song for song in self.songs if song["id"] == ident), None)
 
     def add(
-        self, song: Any, *, photos: list[str] | None = None, after: str | None = None, **state: Any
+        self,
+        song: Any,
+        *,
+        photos: list[str] | None = None,
+        after: str | None = None,
+        book: bool = True,
+        **state: Any,
     ) -> dict[str, Any]:
-        """A new song, the newest first or right after another from the same photo; it goes into the book too."""
+        """A new song, the newest first or right after another from the same photo; it goes into the `book` too."""
         kept = {
             "id": secrets.token_hex(6),
             "rev": 1,
@@ -169,7 +180,7 @@ class Songs:
         }
         place = next((i + 1 for i, other in enumerate(self.songs) if other["id"] == after), 0)
         self.songs.insert(place, kept)
-        if kept["id"] not in self.book["songs"]:
+        if book:
             self.book["songs"] = [*self.book["songs"], kept["id"]]
         self.save()
         return kept
@@ -184,8 +195,20 @@ class Songs:
             song["doubts"] = [text for doubt in raw["doubts"][:8] if (text := words(doubt, 200))]
         song["save"] = words(save, 40)
         song.pop("failed", None)
+        song.pop("guess", None)  # its chords are somebody's now
         self.save()
         return song
+
+    def like(self, song: dict[str, Any]) -> dict[str, Any] | None:
+        """The one of the house that is this same song, if it is here: the most complete."""
+        mine = runs(song)
+        same = [one for one in self.ready() if alike(mine, runs(one))]
+        return fullest_first(same)[0] if same else None
+
+    def play(self, song: dict[str, Any], found: dict[str, Any]) -> None:
+        """Chords the AI thinks of for a song that had none: a `guess` until somebody goes over it."""
+        song.update(key=found["key"], sections=found["sections"], rev=song["rev"] + 1, guess=True)
+        self.save()
 
     def remove(self, song: dict[str, Any]) -> list[str]:
         """Take a song away; returns the photos no other song uses."""
@@ -209,7 +232,14 @@ class Songs:
             # The newest are first in the list, but those of one sheet go in their order.
             ready.sort(key=lambda one: (one[1].get("came", 0), one[1].get("place") or 0, -one[0]))
             songs = [{**song, "came": song.get("came", 0)} for _, song in ready]
-            self._batches = (key, batches.group(songs, self.marks, zone, plain))
+            told = batches.group([song for song in songs if not song.get("asked")], self.marks, zone, plain)
+            if asked := [song for song in songs if song.get("asked")]:  # these came from no songbook
+                times = {"from": asked[0]["came"], "to": asked[-1]["came"]}
+                ids = [song["id"] for song in asked]
+                told.append(
+                    {"id": "asked", "name": ASKED, "named": True, "fixed": True, "why": [], "songs": ids, **times}
+                )
+            self._batches = (key, told)
         return self._batches[1]
 
     def mark_batch(self, zone: Any, ident: str, change: dict[str, Any]) -> None:

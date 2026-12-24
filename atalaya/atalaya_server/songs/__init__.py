@@ -5,7 +5,8 @@ them. Whoever is at home checks and moves the chords in the page's editor, choos
 gets it as a PDF (pdf.py), the words alone or with the chords. A link with its QR lets anybody read the book on
 their own device for a day: a page of its own (/cancionero) that hands in the token of the link and is given
 the songs' words and chords, and nothing else of the house. While the link is open somebody of the house can
-lead (live.py): the song they pick opens on every one of those devices and on the TV (/cancionero#tv).
+lead (live.py): the song they pick opens on every one of those devices and on the TV (/cancionero#tv). A song
+that nobody has here is looked for outside when they ask for it (finder.py).
 """
 
 from __future__ import annotations
@@ -33,10 +34,10 @@ from ..assistant_routes import TOOLBOX, _same_origin, _viewer
 from ..hub import HubError, log
 from ..pc import PCS, PcError
 from ..viewer import normalize_address
-from . import batches, pdf, reader
+from . import batches, finder, pdf, reader
 from .live import GONE_SECONDS, LOOK_SECONDS, MAX_WAITING, WAIT_SECONDS, Live
-from .music import from_text
-from .store import MAX_SONGS, Songs, Stale
+from .music import from_text, words
+from .store import MAX_SONGS, Songs, Stale, plain
 
 BASE = "/api/songs"
 PRIVATE = {"Cache-Control": "private, no-store"}
@@ -498,7 +499,15 @@ def setup(
         return web.json_response({"ok": False, "error": "closed"}, status=410, headers=PRIVATE)
 
     def told(now: dict[str, Any] | None) -> dict[str, Any]:
-        return {"ok": True, **songs.read_shared(), "seen": live.version(), "mark": songs.mark(), "live": now}
+        seek = assistant.enabled and now is not None  # whether a song can be looked for outside
+        return {
+            "ok": True,
+            **songs.read_shared(),
+            "seek": seek,
+            "seen": live.version(),
+            "mark": songs.mark(),
+            "live": now,
+        }
 
     def busy() -> None:
         if live.waiting >= MAX_WAITING:
@@ -541,6 +550,81 @@ def setup(
         except ValueError as error:
             raise web.HTTPConflict(text=str(error)) from error
         return web.json_response(told(live.public()), headers=PRIVATE)
+
+    seeking: dict[str, asyncio.Task[dict[str, Any] | None]] = {}  # what is being looked for outside, by its words
+
+    async def play(song: dict[str, Any]) -> None:
+        """Simple chords for whoever plays, while the rest already have the words."""
+        rev = song["rev"]
+        live.think(song["id"], True)
+        try:
+            found = await finder.play(assistant, song)
+            if found and song["rev"] == rev and songs.find(song["id"]):  # nobody touched it meanwhile
+                songs.play(song, found)
+        except (ai.AssistantError, TimeoutError) as error:
+            log.warning("no chords for a song asked for: %s", error)
+        finally:
+            live.think(song["id"], False)
+
+    async def look_outside(asked: str) -> dict[str, Any] | None:
+        found = await finder.find(assistant, asked)
+        if not found or not found["sections"]:
+            return None
+        if here := songs.like(found):  # by another title, and it has its own chords
+            return here
+        song = songs.add(found, book=False, asked=True)
+        job = asyncio.create_task(play(song))
+        jobs.add(job)
+        job.add_done_callback(jobs.discard)
+        return song
+
+    async def seek(request: web.Request, body: dict[str, Any], device: Any) -> dict[str, Any]:
+        """The song somebody asks for by what they remember of it, wherever it is. It goes on if they leave."""
+        asked = words(body.get("words"), 80)
+        if len(plain(asked)) < 3:
+            raise web.HTTPBadRequest(text="Escribe el título o algo de la letra")
+        full()
+        if (task := seeking.get(plain(asked))) is None:
+            try:
+                live.seek(device)
+            except ValueError as error:
+                raise web.HTTPConflict(text=str(error)) from error
+            spend(request)
+            task = seeking[plain(asked)] = asyncio.create_task(look_outside(asked))
+            jobs.add(task)
+            task.add_done_callback(lambda done: (jobs.discard(done), seeking.pop(plain(asked), None)))
+        try:
+            song = await asyncio.shield(task)
+        except (ai.AssistantError, TimeoutError) as error:
+            log.warning("a song could not be looked for: %s", error)
+            raise web.HTTPServiceUnavailable(text="No se pudo buscar ahora. Prueba otra vez.") from error
+        if song is None:
+            raise web.HTTPNotFound(text=f"No encuentro «{asked}». Prueba con el título o con quien la canta.")
+        return song
+
+    async def public_seek(request: web.Request) -> web.Response:
+        """{token, device, words}: a song that is not here, looked for outside and added to sing it."""
+        _same_origin(request)
+        body = await _object(request, 2048)
+        if not songs.opens(body.get("token")):
+            return closed()
+        song = await seek(request, body, str(body.get("device")))
+        if not songs.opens(body.get("token")):  # closed meanwhile
+            return closed()
+        try:
+            live.add(body.get("device"), song["id"])
+        except ValueError as error:
+            raise web.HTTPConflict(text=str(error)) from error
+        found = {"id": song["id"], "title": song["title"]}
+        return web.json_response({**told(live.public()), "found": found}, headers=PRIVATE)
+
+    async def lead_seek(request: web.Request) -> web.Response:
+        """{words}: the same, for whoever leads."""
+        await _household(request)
+        song = await seek(request, await _object(request, 2048), None)
+        live.bring(song["id"])
+        found = {"id": song["id"], "title": song["title"]}
+        return web.json_response({**leading((await _viewer(request)).person), "found": found}, headers=PRIVATE)
 
     async def screen(request: web.Request) -> web.Response:
         """The book for a big screen of the house, which needs no token; with the QR for whoever comes in."""
@@ -686,11 +770,13 @@ def setup(
             web.post("/api/songbook/live", public_live),
             web.post("/api/songbook/ask", public_ask),
             web.post("/api/songbook/add", public_add),
+            web.post("/api/songbook/seek", public_seek),
             web.post(f"{BASE}/screen", screen),
             web.post(f"{BASE}/screen/live", screen_live),
             web.post(f"{BASE}/live", lead),
             web.post(f"{BASE}/live/watch", lead_watch),
             web.post(f"{BASE}/live/tv", tv),
+            web.post(f"{BASE}/live/seek", lead_seek),
         ]
     )
     return songs

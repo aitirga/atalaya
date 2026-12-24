@@ -143,3 +143,5 @@ mark { border-radius: 4px; background: color-mix(in srgb, var(--red) 22%, transp
 .bk-others h2 { margin: 0 0 12px; font: 700 21px Lora, Georgia, serif; }
 .bk-others li { border-style: dashed; }
 .bk-note { position: fixed; z-index: 5; right: 20px; bottom: calc(84px + env(safe-area-inset-bottom)); left: 20px; width: fit-content; max-width: 420px; margin: 0 auto; padding: 12px 20px; border-radius: 24px; background: var(--text); color: var(--bg); font-weight: 580; text-align: center; }
+.bk-seek span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bk-seek + .bk-hint { margin-top: 10px; }

@@ -15,7 +15,7 @@ from atalaya_server import songs
 from atalaya_server.ai import AssistantError
 from atalaya_server.assistant_routes import TOOLBOX
 from atalaya_server.pc import PCS, PcError
-from atalaya_server.songs import covers, live, pdf, reader
+from atalaya_server.songs import covers, finder, live, pdf, reader
 from atalaya_server.songs.demo import demo_songs
 from atalaya_server.songs.music import as_sung, clean_song, from_text, inline_line, read_chord, show_chord
 from atalaya_server.songs.store import BOOK, SHARE_SECONDS, Songs
@@ -646,6 +646,85 @@ async def test_whoever_follows_adds_songs_and_the_book_stays_as_it_was(api):
     over = await api.call("POST", "/api/songbook", token=token)
     assert len(over["songs"]) == 3 and over["more"] == []
     await api.call("POST", "/api/songbook/add", 409, token=token, device=PHONE, song=more["Casa"])
+
+
+LYRICS = "Hegoak ebaki banizkio nerea izango zen\nez zuen alde egingo\n\nBainan honela ez zen gehiago txoria izango"
+
+
+@pytest.fixture
+def outside(api, monkeypatch):
+    """The library of lyrics, and an AI that knows one song and thinks of its chords when told to."""
+    api.ready = asyncio.Event()
+    api.library = AsyncMock(return_value=[])
+
+    async def structured(instructions, text, schema, **_how):
+        if schema is finder.WHICH_SCHEMA:
+            api.library.return_value = [{"trackName": "Txoria txori", "artistName": "Laboa", "plainLyrics": LYRICS}]
+            return {"songs": [{"title": "Txoria txori", "artist": "Laboa"}] if "ego" in text else []}
+        assert schema is finder.PLAY_SCHEMA
+        await api.ready.wait()
+        chords = [{"line": 1, "chords": [{"word": 1, "name": "Am"}]}]
+        return {"key": "Am", "sections": [{"first": 1, "kind": "verse"}], "lines": chords}
+
+    api.assistant.structured = AsyncMock(side_effect=structured)
+    monkeypatch.setattr(finder, "_library", api.library)
+    return api
+
+
+async def test_a_song_nobody_has_is_looked_for_and_sung(outside):
+    api = outside
+    ids, token = await singing(api)
+    ask = {"token": token, "device": PHONE, "words": "hegoak ebaki"}
+    told, same = await asyncio.gather(
+        api.call("POST", "/api/songbook/seek", **ask),
+        api.call("POST", "/api/songbook/seek", **{**ask, "device": OTHER_PHONE, "words": "Hegoak ebaki "}),
+    )
+    song = told["found"]["id"]
+    assert told["seek"] and same["found"] == told["found"] == {"id": song, "title": "Txoria txori"}
+    assert [one["id"] for one in told["songs"]] == [*ids, song]
+    assert (await api.call("POST", "/api/songbook", token=token))["live"]["asks"] == {song: 2}
+    assert "guess" not in json.dumps(told) and "asked" not in json.dumps(told["songs"])
+    # Everybody has its words, and whoever leads is told that the chords are on their way.
+    seen = await api.call("POST", "/api/songs/live/watch", seen="")
+    assert seen["live"]["playing"] == [song]
+    api.ready.set()
+    async with asyncio.timeout(2):
+        while (seen := await api.call("POST", "/api/songs/live/watch", seen=seen["seen"]))["live"]["playing"]:
+            pass
+    state = await api.call("GET", "/api/songs")
+    kept = next(one for one in state["songs"] if one["id"] == song)
+    assert kept["asked"] and kept["guess"] and kept["sections"][0]["lines"][0]["chords"] == [{"at": 0, "name": "Am"}]
+    assert state["book"]["songs"] == ids and state["batches"][-1]["songs"] == [song]
+    assert state["batches"][-1]["name"] == "Pedidas en directo" and len(state["batches"]) == 2
+    await api.call("PUT", f"/api/songs/{song}", rev=kept["rev"], song=kept)
+    assert "guess" not in api.store.find(song)  # somebody went over them
+    # Asked for again, it is here already: no other copy, and no more chords to pay for.
+    calls = api.assistant.structured.await_count
+    again = await api.call("POST", "/api/songs/live/seek", words="hegoak")
+    assert again["found"]["id"] == song and len(api.store.songs) == 4
+    assert api.assistant.structured.await_count == calls + 1
+
+
+async def test_looking_outside_has_its_limits(outside):
+    api = outside
+    ids, token = await singing(api)
+    ask = {"token": token, "device": PHONE}
+    await api.call("POST", "/api/songbook/seek", 400, **ask, words="  a ")
+    await api.call("POST", "/api/songbook/seek", 410, **{**ask, "token": "x"}, words="hegoak")
+    await api.call("POST", "/api/songbook/seek", 409, **{**ask, "device": "me"}, words="hegoak")
+    for i in range(4):
+        await api.call("POST", "/api/songbook/seek", 404, **ask, words=f"asdf {i}")
+    calls = api.assistant.structured.await_count
+    await api.call("POST", "/api/songbook/seek", 409, **ask, words="hegoak")
+    assert api.assistant.structured.await_count == calls and len(api.store.songs) == len(ids)
+    api.assistant.structured.side_effect = AssistantError("no")
+    await api.call("POST", "/api/songs/live/seek", 503, words="hegoak")
+    api.assistant.enabled = False
+    assert not (await api.call("POST", "/api/songbook", token=token))["seek"]
+    await api.call("POST", "/api/songs/live/seek", 503, words="beste bat")
+    api.assistant.enabled = True
+    await api.call("POST", "/api/songs/live", on=False)
+    await api.call("POST", "/api/songs/live/seek", 409, words="hegoak")
 
 
 async def test_one_phone_does_not_fill_the_list(api):

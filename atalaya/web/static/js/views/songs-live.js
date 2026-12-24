@@ -20,13 +20,16 @@ function useLead(load) {
   const [now, setNow] = useState(null); // { live, tv, mark }
   const seen = useRef("");
   const mark = useRef("");
+  const playing = useRef("");
   const line = useRef(Promise.resolve());
   const waiting = useRef(0);
   const take = useCallback((answer) => {
     if (!answer.ok) return;
     seen.current = answer.seen;
     if (waiting.current) return; // a tap is on its way: what comes back with it is newer
-    if (mark.current && mark.current !== answer.mark) load();
+    const thinking = String(answer.live?.playing || "");
+    if ((mark.current && mark.current !== answer.mark) || thinking !== playing.current) load(); // or chords have come
+    playing.current = thinking;
     mark.current = answer.mark;
     setNow(answer);
   }, []);
@@ -63,13 +66,19 @@ function Begin({ data, send, home }) {
   return html`<div class="card sg-box sg-share">
     <span class="sg-share-icon sl-icon"><${Icon} name="users" /></span>
     <h3>Canta en directo</h3>
-    <p>Tú eliges la canción y se abre sola en el móvil de quien escanee el QR, y en la tele. Ellos ven la letra, los acordes solo tú. Pueden pedir canciones y añadir otras que tengas.</p>
+    <p>Tú eliges la canción y se abre sola en el móvil de quien escanee el QR, y en la tele. Ellos ven la letra, los acordes solo tú. Pueden pedir canciones, añadir otras que tengas y buscar en internet las que falten.</p>
     <button type="button" class="sg-primary" disabled=${busy} onClick=${begin}><${Icon} name="play" />Empezar</button>
     ${!data.share && html`<p class="sg-note">Se crea un QR que funciona 24 horas.</p>`}
   </div>`;
 }
 
-function Songs({ songs, others, live, pick, drop }) {
+function Songs({ songs, others, live, pick, drop, seek }) {
+  const [seeking, setSeeking] = useState("");
+  const outside = async () => {
+    setSeeking(search);
+    if (await seek(search.trim())) setSearch("");
+    setSeeking("");
+  };
   const [search, setSearch] = useState("");
   const [all, setAll] = useState(false);
   const asked = songs.filter((song) => live.asks[song.id] && song.id !== live.song && !live.sung.includes(song.id)).sort((a, b) => live.asks[b.id] - live.asks[a.id]).slice(0, 6);
@@ -79,19 +88,20 @@ function Songs({ songs, others, live, pick, drop }) {
     const sung = !on && live.sung.includes(song.id);
     const added = live.added.includes(song.id);
     return html`<li key=${key}><button type="button" class=${`sc-tile sl-song${on ? " on" : ""}${sung ? " sung" : ""}`} aria-current=${on ? "true" : null} onClick=${() => pick(song.id)}>
-        <em>${at >= 0 && html`${at + 1}`}${sung && html`<${Icon} name="check" />`}${added && html`<span>Añadida</span>`}${live.asks[song.id] > 0 && !sung && html`<span class="sl-hearts">♥ ${live.asks[song.id]}</span>`}</em>
+        <em>${at >= 0 && html`${at + 1}`}${sung && html`<${Icon} name="check" />`}${added && html`<span>${song.asked ? "Pedida" : "Añadida"}</span>`}${live.asks[song.id] > 0 && !sung && html`<span class="sl-hearts">♥ ${live.asks[song.id]}</span>`}</em>
         <${SongWords} song=${song} line=${line} query=${search} /></button>
       ${added && !on && html`<button type="button" class="sl-drop" aria-label=${`Quitar ${song.title}`} title="Quitar del directo" onClick=${() => drop(song.id)}><${Icon} name="x" /></button>`}</li>`;
   };
   const shown = find(songs, search, true);
   const rest = search ? find(others, search) : all ? others.map((song) => ({ song })) : [];
   return html`<div class="card sg-box sl-list">
-    ${songs.length + others.length > 9 && html`<${Search} value=${search} onChange=${setSearch} onEnter=${() => { const [first] = [...shown, ...rest]; if (first) pick(first.song.id); }} />`}
+    ${(seek || songs.length + others.length > 9) && html`<${Search} value=${search} onChange=${setSearch} onEnter=${() => { const [first] = [...shown, ...rest]; if (first) pick(first.song.id); }} />`}
     ${asked.length > 0 && !search && html`<h3>Las que piden</h3><ul>${asked.map((song) => card(song, "", `a${song.id}`))}</ul>`}
     ${shown.length > 0 && html`${!search && html`<h3>${asked.length > 0 ? "Las elegidas" : "Elige la canción"}</h3>`}<ul>${shown.map(({ song, line }) => card(song, line))}</ul>`}
     ${others.length > 0 && !search && html`<button type="button" class="btn sc-choose" aria-expanded=${String(all)} onClick=${() => setAll(!all)}><${Icon} name=${all ? "x" : "plus"} />${all ? "Ocultar las demás" : `Ver todas: ${others.length} más`}</button>`}
     ${rest.length > 0 && html`<h3>Fuera de las elegidas</h3><ul>${rest.map(({ song, line }) => card(song, line))}</ul>`}
     ${search && !shown.length && !rest.length && html`<p class="sg-note">No hay ninguna con esas palabras.</p>`}
+    ${seek && (seeking || search.trim().length > 2) && html`<button type="button" class="btn sc-choose" disabled=${!!seeking} onClick=${outside}><${Icon} name="search" />${seeking ? `Buscando «${seeking}»…` : `Buscar «${search.trim()}» en internet`}</button>`}
   </div>`;
 }
 
@@ -129,6 +139,7 @@ function Singing({ song, songs, live, notation, chords, send, back }) {
   return html`<div class="card se-paper sl-now">
     <div class="sl-title"><span><small>Sonando</small><h3>${index + 1}. ${song.title}</h3></span><button type="button" class="btn small sl-other" onClick=${back}><${Icon} name="list" />Elegir otra</button></div>
     ${chords && html`<div class="se-tools"><${Tone} key=${song.id} song=${song} steps=${live.steps} notation=${notation} onShift=${(by) => send({ steps: (live.steps + by) % 12 })} />
+      ${live.playing.includes(song.id) ? html`<span class="sg-tag">Buscando acordes…</span>` : song.guess && html`<span class="sg-tag warn">Acordes aproximados</span>`}
       ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}</div>`}
     <p class="sg-note">Toca una parte para marcarla en todas las pantallas.</p>
     <div class="sl-sheet" ref=${paper}><${SongSheet} song=${song} notation=${notation} steps=${live.steps} chords=${chords} mine now=${live.section} onSection=${(i) => send({ section: i === live.section ? null : i })} /></div>
@@ -155,6 +166,17 @@ export function LiveTab({ data, load, home }) {
   const others = ready.filter((song) => !songs.includes(song) && !data.repeated[song.id]).sort((a, b) => a.title.localeCompare(b.title, "es"));
   const song = ready.find((one) => one.id === live.song);
   const pick = (id) => { setChoosing(false); if (id !== live.song) send({ song: id }); };
+  const seek = data.ai && (async (words) => {
+    try {
+      const { found } = await songsApi("/live/seek", "POST", { words });
+      await load();
+      toast(`Añadida: ${found.title}`);
+      return true;
+    } catch (problem) {
+      toast(problem.message);
+      return false;
+    }
+  });
   const tv = now.tv; // null without a PC on the TV
   const stop = async () => {
     if (tv === "on") await send({ on: false }, "/live/tv");
@@ -179,7 +201,7 @@ export function LiveTab({ data, load, home }) {
       ? html`<div class="card sg-box"><h3>${song ? song.title : `${live.by} elige la próxima`}</h3>${song && html`<${SongSheet} song=${song} notation=${data.book.notation} now=${live.section} chords=${false} />`}</div>`
       : html`<div class=${`sl-main${song && !choosing ? " singing" : ""}`}>
           ${song && html`<div class="sl-stage"><${Singing} song=${song} songs=${songs} live=${live} notation=${data.book.notation} chords send=${send} back=${() => { setChoosing(true); scrollTo({ top: 0 }); }} /></div>`}
-          <div class="sl-side"><${Songs} songs=${songs} others=${others} live=${live} pick=${pick} drop=${(id) => send({ drop: id })} />
+          <div class="sl-side"><${Songs} songs=${songs} others=${others} live=${live} pick=${pick} drop=${(id) => send({ drop: id })} seek=${seek} />
             ${live.sung.length > 0 && html`<button type="button" class="btn small quiet" onClick=${() => send({ fresh: true })}><${Icon} name="refresh" />Quitar las marcas de cantadas</button>`}
             ${song && html`<button type="button" class="btn small quiet" onClick=${() => send({ song: null })}><${Icon} name="pause" />Pausa: mostrar la portada</button>`}</div>
         </div>`}

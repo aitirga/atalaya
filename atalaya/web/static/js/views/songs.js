@@ -227,7 +227,9 @@ function SongCard({ song, line, query, notation, inside, repeated, onBook, onRet
       ${doubts > 0 && html`<span class="sg-tag warn">${doubts === 1 ? "1 duda" : `${doubts} dudas`}</span>`}
       ${song.capo > 0 && chords.length > 0 && html`<span class="sg-tag warn">Tono por ajustar</span>`}
       ${chords.length ? html`<span class="sg-tag">${showChord(keyOf(song) || chords[0], notation)}</span>` : html`<span class="sg-tag quiet">Sin acordes</span>`}
+      ${song.guess && html`<span class="sg-tag warn">Acordes aproximados</span>`}
       ${song.trans && html`<span class="sg-tag">${song.trans}</span>`}
+      ${song.asked && html`<span class="sg-tag">Pedida</span>`}
     </span>
     <button type="button" class="sc-in" aria-pressed=${String(inside)} aria-label=${inside ? `Quitar ${song.title} del cancionero` : `Poner ${song.title} en el cancionero`} title=${inside ? "En el cancionero" : "Poner en el cancionero"} onClick=${onBook}><${Icon} name=${inside ? "check" : "plus"} /></button>
   </article>`;
@@ -239,6 +241,7 @@ const FILTERS = [
   { value: "out", label: "Fuera", is: (song, book) => !book.songs.includes(song.id) },
   { value: "twice", label: "Repetidas", is: (song, book, repeated) => !!repeated[song.id] },
   { value: "doubts", label: "Por revisar", is: (song) => countDoubts(song) + song.doubts.length > 0 },
+  { value: "asked", label: "Pedidas", is: (song) => !!song.asked },
   { value: "bare", label: "Sin acordes", is: (song) => !chordsOf(song).length },
 ];
 

@@ -1254,6 +1254,14 @@ print or to follow on a phone.
   three of these at the same place begin another batch. The pencil gives it a name,
   joins it with the one before, or moves a song; a whole batch goes in the book
   or out of it with one button.
+- **Songs from outside**: in the live mode, guests and whoever leads can look for a
+  song that is not here by its title or a piece of its words. The words come from
+  LRCLIB, a free library, to which only the search goes. The assistant's cheap model
+  is asked only when the title is not found there, and the web is searched only for a
+  traditional song that is not in it. The song joins the session at once; its simple
+  chords, one more question to the assistant's main model, follow for whoever leads,
+  marked «Acordes aproximados» until somebody edits them. It stays in the list as
+  «Pedida», outside the printed book. At most 4 searches a phone and 30 a session.
 - **Imprimir**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
   this Christmas until somebody writes others), the cover, in colour or in black
   and white (Olentzero, as a cartoon, on the mountain or with Mari Domingi, a snowed-in baserria, a singing

@@ -33,7 +33,7 @@ export function BatchHead({ batch, count, all, onAll, open, onOpen, onEdit }) {
   const words = html`<b>${batch.name}</b><small>${many(count)} · ${cameOn(batch.from)}</small>`;
   return html`<header class="sc-batch">
     ${onOpen ? html`<button type="button" class="sc-fold" aria-expanded=${String(open)} onClick=${onOpen}><${Icon} name="chevron" /><span>${words}</span></button>` : html`<span>${words}</span>`}
-    ${onEdit && html`<button type="button" class="round" aria-label=${`Cambiar ${batch.name}`} title="Nombre y canciones de esta tanda" onClick=${onEdit}><${Icon} name="pen" /></button>`}
+    ${onEdit && !batch.fixed && html`<button type="button" class="round" aria-label=${`Cambiar ${batch.name}`} title="Nombre y canciones de esta tanda" onClick=${onEdit}><${Icon} name="pen" /></button>`}
     <button type="button" class="btn small" onClick=${onAll}>${all ? "Quitar todas" : "Poner todas"}</button>
   </header>`;
 }
@@ -54,7 +54,7 @@ export function BatchSheet({ batch, batches, songs, act, onClose }) {
       <button type="button" aria-expanded=${String(chosen === song.id)} onClick=${() => setChosen(chosen === song.id ? null : song.id)}>${song.title}</button>
       ${chosen === song.id && html`<div class="sg-row">
         ${i > 0 && html`<button type="button" class="btn small" onClick=${() => { setChosen(null); send(song.id, { split: true }); }}>Empezar otra tanda aquí</button>`}
-        ${batches.filter((other) => other !== batch).map((other) => html`<button type="button" class="btn small" key=${other.id} onClick=${() => { setChosen(null); send(song.id, { to: other.songs[0] }); }}>Pasar a «${other.name}»</button>`)}
+        ${batches.filter((other) => other !== batch && !other.fixed).map((other) => html`<button type="button" class="btn small" key=${other.id} onClick=${() => { setChosen(null); send(song.id, { to: other.songs[0] }); }}>Pasar a «${other.name}»</button>`)}
       </div>`}</li>`)}</ul>
   <//>`;
 }
