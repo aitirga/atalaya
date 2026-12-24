@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.175
+
+- Cancionero: las páginas para imprimir se preparan en la mitad de tiempo, y al cambiar el orden, la portada o el índice se rehacen al momento.
+
 ## 0.10.174
 
 - El Cancionero retira los acordes generados sin revisar, compara hojas de casa y muestra la fuente. Busca también en EuskalTab, Acords Català, LaCuerda y AcordesWeb.
