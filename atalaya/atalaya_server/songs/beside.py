@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from collections import Counter
 from pathlib import Path
 from typing import Any
@@ -124,7 +125,7 @@ def _filled(song: dict[str, Any], sections: list[dict[str, Any]], steps: int | N
     for s, part in enumerate(song["sections"]):
         if not _bare(part):
             continue
-        if any(line["chords"] for line in ours[s]["lines"]):
+        if not song.get("source") and not sections and any(line["chords"] for line in ours[s]["lines"]):
             source, up, letters = ours[s]["lines"], 0, None
         elif steps is not None and s < len(sections):
             source, up, letters = sections[s]["lines"], steps, letters_for(_key(sections), steps)
@@ -233,7 +234,9 @@ def _hash(what: Any) -> str:
 
 def words_of(song: dict[str, Any]) -> str:
     """A name for its words, which stays while only the chords change."""
-    return _hash([[plain(line["text"]) for line in part["lines"]] for part in song["sections"]])
+    return _hash(
+        [2, song["title"], song["author"], [[line["text"] for line in part["lines"]] for part in song["sections"]]]
+    )
 
 
 def mark_of(song: dict[str, Any], tip: dict[str, Any]) -> str:
@@ -266,6 +269,33 @@ class Beside:
         """Whether its chords were looked for with the words it has now."""
         return self.kept.get(song["id"], {}).get("words") == words_of(song)
 
+    def due(self, song: dict[str, Any]) -> bool:
+        kept = self.kept.get(song["id"], {})
+        return not self.looked(song) or kept.get("checked", 0) + 86400 < time.time()
+
+    def links(self, song: dict[str, Any]) -> list[dict[str, str]]:
+        kept = self.kept.get(song["id"], {})
+        return kept.get("links", []) if kept.get("query") == [song["title"], song["author"]] else []
+
+    def complete(self, song: dict[str, Any]) -> bool:
+        return self.kept.get(song["id"], {}).get("complete", True)
+
+    def needs_links(self, song: dict[str, Any]) -> bool:
+        kept = self.kept.get(song["id"], {})
+        return kept.get("query") != [song["title"], song["author"]] or kept.get("retry", 0) < time.time()
+
+    def record(self, song: dict[str, Any], links: list[dict[str, str]], complete: bool) -> None:
+        kept = self.kept.setdefault(song["id"], {"no": []})
+        if not complete:
+            links = list({one["url"]: one for one in [*links, *self.links(song)]}.values())[:8]
+        kept.update(
+            query=[song["title"], song["author"]],
+            links=links,
+            complete=complete,
+            retry=time.time() + (7 * 86400 if links else 86400) if complete else time.time() + 3600,
+        )
+        self.save()
+
     def put(self, song: dict[str, Any], found: list[dict[str, Any]]) -> None:
         """What was found for a song (sources.search), over its words."""
         sheets = [
@@ -276,7 +306,13 @@ class Beside:
             for one in found[:KEEP]
         ]
         old = self.kept.get(song["id"], {})
-        self.kept[song["id"]] = {"words": words_of(song), "found": sheets, "no": old.get("no", [])}
+        self.kept[song["id"]] = {
+            **old,
+            "words": words_of(song),
+            "checked": time.time(),
+            "found": sheets,
+            "no": old.get("no", []),
+        }
         self._told.pop(song["id"], None)
         self.save()
 
@@ -297,7 +333,7 @@ class Beside:
         """What to offer for a song: { source, url, title, artist, same, steps, tips }, from the sheet most like
         it; each tip with its `mark`. None if it was not looked for with these words, or has no chords."""
         kept = self.kept.get(song["id"])
-        if not kept or kept["words"] != words_of(song) or not sounds(song):
+        if not kept or not sounds(song) or kept.get("words") != words_of(song):
             return None
         best: dict[str, Any] | None = None
         most = -1.0

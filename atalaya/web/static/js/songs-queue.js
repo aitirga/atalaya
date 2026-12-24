@@ -58,6 +58,5 @@ export function wishes(songs, live) {
 export function readiness(song, making) {
   if (making) return ["Buscando acordes…", false];
   if (!song.sections.some((section) => section.lines.some((line) => line.chords.length))) return ["Lista, sin acordes", true];
-  if (song.rough || song.guess === "new") return ["Repasa los acordes", true];
-  return [song.guess ? "Lista, acordes aproximados" : "Lista", false];
+  return [song.source ? `Lista · ${song.source.name}` : "Lista", false];
 }

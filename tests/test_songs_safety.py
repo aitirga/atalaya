@@ -30,7 +30,7 @@ async def test_an_editor_does_not_take_a_song_read_again_for_its_own_change(api)
 
     song = api.store.songs[0]
     api.store.change(song, song, song["rev"], "z")
-    api.store.play(song, {"key": "C", "sections": song["sections"], "known": True})
+    api.store.play(song, {"key": "C", "sections": song["sections"], "source": {"name": "Hoja"}})
     assert "save" not in song
 
 

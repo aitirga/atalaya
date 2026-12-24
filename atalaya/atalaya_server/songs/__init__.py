@@ -7,7 +7,7 @@ their own device for a day: a page of its own (/cancionero) that hands in the to
 the songs' words and chords, and nothing else of the house. While the link is open somebody of the house can
 lead (live.py): the song they pick opens on every one of those devices and on the TV (/cancionero#tv). A song
 that nobody has here is looked for outside when they ask for it (finder.py), and one that has no chords is given
-the ones somebody else has written for it (sources.py) or, if there are none, simple ones to begin with. The chords a
+only chords from an attributed sheet (sources.py). The chords a
 song already has are put beside those too, and what theirs says is offered, never done (beside.py). Each song has a
 recording to hear how it goes (audio.py).
 """
@@ -30,7 +30,6 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import aiohttp
 import segno
 from aiohttp import web
 
@@ -41,7 +40,7 @@ from ..hub import HubError, log
 from ..pc import PCS, PcError
 from ..reminders import person_phones
 from ..viewer import normalize_address
-from . import audio, batches, finder, pdf, printer, reader, sources
+from . import audio, batches, catalog, finder, pdf, printer, reader, sources
 from .beside import Beside, compare
 from .live import GONE_SECONDS, LOOK_SECONDS, MAX_WAITING, WAIT_SECONDS, Live
 from .music import clean_song, from_text, sounds, words
@@ -180,6 +179,7 @@ def setup(
     library = sources.Library(folder / "chords" if outside else None)
     beside = Beside(None if demo else folder)
     recordings = audio.Audio()
+    directory = catalog.Catalog()
     screens: set[asyncio.Task[None]] = set()  # the one that looks after the TV, if any
 
     async def stop(_app: web.Application) -> None:
@@ -224,105 +224,76 @@ def setup(
 
     # ---- chords for the songs that have none -----------------------------------------------------
 
-    thinking = asyncio.Semaphore(3)
+    changed, unheard, discover = asyncio.Event(), asyncio.Event(), asyncio.Event()
 
-    async def written(song: dict[str, Any]) -> dict[str, Any] | None:
-        """The chords somebody else has written for a song, if they are surely its own."""
-        if not outside:
-            return None
-        try:
-            found = await sources.search(library, song)
-        except sources.SourceError:
-            return None
-        if library.songs and songs.find(song["id"]):  # without the songbooks it is looked for again another time
-            beside.put(song, found)
-        return sources.best_of(found)
+    def on_stage(song: dict[str, Any]) -> bool:
+        return (live.state or {}).get("song") == song["id"]
 
-    async def play(song: dict[str, Any], **how: bool) -> None:
-        """Chords for a song that has none: the ones there are of it or, to begin with, simple ones. They are
-        offered once: whoever takes them out wants none."""
+    async def play(song: dict[str, Any], *, explicit: bool = False) -> None:
+        """Compare a snapshot. An edit, a deletion or a song starting on stage wins the race."""
         rev = song["rev"]
-        live.think(song["id"], True)
+        notify = song["id"] in live.playing
         try:
-            found = await written(song)
-            if not found and assistant.enabled:
-                found = await finder.play(assistant, song, **how)
-            if song["rev"] == rev and songs.find(song["id"]):  # nobody touched it meanwhile
-                song["offered"] = True
-                if found:
-                    songs.play(song, found)
-                else:
-                    songs.save()
-        except (ai.AssistantError, TimeoutError) as error:
-            log.warning("no chords for a song: %s", error)
-        except Exception:
-            log.exception("no chords for a song")
+            async with searching:
+                found = await sources.search(library, deepcopy(song), others=list(songs.songs))
+            if song["rev"] != rev or songs.find(song["id"]) is not song:
+                return
+            if on_stage(song) and not sounds(song):
+                return
+            beside.put(song, found)
+            if not sounds(song) and (explicit or not song.get("offered")) and (best := sources.best_of(found)):
+                songs.play(song, best)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            log.warning("a song could not be matched: %s", error)
         finally:
-            live.think(song["id"], False)
-
-    def offer(found: list[dict[str, Any]], patient: bool = True) -> None:
-        """Think of the chords of these songs, a few at a time."""
-        found = [song for song in found if song["id"] not in live.playing]
-        if not found or not (assistant.enabled or outside):
-            return
-
-        async def one(song: dict[str, Any]) -> None:
-            try:
-                async with thinking:
-                    if songs.find(song["id"]) and not sounds(song) and not song.get("pending"):
-                        await play(song, keep=True, patient=patient)
-            finally:
+            if notify:
                 live.think(song["id"], False)
 
-        async def every() -> None:
-            await asyncio.gather(*(one(song) for song in found))
-
-        for song in found:  # it is told at once, also of those that wait their turn
+    def offer(found: list[dict[str, Any]], *, explicit: bool = False) -> None:
+        if not outside:
+            return
+        for song in found:
+            if song["id"] in live.playing or on_stage(song):
+                continue
             live.think(song["id"], True)
-        job = asyncio.create_task(every())
-        jobs.add(job)
-        job.add_done_callback(jobs.discard)
+            job = asyncio.create_task(play(song, explicit=explicit))
+            jobs.add(job)
+            job.add_done_callback(jobs.discard)
 
-    async def fill(_app: web.Application) -> None:
-        if not demo:
-            offer(songs.bare())
-
-    app.on_startup.append(fill)
-
-    # ---- the chords and the recordings there are outside -----------------------------------------
-
-    changed, unheard = asyncio.Event(), asyncio.Event()
-
-    def next_to_look() -> dict[str, Any] | None:
-        for song in songs.ready():
-            if beside.looked(song) or song["id"] in live.playing or not sounds(song):
-                continue
-            if song.get("guess") and live.state:  # its chords do not change while somebody is singing
-                continue
-            return song
-        return None
+    async def awakened(event: asyncio.Event) -> None:
+        with suppress(TimeoutError):
+            await asyncio.wait_for(event.wait(), timeout=REST_SECONDS)
+        await asyncio.sleep(CALM_SECONDS)
+        event.clear()
 
     async def look_around() -> None:
-        """Puts the chords of each song beside those others have written, once for the words it has. The ones the
-        AI thought of are changed for those; of anybody else's, what is different is only offered."""
-        while not await library.ready(300):
-            await asyncio.sleep(REST_SECONDS)
+        """No open session or missing volume should block the rest of the library."""
         while True:
-            await changed.wait()
-            await asyncio.sleep(CALM_SECONDS)
-            changed.clear()
+            await awakened(changed)
             beside.only({song["id"] for song in songs.songs})
-            while song := next_to_look():
-                rev = song["rev"]
-                try:
-                    found = await sources.search(library, song)
-                except sources.SourceError:
-                    await asyncio.sleep(REST_SECONDS)
+            for song in sorted(songs.ready(), key=sounds):
+                if (
+                    song["id"] in live.playing
+                    or not songs.find(song["id"])
+                    or not beside.due(song)
+                    or (on_stage(song) and not sounds(song))
+                ):
                     continue
-                if song["rev"] == rev and songs.find(song["id"]):
-                    beside.put(song, found)
-                    if song.get("guess") and not live.state and (best := sources.best_of(found)):
-                        songs.play(song, best)
+                await play(song)
+                await asyncio.sleep(0.15)
+
+    async def find_links() -> None:
+        """Look up titles in the background, independently of local sheets and of the paid web search."""
+        while True:
+            await awakened(discover)
+            await directory.refresh()
+            for song in sorted(songs.ready(), key=sounds):
+                if not beside.needs_links(song) or song["title"] == "Sin título" or not songs.find(song["id"]):
+                    continue
+                title, author = song["title"], song["author"]
+                links, complete = await directory.find(title, author)
+                if songs.find(song["id"]) is song and (title, author) == (song["title"], song["author"]):
+                    beside.record(song, links, complete)
                 await asyncio.sleep(PAUSE_SECONDS)
 
     async def hear_around() -> None:
@@ -352,10 +323,11 @@ def setup(
                 await asyncio.sleep(REST_SECONDS)
 
     async def go_out(_app: web.Application) -> None:
-        songs.watchers += [changed.set, unheard.set]
+        songs.watchers += [changed.set, unheard.set, discover.set]
+        discover.set()
         changed.set()
         unheard.set()
-        screens.update(asyncio.create_task(keep_on(work)) for work in (look_around, hear_around))
+        screens.update(asyncio.create_task(keep_on(work)) for work in (look_around, find_links, hear_around))
 
     if outside and not demo:
         app.on_startup.append(go_out)
@@ -370,10 +342,8 @@ def setup(
         hub, access = app[TOOLBOX].hub, app.get(ACCESS)
         if not sounds(song):
             how = "Sin acordes todavía."
-        elif song.get("rough") or song.get("guess") == "new":
-            how = "Con letra y acordes. Repásalos: la IA no está segura."
-        elif song.get("guess"):
-            how = "Con letra y acordes aproximados."
+        elif song.get("source"):
+            how = f"Acordes de {song['source']['name']}."
         else:
             how = "Con letra y acordes."
         where = "Está en la cola." if ident in now["queue"] else "La piden: decide si va a la cola."
@@ -405,8 +375,8 @@ def setup(
         return f"{base(request)}/cancionero#{songs.share['token']}" if songs.shared() else ""
 
     def tips_of(song: dict[str, Any]) -> int:
-        """How many things others' chords say of the ones a song has; of those the AI thought of, nothing."""
-        return 0 if song.get("pending") or song.get("guess") else beside.count(song, sources.ENOUGH)
+        """How many suggestions are ready for review."""
+        return 0 if song.get("pending") else beside.count(song, sources.ENOUGH)
 
     async def look_over(_app: web.Application) -> None:
         async def look() -> None:  # it is slow the first time: whoever opens the list first does not wait for it
@@ -419,6 +389,9 @@ def setup(
 
     app.on_startup.append(look_over)
 
+    def references(song: dict[str, Any]) -> list[dict[str, str]]:
+        return beside.links(song) or directory.indexed(song["title"], song["author"])
+
     def describe(request: web.Request) -> dict[str, Any]:
         share = songs.shared()
         return {
@@ -428,7 +401,8 @@ def setup(
             "batches": songs.batches(zone()),
             "ai": assistant.enabled,
             "tips": {song["id"]: count for song in songs.songs if (count := tips_of(song))},
-            "playing": live.playing,  # the songs whose chords are being thought of
+            "playing": live.playing,
+            "references": {s["id"]: len(links) for s in songs.songs if (links := references(s))},
             "public": request.app.get(ACCESS) is not None,  # without a public name the link works on the Wi-Fi only
             "share": {
                 "end": share["end"],
@@ -620,7 +594,7 @@ def setup(
         song = songs.add({"title": body.get("title"), "sections": sections})
         if not song["sections"]:
             song["sections"] = [{"kind": "verse", "lines": []}]
-        offer([one for one in songs.bare() if one is song], patient=False)
+        offer([one for one in songs.bare() if one is song])
         return reply(request, id=song["id"])
 
     async def think_again(request: web.Request) -> web.Response:
@@ -628,10 +602,9 @@ def setup(
         _same_origin(request)
         song = need(request)
         if song.get("pending") or sounds(song) or not first_words(song):
-            raise web.HTTPConflict(text="Los acordes se proponen a una canción con letra y sin acordes")
+            raise web.HTTPConflict(text="Solo se buscan acordes para una canción con letra y sin acordes")
         if song["id"] not in live.playing:
-            spend(request)
-            offer([song], patient=False)
+            offer([song], explicit=True)
         return reply(request)
 
     async def change(request: web.Request) -> web.Response:
@@ -673,37 +646,50 @@ def setup(
         return now
 
     async def look_for_chords(request: web.Request) -> web.Response:
-        """{song, words?, url?, text?, web?}: the chords others have written for a song, each over its own words.
-        By its title or the one given in `words`, in the page of a `url` or in a `text` somebody pastes; with `web`
-        the AI looks for pages too."""
+        """Keep catalogue links separate from arrangements supplied by the library or pasted here."""
         _same_origin(request)
         song, body = need(request), await _object(request)
         now, asked = as_edited(song, body), words(body.get("words"), 120)
+        title = asked or now["title"]
+        links = references(now) if not asked else []
+        complete = beside.complete(now)
         if body.get("web") is True:
             spend(request)
         async with searching:
-            try:
-                if url := str(body.get("url") or "").strip()[:500]:
-                    page = await sources.open_page(url)
-                    found = await asyncio.to_thread(sources.over, now, [page] if page else [])
-                elif text := str(body.get("text") or "")[:20_000]:
-                    page = sources.pasted(text)
-                    found = await asyncio.to_thread(sources.over, now, [page] if page else [])
-                else:
-                    how = {"assistant": assistant} if body.get("web") is True else {}
-                    found = await sources.search(library, now, asked, **how)
-            except sources.SourceError as error:
-                raise web.HTTPServiceUnavailable(text="No se pudo buscar ahora. Prueba otra vez.") from error
-            except (aiohttp.ClientError, OSError, TimeoutError, ValueError, subprocess.SubprocessError) as error:
-                log.info("a page with chords could not be read: %s", error)
-                raise web.HTTPBadGateway(text="Esa página no se deja leer. Copia el texto y pégalo aquí.") from error
-            except ai.AssistantError as error:
-                log.warning("the web could not be searched for chords: %s", error)
-                raise web.HTTPServiceUnavailable(text="No se pudo buscar en la web. Prueba otra vez.") from error
+            text = str(body.get("text") or "")[:20_000]
+            url = str(body.get("url") or "").strip()
+            if url and (len(url) > 300 or not sources._may_open(url)):
+                raise web.HTTPBadRequest(text="Indica un enlace web válido para la fuente.")
+            if text:
+                page = sources.pasted(text, url)
+                if page:
+                    page["title"] = now["title"]
+                    if matched := next((item for item in links if item["url"] == url), None):
+                        page.update(source=matched["name"], artist=matched["artist"], title=matched["title"])
+                found = await asyncio.to_thread(sources.over, now, [page] if page else [])
+            elif url:
+                raise web.HTTPBadRequest(text="Pega también el texto con tus acordes para asociar la fuente.")
+            else:
+                found = await sources.search(library, deepcopy(now), asked, others=list(songs.songs))
+                if outside and (asked or body.get("refresh") or (not found and not links and beside.needs_links(now))):
+                    fresh, complete = await directory.find(title, now["author"])
+                    links = fresh if complete else list({one["url"]: one for one in [*fresh, *links]}.values())
+                    if (
+                        not asked
+                        and (now["title"], now["author"]) == (song["title"], song["author"])
+                        and songs.find(song["id"])
+                    ):
+                        beside.record(song, links, complete)
+                if body.get("web") is True:
+                    try:
+                        more = await catalog.web_links(assistant, title, now["author"])
+                        links = list({one["url"]: one for one in [*links, *more]}.values())
+                    except ai.AssistantError:
+                        complete = False
         for one in found:
             told = compare(now, one["sections"])
             one["same"] = told["same"] if told["seen"] else None
-        return web.json_response({"ok": True, "found": found}, headers=PRIVATE)
+        return web.json_response({"ok": True, "found": found, "links": links, "complete": complete}, headers=PRIVATE)
 
     async def look_at_tips(request: web.Request) -> web.Response:
         """{song, no?}: what others' chords say of the ones a song has now; `no` are the marks of what whoever
@@ -713,7 +699,7 @@ def setup(
         now = as_edited(song, body)
         if isinstance(body.get("no"), list):
             beside.refuse(song, [str(mark)[:16] for mark in body["no"][:200]])
-        told = None if song.get("guess") else beside.tips(now, sources.ENOUGH)
+        told = beside.tips(now, sources.ENOUGH)
         return web.json_response({"ok": True, "told": told, "looked": beside.looked(now)}, headers=PRIVATE)
 
     async def look_for_audio(request: web.Request) -> web.Response:
@@ -967,7 +953,7 @@ def setup(
         song = songs.add(found, book=False, asked=True, **source)
         live.think(song["id"], True)  # before anybody is given it: it has not arrived yet
         job = asyncio.create_task(
-            arrive(song) if sounds(song) else play(song)
+            arrive(song) if sounds(song) or not outside else play(song)
         )  # whoever plays gets them while the rest already have the words
         jobs.add(job)
         job.add_done_callback(jobs.discard)

@@ -789,7 +789,7 @@ LYRICS = "Hegoak ebaki banizkio nerea izango zen\nez zuen alde egingo\n\nBainan 
 
 @pytest.fixture
 def outside(api, monkeypatch):
-    """The library of lyrics, and an AI that knows one song and thinks of its chords when told to."""
+    """Only song identification uses the assistant."""
     api.ready = asyncio.Event()
     api.library = AsyncMock(return_value=[])
 
@@ -797,10 +797,7 @@ def outside(api, monkeypatch):
         if schema is finder.WHICH_SCHEMA:
             api.library.return_value = [{"trackName": "Txoria txori", "artistName": "Laboa", "plainLyrics": LYRICS}]
             return {"songs": [{"title": "Txoria txori", "artist": "Laboa"}] if "ego" in text else []}
-        assert schema is finder.PLAY_SCHEMA
-        await api.ready.wait()
-        chords = [{"line": 1, "chords": [{"word": 1, "name": "Am"}]}]
-        return {"known": True, "key": "Am", "sections": [{"first": 1, "kind": "verse"}], "lines": chords}
+        raise AssertionError("Unexpected call for chords")
 
     api.assistant.structured = AsyncMock(side_effect=structured)
     monkeypatch.setattr(finder, "_library", api.library)
@@ -829,7 +826,7 @@ async def test_a_song_nobody_has_is_looked_for_and_sung(outside):
             pass
     state = await api.call("GET", "/api/songs")
     kept = next(one for one in state["songs"] if one["id"] == song)
-    assert kept["asked"] and kept["guess"] and kept["sections"][0]["lines"][0]["chords"] == [{"at": 0, "name": "Am"}]
+    assert kept["asked"] and "guess" not in kept and not kept["sections"][0]["lines"][0]["chords"]
     assert state["book"]["songs"] == ids and state["batches"][-1]["songs"] == [song]
     assert state["batches"][-1]["name"] == "Pedidas en directo" and len(state["batches"]) == 2
     await api.call("PUT", f"/api/songs/{song}", rev=kept["rev"], song=kept)
@@ -1045,63 +1042,32 @@ async def quiet(api):
     return state
 
 
-async def test_a_song_without_chords_is_given_some_once(outside):
+async def test_a_song_without_a_source_stays_without_chords_even_with_the_assistant(outside):
     api = outside
     made = await api.call("POST", "/api/songs", title="Hegoak", text=LYRICS)
     song = made["id"]
-    assert made["playing"] == [song]
-    api.ready.set()
-    kept = next(one for one in (await quiet(api))["songs"] if one["id"] == song)
-    assert (
-        kept["guess"] == "known"
-        and kept["key"] == "Am"
-        and kept["sections"][0]["lines"][0]["chords"][0]["name"] == "Am"
-    )
-    assert [len(part["lines"]) for part in kept["sections"]] == [2, 1]
-    await api.call("POST", f"/api/songs/{song}/play", 409)  # it has them already
-    # Taken out by somebody: no others come unless they are asked for.
-    for part in kept["sections"]:
-        for line in part["lines"]:
-            line["chords"] = []
-    await api.call("PUT", f"/api/songs/{song}", rev=kept["rev"], song=kept)
-    assert api.store.bare() == [] and "guess" not in api.store.find(song)
-    assert (await api.call("POST", f"/api/songs/{song}/play"))["playing"] == [song]
-    assert next(one for one in (await quiet(api))["songs"] if one["id"] == song)["guess"]
-    # A song typed with its chords, or with no words yet, asks for nothing.
-    calls = api.assistant.structured.await_count
-    for text in ("[C]Noche de paz, noche de amor", ""):
-        assert (await api.call("POST", "/api/songs", title="Otra", text=text))["playing"] == []
-    assert api.assistant.structured.await_count == calls
-
-
-async def test_chords_that_come_late_do_not_step_on_anybody(outside):
-    api = outside
-    song = (await api.call("POST", "/api/songs", title="Hegoak", text=LYRICS))["id"]
+    await api.call("POST", f"/api/songs/{song}/play")
     kept = api.store.find(song)
-    await api.call("PUT", f"/api/songs/{song}", rev=kept["rev"], song={**kept, "author": "Laboa"})
-    api.ready.set()
-    await quiet(api)
-    assert kept["author"] == "Laboa" and "guess" not in kept and api.store.bare() == [kept]
+    assert (
+        "guess" not in kept
+        and not kept["key"]
+        and not any(line["chords"] for p in kept["sections"] for line in p["lines"])
+    )
+    api.assistant.structured.assert_not_awaited()
 
 
-async def test_a_sheet_without_chords_is_given_some(outside):
+async def test_a_sheet_without_chords_only_transcribes_the_words(outside):
     api = outside
     api.ready.set()
-    think = api.assistant.structured.side_effect
     bare = {**SHEET, "sections": [{"kind": "verse", "lines": ["La vaca del portal tiene frío,", "muu"]}]}
-
-    async def structured(instructions, text, schema, **how):
-        if schema is finder.PLAY_SCHEMA:
-            assert how["patient"]  # nobody waits for them: they cost half
-            return await think(instructions, text, schema, **how)
-        return {"songs": [bare]}
-
-    api.assistant.structured.side_effect = structured
+    api.assistant.structured.side_effect = None
+    api.assistant.structured.return_value = {"songs": [bare]}
     name = (await api.call("POST", "/api/songs/photos", data=photo()))["photo"]
     await api.call("POST", "/api/songs/read", photos=[name])
     await settled(api)
     (song,) = (await quiet(api))["songs"]
-    assert song["guess"] and song["capo"] == 0 and song["signs"]["chords"] is False and song["doubts"]
+    assert "guess" not in song and song["signs"]["chords"] is False and song["doubts"]
+    api.assistant.structured.assert_awaited_once()
     # Read again, what the sheet says counts and not what was thought of.
     api.assistant.structured.side_effect = None
     api.assistant.structured.return_value = {"songs": [SHEET]}
@@ -1110,7 +1076,7 @@ async def test_a_sheet_without_chords_is_given_some(outside):
     assert "guess" not in song and song["capo"] == 2
 
 
-async def test_the_songs_that_were_here_are_given_theirs_when_it_starts(aiohttp_client, tmp_path):
+async def test_startup_never_asks_the_assistant_for_chords(aiohttp_client, tmp_path):
     before = Songs(tmp_path)
     verses = from_text(LYRICS)
     short = before.add({"title": "Hegoak", "sections": verses[:1]})
@@ -1122,13 +1088,9 @@ async def test_the_songs_that_were_here_are_given_theirs_when_it_starts(aiohttp_
     app = web.Application()
     store = songs.setup(app, tmp_path, assistant, lambda: ZoneInfo("Europe/Madrid"), WEB)
     await aiohttp_client(app)
-    async with asyncio.timeout(2):
-        while store.find(long["id"]).get("guess") != "new":
-            await asyncio.sleep(0.01)
-    # The one that is here twice is paid for once, and the one with chords is not touched.
-    assert assistant.structured.await_count == 1
+    assistant.structured.assert_not_awaited()
+    assert store.bare() == [long]
     assert "guess" not in store.find(short["id"]) and store.find(sung["id"])["rev"] == 1
-    assert Songs(tmp_path).bare() == []
 
 
 # ---- the order of the book, and its paper ----------------------------------------------------------

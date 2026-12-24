@@ -12,7 +12,7 @@ import pytest
 from aiohttp import web
 from atalaya_server import songs
 from atalaya_server.assistant_routes import TOOLBOX
-from atalaya_server.songs import audio, beside, sources, tune
+from atalaya_server.songs import audio, beside, catalog, sources, tune
 from atalaya_server.songs.music import from_text
 from atalaya_server.songs.store import Songs
 
@@ -131,14 +131,12 @@ def test_what_somebody_says_no_to_is_not_told_again_and_other_words_are_looked_f
 # ---- where they are looked for ----------------------------------------------------------------------
 
 
-def test_a_page_of_the_web_is_read_with_its_capo():
-    page = """<html><title>La gata</title><script>var x = "[G]no";</script><p>Cejilla en el 2</p>
-    <pre>C            F
-La gata del tejado
-G           C
-mira la luna</pre></html>"""
-    found = sources._ours("hojas.example", "https://hojas.example/1", "La gata", "Nadie", page)
-    assert names(found["song"]["sections"]) == [[["D", "G"], ["A", "D"]]] and found["song"]["key"] == "D"
+def test_pasted_sheet_preserves_capo_and_credit():
+    found = sources.pasted(
+        "Cejilla en el 2\n\nC            F\nLa gata del tejado\nG           C\nmira la luna", "https://hojas.example/1"
+    )
+    assert found["source"] == "hojas.example" and found["url"].endswith("/1")
+    assert names(found["song"]["sections"])[-1] == [["D", "G"], ["A", "D"]]
 
 
 @pytest.mark.parametrize(
@@ -156,21 +154,15 @@ def test_only_addresses_of_the_web_are_opened(url, fine):
     assert sources._may_open(url) is fine
 
 
-async def test_a_name_that_is_inside_the_house_is_not_opened():
-    resolver = sources._Outside()
-    resolver._real = SimpleNamespace(resolve=AsyncMock(return_value=[{"host": "192.168.1.10"}]))
-    with pytest.raises(OSError):
-        await resolver.resolve("trampa.example", 443)
-
-
-async def test_nobody_answering_is_not_the_same_as_no_chords(monkeypatch):
-    library = sources.Library(None)
-    for name in ("_acordesweb", "_lacuerda"):
-        monkeypatch.setattr(sources, name, AsyncMock(side_effect=TimeoutError))
-    with pytest.raises(sources.SourceError):
-        await sources.search(library, song(WORDS))
-    monkeypatch.setattr(sources, "_lacuerda", AsyncMock(return_value=[]))
-    assert await sources.search(library, song(WORDS)) == []
+async def test_missing_books_do_not_block_household_sheets():
+    ours = song(WORDS)
+    other = song(SHEET, id="b" * 12)
+    found = await sources.search(sources.Library(None), ours, others=[ours, other])
+    assert sources.best_of(found)["source"]["name"] == "Otra hoja de casa"
+    assert not any(line["chords"] for line in found[0]["sections"][1]["lines"])
+    assert not await sources.search(sources.Library(None), ours, others=[{**other, "guess": "new"}])
+    assert not sources.best_of([{**found[0], "fit": 0.2}])
+    assert not sources.best_of([{**found[0], "count": 1}])
 
 
 # ---- recordings --------------------------------------------------------------------------------------
@@ -231,12 +223,14 @@ def house(aiohttp_client, tmp_path, monkeypatch):
     """A songbook that looks outside, where there is what `found` says for each title."""
     found = {}
 
-    async def search(library, ours, asked="", *, assistant=None):
+    async def search(library, ours, asked="", *, others=None):
         return found_for(ours, found[asked or ours["title"]]) if (asked or ours["title"]) in found else []
 
     search = AsyncMock(side_effect=search)
     recording = {"kind": "youtube", "id": "abcdefghijk", "title": "La gata", "by": "Nadie", "seconds": 180}
     monkeypatch.setattr(sources, "search", search)
+    monkeypatch.setattr(catalog.Catalog, "refresh", AsyncMock())
+    monkeypatch.setattr(catalog.Catalog, "find", AsyncMock(return_value=([], True)))
     monkeypatch.setattr(sources.Library, "ready", AsyncMock(return_value=True))
     monkeypatch.setattr(sources.Library, "songs", [1], raising=False)
     monkeypatch.setattr(sources.Library, "__init__", lambda self, folder: setattr(self, "_coming", None))
@@ -298,7 +292,10 @@ async def test_what_the_ai_thought_of_is_changed_and_somebody_s_chords_only_get_
     assert "guess" not in guessed
     own = home.store.add({"title": "Mía", "sections": from_text(mine)})
     await until(
-        lambda: (house.folder / "beside.json").exists() and own["id"] in (house.folder / "beside.json").read_text()
+        lambda: (
+            (house.folder / "beside.json").exists()
+            and json.loads((house.folder / "beside.json").read_text()).get(own["id"], {}).get("found")
+        )
     )
     answer = await home.call("GET", "")
     assert own["rev"] == 1 and names(own["sections"])[0][1][0] == "E"
@@ -318,7 +315,7 @@ async def test_the_editor_looks_for_chords_with_what_it_has_and_keeps_whose_they
     pasted = "[D]La gata del te[G]jado mira la [A]luna\n[Bm]y el gato del mo[G]lino no [A]tiene [D]cuna"
     (one,) = (await home.call("POST", f"/{kept['id']}/chords", text=pasted))["found"]
     assert one["key"] == "D" and one["source"] == "Pegado"
-    assert "pégalo" in await home.call("POST", f"/{kept['id']}/chords", 502, url="http://192.168.1.10/hoja")
+    assert "válido" in await home.call("POST", f"/{kept['id']}/chords", 400, url="http://192.168.1.10/hoja")
     await home.call("POST", f"/{kept['id']}/chords", 503, web=True)  # there is no AI in this house
     source = {"name": "Pegado", "url": "javascript:alert(1)", "title": "", "artist": ""}
     song_now = {**json.loads(json.dumps(kept)), "sections": one["sections"], "source": source}
@@ -356,23 +353,140 @@ async def test_the_link_gives_nobody_the_sources_nor_the_recordings(house):
     assert "abcdefghijk" not in json.dumps(told) and "Hojas" not in json.dumps(told)
 
 
-async def test_a_songbook_that_could_not_be_fetched_is_tried_again(tmp_path, monkeypatch):
-    library, down, asked = sources.Library(tmp_path), {"haurrak"}, []
-
-    async def fetch(_url, path):
-        asked.append(path.stem)
-        if path.stem in down:
-            raise OSError("no internet")
-        path.write_bytes(b"%PDF")
-
-    monkeypatch.setattr(library, "_fetch", fetch)
+async def test_a_volume_added_to_the_connected_library_is_discovered(tmp_path, monkeypatch):
+    library = sources.Library(tmp_path)
+    (tmp_path / "kantak.pdf").touch()
     monkeypatch.setattr(library, "_index", lambda name: [{"book": name}])
-    assert await library.ready() and library.songs == [{"book": "kantak"}], "what there is can be used"
-    down.clear()
-    await library.ready()
-    await library._coming
-    assert asked == ["kantak", "haurrak"], "not at once"
+    assert await library.ready() and library.songs == [{"book": "kantak"}]
+    (tmp_path / "haurrak.pdf").touch()
     library._next = float("-inf")
     assert await library.ready()
     await library._coming
-    assert library.songs == [{"book": "kantak"}, {"book": "haurrak"}] and asked == ["kantak", "haurrak", "haurrak"]
+    assert library.songs == [{"book": "kantak"}, {"book": "haurrak"}]
+
+
+async def test_late_search_cannot_overwrite_an_edit(house):
+    started, finish = asyncio.Event(), asyncio.Event()
+
+    async def delayed(library, ours, **kwargs):
+        started.set()
+        await finish.wait()
+        return found_for(ours)
+
+    house.search.side_effect = delayed
+    home = await house.start(("La gata", WORDS))
+    await asyncio.wait_for(started.wait(), 2)
+    kept = home.store.songs[0]
+    home.store.change(kept, song("[Dm]" + WORDS), kept["rev"])
+    finish.set()
+    await until(lambda: house.search.await_count >= 2)
+    assert not kept.get("source") and names(kept["sections"])[0][0] == ["Dm"]
+
+
+def test_unreviewed_guesses_disappear_once_even_in_trash_and_previous_readings(tmp_path):
+    store = Songs(tmp_path)
+    mine = store.add(song(SHEET))
+    saved = json.loads(json.dumps(mine))
+    old = store.add(song(SHEET), guess="known", rough=True, offered=True, save="stale")
+    store.keep_before(old)
+    gone = store.add(song(SHEET), guess="new")
+    store.remove(gone)
+    store = Songs(tmp_path)
+    assert store.find(mine["id"]) == saved
+    cleaned = store.find(old["id"])
+    assert cleaned["rev"] == 2 and cleaned["key"] == ""
+    assert not set(cleaned) & {"guess", "rough", "offered", "save"}
+    assert not any(line["chords"] for p in cleaned["sections"] for line in p["lines"])
+    assert store.go_back(cleaned) and "guess" not in cleaned
+    assert "guess" not in store.bring_back(gone["id"])
+    assert Songs(tmp_path).find(old["id"]) == cleaned
+
+
+async def test_removing_attributed_chords_sticks_across_restart(house):
+    house.found["La gata"] = SHEET
+    home = await house.start(("La gata", WORDS))
+    kept = home.store.songs[0]
+    await until(lambda: kept.get("source"))
+    home.store.change(kept, song(WORDS), kept["rev"])
+    assert not kept.get("source") and kept.get("offered")
+    assert not Songs(house.folder).bare()
+    await home.call("POST", f"/{kept['id']}/play")
+    await until(lambda: kept.get("source"))
+
+
+def test_catalogue_links_are_ranked_by_artist_without_guessing_the_filename():
+    page = """<a href="/aj/">Alguien</a><li id='r000' lcd='R-1'><a href="javascript:">La gata</a></li>
+    <a href="/jd/">Julia Diaz</a><li id='r001' lcd='R-1'>La gata</li>
+    <script>var hds=['jd','aj'];var fns=['gata_2','la_gata'];</script>"""
+    links = catalog.ranked(catalog.lacuerda(page), ["la gata"], "Julia Díaz")
+    assert links[0]["url"] == "https://acordes.lacuerda.net/jd/gata_2"
+    assert not catalog.ranked(links, ["Otra gata"], "Julia Díaz")
+    assert catalog.variants("Agur Zuberoa (Nere etxea)") == ["agur zuberoa", "agur xiberua", "nere etxea", "nire etxea"]
+    assert (
+        catalog.acordesweb('<a href="/cancion/julia/la-gata" class="card"><div>La gata</div><div>Julia</div></a>')[0][
+            "artist"
+        ]
+        == "Julia"
+    )
+    assert not catalog.acordesweb('<a href="https://mal.example/cancion/a/b">La gata</a>')
+
+
+def test_failed_catalogue_preserves_links_and_does_not_forget_refusals(tmp_path):
+    ours = song(WORDS)
+    kept = beside.Beside(tmp_path)
+    links = [catalog.link("Hojas", "https://hojas.example/1", "La gata")]
+    kept.record(ours, links, True)
+    kept.put(ours, [])
+    kept.refuse(ours, ["one"])
+    kept.record(ours, [], False)
+    assert kept.links(ours) == links and not kept.needs_links(ours)
+    assert kept.kept[ours["id"]]["no"] == ["one"]
+    ours["title"] = "Otra"
+    assert kept.needs_links(ours) and not kept.looked(ours) and not kept.links(ours)
+
+
+async def test_indexed_links_survive_unavailable_search_sites(monkeypatch):
+    directory = catalog.Catalog()
+    eu = catalog.TAB + "/2017/01/euskal-kanten-estekak-e.html"
+    ca = catalog.ACORDS + "/sitemap/cancons/1.xml"
+    directory.index = directory._group(
+        [eu, ca],
+        [
+            '<a href="http://www.kantuan.eus/a"><span>Agur Xiberua_1</span></a><a href="javascript:">Nada</a>',
+            "<loc>https://www.acordscatala.cat/ca/julia/la-gata</loc>",
+        ],
+    )
+    assert directory.indexed("Agur Zuberoa", "")[0]["url"].startswith(eu + "#:~:text=")
+    monkeypatch.setattr(catalog, "page_of", AsyncMock(side_effect=TimeoutError))
+    links, ok = await directory.find("La gata", "Julia")
+    assert not ok and links[0]["name"] == "Acords Català" and links[0]["artist"] == "Julia"
+
+
+async def test_a_catalogue_link_is_not_an_arrangement(house, monkeypatch):
+    link = catalog.link("Archivo", "https://hojas.example/1", "La gata", "Julia")
+    monkeypatch.setattr(catalog.Catalog, "find", AsyncMock(return_value=([link], True)))
+    home = await house.start(("La gata", WORDS), guess="new")
+    kept = home.store.songs[0]
+    path = f"/{kept['id']}/chords"
+    answer = await home.call("POST", path, refresh=True)
+    assert answer["links"] == [link] and not answer["found"]
+    assert not kept.get("guess") and not kept.get("source")
+    assert not any(line["chords"] for part in kept["sections"] for line in part["lines"])
+    pasted = await home.call("POST", path, url=link["url"], text=SHEET)
+    assert pasted["found"][0]["source"] == "Archivo" and pasted["found"][0]["artist"] == "Julia"
+    assert (await home.call("GET", ""))["references"] == {kept["id"]: 1}
+
+
+async def test_open_session_only_protects_the_current_song(house, monkeypatch):
+    playing = {}
+    monkeypatch.setattr(songs.Live, "state", property(lambda self: playing))
+    home = await house.start()
+    house.found.update({"La gata": SHEET, "La gata (otra)": SHEET})
+    now = home.store.add(song(WORDS))
+    playing["song"] = now["id"]
+    later = home.store.add(song(WORDS, title="La gata (otra)"))
+    await until(lambda: later.get("source"))
+    assert not now.get("source")
+    playing.clear()
+    home.store.save()
+    await until(lambda: now.get("source"))

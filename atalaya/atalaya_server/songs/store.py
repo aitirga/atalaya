@@ -49,7 +49,7 @@ SORTS = ("hand", "title", "author", "sheets", "random")
 
 
 # The defaults that changed since a book was first kept: it takes them once, and keeps what is chosen later.
-VERSION = 3
+VERSION = 4
 CHANGED = ("notation", "cover_art")
 
 
@@ -129,8 +129,33 @@ class Songs:
                 song["failed"] = "La lectura se interrumpió. Vuelve a leer la foto."
         self._runs: dict[str, tuple[int, set[str]]] = {}  # song -> its letters as they were at a revision
         self._twins: tuple[Any, list[list[dict[str, Any]]]] = (None, [])
+        removed = 0
+        for song in (*self.songs, *(one["song"] for one in self.trash)):
+            if self._remove_guess(song):
+                song["rev"] += 1
+                removed += 1
+        for entry in self.before.values():
+            removed += self._remove_guess(entry["song"])
         if kept.get("version", VERSION) < 3:
             self.keep_best()
+        if removed:
+            self.write()  # also makes the daily safety copy
+            log.info("Removed %d unreviewed chord proposals", removed)
+
+    @staticmethod
+    def _remove_guess(song: dict[str, Any]) -> bool:
+        """Only unreviewed generated arrangements carry guess. A user save already clears it."""
+        if not song.get("guess"):
+            return False
+        for name in ("guess", "rough", "save", "offered"):
+            song.pop(name, None)
+        if not song.get("source"):
+            song["key"] = ""
+            for part in song["sections"]:
+                for line in part["lines"]:
+                    line["chords"] = [one for one in line["chords"] if one.get("mine")]
+                    line.pop("rep", None)
+        return True
 
     @classmethod
     def demo(cls) -> Songs:
@@ -252,6 +277,7 @@ class Songs:
         this one, so that an editor whose answer got lost knows its own change when it is refused."""
         if rev != song["rev"]:
             raise Stale
+        had_chords = sounds(song)
         song.update(clean_song(raw), rev=song["rev"] + 1, changed=int(self.clock()))
         if isinstance(raw, dict) and isinstance(raw.get("doubts"), list):
             song["doubts"] = [text for doubt in raw["doubts"][:8] if (text := words(doubt, 200))]
@@ -261,6 +287,10 @@ class Songs:
             song.pop(name, None)
         if isinstance(raw, dict) and "source" in raw:  # an editor of before says nothing of it
             self.credit(song, raw["source"])
+        if not sounds(song):
+            song.pop("source", None)
+            if had_chords:
+                song["offered"] = True  # deliberate removal survives automatic searches
         self.save()
         return song
 
@@ -279,19 +309,11 @@ class Songs:
         return fullest_first(same)[0] if same else None
 
     def play(self, song: dict[str, Any], found: dict[str, Any]) -> None:
-        """Chords the AI thinks of for a song that had none: a `guess` until somebody goes over it. They are in
-        the tone the song sounds in, whatever its sheet said of a capo. The guess is "known" or, when the AI does
-        not know the song and only made them suit its words, "new". They are `rough` when something in them is
-        still wrong after going over them (finder.py). With a `source` nobody thought of them: they are the ones
-        somebody wrote for it, and no guess."""
-        song.update(key=found["key"], sections=found["sections"], rev=song["rev"] + 1, capo=0)
-        for name in ("guess", "rough", "save"):  # with no `save`, an editor cannot take this change for its own
-            song.pop(name, None)
-        self.credit(song, found.get("source"))
-        if "source" not in song:
-            song["guess"] = "known" if found["known"] else "new"
-        if found.get("rough"):
-            song["rough"] = True
+        """Apply an attributed sheet. A delayed response must not be mistaken for an editor save."""
+        if not (source := source_of(found.get("source"))):
+            raise ValueError("Chords need a source")
+        song.update(key=found["key"], sections=found["sections"], rev=song["rev"] + 1, capo=0, source=source)
+        song.pop("save", None)
         self.save()
 
     def keep_before(self, song: dict[str, Any]) -> None:

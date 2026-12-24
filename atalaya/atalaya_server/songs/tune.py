@@ -245,10 +245,10 @@ class _Sheet:
         return best
 
 
-def lay(song: dict[str, Any], sheet: dict[str, Any], *, key: str = "") -> dict[str, Any] | None:
+def lay(song: dict[str, Any], sheet: dict[str, Any], *, key: str = "", extend: bool = True) -> dict[str, Any] | None:
     """The song with the chords of a sheet over its own words: { key, sections, fit }, `fit` being how much of its
     words are in the sheet. None if nothing sounds."""
-    theirs = _Sheet(spread(sheet["sections"]))
+    theirs = _Sheet(spread(sheet["sections"]) if extend else sheet["sections"])
     if not theirs.text or not theirs.chords:
         return None
     sections, after, sung, found = [], 0, 0, 0
@@ -276,7 +276,7 @@ def lay(song: dict[str, Any], sheet: dict[str, Any], *, key: str = "") -> dict[s
         sections.append({**part, "lines": lines})
     if not found or not any(line["chords"] for part in sections for line in part["lines"] if line["text"]):
         return None
-    laid = clean_song({**song, "capo": 0, "sections": spread(sections)})
+    laid = clean_song({**song, "capo": 0, "sections": spread(sections) if extend else sections})
     if not sounds(laid):
         return None
     return {"key": key or key_of(names_of(laid)), "sections": laid["sections"], "fit": round(found / sung, 2)}

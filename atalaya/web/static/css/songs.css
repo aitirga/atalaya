@@ -616,7 +616,7 @@ html:has(.sl-editing-bar) .nav { display: none; } /* the bar takes its place */
 .sf-more .btn, .sf-tools .btn, .sf-foot .btn, .sf-all { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .sf-paste { display: grid; gap: 10px; }
 .sf-paste label { display: grid; gap: 6px; color: var(--text-2); font-size: 14px; font-weight: 560; }
-.sf-paste textarea { width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); color: var(--text); font: 500 16px/1.45 ui-monospace, monospace; }
+.sf-paste input, .sf-paste textarea { min-width: 0; width: 100%; padding: 12px 14px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface-2); color: var(--text); font: 500 16px/1.45 ui-monospace, monospace; }
 .sf-paper { padding: 18px; }
 .sf-foot { position: sticky; z-index: 2; bottom: 0; display: flex; gap: 10px; padding: 14px 0 4px; }
 .sf-foot > * { flex: 1; min-height: 48px; }
@@ -628,7 +628,15 @@ html:has(.sl-editing-bar) .nav { display: none; } /* the bar takes its place */
 .sf-line.new { border-color: color-mix(in srgb, var(--accent) 45%, transparent); }
 .sf-fresh { padding: 0 0.3em; margin-left: -0.3em; border-radius: 0.4em; background: var(--accent); color: var(--on-accent); }
 .sf-done { display: grid; gap: 16px; padding: 8px 0 20px; text-align: center; }
-.sf-credit a { color: inherit; }
+.sf-credit a { color: var(--accent); overflow-wrap: anywhere; }
+.sc-source { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.sf-references h3 { margin: 14px 0 4px; font-size: 16px; }
+.sf-references .sg-note { margin: 0 0 12px; }
+.sf-references li { display: flex; align-items: center; gap: 8px; }
+.sf-references .sf-one { min-width: 0; flex: 1; text-decoration: none; }
+.sf-references .sf-one .grow { flex: 1; }
+.sf-references .btn { flex: none; }
+.sf-paste, .sf-paste label { min-width: 0; }
 
 /* ---- a recording of the song (js/views/song-audio.js) ---- */
 .sa-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; padding: 9px 12px; }

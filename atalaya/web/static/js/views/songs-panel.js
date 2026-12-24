@@ -99,7 +99,7 @@ export function Peek({ song, live, notation, home, send, onClose }) {
   const [said, look] = readiness(song, making);
   const act = (change) => { send(change); onClose(); };
   return html`<${Sheet} expanded title=${song.title} subtitle=${[song.author, said].filter(Boolean).join(" · ")} label=${`Ver ${song.title}`} onClose=${onClose} className="sq-peek">
-    <div class="sq-check"><p class="sg-note">${look ? "Conviene repasar los acordes antes de cantarla." : song.guess ? "Los acordes son aproximados." : "Solo la ves tú."}</p>
+    <div class="sq-check"><p class="sg-note">${look ? "Conviene repasar los acordes antes de cantarla." : song.source ? `Acordes de ${song.source.name}` : "Solo la ves tú."}</p>
       ${!making && html`<a class="btn" href=${`${home}/${song.id}/directo`}><${Icon} name="pen" />Revisar y editar</a>`}</div>
     <${SongSheet} song=${song} notation=${notation} mine />
     <div class="sq-peek-acts">
@@ -137,7 +137,7 @@ export function News({ songs, live, home, send, onPeek }) {
       ? html`<button type="button" class="sq-open" onClick=${() => { done(); onPeek(song); }}><b>${song.title}</b><small>${readiness(song, false)[0]}</small></button>`
       : html`<${Wish} song=${song} making=${false} hearts=${live.asks[song.id] || 0} onPeek=${() => { done(); onPeek(song); }}
           onYes=${() => { done(); send({ yes: song.id }); }} onNo=${() => { done(); send({ no: song.id }); }} />`}
-    ${song.guess && html`<a class="btn sq-review" href=${`${home}/${song.id}/directo`} onClick=${done}><${Icon} name="pen" />Revisar los acordes antes</a>`}
+    ${readiness(song, false)[1] && html`<a class="btn sq-review" href=${`${home}/${song.id}/directo`} onClick=${done}><${Icon} name="pen" />Revisar los acordes antes</a>`}
   </aside>`;
 }
 

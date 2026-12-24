@@ -1240,21 +1240,17 @@ print or to follow on a phone.
   shown and never applied. It saves on its own, with undo; what is changed with no connection is kept in the browser and
   sent when it is back. When the song changed on another device meanwhile, that
   version is kept and shown, and undo brings back what was written here.
-- **Songs without chords** first get the ones somebody else has written for them. They are looked for in two
-  songbooks of Basque songs that kitarrazkantuak.weebly.com gives away as PDF (some 880 songs, fetched once and kept
-  in the songbook's folder, 15 MB) by their words, and by title in AcordesWeb and LaCuerda. It costs nothing. They are put
-  over the house's own words, whatever the spelling or the line breaks of the sheet, and verses it does not have take
-  those of a verse sung like them; a sheet with a capo is given in the tone it sounds in. The editor says whose they
-  are, with a link. Only when there are none does the assistant's main model propose simple ones, once each and at the
-  slow, cheaper tier. When it does not know the song it proposes a harmony that suits the words, and the editor
-  says so. These are marked «Acordes aproximados», with a filter of their own, until somebody edits them or
-  says they are right; whoever takes them out is not offered others unless they ask for them in the editor. The ones
-  the AI proposed before are changed for written ones when there are. A song
-  that is here twice gets them only once, and one with chords in some of its verses is left as it is.
-- **Buscar acordes**, in the editor: the versions there are, each with how much of the song's words it has and how much
-  it is like the chords there now, seen over the song's own words and in any key before taking it (it can be undone).
-  By another title too, or from the address of a page or a text that is pasted. «Buscar en toda la web» has the AI
-  find pages with the song; the chords are read from them, never from its memory.
+- **Songs without chords** are checked against other sheets in the house and the Kitarraz Kantuak volumes
+  already in the connected library (`/data/songs/chords/kantak.pdf` and `haurrak.pdf`). Automatic matching needs
+  at least four chords on two lines, two different chords and a match for 40% of the words plus the title, or
+  70% of the words alone. Unmatched verses stay blank. The editor credits the source and links to the PDF page.
+  At startup, unreviewed generated arrangements are removed, including from the trash and undo history.
+  User edits, deliberate removals and the song on stage are protected from automatic replacement.
+- **Buscar acordes** previews the matches over your words. It also shows title matches from EuskalTab, Acords
+  Català, LaCuerda and AcordesWeb separately, ranked by artist. The catalogues get title queries only.
+  Missing results are checked daily, successful searches weekly, incomplete ones after an hour.
+  The optional paid web search only returns links. Use **Citar fuente** to attach a reference to a pasted
+  sheet, check the alignment and key, then accept or undo. **Con fuente** filters credited arrangements.
 - **Proposals**: the chords somebody has put are compared with those versions, in the song's own key, and what is
   different is offered one line at a time, as it is and as it would be: a chord that is missing, another chord, or the
   verses with none. Nothing changes until it is said yes to, and what gets a no is not offered again. A chord that can be
@@ -1291,7 +1287,7 @@ print or to follow on a phone.
   LRCLIB, a free library, to which only the search goes. The assistant's cheap model
   is asked only when the title is not found there, and the web is searched only for a
   traditional song that is not in it. The song joins the session at once; its
-  chords, the written ones or the assistant's simple ones, follow for whoever leads. It stays in the list as
+  chords, when available in the library, follow for whoever leads. It stays in the list as
   «Pedida», outside the printed book. At most 4 searches a phone and 30 a session.
 - **Chords with no words**: in the editor's «Acordes», «Sarrera» at the top and «Amaiera» at the
   foot add a block that is played and not sung, with as many lines as it needs. Holding a part

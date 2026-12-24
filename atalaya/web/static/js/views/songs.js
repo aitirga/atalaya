@@ -210,7 +210,7 @@ function WriteSheet({ onClose, onCreate }) {
 
 // ---- the songs ------------------------------------------------------------------------------------
 
-function SongCard({ song, line, query, notation, inside, repeated, playing, tips, onOpen, onBook, onRetry, onRemove }) {
+function SongCard({ song, line, query, notation, inside, repeated, playing, references, tips, onOpen, onBook, onRetry, onRemove }) {
   const ready = !song.pending && (song.sections.length > 0 || !song.failed);
   const [hold, menu] = useStripMenu(ready && [
     { id: "book", label: inside ? "Quitar del cancionero" : "Poner en el cancionero", icon: inside ? "x" : "plus", place: inside ? "Sigue en Canciones" : "Al final", run: onBook },
@@ -241,7 +241,7 @@ function SongCard({ song, line, query, notation, inside, repeated, playing, tips
       ${doubts > 0 && html`<span class="sg-tag warn">${doubts === 1 ? "1 duda" : `${doubts} dudas`}</span>`}
       ${song.capo > 0 && chords.length > 0 && html`<span class="sg-tag warn">Tono por ajustar</span>`}
       ${chords.length ? html`<span class="sg-tag">${showChord(keyOf(song) || chords[0], notation)}</span>` : html`<span class="sg-tag quiet">${playing ? "Buscando acordes…" : "Sin acordes"}</span>`}
-      ${song.guess && html`<span class="sg-tag warn">Acordes aproximados</span>`}
+      ${chords.length && song.source ? html`<span class="sg-tag sc-source">${song.source.name}</span>` : !chords.length && references ? html`<span class="sg-tag">${references === 1 ? "1 fuente" : `${references} fuentes`}</span>` : null}
       ${tips > 0 && html`<span class="sg-tag warn">${tips === 1 ? "1 propuesta" : `${tips} propuestas`}</span>`}
       ${song.trans && html`<span class="sg-tag">${song.trans}</span>`}
       ${song.asked && html`<span class="sg-tag">Pedida</span>`}
@@ -258,7 +258,7 @@ const FILTERS = [
   { value: "twice", label: "Repetidas", is: (song, book, repeated) => !!repeated[song.id] },
   { value: "doubts", label: "Por revisar", is: (song) => countDoubts(song) + song.doubts.length > 0 },
   { value: "asked", label: "Pedidas", is: (song) => !!song.asked },
-  { value: "guess", label: "Acordes aproximados", is: (song) => !!song.guess },
+  { value: "source", label: "Con fuente", is: (song) => !!song.source && !!chordsOf(song).length },
   { value: "tips", label: "Con propuestas", is: (song, book, repeated, tips) => !!tips[song.id] },
   { value: "bare", label: "Sin acordes", is: (song) => !chordsOf(song).length },
 ];
@@ -340,7 +340,7 @@ function Library({ data, act, setData, remove }) {
     shelf.ids = (groups ? groups.flatMap((group) => (folded.includes(group.batch.id) ? [] : group.songs)) : shown.map((one) => one.song)).map((song) => song.id);
     shelf.name = search ? `«${search.trim()}»` : FILTERS.find((item) => item.value === filter).label;
   };
-  const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]} playing=${data.playing.includes(song.id)} tips=${data.tips?.[song.id]}
+  const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]} playing=${data.playing.includes(song.id)} references=${data.references?.[song.id] || 0} tips=${data.tips?.[song.id]}
     onOpen=${open}
     onBook=${() => (book.songs.includes(song.id) ? dropSong(song, book, act) : act("/book", "PUT", { add: [song.id] }))}
     onRetry=${() => act(`/${song.id}/read`, "POST", {})}
@@ -457,8 +457,7 @@ export function Songbook() {
       key=${song.id}
       kept=${song}
       ai=${data.ai}
-      playing=${data.playing.includes(song.id)}
-      onPlay=${() => act(`/${song.id}/play`, "POST", {})}
+      playing=${data.playing.includes(song.id)} references=${data.references?.[song.id] || 0}
       notation=${data.book.notation}
       onNotation=${(notation) => act("/book", "PUT", { notation })}
       onRead=${async () => forget(song.id) || ((await act(`/${song.id}/read`, "POST", {})) && (location.hash = back))}

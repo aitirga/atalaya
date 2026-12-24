@@ -42,8 +42,7 @@ test("it is said how ready a song is", () => {
   const song = { sections: [{ lines: [{ text: "La", chords: [{ at: 0, name: "C" }] }] }] };
   assert.deepEqual(readiness(song, true), ["Buscando acordes…", false]);
   assert.deepEqual(readiness(song), ["Lista", false]);
-  assert.equal(readiness({ ...song, guess: "known" })[1], false);
-  assert.equal(readiness({ ...song, guess: "known", rough: true })[1], true);
+  assert.deepEqual(readiness({ ...song, source: { name: "Hoja" } }), ["Lista · Hoja", false]);
   assert.equal(readiness({ sections: [{ lines: [{ text: "La", chords: [] }] }] })[0], "Lista, sin acordes");
 });
 

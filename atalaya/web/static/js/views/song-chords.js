@@ -16,11 +16,14 @@ const percent = (share) => `${Math.round(share * 100)} %`;
 const by = ({ source, artist }) => [artist, source].filter(Boolean).join(" · ");
 
 /** «Kitarraz Kantuak», with its link. */
-export const Credit = ({ source }) => html`<p class="sg-note sf-credit">Acordes de ${source.url ? html`<a href=${source.url} target="_blank" rel="noopener noreferrer">${source.name}</a>` : source.name}${source.artist ? `, versión de ${source.artist}` : ""}</p>`;
+export const Credit = ({ source }) => html`<p class="sg-note sf-credit">Fuente · ${source.url ? html`<a href=${source.url} target="_blank" rel="noopener noreferrer">${source.name}</a>` : source.name}${[source.title, source.artist].filter(Boolean).map((text) => ` · ${text}`)}</p>`;
 
 export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
   const [asked, setAsked] = useState(song.title);
   const [pasting, setPasting] = useState(null); // the text or the address being pasted
+  const [links, setLinks] = useState([]);
+  const [complete, setComplete] = useState(true);
+  const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(""); // "search" | "web" | "paste"
   const [found, setFound] = useState(null);
   const [problem, setProblem] = useState("");
@@ -34,7 +37,11 @@ export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
     try {
       const answer = await songsApi(`/${id}/chords`, "POST", { song, ...body });
       if (mine !== turn.current) return;
-      setFound(answer.found);
+      if (what !== "paste") {
+        setFound(answer.found);
+        setLinks(answer.links || []);
+        setComplete(answer.complete !== false);
+      }
       if (what === "paste" && answer.found.length) open(answer.found[0]);
       if (what === "paste" && !answer.found.length) setProblem("Ahí no hay acordes que casen con tu letra.");
     } catch (error) {
@@ -46,7 +53,7 @@ export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
     setSteps(0);
     setSeen(one);
   };
-  const search = (web = false) => look(web ? "web" : "search", { ...(asked.trim() && asked.trim() !== song.title && { words: asked.trim() }), ...(web && { web }) });
+  const search = (web = false, refresh = false) => look(web ? "web" : "search", { refresh, ...(asked.trim() && asked.trim() !== song.title && { words: asked.trim() }), ...(web && { web }) });
   useEffect(() => {
     search();
     return () => { turn.current++; };
@@ -63,30 +70,45 @@ export function ChordSearch({ id, song, notation, ai, onTake, onClose }) {
     return html`<${Sheet} expanded title=${seen.title || song.title} subtitle=${by(seen)} label="Acordes encontrados" onClose=${onClose} className="sf-sheet">
       <div class="sf-tools"><button type="button" class="btn small" onClick=${() => setSeen(null)}><${Icon} name="back" />Todos</button>
         <${Tone} song=${shown} steps=${steps} notation=${notation} onShift=${(by) => setSteps((now) => (now + by + 12) % 12)} /></div>
+      <${Credit} source=${{ ...seen, name: seen.source }} />
+      <p class="sg-note">${seen.count} acordes · Coincide el ${percent(seen.fit)} de la letra. Las partes sin coincidencia quedan en blanco.</p>
       <div class="card sf-paper"><${SongSheet} song=${shown} notation=${notation} steps=${steps} /></div>
       <div class="sf-foot"><button type="button" class="sg-primary" onClick=${take}><${Icon} name="check" />Usar estos acordes</button></div>
     <//>`;
   }
-  return html`<${Sheet} expanded title="Buscar acordes" subtitle="Salen puestos sobre tu letra" label="Buscar acordes" onClose=${onClose} className="sf-sheet">
-    <form class="sf-search" onSubmit=${(event) => { event.preventDefault(); search(); }}>
-      <input type="search" value=${asked} maxlength="120" aria-label="Título, autor o algo de la letra" placeholder="Título, autor o algo de la letra" enterkeyhint="search" onInput=${(event) => setAsked(event.target.value)} />
+  return html`<${Sheet} expanded title="Buscar acordes" subtitle="Compara las versiones sobre tu letra" label="Buscar acordes" onClose=${onClose} className="sf-sheet">
+    <form class="sf-search" onSubmit=${(event) => { event.preventDefault(); search(false, true); }}>
+      <input type="search" value=${asked} maxlength="120" aria-label="Título o nombre alternativo" placeholder="Título o nombre alternativo" enterkeyhint="search" onInput=${(event) => setAsked(event.target.value)} />
       <button class="round" aria-label="Buscar" disabled=${!!busy || !asked.trim()}><${Icon} name="search" /></button>
     </form>
     ${busy && html`<p class="card empty" role="status">${busy === "web" ? "Buscando en toda la web… puede tardar un minuto." : busy === "paste" ? "Leyendo los acordes…" : "Buscando en los cancioneros…"}</p>`}
     ${problem && html`<p class="card empty" role="alert">${problem}</p>`}
-    ${!busy && !problem && found && !found.length && html`<p class="card empty">No hay ninguna con esa letra. Prueba con otro título${ai ? ", busca en toda la web" : ""} o pega los acordes.</p>`}
+    ${!busy && !complete && html`<p class="sg-note" role="status">Alguna fuente no respondió. Puedes repetir la búsqueda.</p>`}
+    ${!busy && !problem && found && !found.length && !links.length && html`<p class="card empty">Sin coincidencias. Prueba con otro título o pega tu hoja con acordes.</p>`}
     ${!busy && found?.length > 0 && html`<ul class="sf-list">${found.map((one, i) => html`<li key=${i}><button type="button" class="card sf-one" onClick=${() => open(one)}>
       <span class="grow"><b>${one.title || "Sin título"}</b><small>${by(one)}</small>
         <span class="sf-chords">${one.chords.slice(0, 7).map((name) => html`<i key=${name}>${showChord(name, notation)}</i>`)}</span></span>
       <span class="sf-fit"><b>${percent(one.fit)}</b><small>de tu letra</small>${one.same !== null && html`<small>${percent(one.same)} como los tuyos</small>`}</span>
       <${Icon} name="chevron" />
     </button></li>`)}</ul>`}
+    ${!busy && links.length > 0 && html`<section class="sf-references">
+      <h3>Fuentes para revisar</h3>
+      <p class="sg-note">Coinciden por título. Abre la fuente para comprobar la versión.</p>
+      <ul class="sf-list">${links.map((item) => html`<li key=${item.url}>
+        <a class="card sf-one" href=${item.url} target="_blank" rel="noopener noreferrer">
+          <span class="grow"><b>${item.title}</b><small>${[item.name, item.artist || item.via].filter(Boolean).join(" · ")}</small></span>
+          <${Icon} name="globe" />
+        </a>
+        <button class="btn small" type="button" onClick=${() => { setPasting(pasting ?? ""); setUrl(item.url); requestAnimationFrame(() => document.querySelector(".sf-paste textarea")?.focus()); }}>Citar fuente</button>
+      </li>`)}</ul>
+    </section>`}
     ${pasting === null
-      ? html`<div class="sf-more"><button type="button" class="btn small" onClick=${() => setPasting("")}><${Icon} name="copy" />Pegar un enlace o el texto</button>
-          ${ai && html`<button type="button" class="btn small" disabled=${!!busy} title="La IA busca páginas con esta canción. Cuesta unos céntimos." onClick=${() => search(true)}><${Icon} name="globe" />Buscar en toda la web</button>`}</div>`
-      : html`<form class="sf-paste" onSubmit=${(event) => { event.preventDefault(); const text = pasting.trim(); if (text) look("paste", /^https?:\/\/\S+$/i.test(text) ? { url: text } : { text }); }}>
-          <label>Enlace de la página, o la letra con los acordes encima<textarea rows="6" spellcheck="false" value=${pasting} onInput=${(event) => setPasting(event.target.value)}></textarea></label>
-          <span class="sg-row"><button class="btn small primary" disabled=${!!busy || !pasting.trim()}>Leer</button><button type="button" class="btn small" onClick=${() => setPasting(null)}>Cancelar</button></span>
+      ? html`<div class="sf-more"><button type="button" class="btn small" onClick=${() => setPasting("")}><${Icon} name="copy" />Pegar mi hoja</button>
+          ${ai && html`<button type="button" class="btn small" disabled=${!!busy} title="La búsqueda web solo aporta enlaces. Cuesta unos céntimos." onClick=${() => search(true)}><${Icon} name="globe" />Buscar en toda la web</button>`}</div>`
+      : html`<form class="sf-paste" onSubmit=${(event) => { event.preventDefault(); if (pasting.trim()) look("paste", { text: pasting, url: url.trim() }); }}>
+          <label>Enlace de la fuente (opcional)<input type="url" maxlength="300" placeholder="https://…" value=${url} onInput=${(event) => setUrl(event.target.value)} /></label>
+          <label>Tu letra con los acordes encima o entre corchetes<textarea rows="6" spellcheck="false" value=${pasting} onInput=${(event) => setPasting(event.target.value)}></textarea></label>
+          <span class="sg-row"><button class="btn small primary" disabled=${!!busy || !pasting.trim()}>Vista previa</button><button type="button" class="btn small" onClick=${() => { setPasting(null); setUrl(""); setProblem(""); }}>Cancelar</button></span>
         </form>`}
   <//>`;
 }
@@ -109,7 +131,11 @@ export function Tips({ id, song, told, notation, update, onRefused, onClose }) {
     songsApi(`/${id}/tips`, "POST", { song, no: some.map((one) => one.mark) }).then((answer) => onRefused(answer.told), (error) => toast(error.message));
   };
   const accept = () => {
-    update((now) => takeTip(now, tip));
+    update((now) => {
+      const next = takeTip(now, tip);
+      if (!told.source || next.source || next === now) return next;
+      return { ...next, source: { name: told.source, url: told.url, title: told.title, artist: told.artist } };
+    });
     setSettled([...settled, tip.mark]);
   };
   const left = queue[1].filter((one) => !settled.includes(one.mark) && stands(song, one)).length;
@@ -124,6 +150,7 @@ export function Tips({ id, song, told, notation, update, onRefused, onClose }) {
   const same = tip.kind === "fill" ? 0 : tip.lines.length - 1;
   const draw = (line) => html`<${Line} line=${line} notation=${notation} mine Chord=${Chord.current} />`;
   return html`<${Sheet} expanded title=${tipName(tip, song)} subtitle=${from} label="Propuestas para los acordes" onClose=${onClose} className="sf-sheet">
+    ${told.url && html`<${Credit} source=${{ ...told, name: told.source }} />`}
     <div class="sf-count"><span>${total - tips.length + 1} de ${total}</span>${tip.yours && html`<span class="sg-tag quiet">Parece cosa tuya</span>`}${told.steps > 0 && tip.kind !== "fill" && html`<span class="sg-tag quiet">Pasado a tu tono${keyOf(song) ? `, ${showChord(keyOf(song), notation)}` : ""}</span>`}</div>
     ${tip.kind !== "fill" && html`<div class="card sf-line"><small>Ahora</small><div class="sb-sheet">${draw(song.sections[first.s].lines[first.l])}</div></div>`}
     <div class="card sf-line new"><small>Quedaría</small><div class="sb-sheet">${lines.map((one) => html`<div key=${one.l}>${draw(editedLine(song.sections[one.s].lines[one.l], one.edits))}</div>`)}</div></div>
