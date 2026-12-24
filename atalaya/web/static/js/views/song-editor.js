@@ -6,9 +6,9 @@
 
 import { createContext, html, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import {
-  KINDS, KINDS_OF_CHORD, ROOTS, TENSIONS, bassesOf, carryOver, chordLabel, chordsOf, chordsOfKey, closed, copyChords, countDoubts,
-  doubtsOf, dropChord, echo, echoesOf, editChord, hasChords, keyOf, labelOf, moveChord, opened, pressKind, pressedKinds, putChord, reachOf, readChord, readChords,
-  reflow, replaceChord, shiftSong, showChord, splitChord, splitQuality, splitSection, stretchBis, swapChord, textOf, toggleTension, twinsOf, withLine,
+  KINDS, KINDS_OF_CHORD, MAX_NAME, ROOTS, TENSIONS, bassesOf, bisHere, carryOver, chordLabel, chordsOf, chordsOfKey, closed, copyChords, countDoubts,
+  doubtsOf, dropChord, dropSection, echo, echoesOf, editChord, hasChords, keyOf, labelOf, moveChord, opened, pressKind, pressedKinds, putChord, reachOf, readChord, readChords,
+  reflow, replaceChord, setBis, shiftSong, showChord, splitChord, splitQuality, splitSection, stretchBis, swapChord, textOf, toggleTension, twinsOf, withLine,
 } from "../../songbook/model.js";
 import { Line } from "../../songbook/sheet.js";
 import { useLongPress } from "../blocks.js";
@@ -230,7 +230,7 @@ function Chip({ chord, index, label, push }) {
     aria-label=${chord.doubt ? `${label}, dudoso` : label}>${label}</button>`;
 }
 
-function ChordSheet({ song, notation, selection, twins, onSelect, change, update, stretch }) {
+function ChordSheet({ song, notation, selection, twins, onSelect, change, update, keep, stretch }) {
   const sheet = useRef(null);
   const onPointerDown = (event) => {
     if (event.button > 0 || !event.target.closest(".se-chip")) return;
@@ -269,10 +269,12 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
     onSelect(index >= 0 ? { s, l, index } : { s, l, at });
   };
   const verses = song.sections.filter((section) => section.kind === "verse");
+  const titleOf = (section) => section.name || (section.kind === "verse" && verses.length > 1 ? `${verses.indexOf(section) + 1}. ahapaldia` : labelOf(section.kind));
   const bare = (section) => section.lines.some((line) => line.text) && !hasChords(section);
   const empty = () => ({ text: "", chords: [] });
   /** Chords that are played and not sung, before section `s`: the first of all is the intro, the last the ending. */
   const addBlock = (s) => {
+    setNaming(null);
     const sections = [...song.sections];
     sections.splice(s, 0, { kind: s === 0 ? "intro" : s === song.sections.length ? "end" : "bridge", lines: [empty()] });
     update({ ...song, sections });
@@ -283,19 +285,23 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
     onSelect({ s, l: song.sections[s].lines.length, at: 0 });
   };
   const dropBlock = (s) => {
-    onSelect(null);
-    update({ ...song, sections: song.sections.filter((_, i) => i !== s) });
+    setNaming(null);
+    keep((now) => dropSection(now, s));
+    toast("Parte quitada. Puedes deshacerlo arriba.");
   };
+  const [naming, setNaming] = useState(null); // the part whose name is being written
+  const putBis = (s, l, on) => keep((now) => setBis(now, s, l, on));
   const last = song.sections.length;
   const kindAt = (s) => (s === 0 ? "intro" : s === last ? "end" : "bridge");
   const adder = (s, beside) => beside?.kind !== kindAt(s) && html`<button type="button" class="se-add" aria-label=${`Añadir acordes sin letra: ${labelOf(kindAt(s))}`} title="Acordes sin letra" onClick=${() => addBlock(s)}><${Icon} name="plus" /><span>${labelOf(kindAt(s))}</span></button>`;
   // A part held (or a right click on it) shows what can be put beside it.
-  const [held, setHeld] = useState(null); // { s, x, y, down }: `down` while the finger that opened it is there
+  const [held, setHeld] = useState(null); // { s, l, x, y, down }: `l` is null on its name, `down` while the finger that opened it is there
   const finger = useRef(null);
   const hold = useLongPress(() => finger.current && setHeld(finger.current));
   const onPart = (handler) => (event) => {
-    const part = !event.target.closest("button") && event.target.closest(".sb-section");
-    finger.current = part ? { s: Number(part.dataset.part), x: event.clientX, y: event.clientY, down: event.type === "pointerdown" } : null;
+    const part = !event.target.closest("button, .se-naming") && event.target.closest(".sb-section");
+    const line = event.target.closest(".sb-line");
+    finger.current = part ? { s: Number(part.dataset.part), l: line ? Number(line.dataset.l) : null, x: event.clientX, y: event.clientY, down: event.type === "pointerdown" } : null;
     if (part) handler(event);
   };
   useEffect(() => {
@@ -309,14 +315,22 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
       removeEventListener("pointercancel", release, true);
     };
   }, [held?.down]);
+  const line = held?.l != null && song.sections[held.s]?.lines[held.l];
+  const bis = line && line.text && bisHere(song.sections[held.s].lines, held.l);
   const beside = held && song.sections[held.s] && [
+    ...(bis ? [bis.bis === null
+      ? { id: "bis", label: "Poner bis", icon: "repeat", place: "Se canta dos veces", run: () => putBis(held.s, bis.l, true) }
+      : { id: "bis", label: "Quitar el bis", icon: "repeat", place: "Se canta una vez", run: () => putBis(held.s, bis.bis, false) }] : []),
+    { id: "name", label: "Nombre y tipo", icon: "pen", place: titleOf(song.sections[held.s]), run: () => { onSelect(null); setNaming(held.s); } },
     { id: "before", label: "Acordes antes", icon: "up", place: labelOf(kindAt(held.s)), run: () => addBlock(held.s) },
     { id: "after", label: "Acordes después", icon: "down", place: labelOf(kindAt(held.s + 1)), run: () => addBlock(held.s + 1) },
     ...(song.sections[held.s].lines.length ? [{ id: "again", label: "Repetir esta parte", icon: "copy", place: "Otra igual debajo", run: () => {
       onSelect(null);
+      setNaming(null);
       update({ ...song, sections: song.sections.flatMap((section, i) => (i === held.s ? [section, { ...section }] : [section])) });
       toast("Parte repetida debajo. Puedes deshacerlo arriba.");
     } }] : []),
+    { id: "drop", label: "Quitar esta parte", icon: "trash", place: titleOf(song.sections[held.s]), run: () => dropBlock(held.s) },
   ];
   return html`<div class="sb-sheet se-sheet" ref=${sheet} ...${hold} onPointerDown=${(event) => { onPart(hold.onPointerDown)(event); onPointerDown(event); }} onContextMenu=${onPart(hold.onContextMenu)} onClickCapture=${(event) => finger.current && hold.onClickCapture(event)} onClick=${onClick}>
     ${beside && html`<${FloatingMenu} actions=${beside} anchor=${{ bar: { left: held.x - 120, top: held.y - 14, bottom: held.y + 14 }, tab: { left: held.x, width: 0 } }} held=${held.down} label="Añadir aquí" onClose=${() => setHeld(null)}
@@ -328,8 +342,10 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
       // From the first verse with chords, to all those without them at once.
       const others = section.kind === "verse" && section === verses.find(hasChords) ? verses.filter(bare) : [];
       const unlike = others.length || section !== song.sections.find((one) => one.kind === section.kind && hasChords(one)) ? [] : song.sections.filter((one) => one !== section && one.kind === section.kind && differ(section, one));
-      const name = section.kind === "verse" ? (verses.length > 1 ? `${verses.indexOf(section) + 1}. ahapaldia` : labelOf("verse")) : labelOf(section.kind);
+      const name = titleOf(section);
       return html`<section key=${s} class=${`sb-section ${section.kind}`} data-part=${s}>
+        ${naming === s && html`<${Naming} section=${section} usual=${titleOf({ ...section, name: "" })} onDone=${() => setNaming(null)}
+          onChange=${(what, stroke) => keep((now) => ({ ...now, sections: now.sections.map((one, i) => (i === s ? { ...one, ...what } : one)) }), stroke)} />`}
         <div class="se-section-head"><h3>${name}</h3>
           ${played && html`<span class="se-block-tools">
             <button type="button" class="se-link" onClick=${() => addLine(s)}><${Icon} name="plus" />Línea</button>
@@ -345,7 +361,7 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
           ? section.lines.map((line, l) => {
               const mine = selection && selection.s === s && selection.l === l;
               const bis = line.again && section.lines[l - 1].bis;
-              return html`${bis && html`<${Bis} key=${`bis ${l}`} bis=${bis} onStretch=${(count) => stretch(s, bis.l, count)} />`}<${Here.Provider} key=${l} value=${{ s, l, selected: mine ? selection.index : null, twins: twins.filter((one) => one.s === s && one.l === l).map((one) => one.index) }}>
+              return html`${bis && html`<${Bis} key=${`bis ${l}`} bis=${bis} onStretch=${(count) => stretch(s, bis.l, count)} onDrop=${() => putBis(s, bis.l, false)} />`}<${Here.Provider} key=${l} value=${{ s, l, selected: mine ? selection.index : null, twins: twins.filter((one) => one.s === s && one.l === l).map((one) => one.index) }}>
                 <${Line} line=${line} notation=${notation} mine Chord=${Chip} data-s=${s} data-l=${l} data-again=${line.again ? "" : null} />
               <//>`;
             })
@@ -358,10 +374,24 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
 }
 
 /** Over what a «(bis)» sings again: how many lines it takes. */
-const Bis = ({ bis: { count, most }, onStretch }) => html`<div class="se-bis" role="group" aria-label="Lo que se repite">
+const Bis = ({ bis: { count, most }, onStretch, onDrop }) => html`<div class="se-bis" role="group" aria-label="Lo que se repite">
   <b>Bis</b>${most > 1 && html`<button type="button" class="round" aria-label="Repetir una línea menos" disabled=${count === 1} onClick=${() => onStretch(count - 1)}>−</button>`}
   <output>${count === 1 ? "1 línea" : `${count} líneas`}</output>${most > 1 && html`<button type="button" class="round" aria-label="Repetir una línea más" disabled=${count === most} onClick=${() => onStretch(count + 1)}>+</button>`}
+  <button type="button" class="round" aria-label="Quitar el bis" title="Quitar el bis" onClick=${onDrop}><${Icon} name="trash" /></button>
 </div>`;
+
+const NameField = ({ section, usual, onChange, ...rest }) => html`<input value=${section.name || ""} placeholder=${usual} maxlength=${MAX_NAME} aria-label="Nombre de la parte" ...${rest} onInput=${(event) => onChange(event.target.value)} />`;
+
+/** The name a part is given, or none to be called by what it is. One that is only sung again is always a chorus. */
+function Naming({ section, usual, onChange, onDone }) {
+  const box = useRef(null);
+  useEffect(() => box.current.querySelector("input").focus(), []);
+  return html`<div class="se-naming" ref=${box}>
+    <div class="sg-row"><${NameField} section=${section} usual=${usual} enterkeyhint="done" onChange=${(name) => onChange({ name }, "name")} onKeyDown=${(event) => ["Enter", "Escape"].includes(event.key) && onDone()} />
+      <button type="button" class="btn small primary" onClick=${onDone}>Listo</button></div>
+    ${section.lines.length > 0 && html`<${Pills} label="Tipo de parte" value=${section.kind} onChange=${(kind) => onChange({ kind })} options=${KINDS.map(({ value, label }) => ({ value, label }))} />`}
+  </div>`;
+}
 
 /** Another one that has chords, and not the ones it would have from this. */
 const differ = (section, other) => hasChords(other) && copyChords(section, other).lines.some((line, i) => line.chords.map((chord) => chord.name).join() !== other.lines[i].chords.map((chord) => chord.name).join());
@@ -606,6 +636,7 @@ function WordsView({ song, notation, update }) {
     </div>
     ${song.sections.map((section, s) => html`<div class="card se-block" key=${s}>
       <${Pills} label="Tipo de sección" value=${section.kind} onChange=${(kind) => setSection(s, (now) => ({ ...now, kind }))} options=${KINDS.map(({ value, label }) => ({ value, label }))} />
+      <${NameField} section=${section} usual=${`Nombre (${labelOf(section.kind)})`} onChange=${(name) => setSection(s, (now) => ({ ...now, name }), `name ${s}`)} />
       <${Words} label=${labelOf(section.kind)} value=${textOf(section)} onInput=${(text) => setSection(s, (now) => ({ ...now, lines: reflow(now.lines.length ? now.lines : [{ text: "", chords: [] }], text) }), `words ${s}`)} onBlur=${() => split(s)} />
       ${section.lines.map((line, l) => !line.text && line.chords.length > 0 && html`<p class="sg-note" key=${l}>La línea ${l + 1} solo tiene acordes: ${line.chords.map((chord) => chordLabel(chord, { notation, mine: true })).join(" · ")}</p>`)}
       ${section.kind === "chorus" && !textOf(section) && html`<p class="sg-note">Vacío, se imprime «Leloa» para volver a cantarlo.</p>`}
@@ -702,6 +733,8 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
   const twins = selection?.index === undefined || !selection || apart === selection.s ? []
     : [[selection.l, selection.index], ...echoesOf(full, selection.s, selection.l, selection.index).map((one) => [one.l, one.index])].flatMap(([l, index], i) => [...(i ? [{ s: selection.s, l, index }] : []), ...twinsOf(full, selection.s, l, index)]);
   const stretch = (s, l, count) => { setSelection(null); update(stretchBis(song, s, l, count)); };
+  /** A change in the song as it is kept: what was chosen or left apart was told by its place. */
+  const keep = (make, stroke) => { setSelection(null); setApart(null); update(make, stroke); };
   const back = (step) => {
     setSelection(null);
     step();
@@ -802,10 +835,10 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
                 ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}
                 <${Pills} label="Nombre de los acordes" value=${notation} onChange=${onNotation} options=${NAMES} />
               </div>
-              <p class="sg-note">Arrastra un acorde para moverlo. Toca una letra para añadir uno. Se copia a las estrofas iguales. Mantén pulsada una parte para repetirla o añadir acordes sin letra al lado.${full.sections.some((section) => section.lines.some((line) => line.bis)) ? " Un bis sale escrito entero: cambia ahí los acordes de la segunda vuelta." : ""}</p>
+              <p class="sg-note">Arrastra un acorde para moverlo. Toca una letra para añadir uno. Se copia a las estrofas iguales. Mantén pulsada una línea para el bis, el nombre de la parte y más.${full.sections.some((section) => section.lines.some((line) => line.bis)) ? " Un bis sale escrito entero: cambia ahí los acordes de la segunda vuelta." : ""}</p>
               ${song.source && song.sections.some(hasChords) && html`<${Credit} source=${song.source} />`}
               ${song.sections.length
-                ? html`<${ChordSheet} song=${full} notation=${notation} selection=${selection} twins=${twins} onSelect=${select} change=${change} update=${updateFull} stretch=${stretch} />`
+                ? html`<${ChordSheet} song=${full} notation=${notation} selection=${selection} twins=${twins} onSelect=${select} change=${change} update=${updateFull} keep=${keep} stretch=${stretch} />`
                 : html`<p class="empty">Escribe primero la letra.</p>`}
             </div>`}
         <div class="sg-row sg-center se-end">

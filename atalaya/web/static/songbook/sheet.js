@@ -2,7 +2,7 @@
 // page of the songbook's QR.
 
 import { html } from "../vendor/preact-htm.js";
-import { chordLabel, labelOf, layLine, lettersFor, sungAgain, unfolded } from "./model.js";
+import { chordLabel, layLine, lettersFor, nameOf, sungAgain, unfolded } from "./model.js";
 
 const FACES = { text: '500 100px Lora, Georgia, serif', chord: '800 100px ui-rounded, "SF Pro Rounded", system-ui, sans-serif' };
 const CHORD_SIZE = 0.82; // of the words' size, as in sheet.css
@@ -57,9 +57,9 @@ export function SongSheet({ song: kept, notation, steps = 0, chords = true, mine
       const lines = section.lines.filter((line) => line.text || (chords && line.chords.some((chord) => mine || !chord.mine)));
       if (!lines.length && (section.lines.length || section.kind !== "chorus")) return null;
       const number = verses.length > 1 ? verses.indexOf(section) + 1 : 0;
-      if (!lines.length) return html`<p key=${i} class=${`sb-again${mark(i)}`} ...${place(i)}><span><i aria-hidden="true"></i>${labelOf(section.kind)}</span></p>`;
+      if (!lines.length) return html`<p key=${i} class=${`sb-again${mark(i)}`} ...${place(i)}><span><i aria-hidden="true"></i>${nameOf(section)}</span></p>`;
       return html`<section key=${i} class=${`sb-section ${section.kind}${mark(i)}`} ...${place(i)}>
-        ${section.kind !== "verse" ? html`<h3>${labelOf(section.kind)}</h3>` : number > 0 && html`<span class="sb-number">${number}.</span>`}
+        ${section.kind !== "verse" || section.name ? html`<h3>${nameOf(section)}</h3>` : number > 0 && html`<span class="sb-number">${number}.</span>`}
         ${lines.map((line, j) => {
           const [sung, again] = sungAgain(line);
           return html`<${Line} key=${j} line=${sung} again=${again} notation=${notation} steps=${steps} letters=${letters} mine=${mine} chords=${chords} />`;

@@ -1184,3 +1184,20 @@ async def test_the_book_is_printed_at_home(api, monkeypatch):
     monkeypatch.setattr(songs, "_viewer", AsyncMock(return_value=Viewer(person=None)))
     for method in ("GET", "POST", "DELETE"):  # a guest on the Wi-Fi
         await api.call(method, "/api/songs/printer", 403)
+
+
+def test_a_part_with_a_name_of_its_own() -> None:
+    verse = {"kind": "verse", "lines": [inline_line("[C]Bat")]}
+    parts = [verse, {**verse, "name": "  Umeen   zatia "}, {**verse, "name": " "}, {"kind": "chorus", "name": "B" * 50}]
+    song = clean_song({"title": "x", "sections": parts})
+    assert [section.get("name") for section in song["sections"]] == [None, "Umeen zatia", None, "B" * 30]
+    assert as_sung(song["sections"][1])["name"] == "Umeen zatia"
+    assert "name" not in as_sung(song["sections"][0])
+    blocks = pdf.set_sections(song, 300, 12, pdf.Setting())
+    printed = [[op[-1] for row in block.rows for op in row.ops if op[0] == "text"] for block in blocks]
+    assert [("1." in one, "2." in one, "3." in one, "UMEEN ZATIA" in one) for one in printed[:3]] == [
+        (True, False, False, False),
+        (False, False, False, True),  # its name in the place of its number; the others keep theirs
+        (False, False, True, False),
+    ]
+    assert "B" * 30 in printed[3]

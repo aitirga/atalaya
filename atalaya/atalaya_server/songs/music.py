@@ -27,6 +27,7 @@ LABELS = {
 NOTATIONS = ("english", "latin")
 
 MAX_SECTIONS, MAX_LINES, MAX_TEXT, MAX_CHORDS, MAX_NAME = 40, 80, 200, 40, 24
+MAX_PART = 30  # letters in the name given to a part
 
 _LATIN = {"do": "C", "re": "D", "ré": "D", "mi": "E", "fa": "F", "sol": "G", "la": "A", "si": "B"}
 _TO_LATIN = {"C": "Do", "D": "Re", "E": "Mi", "F": "Fa", "G": "Sol", "A": "La", "B": "Si"}
@@ -175,7 +176,8 @@ def as_sung(section: dict[str, Any], chords: bool = True) -> dict[str, Any] | No
                     [{"at": one["at"], "name": one["name"]} for one in again if not one.get("mine")]
                     for again in line["rep"]
                 ]
-    return {"kind": section["kind"], "lines": lines} if lines or not section["lines"] else None
+    named = {"name": section["name"]} if section.get("name") else {}
+    return {"kind": section["kind"], **named, "lines": lines} if lines or not section["lines"] else None
 
 
 # ---- a song from outside --------------------------------------------------------------------------
@@ -253,7 +255,8 @@ def clean_song(raw: Any) -> dict[str, Any]:
             kept.pop()
         kind = section.get("kind") if section.get("kind") in KINDS else "verse"
         if kept or kind == "chorus":  # a chorus with nothing written says «sing it again»
-            sections.append({"kind": kind, "lines": kept})
+            name = words(section.get("name"), MAX_PART)
+            sections.append({"kind": kind, **({"name": name} if name else {}), "lines": kept})
     capo = raw.get("capo")
     return {
         "title": words(raw.get("title")) or "Sin título",

@@ -74,7 +74,7 @@ function Singing({ book, live, index }) {
     <header><b>${index + 1}</b><h1>${song.title}</h1></header>
     <${Fit} what=${`${song.id} ${live.section} ${chords} ${live.steps} ${JSON.stringify(shown.sections).length}`} columns=${part ? 1 : 3} most=${part ? 0.13 : 0.075}>
       ${part
-        ? html`<div class="tv-part" key=${live.section}><div>${part.kind === "verse" && verse(part) > 0 && html`<h3>${verse(part)}. ahapaldia</h3>`}<${SongSheet} song=${alone(part)} ...${drawn} /></div>
+        ? html`<div class="tv-part" key=${live.section}><div>${part.kind === "verse" && !part.name && verse(part) > 0 && html`<h3>${verse(part)}. ahapaldia</h3>`}<${SongSheet} song=${alone(part)} ...${drawn} /></div>
             ${after && html`<div class="tv-after"><${SongSheet} song=${alone(after)} ...${drawn} /></div>`}</div>`
         : html`<${SongSheet} song=${song} ...${drawn} />`}
     </${Fit}>

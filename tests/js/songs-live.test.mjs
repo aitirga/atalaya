@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../../atalaya/web/static/songbook/model.js", import.meta.url), "utf8");
-const { carryOver, chordsOfKey, closed, dropChord, echo, echoesOf, editChord, opened, stretchBis, pairLines, pressKind, pressedKinds, putChord, reachOf, readChords, reflow, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { bisHere, dropSection, setBis, carryOver, chordsOfKey, closed, dropChord, echo, echoesOf, editChord, opened, stretchBis, pairLines, pressKind, pressedKinds, putChord, reachOf, readChords, reflow, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("a sheet for a capo goes to the tone the song sounds in", () => {
   const written = { capo: 3, sections: [{ kind: "verse", lines: [{ text: "Noche de paz", chords: [{ at: 0, name: "C" }, { at: 9, name: "Am7/G", doubt: true, alt: "Am" }] }] }] };
@@ -62,6 +62,29 @@ test("the second time of a bis has chords of its own", () => {
   assert.deepEqual(names(opened(edit(second, 0, "C"))), ["C", "", "F", "", "G"], "once apart, each its own");
   assert.deepEqual(names(opened(shiftSong(second, 2))), ["Bm", "", "G", "", "A"]);
   assert.deepEqual(reflow(second.sections[0].lines, "Bat eta\nbi eta! (bis)\nhiru")[1].rep, second.sections[0].lines[1].rep);
+});
+
+const plainLine = (text, name) => ({ text, chords: name ? [{ at: 0, name }] : [] });
+
+test("a bis is put and taken away", () => {
+  const song = { sections: [{ kind: "verse", lines: [plainLine("Lehena", "C"), plainLine("Bigarrena", "F"), plainLine("Azkena", "G")] }] };
+  const put = setBis(song, 0, 1, true);
+  assert.equal(put.sections[0].lines[1].text, "Bigarrena (bis)");
+  assert.deepEqual(setBis(put, 0, 1, false), song);
+  const { lines } = opened(put).sections[0]; // Lehena Bigarrena | Lehena Bigarrena | Azkena
+  assert.deepEqual(lines.map((_, i) => bisHere(lines, i)), [{ l: 0, bis: 1 }, { l: 1, bis: 1 }, { l: 1, bis: 1 }, { l: 1, bis: 1 }, { l: 2, bis: null }]);
+  const two = setBis(put, 0, 2, true); // alone after another bis: one line
+  assert.equal(opened(two).sections[0].lines.length, 6);
+  assert.deepEqual(opened(setBis(two, 0, 1, false)).sections[0].lines.map((line) => line.text), ["Lehena", "Bigarrena", "Azkena", "Azkena"], "the other one still takes one line");
+  assert.equal(setBis({ sections: [{ kind: "verse", lines: [plainLine("Hau (bis),", "C")] }] }, 0, 0, false).sections[0].lines[0].text, "Hau,");
+});
+
+test("a part taken away leaves its words to the one that named it", () => {
+  const chorus = { kind: "chorus", lines: [plainLine("Leloa da", "C")] };
+  const song = { sections: [chorus, { kind: "verse", lines: [plainLine("Bat", "F")] }, { kind: "chorus", lines: [] }, { kind: "chorus", lines: [] }] };
+  assert.deepEqual(dropSection(song, 0).sections.map((one) => one.lines.length), [1, 1, 0]);
+  assert.deepEqual(unfolded(dropSection(song, 0)).sections[2].lines, chorus.lines);
+  assert.deepEqual(dropSection(song, 1).sections, [chorus, song.sections[2], song.sections[3]]);
 });
 
 test("several chords are written in a row", () => {

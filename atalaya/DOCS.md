@@ -1288,8 +1288,12 @@ print or to follow on a phone.
   «Pedida», outside the printed book. At most 4 searches a phone and 30 a session.
 - **Chords with no words**: in the editor's «Acordes», «Sarrera» at the top and «Amaiera» at the
   foot add a block that is played and not sung, with as many lines as it needs. Holding a part
-  (or a right click) offers one before or after it, and the same part once more. Several chords can be written at once there («C G Am F»). The words alone
-  leave those blocks out.
+  (or a right click) offers one before or after it. Several chords can be written at once there
+  («C G Am F»). The words alone leave those blocks out.
+- **Parts**: holding a part also repeats it below, takes it away (a later «Leloa» that only named it
+  keeps its words), and changes what it is or gives it a name of its own, which takes the place of
+  «Leloa» or of the verse's number on the screens and in the printed book. Holding a line puts a
+  «(bis)» on it or takes it away; the bin beside «Bis» does too.
 - **Imprimir**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
   this Christmas until somebody writes others), the cover, in colour or in black
   and white (Olentzero, as a cartoon, on the mountain or with Mari Domingi, a snowed-in baserria, a singing

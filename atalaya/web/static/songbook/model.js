@@ -18,6 +18,9 @@ export const KINDS = [
   { value: "end", label: "Amaiera", icon: "stop" },
 ];
 export const labelOf = (kind) => KINDS.find((item) => item.value === kind)?.label || "Ahapaldia";
+export const MAX_NAME = 30;
+/** What a part is called: the name it was given, or what it is. */
+export const nameOf = (section) => section.name || labelOf(section.kind);
 
 const AGAIN = /\s*(?:\(\s*(?:(bis)|[x×]\s*(\d)|(\d)\s*(?:[x×]|aldiz|veces))\s*\)|(?<=\s)(bis))([.,;:!?]*)\s*$/i;
 /** A line without the «(bis)» at its end, and what is shown in its place: "bis", "×3" or nothing. */
@@ -797,14 +800,50 @@ export function stretchBis(song, s, l, count) {
   return { ...song, sections: song.sections.map((section) => {
     const bis = section.kind === from.kind && section.lines.length === from.lines.length ? bisOf(section.lines, l) : null;
     if (!bis || bis.count !== was.count || bis.times !== was.times || count > bis.most) return section;
-    const old = section.lines[l].rep || [];
-    const rep = Array.from({ length: count * (bis.times - 1) }, (_, i) => {
-      const back = count - (i % count); // lines from the end of what is sung again
-      const kept = back <= bis.count && old[Math.floor(i / count) * bis.count + bis.count - back];
-      return kept || section.lines[l + 1 - back].chords.map(settled);
-    });
-    return { ...section, lines: section.lines.map((line, i) => (i === l ? { ...line, rep } : line)) };
+    return { ...section, lines: stretched(section.lines, l, bis, count) };
   }) };
+}
+
+function stretched(lines, l, bis, count) {
+  const old = lines[l].rep || [];
+  const rep = Array.from({ length: count * (bis.times - 1) }, (_, i) => {
+    const back = count - (i % count); // lines from the end of what is sung again
+    const kept = back <= bis.count && old[Math.floor(i / count) * bis.count + bis.count - back];
+    return kept || sungAgain(lines[l + 1 - back])[0].chords.map(settled);
+  });
+  return lines.map((line, i) => (i === l ? { ...line, rep } : line));
+}
+
+/** For line `i` of an opened section, the one it is as kept, and the line of the «(bis)» that sings it again or null. */
+export function bisHere(lines, i) {
+  const as = (at) => lines.slice(0, at).filter((line) => !line.again).length;
+  if (lines[i].again) {
+    const l = as(lines.slice(0, i).findLastIndex((line) => line.bis));
+    return { l, bis: l };
+  }
+  const next = lines.findIndex((line, j) => j >= i && line.bis);
+  return { l: as(i), bis: next >= 0 && next - i < lines[next].bis.count ? as(next) : null };
+}
+
+/** The «(bis)» of line `l` put or taken away; the others of its section go on taking the lines they took. */
+export function setBis(song, s, l, on) {
+  const before = song.sections[s].lines;
+  let lines = before.map((line, i) => {
+    if (i !== l) return line;
+    const { rep, ...plain } = sungAgain(line)[0];
+    return on ? { ...plain, text: `${plain.text} (bis)` } : plain;
+  });
+  before.forEach((_, i) => {
+    const [was, now] = i === l ? [] : [bisOf(before, i), bisOf(lines, i)];
+    if (was && now && was.count !== now.count && was.count <= now.most) lines = stretched(lines, i, was, was.count);
+  });
+  return { ...song, sections: song.sections.map((section, i) => (i === s ? { ...section, lines } : section)) };
+}
+
+/** The song without a part. If a later one only named it («Leloa»), that one is written out in its place. */
+export function dropSection(song, s) {
+  const heir = song.sections.findIndex((_, i) => i > s && namedBy(song.sections, i) === song.sections[s]);
+  return { ...song, sections: song.sections.map((section, i) => (i === heir ? { ...section, lines: song.sections[s].lines } : section)).filter((_, i) => i !== s) };
 }
 
 /** `after` with what changed in the first time of a «(bis)» done in the others too, while they had the same chords. */
