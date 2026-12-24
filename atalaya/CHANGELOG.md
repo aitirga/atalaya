@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.163
+
+- Cancionero: con acordes, los bis también salen escritos enteros. En el editor, la segunda vuelta puede llevar otros acordes y se elige cuántas líneas se repiten.
+
 ## 0.10.162
 
 - Cancionero: con acordes, la canción se lee de corrido. Cada leloa o estrofa que se repite sale entera en su sitio y con sus acordes, en pantalla y en el PDF; «Repeticiones enteras» permite ocultarlas al imprimir. Las canciones que no caben en una página siguen a dos columnas.
