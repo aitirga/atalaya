@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.158
+
+- Cancionero: las canciones se agrupan en tandas según el cancionero del que vienen, con nombre y para poner o quitar enteras. En el directo, cualquiera puede buscar una canción que no está: llega la letra a todos y los acordes aproximados a quien dirige.
+
 ## 0.10.157
 
 - Cancionero: quien sigue el directo puede añadir canciones y solo quien dirige ve los acordes; tarjetas, buscador por letra y selector nuevo; de una canción repetida queda la más completa; los botones del acorde se suman y los cambios van a todas las estrofas iguales.
