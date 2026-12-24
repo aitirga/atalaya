@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.172
+
+- Cancionero: los acordes suenan con un piano de cola de verdad, con mejores bajos. Cada canción tiene su portada dibujada, se quita del cancionero manteniéndola pulsada, y «Imprimir» pasa a llamarse «Cancioneros».
+
 ## 0.10.171
 
 - - Cancionero: nada se pierde. Una canción eliminada se recupera durante 30 días, leer otra vez una foto guarda lo de antes para poder volver, y hay una copia de cada uno de los últimos 10 días. - Cancionero: se repasa una canción tras otra («3 de 29») y la lista queda como estaba al volver. Los cambios del libro se ven al momento. - En directo: «Baja sola» mueve la letra mientras tocas, a la velocidad de cada canción. En el móvil la canción ocupa toda la pantalla. - En directo: en la tablet, una canción larga se ve entera en una columna (antes solo salía el principio) y los acordes ya no se cortan en el borde. - La tele enseña la letra más grande, y los móviles y la tele se actualizan solos entre canciones. - Compartir: el mismo QR puede durar 24 horas más. Cambiarlo o cerrarlo pide confirmación. - Arreglado: corazones que se perdían, un cambio sin guardar que pisaba una canción releída y búsquedas fallidas que contaban.
