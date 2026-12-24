@@ -46,6 +46,7 @@ from .viewer import Viewer
 
 OPENAI_URL = "https://api.openai.com/v1"
 DEFAULT_MODEL = "gpt-6.1-terra"
+MAX_WEB_CALLS = 8  # searches and pages opened for one answer of structured(); each search is billed apart
 DEFAULT_QUICK_MODEL = "gpt-6-luna"
 DEFAULT_VOICE_MODEL = "gpt-realtime-2.1"
 DEFAULT_VOICE = "marin"
@@ -300,7 +301,8 @@ class Assistant:
             _refused(path, response.status, payload)
         if path == "/responses" and isinstance(payload, dict):
             with contextlib.suppress(Exception):  # counting must never break an answer
-                self.usage.add(caller(), str(body.get("model") or "?"), counted(body, payload))
+                slow = " flex" if payload.get("service_tier") == "flex" else ""  # its tokens cost half
+                self.usage.add(caller(), str(body.get("model") or "?") + slow, counted(body, payload))
         return payload
 
     async def _open_call(self, sdp: str, session: dict[str, Any]) -> str:
@@ -444,13 +446,16 @@ class Assistant:
         detail: str = "high",
         pdf: str | None = None,
         card: bool = False,
+        patient: bool = False,
     ) -> Any:
         """One JSON answer from the cheap model, shaped by `schema`. No reasoning: these are small jobs.
 
         A job that needs knowledge or taste (what to watch, guide.py) names the main `model` and an `effort`;
         one that needs current facts can require a search with web="required", and one that reads a lot
         of it says how many `seconds` it may take. One that must see something gives an `image` (a data: URL, or
-        several), which goes after the text; `detail` "original" keeps small handwriting at the photo's own size.
+        several, each after its caption if it needs one), which goes after the text; `detail` "original" keeps
+        small handwriting at the photo's own size. A job nobody is waiting for is `patient`: it goes first at
+        OpenAI's slow tier, whose tokens cost half.
         The caller counts it against the budget (kind "quick"), per device.
         """
         started = time.monotonic()
@@ -469,26 +474,31 @@ class Assistant:
                             if pdf
                             else [
                                 {"type": "input_image", "image_url": picture, "detail": detail}
+                                if picture.startswith("data:")
+                                else {"type": "input_text", "text": picture}
                                 for picture in ([image] if isinstance(image, str) else image)
                             ]
                         ),
                     ],
                 }
             ]
-        response = await self._post(
-            "/responses",
-            {
-                "model": model or self.quick_model,
-                "instructions": instructions,
-                "input": said,
-                "store": False,
-                "reasoning": {"effort": effort},
-                "text": {"format": {"type": "json_schema", "name": "answer", "schema": schema, "strict": True}},
-                **({"tools": [{"type": "web_search"}]} if web else {}),
-                **({"tool_choice": "required"} if web == "required" else {}),
-            },
-            seconds,
-        )
+        body = {
+            "model": model or self.quick_model,
+            "instructions": instructions,
+            "input": said,
+            "store": False,
+            "reasoning": {"effort": effort},
+            "text": {"format": {"type": "json_schema", "name": "answer", "schema": schema, "strict": True}},
+            **({"tools": [{"type": "web_search"}], "max_tool_calls": MAX_WEB_CALLS} if web else {}),
+            **({"tool_choice": "required"} if web == "required" else {}),
+        }
+        response = None
+        if patient:
+            try:
+                response = await self._post("/responses", {**body, "service_tier": "flex"}, seconds)
+            except AssistantError as error:  # no room for it now, or no longer offered: neither is billed
+                log.info("the slow and cheap tier did not answer, asking as usual: %s", error)
+        response = response or await self._post("/responses", body, seconds)
         raw = "".join(
             part.get("text", "")
             for item in response.get("output") or []

@@ -239,7 +239,9 @@ async def test_the_briefing_is_made_once_a_day_from_its_hour(tmp_path):
     clock.now = NOW
     assert kept.due() == ["lol", "chess", "sc2"]
     await kept.tick()
-    assert len(assistant.asked) == 3 and all(options["web"] for _i, _t, options in assistant.asked)
+    assert len(assistant.asked) == 3 and all(
+        options["web"] and options["patient"] for _i, _t, options in assistant.asked
+    )
     assert assistant.budget.taken == [("quick", "esports")] * 3
     assert "G2 Esports" in assistant.asked[0][0] and "Spanish" in assistant.asked[0][0]
     assert "No spoilers" in assistant.asked[0][0] and json.loads(assistant.asked[0][1])["previous_broadcasts"] == []
@@ -251,6 +253,30 @@ async def test_the_briefing_is_made_once_a_day_from_its_hour(tmp_path):
     assert again.briefs["lol"]["headline"] == "KOI y Heretics se juegan la Superliga" and again.due() == []
     clock.now += 86400
     assert again.due() == ["lol", "chess", "sc2"]
+
+
+def test_a_game_with_nothing_on_is_not_asked_about_every_day():
+    now = datetime(2026, 12, 24, 8, 0, tzinfo=MADRID).timestamp()
+
+    def days(ai=True, **brief):
+        return (esports_brief.next_time({"ai": ai, **brief}, now, MADRID) - int(now)) // 86400
+
+    def match(day):
+        return {"start": datetime(2026, 12, day, 16, 0, tzinfo=MADRID).timestamp()}
+
+    assert days(matches=[], events=[]) == 3 and days(ai=False) == 1
+    assert days(events=[{"start": "2027-01-15", "end": "2027-03-14"}]) == 3
+    assert days(events=[{"start": "2026-12-15", "end": "2027-01-31"}]) == 1  # under way
+    assert days(events=[{"start": "2026-12-15", "end": "2026-12-23"}]) == 3  # over
+    assert [days(matches=[match(day)]) for day in (24, 25, 26, 27, 28)] == [1, 1, 1, 2, 3]  # made on its eve
+    assert days(events=[{"start": None, "end": None}, {"start": "soon", "end": None}]) == 3
+
+
+def test_a_briefing_is_said_with_its_age_only_when_it_is_late():
+    now = NOW + 2.6 * 86400
+    brief = {"at": NOW, "spoken": "Hoy descansan."}
+    assert "hace 3 días" in esports_brief.briefing_said({"lol": brief}, now)
+    assert "hace" not in esports_brief.briefing_said({"lol": {**brief, "next": NOW + 3 * 86400}}, now)
 
 
 async def test_a_game_that_fails_keeps_its_old_briefing_and_is_tried_later(tmp_path):

@@ -50,9 +50,16 @@ def counted(body: dict[str, Any], answer: dict[str, Any]) -> dict[str, int]:
         "cached": int((usage.get("input_tokens_details") or {}).get("cached_tokens") or 0),
         "output": int(usage.get("output_tokens") or 0),
         "reasoning": int((usage.get("output_tokens_details") or {}).get("reasoning_tokens") or 0),
-        "web": sum(1 for item in answer.get("output") or [] if item.get("type") == "web_search_call"),
+        "web": sum(1 for item in answer.get("output") or [] if _searched(item)),
         "images": images,
     }
+
+
+def _searched(item: dict[str, Any]) -> bool:
+    """A web search that is billed: opening a page it found, or looking inside it, is not."""
+    if item.get("type") != "web_search_call":
+        return False
+    return (item.get("action") or {}).get("type", "search") == "search"
 
 
 class Usage:

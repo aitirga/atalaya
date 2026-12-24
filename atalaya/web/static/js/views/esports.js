@@ -46,7 +46,8 @@ const REFRESH_MS = 90_000;
 const PAST_MS = 15 * 60_000;
 const STREAMS_SHOWN = 4;
 const PAST_SHOWN = 4;
-const STALE_MS = 36 * 3600_000;
+const DAY = 86400;
+const LATE = DAY / 2; // seconds past its renewal (a game with nothing on is not renewed every day)
 
 
 /** A recent day by its name («Ayer»), an older one by its date («10 dic»). */
@@ -130,7 +131,7 @@ function TheBrief({ esports, game, games, now, onGame }) {
     return html`<${Brief} tone=${esports.smart ? "ai" : "accent"} icon=${esports.smart ? "sparkles" : "gamepad"} eyebrow=${day} title=${t("esports.none.title")} text=${t(`esports.${reason}`, { time: esports.time })} actions=${actions} />`;
   }
   const at = Math.min(...shown.map((key) => briefs[key].at || 0));
-  const stale = now - at * 1000 > STALE_MS;
+  const stale = shown.some((key) => now / 1000 > (briefs[key].next || (briefs[key].at || 0) + DAY) + LATE);
   const meta = html`${esports.demo ? html`<span>${t("esports.demo")}</span>` : html`<span>${madeLine(at, now)}</span>`}
     ${esports.auto && !esports.demo && html`<span>${t("esports.daily", { time: esports.time })}</span>`}
     ${stale && html`<span class="tag warn">${t("esports.stale")}</span>`}

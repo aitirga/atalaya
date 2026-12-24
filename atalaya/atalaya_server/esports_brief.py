@@ -1,11 +1,12 @@
 """The day's esports briefing: what is played today, the tournaments under way, the results and the news.
 
-Once a day, at `esports_time` (08:00), the assistant's model looks the web up for each game the house
-follows and returns a headline, a short text for the page and for voice, the upcoming matches
-with their hour and where they are broadcast, the tournaments, the last results and the news. One
-request per game, with the teams and players the house follows (`follows`, chosen on the page), whose
-matches are marked. AI requests count against the assistant budget, including manual refreshes
-and explicit web searches for new games. Local searches and manual channel checks need no model.
+Once a day, at `esports_time` (08:00), or every few days for a game with nothing on, the assistant's
+model looks the web up for each game the house follows and returns a headline, a short text for the
+page and for voice, the upcoming matches with their hour and where they are broadcast, the
+tournaments, the last results and the news. One request per game, with the teams and players the house
+follows (`follows`, chosen on the page), whose matches are marked. AI requests count against the
+assistant budget, including manual refreshes and explicit web searches for new games. Local searches
+and manual channel checks need no model.
 
 What the model says is not trusted as it comes: every text is cut, every hour must be a real moment
 near today, every broadcast must be a Twitch or YouTube address (it is opened on the TV's PC) and
@@ -77,7 +78,8 @@ CHECK_SECONDS = 300.0
 RETRY_SECONDS = 1800.0  # a morning's run that failed is tried again this much later
 MANUAL_SECONDS = 600.0  # the page's «Actualizar», at most this often
 ASK_SECONDS = 300.0  # a request reads the web for a while
-STALE_SECONDS = 36 * 3600.0  # an older briefing is said with its age
+LATE_SECONDS = 12 * 3600.0  # a briefing this long past its renewal is said with its age
+QUIET_DAYS = 3  # with nothing on until then, a game's briefing is made again this many days later
 AHEAD_DAYS = 7  # matches until then
 BEHIND_HOURS = 18  # and the ones that began this long ago at most (still on, or just over)
 EVENT_DAYS = 21  # tournaments starting within these days
@@ -566,10 +568,32 @@ def briefing_said(briefs: dict[str, dict[str, Any]], now: float) -> str:
     ]
     if not parts:
         return "Todavía no tengo el resumen de esports de hoy."
-    oldest = min(brief.get("at") or 0 for brief in briefs.values())
-    days = round((now - oldest) / 86400)
-    old = f" Es el resumen de hace {days} días: hoy no he podido actualizarlo." if now - oldest > STALE_SECONDS else ""
-    return " ".join(parts) + old
+    late = [brief.get("at") or 0 for brief in briefs.values() if now > renewed_at(brief) + LATE_SECONDS]
+    if not late:
+        return " ".join(parts)
+    days = round((now - min(late)) / 86400)
+    return " ".join(parts) + f" Es el resumen de hace {days} días: hoy no he podido actualizarlo."
+
+
+def renewed_at(brief: dict[str, Any]) -> float:
+    """When the briefing is to be made again: its `next`, or a day after it was made."""
+    return brief.get("next") or (brief.get("at") or 0) + 86400
+
+
+def next_time(brief: dict[str, Any], now: float, zone: tzinfo) -> int:
+    """When to make this briefing again. Each one is paid for, so a game with nothing on waits: until the eve of
+    its next match or tournament, or QUIET_DAYS at most."""
+    today = datetime.fromtimestamp(now, zone).date()
+    if not brief.get("ai"):  # the web was not read: try tomorrow
+        return int(now) + 86400
+    days = [datetime.fromtimestamp(match["start"], zone).date() for match in brief.get("matches") or []]
+    for event in brief.get("events") or []:
+        with contextlib.suppress(TypeError, ValueError):
+            start = date.fromisoformat(event["start"])
+            if date.fromisoformat(event.get("end") or event["start"]) >= today:
+                days.append(max(start, today))
+    eve = (min(days) - today).days - 1 if days else QUIET_DAYS
+    return int(now) + 86400 * min(QUIET_DAYS, max(1, eve))
 
 
 # -- the briefing ----------------------------------------------------------------------------------
@@ -1318,7 +1342,7 @@ class Briefing:
 
     # -- the run ----------------------------------------------------------------------------------
 
-    async def _ask(self, key: str) -> dict[str, Any]:
+    async def _ask(self, key: str, *, patient: bool = False) -> dict[str, Any]:
         game = self.catalog[key]
         now = self.clock()
         zone = self.zone()
@@ -1405,6 +1429,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
                     model=self.assistant.model,
                     effort="low",
                     web="required",
+                    patient=patient,
                     seconds=ASK_SECONDS,
                 )
                 if not isinstance(answer, dict) or not str(answer.get("headline") or "").strip():
@@ -1432,6 +1457,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
         brief["game_name"] = game.name
         brief["source"] = "pandascore" if facts is not None and (facts["matches"] or not brief["matches"]) else "web"
         brief["ai"] = has_ai
+        brief["next"] = next_time(brief, now, zone)
         if has_ai and self.esports:
             await esports_broadcasts.verify(
                 self.esports, game, brief["matches"], now, facts["matches"] if facts else []
@@ -1464,8 +1490,9 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
             log.warning("esports: no official schedule of %s from PandaScore: %s", key, error)
             return None
 
-    async def refresh(self, keys: list[str] | None = None) -> bool:
-        """Make the briefing of each game again (one request each, together); True when all of them came."""
+    async def refresh(self, keys: list[str] | None = None, *, patient: bool = False) -> bool:
+        """Make the briefing of each game again (one request each, together); True when all of them came.
+        `patient` when nobody is waiting for it (the morning's run), which costs less."""
         wanted = [
             key
             for key in dict.fromkeys(keys or self.games)
@@ -1479,7 +1506,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
         async def make(key: str) -> bool:
             try:
                 async with self._slots:
-                    answer = await self._ask(key)
+                    answer = await self._ask(key, patient=patient)
                 self.briefs[key] = answer
                 self.failures.pop(key, None)
                 self._save()
@@ -1522,7 +1549,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
             key
             for key in self.games
             if self.available(key)
-            and datetime.fromtimestamp((self.briefs.get(key) or {}).get("at") or 0, self.zone()).date() != local.date()
+            and datetime.fromtimestamp(renewed_at(self.briefs.get(key) or {}), self.zone()).date() <= local.date()
         ]
 
     async def tick(self) -> None:
@@ -1531,7 +1558,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
         wanted = [key for key in self.due(now) if now - self._tried.get(key, -RETRY_SECONDS) >= RETRY_SECONDS]
         if wanted:
             self._tried.update(dict.fromkeys(wanted, now))
-            await self.refresh(wanted)
+            await self.refresh(wanted, patient=True)
         await self._tell(now)
 
     async def _tell(self, now: float) -> None:

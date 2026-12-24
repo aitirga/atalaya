@@ -1,7 +1,9 @@
-// Standard short-context USD per million tokens, 2026-12-19.
+// Short-context USD per million tokens, 2026-12-24: read, read from the cache, written.
 // https://developers.openai.com/api/docs/pricing — provider invoices can differ.
 const rates = new Map([
   ["gpt-6.1-terra", [1, 0.05, 5]],
+  ["gpt-6.1-terra flex", [0.5, 0.025, 2.5]], // the slow tier, for what nobody waits for (ai.py)
+  ["gpt-6.2-sol", [2, 0.1, 10]], // reads the songbook's sheets
   ["gpt-6-luna", [0.10, 0.01, 0.50]],
 ]);
 

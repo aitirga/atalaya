@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 from atalaya_server import assistant_routes
 from atalaya_server.ai import MAX_MESSAGE_CHARS, Assistant, AssistantError, uncited
+from atalaya_server.ai_usage import counted
 from atalaya_server.app import create_app
 from atalaya_server.appliances import ApplianceError, control, find_appliances, program_label, running_hours, status
 from atalaya_server.automation import ConfigError, to_yaml, validate_automation, validate_script
@@ -69,6 +70,28 @@ async def test_a_picture_goes_to_the_model_after_the_text():
     await assistant.structured("Check the web.", "GSL", schema, web="required")
     assert assistant.sent[2][1]["tool_choice"] == "required"
     assert assistant.sent[2][1]["tools"] == [{"type": "web_search"}]
+
+
+async def test_what_nobody_waits_for_goes_first_at_the_slow_tier(monkeypatch):
+    assistant = Assistant(None, "key")
+    sent = []
+
+    async def post(_path, body, _seconds=None):
+        sent.append(body.get("service_tier"))
+        if len(sent) == 2:
+            raise AssistantError("no room for it now")
+        return {"output": [{"type": "message", "content": [{"type": "output_text", "text": "{}"}]}]}
+
+    monkeypatch.setattr(assistant, "_post", post)
+    await assistant.structured("Look.", "x", {}, patient=True)
+    assert sent == ["flex"]
+    await assistant.structured("Look.", "x", {}, patient=True)
+    assert sent == ["flex", "flex", None]  # asked again as usual
+
+
+def test_only_searches_are_counted_as_paid():
+    did = [{"type": "web_search_call", "action": {"type": kind}} for kind in ("search", "open_page", "find_in_page")]
+    assert counted({}, {"output": did})["web"] == 1
 
 
 def test_citations_are_taken_out_of_what_is_read_and_said():
