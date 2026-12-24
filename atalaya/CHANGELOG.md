@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.162
+
+- Cancionero: con acordes, la canción se lee de corrido. Cada leloa o estrofa que se repite sale entera en su sitio y con sus acordes, en pantalla y en el PDF; «Repeticiones enteras» permite ocultarlas al imprimir. Las canciones que no caben en una página siguen a dos columnas.
+
 ## 0.10.161
 
 - Cancionero: se imprime en la impresora de casa desde Atalaya (copias, hojas, doble cara, negro o color), se ordena solo de la A a la Z, por autor, como venían las hojas o al azar, y el leloa repetido se marca con una banda y una flecha.
