@@ -6,7 +6,8 @@ gets it as a PDF (pdf.py), the words alone or with the chords. A link with its Q
 their own device for a day: a page of its own (/cancionero) that hands in the token of the link and is given
 the songs' words and chords, and nothing else of the house. While the link is open somebody of the house can
 lead (live.py): the song they pick opens on every one of those devices and on the TV (/cancionero#tv). A song
-that nobody has here is looked for outside when they ask for it (finder.py).
+that nobody has here is looked for outside when they ask for it (finder.py), and one that has no chords is given
+simple ones to begin with.
 """
 
 from __future__ import annotations
@@ -36,8 +37,8 @@ from ..pc import PCS, PcError
 from ..viewer import normalize_address
 from . import batches, finder, pdf, reader
 from .live import GONE_SECONDS, LOOK_SECONDS, MAX_WAITING, WAIT_SECONDS, Live
-from .music import from_text, words
-from .store import MAX_SONGS, Songs, Stale, plain
+from .music import from_text, sounds, words
+from .store import MAX_SONGS, Songs, Stale, first_words, plain
 
 BASE = "/api/songs"
 PRIVATE = {"Cache-Control": "private, no-store"}
@@ -183,6 +184,59 @@ def setup(
 
     app.on_startup.append(look_back)
 
+    # ---- chords for the songs that have none -----------------------------------------------------
+
+    thinking = asyncio.Semaphore(3)
+
+    async def play(song: dict[str, Any], **how: bool) -> None:
+        """Simple chords for a song that has none, to begin with. They are offered once: whoever takes them out
+        wants none."""
+        rev = song["rev"]
+        live.think(song["id"], True)
+        try:
+            found = await finder.play(assistant, song, **how)
+            if song["rev"] == rev and songs.find(song["id"]):  # nobody touched it meanwhile
+                song["offered"] = True
+                if found:
+                    songs.play(song, found)
+                else:
+                    songs.save()
+        except (ai.AssistantError, TimeoutError) as error:
+            log.warning("no chords for a song: %s", error)
+        except Exception:
+            log.exception("no chords for a song")
+        finally:
+            live.think(song["id"], False)
+
+    def offer(found: list[dict[str, Any]], patient: bool = True) -> None:
+        """Think of the chords of these songs, a few at a time."""
+        found = [song for song in found if song["id"] not in live.playing]
+        if not found or not assistant.enabled:
+            return
+
+        async def one(song: dict[str, Any]) -> None:
+            try:
+                async with thinking:
+                    if songs.find(song["id"]) and not sounds(song) and not song.get("pending"):
+                        await play(song, keep=True, patient=patient)
+            finally:
+                live.think(song["id"], False)
+
+        async def every() -> None:
+            await asyncio.gather(*(one(song) for song in found))
+
+        for song in found:  # it is told at once, also of those that wait their turn
+            live.think(song["id"], True)
+        job = asyncio.create_task(every())
+        jobs.add(job)
+        job.add_done_callback(jobs.discard)
+
+    async def fill(_app: web.Application) -> None:
+        if not demo:
+            offer(songs.bare())
+
+    app.on_startup.append(fill)
+
     def base(request: web.Request) -> str:
         access = request.app.get(ACCESS)
         return f"https://{access.host}" if access else str(request.url.origin())
@@ -198,6 +252,7 @@ def setup(
             "repeated": songs.repeated(),
             "batches": songs.batches(zone()),
             "ai": assistant.enabled,
+            "playing": live.playing,  # the songs whose chords are being thought of
             "public": request.app.get(ACCESS) is not None,  # without a public name the link works on the Wi-Fi only
             "share": {
                 "end": share["end"],
@@ -258,7 +313,8 @@ def setup(
             first = found[places[0]]
             song.update(first["song"], doubts=first["doubts"], rev=song["rev"] + 1, changed=int(songs.clock()))
             song["place"] = places[0]
-            song.pop("failed", None)
+            for name in ("failed", "guess", "offered"):
+                song.pop(name, None)
             if not again:
                 song["signs"] = await asyncio.to_thread(batches.signs, song, pages[0])
             last = song["id"]
@@ -287,6 +343,7 @@ def setup(
             if not again:
                 songs.keep_best(come)
             songs.save()
+            offer([one for one in songs.bare() if one["id"] in come])
 
     def start(song: dict[str, Any]) -> None:
         job = asyncio.create_task(read(song))
@@ -368,7 +425,19 @@ def setup(
         song = songs.add({"title": body.get("title"), "sections": sections})
         if not song["sections"]:
             song["sections"] = [{"kind": "verse", "lines": []}]
+        offer([one for one in songs.bare() if one is song], patient=False)
         return reply(request, id=song["id"])
+
+    async def think_again(request: web.Request) -> web.Response:
+        """Chords for a song that has none, when somebody asks for them."""
+        _same_origin(request)
+        song = need(request)
+        if song.get("pending") or sounds(song) or not first_words(song):
+            raise web.HTTPConflict(text="Los acordes se proponen a una canción con letra y sin acordes")
+        if song["id"] not in live.playing:
+            spend(request)
+            offer([song], patient=False)
+        return reply(request)
 
     async def change(request: web.Request) -> web.Response:
         _same_origin(request)
@@ -553,19 +622,6 @@ def setup(
 
     seeking: dict[str, asyncio.Task[dict[str, Any] | None]] = {}  # what is being looked for outside, by its words
 
-    async def play(song: dict[str, Any]) -> None:
-        """Simple chords for whoever plays, while the rest already have the words."""
-        rev = song["rev"]
-        live.think(song["id"], True)
-        try:
-            found = await finder.play(assistant, song)
-            if found and song["rev"] == rev and songs.find(song["id"]):  # nobody touched it meanwhile
-                songs.play(song, found)
-        except (ai.AssistantError, TimeoutError) as error:
-            log.warning("no chords for a song asked for: %s", error)
-        finally:
-            live.think(song["id"], False)
-
     async def look_outside(asked: str) -> dict[str, Any] | None:
         found = await finder.find(assistant, asked)
         if not found or not found["sections"]:
@@ -573,7 +629,7 @@ def setup(
         if here := songs.like(found):  # by another title, and it has its own chords
             return here
         song = songs.add(found, book=False, asked=True)
-        job = asyncio.create_task(play(song))
+        job = asyncio.create_task(play(song))  # whoever plays gets them while the rest already have the words
         jobs.add(job)
         job.add_done_callback(jobs.discard)
         return song
@@ -765,6 +821,7 @@ def setup(
             web.put(BASE + "/{song:[0-9a-f]{12}}", change),
             web.delete(BASE + "/{song:[0-9a-f]{12}}", remove),
             web.post(BASE + "/{song:[0-9a-f]{12}}/read", read_again),
+            web.post(BASE + "/{song:[0-9a-f]{12}}/play", think_again),
             web.get("/cancionero", public_page),
             web.post("/api/songbook", public_book),
             web.post("/api/songbook/live", public_live),

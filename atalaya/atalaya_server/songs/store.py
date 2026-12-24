@@ -15,7 +15,7 @@ from typing import Any
 from . import batches
 from .covers import NAMES as COVERS
 from .demo import demo_songs
-from .music import NOTATIONS, as_sung, clean_song, transpose, words
+from .music import NOTATIONS, as_sung, clean_song, sounds, transpose, words
 from .pdf import LAYOUTS, STYLES
 
 SHARE_SECONDS = 24 * 3600
@@ -206,9 +206,20 @@ class Songs:
         return fullest_first(same)[0] if same else None
 
     def play(self, song: dict[str, Any], found: dict[str, Any]) -> None:
-        """Chords the AI thinks of for a song that had none: a `guess` until somebody goes over it."""
-        song.update(key=found["key"], sections=found["sections"], rev=song["rev"] + 1, guess=True)
+        """Chords the AI thinks of for a song that had none: a `guess` until somebody goes over it. They are in
+        the tone the song sounds in, whatever its sheet said of a capo. The guess is "known" or, when the AI does
+        not know the song and only made them suit its words, "new"."""
+        guess = "known" if found["known"] else "new"
+        song.update(key=found["key"], sections=found["sections"], rev=song["rev"] + 1, capo=0, guess=guess)
         self.save()
+
+    def bare(self) -> list[dict[str, Any]]:
+        """The songs with no chords that nobody has thought of yet (`offered`); of one that is here twice, only
+        the most complete."""
+        repeated = self.repeated()
+        return [
+            song for song in self.ready() if not song.get("offered") and not sounds(song) and song["id"] not in repeated
+        ]
 
     def remove(self, song: dict[str, Any]) -> list[str]:
         """Take a song away; returns the photos no other song uses."""

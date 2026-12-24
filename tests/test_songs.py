@@ -664,7 +664,7 @@ def outside(api, monkeypatch):
         assert schema is finder.PLAY_SCHEMA
         await api.ready.wait()
         chords = [{"line": 1, "chords": [{"word": 1, "name": "Am"}]}]
-        return {"key": "Am", "sections": [{"first": 1, "kind": "verse"}], "lines": chords}
+        return {"known": True, "key": "Am", "sections": [{"first": 1, "kind": "verse"}], "lines": chords}
 
     api.assistant.structured = AsyncMock(side_effect=structured)
     monkeypatch.setattr(finder, "_library", api.library)
@@ -796,3 +796,99 @@ async def test_a_phone_that_stops_asking_is_no_longer_here(tmp_path):
     async with asyncio.timeout(1):
         await waiting
     assert party.waiting == 0
+
+
+# ---- chords for the songs that have none -----------------------------------------------------------
+
+
+async def quiet(api):
+    """Until no chords are being thought of."""
+    async with asyncio.timeout(2):
+        while (state := await api.call("GET", "/api/songs"))["playing"]:
+            await asyncio.sleep(0.01)
+    return state
+
+
+async def test_a_song_without_chords_is_given_some_once(outside):
+    api = outside
+    made = await api.call("POST", "/api/songs", title="Hegoak", text=LYRICS)
+    song = made["id"]
+    assert made["playing"] == [song]
+    api.ready.set()
+    kept = next(one for one in (await quiet(api))["songs"] if one["id"] == song)
+    assert (
+        kept["guess"] == "known"
+        and kept["key"] == "Am"
+        and kept["sections"][0]["lines"][0]["chords"][0]["name"] == "Am"
+    )
+    assert [len(part["lines"]) for part in kept["sections"]] == [2, 1]
+    await api.call("POST", f"/api/songs/{song}/play", 409)  # it has them already
+    # Taken out by somebody: no others come unless they are asked for.
+    for part in kept["sections"]:
+        for line in part["lines"]:
+            line["chords"] = []
+    await api.call("PUT", f"/api/songs/{song}", rev=kept["rev"], song=kept)
+    assert api.store.bare() == [] and "guess" not in api.store.find(song)
+    assert (await api.call("POST", f"/api/songs/{song}/play"))["playing"] == [song]
+    assert next(one for one in (await quiet(api))["songs"] if one["id"] == song)["guess"]
+    # A song typed with its chords, or with no words yet, asks for nothing.
+    calls = api.assistant.structured.await_count
+    for text in ("[C]Noche de paz, noche de amor", ""):
+        assert (await api.call("POST", "/api/songs", title="Otra", text=text))["playing"] == []
+    assert api.assistant.structured.await_count == calls
+
+
+async def test_chords_that_come_late_do_not_step_on_anybody(outside):
+    api = outside
+    song = (await api.call("POST", "/api/songs", title="Hegoak", text=LYRICS))["id"]
+    kept = api.store.find(song)
+    await api.call("PUT", f"/api/songs/{song}", rev=kept["rev"], song={**kept, "author": "Laboa"})
+    api.ready.set()
+    await quiet(api)
+    assert kept["author"] == "Laboa" and "guess" not in kept and api.store.bare() == [kept]
+
+
+async def test_a_sheet_without_chords_is_given_some(outside):
+    api = outside
+    api.ready.set()
+    think = api.assistant.structured.side_effect
+    bare = {**SHEET, "sections": [{"kind": "verse", "lines": ["La vaca del portal tiene frío,", "muu"]}]}
+
+    async def structured(instructions, text, schema, **how):
+        if schema is finder.PLAY_SCHEMA:
+            assert how["patient"]  # nobody waits for them: they cost half
+            return await think(instructions, text, schema, **how)
+        return {"songs": [bare]}
+
+    api.assistant.structured.side_effect = structured
+    name = (await api.call("POST", "/api/songs/photos", data=photo()))["photo"]
+    await api.call("POST", "/api/songs/read", photos=[name])
+    await settled(api)
+    (song,) = (await quiet(api))["songs"]
+    assert song["guess"] and song["capo"] == 0 and song["signs"]["chords"] is False and song["doubts"]
+    # Read again, what the sheet says counts and not what was thought of.
+    api.assistant.structured.side_effect = None
+    api.assistant.structured.return_value = {"songs": [SHEET]}
+    await api.call("POST", f"/api/songs/{song['id']}/read")
+    (song,) = (await settled(api))["songs"]
+    assert "guess" not in song and song["capo"] == 2
+
+
+async def test_the_songs_that_were_here_are_given_theirs_when_it_starts(aiohttp_client, tmp_path):
+    before = Songs(tmp_path)
+    verses = from_text(LYRICS)
+    short = before.add({"title": "Hegoak", "sections": verses[:1]})
+    long = before.add({"title": "Txoria txori", "sections": verses})
+    sung = before.add({"title": "Otra", "sections": from_text("[C]Noche de paz, noche de amor")})
+    told = {"key": "Am", "sections": [], "lines": [{"line": 1, "chords": [{"word": 1, "name": "Am"}]}]}
+    assistant = SimpleNamespace(enabled=True, model="big", budget=Mock(), structured=AsyncMock(return_value=told))
+    app = web.Application()
+    store = songs.setup(app, tmp_path, assistant, lambda: ZoneInfo("Europe/Madrid"), WEB)
+    await aiohttp_client(app)
+    async with asyncio.timeout(2):
+        while store.find(long["id"]).get("guess") != "new":
+            await asyncio.sleep(0.01)
+    # The one that is here twice is paid for once, and the one with chords is not touched.
+    assert assistant.structured.await_count == 1
+    assert "guess" not in store.find(short["id"]) and store.find(sung["id"])["rev"] == 1
+    assert Songs(tmp_path).bare() == []

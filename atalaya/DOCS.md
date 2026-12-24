@@ -1240,6 +1240,12 @@ print or to follow on a phone.
   shown and never applied. It saves on its own, with undo; what is changed with no connection is kept in the browser and
   sent when it is back. When the song changed on another device meanwhile, that
   version is kept and shown.
+- **Songs without chords** are given simple ones by the assistant's main model, once each: when they come, and those
+  that were here before when Atalaya starts, a few at a time and at the slow, cheaper tier. Their words and sections
+  are not touched. When the model does not know a song it proposes a harmony that suits the words, and the editor
+  says so. They are marked «Acordes aproximados», with a filter of their own, until somebody edits them or
+  says they are right; whoever takes them out is not offered others unless they ask for them in the editor. A song
+  that is here twice gets them only once, and one with chords in some of its verses is left as it is.
 - **Finding a song**: the songs are cards with a button that puts them in the book or
   takes them out, and filters (in it, out of it, repeated, to check, without
   chords). The search looks in the title, the author and the words, without

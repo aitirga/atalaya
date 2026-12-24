@@ -202,7 +202,7 @@ function WriteSheet({ onClose, onCreate }) {
 
 // ---- the songs ------------------------------------------------------------------------------------
 
-function SongCard({ song, line, query, notation, inside, repeated, onBook, onRetry, onRemove }) {
+function SongCard({ song, line, query, notation, inside, repeated, playing, onBook, onRetry, onRemove }) {
   const doubts = song.pending ? 0 : countDoubts(song) + song.doubts.length;
   const chords = song.pending ? [] : chordsOf(song);
   const picture = song.photos[0]
@@ -226,7 +226,7 @@ function SongCard({ song, line, query, notation, inside, repeated, onBook, onRet
       ${repeated && html`<span class="sg-tag warn">Repetida</span>`}
       ${doubts > 0 && html`<span class="sg-tag warn">${doubts === 1 ? "1 duda" : `${doubts} dudas`}</span>`}
       ${song.capo > 0 && chords.length > 0 && html`<span class="sg-tag warn">Tono por ajustar</span>`}
-      ${chords.length ? html`<span class="sg-tag">${showChord(keyOf(song) || chords[0], notation)}</span>` : html`<span class="sg-tag quiet">Sin acordes</span>`}
+      ${chords.length ? html`<span class="sg-tag">${showChord(keyOf(song) || chords[0], notation)}</span>` : html`<span class="sg-tag quiet">${playing ? "Buscando acordes…" : "Sin acordes"}</span>`}
       ${song.guess && html`<span class="sg-tag warn">Acordes aproximados</span>`}
       ${song.trans && html`<span class="sg-tag">${song.trans}</span>`}
       ${song.asked && html`<span class="sg-tag">Pedida</span>`}
@@ -242,6 +242,7 @@ const FILTERS = [
   { value: "twice", label: "Repetidas", is: (song, book, repeated) => !!repeated[song.id] },
   { value: "doubts", label: "Por revisar", is: (song) => countDoubts(song) + song.doubts.length > 0 },
   { value: "asked", label: "Pedidas", is: (song) => !!song.asked },
+  { value: "guess", label: "Acordes aproximados", is: (song) => !!song.guess },
   { value: "bare", label: "Sin acordes", is: (song) => !chordsOf(song).length },
 ];
 
@@ -269,7 +270,7 @@ function Library({ data, act, setData }) {
   const shown = find(listed, search);
   const groups = search || byName ? null : byBatch(listed, data.batches);
   const edited = data.batches.find((batch) => batch.id === editing);
-  const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]}
+  const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]} playing=${data.playing.includes(song.id)}
     onBook=${() => act("/book", "PUT", book.songs.includes(song.id) ? { drop: song.id } : { add: [song.id] })}
     onRetry=${() => act(`/${song.id}/read`, "POST", {})}
     onRemove=${() => act(`/${song.id}`, "DELETE")} />`;
@@ -318,7 +319,7 @@ export function Songbook() {
       return null;
     }
   }, []);
-  const reading = data?.songs.some((song) => song.pending);
+  const reading = data?.playing.length > 0 || data?.songs.some((song) => song.pending); // or their chords are on their way
   useEffect(() => {
     if (!reading) return;
     const timer = setInterval(load, 2000);
@@ -348,6 +349,8 @@ export function Songbook() {
       key=${song.id}
       kept=${song}
       ai=${data.ai}
+      playing=${data.playing.includes(song.id)}
+      onPlay=${() => act(`/${song.id}/play`, "POST", {})}
       notation=${data.book.notation}
       onNotation=${(notation) => act("/book", "PUT", { notation })}
       onRead=${async () => forget(song.id) || ((await act(`/${song.id}/read`, "POST", {})) && (location.hash = HOME))}

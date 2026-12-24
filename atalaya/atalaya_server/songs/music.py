@@ -247,6 +247,11 @@ def clean_song(raw: Any) -> dict[str, Any]:
     }
 
 
+def sounds(song: dict[str, Any]) -> bool:
+    """Whether it has any chord."""
+    return any(line["chords"] for section in song["sections"] for line in section["lines"])
+
+
 def inline_line(text: Any) -> dict[str, Any]:
     """ "[C|Am]Noche de [G?Gm]paz" as a line with its chords. After the reader's «?» comes what else it may say, and
     after a bar the other chord that can be played there; with nothing before the bar, it is in that version only."""

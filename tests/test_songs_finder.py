@@ -56,3 +56,20 @@ def test_each_chord_goes_over_its_word():
     late = {**told, "sections": [{"first": 3, "kind": "chorus"}]}  # it does not say how it begins
     assert [part["kind"] for part in finder.over(lines, {0, 2}, late)["sections"]] == ["verse", "chorus"]
     assert finder.over(lines, {0}, {**told, "lines": []}) is None
+
+
+def test_a_song_of_the_house_keeps_its_own_lines():
+    song = {
+        "title": "Txoria",
+        "sections": [
+            {"kind": "bridge", "lines": [{"text": "Hegoak ebaki", "chords": [], "box": [0, 1, 2, 3, 4]}]},
+            {"kind": "chorus", "lines": []},
+            {"kind": "verse", "lines": [{"text": "nerea izango", "chords": []}]},
+        ],
+    }
+    told = {"key": "Am", "sections": [], "lines": [{"line": 2, "chords": [{"word": 2, "name": "E7"}]}]}
+    made = finder.onto(song, ["Hegoak ebaki", "nerea izango"], told)
+    assert made["key"] == "Am" and made["sections"][:2] == song["sections"][:2]
+    assert made["sections"][2]["lines"] == [{"text": "nerea izango", "chords": [{"at": 6, "name": "E7"}]}]
+    assert song["sections"][2]["lines"][0]["chords"] == []
+    assert finder.onto(song, ["Hegoak ebaki", "nerea izango"], {**told, "lines": []}) is None

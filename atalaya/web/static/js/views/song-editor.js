@@ -577,7 +577,7 @@ function Photo({ photos, line, onClose }) {
 
 const SAVED = { saved: "Guardado", saving: "Guardando…", error: "Sin conexión, se guardará al volver" };
 
-export function SongEditor({ kept, ai, notation, onNotation, onRead, onRemove, home }) {
+export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, onRead, onRemove, home }) {
   const { song, status, update, undo, redo, canUndo, canRedo } = useSong(kept);
   const [mode, setMode] = useState("chords");
   const [selection, setSelection] = useState(null); // { s, l, index } a chord, or { s, l, at } a letter
@@ -645,6 +645,22 @@ export function SongEditor({ kept, ai, notation, onNotation, onRead, onRemove, h
         ${doubtful > 0 && html`<button type="button" class="btn small primary" onClick=${review}>${doubtful === 1 ? "Revisar" : "Revisar una a una"}</button>`}
         <button type="button" class="btn small" onClick=${settle}>Está todo bien</button>
       </span>
+    </div>`}
+    ${kept.guess && song.sections.some(hasChords) && html`<div class="card se-doubts" role="note">
+      <${Icon} name="note" />
+      <div class="grow">
+        <b>Acordes aproximados</b>
+        <p>${kept.guess === "new" ? "La IA no conoce esta canción: ha puesto unos que podrían encajar con la letra. Son solo un punto de partida." : "Los ha propuesto la IA para empezar. Repásalos y cambia lo que haga falta."}</p>
+      </div>
+      <span class="sg-row">
+        <button type="button" class="btn small primary" onClick=${() => update((now) => ({ ...now }))}>Están bien</button>
+        <button type="button" class="btn small" onClick=${() => { setSelection(null); update((now) => ({ ...now, key: "", sections: now.sections.map((section) => ({ ...section, lines: section.lines.map((line) => ({ ...line, chords: [] })) })) })); }}>Quitarlos</button>
+      </span>
+    </div>`}
+    ${ai && !song.sections.some(hasChords) && song.sections.some((section) => textOf(section).trim()) && html`<div class="card se-doubts" role="note">
+      <${Icon} name="note" />
+      <div class="grow"><b>${playing ? "Buscando acordes…" : "Sin acordes"}</b><p>${playing ? "Aparecerán aquí en un momento." : "La IA puede proponer unos sencillos para empezar."}</p></div>
+      ${!playing && html`<span class="sg-row"><button type="button" class="btn small primary" disabled=${status !== "saved"} onClick=${onPlay}>Proponer acordes</button></span>`}
     </div>`}
     <div class="se-body">
       ${photo && html`<${Photo} photos=${kept.photos} line=${selection && song.sections[selection.s]?.lines[selection.l]} onClose=${() => setPhoto(false)} />`}
