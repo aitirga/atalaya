@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.153
+
+- Cancionero en directo: quien dirige marca la canción, la parte y el tono, y se abren solos en los móviles del QR y en la tele. Los invitados piden canciones con un corazón. Fuera todo lo de guitarra; las hojas con cejilla se pasan a su tono real.
+
 ## 0.10.152
 
 - Cancionero: lee mejor los acordes a mano, endereza fotos y muestra la línea de la hoja al corregir. Repaso de dudas una a una y cambios sin conexión que no se pierden. Esports: el resumen diario gasta menos.
