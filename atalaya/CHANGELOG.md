@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.157
+
+- Cancionero: quien sigue el directo puede añadir canciones y solo quien dirige ve los acordes; tarjetas, buscador por letra y selector nuevo; de una canción repetida queda la más completa; los botones del acorde se suman y los cambios van a todas las estrofas iguales.
+
 ## 0.10.156
 
 - Nutrition: predicción de peso más fiable, con un modelo entrenado en personas tan variables como las reales y un margen más estrecho. El número previsto se distingue por color del medido. El mantenimiento y la meta diaria se recalculan.
