@@ -654,15 +654,21 @@ function Photo({ photos, line, onClose }) {
 
 const LOOK_MS = 20_000; // the server looks for a song's chords a while after its words change
 
-/** What the chords others have written say of this song's own: asked again each time it is saved. */
-function useTips(id, rev, status) {
+/** The parts of a song in their order, or null with one still blank, which the server does not keep. */
+const partsOf = (song) => (song.sections.some((section) => section.kind !== "chorus" && !textOf(section).trim() && !hasChords(section)) ? null : song.sections.map((section) => section.kind).join());
+
+/** What the chords others have written say of this song's own: asked again each time it is saved. A tip tells its part
+ * by its place, so with a part added or taken out there are none until the next answer. */
+function useTips(id, rev, status, parts) {
   const [told, setTold] = useState(null);
+  const about = useRef(null); // the parts the last answer was for
   useEffect(() => {
     if (status !== "saved") return undefined;
     let timer = null;
     let gone = false;
     const ask = (tries) => songsApi(`/${id}/tips`, "POST", {}).then((answer) => {
       if (gone) return;
+      about.current = parts;
       setTold(answer.told);
       if (!answer.looked && tries > 0) timer = setTimeout(() => ask(tries - 1), LOOK_MS);
     }, () => {}); // with no words yet there is nothing to say
@@ -672,7 +678,7 @@ function useTips(id, rev, status) {
       clearTimeout(timer);
     };
   }, [rev, status]);
-  return [told, setTold];
+  return [parts && about.current === parts ? told : null, setTold];
 }
 
 const SAVED = { saved: "Guardado", saving: "Guardando…", error: "Sin conexión, se guardará al volver" };
@@ -719,7 +725,7 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
     setMode("chords");
     setSelection(doubtsOf(full)[0]);
   };
-  const [told, setTold] = useTips(kept.id, kept.rev, status);
+  const [told, setTold] = useTips(kept.id, kept.rev, status, partsOf(song));
   const [sheet, setSheet] = useState(null); // "search" | "tips"
   const sung = song.sections.some((section) => textOf(section).trim());
   const tips = told && !kept.guess ? splitTips(told.tips.filter((tip) => stands(song, tip))) : [[], []];
