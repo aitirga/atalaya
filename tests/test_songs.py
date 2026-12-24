@@ -284,6 +284,18 @@ async def test_a_sheet_with_two_songs_and_one_that_cannot_be_read(api):
     await api.call("POST", "/api/songs/photos", 400, data=b"not a picture")
 
 
+async def test_the_batches_are_told_and_put_right(api):
+    ids = [(await api.call("POST", "/api/songs", title=t, text="La"))["id"] for t in "AB"]
+    (one,) = (await api.call("GET", "/api/songs"))["batches"]
+    assert one["songs"] == ids and one["name"] == "Tanda 1"
+    two = (await api.call("PUT", "/api/songs/batches", song=ids[1], split=True))["batches"]
+    assert [batch["songs"] for batch in two] == [[ids[0]], [ids[1]]]
+    named = (await api.call("PUT", "/api/songs/batches", song=ids[1], name="Gabonak"))["batches"]
+    assert named[1]["name"] == "Gabonak" and Songs(api.folder).marks["names"] == {ids[1]: "Gabonak"}
+    assert len((await api.call("PUT", "/api/songs/batches", song=ids[1], join=True))["batches"]) == 1
+    await api.call("PUT", "/api/songs/batches", 404, song="0" * 12, join=True)
+
+
 async def test_a_sheet_photographed_sideways_is_kept_upright(api):
     out = io.BytesIO()
     sheet = Image.new("RGB", (80, 60), "white")

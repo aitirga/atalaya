@@ -12,6 +12,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from . import batches
 from .covers import NAMES as COVERS
 from .demo import demo_songs
 from .music import NOTATIONS, as_sung, clean_song, transpose, words
@@ -99,6 +100,8 @@ class Songs:
         if kept.get("version", 1) < 2:
             self.book.update({name: BOOK[name] for name in CHANGED})
         self.share: dict[str, Any] | None = kept.get("share")
+        self.marks: dict[str, Any] = kept.get("batches", {})  # what somebody put right of them (batches.py)
+        self._batches: tuple[Any, list[dict[str, Any]]] = (None, [])
         self.watchers: list[Callable[[], None]] = []  # told when anything is saved
         self._marked: str | None = None
         for song in self.songs:
@@ -133,7 +136,14 @@ class Songs:
         temporary.touch(mode=0o600)
         temporary.write_text(
             json.dumps(
-                {"version": VERSION, "songs": self.songs, "book": self.book, "share": self.share}, ensure_ascii=False
+                {
+                    "version": VERSION,
+                    "songs": self.songs,
+                    "book": self.book,
+                    "share": self.share,
+                    "batches": self.marks,
+                },
+                ensure_ascii=False,
             )
         )
         temporary.replace(self.path)
@@ -151,6 +161,7 @@ class Songs:
             "id": secrets.token_hex(6),
             "rev": 1,
             "changed": int(self.clock()),
+            "came": int(self.clock()),
             "photos": photos or [],
             "doubts": [],
             **clean_song(song),
@@ -178,6 +189,7 @@ class Songs:
 
     def remove(self, song: dict[str, Any]) -> list[str]:
         """Take a song away; returns the photos no other song uses."""
+        batches.forget(self.marks, self.batches(None), song["id"])
         self.songs.remove(song)
         self.book["songs"] = [ident for ident in self.book["songs"] if ident != song["id"]]
         self.save()
@@ -185,6 +197,24 @@ class Songs:
 
     def used_photos(self) -> set[str]:
         return {photo for song in self.songs for photo in song["photos"]}
+
+    # ---- the songbooks they came from ----------------------------------------------------------
+
+    def batches(self, zone: Any) -> list[dict[str, Any]]:
+        """The songs by the songbook they were photographed from, the oldest first."""
+        ready = [(i, song) for i, song in enumerate(self.songs) if not song.get("pending") and song["sections"]]
+        known = [(song["id"], song["rev"], "signs" in song, song.get("came")) for _, song in ready]
+        key = (known, json.dumps(self.marks), str(zone))
+        if self._batches[0] != key:
+            # The newest are first in the list, but those of one sheet go in their order.
+            ready.sort(key=lambda one: (one[1].get("came", 0), one[1].get("place") or 0, -one[0]))
+            songs = [{**song, "came": song.get("came", 0)} for _, song in ready]
+            self._batches = (key, batches.group(songs, self.marks, zone, plain))
+        return self._batches[1]
+
+    def mark_batch(self, zone: Any, ident: str, change: dict[str, Any]) -> None:
+        batches.mark(self.marks, self.batches(zone), ident, change)
+        self.save()
 
     # ---- the same song twice -------------------------------------------------------------------
 

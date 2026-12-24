@@ -207,7 +207,7 @@ export function BookTab({ data, act, home }) {
         </div>
         ${chosen.length > 0 && html`<${Order} songs=${chosen} onChange=${(order) => set({ order })} onDrop=${(drop) => set({ drop })} />`}
         <button type="button" class="btn sc-choose" onClick=${() => setChoosing(true)}><${Icon} name="list" />${rest.length ? `Elegir canciones · ${rest.length} fuera` : "Elegir canciones"}</button>
-        ${choosing && html`<${Chooser} songs=${usable} chosen=${chosen.map((song) => song.id)} repeated=${data.repeated} onClose=${() => setChoosing(false)}
+        ${choosing && html`<${Chooser} songs=${usable} chosen=${chosen.map((song) => song.id)} repeated=${data.repeated} batches=${data.batches} onClose=${() => setChoosing(false)}
           onAdd=${(add) => set({ add })} onDrop=${(ids) => (ids.length === 1 ? set({ drop: ids[0] }) : set({ songs: book.songs.filter((id) => !ids.includes(id)) }))} />`}
       </div>
       <div class="card sg-box">

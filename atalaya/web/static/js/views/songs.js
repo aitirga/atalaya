@@ -12,7 +12,7 @@ import { Sheet } from "../sheet.js";
 import { toast } from "../store.js";
 import { forget, resume } from "../songs-saver.js";
 import { BookTab, ShareTab } from "./songs-book.js";
-import { Search, SongWords } from "./songs-cards.js";
+import { BatchHead, BatchSheet, Search, SongWords, byBatch } from "./songs-cards.js";
 import { SongEditor } from "./song-editor.js";
 import { LiveTab } from "./songs-live.js";
 
@@ -247,6 +247,8 @@ function Library({ data, act, setData }) {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState("all");
   const [byName, setByName] = useState(false);
+  const [folded, setFolded] = useState([]); // batches with their songs put away
+  const [editing, setEditing] = useState(null);
   const create = async (song) => {
     const answer = await act("", "POST", song);
     if (!answer) return false;
@@ -262,6 +264,8 @@ function Library({ data, act, setData }) {
   const listed = read.filter((song) => is(song, book, data.repeated));
   if (byName) listed.sort((a, b) => a.title.localeCompare(b.title, "es"));
   const shown = find(listed, search);
+  const groups = search || byName ? null : byBatch(listed, data.batches);
+  const edited = data.batches.find((batch) => batch.id === editing);
   const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]}
     onBook=${() => act("/book", "PUT", book.songs.includes(song.id) ? { drop: song.id } : { add: [song.id] })}
     onRetry=${() => act(`/${song.id}/read`, "POST", {})}
@@ -276,8 +280,16 @@ function Library({ data, act, setData }) {
         </div>
         <${Pills} label="Qué canciones" value=${filter} onChange=${setFilter} options=${filters} />
       </div>
-      <div class="sc-cards">${shown.map(({ song, line }) => card(song, line))}</div>
+      ${groups ? groups.map(({ batch, songs }) => {
+        const missing = songs.filter((song) => !book.songs.includes(song.id) && !data.repeated[song.id]).map((song) => song.id);
+        const open = !folded.includes(batch.id);
+        return html`<section class="sc-from" key=${batch.id}>
+          <${BatchHead} batch=${batch} count=${songs.length} all=${!missing.length} open=${open} onOpen=${() => setFolded(open ? [...folded, batch.id] : folded.filter((id) => id !== batch.id))} onEdit=${() => setEditing(batch.id)}
+            onAll=${() => act("/book", "PUT", missing.length ? { add: missing } : { songs: book.songs.filter((id) => !songs.some((song) => song.id === id)) })} />
+          ${open && html`<div class="sc-cards">${songs.map((song) => card(song))}</div>`}</section>`;
+      }) : html`<div class="sc-cards">${shown.map(({ song, line }) => card(song, line))}</div>`}
       ${!shown.length && html`<p class="card empty">${search ? "No hay ninguna con esas palabras." : "Aquí no hay ninguna."}</p>`}`}
+    ${edited && html`<${BatchSheet} batch=${edited} batches=${data.batches} songs=${data.songs} act=${act} onClose=${() => setEditing(null)} />`}
     ${writing && html`<${WriteSheet} onClose=${() => setWriting(false)} onCreate=${create} />`}
   `;
 }

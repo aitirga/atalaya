@@ -33,7 +33,7 @@ from ..assistant_routes import TOOLBOX, _same_origin, _viewer
 from ..hub import HubError, log
 from ..pc import PCS, PcError
 from ..viewer import normalize_address
-from . import pdf, reader
+from . import batches, pdf, reader
 from .live import GONE_SECONDS, LOOK_SECONDS, MAX_WAITING, WAIT_SECONDS, Live
 from .music import from_text
 from .store import MAX_SONGS, Songs, Stale
@@ -158,6 +158,30 @@ def setup(
 
     app.on_cleanup.append(close)
 
+    for song in songs.songs:  # from before their batches were told apart: the photo says when it came
+        if "came" not in song:
+            files = [photos / name for name in song["photos"][:1] if (photos / name).exists()]
+            song["came"] = int(files[0].stat().st_mtime) if files else song["changed"]
+
+    async def look_back(_app: web.Application) -> None:
+        async def look() -> None:
+            for song in list(songs.songs):
+                if "signs" in song or not song["photos"] or not song["sections"] or song.get("pending"):
+                    continue
+                try:
+                    picture = await asyncio.to_thread((photos / song["photos"][0]).read_bytes)
+                    song["signs"] = await asyncio.to_thread(batches.signs, song, picture)
+                except (OSError, ValueError) as error:
+                    log.warning("a song's photo could not be looked at: %s", error)
+            songs.save()
+
+        if any("signs" not in song and song["photos"] for song in songs.songs):
+            job = asyncio.create_task(look())
+            jobs.add(job)
+            job.add_done_callback(jobs.discard)
+
+    app.on_startup.append(look_back)
+
     def base(request: web.Request) -> str:
         access = request.app.get(ACCESS)
         return f"https://{access.host}" if access else str(request.url.origin())
@@ -171,6 +195,7 @@ def setup(
             "songs": songs.songs,
             "book": songs.current(),
             "repeated": songs.repeated(),
+            "batches": songs.batches(zone()),
             "ai": assistant.enabled,
             "public": request.app.get(ACCESS) is not None,  # without a public name the link works on the Wi-Fi only
             "share": {
@@ -233,11 +258,19 @@ def setup(
             song.update(first["song"], doubts=first["doubts"], rev=song["rev"] + 1, changed=int(songs.clock()))
             song["place"] = places[0]
             song.pop("failed", None)
+            if not again:
+                song["signs"] = await asyncio.to_thread(batches.signs, song, pages[0])
             last = song["id"]
             come.add(last)
             for place, other in enumerate(others, 1):  # several songs on one sheet
                 last = songs.add(
-                    other["song"], photos=[*song["photos"]], after=last, doubts=other["doubts"], place=place
+                    other["song"],
+                    photos=[*song["photos"]],
+                    after=last,
+                    doubts=other["doubts"],
+                    place=place,
+                    came=song["came"],
+                    signs=song["signs"],
                 )["id"]
                 come.add(last)
         except (ai.AssistantError, OSError) as error:
@@ -440,6 +473,15 @@ def setup(
         headers = {**PRIVATE, "Content-Disposition": 'inline; filename="Cancionero-QR.pdf"'}
         return web.Response(body=document, content_type="application/pdf", headers=headers)
 
+    async def batch(request: web.Request) -> web.Response:
+        """{song, and name | join | split | to}: what somebody puts right of the batch a song is in (batches.py)."""
+        _same_origin(request)
+        body = await _object(request, 2048)
+        if not any(body.get("song") in one["songs"] for one in songs.batches(zone())):
+            raise web.HTTPNotFound(text="Esa canción ya no está")
+        songs.mark_batch(zone(), body["song"], body)
+        return reply(request)
+
     async def public_page(_request: web.Request) -> web.StreamResponse:
         return web.FileResponse(static_dir / "songbook.html", headers={"Cache-Control": "no-store"})
 
@@ -630,6 +672,7 @@ def setup(
             web.get(BASE + r"/photos/{photo:[0-9a-f]{24}\.jpg}", photo, allow_head=False),
             web.post(f"{BASE}/read", read_photos),
             web.get(f"{BASE}/book", book_pages, allow_head=False),
+            web.put(f"{BASE}/batches", batch),
             web.put(f"{BASE}/book", set_book),
             web.get(f"{BASE}/book.pdf", book_file, allow_head=False),
             web.get(BASE + r"/book/{page:\d{1,3}}.png", preview, allow_head=False),

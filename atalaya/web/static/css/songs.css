@@ -364,3 +364,23 @@ a.sg-song:active { transform: scale(0.985); }
 .sl-drop { position: absolute; top: 2px; right: 2px; display: grid; place-items: center; width: 40px; height: 40px; border: 0; background: none; color: var(--text-3); }
 .sl-drop .icon { width: 16px; height: 16px; }
 .sc-grid .sc-tile > em { color: var(--warn); font: 600 12.5px var(--font); }
+
+/* ---- by the songbook they came from ---- */
+.sc-from { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.sc-batch { display: flex; align-items: center; gap: 8px; min-height: 48px; }
+.sc-batch > span, .sc-fold { flex: 1; min-width: 0; }
+.sc-batch span { display: grid; min-width: 0; text-align: left; }
+.sc-batch b { overflow: hidden; font: 660 18px/1.25 var(--display); text-overflow: ellipsis; white-space: nowrap; }
+.sc-batch small { color: var(--text-2); font-size: 13.5px; }
+.sc-batch .btn, .sc-batch .round { flex: none; }
+.sc-fold { display: flex; align-items: center; gap: 8px; min-height: 48px; padding: 0; border: 0; background: none; color: var(--text); font: 16px var(--font); }
+.sc-fold .icon { flex: none; width: 18px; height: 18px; color: var(--text-3); transition: transform 0.16s; }
+.sc-fold[aria-expanded="true"] .icon { transform: rotate(90deg); }
+.sc-chooser section + section { margin-top: 18px; }
+.sc-chooser section .sc-batch { margin-bottom: 6px; }
+.sc-edit ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.sc-edit li { border-radius: 14px; background: var(--surface-2); }
+.sc-edit li > button { width: 100%; min-height: 46px; padding: 8px 14px; border: 0; background: none; color: var(--text); font: 560 16px var(--font); text-align: left; }
+.sc-edit li .sg-row { padding: 0 12px 12px; }
+.sc-edit li .btn { background: var(--surface-solid); }
+.sc-edit > .sc-choose, .sc-edit .sheet-body > .sc-choose { background: var(--surface-2); box-shadow: none; }

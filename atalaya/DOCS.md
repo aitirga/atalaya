@@ -1248,6 +1248,12 @@ print or to follow on a phone.
 - **The same song twice** is told by its words, whatever its title or spelling.
   When it comes, the book keeps the most complete one (its chords count double);
   the other stays in the list, marked **Repetida**. Nothing is deleted.
+- **Batches**: the songs are kept by the songbook they were photographed from,
+  told without any AI: another day, a pause, sheets that look different, authors
+  or chords by hand that begin or stop, and titles that go back to the A. Two or
+  three of these at the same place begin another batch. The pencil gives it a name,
+  joins it with the one before, or moves a song; a whole batch goes in the book
+  or out of it with one button.
 - **Imprimir**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
   this Christmas until somebody writes others), the cover, in colour or in black
   and white (Olentzero, as a cartoon, on the mountain or with Mari Domingi, a snowed-in baserria, a singing
