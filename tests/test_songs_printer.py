@@ -13,9 +13,9 @@ from atalaya_server.songs.store import BOOK
 
 @pytest.fixture
 def lpd(monkeypatch):
-    """A printer that takes jobs, or refuses them when `answer` says so."""
+    """A printer that takes jobs, or refuses them when `answer` says so, and also as many times as `slow` after each."""
     door = socket.create_server(("127.0.0.1", 0))
-    server = SimpleNamespace(jobs=[], answer=b"\0", close=door.close)
+    server = SimpleNamespace(jobs=[], answer=b"\0", slow=0, busy=0, close=door.close)
     monkeypatch.setattr(printer, "LPD", door.getsockname()[1])
 
     def take():
@@ -26,7 +26,8 @@ def lpd(monkeypatch):
                 return
             with line, line.makefile("rb") as said:
                 assert said.readline() == b"\x02auto\n"
-                line.sendall(server.answer)
+                line.sendall(b"\1" if server.busy else server.answer)
+                server.busy = max(0, server.busy - 1)
                 files = []
                 while head := said.readline():
                     line.sendall(b"\0")
@@ -36,6 +37,7 @@ def lpd(monkeypatch):
                     line.sendall(b"\0")
                 if files:
                     server.jobs.append(files)
+                    server.busy = server.slow
 
     threading.Thread(target=take, daemon=True).start()
     yield server
@@ -105,3 +107,65 @@ def test_only_canons_own_answers_count(monkeypatch):
     assert printer.look() == "10.0.0.7"
     monkeypatch.setattr(printer, "_ask", lambda address, message, seconds: [("10.0.0.7", b"MDL:TS5000 series;")])
     assert printer.look() is None
+
+
+async def test_the_next_copy_waits_for_the_one_before(lpd, monkeypatch):
+    monkeypatch.setattr(printer, "translate", lambda document, how: document)
+    monkeypatch.setattr(printer, "AGAIN", 0.02)
+    lpd.slow, seen = 3, set()
+    paper = printer.Printer()
+    paper.address = "127.0.0.1"
+    paper.start(b"x" * 90_000, 1, 3, "")
+    async with asyncio.timeout(5):
+        while paper.busy:
+            seen.add(paper.job["state"])
+            await asyncio.sleep(0.002)
+    assert paper.job["state"] == "sent" and len(lpd.jobs) == 3 and "waiting" in seen
+    monkeypatch.setattr(printer, "BUSY", 0.05)
+    lpd.slow = 1000
+    paper.start(b"x", 1, 2, "")
+    lpd.busy = 0
+    job = await finished(paper)
+    assert job["state"] == "failed" and "ocupada" in job["error"] and job["copy"] == 2, "it does not wait for ever"
+
+
+async def test_stopping_does_not_wait_for_a_busy_printer(lpd, monkeypatch):
+    monkeypatch.setattr(printer, "translate", lambda document, how: document)
+    monkeypatch.setattr(printer, "AGAIN", 60)
+    lpd.slow = 1000
+    paper = printer.Printer()
+    paper.address = "127.0.0.1"
+    paper.start(b"x", 1, 2, "")
+    async with asyncio.timeout(5):
+        while paper.job["state"] != "waiting":
+            await asyncio.sleep(0.002)
+    paper.stop()
+    assert (await finished(paper))["state"] == "stopped" and len(lpd.jobs) == 1
+
+
+async def test_a_job_left_half_way_is_not_sent_again(monkeypatch):
+    """It takes some of it and nothing more: with no paper it is waited for, but not once it is told to stop."""
+    monkeypatch.setattr(printer, "translate", lambda document, how: document)
+    monkeypatch.setattr(printer, "STILL", 0.1)
+    asked = []
+
+    def take(door):
+        line, _ = door.accept()
+        with line:
+            for _ in range(4):
+                asked.append(line.recv(4096))
+                line.sendall(b"\0")
+            stuck.wait(5)
+
+    stuck = threading.Event()
+    with socket.create_server(("127.0.0.1", 0)) as door:
+        monkeypatch.setattr(printer, "LPD", door.getsockname()[1])
+        threading.Thread(target=take, args=(door,), daemon=True).start()
+        paper = printer.Printer()
+        paper.address = "127.0.0.1"
+        paper.start(b"x" * 30_000_000, 1, 2, "")
+        await asyncio.sleep(0.3)
+        assert paper.busy and paper.job["state"] == "sending" and 0 < paper.job["part"] < 1
+        paper.stop()
+        assert (await finished(paper))["state"] == "stopped" and len(asked) == 4
+        stuck.set()

@@ -202,8 +202,8 @@ function Print({ pages, book, stamp }) {
     ${!paper.there
       ? html`<p class="sg-note">Enciende la impresora y comprueba que está en el Wi‑Fi de casa.</p><button type="button" class="btn" onClick=${look}><${Icon} name="refresh" />Buscar otra vez</button>`
       : paper.busy
-        ? html`<div role="status"><b>${job.state === "making" ? "Preparando las páginas…" : `Enviando a la impresora${copy}`}</b>
-            <progress max="1" value=${job.state === "making" ? null : job.part}></progress></div>
+        ? html`<div role="status"><b>${job.state === "making" ? "Preparando las páginas…" : job.state === "waiting" ? `Esperando a que acabe la copia ${job.copy - 1} de ${job.copies}` : `Enviando a la impresora${copy}`}</b>
+            <progress max="1" value=${["making", "waiting"].includes(job.state) ? null : job.part}></progress></div>
           <p class="sg-note">Para parar lo que ya está saliendo, pulsa Stop en la impresora.</p>
           ${(job.copies > 1 || job.state === "making") && html`<button type="button" class="btn" onClick=${stop}><${Icon} name="x" />${job.state === "making" ? "Cancelar" : "No enviar más copias"}</button>`}`
         : html`${job?.state === "sent" && html`<p class="sg-note" role="status">Enviado a la impresora: ${job.sheets * job.copies === 1 ? "1 hoja" : `${job.sheets * job.copies} hojas`}.</p>`}
@@ -323,7 +323,8 @@ export function BookTab({ data, act, home }) {
             <b>${item.label}</b><small>${item.hint}</small>
           </button>`)}
         </div>
-        ${book.layout === "two" && html`<p class="sg-note">Todas las páginas salen en horizontal. Para imprimir a doble cara, gira por el lado corto.</p>`}
+        ${book.layout === "two" && html`<p class="sg-note">Todas las páginas salen en horizontal. Para imprimir a doble cara, gira por el lado corto. Si vas a cortarlas por la mitad, mejor a una cara.</p>`}
+        ${book.layout === "four" && html`<p class="sg-note">Si vas a cortar las hojas, imprímelas a una cara: así las canciones quedan en orden.</p>`}
         ${book.layout === "booklet" && html`<p class="sg-note">Imprime a doble cara, girando por el lado corto. Dobla las hojas por la mitad y grápalas.</p>`}
         <div class="sg-options">
           <div><span>Páginas</span><${Pills} label="Páginas" value=${book.style} onChange=${(style) => set({ style, cover_color: style === "navidad" })} options=${[{ value: "navidad", label: "En color" }, { value: "sencillo", label: "En negro" }]} /></div>

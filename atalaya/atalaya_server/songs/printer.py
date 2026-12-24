@@ -19,6 +19,7 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -34,6 +35,9 @@ BJNP, LPD = 8611, 515
 MAX_COPIES = 20
 PIECE = 32_768
 PATIENCE = 30 * 60  # it takes what it can print, and waits when there is no paper
+BUSY = 10 * 60  # with the one before still going out, it takes no other: it is asked again until then
+AGAIN = 5
+STILL = 30  # nothing taken in this long, once it is told to stop, and the job is left there
 _WHO = b"BJNP" + bytes([1, 0x30, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0])
 _ANYBODY = b"BJNP" + bytes([1, 0x01, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0])
 
@@ -130,32 +134,90 @@ def translate(document: bytes, how: str) -> bytes:
         return made.read_bytes()
 
 
-def send(address: str, data: bytes, told: Callable[[int], None]) -> None:
-    """One job through LPD; `told` hears how much of it the printer has taken."""
+class _Refused(PrintError):
+    """It does not take the job now, and nothing of it has been sent: it can be tried again."""
+
+
+class Stopped(Exception):
+    pass
+
+
+def _step(line: socket.socket, message: bytes) -> None:
+    line.sendall(message)
+    if line.recv(1) != b"\0":
+        raise _Refused("La impresora está ocupada o no acepta el trabajo")
+
+
+def _offer(address: str, size: int) -> socket.socket:
+    """The way to the printer once it has said yes to a job of that many bytes."""
     try:
         line = socket.create_connection((address, LPD), 15)
     except OSError as error:
-        raise PrintError("La impresora no responde. ¿Está encendida?") from error
-    with line:
+        raise _Refused("La impresora no responde. ¿Está encendida?") from error
+    try:
         line.settimeout(60)
+        _step(line, b"\x02auto\n")
+        order = b"Hatalaya\nPatalaya\nJKantutegia\nldfA001atalaya\nUdfA001atalaya\nNKantutegia\n"
+        _step(line, b"\x02%d cfA001atalaya\n" % len(order))
+        _step(line, order + b"\0")
+        _step(line, b"\x03%d dfA001atalaya\n" % size)
+    except OSError as error:
+        line.close()
+        raise _Refused("La impresora está ocupada o no acepta el trabajo") from error
+    except PrintError:
+        line.close()
+        raise
+    return line
 
-        def step(message: bytes) -> None:
-            line.sendall(message)
-            if line.recv(1) != b"\0":
-                raise PrintError("La impresora está ocupada o no acepta el trabajo")
 
+def _patiently(address: str, size: int, waiting: Callable[[], None], stopped: Callable[[], bool]) -> socket.socket:
+    """The same, asking again while it is still busy with the copy before."""
+    until = time.monotonic() + BUSY
+    while True:
         try:
-            step(b"\x02auto\n")
-            order = b"Hatalaya\nPatalaya\nJKantutegia\nldfA001atalaya\nUdfA001atalaya\nNKantutegia\n"
-            step(b"\x02%d cfA001atalaya\n" % len(order))
-            step(order + b"\0")
-            step(b"\x03%d dfA001atalaya\n" % len(data))
+            return _offer(address, size)
+        except _Refused:
+            if time.monotonic() >= until:
+                raise
+        waiting()
+        asleep = time.monotonic() + AGAIN
+        while time.monotonic() < asleep:
+            if stopped():
+                raise Stopped
+            time.sleep(min(0.25, AGAIN))
+
+
+def send(
+    address: str,
+    data: bytes,
+    told: Callable[[int], None],
+    *,
+    patient: bool = False,
+    waiting: Callable[[], None] = lambda: None,
+    stopped: Callable[[], bool] = lambda: False,
+) -> None:
+    """One job through LPD; `told` hears how much of it the printer has taken. `patient` waits for it while it is
+    busy: never once it has begun to take the job, or the same sheets would come out twice."""
+    line = _patiently(address, len(data), waiting, stopped) if patient else _offer(address, len(data))
+    with line:
+        line.settimeout(1)
+        at, moved = 0, time.monotonic()
+        try:
+            while at < len(data):
+                try:
+                    at += line.send(data[at : at + PIECE])
+                except TimeoutError:
+                    still = time.monotonic() - moved
+                    if still > PATIENCE:
+                        raise
+                    if stopped() and still > STILL:
+                        raise Stopped from None
+                    continue
+                moved = time.monotonic()
+                told(at)
             line.settimeout(PATIENCE)
-            for at in range(0, len(data), PIECE):
-                line.sendall(data[at : at + PIECE])
-                told(min(len(data), at + PIECE))
-            step(b"\0")
-        except OSError as error:
+            _step(line, b"\0")
+        except (OSError, _Refused) as error:
             raise PrintError(
                 "Se cortó la conexión con la impresora. Mira qué hojas han salido antes de repetir."
             ) from error
@@ -201,10 +263,20 @@ class Printer:
                 job.update(state="sending", copy=copy, part=0)
 
                 def told(taken: int) -> None:
-                    job["part"] = round(taken / len(data), 3)
+                    job.update(state="sending", part=round(taken / len(data), 3))
 
-                await asyncio.to_thread(send, self.address or "", data, told)
+                await asyncio.to_thread(
+                    send,
+                    self.address or "",
+                    data,
+                    told,
+                    patient=copy > 1,
+                    waiting=lambda: job.update(state="waiting"),
+                    stopped=lambda: self._stop,
+                )
             job.update(state="sent", part=1)
+        except Stopped:
+            job["state"] = "stopped"
         except PrintError as error:
             job.update(state="failed", error=str(error))
         except (OSError, subprocess.SubprocessError):

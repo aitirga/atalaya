@@ -12,6 +12,7 @@ between them (with a hyphen inside a word), so they can always be told apart.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -92,13 +93,29 @@ class _Paper(FPDF):
 _RULER: _Paper | None = None
 
 
-@lru_cache(maxsize=20_000)
-def _unit_width(face: str, text: str) -> float:
+def _ruler() -> _Paper:
     global _RULER
     if _RULER is None:
         _RULER = _Paper(A4)
-    _RULER.set_font(face, size=100)
-    return _RULER.get_string_width(text) / 100
+    return _RULER
+
+
+_SAME = str.maketrans({"\u2010": "-", "\u2011": "-", "\u2212": "-", "\u202f": " ", "\u2009": " ", "♭": "b", "♯": "#"})
+
+
+@lru_cache(maxsize=20_000)
+def _drawn(face: str, text: str) -> str:
+    """A text without the signs the typeface does not have, that would come out as empty boxes: 🎄, ♪…"""
+    known = _ruler().fonts[face].cmap
+    text = unicodedata.normalize("NFC", text).translate(_SAME)
+    return "".join(letter for letter in text if ord(letter) in known)
+
+
+@lru_cache(maxsize=20_000)
+def _unit_width(face: str, text: str) -> float:
+    ruler = _ruler()
+    ruler.set_font(face, size=100)
+    return ruler.get_string_width(_drawn(face, text)) / 100
 
 
 def wide(face: str, size: float, text: str) -> float:
@@ -226,7 +243,8 @@ def set_line(line: dict[str, Any], width: float, size: float, how: Setting) -> l
             )
             ops += made
             end = made[0][1] + across
-        rows.append(Row(over + size * 1.34, ops, wrapped=bool(rows), width=end))
+        played = over and not again and not any(kind == "text" and words.strip() for kind, _, words in placed)
+        rows.append(Row(over + size * (0.42 if played else 1.34), ops, wrapped=bool(rows), width=end))
         placed = []
 
     for unit in _atoms(line, how):
@@ -245,7 +263,7 @@ def set_line(line: dict[str, Any], width: float, size: float, how: Setting) -> l
                 if text:
                     new.append(("text", here, text))
                     here += wide("text", size, text)
-            if attempt == 0 and placed and not blank and max(here, end if unit[-1][0] == "" else 0) > width + 0.1:
+            if attempt == 0 and placed and not blank and max(here, end) > width + 0.1:
                 close()
                 x, chord_end = size * 1.1, 0.0  # what is left of the line, a little in
                 continue
@@ -281,7 +299,7 @@ def set_sections(song: dict[str, Any], width: float, size: float, how: Setting) 
         label = section.get("name") or LABELS[section["kind"]]
         rows: list[Row] = []
         for line in lines:
-            rows += set_line(line, width - indent, size, how)
+            rows += set_line(line, width - indent - (size * 0.5 if section["kind"] == "chorus" else 0), size, how)
         for row in rows:
             row.ops = [_shift(op, indent, 0) for op in row.ops]
         if not rows:  # «Leloa»: sung again, not written again
@@ -330,9 +348,19 @@ def _shift(op: Op, dx: float, dy: float) -> Op:
 # ---- a song in its panel ---------------------------------------------------------------------------
 
 
+def _pieces(face: str, size: float, word: str, width: float) -> list[str]:
+    """A word, in more than one piece only if it is wider than the paper."""
+    pieces = [""]
+    for letter in word:
+        if pieces[-1] and wide(face, size, pieces[-1] + letter) > width:
+            pieces.append("")
+        pieces[-1] += letter
+    return pieces
+
+
 def wrap(face: str, size: float, text: str, width: float) -> list[str]:
     lines: list[str] = []
-    for word in text.split():
+    for word in (piece for whole in text.split() for piece in _pieces(face, size, whole, width)):
         if lines and wide(face, size, f"{lines[-1]} {word}") <= width:
             lines[-1] += f" {word}"
         else:
@@ -343,8 +371,10 @@ def wrap(face: str, size: float, text: str, width: float) -> list[str]:
 def heading(song: dict[str, Any], number: int | None, width: float, size: float, how: Setting) -> Block:
     """The title with its number, and who wrote it."""
     look = how.look
-    title_size = size * 1.55
     lead = f"{number}" if number else ""
+    title_size = size * 1.55
+    while title_size > size * 1.05 and len(wrap("bold", title_size, song["title"], width - title_size * 1.6)) > 2:
+        title_size *= 0.93
     badge = max(title_size * 1.12, wide("label", title_size * 0.66, lead) + title_size * 0.5) if lead else 0.0
     left = badge + title_size * 0.42 if lead else 0.0
     rows = []
@@ -472,23 +502,54 @@ def song_panels(song: dict[str, Any], number: int, layout: str, how: Setting) ->
         for index, column in enumerate(found.columns):
             ops += _stack(column, margin + index * step, margin + top)
         return [ops]
-    # Too long for one: it goes on in the next, in two columns where its lines fit in them.
-    size = smallest * 1.15
+    # Too long for one: it goes on in the next ones, as few as they can be, and in them as large as it goes.
+    again = _going_on(song, number, width, how)
+    tried = _laid_on(song, smallest * 1.15, width, height, top, again.height + again.gap, how)
+    size = biggest
+    while size > smallest * 1.15:
+        larger = _laid_on(song, size, width, height, top, again.height + again.gap, how)
+        if len(larger) <= len(tried):
+            tried = larger
+            break
+        size -= 0.25
+    return [
+        _stack([again if index else head], margin, margin) + [_shift(op, margin, margin) for op in ops]
+        for index, ops in enumerate(tried)
+    ]
+
+
+def _going_on(song: dict[str, Any], number: int, width: float, how: Setting) -> Block:
+    """Over the pages after the first of a song: which one it is."""
+    size = 9.0
+    name = wrap("italic", size, song["title"], width - size * 3)[0]
+    ops: list[Op] = [
+        ("text", "label", size, how.look.chord, 0, size, str(number)),
+        ("text", "italic", size, how.look.soft, wide("label", size, f"{number}") + size * 0.6, size, name),
+    ]
+    return Block([Row(size * 1.3, ops)], gap=size * 0.6)
+
+
+def _laid_on(
+    song: dict[str, Any], size: float, width: float, height: float, top: float, after: float, how: Setting
+) -> list[list[Op]]:
+    """A song over as many panels as it takes at a size, in two columns where its lines fit in them. On the first
+    one there is `top` over it, and on the others `after`."""
     gutter = size * 1.6
     column, count = (width - gutter) / 2, 2
     rows = [row for block in set_sections(song, column, size, how) for row in block.rows]
     if any(row.wrapped or row.width > column + 0.5 for row in rows):
         column, count = width, 1
     blocks = _split(set_sections(song, column, size, how), height - top)
-    panels, start, used, slot = [_stack([head], margin, margin)], top, top, 0
+    panels: list[list[Op]] = [[]]
+    start, used, slot = top, top, 0
     for block in blocks:
         if used > start and used + block.height > height:
             slot += 1
             if slot == count:
                 panels.append([])
-                slot, start = 0, 0.0
+                slot, start = 0, after
             used = start
-        panels[-1] += _stack([block], margin + slot * (column + gutter), margin + used)
+        panels[-1] += _stack([block], slot * (column + gutter), used)
         used += block.height + block.gap
     return panels
 
@@ -620,7 +681,12 @@ def _title(
         small = size * 0.4
         under = wrap("italic", small, subtitle, room) if subtitle else []
         height = len(lines) * size * 1.12 + len(under) * small * 1.35
-        if size < 8 or (len(lines) <= 3 and height <= tall and all(wide("bold", size, line) <= room for line in lines)):
+        whole = all(
+            wide(face, big, word) <= room
+            for face, big, words in (("bold", size, title), ("italic", small, subtitle or ""))
+            for word in words.split()
+        )
+        if size < 8 or (len(lines) <= 3 and height <= tall and whole):
             return lines, size, under, small
         size *= 0.95
 
@@ -708,7 +774,10 @@ def index_panel(entries: list[tuple[int, str, int]], layout: str, look: Look) ->
     title = biggest * 1.55 if layout != "flow" else 20
     inside, room = width - 2 * margin, height - 2 * margin - 12 - title * 2
     most = 13 if width > 400 else 11
-    longest = max(wide("text", 1, name) for _, name, _ in entries)
+    # The longest ones are cut, or written smaller: they do not decide for all the others.
+    lengths = sorted(wide("text", 1, name) for _, name, _ in entries)
+    longest = lengths[-1 - len(lengths) // 12]
+    lead = max(1.9, wide("label", 1, str(max(number for number, _, _ in entries))) + 0.7)
     for columns in (1, 2, 3):  # both sides of the page are used as soon as there is something to put in them
         rows = -(-len(entries) // columns)
         gutter = most * 2.4
@@ -727,14 +796,15 @@ def index_panel(entries: list[tuple[int, str, int]], layout: str, look: Look) ->
         x = margin + place // rows * (column + gutter)
         y = margin + title * 2 + place % rows * step
         ops.append(("text", "label", size, look.chord, x, y + size, str(number)))
-        left, right = x + size * 1.9, x + column
+        left, right = x + size * lead, x + column
         tail = str(page)
         space = right - left - wide("label", size, tail) - size
-        while name and wide("text", size, name) > space:
+        small = max(size * 0.78, min(size, size * space / (wide("text", size, name) or 1)))
+        while len(name) > 1 and wide("text", small, name) > space:
             name = name[:-2].rstrip() + "…"
-        ops.append(("text", "text", size, look.ink, left, y + size, name))
+        ops.append(("text", "text", small, look.ink, left, y + size, name))
         ops.append(("text", "label", size, look.soft, right - wide("label", size, tail), y + size, tail))
-        dot = left + wide("text", size, name) + size * 0.5
+        dot = left + wide("text", small, name) + size * 0.5
         while dot < right - wide("label", size, tail) - size * 0.5:
             ops.append(("dot", dot, y + size * 0.94, size * 0.035, look.soft))
             dot += size * 0.42
@@ -764,7 +834,7 @@ def paint(pdf: FPDF, ops: list[Op], dx: float = 0, dy: float = 0) -> None:
             _, face, size, color, x, y, text = op
             pdf.set_font(face, size=size)
             pdf.set_text_color(*color)
-            pdf.text(x + dx, y + dy, text)
+            pdf.text(x + dx, y + dy, _drawn(face, text))
         elif kind == "line":
             _, x1, y1, x2, y2, pen, color = op
             pdf.set_draw_color(*color)
@@ -901,8 +971,9 @@ def poster_pdf(title: str, url: str, until: str, art: str, color: bool) -> bytes
         for fx, fy, radius in ((0.14, 0.09, 20), (0.86, 0.11, 26), (0.24, 0.2, 12), (0.78, 0.22, 13)):
             ops += _flake(fx * A4[0], fy * A4[1], radius, (178, 202, 214) if color else (190, 190, 190))
         ops += _tree(middle, 62, 150, look)
-    y, size = 286.0, 38.0
-    for line in wrap("bold", size, title, A4[0] - 120)[:3]:
+    y = 286.0
+    lines, size, _, _ = _title(title, "", A4[0] - 120, 38 * 1.2 * 3, 38)
+    for line in lines:
         ops.append(_centred("bold", size, look.ink, middle, y, line))
         y += size * 1.2
     ops.append(_centred("italic", 17, look.soft, middle, y, "Eskaneatu kantuak mugikorrean jarraitzeko"))
