@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { foresee, readiness, swiped, wishes } from "../../atalaya/web/static/js/songs-queue.js";
+import { foresee, foreseeBook, readiness, swiped, wishes } from "../../atalaya/web/static/js/songs-queue.js";
 import { wishOf, wishSaid } from "../../atalaya/web/static/songbook/wish.js";
 
 const LIVE = { song: "a", section: 2, steps: 3, sung: [], asks: { c: 1, d: 4 }, added: [], wanted: ["c", "d", "e"], queue: ["b"], no: [], making: ["e"], trail: [], next: "b" };
@@ -55,4 +55,22 @@ test("who asked is told what became of it", () => {
   assert.equal(said("e"), "Akordeak prestatzen…");
   assert.equal(said("c", { ...LIVE, queue: ["b", "c"] }), "Ilaran, 2.a");
   assert.equal(said("c", { ...LIVE, no: ["c"] }), "Oraingoz ez");
+});
+
+test("a song is sung again in the tone it was left in", () => {
+  const live = foresee({ ...LIVE, tones: { b: -2 } }, { steps: 5 });
+  const other = foresee(live, { song: "b" });
+  assert.equal(other.steps, -2);
+  assert.equal(foresee(other, { song: "a" }).steps, 5);
+  assert.deepEqual(foresee({ ...other, sung: ["b"] }, { back: true }).queue, [], "one already sung does not wait again");
+});
+
+test("the book is seen changed at once, as the server will have it", () => {
+  const book = { title: "K", sort: "title", songs: ["a", "b", "c"] };
+  assert.deepEqual(foreseeBook(book, { drop: "b" }).songs, ["a", "c"]);
+  assert.deepEqual(foreseeBook(book, { drop: ["a", "c"] }).songs, ["b"]);
+  assert.deepEqual(foreseeBook(book, { add: ["c", "d"] }).songs, ["a", "b", "c", "d"]);
+  const put = foreseeBook(book, { order: ["c", "a"] });
+  assert.deepEqual([put.songs, put.sort], [["c", "a", "b"], "hand"], "one it did not know of stays");
+  assert.deepEqual(foreseeBook(book, { title: "L", cover: false }), { ...book, title: "L", cover: false });
 });

@@ -70,7 +70,7 @@ class Saver {
       const { rev, changed } = await call(`/${this.id}`, "PUT", body, leaving && JSON.stringify(body).length < KEEPALIVE);
       this.rev = rev;
       this.failed = false;
-      told({ id: this.id, ...song, title: song.title.trim() || "Sin título", rev, changed, guess: false });
+      told({ id: this.id, ...song, title: song.title.trim() || "Sin título", rev, changed, guess: false, rough: false });
     } catch (error) {
       const there = error.answer?.stale ? error.answer.song : null;
       if (there && [before, this.save].includes(there.save) && there.save) {

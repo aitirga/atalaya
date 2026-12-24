@@ -17,14 +17,23 @@ export function swiped(dx, speed, width) {
 const without = (list, id) => list.filter((one) => one !== id);
 const settled = (live, id) => ({ ...live, wanted: without(live.wanted, id), queue: without(live.queue, id), no: without(live.no, id) });
 
+/** The book as it will be with a change of it: `drop` is a song or several (songs/store.py, set_book). */
+export function foreseeBook(book, { songs, order, add, drop, ...rest }) {
+  let ids = songs ?? book.songs;
+  if (order) ids = [...order.filter((id) => ids.includes(id)), ...ids.filter((id) => !order.includes(id))];
+  if (add) ids = [...ids, ...add.filter((id) => !ids.includes(id))];
+  if (drop) ids = ids.filter((id) => ![drop].flat().includes(id));
+  return { ...book, ...(order && { sort: "hand" }), ...rest, songs: ids };
+}
+
 /** The session as it will be with a change of whoever leads. */
 export function foresee(live, { yes, first, no, out, order, song, back, fresh, ...rest }) {
-  let next = { ...live, ...rest };
-  const sing = (id) => ({ ...settled(next, id), song: id, section: null, steps: 0, next: next.queue.find((one) => one !== id && !next.making.includes(one)) ?? (next.next === id ? null : next.next) });
+  let next = { ...live, ...rest, ...("steps" in rest && live.song && { tones: { ...live.tones, [live.song]: rest.steps } }) };
+  const sing = (id) => ({ ...settled(next, id), song: id, section: null, steps: next.tones?.[id] || 0, next: next.queue.find((one) => one !== id && !next.making.includes(one)) ?? (next.next === id ? null : next.next) });
   if (back) {
     const id = next.trail.at(-1);
     if (id) next = { ...sing(id), trail: next.trail.slice(0, -1) };
-    if (id && live.song) next.queue = [live.song, ...next.queue];
+    if (id && live.song && !live.sung.includes(live.song)) next.queue = [live.song, ...next.queue];
   } else if (song !== undefined && song !== live.song) next = { ...sing(song), trail: live.song ? [...next.trail, live.song] : next.trail };
   if (yes) {
     next = settled(next, yes);

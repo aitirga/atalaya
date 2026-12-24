@@ -6,7 +6,7 @@ import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { copyText } from "../share.js";
 import { Toggle } from "../ui.js";
-import { Chooser } from "./songs-cards.js";
+import { Chooser, Sure } from "./songs-cards.js";
 import { songsApi } from "./songs.js";
 
 const LAYOUTS = [
@@ -61,6 +61,14 @@ export function usePdf(path, name, key) {
   return { href: path, target: "_blank", rel: "noopener", onClick };
 }
 
+/** What moves when a list is longer than its place: the panel it is in, or the page. */
+const scrollerOf = (element) => {
+  for (let one = element.parentElement; one && one !== document.body; one = one.parentElement) {
+    if (one.scrollHeight > one.clientHeight && /auto|scroll/.test(getComputedStyle(one).overflowY)) return one;
+  }
+  return document.scrollingElement;
+};
+
 /** Songs as rows that are dragged by their grip, with the arrows for a keyboard. `row(song, i)` draws what follows it. */
 export function Order({ songs, onChange, onDrop, row = null }) {
   const list = useRef(null);
@@ -70,38 +78,43 @@ export function Order({ songs, onChange, onDrop, row = null }) {
     event.preventDefault();
     const row = list.current.children[from];
     const height = row.offsetHeight + 6;
-    const y0 = event.clientY + scrollY;
+    const y0 = event.clientY;
     const grip = event.currentTarget;
+    const frame = scrollerOf(list.current);
+    const [head, foot] = frame === document.scrollingElement ? [90, innerHeight - 120] : [frame.getBoundingClientRect().top + 50, frame.getBoundingClientRect().bottom - 50];
+    const top0 = frame.scrollTop;
     grip.setPointerCapture(event.pointerId);
     let state = { from, to: from, y: 0, height };
     setDrag(state);
     let edge = 0;
     let at = event.clientY;
     const place = () => {
-      const y = at + scrollY - y0;
+      const y = at - y0 + frame.scrollTop - top0;
       const to = Math.min(songs.length - 1, Math.max(0, from + Math.round(y / height)));
       state = { ...state, y, to };
       setDrag(state);
     };
     const roll = setInterval(() => {
       if (!edge) return;
-      scrollBy(0, edge);
+      frame.scrollTop += edge;
       place();
     }, 16);
     const move = (next) => {
       at = next.clientY;
-      edge = at < 90 ? -9 : at > innerHeight - 120 ? 9 : 0;
+      edge = at < head ? -9 : at > foot ? 9 : 0;
       place();
     };
-    const end = () => {
+    const end = (last) => {
       clearInterval(roll);
       grip.removeEventListener("pointermove", move);
+      grip.removeEventListener("pointerup", end);
+      grip.removeEventListener("pointercancel", end);
       setDrag(null);
-      if (state.to !== from) shift(from, state.to);
+      if (last.type === "pointerup" && state.to !== from) shift(from, state.to);
     };
     grip.addEventListener("pointermove", move);
-    grip.addEventListener("pointerup", end, { once: true });
-    grip.addEventListener("pointercancel", end, { once: true });
+    grip.addEventListener("pointerup", end);
+    grip.addEventListener("pointercancel", end);
   };
   const shift = (from, to) => {
     const next = songs.map((song) => song.id);
@@ -246,10 +259,9 @@ export function BookTab({ data, act, home }) {
   const rest = usable.filter((song) => !book.songs.includes(song.id));
   const [choosing, setChoosing] = useState(false);
   const [pages, setPages] = useState(0);
-  // One after another: an answer that comes late must not undo what was tapped after it.
-  const turn = useRef(Promise.resolve());
-  const set = (changes) => (turn.current = turn.current.then(() => act("/book", "PUT", changes)));
-  const stamp = JSON.stringify([book, chosen.map((song) => [song.id, song.rev])]);
+  const set = (changes) => act("/book", "PUT", changes);
+  // The pages are the server's: they change when it has the book, not when the tap is shown.
+  const stamp = JSON.stringify([data.kept, chosen.map((song) => [song.id, song.rev])]);
   const pdf = usePdf("api/songs/book.pdf", `${book.title}.pdf`, chosen.length ? stamp : "");
   if (!usable.length) return html`<p class="card empty">Todavía no hay canciones. <a href=${home}>Digitaliza la primera</a>.</p>`;
   return html`<div class="sg-book">
@@ -279,7 +291,7 @@ export function BookTab({ data, act, home }) {
         ${chosen.length > 0 && html`<${Order} songs=${chosen} onChange=${(order) => set({ order })} onDrop=${(drop) => set({ drop })} />`}
         <button type="button" class="btn sc-choose" onClick=${() => setChoosing(true)}><${Icon} name="list" />${rest.length ? `Elegir canciones · ${rest.length} fuera` : "Elegir canciones"}</button>
         ${choosing && html`<${Chooser} songs=${usable} chosen=${chosen.map((song) => song.id)} repeated=${data.repeated} batches=${data.batches} onClose=${() => setChoosing(false)}
-          onAdd=${(add) => set({ add })} onDrop=${(ids) => (ids.length === 1 ? set({ drop: ids[0] }) : set({ songs: book.songs.filter((id) => !ids.includes(id)) }))} />`}
+          onAdd=${(add) => set({ add })} onDrop=${(drop) => set({ drop })} />`}
       </div>
       <div class="card sg-box">
         <h3>Cómo se imprime</h3>
@@ -320,6 +332,11 @@ const when = (seconds) => {
   return `${day} a las ${date.toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" })}`;
 };
 
+const WITH = [
+  { value: "true", label: "Letra y acordes" },
+  { value: "false", label: "Solo letra" },
+];
+
 export function ShareTab({ data, act, home }) {
   const { share, book } = data;
   const [chords, setChords] = useState(share ? share.chords : true);
@@ -338,7 +355,8 @@ export function ShareTab({ data, act, home }) {
     ${share
       ? html`<img class="sg-qr" src=${share.qr} alt="QR del cancionero" />
         <h3>Abierto hasta ${when(share.end)}</h3>
-        <p>Quien lo escanee ve ${songs}${share.chords && !led ? ", con acordes" : ", solo la letra"}${led ? " mientras se canta en directo" : ""}. Los cambios que hagas también le llegan.</p>
+        <p>Quien lo escanee ve ${songs}${led ? ", solo la letra mientras se canta en directo" : ""}. Los cambios que hagas también le llegan.</p>
+        ${!led && html`<${Pills} label="Qué se comparte" value=${String(share.chords)} disabled=${busy} onChange=${(value) => send({ open: true, same: true, chords: value === "true" })} options=${WITH} />`}
         ${!data.public && html`<p class="sg-warn">Solo funciona en el Wi‑Fi de casa: Atalaya no tiene dirección pública (public_host).</p>`}
         <div class="sg-row sg-center">
           <button type="button" class="sg-primary" onClick=${async () => {
@@ -348,17 +366,15 @@ export function ShareTab({ data, act, home }) {
           <a class="btn" ...${poster}><${Icon} name="download" />Cartel con el QR</a>
         </div>
         <div class="sg-row sg-center">
-          <button type="button" class="btn small quiet" disabled=${busy} onClick=${() => send({ open: true, chords: share.chords })}><${Icon} name="refresh" />QR nuevo, 24 h más</button>
-          <button type="button" class="btn small quiet" disabled=${busy} onClick=${() => send({ open: false })}><${Icon} name="x" />Cerrar acceso</button>
+          <button type="button" class="btn small" disabled=${busy} title="El mismo QR sigue valiendo" onClick=${() => send({ open: true, same: true, chords: share.chords })}><${Icon} name="clock" />24 horas desde ahora</button>
+          <${Sure} class="btn small quiet" disabled=${busy} icon="refresh" ask="El QR de ahora dejará de valer. ¿Cambiarlo?" run=${() => send({ open: true, chords: share.chords })}>Otro QR<//>
+          <${Sure} class="btn small quiet" disabled=${busy} icon="x" ask=${led ? "Se acaba también el directo. ¿Cerrar?" : "Nadie podrá abrirlo. ¿Cerrar?"} run=${() => send({ open: false })}>Cerrar acceso<//>
         </div>`
       : html`<span class="sg-share-icon"><${Icon} name="qr" /></span>
         <h3>El cancionero en cada móvil</h3>
         <p>Crea un QR y cualquiera podrá abrir ${songs} en su dispositivo durante 24 horas, sin instalar nada. Solo ve el cancionero, nada más de la casa.</p>
         ${!data.public && html`<p class="sg-warn">Funcionará solo en el Wi‑Fi de casa: Atalaya no tiene dirección pública (public_host).</p>`}
-        <${Pills} label="Qué se comparte" value=${String(chords)} onChange=${(value) => setChords(value === "true")} options=${[
-          { value: "true", label: "Letra y acordes" },
-          { value: "false", label: "Solo letra" },
-        ]} />
+        <${Pills} label="Qué se comparte" value=${String(chords)} onChange=${(value) => setChords(value === "true")} options=${WITH} />
         <button type="button" class="sg-primary" disabled=${busy} onClick=${() => send({ open: true, chords })}><${Icon} name="qr" />Crear QR para 24 horas</button>`}
   </div>`;
 }

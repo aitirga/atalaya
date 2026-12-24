@@ -3,13 +3,14 @@
 // book sung together, with somebody leading (songs-live.js).
 // The server's side is atalaya_server/songs/.
 
-import { html, useCallback, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
+import { html, useCallback, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { find } from "../../songbook/find.js";
 import { chordsOf, countDoubts, keyOf, showChord } from "../../songbook/model.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { Sheet } from "../sheet.js";
 import { toast } from "../store.js";
+import { foreseeBook } from "../songs-queue.js";
 import { forget, resume } from "../songs-saver.js";
 import { BookTab, ShareTab } from "./songs-book.js";
 import { BatchHead, BatchSheet, Search, SongWords, byBatch } from "./songs-cards.js";
@@ -116,7 +117,7 @@ function useUpload() {
   return upload;
 }
 
-function Capture({ ai, onSent, onWrite }) {
+function Capture({ ai, slim, onSent, onWrite }) {
   const camera = useRef(null);
   const files = useRef(null);
   const [drag, setDrag] = useState(false);
@@ -140,7 +141,7 @@ function Capture({ ai, onSent, onWrite }) {
     take(event.target.files);
     event.target.value = "";
   };
-  return html`<div class=${`card sg-capture${drag ? " dragging" : ""}`} aria-busy=${busy ? "true" : null}
+  return html`<div class=${`card sg-capture${slim && ai ? " slim" : ""}${drag ? " dragging" : ""}`} aria-busy=${busy ? "true" : null}
     onDragOver=${(event) => { event.preventDefault(); setDrag(true); }}
     onDragLeave=${(event) => event.currentTarget.contains(event.relatedTarget) || setDrag(false)}
     onDrop=${(event) => { event.preventDefault(); setDrag(false); if (ai && !busy) take(event.dataTransfer.files); }}>
@@ -172,8 +173,8 @@ function Capture({ ai, onSent, onWrite }) {
         </div>`
       : html`<div class="sg-uploads">
           <button type="button" class="sg-shoot" disabled=${!ai || busy} onClick=${() => camera.current.click()}><${Icon} name="camera" />Hacer foto</button>
-          <button type="button" disabled=${!ai || busy} onClick=${() => files.current.click()}><${Icon} name="gallery" />Elegir fotos</button>
-          <button type="button" disabled=${busy} onClick=${onWrite}><${Icon} name="pen" />Escribir o pegar</button>
+          <button type="button" disabled=${!ai || busy} onClick=${() => files.current.click()}><${Icon} name="gallery" />${slim ? "Elegir" : "Elegir fotos"}</button>
+          <button type="button" disabled=${busy} aria-label="Escribir o pegar" onClick=${onWrite}><${Icon} name="pen" />${slim ? "Escribir" : "Escribir o pegar"}</button>
         </div>`}
     ${busy && html`<p class="sg-progress" role="status">${progress}</p>`}
   </div>`;
@@ -181,10 +182,14 @@ function Capture({ ai, onSent, onWrite }) {
 
 const EXAMPLE = "Do              Sol7\nNoche de paz, noche de amor\n\nEstribillo\n[Fa]También entre [Do]corchetes";
 
+// What was being written, if the sheet was closed before it was a song.
+let draft = { title: "", text: "" };
+
 function WriteSheet({ onClose, onCreate }) {
-  const [title, setTitle] = useState("");
-  const [text, setText] = useState("");
+  const [title, setTitle] = useState(draft.title);
+  const [text, setText] = useState(draft.text);
   const [busy, setBusy] = useState(false);
+  useEffect(() => { draft = { title, text }; }, [title, text]);
   return html`<${Sheet} expanded title="Escribir o pegar" label="Escribir o pegar una canción" onClose=${onClose} className="sg-write">
     <form onSubmit=${async (event) => {
       event.preventDefault();
@@ -202,7 +207,7 @@ function WriteSheet({ onClose, onCreate }) {
 
 // ---- the songs ------------------------------------------------------------------------------------
 
-function SongCard({ song, line, query, notation, inside, repeated, playing, tips, onBook, onRetry, onRemove }) {
+function SongCard({ song, line, query, notation, inside, repeated, playing, tips, onOpen, onBook, onRetry, onRemove }) {
   const doubts = song.pending ? 0 : countDoubts(song) + song.doubts.length;
   const chords = song.pending ? [] : chordsOf(song);
   const picture = song.photos[0]
@@ -219,9 +224,9 @@ function SongCard({ song, line, query, notation, inside, repeated, playing, tips
       </span>`}
     </div>`;
   }
-  return html`<article class="card sc-card">
+  return html`<article class="card sc-card" data-song=${song.id}>
     ${song.photos[0] && html`<img src=${`api/songs/photos/${song.photos[0]}?small`} alt="" loading="lazy" />`}
-    <a class="sc-open" href=${`${HOME}/${song.id}`}><${SongWords} song=${song} line=${line} query=${query} /></a>
+    <a class="sc-open" href=${`${HOME}/${song.id}`} onClick=${onOpen}><${SongWords} song=${song} line=${line} query=${query} /></a>
     <span class="sg-tags">
       ${repeated && html`<span class="sg-tag warn">Repetida</span>`}
       ${doubts > 0 && html`<span class="sg-tag warn">${doubts === 1 ? "1 duda" : `${doubts} dudas`}</span>`}
@@ -248,16 +253,64 @@ const FILTERS = [
   { value: "bare", label: "Sin acordes", is: (song) => !chordsOf(song).length },
 ];
 
-function Library({ data, act, setData }) {
+// The list as it was left to open a song: going over them one by one, each comes back to where it was. `ids` are the
+// songs that were in sight and `name` what they are, to go from one to the next without coming back (Walk).
+const shelf = { search: "", filter: "all", byName: false, folded: [], top: null, last: null, ids: [], name: "" };
+const useShelf = (name) => {
+  const [value, setValue] = useState(shelf[name]);
+  return [value, (next) => { shelf[name] = next; setValue(next); }];
+};
+
+/** From a song to the one before or after it in the list it was opened from. */
+function Walk({ id, songs }) {
+  const ids = shelf.ids.filter((one) => songs.some((song) => song.id === one && !song.pending));
+  const at = ids.indexOf(id);
+  if (at < 0 || ids.length < 2) return null;
+  const step = (by, icon, label) => {
+    const song = songs.find((one) => one.id === ids[at + by]);
+    return html`<button type="button" class="round" aria-label=${song ? `${label}: ${song.title}` : label} title=${song?.title} disabled=${!song} onClick=${() => location.replace(`${HOME}/${song.id}`)}><${Icon} name=${icon} /></button>`;
+  };
+  return html`<nav class="sg-walk" aria-label="Pasar de una canción a otra">${step(-1, "left", "Anterior")}<span>${shelf.name}<b>${at + 1} de ${ids.length}</b></span>${step(1, "chevron", "Siguiente")}</nav>`;
+}
+
+/** A song whose photo was read again can go back to what it said, and from there to what was read. */
+function Before({ song, at, act }) {
+  if (!at || song.pending) return null;
+  return html`<div class="sg-before"><span>Se leyó otra vez ${new Date(at * 1000).toLocaleString("es-ES", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}. Lo de antes está guardado.</span>
+    <button type="button" class="btn small" onClick=${() => act(`/${song.id}/before`, "POST", {})}><${Icon} name="undo" />Cambiar a la otra</button></div>`;
+}
+
+const daysLeft = (gone) => Math.max(1, 30 - Math.floor((Date.now() / 1000 - gone) / 86400));
+
+/** The songs deleted in the last days, to bring one back. */
+function Trash({ songs, act }) {
+  const [open, setOpen] = useState(false);
+  if (!songs?.length) return null;
+  return html`<section class="sg-trash">
+    <button type="button" class="btn small quiet" aria-expanded=${String(open)} onClick=${() => setOpen(!open)}><${Icon} name="trash" />Eliminadas hace poco<small>${songs.length}</small></button>
+    ${open && html`<ul class="card">${songs.map((song) => html`<li key=${song.id}><span><b>${song.title}</b><small>Se puede recuperar ${daysLeft(song.gone) === 1 ? "hoy" : `durante ${daysLeft(song.gone)} días`}</small></span>
+      <button type="button" class="btn small" onClick=${() => act(`/${song.id}/back`, "POST", {})}><${Icon} name="undo" />Recuperar</button></li>`)}</ul>`}
+  </section>`;
+}
+
+function Library({ data, act, setData, remove }) {
   const [writing, setWriting] = useState(false);
-  const [search, setSearch] = useState("");
-  const [filter, setFilter] = useState("all");
-  const [byName, setByName] = useState(false);
-  const [folded, setFolded] = useState([]); // batches with their songs put away
+  const [search, setSearch] = useShelf("search");
+  const [filter, setFilter] = useShelf("filter");
+  const [byName, setByName] = useShelf("byName");
+  const [folded, setFolded] = useShelf("folded"); // batches with their songs put away
   const [editing, setEditing] = useState(null);
+  useLayoutEffect(() => {
+    if (shelf.top === null) return;
+    scrollTo(0, shelf.top);
+    const card = document.querySelector(`[data-song="${shelf.last}"]`)?.getBoundingClientRect(); // the last one seen, if they went on to others
+    if (card && (card.top < 80 || card.bottom > innerHeight - 100)) scrollBy(0, card.top - innerHeight / 3);
+    shelf.top = null;
+  }, []);
   const create = async (song) => {
     const answer = await act("", "POST", song);
     if (!answer) return false;
+    draft = { title: "", text: "" };
     setWriting(false);
     location.hash = `${HOME}/${answer.id}`;
     return true;
@@ -272,29 +325,36 @@ function Library({ data, act, setData }) {
   const shown = find(listed, search);
   const groups = search || byName ? null : byBatch(listed, data.batches);
   const edited = data.batches.find((batch) => batch.id === editing);
+  const open = () => {
+    shelf.top = scrollY;
+    shelf.ids = (groups ? groups.flatMap((group) => (folded.includes(group.batch.id) ? [] : group.songs)) : shown.map((one) => one.song)).map((song) => song.id);
+    shelf.name = search ? `«${search.trim()}»` : FILTERS.find((item) => item.value === filter).label;
+  };
   const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]} playing=${data.playing.includes(song.id)} tips=${data.tips?.[song.id]}
+    onOpen=${open}
     onBook=${() => act("/book", "PUT", book.songs.includes(song.id) ? { drop: song.id } : { add: [song.id] })}
     onRetry=${() => act(`/${song.id}/read`, "POST", {})}
-    onRemove=${() => act(`/${song.id}`, "DELETE")} />`;
+    onRemove=${() => remove(song)} />`;
   return html`
-    <${Capture} ai=${data.ai} onSent=${setData} onWrite=${() => setWriting(true)} />
+    <${Capture} ai=${data.ai} slim=${read.length > 0} onSent=${setData} onWrite=${() => setWriting(true)} />
     ${waiting.length > 0 && html`<div class="sg-list">${waiting.map((song) => card(song))}</div>`}
     ${read.length > 0 && html`<div class="sc-find">
         <div class="sc-row">
-          ${read.length > 5 && html`<${Search} value=${search} onChange=${setSearch} onEnter=${() => shown.length && (location.hash = `${HOME}/${shown[0].song.id}`)} />`}
+          ${read.length > 5 && html`<${Search} value=${search} onChange=${setSearch} onEnter=${() => { if (shown.length) { open(); location.hash = `${HOME}/${shown[0].song.id}`; } }} />`}
           ${read.length > 2 && html`<button type="button" class="btn small" title="Cambiar el orden" onClick=${() => setByName(!byName)}>${byName ? "A–Z" : "Recientes"}</button>`}
         </div>
         <${Pills} label="Qué canciones" value=${filter} onChange=${setFilter} options=${filters} />
       </div>
       ${groups ? groups.map(({ batch, songs }) => {
         const missing = songs.filter((song) => !book.songs.includes(song.id) && !data.repeated[song.id]).map((song) => song.id);
-        const open = !folded.includes(batch.id);
+        const unfolded = !folded.includes(batch.id);
         return html`<section class="sc-from" key=${batch.id}>
-          <${BatchHead} batch=${batch} count=${songs.length} all=${!missing.length} open=${open} onOpen=${() => setFolded(open ? [...folded, batch.id] : folded.filter((id) => id !== batch.id))} onEdit=${() => setEditing(batch.id)}
-            onAll=${() => act("/book", "PUT", missing.length ? { add: missing } : { songs: book.songs.filter((id) => !songs.some((song) => song.id === id)) })} />
-          ${open && html`<div class="sc-cards">${songs.map((song) => card(song))}</div>`}</section>`;
+          <${BatchHead} batch=${batch} count=${songs.length} all=${!missing.length} open=${unfolded} onOpen=${() => setFolded(unfolded ? [...folded, batch.id] : folded.filter((id) => id !== batch.id))} onEdit=${() => setEditing(batch.id)}
+            onAll=${() => act("/book", "PUT", missing.length ? { add: missing } : { drop: songs.map((song) => song.id) })} />
+          ${unfolded && html`<div class="sc-cards">${songs.map((song) => card(song))}</div>`}</section>`;
       }) : html`<div class="sc-cards">${shown.map(({ song, line }) => card(song, line))}</div>`}
       ${!shown.length && html`<p class="card empty">${search ? "No hay ninguna con esas palabras." : "Aquí no hay ninguna."}</p>`}`}
+    <${Trash} songs=${data.trash} act=${act} />
     ${edited && html`<${BatchSheet} batch=${edited} batches=${data.batches} songs=${data.songs} act=${act} onClose=${() => setEditing(null)} />`}
     ${writing && html`<${WriteSheet} onClose=${() => setWriting(false)} onCreate=${create} />`}
   `;
@@ -306,20 +366,55 @@ export function Songbook() {
   const [data, show] = useState(null);
   const [error, setError] = useState("");
   const sub = useSub();
-  /** The songs as they come, with what this device has not been able to save yet. */
-  const setData = useCallback((answer) => show({ ...answer, songs: resume(answer.songs, songsApi, onSaved) }), []);
+  // `acts` and `books` tell what is asked of the server meanwhile, and `line` sends the changes of the book one by one.
+  const net = useRef({ seen: "", acts: 0, books: 0, line: Promise.resolve() }).current;
+  /** The songs as they come, with what this device has not been able to save yet. `book` is as it was last tapped here,
+   * and `kept` as the server has it. */
+  const setData = useCallback((answer) => {
+    if (answer.same) return;
+    net.seen = answer.seen;
+    const songs = resume(answer.songs, songsApi, onSaved);
+    show((now) => ({ ...answer, songs, kept: answer.book, book: net.books ? now.book : answer.book }));
+  }, []);
   const onSaved = useCallback((saved) => show((now) => now && { ...now, songs: now.songs.map((item) => (item.id === saved.id ? { ...item, ...saved } : item)) }), []);
-  const load = useCallback(() => songsApi().then((answer) => { setData(answer); setError(""); }, (problem) => setError(problem.message)), []);
+  const load = useCallback(async () => {
+    const { acts } = net;
+    try {
+      const answer = await songsApi(net.seen && `?seen=${net.seen}`);
+      if (acts !== net.acts) return load(); // something was changed meanwhile: this may be from before
+      setData(answer);
+      setError("");
+    } catch (problem) {
+      setError(problem.message);
+    }
+    return undefined;
+  }, []);
   useEffect(() => { load(); }, []);
   const act = useCallback(async (path, method, body) => {
+    const send = () => songsApi(path, method, body);
+    const book = path === "/book";
+    net.acts += 1;
+    net.books += book;
+    if (book) show((now) => ({ ...now, book: foreseeBook(now.book, body) })); // a tap does not wait for the server
+    let answer = null;
     try {
-      const answer = await songsApi(path, method, body);
-      if (answer.songs) setData(answer);
-      return answer;
+      answer = await (book ? (net.line = net.line.then(send, send)) : send());
     } catch (problem) {
       toast(problem.message);
-      return null;
     }
+    net.acts += 1;
+    net.books -= book;
+    if (answer?.songs) setData(answer);
+    else if (!answer && book) {
+      net.seen = "";
+      load(); // it stays as it was
+    }
+    return answer;
+  }, []);
+  const remove = useCallback(async (song) => {
+    const answer = await act(`/${song.id}`, "DELETE");
+    if (answer) toast(`Eliminada: ${song.title}`, { label: "Deshacer", run: () => act(`/${song.id}/back`, "POST", {}) });
+    return answer;
   }, []);
   const reading = data?.playing.length > 0 || data?.songs.some((song) => song.pending); // or their chords are on their way
   useEffect(() => {
@@ -357,10 +452,11 @@ export function Songbook() {
       notation=${data.book.notation}
       onNotation=${(notation) => act("/book", "PUT", { notation })}
       onRead=${async () => forget(song.id) || ((await act(`/${song.id}/read`, "POST", {})) && (location.hash = back))}
-      onRemove=${async () => forget(song.id) || ((await act(`/${song.id}`, "DELETE")) && (location.hash = back))}
+      onRemove=${async () => forget(song.id) || ((await remove(song)) && (location.hash = back))}
       home=${back}
     />`;
-  if (editor && !singing) return editor;
+  shelf.last = song?.id || shelf.last;
+  if (editor && !singing) return html`<div class="sg-one"><${Walk} id=${song.id} songs=${data.songs} /><${Before} song=${song} at=${data.before?.[song.id]} act=${act} />${editor}</div>`;
   const tab = singing ? "directo" : TABS.some((item) => item.value === sub) ? sub : "";
   return html`<div class="songs">
     <div class="sg-head">
@@ -371,6 +467,6 @@ export function Songbook() {
     ${tab === "libro" ? html`<${BookTab} data=${data} act=${act} home=${HOME} />`
       : tab === "qr" ? html`<${ShareTab} data=${data} act=${act} home=${HOME} />`
       : tab === "directo" ? html`<${LiveTab} data=${data} load=${load} home=${HOME} edited=${editor ? song : null} editor=${editor} />`
-      : html`<${Library} data=${data} act=${act} setData=${setData} />`}
+      : html`<${Library} data=${data} act=${act} setData=${setData} remove=${remove} />`}
   </div>`;
 }

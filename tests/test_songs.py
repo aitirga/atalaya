@@ -394,7 +394,7 @@ async def test_a_photo_becomes_a_song_of_the_book(api):
     assert Songs(api.folder).songs == state["songs"]  # it outlives the server
 
     await api.call("DELETE", f"/api/songs/{song['id']}")
-    assert not list((api.folder / "photos").iterdir())
+    assert list((api.folder / "photos").iterdir()), "it can be brought back for some days, with its photo"
 
 
 async def test_a_sheet_with_two_songs_and_one_that_cannot_be_read(api):

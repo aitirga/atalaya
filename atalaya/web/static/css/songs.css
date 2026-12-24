@@ -7,8 +7,13 @@
 .sg-head h2 { font: 680 clamp(20px, 4vw, 26px) var(--display); letter-spacing: -0.025em; }
 .sg-head .seg a { display: inline-flex; align-items: center; gap: 7px; }
 .sg-head .seg .icon { width: 17px; height: 17px; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) :is(.sg-head .seg a[aria-current="page"], .sc-in:not([aria-pressed="true"])) { background: #39425a; color: var(--text); } }
+:root[data-theme="dark"] :is(.sg-head .seg a[aria-current="page"], .sc-in:not([aria-pressed="true"])) { background: #39425a; color: var(--text); }
 .songs h3 { margin: 0; font: 640 17px var(--display); letter-spacing: -0.01em; }
 .sg-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+/* What a second tap will do for good. */
+.btn[data-sure] { background: var(--bad); color: #fff; }
+.btn[data-sure] .icon { color: inherit; }
 .sg-center { justify-content: center; }
 .sg-note { color: var(--text-2); font-size: 13.5px; line-height: 1.4; }
 .sg-warn { padding: 9px 13px; border-radius: var(--r-s); background: color-mix(in srgb, var(--warn) 13%, transparent); color: var(--text); font-size: 13.5px; line-height: 1.4; }
@@ -23,6 +28,13 @@
 
 /* ---- new songs ---- */
 .sg-capture { display: grid; gap: 16px; padding: 20px; background: radial-gradient(ellipse at 100% -20%, rgb(176 36 44 / 0.14), transparent 62%), radial-gradient(ellipse at 0% 120%, rgb(31 107 74 / 0.14), transparent 60%), var(--surface); }
+/* With songs already here, they come first. */
+.sg-capture.slim { gap: 12px; padding: 10px; border-radius: 26px; }
+.sg-capture.slim .sg-capture-head { display: none; }
+.sg-capture.slim .sg-uploads { grid-template-columns: 1.5fr 1fr 1fr; gap: 8px; }
+.sg-capture.slim .sg-uploads button { grid-column: auto; min-height: 50px; gap: 7px; padding: 6px 8px; border-radius: 17px; font-size: 15px; white-space: nowrap; }
+.sg-capture.slim .sg-uploads .icon { flex: none; width: 19px; height: 19px; }
+.sg-capture.slim :is(.sg-several, .sg-progress) { padding: 6px 8px; }
 .sg-capture.dragging { outline: 2px dashed var(--accent); }
 .sg-capture-head { display: grid; gap: 4px; }
 .sg-capture-head p { color: var(--text-2); line-height: 1.4; }
@@ -60,6 +72,24 @@ a.sg-song:active { transform: scale(0.985); }
 .sg-tag.quiet { color: var(--text-3); }
 .sg-song > .icon { width: 17px; height: 17px; color: var(--text-3); }
 .sg-song.reading > img { animation: pulse 1.4s ease-in-out infinite; }
+
+/* From a song to the next one of the list. */
+.sg-one { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+.sg-walk { display: flex; align-items: center; gap: 4px; justify-self: center; padding: 4px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
+.sg-walk .round { width: 40px; height: 40px; background: none; }
+.sg-walk .round:disabled { opacity: 0.3; }
+.sg-walk span { display: inline-flex; gap: 8px; max-width: 62vw; overflow: hidden; color: var(--text-2); font: 580 14px var(--font); white-space: nowrap; }
+.sg-walk b { flex: none; color: var(--text); font-weight: 660; font-variant-numeric: tabular-nums; }
+.sg-before { display: flex; align-items: center; justify-content: space-between; gap: 10px 14px; flex-wrap: wrap; justify-self: center; width: min(100%, 1000px); padding: 10px 10px 10px 18px; border: 1px solid var(--border); border-radius: 24px; background: var(--surface); }
+.sg-before span { flex: 1 1 220px; color: var(--text-2); font-size: 14px; line-height: 1.4; }
+.sg-before .btn { display: inline-flex; align-items: center; gap: 7px; }
+.sg-trash { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 10px; }
+.sg-trash > .btn { display: inline-flex; align-items: center; gap: 7px; }
+.sg-trash ul { display: grid; gap: 2px; width: min(100%, 560px); margin: 0; padding: 8px 8px 8px 16px; list-style: none; }
+.sg-trash li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 54px; }
+.sg-trash li span { display: grid; min-width: 0; }
+.sg-trash li b { overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.sg-trash small { color: var(--text-2); font-size: 13px; }
 
 /* ---- the book ---- */
 .sg-book { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); align-items: start; gap: 16px; }
@@ -156,6 +186,11 @@ a.sg-song:active { transform: scale(0.985); }
 .sl-bar button:disabled { opacity: 0.4; }
 .sl-bar .sl-next { flex: 1; background: #b0242c; color: #fff; }
 .sl-other .sq-count { margin-left: 2px; }
+/* The song going down by itself, and its pace over it. */
+:is(.sl-bar, .sv-bar) .sl-roll[aria-pressed="true"] { background: var(--text); color: var(--bg); }
+.sl-pace { position: absolute; right: 8px; bottom: calc(100% + 10px); display: flex; align-items: center; padding: 5px; border: 1px solid var(--border); border-radius: 32px; background: var(--surface-solid); box-shadow: var(--shadow-pop); animation: fade 0.18s ease-out; }
+.sl-pace output { min-width: 58px; font: 640 16px var(--font); font-variant-numeric: tabular-nums; text-align: center; }
+:is(.sl-bar, .sv-bar) .sl-pace button { flex: none; width: 50px; height: 48px; border-radius: 26px; background: var(--surface-2); font: 560 24px/1 var(--font); }
 .sl-code { display: grid; justify-items: center; padding: 8px 0 24px; }
 
 /* ---- the editor ---- */
@@ -309,7 +344,11 @@ a.sg-song:active { transform: scale(0.985); }
   /* Leading, the song or the list: one at a time, with the controls over the bar at the foot. */
   .sl-main.singing { grid-template-columns: minmax(0, 1fr); }
   .sl-main.singing > .sl-side, .sl-main:not(.singing) > .sl-stage { display: none; }
-  .sl-bar { bottom: calc(92px + env(safe-area-inset-bottom)); }
+  /* While it is sung the song has the whole screen: the bar below is the one of the song. */
+  html:has(.sl-main.singing) .nav { display: none; }
+  .sl-bar { bottom: calc(14px + env(safe-area-inset-bottom)); }
+  .sl-bar button { width: 52px; }
+  .sl-bar .sl-next { padding: 0 6px; font-size: 15px; line-height: 1.15; }
   .sl-acts { flex: 1 0 100%; }
   .sl-acts .btn { flex: 1 1 auto; justify-content: center; }
   .sg-uploads { grid-template-columns: 1fr 1fr; }
@@ -499,9 +538,13 @@ html.singing .panel { z-index: 59; }
 .sv-paper.fit { overflow: hidden; column-gap: 34px; column-fill: auto; }
 .sv-paper.fit .sb-sheet { line-height: 1.32; }
 .sv-paper.free, .sv-paper.over { overflow-y: auto; }
-.sv-paper.over { column-count: 1 !important; --size: 20px !important; }
-.sv-paper:is(.free, .over) .sb-sheet { columns: 23em 3; column-gap: 34px; }
-.sv-bar { display: flex; gap: 10px; min-width: 0; }
+/* What does not fit even small goes down in one column: columns as tall as the box would leave the rest at its side. */
+.sv-paper.over { column-count: auto !important; --size: 20px !important; }
+.sv-paper.free.whole .sb-sheet { columns: 23em 3; column-gap: 34px; }
+.sv-bar { position: relative; display: flex; gap: 10px; min-width: 0; }
+:is(.sl-bar, .sv-bar) .sl-roll { display: flex; align-items: center; justify-content: center; gap: 9px; }
+.sv-bar .sl-roll { width: auto; min-width: 156px; padding: 0 22px; }
+.sl-bar .sl-roll span { display: none; }
 .sv-bar button { display: grid; flex: none; place-items: center; width: 68px; height: 64px; border: 0; border-radius: 24px; background: var(--surface-solid); color: var(--text); font: 640 18px var(--font); }
 .sv-bar button:active:not(:disabled) { transform: scale(0.98); }
 .sv-bar button:disabled { opacity: 0.4; }

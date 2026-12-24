@@ -76,6 +76,7 @@ class Live:
         self._own_turn = 0  # what only the house sees at once
         self._news = asyncio.Event()
         songs.watchers.append(self.wake)
+        self._remember()
 
     # ---- who waits for what ----------------------------------------------------------------------
 
@@ -84,9 +85,23 @@ class Live:
         self._news = asyncio.Event()
 
     def close(self) -> None:
-        """The server is stopping: nobody is kept waiting."""
+        """The server is stopping: nobody is kept waiting, and what was asked for is still asked for when it is back."""
         self.closing = True
+        if (share := self.songs.shared()) and share.get("live"):
+            share["party"] = {
+                "asks": {ident: sorted(fans) for ident, fans in self.asks.items() if fans},
+                "adders": self._adders,
+                "sought": self._sought,
+                "arrived": self._arrived,
+            }
+            self.songs.write()
         self.wake()
+
+    def _remember(self) -> None:
+        party = (self.songs.share or {}).pop("party", None)
+        if party and self.state:
+            self.asks = {ident: set(fans) for ident, fans in party["asks"].items()}
+            self._adders, self._sought, self._arrived = party["adders"], party["sought"], party["arrived"]
 
     def version(self) -> str:
         return f"{self._born}.{self._turn}.{self.songs.mark()}"
@@ -340,6 +355,8 @@ class Live:
         if device is not None:
             if not isinstance(device, str) or not DEVICE.fullmatch(device):
                 raise ValueError("Ezin izan da bilatu")
+            if sum(1 for one in self._adders.values() if one == device) >= MAX_ADDED:  # it could not be added
+                raise ValueError(f"Dagoeneko {MAX_ADDED} kantu gehitu dituzu. Utzi baten bat besteentzat.")
             if self._sought.count(device) >= MAX_SOUGHT:
                 raise ValueError(f"Dagoeneko {MAX_SOUGHT} kantu bilatu dituzu kanpoan. Utzi baten bat besteentzat.")
         if len(self._sought) >= MAX_SOUGHT_ALL:
@@ -349,6 +366,11 @@ class Live:
                 else "Saio honetan kantu asko bilatu dira kanpoan."
             )
         self._sought.append(device or "")
+
+    def unseek(self, device: Any) -> None:
+        """It could not be looked for: it does not count."""
+        if (device or "") in self._sought:
+            self._sought.remove(device or "")
 
     def think(self, ident: str, on: bool) -> None:
         """The chords of a song are being thought of, or no longer."""
@@ -423,6 +445,7 @@ class Live:
             "mine": live["by"] == person,
             "people": self.people(),
             "added": live["added"],
+            "tones": live["tones"],
             "wanted": live["wanted"],
             "trail": live["trail"],
             "arrived": self._arrived,

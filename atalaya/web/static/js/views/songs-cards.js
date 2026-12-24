@@ -17,6 +17,17 @@ export function Search({ value, onChange, label = "Título, autor o letra", onEn
 export const SongWords = ({ song, line, query = "" }) => html`<b><${Found} text=${song.title} query=${query} /></b>
   <small><${Found} text=${line || firstWords(song) || song.author || "Sin letra todavía"} query=${query} /></small>`;
 
+/** A button for what is hard to undo: the first tap only asks (`ask`), and it forgets it in a moment. */
+export function Sure({ ask, icon, run, children, ...rest }) {
+  const [sure, setSure] = useState(false);
+  useEffect(() => {
+    if (!sure) return undefined;
+    const timer = setTimeout(() => setSure(false), 4000);
+    return () => clearTimeout(timer);
+  }, [sure]);
+  return html`<button type="button" ...${rest} data-sure=${sure ? "" : null} onClick=${() => { setSure(!sure); if (sure) run(); }}><${Icon} name=${icon} />${sure ? ask : children}</button>`;
+}
+
 const many = (count) => (count === 1 ? "1 canción" : `${count} canciones`);
 const cameOn = (seconds) => {
   const date = new Date(seconds * 1000);

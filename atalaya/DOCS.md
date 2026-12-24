@@ -1268,7 +1268,13 @@ print or to follow on a phone.
   takes them out, and filters (in it, out of it, repeated, to check, without
   chords). The search looks in the title, the author and the words, without
   accents and with a letter wrong, and shows the line it found. **Elegir
-  canciones**, in Imprimir, has them all to tap.
+  canciones**, in Imprimir, has them all to tap. A song opened from a list has the ones before and
+  after it a tap away («3 de 29»), and coming back finds the list as it was left.
+- **Nothing is lost**: a song deleted can be brought back for 30 days, from the notice or from
+  «Eliminadas hace poco». Reading a photo again keeps what the song said before, to change
+  between the two. What was being written stays if its sheet is closed. A copy of everything is
+  kept from each of the last 10 days it was changed, in `/data/songs/copies`; if the songbook's file cannot be read,
+  the last copy that can is used.
 - **The same song twice** is told by its words, whatever its title or spelling.
   When it comes, the book keeps the most complete one (its chords count double);
   the other stays in the list, marked **Repetida**. Nothing is deleted.
@@ -1328,7 +1334,8 @@ print or to follow on a phone.
   moves the page down by itself. It
   is a page of its own (`/cancionero`) that is given the songs of the book and
   nothing else of the house. A new QR ends the one before, and it can be closed at
-  any time. With `public_host` set it works from any network; without it, on the
+  any time; the same one can go on for 24 hours more, and change between the words alone and
+  with the chords. With `public_host` set it works from any network; without it, on the
   home's Wi-Fi only. Only somebody the house recognises can make one.
 
 - **En directo**: somebody of the house leads. The song they pick opens at once
@@ -1359,7 +1366,11 @@ print or to follow on a phone.
 - **On a tablet** the song takes the whole screen, with the list beside it when it
   is wide: the letter larger, smaller or as large as the whole song fits, the tone,
   and the song before and after. The arrow keys, or a page turner's pedal, move down
-  a song that does not fit and, from its end, go to the next one.
+  a song that does not fit and, from its end, go to the next one. What does not fit is always in one
+  column, to be read straight down.
+- **Going down by itself**: «Baja sola» moves the song while both hands play. It takes the time
+  the song lasts (its recording's, if it has one), faster or slower for each song and device,
+  and waits when a finger moves the page.
 - **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large
   as they fit; between songs, the cover with the QR and the songs most asked for. The
   same page (`/cancionero#tv`) opens on any device that can open Atalaya; it
@@ -1368,7 +1379,8 @@ print or to follow on a phone.
 The phones keep one question open on the server (`/api/songbook/live`), which
 answers when there is something new, so nothing has to be reconnected when a
 phone wakes up. How many follow is kept in
-memory only; the queue, what has been sung and what was asked for, until the end.
+memory only; the queue, what has been sung and what was asked for, until the end, also
+over a restart. A new version opens by itself on the phones and the TV between songs.
 
 Songs and photos stay in `/data/songs`, in the app's backups. The photos go to
 OpenAI only to be read.

@@ -137,6 +137,17 @@ async def _object(request: web.Request, limit: int = MAX_JSON) -> dict[str, Any]
     return body
 
 
+def guests_page(static_dir: Path) -> tuple[str, str]:
+    """The page of the link, with the name of this exact set of its files: every answer carries it too, so that a
+    phone or the TV left open changes to a new version by itself (songbook/follow.js)."""
+    page = (static_dir / "songbook.html").read_text()
+    digest = hashlib.sha256(page.encode())
+    for path in sorted((static_dir / "static" / "songbook").glob("*.*s")):
+        digest.update(path.name.encode() + path.read_bytes())
+    build = digest.hexdigest()[:16]
+    return build, page.replace("</head>", f'<meta name="songbook-build" content="{build}" /></head>')
+
+
 def setup(
     app: web.Application,
     folder: Path,
@@ -155,6 +166,7 @@ def setup(
     scratch = tempfile.TemporaryDirectory(prefix="atalaya-songs-") if demo else None
     photos = Path(scratch.name) if scratch else folder / "photos"
     photos.mkdir(exist_ok=True)
+    build, page = guests_page(static_dir)
     for left in photos.glob("*.jpg"):  # sent, and never read into a song
         if left.name not in songs.used_photos():
             left.unlink(missing_ok=True)
@@ -416,10 +428,20 @@ def setup(
             if share
             else None,
             "live": live.state and live.state["name"],
+            "before": {ident: was["at"] for ident, was in songs.before.items()},
+            "trash": [
+                {"id": one["song"]["id"], "title": one["song"]["title"], "gone": one["gone"]} for one in songs.trash
+            ],
         }
 
-    def reply(request: web.Request, **more: Any) -> web.Response:
-        return web.json_response({"ok": True, **describe(request), **more}, headers=PRIVATE)
+    def reply(request: web.Request, seen: str = "", **more: Any) -> web.Response:
+        """Everything, unless it is what somebody has `seen`: the page asks often and it is a lot."""
+        told = json.dumps(describe(request))
+        mark = hashlib.sha256(told.encode()).hexdigest()[:16]
+        if seen == mark:
+            return web.json_response({"ok": True, "same": True}, headers=PRIVATE)
+        rest = "".join(f", {json.dumps(name)}: {json.dumps(value)}" for name, value in {"seen": mark, **more}.items())
+        return web.json_response(text=f'{{"ok": true, {told[1:-1]}{rest}}}', headers=PRIVATE)
 
     def need(request: web.Request) -> dict[str, Any]:
         song = songs.find(request.match_info["song"])
@@ -457,6 +479,7 @@ def setup(
                     song["failed"] = "Esta canción no se encuentra en la foto. Se queda como estaba."
                     return
                 places, others = [mine], []
+                songs.keep_before(song)
                 for section in found[mine]["song"]["sections"] if any(turns) else []:
                     for line in section["lines"]:
                         line.pop("box", None)  # the photo stays as the other songs know it
@@ -466,7 +489,7 @@ def setup(
             first = found[places[0]]
             song.update(first["song"], doubts=first["doubts"], rev=song["rev"] + 1, changed=int(songs.clock()))
             song["place"] = places[0]
-            for name in ("failed", "guess", "rough", "offered", "source"):
+            for name in ("failed", "guess", "rough", "offered", "source", "save"):
                 song.pop(name, None)
             if not again:
                 song["signs"] = await asyncio.to_thread(batches.signs, song, pages[0])
@@ -548,6 +571,14 @@ def setup(
         start(song)
         return reply(request)
 
+    async def go_back(request: web.Request) -> web.Response:
+        """A song as it was before its photo was read again."""
+        _same_origin(request)
+        song = need(request)
+        if song.get("pending") or not songs.go_back(song):
+            raise web.HTTPConflict(text="No queda nada de antes a lo que volver")
+        return reply(request)
+
     async def photo(request: web.Request) -> web.StreamResponse:
         _same_origin(request)
         path = photos / request.match_info["photo"]
@@ -567,7 +598,7 @@ def setup(
 
     async def listing(request: web.Request) -> web.Response:
         _same_origin(request)
-        return reply(request)
+        return reply(request, seen=request.query.get("seen", ""))
 
     async def create(request: web.Request) -> web.Response:
         """{title, text}: a song typed or pasted, its chords over the words or in [brackets]."""
@@ -611,6 +642,14 @@ def setup(
             raise web.HTTPConflict(text="Se está leyendo la foto")
         for name in songs.remove(song):
             (photos / name).unlink(missing_ok=True)
+        return reply(request)
+
+    async def bring_back(request: web.Request) -> web.Response:
+        """A song that was deleted, as it was."""
+        _same_origin(request)
+        full()
+        if songs.bring_back(request.match_info["song"]) is None:
+            raise web.HTTPNotFound(text="Esa canción ya no se puede recuperar")
         return reply(request)
 
     # ---- its chords beside others', and how it sounds --------------------------------------------
@@ -794,13 +833,13 @@ def setup(
             raise web.HTTPForbidden(text="Hazlo desde un dispositivo de alguien de la casa")
 
     async def share(request: web.Request) -> web.Response:
-        """{open: true, chords}: a new link for a day; {open: false}: none."""
+        """{open: true, chords, same?}: a link for a day, a new one or the `same` for longer; {open: false}: none."""
         await _household(request)
         body = await _object(request)
         if body.get("open"):
             if not songs.chosen():
                 raise web.HTTPConflict(text="Elige al menos una canción")
-            songs.open_share(body.get("chords") is not False)
+            songs.open_share(body.get("chords") is not False, body.get("same") is True)
             log.info("%s opened the songbook's link for a day", normalize_address(request.remote))
         else:
             songs.close_share()
@@ -830,7 +869,7 @@ def setup(
         return reply(request)
 
     async def public_page(_request: web.Request) -> web.StreamResponse:
-        return web.FileResponse(static_dir / "songbook.html", headers={"Cache-Control": "no-store"})
+        return web.Response(text=page, content_type="text/html", headers={"Cache-Control": "no-store"})
 
     async def public_book(request: web.Request) -> web.Response:
         """The songs for whoever holds the link. The token comes in the body, so no log keeps it."""
@@ -849,6 +888,7 @@ def setup(
         return {
             "ok": True,
             **songs.read_shared(),
+            "build": build,
             "seek": seek,
             "seen": live.version(),
             "mark": songs.mark(),
@@ -873,7 +913,8 @@ def setup(
         if not songs.opens(body.get("token")):  # closed meanwhile
             return closed()
         return web.json_response(
-            {"ok": True, "seen": live.version(), "mark": songs.mark(), "live": live.public()}, headers=PRIVATE
+            {"ok": True, "build": build, "seen": live.version(), "mark": songs.mark(), "live": live.public()},
+            headers=PRIVATE,
         )
 
     async def public_ask(request: web.Request) -> web.Response:
@@ -944,6 +985,7 @@ def setup(
             try:
                 spend(request)
             except web.HTTPTooManyRequests as error:
+                live.unseek(device)
                 raise web.HTTPTooManyRequests(
                     text=say(error.text, "Orain ezin da bilatu. Saiatu geroxeago.")
                 ) from error
@@ -954,6 +996,7 @@ def setup(
             song = await asyncio.shield(task)
         except (ai.AssistantError, TimeoutError) as error:
             log.warning("a song could not be looked for: %s", error)
+            live.unseek(device)
             raise web.HTTPServiceUnavailable(
                 text=say("No se pudo buscar ahora. Prueba otra vez.", "Orain ezin izan da bilatu. Saiatu berriro.")
             ) from error
@@ -1007,7 +1050,8 @@ def setup(
         if not songs.shared():
             return closed()
         return web.json_response(
-            {"ok": True, "seen": live.own_version(), "mark": songs.mark(), "live": live.screen()}, headers=PRIVATE
+            {"ok": True, "build": build, "seen": live.own_version(), "mark": songs.mark(), "live": live.screen()},
+            headers=PRIVATE,
         )
 
     def leading(person: str | None) -> dict[str, Any]:
@@ -1137,7 +1181,9 @@ def setup(
             web.get(f"{BASE}/share.pdf", poster, allow_head=False),
             web.put(BASE + "/{song:[0-9a-f]{12}}", change),
             web.delete(BASE + "/{song:[0-9a-f]{12}}", remove),
+            web.post(BASE + "/{song:[0-9a-f]{12}}/back", bring_back),
             web.post(BASE + "/{song:[0-9a-f]{12}}/read", read_again),
+            web.post(BASE + "/{song:[0-9a-f]{12}}/before", go_back),
             web.post(BASE + "/{song:[0-9a-f]{12}}/play", think_again),
             web.post(BASE + "/{song:[0-9a-f]{12}}/chords", look_for_chords),
             web.post(BASE + "/{song:[0-9a-f]{12}}/tips", look_at_tips),

@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import logging
 import random
 import secrets
+import shutil
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -21,6 +24,10 @@ from .sources import source_of
 
 SHARE_SECONDS = 24 * 3600
 MAX_SONGS = 300
+TRASH_SECONDS = 30 * 24 * 3600  # how long a song deleted can be brought back
+MAX_TRASH = 40
+COPIES = 10  # days of which a copy of everything is kept
+AS_IT_WAS = ("title", "author", "key", "capo", "trans", "sections", "doubts", "guess", "rough", "source")
 BOOK: dict[str, Any] = {
     "title": "Kantutegia",
     "subtitle": None,  # nobody has written one: "Gabonak" and the year of this Christmas
@@ -50,6 +57,9 @@ def christmas(now: float) -> str:
     """The subtitle of a book without one of its own. In January it is still the Christmas of the year before."""
     day = datetime.fromtimestamp(now)
     return f"Gabonak {day.year - (day.month == 1)}"
+
+
+log = logging.getLogger("atalaya")
 
 
 class Stale(Exception):
@@ -99,8 +109,11 @@ class Songs:
     def __init__(self, folder: Path | None, clock: Callable[[], float] = time.time) -> None:
         self.path = folder / "songs.json" if folder else None
         self.clock = clock
-        kept = json.loads(self.path.read_text()) if self.path and self.path.exists() else {}
+        self._copied = ""  # the day of the last copy
+        kept = self._read()
         self.songs: list[dict[str, Any]] = kept.get("songs", [])
+        self.trash: list[dict[str, Any]] = kept.get("trash", [])  # { song, gone, place, book }, the last one first
+        self.before: dict[str, Any] = kept.get("before", {})  # song -> { at, song }: as it was when read again
         self.book: dict[str, Any] = {**BOOK, "songs": [], **kept.get("book", {})}
         if kept.get("version", 1) < 2:
             self.book.update({name: BOOK[name] for name in CHANGED})
@@ -109,7 +122,7 @@ class Songs:
         self._batches: tuple[Any, list[dict[str, Any]]] = (None, [])
         self.watchers: list[Callable[[], None]] = []  # told when anything is saved
         self._marked: str | None = None
-        for song in self.songs:
+        for song in (*self.songs, *(one["song"] for one in self.trash)):
             if song.get("trans"):
                 song["trans"] = transpose(song["trans"])
             if song.pop("pending", False):  # the server stopped while it was being read
@@ -147,9 +160,43 @@ class Songs:
             found = [song for ident in self.book["songs"] if (song := self.find(ident))]
             self.book["songs"] = [song["id"] for song in sorted(found, key=key)]
 
+    def _read(self) -> dict[str, Any]:
+        """What was kept. If it cannot be read, the last copy that can: a songbook is hours of somebody's work, and
+        the rest of the house has to start all the same."""
+        if self.path is None or not self.path.exists():
+            return {}
+        try:
+            return json.loads(self.path.read_text())
+        except (OSError, ValueError) as error:
+            log.error("the songbook cannot be read, its last copy is used: %s", error)
+        with contextlib.suppress(OSError):
+            self.path.replace(self.path.with_suffix(".broken"))
+        for copy in sorted(self.path.parent.glob("copies/songs-*.json"), reverse=True):
+            with contextlib.suppress(OSError, ValueError):
+                return json.loads(copy.read_text())
+        return {}
+
+    def _copy(self) -> None:
+        """Once a day, everything as it was before its first change."""
+        day = datetime.fromtimestamp(self.clock()).strftime("%Y-%m-%d")
+        if self.path is None or self._copied == day or not self.path.exists():
+            return
+        self._copied = day
+        folder = self.path.parent / "copies"
+        copy = folder / f"songs-{day}.json"
+        try:
+            folder.mkdir(exist_ok=True)
+            if not copy.exists():
+                shutil.copy2(self.path, copy)
+            for old in sorted(folder.glob("songs-*.json"))[:-COPIES]:
+                old.unlink()
+        except OSError as error:
+            log.warning("the songbook could not be copied: %s", error)
+
     def write(self) -> None:
         if self.path is None:
             return
+        self._copy()
         temporary = self.path.with_suffix(".tmp")
         temporary.touch(mode=0o600)
         temporary.write_text(
@@ -160,6 +207,8 @@ class Songs:
                     "book": self.book,
                     "share": self.share,
                     "batches": self.marks,
+                    "trash": self.trash,
+                    "before": self.before,
                 },
                 ensure_ascii=False,
             )
@@ -236,7 +285,7 @@ class Songs:
         still wrong after going over them (finder.py). With a `source` nobody thought of them: they are the ones
         somebody wrote for it, and no guess."""
         song.update(key=found["key"], sections=found["sections"], rev=song["rev"] + 1, capo=0)
-        for name in ("guess", "rough"):
+        for name in ("guess", "rough", "save"):  # with no `save`, an editor cannot take this change for its own
             song.pop(name, None)
         self.credit(song, found.get("source"))
         if "source" not in song:
@@ -244,6 +293,22 @@ class Songs:
         if found.get("rough"):
             song["rough"] = True
         self.save()
+
+    def keep_before(self, song: dict[str, Any]) -> None:
+        """What a song says is about to be changed for something else: it can go back to it."""
+        was = {name: song[name] for name in AS_IT_WAS if name in song}
+        self.before[song["id"]] = {"at": int(self.clock()), "song": was}
+
+    def go_back(self, song: dict[str, Any]) -> bool:
+        """The song as it was before it was read again; doing it once more undoes it."""
+        if (kept := self.before.get(song["id"])) is None:
+            return False
+        self.keep_before(song)
+        for name in (*AS_IT_WAS, "failed", "save"):
+            song.pop(name, None)
+        song.update(kept["song"], rev=song["rev"] + 1, changed=int(self.clock()))
+        self.save()
+        return True
 
     def bare(self) -> list[dict[str, Any]]:
         """The songs with no chords that nobody has thought of yet (`offered`); of one that is here twice, only
@@ -254,15 +319,42 @@ class Songs:
         ]
 
     def remove(self, song: dict[str, Any]) -> list[str]:
-        """Take a song away; returns the photos no other song uses."""
+        """Take a song away. It can be brought back for some days; returns the photos no song uses any more, of those
+        whose days are over."""
         batches.forget(self.marks, self.batches(None), song["id"])
+        ids = self.book["songs"]
+        place = ids.index(song["id"]) if song["id"] in ids else None
+        now = int(self.clock())
+        self.trash.insert(0, {"song": song, "gone": now, "place": self.songs.index(song), "book": place})
+        kept = [one for one in self.trash if one["gone"] > now - TRASH_SECONDS][:MAX_TRASH]
+        photos = {photo for one in self.trash if one not in kept for photo in one["song"]["photos"]}
+        self.trash = kept
         self.songs.remove(song)
-        self.book["songs"] = [ident for ident in self.book["songs"] if ident != song["id"]]
+        here = {one["id"] for one in (*self.songs, *(one["song"] for one in self.trash))}
+        self.before = {
+            ident: was for ident, was in self.before.items() if ident in here and was["at"] > now - TRASH_SECONDS
+        }
+        self.book["songs"] = [ident for ident in ids if ident != song["id"]]
         self.save()
-        return [photo for photo in song["photos"] if photo not in self.used_photos()]
+        return sorted(photos - self.used_photos())
+
+    def bring_back(self, ident: str) -> dict[str, Any] | None:
+        """A song deleted, where it was; None if its days are over."""
+        found = next((one for one in self.trash if one["song"]["id"] == ident), None)
+        if found is None:
+            return None
+        song = found["song"]
+        self.trash.remove(found)
+        self.songs.insert(min(found["place"], len(self.songs)), song)
+        if found["book"] is not None:
+            ids = [*self.book["songs"]]
+            ids.insert(min(found["book"], len(ids)), song["id"])
+            self.book["songs"] = ids
+        self.save()
+        return song
 
     def used_photos(self) -> set[str]:
-        return {photo for song in self.songs for photo in song["photos"]}
+        return {photo for song in (*self.songs, *(one["song"] for one in self.trash)) for photo in song["photos"]}
 
     # ---- the songbooks they came from ----------------------------------------------------------
 
@@ -360,8 +452,9 @@ class Songs:
             if raw["sort"] == "random":  # another order each time it is asked for
                 random.shuffle(shuffled := [*book["songs"]])
                 book["songs"] = shuffled
-        if isinstance(raw.get("drop"), str):
-            book["songs"] = [ident for ident in book["songs"] if ident != raw["drop"]]
+        if isinstance(drop := raw.get("drop"), str | list):
+            out = {drop} if isinstance(drop, str) else set(map(str, drop))
+            book["songs"] = [ident for ident in book["songs"] if ident not in out]
         self.book = book
         self.save()
 
@@ -396,11 +489,14 @@ class Songs:
 
     # ---- the link ------------------------------------------------------------------------------
 
-    def open_share(self, chords: bool) -> None:
-        """A new link for a day; the one before stops working. Whoever was leading still leads."""
+    def open_share(self, chords: bool, same: bool = False) -> None:
+        """A link for a day from now. The one before stops working, unless it is to be the `same`: then the phones
+        and the QR already printed go on with it. Whoever was leading still leads."""
         now = int(self.clock())
+        before = self.shared() if same else None
         live = (self.share or {}).get("live")
-        self.share = {"token": secrets.token_urlsafe(24), "end": now + SHARE_SECONDS, "chords": chords}
+        token = before["token"] if before else secrets.token_urlsafe(24)
+        self.share = {"token": token, "end": now + SHARE_SECONDS, "chords": chords}
         if live:
             self.share["live"] = live
         self.save()
