@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.169
+
+- Cancionero en directo: las pantallas siguen la canción entera y ya no se marca la parte que se canta.
+
 ## 0.10.168
 
 - Cancionero: en el editor de acordes, mantén pulsada una línea para poner o quitar el bis, y para cambiar el nombre o el tipo de la parte, repetirla o quitarla. El nombre sale también en el directo, la tele y el libro impreso.
