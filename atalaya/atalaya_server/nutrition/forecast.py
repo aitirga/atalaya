@@ -16,10 +16,13 @@ from . import body, course, net
 from .records import AITOR, WIDTHS
 
 DAY = timedelta(days=1)
-VERSION = 4
+VERSION = 5
 LEARNED = net.load()
 FILTER = {**body.NOISE, **LEARNED.get("filter", {})}
-EXPERTS = {"last": 0.04, "filter": 0.48, "net": 0.48}
+# Nobody starts ahead: on invented people the network wins, on real ones repeating the last weight is
+# hard to beat, so each person's own weigh-ins decide, and soon.
+EXPERTS = {"last": 1 / 3, "filter": 1 / 3, "net": 1 / 3}
+HASTE = 0.5
 OUTSIDE = 0.2  # the margin is meant to miss one weigh-in in five
 LABELS = {
     "diary": "Comidas",
@@ -102,7 +105,7 @@ class Judge:
 
     def __init__(self):
         self.weights = dict(EXPERTS)
-        self.radii = [1.2816] * len(self.STEPS)
+        self.radii = [1.4] * len(self.STEPS)  # a little wide until this person's own misses are known
         self.trust = [1.0] * len(self.STEPS)
         self.count = 0
 
@@ -113,7 +116,7 @@ class Judge:
 
     def learn(self, actual, given, predicted, sd):
         self.count += 1
-        scored = {k: w * math.exp(-0.35 * min(4, abs(actual - given[k]) / sd)) for k, w in self.weights.items()}
+        scored = {k: w * math.exp(-HASTE * min(4, abs(actual - given[k]) / sd)) for k, w in self.weights.items()}
         total = sum(scored.values())
         self.weights = {k: 0.99 * w / total + 0.01 * EXPERTS[k] for k, w in scored.items()}
         score = abs(actual - predicted) / sd

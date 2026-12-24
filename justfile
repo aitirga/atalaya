@@ -221,6 +221,11 @@ nutrition-preview port="18183": nutrition-model
 nutrition-benchmark people="60":
     PYTHONPATH=tools/nutrition_lab:atalaya uv run python tools/nutrition_lab/judge.py --people {{people}}
 
+# Judge the weight forecasts on real people (PMData, downloaded each time), and the invented ones against them
+[group('Checks')]
+nutrition-real:
+    PYTHONPATH=tools/nutrition_lab:atalaya uv run python tools/nutrition_lab/real.py
+
 # Train the weight models again in GitHub Actions, on invented people only
 [group('Data')]
 nutrition-train people="2000":

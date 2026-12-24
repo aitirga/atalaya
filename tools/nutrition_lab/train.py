@@ -41,12 +41,12 @@ def life(job):
         closed += step["closed"]
         after = daily[days[i + 1]].get("weight")
         row = [0.0 if after is None else (after - step["next"]) / step["error"]]
-        use = [float(after is not None and i > 6)]
+        use = [float(after is not None)]  # from the first day: that is when a diary knows least
         for h, (mid, sd) in zip(net.AHEAD, paths[i], strict=True):
             row.append((truth[i + h]["level"] - mid) / sd)
-            use.append(0.4 * (i > 10))
+            use.append(0.4 * (i > 2))
         row.append((truth[i]["noted"] / 1000 - step["maintenance"]) / step["unsure"])
-        use.append(0.5 * (energy and closed > 5))
+        use.append(0.5 * (energy and closed > 2))
         y.append(row)
         w.append(use)
     return np.array(x, np.float32), np.array(y, np.float32), np.array(w, np.float32)
@@ -167,7 +167,7 @@ def main():
     parser.add_argument("--first", type=int, default=1_000_000)
     parser.add_argument("--filter")
     parser.add_argument("--shards", default="shard-*.npz")
-    parser.add_argument("--hidden", type=int, default=32)
+    parser.add_argument("--hidden", type=int, default=48)
     parser.add_argument("--epochs", type=int, default=14)
     parser.add_argument("--rate", type=float, default=4e-3)
     parser.add_argument("--out", required=True)

@@ -38,16 +38,17 @@ SIZE = FIRST + len(DRIVERS)
 RHYTHM = (0.00167, 0.00013, 0.00053, -0.00021)
 # Fitted by tools/nutrition_lab/tune.py. The trained file (net.py) brings the latest ones.
 NOISE = dict(
-    scale=0.005,  # of the weight: the scale, the clothes, the moment
-    water=0.0049,  # of the weight: a day's change in water nobody recorded
-    stay=0.17,  # share of the water left the next day
+    scale=0.0027,  # of the weight: the scale, the clothes, the moment
+    water=0.0038,  # of the weight: a day's change in water nobody recorded
+    stay=0.41,  # share of the water left the next day
     closed=0.58,  # Mcal: a closed day still has guesses in it
-    open=1.4,  # Mcal: a day without a diary
-    drift=0.011,  # Mcal: how much the maintenance wanders in a day
-    swing=0.1,  # Mcal: how much the imbalance changes in a day without a diary
-    memory=13,  # days: an imbalance does not last for ever
-    follow=0.14,  # how fast the recent imbalance follows the diary
-    noted=0.83,  # share of the food that a diary usually holds
+    open=0.56,  # Mcal: a day without a diary
+    drift=0.016,  # Mcal: how much the maintenance wanders in a day
+    swing=0.085,  # Mcal: how much the imbalance changes in a day without a diary
+    memory=25.0,  # days: an imbalance does not last for ever
+    follow=0.17,  # how fast the recent imbalance follows the diary
+    noted=0.79,  # share of the food that a diary usually holds
+    moves=0.77,  # how much carbs, dinners and parties move the water, against DRIVERS
 )
 
 
@@ -91,9 +92,10 @@ class Filter:
             sd = max(sd, 0.12 * total)
             total, sd, _ = energy.combine([("", total, sd), ("", measured * noise["noted"], 0.2 * measured)])
         self.x = [weight, total / 1000, 0.0, 0.0, 1 - energy.COMPENSATED]
-        self.x += [weight * r for r in RHYTHM] + [mean for _, mean, _ in DRIVERS.values()]
+        moves = noise.get("moves", 1.0)
+        self.x += [weight * r for r in RHYTHM] + [moves * mean for _, mean, _ in DRIVERS.values()]
         spread = [1.2, sd / 1000, 0.35, weight * 0.005, 0.22]
-        spread += [weight * 0.0013] * 4 + [sd for _, _, sd in DRIVERS.values()]
+        spread += [weight * 0.0013] * 4 + [moves * sd for _, _, sd in DRIVERS.values()]
         self.p = [[spread[i] ** 2 if i == j else 0.0 for j in range(SIZE)] for i in range(SIZE)]
 
     def body(self, weight):

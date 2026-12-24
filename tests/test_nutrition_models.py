@@ -2,7 +2,9 @@
 
 import math
 import random
+import statistics
 from datetime import date, timedelta
+from pathlib import Path
 
 import pytest
 from atalaya_server.nutrition import body, course, energy, evolution, forecast, net
@@ -174,3 +176,19 @@ def test_the_shipped_network_is_complete_and_modest():
         assert all(abs(shift) <= 2 and 0.2 < widen < 5 for shift, widen in answer.values())
     # Without the file, the filter stands alone.
     assert net.read(steps, None) == [{}] * len(steps) and net.load(net.FILE.with_name("missing.gz")) == {}
+
+
+def test_at_first_no_forecast_is_trusted_more_than_another():
+    # Invented people made the network look better than it is with real ones.
+    assert len(set(forecast.Judge().weights.values())) == 1
+    assert course.PRIOR["stay"] >= course.PRIOR["model"]
+
+
+def test_invented_people_are_as_noisy_as_real_ones(monkeypatch):
+    # NoHoW's smart scales: 0.62-0.64 % of the weight (Turicchi 2020). It was 1.4 % until December 2026.
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[1] / "tools" / "nutrition_lab"))
+    import real
+
+    crowd = [n for n in map(real.invented, range(50_000_000, 50_000_060)) if n]
+    share, jump = (statistics.median(column) for column in zip(*crowd, strict=True))
+    assert 0.5 < share < 0.75 and 0.3 < jump < 0.6

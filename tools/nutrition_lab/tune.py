@@ -30,6 +30,7 @@ FREE = dict(
     memory=(3, 200),
     follow=(0.01, 0.4),
     noted=(0.75, 1.0),
+    moves=(0.1, 1.5),
 )
 CACHE = {}
 
@@ -65,7 +66,7 @@ def loss(job):
         if energy and state.closed > length / 2:
             fact = truth[length - 1]["noted"] / 1000
             total += 3 * crps(steps[-1]["maintenance"] - fact, steps[-1]["unsure"])
-    for step in steps[20:-1]:
+    for step in steps[2:-1]:
         after = step["day"] + DAY
         if "weight" in seen[after]:
             total += crps(step["next"] - seen[after]["weight"], step["error"]) / 25

@@ -69,11 +69,12 @@ def person(seed, days=240, *, energy=True, shifted=False):
     rest_bias = 1 + rng.gauss(0, 0.07)
     burn = rng.uniform(5.5, 11) * weight / 75
     # Food, and what the diary makes of it.
-    chaos = rng.uniform(0.08, 0.24)
-    weekend = rng.uniform(0, 0.25)
+    chaos = rng.uniform(0.06, 0.2)
+    weekend = rng.uniform(0, 0.17)
     starch = rng.uniform(0.35, 0.55)
     low_carb = rng.random() < 0.3
-    salt = rng.uniform(200, 1200) * (1.7 if shifted else 1)
+    restless_water = math.exp(rng.gauss(-0.05, 0.3))  # some bodies hold steadier than others
+    salt = rng.uniform(100, 700) * (1.7 if shifted else 1) * restless_water
     diary = rng.choice([0.0, 0.25, 0.6, 0.85, 0.95, 0.98]) if energy else 0
     forgets = min(0.5, max(-0.08, rng.gauss(0.14, 0.11)))
     forgets_more = rng.gauss(0, 0.0012) if shifted else 0
@@ -82,10 +83,13 @@ def person(seed, days=240, *, energy=True, shifted=False):
     stir = 1.0
     # The scale.
     steady = rng.choice([0.35, 0.6, 0.8, 0.92, 0.98])
-    clothes = rng.choice([0.05, 0.1, 0.2, 0.4])
-    gut = rng.uniform(0.15, 0.6) * (1.3 if shifted else 1)
+    clothes = rng.choice([0.05, 0.1, 0.15, 0.3])
+    gut = rng.uniform(0.06, 0.36) * (1.3 if shifted else 1) * restless_water
     linger = rng.uniform(0.2, 0.75)
-    evening = rng.choice([0, 0.02, 0.08])
+    # Hall wrote the water that follows the carbs for diets, not for one supper: the kidney follows
+    # what is eaten over days, and most of a day's extra carbs is burnt, not stored.
+    kidney, stores = rng.uniform(2, 9), rng.uniform(0.15, 0.6)
+    evening = rng.choice([0, 0.01, 0.04])
     cycle = rng.uniform(0.2, 0.8) if not male and age < 50 and rng.random() < 0.7 else 0
     phase = rng.randrange(28)
     slim = rng.random() < 0.35  # has a scale that reads body fat
@@ -100,7 +104,7 @@ def person(seed, days=240, *, energy=True, shifted=False):
     seen_basal = basal
     moving = everyday + sum(schedule) / 7 * 45 * burn
     baseline = (basal + (1 - compensated) * moving) / 0.9
-    start_carbs = baseline * starch
+    start_carbs = lately = baseline * starch
     slack = 0.0
     writing, weighing = diary > 0.5, True
     daily, truth = {}, []
@@ -144,15 +148,17 @@ def person(seed, days=240, *, energy=True, shifted=False):
         tags = []
         if party:
             tags = [t for t in TAGS if rng.random() < 0.45] or ["feast"]
-            want += rng.uniform(300, 1700) * (("feast" in tags) + 0.5)
+            want += rng.uniform(200, 1300) * (("feast" in tags) + 0.5)
         eaten = min(7500, max(500, want))
         share = starch * (0.45 if low_carb and mood == "diet" else 1) * math.exp(rng.gauss(0, 0.13))
         carbs = eaten * min(0.75, share)
-        sodium = rng.gauss(0, salt) + 1600 * party + 0.7 * (eaten - baseline)
+        sodium = rng.gauss(0, salt) + 700 * party + 0.3 * (eaten - baseline)
         # Hall 2011, equations 1, 2, 5, 7 and 9.
-        filling = (carbs - start_carbs * (glycogen / 0.5) ** 2) / (17600 / KJ)
+        lately += (carbs - lately) / kidney
+        steady_carbs = lately + stores * (carbs - lately)
+        filling = (steady_carbs - start_carbs * (glycogen / 0.5) ** 2) / (17600 / KJ)
         filling = max(-0.35, min(0.3, filling))
-        fluid += (sodium - 3000 * fluid - 4000 * (1 - carbs / start_carbs)) / 3220
+        fluid += (sodium - 3000 * fluid - 4000 * (1 - lately / start_carbs)) / 3220
         adapt += (0.14 * (eaten - baseline) - adapt) / 14
         p = forbes * 7.6 / 39.5
         p = p / (p + fat)
@@ -165,7 +171,7 @@ def person(seed, days=240, *, energy=True, shifted=False):
         glycogen = min(1.1, max(0.08, glycogen + filling))
         late = "late" in tags or rng.random() < 0.05
         slack = linger * slack + rng.gauss(0, gut) * (1 - linger**2) ** 0.5
-        slack += 0.35 * late + 0.00018 * (eaten - baseline) - (0.3 if "drinks" in tags else 0) * rng.random()
+        slack += 0.25 * late + 0.00012 * (eaten - baseline) - (0.3 if "drinks" in tags else 0) * rng.random()
         hours = max(3.5, rng.gauss(slept - (1.3 if party else 0), 0.8))
         # What the diary holds of it.
         if minutes:

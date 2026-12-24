@@ -13,7 +13,8 @@ from . import body, net
 
 EVERY = 3  # days between the forecasts that are judged
 PACE = 28
-PRIOR = {"stay": 0.2, "pace": 0.2, "model": 0.6}
+# Most weeks a real weight goes nowhere, so staying put starts level with the model.
+PRIOR = {"stay": 0.45, "pace": 0.1, "model": 0.45}
 TRUST = 1.6  # how much one independent stretch of the diary weighs
 INSIDE = 1.2816  # standard deviations for four in five
 OUTSIDE = 0.2
