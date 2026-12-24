@@ -1286,9 +1286,9 @@ print or to follow on a phone.
   traditional song that is not in it. The song joins the session at once; its
   chords, the written ones or the assistant's simple ones, follow for whoever leads. It stays in the list as
   «Pedida», outside the printed book. At most 4 searches a phone and 30 a session.
-- **Chords with no words**: in the editor's «Acordes», «Sarrera» at the top, «Amaiera» at the
-  foot and the «Zubia» between two parts add a block that is played and not sung, with as many
-  lines as it needs. Several chords can be written at once there («C G Am F»). The words alone
+- **Chords with no words**: in the editor's «Acordes», «Sarrera» at the top and «Amaiera» at the
+  foot add a block that is played and not sung, with as many lines as it needs. Holding a part
+  (or a right click) offers one before or after it, and the same part once more. Several chords can be written at once there («C G Am F»). The words alone
   leave those blocks out.
 - **Imprimir**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
   this Christmas until somebody writes others), the cover, in colour or in black

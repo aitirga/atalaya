@@ -173,6 +173,7 @@ export function useLongPress(onLong) {
   if (!onLong) return {};
   return {
     onPointerDown: (event) => {
+      held.current.fired = false; // a new press, a right click too: the last hold is over
       if (event.button) return;
       cancel();
       held.current = { ...held.current, fired: false, x: event.clientX, y: event.clientY };
