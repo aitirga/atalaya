@@ -224,6 +224,7 @@ export function BookTab({ data, act, home }) {
             <b>${item.label}</b><small>${item.hint}</small>
           </button>`)}
         </div>
+        ${book.layout === "two" && html`<p class="sg-note">Todas las páginas salen en horizontal. Para imprimir a doble cara, gira por el lado corto.</p>`}
         ${book.layout === "booklet" && html`<p class="sg-note">Imprime a doble cara, girando por el lado corto. Dobla las hojas por la mitad y grápalas.</p>`}
         <div class="sg-options">
           <div><span>Páginas</span><${Pills} label="Páginas" value=${book.style} onChange=${(style) => set({ style, cover_color: style === "navidad" })} options=${[{ value: "navidad", label: "En color" }, { value: "sencillo", label: "En negro" }]} /></div>

@@ -42,10 +42,11 @@ _PANELS: dict[str, tuple[float, float, float, float, float]] = {
     "booklet": (A4[1] / 2, A4[0], 36, 13, 7.5),
     "four": (A4[0] / 2, A4[1] / 2, 24, 10.5, 6),
     "flow": (A4[0], A4[1], 42, 10.5, 10.5),
+    "wide": (A4[1], A4[0], 44, 18, 8.5),  # the cover and the index of «two», lying as its songs
 }
 
 # The cover and the index take a whole sheet, even where several songs share one.
-_FRONT = {"two": "one", "four": "one"}
+_FRONT = {"two": "wide", "four": "one"}
 
 Color = tuple[int, int, int]
 Op = tuple[Any, ...]
@@ -598,8 +599,26 @@ def cover(title: str, subtitle: str, layout: str, art: str, color: bool) -> list
     width, height, *_ = _PANELS[layout]
     middle = width / 2
     unit = width / 100
-    if drawing := covers.ARTS.get(art):
-        ops: list[Op] = [("image", covers.picture(art, color), 0, 0, width, height, 0, 1)]
+    if (drawing := covers.ARTS.get(art)) and width > height:  # the title at one side, the drawing at the other
+        top, bottom = drawing.scene
+        across = min(width * 0.6, height / (bottom - top) * A4[0] / A4[1])
+        top = min(top, max(0.0, bottom - height / (across * A4[1] / A4[0])))  # some of its sky, up to the edge
+        tall = across * A4[1] / A4[0] * (bottom - top)
+        room = width - across
+        look = LOOKS["navidad" if color else "sencillo"]
+        lines, size, under, small = _title(title, subtitle, room * 0.84, height * 0.6, 62)
+        y = height / 2 - (len(lines) * size * 1.12 + len(under) * small * 1.35) / 2 + size * 0.86
+        ops: list[Op] = [("image", covers.picture(art, color), room, height - tall, across, tall, top, bottom)]
+        for face, big, step, ink, words in (
+            (*("bold", size, size * 1.12), look.ink, lines),
+            (*("italic", small, small * 1.35), look.soft, under),
+        ):
+            for line in words:
+                ops.append(_centred(face, big, ink, room / 2 + width * 0.01, y, line))
+                y += step
+        return ops
+    if drawing:
+        ops = [("image", covers.picture(art, color), 0, 0, width, height, 0, 1)]
         lines, size, under, small = _title(title, subtitle, width * drawing.wide, height * drawing.tall, unit * 14)
         y = height * drawing.middle - (len(lines) * size * 1.12 + len(under) * small * 1.35) / 2 + size * 0.86
         for line in lines:
@@ -801,7 +820,7 @@ def book_pdf(songs: list[dict[str, Any]], book: dict[str, Any]) -> bytes:
 
     if layout in _FRONT:
         for ops in panels[:front]:
-            pdf.add_page(format=A4)
+            pdf.add_page()
             paint(pdf, ops)
         panels = panels[front:]
     if layout in ("one", "flow"):

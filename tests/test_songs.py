@@ -148,6 +148,8 @@ def test_every_layout_prints_every_song(layout, chords):
     assert made.startswith(b"%PDF")
     # Cover and index, each on a sheet of its own, and three songs; in the compact one they go one after another.
     sides = {"one": 5, "two": 4, "four": 3, "booklet": 4}
+    lying = made.count(b"/MediaBox [0 0 841.89 595.28]")
+    assert lying == (1 if layout in ("two", "booklet") else 0)  # every page as the first, which the printer turns
     assert songs.count_pages(made) == sides.get(layout, songs.count_pages(made)) >= 2
 
 
