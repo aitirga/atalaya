@@ -2,7 +2,7 @@
 // page of the songbook's QR.
 
 import { html } from "../vendor/preact-htm.js";
-import { chordLabel, labelOf, layLine, lettersFor, sungAgain } from "./model.js";
+import { chordLabel, labelOf, layLine, lettersFor, sungAgain, unfolded } from "./model.js";
 
 const FACES = { text: '500 100px Lora, Georgia, serif', chord: '800 100px ui-rounded, "SF Pro Rounded", system-ui, sans-serif' };
 const CHORD_SIZE = 0.82; // of the words' size, as in sheet.css
@@ -41,8 +41,10 @@ export function Line({ line, notation, steps = 0, letters = null, mine = false, 
 }
 
 /** `now` is the section being sung, which stands out; with `onSection` each one can be chosen. `mine` shows the
- * player's own version: the other chords they can play and those that are only theirs. */
-export function SongSheet({ song, notation, steps = 0, chords = true, mine = false, now = null, onSection = null }) {
+ * player's own version: the other chords they can play and those that are only theirs. With chords, what is sung
+ * again is written out each time, to be read straight down; the words alone only name it. */
+export function SongSheet({ song: kept, notation, steps = 0, chords = true, mine = false, now = null, onSection = null }) {
+  const song = chords ? unfolded(kept) : kept;
   const letters = steps ? lettersFor(song, steps) : null;
   const verses = song.sections.filter((section) => section.kind === "verse" && section.lines.some((line) => line.text));
   const place = (i) => ({

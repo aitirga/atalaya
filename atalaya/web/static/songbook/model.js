@@ -711,11 +711,58 @@ export function chordsOf(song) {
   return [...seen].sort((a, b) => b[1] - a[1]).map(([name]) => name);
 }
 
-/** The words of a section as they are sung: a chorus only named again is the one written out before it. */
-export function wholeSection(song, index) {
-  const section = song.sections[index];
-  if (!section || section.lines.length || section.kind !== "chorus") return section;
-  return song.sections.slice(0, index).findLast((one) => one.kind === "chorus" && one.lines.length) || section;
+// ---- what is sung again, in full ------------------------------------------------------------------------
+// As songs/music.py does for the PDF: the same examples test both.
+
+const bare = (text) => text.normalize("NFD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const wordsOf = (section) => bare(section.lines.map((line) => line.text).join(""));
+const SHORT = /(?:\.{3}|…)[\s)\]]*$/; // «Araban bagare...», «Jin bedi gure artila (...)»
+
+/** The section written out before this one that it only names («Leloa») or begins («Araban bagare...»), or null. */
+function namedBy(sections, index) {
+  const section = sections[index];
+  const before = sections.slice(0, index);
+  if (!section.lines.length) return section.kind === "chorus" ? before.findLast((one) => one.kind === "chorus" && one.lines.length && !namedBy(sections, sections.indexOf(one))) || null : null;
+  const start = wordsOf(section);
+  if (section.lines.length > 1 || !start || !SHORT.test(section.lines[0].text)) return null;
+  return before.findLast((one) => one.lines.length > 1 && wordsOf(one).startsWith(start)) || null;
+}
+
+/** The words of a section as they are sung: one only named again is the one written out before it. */
+export const wholeSection = (song, index) => (song.sections[index] && namedBy(song.sections, index)) || song.sections[index];
+
+const wordsIn = (text) => [...text.matchAll(/\S+/g)].map((match) => [match.index, match[0]]);
+
+/** The chords of a line over another with the same words, or all but one of them; null if they are others. */
+function sameWords(from, to) {
+  const [a, b] = [wordsIn(from.text), wordsIn(to.text)];
+  if (a.length !== b.length || a.filter(([, word], i) => bare(word) !== bare(b[i][1])).length > (a.length > 1 ? 1 : 0)) return null;
+  return from.chords.map(({ doubt, alt, ...chord }) => {
+    const i = a.findLastIndex(([start]) => start <= chord.at);
+    if (chord.at >= from.text.length || i < 0) return { ...chord, at: i < 0 ? 0 : to.text.length };
+    const [start, word] = b[i];
+    return { ...chord, at: Math.min(start + Math.min(chord.at - a[i][0], word.length), to.text.length) };
+  });
+}
+
+/** The song as whoever plays reads it, from top to bottom: every part that comes again is written out where it is
+ * sung, with its chords. The sections keep their places. */
+export function unfolded(song) {
+  const sections = song.sections.map((section, i) => {
+    const whole = namedBy(song.sections, i);
+    return whole ? { ...section, lines: whole.lines } : section;
+  });
+  sections.forEach((section, i) => {
+    if (!section.lines.length || hasChords(section)) return;
+    for (const one of sections.slice(0, i).reverse()) {
+      if (one.lines.length !== section.lines.length || !hasChords(one)) continue;
+      const placed = one.lines.map((line, j) => sameWords(line, section.lines[j]));
+      if (placed.includes(null)) continue;
+      sections[i] = { ...section, lines: section.lines.map((line, j) => ({ ...line, chords: placed[j] })) };
+      return;
+    }
+  });
+  return { ...song, sections };
 }
 
 /** The first words of a song, for its card. */

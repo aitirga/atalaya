@@ -144,5 +144,16 @@
     ["Bis", "Bis", ""],
     ["ibis", "ibis", ""],
     ["artila (...)", "artila (...)", ""]
+  ],
+  "unfold": [
+    ["a chorus only named", [["chorus", "[C]Hator, ha[G7]tor", "mu[C]til"], ["verse", "[F]Gabon"], ["chorus"]], [2, ["[C]Hator, ha[G7]tor", "mu[C]til"]]],
+    ["the last one written, not the first", [["chorus", "[C]Bat", "bi"], ["chorus", "[F]Hiru", "lau"], ["chorus"]], [2, ["[F]Hiru", "lau"]]],
+    ["none before it", [["chorus"], ["chorus", "[C]Bat"]], [0, []]],
+    ["a verse begun, with chords of another place", [["verse", "[Cm7]Araban bagare", "Gipuzkun [G7]bagera"], ["verse", "Ara[D]ban bagare..."]], [1, ["[Cm7]Araban bagare", "Gipuzkun [G7]bagera"]]],
+    ["a chorus begun, in brackets", [["chorus", "Jin [C]bedi gure artila,", "jin"], ["chorus", "Jin bedi gure artila (...)"], ["chorus"]], [2, ["Jin [C]bedi gure artila,", "jin"]]],
+    ["dots that name nothing", [["verse", "[C]Bat", "bi"], ["end", "la la..."]], [1, ["la la..."]]],
+    ["the same words, but one, without chords", [["chorus", "[Fm7]euskera [G7]askatze[C]ko", "[G]orain[C]"], ["chorus", "Euskadi askatzeko,", "orain."]], [1, ["[Fm7]Euskadi [G7]askatze[C]ko,", "[G]orain.[C]"]]],
+    ["other words without chords", [["verse", "[C]Bat eta bi"], ["verse", "Hiru eta lau"]], [1, ["Hiru eta lau"]]],
+    ["its own chords", [["chorus", "[C]Bat"], ["chorus", "[F]Bat"]], [1, ["[F]Bat"]]]
   ]
 }

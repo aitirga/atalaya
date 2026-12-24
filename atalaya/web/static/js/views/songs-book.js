@@ -300,6 +300,7 @@ export function BookTab({ data, act, home }) {
         <div class="sg-options">
           <div><span>Páginas</span><${Pills} label="Páginas" value=${book.style} onChange=${(style) => set({ style, cover_color: style === "navidad" })} options=${[{ value: "navidad", label: "En color" }, { value: "sencillo", label: "En negro" }]} /></div>
           ${book.chords && html`<div><span>Acordes</span><${Pills} label="Nombre de los acordes" value=${book.notation} onChange=${(notation) => set({ notation })} options=${[{ value: "english", label: "C D E" }, { value: "latin", label: "Do Re Mi" }]} /></div>`}
+          ${book.chords && html`<div class="sg-switch"><span>Repeticiones enteras</span><${Toggle} on=${book.again} label="Repeticiones enteras" onChange=${(again) => set({ again })} /></div>`}
           <div class="sg-switch"><span>Índice</span><${Toggle} on=${book.index} label="Índice" onChange=${(index) => set({ index })} /></div>
           ${book.index && book.sort !== "title" && html`<div class="sg-switch"><span>Índice de la A a la Z</span><${Toggle} on=${book.index_az} label="Índice de la A a la Z" onChange=${(index_az) => set({ index_az })} /></div>`}
         </div>

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../../atalaya/web/static/songbook/model.js", import.meta.url), "utf8");
-const { carryOver, chordsOfKey, dropChord, editChord, pairLines, pressKind, pressedKinds, putChord, reachOf, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { carryOver, chordsOfKey, dropChord, editChord, pairLines, pressKind, pressedKinds, putChord, reachOf, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("a sheet for a capo goes to the tone the song sounds in", () => {
   const written = { capo: 3, sections: [{ kind: "verse", lines: [{ text: "Noche de paz", chords: [{ at: 0, name: "C" }, { at: 9, name: "Am7/G", doubt: true, alt: "Am" }] }] }] };
@@ -21,6 +21,23 @@ test("a chorus only named again is sung whole", () => {
   assert.equal(wholeSection(song, 2), verse);
   assert.equal(wholeSection(song, 0), again, "there is none before it");
   assert.equal(wholeSection(song, 4), undefined);
+});
+
+const { unfold } = JSON.parse(await readFile(new URL("../data/chords.json", import.meta.url), "utf8"));
+/** "[C]Noche de [G]paz" as a line with its chords. */
+const inline = (written) => {
+  const chords = [];
+  const text = written.replace(/\[(.+?)\]/g, (all, name, at) => (chords.push({ at: at - chords.reduce((sum, one) => sum + one.name.length + 2, 0), name }), ""));
+  return { text, chords };
+};
+
+test("whoever plays reads what is sung again in full, with its chords", () => {
+  for (const [what, sections, [index, lines]] of unfold) {
+    const kept = { sections: sections.map(([kind, ...written]) => ({ kind, lines: written.map(inline) })) };
+    const read = unfolded(kept).sections;
+    assert.deepEqual(read[index], { kind: sections[index][0], lines: lines.map(inline) }, what);
+    assert.equal(read.length, sections.length, "each part keeps its place, to follow who leads");
+  }
 });
 
 const song = (...names) => ({ sections: [{ kind: "verse", lines: [{ text: "", chords: names.map((name) => ({ at: 0, name })) }] }] });

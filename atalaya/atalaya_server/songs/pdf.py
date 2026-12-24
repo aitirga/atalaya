@@ -21,7 +21,7 @@ import segno
 from fpdf import FPDF
 
 from . import covers
-from .music import LABELS, by_title, chord_label, sung_again
+from .music import LABELS, by_title, chord_label, folded, sung_again, unfolded
 
 A4 = (595.28, 841.89)
 FONTS = Path(__file__).parent / "fonts"
@@ -472,14 +472,23 @@ def song_panels(song: dict[str, Any], number: int, layout: str, how: Setting) ->
         for index, column in enumerate(found.columns):
             ops += _stack(column, margin + index * step, margin + top)
         return [ops]
+    # Too long for one: it goes on in the next, in two columns where its lines fit in them.
     size = smallest * 1.15
-    blocks = _split(set_sections(song, width, size, how), height - top)
-    panels, used = [_stack([head], margin, margin)], top
+    gutter = size * 1.6
+    column, count = (width - gutter) / 2, 2
+    rows = [row for block in set_sections(song, column, size, how) for row in block.rows]
+    if any(row.wrapped or row.width > column + 0.5 for row in rows):
+        column, count = width, 1
+    blocks = _split(set_sections(song, column, size, how), height - top)
+    panels, start, used, slot = [_stack([head], margin, margin)], top, top, 0
     for block in blocks:
-        if used > top and used + block.height > height:
-            panels.append([])
-            used = 0.0
-        panels[-1] += _stack([block], margin, margin + used)
+        if used > start and used + block.height > height:
+            slot += 1
+            if slot == count:
+                panels.append([])
+                slot, start = 0, 0.0
+            used = start
+        panels[-1] += _stack([block], margin + slot * (column + gutter), margin + used)
         used += block.height + block.gap
     return panels
 
@@ -792,6 +801,8 @@ def book_panels(songs: list[dict[str, Any]], book: dict[str, Any]) -> tuple[list
     layout = book["layout"]
     whole = _FRONT.get(layout, layout)
     how = Setting(book["chords"], book["notation"], book["mine"], LOOKS[book["style"]])
+    if how.chords:  # whoever plays reads straight down; the words alone stay as they were written
+        songs = [(unfolded if book.get("again", True) else folded)(song) for song in songs]
     front = []
     if book["cover"]:
         front = [cover(book["title"], book["subtitle"], whole, book["cover_art"], book["cover_color"])]

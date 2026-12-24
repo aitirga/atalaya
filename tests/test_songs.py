@@ -26,6 +26,7 @@ from atalaya_server.songs.music import (
     read_chord,
     show_chord,
     sung_again,
+    unfolded,
 )
 from atalaya_server.songs.store import BOOK, SHARE_SECONDS, Songs
 from atalaya_server.viewer import Viewer
@@ -186,6 +187,47 @@ def test_a_chorus_sung_again_is_a_band_across_the_panel():
     arrow = next(op[1] for op in again.rows[0].ops if op[0] == "shape")
     words = next(op for op in again.rows[0].ops if op[0] == "text")
     assert arrow[0][0] < arrow[1][0] < words[4] and words[-1] == "LELOA"  # it points to the left, before the word
+
+
+@pytest.mark.parametrize("what, sections, expected", EXAMPLES["unfold"])
+def test_whoever_plays_reads_what_is_sung_again_in_full(what, sections, expected):
+    kept = {"sections": [{"kind": kind, "lines": [inline_line(one) for one in lines]} for kind, *lines in sections]}
+    index, lines = expected
+    read = unfolded(kept)["sections"]
+    assert read[index] == {"kind": sections[index][0], "lines": [inline_line(one) for one in lines]}, what
+    assert len(read) == len(sections)
+
+
+def test_the_paper_with_chords_writes_out_or_only_names_what_comes_again():
+    chorus = {"kind": "chorus", "lines": [inline_line("[C]Hator, ha[G]tor"), inline_line("mutil")]}
+    verse = {"kind": "verse", "lines": [inline_line("[F]Araban bagare"), inline_line("Gipuzkun bagera")]}
+    short = {"kind": "verse", "lines": [inline_line("Araban bagare...")]}
+    song = clean_song({"title": "Bat", "sections": [chorus, verse, {"kind": "chorus"}, short, chorus]})
+
+    def said(**book):
+        panels, _ = pdf.book_panels([song], {**BOOK, "subtitle": "", "cover": False, "index": False, **book})
+        words = "".join(op[-1] for ops in panels for op in ops if op[0] == "text")
+        return tuple(words.count(one) for one in ("LELOA", "mutil", "bagera", "..."))
+
+    assert BOOK["again"] and said() == (3, 3, 2, 0)
+    assert said(again=False) == (3, 1, 1, 1)
+    assert said(chords=False) == said(chords=False, again=False) == (3, 2, 1, 1)  # the words alone, as written
+
+
+@pytest.mark.parametrize("words, columns", [("Bizi niz trixterik", 2), ("Bizi niz trixterik eta " * 3, 1)])
+def test_a_song_too_long_for_a_page_goes_on_in_order_and_inside_it(words, columns):
+    lines = [f"{words} {n}." for n in range(120)]
+    song = clean_song({"title": "Luzea", "sections": [{"lines": lines[i : i + 10]} for i in range(0, 120, 10)]})
+    width, height, margin, *_ = pdf._PANELS["two"]
+    panels = pdf.song_panels(song, 1, "two", pdf.Setting())
+    said = [op for ops in panels for op in ops if op[0] == "text" and op[1] == "text"]
+    assert len(panels) > 1 and " ".join(" ".join(op[-1] for op in said).split()).replace(" .", ".") == " ".join(
+        " ".join(lines).split()
+    )
+    assert all(
+        op[4] + pdf.wide("text", op[2], op[6]) <= width - margin + 0.6 and op[5] < height - margin for op in said
+    )
+    assert (max(op[4] for op in panels[0] if op[0] == "text" and op[1] == "text") > width / 2) or columns == 1
 
 
 def test_a_booklet_reads_in_order_once_folded():

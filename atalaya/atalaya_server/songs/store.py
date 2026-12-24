@@ -30,6 +30,7 @@ BOOK: dict[str, Any] = {
     "notation": "english",
     "chords": True,
     "mine": False,  # with the chords, the player's own version: the other ones they can play, and the piano's transpose
+    "again": True,  # with the chords, what is sung again is written out each time; if not, only named
     "cover": True,
     "cover_art": "alaia",
     "cover_color": True,
@@ -315,7 +316,7 @@ class Songs:
         for name, choices in (("layout", LAYOUTS), ("style", STYLES), ("notation", NOTATIONS), ("cover_art", COVERS)):
             if raw.get(name) in choices:
                 book[name] = raw[name]
-        for name in ("chords", "mine", "cover", "cover_color", "index", "index_az"):
+        for name in ("chords", "mine", "again", "cover", "cover_color", "index", "index_az"):
             if isinstance(raw.get(name), bool):
                 book[name] = raw[name]
         if "title" in raw:

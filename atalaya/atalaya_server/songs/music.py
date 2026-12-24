@@ -283,6 +283,108 @@ def sung_again(line: dict[str, Any]) -> tuple[dict[str, Any], str]:
     return {**line, "text": text, "chords": chords}, f"×{times}" if times else "bis"
 
 
+# ---- what is sung again, in full -------------------------------------------------------------------
+# As songbook/model.js does on the screen: the same examples test both.
+
+_SHORT = re.compile(r"(?:\.{3}|…)[\s)\]]*$")  # «Araban bagare...», «Jin bedi gure artila (...)»
+
+
+def _bare(text: str) -> str:
+    return "".join(one for one in plain(text) if one.isalnum())
+
+
+def _words_of(section: dict[str, Any]) -> str:
+    return _bare("".join(line["text"] for line in section["lines"]))
+
+
+def _named_by(sections: list[dict[str, Any]], index: int) -> dict[str, Any] | None:
+    """The section written out before this one that it only names («Leloa») or begins («Araban bagare...»)."""
+    section = sections[index]
+    before = range(index - 1, -1, -1)
+    if not section["lines"]:
+        if section["kind"] != "chorus":
+            return None
+        return next(
+            (
+                sections[i]
+                for i in before
+                if sections[i]["kind"] == "chorus" and sections[i]["lines"] and not _named_by(sections, i)
+            ),
+            None,
+        )
+    start = _words_of(section)
+    if len(section["lines"]) > 1 or not start or not _SHORT.search(section["lines"][0]["text"]):
+        return None
+    return next(
+        (sections[i] for i in before if len(sections[i]["lines"]) > 1 and _words_of(sections[i]).startswith(start)),
+        None,
+    )
+
+
+def _same_words(source: dict[str, Any], target: dict[str, Any]) -> list[dict[str, Any]] | None:
+    """The chords of a line over another with the same words, or all but one of them; None if they are others."""
+    a, b = (list(re.finditer(r"\S+", line["text"])) for line in (source, target))
+    if len(a) != len(b):
+        return None
+    if sum(_bare(one[0]) != _bare(other[0]) for one, other in zip(a, b, strict=True)) > (len(a) > 1):
+        return None
+    chords = []
+    for chord in source["chords"]:
+        i = max((n for n, word in enumerate(a) if word.start() <= chord["at"]), default=-1)
+        if i < 0:
+            at = 0
+        elif chord["at"] >= len(source["text"]):
+            at = len(target["text"])
+        else:
+            at = b[i].start() + min(chord["at"] - a[i].start(), len(b[i][0]))
+        kept = {name: value for name, value in chord.items() if name not in ("doubt", "alt")}
+        chords.append({**kept, "at": min(at, len(target["text"]))})
+    return chords
+
+
+def _sounds(section: dict[str, Any]) -> bool:
+    return any(line["chords"] for line in section["lines"])
+
+
+def unfolded(song: dict[str, Any]) -> dict[str, Any]:
+    """The song as whoever plays reads it, from top to bottom: every part that comes again is written out where it
+    is sung, with its chords."""
+    sections = []
+    for index, section in enumerate(song["sections"]):
+        whole = _named_by(song["sections"], index)
+        sections.append({**section, "lines": whole["lines"]} if whole else section)
+    for index, section in enumerate(sections):
+        if not section["lines"] or _sounds(section):
+            continue
+        for one in reversed(sections[:index]):
+            if len(one["lines"]) != len(section["lines"]) or not _sounds(one):
+                continue
+            placed = [_same_words(line, mine) for line, mine in zip(one["lines"], section["lines"], strict=True)]
+            if None not in placed:
+                lines = [{**line, "chords": over} for line, over in zip(section["lines"], placed, strict=True)]
+                sections[index] = {**section, "lines": lines}
+                break
+    return {**song, "sections": sections}
+
+
+def folded(song: dict[str, Any]) -> dict[str, Any]:
+    """The song with what comes again only named, each chorus written out once. One with other words or other chords
+    stays."""
+    seen: list[tuple[str, list[str]]] = []
+    sections = []
+    for kept, section in zip(song["sections"], unfolded(song)["sections"], strict=True):
+        if section["kind"] != "chorus" and len(kept["lines"]) != len(section["lines"]):
+            section = {**kept, "lines": [{**line, "chords": []} for line in kept["lines"]]}  # «Araban bagare...»
+        elif section["kind"] == "chorus" and section["lines"]:
+            this = (_words_of(section), [chord["name"] for line in section["lines"] for chord in line["chords"]])
+            if this in seen:
+                section = {**section, "lines": []}
+            else:
+                seen.append(this)
+        sections.append(section)
+    return {**song, "sections": sections}
+
+
 def inline_line(text: Any) -> dict[str, Any]:
     """ "[C|Am]Noche de [G?Gm]paz" as a line with its chords. After the reader's «?» comes what else it may say, and
     after a bar the other chord that can be played there; with nothing before the bar, it is in that version only."""
