@@ -5,6 +5,7 @@
 .sb-sheet {
   --sb-chord: #b0242c;
   --sb-label: #1f6b4a;
+  --sb-on-label: #fff;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 1.15em;
@@ -16,13 +17,19 @@
 }
 .sb-section { position: relative; padding-left: 1.5em; }
 .sb-section h3 { margin: 0 0 0.15em; font: 700 0.68em/1.5 var(--font, system-ui, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; color: var(--sb-label); }
-.sb-section.chorus::before { content: ""; position: absolute; top: 0.1em; bottom: 0.1em; left: 0.45em; width: 3px; border-radius: 3px; background: var(--sb-label); }
+/* A chorus is on tinted paper, with a bar at its side. */
+.sb-section.chorus::before { content: ""; position: absolute; inset: -0.35em -0.3em -0.35em 0.45em; border-left: 3px solid var(--sb-label); border-radius: 4px 0.6em 0.6em 4px; background: color-mix(in srgb, var(--sb-label) 7%, transparent); pointer-events: none; }
+.sb-section.chorus > * { position: relative; }
 .sb-number { position: absolute; left: 0; bottom: auto; font: 700 0.82em/1.75 var(--font, system-ui, sans-serif); color: var(--sb-label); }
 .sb-number:has(+ .sb-line .sb-chord) { padding-top: 1.32em; }
 /* The part being sung, when somebody leads: its paper is tinted, and nothing moves. */
 .sb-section.now, .sb-again.now { border-radius: 0.6em; background: color-mix(in srgb, var(--sb-label) 13%, transparent); box-shadow: 0 0 0 0.4em color-mix(in srgb, var(--sb-label) 13%, transparent); }
 .sb-sheet [role="button"] { cursor: pointer; }
-.sb-again { margin: 0; padding-left: 1.5em; font-style: italic; color: var(--sb-label); }
+.sb-again { margin: 0; padding-left: 1.5em; }
+/* What is sung again: the chorus, in full; a line, in outline. */
+.sb-again span, .sb-bis { display: inline-block; border: 1.5px solid var(--sb-label); border-radius: 99px; font: 700 0.62em/1.5 var(--font, system-ui, sans-serif); letter-spacing: 0.06em; text-transform: uppercase; color: var(--sb-label); white-space: nowrap; }
+.sb-again span { padding: 0.1em 0.95em; background: var(--sb-label); color: var(--sb-on-label); }
+.sb-bis { margin-left: 0.8em; padding: 0 0.65em; vertical-align: 0.14em; }
 /* A line too long for the screen goes on a little further in. */
 .sb-line { margin: 0; padding-left: 1em; text-indent: -1em; white-space: pre-wrap; }
 .sb-line > * { text-indent: 0; }
@@ -39,5 +46,5 @@
 }
 .sb-dash { position: absolute; left: 0; bottom: 0; text-align: center; font-style: normal; color: var(--text-3); }
 
-@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sb-sheet { --sb-chord: #ff8d85; --sb-label: #5fd3a0; } }
-:root[data-theme="dark"] .sb-sheet { --sb-chord: #ff8d85; --sb-label: #5fd3a0; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .sb-sheet { --sb-chord: #ff8d85; --sb-label: #5fd3a0; --sb-on-label: #10201a; } }
+:root[data-theme="dark"] .sb-sheet { --sb-chord: #ff8d85; --sb-label: #5fd3a0; --sb-on-label: #10201a; }

@@ -46,16 +46,16 @@ MAX_JSON = 400_000
 WAITING = "Leyendo la foto…"
 SCREEN = "/cancionero#tv"
 SCREEN_SECONDS = 50.0  # how often the TV's picture is kept from going off
-DAYS = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")
+DAYS = ("astelehena", "asteartea", "asteazkena", "osteguna", "ostirala", "larunbata", "igandea")
 MONTHS = (
-    *("enero", "febrero", "marzo", "abril", "mayo", "junio"),
-    *("julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"),
+    *("urtarrilak", "otsailak", "martxoak", "apirilak", "maiatzak", "ekainak"),
+    *("uztailak", "abuztuak", "irailak", "urriak", "azaroak", "abenduak"),
 )
 
 
 def until(end: float, zone: Any) -> str:
     moment = datetime.fromtimestamp(end, zone)
-    return f"Hasta el {DAYS[moment.weekday()]} {moment.day} de {MONTHS[moment.month - 1]} a las {moment:%H:%M}"
+    return f"{DAYS[moment.weekday()].capitalize()}, {MONTHS[moment.month - 1]} {moment.day}, {moment:%H:%M} arte"
 
 
 def page_picture(document: bytes, page: int) -> bytes:
@@ -492,7 +492,7 @@ def setup(
         _same_origin(request)
         _, document = await printed_book()
         name = re.sub(r"[^A-Za-z0-9]+", "-", songs.book["title"]).strip("-") or "Cancionero"
-        name += ("-piano" if songs.book["mine"] else "-acordes") if songs.book["chords"] else "-letras"
+        name += ("-piano" if songs.book["mine"] else "-akordeak") if songs.book["chords"] else "-hitzak"
         headers = {**PRIVATE, "Content-Disposition": f'inline; filename="{name}.pdf"'}
         return web.Response(body=document, content_type="application/pdf", headers=headers)
 
@@ -635,17 +635,31 @@ def setup(
         return song
 
     async def seek(request: web.Request, body: dict[str, Any], device: Any) -> dict[str, Any]:
-        """The song somebody asks for by what they remember of it, wherever it is. It goes on if they leave."""
+        """The song somebody asks for by what they remember of it, wherever it is. It goes on if they leave.
+        A guest (`device`) is told in Basque, as the page they see."""
+
+        def say(spanish: str, basque: str) -> str:
+            return spanish if device is None else basque
+
         asked = words(body.get("words"), 80)
         if len(plain(asked)) < 3:
-            raise web.HTTPBadRequest(text="Escribe el título o algo de la letra")
+            raise web.HTTPBadRequest(
+                text=say("Escribe el título o algo de la letra", "Idatzi izenburua edo letraren zati bat")
+            )
+        if device is not None and (len(songs.songs) >= MAX_SONGS or not assistant.enabled):
+            raise web.HTTPServiceUnavailable(text="Orain ezin da bilatu.")
         full()
         if (task := seeking.get(plain(asked))) is None:
             try:
                 live.seek(device)
             except ValueError as error:
                 raise web.HTTPConflict(text=str(error)) from error
-            spend(request)
+            try:
+                spend(request)
+            except web.HTTPTooManyRequests as error:
+                raise web.HTTPTooManyRequests(
+                    text=say(error.text, "Orain ezin da bilatu. Saiatu geroxeago.")
+                ) from error
             task = seeking[plain(asked)] = asyncio.create_task(look_outside(asked))
             jobs.add(task)
             task.add_done_callback(lambda done: (jobs.discard(done), seeking.pop(plain(asked), None)))
@@ -653,9 +667,16 @@ def setup(
             song = await asyncio.shield(task)
         except (ai.AssistantError, TimeoutError) as error:
             log.warning("a song could not be looked for: %s", error)
-            raise web.HTTPServiceUnavailable(text="No se pudo buscar ahora. Prueba otra vez.") from error
+            raise web.HTTPServiceUnavailable(
+                text=say("No se pudo buscar ahora. Prueba otra vez.", "Orain ezin izan da bilatu. Saiatu berriro.")
+            ) from error
         if song is None:
-            raise web.HTTPNotFound(text=f"No encuentro «{asked}». Prueba con el título o con quien la canta.")
+            raise web.HTTPNotFound(
+                text=say(
+                    f"No encuentro «{asked}». Prueba con el título o con quien la canta.",
+                    f"Ez dut «{asked}» aurkitzen. Saiatu izenburuarekin edo abeslariarekin.",
+                )
+            )
         return song
 
     async def public_seek(request: web.Request) -> web.Response:

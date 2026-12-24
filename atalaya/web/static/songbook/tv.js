@@ -80,7 +80,7 @@ function Snow() {
   return html`<canvas class="tv-snow" ref=${canvas} aria-hidden="true"></canvas>`;
 }
 
-const following = (count) => (count === 1 ? "1 móvil en directo" : `${count} móviles en directo`);
+const following = (count) => (count === 1 ? "Mugikor 1 zuzenean" : `${count} mugikor zuzenean`);
 
 function Waiting({ book, live }) {
   const asked = Object.entries(live?.asks || {}).map(([id, count]) => ({ song: book.songs.find((one) => one.id === id), count })).filter((one) => one.song && !live.sung.includes(one.song.id)).sort((a, b) => b.count - a.count).slice(0, 4);
@@ -90,7 +90,7 @@ function Waiting({ book, live }) {
     <div class="tv-title">
       <h1>${book.title}</h1>
       ${book.subtitle && html`<p>${book.subtitle}</p>`}
-      <div class="tv-join"><img src=${book.qr} alt="QR del cancionero" /><div><b>Escanea y canta</b><span>Las canciones se abren solas en tu móvil</span>${live?.people > 0 && html`<small>${following(live.people)}</small>`}</div></div>
+      <div class="tv-join"><img src=${book.qr} alt="Kantutegiaren QR kodea" /><div><b>Eskaneatu eta abestu</b><span>Kantuak berez irekitzen dira zure mugikorrean</span>${live?.people > 0 && html`<small>${following(live.people)}</small>`}</div></div>
       ${asked.length > 0 && html`<ol class="tv-asked">${asked.map(({ song, count }) => html`<li key=${song.id}><i>♥ ${count}</i>${song.title}</li>`)}</ol>`}
     </div>
   </section>`;
@@ -111,24 +111,24 @@ function Singing({ book, live, index }) {
     <header><b>${index + 1}</b><h1>${song.title}</h1></header>
     <${Fit} what=${`${song.id} ${live.section} ${chords} ${live.steps} ${JSON.stringify(shown.sections).length}`} columns=${part ? 1 : 3} most=${part ? 0.13 : 0.075}>
       ${part
-        ? html`<div class="tv-part" key=${live.section}><div>${part.kind === "verse" && verse(part) > 0 && html`<h3>Estrofa ${verse(part)}</h3>`}<${SongSheet} song=${alone(part)} ...${drawn} /></div>
+        ? html`<div class="tv-part" key=${live.section}><div>${part.kind === "verse" && verse(part) > 0 && html`<h3>${verse(part)}. ahapaldia</h3>`}<${SongSheet} song=${alone(part)} ...${drawn} /></div>
             ${after && html`<div class="tv-after"><${SongSheet} song=${alone(after)} ...${drawn} /></div>`}</div>`
         : html`<${SongSheet} song=${song} ...${drawn} />`}
     </${Fit}>
-    <footer><span>${next ? html`Después · <b>${next.title}</b>` : ""}</span><div><small>Escanea para verla en tu móvil</small><img src=${book.qr} alt="" /></div></footer>
+    <footer><span>${next ? html`Hurrengoa · <b>${next.title}</b>` : ""}</span><div><small>Eskaneatu mugikorrean ikusteko</small><img src=${book.qr} alt="" /></div></footer>
   </section>`;
 }
 
 export function Screen() {
   const [{ book, live, problem }] = useBook({ ...PLACES, who: () => ({}) });
   useAwake();
-  useEffect(() => { document.title = "Cancionero en la tele"; }, []);
+  useEffect(() => { document.title = "Kantutegia telebistan"; }, []);
   useEffect(() => { // opened before anybody began, or the connection came and went: it looks again by itself
     if (!problem) return;
     const timer = setTimeout(() => dispatchEvent(new Event("hashchange")), 10_000);
     return () => clearTimeout(timer);
   });
-  if (!book) return html`<section class="tv-cover"><${Snow} /><div class="tv-title"><h1>Kantutegia</h1><p>${problem === "closed" ? "Empieza a cantar desde Atalaya › Cancionero › En directo" : problem ? "Sin conexión con Atalaya. Se vuelve a intentar solo." : "Abriendo…"}</p></div></section>`;
+  if (!book) return html`<section class="tv-cover"><${Snow} /><div class="tv-title"><h1>Kantutegia</h1><p>${problem === "closed" ? "Hasi abesten hemendik: Atalaya › Cancionero › Directo" : problem ? "Ez dago konexiorik Atalayarekin. Berez saiatuko da berriro." : "Irekitzen…"}</p></div></section>`;
   const index = live ? book.songs.findIndex((song) => song.id === live.song) : -1;
   return index < 0 ? html`<${Waiting} book=${book} live=${live} />` : html`<${Singing} book=${book} live=${live} index=${index} />`;
 }

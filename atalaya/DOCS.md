@@ -1275,7 +1275,10 @@ print or to follow on a phone.
   `tools/songbook_covers.py`, nothing is spent on them later), the songs that go in
   and their order, the words alone, with the chords or the player's own version, and the paper: 1, 2 or 4 songs a page, a booklet to fold (print it on
   both sides, turning on the short edge) or a compact one with the songs one after
-  another. Each song takes the largest type that fits. The pages are shown as they
+  another. The cover and the index have a whole page each (of the booklet, in the booklet), and the index is never
+  longer: it goes in two columns when it needs them. What the book, its poster, the page of the QR and the big screen
+  say is in Basque (Leloa, Zubia, Aurkibidea…); the tool itself stays in Spanish. A «(bis)», «(x3)» or «(2 aldiz)» at the end of
+  a line is shown as a pill, on paper and on the screens, and stays as text in the editor; a chorus is on tinted paper. Each song takes the largest type that fits. The pages are shown as they
   will be printed.
 - **Compartir**: a QR that opens the book on anybody's device for 24 hours, with
   or without the chords, and the screen kept on. Each reader has larger or

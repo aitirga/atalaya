@@ -270,7 +270,7 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
       // From the first verse with chords, to all those without them at once.
       const others = section.kind === "verse" && section === verses.find(hasChords) ? verses.filter(bare) : [];
       const unlike = others.length || section !== song.sections.find((one) => one.kind === section.kind && hasChords(one)) ? [] : song.sections.filter((one) => one !== section && one.kind === section.kind && differ(section, one));
-      const name = section.kind === "verse" ? (verses.length > 1 ? `Estrofa ${verses.indexOf(section) + 1}` : "Estrofa") : labelOf(section.kind);
+      const name = section.kind === "verse" ? (verses.length > 1 ? `${verses.indexOf(section) + 1}. ahapaldia` : labelOf("verse")) : labelOf(section.kind);
       return html`<section key=${s} class=${`sb-section ${section.kind}`}>
         <div class="se-section-head"><h3>${name}</h3>
           ${model && html`<button type="button" class="se-link" onClick=${(event) => { event.stopPropagation(); update(copyInto(song, s, model)); }}>
@@ -336,7 +336,7 @@ const spreadName = (song, s, reach) => {
   const all = song.sections.map((section, i) => [section, i]).filter(([section]) => section.kind === kind && section.lines.length).map(([, i]) => i);
   const many = kind === "verse" ? "estrofas" : kind === "chorus" ? "estribillos" : "partes iguales";
   if (reach.length + 1 === all.length) return all.length === 2 ? `${kind === "verse" ? "Las" : "En"} 2 ${many}` : `${kind === "verse" ? "Las" : kind === "chorus" ? "Los" : "Las"} ${all.length} ${many}`;
-  return `${kind === "verse" ? "Estrofas" : "Partes"} ${[s, ...reach].map((i) => all.indexOf(i) + 1).sort((a, b) => a - b).join(", ")}`;
+  return `${kind === "verse" ? "Ahapaldiak" : "Partes"} ${[s, ...reach].map((i) => all.indexOf(i) + 1).sort((a, b) => a - b).join(", ")}`;
 };
 const PANES = [["kind", "Tipo"], ["more", "Tensiones"], ["bass", "Bajo"], ["mine", "Mi versión"]];
 
@@ -531,7 +531,7 @@ function WordsView({ song, notation, update }) {
       <${Pills} label="Tipo de sección" value=${section.kind} onChange=${(kind) => setSection(s, (now) => ({ ...now, kind }))} options=${KINDS.map(({ value, label }) => ({ value, label }))} />
       <${Words} label=${labelOf(section.kind)} value=${textOf(section)} onInput=${(text) => setSection(s, (now) => ({ ...now, lines: reflow(now.lines.length ? now.lines : [{ text: "", chords: [] }], text) }), `words ${s}`)} onBlur=${() => split(s)} />
       ${section.lines.map((line, l) => !line.text && line.chords.length > 0 && html`<p class="sg-note" key=${l}>La línea ${l + 1} solo tiene acordes: ${line.chords.map((chord) => chordLabel(chord, { notation, mine: true })).join(" · ")}</p>`)}
-      ${section.kind === "chorus" && !textOf(section) && html`<p class="sg-note">Vacío, se imprime «Estribillo» para volver a cantarlo.</p>`}
+      ${section.kind === "chorus" && !textOf(section) && html`<p class="sg-note">Vacío, se imprime «Leloa» para volver a cantarlo.</p>`}
       <div class="se-block-foot">
         <button type="button" class="round" aria-label="Subir sección" disabled=${s === 0} onClick=${() => move(s, -1)}><${Icon} name="up" /></button>
         <button type="button" class="round" aria-label="Bajar sección" disabled=${s === song.sections.length - 1} onClick=${() => move(s, 1)}><${Icon} name="down" /></button>
@@ -543,9 +543,9 @@ function WordsView({ song, notation, update }) {
     </div>`)}
     ${song.sections.length > 0 && html`<p class="sg-note">Una línea vacía separa dos estrofas.</p>`}
     <div class="sg-row sg-center">
-      <button type="button" class="btn" onClick=${() => add("verse")}><${Icon} name="plus" />Estrofa</button>
-      <button type="button" class="btn" onClick=${() => add("chorus")}><${Icon} name="plus" />Estribillo</button>
-      <button type="button" class="btn" onClick=${() => add("bridge")}><${Icon} name="plus" />Puente</button>
+      <button type="button" class="btn" onClick=${() => add("verse")}><${Icon} name="plus" />Ahapaldia</button>
+      <button type="button" class="btn" onClick=${() => add("chorus")}><${Icon} name="plus" />Leloa</button>
+      <button type="button" class="btn" onClick=${() => add("bridge")}><${Icon} name="plus" />Zubia</button>
     </div>
   </div>`;
 }

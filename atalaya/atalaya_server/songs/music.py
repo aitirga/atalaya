@@ -17,7 +17,13 @@ import unicodedata
 from typing import Any
 
 KINDS = ("verse", "chorus", "bridge", "intro", "end")
-LABELS = {"verse": "", "chorus": "Estribillo", "bridge": "Puente", "intro": "Intro", "end": "Final"}
+LABELS = {
+    "verse": "",
+    "chorus": "Leloa",
+    "bridge": "Zubia",
+    "intro": "Sarrera",
+    "end": "Amaiera",
+}  # in Basque, as the book
 NOTATIONS = ("english", "latin")
 
 MAX_SECTIONS, MAX_LINES, MAX_TEXT, MAX_CHORDS, MAX_NAME = 40, 80, 200, 40, 24
@@ -250,6 +256,21 @@ def clean_song(raw: Any) -> dict[str, Any]:
 def sounds(song: dict[str, Any]) -> bool:
     """Whether it has any chord."""
     return any(line["chords"] for section in song["sections"] for line in section["lines"])
+
+
+_AGAIN = re.compile(
+    r"\s*(?:\(\s*(?:(bis)|[x×]\s*(\d)|(\d)\s*(?:[x×]|aldiz|veces))\s*\)|(?<=\s)(bis))([.,;:!?]*)\s*$", re.I
+)
+
+
+def sung_again(line: dict[str, Any]) -> tuple[dict[str, Any], str]:
+    """A line without the «(bis)» at its end, and what is shown in its place: "bis", "×3" or nothing."""
+    if not (match := _AGAIN.search(line["text"])):
+        return line, ""
+    text = line["text"][: match.start()] + match[5]
+    chords = [{**chord, "at": min(chord["at"], len(text))} for chord in line["chords"]]
+    times = match[2] or match[3]
+    return {**line, "text": text, "chords": chords}, f"×{times}" if times else "bis"
 
 
 def inline_line(text: Any) -> dict[str, Any]:

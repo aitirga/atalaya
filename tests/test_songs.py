@@ -17,7 +17,16 @@ from atalaya_server.assistant_routes import TOOLBOX
 from atalaya_server.pc import PCS, PcError
 from atalaya_server.songs import covers, finder, live, pdf, reader
 from atalaya_server.songs.demo import demo_songs
-from atalaya_server.songs.music import as_sung, clean_song, from_text, inline_line, read_chord, show_chord
+from atalaya_server.songs.music import (
+    LABELS,
+    as_sung,
+    clean_song,
+    from_text,
+    inline_line,
+    read_chord,
+    show_chord,
+    sung_again,
+)
 from atalaya_server.songs.store import BOOK, SHARE_SECONDS, Songs
 from atalaya_server.viewer import Viewer
 from PIL import Image
@@ -39,6 +48,15 @@ SHEET = {
 @pytest.mark.parametrize("written, name", EXAMPLES["read"])
 def test_chords_are_read_as_people_write_them(written, name):
     assert read_chord(written) == name
+
+
+@pytest.mark.parametrize("written, text, again", EXAMPLES["again"])
+def test_what_is_sung_twice_is_told_from_the_words(written, text, again):
+    line, found = sung_again({"text": written, "chords": [{"at": len(written), "name": "C"}]})
+    assert (line["text"], found) == (text, again) and line["chords"][0]["at"] == len(text)
+    rows = pdf.set_line({"text": written, "chords": []}, 60, 10, pdf.Setting())  # a narrow column
+    pills = [op for row in rows for op in row.ops if op[0] == "pill"]
+    assert len(pills) == bool(again) and all(op[1] + op[3] <= 60 for op in pills)
 
 
 @pytest.mark.parametrize("name, notation, steps, shown", EXAMPLES["show"])
@@ -128,9 +146,33 @@ def test_every_layout_prints_every_song(layout, chords):
     book = {**BOOK, "layout": layout, "chords": chords}
     made = pdf.book_pdf(demo_songs(), book)
     assert made.startswith(b"%PDF")
-    # Cover, index and three songs; in the compact one the songs go one after another.
-    sides = {"one": 5, "two": 3, "four": 2, "booklet": 4}
+    # Cover and index, each on a sheet of its own, and three songs; in the compact one they go one after another.
+    sides = {"one": 5, "two": 4, "four": 3, "booklet": 4}
     assert songs.count_pages(made) == sides.get(layout, songs.count_pages(made)) >= 2
+
+
+@pytest.mark.parametrize("count", [1, 5, 28, 68, 150])
+@pytest.mark.parametrize("layout", pdf.LAYOUTS)
+def test_the_index_is_one_page_and_nothing_leaves_it(layout, count):
+    whole = pdf._FRONT.get(layout, layout)
+    width, height, margin, *_ = pdf._PANELS[whole]
+    entries = [(n, f"Abesti luze samarra, {n}. zenbakiarekin", n + 2) for n in range(1, count + 1)]
+    ops = [op for op in pdf.index_panel(entries, whole, pdf.LOOKS["navidad"]) if op[0] == "text"]
+    assert ops[0][-1] == "Aurkibidea" and len(ops) == 1 + 3 * count
+    for _, face, size, _, x, y, text in ops:
+        assert x >= margin - 0.1 and x + pdf.wide(face, size, text) <= width - margin + 0.1
+        assert y <= height - margin - 8 and size >= 4
+    assert (len({round(op[4]) for op in ops if op[-1].endswith("rekin") or op[-1].endswith("…")}) > 1) == (count > 18)
+
+
+def test_everything_the_book_says_is_in_basque():
+    song = {"title": "Bat", "sections": [{"kind": kind, "lines": [{"text": "la", "chords": []}]} for kind in LABELS]}
+    song["sections"].append({"kind": "chorus", "lines": []})
+    panels, front = pdf.book_panels([clean_song(song)], {**BOOK, "subtitle": "Gabonak"})
+    said = [op[-1] for ops in panels for op in ops if op[0] == "text"]
+    assert front == 2 and {"Aurkibidea", "LELOA", "ZUBIA", "SARRERA", "AMAIERA"} <= set(said)
+    when = datetime.datetime(2026, 12, 24, 18, 5, tzinfo=datetime.UTC).timestamp()
+    assert songs.until(when, datetime.UTC) == "Osteguna, abenduak 24, 18:05 arte"
 
 
 def test_a_booklet_reads_in_order_once_folded():

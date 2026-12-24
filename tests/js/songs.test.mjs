@@ -4,7 +4,7 @@ import test from "node:test";
 
 const source = await readFile(new URL("../../atalaya/web/static/songbook/model.js", import.meta.url), "utf8");
 const model = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
-const { cleanText, copyChords, doubtsOf, dropChord, editChord, layLine, moveChord, putChord, readChord, reflow, sameBeat, shiftChord, showChord, splitChord, splitSection } = model;
+const { cleanText, copyChords, doubtsOf, dropChord, editChord, layLine, moveChord, putChord, readChord, reflow, sameBeat, shiftChord, showChord, splitChord, splitSection, sungAgain } = model;
 const examples = JSON.parse(await readFile(new URL("../data/chords.json", import.meta.url), "utf8"));
 
 const line = (text, ...chords) => ({ text, chords: chords.map(([at, name]) => ({ at, name })) });
@@ -108,4 +108,11 @@ test("doubts are found in order, and confirming one forgets what else it could b
   const song = { sections: [{ kind: "verse", lines: [{ text: "Paz", chords: [{ at: 0, name: "Am", doubt: true, alt: "A" }, { at: 2, name: "C" }] }] }] };
   assert.deepEqual(doubtsOf(song), [{ s: 0, l: 0, index: 0 }]);
   assert.deepEqual(editChord(song, 0, 0, 0, { name: "A" }).sections[0].lines[0].chords[0], { at: 0, name: "A" });
+});
+
+test("tells a line that is sung twice from its words", () => {
+  for (const [written, text, again] of examples.again) {
+    const [sung, found] = sungAgain(line(written, [written.length, "C"]));
+    assert.deepEqual([sung.text, found, sung.chords[0].at], [text, again, text.length], written);
+  }
 });

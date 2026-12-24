@@ -8,14 +8,25 @@
 // English notation (Am7, C/G, Cmaj7) and shown as C D E or as Do Re Mi. `box` is where the line is on its photo: [photo, left, top, right, bottom], the last
 // four in thousandths of its size.
 
+// As they are printed: the book is in Basque.
 export const KINDS = [
-  { value: "verse", label: "Estrofa", icon: "list" },
-  { value: "chorus", label: "Estribillo", icon: "repeat" },
-  { value: "bridge", label: "Puente", icon: "wave" },
-  { value: "intro", label: "Intro", icon: "play" },
-  { value: "end", label: "Final", icon: "stop" },
+  { value: "verse", label: "Ahapaldia", icon: "list" },
+  { value: "chorus", label: "Leloa", icon: "repeat" },
+  { value: "bridge", label: "Zubia", icon: "wave" },
+  { value: "intro", label: "Sarrera", icon: "play" },
+  { value: "end", label: "Amaiera", icon: "stop" },
 ];
-export const labelOf = (kind) => KINDS.find((item) => item.value === kind)?.label || "Estrofa";
+export const labelOf = (kind) => KINDS.find((item) => item.value === kind)?.label || "Ahapaldia";
+
+const AGAIN = /\s*(?:\(\s*(?:(bis)|[x×]\s*(\d)|(\d)\s*(?:[x×]|aldiz|veces))\s*\)|(?<=\s)(bis))([.,;:!?]*)\s*$/i;
+/** A line without the «(bis)» at its end, and what is shown in its place: "bis", "×3" or nothing. */
+export function sungAgain(line) {
+  const match = AGAIN.exec(line.text);
+  if (!match) return [line, ""];
+  const text = line.text.slice(0, match.index) + match[5];
+  const times = match[2] || match[3];
+  return [{ ...line, text, chords: line.chords.map((chord) => ({ ...chord, at: Math.min(chord.at, text.length) })) }, times ? `×${times}` : "bis"];
+}
 
 export const ROOTS = ["C", "D", "E", "F", "G", "A", "B"];
 export const TENSIONS = ["b9", "9", "#9", "11", "#11", "b13", "13", "b5", "#5"];

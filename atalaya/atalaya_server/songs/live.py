@@ -171,17 +171,17 @@ class Live:
         self.wake()
 
     def add(self, device: Any, ident: Any) -> None:
-        """Somebody adds a song that was not in the list, which is also asking for it."""
+        """Somebody adds a song that was not in the list, which is also asking for it. Guests are told in Basque."""
         live = self.state
         if live is None:
-            raise ValueError("Ya no se está cantando en directo")
+            raise ValueError("Zuzeneko saioa amaitu da")
         if not isinstance(device, str) or not DEVICE.fullmatch(device):
-            raise ValueError("No se pudo añadir")
+            raise ValueError("Ezin izan da gehitu")
         if ident not in {song["id"] for song in self.songs.ready()}:
-            raise ValueError("Esa canción ya no está")
+            raise ValueError("Kantu hori ez dago jada")
         if ident not in {song["id"] for song in self.songs.listed()}:
             if sum(1 for one in self._adders.values() if one == device) >= MAX_ADDED:
-                raise ValueError(f"Ya has añadido {MAX_ADDED} canciones. Deja alguna para los demás.")
+                raise ValueError(f"Dagoeneko {MAX_ADDED} kantu gehitu dituzu. Utzi baten bat besteentzat.")
             live["added"] = [*live.get("added", []), ident]
             self._adders[ident] = device
             self._changed()
@@ -197,14 +197,18 @@ class Live:
     def seek(self, device: Any) -> None:
         """Whether one more song may be looked for outside; a phone or, None, whoever leads."""
         if self.state is None:
-            raise ValueError("Ya no se está cantando en directo")
+            raise ValueError("Ya no se está cantando en directo" if device is None else "Zuzeneko saioa amaitu da")
         if device is not None:
             if not isinstance(device, str) or not DEVICE.fullmatch(device):
-                raise ValueError("No se pudo buscar")
+                raise ValueError("Ezin izan da bilatu")
             if self._sought.count(device) >= MAX_SOUGHT:
-                raise ValueError(f"Ya has buscado {MAX_SOUGHT} canciones fuera. Deja alguna para los demás.")
+                raise ValueError(f"Dagoeneko {MAX_SOUGHT} kantu bilatu dituzu kanpoan. Utzi baten bat besteentzat.")
         if len(self._sought) >= MAX_SOUGHT_ALL:
-            raise ValueError("Ya se han buscado muchas canciones fuera en este directo.")
+            raise ValueError(
+                "Ya se han buscado muchas canciones fuera en este directo."
+                if device is None
+                else "Saio honetan kantu asko bilatu dira kanpoan."
+            )
         self._sought.append(device or "")
 
     def think(self, ident: str, on: bool) -> None:

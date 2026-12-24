@@ -2,7 +2,7 @@
 // page of the songbook's QR.
 
 import { html } from "../vendor/preact-htm.js";
-import { chordLabel, labelOf, layLine, lettersFor } from "./model.js";
+import { chordLabel, labelOf, layLine, lettersFor, sungAgain } from "./model.js";
 
 const FACES = { text: '500 100px Lora, Georgia, serif', chord: '800 100px ui-rounded, "SF Pro Rounded", system-ui, sans-serif' };
 const CHORD_SIZE = 0.82; // of the words' size, as in sheet.css
@@ -24,7 +24,7 @@ export function measure(text, face) {
 document.fonts?.addEventListener?.("loadingdone", () => widths.clear());
 
 /** `Chord` draws a chord ({ chord, index, label }); the editor gives its own, which can be dragged. */
-export function Line({ line, notation, steps = 0, letters = null, mine = false, chords = true, Chord = null, ...rest }) {
+export function Line({ line, notation, steps = 0, letters = null, mine = false, chords = true, Chord = null, again = "", ...rest }) {
   const how = { notation, steps, letters, mine };
   const units = layLine(line, { ...how, chords, measure });
   const part = (piece, i) => html`<span class="sb-part" key=${i} style=${piece.push ? `padding-left:${piece.push.toFixed(3)}em` : null} data-dash=${piece.dash ? piece.push.toFixed(2) : null}>
@@ -37,7 +37,7 @@ export function Line({ line, notation, steps = 0, letters = null, mine = false, 
     unit.parts.some((piece) => piece.chord !== null)
       ? html`<span class="sb-word" key=${i}>${unit.parts.map(part)}</span>`
       : html`<span key=${i} data-from=${unit.parts[0].from}>${unit.parts[0].text}</span>`,
-  )}${!line.text && !line.chords.length ? "\u200b" : ""}</p>`;
+  )}${!line.text && !line.chords.length && !again ? "\u200b" : ""}${again && html`<span class="sb-bis">${again}</span>`}</p>`;
 }
 
 /** `now` is the section being sung, which stands out; with `onSection` each one can be chosen. `mine` shows the
@@ -55,10 +55,13 @@ export function SongSheet({ song, notation, steps = 0, chords = true, mine = fal
       const lines = section.lines.filter((line) => line.text || (chords && line.chords.some((chord) => mine || !chord.mine)));
       if (!lines.length && (section.lines.length || section.kind !== "chorus")) return null;
       const number = verses.length > 1 ? verses.indexOf(section) + 1 : 0;
-      if (!lines.length) return html`<p key=${i} class=${`sb-again${mark(i)}`} ...${place(i)}>${labelOf(section.kind)}</p>`;
+      if (!lines.length) return html`<p key=${i} class=${`sb-again${mark(i)}`} ...${place(i)}><span>${labelOf(section.kind)}</span></p>`;
       return html`<section key=${i} class=${`sb-section ${section.kind}${mark(i)}`} ...${place(i)}>
         ${section.kind !== "verse" ? html`<h3>${labelOf(section.kind)}</h3>` : number > 0 && html`<span class="sb-number">${number}.</span>`}
-        ${lines.map((line, j) => html`<${Line} key=${j} line=${line} notation=${notation} steps=${steps} letters=${letters} mine=${mine} chords=${chords} />`)}
+        ${lines.map((line, j) => {
+          const [sung, again] = sungAgain(line);
+          return html`<${Line} key=${j} line=${sung} again=${again} notation=${notation} steps=${steps} letters=${letters} mine=${mine} chords=${chords} />`;
+        })}
       </section>`;
     })}
   </div>`;
