@@ -88,22 +88,37 @@ test("a part taken away leaves its words to the one that named it", () => {
 });
 
 test("the notes a chord is heard with", () => {
-  const heard = (name) => { const [low, ...rest] = notesOf(name); return [low % 12, ...new Set(rest.map((note) => note % 12))]; };
-  assert.deepEqual(notesOf("C"), [48, 60, 64, 67]);
-  assert.deepEqual(notesOf("Am7"), [45, 57, 60, 64, 67]);
-  assert.deepEqual(heard("C/E"), [4, 0, 4, 7]);
-  assert.deepEqual(heard("Bb"), [10, 10, 2, 5]);
-  assert.deepEqual(heard("G7b9"), [7, 7, 11, 2, 5, 8]);
-  assert.deepEqual(heard("Cmaj9"), [0, 0, 4, 7, 11, 2]);
-  assert.deepEqual(heard("Bm7b5"), [11, 11, 2, 5, 9]);
-  assert.deepEqual(heard("C7#5"), [0, 0, 4, 8, 10]);
-  assert.deepEqual(heard("C5"), [0, 0, 7]);
-  assert.deepEqual(heard("Csus4"), [0, 0, 5, 7]);
+  const names = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
+  const said = (name) => { const [low, ...rest] = notesOf(name); return [names[low % 12], ...new Set(rest.filter((note) => note > 53 && note !== low + 12).map((note) => names[note % 12]))].join(" "); };
+  const has = (name, bass, notes) => { const [low, ...rest] = said(name).split(" "); assert.deepEqual([low, rest.sort()], [bass, notes.split(" ").sort()], name); };
+  assert.deepEqual(notesOf("C"), [36, 48, 60, 64, 67]);
+  has("C/E", "E", "C E G");
+  has("Bb", "Bb", "Bb D F");
+  has("F#m/C#", "C#", "F# A C#");
+  has("C5", "C", "C G");
+  has("Csus4", "C", "C F G");
+  has("Bm7b5", "B", "D F A"); // the octave of its bass has the other B
+  has("C7#5", "C", "C E Ab Bb");
+  has("C7", "C", "C E G Bb");
+  has("G7b9", "G", "B D F Ab"); // the bass has the root
+  has("Cmaj9", "C", "E G B D");
+  has("C6/9", "C", "E G A D");
+  has("C11", "C", "G Bb F"); // no third under the eleventh
+  has("Cm11", "C", "Eb G Bb F");
+  has("C13", "C", "E Bb A");
+  has("C/Daug", "D", "C E G F# Bb"); // a whole chord under it
   assert.deepEqual(notesOf("kaixo"), []);
-  for (const root of ["C", "F#", "Bb"]) for (const quality of ["", "m", "6/9", "m(add9)", "13", "7(b9,#11)", "9sus4", "dim7", "aug7", "alt", "mmaj7", "m11", "2"]) {
-    const notes = notesOf(root + quality);
-    assert.ok(notes.length >= 4 && notes.every((note) => note >= 40 && note < 90), root + quality);
+  const middle = (notes) => notes.reduce((sum, note) => sum + note, 0) / notes.length;
+  for (const root of names) for (const quality of ["", "m", "7", "m7", "maj7", "6/9", "m(add9)", "13", "7(b9,#11)", "9sus4", "dim", "dim7", "aug7", "alt", "mmaj7", "m11", "2"]) {
+    const [low, ...rest] = notesOf(root + quality);
+    const hand = rest.filter((note) => note > 53 && note !== low + 12);
+    assert.ok(low >= 36 && low < 48 && names[low % 12] === root, `${root}${quality}: the bass, always in the same octave`);
+    assert.ok(rest.every((note, i) => note > (i ? rest[i - 1] : low)), `${root}${quality}: in order`);
+    assert.ok(hand.length >= 2 && hand.at(-1) < 85 && middle(hand) > 58 && middle(hand) < 72, `${root}${quality}: ${hand}`);
   }
+  // No leaps between the chords of a song.
+  const tops = ["C", "Am", "F", "G", "Dm", "Em"].map((name) => notesOf(name).at(-1));
+  assert.ok(Math.max(...tops) - Math.min(...tops) <= 5, String(tops));
 });
 
 test("several chords are written in a row", () => {

@@ -12,7 +12,7 @@ import {
 } from "../../songbook/model.js";
 import { Line } from "../../songbook/sheet.js";
 import { useLongPress } from "../blocks.js";
-import { playChord } from "../chord-sound.js";
+import { playChord, preparePiano } from "../chord-sound.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { saverOf } from "../songs-saver.js";
@@ -742,6 +742,7 @@ export function SongEditor({ kept, ai, playing, onPlay, notation, onNotation, on
   /** A change in the song as it is kept: what was chosen or left apart was told by its place. */
   const keep = (make, stroke) => { setSelection(null); setApart(null); update(make, stroke); };
   const [sound, setSound] = useState(() => readPref("songs.sound") === "on");
+  useEffect(() => { if (sound) preparePiano(); }, [sound]);
   const hear = (name) => { if (sound) playChord(name); };
   const switchSound = () => {
     setSound(!sound);

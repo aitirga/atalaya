@@ -203,22 +203,45 @@ const HEARD = {
 };
 const OVER = { b9: 13, 9: 14, "#9": 15, 11: 17, "#11": 18, b13: 20, 13: 21 };
 
-/** The notes a chord is heard with, as MIDI numbers from the lowest: its bass, and the chord around middle C. */
+const LOWEST = 36; // the bass goes from this C to the B over it
+const MIDDLE = 64; // around where the right hand plays
+
+/** The notes of a chord, over its root: those of its body, and the tensions that go on top. */
+function stepsOf(quality) {
+  if (quality === "5") return [[0, 7], []]; // no third
+  const made = splitQuality(quality) || { base: /^m(?!aj)/.test(quality) ? "m" : "", tensions: [] };
+  const fifths = made.tensions.filter((one) => /5$/.test(one)).map((one) => ({ b5: 6, 5: 7, "#5": 8 })[one]);
+  const steps = HEARD[made.base].filter((step) => !(fifths.length && step === 7));
+  const over = [...steps.filter((step) => step > 11), ...made.tensions.map((one) => OVER[one]).filter(Boolean)];
+  // As it is played: the eleventh takes the place of the third under it, and the thirteenth that of the fifth.
+  const left = steps.filter((step) => step < 12 && !(step === 4 && over.includes(17)) && !(step === 7 && over.some((one) => one > 17)));
+  return [[...left, ...fifths].sort((a, b) => a - b), over];
+}
+
+/** The notes a chord is heard with, as MIDI numbers from the lowest, as two hands play it: its bass, with the octave
+ * where it does not rub, and the chord in the inversion that stays around the middle, so that one chord follows
+ * another without leaps. */
 export function notesOf(name) {
   const parts = splitChord(name);
   if (!parts) return [];
-  const pitch = (note) => STEPS[note[0]] + ({ "#": 1, b: -1 }[note[1]] || 0);
-  const from = (low, note) => low + mod(pitch(note) - low); // the first one from `low` up
-  const heard = (quality) => {
-    if (quality === "5") return [0, 7]; // no third
-    const made = splitQuality(quality) || { base: /^m(?!aj)/.test(quality) ? "m" : "", tensions: [] };
-    const fifths = made.tensions.filter((one) => /5$/.test(one)).map((one) => ({ b5: 6, 5: 7, "#5": 8 })[one]);
-    return [...HEARD[made.base].filter((step) => !(fifths.length && step === 7)), ...fifths, ...made.tensions.map((one) => OVER[one]).filter(Boolean)];
-  };
-  const under = parts.bass ? splitChord(parts.bass) : null; // C/Daug has a whole chord under it
-  const low = from(40, (under || parts).root);
-  const upper = from(55, parts.root);
-  return [...new Set([...(under?.quality ? heard(under.quality) : [0]).map((step) => low + step), ...heard(parts.quality).map((step) => upper + step)])].sort((a, b) => a - b);
+  const pitch = (note) => mod(STEPS[note[0]] + ({ "#": 1, b: -1 }[note[1]] || 0));
+  const under = parts.bass ? splitChord(parts.bass) : null;
+  const root = pitch(parts.root);
+  const low = LOWEST + pitch((under || parts).root);
+  const above = (note, over) => over + 1 + mod(note - over - 1); // the first one past `over`
+  const [body, tensions] = stepsOf(parts.quality);
+  const inner = under?.quality ? stepsOf(under.quality)[0].map((step) => low + 12 + step) : []; // C/Daug: a whole chord under it
+  const floor = Math.max(54, ...inner);
+  const kept = tensions.length && !under ? body.filter((step) => step) : body; // the bass has the root
+  let best = null;
+  for (let turn = 0; turn < kept.length; turn++) {
+    const hand = [];
+    for (const step of [...kept.slice(turn), ...kept.slice(0, turn), ...tensions]) hand.push(above(root + step, hand.at(-1) ?? floor));
+    const far = Math.abs(hand.reduce((sum, note) => sum + note, 0) / hand.length - MIDDLE - tensions.length) + (hand[1] - hand[0] === 1 ? 4 : 0);
+    if (!best || far < best.far) best = { far, hand };
+  }
+  const octave = inner.length || best.hand[0] < low + 12 || best.hand.some((note) => Math.abs(note - low - 12) < 3) ? [] : [low + 12];
+  return [low, ...octave, ...inner, ...best.hand];
 }
 
 /** What a chord becomes when one tension is put or taken. On a plain chord it makes a seventh, as C9 or C7b9. */
