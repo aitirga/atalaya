@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.168
+
+- Cancionero: en el editor de acordes, mantén pulsada una línea para poner o quitar el bis, y para cambiar el nombre o el tipo de la parte, repetirla o quitarla. El nombre sale también en el directo, la tele y el libro impreso.
+
 ## 0.10.167
 
 - Cancionero: en el editor de acordes, mantén pulsada una parte para añadir acordes sin letra antes o después, o para repetirla entera. Sarrera y Amaiera se añaden con un botón, y con el teclado se escriben varios acordes de una vez.
