@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.165
+
+- Cancionero en directo: desde el móvil se piden canciones, también de internet; llegan preparadas, con aviso, y quien dirige decide deslizando si van a la cola. Pantalla para el iPad con la lista al lado, y editar la canción que suena o revisar los acordes de una nueva sin salir del directo.
+
 ## 0.10.164
 
 - Cancionero: al copiar acordes de una estrofa a otra, los que van muy juntos ya no se cambian de orden.
