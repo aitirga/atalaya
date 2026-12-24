@@ -1268,7 +1268,8 @@ print or to follow on a phone.
   takes them out, and filters (in it, out of it, repeated, to check, without
   chords). The search looks in the title, the author and the words, without
   accents and with a letter wrong, and shows the line it found. **Elegir
-  canciones**, in Imprimir, has them all to tap. A song opened from a list has the ones before and
+  canciones**, in Cancioneros, has them all to tap. Holding a song, there or in the list, takes it out of the
+  book, opens it or deletes it. Each card has a drawing of its own; the photographed sheet is in the song. A song opened from a list has the ones before and
   after it a tap away («3 de 29»), and coming back finds the list as it was left.
 - **Nothing is lost**: a song deleted can be brought back for 30 days, from the notice or from
   «Eliminadas hace poco». Reading a photo again keeps what the song said before, to change
@@ -1302,7 +1303,7 @@ print or to follow on a phone.
   keeps its words), and changes what it is or gives it a name of its own, which takes the place of
   «Leloa» or of the verse's number on the screens and in the printed book. Holding a line puts a
   «(bis)» on it or takes it away; the bin beside «Bis» does too.
-- **Imprimir**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
+- **Cancioneros**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
   this Christmas until somebody writes others), the cover, in colour or in black
   and white (Olentzero, as a cartoon, on the mountain or with Mari Domingi, a snowed-in baserria, a singing
   round, a wreath, a tree or the title alone; drawn once with an image model by

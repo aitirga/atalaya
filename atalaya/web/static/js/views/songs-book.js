@@ -5,7 +5,9 @@ import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { copyText } from "../share.js";
+import { toast } from "../store.js";
 import { Toggle } from "../ui.js";
+import { useStripMenu } from "./quick-actions.js";
 import { Chooser, Sure } from "./songs-cards.js";
 import { songsApi } from "./songs.js";
 
@@ -68,6 +70,21 @@ const scrollerOf = (element) => {
   }
   return document.scrollingElement;
 };
+
+/** Take a song out of the book, with a way back to the place it had. */
+export async function dropSong(song, book, act) {
+  if (await act("/book", "PUT", { drop: song.id })) toast(`Fuera del cancionero: ${song.title}`, { label: "Deshacer", run: () => act("/book", "PUT", { songs: book.songs }) });
+}
+
+/** A song in the book: held, it can be taken out or opened. */
+function BookRow({ song, number, onDrop }) {
+  const [hold, menu] = useStripMenu([
+    { id: "drop", label: "Quitar del cancionero", icon: "x", place: "Sigue en Canciones", run: onDrop },
+    { id: "open", label: "Abrir", icon: "pen", place: "Letra y acordes", run: () => (location.hash = `#/casa/tools/canciones/${song.id}`) },
+  ]);
+  return html`<div class="sg-held" ...${hold}><b>${number}</b><span>${song.title}</span></div>
+    <button type="button" class="round" aria-label=${`Quitar ${song.title}`} title="Quitar" onClick=${onDrop}><${Icon} name="x" /></button>${menu}`;
+}
 
 /** Songs as rows that are dragged by their grip, with the arrows for a keyboard. `row(song, i)` draws what follows it. */
 export function Order({ songs, onChange, onDrop, row = null }) {
@@ -137,8 +154,7 @@ export function Order({ songs, onChange, onDrop, row = null }) {
           event.preventDefault();
           shift(i, to);
         }}><${Icon} name="grip" /></button>
-      ${row ? row(song, i) : html`<b>${i + 1}</b><span>${song.title}</span>
-      <button type="button" class="round" aria-label=${`Quitar ${song.title}`} title="Quitar" onClick=${() => onDrop(song.id)}><${Icon} name="x" /></button>`}
+      ${row ? row(song, i) : html`<${BookRow} song=${song} number=${i + 1} onDrop=${() => onDrop(song.id)} />`}
     </li>`)}
   </ol>`;
 }
@@ -288,7 +304,7 @@ export function BookTab({ data, act, home }) {
         ${chosen.length > 2 && html`<${Pills} label="Orden de las canciones" value=${book.sort} onChange=${(sort) => set({ sort })} options=${SORTS} />
           <div class="sg-row"><p class="sg-note">${{ hand: "Arrástralas para ordenarlas.", title: "Por título. Las nuevas entran en su sitio.", author: "Por autor, y las que no tienen al final.", sheets: "Como venían en las hojas, tanda a tanda.", random: "Mezcladas. Las nuevas van al final." }[book.sort]}</p>
           ${book.sort === "random" && html`<button type="button" class="btn small" onClick=${() => set({ sort: "random" })}><${Icon} name="refresh" />Mezclar otra vez</button>`}</div>`}
-        ${chosen.length > 0 && html`<${Order} songs=${chosen} onChange=${(order) => set({ order })} onDrop=${(drop) => set({ drop })} />`}
+        ${chosen.length > 0 && html`<${Order} songs=${chosen} onChange=${(order) => set({ order })} onDrop=${(id) => dropSong(chosen.find((song) => song.id === id), book, act)} />`}
         <button type="button" class="btn sc-choose" onClick=${() => setChoosing(true)}><${Icon} name="list" />${rest.length ? `Elegir canciones · ${rest.length} fuera` : "Elegir canciones"}</button>
         ${choosing && html`<${Chooser} songs=${usable} chosen=${chosen.map((song) => song.id)} repeated=${data.repeated} batches=${data.batches} onClose=${() => setChoosing(false)}
           onAdd=${(add) => set({ add })} onDrop=${(drop) => set({ drop })} />`}
@@ -350,7 +366,7 @@ export function ShareTab({ data, act, home }) {
     setBusy(false);
   };
   const songs = count === 1 ? "la canción elegida" : `las ${count} canciones elegidas`;
-  if (!count) return html`<p class="card empty">Elige antes las canciones en <a href=${`${home}/libro`}>Imprimir</a>.</p>`;
+  if (!count) return html`<p class="card empty">Elige antes las canciones en <a href=${`${home}/libro`}>Cancioneros</a>.</p>`;
   return html`<div class="card sg-box sg-share">
     ${share
       ? html`<img class="sg-qr" src=${share.qr} alt="QR del cancionero" />

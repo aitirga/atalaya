@@ -9,18 +9,20 @@ import { chordsOf, countDoubts, keyOf, showChord } from "../../songbook/model.js
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { Sheet } from "../sheet.js";
+import { SongCover } from "../song-cover.js";
 import { toast } from "../store.js";
 import { foreseeBook } from "../songs-queue.js";
 import { forget, resume } from "../songs-saver.js";
-import { BookTab, ShareTab } from "./songs-book.js";
+import { BookTab, ShareTab, dropSong } from "./songs-book.js";
 import { BatchHead, BatchSheet, Search, SongWords, byBatch } from "./songs-cards.js";
+import { useStripMenu } from "./quick-actions.js";
 import { SongEditor } from "./song-editor.js";
 import { LiveTab } from "./songs-live.js";
 
 const HOME = "#/casa/tools/canciones";
 const TABS = [
   { value: "", label: "Canciones", icon: "note" },
-  { value: "libro", label: "Imprimir", icon: "book" },
+  { value: "libro", label: "Cancioneros", icon: "book" },
   { value: "qr", label: "Compartir", icon: "qr" },
   { value: "directo", label: "En directo", icon: "users" },
 ];
@@ -208,12 +210,18 @@ function WriteSheet({ onClose, onCreate }) {
 // ---- the songs ------------------------------------------------------------------------------------
 
 function SongCard({ song, line, query, notation, inside, repeated, playing, tips, onOpen, onBook, onRetry, onRemove }) {
+  const ready = !song.pending && (song.sections.length > 0 || !song.failed);
+  const [hold, menu] = useStripMenu(ready && [
+    { id: "book", label: inside ? "Quitar del cancionero" : "Poner en el cancionero", icon: inside ? "x" : "plus", place: inside ? "Sigue en Canciones" : "Al final", run: onBook },
+    { id: "open", label: "Abrir", icon: "pen", place: "Letra y acordes", run: () => { onOpen(); location.hash = `${HOME}/${song.id}`; } },
+    { id: "remove", label: "Eliminar la canción", icon: "trash", place: "Se puede recuperar", run: onRemove },
+  ]);
   const doubts = song.pending ? 0 : countDoubts(song) + song.doubts.length;
   const chords = song.pending ? [] : chordsOf(song);
   const picture = song.photos[0]
     ? html`<img src=${`api/songs/photos/${song.photos[0]}?small`} alt="" loading="lazy" />`
     : html`<span class="sg-thumb"><${Icon} name="note" /></span>`;
-  if (song.pending || (song.failed && !song.sections.length)) {
+  if (!ready) {
     return html`<div class=${`card sg-song ${song.pending ? "reading" : "failed"}`} role="status">
       ${picture}
       <span class="sg-song-text"><b>${song.pending ? "Leyendo la foto…" : "No se pudo leer"}</b>
@@ -224,9 +232,9 @@ function SongCard({ song, line, query, notation, inside, repeated, playing, tips
       </span>`}
     </div>`;
   }
-  return html`<article class="card sc-card" data-song=${song.id}>
-    ${song.photos[0] && html`<img src=${`api/songs/photos/${song.photos[0]}?small`} alt="" loading="lazy" />`}
-    <a class="sc-open" href=${`${HOME}/${song.id}`} onClick=${onOpen}><${SongWords} song=${song} line=${line} query=${query} /></a>
+  return html`<article class="card sc-card" data-song=${song.id} ...${hold}>
+    <${SongCover} id=${song.id} />
+    <a class="sc-open" draggable=${false} aria-haspopup="menu" href=${`${HOME}/${song.id}`} onClick=${onOpen}><${SongWords} song=${song} line=${line} query=${query} /></a>
     <span class="sg-tags">
       ${repeated && html`<span class="sg-tag warn">Repetida</span>`}
       ${doubts > 0 && html`<span class="sg-tag warn">${doubts === 1 ? "1 duda" : `${doubts} dudas`}</span>`}
@@ -238,6 +246,7 @@ function SongCard({ song, line, query, notation, inside, repeated, playing, tips
       ${song.asked && html`<span class="sg-tag">Pedida</span>`}
     </span>
     <button type="button" class="sc-in" aria-pressed=${String(inside)} aria-label=${inside ? `Quitar ${song.title} del cancionero` : `Poner ${song.title} en el cancionero`} title=${inside ? "En el cancionero" : "Poner en el cancionero"} onClick=${onBook}><${Icon} name=${inside ? "check" : "plus"} /></button>
+    ${menu}
   </article>`;
 }
 
@@ -332,7 +341,7 @@ function Library({ data, act, setData, remove }) {
   };
   const card = (song, line) => html`<${SongCard} key=${song.id} song=${song} line=${line} query=${search} notation=${book.notation} inside=${book.songs.includes(song.id)} repeated=${!!data.repeated[song.id]} playing=${data.playing.includes(song.id)} tips=${data.tips?.[song.id]}
     onOpen=${open}
-    onBook=${() => act("/book", "PUT", book.songs.includes(song.id) ? { drop: song.id } : { add: [song.id] })}
+    onBook=${() => (book.songs.includes(song.id) ? dropSong(song, book, act) : act("/book", "PUT", { add: [song.id] }))}
     onRetry=${() => act(`/${song.id}/read`, "POST", {})}
     onRemove=${() => remove(song)} />`;
   return html`

@@ -67,7 +67,7 @@ function Begin({ data, send, home }) {
     await send({ on: true });
     setBusy(false);
   };
-  if (!data.songs.some((song) => data.book.songs.includes(song.id) && !song.pending && song.sections.length)) return html`<p class="card empty">Elige antes las canciones en <a href=${`${home}/libro`}>Imprimir</a>.</p>`;
+  if (!data.songs.some((song) => data.book.songs.includes(song.id) && !song.pending && song.sections.length)) return html`<p class="card empty">Elige antes las canciones en <a href=${`${home}/libro`}>Cancioneros</a>.</p>`;
   return html`<div class="card sg-box sg-share">
     <span class="sg-share-icon sl-icon"><${Icon} name="users" /></span>
     <h3>Canta en directo</h3>
