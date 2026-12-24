@@ -346,7 +346,8 @@ a.sg-song:active { transform: scale(0.985); }
   /* The song needs the whole height: Casa's switch scrolls away with the page. */
   :root:has(.song-editor, .sl-bar) .panel-switch { position: static; }
   .sg-head .seg { width: 100%; }
-  .sg-head .seg a { flex: 1 1 auto; justify-content: center; padding-inline: 6px; font-size: 14px; white-space: nowrap; }
+  .sg-head .seg a { position: relative; flex: 1 1 auto; justify-content: center; padding-inline: min(6px, 1.2vw); font-size: clamp(11px, 3.5vw, 14px); white-space: nowrap; }
+  .sg-head .seg .sl-dot { position: absolute; top: 5px; right: 3px; width: 7px; height: 7px; }
   .sg-head .seg .icon { display: none; }
   /* Leading, the song or the list: one at a time, with the controls over the bar at the foot. */
   .sl-main.singing { grid-template-columns: minmax(0, 1fr); }
