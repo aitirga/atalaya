@@ -7,8 +7,8 @@
 import { createContext, html, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import {
   KINDS, KINDS_OF_CHORD, ROOTS, TENSIONS, bassesOf, carryOver, chordLabel, chordsOf, chordsOfKey, closed, copyChords, countDoubts,
-  doubtsOf, dropChord, echo, echoesOf, editChord, hasChords, keyOf, labelOf, moveChord, opened, pressKind, pressedKinds, putChord, reachOf, readChord,
-  reflow, replaceChord, shiftSong, showChord, splitChord, splitQuality, splitSection, stretchBis, swapChord, textOf, toggleTension, twinsOf,
+  doubtsOf, dropChord, echo, echoesOf, editChord, hasChords, keyOf, labelOf, moveChord, opened, pressKind, pressedKinds, putChord, reachOf, readChord, readChords,
+  reflow, replaceChord, shiftSong, showChord, splitChord, splitQuality, splitSection, stretchBis, swapChord, textOf, toggleTension, twinsOf, withLine,
 } from "../../songbook/model.js";
 import { Line } from "../../songbook/sheet.js";
 import { Icon } from "../icons.js";
@@ -268,15 +268,41 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
   };
   const verses = song.sections.filter((section) => section.kind === "verse");
   const bare = (section) => section.lines.some((line) => line.text) && !hasChords(section);
+  const empty = () => ({ text: "", chords: [] });
+  /** Chords that are played and not sung, before section `s`: the first of all is the intro, the last the ending. */
+  const addBlock = (s) => {
+    const sections = [...song.sections];
+    sections.splice(s, 0, { kind: s === 0 ? "intro" : s === song.sections.length ? "end" : "bridge", lines: [empty()] });
+    update({ ...song, sections });
+    onSelect({ s, l: 0, at: 0 });
+  };
+  const addLine = (s) => {
+    update({ ...song, sections: song.sections.map((section, i) => (i === s ? { ...section, lines: [...section.lines, empty()] } : section)) });
+    onSelect({ s, l: song.sections[s].lines.length, at: 0 });
+  };
+  const dropBlock = (s) => {
+    onSelect(null);
+    update({ ...song, sections: song.sections.filter((_, i) => i !== s) });
+  };
+  const last = song.sections.length;
+  const adder = (s) => {
+    const kind = s === 0 ? "intro" : s === last ? "end" : "bridge";
+    if (song.sections[s === last ? last - 1 : s]?.kind === kind || (kind === "bridge" && song.sections[s - 1].kind === kind)) return null;
+    return html`<button type="button" key=${`add ${s}`} class=${`se-add${kind === "bridge" ? " between" : ""}`} aria-label=${`Añadir acordes sin letra: ${labelOf(kind)}`} title="Acordes sin letra" onClick=${() => addBlock(s)}><${Icon} name="plus" /><span>${labelOf(kind)}</span></button>`;
+  };
   return html`<div class="sb-sheet se-sheet" ref=${sheet} onPointerDown=${onPointerDown} onClick=${onClick}>
     ${song.sections.map((section, s) => {
+      const played = ["intro", "bridge", "end"].includes(section.kind) && section.lines.every((line) => !line.text);
       const model = bare(section) ? song.sections.find((other, i) => i !== s && other.kind === section.kind && hasChords(other)) : null;
       // From the first verse with chords, to all those without them at once.
       const others = section.kind === "verse" && section === verses.find(hasChords) ? verses.filter(bare) : [];
       const unlike = others.length || section !== song.sections.find((one) => one.kind === section.kind && hasChords(one)) ? [] : song.sections.filter((one) => one !== section && one.kind === section.kind && differ(section, one));
       const name = section.kind === "verse" ? (verses.length > 1 ? `${verses.indexOf(section) + 1}. ahapaldia` : labelOf("verse")) : labelOf(section.kind);
-      return html`<section key=${s} class=${`sb-section ${section.kind}`}>
+      return html`${adder(s)}<section key=${s} class=${`sb-section ${section.kind}`}>
         <div class="se-section-head"><h3>${name}</h3>
+          ${played && html`<span class="se-block-tools">
+            <button type="button" class="se-link" onClick=${() => addLine(s)}><${Icon} name="plus" />Línea</button>
+            <button type="button" class="se-link" aria-label=${`Quitar ${name}`} title="Quitar" onClick=${() => dropBlock(s)}><${Icon} name="trash" /></button></span>`}
           ${model && html`<button type="button" class="se-link" onClick=${(event) => { event.stopPropagation(); update(copyInto(song, s, model)); }}>
             <${Icon} name="copy" />Copiar acordes de ${section.kind === "verse" ? `la estrofa ${verses.indexOf(model) + 1}` : "arriba"}</button>`}
           ${others.length > 1 && html`<button type="button" class="se-link" onClick=${(event) => { event.stopPropagation(); update({ ...song, sections: song.sections.map((other) => (others.includes(other) ? copyChords(section, other) : other)) }); }}>
@@ -295,6 +321,7 @@ function ChordSheet({ song, notation, selection, twins, onSelect, change, update
           : html`<p class="se-again">Se vuelve a cantar</p>`}
       </section>`;
     })}
+    ${adder(last)}
     ${selection && selection.index === undefined && html`<${Caret} sheet=${sheet} selection=${selection} />`}
   </div>`;
 }
@@ -443,6 +470,14 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
   const others = side === "name" && chord && old && old !== chord.name ? song.sections.flatMap((section) => section.lines.flatMap((one) => one.chords)).filter((one) => one.name === old).length : 0;
   const [before, letter, after] = around(line.text, at);
   const write = () => {
+    const many = line.text ? [] : readChords(typed);
+    if (many.length > 1) { // "C G Am F": one after another
+      const chords = many.map((name) => ({ at: 0, name }));
+      const place = chord ? index : line.chords.length;
+      change(withLine(song, s, l, (now) => ({ ...now, chords: [...now.chords.slice(0, place), ...chords, ...now.chords.slice(chord ? place + 1 : place)] })));
+      onSelect({ s, l, index: place + many.length - 1 });
+      return setTyped(null);
+    }
     const name = readChord(typed) || (typed || "").trim().slice(0, 24);
     if (name) set(name);
     setTyped(null);
@@ -487,7 +522,7 @@ function Tray({ song, photos, notation, selection, change, update, alone, setAlo
       <button type="button" aria-label="Escribir el acorde" title="Escribir el acorde" aria-pressed=${String(typed !== null)} onClick=${() => setTyped(typed === null ? (shown ? showChord(shown, notation) : "") : null)}><${Icon} name="keyboard" /></button>
     </div>
     ${typed !== null
-      ? html`<div class="se-keys"><input ref=${field} value=${typed} maxlength="24" placeholder=${notation === "latin" ? "Do7b9/Mi" : "C7b9/E"} aria-label="Escribe el acorde" autocapitalize="off" autocorrect="off" spellcheck="false"
+      ? html`<div class="se-keys"><input ref=${field} value=${typed} maxlength=${line.text ? 24 : 160} placeholder=${line.text ? (notation === "latin" ? "Do7b9/Mi" : "C7b9/E") : notation === "latin" ? "Do Sol La- Fa" : "C G Am F"} aria-label=${line.text ? "Escribe el acorde" : "Escribe uno o varios acordes"} autocapitalize="off" autocorrect="off" spellcheck="false"
           onInput=${(event) => setTyped(event.target.value)} onBlur=${write} onKeyDown=${(event) => event.key === "Enter" && event.target.blur()} /></div>`
       : pane === "kind" ? html`<div class="se-keys grid" role="group" aria-label="Tipo">
           ${KINDS_OF_CHORD.map((kind) => html`<button type="button" key=${kind || "major"} disabled=${!parts} aria-pressed=${String(!!parts && pressedKinds(parts.quality).includes(kind))} onClick=${() => build({ quality: pressKind(parts.quality, kind) })}>${KIND_NAMES[kind] ?? showChord(`C${kind}`).slice(1)}</button>`)}</div>`

@@ -199,7 +199,7 @@ def set_line(line: dict[str, Any], width: float, size: float, how: Setting) -> l
     """A line of a song in as many rows as it needs, the chords over their letters; a «(bis)» goes in its own pill."""
     line, again = sung_again(line)
     chord_size = size * 0.86
-    space = wide("chord", chord_size, " ") * 1.4
+    space = wide("chord", chord_size, " ") * (1.4 if line["text"] else 4)  # with no words under them, apart
     rows: list[Row] = []
     placed: list[tuple[str, float, str]] = []  # "text" | "chord" | "dash", x, words
     x = chord_end = 0.0

@@ -107,6 +107,13 @@ export function readChord(written) {
   return null;
 }
 
+/** Several chords written in a row, "C G A-7 | F"; none if one of them cannot be read. */
+export function readChords(written) {
+  if (readChord(written)) return [readChord(written)]; // "Si b"
+  const found = String(written || "").split(/[\s|]+/).filter((one) => /[^–-]/.test(one)).map(readChord);
+  return found.every(Boolean) ? found : [];
+}
+
 /**
  * The chord `steps` semitones up or down. `letters` says how many letters that is in the song's key (tones below),
  * so that each note keeps the name it has there: F in C is Bb in F, never A#.
@@ -343,7 +350,7 @@ export function layLine(line, { chords = true, measure, ...how }) {
       let push = 0;
       if (chord !== null) {
         push = Math.max(0, end - x);
-        end = x + push + measure(chordLabel(line.chords[chord], how), "chord") + 0.35;
+        end = x + push + measure(chordLabel(line.chords[chord], how), "chord") + (text ? 0.35 : 1); // with no words under them, chords are read apart
       }
       const piece = last ? words : "";
       parts.push({ text: piece, from, chord, push, dash: push > 0.42 && parts.length > 0 && !!piece.trim() });

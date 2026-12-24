@@ -202,6 +202,11 @@ a.sg-song:active { transform: scale(0.985); }
 .se-section-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; font-family: var(--font); }
 .se-link { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--accent-soft); color: var(--accent); font: 600 13px var(--font); }
 .se-link .icon { width: 14px; height: 14px; }
+/* Chords with no words, put between two parts. */
+.se-add { justify-self: start; display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 14px 0 10px; border: 1.5px dashed color-mix(in srgb, var(--sb-label) 45%, transparent); border-radius: 999px; background: none; color: var(--sb-label); font: 600 13px var(--font); cursor: pointer; }
+.se-add .icon { width: 14px; height: 14px; }
+.se-add.between { margin: -0.5em 0; min-height: 32px; border-color: transparent; color: var(--text-3); }
+.se-block-tools { display: flex; gap: 6px; }
 /* What a «(bis)» sings again, in lines of its own. */
 .se-bis { display: flex; align-items: center; gap: 6px; margin-top: 6px; font: 600 13px var(--font); color: var(--text-3); }
 .se-bis b { color: var(--sb-label); }

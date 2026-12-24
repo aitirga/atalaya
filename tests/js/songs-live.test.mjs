@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const source = await readFile(new URL("../../atalaya/web/static/songbook/model.js", import.meta.url), "utf8");
-const { carryOver, chordsOfKey, closed, dropChord, echo, echoesOf, editChord, opened, stretchBis, pairLines, pressKind, pressedKinds, putChord, reachOf, reflow, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+const { carryOver, chordsOfKey, closed, dropChord, echo, echoesOf, editChord, opened, stretchBis, pairLines, pressKind, pressedKinds, putChord, reachOf, readChords, reflow, replaceChord, twinsOf, bassesOf, chordLabel, joinQuality, keyOf, layLine, lettersFor, moveChord, copyChords, shiftChord, shiftKey, shiftSong, splitQuality, swapChord, toggleTension, unfolded, wayTo, wholeSection } = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
 
 test("a sheet for a capo goes to the tone the song sounds in", () => {
   const written = { capo: 3, sections: [{ kind: "verse", lines: [{ text: "Noche de paz", chords: [{ at: 0, name: "C" }, { at: 9, name: "Am7/G", doubt: true, alt: "Am" }] }] }] };
@@ -62,6 +62,15 @@ test("the second time of a bis has chords of its own", () => {
   assert.deepEqual(names(opened(edit(second, 0, "C"))), ["C", "", "F", "", "G"], "once apart, each its own");
   assert.deepEqual(names(opened(shiftSong(second, 2))), ["Bm", "", "G", "", "A"]);
   assert.deepEqual(reflow(second.sections[0].lines, "Bat eta\nbi eta! (bis)\nhiru")[1].rep, second.sections[0].lines[1].rep);
+});
+
+test("several chords are written in a row", () => {
+  assert.deepEqual(readChords("C G  A-7 | F"), ["C", "G", "Am7", "F"]);
+  assert.deepEqual(readChords("Do, Sol7 - La- – Fa"), ["C", "G7", "Am", "F"]);
+  assert.deepEqual(readChords("G7(b9,#11)"), ["G7(b9,#11)"]);
+  assert.deepEqual(readChords("Si b"), ["Bb"]);
+  assert.deepEqual(readChords("C kaixo"), []);
+  assert.deepEqual(readChords(null), []);
 });
 
 test("chords close together are copied in their order", () => {
