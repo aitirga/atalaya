@@ -177,6 +177,17 @@ def test_everything_the_book_says_is_in_basque():
     assert songs.until(when, datetime.UTC) == "Osteguna, abenduak 24, 18:05 arte"
 
 
+def test_a_chorus_sung_again_is_a_band_across_the_panel():
+    song = {"title": "Bat", "sections": [{"kind": "chorus", "lines": ["la"]}, {"kind": "chorus", "lines": []}]}
+    how = pdf.Setting()
+    written, again = pdf.set_sections(clean_song(song), 300, 12, how)
+    paper = [next(op for op in block.rows[0].ops if op[0] == "rect") for block in (written, again)]
+    assert paper[0][1] == paper[1][1] and paper[0][3] == paper[1][3] == 300 - paper[0][1]  # as wide as the chorus
+    arrow = next(op[1] for op in again.rows[0].ops if op[0] == "shape")
+    words = next(op for op in again.rows[0].ops if op[0] == "text")
+    assert arrow[0][0] < arrow[1][0] < words[4] and words[-1] == "LELOA"  # it points to the left, before the word
+
+
 def test_a_booklet_reads_in_order_once_folded():
     assert pdf.booklet_order(8) == [(7, 0), (1, 6), (5, 2), (3, 4)]
     assert pdf.booklet_order(5) == [(None, 0), (1, None), (None, 2), (3, 4)]

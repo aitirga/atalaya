@@ -79,7 +79,7 @@ main:has(.bk-roll) button.bk-lead { max-width: calc(100vw - 104px); right: 86px;
 :root.tv { color-scheme: dark; --bg: #10201a; --card: #18302a; --text: #fbf6ea; --text-2: #c8d2c6; --text-3: #8fa396; --line: rgb(255 255 255 / 0.13); --red: #ff9c86; font-size: 1.85vh; }
 .tv body { overflow: hidden; background: radial-gradient(ellipse at 80% -10%, #24493a, transparent 60%), radial-gradient(ellipse at 0% 110%, #4a1f1f, transparent 55%), #0f1c17; cursor: none; }
 .tv main { max-width: none; height: 100dvh; padding: 0; }
-.tv .sb-sheet { --sb-chord: #ffb09a; --sb-label: #8fd9b0; --sb-on-label: #10201a; }
+.tv .sb-sheet { --sb-chord: #ffb09a; --sb-label: #8fd9b0; }
 .tv-snow { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .tv-cover { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; height: 100%; overflow: hidden; }
 .tv-art { height: 100dvh; width: auto; max-width: 48vw; object-fit: cover; -webkit-mask: linear-gradient(90deg, #000 78%, transparent); mask: linear-gradient(90deg, #000 78%, transparent); }

@@ -55,7 +55,7 @@ export function SongSheet({ song, notation, steps = 0, chords = true, mine = fal
       const lines = section.lines.filter((line) => line.text || (chords && line.chords.some((chord) => mine || !chord.mine)));
       if (!lines.length && (section.lines.length || section.kind !== "chorus")) return null;
       const number = verses.length > 1 ? verses.indexOf(section) + 1 : 0;
-      if (!lines.length) return html`<p key=${i} class=${`sb-again${mark(i)}`} ...${place(i)}><span>${labelOf(section.kind)}</span></p>`;
+      if (!lines.length) return html`<p key=${i} class=${`sb-again${mark(i)}`} ...${place(i)}><span><i aria-hidden="true"></i>${labelOf(section.kind)}</span></p>`;
       return html`<section key=${i} class=${`sb-section ${section.kind}${mark(i)}`} ...${place(i)}>
         ${section.kind !== "verse" ? html`<h3>${labelOf(section.kind)}</h3>` : number > 0 && html`<span class="sb-number">${number}.</span>`}
         ${lines.map((line, j) => {

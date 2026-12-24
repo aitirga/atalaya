@@ -70,7 +70,8 @@ async def test_what_goes_wrong_is_told_and_not_tried_again(lpd, monkeypatch):
     paper.start(b"x", 1, 3, "")
     job = await finished(paper)
     assert job["state"] == "failed" and "ocupada" in job["error"] and job["copy"] == 1 and lpd.jobs == []
-    lpd.close()
+    with socket.create_server(("127.0.0.1", 0)) as off:  # a door that nobody opens any more
+        monkeypatch.setattr(printer, "LPD", off.getsockname()[1])
     paper.start(b"x", 1, 1, "")
     assert "responde" in (await finished(paper))["error"]
 

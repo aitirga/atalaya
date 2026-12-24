@@ -164,14 +164,35 @@ def _atoms(line: dict[str, Any], how: Setting) -> list[list[tuple[str, str | Non
     return units
 
 
-def _pill(x: float, base: float, size: float, words: str, color: Color, full: bool = False) -> tuple[list[Op], float]:
+def _pill(x: float, base: float, size: float, words: str, color: Color) -> tuple[list[Op], float]:
     """A short word in a rounded box, `base` being the foot of its letters; and how wide it is."""
     side, tall = size * 0.62, size * 1.62
     width = wide("label", size, words) + 2 * side
     return [
-        ("pill", x, base - size * 1.17, width, tall, max(0.5, size * 0.1), color, full),
-        ("text", "label", size, (255, 255, 255) if full else color, x + side, base, words),
+        ("pill", x, base - size * 1.17, width, tall, max(0.5, size * 0.1), color, False),
+        ("text", "label", size, color, x + side, base, words),
     ], width
+
+
+def _here(label: str, left: float, width: float, size: float, look: Look) -> Row:
+    """«← LELOA»: the chorus goes in here. A band as wide as the chorus is where it is written out."""
+    tall, small = size * 1.75, size * 0.9
+    middle, start = tall / 2, left + size * 1.03  # its words begin where the lines do
+    tip, end, head = start, start + size * 1.15, size * 0.3
+    return Row(
+        tall,
+        [
+            ("rect", left, 0, width - left, tall, look.tint),
+            ("rect", left, 0, max(1.4, size * 0.16), tall, look.label),
+            ("line", tip + head, middle, end, middle, max(0.9, size * 0.13), look.label),
+            (
+                "shape",
+                [(tip, middle), (tip + head * 1.4, middle - head), (tip + head * 1.4, middle + head)],
+                look.label,
+            ),
+            ("text", "label", small, look.label, end + size * 0.45, middle + small * 0.36, label),
+        ],
+    )
 
 
 def set_line(line: dict[str, Any], width: float, size: float, how: Setting) -> list[Row]:
@@ -264,7 +285,7 @@ def set_sections(song: dict[str, Any], width: float, size: float, how: Setting) 
         for row in rows:
             row.ops = [_shift(op, indent, 0) for op in row.ops]
         if not rows:  # «Leloa»: sung again, not written again
-            rows = [Row(size * 1.5, _pill(indent, size * 1.02, size * 0.66, label.upper(), look.label, full=True)[0])]
+            rows = [_here(label.upper(), indent * 0.42, width, size, look)]
         elif label:
             small = size * 0.72
             rows.insert(0, Row(small * 1.5, [("text", "label", small, look.label, indent, small, label.upper())]))
