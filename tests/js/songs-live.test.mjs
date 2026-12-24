@@ -64,6 +64,13 @@ test("the second time of a bis has chords of its own", () => {
   assert.deepEqual(reflow(second.sections[0].lines, "Bat eta\nbi eta! (bis)\nhiru")[1].rep, second.sections[0].lines[1].rep);
 });
 
+test("chords close together are copied in their order", () => {
+  const from = { kind: "verse", lines: [inline("Haur e[Dm]der baten [C]bi[F]la[G]")] };
+  const [line] = copyChords(from, { kind: "verse", lines: [inline("Batek ta bi")] }).lines;
+  assert.deepEqual(line.chords.map((chord) => chord.name), ["Dm", "C", "F", "G"]);
+  assert.ok(line.chords.every((chord, i) => !i || chord.at > line.chords[i - 1].at || chord.at === line.text.length));
+});
+
 test("how many lines a bis takes is chosen, there and in the parts like it", () => {
   const verse = () => ({ kind: "verse", lines: ["[C]Bat", "[F]bi", "[G]hiru (bis)"].map(inline) });
   const texts = (song, s) => opened(song).sections[s].lines.map((line) => line.text);

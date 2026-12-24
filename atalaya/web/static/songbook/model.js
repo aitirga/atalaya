@@ -602,7 +602,7 @@ function project(from, to) {
     for (const i of mine) {
       for (const chord of from.lines[i].chords) {
         let place = sameBeat(source, base + Math.min(chord.at, from.lines[i].text.length), target);
-        while (place < target.length && chords.some((other) => other.place === place)) place++; // two in a shorter word
+        if (chords.length) place = Math.min(target.length, Math.max(place, chords.at(-1).place + 1)); // two in a shorter word, in their order
         chords.push({ place, chord });
       }
       base += from.lines[i].text.length + 1;
