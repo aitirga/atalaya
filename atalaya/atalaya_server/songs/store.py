@@ -217,10 +217,8 @@ class Songs:
         share = self.shared()
         if share is None:
             return None
-        songs = [{key: song[key] for key in ("id", "title", "author", "capo", "sections")} for song in self.chosen()]
+        songs = [{key: song[key] for key in ("id", "title", "author", "sections")} for song in self.chosen()]
         for song in songs:
-            if not share["chords"]:
-                song["capo"] = 0
             sections = [_as_sung(section, share["chords"]) for section in song["sections"]]
             song["sections"] = [section for section in sections if section]
         return {

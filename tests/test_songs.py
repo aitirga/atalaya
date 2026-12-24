@@ -354,7 +354,7 @@ async def test_the_link_shows_the_songs_for_a_day_and_nothing_else(api):
     assert page.endswith("/cancionero") and len(token) >= 32
 
     book = await api.call("POST", "/api/songbook", token=token)
-    assert [set(song) for song in book["songs"]] == [{"id", "title", "author", "capo", "sections"}]
+    assert [set(song) for song in book["songs"]] == [{"id", "title", "author", "sections"}]
     assert "Secreta" not in json.dumps(book) and hidden["id"] not in json.dumps(book)
     assert book["songs"][0]["sections"][0]["lines"] == [{"text": "Duerme ya", "chords": [{"at": 0, "name": "C"}]}]
     await api.call("POST", "/api/songbook", 410, token=token[:-1])

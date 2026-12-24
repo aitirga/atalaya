@@ -108,7 +108,7 @@ function Singing({ book, live, index }) {
   const verse = (section) => song.sections.filter((one) => one.kind === "verse").indexOf(section) + 1;
   const alone = (section) => ({ ...song, sections: [section] });
   return html`<section class="tv-song" key=${song.id}>
-    <header><b>${index + 1}</b><h1>${song.title}</h1>${chords && song.capo > 0 && html`<span>Cejilla ${song.capo}</span>`}</header>
+    <header><b>${index + 1}</b><h1>${song.title}</h1></header>
     <${Fit} what=${`${song.id} ${live.section} ${chords} ${live.steps} ${JSON.stringify(shown.sections).length}`} columns=${part ? 1 : 3} most=${part ? 0.13 : 0.075}>
       ${part
         ? html`<div class="tv-part" key=${live.section}><div>${part.kind === "verse" && verse(part) > 0 && html`<h3>Estrofa ${verse(part)}</h3>`}<${SongSheet} song=${alone(part)} ...${drawn} /></div>

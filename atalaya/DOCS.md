@@ -1222,7 +1222,9 @@ print or to follow on a phone.
   whole song up or down by semitones and copies the chords of a verse, by
   syllable, to another or to all those without them. **Letra** edits the words
   with the chords staying over theirs, the sections (an empty line cuts one in
-  two; they can be joined and repeated), the title and the capo. It saves on its
+  two; they can be joined and repeated), and the title. A sheet written for a
+  guitar's capo is said to be so, and one tap moves its chords to the tone the
+  song sounds in; nothing else speaks of guitars. It saves on its
   own, with undo; what is changed with no connection is kept in the browser and
   sent when it is back. When the song changed on another device meanwhile, that
   version is kept and shown.
@@ -1237,8 +1239,8 @@ print or to follow on a phone.
   will be printed.
 - **Compartir**: a QR that opens the book on anybody's device for 24 hours, with
   or without the chords, and the screen kept on. Each reader has larger or
-  smaller type, the names of the chords, a tone of their own, how each chord is
-  held on a guitar and a button that moves the page down by itself. It
+  smaller type, the names of the chords, a tone of their own and a button that
+  moves the page down by itself. It
   is a page of its own (`/cancionero`) that is given the songs of the book and
   nothing else of the house. A new QR ends the one before, and it can be closed at
   any time. With `public_host` set it works from any network; without it, on the

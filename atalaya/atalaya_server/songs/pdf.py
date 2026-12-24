@@ -276,7 +276,7 @@ def wrap(face: str, size: float, text: str, width: float) -> list[str]:
 
 
 def heading(song: dict[str, Any], number: int | None, width: float, size: float, how: Setting) -> Block:
-    """The title with its number, who wrote it, and where the capo goes."""
+    """The title with its number, and who wrote it."""
     look = how.look
     title_size = size * 1.55
     lead = f"{number}" if number else ""
@@ -287,11 +287,8 @@ def heading(song: dict[str, Any], number: int | None, width: float, size: float,
         if lead and index == 0:
             ops.insert(0, ("text", "bold", title_size, look.chord, 0, title_size, lead))
         rows.append(Row(title_size * 1.22, ops))
-    notes = [song["author"]] if song["author"] else []
-    if how.chords and song["capo"]:
-        notes.append(f"Cejilla en el traste {song['capo']}")
-    if notes:
-        for words in wrap("italic", size * 0.86, " · ".join(notes), width - left):
+    if song["author"]:
+        for words in wrap("italic", size * 0.86, song["author"], width - left):
             rows.append(Row(size * 1.2, [("text", "italic", size * 0.86, look.soft, left, size * 0.9, words)]))
     rows.append(
         Row(size * 0.5, [("line", 0, size * 0.42, width, size * 0.42, 0.6, look.gold if look.festive else look.soft)])

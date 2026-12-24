@@ -223,6 +223,7 @@ function SongCard({ song, notation, onRetry, onRemove }) {
       <small>${firstWords(song) || song.author || "Sin letra todavía"}</small>
       <span class="sg-tags">
         ${doubts > 0 && html`<span class="sg-tag warn">${doubts === 1 ? "1 duda por revisar" : `${doubts} dudas por revisar`}</span>`}
+        ${song.capo > 0 && chords.length > 0 && html`<span class="sg-tag warn">Tono por ajustar</span>`}
         ${chords.length ? html`<span class="sg-tag">${chords.slice(0, 5).map((name) => showChord(name, notation)).join(" · ")}</span>` : html`<span class="sg-tag quiet">Sin acordes</span>`}
       </span>
     </span>

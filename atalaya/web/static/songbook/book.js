@@ -6,8 +6,6 @@
 
 import { html, render, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { call, useAwake, useBook } from "./follow.js";
-import { chordsOf, shiftChord, showChord } from "./model.js";
-import { Shape, shapeOf } from "./shapes.js";
 import { SongSheet } from "./sheet.js";
 
 const SIZES = [15, 17, 19, 22, 26, 31];
@@ -76,7 +74,7 @@ function useRoll(on, pace, stop) {
 }
 
 function Panel({ book, prefs, steps, setSteps, close }) {
-  const { chords, setChords, size, setSize, notation, setNotation, shapes, setShapes, speed, setSpeed } = prefs;
+  const { chords, setChords, size, setSize, notation, setNotation, speed, setSpeed } = prefs;
   const Choice = ({ label, value, onPick, options }) => html`<div class="bk-choice" role="group" aria-label=${label}><span>${label}</span><div>
     ${options.map(([one, name]) => html`<button type="button" key=${String(one)} aria-pressed=${String(one === value)} onClick=${() => onPick(one)}>${name}</button>`)}</div></div>`;
   return html`<div class="bk-shade" onClick=${close}></div>
@@ -88,7 +86,6 @@ function Panel({ book, prefs, steps, setSteps, close }) {
       <${Choice} label="Deslizar" value=${speed} onPick=${setSpeed} options=${[[0, "Lento"], [1, "Medio"], [2, "Rápido"]]} />
       ${book.chords && html`<${Choice} label="Acordes" value=${chords} onPick=${setChords} options=${[[true, "Sí"], [false, "No"]]} />`}
       ${book.chords && chords && html`<${Choice} label="Nombres" value=${notation} onPick=${setNotation} options=${[["latin", "Do Re Mi"], ["english", "C D E"]]} />
-        <${Choice} label="Guitarra" value=${shapes} onPick=${setShapes} options=${[[true, "Con posturas"], [false, "Sin"]]} />
         <div class="bk-choice"><span>Tono</span><div>
           <button type="button" aria-label="Medio tono menos" onClick=${() => setSteps(steps - 1)}>−</button>
           <output>${steps > 0 ? `+${steps}` : steps || "Original"}</output>
@@ -105,7 +102,7 @@ function Song({ book, live, following, index, open, prefs }) {
   const [own, setOwn] = useState(0); // half tones of this reader's, over the ones of who leads
   const [rolling, setRolling] = useState(false);
   const [long, setLong] = useState(false);
-  const { chords, size, notation, shapes, speed } = prefs;
+  const { chords, size, notation, speed } = prefs;
   const sung = live?.song === song.id;
   const section = sung ? live.section : null;
   const steps = (sung ? live.steps : 0) + own;
@@ -133,7 +130,7 @@ function Song({ book, live, following, index, open, prefs }) {
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [index, panel, open]);
-  const start = (event) => { touch.current = event.touches.length === 1 && !event.target.closest(".bk-panel, .bk-shapes") && !(window.visualViewport?.scale > 1.05) ? event.touches[0] : null; }; // enlarged, a finger only looks around
+  const start = (event) => { touch.current = event.touches.length === 1 && !event.target.closest(".bk-panel") && !(window.visualViewport?.scale > 1.05) ? event.touches[0] : null; }; // enlarged, a finger only looks around
   const end = (event) => {
     if (!touch.current) return;
     const dx = event.changedTouches[0].clientX - touch.current.clientX;
@@ -144,8 +141,7 @@ function Song({ book, live, following, index, open, prefs }) {
     if (book.songs[next]) open(next);
   };
   const tone = steps % 12 ? `${steps > 0 ? "+" : "−"}${Math.abs(steps)} ${Math.abs(steps) === 1 ? "semitono" : "semitonos"}` : "";
-  const notes = [song.author, tuned && song.capo ? `Cejilla en el traste ${song.capo}` : "", tuned && tone].filter(Boolean).join(" · ");
-  const held = tuned && shapes ? [...new Set(chordsOf(song).map((name) => shiftChord(name, steps)))].filter(shapeOf) : [];
+  const notes = [song.author, tuned && tone].filter(Boolean).join(" · ");
   return html`<article onTouchStart=${start} onTouchEnd=${end}>
     <header class="bk-bar">
       <button type="button" class="bk-back" onClick=${() => open(null)}><${Arrow} d=${LEFT} />Canciones</button>
@@ -157,7 +153,6 @@ function Song({ book, live, following, index, open, prefs }) {
     ${panel && html`<${Panel} book=${book} prefs=${prefs} steps=${own} setSteps=${setOwn} close=${() => setPanel(false)} />`}
     <h1><b>${index + 1}</b>${song.title}</h1>
     ${notes && html`<p class="bk-author">${notes}</p>`}
-    ${held.length > 0 && html`<div class="bk-shapes">${held.map((name) => html`<${Shape} key=${name} name=${name} label=${showChord(name, notation)} />`)}</div>`}
     <div ref=${paper} style=${`--size:${SIZES[size]}px`} class="bk-song"><${SongSheet} song=${song} notation=${notation} steps=${steps} chords=${tuned} now=${section} /></div>
     <nav class="bk-next">
       ${book.songs[index - 1] ? html`<button type="button" onClick=${() => open(index - 1)}><${Arrow} d=${LEFT} /><span>${book.songs[index - 1].title}</span></button>` : html`<span></span>`}
@@ -225,9 +220,8 @@ function Book() {
   const [chords, setChords] = useKept("chords", true);
   const [size, setSize] = useKept("size", 2);
   const [names, setNotation] = useKept("notation", null); // until they choose, as the book is printed
-  const [shapes, setShapes] = useKept("shapes", false);
   const [speed, setSpeed] = useKept("speed", 1);
-  const prefs = { chords, setChords, size: Math.min(SIZES.length - 1, Math.max(0, size)), setSize, notation: names || book?.notation || "latin", setNotation, shapes, setShapes, speed: SPEEDS[speed] ? speed : 1, setSpeed };
+  const prefs = { chords, setChords, size: Math.min(SIZES.length - 1, Math.max(0, size)), setSize, notation: names || book?.notation || "latin", setNotation, speed: SPEEDS[speed] ? speed : 1, setSpeed };
   const setFollowing = (on) => { following.current = on; redraw((n) => n + 1); };
   useEffect(() => { document.title = book?.title || "Cancionero"; }, [book?.title]);
   // A song is a step forward from the list, and going to the next one is not another.

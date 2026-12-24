@@ -247,9 +247,6 @@ a.sg-song:active { transform: scale(0.985); }
 
 .se-words { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .se-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 16px; }
-.se-capo { display: flex; align-items: center; gap: 10px; color: var(--text-2); font-size: 14px; font-weight: 560; }
-.se-capo b { min-width: 62px; color: var(--text); text-align: center; }
-.se-capo .round { width: 36px; height: 36px; }
 .se-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px; }
 .se-block textarea { overflow: hidden; resize: none; font: 500 17px/1.6 Lora, Georgia, serif; }
 .se-block-foot { display: flex; gap: 6px; }

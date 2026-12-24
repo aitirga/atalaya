@@ -107,10 +107,7 @@ async def test_the_songbooks_link_opens_its_page_and_nothing_else_of_the_house(h
     token = share["url"].split("#")[1]
     pages = (
         "/cancionero",
-        *(
-            f"/static/songbook/{name}"
-            for name in ("book.js", "follow.js", "shapes.js", "tv.js", "book.css", "lora.woff2")
-        ),
+        *(f"/static/songbook/{name}" for name in ("book.js", "follow.js", "tv.js", "book.css", "lora.woff2")),
     )
     for path in (*pages, "/static/vendor/preact-htm.js"):
         async with house.outside("GET", path) as response:

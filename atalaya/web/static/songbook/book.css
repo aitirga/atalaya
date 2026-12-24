@@ -66,17 +66,6 @@ article h1 b { color: var(--red); }
 .bk-choice button small { font-size: 14px; }
 .bk-choice button big { font-size: 20px; }
 .bk-choice output { min-width: 62px; font-size: 14.5px; font-weight: 600; text-align: center; }
-.bk-shapes { display: flex; gap: 10px; margin: 16px -20px 0; padding: 0 20px 4px; overflow-x: auto; }
-.shape { flex: none; margin: 0; padding: 8px 8px 4px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); text-align: center; }
-.shape figcaption { color: var(--red); font: 800 14px/1.2 ui-rounded, "SF Pro Rounded", system-ui, sans-serif; }
-.shape svg { display: block; width: 62px; height: 66px; stroke-width: 0.7; }
-.shape .nut { stroke-width: 2.4; }
-.shape .fret { opacity: 0.5; }
-.shape .barre { stroke-width: 6.8; }
-.shape .out { stroke-width: 1.1; }
-.shape .open { stroke-width: 1.1; }
-.shape .dot { fill: currentColor; stroke: none; }
-.shape text { fill: currentColor; stroke: none; font: 700 8px system-ui, sans-serif; }
 .bk-roll { position: fixed; z-index: 3; right: max(18px, calc(50vw - 322px)); bottom: calc(22px + env(safe-area-inset-bottom)); display: grid; place-items: center; width: 54px; height: 54px; border: 1px solid var(--line); border-radius: 50%; background: var(--card); box-shadow: 0 6px 22px rgb(0 0 0 / 0.2); }
 .bk-roll.on { background: var(--red); color: var(--bg); }
 
@@ -128,7 +117,6 @@ main:has(.bk-roll) button.bk-lead { max-width: calc(100vw - 104px); right: 86px;
 .tv-song header { display: flex; align-items: baseline; gap: 1.2rem; color: var(--text-2); }
 .tv-song header h1 { margin: 0; font-size: 4.4vh; }
 .tv-song header b { color: var(--red); font: 700 4.4vh Lora, Georgia, serif; }
-.tv-song header span { font-size: 2.3vh; font-weight: 600; }
 .tv-fit { min-width: 0; min-height: 0; overflow: hidden; column-gap: 4vw; column-fill: auto; }
 .tv-fit .sb-sheet { display: block; font-size: var(--size); line-height: 1.34; }
 .tv-fit .sb-section, .tv-fit .sb-again { margin-bottom: 0.85em; break-inside: avoid; }

@@ -124,8 +124,7 @@ function Singing({ song, songs, live, notation, chords, send, back }) {
     ${chords && html`<div class="se-tools"><span class="se-tone">
       <button type="button" class="round" aria-label="Medio tono menos" onClick=${() => send({ steps: live.steps - 1 })}><${Icon} name="minus" /></button>
       ${live.steps ? `Tono ${live.steps > 0 ? "+" : "−"}${Math.abs(live.steps)}` : "Tono"}
-      <button type="button" class="round" aria-label="Medio tono más" onClick=${() => send({ steps: live.steps + 1 })}><${Icon} name="plus" /></button></span>
-      ${song.capo > 0 && html`<span class="sg-tag">Cejilla ${song.capo}</span>`}</div>`}
+      <button type="button" class="round" aria-label="Medio tono más" onClick=${() => send({ steps: live.steps + 1 })}><${Icon} name="plus" /></button></span></div>`}
     <p class="sg-note">Toca una parte para marcarla en todas las pantallas.</p>
     <div class="sl-sheet" ref=${paper}><${SongSheet} song=${song} notation=${notation} steps=${live.steps} chords=${chords} now=${live.section} onSection=${(i) => send({ section: i === live.section ? null : i })} /></div>
   </div>

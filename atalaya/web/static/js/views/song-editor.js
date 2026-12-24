@@ -454,11 +454,6 @@ function WordsView({ song, notation, update }) {
   return html`<div class="se-words">
     <div class="card se-fields">
       ${field("title", "Título")}${field("author", "Autor u origen", "Tradicional")}
-      <div class="se-capo"><span>Cejilla</span>
-        <button type="button" class="round" aria-label="Un traste menos" disabled=${!song.capo} onClick=${() => update((now) => ({ ...now, capo: now.capo - 1 }))}><${Icon} name="minus" /></button>
-        <b>${song.capo ? `Traste ${song.capo}` : "No"}</b>
-        <button type="button" class="round" aria-label="Un traste más" disabled=${song.capo >= 11} onClick=${() => update((now) => ({ ...now, capo: now.capo + 1 }))}><${Icon} name="plus" /></button>
-      </div>
     </div>
     ${song.sections.map((section, s) => html`<div class="card se-block" key=${s}>
       <${Pills} label="Tipo de sección" value=${section.kind} onChange=${(kind) => setSection(s, (now) => ({ ...now, kind }))} options=${KINDS.map(({ value, label }) => ({ value, label }))} />
@@ -551,6 +546,17 @@ export function SongEditor({ kept, ai, notation, onNotation, onRead, onRemove, h
       <${Pills} label="Qué se edita" value=${mode} onChange=${(next) => { setSelection(null); setMode(next); }} options=${[{ value: "chords", label: "Acordes", icon: "note" }, { value: "words", label: "Letra", icon: "pen" }]} />
       ${kept.photos.length > 0 && html`<button type="button" class="btn small" aria-pressed=${String(photo)} onClick=${() => setPhoto(!photo)}><${Icon} name="gallery" />${photo ? "Ocultar foto" : "Ver foto"}</button>`}
     </div>
+    ${song.capo > 0 && song.sections.some(hasChords) && html`<div class="card se-doubts" role="note">
+      <${Icon} name="note" />
+      <div class="grow">
+        <b>Los acordes no están en su tono real</b>
+        <p>La hoja dice «cejilla ${song.capo}»: la canción suena ${song.capo === 1 ? "un semitono" : `${song.capo} semitonos`} más arriba de lo escrito.</p>
+      </div>
+      <span class="sg-row">
+        <button type="button" class="btn small primary" onClick=${() => { setSelection(null); update((now) => ({ ...shiftSong(now, now.capo), capo: 0 })); }}>Pasar a su tono real</button>
+        <button type="button" class="btn small" onClick=${() => update((now) => ({ ...now, capo: 0 }))}>Dejarlos así</button>
+      </span>
+    </div>`}
     ${(song.doubts.length > 0 || doubtful > 0) && html`<div class="card se-doubts" role="note">
       <${Icon} name="eye" />
       <div class="grow">
