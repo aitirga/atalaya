@@ -44,7 +44,7 @@ export function SongSheet({ song, notation, steps = 0, chords = true }) {
   return html`<div class="sb-sheet">
     ${song.sections.map((section, i) => {
       const lines = section.lines.filter((line) => line.text || (chords && line.chords.length));
-      if (section.lines.length && !lines.length) return null;
+      if (!lines.length && (section.lines.length || section.kind !== "chorus")) return null;
       const number = verses.length > 1 ? verses.indexOf(section) + 1 : 0;
       if (!lines.length) return html`<p key=${i} class="sb-again">${labelOf(section.kind)}</p>`;
       return html`<section key=${i} class=${`sb-section ${section.kind}`}>

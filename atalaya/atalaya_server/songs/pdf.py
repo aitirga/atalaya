@@ -220,6 +220,8 @@ def set_sections(song: dict[str, Any], width: float, size: float, how: Setting) 
         lines = [line for line in section["lines"] if line["text"] or (how.chords and line["chords"])]
         if section["lines"] and not lines:
             continue  # an intro has nothing to sing
+        if not section["lines"] and section["kind"] != "chorus":
+            continue  # a song with only its title yet
         label = LABELS[section["kind"]]
         rows: list[Row] = []
         for line in lines:

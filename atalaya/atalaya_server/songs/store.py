@@ -100,13 +100,15 @@ class Songs:
         self.save()
         return kept
 
-    def change(self, song: dict[str, Any], raw: Any, rev: Any) -> dict[str, Any]:
-        """What the editor sends; refused when the song changed elsewhere since that editor read it."""
+    def change(self, song: dict[str, Any], raw: Any, rev: Any, save: Any = None) -> dict[str, Any]:
+        """What the editor sends; refused when the song changed elsewhere since that editor read it. `save` names
+        this one, so that an editor whose answer got lost knows its own change when it is refused."""
         if rev != song["rev"]:
             raise Stale
         song.update(clean_song(raw), rev=song["rev"] + 1, changed=int(self.clock()))
         if isinstance(raw, dict) and isinstance(raw.get("doubts"), list):
             song["doubts"] = [text for doubt in raw["doubts"][:8] if (text := words(doubt, 200))]
+        song["save"] = words(save, 40)
         song.pop("failed", None)
         self.save()
         return song
@@ -139,6 +141,15 @@ class Songs:
         if isinstance(raw.get("songs"), list):
             known = {song["id"] for song in self.songs}
             book["songs"] = [ident for ident in dict.fromkeys(map(str, raw["songs"])) if ident in known]
+        # What the page changes, one thing at a time: it may not know yet of a song still being read.
+        if isinstance(raw.get("order"), list):
+            order = [ident for ident in dict.fromkeys(map(str, raw["order"])) if ident in book["songs"]]
+            book["songs"] = [*order, *(ident for ident in book["songs"] if ident not in order)]
+        if isinstance(raw.get("add"), list):
+            more = [ident for ident in dict.fromkeys(map(str, raw["add"])) if self.find(ident)]
+            book["songs"] = [*book["songs"], *(ident for ident in more if ident not in book["songs"])]
+        if isinstance(raw.get("drop"), str):
+            book["songs"] = [ident for ident in book["songs"] if ident != raw["drop"]]
         self.book = book
         self.save()
 
@@ -175,12 +186,12 @@ class Songs:
         share = self.shared()
         if share is None or not token.isascii() or not secrets.compare_digest(share["token"], token):
             return None
-        songs = [{key: song[key] for key in ("title", "author", "capo", "sections")} for song in self.chosen()]
-        if not share["chords"]:
-            for song in songs:
+        songs = [{key: song[key] for key in ("id", "title", "author", "capo", "sections")} for song in self.chosen()]
+        for song in songs:
+            if not share["chords"]:
                 song["capo"] = 0
-                song["sections"] = [_only_words(section) for section in song["sections"]]
-                song["sections"] = [section for section in song["sections"] if section]
+            sections = [_as_sung(section, share["chords"]) for section in song["sections"]]
+            song["sections"] = [section for section in sections if section]
         return {
             "title": self.book["title"],
             "subtitle": self.current()["subtitle"],
@@ -192,6 +203,11 @@ class Songs:
         }
 
 
-def _only_words(section: dict[str, Any]) -> dict[str, Any] | None:
-    lines = [{"text": line["text"], "chords": []} for line in section["lines"] if line["text"]]
+def _as_sung(section: dict[str, Any], chords: bool) -> dict[str, Any] | None:
+    """A section as somebody outside sees it: without doubts nor photos, and only its words if so chosen."""
+    lines = []
+    for line in section["lines"]:
+        over = [{"at": chord["at"], "name": chord["name"]} for chord in line["chords"]] if chords else []
+        if line["text"] or chords:
+            lines.append({"text": line["text"], "chords": over})
     return {"kind": section["kind"], "lines": lines} if lines or not section["lines"] else None

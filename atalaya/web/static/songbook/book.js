@@ -100,7 +100,7 @@ function Song({ book, index, open, chords, setChords, size, setSize }) {
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, [index]);
-  const start = (event) => { touch.current = event.touches.length === 1 ? event.touches[0] : null; };
+  const start = (event) => { touch.current = event.touches.length === 1 && !(window.visualViewport?.scale > 1.05) ? event.touches[0] : null; }; // enlarged, a finger only looks around
   const end = (event) => {
     if (!touch.current) return;
     const dx = event.changedTouches[0].clientX - touch.current.clientX;
@@ -149,7 +149,7 @@ function Cover({ book, open }) {
     </header>
     ${book.songs.length > 9 && html`<input type="search" class="bk-search" placeholder="Buscar canción" aria-label="Buscar canción" value=${search} onInput=${(event) => setSearch(event.target.value)} />`}
     <ol class="bk-list">
-      ${book.songs.map((song, i) => (!words || plain(`${i + 1} ${song.title}`).includes(words)) && html`<li key=${i}><button type="button" onClick=${() => open(i)}><b>${i + 1}</b><span>${song.title}${song.author && html`<small>${song.author}</small>`}</span></button></li>`)}
+      ${book.songs.map((song, i) => (!words || plain(`${i + 1} ${song.title}`).includes(words)) && html`<li key=${song.id}><button type="button" onClick=${() => open(i)}><b>${i + 1}</b><span>${song.title}${song.author && html`<small>${song.author}</small>`}</span></button></li>`)}
     </ol>
     <p class="bk-until">Disponible hasta el ${until}</p>`;
 }
@@ -164,28 +164,30 @@ const PROBLEMS = {
 
 function Book() {
   const { book, problem } = useBook();
-  const [index, setIndex] = useState(() => history.state?.song ?? null);
+  const [ident, setIdent] = useState(() => history.state?.song ?? null); // the song open: its place may change meanwhile
   const [chords, setChords] = useState(() => read("chords", true));
   const [size, setSize] = useState(() => Math.min(SIZES.length - 1, Math.max(0, read("size", 2))));
   useEffect(() => { document.title = book?.title || "Cancionero"; }, [book?.title]);
   useEffect(() => {
-    const back = (event) => setIndex(event.state?.song ?? null);
+    const back = (event) => setIdent(event.state?.song ?? null);
     addEventListener("popstate", back);
     return () => removeEventListener("popstate", back);
   }, []);
   // A song is a step forward from the list, and going to the next one is not another.
   const open = (next) => {
-    if (next === null) return history.state?.fromList ? history.back() : (history.replaceState(null, ""), setIndex(null));
-    if (index === null) history.pushState({ song: next, fromList: true }, "");
-    else history.replaceState({ ...history.state, song: next }, "");
-    setIndex(next);
+    if (next === null) return history.state?.fromList ? history.back() : (history.replaceState(null, ""), setIdent(null));
+    const { id } = book.songs[next];
+    if (ident === null) history.pushState({ song: id, fromList: true }, "");
+    else history.replaceState({ ...history.state, song: id }, "");
+    setIdent(id);
   };
   if (!book) {
     if (!problem) return html`<p class="bk-wait">Abriendo el cancionero…</p>`;
     const [title, text] = PROBLEMS[problem];
     return html`<div class="bk-wait"><h1>${title}</h1><p>${text}</p>${problem === "offline" && html`<button type="button" onClick=${() => location.reload()}>Reintentar</button>`}</div>`;
   }
-  if (index === null || !book.songs[index]) return html`<${Cover} book=${book} open=${open} />`;
+  const index = book.songs.findIndex((song) => song.id === ident);
+  if (index < 0) return html`<${Cover} book=${book} open=${open} />`;
   return html`<${Song} book=${book} index=${index} open=${open} chords=${chords} size=${size}
     setChords=${(on) => { keep("chords", on); setChords(on); }} setSize=${(next) => { keep("size", next); setSize(next); }} />`;
 }

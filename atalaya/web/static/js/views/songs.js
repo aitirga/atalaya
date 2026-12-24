@@ -8,6 +8,7 @@ import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { Sheet } from "../sheet.js";
 import { toast } from "../store.js";
+import { forget, resume } from "../songs-saver.js";
 import { BookTab, ShareTab } from "./songs-book.js";
 import { SongEditor } from "./song-editor.js";
 
@@ -17,7 +18,7 @@ const TABS = [
   { value: "libro", label: "Imprimir", icon: "book" },
   { value: "qr", label: "Compartir", icon: "qr" },
 ];
-const PHOTO_SIDE = 2600; // px, as the server keeps them (songs/reader.py)
+const PHOTO_SIDE = 3200; // px, as the server keeps them (songs/reader.py)
 const PAGES = 4; // photos of one song at most
 
 /** `leaving`: the page is going away, and the browser finishes sending it anyway. */
@@ -34,6 +35,7 @@ export async function songsApi(path = "", method = "GET", data, leaving = false)
   if (!response.ok) {
     const error = new Error(response.status === 413 ? "La foto pesa demasiado" : answer?.error || (await response.text().catch(() => "")).slice(0, 160) || "No hay conexión con Atalaya");
     error.answer = answer;
+    error.gone = response.status === 404;
     throw error;
   }
   return answer;
@@ -69,29 +71,65 @@ function useSub() {
 
 // ---- new songs ------------------------------------------------------------------------------------
 
-function Capture({ ai, onSend, onWrite, progress }) {
+// The photos on their way. They go on, and those that could not be sent wait here, if somebody leaves the tab.
+const upload = { progress: null, left: null, changed: () => {} };
+const uploading = (changes) => {
+  Object.assign(upload, changes);
+  upload.changed();
+};
+
+/** Send photos to be read, a song each group. */
+async function sendPhotos(groups, onSent) {
+  const total = groups.flat().length;
+  let sent = 0;
+  let done = 0;
+  uploading({ left: null });
+  try {
+    for (const group of groups) {
+      const photos = [];
+      for (const file of group) {
+        sent += 1;
+        uploading({ progress: total === 1 ? "Subiendo la foto…" : `Subiendo la foto ${sent} de ${total}…` });
+        photos.push((await songsApi("/photos", "POST", await shrink(file))).photo);
+      }
+      onSent(await songsApi("/read", "POST", { photos }));
+      done += 1;
+    }
+  } catch (error) {
+    toast(error.message);
+  }
+  const left = groups.slice(done);
+  uploading({ progress: null, left: left.length ? left : null });
+}
+
+function useUpload() {
+  const [, draw] = useState(0);
+  useEffect(() => {
+    upload.changed = () => draw((n) => n + 1);
+    return () => { upload.changed = () => {}; };
+  }, []);
+  return upload;
+}
+
+function Capture({ ai, onSent, onWrite }) {
   const camera = useRef(null);
   const files = useRef(null);
   const [drag, setDrag] = useState(false);
   const [several, setSeveral] = useState(null); // photos picked at once: a song each, or the pages of one
   const [one, setOne] = useState("each");
-  const [left, setLeft] = useState(false); // `several` are those that could not be sent, to try again
+  const { progress, left } = useUpload(); // `left`: the groups that could not be sent, to try again
   const busy = progress !== null;
-  const send = async (groups) => {
+  const send = (groups) => {
     setSeveral(null);
-    const unsent = await onSend(groups);
-    setLeft(unsent.length > 0);
-    if (unsent.length) setSeveral(unsent.flat());
+    sendPhotos(groups, onSent);
   };
+  const missing = left?.flat().length;
   const take = (list) => {
     const photos = [...list].filter((file) => file.type.startsWith("image/") || /\.(hei[cf]|jpe?g|png|webp)$/i.test(file.name));
     if (!photos.length) return;
     setOne("each");
-    if (photos.length === 1) send([photos]);
-    else {
-      setLeft(false);
-      setSeveral(photos);
-    }
+    if (photos.length === 1) send([...(left || []), photos]);
+    else setSeveral(photos);
   };
   const pick = (event) => {
     take(event.target.files);
@@ -107,16 +145,23 @@ function Capture({ ai, onSend, onWrite, progress }) {
       <h3>Digitalizar una canción</h3>
       <p>${ai ? "Haz una foto a la hoja. La IA saca la letra y los acordes escritos a mano." : "Para leer fotos falta la clave de OpenAI en la configuración de Atalaya. Puedes escribir o pegar canciones."}</p>
     </div>
+    ${left && !several && html`<div class="sg-several">
+      <b>${missing === 1 ? "Falta 1 foto por leer" : `Faltan ${missing} fotos por leer`}</b>
+      <div class="sg-row">
+        <button type="button" class="sg-primary" onClick=${() => send(left)}><${Icon} name="refresh" />Reintentar</button>
+        <button type="button" class="btn small" onClick=${() => uploading({ left: null })}>Descartar</button>
+      </div>
+    </div>`}
     ${several
       ? html`<div class="sg-several">
-          <b>${left ? (several.length === 1 ? "Falta 1 foto por leer" : `Faltan ${several.length} fotos por leer`) : `${several.length} fotos`}</b>
-          ${several.length > 1 && html`<${Pills} wrap label="Qué son" value=${one} onChange=${setOne} options=${[
+          <b>${several.length} fotos</b>
+          <${Pills} wrap label="Qué son" value=${one} onChange=${setOne} options=${[
             { value: "each", label: "Una canción en cada foto" },
             { value: "one", label: "Páginas de la misma canción" },
-          ]} />`}
+          ]} />
           ${one === "one" && several.length > PAGES && html`<p class="sg-warn">Una canción admite ${PAGES} fotos.</p>`}
           <div class="sg-row">
-            <button type="button" class="sg-primary" disabled=${one === "one" && several.length > PAGES} onClick=${() => send(one === "one" ? [several] : several.map((photo) => [photo]))}><${Icon} name="sparkles" />${left ? "Reintentar" : "Leer"}</button>
+            <button type="button" class="sg-primary" disabled=${one === "one" && several.length > PAGES} onClick=${() => send([...(left || []), ...(one === "one" ? [several] : several.map((photo) => [photo]))])}><${Icon} name="sparkles" />Leer</button>
             <button type="button" class="btn small" onClick=${() => setSeveral(null)}>Cancelar</button>
           </div>
         </div>`
@@ -156,7 +201,7 @@ function SongCard({ song, notation, onRetry, onRemove }) {
   const doubts = song.pending ? 0 : countDoubts(song) + song.doubts.length;
   const chords = song.pending ? [] : chordsOf(song);
   const picture = song.photos[0]
-    ? html`<img src=${`api/songs/photos/${song.photos[0]}`} alt="" loading="lazy" />`
+    ? html`<img src=${`api/songs/photos/${song.photos[0]}?small`} alt="" loading="lazy" />`
     : html`<span class="sg-thumb"><${Icon} name="note" /></span>`;
   if (song.pending || (song.failed && !song.sections.length)) {
     return html`<div class=${`card sg-song ${song.pending ? "reading" : "failed"}`} role="status">
@@ -186,31 +231,7 @@ const plain = (text) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").to
 
 function Library({ data, act, setData }) {
   const [writing, setWriting] = useState(false);
-  const [progress, setProgress] = useState(null);
   const [search, setSearch] = useState("");
-  /** Send photos to be read, a song each group; returns the groups that did not get there. */
-  const send = async (groups) => {
-    const total = groups.flat().length;
-    let sent = 0;
-    let done = 0;
-    try {
-      for (const group of groups) {
-        const photos = [];
-        for (const file of group) {
-          sent += 1;
-          setProgress(total === 1 ? "Subiendo la foto…" : `Subiendo la foto ${sent} de ${total}…`);
-          photos.push((await songsApi("/photos", "POST", await shrink(file))).photo);
-        }
-        setData(await songsApi("/read", "POST", { photos }));
-        done += 1;
-      }
-    } catch (error) {
-      toast(error.message);
-    } finally {
-      setProgress(null);
-    }
-    return groups.slice(done);
-  };
   const create = async (song) => {
     const answer = await act("", "POST", song);
     if (!answer) return false;
@@ -221,7 +242,7 @@ function Library({ data, act, setData }) {
   const words = plain(search.trim());
   const shown = data.songs.filter((song) => !words || plain(`${song.title} ${song.author} ${firstWords(song)}`).includes(words));
   return html`
-    <${Capture} ai=${data.ai} progress=${progress} onSend=${send} onWrite=${() => setWriting(true)} />
+    <${Capture} ai=${data.ai} onSent=${setData} onWrite=${() => setWriting(true)} />
     ${data.songs.length > 0 &&
     html`<div class="sg-list-head"><h3>${data.songs.length === 1 ? "1 canción" : `${data.songs.length} canciones`}</h3>
       ${data.songs.length > 8 && html`<label class="sg-search"><${Icon} name="search" /><input type="search" placeholder="Buscar" aria-label="Buscar canción" value=${search} onInput=${(event) => setSearch(event.target.value)} /></label>`}
@@ -237,9 +258,12 @@ function Library({ data, act, setData }) {
 // ---- the tool -------------------------------------------------------------------------------------
 
 export function Songbook() {
-  const [data, setData] = useState(null);
+  const [data, show] = useState(null);
   const [error, setError] = useState("");
   const sub = useSub();
+  /** The songs as they come, with what this device has not been able to save yet. */
+  const setData = useCallback((answer) => show({ ...answer, songs: resume(answer.songs, songsApi, onSaved) }), []);
+  const onSaved = useCallback((saved) => show((now) => now && { ...now, songs: now.songs.map((item) => (item.id === saved.id ? { ...item, ...saved } : item)) }), []);
   const load = useCallback(() => songsApi().then((answer) => { setData(answer); setError(""); }, (problem) => setError(problem.message)), []);
   useEffect(() => { load(); }, []);
   const act = useCallback(async (path, method, body) => {
@@ -279,9 +303,8 @@ export function Songbook() {
       ai=${data.ai}
       notation=${data.book.notation}
       onNotation=${(notation) => act("/book", "PUT", { notation })}
-      onSaved=${(saved) => setData((now) => ({ ...now, songs: now.songs.map((item) => (item.id === saved.id ? { ...item, ...saved } : item)) }))}
-      onRead=${async () => (await act(`/${song.id}/read`, "POST", {})) && (location.hash = HOME)}
-      onRemove=${async () => (await act(`/${song.id}`, "DELETE")) && (location.hash = HOME)}
+      onRead=${async () => forget(song.id) || ((await act(`/${song.id}/read`, "POST", {})) && (location.hash = HOME))}
+      onRemove=${async () => forget(song.id) || ((await act(`/${song.id}`, "DELETE")) && (location.hash = HOME))}
       home=${HOME}
     />`;
   }

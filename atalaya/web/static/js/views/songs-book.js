@@ -171,8 +171,9 @@ export function BookTab({ data, act, home }) {
   const usable = data.songs.filter((song) => !song.pending && song.sections.length);
   const chosen = book.songs.map((id) => usable.find((song) => song.id === id)).filter(Boolean);
   const rest = usable.filter((song) => !book.songs.includes(song.id));
-  const set = (changes) => act("/book", "PUT", changes);
-  const pick = (songs) => set({ songs });
+  // One after another: an answer that comes late must not undo what was tapped after it.
+  const turn = useRef(Promise.resolve());
+  const set = (changes) => (turn.current = turn.current.then(() => act("/book", "PUT", changes)));
   const stamp = JSON.stringify([book, chosen.map((song) => [song.id, song.rev])]);
   const pdf = usePdf("api/songs/book.pdf", `${book.title}.pdf`, chosen.length ? stamp : "");
   if (!usable.length) return html`<p class="card empty">Todavía no hay canciones. <a href=${home}>Digitaliza la primera</a>.</p>`;
@@ -197,13 +198,13 @@ export function BookTab({ data, act, home }) {
       <div class="card sg-box">
         <div class="sg-list-head"><h3>${chosen.length === 1 ? "1 canción elegida" : `${chosen.length} canciones elegidas`}</h3>
           <span class="sg-row">
-            ${chosen.length > 2 && html`<button type="button" class="btn small" onClick=${() => pick([...chosen].sort((a, b) => a.title.localeCompare(b.title, "es")).map((song) => song.id))}>Ordenar A–Z</button>`}
-            ${rest.length > 1 && html`<button type="button" class="btn small" onClick=${() => pick([...book.songs, ...rest.map((song) => song.id)])}>Añadir todas</button>`}
+            ${chosen.length > 2 && html`<button type="button" class="btn small" onClick=${() => set({ order: [...chosen].sort((a, b) => a.title.localeCompare(b.title, "es")).map((song) => song.id) })}>Ordenar A–Z</button>`}
+            ${rest.length > 1 && html`<button type="button" class="btn small" onClick=${() => set({ add: rest.map((song) => song.id) })}>Añadir todas</button>`}
           </span>
         </div>
-        ${chosen.length > 0 && html`<${Order} songs=${chosen} onChange=${pick} onDrop=${(id) => pick(book.songs.filter((one) => one !== id))} />`}
+        ${chosen.length > 0 && html`<${Order} songs=${chosen} onChange=${(order) => set({ order })} onDrop=${(drop) => set({ drop })} />`}
         ${rest.length > 0 && html`<div class="sg-rest"><small>Fuera del cancionero</small>
-          ${rest.map((song) => html`<button type="button" key=${song.id} onClick=${() => pick([...book.songs, song.id])}><${Icon} name="plus" /><span>${song.title}</span></button>`)}</div>`}
+          ${rest.map((song) => html`<button type="button" key=${song.id} onClick=${() => set({ add: [song.id] })}><${Icon} name="plus" /><span>${song.title}</span></button>`)}</div>`}
       </div>
       <div class="card sg-box">
         <h3>Cómo se imprime</h3>

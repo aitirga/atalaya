@@ -870,8 +870,11 @@ Atalaya was restarting is not given more than ten minutes late. `GET
   matches of the next 7 days with their hour in the house's time, the tournaments
   on and coming, the last results and a few news. It needs `openai_api_key`; a
   game whose look-up fails keeps yesterday's and is tried again half an hour
-  later. The round arrow makes it again now (at most every ten minutes);
-  `esports_briefing: false` leaves only that.
+  later. A game with nothing on is not asked about every day: its briefing waits
+  until the eve of its next match or tournament, three days at most. The
+  morning's run goes first at OpenAI's slow tier (flex), whose tokens cost half,
+  and as usual when that is refused. The round arrow makes it again now (at most
+  every ten minutes); `esports_briefing: false` leaves only that.
 - **Now.** The match being played, with **Watch on the TV**, and the streams
   live in each game, each with its picture: YouTube's live videos and the
   favourite Twitch channels, live or not (from the picture Twitch publishes of
@@ -1202,25 +1205,33 @@ token, readable only by Atalaya).
 print or to follow on a phone.
 
 - **Canciones**: take a photo of a sheet, or choose several (a song in each, or
-  the pages of one, up to 4). The main model reads the words as they are on the
-  paper and the chords written over them, by hand or printed, in Do Re Mi or in
-  C D E, and leaves each chord over the letter it stood on. It takes some ten
-  seconds and one request of the budget. A sheet with several songs gives one
-  song each. What it could not read well is marked to check, in amber. A song
-  can also be typed or pasted, its chords on the line above or in `[brackets]`.
+  the pages of one, up to 4). GPT-6.2 Sol, the best value of seven models tried
+  on hard sheets (the assistant's own model if the account does not have it),
+  reads the words as they are on the paper and the chords written over them, by
+  hand or printed, in Do Re Mi or in C D E, and leaves each chord over the letter
+  it stood on. It takes some twenty seconds, 2 or 3 cents and one request of the
+  budget. A sheet with several songs gives one song each, and one photographed
+  sideways is turned. What it could not read well is marked to check, in amber,
+  with the other reading when there is one. Photos that could not be sent wait to
+  be tried again. A song can also be typed or pasted, its chords on the line above
+  or in `[brackets]`.
 - **The editor**: drag a chord to its letter, on that line or another; tap one to
-  change it, nudge it or take it away; tap a letter to put one there. It moves
-  the whole song up or down by semitones and copies the chords of a verse to the
-  next by syllable. **Letra** edits the words with the chords staying over
-  theirs, the sections, the title and the capo. The photo stays beside the song
-  to compare. It saves on its own, with undo; when the song changed on another
-  device meanwhile, that version is kept and shown.
+  change it, nudge it or take it away; tap a letter to put one there. The line is
+  shown as it is on the sheet, cut out of its photo, beside its chord. **Revisar**
+  goes from one doubtful chord to the next, each settled with a tap. It moves the
+  whole song up or down by semitones and copies the chords of a verse, by
+  syllable, to another or to all those without them. **Letra** edits the words
+  with the chords staying over theirs, the sections (an empty line cuts one in
+  two; they can be joined and repeated), the title and the capo. It saves on its
+  own, with undo; what is changed with no connection is kept in the browser and
+  sent when it is back. When the song changed on another device meanwhile, that
+  version is kept and shown.
 - **Imprimir**: the title and subtitle («Kantutegia» and «Gabonak» with the year of
   this Christmas until somebody writes others), the cover, in colour or in black
   and white (Olentzero, alone or with Mari Domingi, a snowed-in baserria, a singing
   round, a wreath, a tree or the title alone; drawn once with an image model by
-  `tools/songbook_covers.py`, nothing is spent on them later), the songs that go in and their order, the words alone or with the
-  chords, and the paper: 1, 2 or 4 songs a page, a booklet to fold (print it on
+  `tools/songbook_covers.py`, nothing is spent on them later), the songs that go in
+  and their order, the words alone or with the chords, and the paper: 1, 2 or 4 songs a page, a booklet to fold (print it on
   both sides, turning on the short edge) or a compact one with the songs one after
   another. Each song takes the largest type that fits. The pages are shown as they
   will be printed.

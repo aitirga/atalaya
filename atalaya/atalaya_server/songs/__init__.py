@@ -17,6 +17,7 @@ import secrets
 import shutil
 import subprocess
 import tempfile
+import unicodedata
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
@@ -82,6 +83,23 @@ def count_pages(document: bytes) -> int:
     return len(re.findall(rb"/Type\s*/Page\b", document))
 
 
+def which(song: dict[str, Any], found: list[dict[str, Any]], beside: list[dict[str, Any]]) -> int | None:
+    """Which of the songs found on its sheet is this one, read again: by its title or by where it was."""
+
+    def plain(title: str) -> str:
+        letters = unicodedata.normalize("NFD", title.casefold())
+        return "".join(letter for letter in letters if letter.isalnum())
+
+    titles = [plain(one["song"]["title"]) for one in found]
+    if (mine := plain(song["title"])) in titles:
+        return titles.index(mine)
+    if len(found) == 1 and not beside:
+        return 0
+    place = song.get("place")
+    taken = {plain(one["title"]) for one in beside}
+    return place if isinstance(place, int) and place < len(found) and titles[place] not in taken else None
+
+
 async def _raw(request: web.Request, limit: int) -> bytes:
     data = bytearray()
     async for chunk in request.content.iter_chunked(65536):
@@ -116,6 +134,7 @@ def setup(
             left.unlink(missing_ok=True)
     jobs: set[asyncio.Task[None]] = set()
     reading = asyncio.Semaphore(3)
+    printing = asyncio.Lock()
     printed: dict[str, bytes] = {}  # the last books made, by what they hold
 
     async def close(_app: web.Application) -> None:
@@ -162,24 +181,48 @@ def setup(
 
     # ---- reading photos ----------------------------------------------------------------------
 
-    async def read(song: dict[str, Any], again: bool = False) -> None:
-        before = song["title"]
+    def stand_up(song: dict[str, Any], pages: list[bytes], turns: list[int]) -> None:
+        """Keep a photo taken sideways as it is read, under another name: browsers keep the old one."""
+        for i, turn in enumerate(turns):
+            if turn:
+                old, name = song["photos"][i], f"{secrets.token_hex(12)}.jpg"
+                (photos / name).write_bytes(reader.turned(pages[i], turn))
+                song["photos"][i] = name
+                if old not in songs.used_photos():
+                    (photos / old).unlink(missing_ok=True)
+
+    async def read(song: dict[str, Any]) -> None:
+        again = bool(song["sections"])  # not the first time, unless that one failed
         try:
             async with reading:
-                found = await reader.read(assistant, [photos / name for name in song["photos"]])
+                pages = [await asyncio.to_thread((photos / name).read_bytes) for name in song["photos"]]
+                found, turns = await reader.read(assistant, pages)
             if song not in songs.songs:
                 return  # deleted meanwhile
             if not found:
                 song["failed"] = "No se ve ninguna canción en la foto. Prueba con otra más cerca y con luz."
                 return
-            first, *others = found
             if again:  # the other songs of the sheet are here already
-                first, others = next((one for one in found if one["song"]["title"] == before), first), []
+                beside = [one for one in songs.songs if one is not song and one["photos"] == song["photos"]]
+                if (mine := which(song, found, beside)) is None:
+                    song["failed"] = "Esta canción no se encuentra en la foto. Se queda como estaba."
+                    return
+                places, others = [mine], []
+                for section in found[mine]["song"]["sections"] if any(turns) else []:
+                    for line in section["lines"]:
+                        line.pop("box", None)  # the photo stays as the other songs know it
+            else:
+                await asyncio.to_thread(stand_up, song, pages, turns)
+                places, others = [0], found[1:]
+            first = found[places[0]]
             song.update(first["song"], doubts=first["doubts"], rev=song["rev"] + 1, changed=int(songs.clock()))
+            song["place"] = places[0]
             song.pop("failed", None)
             last = song["id"]
-            for other in others:  # several songs on one sheet
-                last = songs.add(other["song"], photos=song["photos"], after=last, doubts=other["doubts"])["id"]
+            for place, other in enumerate(others, 1):  # several songs on one sheet
+                last = songs.add(
+                    other["song"], photos=[*song["photos"]], after=last, doubts=other["doubts"], place=place
+                )["id"]
         except (ai.AssistantError, OSError) as error:
             log.warning("a song sheet could not be read: %s", error)
             song["failed"] = "No se pudo leer la foto. Vuelve a intentarlo."
@@ -192,8 +235,8 @@ def setup(
                 song["title"] = "Sin título"
             songs.save()
 
-    def start(song: dict[str, Any], again: bool = False) -> None:
-        job = asyncio.create_task(read(song, again))
+    def start(song: dict[str, Any]) -> None:
+        job = asyncio.create_task(read(song))
         jobs.add(job)
         job.add_done_callback(jobs.discard)
 
@@ -239,7 +282,7 @@ def setup(
         spend(request)
         song["pending"] = True
         song.pop("failed", None)
-        start(song, again=True)
+        start(song)
         return reply(request)
 
     async def photo(request: web.Request) -> web.StreamResponse:
@@ -247,7 +290,11 @@ def setup(
         path = photos / request.match_info["photo"]
         if not path.exists():
             raise web.HTTPNotFound()
-        return web.FileResponse(path, headers={"Cache-Control": "private, max-age=604800"})
+        headers = {"Cache-Control": "private, max-age=604800"}
+        if "small" in request.query:  # for the list of songs
+            picture = await asyncio.to_thread(lambda: reader.small(path.read_bytes()))
+            return web.Response(body=picture, content_type="image/jpeg", headers=headers)
+        return web.FileResponse(path, headers=headers)
 
     # ---- songs ---------------------------------------------------------------------------------
 
@@ -277,7 +324,7 @@ def setup(
         if song.get("pending"):
             raise web.HTTPConflict(text="Se está leyendo la foto")
         try:
-            songs.change(song, body.get("song"), body.get("rev"))
+            songs.change(song, body.get("song"), body.get("rev"), body.get("save"))
         except Stale:
             return web.json_response({"ok": False, "stale": True, "song": song}, status=409, headers=PRIVATE)
         return web.json_response({"ok": True, "rev": song["rev"], "changed": song["changed"]}, headers=PRIVATE)
@@ -305,12 +352,13 @@ def setup(
             raise web.HTTPConflict(text="Elige al menos una canción")
         book = songs.current()
         key = hashlib.sha256(json.dumps([book, chosen], sort_keys=True).encode()).hexdigest()[:16]
-        if key not in printed:
-            made = await asyncio.to_thread(pdf.book_pdf, deepcopy(chosen), book)
-            while len(printed) >= 2:
-                printed.pop(next(iter(printed)))
-            printed[key] = made
-        return key, printed[key]
+        async with printing:  # one at a time: they share the fonts' ruler, and two may ask for the same book
+            if key not in printed:
+                made = await asyncio.to_thread(pdf.book_pdf, deepcopy(chosen), book)
+                while len(printed) >= 2:
+                    printed.pop(next(iter(printed)))
+                printed[key] = made
+            return key, printed[key]
 
     async def book_pages(request: web.Request) -> web.Response:
         """How many pages the book has now, and the key the preview asks for them with."""
@@ -366,9 +414,10 @@ def setup(
             raise web.HTTPNotFound(text="No hay ningún enlace abierto")
         when = until(current["end"], zone())
         book = songs.book
-        document = await asyncio.to_thread(
-            pdf.poster_pdf, book["title"], link(request), when, book["cover_art"], book["cover_color"]
-        )
+        async with printing:
+            document = await asyncio.to_thread(
+                pdf.poster_pdf, book["title"], link(request), when, book["cover_art"], book["cover_color"]
+            )
         headers = {**PRIVATE, "Content-Disposition": 'inline; filename="Cancionero-QR.pdf"'}
         return web.Response(body=document, content_type="application/pdf", headers=headers)
 

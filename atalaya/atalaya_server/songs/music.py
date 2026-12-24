@@ -23,21 +23,28 @@ _TO_LATIN = {"C": "Do", "D": "Re", "E": "Mi", "F": "Fa", "G": "Sol", "A": "La", 
 _STEPS = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 _NAMES = ("C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B")
 
+_ROOT = "sol|do|re|ré|mi|fa|la|si|[a-g]"
 _QUALITY = re.compile(r"m?(?:maj|dim|aug|sus|add|[#b]?\d{1,2}|[()/,])*")
 CANONICAL = re.compile(r"([A-G])([#b]?)([^/]*(?:/\d+)?)(?:/([A-G])([#b]?))?")
 
 
 def _quality(rest: str, shouted: bool) -> str | None:
     """What follows the root as "m7", "maj7", "sus4"..., "" for a plain major chord, or None if it is not one."""
+    if re.fullmatch(r"\s+M", rest):  # "DO M" says it is major; "LAM", all together, is A minor
+        return ""
     text = re.sub(r"\s+", "", rest)
-    for written, plain in (("Δ", "maj7"), ("°", "dim"), ("º", "dim"), ("ø", "m7b5"), ("+", "aug")):
+    for written, plain in (("Δ", "maj7"), ("°", "dim"), ("º", "dim"), ("ø", "m7b5"), ("+", "aug"), ("ª", "")):
         text = text.replace(written, plain)
     text = re.sub(r"^7M$", "maj7", text)
+    text = re.sub(r"(?i)^(mayor|major)(?=7)", "maj", text)
+    text = re.sub(r"(?i)^(mayor|major)", "", text)
+    text = re.sub(r"(?i)^(menor|minor|min)", "m", text)
     if re.match(r"M(?!aj|AJ)", text):  # CM7 is major; LAM7, all in capitals, is A minor
         text = ("m" if shouted else "maj") + text[1:]
     text = text.lower()
-    text = re.sub(r"^(menor|minor|min|mi(?!n)|-)", "m", text)
-    text = re.sub(r"^(mayor|major)", "", text).replace("-", "b")
+    text = re.sub(r"^(mi|-)", "m", text)
+    text = re.sub(r"aum(entado)?", "aug", text)
+    text = re.sub(r"dis(m(inuido)?)?", "dim", text).replace("-", "b")
     if text == "maj":
         text = ""
     return text if _QUALITY.fullmatch(text) else None
@@ -56,8 +63,11 @@ def _read_root(text: str) -> tuple[str, str, bool] | None:
 
 def read_chord(written: Any) -> str | None:
     """A chord as somebody wrote it ("LAm", "Sol7", "Re-", "F#m/C#", "Sib") in English notation, or None."""
-    text = str(written or "").strip().replace("♯", "#").replace("♭", "b")
-    text = re.sub(r"(?i)^(sol|do|re|mi|fa|la|si|[a-g])\s*(sostenido|bemol)", _spelled, text)
+    text = re.sub(r"[–−—]", "-", str(written or "")).replace("♯", "#").replace("♭", "b")
+    text = re.sub(r"[\s*.,;:]+$", "", text).strip()
+    text = re.sub(r"^\(([^()]*)\)$", r"\1", text).strip()
+    text = re.sub(rf"(?i)^({_ROOT})\s*(sostenido|bemol)", _spelled, text)
+    text = re.sub(rf"(?i)(^|/)\s*({_ROOT})\s+(#|b(?!\d))", r"\1\2\3", text)  # "Si b", "Re/Fa #"
     if not text or len(text) > 16:
         return None
     head, slash, bass = text.rpartition("/")
@@ -88,9 +98,15 @@ def _candidates(text: str) -> list[tuple[str, str, bool]]:
     return found
 
 
+def _known(name: str) -> re.Match[str] | None:
+    """The parts of a chord; None for what only starts like one ("Fin")."""
+    match = CANONICAL.fullmatch(name)
+    return match if match and _QUALITY.fullmatch(match[3]) else None
+
+
 def shift_chord(name: str, steps: int) -> str:
     """The chord `steps` semitones up (or down); what is not a chord stays as it is."""
-    match = CANONICAL.fullmatch(name)
+    match = _known(name)
     if not match or steps % 12 == 0:
         return name
 
@@ -104,7 +120,7 @@ def shift_chord(name: str, steps: int) -> str:
 def show_chord(name: str, notation: str = "latin", steps: int = 0) -> str:
     """The chord as it is printed: "Am7" as "Lam7" for who reads Do Re Mi."""
     name = shift_chord(name, steps)
-    match = CANONICAL.fullmatch(name)
+    match = _known(name)
     if not match or notation != "latin":
         return name
     bass = f"/{_TO_LATIN[match[4]]}{match[5]}" if match[4] else ""
@@ -122,26 +138,34 @@ def words(value: Any, limit: int = 120) -> str:
     return " ".join(text.split())[:limit]
 
 
-def _line_text(value: Any) -> str:
+def _letters(value: Any) -> str:
     """As `words`, but the spaces inside a line stay: a chord may stand over one."""
     text = unicodedata.normalize("NFC", str(value or "")).replace("\t", "    ")
     text = re.sub(r"[\x00-\x1f\x7f\u200b-\u200f\u2028-\u202e\ufeff\ud800-\uffff]", "", text)
-    return "".join(letter for letter in text if ord(letter) < 0x10000)[:MAX_TEXT].rstrip()
+    return "".join(letter for letter in text if ord(letter) < 0x10000)
 
 
 def clean_line(line: Any) -> dict[str, Any]:
     line = line if isinstance(line, dict) else {"text": line}
-    text = _line_text(line.get("text"))
+    text = _letters(line.get("text"))[:MAX_TEXT].rstrip()
     chords = []
     for chord in (line.get("chords") if isinstance(line.get("chords"), list) else [])[:MAX_CHORDS]:
         if not isinstance(chord, dict) or not (written := words(chord.get("name"), 16)):
             continue
         at = chord.get("at")
         at = min(max(at, 0), len(text)) if isinstance(at, int) and not isinstance(at, bool) else 0
-        chords.append(
-            {"at": at, "name": read_chord(written) or written, **({"doubt": True} if chord.get("doubt") else {})}
-        )
-    return {"text": text, "chords": sorted(chords, key=lambda chord: chord["at"])}
+        kept = {"at": at, "name": read_chord(written) or written}
+        if chord.get("doubt"):
+            kept["doubt"] = True
+            other = words(chord.get("alt"), 16)
+            if other and (other := read_chord(other) or other) != kept["name"]:
+                kept["alt"] = other
+        chords.append(kept)
+    clean = {"text": text, "chords": sorted(chords, key=lambda chord: chord["at"])}
+    box = line.get("box")  # where it is on the sheet: the photo, and left, top, right and bottom in thousandths
+    if isinstance(box, list) and len(box) == 5 and all(type(side) is int and 0 <= side <= 1000 for side in box):
+        clean["box"] = box
+    return clean
 
 
 def clean_song(raw: Any) -> dict[str, Any]:
@@ -168,17 +192,15 @@ def clean_song(raw: Any) -> dict[str, Any]:
 
 
 def inline_line(text: Any) -> dict[str, Any]:
-    """ "[C]Noche de [G?]paz" as a line with its chords; the «?» is the reader's doubt."""
+    """ "[C]Noche de [G?Gm]paz" as a line with its chords; after the reader's «?» comes what else it may say."""
     plain, chords, last = "", [], 0
-    source = str(text or "")
-    for match in re.finditer(r"\[([^\[\]]{1,18})\]", source):
-        name, doubt = match[1].strip(), False
-        if name.endswith("?"):
-            name, doubt = name[:-1].strip(), True
+    source = _letters(text)  # before anything is counted
+    for match in re.finditer(r"\[([^\[\]]{1,24})\]", source):
+        name, doubt, alt = (piece.strip() for piece in match[1].partition("?"))
         plain += source[last : match.start()]
         last = match.end()
         if name:
-            chords.append({"at": len(plain), "name": name, **({"doubt": True} if doubt else {})})
+            chords.append({"at": len(plain), "name": name, **({"doubt": True, "alt": alt} if doubt else {})})
     return clean_line({"text": plain + source[last:], "chords": chords})
 
 
@@ -196,14 +218,30 @@ def _heading(line: str) -> str | None:
     return next((kind for kind, group in zip(KINDS[1:], match.groups(), strict=True) if group), "verse")
 
 
-def _chord_row(line: str) -> list[tuple[int, str]] | None:
+def _chord_row(line: str, words_follow: bool = False) -> list[tuple[int, str]] | None:
     """The chords of a line that only has chords, each with its column; None when it has words."""
-    tokens = [(match.start(), match[0].strip("|()")) for match in re.finditer(r"\S+", line)]
-    tokens = [(column, token) for column, token in tokens if token and token not in ("-", "–", "/", "%")]
+    tokens: list[tuple[int, str]] = []
+    end = -1
+    for match in re.finditer(r"\S+", line):
+        token = match[0].strip("|") if match[0].strip("|()") else ""
+        if tokens and match.start() == end + 1 and re.fullmatch(r"[#b]?(m|7|maj7|m7|dim|aum|sus4)?", token):
+            together = f"{tokens[-1][1]} {token}"  # "Si b", "La m", "Fa # m"
+            if read_chord(together):
+                tokens[-1] = (tokens[-1][0], together)
+                end = match.end()
+                continue
+        end = match.end()
+        if token and token not in ("-", "–", "/", "%"):
+            tokens.append((match.start(), token))
     if not tokens or any(read_chord(token) is None for _, token in tokens):
         return None
-    if len(tokens) == 1 and tokens[0][1] in ("La", "Si", "Mi", "la", "si", "mi", "A", "a", "E", "e"):
-        return None if line == line.lstrip() else tokens  # a word on its own, unless it hangs over the next line
+    if line != line.lstrip():
+        return tokens  # hanging over the next line: nobody writes words like that
+    said = [re.sub(r"\W", "", token) for _, token in tokens]
+    if len(said) == 1 and said[0].lower() in ("la", "si", "mi", "a", "e"):
+        return tokens if said[0][0].isupper() and words_follow else None
+    if len({token.lower() for token in said}) == 1 and said[0].lower() in _LATIN and "  " not in line:
+        return None  # "La la la"
     return tokens
 
 
@@ -226,8 +264,8 @@ def from_text(text: str) -> list[dict[str, Any]]:
             add(clean_line({"text": "", "chords": [{"at": 0, "name": name} for _, name in waiting]}))
         waiting = None
 
-    for raw in str(text).replace("\r\n", "\n").replace("\r", "\n").split("\n")[:1000]:
-        line = raw.replace("\t", "    ").rstrip()
+    written = [_letters(raw).rstrip() for raw in re.split(r"\r\n|\r|\n", str(text))[:1000]]
+    for number, line in enumerate(written):
         if not line.strip():
             flush()
             if current is not None and current["lines"]:
@@ -238,7 +276,7 @@ def from_text(text: str) -> list[dict[str, Any]]:
             current = {"kind": kind, "lines": []}
             sections.append(current)
             continue
-        if (row := _chord_row(line)) is not None:
+        if (row := _chord_row(line, words_follow=any(written[number + 1 : number + 2]))) is not None:
             flush()
             waiting = row
             continue
