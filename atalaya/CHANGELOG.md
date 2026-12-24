@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.155
+
+- Cancionero: transporta una canción directamente al tono que elijas, acordes complejos (C/D, aug, alt, b9…), C D E por defecto y Δ para maj7. Mi versión, con acordes alternativos y el Trans del piano, que se enseña y no se aplica. La lectura de fotos busca también puentes. Portada nueva de Olentzero.
+
 ## 0.10.154
 
 - Nutrition: la predicción de peso ya no desaparece a medianoche. Hasta que te peses se ve la previsión de hoy, y al apuntar el peso, la de mañana.
