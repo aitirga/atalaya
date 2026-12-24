@@ -344,8 +344,9 @@ export function Songbook() {
 
   if (!data) return error ? html`<button type="button" class="card empty" onClick=${load}>${error} · Reintentar</button>` : html`<div class="card empty">Abriendo el cancionero…</div>`;
   const song = /^[0-9a-f]{12}$/.test(sub) ? data.songs.find((item) => item.id === sub) : null;
-  if (song && !song.pending) {
-    return html`<${SongEditor}
+  const singing = location.hash.endsWith("/directo"); // put right in the middle of singing, which goes on behind
+  const back = singing ? `${HOME}/directo` : HOME;
+  const editor = song && !song.pending && html`<${SongEditor}
       key=${song.id}
       kept=${song}
       ai=${data.ai}
@@ -353,12 +354,12 @@ export function Songbook() {
       onPlay=${() => act(`/${song.id}/play`, "POST", {})}
       notation=${data.book.notation}
       onNotation=${(notation) => act("/book", "PUT", { notation })}
-      onRead=${async () => forget(song.id) || ((await act(`/${song.id}/read`, "POST", {})) && (location.hash = HOME))}
-      onRemove=${async () => forget(song.id) || ((await act(`/${song.id}`, "DELETE")) && (location.hash = HOME))}
-      home=${HOME}
+      onRead=${async () => forget(song.id) || ((await act(`/${song.id}/read`, "POST", {})) && (location.hash = back))}
+      onRemove=${async () => forget(song.id) || ((await act(`/${song.id}`, "DELETE")) && (location.hash = back))}
+      home=${back}
     />`;
-  }
-  const tab = TABS.some((item) => item.value === sub) ? sub : "";
+  if (editor && !singing) return editor;
+  const tab = singing ? "directo" : TABS.some((item) => item.value === sub) ? sub : "";
   return html`<div class="songs">
     <div class="sg-head">
       <h2>Cancionero</h2>
@@ -367,7 +368,7 @@ export function Songbook() {
     </div>
     ${tab === "libro" ? html`<${BookTab} data=${data} act=${act} home=${HOME} />`
       : tab === "qr" ? html`<${ShareTab} data=${data} act=${act} home=${HOME} />`
-      : tab === "directo" ? html`<${LiveTab} data=${data} load=${load} home=${HOME} />`
+      : tab === "directo" ? html`<${LiveTab} data=${data} load=${load} home=${HOME} edited=${editor ? song : null} editor=${editor} />`
       : html`<${Library} data=${data} act=${act} setData=${setData} />`}
   </div>`;
 }

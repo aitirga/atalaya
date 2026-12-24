@@ -9,6 +9,7 @@ import { Found, find } from "./find.js";
 import { call, useAwake, useBook } from "./follow.js";
 import { firstWords, keyOf, shiftKey, showChord } from "./model.js";
 import { SongSheet } from "./sheet.js";
+import { wishOf, wishSaid } from "./wish.js";
 
 const SIZES = [15, 17, 19, 22, 26, 31];
 const SPEEDS = [14, 24, 38]; // px a second at the middle size
@@ -53,6 +54,7 @@ const DOWN = "M12 5v13M6 13l6 6 6-6";
 const UP = "M6 15l6-6 6 6";
 const CHEVRON = "M6 9l6 6 6-6";
 const PLUS = "M12 5v14M5 12h14";
+const CROSS = "M6 6l12 12M18 6L6 18";
 const LENS = "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l4.5 4.5";
 const PAUSE = "M8 5v14M16 5v14";
 const HEART = "M12 20.3S4 15.6 4 9.9A4.4 4.4 0 0 1 12 7.4a4.4 4.4 0 0 1 8 2.5c0 5.7-8 10.4-8 10.4z";
@@ -100,7 +102,7 @@ function Panel({ book, prefs, tone, steps, setSteps, close }) {
     </section>`;
 }
 
-function Song({ book, live, following, index, open, prefs }) {
+function Song({ book, live, following, index, open, ask, prefs }) {
   const song = book.songs[index];
   const touch = useRef(null);
   const paper = useRef(null);
@@ -152,6 +154,7 @@ function Song({ book, live, following, index, open, prefs }) {
     <header class="bk-bar">
       <button type="button" class="bk-back" onClick=${() => open(null)}><${Arrow} d=${LEFT} />Kantuak</button>
       <span class="bk-tools">
+        ${live && html`<button type="button" class="bk-ask" onClick=${ask}><${Arrow} d=${PLUS} />Eskatu</button>`}
         ${book.chords && html`<button type="button" aria-pressed=${String(chords)} onClick=${() => prefs.setChords(!chords)}>Akordeak</button>`}
         <button type="button" aria-label="Letra, tonua eta gehiago" aria-expanded=${String(panel)} onClick=${() => setPanel(!panel)}><small>A</small><big>A</big></button>
       </span>
@@ -168,7 +171,23 @@ function Song({ book, live, following, index, open, prefs }) {
   </article>`;
 }
 
-function Cover({ book, live, open, hearts, love, add, seek }) {
+/** What this phone has asked for, and what became of each: who asks for a song wants to know it was heard. */
+function Wishes({ book, live, hearts, love }) {
+  const known = [...book.songs, ...(book.more || [])];
+  const mine = hearts.map((id) => known.find((song) => song.id === id)).filter(Boolean).map((song) => ({ song, wish: wishOf(live, song.id) }));
+  if (!mine.length) return null;
+  return html`<section class="bk-wishes"><h2>Zure eskaerak</h2><ul>${mine.map(({ song, wish }) => html`<li key=${song.id} class=${wish.is}>
+    <span>${song.title}</span><small role="status">${wishSaid(wish)}</small>
+    ${wish.is !== "now" && html`<button type="button" aria-label=${`${song.title}: eskaera kendu`} onClick=${() => love(song.id, false)}><${Arrow} d=${CROSS} /></button>`}</li>`)}</ul></section>`;
+}
+
+function Cover({ book, live, open, hearts, love, add, seek, asking }) {
+  const field = useRef(null);
+  useEffect(() => { // they came to ask for one
+    if (!asking) return;
+    field.current?.scrollIntoView({ block: "start" });
+    field.current?.focus({ preventScroll: true });
+  }, [asking]);
   const [search, setSearch] = useState("");
   const [all, setAll] = useState(false);
   const [adding, setAdding] = useState(null);
@@ -183,16 +202,19 @@ function Cover({ book, live, open, hearts, love, add, seek }) {
   const more = book.more || [];
   const shown = find(book.songs, words, true);
   const others = words ? find(more, words) : all ? more.map((song) => ({ song })) : [];
+  const canSeek = book.seek && live && words.length > 2;
   const bring = async (song) => {
     setAdding(song.id);
-    setNote((await add(song.id)) || `Gehituta: ${song.title}`);
+    setNote((await add(song.id)) || `Eskatuta: ${song.title}`);
     setAdding(null);
   };
   const outside = async () => {
+    if (seeking) return;
+    field.current?.blur(); // the keyboard would cover how it goes
     setSeeking(words);
     const [title, problem] = await seek(words);
     setSeeking("");
-    setNote(problem || `Gehituta: ${title}`);
+    setNote(problem || `Eskatuta: ${title}`);
     if (title) setSearch("");
   };
   const end = new Date(book.end * 1000);
@@ -210,8 +232,11 @@ function Cover({ book, live, open, hearts, love, add, seek }) {
       <h1>${book.title}</h1>
       ${book.subtitle && html`<p>${book.subtitle}</p>`}
     </header>
-    ${live && html`<p class="bk-hint">Markatu bihotz batekin gogoko dituzun kantuak: gidariak berehala ikusiko ditu.</p>`}
-    ${(book.seek || book.songs.length + more.length > 9) && html`<label class="bk-search"><${Arrow} d=${LENS} /><input type="search" enterkeyhint="search" placeholder="Izenburua edo letra" aria-label="Bilatu kantua" value=${search} onInput=${(event) => setSearch(event.target.value)} /></label>`}
+    ${live && html`<${Wishes} book=${book} live=${live} hearts=${hearts} love=${love} />
+      <h2 class="bk-what">Zer abestu nahi duzu?</h2>
+      <p class="bk-hint">Markatu bihotz batekin edo bilatu beste edozein kantu. Gidariak ikusiko du.</p>`}
+    ${(book.seek || book.songs.length + more.length > 9) && html`<label class="bk-search"><${Arrow} d=${LENS} /><input ref=${field} type="search" enterkeyhint="search" placeholder=${live && book.seek ? "Izenburua, abeslaria edo letra" : "Izenburua edo letra"} aria-label="Bilatu kantua" value=${search} onInput=${(event) => setSearch(event.target.value)}
+      onKeyDown=${(event) => { if (event.key !== "Enter" || event.isComposing) return; if (canSeek && !shown.length && !others.length) outside(); else event.target.blur(); }} /></label>`}
     <ol class="bk-cards">
       ${shown.map(({ song, line }) => {
         const i = book.songs.indexOf(song);
@@ -225,14 +250,14 @@ function Cover({ book, live, open, hearts, love, add, seek }) {
           ${live && !now && html`<button type="button" class="bk-heart" aria-pressed=${String(mine)} aria-label=${`${song.title} abestu nahi dut`} onClick=${() => love(song.id, !mine)}><${Arrow} d=${HEART} />${count > 0 && html`<small>${count}</small>`}</button>`}</li>`;
       })}
     </ol>
-    ${words && !shown.length && !others.length && html`<p class="bk-hint">Ez dago kantutegian.</p>`}
-    ${book.seek && live && (seeking || words.length > 2) && html`<button type="button" class="bk-more bk-seek" disabled=${!!seeking} onClick=${outside}><${Arrow} d=${LENS} /><span>${seeking ? `«${seeking}» bilatzen…` : `Bilatu «${words}» interneten`}</span></button>`}
-    ${seeking && html`<p class="bk-hint" role="status">Agertu bezain laster gehituko da.</p>`}
+    ${words && !shown.length && !others.length && !seeking && html`<p class="bk-hint">Ez dago kantutegian.${canSeek ? " Bilatu interneten:" : ""}</p>`}
+    ${(seeking || canSeek) && html`<button type="button" class="bk-more bk-seek" disabled=${!!seeking} onClick=${outside}><${Arrow} d=${LENS} /><span>${seeking ? `«${seeking}» bilatzen…` : `Bilatu «${words}» interneten`}</span></button>`}
+    ${seeking && html`<p class="bk-hint" role="status">Aurkitu bezain laster eskatuko da.</p>`}
     ${more.length > 0 && !words && html`<button type="button" class="bk-more" aria-expanded=${String(all)} onClick=${() => setAll(!all)}>${all ? "Ezkutatu besteak" : `Ikusi denak: beste ${more.length}`}<${Arrow} d=${all ? UP : CHEVRON} /></button>`}
-    ${others.length > 0 && html`<section class="bk-others"><h2>Gehitu abestu nahi duzuna</h2>
+    ${others.length > 0 && html`<section class="bk-others"><h2>Etxeko beste kantuak</h2>
       <ol class="bk-cards">${others.map(({ song, line }) => html`<li key=${song.id}><button type="button" class="bk-pick" disabled=${adding === song.id} onClick=${() => bring(song)}>
         <span><${Found} text=${song.title} query=${search} /></span><small><${Found} text=${line || song.author || song.first} query=${search} /></small>
-        <i>${adding === song.id ? "Gehitzen…" : html`<${Arrow} d=${PLUS} />Gehitu`}</i></button></li>`)}</ol></section>`}
+        <i>${adding === song.id ? "Eskatzen…" : html`<${Arrow} d=${PLUS} />Eskatu`}</i></button></li>`)}</ol></section>`}
     ${note && html`<p class="bk-note" role="status">${note}</p>`}
     <p class="bk-until">Eskuragarri: ${until} arte</p>`;
 }
@@ -262,6 +287,8 @@ function Book() {
   const [size, setSize] = useKept("size", 2);
   const [names, setNotation] = useKept("notation", null); // until they choose, as the book is printed
   const [speed, setSpeed] = useKept("speed", 1);
+  const [asking, setAsking] = useState(0);
+  const [session, setSession] = useKept("session", null);
   const prefs = { chords, setChords, size: Math.min(SIZES.length - 1, Math.max(0, size)), setSize, notation: names || book?.notation || "english", setNotation, speed: SPEEDS[speed] ? speed : 1, setSpeed };
   const setFollowing = (on) => { following.current = on; redraw((n) => n + 1); };
   useEffect(() => { document.title = book?.title || "Kantutegia"; }, [book?.title]);
@@ -291,6 +318,12 @@ function Book() {
     led.current = target;
     show(target);
   }, [target, !!book, following.current]);
+  // What was asked for on another night is over.
+  useEffect(() => {
+    if (!live || live.session === session) return;
+    setSession(live.session);
+    if (hearts.length) setHearts([]);
+  }, [live?.session]);
   // A heart already sung has done its job.
   useEffect(() => {
     const left = hearts.filter((id) => !live?.sung.includes(id));
@@ -305,8 +338,10 @@ function Book() {
     const id = next === null ? null : book.songs[next].id;
     if (live) setFollowing(id === live.song);
     led.current = id;
+    if (id !== null) setAsking(0);
     show(id);
   };
+  const ask = () => { open(null); setAsking((n) => n + 1); };
   const love = (song, on) => {
     setHearts(on ? [...hearts, song] : hearts.filter((id) => id !== song));
     call("/api/songbook/ask", { token: token(), device: DEVICE, song, on }).then((answer) => answer.live && setLive(answer.live), () => {});
@@ -327,8 +362,8 @@ function Book() {
   }, (error) => ["", (error.status && error.status < 504 && error.status !== 500 && error.message) || "Ezin izan da bilatu. Saiatu berriro."]);
   const index = book.songs.findIndex((song) => song.id === ident);
   return html`${index < 0
-      ? html`<${Cover} book=${book} live=${live} open=${open} hearts=${hearts} love=${love} add=${add} seek=${seek} />`
-      : html`<${Song} book=${book} live=${live} following=${following.current} index=${index} open=${open} prefs=${prefs} />`}
+      ? html`<${Cover} book=${book} live=${live} open=${open} hearts=${hearts} love=${love} add=${add} seek=${seek} asking=${asking} />`
+      : html`<${Song} book=${book} live=${live} following=${following.current} index=${index} open=${open} ask=${ask} prefs=${prefs} />`}
     ${live && html`<${Leader} book=${book} live=${live} following=${following.current} follow=${() => setFollowing(true)} />`}`;
 }
 

@@ -5,6 +5,10 @@ question open and is answered when there is something new (or after a while, to 
 reconnect when a phone wakes up, and the link's token stays in the body, out of every log. What the guests ask
 for with a heart stays in memory. They can also add a song of the house that is not in the book: it is sung with
 the rest while this lasts, and the book stays as it was. The chords are only for who leads.
+
+What they ask for waits (`wanted`) until whoever leads says yes, and it goes to the `queue`, or `no`. A song that had
+to be looked for, or given chords, `arrives` when it can be played: whoever leads is told on the page or, when they
+are not looking at it, on their phone.
 """
 
 from __future__ import annotations
@@ -14,7 +18,7 @@ import contextlib
 import re
 import secrets
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from typing import Any
 
 from .store import Songs
@@ -29,7 +33,25 @@ MAX_STEPS = 11
 MAX_ADDED = 8  # songs one phone can add
 MAX_SOUGHT = 4  # songs one phone can have looked for outside, which costs a little
 MAX_SOUGHT_ALL = 30
+MAX_TRAIL = 30  # songs one can go back through
+GLANCE_SECONDS = 3.0  # between one question and the next, whoever leads is still looking
 DEVICE = re.compile(r"[0-9a-f]{16}")
+
+# What is kept of a session. Its lists are never changed, but put anew.
+FRESH: dict[str, Any] = {
+    "session": "",  # its name, so that a phone forgets what it asked for in another
+    "song": None,
+    "section": None,
+    "since": 0,
+    "tones": {},
+    "sung": [],
+    "added": [],  # songs that are not of the book
+    "wanted": [],  # asked for, with nothing said yet
+    "queue": [],  # what comes next, in its order
+    "no": [],  # not today
+    "trail": [],  # the songs before this one
+    "place": None,  # how far the book has gone, whatever the queue has put in between
+}
 
 
 class Live:
@@ -43,6 +65,10 @@ class Live:
         self._adders: dict[str, str] = {}  # song added -> the device that did
         self._sought: list[str] = []  # who had a song looked for outside, once for each
         self.playing: list[str] = []  # songs whose chords are being thought of
+        self.tell: Callable[[str], None] = lambda _ident: None  # that a song has arrived, to who is not looking
+        self._arrived: list[str] = []
+        self._eyes: list[Callable[[], bool]] = []  # the pages of who leads that wait for news: whether each is gone
+        self._looked = float("-inf")
         self._here: dict[str, tuple[float, bool]] = {}  # device -> until when it counts, and whether it follows
         self._born = secrets.token_hex(3)
         self._turn = 0  # what everybody sees
@@ -92,24 +118,42 @@ class Live:
         now = self.ticks()
         return sum(1 for until, follows in self._here.values() if follows and until > now)
 
+    @contextlib.contextmanager
+    def watching(self, gone: Callable[[], bool]) -> Iterator[None]:
+        """Whoever leads has the page in front of them, until it is `gone`."""
+        self._eyes.append(gone)
+        try:
+            yield
+        finally:
+            self._eyes.remove(gone)
+            if not gone():
+                self._looked = self.ticks()
+
+    def watched(self) -> bool:
+        return self.ticks() - self._looked < GLANCE_SECONDS or any(not gone() for gone in self._eyes)
+
     # ---- what is sung ------------------------------------------------------------------------------
 
     @property
     def state(self) -> dict[str, Any] | None:
         share = self.songs.shared()
-        return share.get("live") if share else None
+        if not share or not (live := share.get("live")):
+            return None
+        for name, value in FRESH.items():  # one begun before there was a queue
+            live.setdefault(name, value)
+        return live
 
     def begin(self, person: str, name: str) -> None:
         """`person` leads, from the start or from where somebody else was."""
         share = self.songs.shared()
         if share is None:
             raise ValueError("Falta el enlace del cancionero")
-        fresh = {"song": None, "section": None, "since": 0, "tones": {}, "sung": [], "added": []}
         if not share.get("live"):
             self.asks.clear()
             self._adders.clear()
             self._sought.clear()
-        share["live"] = {**fresh, **(share.get("live") or {}), "by": person, "name": name}
+            self._arrived.clear()
+        share["live"] = {**FRESH, "session": secrets.token_hex(3), **(share.get("live") or {}), "by": person, "name": name}
         self._changed()
 
     def end(self) -> None:
@@ -118,13 +162,16 @@ class Live:
         self._changed()
 
     def lead(self, change: dict[str, Any]) -> None:
-        """{song, section, steps, drop, fresh}: any of them. A section or a tone is of the song being sung. A song
-        that was not in the list is added to it; `drop` takes one of those out."""
+        """Any of them: {song} sings one, or none, and {back} the one before. {section, steps} are of the song being
+        sung. {yes} puts a song in the queue, `first` or the last; {no} is not today; {out} only takes it from the
+        queue and {order} puts it in another. {fresh} forgets what has been sung and refused."""
         live = self.state
         if live is None:
             raise ValueError("No hay nadie dirigiendo")
         if "song" in change:
             self._choose(live, change["song"])
+        elif change.get("back") is True:
+            self._back(live)
         song = self.songs.find(live["song"]) if live["song"] else None
         if "section" in change:
             section = change["section"]
@@ -133,24 +180,87 @@ class Live:
         if song and _whole(change.get("steps")):
             steps = max(-MAX_STEPS, min(MAX_STEPS, change["steps"]))
             live["tones"] = {**live["tones"], song["id"]: steps}
-        if "drop" in change and change["drop"] != live["song"]:
-            self._drop(live, change["drop"])
+        if "yes" in change:
+            self._accept(live, change["yes"], change.get("first") is True)
+        if "no" in change:
+            self._refuse(live, change["no"])
+        if "out" in change:
+            live["queue"] = _without(live["queue"], change["out"])
+        if isinstance(change.get("order"), list):
+            order = [ident for ident in dict.fromkeys(map(str, change["order"])) if ident in live["queue"]]
+            live["queue"] = [*order, *(ident for ident in live["queue"] if ident not in order)]
         if change.get("fresh") is True:
-            live["sung"] = []
+            live.update(sung=[], no=[])
         self._changed(keep=set(change) != {"section"})  # where they are in it is gone in a moment anyway
 
     def _choose(self, live: dict[str, Any], ident: Any) -> None:
-        if ident is not None and ident not in {song["id"] for song in self.songs.listed()}:
-            if ident not in {song["id"] for song in self.songs.ready()}:
-                raise ValueError("Esa canción no está en el cancionero")
-            live["added"] = [*live.get("added", []), ident]
-        before, now = live["song"], self.songs.clock()
+        if ident is not None:
+            self._bring(live, ident)
+        before = live["song"]
         if ident == before:
             return
+        if ident not in live["queue"] and ident in self.songs.book["songs"]:
+            live["place"] = ident
+        if before:
+            live["trail"] = [*live["trail"], before][-MAX_TRAIL:]
+        self._sing(live, ident)
+
+    def _back(self, live: dict[str, Any]) -> None:
+        """To the song before; the one left waits its turn again, unless it was sung."""
+        listed = {song["id"] for song in self.songs.listed()}
+        trail = [ident for ident in live["trail"] if ident in listed and ident != live["song"]]
+        if not trail:
+            return
+        left = live["song"]
+        live["trail"] = trail[:-1]
+        self._sing(live, trail[-1])
+        if left and left not in live["sung"]:
+            live["queue"] = [left, *live["queue"]]
+
+    def _bring(self, live: dict[str, Any], ident: Any) -> None:
+        """A song of the house, whether it was in the list or not."""
+        if ident not in {song["id"] for song in self.songs.listed()}:
+            if ident not in {song["id"] for song in self.songs.ready()}:
+                raise ValueError("Esa canción no está en el cancionero")
+            live["added"] = [*live["added"], ident]
+
+    def _sing(self, live: dict[str, Any], ident: str | None) -> None:
+        before, now = live["song"], self.songs.clock()
         if before and now - live["since"] >= SUNG_SECONDS:
             live["sung"] = [*(one for one in live["sung"] if one != before), before]
             self.asks.pop(before, None)
+        self._settle(live, ident)
         live.update(song=ident, section=None, since=int(now))
+
+    def _settle(self, live: dict[str, Any], ident: Any) -> None:
+        """Something is said of a song: it no longer waits for it."""
+        for name in ("wanted", "queue", "no"):
+            live[name] = _without(live[name], ident)
+
+    def _accept(self, live: dict[str, Any], ident: Any, first: bool) -> None:
+        self._bring(live, ident)
+        self._settle(live, ident)
+        if ident != live["song"]:
+            live["queue"] = [ident, *live["queue"]] if first else [*live["queue"], ident]
+
+    def _refuse(self, live: dict[str, Any], ident: Any) -> None:
+        """Not today: one that is not of the book also leaves the list."""
+        if self.songs.find(ident) is None:
+            return
+        self._settle(live, ident)
+        if ident != live["song"]:
+            live["no"] = [*live["no"], ident]
+            self._drop(live, ident)
+
+    def _next(self, live: dict[str, Any], listed: set[str]) -> str | None:
+        """The queue goes first, but for a song whose chords are not here yet; then the book, from where it was."""
+        for ident in live["queue"]:
+            if ident in listed and ident not in self.playing:
+                return ident
+        book = [song["id"] for song in self.songs.chosen()]
+        start = book.index(live["place"]) + 1 if live["place"] in book else 0
+        done = {live["song"], *live["sung"], *live["no"]}
+        return next((ident for ident in (*book[start:], *book[:start]) if ident not in done), None)
 
     def ask(self, device: Any, ident: Any, on: bool) -> None:
         """Somebody would like a song, or no longer."""
@@ -158,15 +268,20 @@ class Live:
             return
         if ident not in {song["id"] for song in self.songs.listed()}:
             return
+        live = self.state
         fans = self.asks.setdefault(ident, set())
         if not on:
             fans.discard(device)
-            live = self.state
-            if live and not fans and self._adders.get(ident) == device and ident not in (live["song"], *live["sung"]):
-                self._drop(live, ident)  # who added it thought better of it, and nobody else wants it
+            if live and not fans and ident in live["wanted"]:
+                live["wanted"] = _without(live["wanted"], ident)
+                if self._adders.get(ident) == device:
+                    self._drop(live, ident)  # who added it thought better of it, and nobody else wants it
                 self._changed()
         elif len(fans) < MAX_DEVICES:
             fans.add(device)
+            if live and ident not in (live["song"], *live["wanted"], *live["queue"], *live["no"]):
+                live["wanted"] = [*live["wanted"], ident]
+                self.songs.write()
         self._own_turn += 1  # the other phones hear of it when they next ask: a party of hearts is a lot of asking
         self.wake()
 
@@ -179,20 +294,37 @@ class Live:
             raise ValueError("Ezin izan da gehitu")
         if ident not in {song["id"] for song in self.songs.ready()}:
             raise ValueError("Kantu hori ez dago jada")
+        if ident in live["no"]:
+            raise ValueError("Kantu hori oraingoz ez da abestuko.")
         if ident not in {song["id"] for song in self.songs.listed()}:
             if sum(1 for one in self._adders.values() if one == device) >= MAX_ADDED:
                 raise ValueError(f"Dagoeneko {MAX_ADDED} kantu gehitu dituzu. Utzi baten bat besteentzat.")
-            live["added"] = [*live.get("added", []), ident]
+            live["added"] = [*live["added"], ident]
             self._adders[ident] = device
             self._changed()
-        self.ask(device, ident, True)
+            self.ask(device, ident, True)
+            self.arrive(ident)
+        else:
+            self.ask(device, ident, True)
 
     def bring(self, ident: str) -> None:
-        """Whoever leads adds a song."""
+        """Whoever leads looked for a song: it is to sing it."""
         live = self.state
-        if live is not None and ident not in {song["id"] for song in self.songs.listed()}:
-            live["added"] = [*live.get("added", []), ident]
+        if live is not None and ident not in (live["song"], *live["queue"]):
+            self._accept(live, ident, first=False)
             self._changed()
+
+    def arrive(self, ident: str) -> None:
+        """A song that was not in the list can be played now, if nothing of it is on its way."""
+        live = self.state
+        if live is None or ident in self._arrived or ident in self.playing:
+            return
+        if ident not in live["added"] or ident not in (*live["wanted"], *live["queue"]):
+            return
+        self._arrived.append(ident)
+        self._changed(keep=False)
+        if not self.watched():
+            self.tell(ident)
 
     def seek(self, device: Any) -> None:
         """Whether one more song may be looked for outside; a phone or, None, whoever leads."""
@@ -213,12 +345,15 @@ class Live:
 
     def think(self, ident: str, on: bool) -> None:
         """The chords of a song are being thought of, or no longer."""
-        self.playing = [*(one for one in self.playing if one != ident), *([ident] if on else [])]
+        was = ident in self.playing
+        self.playing = [*_without(self.playing, ident), *([ident] if on else [])]
         self._own_turn += 1
         self.wake()
+        if was and not on:
+            self.arrive(ident)
 
     def _drop(self, live: dict[str, Any], ident: Any) -> None:
-        live["added"] = [one for one in live.get("added", []) if one != ident]
+        live["added"] = _without(live["added"], ident)
         self._adders.pop(ident, None)
         self.asks.pop(ident, None)
 
@@ -240,13 +375,20 @@ class Live:
         return {ident: len(fans) for ident, fans in self.asks.items() if fans and self.songs.find(ident)}
 
     def _told(self, live: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
-        song = next((one for one in self.songs.listed() if one["id"] == live["song"]), None)
+        listed = {one["id"]: one for one in self.songs.listed()}
+        song = listed.get(live["song"])
+        waiting = {*live["wanted"], *live["queue"]}
         return {
+            "session": live["session"],
             "by": live["name"],
             "song": song and song["id"],
             "steps": live["tones"].get(song["id"], 0) if song else 0,
             "sung": live["sung"],
             "asks": self._hearts(),
+            "queue": [ident for ident in live["queue"] if ident in listed],
+            "no": live["no"],
+            "making": [ident for ident in self.playing if ident in waiting],
+            "next": self._next(live, set(listed)),
         }, song
 
     def public(self) -> dict[str, Any] | None:
@@ -273,9 +415,16 @@ class Live:
             "section": section,
             "mine": live["by"] == person,
             "people": self.people(),
-            "added": live.get("added", []),
+            "added": live["added"],
+            "wanted": live["wanted"],
+            "trail": live["trail"],
+            "arrived": self._arrived,
             "playing": self.playing,
         }
+
+
+def _without(idents: list[str], ident: Any) -> list[str]:
+    return [one for one in idents if one != ident]
 
 
 def _whole(value: Any) -> bool:

@@ -21,6 +21,7 @@ import shutil
 import subprocess
 import tempfile
 import unicodedata
+from contextlib import nullcontext
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
@@ -34,6 +35,7 @@ from ..access import ACCESS
 from ..assistant_routes import TOOLBOX, _same_origin, _viewer
 from ..hub import HubError, log
 from ..pc import PCS, PcError
+from ..reminders import person_phones
 from ..viewer import normalize_address
 from . import batches, finder, pdf, printer, reader
 from .live import GONE_SECONDS, LOOK_SECONDS, MAX_WAITING, WAIT_SECONDS, Live
@@ -239,6 +241,41 @@ def setup(
 
     app.on_startup.append(fill)
 
+    # ---- a song that arrives while nobody looks --------------------------------------------------
+
+    async def tell(ident: str) -> None:
+        """Whoever leads is told on their own phones, through Home Assistant."""
+        now, song = live.state, songs.find(ident)
+        if now is None or song is None:
+            return
+        hub, access = app[TOOLBOX].hub, app.get(ACCESS)
+        if not sounds(song):
+            how = "Sin acordes todavía."
+        elif song.get("rough") or song.get("guess") == "new":
+            how = "Con letra y acordes. Repásalos: la IA no está segura."
+        elif song.get("guess"):
+            how = "Con letra y acordes aproximados."
+        else:
+            how = "Con letra y acordes."
+        where = "Está en la cola." if ident in now["queue"] else "La piden: decide si va a la cola."
+        more: dict[str, Any] = {"tag": f"cancionero-{ident}", "group": "cancionero"}
+        if access:
+            more["url"] = more["clickAction"] = f"https://{access.host}/#/casa/tools/canciones/directo"
+        try:
+            phones = person_phones(now["by"], hub.states, await hub.notify_services())
+            for phone in phones:
+                said = {"title": f"Lista: {song['title']}", "message": f"{how} {where}", "data": more}
+                await hub.call_service("notify", phone, {}, said)
+        except HubError as error:
+            log.warning("nobody could be told of a song: %s", error)
+
+    def tell_soon(ident: str) -> None:
+        job = asyncio.create_task(tell(ident))
+        jobs.add(job)
+        job.add_done_callback(jobs.discard)
+
+    live.tell = tell_soon
+
     def base(request: web.Request) -> str:
         access = request.app.get(ACCESS)
         return f"https://{access.host}" if access else str(request.url.origin())
@@ -315,7 +352,7 @@ def setup(
             first = found[places[0]]
             song.update(first["song"], doubts=first["doubts"], rev=song["rev"] + 1, changed=int(songs.clock()))
             song["place"] = places[0]
-            for name in ("failed", "guess", "offered"):
+            for name in ("failed", "guess", "rough", "offered"):
                 song.pop(name, None)
             if not again:
                 song["signs"] = await asyncio.to_thread(batches.signs, song, pages[0])
@@ -674,6 +711,7 @@ def setup(
         if here := songs.like(found):  # by another title, and it has its own chords
             return here
         song = songs.add(found, book=False, asked=True)
+        live.think(song["id"], True)  # before anybody is given it: it has not arrived yet
         job = asyncio.create_task(play(song))  # whoever plays gets them while the rest already have the words
         jobs.add(job)
         job.add_done_callback(jobs.discard)
@@ -784,7 +822,13 @@ def setup(
         seen = str((await _object(request, 2048)).get("seen") or "")
         person = (await _viewer(request)).person
         busy()
-        await live.wait(seen, live.own_version, LOOK_SECONDS)
+        leads = (now := live.state) is not None and now["by"] == person
+        with (
+            live.watching(lambda: request.transport is None or request.transport.is_closing())
+            if leads
+            else nullcontext()
+        ):
+            await live.wait(seen, live.own_version, LOOK_SECONDS)
         return web.json_response(leading(person), headers=PRIVATE)
 
     async def lead(request: web.Request) -> web.Response:

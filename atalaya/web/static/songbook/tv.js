@@ -1,52 +1,13 @@
 // The songbook on a big screen of the house (/cancionero#tv): the song whoever leads has picked, as large as it
 // fits, or only the part being sung, for a room to read from the sofa. Between songs, the cover with the QR.
 
-import { html, useEffect, useLayoutEffect, useRef, useState } from "../vendor/preact-htm.js";
+import { html, useEffect, useRef } from "../vendor/preact-htm.js";
+import { Fit } from "./fit.js";
 import { useAwake, useBook } from "./follow.js";
 import { keyOf, wholeSection } from "./model.js";
 import { SongSheet } from "./sheet.js";
 
 const PLACES = { book: "/api/songs/screen", news: "/api/songs/screen/live" };
-
-/** What is inside as large as it fits, in one, two or three columns; a line that breaks in two counts against. */
-function Fit({ columns = 3, most = 0.11, what, children }) {
-  const box = useRef(null);
-  const [font, setFont] = useState(0); // measured again once the serif is here
-  useEffect(() => { document.fonts.ready.then(() => setFont((n) => n + 1)); }, []);
-  useLayoutEffect(() => {
-    const el = box.current;
-    const fit = () => {
-      const [wide, tall] = [el.clientWidth, el.clientHeight];
-      if (!wide || !tall) return;
-      const holds = (size) => {
-        el.style.setProperty("--size", `${size}px`);
-        return el.scrollWidth <= wide + 1 && el.scrollHeight <= tall + 1;
-      };
-      let best = { score: 0, size: 14, count: 1 };
-      for (let count = 1; count <= columns; count += 1) {
-        el.style.columnCount = count;
-        let [low, high] = [12, Math.round(innerHeight * most)];
-        while (high - low > 1) {
-          const middle = Math.floor((low + high) / 2);
-          if (holds(middle)) low = middle;
-          else high = middle;
-        }
-        for (const size of [low, Math.round(low * 0.88), Math.round(low * 0.76)]) { // a little smaller may keep its lines whole
-          if (!holds(size)) continue;
-          const broken = [...el.querySelectorAll(":not(.tv-after) > .sb-sheet .sb-line")].some((line) => line.offsetHeight > size * (line.querySelector(".sb-chord") ? 3.2 : 2.1));
-          const score = size * (broken ? 0.7 : 1);
-          if (score > best.score) best = { score, size, count };
-        }
-      }
-      el.style.columnCount = best.count;
-      el.style.setProperty("--size", `${best.size}px`);
-    };
-    fit();
-    addEventListener("resize", fit);
-    return () => removeEventListener("resize", fit);
-  }, [what, font]);
-  return html`<div class="tv-fit" ref=${box}>${children}</div>`;
-}
 
 /** Snow over the cover, slow and little: a still picture for hours is not kind to a television either. */
 function Snow() {
@@ -83,7 +44,8 @@ function Snow() {
 const following = (count) => (count === 1 ? "Mugikor 1 zuzenean" : `${count} mugikor zuzenean`);
 
 function Waiting({ book, live }) {
-  const asked = Object.entries(live?.asks || {}).map(([id, count]) => ({ song: book.songs.find((one) => one.id === id), count })).filter((one) => one.song && !live.sung.includes(one.song.id)).sort((a, b) => b.count - a.count).slice(0, 4);
+  const queue = (live?.queue || []).map((id) => book.songs.find((one) => one.id === id)).filter(Boolean).slice(0, 4);
+  const asked = Object.entries(live?.asks || {}).map(([id, count]) => ({ song: book.songs.find((one) => one.id === id), count })).filter((one) => one.song && ![...live.sung, ...live.no].includes(one.song.id)).sort((a, b) => b.count - a.count).slice(0, 4);
   return html`<section class="tv-cover">
     ${!["arbola", "soila"].includes(book.art) && html`<img class="tv-art" src=${`/static/songbook/covers/${book.art}-screen.webp`} alt="" />`}
     <${Snow} />
@@ -91,7 +53,8 @@ function Waiting({ book, live }) {
       <h1>${book.title}</h1>
       ${book.subtitle && html`<p>${book.subtitle}</p>`}
       <div class="tv-join"><img src=${book.qr} alt="Kantutegiaren QR kodea" /><div><b>Eskaneatu eta abestu</b><span>Kantuak berez irekitzen dira zure mugikorrean</span>${live?.people > 0 && html`<small>${following(live.people)}</small>`}</div></div>
-      ${asked.length > 0 && html`<ol class="tv-asked">${asked.map(({ song, count }) => html`<li key=${song.id}><i>♥ ${count}</i>${song.title}</li>`)}</ol>`}
+      ${queue.length > 0 && html`<ol class="tv-asked">${queue.map((song, i) => html`<li key=${song.id}><i>${i ? `${i + 1}.` : "Hurrengoa"}</i>${song.title}</li>`)}</ol>`}
+      ${!queue.length && asked.length > 0 && html`<ol class="tv-asked">${asked.map(({ song, count }) => html`<li key=${song.id}><i>♥ ${count}</i>${song.title}</li>`)}</ol>`}
     </div>
   </section>`;
 }
@@ -99,7 +62,7 @@ function Waiting({ book, live }) {
 function Singing({ book, live, index }) {
   const song = book.songs[index];
   const { chords } = book; // none while somebody leads: they are only for who plays
-  const next = book.songs.slice(index + 1).find((one) => !live.sung.includes(one.id));
+  const next = book.songs.find((one) => one.id === live.next);
   const part = live.section === null ? null : wholeSection(song, live.section);
   // The part being sung and the one after it; the whole song while no part is marked.
   const after = part && wholeSection(song, live.section + 1);

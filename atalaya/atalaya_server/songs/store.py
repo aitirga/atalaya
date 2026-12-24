@@ -207,7 +207,8 @@ class Songs:
             song["doubts"] = [text for doubt in raw["doubts"][:8] if (text := words(doubt, 200))]
         song["save"] = words(save, 40)
         song.pop("failed", None)
-        song.pop("guess", None)  # its chords are somebody's now
+        for name in ("guess", "rough"):  # its chords are somebody's now
+            song.pop(name, None)
         self.save()
         return song
 
@@ -220,9 +221,13 @@ class Songs:
     def play(self, song: dict[str, Any], found: dict[str, Any]) -> None:
         """Chords the AI thinks of for a song that had none: a `guess` until somebody goes over it. They are in
         the tone the song sounds in, whatever its sheet said of a capo. The guess is "known" or, when the AI does
-        not know the song and only made them suit its words, "new"."""
+        not know the song and only made them suit its words, "new". They are `rough` when something in them is
+        still wrong after going over them (finder.py)."""
         guess = "known" if found["known"] else "new"
         song.update(key=found["key"], sections=found["sections"], rev=song["rev"] + 1, capo=0, guess=guess)
+        song.pop("rough", None)
+        if found.get("rough"):
+            song["rough"] = True
         self.save()
 
     def bare(self) -> list[dict[str, Any]]:

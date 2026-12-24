@@ -1,6 +1,11 @@
 """A song nobody has here, looked for outside (songs/finder.py)."""
 
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+from atalaya_server.ai import AssistantError
 from atalaya_server.songs import finder
+from atalaya_server.songs.music import from_text
 
 WORDS = "Hegoak ebaki banizkio\nnerea izango zen\n\nBainan honela\nez zen gehiago txoria izango\n\nBainan honela\nEz zen gehiago, txoria izango!"
 
@@ -73,3 +78,44 @@ def test_a_song_of_the_house_keeps_its_own_lines():
     assert made["sections"][2]["lines"] == [{"text": "nerea izango", "chords": [{"at": 6, "name": "E7"}]}]
     assert song["sections"][2]["lines"][0]["chords"] == []
     assert finder.onto(song, ["Hegoak ebaki", "nerea izango"], {**told, "lines": []}) is None
+
+
+def test_chords_that_cannot_be_played_are_told():
+    def wrong(text, key="C"):
+        return " ".join(finder.troubles({"key": key, "sections": from_text(text)}))
+
+    assert wrong("[C]Noche de paz\n[G7]noche de amor\n\n[C]Duerme") == ""
+    assert wrong("[C]Noche de paz\nnoche de amor\n\nDuerme\nya") == "Lines 3 to 4 have no chords."
+    assert "same words" in wrong("[C]Noche de paz\n\n[F]Zu\n\n[Am]Noche de paz\n\n[Am]Noche de paz")
+    assert "key you gave" in wrong("[C]Noche [F]de [G]paz", key="F#")
+    assert wrong("[Am]Noche [E7]de [G]paz [F]ya", key="Am") == ""
+    assert "missing" in wrong("[C]Noche", key="")
+    assert "one chord, C" in wrong("\n".join(["[C]La"] * 8)) and "no chords at all" in finder.troubles(None)[0]
+
+
+async def test_the_pianist_is_asked_again_only_if_something_is_wrong():
+    song = {"title": "Zu", "author": "", "sections": from_text("Noche de paz\n\nnoche de amor")}
+
+    def told(*lines):
+        return {
+            "known": True,
+            "key": "C",
+            "sections": [],
+            "lines": [{"line": n, "chords": [{"word": 1, "name": "C"}]} for n in lines],
+        }
+
+    async def play(*answers):
+        assistant = SimpleNamespace(model="big", structured=AsyncMock(side_effect=answers))
+        return await finder.play(assistant, song), assistant.structured
+
+    made, asked = await play(told(1, 2))
+    assert not made["rough"] and asked.await_count == 1
+    made, asked = await play(told(1), told(1, 2))
+    assert not made["rough"] and made["sections"][1]["lines"][0]["chords"]
+    assert "Lines 2 to 2 have no chords." in asked.await_args.args[1]
+    made, asked = await play(told(1), told(1))  # it is told, and no more is spent on it
+    assert made["rough"] and made["known"] and asked.await_count == 2
+    made, _ = await play(told(1), AssistantError("no"))
+    assert made["rough"] and made["sections"][0]["lines"][0]["chords"]
+    made, _ = await play(told(), told())
+    assert made is None

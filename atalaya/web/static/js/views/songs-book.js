@@ -61,8 +61,8 @@ export function usePdf(path, name, key) {
   return { href: path, target: "_blank", rel: "noopener", onClick };
 }
 
-/** The chosen songs as rows that are dragged by their grip, with the arrows for a keyboard. */
-function Order({ songs, onChange, onDrop }) {
+/** Songs as rows that are dragged by their grip, with the arrows for a keyboard. `row(song, i)` draws what follows it. */
+export function Order({ songs, onChange, onDrop, row = null }) {
   const list = useRef(null);
   const [drag, setDrag] = useState(null); // { from, to, y }
   const start = (event, from) => {
@@ -124,8 +124,8 @@ function Order({ songs, onChange, onDrop }) {
           event.preventDefault();
           shift(i, to);
         }}><${Icon} name="grip" /></button>
-      <b>${i + 1}</b><span>${song.title}</span>
-      <button type="button" class="round" aria-label=${`Quitar ${song.title}`} title="Quitar" onClick=${() => onDrop(song.id)}><${Icon} name="x" /></button>
+      ${row ? row(song, i) : html`<b>${i + 1}</b><span>${song.title}</span>
+      <button type="button" class="round" aria-label=${`Quitar ${song.title}`} title="Quitar" onClick=${() => onDrop(song.id)}><${Icon} name="x" /></button>`}
     </li>`)}
   </ol>`;
 }

@@ -348,10 +348,15 @@ async def api(aiohttp_client, tmp_path, monkeypatch):
     )
     app = web.Application()
     people = {f"person.{name.lower()}": {"a": {"friendly_name": f"{name} Etxea"}} for name in ("Somebody", "Other")}
-    app[TOOLBOX] = SimpleNamespace(hub=SimpleNamespace(states=people))
+    people["person.somebody"]["a"]["device_trackers"] = ["device_tracker.somebody_iphone"]
+    phones = AsyncMock(return_value=["notify.mobile_app_somebody_iphone", "notify.mobile_app_other"])
+    hub = SimpleNamespace(states=people, notify_services=phones, call_service=AsyncMock())
+    app[TOOLBOX] = SimpleNamespace(hub=hub)
     app[PCS] = pcs = SimpleNamespace(
         first=lambda: "pc1", show_page=AsyncMock(), keep_page=AsyncMock(return_value=True), back=AsyncMock()
     )
+    made = []
+    monkeypatch.setattr(songs, "Live", lambda kept: made.append(live.Live(kept)) or made[0])
     store = songs.setup(app, tmp_path, assistant, lambda: ZoneInfo("Europe/Madrid"), WEB)
     client = await aiohttp_client(app)
     headers = {"Origin": str(client.make_url("/")).rstrip("/")}
@@ -363,7 +368,9 @@ async def api(aiohttp_client, tmp_path, monkeypatch):
         assert response.status == status, await response.text()
         return await response.json() if "json" in response.content_type else await response.read()
 
-    return SimpleNamespace(call=call, store=store, assistant=assistant, client=client, folder=tmp_path, pcs=pcs)
+    return SimpleNamespace(
+        call=call, store=store, assistant=assistant, client=client, folder=tmp_path, pcs=pcs, hub=hub, live=made[0]
+    )
 
 
 async def settled(api):
@@ -592,7 +599,9 @@ async def singing(api):
 async def test_the_song_picked_reaches_every_phone_at_once(api):
     ids, token = await singing(api)
     book = await api.call("POST", "/api/songbook", token=token)
-    assert book["live"] == {"by": "Somebody", "song": None, "section": None, "steps": 0, "sung": [], "asks": {}}
+    still = {"by": "Somebody", "song": None, "section": None, "steps": 0, "sung": [], "asks": {}}
+    assert len(book["live"].pop("session")) == 6
+    assert book["live"] == {**still, "queue": [], "no": [], "making": [], "next": ids[0]}
     waits = [
         asyncio.create_task(
             api.call("POST", "/api/songbook/live", token=token, seen=book["seen"], device=phone, follows=True)
@@ -749,8 +758,10 @@ async def test_whoever_follows_adds_songs_and_the_book_stays_as_it_was(api):
     # Whoever leads picks any, and takes out what was added, but not what is being sung.
     led = (await api.call("POST", "/api/songs/live", song=more["Zu"]))["live"]
     assert led["song"] == more["Zu"] and led["added"] == [more["Casa"], more["Zu"]]
-    assert more["Zu"] in (await api.call("POST", "/api/songs/live", drop=more["Zu"]))["live"]["added"]
-    assert (await api.call("POST", "/api/songs/live", drop=more["Casa"]))["live"]["added"] == [more["Zu"]]
+    assert more["Zu"] in (await api.call("POST", "/api/songs/live", no=more["Zu"]))["live"]["added"]
+    assert (await api.call("POST", "/api/songs/live", no=more["Casa"]))["live"]["added"] == [more["Zu"]]
+    await api.call("POST", "/api/songbook/add", 409, token=token, device=PHONE, song=more["Casa"])  # not today
+    assert (await api.call("POST", "/api/songs/live", fresh=True))["live"]["no"] == []
     # A tap by mistake is taken back with the heart, unless somebody else wants it too.
     for phone in (PHONE, OTHER_PHONE):
         await api.call("POST", "/api/songbook/add", token=token, device=phone, song=more["Árbol"])
@@ -827,6 +838,106 @@ async def test_a_song_nobody_has_is_looked_for_and_sung(outside):
     again = await api.call("POST", "/api/songs/live/seek", words="hegoak")
     assert again["found"]["id"] == song and len(api.store.songs) == 4
     assert api.assistant.structured.await_count == calls + 1
+
+
+async def until(what):
+    async with asyncio.timeout(2):
+        while not what():
+            await asyncio.sleep(0.01)
+
+
+async def test_a_song_that_arrives_is_told_to_who_leads_and_waits_for_a_yes(outside):
+    api = outside
+    ids, token = await singing(api)
+    ask = {"token": token, "device": PHONE}
+    song = (await api.call("POST", "/api/songbook/seek", **ask, words="hegoak ebaki"))["found"]["id"]
+    now = (await api.call("POST", "/api/songs/live/watch", seen=""))["live"]
+    assert now["wanted"] == [song] and now["making"] == [song] and now["arrived"] == now["queue"] == []
+    await asyncio.sleep(0.02)
+    api.hub.call_service.assert_not_awaited()  # its chords are not here yet
+    api.live.ticks = lambda: 1e9  # nobody has the page in front of them
+    api.ready.set()
+    await until(lambda: api.hub.call_service.await_count)
+    (domain, phone, _, said), _ = api.hub.call_service.await_args
+    assert (domain, phone) == ("notify", "mobile_app_somebody_iphone") and "Txoria txori" in said["title"]
+    now = (await api.call("POST", "/api/songs/live/watch", seen=""))["live"]
+    assert now["arrived"] == [song] and now["making"] == [] and now["next"] == ids[0]  # nobody has said yes
+    now = (await api.call("POST", "/api/songs/live", yes=song))["live"]
+    assert now["queue"] == [song] and now["wanted"] == [] and now["next"] == song
+    assert (await api.call("POST", "/api/songbook", token=token))["live"]["queue"] == [song]
+    # One of the house is ready as soon as it is asked for. The one who looks at the page is told there.
+    other = (await api.call("POST", "/api/songs", title="Zu", text="[Do]Zu de noche"))["id"]
+    await api.call("PUT", "/api/songs/book", songs=ids)
+    seen = await api.call("POST", "/api/songs/live/watch", seen="")
+    waits = asyncio.create_task(api.call("POST", "/api/songs/live/watch", seen=seen["seen"]))
+    await until(api.live.watched)
+    await api.call("POST", "/api/songbook/add", **ask, song=other)
+    assert (await waits)["live"]["wanted"] == [other]
+    assert (await api.call("POST", "/api/songs/live/watch", seen=""))["live"]["arrived"] == [song, other]
+    await asyncio.sleep(0.02)
+    assert api.hub.call_service.await_count == 1
+
+
+async def test_the_queue_goes_before_the_book_which_goes_on_where_it_was(api):
+    (a, b, c), token = await singing(api)
+    extra = (await api.call("POST", "/api/songs", title="D", text="[Do]Lau"))["id"]
+    await api.call("PUT", "/api/songs/book", songs=[a, b, c])
+
+    async def lead(**change):
+        return (await api.call("POST", "/api/songs/live", **change))["live"]
+
+    assert (await lead(song=a))["next"] == b
+    for ident in (c, extra):
+        now = await lead(yes=ident)
+    assert now["queue"] == [c, extra] and now["added"] == [extra] and now["next"] == c
+    assert (await lead(order=[extra]))["queue"] == [extra, c]
+    assert (await lead(yes=c, first=True))["queue"] == [c, extra]
+    now = await lead(song=c)
+    assert now["queue"] == [extra] and now["trail"] == [a]
+    now = await lead(song=extra)
+    assert now["queue"] == [] and now["next"] == b  # the book had got to A
+    now = await lead(back=True)
+    assert now["song"] == c and now["queue"] == [extra] and now["trail"] == [a]
+    now = await lead(out=extra)
+    assert now["queue"] == [] and now["no"] == [] and extra in now["added"]
+    now = await lead(no=b)
+    assert now["no"] == [b] and now["next"] == a  # it was only passed by
+    assert (await lead(yes=b))["no"] == []
+    assert (await lead(no=c))["no"] == []  # it is being sung
+    await api.call("POST", "/api/songs/live", 409, yes="0" * 12)
+    kept = Songs(api.folder).share["live"]
+    assert kept["queue"] == [b] and kept["place"] == a
+
+
+async def test_a_heart_asks_for_a_song_until_something_is_said_of_it(api):
+    (a, b, _), token = await singing(api)
+
+    async def heart(ident, on=True, device=PHONE):
+        return await api.call("POST", "/api/songbook/ask", token=token, device=device, song=ident, on=on)
+
+    async def wanted():
+        return (await api.call("POST", "/api/songs/live/watch", seen=""))["live"]["wanted"]
+
+    await heart(b)
+    await heart(b, device=OTHER_PHONE)
+    await heart(a)
+    assert await wanted() == [b, a] == Songs(api.folder).share["live"]["wanted"]
+    await heart(a, on=False)
+    await heart(b, on=False)
+    assert await wanted() == [b]  # somebody else still would like it
+    await api.call("POST", "/api/songs/live", no=b)
+    await heart(b)
+    assert await wanted() == []
+    api.hub.call_service.assert_not_awaited()  # they were here already: nothing has arrived
+
+
+async def test_a_session_begun_before_there_was_a_queue_goes_on(api):
+    (a, b, _), _ = await singing(api)
+    live = api.store.share["live"]
+    for name in ("wanted", "queue", "no", "trail", "place"):
+        live.pop(name)
+    now = (await api.call("POST", "/api/songs/live", yes=b))["live"]
+    assert now["queue"] == [b] and now["next"] == b
 
 
 async def test_looking_outside_has_its_limits(outside):
@@ -1004,7 +1115,8 @@ async def test_the_songs_that_were_here_are_given_theirs_when_it_starts(aiohttp_
     short = before.add({"title": "Hegoak", "sections": verses[:1]})
     long = before.add({"title": "Txoria txori", "sections": verses})
     sung = before.add({"title": "Otra", "sections": from_text("[C]Noche de paz, noche de amor")})
-    told = {"key": "Am", "sections": [], "lines": [{"line": 1, "chords": [{"word": 1, "name": "Am"}]}]}
+    lines = [{"line": number, "chords": [{"word": 1, "name": "Am"}]} for number in (1, 2, 3)]
+    told = {"key": "Am", "sections": [], "lines": lines}
     assistant = SimpleNamespace(enabled=True, model="big", budget=Mock(), structured=AsyncMock(return_value=told))
     app = web.Application()
     store = songs.setup(app, tmp_path, assistant, lambda: ZoneInfo("Europe/Madrid"), WEB)

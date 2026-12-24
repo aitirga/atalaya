@@ -1,19 +1,22 @@
 // «En directo»: whoever leads picks the song here, and it opens on every phone with the QR and on the TV. Its
-// server's side is songs/live.py; the page the others see, songbook/book.js.
+// server's side is songs/live.py; the page the others see, songbook/book.js. With room for it, on an iPad or a
+// computer, whoever leads has the whole screen for the song, the controls and what is asked for (songs-panel.js).
 
 import { html, useCallback, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
-import { find } from "../../songbook/find.js";
+import { Fit } from "../../songbook/fit.js";
 import { listen, useAwake } from "../../songbook/follow.js";
+import { keyOf, shiftKey, showChord } from "../../songbook/model.js";
 import { SongSheet } from "../../songbook/sheet.js";
 import { Icon } from "../icons.js";
-import { Sheet } from "../sheet.js";
+import { Portal, Sheet } from "../sheet.js";
+import { foresee, readiness } from "../songs-queue.js";
 import { toast } from "../store.js";
 import { Tone } from "./song-tone.js";
-import { Search, SongWords } from "./songs-cards.js";
+import { News, Panel, Peek } from "./songs-panel.js";
 import { songsApi } from "./songs.js";
 
 /** "3 móviles te siguen", or just "siguen" to who only looks. */
-const followers = ({ people, mine }) => (people ? `${people} ${people === 1 ? "móvil" : "móviles"} ${mine ? "te " : ""}${people === 1 ? "sigue" : "siguen"}` : "Aún no hay móviles");
+const followers = ({ people, mine }) => (people ? `${people} ${people === 1 ? "móvil" : "móviles"} ${mine ? "te " : ""}${people === 1 ? "sigue" : "siguen"}` : `Ningún móvil ${mine ? "te sigue" : "sigue"} ahora`);
 
 /** What is sung now, and the way to change it: one change after another, so that the last tap is what stays. */
 function useLead(load) {
@@ -37,7 +40,7 @@ function useLead(load) {
   const send = useCallback((change, path = "/live") => {
     waiting.current += 1;
     // Shown at once: a song is started with the first chord, not with the server's answer.
-    if (path === "/live" && !("on" in change)) setNow((old) => old?.live && { ...old, live: { ...old.live, ...("song" in change && { section: null, steps: 0 }), ...change } });
+    if (path === "/live" && !("on" in change)) setNow((old) => old?.live && { ...old, live: foresee(old.live, change) });
     line.current = line.current.then(async () => {
       let answer = null;
       try {
@@ -66,64 +69,24 @@ function Begin({ data, send, home }) {
   return html`<div class="card sg-box sg-share">
     <span class="sg-share-icon sl-icon"><${Icon} name="users" /></span>
     <h3>Canta en directo</h3>
-    <p>Tú eliges la canción y se abre sola en el móvil de quien escanee el QR, y en la tele. Ellos ven la letra, los acordes solo tú. Pueden pedir canciones, añadir otras que tengas y buscar en internet las que falten.</p>
+    <p>Tú eliges la canción y se abre sola en el móvil de quien escanee el QR, y en la tele. Ellos ven la letra, los acordes solo tú. Pueden pedir canciones, también las que haya que buscar en internet, y tú decides cuáles van a la cola.</p>
     <button type="button" class="sg-primary" disabled=${busy} onClick=${begin}><${Icon} name="play" />Empezar</button>
     ${!data.share && html`<p class="sg-note">Se crea un QR que funciona 24 horas.</p>`}
   </div>`;
 }
 
-function Songs({ songs, others, live, pick, drop, seek }) {
-  const [seeking, setSeeking] = useState("");
-  const outside = async () => {
-    setSeeking(search);
-    if (await seek(search.trim())) setSearch("");
-    setSeeking("");
-  };
-  const [search, setSearch] = useState("");
-  const [all, setAll] = useState(false);
-  const asked = songs.filter((song) => live.asks[song.id] && song.id !== live.song && !live.sung.includes(song.id)).sort((a, b) => live.asks[b.id] - live.asks[a.id]).slice(0, 6);
-  const card = (song, line, key = song.id) => {
-    const at = songs.indexOf(song);
-    const on = song.id === live.song;
-    const sung = !on && live.sung.includes(song.id);
-    const added = live.added.includes(song.id);
-    return html`<li key=${key}><button type="button" class=${`sc-tile sl-song${on ? " on" : ""}${sung ? " sung" : ""}`} aria-current=${on ? "true" : null} onClick=${() => pick(song.id)}>
-        <em>${at >= 0 && html`${at + 1}`}${sung && html`<${Icon} name="check" />`}${added && html`<span>${song.asked ? "Pedida" : "Añadida"}</span>`}${live.asks[song.id] > 0 && !sung && html`<span class="sl-hearts">♥ ${live.asks[song.id]}</span>`}</em>
-        <${SongWords} song=${song} line=${line} query=${search} /></button>
-      ${added && !on && html`<button type="button" class="sl-drop" aria-label=${`Quitar ${song.title}`} title="Quitar del directo" onClick=${() => drop(song.id)}><${Icon} name="x" /></button>`}</li>`;
-  };
-  const shown = find(songs, search, true);
-  const rest = search ? find(others, search) : all ? others.map((song) => ({ song })) : [];
-  return html`<div class="card sg-box sl-list">
-    ${(seek || songs.length + others.length > 9) && html`<${Search} value=${search} onChange=${setSearch} onEnter=${() => { const [first] = [...shown, ...rest]; if (first) pick(first.song.id); }} />`}
-    ${asked.length > 0 && !search && html`<h3>Las que piden</h3><ul>${asked.map((song) => card(song, "", `a${song.id}`))}</ul>`}
-    ${shown.length > 0 && html`${!search && html`<h3>${asked.length > 0 ? "Las elegidas" : "Elige la canción"}</h3>`}<ul>${shown.map(({ song, line }) => card(song, line))}</ul>`}
-    ${others.length > 0 && !search && html`<button type="button" class="btn sc-choose" aria-expanded=${String(all)} onClick=${() => setAll(!all)}><${Icon} name=${all ? "x" : "plus"} />${all ? "Ocultar las demás" : `Ver todas: ${others.length} más`}</button>`}
-    ${rest.length > 0 && html`<h3>Fuera de las elegidas</h3><ul>${rest.map(({ song, line }) => card(song, line))}</ul>`}
-    ${search && !shown.length && !rest.length && html`<p class="sg-note">No hay ninguna con esas palabras.</p>`}
-    ${seek && (seeking || search.trim().length > 2) && html`<button type="button" class="btn sc-choose" disabled=${!!seeking} onClick=${outside}><${Icon} name="search" />${seeking ? `Buscando «${seeking}»…` : `Buscar «${search.trim()}» en internet`}</button>`}
-  </div>`;
-}
-
-function Singing({ song, songs, live, notation, chords, send, back }) {
-  const index = songs.indexOf(song);
-  const parts = song.sections.map((section, i) => ({ section, i })).filter(({ section }) => section.kind === "chorus" || section.lines.some((line) => line.text || (chords && line.chords.length)));
+/** Going from part to part of the song, with the buttons, the keys or a page turner's pedal. */
+function useParts(song, live, send) {
+  const parts = song ? song.sections.map((section, i) => ({ section, i })).filter(({ section }) => section.kind === "chorus" || section.lines.some((line) => line.text || line.chords.length)) : [];
   const at = parts.findIndex(({ i }) => i === live.section);
-  const paper = useRef(null);
-  useEffect(() => {
-    if (live.section === null) return;
-    paper.current?.querySelector(`[data-section="${live.section}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [live.section]);
-  useEffect(() => paper.current?.closest(".sl-now").scrollIntoView({ block: "start" }), [song.id]);
-  const go = (step) => songs[index + step] && send({ song: songs[index + step].id });
   const part = (step) => {
     const next = at < 0 ? (step > 0 ? 0 : -1) : at + step;
-    if (next >= parts.length) return go(1);
+    if (next >= parts.length) return live.next && send({ song: live.next });
     send({ section: next < 0 ? null : parts[next].i });
   };
   const keys = useRef(null);
   keys.current = (event) => {
-    if (event.target.closest?.("input, textarea") || event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!song || event.target.closest?.("input, textarea, .sg-grip") || event.metaKey || event.ctrlKey || event.altKey) return;
     // A page turner's pedal sends these.
     const act = { ArrowRight: () => part(1), ArrowDown: () => part(1), PageDown: () => part(1), " ": () => part(1), ArrowLeft: () => part(-1), ArrowUp: () => part(-1), PageUp: () => part(-1) }[event.key];
     if (!act || (event.key === " " && event.target.closest?.("button, a, [role=button]"))) return;
@@ -135,30 +98,196 @@ function Singing({ song, songs, live, notation, chords, send, back }) {
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
-  const last = at === parts.length - 1 && at >= 0;
+  return { part, none: at < 0, last: at >= 0 && at === parts.length - 1 };
+}
+
+const partLabel = ({ none, last }, live) => (last ? (live.next ? "Canción siguiente" : "Fin") : none ? "Marcar la primera parte" : "Parte siguiente");
+
+/** The tone of what is sung and what is known of its chords. */
+function Tools({ song, live, notation, home, send, leave }) {
+  const [said, look] = readiness(song, live.playing.includes(song.id));
+  return html`<div class="se-tools"><${Tone} key=${song.id} song=${song} steps=${live.steps} notation=${notation} onShift=${(by) => send({ steps: (live.steps + by) % 12 })} />
+    ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}
+    ${said !== "Lista" && html`<span class=${`sg-tag${look ? " warn" : ""}`}>${said.replace("Lista, ", "").replace(/^./, (one) => one.toUpperCase())}</span>`}
+    <a class="btn small" href=${`${home}/${song.id}/directo`} onClick=${leave}><${Icon} name="pen" />Editar</a></div>`;
+}
+
+const Paper = ({ song, live, notation, send }) => html`<${SongSheet} song=${song} notation=${notation} steps=${live.steps} mine now=${live.section} onSection=${(i) => send({ section: i === live.section ? null : i })} />`;
+
+/** On a phone: the song in the page, with the controls at its foot. */
+function Singing({ song, number, live, notation, home, send, back, leave, returned }) {
+  const parts = useParts(song, live, send);
+  const paper = useRef(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (live.section === null || first.current) return void (first.current = false); // where they were, or at its beginning
+    paper.current?.querySelector(`[data-section="${live.section}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [live.section]);
+  useEffect(() => {
+    const top = returned(song.id);
+    if (top === null) paper.current?.closest(".sl-now").scrollIntoView({ block: "start" });
+    else scrollTo({ top });
+  }, [song.id]);
+  const waiting = live.wanted.length;
   return html`<div class="card se-paper sl-now">
-    <div class="sl-title"><span><small>Sonando</small><h3>${index + 1}. ${song.title}</h3></span><button type="button" class="btn small sl-other" onClick=${back}><${Icon} name="list" />Elegir otra</button></div>
-    ${chords && html`<div class="se-tools"><${Tone} key=${song.id} song=${song} steps=${live.steps} notation=${notation} onShift=${(by) => send({ steps: (live.steps + by) % 12 })} />
-      ${live.playing.includes(song.id) ? html`<span class="sg-tag">Buscando acordes…</span>` : song.guess && html`<span class="sg-tag warn">Acordes aproximados</span>`}
-      ${song.trans && html`<span class="se-trans" title="Transporte del piano">${song.trans}</span>`}</div>`}
+    <div class="sl-title"><span><small>Sonando</small><h3>${number}. ${song.title}</h3></span><button type="button" class="btn small sl-other" onClick=${back}><${Icon} name="list" />Lista${waiting > 0 && html`<span class="sq-count">${waiting}</span>`}</button></div>
+    <${Tools} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(scrollY)} />
     <p class="sg-note">Toca una parte para marcarla en todas las pantallas.</p>
-    <div class="sl-sheet" ref=${paper}><${SongSheet} song=${song} notation=${notation} steps=${live.steps} chords=${chords} mine now=${live.section} onSection=${(i) => send({ section: i === live.section ? null : i })} /></div>
+    <div class="sl-sheet" ref=${paper}><${Paper} song=${song} live=${live} notation=${notation} send=${send} /></div>
   </div>
   <div class="sl-bar" role="group" aria-label="Mandos">
-    <button type="button" aria-label="Canción anterior" disabled=${index === 0} onClick=${() => go(-1)}><${Icon} name="prev" /></button>
-    <button type="button" class="sl-next" onClick=${() => part(1)} disabled=${last && !songs[index + 1]}>${last ? (songs[index + 1] ? "Canción siguiente" : "Fin") : at < 0 ? "Marcar la primera parte" : "Parte siguiente"}</button>
-    <button type="button" aria-label="Canción siguiente" disabled=${!songs[index + 1]} onClick=${() => go(1)}><${Icon} name="next" /></button>
+    <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
+    <button type="button" class="sl-next" onClick=${() => parts.part(1)} disabled=${parts.last && !live.next}>${partLabel(parts, live)}</button>
+    <button type="button" aria-label="Canción siguiente" disabled=${!live.next} onClick=${() => send({ song: live.next })}><${Icon} name="next" /></button>
   </div>`;
 }
 
-export function LiveTab({ data, load, home }) {
+const ROOM = "(min-width: 700px)"; // an iPad, also the small one held upright
+const BESIDE = "(min-width: 1000px)"; // the list fits beside the song
+const SIZES = [16, 18, 20, 22, 25, 28, 32, 37];
+
+function useMedia(query) {
+  const [on, setOn] = useState(() => matchMedia(query).matches);
+  useEffect(() => {
+    const media = matchMedia(query);
+    const look = () => setOn(media.matches);
+    look();
+    media.addEventListener("change", look);
+    return () => media.removeEventListener("change", look);
+  }, [query]);
+  return on;
+}
+
+/** The size of the words on this device: null is as large as the whole song fits. */
+function useSize() {
+  const key = "atalaya.songs.size";
+  const [size, setSize] = useState(() => {
+    try {
+      const kept = Number(localStorage.getItem(key));
+      return SIZES.includes(kept) ? kept : null;
+    } catch {
+      return null;
+    }
+  });
+  return [size, (next) => {
+    setSize(next);
+    try {
+      localStorage.setItem(key, next ?? "");
+    } catch {
+      // a private window keeps nothing
+    }
+  }];
+}
+
+/** The song in all the room there is: whole, as large as it fits, or at the size chosen and moving down. */
+function Stand({ song, live, notation, size, send, box, returned }) {
+  useEffect(() => {
+    const paper = box.current?.firstElementChild;
+    const top = returned(song.id);
+    if (top !== null) return paper?.scrollTo({ top });
+    if (paper?.matches(".fit:not(.over)")) return; // it is all in sight
+    if (live.section === null) paper?.scrollTo({ top: 0 });
+    else paper?.querySelector(`[data-section="${live.section}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+  }, [live.section, song.id]);
+  const paper = html`<${Paper} song=${song} live=${live} notation=${notation} send=${send} />`;
+  return html`<div class="sv-stand" ref=${box}>${size === null
+    ? html`<${Fit} key="fit" className="sv-paper fit" columns=${3} most=${0.045} least=${15} what=${`${song.id} ${song.rev} ${live.steps} ${notation}`}>${paper}<//>`
+    : html`<div key="free" class="sv-paper free" style=${{ "--size": `${size}px` }}>${paper}</div>`}</div>`;
+}
+
+/** An iPad on the piano: nothing but the song, what it is led with, and the list. */
+function Stage({ song, number, songs, others, live, tv, notation, home, send, pick, seek, share, onCode, onPeek, stop, open, setOpen, leave, returned }) {
+  const box = useRef(null);
+  const parts = useParts(song, live, send);
+  const beside = useMedia(BESIDE);
+  const [size, setSize] = useSize();
+  const [more, setMore] = useState(false);
+  const list = !song || (open ?? beside);
+  const over = song && list && !beside; // it covers the song
+  useEffect(() => {
+    document.documentElement.classList.add("singing");
+    return () => document.documentElement.classList.remove("singing");
+  }, []);
+  useEffect(() => { if (!beside) setOpen(false); }, [song?.id, beside]);
+  const next = songs.find((one) => one.id === live.next);
+  const larger = SIZES.find((one) => one > (size ?? 21));
+  const smaller = SIZES.findLast((one) => one < (size ?? 21));
+  const waiting = live.wanted.length;
+  return html`<div class=${`sv-stage${list ? " list" : ""}${song ? "" : " idle"}`}>
+    <header class="sv-top">
+      <a class="round" href=${home} aria-label="Salir sin terminar el directo" title="Salir. El directo sigue."><${Icon} name="back" /></a>
+      <div class="sv-who"><i class="sl-dot"></i><span>${followers(live)}</span></div>
+      ${song && html`<div class="sv-size" role="group" aria-label="Tamaño de la letra">
+        <button type="button" aria-label="Letra más pequeña" disabled=${size !== null && !smaller} onClick=${() => setSize(smaller)}><small>A</small></button>
+        <button type="button" aria-pressed=${String(size === null)} title="La canción entera, tan grande como quepa" onClick=${() => setSize(null)}>Entera</button>
+        <button type="button" aria-label="Letra más grande" disabled=${size !== null && !larger} onClick=${() => setSize(larger)}><big>A</big></button>
+      </div>`}
+      <button type="button" class="btn" onClick=${onCode} disabled=${!share}><${Icon} name="qr" />QR</button>
+      ${tv !== null && html`<button type="button" class=${`btn${tv === "on" ? " on" : ""}`} aria-pressed=${String(tv === "on")} disabled=${tv === "opening"} onClick=${() => send({ on: tv !== "on" }, "/live/tv")}><${Icon} name="tv" />${tv === "opening" ? "Abriendo…" : "Tele"}</button>`}
+      <button type="button" class="round" aria-label="Más mandos" onClick=${() => setMore(true)}><${Icon} name="settings" /></button>
+      ${song && html`<button type="button" class=${`btn sv-list${list ? " on" : ""}`} aria-expanded=${String(list)} onClick=${() => setOpen(!list)}><${Icon} name="list" />Lista${waiting > 0 && html`<span class="sq-count">${waiting}</span>`}</button>`}
+    </header>
+    ${tv && tv !== "on" && tv !== "opening" && html`<p class="sg-warn">${tv}</p>`}
+    <main class="sv-song">
+      ${song
+        ? html`<div class="sv-title"><h2><b>${number}</b>${song.title}</h2><${Tools} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(box.current?.firstElementChild?.scrollTop || 0)} /></div>
+            <${Stand} song=${song} live=${live} notation=${notation} size=${size} send=${send} box=${box} returned=${returned} />`
+        : html`<div class="sv-idle">
+            ${share && html`<img class="sg-qr" src=${share.qr} alt="QR del cancionero" />`}
+            <h2>${live.sung.length || live.trail.length ? "¿Cuál es la siguiente?" : "¿Con cuál empezamos?"}</h2>
+            ${next && html`<button type="button" class="sg-primary" onClick=${() => pick(next.id)}><${Icon} name="play" />${next.title}</button>`}
+          </div>`}
+    </main>
+    ${song && html`<div class="sv-bar" role="group" aria-label="Mandos">
+      <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
+      <button type="button" aria-label="Parte anterior" disabled=${parts.none} onClick=${() => parts.part(-1)}><${Icon} name="left" /></button>
+      <button type="button" class="sl-next" onClick=${() => parts.part(1)} disabled=${parts.last && !live.next}>${partLabel(parts, live)}</button>
+      <button type="button" class="sv-after" disabled=${!next} onClick=${() => send({ song: next.id })}><span><small>${next ? "Siguiente" : "No quedan más"}</small>${next && html`<b>${next.title}</b>`}</span><${Icon} name="next" /></button>
+    </div>`}
+    ${over && html`<div class="sv-shade" onClick=${() => setOpen(false)}></div>`}
+    ${list && html`<div class="sv-side"><${Panel} songs=${songs} others=${others} live=${live} send=${send} pick=${pick} seek=${seek} onPeek=${onPeek} /></div>`}
+    ${more && html`<${Sheet} title="El directo" label="Más mandos del directo" onClose=${() => setMore(false)}><div class="sv-more">
+      ${song && html`<button type="button" class="btn" onClick=${() => { setMore(false); send({ song: null }); }}><${Icon} name="pause" />Pausa: mostrar la portada</button>`}
+      <button type="button" class="btn" disabled=${!live.sung.length && !live.no.length} onClick=${() => { setMore(false); send({ fresh: true }); }}><${Icon} name="refresh" />Quitar las marcas de «Cantada» y «Hoy no»</button>
+      <a class="btn" href="cancionero#tv" target="_blank" rel="noopener"><${Icon} name="expand" />Abrir la pantalla grande aquí</a>
+      <button type="button" class="btn" onClick=${stop}><${Icon} name="stop" />Terminar el directo</button>
+    </div><//>`}
+  </div>`;
+}
+
+/** Over the editor, opened while singing: what a change does, and what is left to say of a song not decided yet. */
+function Editing({ song, live, notation, home, send }) {
+  const now = live.song === song.id;
+  const waits = !now && !live.queue.includes(song.id);
+  const steps = now ? live.steps % 12 : 0;
+  const decide = (change) => { send(change); location.hash = `${home}/directo`; };
+  const written = keyOf(song);
+  return html`<div class="card sl-editing-bar">
+    <i class="sl-dot"></i>
+    <div><b>${now ? "Es la que suena" : waits ? "Revísala antes de decidir" : `En la cola, ${live.queue.indexOf(song.id) + 1}`}</b>
+      <small>${now ? "Lo que cambies llega solo a los móviles y a la tele." : "Los acordes solo los ves tú."}${steps && written ? ` Suena en ${showChord(shiftKey(written, steps), notation)}; aquí está escrita en ${showChord(written, notation)}.` : ""}</small></div>
+    ${waits && html`<button type="button" class="btn" onClick=${() => decide({ no: song.id })}><${Icon} name="x" />Hoy no</button>
+      <button type="button" class="sg-primary" onClick=${() => decide({ yes: song.id })}><${Icon} name="check" />A la cola</button>`}
+    ${!waits && html`<a class="sg-primary" href=${`${home}/directo`}><${Icon} name="back" />Volver al directo</a>`}
+  </div>`;
+}
+
+/** `editor` is the one of a song put right without leaving (`edited`): it takes the place of the rest, which waits. */
+export function LiveTab({ data, load, home, edited, editor }) {
   const [now, send] = useLead(load);
   const [choosing, setChoosing] = useState(false);
   const [code, setCode] = useState(false);
+  const [peek, setPeek] = useState(null);
+  const [open, setOpen] = useState(null); // the list beside the song, once somebody has shown it or put it away
+  const left = useRef(null); // where the song was when it was opened in the editor: { song, top }
+  const room = useMedia(ROOM);
   const live = now?.live;
   useAwake(!!live?.mine);
+  useEffect(() => { if (editor) { setPeek(null); scrollTo({ top: 0 }); } }, [edited?.id]);
   useEffect(() => { if (live && !data.share) load(); }, [!!live]);
+  if (!now && editor) return html`<div class="sl-editing">${editor}</div>`;
   if (!now) return html`<div class="card empty">Mirando si se está cantando…</div>`;
+  if (!live && editor) return html`<div class="sl-editing">${editor}</div>`;
   if (!live) return html`<${Begin} data=${data} send=${send} home=${home} />`;
   const ready = data.songs.filter((song) => !song.pending && song.sections.length);
   // As the phones have them: the book's, and after them those added to sing now.
@@ -183,6 +312,20 @@ export function LiveTab({ data, load, home }) {
     await send({ on: false });
     toast("Se acabó el directo. El QR sigue abierto.");
   };
+  const looked = peek && ready.find((one) => one.id === peek);
+  const shown = { song, number: songs.indexOf(song) + 1, songs, others, live, notation: data.book.notation, home, send, pick, seek,
+    leave: (top) => { left.current = { song: live.song, top }; },
+    returned: (id) => {
+      const top = left.current?.song === id ? left.current.top : null;
+      left.current = null;
+      return top;
+    } };
+  const extras = html`
+    ${live.mine && html`<${News} home=${home} songs=${ready} live=${live} send=${send} onPeek=${(one) => setPeek(one.id)} />`}
+    ${looked && live.mine && html`<${Peek} song=${looked} live=${live} notation=${data.book.notation} home=${home} send=${send} onClose=${() => setPeek(null)} />`}
+    ${code && data.share && html`<${Sheet} title="Escanea para seguir las canciones" onClose=${() => setCode(false)}><div class="sl-code"><img class="sg-qr" src=${data.share.qr} alt="QR del cancionero" /></div><//>`}`;
+  if (editor) return html`<div class="sl-editing">${live.mine && html`<${Editing} song=${edited} live=${live} notation=${data.book.notation} home=${home} send=${send} />`}${editor}<${Portal}>${extras}<//></div>`;
+  if (live.mine && room) return html`<${Portal}><${Stage} ...${shown} tv=${tv} share=${data.share} onCode=${() => setCode(true)} onPeek=${(one) => setPeek(one.id)} stop=${stop} open=${open} setOpen=${setOpen} />${extras}<//>`;
   return html`<div class="sg-live">
     <div class="card sl-top">
       <i class="sl-dot"></i>
@@ -200,11 +343,12 @@ export function LiveTab({ data, load, home }) {
     ${!live.mine
       ? html`<div class="card sg-box"><h3>${song ? song.title : `${live.by} elige la próxima`}</h3>${song && html`<${SongSheet} song=${song} notation=${data.book.notation} now=${live.section} chords=${false} />`}</div>`
       : html`<div class=${`sl-main${song && !choosing ? " singing" : ""}`}>
-          ${song && html`<div class="sl-stage"><${Singing} song=${song} songs=${songs} live=${live} notation=${data.book.notation} chords send=${send} back=${() => { setChoosing(true); scrollTo({ top: 0 }); }} /></div>`}
-          <div class="sl-side"><${Songs} songs=${songs} others=${others} live=${live} pick=${pick} drop=${(id) => send({ drop: id })} seek=${seek} />
-            ${live.sung.length > 0 && html`<button type="button" class="btn small quiet" onClick=${() => send({ fresh: true })}><${Icon} name="refresh" />Quitar las marcas de cantadas</button>`}
+          ${song && html`<div class="sl-stage"><${Singing} ...${shown} back=${() => { setChoosing(true); scrollTo({ top: 0 }); }} /></div>`}
+          <div class="sl-side">${song && html`<button type="button" class="btn" onClick=${() => setChoosing(false)}><${Icon} name="note" />Volver a «${song.title}»</button>`}
+            <div class="card sg-box"><${Panel} ...${shown} onPeek=${(one) => setPeek(one.id)} /></div>
+            ${live.sung.length + live.no.length > 0 && html`<button type="button" class="btn small quiet" onClick=${() => send({ fresh: true })}><${Icon} name="refresh" />Quitar las marcas de «Cantada» y «Hoy no»</button>`}
             ${song && html`<button type="button" class="btn small quiet" onClick=${() => send({ song: null })}><${Icon} name="pause" />Pausa: mostrar la portada</button>`}</div>
         </div>`}
-    ${code && data.share && html`<${Sheet} title="Escanea para seguir las canciones" onClose=${() => setCode(false)}><div class="sl-code"><img class="sg-qr" src=${data.share.qr} alt="QR del cancionero" /></div></${Sheet}>`}
+    <${Portal}>${extras}<//>
   </div>`;
 }
