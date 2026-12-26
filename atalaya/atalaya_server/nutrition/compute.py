@@ -17,6 +17,24 @@ from ..hub import HubError
 from .records import capture_key, number, require
 from .vision import GROUPS, volume_disputed
 
+log = logging.getLogger("atalaya")
+
+# Why Aitor-PC gave no answer, in the words of the page. The rest of the analysis goes on without it.
+WHY = {
+    "memory": "Aitor-PC no tiene memoria libre en la tarjeta gráfica. Cierra el juego o programa que la ocupa.",
+    "asleep": "Aitor-PC está apagado o dormido y no se ha despertado.",
+    "silent": "Aitor-PC no ha respondido a tiempo.",
+    "failed": "El detector de Aitor-PC ha fallado con esta foto.",
+}
+
+
+def reason(error):
+    """The closest of WHY for what went wrong on the way to the PC."""
+    said = str(error)
+    if "wake" in said or "not connected" in said:
+        return "asleep"
+    return "silent" if isinstance(error, TimeoutError) or "did not answer" in said else "failed"
+
 
 def encode(public_key, job):
     sender = PrivateKey.generate()
@@ -84,8 +102,10 @@ class Queue:
                 sealed = await pcs.compute(target, payload, progress)
                 result = json.loads(box.decrypt(base64.b64decode(sealed, validate=True)))["result"]
                 return result if isinstance(result, dict) else {}
-        except (HubError, OSError, ValueError, TimeoutError, CryptoError, TypeError, KeyError):
-            return {}
+        except (HubError, OSError, ValueError, TimeoutError, CryptoError, TypeError, KeyError) as error:
+            why = reason(error)
+            log.warning("Aitor-PC gave no vision result (%s): %s %s", why, type(error).__name__, error)
+            return {"busy": True, "why": why}
 
     def submit(self, key, work):
         require(capture_key(key))
@@ -175,6 +195,57 @@ def piece_points(item):
     return points
 
 
+def surface_shares(items):
+    """The model's own reading of how much of the visible food each ingredient covers, 0 to 1."""
+    values = [item.get("share") if isinstance(item, dict) else 0 for item in items]
+    values = [float(v) if type(v) in (float, int) and 0 < v <= 100 else 0.0 for v in values]
+    total = sum(values)
+    return [v / total for v in values] if total else [0.0] * len(values)
+
+
+def item_box(item):
+    """The rectangle holding every piece of a food, as photo fractions, or None when it cannot be one."""
+    box = item.get("box")
+    if not isinstance(box, dict):
+        return None
+    sides = [box.get(k) for k in ("left", "top", "right", "bottom")]
+    if not all(type(v) in (float, int) and 0 <= v <= 100 for v in sides):
+        return None
+    left, top, right, bottom = (v / 100 for v in sides)
+    return [left, top, right, bottom] if right - left >= 0.01 and bottom - top >= 0.01 else None
+
+
+def composition(items, regions):
+    """How much of the visible food each ingredient covers: its outline, or the model's reading without one.
+
+    On 40 plates with reference masks the outlines misplace 5 % of the surface and the model's eye 9 %, so
+    an outline always wins. A food without one keeps its share instead of handing it to the others.
+    """
+    seen = surface_shares(items)
+    drawn = {i: region["share"] for i, region in regions.items() if region.get("share")}
+    missing = sum(share for i, share in enumerate(seen) if i not in drawn)
+    if not drawn and not missing:
+        return {}
+    # What the outlined foods share: all but the foods without outline. If the reading left them nothing, half.
+    room = 0 if not drawn else 1 - missing if missing < 1 else 0.5
+    total = sum(drawn.values()) or 1
+    rest = (1 - room) / missing if missing else 0
+    zones = []
+    for i, item in enumerate(items):
+        if i in drawn:
+            zones.append({**zone_info(regions[i]), "share": round(drawn[i] / total * room, 4)})
+        elif seen[i]:
+            anchors = piece_points(item)
+            point = {"point": [round(v, 4) for v in anchors[0]]} if anchors else {}
+            zones.append({"share": round(seen[i] * rest, 4), "estimated": True, **point})
+        else:
+            zones.append(zone_info(regions.get(i)))
+    return {
+        "zones": zones,
+        "groups": [item.get("group") if item.get("group") in GROUPS else None for item in items],
+    }
+
+
 async def portions(queue, progress, raw, body, rims, pair, diameter, warnings):
     """Match the first image's VLM point prompts to disjoint SAM masks, preserving item order."""
     points = {}
@@ -184,6 +255,7 @@ async def portions(queue, progress, raw, body, rims, pair, diameter, warnings):
     if not 1 <= len(points) <= 12:
         warnings.append("Sin referencias claras para segmentar. Se usa la estimación visual.")
         return {}, {}
+    seen = surface_shares(raw["items"])
     rim = rims[0] if rims and rims[0] and rims[0]["ratio"] >= 82 and rims[0]["support"] >= 69 else None
     scale = diameter if pair and raw.get("scaleVisible") and raw.get("flatPlate") else None
     frames = body["photos"][:2] + body.get("extra", []) if scale else body["photos"][:1]
@@ -193,6 +265,8 @@ async def portions(queue, progress, raw, body, rims, pair, diameter, warnings):
             "points": [group[0] for group in points.values()],
             "pieces": list(points.values()),
             "areas": [max(0, min(1, raw["items"][i].get("areaFraction", 0))) for i in points],
+            "shares": [seen[i] for i in points],
+            "boxes": [item_box(raw["items"][i]) for i in points],
             "labels": [str(raw["items"][i].get("label") or "")[:64] for i in points],
             "frames": await asyncio.to_thread(clean_frames, frames),
             "rim": rim,
@@ -202,8 +276,9 @@ async def portions(queue, progress, raw, body, rims, pair, diameter, warnings):
         progress,
     )
     if result.get("busy") or not result:
-        warnings.append("Aitor-PC no disponible. Se usó el análisis habitual.")
-        return {}, {}
+        why = WHY.get(result.get("why"), "Aitor-PC no está disponible.")
+        warnings.insert(0, why + " Las proporciones son una estimación visual.")
+        return {}, {"pc": why}
     regions = result.get("regions", [])
     matches = {idx: region for idx, region in zip(points, regions, strict=True) if region}
     if not matches:
@@ -225,11 +300,10 @@ async def portions(queue, progress, raw, body, rims, pair, diameter, warnings):
     if diameter:
         visual["diameter"] = diameter
     if matches:
-        visual["zones"] = [zone_info(matches.get(i)) for i in range(len(raw["items"]))]
-        visual["groups"] = [item.get("group") if item.get("group") in GROUPS else None for item in raw["items"]]
-        if any(z and z.get("partial") for z in visual["zones"]):
+        zones = [zone_info(region) for region in matches.values()]
+        if any(z.get("partial") for z in zones):
             warnings.append("Hay piezas sin confirmar. Revisa las zonas marcadas y los gramos del conjunto.")
-        if any(z and z.get("disputed") for z in visual["zones"]):
+        if any(z.get("disputed") for z in zones):
             warnings.append(
                 "Los dos modelos de profundidad discrepan. Revisa las porciones señaladas antes de usar los gramos."
             )

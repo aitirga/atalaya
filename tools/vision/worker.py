@@ -33,7 +33,7 @@ def provision():
     print(bytes(PrivateKey(KEY.read_bytes()).public_key).hex())
 
 
-def segment(image, groups, processor, model, torch, floor=0.65):
+def segment(image, groups, processor, model, torch, floor=0.65, boxes=None):
     """Groups contain one or more positive points and optional competing negative points.
 
     Yields (mask, score). Rice, curry or pasta get low IoU estimates even when the mask is right, so a
@@ -43,7 +43,10 @@ def segment(image, groups, processor, model, torch, floor=0.65):
 
     points = [[[x * image.width, y * image.height] for x, y, _ in group] for group in groups]
     labels = [[label for _, _, label in group] for group in groups]
-    batch = processor(images=image, input_points=[points], input_labels=[labels], return_tensors="pt").to("cuda")
+    size = [image.width, image.height] * 2
+    extra = {"input_boxes": [[[v * s for v, s in zip(box, size, strict=True)] for box in boxes]]} if boxes else {}
+    batch = processor(images=image, input_points=[points], input_labels=[labels], return_tensors="pt", **extra)
+    batch = batch.to("cuda")
     with torch.inference_mode():
         out = model(**batch)
     masks = processor.post_process_masks(out.pred_masks.cpu(), batch["original_sizes"].cpu())[0].numpy()
@@ -185,6 +188,78 @@ def piece_masks(image, groups, processor, model, torch, disk, strict=True):
     return masks, weak
 
 
+def boxed_masks(image, groups, boxes, processor, model, torch):
+    """A second proposal per food: everything of it inside the rectangle that holds all its pieces."""
+    found = [None] * len(groups)
+    if not boxes:
+        return found
+    # Batches need prompts of equal length: at most three points of the food and one of each other food.
+    ready = [i for i, box in enumerate(boxes) if box]
+    for i in ready:
+        own = [[x, y, 1] for x, y in groups[i][:3]]
+        others = [[*other[0], 0] for j, other in enumerate(groups) if i != j]
+        mask, _ = next(segment(image, [own + others], processor, model, torch, floor=0.2, boxes=[boxes[i]]))
+        found[i] = mask
+    return found
+
+
+def inside_box(mask, box):
+    """Share of a mask that lies in the food's rectangle, with a little slack."""
+    h, w = mask.shape
+    pad = 0.015
+    left, right = max(0, int((box[0] - pad) * w)), int((box[2] + pad) * w) + 1
+    top, bottom = max(0, int((box[1] - pad) * h)), int((box[3] + pad) * h) + 1
+    return float(mask[top:bottom, left:right].sum() / max(1, mask.sum()))
+
+
+def fit_of(mask, group, box, expected):
+    """How well a proposal agrees with what the reader of the photo saw: size, place and pieces. 0 to 1."""
+    import math
+
+    if mask is None or not mask.any():
+        return 0.0
+    size = math.exp(-abs(math.log(mask.mean() / expected))) if expected else 0.5
+    place = inside_box(mask, box) if box else 0.8
+    return size**0.5 * place * (0.4 + 0.6 * hits(mask, group) / len(group))
+
+
+def choose(proposals, groups, boxes, shares):
+    """Pick one mask per food among several proposals, given in order of trust.
+
+    The reader's shares have no scale of their own: the food's total area comes from the proposals
+    themselves (the median of area over share), so one runaway mask cannot set it.
+    """
+    count = len(groups)
+    boxes = boxes or [None] * count
+    if not shares or not any(shares):
+        return [next((p[i] for p in proposals if p[i] is not None), None) for i in range(count)], [None] * count
+    pairs = []
+    for i, share in enumerate(shares):
+        for options in proposals:
+            if share > 0 and options[i] is not None:
+                place = inside_box(options[i], boxes[i]) if boxes[i] else 1
+                if place > 0.6:
+                    pairs.append((options[i].mean() / share, share))
+    if not pairs:
+        return [next((p[i] for p in proposals if p[i] is not None), None) for i in range(count)], [None] * count
+    pairs.sort()
+    half, reached, total = sum(s for _, s in pairs) / 2, 0.0, pairs[-1][0]
+    for ratio, share in pairs:
+        reached += share
+        if reached >= half:
+            total = ratio
+            break
+    picked, fits = [], []
+    for i in range(count):
+        expected = shares[i] * total if shares[i] else None
+        # An earlier proposal is more trusted: a later one has to be clearly better.
+        scored = [(fit_of(p[i], groups[i], boxes[i], expected) - 0.04 * k, k) for k, p in enumerate(proposals)]
+        best, k = max(scored)
+        picked.append(proposals[k][i] if best > 0.12 else None)
+        fits.append(round(max(best, 0), 3))
+    return picked, fits
+
+
 def layered(masks, groups):
     """Resolve overlaps as layers: a smaller mask lies on top (sauce on pasta, carrots on rice).
 
@@ -252,19 +327,31 @@ def portions(images, job, processor, model, torch):
     strict = bool(rim or (plate and plate.get("rim")))
     masks, weak = piece_masks(images[0], groups, processor, model, torch, disk, strict)
     enhanced = [False] * len(points)
+    boxes = job.get("boxes")
+    proposals = [masks, boxed_masks(images[0], groups, boxes, processor, model, torch)] if boxes else [masks]
     if scene:
         try:
-            from advanced import improve
+            from advanced import improve, pieces_in_boxes
 
             expected = None
             if disk is not None and job.get("areas"):
                 expected = [area * surface_area / disk.size for area in job["areas"]]
             masks, enhanced = improve(*scene, images[0], masks, weak, groups, job.get("labels"), expected, disk, strict)
+            if boxes:
+                proposals.insert(0, masks)
+                proposals.append(pieces_in_boxes(*scene, job.get("labels"), boxes))
         except Exception as exc:
             print("SAM 3.1 unavailable", type(exc).__name__, file=sys.stderr)
         scene = None
         gc.collect()
         torch.cuda.empty_cache()
+    if boxes:
+        masks, _ = choose(proposals, groups, boxes, job.get("shares"))
+        if len(proposals) > 2:  # which model drew the chosen mask
+            enhanced = [
+                m is not None and ((m is proposals[0][i] and enhanced[i]) or m is proposals[-1][i])
+                for i, m in enumerate(masks)
+            ]
     masks = layered(masks, groups)
     diameter = job.get("diameter")
     heights = alternate = None
@@ -353,7 +440,7 @@ def infer(job):
     from transformers import Sam2Model, Sam2Processor
 
     if not torch.cuda.is_available() or torch.cuda.mem_get_info()[0] < 5 * 1024**3:
-        return {"busy": True}
+        return {"busy": True, "why": "memory"}
     images = []
     if not 1 <= len(job["frames"]) <= 8:
         raise ValueError

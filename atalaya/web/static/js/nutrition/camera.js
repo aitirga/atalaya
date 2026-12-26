@@ -1,5 +1,6 @@
 import { readPhotoInfo } from "./photo-info.js";
 import { PlateView, previewOf } from "./plate-view.js";
+import { applyShares, gramsOf, linkParts } from "./plate-grams.js";
 import { mealAnalysis, WorkerChoice, poll } from "./precision.js";
 import { mealSweep, replaceView } from "./sweep.js";
 import { useAutosave, validMeal, captureKey } from "./autosave.js";
@@ -73,7 +74,8 @@ function Review({ draft, preview, patch, api, data, busy, reset, photo, editor }
       ${auto.status}
     </div>
     ${draft.mealPhotos?.length > 0 && auto.id && !auto.error && !auto.saving && html`<small>Fotos guardadas en tu diario privado · ${draft.mealPhotos.length}</small>`}
-    ${preview && html`<${PlateView} preview=${preview}/>`}
+    ${preview && html`<${PlateView} preview=${preview} grams=${gramsOf(parts, "photo")}
+      change=${busy ? null : (shares, regions) => patch((v) => ({ parts: applyShares(v.parts, "photo", regions, shares) }))}/>`}
     <textarea
       rows="2"
       class="nu-title-edit"
@@ -207,8 +209,9 @@ export function QuickMeal({ person }) {
       try {
         const result = await poll(api, job.key, wait, signal);
         if (signal.aborted) return;
-        display(previewOf(result,null,result.diameter));
-        edit({ ...result.draft, day: job.day, slot: job.slot, kind: "meal" });
+        const shown = previewOf(result,null,result.diameter);
+        display(shown);
+        edit({ ...result.draft, parts: linkParts(result.draft.parts, shown, "photo"), day: job.day, slot: job.slot, kind: "meal" });
       } catch (e) {
         if (e.status !== 404 && (e.status || e instanceof TypeError)) throw e;
         warn("No se pudo recuperar el análisis anterior. Puedes hacer otra foto.");
@@ -269,8 +272,9 @@ export function QuickMeal({ person }) {
       }
       if (signal.aborted) return;
       remember(null);
-      display(previewOf(result, photos[0]?.src, diameter));
-      edit({ ...result.draft, day: job.day, slot: job.slot, kind: "meal" });
+      const shown = previewOf(result, photos[0]?.src, diameter);
+      display(shown);
+      edit({ ...result.draft, parts: linkParts(result.draft.parts, shown, "photo"), day: job.day, slot: job.slot, kind: "meal" });
       window.scrollTo(0, 0);
     });
   const next = (id) =>
@@ -299,7 +303,7 @@ export function QuickMeal({ person }) {
               data=${data}
               draft=${draft} preview=${preview}
               editor=${editor}
-              patch=${(v) => edit({ ...draft, ...v })}
+              patch=${(v) => edit((now) => ({ ...now, ...(typeof v === "function" ? v(now) : v) }))}
               photo=${photos[0]?.src}
               api=${api}
               busy=${!!busy}

@@ -2754,9 +2754,13 @@ async def test_private_compute_wakes_without_display_and_respects_existing_sleep
     assert item.id not in pcs._computing and item.id not in pcs._quiet_wake
     assert pcs._sleep_due(item, pcs.links[item.id], 1e15)
     assert item.vision_key not in json.dumps(pcs.describe())
+    # An open game does not refuse the job.
     pcs.links[item.id].state["steam"] = {"game": 123}
-    with pytest.raises(pc.PcError, match="GPU in use"):
-        await pcs.compute(item, {}, stages.append)
+    job = asyncio.create_task(pcs.compute(item, {"message": "opaque"}, stages.append))
+    while (order := await asyncio.wait_for(ws.receive_json(), 2))["op"] != "vision":
+        pass
+    await ws.send_json({"type": "reply", "id": order["id"], "ok": True, "result": "again"})
+    assert await job == "again"
     pcs.links[item.id].vision_key = "02" * 32
     assert pcs.vision_target() is None
     await ws.close()

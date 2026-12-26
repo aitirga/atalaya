@@ -2,9 +2,10 @@ import { when } from "./photo-info.js";
 import { names } from "./places.js";
 import { PlateScale } from "./references.js";
 import { PlateView, previewOf } from "./plate-view.js";
+import { applyShares, gramsOf, linkParts } from "./plate-grams.js";
 import { mealAnalysis, WorkerChoice } from "./precision.js";
 import { mealSweep, replaceView } from "./sweep.js";
-import { useAutosave, validMeal } from "./autosave.js";
+import { captureKey, useAutosave, validMeal } from "./autosave.js";
 import { html, useState, useEffect, useRef } from "../../vendor/preact-htm.js";
 import { Field, Remove, ico, fmt, primeKeyboard, takeFocus, SlotPills } from "./common.js";
 import { descriptive, slotOf } from "./portions.js";
@@ -354,14 +355,17 @@ export function Meal({ row, data, api, energy, task, save, busy, day, editor, sh
           () => mealAnalysis(api, params, gpu, notify),
           (result) => {
             const { draft } = result;
-            display(previewOf(result, params.photos[0] && "data:image/jpeg;base64,"+params.photos[0], params.diameter));
-            set((v) => ({ ...v, ...draft, parts: [...v.parts, ...draft.parts],
+            const seen = previewOf(result, params.photos[0] && "data:image/jpeg;base64,"+params.photos[0], params.diameter);
+            const shown = seen && { ...seen, token: captureKey() };
+            display(shown);
+            set((v) => ({ ...v, ...draft, parts: [...v.parts, ...linkParts(draft.parts, shown, shown?.token)],
               ...(!template && draft.mealPhotos ? {mealPhotos:[...(v.mealPhotos || []),...draft.mealPhotos]} : {}) }));
             choose("");
           },
         )}/>`
     }
-    ${preview && html`<${PlateView} preview=${preview}/>`}
+    ${preview && html`<${PlateView} preview=${preview} grams=${gramsOf(dish.parts, preview.token)}
+      change=${(shares, regions) => set((v) => ({ ...v, parts: applyShares(v.parts, preview.token, regions, shares) }))}/>`}
     ${dish.note && html`<p class="nu-inset">${dish.note}</p>`}
     <${Field} type="text" label="Nombre del plato" placeholder=${dish.parts[0]?.name || "Ej. Ensalada de verano"} value=${dish.name} onChange=${(name) => patch({ name })}/>
     ${

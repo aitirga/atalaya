@@ -113,6 +113,7 @@ async def server_side(raw, photo, rim, answer=None):
     matches, visual = await compute.portions(queue, lambda stage: None, raw, body, rims, pair, None, warnings)
     draft = vision.estimates(raw, True, None, pair, warnings, None, matches)
     masks = [matches.get(i, {}).get("mask") for i in range(len(raw["items"]))] if matches else []
+    visual.update(compute.composition(raw["items"], matches))
     return queue.job, {"draft": draft, **visual, "masks": masks}
 
 

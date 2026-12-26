@@ -124,6 +124,8 @@ def prompt(energy, precision=False):
             y=percent,
             label=string,
             group={"type": "string", "enum": list(GROUPS)},
+            share=percent,
+            box=schema({"left": percent, "top": percent, "right": percent, "bottom": percent}),
             pieces={"type": "array", "items": schema({"x": percent, "y": percent}), "maxItems": 15},
         )
     if energy:
@@ -172,6 +174,13 @@ def prompt(energy, precision=False):
         zona visible (ensaladilla, ensalada de col, pasta con salsa) también lleva su punto. Usa x=y=0 y
         pieces vacío solo para aceite, aliños, salsa absorbida o ingredientes ocultos. Marca flatPlate solo si el fondo
         es plano y se aprecia el borde, nunca en bol, sopa, plato hondo ni vaso.
+        share es obligatorio aunque haya una sola foto y no conozcas la escala: el porcentaje de la SUPERFICIE
+        visible de comida que ocupa el ingrediente en la primera foto, vista desde arriba. Es superficie, no peso.
+        Compara los ingredientes entre sí antes de responder: los visibles suman 100. Cuenta solo lo que se ve,
+        sin huecos ni plato, y da 0 a lo que no se vea (aceite, aliños, ingredientes ocultos).
+        box es el rectángulo que encierra TODAS sus piezas en la primera foto, en los mismos porcentajes que x,y.
+        Pon todos sus lados a 0 si no se ve. x,y y los puntos de pieces quedan dentro de box.
+        Los gramos deben ser coherentes con share, el grosor y la densidad de cada alimento.
         Si falta el diámetro y ves una referencia independiente de tamaño reconocible, sugiere un intervalo
         prudente del diámetro exterior en plateLowCm y plateHighCm. Sin referencia, devuelve 0 en ambos.
         Nunca uses esa sugerencia como medida confirmada.

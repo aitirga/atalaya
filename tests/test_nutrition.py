@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from aiohttp import web
 from atalaya_server import nutrition
-from atalaya_server.nutrition import foods, forecast, vision
+from atalaya_server.nutrition import compute, foods, forecast, vision
 from atalaya_server.nutrition.compute import piece_points, plate_info, zone_info
 from atalaya_server.nutrition.records import AITOR, GERARD, Journal, config, entry, weekly_review
 from atalaya_server.viewer import Viewer
@@ -897,6 +897,41 @@ def test_one_bounded_prompt_group_for_all_visible_pieces():
     assert "group" not in vision.prompt(True)[1]["properties"]["items"]["items"]["properties"]
 
 
+def test_a_food_without_an_outline_keeps_its_share_of_the_plate():
+    items = [
+        {"share": 40, "group": "proteina", "x": 20, "y": 30},
+        {"share": 40, "group": "hidratos", "x": 60, "y": 30},
+        {"share": 20, "group": "verdura", "x": 40, "y": 70},
+        {"share": 0, "group": "grasa", "x": 0, "y": 0},
+    ]
+    drawn = {0: {"share": 0.75, "area": 0.3, "model": "SAM 3.1"}, 1: {"share": 0.25, "model": "SAM 2.1"}}
+    found = compute.composition(items, drawn)
+    assert [zone and zone["share"] for zone in found["zones"]] == [0.6, 0.2, 0.2, None]
+    assert found["zones"][2] == {"share": 0.2, "estimated": True, "point": [0.4, 0.7]}
+    assert found["groups"] == ["proteina", "hidratos", "verdura", "grasa"]
+    # Without the PC every share is the model's reading; an older answer has outlines only.
+    assert [z and z["share"] for z in compute.composition(items, {})["zones"]] == [0.4, 0.4, 0.2, None]
+    bare = [{"share": 0, "group": "x"}, {}]
+    assert [z["share"] for z in compute.composition(bare, drawn)["zones"]] == [0.75, 0.25]
+    assert compute.composition(bare, {}) == {}
+
+
+def test_what_the_reader_saw_is_bounded_before_it_reaches_the_pc():
+    assert compute.surface_shares([{"share": 30}, {"share": 10}, {"share": -4}, {"share": True}, None]) == [
+        0.75,
+        0.25,
+        0,
+        0,
+        0,
+    ]
+    assert compute.item_box({"box": {"left": 10, "top": 20, "right": 60, "bottom": 80}}) == [0.1, 0.2, 0.6, 0.8]
+    for box in (None, {}, {"left": 60, "top": 0, "right": 10, "bottom": 50}, dict.fromkeys(["left"], 5)):
+        assert compute.item_box({"box": box}) is None
+    assert compute.reason(TimeoutError()) == "silent"
+    assert compute.reason(ValueError("the PC did not wake up")) == "asleep"
+    assert compute.reason(ValueError("bad")) == "failed"
+
+
 def test_found_plate_and_shares_reach_the_browser_only_when_well_formed():
     region = {"area": 0.2, "share": 0.42, "pieces": 2, "outside": True, "mask": "private"}
     assert zone_info(region) == {"area": 0.2, "model": None, "share": 0.42, "pieces": 2, "outside": True}
@@ -950,7 +985,7 @@ async def test_real_queue_meal_uses_only_two_cloud_views_and_falls_back_when_pc_
         value = (
             {"regions": [{"area": 0.31, "ml": 120, "model": "SAM 3.1", "mask": "sample"}], "relief": "A" * 27648}
             if available
-            else {"busy": True}
+            else {"busy": True, "why": "memory"}
         )
         return base64.b64encode(box.encrypt(json.dumps({"result": value}).encode())).decode()
 
@@ -1002,7 +1037,7 @@ async def test_real_queue_meal_uses_only_two_cloud_views_and_falls_back_when_pc_
         assert state["draft"]["parts"][0]["method"] == "SAM 3.1 + DA3"
         assert state["draft"]["parts"][0]["ml"] == 120 and state["masks"] == ["sample"]
     else:
-        assert "no disponible" in state["draft"]["note"] and state["masks"] == []
+        assert "memoria libre" in state["draft"]["note"] and "memoria libre" in state["pc"] and state["masks"] == []
     assert (await api.post())["entries"] == []
 
 

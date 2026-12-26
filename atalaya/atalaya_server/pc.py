@@ -1165,7 +1165,10 @@ class Pcs:
         return targets[0] if len(targets) == 1 else None
 
     async def compute(self, item: Paired, payload: dict, progress: Callable[[str], None]) -> str:
-        """Never select an input, turn on the display, or force sleep on a shared machine."""
+        """Never select an input, turn on the display, or force sleep on a shared machine.
+
+        An open game does not refuse the job: it takes under a minute, and the worker itself says when memory is short.
+        """
         if self.vision_target() is not item or item.id in self._computing:
             raise PcError("worker unavailable")
         self._computing.add(item.id)
@@ -1175,8 +1178,6 @@ class Pcs:
             link = await self._connected(item.id, quiet=True)
             if self.vision_target() is not item or not link.vision_key:
                 raise PcError("worker changed")
-            if in_use(link.state) in ("game", "bigpicture"):
-                raise PcError("GPU in use")
             progress("gpu")
             return await link.ask("vision", seconds=175, payload=payload, on_progress=progress)
         finally:

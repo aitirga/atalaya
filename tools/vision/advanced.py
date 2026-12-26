@@ -220,6 +220,27 @@ def merge_instances(candidates, scores, mask, weak, groups, sizes, index, expect
     return None
 
 
+def pieces_in_boxes(processor, state, labels, boxes):
+    """Every instance SAM 3.1 finds for a food's name inside its rectangle: a bunch, not one spear."""
+    found = []
+    with torch.inference_mode(), torch.autocast("cuda", dtype=torch.bfloat16):
+        for label, box in zip(labels or [], boxes, strict=True):
+            union = None
+            for text in dict.fromkeys(t for t in (label.strip().casefold(), simpler(label.strip().casefold())) if t):
+                if not box:
+                    break
+                masks, scores = prompt_masks(processor, state, text)
+                for mask, score in zip(masks, scores, strict=True):
+                    from worker import inside_box
+
+                    if score >= 0.45 and 0.0003 < mask.mean() < 0.85 and inside_box(mask, box) >= 0.7:
+                        union = mask.copy() if union is None else union | mask
+                if union is not None:
+                    break
+            found.append(union)
+    return found
+
+
 def improve(processor, state, image, masks, weak, groups, labels, expected=None, disk=None, strict=True):
     """Use SAM 2 point prompts as proposals. Verify a new mask against the other ingredients."""
     result = list(masks)

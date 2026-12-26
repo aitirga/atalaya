@@ -1,6 +1,6 @@
 import { html, useEffect, useMemo, useRef, useState } from "../../vendor/preact-htm.js";
 import { buildPlate, projection, renderPlate } from "./plate-3d.js";
-import { Composition, percent } from "./plate-composition.js";
+import { Composition, percent, setShare } from "./plate-composition.js";
 import { bits } from "./precision.js";
 import { Surface } from "./surfaces.js";
 
@@ -56,14 +56,19 @@ export function regionGeometry(mask) {
   return { at, distance, center, left: left / 256, right: right / 256, top: top / 256, bottom: bottom / 256 };
 }
 
+// A food nobody could outline: its share of the plate is known, its shape is not.
+const shapeless = (point) => ({ at: () => 0, distance: () => 0, center: point || null, left: 0, right: 0, top: 0, bottom: 0 });
+
 export function previewOf(result, src, diameter) {
   const regions = [];
-  for (const [i, mask] of (result.masks || []).entries()) {
-    const geometry = regionGeometry(mask);
-    if (!geometry || !result.draft.parts[i]) continue;
+  for (const [i, part] of result.draft.parts.entries()) {
+    const zone = result.zones?.[i];
+    const geometry = regionGeometry(result.masks?.[i]) || (zone?.estimated ? shapeless(zone.point) : null);
+    if (!geometry) continue;
     regions.push({
       ...geometry,
-      name: result.draft.parts[i].name,
+      item: i,
+      name: part.name,
       ...result.zones?.[i],
       group: result.groups?.[i] || null,
       color: colors[regions.length % colors.length],
@@ -84,6 +89,7 @@ export function previewOf(result, src, diameter) {
     aspect: result.aspect,
     grid: result.relief,
     depthModel: result.depthModel,
+    pc: result.pc || null,
   };
 }
 
@@ -289,15 +295,39 @@ export function plateZoom(view, scale, from = [0, 0], to = from) {
   return { scale, x: shift(view.x, 0), y: shift(view.y, 1) };
 }
 
-export function PlateView({ preview }) {
+/** `change(shares, regions)` receives the shares set by hand; `grams[i]` is what part i weighs now. */
+export function PlateView({ preview, change, grams }) {
   const canvas = useRef(),
     port = useRef(),
     born = useRef(0),
     [image, load] = useState(null),
     [selected, select] = useState(-1),
     [box, measure] = useState([0, 0]);
-  const { regions, src, grid, depthModel, diameter } = preview;
-  const initial = !regions.length ? "height" : src ? "map" : "dish";
+  const { src, grid, depthModel, diameter } = preview;
+  const [shares, share] = useState(null),
+    [adjusting, adjust] = useState(false),
+    held = useRef([]);
+  // What was detected, with the shares set by hand on top. Surfaces and volumes follow them.
+  const regions = useMemo(
+    () =>
+      !shares
+        ? preview.regions
+        : preview.regions.map((r, i) => {
+            const k = r.share > 0 ? shares[i] / r.share : 1;
+            const scaled = (v) => (v ? v * k : v);
+            return { ...r, share: shares[i], area: scaled(r.area), volume: scaled(r.volume), other: scaled(r.other) };
+          }),
+    [preview, shares],
+  );
+  const editable = !!change && regions.filter((r) => r.share > 0).length > 1;
+  // `touched` foods were set by hand: later corrections move the others first.
+  const update = (next, touched) => {
+    held.current = [...new Set([...held.current, ...touched])];
+    share(next);
+    change(next, preview.regions);
+  };
+  const outlined = preview.regions.some((r) => r.right > r.left);
+  const initial = !regions.length ? "height" : src || !outlined ? "map" : "dish";
   const [mode, show] = useState(initial);
   const [overlay, shade] = useState("outline"),
     [labels, label] = useState({ map: true, dish: false });
@@ -316,8 +346,11 @@ export function PlateView({ preview }) {
     select(-1);
     show(initial);
     load(null);
+    share(null);
+    adjust(false);
+    held.current = [];
   }, [preview]);
-  const layers = useMemo(() => regions.map(layer), [regions]);
+  const layers = useMemo(() => preview.regions.map(layer), [preview]);
   useEffect(() => {
     if (!src) return;
     const img = new Image();
@@ -334,7 +367,7 @@ export function PlateView({ preview }) {
   const aspect = dish || !image ? 1 : image.width / image.height;
   const scene = useMemo(() => (image ? stage(image.width / image.height, layers) : null), [image, layers]);
   const plate = useMemo(
-    () => (dish && regions.length && (!src || image) ? buildPlate(preview, image) : null),
+    () => (dish && outlined && (!src || image) ? buildPlate(preview, image) : null),
     [dish, image, preview],
   );
   const camera = useMemo(() => plate && projection(plate, angle, tilt), [plate, angle, tilt]);
@@ -367,11 +400,11 @@ export function PlateView({ preview }) {
   }, [image, scene, mode, selected, preview, plate, camera, overlay]);
   const available = [
     ["map", "Mapa", src && regions.length],
-    ["dish", "Plato 3D", regions.length],
+    ["dish", "Plato 3D", outlined],
     ["height", "Relieve 3D", grid],
     ["photo", "Foto", src],
   ];
-  const marked = regions.map(({ center }) => (camera ? camera.project(...center) : center));
+  const marked = regions.map(({ center }) => (center && camera ? camera.project(...center) : center || [-1, -1]));
   const crowded = regions.length > 6 || (box[0] && box[0] < 300 && regions.length > 4);
   const value = (r) => r.share ?? r.area;
   const pins = useMemo(() => {
@@ -391,6 +424,8 @@ export function PlateView({ preview }) {
     const visible = items.filter(
       ({ i }) =>
         (selected < 0 || selected === i) &&
+        (regions[i].at === undefined || regions[i].center) &&
+        !(dish && regions[i].estimated) &&
         at[i][0] >= 0 &&
         at[i][0] <= width &&
         at[i][1] >= 0 &&
@@ -412,7 +447,7 @@ export function PlateView({ preview }) {
   function toggle(i) {
     const next = i === selected ? -1 : i;
     select(next);
-    if (next >= 0 && scale > 1) {
+    if (next >= 0 && scale > 1 && regions[next].center) {
       const [x, y] = marked[next];
       set(plateZoom(origin, scale, [x - 0.5, y - 0.5], [0, 0]));
     }
@@ -465,7 +500,7 @@ export function PlateView({ preview }) {
     toggle(dish ? (pick.current?.(x, y) ?? -1) : regions.findIndex((r) => r.at(x, y)));
   }
   function zoom(factor) {
-    const center = marked[selected];
+    const center = regions[selected]?.center && marked[selected];
     const anchor = center ? [(center[0] - 0.5) * scale + dx, (center[1] - 0.5) * scale + dy] : [0, 0];
     set(plateZoom(view, scale * factor, anchor, [0, 0]));
   }
@@ -478,7 +513,8 @@ export function PlateView({ preview }) {
   const detail = (r) =>
     [
       r.pieces > 1 ? r.pieces + " piezas" : "",
-      r.area ? percent(r.area) + " del plato" : r.outside ? "Fuera del plato" : r.share == null ? "Zona visual" : "",
+      r.estimated ? "Sin contorno · a ojo" : "",
+      r.area ? percent(r.area) + " del plato" : r.outside ? "Fuera del plato" : r.share == null && !r.estimated ? "Zona visual" : "",
       r.volume ? "≈ " + range(r.volume, r.other) + " ml" : "",
     ]
       .filter(Boolean)
@@ -487,10 +523,11 @@ export function PlateView({ preview }) {
     <div class="nu-vision-head">
       <div>
         <b>Análisis del plato</b>
-        <small>${regions.length} ${regions.length === 1 ? "alimento separado" : "alimentos separados"}</small>
+        <small>${regions.length} ${regions.length === 1 ? "alimento" : "alimentos"}${outlined ? (regions.length === 1 ? " separado" : " separados") : ""}</small>
       </div>
       <span class="nu-vision-chip" data-on=${!!(diameter || preview.plate)}>${scaleNote}</span>
     </div>
+    ${preview.pc ? html`<small class="nu-vision-pc" role="status">${preview.pc} Los porcentajes son una estimación a ojo.</small>` : null}
     <div class="nu-vision-tabs">
       ${available.map(([k, title, yes]) =>
         yes
@@ -652,7 +689,21 @@ export function PlateView({ preview }) {
     }
     ${
       regions.length > 1 && regions.some((r) => r.share > 0)
-        ? html`<${Composition} regions=${regions} selected=${selected} select=${choose} cover=${cover} />`
+        ? html`<${Composition}
+            regions=${regions}
+            selected=${selected}
+            select=${choose}
+            cover=${cover}
+            change=${editable ? update : null}
+            adjusting=${adjusting}
+            adjust=${adjust}
+            edited=${!!shares}
+            reset=${() => {
+              held.current = [];
+              share(null);
+              change(preview.regions.map((r) => r.share || 0), preview.regions);
+            }}
+          />`
         : null
     }
     ${
@@ -663,8 +714,27 @@ export function PlateView({ preview }) {
     <div class="nu-regions">
       ${regions.map(
         (r, i) =>
-          html`<button
+          adjusting && editable && r.share > 0
+            ? html`<label class="nu-region nu-region-adjust" key=${"adjust" + i} style=${{ "--zone": r.color, "--share": r.share, "--i": 0 }}>
+                <i /><span>${r.name}</span>
+                <b>${percent(r.share)}${grams?.[r.item] != null ? html`<small>${format(grams[r.item])} g</small>` : null}</b>
+                <input
+                  type="range"
+                  min="1"
+                  max="99"
+                  step="1"
+                  value=${Math.round(r.share * 100)}
+                  aria-label=${"Proporción de " + r.name}
+                  aria-valuetext=${percent(r.share)}
+                  onInput=${(e) => {
+                    const now = regions.map((x) => x.share || 0);
+                    update(setShare(now, i, Number(e.target.value) / 100, held.current), [i]);
+                  }}
+                />
+              </label>`
+            : html`<button
             type="button"
+            key=${"row" + i}
             class="nu-region"
             aria-pressed=${selected === i}
             style=${{ "--zone": r.color, "--share": r.share ?? 0, "--i": i }}
@@ -694,7 +764,7 @@ export function PlateView({ preview }) {
           : ""
       }${regions.some((r) => r.other) ? "El intervalo compara DA3 Giant y Large. " : ""}${
         regions.some((r) => r.disputed) ? "Revisar indica que difieren más del 25 %. " : ""
-      }Los ajustes de gramos se guardan aparte.</small
+      }${editable ? "Si corriges una proporción, los gramos de ese alimento cambian en la misma medida." : "Los ajustes de gramos se guardan aparte."}</small
     >
   </section>`;
 }

@@ -28,6 +28,18 @@
       import { html, render, useEffect, useState } from "../../atalaya/web/static/vendor/preact-htm.js";
       import { PlateView, previewOf } from "../../atalaya/web/static/js/nutrition/plate-view.js";
 
+      import { applyShares, gramsOf, linkParts } from "../../atalaya/web/static/js/nutrition/plate-grams.js";
+
+      /** The view as the diary uses it: moving the bars changes the grams listed under it. */
+      function Plate({ preview, parts: first }) {
+        const [parts, set] = useState(() => linkParts(first, preview, "lab"));
+        return html`<div class="nu">
+          <${PlateView} preview=${preview} grams=${gramsOf(parts, "lab")}
+            change=${(shares, regions) => set((now) => applyShares(now, "lab", regions, shares))} />
+          <p class="lab-grams">${parts.map((p) => p.name + " " + p.grams + " g").join(" · ")}</p>
+        </div>`;
+      }
+
       const base = new URLSearchParams(location.search).get("lab") || "../../.lab";
 
       function Lab() {
@@ -55,7 +67,7 @@
             ${[["", "390 px"], ["small", "340 px"]].map(
               ([size, label]) => html`<div class=${"lab-phone " + size}>
                 <h3>${label}</h3>
-                <div class="nu">${preview ? html`<${PlateView} preview=${preview} />` : "…"}</div>
+                ${preview ? html`<${Plate} key=${pick} preview=${preview} parts=${result.draft.parts} />` : "…"}
               </div>`,
             )}
           </div>`;

@@ -55,7 +55,7 @@ async def analyse(body, assistant, energy, remote, queue=None, progress=None, al
     require(description or image, "Describe o fotografía la comida")
     if progress:
         progress("identifying")
-    instructions, shape = vision.prompt(energy, queue is not None)
+    instructions, shape = vision.prompt(energy, image is not None)
     result = await assistant.structured(
         instructions,
         f"Vistas: {count}. Diámetro en cm: {diameter}. Elipses: {rims}. Peso neto total en g: {mass}. "
@@ -69,6 +69,8 @@ async def analyse(body, assistant, energy, remote, queue=None, progress=None, al
     regions, visual = {}, {}
     if queue and image and result.get("items"):
         regions, visual = await compute.portions(queue, progress, result, body, rims, pair, diameter, warnings)
+    if image and result.get("items"):
+        visual.update(compute.composition(result["items"][:40], regions))
     draft = vision.estimates(result, energy, diameter, pair, warnings, mass, regions)
     if archive:
         draft["mealPhotos"] = [

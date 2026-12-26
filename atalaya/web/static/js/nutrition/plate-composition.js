@@ -1,4 +1,4 @@
-import { html, useEffect, useState } from "../../vendor/preact-htm.js";
+import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 
 export const percent = (x) => (x > 0 && x < 0.01 ? "<1" : Math.round(x * 100)) + " %";
 
@@ -57,6 +57,46 @@ function ring(items, key, r, width, ready, className) {
   });
 }
 
+export const LEAST = 0.01;
+
+/** Shares after setting one of them: the others give or take in proportion, the foods in `held` last. */
+export function setShare(shares, index, value, held = []) {
+  const others = shares.map((s, i) => i).filter((i) => i !== index && shares[i] > 0);
+  if (!others.length) return shares;
+  const target = Math.max(LEAST, Math.min(1 - LEAST * others.length, value));
+  const next = [...shares];
+  next[index] = target;
+  let left = 1 - target;
+  const free = others.filter((i) => !held.includes(i));
+  const kept = others.filter((i) => held.includes(i));
+  const sum = (list) => list.reduce((a, i) => a + shares[i], 0);
+  // What was set by hand stays while the rest has room to absorb the change.
+  const loose = free.length && left - sum(kept) >= LEAST * free.length ? free : others;
+  if (loose === free) left -= sum(kept);
+  // Nobody goes under the least: whoever would is fixed there and the rest shares what remains.
+  let open = loose;
+  for (;;) {
+    const total = sum(open);
+    const low = open.filter((i) => (shares[i] / total) * left < LEAST);
+    if (!low.length || low.length === open.length) {
+      for (const i of open) next[i] = low.length ? left / open.length : (shares[i] / total) * left;
+      return next;
+    }
+    for (const i of low) next[i] = LEAST;
+    left -= LEAST * low.length;
+    open = open.filter((i) => !low.includes(i));
+  }
+}
+
+/** Shares after dragging the border between two neighbours of the bar: only those two change. */
+export function moveBorder(shares, first, second, delta) {
+  const both = shares[first] + shares[second];
+  const next = [...shares];
+  next[first] = Math.max(Math.min(LEAST, both / 2), Math.min(both - Math.min(LEAST, both / 2), shares[first] + delta));
+  next[second] = both - next[first];
+  return next;
+}
+
 function useGrow(deps) {
   const [ready, set] = useState(false);
   useEffect(() => {
@@ -100,18 +140,84 @@ function Balance({ balance, ready }) {
   </div>`;
 }
 
-/** Stacked surface shares of every food, then the balance against the reference plate. */
-export function Composition({ regions, selected, select, cover }) {
-  const ready = useGrow([regions]);
+/** The border between two foods of the bar: drag it, or use the arrow keys. */
+function Border({ regions, first, second, change, bar }) {
+  const from = useRef(null);
+  const shares = regions.map((r) => r.share || 0);
+  const move = (e) => {
+    if (!from.current) return;
+    const width = bar.current.getBoundingClientRect().width;
+    change(moveBorder(from.current.shares, first, second, (e.clientX - from.current.x) / width), [first, second]);
+  };
+  const end = () => (from.current = null);
+  return html`<i
+    class="nu-compo-grip"
+    role="slider"
+    tabindex="0"
+    aria-label=${"Límite entre " + regions[first].name + " y " + regions[second].name}
+    aria-valuemin="0"
+    aria-valuemax="100"
+    aria-valuenow=${Math.round(shares[first] * 100)}
+    aria-valuetext=${regions[first].name + " " + percent(shares[first]) + ", " + regions[second].name + " " + percent(shares[second])}
+    onPointerDown=${(e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      e.currentTarget.setPointerCapture(e.pointerId);
+      from.current = { x: e.clientX, shares };
+    }}
+    onPointerMove=${move}
+    onPointerUp=${end}
+    onPointerCancel=${end}
+    onLostPointerCapture=${end}
+    onKeyDown=${(e) => {
+      const step = { ArrowLeft: -0.01, ArrowDown: -0.01, ArrowRight: 0.01, ArrowUp: 0.01 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      change(moveBorder(shares, first, second, step), [first, second]);
+    }}
+  ></i>`;
+}
+
+/** Stacked surface shares of every food, then the balance against the reference plate.
+ * With `change`, the borders of the bar can be dragged and «Ajustar» opens a slider per food. */
+export function Composition({ regions, selected, select, cover, change, adjusting, adjust, edited, reset }) {
+  const ready = useGrow([regions.length]);
+  const bar = useRef();
+  const shown = regions.map((r, i) => i).filter((i) => regions[i].share > 0);
   const balance = balanceOf(regions);
   return html`<div class="nu-compo">
     <div class="nu-compo-head">
       <b>Proporciones</b>
-      <small>${cover ? "La comida ocupa el " + percent(cover) + " del plato" : "Superficie de cada alimento"}</small>
+      ${
+        change
+          ? html`<span class="nu-compo-tools">
+              ${edited ? html`<button type="button" onClick=${reset}>Deshacer</button>` : null}
+              <button type="button" aria-pressed=${adjusting} onClick=${() => adjust(!adjusting)}>
+                ${adjusting ? "Listo" : "Ajustar"}
+              </button>
+            </span>`
+          : null
+      }
+      <small
+        >${
+          adjusting
+            ? "Mueve las barras. Los gramos cambian con ellas."
+            : edited
+              ? "Ajustadas por ti"
+              : cover
+                ? "La comida ocupa el " + percent(cover) + " del plato"
+                : "Superficie de cada alimento"
+        }</small
+      >
     </div>
-    <div class="nu-compo-bar" role="group" aria-label="Reparto de la superficie con comida">
-      ${regions.map(
-        (r, i) => html`<button
+    <div class="nu-compo-bar" ref=${bar} data-live=${!!edited} role="group" aria-label="Reparto de la superficie con comida">
+      ${shown.map((i, k) => {
+        const r = regions[i];
+        return html`${
+          k && change
+            ? html`<${Border} regions=${regions} first=${shown[k - 1]} second=${i} change=${change} bar=${bar} />`
+            : null
+        }<button
           type="button"
           aria-pressed=${selected === i}
           aria-label=${r.name + ", " + percent(r.share)}
@@ -120,8 +226,8 @@ export function Composition({ regions, selected, select, cover }) {
           onClick=${() => select(i)}
         >
           ${r.share >= 0.11 ? html`<span>${percent(r.share)}</span>` : null}
-        </button>`,
-      )}
+        </button>`;
+      })}
     </div>
     ${balance ? html`<${Balance} balance=${balance} ready=${ready} />` : null}
   </div>`;

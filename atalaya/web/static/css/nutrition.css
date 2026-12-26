@@ -1089,7 +1089,15 @@
 .nu-compo { display:grid; gap:12px; padding:14px; border-radius:18px; background:linear-gradient(160deg,#ffffff0d,#ffffff03); box-shadow:inset 0 0 0 1px #ffffff12; animation:nu-rise .5s both .2s }
 .nu-compo-head { display:flex; align-items:baseline; justify-content:space-between; gap:10px; flex-wrap:wrap }
 .nu-compo-head b { font-size:15px; font-weight:680; letter-spacing:-.01em }
-.nu-compo-bar { display:flex; gap:3px; height:30px }
+.nu-compo-head small { flex-basis:100% }
+.nu-compo-tools { display:flex; gap:6px }
+.nu .nu-compo-tools button { min-height:36px; padding:0 14px; border-radius:18px; background:#ffffff17; color:#f3f6f7; font-size:13.5px; font-weight:640 }
+.nu .nu-compo-tools button[aria-pressed=true] { background:#bafa7b; color:#0a1410 }
+.nu-compo-bar { display:flex; gap:3px; height:38px }
+.nu-compo-grip { position:relative; z-index:2; flex:0 0 5px; margin:3px 0; border-radius:4px; background:#fffffff0; box-shadow:0 0 0 1.5px #0a1410; cursor:ew-resize; touch-action:none; outline-offset:3px }
+/* A finger needs more than five pixels. */
+.nu-compo-grip::after { content:""; position:absolute; inset:-10px -14px }
+.nu-compo-bar[data-live=true] button { transition:opacity .25s,scale .2s !important }
 .nu .nu-compo-bar button { flex:1 1 0; min-width:6px; min-height:0; height:100%; padding:0; border-radius:8px; background:linear-gradient(180deg,color-mix(in srgb,var(--zone) 92%,#fff),var(--zone)); box-shadow:inset 0 -6px 12px -8px #0007; justify-content:center; color:#0a1410; font-size:11px; font-weight:760; overflow:hidden; transition:flex-grow .9s cubic-bezier(.2,.8,.2,1),opacity .25s,scale .2s }
 .nu .nu-compo-bar button[data-dim=true] { opacity:.32 }
 .nu .nu-compo-bar button[aria-pressed=true] { scale:1 1.12 }
@@ -1116,6 +1124,15 @@
 .nu .nu-region { position:relative; isolation:isolate; overflow:hidden; display:flex; align-items:center; gap:10px; color:#f3f6f7; border-radius:14px; text-align:left; padding:11px 12px 15px; background:linear-gradient(90deg,color-mix(in srgb,var(--zone) 9%,transparent),#ffffff05 55%); font-size:14px; white-space:normal; overflow-wrap:anywhere; box-shadow:inset 0 0 0 1px #ffffff0d; animation:nu-rise .45s both; animation-delay:calc(var(--i)*60ms + 250ms) }
 .nu .nu-region::after { content:""; position:absolute; z-index:-1; left:12px; right:12px; bottom:6px; height:3px; border-radius:3px; background:#ffffff0d }
 .nu .nu-region::before { content:""; position:absolute; z-index:0; left:12px; bottom:6px; height:3px; border-radius:3px; width:calc(var(--share)*(100% - 24px)); background:var(--zone); box-shadow:0 0 10px var(--zone); transform-origin:left; animation:nu-grow 1s cubic-bezier(.2,.8,.2,1) both; animation-delay:calc(var(--i)*60ms + 350ms) }
+.nu .nu-region-adjust { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:0 10px; padding:11px 12px 4px; animation:none }
+.nu .nu-region-adjust::before,.nu .nu-region-adjust::after { display:none }
+.nu .nu-region.nu-region-adjust b small { display:inline; margin:0 0 0 8px; color:#b9c8cc; font-size:13px; font-weight:560 }
+.nu .nu-region-adjust input { grid-column:1/-1; width:100%; height:44px; min-height:0; margin:0; padding:0; border:0; background:none; box-shadow:none; appearance:none; -webkit-appearance:none; touch-action:pan-y; cursor:pointer; --track:linear-gradient(90deg,var(--zone) calc(14px + var(--share)*(100% - 28px)),#ffffff1f 0) }
+.nu .nu-region-adjust input::-webkit-slider-runnable-track { height:12px; border-radius:12px; background:var(--track) }
+.nu .nu-region-adjust input::-moz-range-track { height:12px; border-radius:12px; background:var(--track) }
+.nu .nu-region-adjust input::-webkit-slider-thumb { appearance:none; -webkit-appearance:none; width:28px; height:28px; margin-top:-8px; border-radius:50%; background:#fff; border:4px solid var(--zone); box-shadow:0 2px 8px #0009 }
+.nu .nu-region-adjust input::-moz-range-thumb { width:20px; height:20px; border-radius:50%; background:#fff; border:4px solid var(--zone); box-shadow:0 2px 8px #0009 }
+.nu .nu-vision .nu-vision-pc { color:#ffcb83 }
 @keyframes nu-grow { from { transform:scaleX(0) } }
 .nu .nu-region[aria-pressed=true] { box-shadow:inset 0 0 0 1.5px var(--zone),0 0 22px -10px var(--zone) }
 .nu-region i { width:10px; height:10px; box-shadow:0 0 10px var(--zone) }
