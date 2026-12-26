@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.179
+
+- Esports: los premios salen todos en dólares, también los que ya estaban guardados. Vídeos en el Mac: Chrome se abre sin pestañas ni dirección por encima. Moonlight Enhanced: conecta aunque el PC esté cargado y ya no se para cada poco por el Wi-Fi de AirDrop.
+
 ## 0.10.178
 
 - Cancionero en directo: botón «Me sigue». El iPad escucha lo que tocas y baja la letra solo, en cualquier tono y a tu ritmo; si se pierde, toca la parte que suena. En los móviles y la tele se resalta la parte que se canta, sin mover la página, y la tele enseña la canción entera. El sonido no se guarda ni sale del iPad.
