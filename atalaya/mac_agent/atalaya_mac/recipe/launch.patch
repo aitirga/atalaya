@@ -1,59 +1,229 @@
+diff --git a/Limelight/Stream/StreamManager.m b/Limelight/Stream/StreamManager.m
+index 8bbf5e1..c0f48a0 100644
+--- a/Limelight/Stream/StreamManager.m
++++ b/Limelight/Stream/StreamManager.m
+@@ -87,8 +87,7 @@
+     
+     const uint64_t serverInfoStartMs = LiGetMillis();
+     ServerInfoResponse* serverInfoResp = [[ServerInfoResponse alloc] init];
+-    [hMan executeRequestSynchronously:[HttpRequest requestForResponse:serverInfoResp withUrlRequest:[hMan newServerInfoRequest:false]
+-                                       fallbackError:401 fallbackRequest:[hMan newHttpServerInfoRequest]]];
++    [self askServerInfo:serverInfoResp from:hMan];
+     const uint64_t serverInfoEndMs = LiGetMillis();
+     if (self.isCancelled || _callbacks == nil) {
+         return;
+@@ -337,6 +336,32 @@ static const double kProbeCapTolerance = 1.15;
+     }
+ }
+ 
++// The host answers one request at a time, and slowly while its graphics card works on something else: past the usual
++// 5 s the question was asked again without the certificate, and a host asked like that says "not paired", which ended
++// the launch. A paired host that is late is waited for, and asked once more; only its own 401 or a certificate that is
++// not the known one lead to the question without it.
++- (void)askServerInfo:(ServerInfoResponse *)response from:(HttpManager *)hMan {
++    const NSTimeInterval waits[] = {20, 12};
++    for (int turn = 0; _config.serverCert != nil && turn < 2; turn++) {
++        NSMutableURLRequest *request = [[hMan newServerInfoRequest:false] mutableCopy];
++        request.timeoutInterval = waits[turn];
++        [hMan executeRequestSynchronously:[HttpRequest requestForResponse:response withUrlRequest:request]];
++        if (self.isCancelled || _callbacks == nil || [response isStatusOk]) {
++            return;
++        }
++        const NSInteger code = response.statusCode;
++        Log(LOG_W, @"[session] the host did not say how it is (%ld %@), turn %d", (long)code, response.statusMessage ?: @"", turn + 1);
++        if (code == 401 || code == NSURLErrorCancelled || (code <= NSURLErrorSecureConnectionFailed && code >= NSURLErrorClientCertificateRequired)) {
++            break;
++        }
++        if (turn == 1) {
++            return;
++        }
++        [NSThread sleepForTimeInterval:0.5];
++    }
++    [hMan executeRequestSynchronously:[HttpRequest requestForResponse:response withUrlRequest:[hMan newHttpServerInfoRequest]]];
++}
++
+ - (BOOL) launchApp:(HttpManager*)hMan {
+     HttpResponse* launchResp = [[HttpResponse alloc] init];
+     [hMan executeRequestSynchronously:[HttpRequest requestForResponse:launchResp withUrlRequest:[hMan newLaunchRequest:_config]]];
 diff --git a/Limelight/Stream/VideoDecoderRenderer.m b/Limelight/Stream/VideoDecoderRenderer.m
-index c23be22..12ccf31 100644
+index c23be22..2229051 100644
 --- a/Limelight/Stream/VideoDecoderRenderer.m
 +++ b/Limelight/Stream/VideoDecoderRenderer.m
-@@ -1406,6 +1406,10 @@ static BOOL MLGetSharedMetalPipelines(MTLPixelFormat pixelFormat,
+@@ -49,6 +49,15 @@ extern int ff_isom_write_av1c(AVIOContext *pb, const uint8_t *buf, int size,
+ 
+ typedef struct MLDecodeFrameContext MLDecodeFrameContext;
+ 
++typedef struct {
++    CVImageBufferRef image;
++    CMTime stamp;
++    uint64_t enqueueTimeMs;
++    uint32_t number;
++    double showAt;
++} MLWaitingFrame;
++enum { kMLMostWaitingFrames = 4 };
++
+ @interface VideoDecoderRenderer () <MTKViewDelegate>
+ @property (nonatomic) int frameRate;
+ - (void)resetVideoParameterSetState;
+@@ -1406,6 +1415,14 @@ static BOOL MLGetSharedMetalPipelines(MTLPixelFormat pixelFormat,
      BOOL _pendingInterpolatedPresented;
      uint64_t _deferredCurrentSourceSequence;
      double _lastDisplayRefreshRate;
 +    double _lastRefreshSeconds;     // when the screen last refreshed, as CACurrentMediaTime() counts
-+    double _nextShownSeconds;       // when the last frame drawn is shown
++    double _nextShownSeconds;       // when the last frame that came is shown
++    double _lastStampSeconds;       // when the host took it, as the host counts
 +    double _leastWaitSeconds;       // of the frames since the wait was last looked at
 +    NSUInteger _framesSinceWait;
++    MLWaitingFrame _waiting[kMLMostWaitingFrames];  // decoded, until their time to be shown: the next one first
++    NSUInteger _waitingCount;
++    double _currentShowAt;          // when _currentFrame is to be shown; 0: as soon as it is drawn
  
      // Stats helpers
      uint64_t _lastFrameReceiveTimeMs;
-@@ -2775,6 +2779,39 @@ static CGDirectDisplayID getDisplayID(NSScreen* screen)
+@@ -1989,6 +2006,10 @@ static CGDirectDisplayID getDisplayID(NSScreen* screen)
+             CVBufferRelease(_currentFrame);
+             _currentFrame = NULL;
+         }
++        while (_waitingCount > 0) [self dropWaitingFrameAt:0];
++        _currentShowAt = 0;
++        _nextShownSeconds = 0;
++        _lastStampSeconds = 0;
+         _currentFramePresentationTimeStamp = kCMTimeInvalid;
+         _currentFrameEnqueueTimeMs = 0;
+         _currentFrameNumber = 0;
+@@ -2775,6 +2796,121 @@ static CGDirectDisplayID getDisplayID(NSScreen* screen)
          reason ?: @"");
  }
  
-+// Frames do not arrive evenly, and scaling one takes a little more or less each time. Drawn as they come, some stay
-+// for one refresh and others for three. Here each is shown one frame after the one before, on a refresh: the wait
-+// grows only when a frame comes late, up to a frame, and shrinks again once none has needed it for a while.
-+// 0: as soon as it is drawn, wherever the screen is in its refresh (smoothness not asked for).
-+- (CFTimeInterval)timeToShowNextFrame
++// Frames do not arrive evenly: the network brings some late and the next ones at once. Shown as they come, some stay
++// for one refresh and others for three, and those that come together are never seen. Here each has its time from the
++// moment it comes: as long after the one before as the host took them apart, on a refresh. The wait grows only when a
++// frame comes late, up to a frame and a half, and shrinks again once none has needed it for a second. Under @synchronized(self).
++- (double)readySecondsWithRefresh:(double)refresh
 +{
-+    double refresh = _lastDisplayRefreshRate > 0 ? 1.0 / _lastDisplayRefreshRate : 0;
-+    double frame = 1.0 / MAX(self.frameRate, 1);
-+    if (_smoothnessLatencyMode < 2 || refresh <= 0 || _lastRefreshSeconds <= 0) return 0;
-+    // With a frame for each refresh there is nothing to even out: each goes on the next one.
-+    double mostWait = frame < refresh * 1.3 ? 0 : frame;
-+
 +    // The first refresh it can be ready for, aiming half a refresh before it so that small errors do not move it.
 +    double now = CACurrentMediaTime() + refresh * 0.75;
-+    double ready = _lastRefreshSeconds + (ceil((now - _lastRefreshSeconds) / refresh) - 0.5) * refresh;
-+    double next = _nextShownSeconds + frame;
++    return _lastRefreshSeconds + (ceil((now - _lastRefreshSeconds) / refresh) - 0.5) * refresh;
++}
++
++- (double)timeToShowFrameTakenAt:(double)stamp refresh:(double)refresh
++{
++    double frame = 1.0 / MAX(self.frameRate, 1);
++    double refreshes = round(frame / refresh);
++    if (fabs(frame - refreshes * refresh) < refresh * 0.02) frame = refreshes * refresh;  // the screen's own count
++
++    double step = frame;
++    if (_lastStampSeconds > 0 && stamp > _lastStampSeconds) {
++        double gap = stamp - _lastStampSeconds, frames = MAX(1.0, round(gap / frame));
++        step = fabs(gap - frames * frame) < 0.0035 ? frames * frame : MAX(gap, frame * 0.5);
++    }
++    _lastStampSeconds = stamp;
++
++    double ready = [self readySecondsWithRefresh:refresh];
++    double next = _nextShownSeconds + step;
 +    if (next < ready - refresh * 0.5) {
 +        next = ready;
 +        _leastWaitSeconds = frame;
 +        _framesSinceWait = 0;
 +    } else {
-+        next = MIN(next, ready + mostWait);
++        next = MIN(next, ready + frame * 1.5);
 +        _leastWaitSeconds = MIN(_leastWaitSeconds, next - ready);
-+        if (++_framesSinceWait >= (NSUInteger)self.frameRate * 2) {
++        if (++_framesSinceWait >= (NSUInteger)self.frameRate) {
 +            if (_leastWaitSeconds > refresh * 0.75) next -= refresh;
 +            _leastWaitSeconds = frame;
 +            _framesSinceWait = 0;
 +        }
 +    }
 +    _nextShownSeconds = next;
-+    return next;
++    return _lastRefreshSeconds + (round((next - _lastRefreshSeconds) / refresh - 0.5) + 0.5) * refresh;
++}
++
++- (void)dropWaitingFrameAt:(NSUInteger)place
++{
++    CVBufferRelease(_waiting[place].image);
++    _waitingCount -= 1;
++    for (NSUInteger i = place; i < _waitingCount; i++) {
++        _waiting[i] = _waiting[i + 1];
++    }
++}
++
++// NO: it is not for waiting (smoothness not asked for, frames made in between, or a frame for each refresh).
++- (BOOL)keepFrame:(CVImageBufferRef)image stamp:(CMTime)stamp context:(const MLDecodeFrameContext *)context
++{
++    @synchronized(self) {
++        double refresh = _lastDisplayRefreshRate > 0 ? 1.0 / _lastDisplayRefreshRate : 0;
++        if (_smoothnessLatencyMode < 2 || _requestedFrameInterpolationMode != MLRequestedVideoFrameInterpolationModeOff ||
++            refresh <= 0 || _lastRefreshSeconds <= 0 || !CMTIME_IS_NUMERIC(stamp) ||
++            1.0 / MAX(self.frameRate, 1) < refresh * 1.3) {
++            while (_waitingCount > 0) [self dropWaitingFrameAt:0];
++            _currentShowAt = 0;
++            return NO;
++        }
++        double showAt = [self timeToShowFrameTakenAt:CMTimeGetSeconds(stamp) refresh:refresh];
++        if (_waitingCount > 0 && showAt < _waiting[_waitingCount - 1].showAt + refresh * 0.5) {
++            [self dropWaitingFrameAt:_waitingCount - 1];  // both for the same refresh: the newer one
++        }
++        if (_waitingCount == kMLMostWaitingFrames) {
++            [self dropWaitingFrameAt:0];
++        }
++        _waiting[_waitingCount++] = (MLWaitingFrame){
++            .image = CVBufferRetain(image),
++            .stamp = stamp,
++            .enqueueTimeMs = context != NULL ? context->enqueueTimeMs : 0,
++            .number = context != NULL ? context->frameNumber : 0,
++            .showAt = showAt,
++        };
++    }
++    [self drawWaitingFrameIfDue];
++    return YES;
++}
++
++// Drawn two refreshes before its time: enough to scale it, and never more than one waiting for the screen itself.
++- (BOOL)waitingFrameIsDue
++{
++    return _waitingCount > 0 && _lastDisplayRefreshRate > 0 &&
++           _waiting[0].showAt - CACurrentMediaTime() <= 2.0 / _lastDisplayRefreshRate;
++}
++
++- (void)drawWaitingFrameIfDue
++{
++    BOOL due;
++    @synchronized(self) { due = [self waitingFrameIsDue]; }
++    if (due) [self requestEnhancedDraw];
++}
++
++- (void)takeWaitingFrame
++{
++    while ([self waitingFrameIsDue]) {
++        BOOL late = _waitingCount > 1 && _waiting[1].showAt - CACurrentMediaTime() < 0.25 / _lastDisplayRefreshRate;
++        if (!late) {
++            if (_currentFrame) CVBufferRelease(_currentFrame);
++            _currentFrame = CVBufferRetain(_waiting[0].image);
++            _currentFramePresentationTimeStamp = _waiting[0].stamp;
++            _currentFrameEnqueueTimeMs = _waiting[0].enqueueTimeMs;
++            _currentFrameNumber = _waiting[0].number;
++            _currentFrameSequence += 1;
++            _currentShowAt = _waiting[0].showAt;
++        }
++        [self dropWaitingFrameAt:0];
++        if (!late) return;
++    }
 +}
 +
  - (void)requestEnhancedDraw
  {
      if (_activeRendererMode != MLActiveVideoRendererModeEnhanced || _metalView == nil) {
-@@ -3952,11 +3989,8 @@ void decompressionOutputCallback(void *decompressionOutputRefCon, void *sourceFr
+@@ -3787,6 +3923,9 @@ void decompressionOutputCallback(void *decompressionOutputRefCon, void *sourceFr
+     if (_enableHdr && _hdrTransferMode == MLHDRTransferModePQ) {
+         [self applyNativePresentationAttachmentsToImageBuffer:imageBuffer];
+     }
++    if ([self keepFrame:imageBuffer stamp:presentationTimeStamp context:frameContext]) {
++        return;
++    }
+     uint64_t sourceSequence = 0;
+     @synchronized(self) {
+         if (_currentFrame) {
+@@ -3952,11 +4091,8 @@ void decompressionOutputCallback(void *decompressionOutputRefCon, void *sourceFr
  
      float scaleX = (float)targetWidth / (float)sourceWidth;
      float scaleY = (float)targetHeight / (float)sourceHeight;
@@ -67,21 +237,47 @@ index c23be22..12ccf31 100644
  }
  
  - (BOOL)floatScaleFactor:(float)scaleFactor isSupportedByValues:(NSArray<NSNumber *> *)values
-@@ -5501,7 +5535,12 @@ void decompressionOutputCallback(void *decompressionOutputRefCon, void *sourceFr
+@@ -5137,7 +5273,10 @@ void decompressionOutputCallback(void *decompressionOutputRefCon, void *sourceFr
+     uint32_t frameNumber = 0;
+     uint64_t frameSequence = 0;
+     BOOL presentingInterpolatedFrame = NO;
++    double showAt = 0;
+     @synchronized(self) {
++        [self takeWaitingFrame];
++        showAt = _currentShowAt;
+         if (_currentFrame) {
+             frame = CVBufferRetain(_currentFrame);
+             frameEnqueueTimeMs = _currentFrameEnqueueTimeMs;
+@@ -5424,6 +5563,12 @@ void decompressionOutputCallback(void *decompressionOutputRefCon, void *sourceFr
+             }];
+         }
+ 
++        // A time to be shown means something only on a refresh of the screen.
++        const BOOL onRefresh = MLBoolForDisplaySyncMode(_displaySyncMode, _timingEnableVsync || showAt > 0);
++        if ([metalLayer isKindOfClass:[CAMetalLayer class]] && metalLayer.displaySyncEnabled != onRefresh) {
++            metalLayer.displaySyncEnabled = onRefresh;
++        }
++
+         id<CAMetalDrawable> drawable = view.currentDrawable;
+         if (drawable == nil) {
+             _drawableUnavailableCount += 1;
+@@ -5501,7 +5646,14 @@ void decompressionOutputCallback(void *decompressionOutputRefCon, void *sourceFr
                  }
              }];
          }
 -        [commandBuffer presentDrawable:drawable];
-+        const CFTimeInterval shownAt = presentedCount > 0 ? [self timeToShowNextFrame] : 0;
-+        if (shownAt > 0) {
-+            [commandBuffer presentDrawable:drawable atTime:shownAt];
++        if (presentedCount > 0 && showAt == 0 && _smoothnessLatencyMode >= 2 && _lastDisplayRefreshRate > 0 && _lastRefreshSeconds > 0) {
++            showAt = [self readySecondsWithRefresh:1.0 / _lastDisplayRefreshRate];  // a frame for each refresh: the next one
++        }
++        if (presentedCount > 0 && showAt > 0) {
++            [commandBuffer presentDrawable:drawable atTime:showAt];
 +        } else {
 +            [commandBuffer presentDrawable:drawable];
 +        }
          [commandBuffer commit];
  
          if (presentingInterpolatedFrame) {
-@@ -5639,6 +5678,9 @@ static CVReturn displayLinkCallback(CVDisplayLinkRef displayLink,
+@@ -5639,6 +5791,9 @@ static CVReturn displayLinkCallback(CVDisplayLinkRef displayLink,
          }
      }
      self->_lastDisplayRefreshRate = displayRefreshRate;
@@ -91,6 +287,15 @@ index c23be22..12ccf31 100644
      int desiredPendingFrames = [self desiredPendingFramesForDisplayRefreshRate:displayRefreshRate];
      if (self->_lastLoggedPendingTarget != desiredPendingFrames) {
          self->_lastLoggedPendingTarget = desiredPendingFrames;
+@@ -5800,6 +5955,8 @@ static CVReturn displayLinkCallback(CVDisplayLinkRef displayLink,
+         }
+     }
+ 
++    [self drawWaitingFrameIfDue];
++
+     BOOL shouldPresentDeferredSourceFrame = NO;
+     @synchronized(self) {
+         shouldPresentDeferredSourceFrame =
 diff --git a/Limelight/macOS/AppDelegateForAppKit.m b/Limelight/macOS/AppDelegateForAppKit.m
 index c384080..77b76c2 100644
 --- a/Limelight/macOS/AppDelegateForAppKit.m
@@ -229,6 +434,102 @@ index c384080..77b76c2 100644
          return;
      }
      if (![WelcomePermissionsWindowObjCBridge shouldShowWelcomeWindow]) {
+diff --git a/Limelight/macOS/Helpers/AwdlHelperManager.swift b/Limelight/macOS/Helpers/AwdlHelperManager.swift
+index 7afa4e9..226573b 100644
+--- a/Limelight/macOS/Helpers/AwdlHelperManager.swift
++++ b/Limelight/macOS/Helpers/AwdlHelperManager.swift
+@@ -154,6 +154,10 @@ final class AwdlHelperManager: NSObject, ObservableObject {
+     private static let helperSuffix = ".AwdlPrivilegedHelper"
+     private static let helperFallbackLabel = "std.skyhua.MoonlightMacEnhanced.AwdlPrivilegedHelper"
+ 
++    private var watch: DispatchSourceTimer?  // while a stream lasts, on sessionQueue like the two below
++    private var watchedOwner: String?
++    private var nextTry = Date.distantPast
++
+     /// Everything that talks to the helper or changes awdl0 runs here, one at a time. Never held while the authorization
+     /// dialog is up (that runs on `installQueue`), so a stream can still end and give awdl0 back.
+     private let sessionQueue = DispatchQueue(label: "moonlight.awdl.helper")
+@@ -631,6 +635,10 @@ final class AwdlHelperManager: NSObject, ObservableObject {
+         sessionQueue.async {
+             let result = self.engine.begin(enabled: enabled, sidecarActive: sidecar, generation: generation, ownerID: ownerID)
+             switch result {
++            case .active, .alreadyDown: self.keepDownLocked(generation: generation, ownerID: ownerID)
++            default: self.stopWatchingLocked()
++            }
++            switch result {
+             case .disabled:
+                 self.logInfo("[diag] AWDL helper disabled for stream generation=\(generation)")
+             case .sidecar:
+@@ -659,11 +667,61 @@ final class AwdlHelperManager: NSObject, ObservableObject {
+         }
+     }
+ 
++    /// macOS turns awdl0 on again by itself some seconds after it was turned off, in the middle of the stream, and the
++    /// picture and the sound stop for a tenth of a second again and again. It is looked at while the stream lasts.
++    private func keepDownLocked(generation: UInt, ownerID: String) {
++        watch?.cancel()
++        let timer = DispatchSource.makeTimerSource(queue: sessionQueue)
++        timer.schedule(deadline: .now() + 0.5, repeating: 0.5, leeway: .milliseconds(100))
++        timer.setEventHandler { [weak self] in
++            guard let self, Self.awdlIsUp(), Date() >= self.nextTry else { return }
++            self.nextTry = Date() + 2
++            DispatchQueue.main.async {
++                let sidecar = Self.sidecarSessionActive()
++                self.sessionQueue.async {
++                    guard self.watchedOwner == ownerID, !sidecar else { return }
++                    let down: Bool
++                    if self.engine.isActive {
++                        down = self.engine.reassertIfActive(reason: "turned on by the system")
++                    } else {  // it was off before the stream, and is on now
++                        down = self.engine.begin(enabled: true, sidecarActive: false, generation: generation, ownerID: ownerID) == .active
++                    }
++                    self.logInfo("[diag] AWDL helper: the system turned awdl0 on again, off now: \(down)")
++                }
++            }
++        }
++        watchedOwner = ownerID
++        nextTry = .distantPast
++        watch = timer
++        timer.resume()
++    }
++
++    private func stopWatchingLocked() {
++        watch?.cancel()
++        watch = nil
++        watchedOwner = nil
++    }
++
++    private static func awdlIsUp() -> Bool {
++        var list: UnsafeMutablePointer<ifaddrs>?
++        guard getifaddrs(&list) == 0 else { return false }
++        defer { freeifaddrs(list) }
++        var next = list
++        while let one = next {
++            if String(cString: one.pointee.ifa_name) == "awdl0" {
++                return one.pointee.ifa_flags & UInt32(IFF_UP) != 0
++            }
++            next = one.pointee.ifa_next
++        }
++        return false
++    }
++
+     @objc(endStreamSessionForOwner:withReason:)
+     func endStreamSession(forOwner ownerID: String?, withReason reason: String?) {
+         sessionQueue.async {
+             // Different controllers may reuse the same generation number. A late
+             // termination or deinit must not restore a newer controller's session.
++            if let ownerID, self.watchedOwner == ownerID { self.stopWatchingLocked() }
+             let result = self.engine.end(forOwner: ownerID, reason: reason ?? "(unknown)")
+             if case .restoreFailed(let message) = result {
+                 self.failureMessage = message
+@@ -677,6 +735,7 @@ final class AwdlHelperManager: NSObject, ObservableObject {
+         // that waits on an unresponsive helper must not hold the quit up.
+         let done = DispatchSemaphore(value: 0)
+         sessionQueue.async {
++            self.stopWatchingLocked()
+             _ = self.engine.shutdown(reason: "app-will-terminate")
+             done.signal()
+         }
 diff --git a/Limelight/macOS/Helpers/AwdlHelperSetup.swift b/Limelight/macOS/Helpers/AwdlHelperSetup.swift
 index 3c76c55..7e8fb58 100644
 --- a/Limelight/macOS/Helpers/AwdlHelperSetup.swift
@@ -258,6 +559,21 @@ index fa0e55a..4e10f94 100644
  
  @end
  
+diff --git a/Limelight/macOS/ViewControllers/AppsViewController.m b/Limelight/macOS/ViewControllers/AppsViewController.m
+index 7831157..d2374ec 100644
+--- a/Limelight/macOS/ViewControllers/AppsViewController.m
++++ b/Limelight/macOS/ViewControllers/AppsViewController.m
+@@ -1472,6 +1472,10 @@ static NSString * const MLSunshinePerAppTopologyDefaultsPrefix = @"Moonlight.Sun
+     if (self.host.uuid.length == 0 || !self.host.canUseHttps || [MLNetworkQuiet isQuiet]) {
+         return;
+     }
++    // Only Foundation Sunshine has this list. The others answer with an error, and what is asked meanwhile waits for it.
++    if (![MLDeckActivity isFoundationWithHostUUID:self.host.uuid]) {
++        return;
++    }
+     if (self.refreshingSunshineDisplays) {
+         return;
+     }
 diff --git a/Limelight/macOS/ViewControllers/StreamViewController+Diagnostics.m b/Limelight/macOS/ViewControllers/StreamViewController+Diagnostics.m
 index 1fb3713..2a2a714 100644
 --- a/Limelight/macOS/ViewControllers/StreamViewController+Diagnostics.m

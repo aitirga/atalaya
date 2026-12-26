@@ -45,10 +45,12 @@ when Moonlight closes, also after a crash of this program.
 ## Moonlight Enhanced
 
 The official Moonlight Enhanced takes no orders, so this program builds its own from the public source
-(`atalaya_mac/recipe`): `launch.patch` adds the options to open straight into a PC, closes it when the stream ends,
-and shows the enlarged frames at a steady pace instead of as they come. `atalaya-mac enhanced` builds the newest
-release and puts it in `/Applications`; it needs Xcode with its Metal toolchain, `meson`, `ninja` and `nasm`. Pair it
-with the PC by hand, once, and choose in its settings **Metal** as the renderer, **MetalFX** and *smoothness*.
+(`atalaya_mac/recipe`): `launch.patch` adds the options to open straight into a PC, closes it when the stream
+ends, shows the enlarged frames at a steady pace instead of as they come, keeps AWDL off for as long as the
+stream lasts (macOS turns it on again after some seconds), and gives a busy PC time to answer instead of taking
+it for one that is not paired. `atalaya-mac enhanced` builds the newest release and puts it in `/Applications`;
+it needs Xcode with its Metal toolchain, `meson`, `ninja` and `nasm`. Pair it with the PC by hand, once, and
+choose in its settings **Metal** as the renderer, **MetalFX** and *smoothness*.
 
 From then on a new release is looked for once a day and taken three days after it comes out. It is built while
 nothing is played and the Mac is plugged in. The one before is kept, and comes back if the new one shows no picture
