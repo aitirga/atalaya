@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.178
+
+- Cancionero en directo: botón «Me sigue». El iPad escucha lo que tocas y baja la letra solo, en cualquier tono y a tu ritmo; si se pierde, toca la parte que suena. En los móviles y la tele se resalta la parte que se canta, sin mover la página, y la tele enseña la canción entera. El sonido no se guarda ni sale del iPad.
+
 ## 0.10.177
 
 - Nutrición: los ayunos de días pasados se apuntan desde una semana con las horas de cada día, varios seguidos y con tus horas de siempre ya puestas. «Empecé antes» pone en marcha uno con su hora real, y al que se quedó abierto se le puede poner cuándo acabó.
