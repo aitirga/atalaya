@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.180
+
+- Páginas temporales en Live y junto a la barra, con mapa y plan de ida y vuelta para el Topo de Donostia.
+
 ## 0.10.179
 
 - Esports: los premios salen todos en dólares, también los que ya estaban guardados. Vídeos en el Mac: Chrome se abre sin pestañas ni dirección por encima. Moonlight Enhanced: conecta aunque el PC esté cargado y ya no se para cada poco por el Wi-Fi de AirDrop.
