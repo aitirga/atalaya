@@ -26,8 +26,14 @@ DAY = timedelta(days=1)
 # Only for starting: the trained file (net.py) brings the latest.
 # fmt: off
 GUESS = {
-    "mean": [0.108, 0.158, 0.041, 0.295, -0.185, -0.144, 0.088, -0.042, 0.03, -0.005, -0.106, 0.031, 0.384, 0.029, 0.067, 0.036],
-    "spread": [-1.381, 0.151, 0.052, 0.093, -0.145, 0.257, -0.267, -0.035, 0.055, -0.011, -0.038, -0.04, 0.402, -0.043, -0.124, -0.009],
+    "mean": [
+        0.108, 0.158, 0.041, 0.295, -0.185, -0.144, 0.088, -0.042,
+        0.03, -0.005, -0.106, 0.031, 0.384, 0.029, 0.067, 0.036,
+    ],
+    "spread": [
+        -1.381, 0.151, 0.052, 0.093, -0.145, 0.257, -0.267, -0.035,
+        0.055, -0.011, -0.038, -0.04, 0.402, -0.043, -0.124, -0.009,
+    ],
     "maintenance": 0.433, "course": 0.555,
 }
 # fmt: on
@@ -181,10 +187,15 @@ class Filter:
         # What people write down is below what they eat.
         return total * self.noise["noted"], math.hypot(sd, 0.09 * total)
 
+    @property
+    def fresh(self):
+        """The watch has its first week, and nobody has asked it yet."""
+        return self.active.count >= 7 and not self.watched
+
     def anchor(self):
-        """Once a week they count as evidence: in full the first time the watch has a week, then lightly."""
+        """Once a week they count as evidence: in full as soon as the watch has a week, then lightly."""
         total, sd = self.equations()
-        fresh = self.active.count >= 7 and not self.watched
+        fresh = self.fresh
         self.watched = self.watched or fresh
         h = [0.0] * SIZE
         h[M] = 1.0
@@ -419,7 +430,7 @@ def run(daily, today, profile, *, noise=NOISE, keep=True, watch=None):
             step["updates"].append(state.weigh(day, row["weight"]))
             step["odd"] = state.odd is not None
             state.body(state.x[B])
-        if i % 7 == 0:
+        if i % 7 == 0 or state.fresh:
             step["updates"].append(state.anchor())
         step.update(x=state.x, tissue=state.x[B], water=state.x[G], maintenance=state.x[M], imbalance=state.x[V])
         step.update(sd=math.sqrt(state.p[B][B]), unsure=math.sqrt(state.p[M][M]), density=state.density)

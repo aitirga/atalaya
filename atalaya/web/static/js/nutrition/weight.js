@@ -64,7 +64,7 @@ export function Graph({ days, day, cfg, energy, data }) {
   const level = current && body?.days?.[current.day];
   const chosen = shift(items[0].day, index);
   const bars = count <= 90;
-  // Days nobody wrote down, or only in part: what the later weigh-ins say was eaten.
+  // Days nobody wrote down, or only in part: an estimate from the habits and the later weigh-ins.
   const guesses = (energy && body?.unwritten) || {};
   const maxFood = Math.max(1, ...items.map((d) => Math.max(d.kcal || 0, guesses[d.day]?.[0] || 0))),
     maxSport = Math.max(1, ...items.map((d) => d.minutes || 0));
@@ -105,12 +105,12 @@ export function Graph({ days, day, cfg, energy, data }) {
     </svg>
     <div class="nu-legend nu-keys"><span style="--c:#52e3be">Tu nivel</span><span style="--c:#fff">Báscula</span>
       ${look > 0 && html`<span style="--c:#baf786">Proyección</span>`}
-      ${bars && energy && html`<span style="--c:#ffb571">Comidas${items.some((d) => guesses[d.day]) ? " (a trazos, deducidas)" : ""}</span>`}${bars && html`<span style="--c:#88baff">Deporte</span>`}</div>
+      ${bars && energy && html`<span style="--c:#ffb571">Comidas${items.some((d) => guesses[d.day]) ? " (a trazos, estimadas)" : ""}</span>`}${bars && html`<span style="--c:#88baff">Deporte</span>`}</div>
     <small>${
       ahead
         ? "Lo más probable, con un margen que acierta cuatro de cada cinco veces."
         : selection != null && guesses[current.day]
-          ? (current.kcal > 0 ? fmt(current.kcal) + " kcal apuntadas. " : "Sin comidas apuntadas. ") + "Por tu peso posterior, unas " + fmt(guesses[current.day][0]) + " ± " + fmt(guesses[current.day][1]) + " kcal."
+          ? (current.kcal > 0 ? fmt(current.kcal) + " kcal apuntadas. " : "Sin comidas apuntadas. ") + "Estimación: unas " + fmt(guesses[current.day][0]) + " ± " + fmt(guesses[current.day][1]) + " kcal en todo el día, por tus hábitos y tu peso posterior. No se añade al diario."
         : selection != null && (current.minutes || current.kcal)
           ? [current.minutes && fmt(current.minutes) + " min de deporte", energy && current.kcal > 0 && fmt(current.kcal) + " kcal"].filter(Boolean).join(" · ")
           : goal
@@ -137,7 +137,7 @@ function told(c, energy) {
       : "Has " + (moved < 0 ? "perdido" : "ganado") + " alrededor de " + fmt(Math.abs(moved), 1) + " kg de peso real" + (water ? ". Otros " + fmt(Math.abs(c.water), 1) + " kg de la báscula son agua." : ", sin contar el agua.");
   if (!energy || c.intake == null) return first;
   const gap = Math.round((c.intake - c.upkeep) / 10) * 10;
-  const guessed = c.guessed ? " Cuenta " + (c.guessed === 1 ? "un día" : c.guessed + " días") + " sin apuntar, deducidos de tu peso." : "";
+  const guessed = c.guessed ? " Cuenta " + (c.guessed === 1 ? "un día" : c.guessed + " días") + " sin apuntar, con lo que se estima que comiste." : "";
   return first + " Comiste de media " + (Math.abs(gap) < 50 ? "lo que gastas" : fmt(Math.abs(gap)) + " kcal al día por " + (gap < 0 ? "debajo" : "encima") + " de lo que gastas") + "." + guessed;
 }
 

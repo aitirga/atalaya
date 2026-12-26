@@ -226,6 +226,11 @@ nutrition-benchmark people="60":
 nutrition-real:
     PYTHONPATH=tools/nutrition_lab:atalaya uv run python tools/nutrition_lab/real.py
 
+# Hide days of two NIH trials where all the food was weighed, and see how well the app guesses them
+[group('Data')]
+nutrition-fed:
+    PYTHONPATH=tools/nutrition_lab:atalaya uv run --with pandas python tools/nutrition_lab/fed.py
+
 # Train the weight models again in GitHub Actions, on invented people only
 [group('Data')]
 nutrition-train people="2000":

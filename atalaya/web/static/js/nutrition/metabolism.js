@@ -69,7 +69,7 @@ export function Metabolism({ data, show, cfg }) {
     ${Math.abs(gap) >= 100 && html`<small>Por ecuaciones y reloj gastarías ${fmt(parts.total)}. Tus comidas y tu báscula dicen ${fmt(Math.abs(gap))} ${gap > 0 ? "menos, lo normal cuando algo se queda sin apuntar" : "más"}.</small>`}
     <details><summary>De dónde sale</summary>
       <div class="nu-sources">${e.sources.map((s) => html`<div><span>${s.name[0].toUpperCase() + s.name.slice(1)}</span><progress max="1" value=${s.share}/><b>${fmt(s.value)}</b></div>`)}</div>
-      <p>Tu basal, ${fmt(e.basal)} ± ${fmt(e.basalMargin)} kcal, combina ecuaciones publicadas con lo que mide el reloj. Pesa más lo que suele equivocarse menos. El total se corrige cada día con ${fmt(e.closed)} días que parecen apuntados del todo y tus pesajes. Los demás se deducen de lo que apuntaste y de tu peso posterior.</p>
+      <p>Tu basal, ${fmt(e.basal)} ± ${fmt(e.basalMargin)} kcal, combina ecuaciones publicadas con lo que mide el reloj. Pesa más lo que suele equivocarse menos. El total se corrige cada día con ${fmt(e.closed)} días que parecen apuntados del todo y tus pesajes. Los demás se estiman con tus hábitos y tu peso posterior, y cuentan menos.</p>
       ${!(cfg.born && cfg.sex) && html`<button class="nu-link" onClick=${() => show("settings", "Mis objetivos", cfg)}>Añade año de nacimiento y sexo para afinarlo</button>`}
     </details>
   </div>`;

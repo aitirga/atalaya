@@ -146,5 +146,7 @@ def fill(daily, steps, past, data):
     result = []
     for (usual, x, food, sd), a, b in zip(days, one, two, strict=True):
         shift, widen = lines(data["O"], [*a, *b, *x], data["o"])
-        result.append((food + usual * math.tanh(shift), sd * math.exp(1.5 * math.tanh(widen / 1.5))))
+        # Real people vary more from day to day than the invented ones, so the margin stays halfway
+        # (geometrically) between the filter's and the network's: see tools/nutrition_lab/fed.py.
+        result.append((food + usual * math.tanh(shift), sd * math.exp(0.75 * math.tanh(widen / 1.5))))
     return result
