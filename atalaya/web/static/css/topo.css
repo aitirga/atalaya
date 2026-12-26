@@ -83,3 +83,7 @@
 .topo-trip p { margin: 5px 0 0; font-size: 14px; line-height: 1.46; color: var(--text-2); }
 .topo-trip footer { justify-content: space-evenly; flex-wrap: wrap; }
 .topo-trip footer a { padding-block: 12px; font-weight: 650; font-size: 14px; color: var(--accent); }
+.topo-start { display: flex; align-items: center; gap: 6px; }
+.topo-start b { margin-right: auto; font-size: 14px; }
+.topo-start .btn { min-height: 42px; padding-inline: 14px; }
+.topo-start .btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }

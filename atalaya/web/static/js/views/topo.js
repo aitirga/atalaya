@@ -1,20 +1,34 @@
+import { readPref, writePref } from "../store.js";
 import { html, useState } from "../../vendor/preact-htm.js";
 
-const stops = [
+const amaraStops = [
   { name: "Parking Plaza Easo", address: "Plaza Easo, 8 · Amara · 24 h", query: "Parking Plaza Easo, Plaza Easo 8", x: 310, y: 127 },
   { name: "Bentaberri", address: "Ascensor frente al polideportivo", query: "Polideportivo Benta Berri", x: 82, y: 158 },
   { name: "Kontxa-Zentroa", address: "Ascensor en la calle Easo", query: "Estación Kontxa-Zentroa, calle Easo", x: 263, y: 87 },
   { name: "Amara", address: "Salida a la calle Autonomía", query: "Estación Amara Euskotren, calle Autonomía", x: 277, y: 164 },
 ];
 
-const plan = [
+const amaraPlan = [
   ["Aparcar en Amara", "10–15 min", "Dejad el coche en la plaza Easo. Caminad hasta la calle Autonomía para entrar en la nueva estación de Amara."],
   ["Amara → Bentaberri", "10–15 min", "Coged el Topo hacia Añorga o Lasarte-Oria. Pasad Kontxa-Zentroa y bajad en la segunda parada, Bentaberri."],
   ["Bentaberri → Kontxa-Zentroa", "15–20 min", "Explorad la estación y volved en dirección Pasaia o Hendaia. Bajad en la primera parada y salid a la calle Easo."],
   ["La Concha y vuelta a Amara", "25–30 min", "Acercaos a la bahía y volved por el Buen Pastor hasta la plaza Easo. Si preferís ir en Topo, Amara está a una parada hacia Pasaia o Hendaia."],
 ];
 
-function TopoMap() {
+const ondarretaStops = [
+  { name: "Parking Ondarreta", address: "Plaza Julio Caro Baroja, 1–2 · 24 h", query: "Parking Ondarreta, Plaza Julio Caro Baroja", x: 43, y: 112 },
+  ...amaraStops.slice(1),
+];
+
+const ondarretaPlan = [
+  ["Aparcar en el Antiguo", "10–15 min", "Dejad el coche en Ondarreta y caminad al polideportivo de Benta Berri. Enfrente está el ascensor del Topo."],
+  ["Bentaberri → Amara", "10–15 min", "Buscad dirección Pasaia o Hendaia. Pasaréis por Kontxa-Zentroa y bajaréis en Amara. Son dos paradas, unos 5 min en tren."],
+  ["Paseo hasta La Concha", "25–30 min", "Salid por Autonomía y pasad por la plaza Easo y el Buen Pastor. Bajad hasta la bahía y volved a entrar en Kontxa-Zentroa por Easo."],
+  ["Kontxa-Zentroa → Bentaberri", "15–20 min", "Coged el Topo hacia Añorga o Lasarte-Oria. Bajad en la primera parada y volved andando al parking."],
+];
+
+function TopoMap({ amara }) {
+  const stops = amara ? amaraStops : ondarretaStops;
   const [selected, select] = useState(0);
   const stop = stops[selected];
   const destination = encodeURIComponent(stop.query + ", Donostia, España");
@@ -34,7 +48,7 @@ function TopoMap() {
       <path d="M292 -6C357 63 297 90 348 151Q371 181 329 220" fill="none" stroke="#8ad9e4" stroke-width="12"/>
       <path d="M92 27Q99 11 124 18Q137 30 112 37L97 35Z" fill="#7fb698"/>
       <text x="114" y="62" fill="#16586b" font-size="12" font-style="italic">La Concha</text>
-      <path d="M277 164L310 127L288 108L237 79L263 87" fill="none" stroke="#a44418" stroke-linecap="round" stroke-dasharray="2 6" stroke-width="3"/>
+      <path d=${amara ? "M277 164L310 127L288 108L237 79L263 87" : "M43 112L82 158M277 164L295 131L266 113L237 79L263 87"} fill="none" stroke="#a44418" stroke-linecap="round" stroke-dasharray="2 6" stroke-width="3"/>
       <path d="M82 158C167 152 183 87 263 87L277 164" fill="none" stroke="#fff" stroke-width="10"/>
       <path d="M82 158C167 152 183 87 263 87L277 164" fill="none" stroke="#1554b8" stroke-width="5"/>
       ${stops.map(({ x, y, name }, i) => html`<g transform=${"translate(" + x + " " + y + ")"} role="button" tabindex="0"
@@ -46,8 +60,8 @@ function TopoMap() {
         ${selected === i && html`<circle r="17" fill="#1554b8" fill-opacity=".2" stroke="#1554b8"/>`}
         <circle r=${i ? 7 : 12} fill=${i ? "#fff" : "#1554b8"} stroke="#1554b8" stroke-width="4"/>
         ${!i && html`<text fill="white" text-anchor="middle" y="5" font-weight="800" font-size="15">P</text>`}
-        <text x="0" y=${[-21, 32, -23, 31][i]} text-anchor="middle"
-          font-size="14" font-weight="750" fill="#102c50" stroke="#fff" stroke-width="4" paint-order="stroke">${i ? name : "Easo"}</text>
+        <text x=${i || amara ? 0 : 21} y=${[amara ? -21 : 5, 32, -23, 31][i]} text-anchor=${i || amara ? "middle" : "start"}
+          font-size="14" font-weight="750" fill="#102c50" stroke="#fff" stroke-width="4" paint-order="stroke">${i ? name : amara ? "Easo" : "Ondarreta"}</text>
       </g>`)}
     </svg>
     <div class="topo-key"><span>Topo</span><span>A pie</span>Plano orientativo</div>
@@ -59,16 +73,26 @@ function TopoMap() {
 }
 
 export function TopoView() {
+  const [amara, setAmara] = useState(() => readPref("topo.parking") !== "Ondarreta");
+  const plan = amara ? amaraPlan : ondarretaPlan;
   return html`<article class="topo-trip">
     <header><h1>El nuevo Topo</h1><b>60–80 min</b></header>
-    <${TopoMap} />
+    <div class="topo-start" role="group" aria-label="Dónde aparcar">
+      <b>Salida</b>
+      ${["Amara", "Ondarreta"].map(name => html`<button type="button" class="btn small"
+        aria-pressed=${amara === (name === "Amara")} onClick=${() => {
+          writePref("topo.parking", name);
+          setAmara(name === "Amara");
+        }}>${name}</button>`)}
+    </div>
+    <${TopoMap} amara=${amara} key=${String(amara)} />
     <ol>${plan.map(([title, time, detail]) => html`<li>
       <div><b>${title}</b><small>${time}</small></div>
       <p>${detail}</p>
     </li>`)}</ol>
     <footer>
       <a href="https://www.euskotren.eus/es/tren" target="_blank" rel="noopener noreferrer">Horarios ↗</a>
-      <a href="https://www.telpark.com/es/ciudades/donostia-san-sebastian/parking-plaza-easo/" target="_blank" rel="noopener noreferrer">Parking ↗</a>
+      <a href=${amara ? "https://www.telpark.com/es/ciudades/donostia-san-sebastian/parking-plaza-easo/" : "https://parkingondarreta.com/como-llegar/"} target="_blank" rel="noopener noreferrer">Parking ↗</a>
       <a href="https://www.topo.eus/es" target="_blank" rel="noopener noreferrer">El Topo ↗</a>
     </footer>
   </article>`;
