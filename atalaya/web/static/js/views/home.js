@@ -197,7 +197,7 @@ function RoomChip({ room, onOpen }) {
   </button>`;
 }
 
-function Hero({ home }) {
+function Hero({ home, temporaryLinks }) {
   const now = useNow();
   const weather = home.weather && !isDown(home.weather) ? home.weather : null;
   const ahead = dayAhead(home.forecast?.daily || [], now);
@@ -205,6 +205,7 @@ function Hero({ home }) {
     <div class="hero-hello">
       <div class="hero-date">${longDate(now)} · ${timeOfDay(now)}</div>
       <h1>${greeting(now)}</h1>
+      ${temporaryLinks}
     </div>
     <div class="hero-temps">
       ${home.indoorAverage != null &&
@@ -422,7 +423,7 @@ export function RoomPanel({ room, onClose, onOpenAppliance, onOpenRadar }) {
  * now (NowGlances, life.js), the scenes of this time of day, and the rooms in use as tiles (rooms that are
  * one space too, without their lights one by one); the quiet ones wait as small chips. The rest lives in Casa.
  */
-export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications, onOpenAppliance }) {
+export function HomeView({ temporaryLinks, home, notifications, onOpenRoom, onOpenNotifications, onOpenAppliance }) {
   const now = useNow(60000);
   const issues = attention(home);
   const scenes = scenesNow(home.runnables, now);
@@ -433,7 +434,7 @@ export function HomeView({ home, notifications, onOpenRoom, onOpenNotifications,
   const quiet = home.rooms.filter((room) => !busyRoom(room) && !left.has(roomId(room)));
   const lit = home.lightsOn.length;
   return html`
-    <${Hero} home=${home} />
+    <${Hero} home=${home} temporaryLinks=${temporaryLinks} />
     <${NotificationStack} items=${notifications} onOpen=${onOpenNotifications} />
     ${issues.length > 0 &&
     html`<div class="notices" role="status">

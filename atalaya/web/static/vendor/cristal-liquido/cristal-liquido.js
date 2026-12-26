@@ -256,7 +256,9 @@
 
     function select(i, { focus = false, silent = false } = {}) {
       i = clamp(i, 0, items.length - 1);
-      const changed = i !== index;
+      // A router may be outside the bar (settings or a temporary page). The first
+      // tab is then only the indicator's resting place and must still navigate.
+      const changed = i !== index || (!manageAria && !items.some(isSelected));
       index = i;
       aria();
       const g = geo(i);

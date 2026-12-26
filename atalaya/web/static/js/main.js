@@ -1,3 +1,4 @@
+import { TemporaryButton, TemporaryLinks, TemporaryPage, useTemporaries } from "./views/temporaries.js";
 import { watchUpdates } from "./updates.js";
 import { html, render, useCallback, useEffect, useRef, useState } from "../vendor/preact-htm.js";
 import { appliancePrefix } from "./casa-shortcuts.js";
@@ -87,8 +88,9 @@ followMoved();
 
 // A tab may have panels after it (#/gasto/compartidos, panels.js): the route is the first part.
 const currentRoute = () => {
+  if (location.hash.startsWith("#/temporal/")) return location.hash.slice(2);
   const route = location.hash.replace(/^#\/?/, "").split("/")[0];
-  return ROUTES.includes(route) ? route : "";
+  return route === "temporal" || ROUTES.includes(route) ? route : "";
 };
 
 function Status({ store }) {
@@ -114,6 +116,8 @@ function SettingsHead({ route }) {
 function App() {
   const store = useStore();
   const [route, setRoute] = useState(currentRoute);
+  const temps = useTemporaries(route);
+  const temporary = temps.managing || route.startsWith("temporal/");
   const [roomId, setRoomId] = useState(null);
   const closeRoom = useCallback(() => setRoomId(null), []);
   const [inbox, setInbox] = useState(false);
@@ -283,7 +287,8 @@ function App() {
         <${Icon} name="settings" />
       </a>
     </header>
-    <nav class="nav lg lg-tabbar lg-tabbar--inline" aria-label="Atalaya" ref=${navRef} hidden=${offline}>
+    <div class="app-dock">
+    <nav class="nav lg lg-tabbar lg-tabbar--inline" aria-label="Atalaya" ref=${navRef} hidden=${offline && !temporary}>
       <span class="lg-indicator" aria-hidden="true"></span>
       ${TABS.map(
         ([path, label, icon]) => html`<a class="lg-tab" href=${`#/${path}`} title=${t(label)} aria-current=${route === path ? "page" : null}>
@@ -295,11 +300,14 @@ function App() {
         </a>`,
       )}
     </nav>
+    <${TemporaryButton} state=${temps} />
+    </div>
     <main class="page">
       ${loaded && store.link === "open" && !store.connected && html`<div class="banner"><${Icon} name="alert" /><span>${t("status.ha_down")}</span></div>`}
       ${loaded && store.connected && html`<${ZigbeeBanner} store=${store} />`}
-      ${!loaded && !offline && html`<div class="loading"><img class="logo" src="./static/icon.svg" alt="" width="36" height="36" /><span>${t("loading")}</span></div>`}
-      ${offline &&
+      ${temporary && html`<${TemporaryPage} state=${temps} />`}
+      ${!loaded && !temporary && !offline && html`<div class="loading"><img class="logo" src="./static/icon.svg" alt="" width="36" height="36" /><span>${t("loading")}</span></div>`}
+      ${offline && !temporary &&
       html`<div class="offline-note" role="status">
           <${Icon} name="wifi" />
           <div><b>${t("offline.title")}</b><small>${t("offline.sub")}</small></div>
@@ -307,12 +315,13 @@ function App() {
         </div>
         <${ShoppingView} />`}
       ${loaded && inSettings && html`<${SettingsHead} route=${route} />`}
-      ${loaded && route === "" && html`<${HomeView} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${openAppliance} />`}
+      ${loaded && route === "" && html`<${HomeView} temporaryLinks=${html`<${TemporaryLinks} items=${temps.visible} />`} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${openAppliance} />`}
       ${loaded && route === "casa" && html`<${CasaView} home=${home} onOpenRoom=${setRoomId} onOpenAppliance=${openAppliance} />`}
       ${loaded && route === "gasto" && html`<${SpendingView} home=${home} />`}
       ${loaded && route === "automations" && html`<${AutomationsView} home=${home} />`}
       ${loaded && route === "compra" && html`<${CompraView} />`}
       ${loaded && route === "integrations" && html`<${IntegrationsView} store=${store} />`}
+      ${loaded && route === "system" && temps.available.length > 0 && html`<a class="btn" href="#/temporal">Gestionar temporales</a>`}
       ${loaded && route === "system" && html`<${SystemView} home=${home} store=${store} />`}
     </main>
     ${room &&
