@@ -3,7 +3,7 @@ name = "atalaya-mac"
 # Atalaya serves this folder to the Mac and asks it to update when this version changes: bump it
 # with every change here (the server reads it from this file). atalaya_mac/chrome.py is the PC agent's own
 # file (a link): when it changes this version changes too, and `shared` below is its new hash.
-version = "0.3.0"
+version = "0.3.1"
 description = "Lets Atalaya put a video or a PC's game on this Mac's screen"
 readme = "README.md"
 requires-python = ">=3.11"

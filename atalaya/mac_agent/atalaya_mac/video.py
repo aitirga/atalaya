@@ -104,6 +104,37 @@ def chrome_version() -> str | None:
     return str(info.get("CFBundleShortVersionString") or "")[:20] or None
 
 
+def _settings(profile: Path) -> dict[str, Any]:
+    try:
+        kept = json.loads((profile / "Default" / "Preferences").read_text())
+    except (OSError, ValueError):
+        return {}
+    return kept if isinstance(kept, dict) else {}
+
+
+def bar_hidden(profile: Path) -> bool:
+    browser = _settings(profile).get("browser")
+    return isinstance(browser, dict) and browser.get("show_fullscreen_toolbar") is False
+
+
+def hide_bar(profile: Path) -> None:
+    """On a Mac, Chrome keeps its tabs and its address bar over a full-screen window («Always Show Toolbar in Full
+    Screen»). Only its own settings say otherwise, and it reads them when it starts: not while it is open."""
+    path, kept = profile / "Default" / "Preferences", _settings(profile)
+    if bar_hidden(profile) or (path.exists() and not kept):  # a file that cannot be read is not written over
+        return
+    browser = kept.get("browser")
+    kept["browser"] = {**(browser if isinstance(browser, dict) else {}), "show_fullscreen_toolbar": False}
+    new = path.with_name("Preferences.atalaya")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        new.write_text(json.dumps(kept, ensure_ascii=False))
+        new.chmod(0o600)
+        new.replace(path)
+    except OSError as error:
+        log.warning("Chrome's bar could not be hidden: %s", error)
+
+
 def front_app() -> str | None:
     """The app in front now, by its folder, to go back to it afterwards."""
     try:
@@ -139,6 +170,7 @@ class MacChrome(Chrome):
         if app is None:
             raise ChromeError("Chrome no está instalado en el Mac")
         self.profile.mkdir(parents=True, exist_ok=True)
+        hide_bar(self.profile)
         switches = [
             f"--user-data-dir={self.profile}",
             f"--remote-debugging-port={self.port}",
@@ -158,6 +190,9 @@ class MacChrome(Chrome):
             await super()._window_fullscreen(target)
 
     async def open(self, url: str, shield: bool = False) -> dict[str, Any]:
+        if not bar_hidden(self.profile) and await self.running():  # started with its bar: it has to start again
+            await self.quit()
+            await self.gone()
         done = await super().open(url, shield)
         if not done["fullscreen"] and await self._answer_notice():
             done["fullscreen"] = await (self._play_shielded() if done["shield"] else self._play_fullscreen())

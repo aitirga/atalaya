@@ -173,6 +173,45 @@ async def test_signing_in_is_an_ordinary_window_and_the_next_video_takes_its_pla
     assert not chrome.windowed and player.said()["url"] == VIDEO
 
 
+async def test_chrome_opens_without_its_bar_over_the_video_and_keeps_its_other_settings(tmp_path, monkeypatch):
+    monkeypatch.setattr(video, "chrome_app", lambda: Path("/Applications/Google Chrome.app"))
+    monkeypatch.setattr(video.subprocess, "run", lambda *args, **more: None)
+    settings = tmp_path / "Default" / "Preferences"
+    chrome = video.MacChrome(tmp_path)
+    chrome._start("about:blank")  # a new profile
+    assert json.loads(settings.read_text()) == {"browser": {"show_fullscreen_toolbar": False}}
+
+    settings.write_text(json.dumps({"browser": {"x": 1, "show_fullscreen_toolbar": True}, "signed": "in"}))
+    assert not video.bar_hidden(tmp_path)
+    chrome._start("about:blank")
+    kept = json.loads(settings.read_text())
+    assert kept == {"browser": {"x": 1, "show_fullscreen_toolbar": False}, "signed": "in"}
+
+    settings.write_text("{ half")  # not understood: not written over
+    chrome._start("about:blank")
+    assert settings.read_text() == "{ half"
+
+
+async def test_a_chrome_left_open_with_its_bar_starts_again_without_it(tmp_path, monkeypatch):
+    chrome, done = video.MacChrome(tmp_path), []
+
+    async def said(name, answer=None):
+        done.append(name)
+        return answer
+
+    monkeypatch.setattr(chrome, "running", lambda: said("running", True))
+    monkeypatch.setattr(chrome, "quit", lambda: said("quit"))
+    monkeypatch.setattr(chrome, "gone", lambda: said("gone"))
+    monkeypatch.setattr(video.Chrome, "open", lambda self, url, shield: said("open", {"fullscreen": True}))
+    await chrome.open(VIDEO)
+    assert done == ["running", "quit", "gone", "open"]
+
+    done.clear()
+    video.hide_bar(tmp_path)
+    await chrome.open(VIDEO)
+    assert done == ["open"]
+
+
 async def test_the_agent_passes_the_orders_on_and_says_what_is_shown(mac):
     class Game:
         def said(self):
