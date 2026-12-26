@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.176
+
+- Nutrición: el peso se predice también con días sin apuntar, diarios a medias, mañanas sin báscula y errores al teclear. Los días sin comidas salen en la gráfica a trazos, solo como estimación con su margen, por tus hábitos y tu peso posterior. No se añaden al diario. El reloj a medias ya no cuenta como un día quieto.
+
 ## 0.10.175
 
 - Cancionero: las páginas para imprimir se preparan en la mitad de tiempo, y al cambiar el orden, la portada o el índice se rehacen al momento.
