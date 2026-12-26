@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.177
+
+- Nutrición: los ayunos de días pasados se apuntan desde una semana con las horas de cada día, varios seguidos y con tus horas de siempre ya puestas. «Empecé antes» pone en marcha uno con su hora real, y al que se quedó abierto se le puede poner cuándo acabó.
+
 ## 0.10.176
 
 - Nutrición: el peso se predice también con días sin apuntar, diarios a medias, mañanas sin báscula y errores al teclear. Los días sin comidas salen en la gráfica a trazos, solo como estimación con su margen, por tus hábitos y tu peso posterior. No se añaden al diario. El reloj a medias ya no cuenta como un día quieto.
