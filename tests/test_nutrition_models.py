@@ -216,7 +216,8 @@ def test_what_is_written_is_the_least_that_was_eaten():
         state.advance({"intake": intake, "supper": 0} if intake else {})
         return state.x[body.B] - before
 
-    assert trend(300) == pytest.approx(trend(None), abs=0.01)
+    # A breakfast hardly says how much: a day begun is only a bit more usual than one with nothing.
+    assert trend(300) == pytest.approx(trend(None), abs=0.06)
     # A lunch of 4,000 kcal says a lot even though the dinner is missing.
     assert trend(4000) > trend(None) + 0.12
 

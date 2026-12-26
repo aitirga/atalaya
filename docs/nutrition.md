@@ -85,11 +85,11 @@ Para ver cada deporte, en Salud del iPhone toca tu foto y exporta los datos. En 
 
 ## Predicciones y gasto
 
-El panel **Emitidas** compara la previsión para el día siguiente con el peso registrado. Se actualiza tras guardar o sincronizar y se conserva la última versión calculada antes de cambiar de día. Hace falta un pesaje el día de emisión. **Simulación** reconstruye el historial en orden temporal y puede incorporar correcciones posteriores. Un historial recién importado no crea predicciones emitidas en el pasado.
+El panel **Emitidas** compara la previsión para el día siguiente con el peso registrado. Se actualiza tras guardar o sincronizar y se conserva la última versión calculada antes de cambiar de día. No hace falta pesarse el día de emisión: sin báscula la previsión parte del último pesaje, con más margen, hasta 14 días después. **Simulación** reconstruye el historial en orden temporal y puede incorporar correcciones posteriores. Un historial recién importado no crea predicciones emitidas en el pasado.
 
 ### Cómo se estima el peso
 
-El modelo (versión 5) separa lo que la báscula mezcla. Un **filtro de Kalman** sigue cada día cuatro cosas que no se ven: el peso de fondo (tejido), el agua de paso, el mantenimiento y el desequilibrio reciente entre lo que se come y lo que se gasta. Aprende además el ritmo de la semana y cuánto mueven tu báscula los hidratos, el entrenamiento, la cena, el sueño y cada tipo de exceso. Cada pesaje pesa según lo fiable que es: uno raro cuenta menos. Funciona sin calorías, solo con el peso, para el otro perfil.
+El modelo (versión 6) separa lo que la báscula mezcla. Un **filtro de Kalman** sigue cada día cuatro cosas que no se ven: el peso de fondo (tejido), el agua de paso, el mantenimiento y el desequilibrio reciente entre lo que se come y lo que se gasta. Aprende además el ritmo de la semana y cuánto mueven tu báscula los hidratos, el entrenamiento, la cena, el sueño y cada tipo de exceso. Cada pesaje pesa según lo fiable que es: uno raro cuenta menos, y un error al teclear casi nada, salvo que el siguiente pesaje diga lo mismo. Funciona sin calorías, solo con el peso, para el otro perfil.
 
 Encima, una **red neuronal recurrente** pequeña (GRU, 29 kB) lee las sorpresas del filtro día a día y corrige la previsión, los próximos dos meses, el mantenimiento y sus márgenes. No conoce tu peso ni tus comidas, solo valores relativos al margen del filtro. La inferencia es Python puro y ocurre en casa.
 
@@ -97,9 +97,19 @@ La previsión de mañana combina tres cálculos: repetir el último peso, el fil
 
 **Evolución del peso** dibuja el peso de fondo con su margen, los pesajes y la proyección más probable a 14, 42 o 182 días según el periodo. Toca un día pasado o futuro para leerlo. La proyección combina tres cálculos: quedarse como estás, seguir al ritmo de las últimas cuatro semanas o lo que esperan el filtro y la red. Cada tres días se comprueba cuál habría acertado contigo a 7, 14, 30 y 60 días, y ese pesa más. Así, una dieta que se mantiene no hereda el rebote de las personas inventadas. La fecha del objetivo supone mantener el ritmo de las últimas cuatro semanas. **Qué ha cambiado** reparte el cambio de 7, 30 y 90 días entre grasa, masa magra y agua. El reparto grasa/magra sigue la relación de Forbes para tu cuerpo y no es una medición. **¿Y si como…?** responde con el peso a uno, tres y seis meses comiendo una media diaria constante, incluida la adaptación del gasto.
 
+### Cuando faltan datos
+
+No hace falta apuntarlo todo ni corregir nada a mano. Al guardar un pesaje o una comida, aunque sea de otro día, se rehacen todas las cuentas.
+
+- **Un día sin marcar como completo** cuenta según lo entero que parezca: cuánto se parece a tus días habituales y si tiene cena. Si está casi todo, vale casi como uno completo.
+- **Un día a medias** sirve de mínimo: comiste al menos eso.
+- **Un día sin nada apuntado** sigue tu ritmo reciente más lo que suelen tener tus días sin apuntar. Eso se aprende con los pesajes posteriores, porque se deja de apuntar sobre todo cuando se come más. Los días seguidos de un viaje se tratan juntos, para que un exceso no pase por un metabolismo más lento.
+- **Las comidas que faltan se deducen** de lo que hizo el peso después. La gráfica las dibuja a trazos y al tocarlas dice cuánto y con qué margen. No se añaden al diario. Un día suelto se nota poco en la báscula, así que su margen es de unas 800 kcal.
+- **Un reloj a medias** (el iPhone dejó de enviar antes de las 20 h o el reposo no llega a 1.000 kcal) no cuenta como un día quieto. **Un peso imposible**, como 7 kg por 70, se descarta.
+
 ### Con qué se ha entrenado
 
-`tools/nutrition_lab` simula personas inventadas con el modelo fisiológico completo de Hall (glucógeno, sodio, agua, adaptación, grasa y masa magra), sus rutinas, los olvidos del diario, el error del reloj y el de la báscula. GitHub Actions ajusta el filtro, entrena la red y la juzga con personas que no ha visto, también en un mundo con hábitos y errores distintos a los del entrenamiento. **Ningún dato personal sale de casa ni interviene en el entrenamiento.** `just nutrition-train` repite el proceso `just nutrition-benchmark` compara los modelos en local y `just nutrition-real` los pone a prueba con personas reales.
+`tools/nutrition_lab` simula personas inventadas con el modelo fisiológico completo de Hall (glucógeno, sodio, agua, adaptación, grasa y masa magra), sus rutinas, los olvidos del diario (más los días de exceso y en los viajes, no al azar), el error del reloj y el de la báscula. GitHub Actions ajusta el filtro, entrena la red y la juzga con personas que no ha visto, también en un mundo con hábitos y errores distintos a los del entrenamiento. **Ningún dato personal sale de casa ni interviene en el entrenamiento.** `just nutrition-train` repite el proceso `just nutrition-benchmark` compara los modelos en local y `just nutrition-real` los pone a prueba con personas reales.
 
 **Las personas inventadas tienen que parecerse a las reales.** Hasta diciembre de 2026 tenían el doble de ruido: al rellenar un pesaje que falta, el error era del 1,4 % del peso, y en básculas inteligentes es del [0,62–0,64 %](https://mhealth.jmir.org/2020/9/e17977). El modelo que ganaba entre ellas perdía con gente de verdad. Ahora el ruido es del 0,60 %, el peso salta 0,43 kg de un día a otro y la semana dibuja la misma curva que en [1.421 personas](https://doi.org/10.1371/journal.pone.0232152), con el pico el lunes y el mínimo el viernes. Una prueba automática vigila que siga así.
 

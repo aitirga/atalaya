@@ -81,11 +81,14 @@ def judge(job):
     # The past, once it is past: how much of the last 30 days' change was tissue and not water.
     smooth = body.smooth(steps)
     if energy and state.closed > 10:
-        for day, (kcal, margin) in evolution.unwritten(seen, steps, smooth).items():
+        plain = evolution.unwritten(seen, steps, smooth)
+        usual = [seen[s["day"]]["intake"] for s in steps if s["gap"]["known"] > 0.5]
+        for day, (kcal, margin) in evolution.unwritten(seen, steps, smooth, forecast.LEARNED.get("fill")).items():
             fact = real[date.fromisoformat(day)]
+            out["unwritten filter"].append(abs(plain[day][0] - fact["noted_eaten"]))
             out["unwritten v6"].append(abs(kcal - fact["noted_eaten"]))
             out["unwritten v6 in80"].append(abs(kcal - fact["noted_eaten"]) <= margin)
-            out["unwritten usual"].append(abs(fact["noted"] - fact["noted_eaten"]))
+            out["unwritten usual"].append(abs(sum(usual) / len(usual) - fact["noted_eaten"]))
     for i in range(30, len(steps), 10):
         now, then = real[steps[i]["day"]], real[steps[i - 30]["day"]]
         change = now["dry"] - then["dry"]

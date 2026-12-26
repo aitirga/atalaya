@@ -22,6 +22,15 @@ from . import energy
 from .records import EVENTS
 
 DAY = timedelta(days=1)
+# What an unwritten day tends to hold, over what this person usually writes, by tools/nutrition_lab/habits.py.
+# Only for starting: the trained file (net.py) brings the latest.
+# fmt: off
+GUESS = {
+    "mean": [0.108, 0.158, 0.041, 0.295, -0.185, -0.144, 0.088, -0.042, 0.03, -0.005, -0.106, 0.031, 0.384, 0.029, 0.067, 0.036],
+    "spread": [-1.381, 0.151, 0.052, 0.093, -0.145, 0.257, -0.267, -0.035, 0.055, -0.011, -0.038, -0.04, 0.402, -0.043, -0.124, -0.009],
+    "maintenance": 0.433, "course": 0.555,
+}
+# fmt: on
 # Tissue (kg), maintenance (Mcal/day), recent imbalance (Mcal/day), water (kg), and how much of the
 # watch's activity turns into expenditure. Then the week's two harmonics and what moves the water.
 B, M, V, G, K, WEEK = 0, 1, 2, 3, 4, 5
@@ -37,7 +46,7 @@ DRIVERS = {
     "other": (EVENTS["other"], 0.15, 0.35),
 }
 FIRST = WEEK + 4
-# Last, what the unwritten days hold over the recent course (Mcal/day).
+# Last, what this person's unwritten days hold over what the habits say (Mcal/day).
 U = FIRST + len(DRIVERS)
 SIZE = U + 1
 FEAST = {"feast": 0.7}  # Mcal: what a marked excess adds to a day nobody wrote down
@@ -52,16 +61,18 @@ NOISE = dict(
     water=0.00377,  # of the weight: a day's change in water nobody recorded
     stay=0.408,  # share of the water left the next day
     closed=0.575,  # Mcal: a closed day still has guesses in it
-    open=0.559,  # Mcal: a day without a diary
+    open=0.559,  # Mcal: a day without a diary, for who does not keep one
+    doubt=1.0,  # how far to trust what the habits say of an unwritten day, against their own margin
     drift=0.0158,  # Mcal: how much the maintenance wanders in a day
     swing=0.0854,  # Mcal: how much the imbalance changes in a day without a diary
     memory=25.1,  # days: an imbalance does not last for ever
     follow=0.174,  # how fast the recent imbalance follows the diary
     noted=0.787,  # share of the food that a diary usually holds
-    unseen=0.15,  # Mcal: what an unwritten day holds over the others, before knowing the person
+    unseen=0.15,  # Mcal: how far one person's unwritten days stray from what the habits say
     stray=0.03,  # Mcal: how far one stretch without a diary strays from the others, more each day
     whole=0.4,  # how often a day left open has everything written
     moves=0.769,  # how much carbs, dinners and parties move the water, against DRIVERS
+    guess=GUESS,
 )
 
 
@@ -96,7 +107,7 @@ class Filter:
         self.carbs, self.recent = Usual(90), Usual(10)
         self.eaten, self.dines, self.missed = Usual(28), Usual(28), Usual(45)
         self.spread, self.seen, self.odd = 1.0, 0, None
-        self.closed, self.idle = 0, None
+        self.closed, self.idle, self.weekday = 0, None, 0
         self.watched = False
         self.body(weight)
         # Before any diary, what the equations say, next to people of this size if they can be named.
@@ -108,9 +119,9 @@ class Filter:
         self.x = [weight, total / 1000, 0.0, 0.0, 1 - energy.COMPENSATED]
         moves = noise.get("moves", 1.0)
         self.x += [weight * r for r in RHYTHM] + [moves * mean for _, mean, _ in DRIVERS.values()]
-        self.x += [noise["unseen"]]
+        self.x += [0.0]
         spread = [1.2, sd / 1000, 0.35, weight * 0.005, 0.22]
-        spread += [weight * 0.0013] * 4 + [moves * sd for _, _, sd in DRIVERS.values()] + [0.25]
+        spread += [weight * 0.0013] * 4 + [moves * sd for _, _, sd in DRIVERS.values()] + [noise["unseen"]]
         self.p = [[spread[i] ** 2 if i == j else 0.0 for j in range(SIZE)] for i in range(SIZE)]
 
     def body(self, weight):
@@ -233,34 +244,66 @@ class Filter:
             odds *= dines / 0.25 if row["supper"] else (1 - dines) / 0.75
         return odds / (1 + odds)
 
+    def habits(self, row, extra):
+        """What is known of a day nobody wrote down without asking the scale, as `guess` reads it."""
+        usual = self.usual
+        minutes = min(3.0, row.get("minutes", 0) / 60) - min(3.0, (self.minutes.value or 0) / 60)
+        day = self.weekday
+        return [
+            1.0,
+            float(day >= 5),
+            float(day == 4),
+            min(1.5, (row.get("intake") or 0) / 1000 / usual),
+            float(bool(row.get("intake"))),
+            float(bool(row.get("supper"))),
+            min(0.5, self.known),
+            math.exp(-(self.idle or 0) / 3),
+            extra / usual,
+            minutes,
+            self.missed.value or 0.0,
+            *(float(tag in row.get("events", ())) for tag in EVENTS),
+        ]
+
+    @property
+    def usual(self):
+        """What this person writes on a whole day (Mcal), leaning on the maintenance while there are few."""
+        n = min(28, self.eaten.count)
+        return max(0.6, (n * (self.eaten.value or 0) / 1000 + 3 * self.x[M]) / (n + 3))
+
     def balance(self, row, extra):
-        """The day's intake less its expenditure (Mcal): the terms on the state, the rest, and its variance."""
+        """The day's intake less its expenditure (Mcal): the terms on the state, the rest, and its variance.
+
+        A day without a log holds what this person's habits say (`guess`, learned without the scale, so
+        the weigh-ins that follow are fresh evidence) and what theirs have been teaching (U). Where there
+        is no diary to miss, or not for weeks, it goes on as lately.
+        """
         n, x, eat = self.noise, self.x, 1 - energy.DIGESTION
-        # Without a log, as lately and what this person's unwritten days add, while there is a diary to miss.
         blind = 0.0 if self.idle is None else math.exp(-self.idle / 21)
-        least = [0.0] * SIZE
-        least[V], least[U] = 1.0, blind
         excess = sum(FEAST.get(tag, TREAT) for tag in row.get("events", ()))
-        variance = n["open"] ** 2 + (0.5 * excess) ** 2
-        if not row.get("intake"):
-            return least, excess, variance, blind
+        terms = [0.0] * SIZE
+        terms[V] = 1.0 - blind
+        rest = (1 - blind) * excess
+        variance = (1 - blind) * (n["open"] ** 2 + (0.5 * excess) ** 2)
         log = [0.0] * SIZE
         log[M], log[K] = -eat, -extra
-        eaten = eat * row["intake"] / 1000
-        # What is written was eaten, so the rest of the bell is cut at that point (a truncated normal).
-        mean, floor = dot(least, x) + excess, dot(log, x) + eaten
-        state = sum(a * b * self.p[i][j] for i, a in ((V, 1.0), (U, blind)) for j, b in ((V, 1.0), (U, blind)))
-        sd = math.sqrt(variance + max(0.0, state))
-        cut = max(-6.0, min(6.0, (floor - mean) / sd))
-        above = math.exp(-cut * cut / 2) / math.sqrt(math.tau) / (0.5 * math.erfc(cut / math.sqrt(2)))
-        held = min(1.0, max(0.0, above * (above - cut)))
-        least = [(1 - held) * a + held * b for a, b in zip(least, log, strict=True)]
-        guess = max(floor, mean + sd * above)
-        variance = (1 - held) * (variance + held * max(0.0, state))
-        p = self.known
-        terms = [p * a + (1 - p) * b for a, b in zip(log, least, strict=True)]
-        rest = p * eaten + (1 - p) * (guess - dot(least, x))
-        variance = p * n["closed"] ** 2 + (1 - p) * variance + p * (1 - p) * (guess - floor) ** 2
+        eaten = eat * (row.get("intake") or 0) / 1000
+        if blind:
+            guess, seen, usual = n["guess"], self.habits(row, extra), self.usual
+            terms[U] = blind
+            terms[M] = blind * eat * (guess["maintenance"] - 1)
+            terms[V] += blind * eat * guess["course"]
+            terms[K] = -blind * extra
+            rest += blind * eat * usual * (1 - guess["maintenance"] + dot(guess["mean"], seen))
+            sd = usual * math.exp(max(-3.0, min(0.0, dot(guess["spread"], seen))))
+            variance += blind * (n["doubt"] * eat * sd) ** 2
+        if eaten:
+            # What is written was eaten: that is the least.
+            rest += max(0.0, dot(log, x) + eaten - dot(terms, x) - rest)
+        p = self.known if self.known > 0.5 else 0.0
+        apart = dot(log, x) + eaten - dot(terms, x) - rest
+        terms = [p * a + (1 - p) * b for a, b in zip(log, terms, strict=True)]
+        rest = p * eaten + (1 - p) * rest
+        variance = p * n["closed"] ** 2 + (1 - p) * variance + p * (1 - p) * apart**2
         return terms, rest, variance, blind
 
     def advance(self, row):
@@ -274,7 +317,10 @@ class Filter:
         extra = max(-1.5, min(2.5, extra))
         shift, rows = [0.0] * SIZE, {}
         eat = 1 - energy.DIGESTION
+        usual, habits = self.usual, self.habits(row, extra)
         terms, rest, variance, blind = self.balance(row, extra)
+        self.gap = dict(terms=terms, rest=rest, extra=extra, kcal=kcal, known=p, blind=blind)
+        self.gap.update(usual=usual, habits=habits)
         tissue = [t / kcal for t in terms]
         shift[B] = rest / kcal
         # The recent imbalance follows what is written and slowly fades without it.
@@ -289,7 +335,6 @@ class Filter:
         if p > 0.5:
             rows[U] = [0.0] * SIZE
             rows[U][U] = 0.95
-            shift[U] = 0.05 * n["unseen"]
         stray = 0.08 if p > 0.5 else blind * n["stray"]
         swing = (1 - p) * n["swing"]
         if p > 0.5:
@@ -302,7 +347,6 @@ class Filter:
             self.idle += 1
         if self.idle is not None:
             self.missed.add((1 - p) * blind)
-        self.gap = dict(terms=terms, rest=rest, extra=extra, kcal=kcal, known=p, blind=blind)
         # A heavier body spends more: the maintenance moves with the tissue, and with the usual activity.
         keep = [self.slope / eat * t for t in tissue]
         shift[M] = self.slope / eat * shift[B]
@@ -370,7 +414,7 @@ def run(daily, today, profile, *, noise=NOISE, keep=True, watch=None):
         day = first + DAY * i
         row = daily.get(day, {})
         step = {"day": day, "index": i, "updates": []}
-        state.profile = profile(day)
+        state.profile, state.weekday = profile(day), day.weekday()
         if "weight" in row:
             step["updates"].append(state.weigh(day, row["weight"]))
             step["odd"] = state.odd is not None

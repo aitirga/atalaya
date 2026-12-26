@@ -25,6 +25,7 @@ FREE = dict(
     stay=(0.1, 0.9),
     closed=(0.05, 1.0),
     open=(0.1, 1.5),
+    doubt=(0.5, 2.0),
     drift=(0.002, 0.06),
     swing=(0.01, 0.3),
     memory=(3, 200),
@@ -82,8 +83,13 @@ def main():
     parser.add_argument("--people", type=int, default=120)
     parser.add_argument("--rounds", type=int, default=12)
     parser.add_argument("--minutes", type=float, default=60)
+    parser.add_argument("--habits", help="what habits.py learned")
     parser.add_argument("--out", default="filter.json")
     args = parser.parse_args()
+    guess = body.GUESS
+    if args.habits:
+        with open(args.habits) as f:
+            guess = json.load(f)
     rng = random.Random(7)
     names = list(FREE)
     centre = [math.log(body.NOISE[k]) for k in names]
@@ -99,6 +105,7 @@ def main():
 
         def value(point):
             noise = {k: min(FREE[k][1], max(FREE[k][0], math.exp(v))) for k, v in zip(names, point, strict=True)}
+            noise["guess"] = guess
             return sum(pool.map(loss, [(s, e, noise) for s, e in jobs], chunksize=6)) / len(jobs), noise
 
         print("start", round(value(centre)[0], 4), flush=True)
@@ -112,13 +119,18 @@ def main():
             for i in range(len(names)):
                 var = sum(r * (p[i] - before[i]) ** 2 for r, p in zip(ranks, chosen, strict=True))
                 spread[i] = math.sqrt(0.6 * spread[i] ** 2 + 0.4 * var)
-            print(turn, round(scored[0][0], 4), {k: float(f"{v:.3g}") for k, v in scored[0][1].items()}, flush=True)
+            print(
+                turn,
+                round(scored[0][0], 4),
+                {k: float(f"{v:.3g}") for k, v in scored[0][1].items() if k in FREE},
+                flush=True,
+            )
             if time.time() - started > args.minutes * 60:
                 break
         final = value(centre)
         print("mean", round(final[0], 4))
         best = min(best, final, key=lambda r: r[0])
-    result = {k: float(f"{v:.4g}") for k, v in best[1].items()}
+    result = {k: float(f"{best[1][k]:.4g}") for k in names} | {"guess": guess}
     with open(args.out, "w") as f:
         json.dump(result, f, indent=1)
     print(result)
