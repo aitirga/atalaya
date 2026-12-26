@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.183
+
+- El detector de alimentos funciona con un juego abierto en el PC, reparte mejor las proporciones del plato y se pueden corregir moviendo las barras
+
 ## 0.10.182
 
 - Topo con mapa en vivo y GPS opcional, accesos a ambas rutas desde Live y burbuja animada junto a la barra.
