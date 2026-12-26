@@ -70,6 +70,7 @@ from .esports import (
     web_link,
     words,
 )
+from .esports_money import in_dollars, with_dollars
 from .hub import log
 from .pandascore import MORE_VIDEOGAMES, VIDEOGAMES, PandaScore, PandaScoreError
 from .viewer import normalize_address
@@ -111,7 +112,8 @@ TIERS = ("top", "major", "minor")
 DEFAULT_TIME = "08:00"
 
 _PROMPT = """You write the daily esports briefing of a home that follows {name}. Today is {today} \
-({weekday}); the home's time zone is {zone}. Write every text in {language}.
+({weekday}); the home's time zone is {zone}. Write every text in {language}, and every amount of money in US \
+dollars.
 
 Search the web before you answer, every time: schedules, results and rosters change weekly and what you \
 remember is out of date. Good places: {sources}. When two pages disagree on an hour or a result, check a \
@@ -147,8 +149,9 @@ most {events}; with none of them, the next big one announced, however far. Inclu
 the competitions of today's scheduled matches and their broadcast channels.
 `start` and `end` as YYYY-MM-DD, `stage` where it stands today, `place` the city or \
 "Online", `tier` "top" for a world championship or its like, "major" for the main leagues and big \
-tournaments, "minor" for the rest, `prize` in a few characters ("1 M$") or null, `channel` where it is \
-broadcast, `url` its page (Liquipedia or the official one), `note` one sentence on why it matters, with \
+tournaments, "minor" for the rest, `prize` in US dollars, in a few characters ("150.000 $", \
+"1 M$"), or null, `channel` where it is broadcast, \
+`url` its page (Liquipedia or the official one), `note` one sentence on why it matters, with \
 no spoilers.
 - results: what was decided in the last {result_days} days, the newest first, at most {results}. `date` \
 as YYYY-MM-DD, `score` as "3-1" (or "1-0", "½-½"), `winner` "a", "b", "draw" or "none". `broadcast` is \
@@ -392,7 +395,7 @@ def clean(
                 "end": end,
                 "place": _text(row.get("place"), 40) or None,
                 "tier": row.get("tier") if row.get("tier") in TIERS else "minor",
-                "prize": _text(row.get("prize"), 16) or None,
+                "prize": _text(in_dollars(_text(row.get("prize"), 40)), 16) or None,
                 "channel": esports_broadcasts.broadcast_url(row.get("channel")),
                 "url": web_link(row.get("url")),
                 "note": _text(row.get("note"), 180) or None,
@@ -749,7 +752,8 @@ class Briefing:
         kept = self._read("briefing.json")
         if isinstance(kept, dict) and isinstance(kept.get("games"), dict):
             self.briefs = {
-                key: uncited(brief)  # one written before the citations were taken out of its texts
+                # one written before the citations were taken out of its texts, and its prizes were in dollars
+                key: with_dollars(uncited(brief), self.language == "English")
                 for key, brief in kept["games"].items()
                 if key in self.catalog and isinstance(brief, dict)
             }

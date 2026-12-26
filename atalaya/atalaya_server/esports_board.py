@@ -45,7 +45,7 @@ WINNERS = ("a", "b", "none")
 
 PROMPT = """A home is watching a broadcast on its TV{name}, and asks where things stand. Make a small board of \
 where the competition of what is on screen stands. Today is {today}; the home's time zone is {zone}. Write \
-every text in {language}.
+every text in {language}, and every amount of money in US dollars.
 
 First, work out exactly what is on screen. When the request comes with a snapshot of the screen, read it \
 before anything else: the broadcast's own graphics (the scoreboard, the team tags and logos, the score or map \
