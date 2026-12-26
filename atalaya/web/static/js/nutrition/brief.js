@@ -118,12 +118,13 @@ export function Forecast({ data, days, day }) {
             " pares de días." +
             (mode === "live" && !waiting ? " La estimación se fija a medianoche." : "")
       }</small>
-      ${waiting && html`<small>Es la previsión para hoy. Registra tu peso de hoy para calcular la de mañana.</small>`}`
-        : html`<p>Sin previsión para el día siguiente. Registra el peso del día para calcularla.</p>`
+      ${next.since && next.since !== shift(next.day, -1) && html`<small>Sin báscula desde el ${dateLabel(next.since)}, así que el margen es mayor.</small>`}
+      ${waiting && html`<small>Es la previsión para hoy. Registra tu peso de hoy para afinar la de mañana.</small>`}`
+        : html`<p>Sin previsión para el día siguiente. Hace falta un pesaje en las dos últimas semanas.</p>`
     }
     ${next && html`<details><summary>Qué influyó en la previsión</summary><${Factors} row=${next}/></details>`}
     <${ForecastFit} key=${mode + day} result=${result} count=${count} setCount=${setCount}/>
-    ${!result.values.length && html`<small>${mode === "live" ? "Las predicciones emitidas se comparan al llegar cada pesaje. Prueba Simulación para evaluar tu historial." : "Se necesitan pesajes en días consecutivos."}</small>`}
+    ${!result.values.length && html`<small>${mode === "live" ? "Las predicciones emitidas se comparan al llegar cada pesaje. Prueba Simulación para evaluar tu historial." : "Se necesitan al menos dos pesajes."}</small>`}
   </div>`;
 }
 

@@ -57,7 +57,9 @@ def sample(journal, now):
                         sections=[round(33.1 - 4 * math.sin(j / 24 * math.pi) + 0.3 * j / 24, 1) for j in range(25)],
                     )
                 journal.put(AITOR, f"measure-{i}", "measure", measures)
-            if i:
+            if i in (9, 10):
+                continue  # a weekend away that nobody wrote down
+            if i and i != 4:
                 journal.put(AITOR, f"closed-{day}", "closed", dict(day=day))
             for j, dish in enumerate(dishes if i else dishes[:2]):
                 parts = [

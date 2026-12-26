@@ -192,3 +192,108 @@ def test_invented_people_are_as_noisy_as_real_ones(monkeypatch):
     crowd = [n for n in map(real.invented, range(50_000_000, 50_000_060)) if n]
     share, jump = (statistics.median(column) for column in zip(*crowd, strict=True))
     assert 0.5 < share < 0.75 and 0.3 < jump < 0.6
+
+
+def test_a_day_that_was_all_written_counts_without_marking_it():
+    """Half the days are never marked as complete. They used to be thrown away."""
+    marked = life(90, intake=2100)
+    forgotten = {d: {k: v for k, v in r.items() if k != "closed" or i % 2} for i, (d, r) in enumerate(marked.items())}
+    one, other = studied(marked)["energy"], studied(forgotten)["energy"]
+    assert other["closed"] > 0.9 * one["closed"]
+    assert other["total"] == pytest.approx(one["total"], abs=60)
+    # A breakfast is not a day.
+    state = body.Filter(MAN, 80)
+    assert state.whole({"intake": 400, "supper": 0}) < 0.05 < 0.5 < state.whole({"intake": 1950, "supper": 700})
+    assert state.whole({}) == 0
+
+
+def test_what_is_written_is_the_least_that_was_eaten():
+    def trend(intake):
+        state = body.Filter(MAN, 80)
+        for _ in range(20):
+            state.advance({"intake": 2000, "supper": 600, "closed": True})
+        before = state.x[body.B]
+        state.advance({"intake": intake, "supper": 0} if intake else {})
+        return state.x[body.B] - before
+
+    assert trend(300) == pytest.approx(trend(None), abs=0.01)
+    # A lunch of 4,000 kcal says a lot even though the dinner is missing.
+    assert trend(4000) > trend(None) + 0.12
+
+
+def holiday(extra):
+    """Two months written down, a week away with `extra` kcal a day that nobody wrote, and three weeks more."""
+    away = range(60, 67)
+    rows = life(88, intake=lambda i: 2300 + (extra if i in away else 0), maintenance=2500, noise=0.2)
+    days = sorted(rows)
+    for i in away:
+        rows[days[i]] = {"active": 450}
+    return rows, [days[i].isoformat() for i in away]
+
+
+def test_later_weigh_ins_tell_what_was_eaten_in_a_gap():
+    (feast, days), (calm, _) = holiday(1500), holiday(0)
+    mean = lambda rows: statistics.mean(studied(rows)["unwritten"][d][0] for d in days)  # noqa: E731
+    assert mean(feast) - mean(calm) > 700
+    told = studied(feast)
+    assert all(margin > 0 and kcal >= 0 for kcal, margin in told["unwritten"].values())
+    assert set(told["unwritten"]) == set(days)
+    # Ten thousand kcal that nobody wrote are not taken for a slower metabolism.
+    whole = studied(life(88, intake=2300, maintenance=2500, noise=0.2))
+    assert told["energy"]["total"] == pytest.approx(whole["energy"]["total"], abs=100)
+    month = next(c for c in told["changes"] if c["days"] == 30)
+    assert month["guessed"] == 7 and month["intake"] > 2350
+
+
+def test_a_morning_without_the_scale_still_has_a_forecast():
+    rows = life(60)
+    days = sorted(rows)
+    for day in days[50:]:
+        del rows[day]["weight"]
+    issued = {r["day"]: r for r in forecast.replay(rows, days[-1], lambda _: MAN)[0]}
+    known, blind = issued[days[50].isoformat()], issued[(days[-1] + timedelta(days=1)).isoformat()]
+    assert blind["since"] == days[49].isoformat() and blind["baseline"] == rows[days[49]]["weight"]
+    assert blind["band"] > known["band"] and blind["predicted"] == pytest.approx(80, abs=1)
+    # Weeks later there is nothing left to say about tomorrow.
+    later = forecast.replay(rows, days[-1] + timedelta(days=20), lambda _: MAN)[0]
+    assert later[-1]["day"] <= (days[49] + timedelta(days=forecast.SILENCE + 1)).isoformat()
+
+
+def test_a_slip_of_the_finger_is_ignored_and_a_real_change_is_not():
+    rows = life(60, noise=0.2)
+    days = sorted(rows)
+    level = lambda: studied(rows)["now"]["level"]  # noqa: E731
+    before = level()
+    rows[days[-1]] = {**rows[days[-1]], "weight": rows[days[-1]]["weight"] + 10}
+    assert level() == pytest.approx(before, abs=0.25)
+    typed = forecast.replay(rows, days[-1], lambda _: MAN)[0][-1]
+    assert typed["predicted"] == pytest.approx(80, abs=0.8) and typed["baseline"] < 82
+    for day in days[-4:-1]:
+        rows[day] = {**rows[day], "weight": rows[day]["weight"] + 10}
+    assert level() == pytest.approx(before + 10, abs=1.5)
+
+
+def test_impossible_weights_and_half_days_of_the_watch_stay_out():
+    day = [(START + timedelta(days=i)).isoformat() for i in range(4)]
+    rows = [dict(kind="measure", day=d, weight=80 - i) for i, d in enumerate(day)]
+    rows.append(dict(kind="measure", day=day[1], weight=7))
+    rows += [
+        dict(kind="energy", day=day[0], active=600),
+        dict(kind="energy", day=day[0], resting=1800, restingHour=23),
+        dict(kind="energy", day=day[1], active=49),
+        dict(kind="energy", day=day[1], resting=596),
+        dict(kind="energy", day=day[2], active=90),
+        dict(kind="energy", day=day[2], resting=1100, restingHour=13),
+        dict(kind="energy", day=day[3], active=300),
+    ]
+    daily = [forecast.aggregate(rows, True)[date.fromisoformat(d)] for d in day]
+    assert [r.get("active") for r in daily] == [600, None, None, 300]
+    assert [r.get("weight") for r in daily] == [80, None, 78, 77]
+
+
+def test_a_network_for_other_features_is_not_read():
+    rows = life(20)
+    _, steps = body.run(rows, max(rows), lambda _: MAN)
+    old = {k: [r[:-1] for r in v] if k == "N" else v for k, v in forecast.LEARNED["net"].items()}
+    old["N"] = [r[: len(net.features(steps[0], 0)) - 1] for r in old["N"]]
+    assert net.read(steps, old) == [{}] * len(steps)

@@ -46,21 +46,22 @@ ODD = 6.0  # standard deviations: a slip of the finger, unless the next weigh-in
 # The weekly rhythm of 1,421 people with a connected scale, in parts of the weight: highest on
 # Monday, lowest on Friday (Turicchi et al., PLoS ONE 2020;15:e0232152, table 2).
 RHYTHM = (0.00167, 0.00013, 0.00053, -0.00021)
-# Fitted by tools/nutrition_lab/tune.py. The trained file (net.py) brings the latest ones.
+# Where tools/nutrition_lab/tune.py starts: what it found last. The trained file (net.py) brings the latest ones.
 NOISE = dict(
-    scale=0.0027,  # of the weight: the scale, the clothes, the moment
-    water=0.0038,  # of the weight: a day's change in water nobody recorded
-    stay=0.41,  # share of the water left the next day
-    closed=0.58,  # Mcal: a closed day still has guesses in it
-    open=0.56,  # Mcal: a day without a diary
-    drift=0.016,  # Mcal: how much the maintenance wanders in a day
-    swing=0.085,  # Mcal: how much the imbalance changes in a day without a diary
-    memory=25.0,  # days: an imbalance does not last for ever
-    follow=0.17,  # how fast the recent imbalance follows the diary
-    noted=0.79,  # share of the food that a diary usually holds
+    scale=0.00267,  # of the weight: the scale, the clothes, the moment
+    water=0.00377,  # of the weight: a day's change in water nobody recorded
+    stay=0.408,  # share of the water left the next day
+    closed=0.575,  # Mcal: a closed day still has guesses in it
+    open=0.559,  # Mcal: a day without a diary
+    drift=0.0158,  # Mcal: how much the maintenance wanders in a day
+    swing=0.0854,  # Mcal: how much the imbalance changes in a day without a diary
+    memory=25.1,  # days: an imbalance does not last for ever
+    follow=0.174,  # how fast the recent imbalance follows the diary
+    noted=0.787,  # share of the food that a diary usually holds
     unseen=0.15,  # Mcal: what an unwritten day holds over the others, before knowing the person
+    stray=0.03,  # Mcal: how far one stretch without a diary strays from the others, more each day
     whole=0.4,  # how often a day left open has everything written
-    moves=0.77,  # how much carbs, dinners and parties move the water, against DRIVERS
+    moves=0.769,  # how much carbs, dinners and parties move the water, against DRIVERS
 )
 
 
@@ -284,6 +285,12 @@ class Filter:
             follow[M], follow[K] = -p * n["follow"] * eat, -p * n["follow"] * extra
             shift[V] = p * n["follow"] * eat * row["intake"] / 1000
         rows[V] = follow
+        # The days of one trip are alike, so they stray together. Back at the diary, what is usual returns.
+        if p > 0.5:
+            rows[U] = [0.0] * SIZE
+            rows[U][U] = 0.95
+            shift[U] = 0.05 * n["unseen"]
+        stray = 0.08 if p > 0.5 else blind * n["stray"]
         swing = (1 - p) * n["swing"]
         if p > 0.5:
             self.closed += 1
@@ -334,6 +341,7 @@ class Filter:
         self.p[B][B] += self.gap["noise"]
         self.p[M][M] += n["drift"] ** 2
         self.p[V][V] += swing**2
+        self.p[U][U] += stray**2
         self.p[G][G] += (self.spread * n["water"] * self.reference) ** 2
         return turned, moved
 

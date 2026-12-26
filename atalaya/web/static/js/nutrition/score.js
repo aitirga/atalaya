@@ -30,11 +30,11 @@ export function evaluation(predictions, days, end, count = 30) {
 
 /**
  * The forecast to show on `day`: the next day's. Today, until the scale speaks, it is still the one
- * issued yesterday for today: tomorrow's needs today's weight.
+ * issued yesterday for today: tomorrow's is sharper with today's weight.
  */
 export function upcoming(predictions, days, day, today) {
   const on = (date) => predictions.find((p) => p.day === date);
-  return on(shift(day, 1)) || (day === today && !days[day]?.weight ? on(day) : undefined);
+  return (day === today && !days[day]?.weight && on(day)) || on(shift(day, 1));
 }
 
 export function overview(data, days, cfg, end) {

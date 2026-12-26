@@ -57,6 +57,9 @@ test("after midnight the forecast for today stays until the weigh-in", () => {
   const weighed = { "2026-12-24": { weight: 78.6 } };
   assert.equal(upcoming([today], {}, "2026-12-24", "2026-12-24"), today);
   assert.equal(upcoming([today, tomorrow], weighed, "2026-12-24", "2026-12-24"), tomorrow);
+  // Tomorrow has a forecast too without the scale, but the one for today goes first until it speaks.
+  assert.equal(upcoming([today, tomorrow], {}, "2026-12-24", "2026-12-24"), today);
+  assert.equal(upcoming([tomorrow], {}, "2026-12-24", "2026-12-24"), tomorrow);
   // Once weighed, today's is in the comparison: it is not offered as what is to come.
   assert.equal(upcoming([today], weighed, "2026-12-24", "2026-12-24"), undefined);
   assert.equal(upcoming([today], {}, "2026-12-23", "2026-12-24"), today);

@@ -1,6 +1,6 @@
 import { html, useState } from "../../vendor/preact-htm.js";
 import { fmt, delta, dateLabel, ico } from "./common.js";
-import { dayIndex } from "./model.js";
+import { dayIndex, shift } from "./model.js";
 const kg = (n) => fmt(n, 2) + " kg";
 const grams = (n) => fmt(Math.abs(Math.round(n * 1000))) + " g";
 
@@ -8,7 +8,7 @@ export function Factors({ row }) {
   const effects = Object.entries(row.factors).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]));
   const max = Math.max(0.001, ...effects.map(([, v]) => Math.abs(v)));
   return html`<div class="nu-stack">
-    <small>Peso de partida · ${kg(row.baseline)}${row.issued ? " · Emitida " + new Date(row.issued).toLocaleString("es-ES") : ""} · Modelo ${row.version || 1}</small>
+    <small>Peso de partida · ${kg(row.baseline)}${row.since && row.since !== shift(row.day, -1) ? " del " + dateLabel(row.since) : ""}${row.issued ? " · Emitida " + new Date(row.issued).toLocaleString("es-ES") : ""} · Modelo ${row.version || 1}</small>
     ${effects
       .filter(([, v]) => Math.abs(v) >= 0.005)
       .slice(0, 7)
