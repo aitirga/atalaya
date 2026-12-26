@@ -1339,8 +1339,8 @@ print or to follow on a phone.
   home's Wi-Fi only. Only somebody the house recognises can make one.
 
 - **En directo**: somebody of the house leads. The song they pick opens at once
-  on every phone with the QR and on the TV, whole: the part being sung is not marked
-  (`MARKS_PARTS` in songs/live.py brings that back for the screens). While it lasts only whoever leads sees the chords, in the tone they
+  on every phone with the QR and on the TV, whole; the part being sung stands out while the
+  device of whoever leads is listening (below). While it lasts only whoever leads sees the chords, in the tone they
   choose: the phones and the TV are given the words. Whoever turns to another
   song is left there, with a button to go back to the one being sung. One person
   leads at a time, and another of the house can take over; it outlives a restart
@@ -1371,6 +1371,14 @@ print or to follow on a phone.
 - **Going down by itself**: «Baja sola» moves the song while both hands play. It takes the time
   the song lasts (its recording's, if it has one), faster or slower for each song and device,
   and waits when a finger moves the page.
+- **Following whoever plays**: with «Me sigue» the iPad on the piano listens, and keeps what is
+  being played in sight; the part being sung stands out on the phones and the TV, which do not move. It
+  goes on from song to song until it is stopped. It looks at how the chords follow one another, not at each one:
+  the tone may be any (the piano's transpose button too), and so may the pace. It is right about the area, not
+  the exact word. Verses with the same chords cannot be told apart, so if one is left out or sung twice, or
+  it says that it does not know, touch the part being played or move the song there. The microphone needs HTTPS; the
+  sound is looked at on the device (`songs-ear.js`), and neither kept nor sent. A song without chords, or with
+  fewer than six or only one that repeats, does not have the button.
 - **The big screen**: **Tele** puts the lyrics on the TV through its PC, as large
   as they fit; between songs, the cover with the QR and the songs most asked for. The
   same page (`/cancionero#tv`) opens on any device that can open Atalaya; it

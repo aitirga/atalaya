@@ -107,10 +107,9 @@ function Panel({ book, prefs, tone, steps, setSteps, close }) {
     </section>`;
 }
 
-function Song({ book, live, following, index, open, ask, prefs }) {
+function Song({ book, live, index, open, ask, prefs }) {
   const song = book.songs[index];
   const touch = useRef(null);
-  const paper = useRef(null);
   const [panel, setPanel] = useState(false);
   const [own, setOwn] = useState(0); // half tones of this reader's, over the ones of who leads
   const [rolling, setRolling] = useState(false);
@@ -130,10 +129,6 @@ function Song({ book, live, following, index, open, ask, prefs }) {
     watch.observe(document.body);
     return () => watch.disconnect();
   }, []);
-  useEffect(() => {
-    if (section === null || !following) return;
-    paper.current?.querySelector(`[data-section="${section}"]`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [section, following]);
   useEffect(() => {
     const onKey = (event) => {
       if (event.key === "ArrowLeft" && index > 0) open(index - 1);
@@ -167,7 +162,7 @@ function Song({ book, live, following, index, open, ask, prefs }) {
     ${panel && html`<${Panel} book=${book} prefs=${prefs} tone=${showChord(shiftKey(keyOf(song), steps) || "", notation)} steps=${own} setSteps=${setOwn} close=${() => setPanel(false)} />`}
     <h1><b>${index + 1}</b>${song.title}</h1>
     ${notes && html`<p class="bk-author">${notes}</p>`}
-    <div ref=${paper} style=${`--size:${SIZES[size]}px`} class="bk-song"><${SongSheet} song=${song} notation=${notation} steps=${steps} chords=${tuned} now=${section} /></div>
+    <div style=${`--size:${SIZES[size]}px`} class="bk-song"><${SongSheet} song=${song} notation=${notation} steps=${steps} chords=${tuned} now=${section} /></div>
     <nav class="bk-next">
       ${book.songs[index - 1] ? html`<button type="button" onClick=${() => open(index - 1)}><${Arrow} d=${LEFT} /><span>${book.songs[index - 1].title}</span></button>` : html`<span></span>`}
       ${book.songs[index + 1] ? html`<button type="button" onClick=${() => open(index + 1)}><span>${book.songs[index + 1].title}</span><${Arrow} d=${RIGHT} /></button>` : html`<span></span>`}
@@ -372,7 +367,7 @@ function Book() {
   const index = book.songs.findIndex((song) => song.id === ident);
   return html`${index < 0
       ? html`<${Cover} book=${book} live=${live} open=${open} hearts=${hearts} love=${love} add=${add} seek=${seek} asking=${asking} />`
-      : html`<${Song} book=${book} live=${live} following=${following.current} index=${index} open=${open} ask=${ask} prefs=${prefs} />`}
+      : html`<${Song} book=${book} live=${live} index=${index} open=${open} ask=${ask} prefs=${prefs} />`}
     ${live && html`<${Leader} book=${book} live=${live} following=${following.current} follow=${() => setFollowing(true)} />`}`;
 }
 

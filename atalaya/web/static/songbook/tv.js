@@ -1,10 +1,9 @@
 // The songbook on a big screen of the house (/cancionero#tv): the song whoever leads has picked, as large as it
-// fits, or only the part being sung, for a room to read from the sofa. Between songs, the cover with the QR.
+// fits, with the part being sung standing out, for a room to read from the sofa. Between songs, the cover with the QR.
 
 import { html, useEffect, useRef } from "../vendor/preact-htm.js";
 import { Fit } from "./fit.js";
 import { useAwake, useBook, useFresh } from "./follow.js";
-import { keyOf, wholeSection } from "./model.js";
 import { SongSheet } from "./sheet.js";
 
 const PLACES = { book: "/api/songs/screen", news: "/api/songs/screen/live" };
@@ -63,20 +62,10 @@ function Singing({ book, live, index }) {
   const song = book.songs[index];
   const { chords } = book; // none while somebody leads: they are only for who plays
   const next = book.songs.find((one) => one.id === live.next);
-  const part = live.section === null ? null : wholeSection(song, live.section);
-  // The part being sung and the one after it; the whole song while no part is marked.
-  const after = part && wholeSection(song, live.section + 1);
-  const shown = part ? { ...song, sections: [part, ...(after ? [after] : [])] } : song;
-  const drawn = { notation: book.notation, steps: live.steps, chords };
-  const verse = (section) => song.sections.filter((one) => one.kind === "verse").indexOf(section) + 1;
-  const alone = (section) => ({ ...song, key: keyOf(song), sections: [section] }); // a part does not tell the key
   return html`<section class="tv-song" key=${song.id}>
     <header><b>${index + 1}</b><h1>${song.title}</h1><aside>${next && html`<span>Hurrengoa · <b>${next.title}</b></span>`}<small>Eskaneatu mugikorrean ikusteko</small><img src=${book.qr} alt="" /></aside></header>
-    <${Fit} what=${`${song.id} ${live.section} ${chords} ${live.steps} ${JSON.stringify(shown.sections).length}`} columns=${part ? 1 : 4} most=${part ? 0.13 : 0.075}>
-      ${part
-        ? html`<div class="tv-part" key=${live.section}><div>${part.kind === "verse" && !part.name && verse(part) > 0 && html`<h3>${verse(part)}. ahapaldia</h3>`}<${SongSheet} song=${alone(part)} ...${drawn} /></div>
-            ${after && html`<div class="tv-after"><${SongSheet} song=${alone(after)} ...${drawn} /></div>`}</div>`
-        : html`<${SongSheet} song=${song} ...${drawn} />`}
+    <${Fit} what=${`${song.id} ${chords} ${live.steps} ${JSON.stringify(song.sections).length}`} columns=${4} most=${0.075}>
+      <${SongSheet} song=${song} notation=${book.notation} steps=${live.steps} chords=${chords} now=${live.section} />
     </${Fit}>
   </section>`;
 }

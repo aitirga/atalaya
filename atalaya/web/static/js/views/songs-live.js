@@ -9,6 +9,7 @@ import { keyOf, shiftKey, showChord } from "../../songbook/model.js";
 import { SongSheet } from "../../songbook/sheet.js";
 import { Icon } from "../icons.js";
 import { Portal, Sheet } from "../sheet.js";
+import { MIC_PROBLEMS, useListening } from "../songs-listen.js";
 import { foresee, readiness } from "../songs-queue.js";
 import { useRoll } from "../songs-roll.js";
 import { toast } from "../store.js";
@@ -106,7 +107,8 @@ function Tools({ song, live, notation, home, send, leave }) {
     <a class="btn small" href=${`${home}/${song.id}/directo`} onClick=${leave}><${Icon} name="pen" />Editar</a></div>`;
 }
 
-const Paper = ({ song, live, notation }) => html`<${SongSheet} song=${song} notation=${notation} steps=${live.steps} mine />`;
+/** While it listens, the part being played stands out, and touching another says that it is that one. */
+const Paper = ({ song, live, notation, ear }) => html`<${SongSheet} song=${song} notation=${notation} steps=${live.steps} mine now=${ear.section} onSection=${ear.state === "on" ? ear.stand : null} />`;
 
 /** The song going down by itself, and how fast. */
 function Roll({ roll }) {
@@ -115,11 +117,28 @@ function Roll({ roll }) {
     ${roll.on && html`<div class="sl-pace" role="group" aria-label="Velocidad"><button type="button" aria-label="Más despacio" disabled=${!roll.slower} onClick=${roll.slower || null}>−</button><output>${String(roll.pace).replace(".", ",")}×</output><button type="button" aria-label="Más deprisa" disabled=${!roll.faster} onClick=${roll.faster || null}>+</button></div>`}`;
 }
 
+/** The song kept where it is being played, by ear. */
+function Listen({ ear }) {
+  if (!ear.can) return null;
+  const on = ear.state !== "off";
+  const said = ear.state === "opening" ? "Abriendo el micrófono…" : ear.lost ? "No sé por dónde vas. Toca la parte que suena." : ear.section === null ? "Escuchando. Empieza cuando quieras." : "";
+  return html`<button type="button" class="sl-roll" aria-pressed=${String(on)} aria-label=${on ? "Dejar de escuchar" : "Que la letra me siga al tocar"} onClick=${ear.toggle}><${Icon} name=${on ? "pause" : "mic"} /><span>${on ? "Parar" : "Me sigue"}</span></button>
+    ${on && said && html`<p class="sl-pace sl-heard" role="status">${said}</p>`}`;
+}
+
+/** The two ways for the song to move by itself, one at a time: at its pace, or by ear. */
+function useMoving({ send, ...where }) {
+  const roll = useRoll(where);
+  const ear = useListening({ ...where, say: (section) => send({ section }) });
+  useEffect(() => { if (ear.problem) toast(MIC_PROBLEMS[ear.problem]); }, [ear.problem]);
+  return [roll, { ...ear, toggle: () => { if (roll.on) roll.toggle(); ear.toggle(); } }];
+}
+
 /** On a phone: the song in the page, with the controls at its foot. */
 function Singing({ song, number, live, notation, home, send, back, leave, returned }) {
   useTurn(song, live, send, () => null);
   const paper = useRef(null);
-  const roll = useRoll({ song, frame: () => document.scrollingElement, sheet: () => paper.current, inset: [20, 100] });
+  const [roll, ear] = useMoving({ song, send, frame: () => document.scrollingElement, sheet: () => paper.current, inset: [20, 100] });
   useEffect(() => {
     const top = returned(song.id);
     if (top === null) paper.current?.closest(".sl-now").scrollIntoView({ block: "start" });
@@ -129,11 +148,12 @@ function Singing({ song, number, live, notation, home, send, back, leave, return
   return html`<div class="card se-paper sl-now">
     <div class="sl-title"><span><small>Sonando</small><h3>${number}. ${song.title}</h3></span><button type="button" class="btn small sl-other" onClick=${back}><${Icon} name="list" />Lista${waiting > 0 && html`<span class="sq-count">${waiting}</span>`}</button></div>
     <${Tools} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(scrollY)} />
-    <div class="sl-sheet" ref=${paper}><${Paper} song=${song} live=${live} notation=${notation} /></div>
+    <div class="sl-sheet" ref=${paper}><${Paper} song=${song} live=${live} notation=${notation} ear=${ear} /></div>
   </div>
   <div class="sl-bar" role="group" aria-label="Mandos">
     <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
-    <${Roll} roll=${roll} />
+    <${Listen} ear=${ear} />
+    ${ear.state === "off" && html`<${Roll} roll=${roll} />`}
     <button type="button" class="sl-next" disabled=${!live.next} onClick=${() => send({ song: live.next })}>${live.next ? "Canción siguiente" : "No quedan más"}</button>
   </div>`;
 }
@@ -176,7 +196,7 @@ function useSize() {
 }
 
 /** The song in all the room there is: whole, as large as it fits, or at the size chosen and moving down. */
-function Stand({ song, live, notation, size, box, returned }) {
+function Stand({ song, live, notation, size, box, returned, ear }) {
   // In columns only when no more is to be seen: going down one to come up again for the next is not for who is playing.
   useLayoutEffect(() => {
     const paper = box.current?.firstElementChild;
@@ -197,7 +217,7 @@ function Stand({ song, live, notation, size, box, returned }) {
     if (paper?.matches(".fit:not(.over)")) return; // it is all in sight
     paper?.scrollTo({ top: 0 });
   }, [song.id]);
-  const paper = html`<${Paper} song=${song} live=${live} notation=${notation} />`;
+  const paper = html`<${Paper} song=${song} live=${live} notation=${notation} ear=${ear} />`;
   return html`<div class="sv-stand" ref=${box}>${size === null
     ? html`<${Fit} key="fit" className="sv-paper fit" columns=${3} most=${0.045} least=${15} what=${`${song.id} ${song.rev} ${live.steps} ${notation}`}>${paper}<//>`
     : html`<div key="free" class="sv-paper free" style=${{ "--size": `${size}px` }}>${paper}</div>`}</div>`;
@@ -208,7 +228,7 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
   const box = useRef(null);
   const scroller = () => box.current?.firstElementChild;
   useTurn(song, live, send, scroller);
-  const roll = useRoll({ song, frame: scroller, sheet: () => box.current?.querySelector(".sb-sheet"), inset: [10, 14] });
+  const [roll, ear] = useMoving({ song, send, frame: scroller, sheet: () => box.current?.querySelector(".sb-sheet"), inset: [10, 14] });
   const beside = useMedia(BESIDE);
   const [size, setSize] = useSize();
   const [more, setMore] = useState(false);
@@ -241,7 +261,7 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
     <main class="sv-song">
       ${song
         ? html`<div class="sv-title"><h2><b>${number}</b>${song.title}</h2><${Tools} song=${song} live=${live} notation=${notation} home=${home} send=${send} leave=${() => leave(box.current?.firstElementChild?.scrollTop || 0)} /></div>
-            <${Stand} song=${song} live=${live} notation=${notation} size=${size} box=${box} returned=${returned} />`
+            <${Stand} song=${song} live=${live} notation=${notation} size=${size} box=${box} returned=${returned} ear=${ear} />`
         : html`<div class="sv-idle">
             ${share && html`<img class="sg-qr" src=${share.qr} alt="QR del cancionero" />`}
             <h2>${live.sung.length || live.trail.length ? "¿Cuál es la siguiente?" : "¿Con cuál empezamos?"}</h2>
@@ -250,7 +270,8 @@ function Stage({ song, number, songs, others, live, tv, notation, home, send, pi
     </main>
     ${song && html`<div class="sv-bar" role="group" aria-label="Mandos">
       <button type="button" aria-label="Canción anterior" disabled=${!live.trail.length} onClick=${() => send({ back: true })}><${Icon} name="prev" /></button>
-      <${Roll} roll=${roll} />
+      <${Listen} ear=${ear} />
+      ${ear.state === "off" && html`<${Roll} roll=${roll} />`}
       <button type="button" class="sv-after" disabled=${!next} onClick=${() => send({ song: next.id })}><span><small>${next ? "Siguiente" : "No quedan más"}</small>${next && html`<b>${next.title}</b>`}</span><${Icon} name="next" /></button>
     </div>`}
     ${over && html`<div class="sv-shade" onClick=${() => setOpen(false)}></div>`}

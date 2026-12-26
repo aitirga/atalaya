@@ -22,7 +22,7 @@ export function Fit({ columns = 3, most: tallest = 0.11, least = 12, what, class
       let best = { score: 0, size: least + 2, count: 1 };
       // The share of the lines that break in two at the size it has now.
       const broken = (size) => {
-        const lines = [...el.querySelectorAll(":not(.tv-after) > .sb-sheet .sb-line")];
+        const lines = [...el.querySelectorAll(".sb-sheet .sb-line")];
         return lines.filter((line) => line.offsetHeight > size * (line.querySelector(".sb-chord") ? 3.2 : 2.1)).length / (lines.length || 1);
       };
       const largest = (low, high, good) => {

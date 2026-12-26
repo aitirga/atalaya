@@ -35,7 +35,6 @@ MAX_SOUGHT = 4  # songs one phone can have looked for outside, which costs a lit
 MAX_SOUGHT_ALL = 30
 MAX_TRAIL = 30  # songs one can go back through
 GLANCE_SECONDS = 3.0  # between one question and the next, whoever leads is still looking
-MARKS_PARTS = False  # nobody taps the part being sung for now: the screens show the whole song
 DEVICE = re.compile(r"[0-9a-f]{16}")
 
 # What is kept of a session. Its lists are never changed, but put anew.
@@ -197,7 +196,7 @@ class Live:
         song = self.songs.find(live["song"]) if live["song"] else None
         if "section" in change:
             section = change["section"]
-            known = MARKS_PARTS and song is not None and _whole(section) and 0 <= section < len(song["sections"])
+            known = song is not None and _whole(section) and 0 <= section < len(song["sections"])
             live["section"] = section if known else None
         if song and _whole(change.get("steps")):
             steps = max(-MAX_STEPS, min(MAX_STEPS, change["steps"]))
@@ -426,7 +425,7 @@ class Live:
             return None
         told, song = self._told(live)
         shown = self.songs.shown_sections(song, self.songs.gives_chords()) if song else []
-        return {**told, "section": shown.index(live["section"]) if MARKS_PARTS and live["section"] in shown else None}
+        return {**told, "section": shown.index(live["section"]) if live["section"] in shown else None}
 
     def screen(self) -> dict[str, Any] | None:
         """For the big screen, which also says how many follow."""
@@ -438,7 +437,7 @@ class Live:
         if (live := self.state) is None:
             return None
         told, song = self._told(live)
-        section = live["section"] if MARKS_PARTS and song and (live["section"] or 0) < len(song["sections"]) else None
+        section = live["section"] if song and (live["section"] or 0) < len(song["sections"]) else None
         return {
             **told,
             "section": section,

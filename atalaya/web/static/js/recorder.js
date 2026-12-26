@@ -19,43 +19,52 @@ export const canRecord = () =>
   window.isSecureContext && !!navigator.mediaDevices?.getUserMedia && !!window.AudioContext && "audioWorklet" in AudioContext.prototype;
 
 /**
+ * Open the microphone. `onBatch({ samples, level })` is called for each batch, and `onEnd()` if it is taken away.
+ * Resolves to `{ rate, close }`.
+ */
+export async function openMicrophone(wanted, onBatch, onEnd) {
+  // Told to only play (chord-sound.js), an iPad hears nothing.
+  if (navigator.audioSession) navigator.audioSession.type = "play-and-record";
+  // Made before any await, while the tap still counts as a gesture (Safari needs it).
+  const context = new AudioContext();
+  context.resume().catch(() => {});
+  let mic;
+  let node;
+  const awake = () => { if (!document.hidden && context.state !== "running") context.resume().catch(() => {}); };
+  const close = () => {
+    if (node) node.port.onmessage = null;
+    document.removeEventListener("visibilitychange", awake);
+    mic?.getTracks().forEach((track) => track.stop());
+    context.close().catch(() => {});
+    if (navigator.audioSession) navigator.audioSession.type = "auto";
+  };
+  try {
+    mic = await navigator.mediaDevices.getUserMedia(wanted);
+    await context.audioWorklet.addModule(new URL("./recorder.worklet.js", import.meta.url));
+    node = new AudioWorkletNode(context, "recorder", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
+    node.port.onmessage = ({ data }) => onBatch(data);
+    // Its output is silence; joined to the speakers only so every browser keeps it running.
+    context.createMediaStreamSource(mic).connect(node).connect(context.destination);
+    document.addEventListener("visibilitychange", awake); // after a call, or another app
+    mic.getTracks().forEach((track) => track.addEventListener("ended", () => onEnd?.()));
+  } catch (error) {
+    close();
+    throw error;
+  }
+  return { rate: context.sampleRate, close };
+}
+
+/**
  * Start recording at once. `onLevel(level)` is called for each batch (0..1, for drawing).
  * Returns `{ stop, cancel }`: `stop()` resolves to `{ blob, seconds, peaks }` (null when nothing
  * was said), `cancel()` drops it.
  */
 export async function startRecording({ onLevel } = {}) {
-  // Made before any await, while the tap still counts as a gesture (Safari needs it).
-  const context = new AudioContext();
-  context.resume().catch(() => {});
-  let mic;
-  try {
-    mic = await navigator.mediaDevices.getUserMedia(MIC);
-  } catch (error) {
-    context.close().catch(() => {});
-    throw error;
-  }
   const chunks = [];
-  let node;
-  try {
-    await context.audioWorklet.addModule(new URL("./recorder.worklet.js", import.meta.url));
-    node = new AudioWorkletNode(context, "recorder", { numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: "explicit" });
-    node.port.onmessage = ({ data }) => {
-      chunks.push(data.samples);
-      onLevel?.(Math.min(1, data.level * 6));
-    };
-    // Its output is silence; joined to the speakers only so every browser keeps it running.
-    context.createMediaStreamSource(mic).connect(node).connect(context.destination);
-  } catch (error) {
-    mic.getTracks().forEach((track) => track.stop());
-    context.close().catch(() => {});
-    throw error;
-  }
-  const rate = context.sampleRate;
-  const close = () => {
-    node.port.onmessage = null;
-    mic.getTracks().forEach((track) => track.stop());
-    context.close().catch(() => {});
-  };
+  const { rate, close } = await openMicrophone(MIC, ({ samples, level }) => {
+    chunks.push(samples);
+    onLevel?.(Math.min(1, level * 6));
+  });
   return {
     stop() {
       close();

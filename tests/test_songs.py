@@ -620,7 +620,7 @@ async def test_the_song_picked_reaches_every_phone_at_once(api):
 
     await api.call("POST", "/api/songs/live", steps=2)
     now = await api.call("POST", "/api/songs/live", section=1)
-    assert now["live"]["section"] is None and now["live"]["steps"] == 2
+    assert now["live"]["section"] == 1 and now["live"]["steps"] == 2
     moved = await api.call("POST", "/api/songs/live", song=ids[0])
     assert moved["live"]["section"] is None and moved["live"]["steps"] == 0
     assert (await api.call("POST", "/api/songs/live", song=ids[1]))["live"]["steps"] == 2  # each song keeps its tone
@@ -635,8 +635,7 @@ async def test_the_song_picked_reaches_every_phone_at_once(api):
     await api.call("POST", "/api/songbook/live", 410, token="x" * 32, seen="")
 
 
-async def test_a_part_is_marked_by_its_place_in_what_the_guests_are_given(api, monkeypatch):
-    monkeypatch.setattr(songs.live, "MARKS_PARTS", True)  # off for now
+async def test_a_part_is_marked_by_its_place_in_what_the_guests_are_given(api):
     ids, _ = await singing(api)
     token = (await api.call("POST", "/api/songs/share", open=True, chords=False))["share"]["url"].split("#")[1]
     kinds = [section["lines"][0]["text"] for section in api.store.find(ids[0])["sections"]]

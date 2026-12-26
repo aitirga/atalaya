@@ -581,7 +581,7 @@ const VOWELS = /[aeiouáéíóúàèìòùäëïöüâêîôûy]+/gi;
 const TOGETHER = /^([pbcfgtdk][lr]|ch|ll|rr|t[zsx])$/i; // consonants that start a syllable together
 
 /** The syllables of a line, one for each group of vowels: { start, vowel, after }, `after` being past its vowels. */
-function syllables(text) {
+export function syllables(text) {
   return [...text.matchAll(VOWELS)].map((match) => {
     const vowel = match.index;
     let run = vowel;

@@ -1,0 +1,172 @@
+// The song follows whoever plays: the device on the piano listens, finds where in the song they are (songs-ear.js)
+// and keeps that in sight, and tells which part is being sung so that it stands out for the others. What is heard is
+// looked at here and forgotten: it is neither kept nor sent.
+
+import { useEffect, useMemo, useRef, useState } from "../vendor/preact-htm.js";
+import { canRecord, openMicrophone } from "./recorder.js";
+import { Ear, Follower, HOP, scoreOf } from "./songs-ear.js";
+
+// As it is: what cleans a voice takes the piano for noise.
+const MIC = { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1 } };
+const EYE = 0.35; // of the way down the screen, where what is being sung is kept
+const GLIDE = 1.5; // seconds: how softly the song goes there
+const REST = 1200; // ms: after a finger has moved the song, it is followed from where it was left
+const SURE = 0.4;
+const LOST = 4; // seconds without knowing where, before saying so
+
+export const MIC_PROBLEMS = {
+  https: "Para escuchar, abre Atalaya por HTTPS.",
+  denied: "Atalaya no tiene permiso para usar el micrófono.",
+  failed: "No se pudo abrir el micrófono.",
+};
+
+/** The line sung at `units`, and how much of it has gone: { section, line, within }. */
+export function lineAt(score, units) {
+  const { section, line, from, to } = score.lines.find((one) => units < one.to) || score.lines.at(-1);
+  return { section, line, within: Math.min(1, Math.max(0, (units - from) / (to - from))) };
+}
+
+/** Where a part begins, or null if nothing of it is played. */
+export const beginning = (score, section) => score.lines.find((one) => one.section === section)?.from ?? null;
+
+/** `frame()` is what moves, `sheet()` the song in it and `inset` what bars cover, as in useRoll. `say(section)` is
+ * told the part being sung, or null when it is not known. */
+export function useListening({ song, frame, sheet, inset = [0, 0], say }) {
+  const [state, setState] = useState("off"); // off, opening, on
+  const [lost, setLost] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [section, setSection] = useState(null);
+  const score = useMemo(() => (song ? scoreOf(song) : null), [song?.id, song?.rev]);
+  const now = useRef({ told: null });
+  Object.assign(now.current, { frame, sheet, inset, say });
+  const microphone = useRef(null);
+  const follower = useRef(null);
+  const wanted = useRef(false);
+
+  const tell = (next) => {
+    if (next === now.current.told) return;
+    now.current.told = next;
+    setSection(next);
+    now.current.say(next);
+  };
+  const stop = () => {
+    wanted.current = false;
+    microphone.current?.close();
+    microphone.current = null;
+    setState("off");
+    tell(null);
+  };
+  const start = async () => {
+    setProblem("");
+    if (!canRecord()) return setProblem("https");
+    wanted.current = true;
+    setState("opening");
+    try {
+      let ear = null;
+      const opened = await openMicrophone(MIC, ({ samples }) => ear?.hear(samples), () => { stop(); setProblem("failed"); });
+      if (!wanted.current) return opened.close();
+      ear = new Ear(opened.rate, (look) => now.current.hear?.(look));
+      microphone.current = opened;
+      setState("on");
+    } catch (error) {
+      wanted.current = false;
+      setState("off");
+      setProblem(error?.name === "NotAllowedError" ? "denied" : "failed");
+    }
+  };
+  useEffect(() => () => { wanted.current = false; microphone.current?.close(); }, []);
+
+  // One song after another with nothing to touch: each is followed from when it is opened.
+  useEffect(() => {
+    if (state !== "on" || !score) return undefined;
+    const following = new Follower(score);
+    follower.current = following;
+    let [doubt, played] = [0, false];
+    now.current.told = null;
+    setSection(null);
+    setLost(false);
+    now.current.hear = (look) => {
+      const at = following.hear(look);
+      doubt = at.sure < SURE && !following.quiet ? doubt + HOP : 0;
+      played ||= !at.waiting && at.sure > 0.5;
+      setLost(doubt > LOST);
+      tell(played && doubt <= LOST ? lineAt(score, score.starts[at.part]).section : null);
+    };
+    return () => { now.current.hear = null; follower.current = null; };
+  }, [state, score]);
+
+  useEffect(() => {
+    const el = now.current.frame();
+    if (state !== "on" || !score || !el) return undefined;
+    const page = el === document.scrollingElement;
+    const target = page ? window : el;
+    const eye = () => {
+      const box = page ? { top: 0, bottom: innerHeight } : el.getBoundingClientRect();
+      const [top, bottom] = [box.top + now.current.inset[0], box.bottom - now.current.inset[1]];
+      return top + (bottom - top) * EYE;
+    };
+    const drawn = (at) => now.current.sheet()?.querySelector(`[data-section="${at.section}"]`)?.querySelectorAll(".sb-line")[at.line]?.getBoundingClientRect();
+    let [place, goal] = [el.scrollTop, el.scrollTop];
+    let [touching, moved, rest, aimed, last, frameId] = [false, false, 0, 0, performance.now(), 0];
+    const aim = () => {
+      const at = follower.current?.at;
+      if (!at || at.sure < SURE) return;
+      const line = lineAt(score, at.units);
+      const row = drawn(line);
+      if (!row) return;
+      const to = Math.max(0, Math.min(el.scrollHeight - el.clientHeight, el.scrollTop + row.top + row.height * line.within - eye()));
+      if (to > goal || goal - to > row.height * 3) goal = to; // a little back is only doubt: the page does not tremble
+    };
+    /** The song was moved by hand: it is being played where it was left. */
+    const taken = () => {
+      moved = false;
+      place = goal = el.scrollTop;
+      if (place < 5) return follower.current?.stand(0);
+      const middle = eye();
+      const rows = score.lines.map((line) => [line, drawn(line)]).filter(([, row]) => row?.height);
+      rows.sort((a, b) => Math.abs(a[1].top - middle) - Math.abs(b[1].top - middle));
+      if (rows.length) follower.current?.stand(rows[0][0].from);
+    };
+    const step = (time) => {
+      frameId = requestAnimationFrame(step);
+      const passed = Math.min(time - last, 200) / 1000; // after a pause of the browser's, no jump
+      last = time;
+      if (touching || time < rest) return;
+      if (moved) return void taken();
+      if (time - aimed > 250) {
+        aim();
+        aimed = time;
+      }
+      if (Math.abs(goal - place) < 0.5) return;
+      place += (goal - place) * (1 - Math.exp(-passed / GLIDE));
+      el.scrollTop = place;
+    };
+    frameId = requestAnimationFrame(step);
+    const down = () => { touching = true; };
+    const up = () => { touching = false; };
+    const hand = () => {
+      if (Math.abs(el.scrollTop - place) <= 12) return;
+      moved = true;
+      rest = performance.now() + REST;
+    };
+    const listeners = [["scroll", hand], ["touchstart", down], ["touchend", up], ["touchcancel", up]];
+    for (const [name, run] of listeners) target.addEventListener(name, run, { passive: true });
+    return () => {
+      cancelAnimationFrame(frameId);
+      for (const [name, run] of listeners) target.removeEventListener(name, run);
+    };
+  }, [state, score, now.current.frame()]);
+
+  return {
+    can: !!score, state, lost, problem, section,
+    toggle: () => (state === "off" ? start() : stop()),
+    stop: () => { if (state !== "off") stop(); },
+    /** Whoever plays touched a part: it is that one. */
+    stand: (part) => {
+      const from = beginning(score, part);
+      if (from === null) return;
+      follower.current?.stand(from);
+      tell(part);
+    },
+  };
+}

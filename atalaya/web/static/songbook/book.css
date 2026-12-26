@@ -104,13 +104,10 @@ main:has(.bk-roll) button.bk-lead { max-width: calc(100vw - 104px); right: 86px;
 .tv-fit .sb-sheet { display: block; font-size: var(--size); line-height: 1.28; }
 .tv-fit .sb-section, .tv-fit .sb-again { margin-bottom: 0.85em; break-inside: avoid; }
 /* The part being sung, and beside it the one that comes, which takes what room is left. */
-.tv-part { display: grid; grid-template-columns: fit-content(68%) minmax(0, 1fr); align-items: center; gap: 6vw; min-height: 100%; animation: tv-part 0.4s ease-out; } /* it only fades in: moved, it would measure as taller than it is (tv.js) */
-@keyframes tv-part { from { opacity: 0; } }
-.tv-part h3 { margin: 0 0 0.2em; color: #8fd9b0; font: 700 2.6vh var(--font); letter-spacing: 0.06em; text-transform: uppercase; }
-.tv-part > div > h3 { padding-left: calc(var(--size) * 1.5); } /* over the words, as in a chorus */
-.tv-part .sb-number { display: none; }
-.tv-after { display: grid; align-content: safe center; height: 0; min-height: 100%; overflow: hidden; opacity: 0.42; -webkit-mask: linear-gradient(#000 88%, transparent); mask: linear-gradient(#000 88%, transparent); }
-.tv-after .sb-sheet { font-size: min(calc(var(--size) * 0.56), 3.3vh); }
+/* The part being sung: the others step back, so that it is found from the sofa. Nothing changes size or place. */
+.tv-fit .sb-section, .tv-fit .sb-again { transition: opacity 0.6s; }
+.tv-fit .led > :not(.now) { opacity: 0.45; }
+.tv-fit .led > .now { box-shadow: none; }
 .tv-song aside { display: flex; flex: none; align-items: center; gap: 1.6rem; max-width: 52vw; font-size: 2.3vh; }
 .tv-song aside span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tv-song aside b { color: var(--text); font-weight: 640; }
