@@ -38,7 +38,7 @@ def life(job):
     y, w = [], []
     closed = 0
     for i, step in enumerate(steps):
-        closed += step["closed"]
+        closed += step["gap"]["known"] > 0.5
         after = daily[days[i + 1]].get("weight")
         row = [0.0 if after is None else (after - step["next"]) / step["error"]]
         use = [float(after is not None)]  # from the first day: that is when a diary knows least

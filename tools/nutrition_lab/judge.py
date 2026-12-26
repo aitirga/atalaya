@@ -5,11 +5,11 @@ import json
 import os
 from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from datetime import timedelta
+from datetime import date, timedelta
 
 import people
 import previous
-from atalaya_server.nutrition import body, course, forecast
+from atalaya_server.nutrition import body, course, evolution, forecast
 from tune import crps
 
 DAY = timedelta(days=1)
@@ -30,16 +30,24 @@ def judge(job):
     old = {r["day"]: r for r in previous.replay(seen, days[length - 1], energy)}
     for i, step in enumerate(steps[:-1]):
         after = step["day"] + DAY
-        if "weight" not in seen[after] or "weight" not in seen[step["day"]]:
+        if "weight" not in seen[after] or real[after]["odd"] or real[step["day"]]["odd"]:
             continue
         actual = seen[after]["weight"]
+        if "weight" not in seen[step["day"]]:
+            # Nobody weighed themselves today, or for days.
+            given = new.get(after.isoformat())
+            if i >= WARM and given:
+                out["gap last"].append(abs(actual - given["baseline"]))
+                out["gap v6"].append(abs(actual - given["predicted"]))
+                out["gap v6 in80"].append(abs(actual - given["predicted"]) <= given["band"])
+            continue
         if i < EARLY:
             # The first two weeks, when a diary knows least.
             given = new[after.isoformat()]
             out["early last"].append(abs(actual - seen[step["day"]]["weight"]))
             out["early filter"].append(abs(actual - step["next"]))
-            out["early v5"].append(abs(actual - given["predicted"]))
-            out["early v5 in80"].append(abs(actual - given["predicted"]) <= given["band"])
+            out["early v6"].append(abs(actual - given["predicted"]))
+            out["early v6 in80"].append(abs(actual - given["predicted"]) <= given["band"])
         if i < WARM:
             continue
         out["next last"].append(abs(actual - seen[step["day"]]["weight"]))
@@ -47,9 +55,9 @@ def judge(job):
         out["next filter"].append(abs(actual - step["next"]))
         out["next filter in80"].append(abs(actual - step["next"]) < 1.2816 * step["error"])
         given = new[after.isoformat()]
-        out["next v5"].append(abs(actual - given["predicted"]))
-        out["next v5 in80"].append(abs(actual - given["predicted"]) <= given["band"])
-        out["next v5 crps"].append(crps(actual - given["predicted"], given["band"] / 1.2816))
+        out["next v6"].append(abs(actual - given["predicted"]))
+        out["next v6 in80"].append(abs(actual - given["predicted"]) <= given["band"])
+        out["next v6 crps"].append(crps(actual - given["predicted"], given["band"] / 1.2816))
         shift, _ = answers[i].get("next", (0.0, 1.0))
         out["next network"].append(abs(actual - step["next"] - shift * step["error"]))
     for i, step in enumerate(steps):
@@ -65,13 +73,19 @@ def judge(job):
             out["maintenance in80"].append(error < 1281.6 * step["unsure"])
             shift, widen = answers[i].get("maintenance", (0, 1))
             better = abs(1000 * (step["maintenance"] + shift * step["unsure"]) - fact["noted"])
-            out["maintenance v5 (all)"].append(better)
-            out["maintenance v5 in80"].append(better < 1281.6 * step["unsure"] * widen)
+            out["maintenance v6 (all)"].append(better)
+            out["maintenance v6 in80"].append(better < 1281.6 * step["unsure"] * widen)
             if old_one is not None:
                 out["maintenance v3"].append(abs(old_one - fact["noted"]))
                 out["maintenance filter"].append(error)
     # The past, once it is past: how much of the last 30 days' change was tissue and not water.
     smooth = body.smooth(steps)
+    if energy and state.closed > 10:
+        for day, (kcal, margin) in evolution.unwritten(seen, steps, smooth).items():
+            fact = real[date.fromisoformat(day)]
+            out["unwritten v6"].append(abs(kcal - fact["noted_eaten"]))
+            out["unwritten v6 in80"].append(abs(kcal - fact["noted_eaten"]) <= margin)
+            out["unwritten usual"].append(abs(fact["noted"] - fact["noted_eaten"]))
     for i in range(30, len(steps), 10):
         now, then = real[steps[i]["day"]], real[steps[i - 30]["day"]]
         change = now["dry"] - then["dry"]
@@ -95,8 +109,8 @@ def judge(job):
         out[f"+{h} pace"].append(abs(record.guesses(length - 1, h, 0.0)["pace"] - fact))
         shift, widen = answers[-1].get(min(h, 60), (0.0, 1.0))
         out[f"+{h} network"].append(abs(path[h - 1]["mid"] + shift * path[h - 1]["sd"] - fact))
-        out[f"+{h} v5"].append(abs(mid - fact))
-        out[f"+{h} v5 in80"].append(abs(mid - fact) < margin)
+        out[f"+{h} v6"].append(abs(mid - fact))
+        out[f"+{h} v6 in80"].append(abs(mid - fact) < margin)
     return {k: (sum(map(float, v)), len(v)) for k, v in out.items()}
 
 

@@ -30,6 +30,8 @@ FREE = dict(
     memory=(3, 200),
     follow=(0.01, 0.4),
     noted=(0.75, 1.0),
+    unseen=(0.02, 0.6),
+    whole=(0.1, 0.8),
     moves=(0.1, 1.5),
 )
 CACHE = {}

@@ -5,6 +5,10 @@ adaptation) with a life on top: habits, weekends, diets that start and stop, tra
 a diary that forgets things, a watch that errs and a scale stepped on with or without shoes. The
 model under test only sees what the diary would hold. `truth` keeps what really happened.
 
+What is missing is not missing by chance: people write less on the day of the feast, stop for a whole
+trip, forget to close a day that is all there or close one without its dinner, step on the scale less
+when they have let go, mistype a weight, and leave the watch at home.
+
 `shifted=True` is a world the training never sees, to check that nothing depends on the simulator:
 other partition of tissue, heavier tails, a diary whose forgetting drifts and a watch that is worse.
 """
@@ -99,6 +103,14 @@ def person(seed, days=240, *, energy=True, shifted=False):
     party_rate = rng.uniform(0.0, 0.12)
     tags_it = rng.random() < 0.6
     slept = rng.gauss(7.2, 0.6)
+    # What goes missing, and when.
+    candid = rng.uniform(0.1, 1)  # how likely a feast is written down, against any other day
+    unclosed = rng.choice([0, 0.05, 0.2, 0.5])  # all written, never marked as complete
+    slips = rng.choice([0, 0.02, 0.06])  # marked as complete without one of the meals
+    leaves = rng.choice([0, 1 / 90, 1 / 45, 1 / 25])  # a trip or a bad week begins
+    bare = rng.choice([0, 0.03, 0.12]) * (1.5 if shifted else 1)  # days without the watch, or half sent
+    typos = 0.002 * (2 if shifted else 1)
+    away, excess = 0, 0.0
     intended = plan(rng, days)
     adapt = 0.0
     seen_basal = basal
@@ -116,6 +128,11 @@ def person(seed, days=240, *, energy=True, shifted=False):
         day = start + DAY * i
         weekday = day.weekday()
         row = {}
+        if away:
+            away -= 1
+        elif i > 5 and rng.random() < leaves:
+            away = round(math.exp(rng.uniform(math.log(2), math.log(15))))
+            excess = rng.gauss(350, 350)
         # Morning: the scale.
         body = fat + lean + glycogen * 3.7 + fluid
         moon = cycle * max(0, math.sin((i + phase) * math.tau / 28)) if cycle else 0
@@ -124,7 +141,10 @@ def person(seed, days=240, *, energy=True, shifted=False):
             shown += rng.uniform(0.3, 1.6)
         if shifted and rng.random() < 0.02:
             shown += rng.choice([-1, 1]) * rng.uniform(1, 3)
-        weighing = rng.random() < (steady if weighing else 0.5 * steady + 0.1)
+        weighing = rng.random() < (steady if weighing else 0.5 * steady + 0.1) * (0.15 if away else 1)
+        odd = rng.random() < typos
+        if odd:
+            shown += rng.choice([-10, 10, -3, 3])
         if weighing or not i:
             row["weight"] = round(shown, 1 if rng.random() < 0.7 else 2)
         if slim and "weight" in row and energy:
@@ -141,11 +161,13 @@ def person(seed, days=240, *, energy=True, shifted=False):
         move = everyday * stir * math.exp(rng.gauss(0, 0.22)) + minutes * burn
         resting = basal + (13 * (fat - f0) + 92 * (lean - l0)) / KJ
         # Food.
-        party = rng.random() < party_rate * (2.2 if weekday >= 4 else 0.5)
+        party = rng.random() < party_rate * (2.2 if weekday >= 4 or away else 0.5)
         want = baseline + habit - appetite * (fat + lean - f0 - l0)
         want += (13 * (fat - f0) + 92 * (lean - l0)) / KJ
         want *= (1 + weekend * (1 if weekday >= 5 else -0.4)) * math.exp(rng.gauss(0, chaos))
         tags = []
+        if away:
+            want += excess
         if party:
             tags = [t for t in TAGS if rng.random() < 0.45] or ["feast"]
             want += rng.uniform(200, 1300) * (("feast" in tags) + 0.5)
@@ -178,21 +200,40 @@ def person(seed, days=240, *, energy=True, shifted=False):
             row["minutes"] = round(minutes)
         if watch and rng.random() < 0.96:
             row["active"] = round(move * watch_bias * math.exp(rng.gauss(0, 0.1)))
+            if rng.random() < bare:
+                row["active"] = round(row["active"] * rng.uniform(0.1, 0.5))
             row["resting"] = round((seen_basal + 10 * (fat + lean - f0 - l0)) * rest_bias)
             row["sleep"] = round(hours + rng.gauss(0, 0.3), 2)
         if tags and tags_it and rng.random() < 0.8:
             row["events"] = tags
-        writing = rng.random() < (diary**0.5 if writing else 1 - (1 - diary) ** 0.5)
+        writes = (diary**0.5 if writing else 1 - (1 - diary) ** 0.5) * (0.1 if away else candid if party else 1)
+        writing = rng.random() < writes
+        supper = min(0.8, max(0.05, rng.gauss(0.33 + 0.2 * late, 0.07)))
+        meals = [0.26 * (1 - supper), 0.6 * (1 - supper), 0.14 * (1 - supper), supper]
         if writing and diary:
+            kept = [True] * 4
+            if rng.random() < slips:
+                kept[rng.choice([0, 1, 3])] = False
+            else:
+                row["closed"] = rng.random() >= unclosed
+        elif energy and diary and rng.random() < (0.15 if away else 0.35):
+            # Begun and left: mostly before dinner.
+            last = rng.randrange(1, 4)
+            kept = [k < last for k in range(4)] if rng.random() < 0.75 else [k != last for k in range(4)]
+        else:
+            kept = None
+        if kept:
+            if kept != [True] * 4 and writing:
+                row["closed"] = True
+            share = sum(m for m, k in zip(meals, kept, strict=True) if k)
             missing = min(0.6, forgets + forgets_more * i)
             noted = eaten * (1 - missing) * math.exp(rng.gauss(0, 0.09)) - (150 * rng.random() if party else 0)
-            row["intake"] = round(max(250, noted))
+            row["intake"] = round(max(250, noted) * share)
             if rng.random() < 0.9:
                 row["carbs"] = round(carbs / 4 * row["intake"] / eaten * math.exp(rng.gauss(0, 0.08)))
-            row["supper"] = round(row["intake"] * min(0.8, max(0.05, rng.gauss(0.33 + 0.2 * late, 0.07))))
-            row["closed"] = True
-        elif energy and diary and rng.random() < 0.3:
-            row["intake"] = round(eaten * rng.uniform(0.2, 0.8))
+            row["supper"] = round(row["intake"] * supper / share) if kept[3] else 0
+        if not row.get("closed"):
+            row.pop("closed", None)
         daily[day] = row
         typical = resting + (1 - compensated) * (moving + everyday * (stir - 1)) + adapt
         truth.append(
@@ -206,6 +247,9 @@ def person(seed, days=240, *, energy=True, shifted=False):
                 maintenance=typical / 0.9,
                 noted=typical / 0.9 * (1 - min(0.6, forgets + forgets_more * i)),
                 eaten=eaten,
+                noted_eaten=eaten * (1 - min(0.6, forgets + forgets_more * i)),
+                away=bool(away),
+                odd=odd,
             )
         )
     # The weight without the passing water: what a perfect scale would average over three weeks.

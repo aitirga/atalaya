@@ -77,9 +77,9 @@ def judge(name):
             continue
         error = kg(day) - given["predicted"]
         out["next last"].append(abs(kg(day) - given["baseline"]))
-        out["next v5"].append(abs(error))
-        out["next v5 crps"].append(crps(error, given["band"] / 1.2816))
-        out["next v5 in80"].append(abs(error) <= given["band"])
+        out["next v6"].append(abs(error))
+        out["next v6 crps"].append(crps(error, given["band"] / 1.2816))
+        out["next v6 in80"].append(abs(error) <= given["band"])
     for i in range(14, (last - first).days, 5):
         today = first + DAY * i
         week = [kg(today - DAY * k) for k in range(7) if kg(today - DAY * k) is not None]
@@ -94,8 +94,8 @@ def judge(name):
             fact = statistics.mean(near)
             mid, margin = record.at(h)
             out[f"+{h} last week"].append(abs(statistics.mean(week) - fact))
-            out[f"+{h} v5"].append(abs(mid - fact))
-            out[f"+{h} v5 in80"].append(abs(mid - fact) <= margin)
+            out[f"+{h} v6"].append(abs(mid - fact))
+            out[f"+{h} v6 in80"].append(abs(mid - fact) <= margin)
     return noise(rows), {k: statistics.mean(v) for k, v in out.items()}
 
 

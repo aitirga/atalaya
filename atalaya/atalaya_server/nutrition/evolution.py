@@ -60,6 +60,23 @@ def ahead(state, steps, answers, level, pace):
     return result
 
 
+def unwritten(daily, steps, past):
+    """{day: [kcal, margin]} of the meals nobody wrote down, from what the weight did afterwards.
+
+    Only between weigh-ins, while there is a diary to miss them, and never under what was written.
+    """
+    last = max((i for i, s in enumerate(steps) if "weight" in daily.get(s["day"], {})), default=0)
+    result = {}
+    for step, seen in zip(steps[:last], past, strict=False):
+        gap = step["gap"]
+        if gap["known"] > 0.5 or gap["blind"] < 0.5:
+            continue
+        kcal, sd = (1000 * v for v in seen["intake"])
+        kcal = max(kcal, daily.get(step["day"], {}).get("intake", 0), 0)
+        result[step["day"].isoformat()] = [round(kcal / 50) * 50, round(INSIDE * sd / 50) * 50]
+    return result
+
+
 def describe(daily, state, steps, answers, *, kcal):
     """None until there is a weight to talk about."""
     if not steps:
@@ -71,6 +88,7 @@ def describe(daily, state, steps, answers, *, kcal):
     for step, seen, lasting in zip(steps, past, water, strict=True):
         level, sd = seen["tissue"]
         days[step["day"].isoformat()] = [round(level + lasting, 2), round(INSIDE * sd, 2)]
+    guessed = unwritten(daily, steps, past) if kcal else {}
     share, spread = state.fat
     level = past[-1]["tissue"][0]
     changes = []
@@ -80,7 +98,8 @@ def describe(daily, state, steps, answers, *, kcal):
         i = len(steps) - 1 - window
         tissue = level - past[i]["tissue"][0]
         fat_part = energy.tissue(share * (level - tissue / 2))[1]
-        closed = [daily[s["day"]]["intake"] for s in steps[i:-1] if s["closed"]]
+        whole = [daily[s["day"]]["intake"] for s in steps[i:-1] if s["gap"]["known"] > 0.5]
+        filled = [guessed[day] for s in steps[i:-1] if (day := s["day"].isoformat()) in guessed]
         row = dict(
             days=window,
             tissue=round(tissue, 2),
@@ -88,8 +107,10 @@ def describe(daily, state, steps, answers, *, kcal):
             fat=round(tissue * fat_part, 2),
             margin=round(INSIDE * math.hypot(past[-1]["tissue"][1], past[i]["tissue"][1]), 2),
         )
-        if kcal and len(closed) >= 0.5 * window:
-            row["intake"] = round(sum(closed) / len(closed))
+        if kcal and len(whole) >= 0.5 * window:
+            # The days left out are the ones with more in them, so they count too.
+            row["intake"] = round((sum(whole) + sum(v for v, _ in filled)) / (len(whole) + len(filled)))
+            row["guessed"] = len(filled)
         if kcal:
             row["upkeep"] = round(1000 * sum(p["maintenance"][0] for p in past[i:]) / (window + 1))
         changes.append(row)
@@ -123,5 +144,6 @@ def describe(daily, state, steps, answers, *, kcal):
         equations=prior,
         closed=state.closed,
     )
+    result["unwritten"] = dict(list(guessed.items())[-YEAR:])
     result["upkeep"] = dict(list(daily_upkeep.items())[-YEAR:])
     return result

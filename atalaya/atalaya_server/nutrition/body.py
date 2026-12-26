@@ -4,10 +4,15 @@ A Kalman filter over an energy-balance model (energy.py). Each morning the weigh
 water and gut contents that come and go within days, plus the weekly rhythm, plus the scale's
 noise. Tissue follows the energy balance: a closed diary day moves it by what was eaten minus the
 maintenance, which is learned in the diary's own kcal, so a diary that always forgets the oil
-still gives the right target. Days without a closed diary follow the recent imbalance instead.
+still gives the right target.
+
+Nobody writes everything down. A day without a closed diary counts for as much as its log looks
+whole (`whole`): all of it, or just the least that was eaten, or nothing, and then it follows the
+recent imbalance plus what this person's unwritten days tend to hold, which the later weigh-ins teach.
 
 The filter only looks back: `run` gives for each day what was known then. `smooth` goes over it
-backwards to explain the past. Plain Python, 17 numbers of state, a year in well under a second.
+backwards to explain the past, the meals nobody wrote included. Plain Python, 18 numbers of state,
+a year in well under a second.
 """
 
 import math
@@ -32,7 +37,12 @@ DRIVERS = {
     "other": (EVENTS["other"], 0.15, 0.35),
 }
 FIRST = WEEK + 4
-SIZE = FIRST + len(DRIVERS)
+# Last, what the unwritten days hold over the recent course (Mcal/day).
+U = FIRST + len(DRIVERS)
+SIZE = U + 1
+FEAST = {"feast": 0.7}  # Mcal: what a marked excess adds to a day nobody wrote down
+TREAT = 0.3  # the same, for the other marks
+ODD = 6.0  # standard deviations: a slip of the finger, unless the next weigh-in says the same
 # The weekly rhythm of 1,421 people with a connected scale, in parts of the weight: highest on
 # Monday, lowest on Friday (Turicchi et al., PLoS ONE 2020;15:e0232152, table 2).
 RHYTHM = (0.00167, 0.00013, 0.00053, -0.00021)
@@ -48,6 +58,8 @@ NOISE = dict(
     memory=25.0,  # days: an imbalance does not last for ever
     follow=0.17,  # how fast the recent imbalance follows the diary
     noted=0.79,  # share of the food that a diary usually holds
+    unseen=0.15,  # Mcal: what an unwritten day holds over the others, before knowing the person
+    whole=0.4,  # how often a day left open has everything written
     moves=0.77,  # how much carbs, dinners and parties move the water, against DRIVERS
 )
 
@@ -81,8 +93,9 @@ class Filter:
         self.resting, self.active = Usual(28), Usual(28)
         self.minutes, self.supper, self.sleep = Usual(28), Usual(28), Usual(28)
         self.carbs, self.recent = Usual(90), Usual(10)
-        self.spread, self.seen = 1.0, 0
-        self.closed = 0
+        self.eaten, self.dines, self.missed = Usual(28), Usual(28), Usual(45)
+        self.spread, self.seen, self.odd = 1.0, 0, None
+        self.closed, self.idle = 0, None
         self.watched = False
         self.body(weight)
         # Before any diary, what the equations say, next to people of this size if they can be named.
@@ -94,8 +107,9 @@ class Filter:
         self.x = [weight, total / 1000, 0.0, 0.0, 1 - energy.COMPENSATED]
         moves = noise.get("moves", 1.0)
         self.x += [weight * r for r in RHYTHM] + [moves * mean for _, mean, _ in DRIVERS.values()]
+        self.x += [noise["unseen"]]
         spread = [1.2, sd / 1000, 0.35, weight * 0.005, 0.22]
-        spread += [weight * 0.0013] * 4 + [moves * sd for _, _, sd in DRIVERS.values()]
+        spread += [weight * 0.0013] * 4 + [moves * sd for _, _, sd in DRIVERS.values()] + [0.25]
         self.p = [[spread[i] ** 2 if i == j else 0.0 for j in range(SIZE)] for i in range(SIZE)]
 
     def body(self, weight):
@@ -117,12 +131,23 @@ class Filter:
         return error, s, gain
 
     def weigh(self, day, weight):
-        """Take in a weigh-in. The odd one (clothes on, after dinner) counts less."""
-        h = [1.0, 0.0, 0.0, 1.0, 0.0, *week(day)] + [0.0] * len(DRIVERS)
+        """Take in a weigh-in. The odd one (clothes on, after dinner) counts less, a typing slip almost nothing."""
+        h = scale(day)
         variance = (self.spread * self.noise["scale"] * self.reference) ** 2
         error = weight - dot(h, self.x)
         s = sum(a * dot(row, h) for a, row in zip(h, self.p, strict=True)) + variance
         z = abs(error) / math.sqrt(s)
+        before, self.odd = self.odd, None
+        if z > ODD and before is not None and abs(weight - before) < abs(error) / 4:
+            # Twice the same: the body did change while nobody looked.
+            self.p[B] = list(self.p[B])
+            self.p[B][B] += error**2
+            s += error**2
+            z = abs(error) / math.sqrt(s)
+        if z > ODD:
+            self.odd = weight
+            error, s, gain = self.observe(h, weight, variance + s * z**2)
+            return h, error, s, gain
         if z > 2.5:
             # Down to the influence a 2.5-sigma error would have had.
             variance += s * (z / 2.5 - 1)
@@ -171,7 +196,7 @@ class Filter:
         z["minutes"] = min(3.0, row.get("minutes", 0) / 60) - min(3.0, (self.minutes.value or 0) / 60)
         if row.get("sleep") is not None and self.sleep.value is not None:
             z["sleep"] = max(-4.0, min(4.0, row["sleep"] - self.sleep.value))
-        if row.get("closed"):
+        if self.known > 0.5:
             carbs = row.get("carbs")
             carbs = row["intake"] * 0.45 / 4 if carbs is None else carbs
             if self.carbs.value is None:
@@ -192,33 +217,85 @@ class Filter:
         """Water (kg) that stays while the person keeps eating as lately: a low-carb month, say."""
         return (self.recent.value or 0.0) * self.x[FIRST] / (1 - self.noise["stay"])
 
+    def whole(self, row):
+        """How likely the day's log is to hold everything that was eaten: 0 without one."""
+        intake = row.get("intake")
+        if not intake:
+            return 0.0
+        said = 0.985 if row.get("closed") else self.noise["whole"]
+        # A whole day falls near the usual one. What was begun and left, anywhere below it.
+        short = min(0.0, intake / max(600.0, self.eaten.value or 1000 * self.x[M]) - 1) / 0.25
+        odds = said / (1 - said) * 1.6 * math.exp(-(short**2) / 2)
+        if row.get("supper") is not None:
+            # And it has a dinner, if this person dines. Most logs are left before it.
+            dines = min(0.95, max(0.1, 0.9 if self.dines.value is None else self.dines.value))
+            odds *= dines / 0.25 if row["supper"] else (1 - dines) / 0.75
+        return odds / (1 + odds)
+
+    def balance(self, row, extra):
+        """The day's intake less its expenditure (Mcal): the terms on the state, the rest, and its variance."""
+        n, x, eat = self.noise, self.x, 1 - energy.DIGESTION
+        # Without a log, as lately and what this person's unwritten days add, while there is a diary to miss.
+        blind = 0.0 if self.idle is None else math.exp(-self.idle / 21)
+        least = [0.0] * SIZE
+        least[V], least[U] = 1.0, blind
+        excess = sum(FEAST.get(tag, TREAT) for tag in row.get("events", ()))
+        variance = n["open"] ** 2 + (0.5 * excess) ** 2
+        if not row.get("intake"):
+            return least, excess, variance, blind
+        log = [0.0] * SIZE
+        log[M], log[K] = -eat, -extra
+        eaten = eat * row["intake"] / 1000
+        # What is written was eaten, so the rest of the bell is cut at that point (a truncated normal).
+        mean, floor = dot(least, x) + excess, dot(log, x) + eaten
+        state = sum(a * b * self.p[i][j] for i, a in ((V, 1.0), (U, blind)) for j, b in ((V, 1.0), (U, blind)))
+        sd = math.sqrt(variance + max(0.0, state))
+        cut = max(-6.0, min(6.0, (floor - mean) / sd))
+        above = math.exp(-cut * cut / 2) / math.sqrt(math.tau) / (0.5 * math.erfc(cut / math.sqrt(2)))
+        held = min(1.0, max(0.0, above * (above - cut)))
+        least = [(1 - held) * a + held * b for a, b in zip(least, log, strict=True)]
+        guess = max(floor, mean + sd * above)
+        variance = (1 - held) * (variance + held * max(0.0, state))
+        p = self.known
+        terms = [p * a + (1 - p) * b for a, b in zip(log, least, strict=True)]
+        rest = p * eaten + (1 - p) * (guess - dot(least, x))
+        variance = p * n["closed"] ** 2 + (1 - p) * variance + p * (1 - p) * (guess - floor) ** 2
+        return terms, rest, variance, blind
+
     def advance(self, row):
         """From this morning to the next one. Returns the transition and each term's share in kg."""
         n, x = self.noise, self.x
         kcal = self.density / 1000  # Mcal per kg
+        p = self.known = self.whole(row)
         z = self.drivers(row)
         active = row.get("active")
         extra = 0.0 if active is None or self.active.value is None else (active - self.active.value) / 1000
         extra = max(-1.5, min(2.5, extra))
-        shift = [0.0] * SIZE
-        rows = {}
+        shift, rows = [0.0] * SIZE, {}
         eat = 1 - energy.DIGESTION
-        tissue = [0.0] * SIZE
-        if row.get("closed"):
-            tissue[M], tissue[K] = -eat / kcal, -extra / kcal
-            shift[B] = eat * row["intake"] / 1000 / kcal
-            follow = [0.0] * SIZE
-            follow[V], follow[M], follow[K] = 1 - n["follow"], -eat * n["follow"], -extra * n["follow"]
-            shift[V] = n["follow"] * eat * row["intake"] / 1000
-            rows[V] = follow
+        terms, rest, variance, blind = self.balance(row, extra)
+        tissue = [t / kcal for t in terms]
+        shift[B] = rest / kcal
+        # The recent imbalance follows what is written and slowly fades without it.
+        fade = math.exp(-1 / n["memory"])
+        follow = [0.0] * SIZE
+        follow[V] = p * (1 - n["follow"]) + (1 - p) * fade
+        if p:
+            follow[M], follow[K] = -p * n["follow"] * eat, -p * n["follow"] * extra
+            shift[V] = p * n["follow"] * eat * row["intake"] / 1000
+        rows[V] = follow
+        swing = (1 - p) * n["swing"]
+        if p > 0.5:
             self.closed += 1
-            wobble, swing = n["closed"], 0.0
-        else:
-            tissue[V] = 1 / kcal
-            follow = [0.0] * SIZE
-            follow[V] = math.exp(-1 / n["memory"])
-            rows[V] = follow
-            wobble, swing = n["open"], n["swing"]
+            self.idle = 0
+            self.eaten.add(row["intake"])
+            if row.get("supper") is not None:
+                self.dines.add(float(row["supper"] > 0))
+        elif self.idle is not None:
+            self.idle += 1
+        if self.idle is not None:
+            self.missed.add((1 - p) * blind)
+        self.gap = dict(terms=terms, rest=rest, extra=extra, kcal=kcal, known=p, blind=blind)
         # A heavier body spends more: the maintenance moves with the tissue, and with the usual activity.
         keep = [self.slope / eat * t for t in tissue]
         shift[M] = self.slope / eat * shift[B]
@@ -229,7 +306,9 @@ class Filter:
                 shift[M] += (1 - energy.COMPENSATED) / eat * (self.active.value - before) / 1000
         keep[M] += 1.0
         rows[M] = keep
-        moved = {"diary": shift[B] + tissue[M] * x[M], "activity": tissue[K] * x[K], "trend": tissue[V] * x[V]}
+        written = p * eat * ((row.get("intake") or 0) / 1000 - x[M]) / kcal
+        moved = {"diary": written, "activity": -p * extra * x[K] / kcal}
+        moved["trend"] = dot(tissue, x) + shift[B] - sum(moved.values())
         tissue[B] = 1.0
         rows[B] = tissue
         water = [0.0] * SIZE
@@ -242,25 +321,30 @@ class Filter:
         rows[G] = water
         # x' = F x + shift, P' = F P F' + Q, where F is the identity except for these rows.
         self.x = [dot(rows[i], x) + shift[i] if i in rows else v for i, v in enumerate(x)]
-        p = [[*map(sum, zip(*([f * v for v in self.p[c]] for c, f in enumerate(rows[i]) if f), strict=True))]
+        old_p = [[*map(sum, zip(*([f * v for v in self.p[c]] for c, f in enumerate(rows[i]) if f), strict=True))]
              if i in rows else self.p[i] for i in range(SIZE)]  # fmt: skip
         turned = {i: [(c, f) for c, f in enumerate(r) if f] for i, r in rows.items()}
         self.p = []
-        for old in p:
+        for old in old_p:
             new = list(old)
             for i, terms in turned.items():
                 new[i] = sum(f * old[c] for c, f in terms)
             self.p.append(new)
-        noise = (wobble / kcal) ** 2
-        self.p[B][B] += noise + (0.0002 * self.reference) ** 2
+        self.gap["noise"] = variance / kcal**2 + (0.0002 * self.reference) ** 2
+        self.p[B][B] += self.gap["noise"]
         self.p[M][M] += n["drift"] ** 2
         self.p[V][V] += swing**2
         self.p[G][G] += (self.spread * n["water"] * self.reference) ** 2
         return turned, moved
 
 
+def scale(day):
+    """What the scale adds up that morning: tissue, water and the weekly rhythm."""
+    return [1.0, 0.0, 0.0, 1.0, 0.0, *week(day)] + [0.0] * (SIZE - FIRST)
+
+
 def expected(state, day):
-    h = [1.0, 0.0, 0.0, 1.0, 0.0, *week(day)] + [0.0] * len(DRIVERS)
+    h = scale(day)
     return dot(h, state.x), sum(a * dot(row, h) for a, row in zip(h, state.p, strict=True)), h
 
 
@@ -281,6 +365,7 @@ def run(daily, today, profile, *, noise=NOISE, keep=True, watch=None):
         state.profile = profile(day)
         if "weight" in row:
             step["updates"].append(state.weigh(day, row["weight"]))
+            step["odd"] = state.odd is not None
             state.body(state.x[B])
         if i % 7 == 0:
             step["updates"].append(state.anchor())
@@ -300,7 +385,7 @@ def run(daily, today, profile, *, noise=NOISE, keep=True, watch=None):
         step["next"] = mean
         step["error"] = math.sqrt(variance + (state.spread * noise["scale"] * state.reference) ** 2)
         step["signs"] = state.signs
-        step["closed"] = bool(row.get("closed"))
+        step["gap"] = state.gap
         step["surprise"] = None
         if "weight" in row:
             _, error, s, _ = step["updates"][0]
@@ -318,6 +403,7 @@ def smooth(steps):
     result = []
     for i in range(len(steps) - 1, -1, -1):
         step = steps[i]
+        later, held = score[B], [row[B] for row in info]
         if i < len(steps) - 1:
             # Back through the night: F' score and F' info F.
             score = back(step["transition"], score)
@@ -329,6 +415,8 @@ def smooth(steps):
             row = p[j]
             seen = [dot(row, line) for line in info]
             out[name] = (x[j] + dot(row, score), math.sqrt(max(1e-9, row[j] - dot(seen, row))))
+        if i < len(steps) - 1:
+            out["intake"] = eaten(step, score, info, later, held)
         result.append(out)
         for h, error, s, gain in reversed(step["updates"]):
             # C = I - gain h', so C' v = v - h (gain . v)
@@ -341,6 +429,25 @@ def smooth(steps):
                 for r, line in enumerate(info)
             ]
     return result[::-1]
+
+
+def eaten(step, score, info, later, held):
+    """What was eaten that day, in Mcal of the diary, seen from the end: the log, and what the weight did after.
+
+    `later` and `held` are the score and the information of the next morning about the tissue: how far
+    the day strayed from what was expected of it.
+    """
+    gap, x, p = step["gap"], step["x"], step["p"]
+    eat, kcal, noise = 1 - energy.DIGESTION, gap["kcal"], gap["noise"]
+    terms = list(gap["terms"])
+    terms[M] += eat
+    terms[K] += gap["extra"]
+    spread = [dot(row, terms) for row in p]
+    value = dot(terms, x) + dot(spread, score) + gap["rest"] + kcal * noise * later
+    variance = dot(spread, terms) - dot([dot(row, spread) for row in info], spread)
+    variance += kcal**2 * noise * (1 - noise * held[B])
+    variance -= 2 * kcal * noise * dot(spread, back(step["transition"], held))
+    return value / eat, math.sqrt(max(1e-6, variance)) / eat
 
 
 def back(transition, row):
@@ -364,7 +471,10 @@ def outlook(state, days, *, noise=NOISE):
     eat = 1 - energy.DIGESTION
     pull = state.slope / kcal  # what expenditure takes back a day of each kg gained
     level, v, p = state.x[B], state.x[V], state.p
-    bb, bv, vv = p[B][B], p[B][V], p[V][V]
+    # The weeks ahead will have their unwritten days too, as many as lately.
+    miss = state.missed.value or 0.0
+    v += miss * state.x[U]
+    bb, bv, vv = p[B][B], p[B][V] + miss * p[B][U], p[V][V] + 2 * miss * p[V][U] + miss**2 * p[U][U]
     mm, bm = p[M][M], p[B][M]
     fade = math.exp(-1 / noise["memory"])
     per, kept, sb, sm = 0.0, 0.0, bb, bm

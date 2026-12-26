@@ -43,7 +43,8 @@ def features(step, index):
         limit(math.log(step["spread"])),
         limit(100 * error / step["tissue"] - 1),
         limit(step["density"] / 1000 - 7.5),
-        float(step["closed"]),
+        step["gap"]["known"],
+        step["gap"]["blind"] * (1 - step["gap"]["known"]),
         math.sin(angle),
         math.cos(angle),
         1 / math.sqrt(1 + index / 4),
@@ -83,8 +84,8 @@ class Net:
 
 
 def read(steps, data):
-    """Corrections for every step, in order. Empty without a trained network."""
-    if not data:
+    """Corrections for every step, in order. Empty without a network trained on these same features."""
+    if not data or not steps or len(data["N"][0]) != len(features(steps[0], 0)):
         return [{} for _ in steps]
     net = Net(data)
     return [net.step(features(step, i)) for i, step in enumerate(steps)]

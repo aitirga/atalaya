@@ -11,12 +11,14 @@ issued forecasts cannot be rewritten by backfills. Replays are kept separate.
 import json
 import math
 from datetime import date, timedelta
+from statistics import median
 
 from . import body, course, net
 from .records import AITOR, WIDTHS
 
 DAY = timedelta(days=1)
-VERSION = 5
+VERSION = 6
+SILENCE = 14  # days without a weigh-in after which tomorrow is not forecast
 LEARNED = net.load()
 FILTER = {**body.NOISE, **LEARNED.get("filter", {})}
 # Nobody starts ahead: on invented people the network wins, on real ones repeating the last weight is
@@ -67,12 +69,21 @@ def aggregate(rows, energy):
                 for key in ("active", "exercise", "fat", "lean"):
                     if key in r:
                         d[key] = r[key]
+                if "resting" in r:
+                    d["burnt"] = r["resting"], r.get("restingHour", 23)
                 if "sleep" in r:
                     d["sleep"] = r["sleep"] / 60
                 # A midday sync is not a full day of rest. Old entries have no hour.
                 if 1000 <= r.get("resting", 0) <= 6500 and r.get("restingHour", 23) >= 22:
                     d["resting"] = r["resting"]
+    usual = median([d["weight"] for d in daily.values() if "weight" in d] or [1])
     for day in daily.values():
+        if "weight" in day and not 0.7 < day["weight"] / usual < 1.4:
+            del day["weight"]
+        # A phone that stopped sending halfway has not seen a quiet day, only a part of one.
+        resting, hour = day.pop("burnt", (1000, 23))
+        if resting < 1000 or hour < 20:
+            day.pop("active", None)
         if "exercise" in day:
             day["minutes"] = max(day.get("minutes", 0), day.pop("exercise"))
         if not day.get("intake"):
@@ -136,20 +147,24 @@ def replay(daily, today, who=None):
     state, steps = body.run(recent, today, who or profile({}), noise=FILTER, watch=course.watcher(FILTER))
     answers = net.read(steps, LEARNED.get("net"))
     judge, result, pending = Judge(), [], None
+    last = since = None
     for step, answer in zip(steps, answers, strict=True):
-        weight = recent.get(step["day"], {}).get("weight")
+        weight = None if step.get("odd") else recent.get(step["day"], {}).get("weight")
         if pending and weight is not None:
             judge.learn(weight, *pending)
         pending = None
         shift, widen = answer.get("next", (0.0, 1.0))
-        if weight is None:
+        if weight is not None:
+            last, since = weight, step["day"]
+        # A morning without the scale does not leave tomorrow without a forecast, only with a wider one.
+        if last is None or (step["day"] - since).days > SILENCE:
             continue
-        given = {"last": weight, "filter": step["next"], "net": step["next"] + shift * step["error"]}
+        given = {"last": last, "filter": step["next"], "net": step["next"] + shift * step["error"]}
         sd = step["error"] * widen
         mix = judge.weights
         predicted = round(sum(mix[k] * v for k, v in given.items()), 3)
-        # From today's scale to tomorrow's, one reason at a time.
-        moved = {**step["moved"], "scale": step["level"] - weight}
+        # From the last weigh-in to tomorrow's, one reason at a time.
+        moved = {**step["moved"], "scale": step["level"] - last}
         moved = {k: v * (1 - mix["last"]) for k, v in moved.items()}
         moved["net"] = mix["net"] * shift * step["error"]
         factors = dict.fromkeys(LABELS.values(), 0.0)
@@ -159,7 +174,8 @@ def replay(daily, today, who=None):
             dict(
                 day=(step["day"] + DAY).isoformat(),
                 predicted=predicted,
-                baseline=weight,
+                baseline=last,
+                since=since.isoformat(),
                 trained=judge.count,
                 version=VERSION,
                 adjustmentShare=round(1 - mix["last"], 3),

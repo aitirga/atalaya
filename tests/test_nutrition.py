@@ -320,7 +320,9 @@ def test_late_import_does_not_invent_live_predictions():
     before = NOW - timedelta(days=1)
     rows = [dict(kind="measure", weight=75, day=before.date().isoformat())]
     values = forecast.record(store, AITOR, NOW, rows)
-    assert values["live"] == [] and len(values["replay"]) == 1
+    # Tomorrow can be forecast without today's weigh-in. Today was never announced, so it stays a replay.
+    assert [r["day"] for r in values["live"]] == [(NOW + timedelta(days=1)).date().isoformat()]
+    assert values["live"][0]["since"] == before.date().isoformat() and len(values["replay"]) == 2
     store.db.close()
 
 
