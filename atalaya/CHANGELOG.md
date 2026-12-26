@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.182
+
+- Topo con mapa en vivo y GPS opcional, accesos a ambas rutas desde Live y burbuja animada junto a la barra.
+
 ## 0.10.181
 
 - Dos rutas para visitar el Topo con salida y regreso a Amara u Ondarreta.
