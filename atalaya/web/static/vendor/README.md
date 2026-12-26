@@ -25,3 +25,6 @@ against the `three` npm package with any bundler (Vite's library mode:
 `exifr/lite.js` is the unmodified `dist/lite.esm.mjs` build of [exifr](https://github.com/MikeKovarik/exifr)
 7.1.3, licensed under MIT (see `exifr/LICENSE`). It is loaded locally when importing
 meal photos, to read the capture timestamp and GPS coordinates before re-encoding.
+
+`leaflet/` contains the browser build (JS, CSS and images) of [Leaflet](https://leafletjs.com)
+1.9.4 from the leaflet npm package, BSD-2-Clause (see leaflet/LICENSE).

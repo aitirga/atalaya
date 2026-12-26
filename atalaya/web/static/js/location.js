@@ -30,7 +30,14 @@ export function outside() {
 }
 
 /** Whether this device said yes once: the browser keeps the permission, or this page remembers it. */
-export const optedIn = () => geo.state === "granted" || (geo.state === "prompt" && readPref("geo") === "on");
+// Permission granted for the street map alone must not opt the phone into household presence.
+let mapOnly = readPref("geo") === "map";
+export function prepareMapLocation() {
+  if (optedIn() || readPref("geo") === "on") return;
+  mapOnly = true;
+  writePref("geo", "map");
+}
+export const optedIn = () => !mapOnly && (geo.state === "granted" || (geo.state === "prompt" && readPref("geo") === "on"));
 
 /** Ask the browser where the phone is and tell Atalaya (the first time, the browser asks the person). */
 export function shareLocation() {
@@ -40,6 +47,7 @@ export function shareLocation() {
     (position) => {
       busy = false;
       lastSent = Date.now();
+      mapOnly = false;
       writePref("geo", "on");
       if (geo.state !== "granted") {
         geo.state = "granted";

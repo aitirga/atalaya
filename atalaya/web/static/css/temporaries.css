@@ -21,13 +21,9 @@
 }
 .temp-blob {
   position: relative;
-  width: 56px;
-  height: 56px;
   border: 1px solid #ffffff85;
-  box-shadow: inset 0 2px 6px #ffffff42, 0 6px 20px #10398638;
 }
 .temp-blob:hover, .temp-link:hover { text-decoration: none; }
-.temp-blob[aria-current] { box-shadow: inset 0 0 0 3px #fff, 0 0 0 2px #1554b8; }
 .temp-blob .icon { width: 27px; height: 27px; }
 .temp-blob small { position: absolute; top: -4px; right: 0; background: var(--text); color: var(--bg); padding: 2px 6px; border-radius: 20px; }
 .temp-link {
@@ -39,7 +35,7 @@
   font-size: 15px;
   text-align: left;
 }
-.hero .temp-link {
+.hero .temp-entry {
   margin-top: 14px;
   border-radius: 18px;
   padding: 10px;
@@ -64,3 +60,33 @@
 }
 html:has(.sl-editing-bar) .temp-blob, html:has(.sl-main.singing) .temp-blob { display: none; }
 .app-dock .nav:not(:has([aria-current])) .lg-indicator { opacity: 0; }
+.temp-blob {
+  width: 58px;
+  height: 58px;
+  background: radial-gradient(ellipse at 30% 0%, #7ae9ff88, transparent 62%),
+              linear-gradient(155deg, #006d9cee, #1545cbea);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(18px) saturate(160%);
+  box-shadow: inset 0 2px 3px #ffffff80, inset 0 -3px 6px #102ca644, var(--lg-shadow);
+  -webkit-tap-highlight-color: transparent;
+}
+.temp-blob[aria-current] { box-shadow: inset 0 0 0 4px #ffffffbe, inset 0 2px 5px #fff, var(--lg-shadow); }
+@media (prefers-reduced-motion: no-preference) {
+  .temp-blob {
+    animation: temp-arrive 620ms var(--lg-spring);
+    transition: scale 420ms var(--lg-spring), box-shadow 320ms, border-radius 320ms;
+  }
+  .temp-blob:active { scale: .86; transition-duration: 90ms; }
+  .temp-blob[aria-current] .icon { animation: temp-pop 520ms var(--lg-spring); }
+  .nav.is-dragging + .temp-blob { scale: 1.08 .94; border-radius: 45% 55% 55% 45%; }
+  @keyframes temp-arrive {
+    from { opacity: 0; transform: translateX(-36px) scale(.45, .68); }
+    55% { opacity: 1; transform: translateX(2px) scale(.95, 1.05); }
+    to { transform: none; }
+  }
+  @keyframes temp-pop {
+    from { transform: translateY(3px) scale(.76); }
+    50% { transform: translateY(-2px) scale(1.09); }
+    to { transform: none; }
+  }
+}

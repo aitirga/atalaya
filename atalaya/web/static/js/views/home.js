@@ -89,7 +89,7 @@ function Presence({ person }) {
       ]
     : [];
   // Out of the house, this phone can say where it is: the first time, with a tap on one's own pill.
-  const offer = outside() && !optedIn() ? geo.state : null;
+  const offer = outside() && !optedIn() ? (geo.state === "granted" ? "prompt" : geo.state) : null;
   const hint = offer === "prompt" ? t("who.share") : offer === "insecure" ? t("who.share.https") : null;
   const since = kind === "unknown" ? null : ago(person.state.lc);
   const title = [text, ...how, since, hint].filter(Boolean).join(" · ");

@@ -33,6 +33,7 @@ async def test_serves_the_page_with_security_headers(client):
     assert response.status == 200
     policy = response.headers["Content-Security-Policy"]
     assert "frame-ancestors 'none'" in policy
+    assert "https://tile.openstreetmap.org" in policy.split("img-src ")[1].split(";")[0]
     # Only YouTube's and Twitch's players may be framed (what Esports plays on the phone, views/player.js).
     assert "frame-src https://www.youtube-nocookie.com https://player.twitch.tv https://player.kick.com;" in policy
     assert (await client.get("/static/js/main.js")).status == 200

@@ -1,11 +1,12 @@
+import { StreetMap } from "./topo-street.js";
 import { readPref, writePref } from "../store.js";
 import { html, useState } from "../../vendor/preact-htm.js";
 
 const amaraStops = [
-  { name: "Parking Plaza Easo", address: "Plaza Easo, 8 · Amara · 24 h", query: "Parking Plaza Easo, Plaza Easo 8", x: 310, y: 127 },
-  { name: "Bentaberri", address: "Ascensor frente al polideportivo", query: "Polideportivo Benta Berri", x: 82, y: 158 },
-  { name: "Kontxa-Zentroa", address: "Ascensor en la calle Easo", query: "Estación Kontxa-Zentroa, calle Easo", x: 263, y: 87 },
-  { name: "Amara", address: "Salida a la calle Autonomía", query: "Estación Amara Euskotren, calle Autonomía", x: 277, y: 164 },
+  { name: "Parking Plaza Easo", point: [43.313599, -1.982010], address: "Plaza Easo, 8 · Amara · 24 h", query: "Parking Plaza Easo, Plaza Easo 8", x: 310, y: 127 },
+  { name: "Bentaberri", point: [43.310021, -2.004926], address: "Ascensor frente al polideportivo", query: "Polideportivo Benta Berri", x: 82, y: 158 },
+  { name: "Kontxa-Zentroa", point: [43.317183, -1.984126], address: "Ascensor en la calle Easo", query: "Estación Kontxa-Zentroa, calle Easo", x: 263, y: 87 },
+  { name: "Amara", point: [43.311820, -1.982001], address: "Salida a la calle Autonomía", query: "Estación Amara Euskotren, calle Autonomía", x: 277, y: 164 },
 ];
 
 const amaraPlan = [
@@ -16,7 +17,7 @@ const amaraPlan = [
 ];
 
 const ondarretaStops = [
-  { name: "Parking Ondarreta", address: "Plaza Julio Caro Baroja, 1–2 · 24 h", query: "Parking Ondarreta, Plaza Julio Caro Baroja", x: 43, y: 112 },
+  { name: "Parking Ondarreta", point: [43.30948, -2.00834], address: "Plaza Julio Caro Baroja, 1–2 · 24 h", query: "Parking Ondarreta, Plaza Julio Caro Baroja", x: 43, y: 112 },
   ...amaraStops.slice(1),
 ];
 
@@ -31,9 +32,15 @@ function TopoMap({ amara }) {
   const stops = amara ? amaraStops : ondarretaStops;
   const [selected, select] = useState(0);
   const stop = stops[selected];
-  const destination = encodeURIComponent(stop.query + ", Donostia, España");
+  const [street, showStreet] = useState(() => navigator.onLine);
+  const destination = selected ? stop.point.join(",") : encodeURIComponent(stop.query + ", Donostia, España");
   const mode = selected === 0 ? "driving" : "walking";
   return html`<section class="topo-map" aria-label="Mapa orientativo de Donostia">
+    <div class="topo-mode">
+      <button aria-pressed=${street} onClick=${() => showStreet(true)}>Mapa en vivo</button>
+      <button aria-pressed=${!street} onClick=${() => showStreet(false)}>Plano</button>
+    </div>
+    ${street ? html`<${StreetMap} stops=${stops} selected=${selected} select=${select} />` : html`
     <svg viewBox="0 0 360 210" role="group" aria-label="Selecciona un punto para llegar">
       <defs>
         <pattern id="topo-blocks" width="21" height="16" patternUnits="userSpaceOnUse" patternTransform="rotate(-18)">
@@ -64,12 +71,19 @@ function TopoMap({ amara }) {
           font-size="14" font-weight="750" fill="#102c50" stroke="#fff" stroke-width="4" paint-order="stroke">${i ? name : amara ? "Easo" : "Ondarreta"}</text>
       </g>`)}
     </svg>
-    <div class="topo-key"><span>Topo</span><span>A pie</span>Plano orientativo</div>
+    <div class="topo-key"><span>Topo</span><span>A pie</span>Plano orientativo</div>`}
     <div class="topo-go">
       <div aria-live="polite"><b>${stop.name}</b><small>${stop.address}</small></div>
       <a target="_blank" rel="noopener noreferrer" href=${"https://www.google.com/maps/dir/?api=1&destination=" + destination + "&travelmode=" + mode}>${selected ? "Ir a pie" : "Ir en coche"} ↗</a>
     </div>
   </section>`;
+}
+
+const starts = ["Amara", "Ondarreta"];
+export function TopoShortcuts({ href }) {
+  return html`<div class="topo-shortcuts">
+    ${starts.map(name => html`<a href=${href} onClick=${() => writePref("topo.parking", name)}>Desde ${name}</a>`)}
+  </div>`;
 }
 
 export function TopoView() {
@@ -79,7 +93,7 @@ export function TopoView() {
     <header><h1>El nuevo Topo</h1><b>60–80 min</b></header>
     <div class="topo-start" role="group" aria-label="Dónde aparcar">
       <b>Salida</b>
-      ${["Amara", "Ondarreta"].map(name => html`<button type="button" class="btn small"
+      ${starts.map(name => html`<button type="button" class="btn small"
         aria-pressed=${amara === (name === "Amara")} onClick=${() => {
           writePref("topo.parking", name);
           setAmara(name === "Amara");

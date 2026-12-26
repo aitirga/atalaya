@@ -27,7 +27,7 @@
   background: var(--surface);
   box-shadow: var(--shadow);
 }
-.topo-map svg { width: 100%; display: block; }
+.topo-map > svg { width: 100%; display: block; }
 .topo-map g[role="button"] { cursor: pointer; }
 .topo-key {
   padding: 10px 14px;
@@ -87,3 +87,33 @@
 .topo-start b { margin-right: auto; font-size: 14px; }
 .topo-start .btn { min-height: 42px; padding-inline: 14px; }
 .topo-start .btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+.topo-mode, .topo-location, .topo-shortcuts { display: flex; align-items: center; gap: 6px; }
+.topo-mode { padding: 6px; }
+.topo-mode button, .topo-shortcuts a {
+  flex: 1;
+  font: 650 13px var(--font);
+  padding: 12px 0;
+  border-radius: 14px;
+  color: inherit;
+  text-align: center;
+}
+.topo-mode button { background: var(--surface-2); border: 0; cursor: pointer; }
+.topo-mode button[aria-pressed=true] { color: var(--accent); background: var(--accent-soft); }
+.topo-shortcuts { margin-top: 8px; }
+.topo-shortcuts a { background: #ffffff24; border: 1px solid #ffffff3d; }
+.topo-shortcuts a:active { background: #ffffff45; }
+.topo-street { isolation: isolate; height: clamp(256px, 34dvh, 360px); color: #17213d; }
+.topo-street .topo-pin {
+  display: grid;
+  place-items: center;
+  font: 800 14px var(--font);
+  border-radius: 50%;
+  color: #fff;
+  background: #1452c1;
+  border: 2px solid white;
+  box-shadow: 0 2px 6px #152b5e66;
+}
+.topo-street .topo-pin.chosen { background: #075967; box-shadow: 0 0 0 5px #0f758646; }
+.topo-street .leaflet-tooltip { padding: 2px 5px; font: 700 11px var(--font); border-radius: 8px; }
+.topo-location { flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.topo-location small { color: var(--text-2); font-size: 12px; margin-left: auto; }

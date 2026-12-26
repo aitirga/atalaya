@@ -2,13 +2,13 @@ import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { Icon } from "../icons.js";
 import { readPref, writePref } from "../store.js";
 import { activeTools, toolPath } from "../temporaries.js";
-import { TopoView } from "./topo.js";
+import { TopoView, TopoShortcuts } from "./topo.js";
 
 // Register each temporary page once. Keep IDs unique across outings.
 const tools = [
   {
-    id: "donostia", title: "Topo de Donostia", icon: "train", View: TopoView,
-    hint: "Aparcar, recorrer las tres estaciones y volver",
+    id: "donostia", title: "Topo de Donostia", icon: "train", View: TopoView, Shortcuts: TopoShortcuts,
+    hint: "Mapa en vivo · 60–80 min",
     end: "2026-12-29T00:00:00+01:00",
   },
 ];
@@ -41,12 +41,13 @@ export function useTemporaries(route) {
   return { available, visible, current, managing, toggle };
 }
 
-export function TemporaryLinks({ items }) {
-  return items.map(tool => html`<a key=${tool.id} class="temp-link" href=${href(tool)}>
+export function TemporaryLinks({ items, live }) {
+  return items.map(tool => html`<div key=${tool.id} class="temp-entry"><a class="temp-link" href=${href(tool)}>
     <span class="temp-symbol"><${Icon} name=${tool.icon} /></span>
     <span><b>${tool.title}</b><small>${tool.hint}</small></span>
     <${Icon} name="chevron" />
-  </a>`);
+  </a>
+  ${live && tool.Shortcuts && html`<${tool.Shortcuts} href=${href(tool)} />`}</div>`);
 }
 
 export function TemporaryButton({ state }) {

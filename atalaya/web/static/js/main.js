@@ -315,7 +315,7 @@ function App() {
         </div>
         <${ShoppingView} />`}
       ${loaded && inSettings && html`<${SettingsHead} route=${route} />`}
-      ${loaded && route === "" && html`<${HomeView} temporaryLinks=${html`<${TemporaryLinks} items=${temps.visible} />`} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${openAppliance} />`}
+      ${loaded && route === "" && html`<${HomeView} temporaryLinks=${html`<${TemporaryLinks} live items=${temps.visible} />`} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${openAppliance} />`}
       ${loaded && route === "casa" && html`<${CasaView} home=${home} onOpenRoom=${setRoomId} onOpenAppliance=${openAppliance} />`}
       ${loaded && route === "gasto" && html`<${SpendingView} home=${home} />`}
       ${loaded && route === "automations" && html`<${AutomationsView} home=${home} />`}
