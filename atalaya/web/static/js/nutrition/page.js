@@ -5,7 +5,8 @@ import { store, toast } from "../store.js";
 import { ico, dateLabel, requestNutrition } from "./common.js";
 import { daysOf, shift, model } from "./model.js";
 import { Yesterday, Brief, CurrentPeriods } from "./brief.js";
-import { Diary, Fast } from "./diary.js";
+import { Diary } from "./diary.js";
+import { Fast } from "./fasting.js";
 import { Meal } from "./meal.js";
 import { Activity, Log } from "./activity.js";
 import { Body } from "./body.js";
@@ -193,7 +194,7 @@ function Journal({ person }) {
     </>
     ${
       dialog &&
-      html`<${Portal}><${Sheet} expanded label=${sheet.title} title=${sheet.title} subtitle=${sheet.kind === "brief" ? data.name + " · Nutrition" : data.name + " · " + dateLabel(day)}
+      html`<${Portal}><${Sheet} expanded label=${sheet.title} title=${sheet.title} subtitle=${["brief", "fast"].includes(sheet.kind) ? data.name + " · Nutrition" : data.name + " · " + dateLabel(day)}
         className="nu-panel" beforeClose=${() => !lock.current && (editor.current?.() ?? true)} onClose=${() => {
           open(null);
           setError("");

@@ -668,6 +668,41 @@
 .nu-moving .nu-kicker .icon { color:#8f7bf0 }
 .nu-moving progress { accent-color:#8f7bf0 }
 
+/* A fast by hand: the week as a way around, then its two moments. */
+.nu-fast-links { display:flex; flex-wrap:wrap; justify-content:space-between; column-gap:12px }
+.nu-fast { --fast:#3f63cc }
+.nu-fast-mode { display:grid; grid-template-columns:1fr 1fr }
+.nu-fast-mode .choice-pill { justify-content:center; min-height:44px }
+.nu-fast-week { display:grid; gap:8px }
+.nu-fast .nu-calendar { justify-content:space-between }
+.nu .nu-fast .nu-week button { padding:6px 0; gap:3px; touch-action:manipulation }
+.nu-fast .nu-week i { background:linear-gradient(180deg,#7f9df5,var(--fast)) }
+.nu .nu-fast .nu-week button[aria-pressed=true] { outline:2px solid var(--fast); background:color-mix(in srgb,var(--fast) 14%,var(--surface)) }
+.nu-fast-total { display:grid; justify-items:center; gap:3px; text-align:center }
+.nu-fast-total .nu-big { font-size:34px; font-weight:740 }
+.nu-fast-total progress { width:min(100%,320px); accent-color:var(--fast) }
+.nu-moment { display:grid; gap:8px; padding:12px; border-radius:20px; background:var(--surface-2) }
+.nu-moment-head { display:flex; align-items:center; gap:10px; font-size:16px }
+.nu-moment-head .nu-badge { width:32px; height:32px; border-radius:11px; color:var(--fast); background:color-mix(in srgb,var(--fast) 16%,transparent) }
+.nu-moment-head .icon { width:17px; height:17px }
+.nu-moment-days { display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr) }
+.nu-moment-days .choice-pill { display:grid; justify-items:center; gap:0; padding:7px 4px; border-radius:16px; line-height:1.25 }
+.nu .nu-moment-days .choice-pill small { color:inherit; opacity:.75 }
+.nu-moment .choice-pill:not(.on) { background:var(--surface) }
+.nu-moment-time { display:grid; grid-template-columns:auto minmax(0,1fr) auto; gap:8px; align-items:center }
+.nu-moment-time .nu-btn { min-height:50px; background:var(--surface); touch-action:manipulation; white-space:nowrap }
+.nu-moment-time .icon { width:15px; height:15px }
+.nu-editor .nu-moment-time input[type=time] { min-height:50px; font-size:24px; font-weight:700; text-align:center; font-variant-numeric:tabular-nums; background:var(--surface) }
+.nu-editor .nu-moment-time input[type=time] { position:relative; display:flex; padding-inline:4px; justify-content:center }
+.nu-moment-time input::-webkit-date-and-time-value { text-align:center }
+.nu-moment-time input::-webkit-datetime-edit { flex:none; padding:0 }
+.nu-moment-time input::-webkit-calendar-picker-indicator { position:absolute; inset:0; width:100%; height:100%; margin:0; opacity:0; cursor:pointer }
+.nu-fast-foot { position:sticky; bottom:0; z-index:3; display:grid; gap:6px; padding:8px 0; background:var(--surface-solid) }
+.nu-fast-foot .nu-error { padding:2px 4px; background:none; text-align:center; font-size:14px }
+.nu-fast-foot .nu-error .nu-link { min-height:30px }
+.nu .nu-fast-foot .nu-btn { min-height:50px; font-size:16px }
+.nu-fast .nu-link { display:inline-flex }
+
 /* The day's meals, under their moment of the day. */
 .nu-slot { display:grid; margin-top:6px }
 .nu-slot-head { display:flex; align-items:center; gap:10px; padding:8px 0 4px }

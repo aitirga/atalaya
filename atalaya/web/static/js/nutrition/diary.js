@@ -1,7 +1,7 @@
 import { EventButton } from "./events.js";
-import { useAutosave } from "./autosave.js";
-import { html, useState, useEffect } from "../../vendor/preact-htm.js";
-import { Shortcuts, ico, fmt, Remove, primeKeyboard, SLOTS, SLOT_ICON } from "./common.js";
+import { Fasting } from "./fasting.js";
+import { html, useState } from "../../vendor/preact-htm.js";
+import { Shortcuts, ico, fmt, primeKeyboard, SLOTS, SLOT_ICON } from "./common.js";
 import { Menu } from "./menu-card.js";
 import { activityWeek, calorieBalance, nutrients, sum } from "./model.js";
 
@@ -128,46 +128,6 @@ function Balance({ stats, energy, cfg, show }) {
       ? "Mantenimiento habitual estimado · " + fmt(stats.total) + " kcal/día"
       : "Calculando el mantenimiento · añade tu basal en Mis objetivos o espera a tener más datos"}</small>`}
     ${energy && stats.desiredPace > 0 && html`<small>${stats.relaxed ? "Objetivo relajado" : "Objetivo"} · ${fmt(stats.desiredPace, 2)} kg/semana · ${stats.deficit ? "Déficit equivalente a ≈ " + fmt(stats.appliedPace, 2) + " kg/semana" : "Déficit en pausa"}</small>`}
-  </div>`;
-}
-const duration = (ms) =>
-  Math.floor(ms / 3600000) + " h " + String(Math.floor(ms / 60000) % 60).padStart(2, "0") + " min";
-const time = (ms) => new Date(ms).toLocaleTimeString("es-ES", { hour: "2-digit", minute: "2-digit" });
-const local = (ms) => new Date(ms - new Date(ms).getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-export function Fast({ row, save, busy, day, data, api, editor }) {
-  const [start, setStart] = useState(
-    row.start ? local(row.start) : day === data.today ? local(Date.now()) : day + "T20:00",
-  );
-  const [end, setEnd] = useState(row.end ? local(row.end) : "");
-  const draft = { kind: "fast", start: Date.parse(start), end: end ? Date.parse(end) : null };
-  const auto = useAutosave({ api, editor, id: row.id,
-    draft: start && (!end || end > start) && (draft.end || draft.start) <= Date.now() ? draft : null });
-  return html`<label class="nu-field">Inicio<input type="datetime-local" value=${start} max=${local(Date.now())} onInput=${(e) => setStart(e.target.value)}/></label>
-    <label class="nu-field">Fin · vacío si está activo<input type="datetime-local" value=${end} min=${start} max=${local(Date.now())} onInput=${(e) => setEnd(e.target.value)}/></label>
-    ${auto.status}
-    <${Remove} row=${{ ...draft, id: auto.id }} save=${save} busy=${busy || auto.saving}/>`;
-}
-function Fasting({ entries, stats, show, cfg, save, busy, day }) {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 10000);
-    return () => clearInterval(id);
-  }, []);
-  const active = entries.find((x) => x.kind === "fast" && !x.end);
-  const recent = entries.filter((x) => x.kind === "fast" && x.end && x.day <= day).sort((a, b) => b.end - a.end)[0];
-  const goal = cfg.fastHours,
-    elapsed = active ? Math.max(0, now - active.start) : 0;
-  const done = stats.today.fasts.filter((f) => f.end);
-  return html`<div class="nu-card nu-fasting nu-half">
-    <div class="nu-line nu-space"><div class="nu-kicker">${ico("moon")} Ayuno</div>
-      <button class="nu-mini" aria-label="Registrar ayuno a mano" onClick=${() => show("fast", "Registrar ayuno")}>${ico("plus")}</button></div>
-    <div class="nu-fasttime">${active ? duration(elapsed) : recent ? duration(recent.end - recent.start) : "—"}</div>
-    <small>${active ? "Desde las " + time(active.start) : recent ? "Último ayuno" : "Sin ayuno activo"}${goal ? " · meta " + goal + "\u00a0h" : ""}</small>
-    ${goal && html`<progress value=${active ? elapsed / 3600000 : 0} max=${goal}/>`}
-    <button disabled=${busy} class="nu-btn" onClick=${() => save(active ? { ...active, end: Date.now() } : { kind: "fast", start: Date.now() })}>
-      ${ico(active ? "stop" : "play")}${active ? "Terminar" : "Empezar"}</button>
-    ${active && html`<button class="nu-link" onClick=${() => show("fast", "Editar ayuno", active)}>Corregir inicio</button>`}
-    ${done.slice(-1).map((f) => html`<button class="nu-link" onClick=${() => show("fast", "Editar ayuno", f)}>${time(f.start)} → ${time(f.end)}</button>`)}
   </div>`;
 }
 
