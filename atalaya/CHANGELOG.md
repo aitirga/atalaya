@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.181
+
+- Dos rutas para visitar el Topo con salida y regreso a Amara u Ondarreta.
+
 ## 0.10.180
 
 - Páginas temporales en Live y junto a la barra, con mapa y plan de ida y vuelta para el Topo de Donostia.
