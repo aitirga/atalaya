@@ -9,6 +9,7 @@ import { SectionHead, useFold } from "../ui.js";
 import { MusicSettings } from "./music-settings.js";
 import { AccessSettings } from "./access-settings.js";
 import { AssistantSettings } from "./assistant-settings.js";
+import { HowtoSection } from "./howto.js";
 import { AutopilotCard } from "./autopilot.js";
 import { CheckupCard, useCheckup } from "./checkup.js";
 import { FloorplanSettings } from "./floorplan-settings.js";
@@ -134,6 +135,8 @@ export function SystemView({ home, store }) {
       <${AccessSettings} home=${home} />
 
       <${AssistantSettings} store=${store} />
+
+      <${HowtoSection} />
 
       <${FloorplanSettings} />
 

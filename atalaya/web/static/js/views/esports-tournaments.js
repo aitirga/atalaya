@@ -20,6 +20,7 @@ import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { t } from "../i18n.js";
 import { readPref, store, toast, writePref } from "../store.js";
+import { Howto } from "./howto.js";
 import { askForView } from "./made.js";
 import "../strings-esports.js";
 
@@ -203,6 +204,7 @@ export function TournamentShelf({ keys, gameName, now, onExplore, feeds, opening
           </button>`,
         )}
     </div>`}
+    <${Howto} topic="esports" />
     ${items.length > 1 &&
     html`<div class="tn-order">
       <${Pills} label=${t("esports.tn.order")} value=${order} onChange=${sort} options=${ORDERS.map((value) => ({ value, label: t(`esports.tn.order.${value}`) }))} />

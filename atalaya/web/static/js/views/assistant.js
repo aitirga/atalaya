@@ -9,6 +9,7 @@ import { t } from "../i18n.js";
 import { nameOf } from "../model.js";
 import { Portal, Sheet } from "../sheet.js";
 import { effectiveLang, store, toast } from "../store.js";
+import { Howto } from "./howto.js";
 import { MadeCard, MadeSheet } from "./made.js";
 import { ShoppingChatCard } from "./shopping.js";
 
@@ -297,6 +298,7 @@ export function AssistantPanel({ onClose, start }) {
       html`<div class="ai-empty">
         ${mode === "views" && store.made?.length > 0 && html`<div class="made-list">${store.made.map((page) => html`<${MadeCard} key=${page.id} page=${page} onOpen=${setViewId} />`)}</div>`}
         <p>${t(`assistant.${mode}.hello`)}</p>
+        ${mode !== "build" && html`<${Howto} key=${mode} topic=${mode} />`}
         <div class="ai-suggest">
           ${SUGGESTIONS[mode].map((key) => html`<button type="button" onClick=${() => send(t(key))}>${t(key)}</button>`)}
         </div>

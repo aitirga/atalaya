@@ -608,3 +608,16 @@ p.ai-line > .dot { flex: none; margin-top: 0.5em; }
 .tv-refine .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .tv-refine .chip { flex: none; }
 .tv-refine .chip.on { background: var(--accent-soft, var(--surface-3)); color: var(--accent); opacity: 1; }
+
+/* ---- how things are used (views/howto.js) ---- */
+.howto { min-width: 0; border-radius: var(--r-s); background: var(--surface-2); text-align: left; }
+.howto > summary { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 14px; font-size: 14.5px; font-weight: 560; cursor: pointer; list-style: none; }
+.howto > summary::-webkit-details-marker { display: none; }
+.howto > summary > span { flex: 1; min-width: 0; }
+.howto > summary > .icon { flex: none; width: 17px; height: 17px; color: var(--text-2); }
+.howto > summary > .icon:last-child { transition: transform 0.2s; }
+.howto[open] > summary > .icon:last-child { transform: rotate(180deg); }
+.howto ol { display: grid; gap: 9px; margin: 0; padding: 2px 16px 15px 36px; color: var(--text-2); font-size: 14px; line-height: 1.45; }
+.howto li::marker { color: var(--text); font-weight: 620; }
+.howto-all { display: grid; gap: 8px; }
+.ai-empty .howto { margin-bottom: 14px; }

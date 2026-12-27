@@ -10,6 +10,7 @@ import { post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { effectiveLang, store, toast } from "../store.js";
+import { Howto } from "./howto.js";
 import { askForView } from "./made.js";
 import { AppMark, appLabel, localLink } from "./tv-brands.js";
 
@@ -307,7 +308,7 @@ export function Finder({ finder, onPick, onEsports }) {
     html`<div class="chips tv-recent" aria-label=${t("tv.find.recent")}>
       ${recent.map((entry) => html`<button type="button" class="chip quiet" title=${entry.text} onClick=${() => reopen(entry)}><${Icon} name="clock" /><span>${entry.text}</span></button>`)}
     </div>`}
-    ${!found && !busy && html`<p class="hint tv-find-hint">${t(smart ? "tv.find.hint" : "tv.find.hint_plain")}</p>`}
+    ${!found && !busy && html`<p class="hint tv-find-hint">${t(smart ? "tv.find.hint" : "tv.find.hint_plain")}</p>${smart && html`<${Howto} topic="find" />`}`}
     ${busy &&
     html`<div class="tv-results waiting" aria-busy="true" aria-label=${t(smart ? "tv.find.thinking" : "tv.find.busy")}>
       <small class="tv-find-status"><${Icon} name=${smart ? "sparkles" : "search"} />${t(smart ? "tv.find.thinking" : "tv.find.busy")}</small>

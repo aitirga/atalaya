@@ -1464,6 +1464,12 @@ the browser asks once more. It lasts 820 days, because iPhones and Macs refuse
 any certificate that lasts longer than 825, and it is renewed a month before it
 ends.
 
+### Instructions inside Atalaya
+
+Settings › **How to use it** explains, step by step, how to connect your AI plans, what to
+ask the assistant, how pages, searches and championships work and what to do when another
+Moonlight has the PC. The same steps are folded beside each of those things.
+
 ### Pages the assistant makes
 
 The assistant's **Pages** tab («Vistas») makes small interactive pages: a vote for

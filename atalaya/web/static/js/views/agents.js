@@ -5,6 +5,7 @@ import { getJson, post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { effectiveLang, toast } from "../store.js";
+import { Howto } from "./howto.js";
 
 const NAMES = { claude: "Claude", codex: "ChatGPT" };
 const RESERVES = [0, 5, 10, 25, 50];
@@ -140,6 +141,7 @@ export function AgentSettings() {
     <div class="ag-row"><h3 class="grow">${t("ag.title")}</h3>
       <button type="button" class="btn small quiet" disabled=${busy} onClick=${() => send("check")}><${Icon} name="refresh" />${t("ag.check")}</button></div>
     <p class="muted">${t("ag.about")}</p>
+    <${Howto} topic="accounts" open=${!any} />
     ${clients.map((client) => html`<${Plan} key=${client.id} client=${client} send=${send} busy=${busy} />`)}
     ${any && html`<h3>${t("ag.uses")}</h3>
       <${Choice} label=${t("ag.default")} value=${data.default} clients=${clients} disabled=${busy} onChange=${(value) => choose({ default: value })} />
