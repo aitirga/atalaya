@@ -23,6 +23,19 @@ class FakeScreen:
     def __init__(self):
         self.said = []
         self.failing = 0
+        self.hdr = True
+        self.flattened = False
+
+    def flat(self):
+        if self.failing:
+            self.failing -= 1
+            raise OSError("busy")
+        was, self.hdr = self.hdr, False
+        self.flattened = self.flattened or was
+        return was
+
+    def vivid(self):
+        self.hdr, self.flattened = True, False
 
     def prepare(self, width, height, hz):
         self.said.append(f"{width}x{height}@{hz}")

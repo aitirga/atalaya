@@ -41,6 +41,10 @@ FULLY_INSTALLED = 4  # StateFlags: the game is all there
 UPDATE_REQUIRED = 2
 MAX_COVER = 700_000  # bytes: a cover bigger than this is not sent
 CLOSE_SECONDS = 10.0  # a game asked to close gets this long before what is left of it is ended
+# Its console_log.txt: «GameAction [AppID 620, ActionID 5] : LaunchApp waiting for user response to …»
+_LAUNCH = re.compile(r"GameAction \[AppID (\d+), ActionID \d+\] : LaunchApp ([^\r\n]*)")
+_ASKS = re.compile(r"waiting for user response to (\w+)")
+_STARTED = ("changed task to CreatingProcess", "changed task to Completed", "changed task to Failed")
 ACTIONS = frozenset({"launch", "bigpicture", "close_bigpicture", "quit_game", "start", "shutdown"})
 BIG_PICTURE = re.compile(r"\bbig\s*picture\b", re.I)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -321,6 +325,38 @@ class Steam:
         system.open_link(f"steam://rungameid/{appid}")
         log.info("started %s (%d) in Steam", self.names[appid], appid)
         return {"launched": appid, "name": self.names[appid]}
+
+    def _console(self) -> Path | None:
+        return self.root / "logs" / "console_log.txt" if self.root else None
+
+    def mark(self) -> int:
+        """Where Steam's log ends now, to read from there how a launch goes."""
+        try:
+            return self._console().stat().st_size
+        except (OSError, AttributeError):
+            return 0
+
+    def launch_step(self, appid: int, mark: int) -> tuple[str, str | None]:
+        """How far Steam has got with a game since `mark`: (\"done\" | \"going\" | \"asks\", what it asks)."""
+        try:
+            path = self._console()
+            with path.open("rb") as handle:
+                handle.seek(mark if path.stat().st_size >= mark else 0)
+                said = handle.read().decode("utf-8", "replace")
+        except (OSError, AttributeError):  # a Steam that keeps no log: nothing to follow
+            return "done", None
+        steps = [found[2].strip() for found in _LAUNCH.finditer(said) if int(found[1]) == appid]
+        if any(step.startswith(_STARTED) for step in steps):
+            return "done", None
+        asked = _ASKS.match(steps[-1]) if steps else None
+        return ("asks", asked[1]) if asked else ("going", None)
+
+    def own_pids(self) -> set[int]:
+        """Steam's programs, without the games inside its folder."""
+        if self.system is None or self.root is None:
+            return set()
+        games = set(self.system.processes_in(str(self.root / "steamapps")))
+        return set(self.system.processes_in(str(self.root))) - games
 
     def big_picture(self, on: bool) -> dict[str, Any]:
         self.require().open_link("steam://open/bigpicture" if on else "steam://close/bigpicture")

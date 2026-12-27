@@ -8,7 +8,7 @@ import { SectionHead } from "../ui.js";
 import "../strings-howto.js";
 
 /** Each topic and how many steps it has (how.<topic>.1…, strings-howto.js). */
-export const TOPICS = { accounts: 6, chat: 4, views: 5, find: 4, esports: 5, mac: 3 };
+export const TOPICS = { accounts: 6, chat: 4, views: 5, find: 4, esports: 5, mac: 5 };
 
 /** One topic, folded unless `open`. */
 export function Howto({ topic, open = false }) {

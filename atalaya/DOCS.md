@@ -793,6 +793,13 @@ game, at once, and it is remembered for it. **Smoother** makes up the frames mis
 picture's rate, for games stuck at 30 or 60 fps, and adds a little lag; **Old game** also
 enlarges one that only draws a small window. Games are native until you choose otherwise.
 
+To see a game on the TV and on the Mac at once, play it on the TV and enter **Desktop** from
+Moonlight. A game opened from outside the house starts with the TV out of HDR, which Moonlight
+would show washed out, and connecting turns HDR off too; it comes back two minutes after the last
+one leaves and the game closes. While somebody looks, windows that open on the PC's other monitor
+move to the TV, once each. If Steam asks something before it starts a game, the question goes to
+the TV and Atalaya says so.
+
 There can be two programs on the Mac: Moonlight itself and
 [Moonlight Enhanced](https://github.com/skyhua0224/moonlight-macos-enhanced), which enlarges the
 picture with MetalFX. The PC's settings say which one opens first; when that one shows no picture, the

@@ -41,6 +41,7 @@ from . import (
     power,
     scalers,
     steam,
+    stream,
     virtualhere,
     vision,
 )
@@ -197,6 +198,10 @@ LOG_LINES = 150
 # After opening, the player's window is checked this long to still be the one in front.
 FRONT_SECONDS = 25.0
 FRONT_EVERY = 1.0
+# A game Steam was told to start: how long it is followed, and how long a question stands to count as one.
+ASKS_WITHIN = 12.0
+ASKS_FOR = 2.0
+ASKS_EVERY = 0.5
 
 
 def _tail(path: Path, lines: int) -> list[str] | None:
@@ -296,6 +301,7 @@ class Agent:
         self._sleeping: asyncio.Task[None] | None = None
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self.mac = mac_play.create(self, stash_file.path.parent)  # a game played on a Mac, looked after here
+        self.stream = stream.Stream(self)  # the TV seen through Moonlight too
 
     # --- what it shows ---------------------------------------------------------------------------
 
@@ -410,14 +416,34 @@ class Agent:
         await self.chrome.quit()
         return await self.put_away(keep) if self.api is not None else 0
 
+    async def players(self) -> set[int]:
+        """Atalaya's own Chrome, its twin and mpv: they know where they go."""
+        ours = set(await self.chrome.pids())
+        if self._incoming is not None:
+            ours |= await self._incoming.pids()
+        if self.mpv.process is not None and self.mpv.process.poll() is None:
+            ours |= {self.mpv.process.pid}
+        return ours
+
+    async def steam_asks(self, appid: int, mark: int) -> str | None:
+        """What Steam waits to be told before it starts the game, brought to the TV; None when it just starts."""
+        asked, since, end = None, 0.0, time.monotonic() + ASKS_WITHIN
+        while time.monotonic() < end:
+            step, what = await asyncio.to_thread(self.steam.launch_step, appid, mark)
+            if step == "done":
+                return None
+            if what is None or what != asked:
+                asked, since = what, time.monotonic()
+            elif time.monotonic() - since >= ASKS_FOR:
+                log.info("Steam asks something before it starts %d: %s", appid, asked)
+                await self.stream.gather(await asyncio.to_thread(self.steam.own_pids))
+                return asked
+            await asyncio.sleep(ASKS_EVERY)
+        return None
+
     async def put_away(self, keep: set[int] = frozenset()) -> int:
         """Minimise what is on screen, remembering it; Atalaya's Chrome (and a twin getting ready) is left alone."""
-        skip = await self.chrome.pids() | keep
-        if self._incoming is not None:
-            skip |= await self._incoming.pids()
-        if self.mpv.process is not None and self.mpv.process.poll() is None:
-            skip |= {self.mpv.process.pid}
-        kept = desktop.stash(self._desktop(), skip)
+        kept = desktop.stash(self._desktop(), await self.players() | keep)
         self.stash = desktop.merge(self.stash, kept)
         self.stash_file.save(self.stash)
         return len(self.stash.windows)
@@ -432,6 +458,7 @@ class Agent:
         back = desktop.restore(self._desktop(), self.stash) if self.stash else 0
         self.stash = None
         self.stash_file.save(None)
+        self.stream.forget()
         return {"restored": back, "closed": closed}
 
     async def open(
@@ -508,8 +535,13 @@ class Agent:
             await self._quit_mpv()
             await self.chrome.quit()
             stashed = await self.put_away() if self.api is not None and order.get("stash", True) else 0
+            if order.get("sdr") is True:  # asked for from outside: seen through Moonlight (stream.py)
+                await self.stream.flat()  # before the game starts, which looks at the display only then
             if action == "launch":
+                mark = self.steam.mark()
                 done = await asyncio.to_thread(self.steam.launch, appid)
+                if asks := await self.steam_asks(appid, mark):
+                    done["asks"] = asks
             else:
                 done = self.steam.big_picture(True)
             return {**done, "stashed": stashed}
@@ -1307,12 +1339,14 @@ class Agent:
         self.display.start()
         layout = asyncio.create_task(displays.keep(self))
         mac_keeper = asyncio.create_task(self.mac.watch())
+        stream_keeper = asyncio.create_task(self.stream.watch())
         try:
             await self._connect()
         finally:
             alive.cancel()
             layout.cancel()
             mac_keeper.cancel()
+            stream_keeper.cancel()
             self.display.close()
             usb_keeper.cancel()
             pointer_keeper.cancel()

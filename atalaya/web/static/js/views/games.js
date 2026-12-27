@@ -64,6 +64,8 @@ function usePlay(pc, onPlayed) {
       const notice = pcInputNotice(answer);
       if (notice) toast(t(notice));
       if (answer.superseded) return;
+      const asks = answer.started?.asks;
+      if (asks) toast(t(asks === "SynchronizingCloud" ? "games.asks.cloud" : "games.asks", { name: game.name }));
       onPlayed?.(game);
     } catch (error) {
       toast(error.message);

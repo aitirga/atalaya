@@ -122,6 +122,12 @@ class Screen(Protocol):
     def prepare(self, width: int, height: int, hz: int) -> bool: ...  # False: this PC's displays are left alone
     def restore(self) -> None: ...
 
+    @property
+    def flattened(self) -> bool: ...  # the TV was taken out of HDR and is still to go back
+
+    def flat(self) -> bool: ...  # the TV out of HDR; False when it was not in it
+    def vivid(self) -> None: ...  # and back
+
 
 # The monitor alone, so whatever starts opens on it and Vibepollo captures it. The layout before is
 # written once: a second preparation (after a restart) must not take the changed one for the original. Nothing
@@ -155,6 +161,31 @@ Import-Clixml $env:ATALAYA_BEFORE | Use-DisplayConfig -UpdateAdapterIds -AllowCh
 """
 
 
+# The TV out of HDR for a stream (stream.py). That it was in it is written first, with how bright it had SDR.
+_FLAT = r"""
+$ErrorActionPreference = 'Stop'
+Import-Module $env:ATALAYA_DISPLAYCONFIG
+$tv = @(Get-DisplayInfo | Where-Object { $_.Active -and $_.DevicePath -like "*DISPLAY#$($env:ATALAYA_MONITOR)#*" })[0]
+if (!$tv) { Write-Output 'missing'; exit 0 }
+$now = Get-DisplayHDR -DisplayId $tv.DisplayId
+if (!$now.HDREnabled) { Write-Output 'already'; exit 0 }
+Set-Content -Path $env:ATALAYA_HDR -Value $now.SdrWhiteLevel
+Set-DisplayHDR -DisplayId $tv.DisplayId -EnableHDR:$false
+Write-Output 'done'
+"""
+_VIVID = r"""
+$ErrorActionPreference = 'Stop'
+Import-Module $env:ATALAYA_DISPLAYCONFIG
+$tv = @(Get-DisplayInfo | Where-Object { $_.Active -and $_.DevicePath -like "*DISPLAY#$($env:ATALAYA_MONITOR)#*" })[0]
+if (!$tv) { throw 'the TV is not there' }
+$white = [uint32](Get-Content $env:ATALAYA_HDR -First 1)
+Set-DisplayHDR -DisplayId $tv.DisplayId -EnableHDR
+if ((Get-DisplayHDR -DisplayId $tv.DisplayId).SdrWhiteLevel -ne $white) {
+    Set-DisplayHDR -DisplayId $tv.DisplayId -EnableHDR -SdrWhiteLevel $white
+}
+"""
+
+
 class WinScreen:
     """The displays through the DisplayConfig module that displays.py uses, when this PC has it set up."""
 
@@ -163,11 +194,16 @@ class WinScreen:
         self.module = folder / "displays" / "DisplayConfig" / "DisplayConfig.psd1"
         self.before = folder / "mac-displays.xml"
         self.layout = folder / "displays" / "layout.json"
+        self.hdr = folder / "tv-hdr.txt"  # there while the TV is out of HDR for a stream
 
     def _run(self, script: str, **values: Any) -> str:
         shell = Path(os.environ["SYSTEMROOT"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
         env = {f"ATALAYA_{key.upper()}": str(value) for key, value in values.items()}
-        env |= {"ATALAYA_DISPLAYCONFIG": str(self.module), "ATALAYA_BEFORE": str(self.before)}
+        env |= {
+            "ATALAYA_DISPLAYCONFIG": str(self.module),
+            "ATALAYA_BEFORE": str(self.before),
+            "ATALAYA_HDR": str(self.hdr),
+        }
         done = subprocess.run(  # noqa: S603 - fixed script, checked values passed as data
             # Bypass, for this process alone: Windows' usual policy does not load the module's types.
             [str(shell), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
@@ -198,6 +234,22 @@ class WinScreen:
         self._run(_RESTORE)
         self.before.unlink(missing_ok=True)
         log.info("the displays are as they were")
+
+    @property
+    def flattened(self) -> bool:
+        return self.hdr.exists()
+
+    def flat(self) -> bool:
+        models = displays.profile(self.layout)
+        if not models or not self.module.is_file():
+            return False
+        return self._run(_FLAT, monitor=models[0]) == "done"
+
+    def vivid(self) -> None:
+        models = displays.profile(self.layout)
+        if models and self.module.is_file():
+            self._run(_VIVID, monitor=models[0])
+        self.hdr.unlink(missing_ok=True)
 
 
 @dataclass
@@ -286,7 +338,7 @@ class MacPlay:
         incoming.write_text(json.dumps(asdict(self.session)), encoding="utf-8")
         incoming.replace(self.path)
 
-    def _running(self) -> int:
+    def running(self) -> int:
         """The game Steam runs now. A Steam that is gone leaves its last game written in the registry."""
         system = self.agent.steam.system
         if system is None:
@@ -372,7 +424,7 @@ class MacPlay:
             if wanted.appid not in steam.names:
                 raise ValueError("Ese juego no está instalado en el PC")
             wanted.name = steam.names[wanted.appid]
-            running = await asyncio.to_thread(self._running)
+            running = await asyncio.to_thread(self.running)
             if running and running != wanted.appid:
                 if order.get("replace") is not True:
                     other = steam.names.get(running, "otro juego")
@@ -466,7 +518,7 @@ class MacPlay:
         now = self.clock()
         if session.appid not in self.agent.steam.folders:  # started by the program before this one
             await asyncio.to_thread(self.agent.steam.games)
-        if await asyncio.to_thread(self._running) == session.appid:
+        if await asyncio.to_thread(self.running) == session.appid:
             session.seen, self._gone = True, None
         elif session.seen:
             self._gone = now if self._gone is None else self._gone
@@ -497,7 +549,7 @@ class MacPlay:
         await self.agent.tell()
         await self._stop_frames()
         with contextlib.suppress(OSError):
-            if await asyncio.to_thread(self._running) == session.appid:
+            if await asyncio.to_thread(self.running) == session.appid:
                 await self.agent.steam.quit_game()
         for attempt in range(RESTORE_TRIES):
             try:
@@ -532,4 +584,14 @@ class _NoScreen:
         return False
 
     def restore(self) -> None:
+        return None
+
+    @property
+    def flattened(self) -> bool:
+        return False
+
+    def flat(self) -> bool:
+        return False
+
+    def vivid(self) -> None:
         return None

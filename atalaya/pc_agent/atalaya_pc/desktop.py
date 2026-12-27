@@ -18,7 +18,7 @@ import ctypes
 import json
 import logging
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -37,7 +37,9 @@ SHELL_CLASSES = frozenset(
         "XamlExplorerHostIslandWindow",
     }
 )
-SW_SHOWNORMAL, SW_SHOWMINIMIZED, SW_SHOWMAXIMIZED, SW_SHOWMINNOACTIVE = 1, 2, 3, 7
+SW_SHOWNORMAL, SW_SHOWMINIMIZED, SW_SHOWMAXIMIZED, SW_SHOWNOACTIVATE, SW_SHOWMINNOACTIVE = 1, 2, 3, 4, 7
+SETTLED = 2  # looks in a row on the primary display: a window still opening may yet go where it was last time
+Rect = tuple[int, int, int, int]  # left, top, right, bottom
 
 
 @dataclass
@@ -76,6 +78,13 @@ class Stash:
         return cls(windows, int(data.get("focus") or 0))
 
 
+@dataclass
+class Monitor:
+    full: Rect
+    work: Rect  # without the taskbar
+    primary: bool
+
+
 class Api(Protocol):
     """What this module needs from Windows; a fake one in the tests."""
 
@@ -90,6 +99,7 @@ class Api(Protocol):
     def raise_(self, hwnd: int) -> None: ...
     def focus(self, hwnd: int) -> None: ...
     def windows_of(self, pids: set[int]) -> list[int]: ...  # the visible windows of these processes, top first
+    def monitor(self, rect: Rect | None) -> Monitor | None: ...  # where that is (None: the primary one), if anywhere
 
 
 def on_screen(api: Api, skip_pids: set[int] = frozenset()) -> list[Window]:
@@ -113,6 +123,35 @@ def stash(api: Api, skip_pids: set[int] = frozenset()) -> Stash:
             api.minimize(window.hwnd)
     log.info("put away %d windows", sum(not window.minimized for window in kept.windows))
     return kept
+
+
+def gather(api: Api, settled: dict[int, int], skip_pids: set[int], only: set[int] | None = None) -> int:
+    """Bring to the primary display the windows on another one, as they are and without the focus. Each of them
+    once (`settled` keeps which), so one that somebody takes back stays there. Returns how many."""
+    main, moved = api.monitor(None), 0
+    if main is None:
+        return 0
+    for window in on_screen(api, skip_pids):
+        if settled.get(window.hwnd, 0) >= SETTLED or (only is not None and window.pid not in only):
+            continue
+        there = api.monitor(window.normal)
+        if there is None:  # kept out of every screen on purpose
+            continue
+        if there.primary:
+            settled[window.hwnd] = settled.get(window.hwnd, 0) + 1
+            continue
+        settled[window.hwnd] = SETTLED
+        left, top, right, bottom = main.full if window.normal == there.full else main.work
+        width = min(window.normal[2] - window.normal[0], right - left)
+        height = min(window.normal[3] - window.normal[1], bottom - top)
+        x, y = left + (right - left - width) // 2, top + (bottom - top - height) // 2
+        placed = replace(window, normal=(x, y, x + width, y + height))
+        if not window.minimized:
+            api.place(replace(placed, show=SW_SHOWNOACTIVATE))
+        if window.show != SW_SHOWNORMAL:  # minimised stays so; maximised, again but on this display
+            api.place(placed)
+        moved += 1
+    return moved
 
 
 def to_front(api: Api, ours: set[int]) -> str | None:
@@ -229,6 +268,15 @@ if sys.platform == "win32":
             ("rcNormalPosition", _RECT),
         ]
 
+    class _MONITORINFO(ctypes.Structure):
+        _fields_ = [("size", wintypes.DWORD), ("full", _RECT), ("work", _RECT), ("flags", wintypes.DWORD)]
+
+    _user32.MonitorFromRect.restype = wintypes.HMONITOR
+    _user32.MonitorFromRect.argtypes = [ctypes.POINTER(_RECT), wintypes.DWORD]
+    _user32.MonitorFromPoint.restype = wintypes.HMONITOR
+    _user32.MonitorFromPoint.argtypes = [_POINT, wintypes.DWORD]
+    _user32.GetMonitorInfoW.argtypes = [wintypes.HMONITOR, ctypes.POINTER(_MONITORINFO)]
+
     _ENUM = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     _GW_OWNER = 4
     _GWL_EXSTYLE = -20
@@ -330,6 +378,18 @@ if sys.platform == "win32":
             placement.ptMaxPosition = _POINT(*window.max_pos)
             placement.rcNormalPosition = _RECT(*window.normal)
             _user32.SetWindowPlacement(window.hwnd, ctypes.byref(placement))
+
+        def monitor(self, rect: Rect | None) -> Monitor | None:
+            if rect is None:
+                handle = _user32.MonitorFromPoint(_POINT(0, 0), 1)  # MONITOR_DEFAULTTOPRIMARY
+            else:
+                handle = _user32.MonitorFromRect(ctypes.byref(_RECT(*rect)), 0)  # MONITOR_DEFAULTTONULL
+            info = _MONITORINFO()
+            info.size = ctypes.sizeof(_MONITORINFO)
+            if not handle or not _user32.GetMonitorInfoW(handle, ctypes.byref(info)):
+                return None
+            full, work = ((r.left, r.top, r.right, r.bottom) for r in (info.full, info.work))
+            return Monitor(full, work, bool(info.flags & 1))
 
         def raise_(self, hwnd: int) -> None:
             _user32.SetWindowPos(hwnd, _HWND_TOP, 0, 0, 0, 0, _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE)

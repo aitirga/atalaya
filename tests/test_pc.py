@@ -659,6 +659,13 @@ class FakeDesktop:
     def windows(self):
         return list(self.list)
 
+    def monitor(self, rect):
+        """The TV at the origin and a monitor on its left; nothing past them."""
+        x = 0 if rect is None else (rect[0] + rect[2]) // 2
+        if 0 <= x < 1920:
+            return desktop.Monitor((0, 0, 1920, 1080), (0, 0, 1920, 1040), True)
+        return desktop.Monitor((-2560, 0, 0, 1440), (-2560, 0, 0, 1400), False) if -2560 <= x < 0 else None
+
     def visible(self, hwnd):
         return True
 

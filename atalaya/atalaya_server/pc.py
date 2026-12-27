@@ -1565,8 +1565,9 @@ class Pcs:
         self.changed()
         return {"ok": True, "shown": shown, "playing": playing}
 
-    async def play(self, pc_id: str, appid: Any, actor: str = "") -> dict[str, Any]:
-        """The TV on the PC's input and the game started by Steam, what was on screen put away."""
+    async def play(self, pc_id: str, appid: Any, actor: str = "", away: bool = False) -> dict[str, Any]:
+        """The TV on the PC's input and the game started by Steam, what was on screen put away. Asked for from
+        outside (`away`), it is also seen through Moonlight: without HDR, which would arrive washed out."""
         item = self.get(pc_id)
         game = next((game for game in item.games if game["appid"] == appid), None) if _appid(appid) else None
         if game is None:
@@ -1580,7 +1581,7 @@ class Pcs:
             raise PcError("the PC needs to finish updating before it can start games")
 
         async def pc_side() -> Any:
-            return await link.ask("steam", seconds=60, action="launch", appid=appid)
+            return await link.ask("steam", seconds=75, action="launch", appid=appid, **({"sdr": True} if away else {}))
 
         tv_result, started = await asyncio.gather(self._put_tv(item, choice), pc_side(), return_exceptions=True)
         if isinstance(started, BaseException):
@@ -1984,6 +1985,16 @@ async def _person(request: web.Request, pcs: Pcs) -> str | None:
         return None
 
 
+async def _away(request: web.Request, pcs: Pcs) -> bool:
+    """Whether who asks is out of the house: where they are, when it is known; else, which door they came by."""
+    person = await _person(request, pcs)
+    where = ((pcs.hub.states.get(person) or {}).get("s") if person else None) or "unknown"
+    if where not in ("unknown", "unavailable"):
+        return where != "home"
+    access = request.app.get(ACCESS)
+    return access is not None and access.outside(request)
+
+
 def _number(body: dict[str, Any], key: str) -> float:
     value = body.get(key)
     if isinstance(value, bool) or not isinstance(value, int | float):
@@ -2157,7 +2168,12 @@ async def _cover(request: web.Request) -> web.Response:
 async def _play(request: web.Request) -> web.Response:
     """{appid}: the TV on the PC and that Steam game started."""
     actor = normalize_address(request.remote)
-    return await _run(request, lambda pcs, body: pcs.play(request.match_info["id"], body.get("appid"), actor))
+
+    async def job(pcs: Pcs, body: dict[str, Any]) -> Any:
+        away = await _away(request, pcs)
+        return await pcs.play(request.match_info["id"], body.get("appid"), actor, away)
+
+    return await _run(request, job)
 
 
 async def _steam(request: web.Request) -> web.Response:

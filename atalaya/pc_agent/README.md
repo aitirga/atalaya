@@ -35,6 +35,10 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   displays, the windows and Lossless Scaling go back to how they were. It is written down, so a restart in
   the middle goes on with it, or puts all back. Meanwhile nothing else is opened on the screen, nor is this
   program updated. What it shows says the session and its time left. It asks for no administrator rights.
+- **stream** (`stream.py`, no order of its own): somebody looks at the TV through Moonlight. The TV leaves HDR
+  (before the game, when `launch` comes with `sdr`), and gets it back two minutes after the last one left and the
+  game closed; windows on the other monitor come to the TV, each once. `launch` also answers `asks` when Steam
+  waits for somebody before it starts the game (its `console_log.txt` says so).
 - **usb** (`virtualhere.py`): the devices of a VirtualHere hub (controllers, keyboard), taken with the
   client's own command line (`vhui64.exe -t "LIST"`, `"USE,<address>"`) when anything is opened (a game
   before it starts) and kept: every 20 s any that dropped is taken again, unless someone else uses it.
