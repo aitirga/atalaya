@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.186
+
+- Moonlight: cuando alguien se conecta para ver lo que hay en la tele, el sonido se oye en los dos sitios. Antes la tele se quedaba muda. Los juegos abiertos solo en el Mac siguen sin sonar en casa.
+
 ## 0.10.185
 
 - Moonlight: un juego abierto desde fuera de casa arranca con la tele sin HDR, para que no se vea lavado, y el HDR vuelve al terminar. Mientras alguien mira, las ventanas del otro monitor pasan a la tele. Si Steam pregunta algo antes de abrir un juego, el aviso sale en la tele y Atalaya lo dice. Esports: en «Prioridad», un campeonato terminado ya no va por delante de los que están en juego.
