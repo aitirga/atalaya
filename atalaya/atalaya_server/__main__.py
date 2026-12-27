@@ -67,6 +67,7 @@ from . import (
     live_matches,
     mac_play,
     macs,
+    made,
     now_brief,
     nutrition,
     pc,
@@ -282,6 +283,9 @@ def main() -> None:
     # What the assistant wrote and whose each thing is (creations.py).
     assistant_dir = data / "assistant"
     assistant_dir.mkdir(exist_ok=True)
+    # The small pages it made, one file each (made.py).
+    made_dir = assistant_dir / "pages"
+    made_dir.mkdir(exist_ok=True)
     # The owner's Claude and ChatGPT plans: each client keeps its own sign-in here (agents/).
     agents_dir = data / "agents"
     agents_dir.mkdir(exist_ok=True, mode=0o700)
@@ -395,6 +399,7 @@ def main() -> None:
             settings.power_kw[str(entry["appliance"])] = float(entry["kw"])
     toolbox = Toolbox(hub, settings)
     toolbox.shopping = demo_shopping() if hub.mode == "demo" else Shopping(shopping_dir / "list.json")
+    toolbox.made = made.demo_made() if hub.mode == "demo" else made.Made(made_dir)
     toolbox.creations = demo_creations() if hub.mode == "demo" else Creations(assistant_dir / "creations.json")
     toolbox.watching = (
         demo_watching(hub, toolbox.appliances) if hub.mode == "demo" else Watching(hub, toolbox.appliances, tv_dir)
@@ -475,6 +480,7 @@ def main() -> None:
     notify += [name.strip() for name in os.environ.get("ATALAYA_SHOPPING_NOTIFY", "").split(",") if name.strip()]
     shopping_routes.setup(app, toolbox, assistant, language=language if language in LANGUAGES else None, notify=notify)
     announce.setup(app, toolbox.announcer)
+    made.setup(app, toolbox.made, hub)
     split_routes.setup(app, demo_split() if hub.mode == "demo" else Split(split_dir / "split.json"), hub, assistant)
     nutrition.setup(app, nutrition_dir, toolbox, assistant, demo=hub.mode == "demo")
     expenses.setup(app, expenses_dir, assistant, local_demo=hub.mode == "demo" and not supervisor_token)

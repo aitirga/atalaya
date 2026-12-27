@@ -42,6 +42,7 @@ export const store = {
   floorplan: null, // the plan of the house for the 3D model: { plan, custom } (see floorplan.py)
   vacuums: [], // robot vacuums, the same way (see vacuums.py)
   announce: { rooms: [], sounds: [], speaks: false }, // rooms with a speaker, sounds and voice (see announce.py)
+  made: [], // the small pages the assistant made (made.py)
   creations: { items: [], people: [] }, // what the assistant wrote and whose it is (see creations.py)
   watched: [], // the series watched lately on the TV's Apple TV, newest first (see watching.py)
   wanted: [], // «Mi lista»: the series saved to watch one day, newest first, with who saved each ({ by, by_name })
@@ -254,6 +255,7 @@ function receive(message) {
       store.robotKeeper = message.robot_keeper || {};
       store.zigbee = message.zigbee || null;
       store.creations = message.creations || { items: [], people: [] };
+      store.made = message.made || [];
       store.watched = message.watched || [];
       store.wanted = message.wanted || [];
       store.tracked = message.tracked || [];
@@ -305,6 +307,12 @@ function receive(message) {
       else store.radars.push(message.radar);
       break;
     }
+    case "made":
+      store.made = message.made || [];
+      break;
+    case "made_state": // one of those pages keeps something new: the frame that shows it is told (views/made.js)
+      dispatchEvent(new CustomEvent("atalaya:made", { detail: { id: message.id, state: message.state || {} } }));
+      return;
     case "creations":
       store.creations = message.creations || { items: [], people: [] };
       break;

@@ -7,19 +7,22 @@ import { canListen, chat, saveDraft, secureUrl, startVoice } from "../assistant.
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { nameOf } from "../model.js";
-import { Sheet } from "../sheet.js";
+import { Portal, Sheet } from "../sheet.js";
 import { effectiveLang, store, toast } from "../store.js";
+import { MadeCard, MadeSheet } from "./made.js";
 import { ShoppingChatCard } from "./shopping.js";
 
 // Read-only tools are not worth a card: the person cares about what changed.
-const QUIET_TOOLS = new Set(["shopping_list", "home_overview", "search_entities", "get_states", "get_history", "list_appliances", "appliance_energy", "list_routines", "get_routine", "notify_targets"]);
+const QUIET_TOOLS = new Set(["shopping_list", "home_overview", "search_entities", "get_states", "get_history", "list_appliances", "appliance_energy", "list_routines", "get_routine", "notify_targets", "view_list", "view_get", "tv_find", "tv_watched", "tv_show_info", "esports_search", "esports_championships", "esports_briefing", "esports_replays", "creators_feed"]);
 const SUGGESTIONS = {
   chat: ["suggest.chat.1", "suggest.chat.2", "suggest.chat.3"],
   build: ["suggest.build.1", "suggest.build.2", "suggest.build.3"],
+  views: ["suggest.views.1", "suggest.views.2", "suggest.views.3"],
 };
 
 // One conversation per mode, kept while the tab is open (closing the sheet does not lose it).
-const memory = { chat: [], build: [] };
+const memory = { chat: [], build: [], views: [] };
+const MODES = { chat: "chat", build: "bolt", views: "grid" }; // and the icon of each
 let nextKey = 1;
 
 /** What the model is sent: the words, and the drafts as YAML so it can revise them. */
@@ -28,6 +31,7 @@ function history(items) {
     .map((item) => {
       if (item.kind === "user") return { role: "user", content: item.text };
       if (item.kind === "assistant" && item.text) return { role: "assistant", content: item.text };
+      if (item.kind === "view") return { role: "assistant", content: `Vista guardada: ${item.view.title} (id ${item.view.id})` };
       if (item.kind === "draft") return { role: "assistant", content: `Borrador (${item.draft.kind}):\n\`\`\`yaml\n${item.draft.yaml}\n\`\`\`` };
       return null;
     })
@@ -68,7 +72,7 @@ function actionLabel(event) {
   return names.length ? `${verb} · ${names.join(", ")}` : verb;
 }
 
-function Message({ item, onSave }) {
+function Message({ item, onSave, onView }) {
   if (item.kind === "user") return html`<div class="msg me">${item.text}</div>`;
   if (item.kind === "assistant") return html`<div ...${cardAttrs(item.design)} class=${`msg ai${item.live ? " live" : ""}`}>${item.text}</div>`;
   if (item.kind === "action")
@@ -77,6 +81,7 @@ function Message({ item, onSave }) {
     </div>`;
   if (item.kind === "error") return html`<div class="act bad"><${Icon} name="alert" /><span>${item.text}</span></div>`;
   if (item.kind === "draft") return html`<${Draft} item=${item} onSave=${onSave} />`;
+  if (item.kind === "view") return html`<${MadeCard} page=${(store.made || []).find((page) => page.id === item.view.id) || item.view} onOpen=${onView} />`;
   if (item.kind === "shopping") return html`<${ShoppingChatCard} name=${item.name} result=${item.result} />`;
   return null;
 }
@@ -121,10 +126,11 @@ function VoiceButton({ voice, onToggle }) {
   </button>`;
 }
 
-export function AssistantPanel({ onClose }) {
-  const [mode, setMode] = useState("chat");
+export function AssistantPanel({ onClose, start }) {
+  const [mode, setMode] = useState(start?.mode || "chat");
+  const [viewId, setViewId] = useState(null); // the page of its own that is open (views/made.js)
   const [items, setItems] = useState(memory[mode]);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(start?.text || "");
   const [busy, setBusy] = useState(false);
   const [voice, setVoice] = useState(null); // {state, handle}
   const list = useRef(null);
@@ -153,6 +159,9 @@ export function AssistantPanel({ onClose }) {
   const onToolEvent = (event) => {
     if (event.draft) {
       push({ kind: "draft", draft: event.draft });
+    } else if (event.view) {
+      push({ kind: "view", view: event.view });
+      setViewId(event.view.id);
     } else if (event.shopping) {
       push({ kind: "shopping", name: event.shopping.name, result: event.shopping.result });
     } else if (!QUIET_TOOLS.has(event.name) || !event.ok) {
@@ -179,6 +188,7 @@ export function AssistantPanel({ onClose }) {
           if (event.type === "reply") push({ kind: "assistant", text: event.text, design: event.design });
           else if (event.type === "error") push({ kind: "error", text: event.error });
           else if (event.type === "draft") onToolEvent({ draft: event.draft });
+          else if (event.type === "view") onToolEvent({ view: event.view });
           else if (event.type === "shopping") onToolEvent({ shopping: event });
           else if (event.type === "tool") onToolEvent(event);
         },
@@ -255,33 +265,43 @@ export function AssistantPanel({ onClose }) {
     setItems([]);
   };
 
+  const view = viewId && (store.made || []).find((page) => page.id === viewId);
+  const change = (page) => {
+    setViewId(null);
+    if (!busy) setMode("views");
+    setText(t("made.change_text", { title: page.title }));
+    setTimeout(() => input.current?.focus(), 60);
+  };
+
   const listening = voice && voice.state !== "ended";
-  const status = listening ? t(`voice.state.${voice.state}`) : busy ? t("assistant.thinking") : null;
+  const status = listening ? t(`voice.state.${voice.state}`) : busy ? t(mode === "views" ? "assistant.views.busy" : "assistant.thinking") : null;
 
   return html`<${Sheet}
+    expanded=${!!start}
     label=${t("assistant.title")}
     className="assistant"
     onClose=${onClose}
     title=${html`<span class="ai-title"><${Icon} name="sparkles" />${t("assistant.title")}</span>`}
-    subtitle=${t(mode === "build" ? "assistant.build.sub" : "assistant.chat.sub")}
+    subtitle=${t(`assistant.${mode}.sub`)}
     actions=${items.length > 0 && html`<button type="button" class="round" title=${t("assistant.clear")} aria-label=${t("assistant.clear")} onClick=${clear}><${Icon} name="refresh" /></button>`}
   >
     <nav class="seg ai-modes">
-      ${["chat", "build"].map(
+      ${Object.keys(MODES).map(
         (name) => html`<button type="button" aria-current=${mode === name ? "page" : null} onClick=${() => !busy && setMode(name)}>
-          <${Icon} name=${name === "chat" ? "chat" : "bolt"} />${t(`assistant.mode.${name}`)}
+          <${Icon} name=${MODES[name]} />${t(`assistant.mode.${name}`)}
         </button>`,
       )}
     </nav>
     <div class="ai-log" ref=${list} aria-live="polite">
       ${items.length === 0 &&
       html`<div class="ai-empty">
-        <p>${t(mode === "build" ? "assistant.build.hello" : "assistant.chat.hello")}</p>
+        ${mode === "views" && store.made?.length > 0 && html`<div class="made-list">${store.made.map((page) => html`<${MadeCard} key=${page.id} page=${page} onOpen=${setViewId} />`)}</div>`}
+        <p>${t(`assistant.${mode}.hello`)}</p>
         <div class="ai-suggest">
           ${SUGGESTIONS[mode].map((key) => html`<button type="button" onClick=${() => send(t(key))}>${t(key)}</button>`)}
         </div>
       </div>`}
-      ${items.map((item) => html`<${Message} key=${item.key} item=${item} onSave=${save} />`)}
+      ${items.map((item) => html`<${Message} key=${item.key} item=${item} onSave=${save} onView=${setViewId} />`)}
       ${status && html`<div class="ai-status"><span class="dots"><i></i><i></i><i></i></span>${status}</div>`}
     </div>
     <form
@@ -297,7 +317,7 @@ export function AssistantPanel({ onClose }) {
         type="text"
         enterkeyhint="send"
         autocomplete="off"
-        placeholder=${t(listening ? "voice.placeholder" : mode === "build" ? "assistant.build.placeholder" : "assistant.chat.placeholder")}
+        placeholder=${t(listening ? "voice.placeholder" : `assistant.${mode}.placeholder`)}
         value=${text}
         onInput=${(event) => setText(event.target.value)}
       />
@@ -306,6 +326,7 @@ export function AssistantPanel({ onClose }) {
       </button>
     </form>
     <p class="ai-foot">${t("assistant.ephemeral")}</p>
+    ${view && html`<${Portal}><${MadeSheet} page=${view} onClose=${() => setViewId(null)} onChange=${change} /></${Portal}>`}
   </${Sheet}>`;
 }
 

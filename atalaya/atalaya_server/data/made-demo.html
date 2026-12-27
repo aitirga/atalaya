@@ -1,0 +1,43 @@
+<style>
+  h2 { margin: 4px 0 12px; font-size: 20px; }
+  .film { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: center; margin-bottom: 10px; }
+  .film.win { border-color: var(--good); }
+  .film b { font-size: 17px; }
+  .bar { grid-column: 1 / -1; height: 6px; border-radius: 9px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); transition: width .3s; }
+</style>
+<h2>Un voto por persona</h2>
+<div id="films"></div>
+<button id="play" disabled>▶︎ Buscar la ganadora en la tele</button>
+<p id="said" class="muted"></p>
+<script>
+  const films = ["Arrival", "Paddington 2", "Whiplash"];
+  const me = atalaya.me || "Invitado";
+  const $ = (id) => document.getElementById(id);
+  const count = (film) => Object.values(atalaya.state).filter((vote) => vote === film).length;
+  function draw() {
+    const total = Object.keys(atalaya.state).length;
+    const best = films.reduce((one, other) => (count(other) > count(one) ? other : one));
+    $("films").replaceChildren(...films.map((film) => {
+      const box = document.createElement("div");
+      box.className = "card film" + (total && film === best ? " win" : "");
+      const name = document.createElement("b"); name.textContent = film;
+      const vote = document.createElement("button"); vote.textContent = atalaya.state[me] === film ? "✓ Tu voto" : "Votar";
+      vote.onclick = () => { atalaya.save({ [me]: film }).catch(fail); draw(); };
+      const bar = document.createElement("div"); bar.className = "bar";
+      const fill = document.createElement("i"); fill.style.width = (total ? (100 * count(film)) / total : 0) + "%"; bar.append(fill);
+      box.append(name, vote, bar);
+      return box;
+    }));
+    $("play").disabled = !total;
+    $("play").onclick = () => {
+      $("said").textContent = "Un momento…";
+      atalaya.run("tv_search_on_tv", { appliance: tv, text: best }).then(() => { $("said").textContent = best + ", en la tele"; }, fail);
+    };
+  }
+  const fail = (error) => { $("said").textContent = "No ha podido ser: " + error.message; };
+  let tv = "";
+  atalaya.run("list_appliances").then((found) => { tv = (found.appliances || found).find((one) => one.kind === "tv")?.id || ""; }, fail);
+  atalaya.onstate(draw);
+  draw();
+</script>

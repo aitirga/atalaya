@@ -381,7 +381,7 @@ class Codex(Client):
             env["ATALAYA_TURN"] = ask.tools[1]
             servers = (
                 f'{{atalaya={{url="{ask.tools[0]}",bearer_token_env_var="ATALAYA_TURN",required=true,'
-                'default_tools_approval_mode="approve",tool_timeout_sec=120}}'
+                'default_tools_approval_mode="approve",tool_timeout_sec=300}}'
             )
         web = "live" if ask is not None and ask.web else "disabled"
         command = [self._need(), "app-server", "--stdio"]

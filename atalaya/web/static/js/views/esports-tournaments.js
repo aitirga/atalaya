@@ -19,7 +19,8 @@ import { ORDERS, inOrder, streamChoices, tournamentMatches } from "../esports-st
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { t } from "../i18n.js";
-import { readPref, toast, writePref } from "../store.js";
+import { readPref, store, toast, writePref } from "../store.js";
+import { askForView } from "./made.js";
 import "../strings-esports.js";
 
 const CASTERS_PREF = "esports.casters"; // the casters' language this device prefers: "es", "en" or "all"
@@ -205,6 +206,7 @@ export function TournamentShelf({ keys, gameName, now, onExplore, feeds, opening
     ${items.length > 1 &&
     html`<div class="tn-order">
       <${Pills} label=${t("esports.tn.order")} value=${order} onChange=${sort} options=${ORDERS.map((value) => ({ value, label: t(`esports.tn.order.${value}`) }))} />
+      ${store.assistant?.enabled && html`<button type="button" class="chip quiet" onClick=${() => askForView(t("made.from_esports", { game: keys.map((key) => gameName(key)).join(", ") }))}><${Icon} name="grid" />${t("made.make")}</button>`}
       ${round > 0 && html`<small class="hint">${t("esports.tn.round", { time: new Date(round * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}</small>`}
     </div>`}
     ${shown.length > 0 && html`<div class="tn-row" role="list" key=${active + order + query + (last?.key || "")}>

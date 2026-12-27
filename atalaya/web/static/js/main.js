@@ -133,10 +133,15 @@ function App() {
       setApplianceId(id);
     }
   }, []);
-  const [assistantOpen, setAssistantOpen] = useState(false);
+  const [assistantOpen, setAssistantOpen] = useState(false); // or what it opens with: { mode, text }
   const [radarId, setRadarId] = useState(null); // a presence radar opened from its room
   const closeRadar = useCallback(() => setRadarId(null), []);
   const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+  useEffect(() => {
+    const asked = ({ detail }) => setAssistantOpen(detail || true); // «Hacer una vista» (views/made.js)
+    addEventListener("atalaya:assistant", asked);
+    return () => removeEventListener("atalaya:assistant", asked);
+  }, []);
   const checkup = useCheckup();
 
   useEffect(() => {
@@ -340,7 +345,7 @@ function App() {
     ${radarId && html`<${RadarSheet} radarId=${radarId} onClose=${closeRadar} />`}
     ${inbox && html`<${NotificationsPanel} items=${store.notifications} onClose=${closeInbox} />`}
     ${applianceId && html`<${AppliancePanel} applianceId=${applianceId} onClose=${closeAppliance} />`}
-    ${assistantOpen && html`<${AssistantPanel} onClose=${closeAssistant} />`}
+    ${assistantOpen && html`<${AssistantPanel} start=${assistantOpen === true ? null : assistantOpen} onClose=${closeAssistant} />`}
     <${CheckupSheet} />
     ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick.anchor} active=${quick.active} held=${quick.held} onPick=${pickQuick} onClose=${closeQuick} />`}
     <${Player} />

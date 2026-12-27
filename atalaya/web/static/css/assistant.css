@@ -28,7 +28,7 @@
 
 /* ---- the sheet -------------------------------------------------------------- */
 
-.panel.assistant { width: min(480px, calc(100vw - 32px)); }
+@media (min-width: 761px) { .panel.assistant, .panel.made { width: min(480px, calc(100vw - 32px)); } }
 .panel.assistant .panel-body {
   display: flex;
   flex-direction: column;
@@ -592,3 +592,19 @@ p.ai-line > .dot { flex: none; margin-top: 0.5em; }
 .ag-choice .select { width: 100%; min-width: 0; }
 .ag-tasks > summary { padding: 10px 0; font-weight: 560; cursor: pointer; }
 .ag-tasks[open] > .ag-choice { margin-bottom: 10px; }
+
+/* ---- the pages the assistant makes (views/made.js) ---- */
+.made-list { display: grid; gap: 8px; margin-bottom: 14px; }
+.made-card { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px; padding: 10px 14px; border: 1px solid var(--ai-line); border-radius: var(--r-m); background: radial-gradient(120% 80% at 100% 0%, var(--ai-soft), transparent 70%), var(--surface-solid); color: var(--text); text-align: left; }
+.made-card:active { transform: scale(0.98); }
+.made-card > .icon { flex: none; width: 18px; height: 18px; color: var(--text-2); }
+.made-emoji { flex: none; font-size: 28px; line-height: 1; }
+.made-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.made-text small { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.made-frame { display: block; width: 100%; height: min(68vh, 760px); height: min(68dvh, 760px); border: 0; border-radius: var(--r-m); background: none; color-scheme: normal; }
+.made-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--surface-3); }
+.made-foot .hint { flex-basis: 100%; }
+.tv-refine { display: grid; gap: 8px; margin-bottom: 4px; }
+.tv-refine .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+.tv-refine .chip { flex: none; }
+.tv-refine .chip.on { background: var(--accent-soft, var(--surface-3)); color: var(--accent); opacity: 1; }

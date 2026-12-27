@@ -10,6 +10,7 @@ import { post } from "../assistant.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { effectiveLang, store, toast } from "../store.js";
+import { askForView } from "./made.js";
 import { AppMark, appLabel, localLink } from "./tv-brands.js";
 
 /**
@@ -143,7 +144,7 @@ export function useFinder(appliance) {
   const [recent, setRecent] = useState(recentSearches);
   const [adding, setAdding] = useState(false);
   const latest = useRef(0);
-  const find = (text, skip) => post(`api/tv/${encodeURIComponent(appliance.id)}/find`, { query: text, lang: effectiveLang(), ...(skip ? { skip } : {}) });
+  const find = (text, skip, change) => post(`api/tv/${encodeURIComponent(appliance.id)}/find`, { query: text, lang: effectiveLang(), ...(skip ? { skip } : {}), ...(change ? { change } : {}) });
   // `remember` is false for the ideas offered under the box: they are always there.
   const run = async (asked, remember = true) => {
     const text = (asked ?? query).trim();
@@ -182,7 +183,7 @@ export function useFinder(appliance) {
     const mine = ++latest.current;
     try {
       const shown = [...new Set(found.results.flatMap((item) => [item.title, item.name]).filter(Boolean))];
-      const answer = await find(found.asked, shown);
+      const answer = await find(found.asked, shown, (found.changes || []).join("; "));
       if (mine !== latest.current) return;
       const keys = new Set(found.results.map((item) => item.key));
       const fresh = (answer.results || []).filter((item) => !keys.has(item.key));
@@ -197,6 +198,24 @@ export function useFinder(appliance) {
       if (mine === latest.current) setAdding(false);
     }
   };
+  // «Cámbialo»: the same wish corrected («solo películas»), each correction on top of the ones before.
+  const refine = async (words) => {
+    const change = words.trim();
+    if (!found || busy || adding || !change) return;
+    setBusy(true);
+    const mine = ++latest.current;
+    const changes = [...(found.changes || []).filter((one) => one !== change), change].slice(-6);
+    try {
+      const answer = await find(found.asked, null, changes.join("; "));
+      if (mine !== latest.current) return;
+      if (answer.results?.length) setFound({ asked: found.asked, by: answer.by, results: answer.results, changes, remember: false });
+      else toast(t("tv.find.none"));
+    } catch (error) {
+      if (mine === latest.current) toast(error.message);
+    } finally {
+      if (mine === latest.current) setBusy(false);
+    }
+  };
   const clear = () => {
     latest.current += 1;
     setQuery("");
@@ -204,7 +223,7 @@ export function useFinder(appliance) {
     setBusy(false);
     setAdding(false);
   };
-  return { query, setQuery, busy, adding, found, recent, run, reopen, more, clear };
+  return { query, setQuery, busy, adding, found, recent, run, reopen, more, refine, clear };
 }
 
 function Result({ item, onPick }) {
@@ -226,10 +245,27 @@ function Result({ item, onPick }) {
   </button>`;
 }
 
+const CHANGES = ["film", "series", "short", "new", "light"];
+
+/** Correct a search without writing it again: a tap or a few words. */
+function Refine({ changes = [], onRefine }) {
+  const [text, setText] = useState("");
+  return html`<form class="tv-refine" onSubmit=${(event) => {
+      event.preventDefault();
+      onRefine(text);
+    }}>
+    <div class="chips">
+      ${CHANGES.map((key) => t(`tv.find.change.${key}`)).map((words) => html`<button type="button" class=${`chip${changes.includes(words) ? " on" : ""}`} aria-pressed=${String(changes.includes(words))} disabled=${changes.includes(words)} onClick=${() => onRefine(words)}>${words}</button>`)}
+    </div>
+    <label class="tv-field"><${Icon} name="sparkles" /><input type="text" maxlength="120" enterkeyhint="search" autocomplete="off" value=${text}
+      placeholder=${t("tv.find.change")} aria-label=${t("tv.find.change")} onInput=${(event) => setText(event.target.value)} /></label>
+  </form>`;
+}
+
 /** The search box, a few ideas to start from, and what came back. */
 export function Finder({ finder, onPick, onEsports }) {
   const smart = !!store.assistant?.enabled;
-  const { query, setQuery, busy, adding, found, recent, run, reopen, more, clear } = finder;
+  const { query, setQuery, busy, adding, found, recent, run, reopen, more, refine, clear } = finder;
   const last = (store.watched || []).find((show) => show.series !== false);
   const ideas = smart
     ? [t("tv.find.idea.recommend"), t("tv.find.idea.short"), last ? t("tv.find.idea.like", { name: last.name }) : null, t("tv.find.idea.new")].filter(Boolean)
@@ -282,6 +318,7 @@ export function Finder({ finder, onPick, onEsports }) {
     !busy &&
     found.results.length > 0 &&
     html`<div class="tv-results">
+      ${smart && found.by === "ai" && html`<${Refine} key=${found.asked + (found.changes || []).length} changes=${found.changes} onRefine=${refine} />`}
       ${found.results.map((item) => html`<${Result} key=${item.key} item=${item} onPick=${onPick} />`)}
       ${adding && [0, 1].map(() => html`<div class="tv-result ghost"><span class="tv-poster"></span><span class="tv-result-text"><i></i><i></i><i></i></span></div>`)}
       <div class="tv-results-more">
@@ -289,6 +326,7 @@ export function Finder({ finder, onPick, onEsports }) {
         html`<button type="button" class="btn small" disabled=${adding} onClick=${more}>
           <${Icon} name=${smart ? "sparkles" : "search"} /><span>${t(adding ? "tv.find.more_busy" : "tv.find.more")}</span>
         </button>`}
+        ${smart && !adding && html`<button type="button" class="chip quiet" onClick=${() => askForView(t("made.from_titles", { titles: found.results.slice(0, 6).map((item) => item.title).join(", ") }))}><${Icon} name="grid" />${t("made.make")}</button>`}
         ${found.kept && !adding && html`<button type="button" class="chip quiet" onClick=${() => run(found.asked)}><${Icon} name="refresh" />${t("tv.find.again")}</button>`}
       </div>
       <small class="tv-credits">${t(found.by === "ai" ? "tv.find.by_ai" : "tv.info.credits")}</small>

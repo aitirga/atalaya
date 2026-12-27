@@ -151,6 +151,7 @@ def snapshot_extras(app: web.Application, viewer: Viewer) -> dict[str, Any]:
         "announce": app[TOOLBOX].announcer.describe(),
         "boosts": app[TOOLBOX].booster.describe(),
         "creations": app[TOOLBOX].creations.describe(app[TOOLBOX].hub.states),
+        "made": app[TOOLBOX].made.describe(),
         "watched": app[TOOLBOX].watching.describe(),
         "wanted": app[TOOLBOX].watching.describe_wanted(),
         "tracked": app[TOOLBOX].watching.describe_tracked(),
@@ -211,7 +212,7 @@ async def _chat(request: web.Request) -> web.StreamResponse:
     if not assistant.enabled:
         return _fail("the assistant has no OpenAI key: set openai_api_key in the app's options", 503)
     viewer = await _viewer(request)
-    mode = "build" if body.get("mode") == "build" else "chat"
+    mode = body["mode"] if body.get("mode") in ("build", "views") else "chat"
 
     # One JSON object per line, as things happen: tool calls, drafts, then the reply.
     response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"})
@@ -402,7 +403,7 @@ async def _tv_resume(request: web.Request) -> web.Response:
 
 async def _tv_find(request: web.Request) -> web.Response:
     """What to watch ({query}: a title or a wish): a few titles with their facts and where to open them
-    (guide.py). {skip: [titles]} asks for more: others than those already shown."""
+    (guide.py). {skip: [titles]} asks for more: others than those already shown; {change} corrects the wish."""
     body = await _body(request)
     toolbox = request.app[TOOLBOX]
     guide = toolbox.guide
@@ -417,6 +418,7 @@ async def _tv_find(request: web.Request) -> web.Response:
             watched=toolbox.watching.recent(40),
             lang=str(body.get("lang") or "") or None,
             skip=[str(name) for name in skip if isinstance(name, str)] if isinstance(skip, list) else None,
+            change=str(body.get("change") or ""),
         )
     except tv.TvError as error:
         return _fail(str(error))

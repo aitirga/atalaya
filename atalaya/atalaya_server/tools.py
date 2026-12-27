@@ -19,6 +19,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from . import appliances as appliance_mod
+from . import made as made_mod
 from . import oven as oven_mod
 from . import tv as tv_mod
 from .announce import MAX_MESSAGE, AnnounceError, Announcer
@@ -173,7 +174,10 @@ class Toolbox:
         self.esports: Any = None
         self.briefing: Any = None
         self.creators: Any = None  # the YouTube and Twitch channels each person follows (creators.py)
-        self.tools: dict[str, Tool] = {tool.name: tool for tool in _TOOLS}
+        self.made: Any = made_mod.Made(None)  # the small pages it makes; __main__ gives it a folder
+        from .manage_tools import TOOLS  # noqa: PLC0415 - they are written with this module's Tool
+
+        self.tools: dict[str, Tool] = {tool.name: tool for tool in (*_TOOLS, *TOOLS)}
 
     # -- the list ------------------------------------------------------------
 

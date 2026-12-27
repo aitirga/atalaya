@@ -44,6 +44,7 @@ from .agents.clients import AgentError, Ask
 from .agents.turn import TurnTool
 from .ai_usage import Usage, caller, counted
 from .hub import log
+from .made import MAX_HTML
 
 if TYPE_CHECKING:
     from .router import Router
@@ -62,7 +63,8 @@ MAX_MESSAGES = 40
 MAX_MESSAGE_CHARS = 6000
 MAX_TOOL_OUTPUT = 24_000
 REQUEST_TIMEOUT = 90
-AGENT_CHAT_SECONDS = 150  # an agent does all its steps in one go
+AGENT_VIEW_SECONDS = 420  # it writes a whole page (made.py)
+AGENT_CHAT_SECONDS = 330  # an agent does all its steps in one go, and adding an esport takes a couple of minutes
 MAX_SDP = 32 * 1024  # a browser's offer is a few kB
 
 
@@ -237,6 +239,16 @@ run on demand, and you write it:
   button on the draft; if they ask for changes, propose again with the same alias and id."""
 
 
+_VIEWS = """
+You are in the workshop of pages («Vistas»). The person describes something to look at or to touch, and you make it
+with view_save:
+- Look first at the real data it will show, with the tools the page will run, so that you know their shape.
+- Then save it once, whole and working: read your script again in your head, a small screen first. If an earlier
+  page is to be changed, view_get it, keep what they did not ask to change and save it with the same id.
+- It must be useful today: real data and real buttons, nothing invented as if it were real.
+- Afterwards say in one or two short lines what it does and what could be changed."""
+
+
 def _language(lang: str | None) -> str:
     return "Spanish" if (lang or "es").startswith("es") else "English"
 
@@ -364,7 +376,7 @@ class Assistant:
         if viewer.person:
             name = self.toolbox.hub.states.get(viewer.person, {}).get("a", {}).get("friendly_name")
             text += f"\n\nYou are talking with {name} ({viewer.person}): 'I', 'me' and 'when I leave' mean them."
-        return text + (_BUILD if mode == "build" else "")
+        return text + {"build": _BUILD, "views": _VIEWS}.get(mode, "")
 
     def _function_tools(self, audience: str, person: str | None = None) -> list[dict[str, Any]]:
         return [
@@ -498,7 +510,7 @@ class Assistant:
             parts=[{"text": asked + str(history[-1]["content"])}],
             model="",
             schema=card_design.CHAT_SCHEMA if styled else None,
-            seconds=AGENT_CHAT_SECONDS,
+            seconds=AGENT_VIEW_SECONDS if mode == "views" else AGENT_CHAT_SECONDS,
         )
         work = asyncio.create_task(self.agents.ask(choice, "chat", ask, tools))
         try:
@@ -591,6 +603,8 @@ class Assistant:
         response = None
         if plan:
             deeper = {"instructions": instructions + plan["instructions"], "reasoning": {"effort": plan["effort"]}}
+            if plan.get("web"):
+                deeper["tools"] = [{"type": "web_search"}]
             response = await self._planned({**body, **deeper}, plan["seconds"], plan["tools"])
         if patient and response is None:
             try:
@@ -606,8 +620,8 @@ class Assistant:
             if part.get("type") == "output_text"
         )
         try:
-            answer = uncited(json.loads(raw)) if web else json.loads(raw)
-            return card_design.finish(answer, time.monotonic() - started, web=bool(web)) if card else answer
+            answer = uncited(json.loads(raw)) if web or plan else json.loads(raw)
+            return card_design.finish(answer, time.monotonic() - started, web=bool(web or plan)) if card else answer
         except ValueError:
             raise AssistantError("the model did not answer in JSON") from None
 
@@ -737,7 +751,10 @@ def _reply(text: str, styled: bool, started: float) -> dict[str, Any]:
 
 def _clip(outcome: dict[str, Any]) -> str:
     text = json.dumps(outcome, ensure_ascii=False, default=str)
-    return text if len(text) <= MAX_TOOL_OUTPUT else text[:MAX_TOOL_OUTPUT] + "…(truncated)"
+    result = outcome.get("result")
+    # A page of its own is read whole: it is given back whole, changed (manage_tools.py).
+    most = 2 * MAX_HTML if isinstance(result, dict) and "html" in result else MAX_TOOL_OUTPUT
+    return text if len(text) <= most else text[:most] + "…(truncated)"
 
 
 def _event_for(name: str, arguments: dict[str, Any], outcome: dict[str, Any]) -> dict[str, Any]:
@@ -748,6 +765,10 @@ def _event_for(name: str, arguments: dict[str, Any], outcome: dict[str, Any]) ->
     if name.startswith("shopping_") and outcome.get("ok"):
         # The page draws these as a small list: what was added, ticked, or the whole list.
         return {"type": "shopping", "name": name, "result": result}
+    if name == "view_save":  # the page opens it; its html stays here
+        if isinstance(result, dict):
+            return {"type": "view", "view": result["view"]}
+        arguments = {"title": arguments.get("title")}
     return {
         "type": "tool",
         "name": name,

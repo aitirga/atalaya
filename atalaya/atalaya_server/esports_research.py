@@ -295,10 +295,15 @@ def tools_for(briefing: Any, game: str | None) -> list[TurnTool]:
     return found
 
 
+def plan_ready(assistant: Any) -> bool:
+    """Whether one of the owner's plans could answer now."""
+    agents = getattr(assistant, "agents", None)
+    return agents is not None and any(agents.ready(name) for name in agents.clients)
+
+
 def plan_for(briefing: Any, game: str | None, seconds: float) -> dict[str, Any]:
     """How `structured` asks a plan for this, thoroughly; nothing without one ready, and the key is asked as before."""
-    agents = getattr(briefing.assistant, "agents", None)
-    if agents is None or briefing.esports is None or not any(agents.ready(name) for name in agents.clients):
+    if briefing.esports is None or not plan_ready(briefing.assistant):
         return {}
     tools = tools_for(briefing, game)
     return {"plan": {"tools": tools, "instructions": INSTRUCTIONS, "effort": "medium", "seconds": seconds}}

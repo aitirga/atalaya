@@ -888,6 +888,15 @@ Atalaya was restarting is not given more than ten minutes late. `GET
   Filter by platform or **Live only**. When PandaScore lists several streams,
   select the broadcaster and language above the match's play button. A live
   badge means the channel is broadcasting. It may be showing a different match.
+- **Order.** The championships go by date, by **priority** (on now, starting soon, your
+  teams, what you searched for, with broadcasts) or by **importance** (its tier, then its
+  prize). Each device remembers its own.
+- **Looked up again by itself.** With one of your AI plans connected, Atalaya looks again
+  from 8 to 24 h, one job every ten minutes at most and 32 a day: the briefing and the
+  guides of what is on every five hours, the championships of each game every six, its
+  channels every week. It stops when the plan has less than 25 % left and never uses the
+  OpenAI key for it. With a plan the agent has tools of its own to search and check: public
+  web pages, YouTube's broadcasts and videos, channels and the official calendar.
 - **Championships, past and present.** A poster per tournament, the ones on now
   first, then those coming and those already played. Typing filters the ones
   listed; **Search** finds any championship of any year by the name people give it
@@ -1454,6 +1463,27 @@ a private name it lacks (the tailnet's `.ts.net` name, say), Atalaya adds it, an
 the browser asks once more. It lasts 820 days, because iPhones and Macs refuse
 any certificate that lasts longer than 825, and it is renewed a month before it
 ends.
+
+### Pages the assistant makes
+
+The assistant's **Pages** tab («Vistas») makes small interactive pages: a vote for
+tonight's film, a prediction game for a championship, a comparison, a board with buttons.
+Describe it, and «Change something» asks for another version; the version before is one
+tap away. «Make a page» in the TV's search and in the championships starts one from what
+is on screen. The whole house sees them, and what they keep (votes, ticks) is shared.
+
+The model writes HTML, so each page runs shut in a frame of its own: it cannot load or
+send anything, nor read Atalaya's page. It can only use some of the assistant's tools,
+the ones it was made with. Reading is free; anything that changes something (lights, plugs,
+climate, the TV, the shopping list, what you follow) needs your tap on the page at that
+moment, and the foot of the page says which of those it may do. No page can run the oven
+or other appliances, open covers, speak aloud or write automations. There can be 60, kept
+in `/data/assistant/pages`.
+
+The assistant can also manage the TV's library (save, order, follow, forget) and the
+esports (add a game, follow teams, look for channels, list championships by priority or
+importance), by chat, by voice or through MCP. In the TV's search, the chips under the box
+and «Change it» correct a search without writing it again.
 
 ### Your Claude and ChatGPT plans
 

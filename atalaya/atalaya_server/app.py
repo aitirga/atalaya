@@ -51,7 +51,8 @@ _CONTENT_SECURITY_POLICY = (
     # Bertso sessions play straight from bertsoa.eus's video host (bertso.py), never through Atalaya.
     "connect-src 'self' ws: wss:; media-src 'self' blob: https:; "
     # What Esports plays on this device instead of on the TV: YouTube's and Twitch's own players.
-    "frame-src https://www.youtube-nocookie.com https://player.twitch.tv https://player.kick.com; "
+    # And the pages the assistant makes, each shut in by a policy of its own (made.py).
+    "frame-src 'self' https://www.youtube-nocookie.com https://player.twitch.tv https://player.kick.com; "
     "frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 )
 MAX_BROWSER_MESSAGE = 16 * 1024
@@ -146,7 +147,7 @@ def create_app(
             response.headers["X-Content-Type-Options"] = "nosniff"
             response.headers["Referrer-Policy"] = "no-referrer"
             if response.content_type != "application/pdf":  # the browser's own PDF viewer shows the printed QR
-                policy = _CONTENT_SECURITY_POLICY
+                policy = response.headers.get("Content-Security-Policy", _CONTENT_SECURITY_POLICY)
                 if request.path in (
                     "/static/js/nutrition/pose-worker.js",
                     f"{direct_assets}/js/nutrition/pose-worker.js",
