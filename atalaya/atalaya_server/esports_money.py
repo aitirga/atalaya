@@ -79,6 +79,12 @@ def in_dollars(prize: str | None, english: bool = False) -> str | None:
     return f"{said if english else said.replace(',', '.')} $"
 
 
+def dollars(prize: str | None) -> float:
+    """How much a prize is, in dollars, to put one before another; 0 when it is not known."""
+    found = re.fullmatch(r"([\d.,]+) (M?)\$", in_dollars(prize, english=True) or "")
+    return float(found[1].replace(",", "")) * (1e6 if found[2] else 1) if found else 0.0
+
+
 def with_dollars(kept: object, english: bool = False) -> object:
     """The same for every `prize` of what was kept before."""
     if isinstance(kept, dict):

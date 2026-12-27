@@ -15,7 +15,7 @@
 import { html, useEffect, useState } from "../../vendor/preact-htm.js";
 import { getJson, post } from "../assistant.js";
 import { DaysBar, LiveMark, dayLabel, daysAway, localDay, shortDate } from "../blocks.js";
-import { streamChoices, tournamentMatches } from "../esports-streams.js";
+import { ORDERS, inOrder, streamChoices, tournamentMatches } from "../esports-streams.js";
 import { Icon } from "../icons.js";
 import { Pills } from "../pills.js";
 import { t } from "../i18n.js";
@@ -23,6 +23,7 @@ import { readPref, toast, writePref } from "../store.js";
 import "../strings-esports.js";
 
 const CASTERS_PREF = "esports.casters"; // the casters' language this device prefers: "es", "en" or "all"
+const ORDER_PREF = "esports.order"; // how this device sorts the championships
 const SHELF_MS = 10 * 60_000;
 
 // ---- small things --------------------------------------------------------------------------------
@@ -161,12 +162,13 @@ export function TournamentShelf({ keys, gameName, now, onExplore, feeds, opening
   const [filter, setFilter] = useState("all");
   const several = keys.length > 1;
   const catalog = keys.flatMap((key) => found[key]?.tournaments || []);
-  const items = catalog.filter((item) => query.trim() && last?.hits?.length
+  const [kept, setOrder] = useState(() => readPref(ORDER_PREF));
+  const order = ORDERS.includes(kept) ? kept : "date";
+  const sort = (next) => { setOrder(next); writePref(ORDER_PREF, next); };
+  const items = inOrder(catalog.filter((item) => query.trim() && last?.hits?.length
     ? last.hits.includes(item.id)
-    : tournamentMatches(item, query));
-  const order = { live: 0, soon: 1, over: 2 };
-  items.sort((a, b) => Number(!!last?.hits?.includes(b.id)) - Number(!!last?.hits?.includes(a.id)) ||
-    order[a.status] - order[b.status] || (a.status === "over" ? b.end.localeCompare(a.end) : a.status === "soon" ? a.start.localeCompare(b.start) : 0));
+    : tournamentMatches(item, query)), order, last?.hits);
+  const round = Math.max(0, ...keys.map((key) => found[key]?.round || 0));
   const counts = { live: 0, soon: 0, over: 0 };
   for (const item of items) counts[item.status] += 1;
   const active = counts[filter] ? filter : "all";
@@ -200,7 +202,12 @@ export function TournamentShelf({ keys, gameName, now, onExplore, feeds, opening
           </button>`,
         )}
     </div>`}
-    ${shown.length > 0 && html`<div class="tn-row" role="list" key=${active + query + (last?.key || "")}>
+    ${items.length > 1 &&
+    html`<div class="tn-order">
+      <${Pills} label=${t("esports.tn.order")} value=${order} onChange=${sort} options=${ORDERS.map((value) => ({ value, label: t(`esports.tn.order.${value}`) }))} />
+      ${round > 0 && html`<small class="hint">${t("esports.tn.round", { time: new Date(round * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) })}</small>`}
+    </div>`}
+    ${shown.length > 0 && html`<div class="tn-row" role="list" key=${active + order + query + (last?.key || "")}>
       ${shown.map((item) => {
         const channels = [...(item.guide?.broadcasts || [])];
         if (item.channel) channels.push({ url: item.channel });

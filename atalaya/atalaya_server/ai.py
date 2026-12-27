@@ -39,7 +39,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import aiohttp
 
 from . import card_design
-from .agents.accounts import Agents, calling, split
+from .agents.accounts import Agents, calling, sparing, split
 from .agents.clients import AgentError, Ask
 from .agents.turn import TurnTool
 from .ai_usage import Usage, caller, counted
@@ -298,13 +298,11 @@ class Assistant:
 
     async def _post(self, path: str, body: dict[str, Any], seconds: float | None = None) -> dict[str, Any]:
         if path == "/responses":
-            module, who = calling(), caller()
-            answered = await self.agents.respond(body, seconds or REQUEST_TIMEOUT, module)
+            answered = await self._planned(body, seconds or REQUEST_TIMEOUT)
             if answered is not None:
-                model, payload = answered
-                with contextlib.suppress(Exception):
-                    self.usage.add(who, f"{model} plan", counted(body, payload))
-                return payload
+                return answered
+            if sparing.get():
+                raise AssistantError("no plan has room for this, and it is not worth the key")
         if not self._key:
             raise AssistantError("the assistant has no OpenAI key: set openai_api_key in the app's options")
         # A job that reads the web for a while (the day's esports) says how long it may take.
@@ -320,6 +318,19 @@ class Assistant:
             with contextlib.suppress(Exception):  # counting must never break an answer
                 slow = " flex" if payload.get("service_tier") == "flex" else ""  # its tokens cost half
                 self.usage.add(caller(), str(body.get("model") or "?") + slow, counted(body, payload))
+        return payload
+
+    async def _planned(
+        self, body: dict[str, Any], seconds: float, helpers: list[TurnTool] | None = None
+    ) -> dict[str, Any] | None:
+        """The answer of one of the owner's plans (agents/), shaped as OpenAI's; None when none can give it."""
+        module, who = calling(), caller()
+        answered = await self.agents.respond(body, seconds, module, helpers)
+        if answered is None:
+            return None
+        model, payload = answered
+        with contextlib.suppress(Exception):
+            self.usage.add(who, f"{model} plan", counted(body, payload))
         return payload
 
     async def _open_call(self, sdp: str, session: dict[str, Any]) -> str:
@@ -530,6 +541,7 @@ class Assistant:
         pdf: str | None = None,
         card: bool = False,
         patient: bool = False,
+        plan: dict[str, Any] | None = None,
     ) -> Any:
         """One JSON answer from the cheap model, shaped by `schema`. No reasoning: these are small jobs.
 
@@ -538,7 +550,8 @@ class Assistant:
         of it says how many `seconds` it may take. One that must see something gives an `image` (a data: URL, or
         several, each after its caption if it needs one), which goes after the text; `detail` "original" keeps
         small handwriting at the photo's own size. A job nobody is waiting for is `patient`: it goes first at
-        OpenAI's slow tier, whose tokens cost half.
+        OpenAI's slow tier, whose tokens cost half. `plan` is how one of the owner's plans is asked instead, when it
+        can do more than the key: {tools, instructions, effort, seconds} (esports_research.plan_for).
         The caller counts it against the budget (kind "quick"), per device.
         """
         started = time.monotonic()
@@ -576,7 +589,10 @@ class Assistant:
             **({"tool_choice": "required"} if web == "required" else {}),
         }
         response = None
-        if patient:
+        if plan:
+            deeper = {"instructions": instructions + plan["instructions"], "reasoning": {"effort": plan["effort"]}}
+            response = await self._planned({**body, **deeper}, plan["seconds"], plan["tools"])
+        if patient and response is None:
             try:
                 response = await self._post("/responses", {**body, "service_tier": "flex"}, seconds)
             except AssistantError as error:  # no room for it now, or no longer offered: neither is billed

@@ -40,6 +40,7 @@ import asyncio
 import hashlib
 import html
 import json
+import math
 import re
 import time
 from datetime import date, datetime, timedelta
@@ -49,7 +50,7 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 from aiohttp import web
 
-from . import bertso, card_design
+from . import bertso, card_design, esports_research
 from . import esports_archive as archive_mod
 from . import esports_brief as brief_mod
 from .ai import BudgetError, uncited
@@ -68,7 +69,7 @@ from .esports import (
     words,
 )
 from .esports_archive import Archive, days_of, same_pair, with_moments
-from .esports_money import in_dollars, with_dollars
+from .esports_money import dollars, in_dollars, with_dollars
 from .hub import log
 from .viewer import normalize_address
 
@@ -82,6 +83,7 @@ GUIDE_SOON_SECONDS = 12 * 3600
 GUIDE_OVER_SECONDS = 4 * 86400  # one that ended changes little
 GUIDE_AGAIN_SECONDS = 600  # «Actualizar», at most this often
 ASK_SECONDS = 300.0
+GUIDE_SECONDS = 420.0  # one of the owner's plans, which checks every video itself
 MAX_BROADCASTS, MAX_SESSIONS, MAX_MATCHES, MAX_VODS = 10, 18, 40, 3
 MAX_CHAPTERS, MAX_CASTERS, MAX_SOURCES = 40, 5, 4
 MAX_CHECKS = 30  # videos asked of their site per guide
@@ -744,6 +746,25 @@ def finish_guide(
 # -- the list and the guides -----------------------------------------------------------------------
 
 
+def importance(item: dict[str, Any]) -> int:
+    """How big a tournament is by itself: its tier and, inside it, its prize."""
+    tier = {"top": 300, "major": 200}.get(item.get("tier") or "", 100)
+    prize = dollars(item.get("prize"))
+    return tier + (min(99, round(15 * math.log10(max(1.0, prize / 1000)))) if prize else 0)
+
+
+def priority(item: dict[str, Any], followed: bool, filmed: bool) -> int:
+    """How much this house would want it now: what is on and about to start, its teams and what it looked for."""
+    if item["status"] == "live":
+        when = 60
+    elif item["status"] == "soon":
+        when = max(5, 45 - 2 * item["days"])
+    else:
+        when = 0
+    mine = 40 * followed + 15 * bool(item.get("asked")) + 10 * filmed
+    return when + mine + importance(item) // 10
+
+
 class Tournaments:
     """The tournaments of each game the house follows, and the guide of each one that was opened."""
 
@@ -758,6 +779,7 @@ class Tournaments:
         self._videos: dict[tuple[str, str], tuple[float, dict[str, Any] | None]] = {}
         self._together: dict[str, tuple[Any, dict[str, Any]]] = {}  # id -> (what it was made from, the guide)
         self.archive = Archive(briefing, self._asked)
+        self.rounds: Any = None  # what is looked up again during the day (esports_research.py)
         self._load()
 
     # -- kept -------------------------------------------------------------------------------------
@@ -912,6 +934,16 @@ class Tournaments:
                     if not duplicate.get(field):
                         duplicate[field] = item.get(field)
         items = unique
+        named = {
+            words(str(row.get("event") or ""))
+            for row in (self.briefing.briefs.get(game) or {}).get("matches") or []
+            if row.get("followed")
+        } - {""}
+        for item in items:
+            guide = self.together(item["id"]) or {}
+            followed = words(item["name"]) in named or any(row.get("followed") for row in guide.get("matches") or [])
+            item["importance"] = importance(item)
+            item["priority"] = priority(item, followed, bool(guide.get("sessions")))
         order = {"live": 0, "soon": 1, "over": 2}
         tiers = {tier: n for n, tier in enumerate(brief_mod.TIERS)}
 
@@ -927,10 +959,16 @@ class Tournaments:
             "game": game,
             "tournaments": items,
             "found": self.found.get(game),
+            "round": self.rounds.last(game) if self.rounds else None,
             "smart": self.briefing.smart or self.briefing.demo,
             # The years of the past its editions can be asked for at once, without the AI.
             "editions": self.briefing.demo or (self.briefing.pandascore is not None and bool(self.briefing.slug(game))),
         }
+
+    @staticmethod
+    def by_hand(key: str) -> bool:
+        """Whether a tournament is one of those kept by hand, which never ask the model (bertso.py)."""
+        return bertso.seed_of(key) is not None
 
     def tournament(self, key: str) -> dict[str, Any] | None:
         for items in self.history.values():
@@ -1348,6 +1386,7 @@ class Tournaments:
                 effort="low",
                 web="required",
                 seconds=ASK_SECONDS,
+                **esports_research.plan_for(briefing, game, ASK_SECONDS),
             )
         except (RuntimeError, ValueError, TimeoutError, aiohttp.ClientError) as error:
             log.warning("esports: the AI listed no tournaments of %s: %s", game, error)
@@ -1546,6 +1585,7 @@ class Tournaments:
                 effort="low",
                 web="required",
                 seconds=ASK_SECONDS,
+                **esports_research.plan_for(briefing, game, GUIDE_SECONDS),
             )
         except (RuntimeError, ValueError, TimeoutError, aiohttp.ClientError) as error:
             log.warning("esports: the AI made no guide of %s: %s", item.get("name"), error)
@@ -1892,6 +1932,8 @@ def setup(app: web.Application, briefing: Any) -> Tournaments:
     if briefing.esports is not None:
         briefing.esports.events = tournaments.on_youtube
     briefing.on_new_game = tournaments.new_game
+    briefing.tournaments = tournaments
+    tournaments.rounds = esports_research.Rounds(briefing, tournaments)
     app.router.add_get("/api/esports/tournaments", _list)
     app.router.add_post("/api/esports/tournaments/find", _find)
     app.router.add_get("/api/esports/tournaments/left", _left)
@@ -1906,6 +1948,8 @@ def setup(app: web.Application, briefing: Any) -> Tournaments:
     async def start(_app: web.Application) -> None:
         if not briefing.demo and briefing.esports is not None:
             ahead.append(asyncio.create_task(tournaments.run()))
+            if getattr(briefing.assistant, "agents", None) is not None:
+                ahead.append(asyncio.create_task(tournaments.rounds.run()))
 
     app.on_startup.append(start)
 

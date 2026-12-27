@@ -73,3 +73,17 @@ export function agendaStream(match, live, onAir) {
     choices.some((s) => s.live && channelOf(s.url) === channelOf(option.url)));
   return { ...first, url: scheduled?.url || first.sourceUrl };
 }
+
+/** The ways the championships found can be put in order; the server says how much each one is (esports_tournaments.py). */
+export const ORDERS = ["date", "priority", "importance"];
+const WHEN = { live: 0, soon: 1, over: 2 };
+
+const byDate = (a, b) =>
+  WHEN[a.status] - WHEN[b.status] || (a.status === "over" ? b.end.localeCompare(a.end) : a.status === "soon" ? a.start.localeCompare(b.start) : 0);
+
+/** Championships in the order asked for, those a search found always first. A tie goes by date. */
+export function inOrder(items, order = "date", hits = []) {
+  const found = new Set(hits);
+  return [...items].sort((a, b) =>
+    Number(found.has(b.id)) - Number(found.has(a.id)) || (order === "date" ? 0 : (b[order] || 0) - (a[order] || 0)) || byDate(a, b));
+}

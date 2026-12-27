@@ -1474,7 +1474,7 @@ in ChatGPT's security settings).
   asks, a guest or an unknown device goes to the key.
 - **What is left**: how much of the 5 hours and the week is used, and «Keep for
   yourself», the part of the plan Atalaya never spends (5 % at first). The
-  accounts are checked every four hours and with «Check», without a question.
+  accounts are checked every two hours and with «Check», without a question.
 - **What it may do**: no shell and no files. It gets the web search when the task
   needs it and Atalaya's own tools for that question only.
 - Voice and Alexa always use the key: they cannot wait for a client to start.

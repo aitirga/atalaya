@@ -28,7 +28,7 @@ OPUS = "claude:claude-opus-5-6"
 ASTRA = "codex:gpt-6.3-astra"
 API = "api"
 RESERVE = 5  # percent of a plan's window left to its owner
-CHECK_SECONDS = 4 * 3600
+CHECK_SECONDS = 2 * 3600
 FIRST_CHECK_SECONDS = 20
 AT_ONCE = 3  # each client run takes a few hundred MB
 WAIT_SECONDS = 20  # for one of those places; after it, the key answers
@@ -43,6 +43,9 @@ TASKS: dict[str, tuple[str, ...]] = {
     "house": (),  # everything else: the shopping list, the checkup, the notices
 }
 # Whose request is being answered: a function that says it, or None when Atalaya works by itself.
+# Work nobody asked for and that is not worth paying: only a plan with plenty left does it, never the key.
+sparing: ContextVar[bool] = ContextVar("agents_sparing", default=False)
+SPARE = 25  # percent of a plan such work always leaves
 asking: ContextVar[Callable[[], Awaitable[str | None]] | None] = ContextVar("agents_asking", default=None)
 
 
@@ -264,11 +267,11 @@ class Agents:
             return False
         return self.resting.get(name, 0) <= self.clock() and not self._spent(name)
 
-    def _spent(self, name: str) -> bool:
+    def _spent(self, name: str, reserve: int | None = None) -> bool:
         now = self.clock()
+        left = self.reserve if reserve is None else reserve
         return any(
-            row["used"] >= 100 - self.reserve and (row.get("resets") or now + 1) > now
-            for row in self.status[name].windows
+            row["used"] >= 100 - left and (row.get("resets") or now + 1) > now for row in self.status[name].windows
         )
 
     def order(self, task: str) -> list[str]:
@@ -285,6 +288,8 @@ class Agents:
     async def candidates(self, task: str) -> list[str]:
         """The choices of a task that can answer whoever is asking."""
         able = [choice for choice in self.order(task) if self.ready(split(choice)[0])]
+        if sparing.get():
+            able = [choice for choice in able if not self._spent(split(choice)[0], max(self.reserve, SPARE))]
         whose = asking.get()
         if able and whose is not None:
             person = await whose()
@@ -316,8 +321,11 @@ class Agents:
         self.last[task] = {"choice": choice, "at": int(self.clock())}
         return answer
 
-    async def respond(self, body: dict[str, Any], seconds: float, module: str) -> tuple[str, dict[str, Any]] | None:
+    async def respond(
+        self, body: dict[str, Any], seconds: float, module: str, helpers: list[TurnTool] | None = None
+    ) -> tuple[str, dict[str, Any]] | None:
         """A question written for OpenAI's Responses API, asked of a plan: its model and an answer of the same shape.
+        `helpers`: Atalaya's own tools it may use to answer (esports_research.py).
 
         None when no plan can answer it, and then it goes to the key as before."""
         tools = [tool.get("type") for tool in body.get("tools") or []]
@@ -337,7 +345,7 @@ class Agents:
                 seconds=seconds,
             )
             try:
-                answer = await self.ask(choice, task, ask)
+                answer = await self.ask(choice, task, ask, helpers)
             except AgentError:
                 continue
             return split(choice)[1], as_response(answer)

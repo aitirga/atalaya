@@ -279,7 +279,7 @@ async def category(esports: Any, name: str) -> str:
     return next((str(row["id"]) for row in rows if words(str(row.get("name") or "")) == words(name)), "")
 
 
-async def ask(assistant: Any, name: str, known: list[str]) -> dict[str, Any]:
+async def ask(assistant: Any, name: str, known: list[str], **plan: Any) -> dict[str, Any]:
     """What the AI says of a game's sources (PROMPT); raises what the assistant raises."""
     answer = await assistant.structured(
         PROMPT,
@@ -289,5 +289,6 @@ async def ask(assistant: Any, name: str, known: list[str]) -> dict[str, Any]:
         effort="low",
         web="required",
         seconds=ASK_SECONDS,
+        **plan,
     )
     return answer if isinstance(answer, dict) else {}

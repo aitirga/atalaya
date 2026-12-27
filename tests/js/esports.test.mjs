@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { inOrder } from "../../atalaya/web/static/js/esports-streams.js";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
@@ -70,4 +71,15 @@ test("media results keep live broadcasts first and only one card per playback UR
   const kick = { url: "https://kick.com/zonagemelosoficial", live: true };
   const vod = { url: "https://www.youtube.com/watch?v=abcdefghijk" };
   assert.deepEqual(mediaResults([vod, kick], [{ ...kick, viewers: 2 }, {}]), [kick, vod]);
+});
+
+test("championships go by date, by what this house wants or by how big they are, what was searched always first", () => {
+  const row = (id, status, end, priority, importance) => ({ id, status, start: end, end, priority, importance });
+  const rows = [row("old", "over", "2026-01-01", 30, 300), row("next", "soon", "2027-01-05", 90, 200), row("on", "live", "2026-12-30", 80, 100), row("late", "over", "2026-11-01", 30, 300)];
+  const ids = (order, hits) => inOrder(rows, order, hits).map((one) => one.id).join(" ");
+  assert.equal(ids(), "on next late old");
+  assert.equal(ids("priority"), "next on late old");
+  assert.equal(ids("importance"), "late old next on");
+  assert.equal(ids("importance", ["on"]), "on late old next");
+  assert.equal(rows[0].id, "old");
 });

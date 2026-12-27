@@ -54,8 +54,9 @@ from typing import Any
 import aiohttp
 from aiohttp import web
 
-from . import card_design, esports_board, esports_broadcasts, esports_sources
+from . import card_design, esports_board, esports_broadcasts, esports_research, esports_sources
 from . import esports_catalog as catalog
+from .agents.accounts import sparing
 from .ai import MAX_MESSAGE_CHARS, BudgetError, uncited
 from .assistant_routes import _body, _fail, _same_origin
 from .esports import (
@@ -668,6 +669,7 @@ class Briefing:
         self.catalog = esports.catalog if esports else dict(GAMES)
         self.extra: dict[str, dict[str, Any]] = {}  # game -> the sources a thorough look found (esports_sources.py)
         self.on_new_game: Callable[[str, str], None] = lambda _key, _address: None  # (esports_tournaments.py)
+        self.tournaments: Any = None  # (esports_tournaments.setup)
         self._sourcing: set[str] = set()
         self.custom: dict[str, dict[str, str]] = {}
         self.discovery = catalog.Discovery()
@@ -869,7 +871,8 @@ class Briefing:
             if self.smart:
                 self.assistant.budget.take("quick", address)
                 try:
-                    said = await esports_sources.ask(self.assistant, game.name, list(dict.fromkeys(known)))
+                    plan = esports_research.plan_for(self, key, catalog.DEEP_SECONDS)
+                    said = await esports_sources.ask(self.assistant, game.name, list(dict.fromkeys(known)), **plan)
                 except (RuntimeError, ValueError, TimeoutError, aiohttp.ClientError) as error:
                     log.warning("esports %s: the AI did not say its sources: %s", key, error)
             skip = {handle.casefold() for handle in known}
@@ -1439,7 +1442,7 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
                 if not isinstance(answer, dict) or not str(answer.get("headline") or "").strip():
                     raise EsportsError("empty AI briefing")
             except (RuntimeError, ValueError, TimeoutError, aiohttp.ClientError):
-                if facts is None:
+                if facts is None or sparing.get():  # by itself: the one there is already says more
                     raise
                 answer = {}
         design = card_design.fields(answer)
@@ -1517,7 +1520,8 @@ broadcasts. Use official_results for the results and add replay IDs as usual."""
                 return True
             except Exception as error:  # noqa: BLE001 - a broken feed must not take down other games
                 log.warning("esports: no briefing of %s: %s", key, type(error).__name__)
-                self.failures[key] = str(error) or type(error).__name__
+                if not sparing.get():
+                    self.failures[key] = str(error) or type(error).__name__
                 return False
             finally:
                 self.running.discard(key)

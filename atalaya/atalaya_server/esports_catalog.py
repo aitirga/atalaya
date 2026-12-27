@@ -16,13 +16,14 @@ from urllib.parse import urlsplit
 
 import aiohttp
 
-from . import esports_sources
+from . import esports_research, esports_sources
 from .content_search import SearchCache, day_of, intent, matcher
 from .esports import SAID_GAMES, Esports, EsportsError, Game, said_game, words
 
 MAX_CUSTOM = 24
 MAX_QUERY = 100
 MAX_ACTIVE = 12
+DEEP_SECONDS = 300.0  # what a plan may take to look into a new game
 HANDLE = re.compile(r"@[a-zA-Z0-9._-]{3,30}")
 LOGIN = re.compile(r"[a-z0-9_]{3,25}")
 CHANNEL_ID = re.compile(r"UC[\w-]{22}", re.ASCII)
@@ -198,6 +199,7 @@ class Discovery:
                         effort="low",
                         web="required",
                         seconds=esports_sources.ASK_SECONDS,
+                        **esports_research.plan_for(briefing, None, DEEP_SECONDS),
                     )
 
                 key = (address, assistant.model, " ".join(query.split()).casefold())

@@ -544,3 +544,6 @@
   .tl-sides .tn-sides b { font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) { .tl-panel, .br-pick { animation: none; } }
+
+/* how the championships are sorted, and when they were last looked up */
+.tn-order { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
