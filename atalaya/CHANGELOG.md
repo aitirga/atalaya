@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.184
+
+- Tus planes de Claude y ChatGPT responden en Atalaya, con modelo a elegir por tarea (se conectan en Ajustes › Asistente e IA). Vistas: páginas interactivas que hace el asistente. Esports: búsquedas a fondo, repaso automático durante el día, orden por prioridad o importancia y series sin spoilers. Qué ver: corrige una búsqueda sin reescribirla. Moonlight: «Forzar» cuando otra sesión ocupa el PC. Instrucciones paso a paso en Ajustes › Cómo se usa. Esta actualización tarda más de lo normal.
+
 ## 0.10.183
 
 - El detector de alimentos funciona con un juego abierto en el PC, reparte mejor las proporciones del plato y se pueden corregir moviendo las barras
