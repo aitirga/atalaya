@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.185
+
+- Moonlight: un juego abierto desde fuera de casa arranca con la tele sin HDR, para que no se vea lavado, y el HDR vuelve al terminar. Mientras alguien mira, las ventanas del otro monitor pasan a la tele. Si Steam pregunta algo antes de abrir un juego, el aviso sale en la tele y Atalaya lo dice. Esports: en «Prioridad», un campeonato terminado ya no va por delante de los que están en juego.
+
 ## 0.10.184
 
 - Tus planes de Claude y ChatGPT responden en Atalaya, con modelo a elegir por tarea (se conectan en Ajustes › Asistente e IA). Vistas: páginas interactivas que hace el asistente. Esports: búsquedas a fondo, repaso automático durante el día, orden por prioridad o importancia y series sin spoilers. Qué ver: corrige una búsqueda sin reescribirla. Moonlight: «Forzar» cuando otra sesión ocupa el PC. Instrucciones paso a paso en Ajustes › Cómo se usa. Esta actualización tarda más de lo normal.
