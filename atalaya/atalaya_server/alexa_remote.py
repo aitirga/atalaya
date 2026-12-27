@@ -643,6 +643,7 @@ class AlexaRemote:
                     viewer=Viewer(address="alexa", person=person),
                     actor="Alexa",
                     lang="es",
+                    hurry=True,
                 ):
                     if event.get("type") == "reply":
                         reply = str(event.get("text") or "")

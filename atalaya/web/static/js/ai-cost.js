@@ -10,6 +10,7 @@ const rates = new Map([
 export function costEstimate(rows) {
   let tokens = 0, web = 0, calls = 0, excluded = 0;
   for (const row of rows) {
+    if (row.who.endsWith(" plan")) continue; // answered by the owner's own plan (agents/): the key paid nothing
     const price = rates.get(row.who.split(" · ").at(-1));
     if (!price) {
       excluded += row.calls;

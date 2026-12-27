@@ -1455,6 +1455,32 @@ the browser asks once more. It lasts 820 days, because iPhones and Macs refuse
 any certificate that lasts longer than 825, and it is renewed a month before it
 ends.
 
+### Your Claude and ChatGPT plans
+
+Settings › Assistant and AI › «Your AI plans» connects your own Claude or ChatGPT
+plan, so what Atalaya asks the AI is answered with it instead of the
+`openai_api_key`. The official clients, Claude Code and Codex, come in the app
+unmodified and each one keeps its own sign-in: Atalaya never sees a password or
+a token. «Connect» shows the page to open; Claude gives a code to paste back,
+ChatGPT asks for the code Atalaya shows (it needs «device code» sign-in allowed
+in ChatGPT's security settings).
+
+- **Which one answers**: Claude Opus 5.6 by default and, when it cannot,
+  GPT-6.3-Astra; both can be changed, and each task (chat, esports, TV, music,
+  nutrition, papers, house) can have its own model or stay on the key. When no
+  plan can answer, the key does, so nothing stops.
+- **Whose it is**: a plan answers what its owner asks, on a device Atalaya knows
+  is theirs, and what Atalaya does by itself. What anybody else in the house
+  asks, a guest or an unknown device goes to the key.
+- **What is left**: how much of the 5 hours and the week is used, and «Keep for
+  yourself», the part of the plan Atalaya never spends (5 % at first). The
+  accounts are checked every four hours and with «Check», without a question.
+- **What it may do**: no shell and no files. It gets the web search when the task
+  needs it and Atalaya's own tools for that question only.
+- Voice and Alexa always use the key: they cannot wait for a client to start.
+- The sign-ins (`/data/agents`) are left out of Home Assistant's backups: after
+  restoring one, connect the plans again.
+
 ## Shopping list
 
 The cart tab is the family's shopping list, kept by Atalaya itself (in the app's

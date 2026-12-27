@@ -7,6 +7,7 @@ import { t } from "../i18n.js";
 import { costEstimate } from "../ai-cost.js";
 import { effectiveLang, setCards } from "../store.js";
 import { SectionHead, Toggle } from "../ui.js";
+import { AgentSettings } from "./agents.js";
 
 function AlexaStatus() {
   const [open, setOpen] = useState(false);
@@ -121,6 +122,7 @@ export function AssistantSettings({ store }) {
         <span class="grow">${t("sys.ai.cards")}<small class="muted">${t("sys.ai.cards.help")}</small></span>
         <${Toggle} on=${store.cards} onChange=${setCards} label=${t("sys.ai.cards")} />
       </div>
+      ${store.viewer.everyone && html`<${AgentSettings} />`}
       ${info.enabled && html`<${WeeklyCost} />`}
       <${AlexaStatus} />
       <h3>${t("sys.mcp")}</h3>

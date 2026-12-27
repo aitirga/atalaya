@@ -574,3 +574,21 @@ p.ai-line > .dot { flex: none; margin-top: 0.5em; }
 .ai-cost { padding: 12px; background: var(--surface-2); border-radius: var(--r-s); }
 .ai-cost summary { cursor: pointer; font-size: 14px; font-weight: 600; }
 .ai-cost p { margin: 8px 0 4px; font-size: 14px; }
+
+/* Settings: the owner's Claude and ChatGPT plans (agents.js) */
+.ag, .ag-plan, .ag-login, .ag-tasks { display: grid; gap: 10px; min-width: 0; }
+.ag-row { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ag-row .grow, .ag-choice > span { min-width: 0; }
+.ag small { display: block; font-size: 13px; }
+.ag-plan { padding: 12px; background: var(--surface-2); border-radius: var(--r-s); }
+.ag-row .search { flex: 1; min-width: 0; }
+.ag-code { font: 650 24px/1.2 var(--display); letter-spacing: 0.06em; user-select: all; -webkit-user-select: all; }
+.ag-window { display: grid; grid-template-columns: 5.5em 1fr auto; align-items: center; gap: 10px; }
+.ag-bar { height: 6px; border-radius: 99px; background: var(--surface-3, var(--line)); overflow: hidden; }
+.ag-bar i { display: block; height: 100%; border-radius: inherit; background: var(--ai); }
+.ag-bar i.high { background: var(--warn); }
+.ag-warn { color: var(--warn); }
+.ag-choice { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr); align-items: center; gap: 12px; }
+.ag-choice .select { width: 100%; min-width: 0; }
+.ag-tasks > summary { padding: 10px 0; font-weight: 560; cursor: pointer; }
+.ag-tasks[open] > .ag-choice { margin-bottom: 10px; }

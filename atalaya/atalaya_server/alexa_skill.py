@@ -337,6 +337,7 @@ class Skill:
                 viewer=Viewer(address="alexa"),
                 actor="Alexa",
                 lang="es",
+                hurry=True,
             ):
                 if event.get("type") == "reply":
                     reply = str(event.get("text") or "")

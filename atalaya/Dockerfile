@@ -19,6 +19,27 @@ RUN apk add --no-cache openssl tzdata iproute2 ffmpeg poppler-utils tesseract-oc
 COPY install_pose.py ./
 RUN python install_pose.py
 
+# The official clients of Claude and ChatGPT, unmodified, for the owner's own plans (atalaya_server/agents). Each
+# download is checked: Anthropic's signing key against the sum its documentation gives, Codex against its release.
+ARG CODEX_VERSION=0.180.0
+RUN set -e; \
+    wget -qO /etc/apk/keys/claude-code.rsa.pub https://downloads.claude.ai/keys/claude-code.rsa.pub; \
+    echo "395759c1f7449ef4cdef305a42e820f3c766d6090d142634ebdb049f113168b6  /etc/apk/keys/claude-code.rsa.pub" | sha256sum -c -; \
+    echo "https://downloads.claude.ai/claude-code/apk/stable" >> /etc/apk/repositories; \
+    apk add --no-cache bash claude-code; \
+    case "$(apk --print-arch)" in \
+      x86_64) sum=f23628aea0d7a2f5c42e74dcd844cb3694fc950871a4eefcae456fb91889892d ;; \
+      aarch64) sum=86a0ec0e3dbf19e3e8c202006d9d373f901bea4b4448725e0bdbb0f617fb9f76 ;; \
+      *) echo "no Codex for this machine"; exit 0 ;; \
+    esac; \
+    wget -qO /tmp/codex.zst "https://github.com/openai/codex/releases/download/rust-v$CODEX_VERSION/codex-$(apk --print-arch)-unknown-linux-musl.zst"; \
+    echo "$sum  /tmp/codex.zst" | sha256sum -c -; \
+    apk add --no-cache --virtual .unpack zstd; \
+    zstd -dq /tmp/codex.zst -o /usr/local/bin/codex; \
+    chmod 755 /usr/local/bin/codex; \
+    apk del .unpack; \
+    rm /tmp/codex.zst
+
 COPY config.yaml ./
 COPY atalaya_server ./atalaya_server
 COPY web ./web

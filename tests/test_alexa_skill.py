@@ -33,7 +33,7 @@ class Assistant:
     def __init__(self, reply: str = "Pongo Frieren por donde ibais.", seconds: float = 0.0) -> None:
         self.reply, self.seconds, self.asked, self.budget = reply, seconds, [], Budget()
 
-    async def chat(self, messages, *, mode, viewer, actor, lang):
+    async def chat(self, messages, *, mode, viewer, actor, lang, **_):
         self.asked.append((messages[-1]["content"], viewer.address, actor))
         await asyncio.sleep(self.seconds)
         yield {"type": "reply", "text": self.reply}

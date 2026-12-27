@@ -83,6 +83,9 @@ from . import (
 )
 from .access import NOTICE, Access, QuietStrangers, clean_host
 from .acme import DIRECTORY, PublicCertificate, challenge_app
+from .agents import Agents
+from .agents import routes as agent_routes
+from .agents.demo import demo_agents
 from .ai import Assistant
 from .app import create_app
 from .bill_mail import Mailbox
@@ -279,6 +282,9 @@ def main() -> None:
     # What the assistant wrote and whose each thing is (creations.py).
     assistant_dir = data / "assistant"
     assistant_dir.mkdir(exist_ok=True)
+    # The owner's Claude and ChatGPT plans: each client keeps its own sign-in here (agents/).
+    agents_dir = data / "agents"
+    agents_dir.mkdir(exist_ok=True, mode=0o700)
     # What is watched on the TV's Apple TV and the covers (watching.py).
     tv_dir = data / "tv"
     tv_dir.mkdir(exist_ok=True)
@@ -405,6 +411,8 @@ def main() -> None:
     # What each part of Atalaya asks of the model, per day: to follow the spend (ai_usage.py).
     assistant.usage = ai_usage.Usage(assistant_dir / "usage.json" if hub.mode != "demo" else None)
     ai_usage.setup(app, assistant.usage)
+    assistant.agents = demo_agents() if hub.mode == "demo" else Agents(agents_dir)
+    agent_routes.setup(app, assistant.agents, assistant_routes._viewer, assistant_routes._same_origin)  # noqa: SLF001
     # What to watch: the model recommends, public catalogs bring the facts (guide.py).
     if hub.mode != "demo":
         toolbox.guide = Guide(Catalog(tv_dir), assistant)

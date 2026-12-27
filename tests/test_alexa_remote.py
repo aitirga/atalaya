@@ -302,7 +302,7 @@ class Assistant:
 
         self.budget = Budget()
 
-    async def chat(self, messages, *, mode, viewer, actor, lang):
+    async def chat(self, messages, *, mode, viewer, actor, lang, **_):
         self.asked.append(messages[-1]["content"])
         yield {"type": "reply", "text": "Pongo el siguiente."}
 

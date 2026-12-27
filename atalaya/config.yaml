@@ -32,6 +32,10 @@ map:
   - ssl
   - media
 
+# The sign-ins of Claude Code and Codex (agents/) never go into a backup: after restoring one, connect them again.
+backup_exclude:
+  - "*_atalaya/agents"
+
 options:
   language: auto
   allowed_hosts: []

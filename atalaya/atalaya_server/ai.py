@@ -10,6 +10,8 @@ forgets it once it has answered. OpenAI is asked not to store it either.
   "build" (write automations and scripts as drafts to review).
 * Quick: one structured answer from a cheap model (`quick_model`, gpt-6-luna),
   for small jobs such as turning "leche, pan y fruta" into shopping list items.
+* Plans: with the owner's Claude or ChatGPT plan connected (agents/), both of the above are asked of it first,
+  through its official client, and of the key only when no plan can answer.
 * Voice: the Realtime API over WebRTC, straight from the browser to OpenAI. The
   server opens the call: it hands OpenAI the browser's offer together with the
   session it configures (model, voice, instructions, tools) in one request, so
@@ -22,6 +24,7 @@ requests per device and per day.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import contextlib
 import json
@@ -36,6 +39,9 @@ from typing import TYPE_CHECKING, Any, Literal
 import aiohttp
 
 from . import card_design
+from .agents.accounts import Agents, calling, split
+from .agents.clients import AgentError, Ask
+from .agents.turn import TurnTool
 from .ai_usage import Usage, caller, counted
 from .hub import log
 
@@ -56,6 +62,7 @@ MAX_MESSAGES = 40
 MAX_MESSAGE_CHARS = 6000
 MAX_TOOL_OUTPUT = 24_000
 REQUEST_TIMEOUT = 90
+AGENT_CHAT_SECONDS = 150  # an agent does all its steps in one go
 MAX_SDP = 32 * 1024  # a browser's offer is a few kB
 
 
@@ -259,21 +266,23 @@ class Assistant:
         self.https_port = 0
         # Jev, which does everyday orders without the model (router.py); None without a TypeSafe key.
         self.router: Router | None = None
+        self.agents = Agents(None)  # the owner's plans (agents/); __main__ gives the ones of the house
 
     @property
     def enabled(self) -> bool:
-        return bool(self._key)
+        return bool(self._key) or any(self.agents.ready(name) for name in self.agents.clients)
 
     def describe(self) -> dict[str, Any]:
         return {
             "enabled": self.enabled,
             "model": self.model if self.enabled else None,
-            "voice_model": self.voice_model if self.enabled else None,
+            "voice_model": self.voice_model if self._key else None,
             "quick_model": self.quick_model if self.enabled else None,
             "https_port": self.https_port or None,
         }
 
     async def close(self) -> None:
+        await self.agents.close()
         if self._http is not None:
             await self._http.close()
         if self.router is not None:
@@ -288,7 +297,15 @@ class Assistant:
         return self._http
 
     async def _post(self, path: str, body: dict[str, Any], seconds: float | None = None) -> dict[str, Any]:
-        if not self.enabled:
+        if path == "/responses":
+            module, who = calling(), caller()
+            answered = await self.agents.respond(body, seconds or REQUEST_TIMEOUT, module)
+            if answered is not None:
+                model, payload = answered
+                with contextlib.suppress(Exception):
+                    self.usage.add(who, f"{model} plan", counted(body, payload))
+                return payload
+        if not self._key:
             raise AssistantError("the assistant has no OpenAI key: set openai_api_key in the app's options")
         # A job that reads the web for a while (the day's esports) says how long it may take.
         patience = {"timeout": aiohttp.ClientTimeout(total=seconds)} if seconds else {}
@@ -307,7 +324,7 @@ class Assistant:
 
     async def _open_call(self, sdp: str, session: dict[str, Any]) -> str:
         """Answer a browser's WebRTC offer with a Realtime call configured by `session` (one request)."""
-        if not self.enabled:
+        if not self._key:
             raise AssistantError("the assistant has no OpenAI key: set openai_api_key in the app's options")
         form = aiohttp.FormData()  # a content type on each field makes it multipart, as OpenAI wants
         form.add_field("sdp", sdp, content_type="application/sdp")
@@ -353,9 +370,18 @@ class Assistant:
     # -- chat ------------------------------------------------------------------
 
     async def chat(
-        self, messages: Any, *, mode: str, viewer: Viewer, actor: str, lang: str | None, cards: bool = False
+        self,
+        messages: Any,
+        *,
+        mode: str,
+        viewer: Viewer,
+        actor: str,
+        lang: str | None,
+        cards: bool = False,
+        hurry: bool = False,
     ) -> AsyncIterator[dict[str, Any]]:
-        """Answer the last message, yielding what happens: tool calls, drafts, then the reply."""
+        """Answer the last message, yielding what happens: tool calls, drafts, then the reply. In a `hurry` (an
+        Echo waits a few seconds and no more) it goes straight to the key, which answers sooner than a client."""
         history = _clean_history(messages)
         if not history or history[-1]["role"] != "user":
             raise AssistantError("the last message must be the person's")
@@ -371,6 +397,18 @@ class Assistant:
         # Web chat only. Short orders, drafts, Alexa and voice keep their plain-text protocol.
         styled = cards and mode == "chat" and len(history[-1]["content"]) >= 32
         started = time.monotonic()
+        for choice in [] if hurry and self._key else await self.agents.candidates("chat"):
+            acted = False
+            try:
+                async for event in self._agent_chat(choice, history, viewer, mode, lang, context, styled):
+                    acted = acted or event["type"] != "reply"
+                    yield event
+                return
+            except AgentError:
+                if acted:  # what it did is done: asking another would do it twice
+                    raise AssistantError(
+                        "the agent stopped half way: look at what it did before asking again"
+                    ) from None
         extra = {}
         if styled:
             extra["text"] = {
@@ -401,15 +439,7 @@ class Assistant:
                     for part in item.get("content") or []
                     if part.get("type") == "output_text"
                 ).strip()
-                design = {}
-                if styled:
-                    with contextlib.suppress(ValueError):
-                        decoded = card_design.finish(json.loads(text), time.monotonic() - started)
-                        if isinstance(decoded, dict) and isinstance(decoded.get("reply"), str):
-                            text = decoded["reply"]
-                            if len(text) > 80:
-                                design = card_design.fields(decoded)
-                yield {"type": "reply", "text": text or "…", **design}
+                yield _reply(text, styled, started)
                 return
             for call in calls:
                 name = call.get("name", "")
@@ -423,6 +453,59 @@ class Assistant:
                     {"type": "function_call_output", "call_id": call.get("call_id"), "output": _clip(outcome)}
                 )
         yield {"type": "reply", "text": "He hecho demasiados pasos seguidos; dime cómo seguir."}
+
+    async def _agent_chat(
+        self,
+        choice: str,
+        history: list[dict[str, Any]],
+        viewer: Viewer,
+        mode: str,
+        lang: str | None,
+        context: Context,
+        styled: bool,
+    ) -> AsyncIterator[dict[str, Any]]:
+        """The chat answered by one of the owner's plans, with the same tools, told to the page as they are used."""
+        started = time.monotonic()
+        happened: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+
+        def offered(name: str, description: str, parameters: dict[str, Any], writes: bool) -> TurnTool:
+            async def run(arguments: dict[str, Any]) -> tuple[str, bool]:
+                outcome = await self.run_tool(name, arguments, context)
+                happened.put_nowait(_event_for(name, arguments, outcome))
+                return _clip(outcome), bool(outcome.get("ok"))
+
+            return TurnTool(name, description, parameters, run, writes)
+
+        tools = [
+            offered(tool.name, tool.description, tool.parameters, tool.writes)
+            for tool in self.toolbox.for_audience(CHAT, viewer.person)
+        ]
+        earlier = "\n\n".join(f"{said['role']}: {said['content']}" for said in history[:-1])
+        asked = f"The conversation so far:\n\n{earlier}\n\nNow they say:\n\n" if earlier else ""
+        ask = Ask(
+            instructions=self.instructions(viewer, mode, lang) + (card_design.PROMPT if styled else ""),
+            parts=[{"text": asked + str(history[-1]["content"])}],
+            model="",
+            schema=card_design.CHAT_SCHEMA if styled else None,
+            seconds=AGENT_CHAT_SECONDS,
+        )
+        work = asyncio.create_task(self.agents.ask(choice, "chat", ask, tools))
+        try:
+            while not work.done() or not happened.empty():
+                following = asyncio.create_task(happened.get())
+                await asyncio.wait({work, following}, return_when=asyncio.FIRST_COMPLETED)
+                if following.done():
+                    yield following.result()
+                else:
+                    following.cancel()
+            answer = await work
+        finally:
+            work.cancel()  # the person closed the page: the client is stopped too
+            await asyncio.gather(work, return_exceptions=True)
+        with contextlib.suppress(Exception):
+            took = {"calls": 1, "input": answer.input, "cached": answer.cached, "output": answer.output}
+            self.usage.add("assistant_routes", f"{split(choice)[1]} plan", took)
+        yield {**_reply(answer.text, styled, started), "by": split(choice)[0]}
 
     async def run_tool(self, name: str, arguments: Any, context: Context) -> dict[str, Any]:
         try:
@@ -621,6 +704,19 @@ def _clean_history(messages: Any) -> list[dict[str, Any]]:
         if isinstance(content, str) and content.strip():
             cleaned.append({"role": message["role"], "content": content[:MAX_MESSAGE_CHARS]})
     return cleaned
+
+
+def _reply(text: str, styled: bool, started: float) -> dict[str, Any]:
+    """The model's last words as the page takes them, with the card's looks when it chose them."""
+    design: dict[str, Any] = {}
+    if styled:
+        with contextlib.suppress(ValueError):
+            decoded = card_design.finish(json.loads(text), time.monotonic() - started)
+            if isinstance(decoded, dict) and isinstance(decoded.get("reply"), str):
+                text = decoded["reply"]
+                if len(text) > 80:
+                    design = card_design.fields(decoded)
+    return {"type": "reply", "text": text or "…", **design}
 
 
 def _clip(outcome: dict[str, Any]) -> str:
