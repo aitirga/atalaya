@@ -66,18 +66,18 @@ test("the timeline opens where the house is: half watched, the next one, today, 
   assert.equal(line.openingDay([], []), null);
 });
 
-test("without spoilers only the games played for sure and the marks that give nothing away", () => {
+test("without spoilers as many games as the best of says and only the marks that give nothing away", () => {
   const match = (id, format) => ({ id, a: id, b: "x", format });
   const matches = [match("m1", "Bo5"), match("m2", "Bo1"), match("m3", "Bo3")];
   const session = { chapters: [
     { at: 0, title: "Intro", safe: true },
-    { at: 100, match: "m1", a: "m1", b: "x", safe: true, exact: true, games: [100, 200, 300, 400, 500] },
+    { at: 100, match: "m1", a: "m1", b: "x", safe: true, exact: true, games: [100, 200, 300] },
     { at: 600, title: "m1 wins", safe: false },
     { at: 700, match: "m2", a: "m2", b: "x", safe: true, games: [700] },
   ] };
   const rows = line.trackOf(day("1", { matches: ["m1", "m2", "m3"] }), session, matches, true);
-  assert.deepEqual(rows.map((row) => [row.id, row.at, row.games.length]), [["m1", 100, 3], ["m2", 700, 0], ["m3", null, 0]]);
-  assert.equal(line.trackOf(day("1", { matches: ["m1"] }), session, matches, false)[0].games.length, 5);
+  assert.deepEqual(rows.map((row) => [row.id, row.at, row.games.length]), [["m1", 100, 5], ["m2", 700, 0], ["m3", null, 0]]);
+  assert.equal(line.trackOf(day("1", { matches: ["m1"] }), session, matches, false)[0].games.length, 3);
   const rounds = { chapters: [{ at: 0, title: "Round 1", safe: true }, { at: 90, title: "Carlsen wins", safe: false }] };
   assert.deepEqual(line.trackOf(day("1"), rounds, [], true).map((row) => row.chapter.title), ["Round 1"]);
   assert.deepEqual(line.trackOf(day("1", { matches: ["m1"] }), null, matches, true).map((row) => row.at), [null]);
@@ -117,4 +117,14 @@ test("a device remembers its place, and opens again what was left open a while a
   assert.equal(line.leftOpen(get, 1001), null);
   kept["esports.tn.last"] = "{broken";
   assert.equal(line.leftOpen(get, 1001), null);
+});
+
+test("a series that ended early shows the same games as one that went the distance", () => {
+  const shown = (games, format) => line.gamesShown(games, format, true);
+  assert.deepEqual(shown([1, 2, 3], "Bo5"), [1, 2, 3, null, null]);
+  assert.equal(shown([1, 2, 3, 4], "Bo5").length, shown([1, 2, 3, 4, 5], "Bo5").length);
+  assert.deepEqual(shown([1, 2], "Bo3"), [1, 2, null]);
+  assert.deepEqual(shown([1, 2, 3, 4], "Bo3"), [1, 2, 3]); // a game played again
+  assert.deepEqual([shown([1, 2, 3], null), shown([1], "Bo5"), shown(undefined, "Bo3"), shown([1, 2], "Bo1")], [[], [], [], []]);
+  assert.deepEqual(line.gamesShown([1, 2, 3], "Bo5", false), [1, 2, 3]);
 });

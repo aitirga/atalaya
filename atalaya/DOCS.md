@@ -932,8 +932,9 @@ Atalaya was restarting is not given more than ten minutes late. `GET
   show the day's matches: previous, next, or any of them, the same moment with other
   casters, and the day before or after.
 - **No spoilers.** The page shows no lengths, pictures or the sites' own titles, a
-  best of five always offers three games, and the sides of a match decided by an
-  earlier result (a semifinal, a final) are covered until tapped.
+  best of five always offers five games, played or not (one that is not there says so
+  only when tapped), and the sides of a match decided by an earlier result (a semifinal,
+  a final) are covered until tapped.
 - **Where each game is watched.** Following a new game looks thoroughly for the
   channels that broadcast and keep its championships, in Spanish and in English: the
   AI reads the web, YouTube shows which channels really hold whole broadcasts, and

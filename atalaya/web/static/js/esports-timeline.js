@@ -124,16 +124,23 @@ export function openingDay(days, sessions, { kept = null, state = () => ({}), st
   return (playable[0] || days[0]).date;
 }
 
-/** The games of a match that are played whatever happens: three of a best of five. The rest would say how it went. */
-export const sureGames = (format) => {
-  const best = Number(/^Bo(\d+)$/i.exec(format || "")?.[1]) || 0;
-  return best ? Math.floor(best / 2) + 1 : 1;
-};
+/**
+ * The moments of a match's games, for the buttons that jump to them; [] with fewer than two. While results are hidden
+ * there are as many as the best of says, five of a best of five, played or not: any other number would say how it
+ * went. One with no moment is null, and nothing tells it apart until somebody taps it.
+ */
+export function gamesShown(games, format, hidden) {
+  const known = games || [];
+  if (known.length < 2) return [];
+  if (!hidden) return known;
+  const best = Number(/^Bo(\d+)$/i.exec(format || "")?.[1]) || 0; // not known: nothing can be said
+  return best > 1 ? Array.from({ length: best }, (_, n) => known[n] ?? null) : [];
+}
 
 /**
  * What a day has, in order: its matches, each with its moment in the broadcast (`at`, null when it has none)
  * and its games, and the marks of the broadcast that are of no match («Round 3»). While results are hidden
- * only the marks that give nothing away, and only the games that are played for sure.
+ * only the marks that give nothing away, and as many games as could be played.
  */
 export function trackOf(day, session, matches, hidden) {
   const chapters = (session?.chapters || []).filter((chapter) => !hidden || chapter.safe);
@@ -142,9 +149,7 @@ export function trackOf(day, session, matches, hidden) {
     .filter(Boolean)
     .map((match, n) => {
       const chapter = chapters.find((one) => one.match === match.id) || null;
-      const games = chapter?.games || [];
-      const shown = hidden ? games.slice(0, sureGames(match.format)) : games;
-      return { kind: "match", id: match.id, n: n + 1, match, at: chapter ? chapter.at : null, exact: chapter?.exact !== false, games: shown.length > 1 ? shown : [] };
+      return { kind: "match", id: match.id, n: n + 1, match, at: chapter ? chapter.at : null, exact: chapter?.exact !== false, games: gamesShown(chapter?.games, match.format, hidden) };
     });
   const known = new Set(rows.map((row) => row.id));
   const told = new Set();

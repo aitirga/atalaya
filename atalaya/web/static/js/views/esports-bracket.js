@@ -8,12 +8,12 @@
 import { html, useEffect, useRef, useState } from "../../vendor/preact-htm.js";
 import { hourLabel, localDay } from "../blocks.js";
 import { drawOf, inHalf, matchPlace } from "../esports-bracket.js";
-import { stageName, sureGames } from "../esports-timeline.js";
+import { gamesShown, stageName } from "../esports-timeline.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { effectiveLang } from "../store.js";
 import { episodeState } from "./episode.js";
-import { LangTag, Sides, languageName, matchOptions } from "./esports-tournaments.js";
+import { GameJumps, LangTag, Sides, languageName, matchOptions } from "./esports-tournaments.js";
 import "../strings-esports.js";
 
 const WIDE = 146; // a match of the tree
@@ -86,9 +86,7 @@ function Picked({ picked, options, games, covered, hidden, opening, onReveal, on
           ${others.map((option) => html`<button type="button" key=${option.url} class="btn br-other" disabled=${busy} onClick=${() => onGo(option)} aria-label=${t("esports.tn.other_casters", { lang: languageName(option.language) })} title=${t("esports.tn.other_casters", { lang: languageName(option.language) })}><${LangTag} code=${option.language} /></button>`)}
         </div>`
       : html`<small class="hint">${t(match.status === "soon" ? "esports.tl.soon" : "esports.br.none")}</small>`}
-    ${games.length > 1 && html`<div class="tl-games" role="group" aria-label=${t("esports.tl.games")}>
-      ${games.map((at, n) => html`<button type="button" key=${at} disabled=${busy} onClick=${() => onGo({ ...first, at })} aria-label=${t("esports.tl.game.jump", { n: n + 1 })}>${t("esports.tl.game", { n: n + 1 })}</button>`)}
-    </div>`}
+    <${GameJumps} games=${games} busy=${busy} onGo=${(at) => onGo({ ...first, at })} />
     ${match.date && html`<button type="button" class="chip small" onClick=${() => onDay(match.date)}><${Icon} name="film" />${t("esports.br.day")}</button>`}
   </section>`;
 }
@@ -108,7 +106,7 @@ export function Bracket({ matches, sessions, lang, hidden, opening, onOpen, onSe
     if (!match) return null;
     const options = matchOptions(match, sessions, lang);
     const chapter = sessions.find((session) => session.id === options[0]?.session)?.chapters.find((one) => one.match === match.id);
-    const games = (chapter?.games || []).slice(0, hidden ? sureGames(match.format) : undefined);
+    const games = gamesShown(chapter?.games, match.format, hidden);
     return html`<${Picked} picked=${{ ...picked, match }} options=${options} games=${games} hidden=${hidden} covered=${!names && !shown.has(match.id)} opening=${opening}
       onReveal=${() => setShown((all) => new Set(all).add(match.id))} onGo=${go} onDay=${onDay} onClose=${() => setPicked(null)} />`;
   };

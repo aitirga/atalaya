@@ -280,6 +280,16 @@ export function Chapters({ chapters, hidden, revealed, onReveal, current = null,
   </ol>`;
 }
 
+/** The games of a match, each a jump to its start (esports-timeline.js, gamesShown). One with no moment looks like the
+ * others: it may not have been played, and only tapping it says that it is not there. */
+export function GameJumps({ games, busy, onGo }) {
+  if (!games.length) return null;
+  const go = (at, n) => (at === null ? toast(t("esports.tl.game.none", { n })) : onGo(at));
+  return html`<div class="tl-games" role="group" aria-label=${t("esports.tl.games")}>
+    ${games.map((at, i) => html`<button type="button" key=${i} disabled=${busy} onClick=${() => go(at, i + 1)} aria-label=${t("esports.tl.game.jump", { n: i + 1 })}>${t("esports.tl.game", { n: i + 1 })}</button>`)}
+  </div>`;
+}
+
 /** Where a match can be seen, in the language wanted first: inside a session at its moment, or a video of its own. */
 export function matchOptions(match, sessions, lang) {
   const options = [

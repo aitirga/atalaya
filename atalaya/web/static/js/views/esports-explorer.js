@@ -13,8 +13,8 @@
 //
 // The matches also go by their stages, and as the draw with nobody's name on it (views/esports-bracket.js).
 //
-// Without spoilers (the house's «Sin spoilers»): no lengths, no pictures, no titles of the sites' own, only the
-// games played for sure, and the sides of a match that an earlier result decided covered until somebody taps.
+// Without spoilers (the house's «Sin spoilers»): no lengths, no pictures, no titles of the sites' own, as many
+// games in a match as could be played, and the sides of a match that an earlier result decided covered until somebody taps.
 //
 // A championship kept by hand that is not a videogame (the bertsolari one) brings more of its own: its phases
 // and its final, and sessions whose chapters are phases with verses (views/esports-bertso.js).
@@ -30,7 +30,7 @@ import { Sheet } from "../sheet.js";
 import { Bracket } from "./esports-bracket.js";
 import { BertsoChampionship, BertsoStandings, PhaseList, Points } from "./esports-bertso.js";
 import { episodeState, loadEpisodes, useEpisodes } from "./episode.js";
-import { LangTag, MatchRow, Sides, clockLabel, guideError, inLanguage, languageName, span, startLanguage, statusLine, tierName, writeLanguage } from "./esports-tournaments.js";
+import { GameJumps, LangTag, MatchRow, Sides, clockLabel, guideError, inLanguage, languageName, span, startLanguage, statusLine, tierName, writeLanguage } from "./esports-tournaments.js";
 import { effectiveLang, readPref, store, toast, writePref } from "../store.js";
 import "../strings-esports.js";
 
@@ -178,9 +178,7 @@ function TrackMatch({ row, here, left, hidden, revealed, onReveal, busy, now, on
         <${Sides} a=${a} b=${b} covered=${covered} onReveal=${() => onReveal(match.id)} score=${hidden ? null : match.score} winner=${hidden ? null : match.winner} />
         <${SideLogo} key="b" src=${match.b_logo} name=${b} covered=${covered} />
       </div>
-      ${row.games.length > 0 && html`<div class="tl-games" role="group" aria-label=${t("esports.tl.games")}>
-        ${row.games.map((at, n) => html`<button type="button" key=${at} disabled=${busy} onClick=${() => onGo(null, at)} aria-label=${t("esports.tl.game.jump", { n: n + 1 })}>${t("esports.tl.game", { n: n + 1 })}</button>`)}
-      </div>`}
+      <${GameJumps} games=${row.games} busy=${busy} onGo=${(at) => onGo(null, at)} />
     </div>
   </li>`;
 }
