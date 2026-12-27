@@ -797,7 +797,7 @@ To see a game on the TV and on the Mac at once, play it on the TV and enter **De
 Moonlight. A game opened from outside the house starts with the TV out of HDR, which Moonlight
 would show washed out, and connecting turns HDR off too; it comes back two minutes after the last
 one leaves and the game closes. While somebody looks, windows that open on the PC's other monitor
-move to the TV, once each. If Steam asks something before it starts a game, the question goes to
+move to the TV, once each. The sound is heard in both places. If Steam asks something before it starts a game, the question goes to
 the TV and Atalaya says so.
 
 There can be two programs on the Mac: Moonlight itself and

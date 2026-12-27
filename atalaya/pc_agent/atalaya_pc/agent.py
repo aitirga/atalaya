@@ -40,6 +40,7 @@ from . import (
     pointer,
     power,
     scalers,
+    sound,
     steam,
     stream,
     virtualhere,
@@ -302,6 +303,8 @@ class Agent:
         self._ws: aiohttp.ClientWebSocketResponse | None = None
         self.mac = mac_play.create(self, stash_file.path.parent)  # a game played on a Mac, looked after here
         self.stream = stream.Stream(self)  # the TV seen through Moonlight too
+        layout = displays.profile(stash_file.path.parent / "displays" / "layout.json")
+        self.sound = sound.create(self, layout[0] if layout else None)  # and heard on the TV as well
 
     # --- what it shows ---------------------------------------------------------------------------
 
@@ -1340,6 +1343,7 @@ class Agent:
         layout = asyncio.create_task(displays.keep(self))
         mac_keeper = asyncio.create_task(self.mac.watch())
         stream_keeper = asyncio.create_task(self.stream.watch())
+        sound_keeper = asyncio.create_task(self.sound.watch())
         try:
             await self._connect()
         finally:
@@ -1347,6 +1351,7 @@ class Agent:
             layout.cancel()
             mac_keeper.cancel()
             stream_keeper.cancel()
+            sound_keeper.cancel()
             self.display.close()
             usb_keeper.cancel()
             pointer_keeper.cancel()

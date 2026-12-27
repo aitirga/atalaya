@@ -39,6 +39,9 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   (before the game, when `launch` comes with `sdr`), and gets it back two minutes after the last one left and the
   game closed; windows on the other monitor come to the TV, each once. `launch` also answers `asks` when Steam
   waits for somebody before it starts the game (its `console_log.txt` says so).
+- **sound** (`sound.py`, no order of its own): for whoever connects, Vibepollo makes its virtual speakers the
+  output. While they are, what they play is copied to the TV's own output, so that the room hears it too. Not
+  during a game played on a Mac alone.
 - **usb** (`virtualhere.py`): the devices of a VirtualHere hub (controllers, keyboard), taken with the
   client's own command line (`vhui64.exe -t "LIST"`, `"USE,<address>"`) when anything is opened (a game
   before it starts) and kept: every 20 s any that dropped is taken again, unless someone else uses it.

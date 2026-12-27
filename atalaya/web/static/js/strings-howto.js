@@ -37,7 +37,7 @@ addStrings("es", {
   "how.mac.1": "Si al abrir un juego sale que ya hay una sesión, pulsa «Forzar» en ese mismo aviso: quita la otra y abre la tuya.",
   "how.mac.2": "Forzar puede cerrar el juego que hubiera abierto, y se pierde lo no guardado.",
   "how.mac.3": "Con la partida ya en marcha, «Reconectar» desconecta cualquier Moonlight y vuelve a abrir el tuyo, sin cerrar el juego.",
-  "how.mac.4": "Para que se vea en la tele y en tu Mac a la vez: abre el juego con «Jugar en: Tele» y entra en «Desktop» desde Moonlight.",
+  "how.mac.4": "Para verlo y oírlo en la tele y en tu Mac a la vez: abre el juego con «Jugar en: Tele» y entra en «Desktop» desde Moonlight.",
   "how.mac.5": "Si lo abres desde fuera de casa, el PC quita el HDR para que no lo veas lavado, y lo recupera al terminar. Mientras miras, las ventanas del otro monitor pasan a la tele.",
 });
 
@@ -76,6 +76,6 @@ addStrings("en", {
   "how.mac.1": "If opening a game says there is already a session, tap “Force” on that same notice: it removes the other and opens yours.",
   "how.mac.2": "Forcing may close the game that was open, and what was not saved is lost.",
   "how.mac.3": "With the game already running, “Reconnect” disconnects any Moonlight and opens yours again, without closing the game.",
-  "how.mac.4": "To see it on the TV and on your Mac at once: open the game with “Play on: TV” and enter “Desktop” from Moonlight.",
+  "how.mac.4": "To see and hear it on the TV and on your Mac at once: open the game with “Play on: TV” and enter “Desktop” from Moonlight.",
   "how.mac.5": "If you open it away from home, the PC turns HDR off so that you do not see it washed out, and brings it back afterwards. While you look, the windows of the other monitor move to the TV.",
 });
