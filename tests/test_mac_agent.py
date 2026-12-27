@@ -13,7 +13,7 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "atalaya" / "mac_agent"))
-from atalaya_mac import agent, macos, moonlight  # noqa: E402
+from atalaya_mac import agent, macos, moonlight, vibepollo  # noqa: E402
 from atalaya_mac.config import Config  # noqa: E402
 
 PROGRAM = "/Applications/Moonlight.app/Contents/MacOS/Moonlight"
@@ -36,6 +36,10 @@ class FakeMac:
         self.stubborn = False
         self.opens = True
         self.sudo = True
+        self.known = []
+
+    def doors(self):
+        return self.known
 
     def version(self):
         return self.installed
@@ -187,7 +191,7 @@ async def test_only_the_moonlight_it_opened_is_closed(mac):
 async def test_a_moonlight_somebody_plays_with_is_not_interrupted(mac):
     system, player = mac
     system.running[5], system.awake = PROGRAM, {5}
-    with pytest.raises(moonlight.MoonlightError, match="Ya hay un Moonlight"):
+    with pytest.raises(moonlight.MoonlightError, match="Ya hay otro Moonlight"):
         await player.open(OPEN)
     assert system.asked == [] and system.ended == [] and system.peer
 
@@ -343,3 +347,36 @@ async def test_awdl_that_takes_long_to_go_off_delays_nothing_and_comes_back(mac,
     assert not await player.look() and asked == [False]
     await player.close()
     assert asked == [False, True] and system.peer
+
+
+async def test_making_room_closes_what_plays_here_and_puts_everybody_out_of_the_pc(both, monkeypatch):
+    normal, enhanced, player = both
+    door = vibepollo.Door("Salon-PC", (("10.0.0.2", 47984),), b"", b"", b"")
+    other = vibepollo.Door("Otro", (), b"", b"", b"")
+    normal.known = enhanced.known = [door, other]
+    asked = []
+    monkeypatch.setattr(vibepollo, "let_go", lambda doors: asked.append(doors) or True)
+    await player.open(OPEN)
+    normal.running = {5: PROGRAM, 6: PROGRAM, 7: f"{PROGRAM} stream Salon-PC Desktop --fps 60"}
+    normal.awake, normal.stubborn = {5}, True  # one plays, one only has its window open, one was lost sight of
+    program = agent.Agent(Config("http://atalaya:8099", "t"), player)
+    assert await program.handle({"op": "free", "host": "salon-pc"}) == {"free": True}
+    assert normal.running == {6: PROGRAM} and not enhanced.running and asked == [[door, door]]
+    assert player.said()["phase"] == "off" and normal.peer
+    assert (await player.open({**OPEN, "session": "beef1234"}))["open"]
+
+
+async def test_what_making_room_could_solve_is_said_as_such(mac):
+    system, player = mac
+    system.running[5], system.awake = PROGRAM, {5}
+    sent = []
+
+    class Socket:
+        async def send_json(self, message):
+            sent.append(message)
+
+    program = agent.Agent(Config("http://atalaya:8099", "t"), player)
+    await program._answer(Socket(), {"id": 1, **OPEN})
+    await program._answer(Socket(), {"id": 2, **OPEN, "width": 1})
+    replies = [message for message in sent if message["type"] == "reply"]
+    assert [(one["ok"], one.get("force")) for one in replies] == [(False, True), (False, None)]

@@ -11,6 +11,9 @@ Atalaya and follows only these orders:
   known ones, and the PC one it is already paired with. When the one asked for shows no picture in 25 s, the
   other one opens instead.
 - **close**: that Moonlight, and no other.
+- **free**: room for a game, asked only with Atalaya's «Force» or «Reconnect»: closes every Moonlight that plays on
+  this Mac and tells the PC to put out whoever is connected from any other device, as Moonlight's own «Quit» does. It
+  uses the pairing Moonlight or Enhanced keeps here, and checks that the PC is the one they paired with.
 - **video**: a web link in a Chrome of its own at full screen, and its remote: pause, jumps, speed, the Mac's
   volume, without spoilers or as it is, and closing it.
 - **probe**: how far home is (the time a connection to Atalaya takes), to choose the picture.

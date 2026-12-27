@@ -17,8 +17,13 @@ import { MacSignIn } from "./mac-video.js";
 const WHERE_PREF = "games.where";
 const AWAY_SECONDS = 120; // what the PC waits for somebody who left (its agent's mac_play.py)
 const SURE_MS = 5000;
+const FORCE_MS = 12000; // to read what is in the way and decide
+const SLOW_MS = 15000; // a Moonlight that has not connected by now may need opening again
 const onMac = () => /Mac/.test(navigator.platform || "") && navigator.maxTouchPoints < 2;
 const ask = (pc, body) => post(`api/pc/${encodeURIComponent(pc.id)}/mac`, body);
+
+/** What went wrong. When something has the PC's place, «Forzar» takes it: `again` asks the same with force. */
+const failed = (again) => (error) => toast(error.message, error.force ? { label: t("mac.force"), run: again, ms: FORCE_MS } : null);
 
 /** [where a tap plays: "tv" or "mac", choose] */
 export function usePlayTarget() {
@@ -44,11 +49,11 @@ export function useMacPlay(pc, onStarting) {
     asked.current = { appid: null, at: 0 };
     navigator.vibrate?.(8);
     onStarting?.(game); // the remote says how it goes
-    try {
-      await ask(pc, { action: "play", appid: game.appid, replace: !!other });
-    } catch (error) {
-      toast(error.message);
-    }
+    const play = (force) => {
+      const now = store.pc?.pcs?.find((item) => item.id === pc.id) || pc; // the toast may be answered later
+      return ask(pc, { action: "play", appid: game.appid, replace: !!inTheWay(now, game.appid), force }).catch(failed(() => play(true)));
+    };
+    await play(false);
   };
 }
 
@@ -144,16 +149,24 @@ export function MacGame({ pc }) {
   const card = useRef(null);
   useEffect(() => () => clearTimeout(timer.current), []);
   const starting = game?.phase === "starting";
+  const opened = !!game?.opened;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    setSlow(false);
+    if (!opened) return undefined;
+    const wait = setTimeout(() => setSlow(true), SLOW_MS);
+    return () => clearTimeout(wait);
+  }, [opened]);
   useEffect(() => {
     if (starting) card.current?.scrollIntoView({ block: "center" }); // it comes up above where the game was tapped
   }, [starting]);
   if (!game) return null;
   const { phase } = game;
-  const run = (action) => {
+  const run = (action, force = false) => {
     navigator.vibrate?.(8);
-    setBusy(action);
-    ask(pc, { action })
-      .catch((error) => toast(error.message))
+    setBusy(force ? "again" : action);
+    ask(pc, { action, force })
+      .catch(failed(() => run("resume", true)))
       .finally(() => setBusy(null));
   };
   const choose = (frames) => {
@@ -185,9 +198,10 @@ export function MacGame({ pc }) {
     </div>
     ${phase === "away" && html`<span class="mac-left" aria-hidden="true"><i style=${`width:${Math.round(((left ?? 0) / AWAY_SECONDS) * 100)}%`}></i></span>`}
     ${(phase === "starting" || phase === "ending") && html`<span class="mac-left going" aria-hidden="true"><i></i></span>`}
-    ${(phase === "away" || phase === "playing") &&
+    ${(phase === "away" || phase === "playing" || (opened && slow)) &&
     html`<div class="pc-row">
       ${phase === "away" && html`<button type="button" class="btn small mac-back" disabled=${!!busy} onClick=${() => run("resume")}><${Icon} name="play" />${t(busy === "resume" ? "mac.opening" : "mac.resume")}</button>`}
+      ${phase !== "away" && html`<button type="button" class="btn small quiet" title=${t("mac.again.hint")} disabled=${!!busy} onClick=${() => run("resume", true)}><${Icon} name="refresh" />${t(busy === "again" ? "mac.opening" : "mac.again")}</button>`}
       ${phase === "playing" && game.picture && game.picture !== "light" && html`<button type="button" class="btn small quiet" title=${t("mac.lighter.hint")} disabled=${!!busy} onClick=${() => run("lighter")}><${Icon} name="wave" />${t(busy === "lighter" ? "mac.opening" : "mac.lighter")}</button>`}
       <button type="button" class=${`btn small quiet${sure ? " danger" : ""}`} disabled=${!!busy} onClick=${close}><${Icon} name="x" />${t(busy === "close" ? "games.closing" : sure ? "games.close.confirm" : phase === "away" ? "mac.close_now" : "games.close")}</button>
     </div>`}

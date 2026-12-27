@@ -75,3 +75,10 @@ test("a video goes to a Mac that is there and has Chrome, and what it shows is r
   assert.equal(macVideo(house({ macs: [{ ...ready, online: false, state: { video } }] })), null);
   assert.equal(macVideo(house({ macs: [ready] })), null);
 });
+
+test("a game whose Moonlight has not connected yet can be opened again, not one still getting ready", () => {
+  const session = { id: "s", appid: 1, name: "Hades", phase: "starting", left: null };
+  assert.equal(macGame(house(), pc({ mac: { session } })).opened, true);
+  assert.equal(macGame(house(), pc({ mac: { session: { ...session, phase: "playing" } } })).opened, false);
+  assert.ok(!macGame(house({ starting: { pc: "p1", appid: 1, name: "Hades", step: "opening" } }), pc()).opened);
+});

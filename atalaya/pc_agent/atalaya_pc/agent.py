@@ -1220,6 +1220,7 @@ class Agent:
         except (TimeoutError, ValueError, OSError, ChromeError, MpvError, aiohttp.ClientError) as error:
             log.warning("%s failed: %s", order.get("op"), error)
             reply = {"type": "reply", "id": order.get("id"), "ok": False, "error": str(error) or type(error).__name__}
+            reply |= {"force": True} if getattr(error, "force", False) else {}
         if not ws.closed:
             await ws.send_json(reply)
         if self.quit.is_set():  # updating: the new version connects in a moment

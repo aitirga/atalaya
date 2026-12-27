@@ -6,6 +6,10 @@ opens Moonlight on it. From there on the PC looks after the session by itself: i
 connected, waits two minutes for somebody who left, closes the game and puts everything back. Atalaya follows
 what it says: it closes the Mac's Moonlight when the game is over, and puts to sleep again a PC it had woken
 for this. What was being played is kept, so that a restart of Atalaya in the middle changes nothing.
+
+Something else may have the PC's picture: a Moonlight on another device, one opened by hand, another game on the
+Mac. Nobody is put out without asking: the refusal says `force`, the page offers it, and asked again with it the Mac
+makes room (its agent's `free`) and this game takes its place. A game that already runs is not started again.
 """
 
 from __future__ import annotations
@@ -22,7 +26,7 @@ from typing import Any
 from aiohttp import web
 
 from .hub import HubError, log
-from .macs import Mac, Macs
+from .macs import AGENT_DIR, Mac, Macs
 from .pc import (
     MAC_VERSION,
     Link,
@@ -33,6 +37,7 @@ from .pc import (
     _NoSocket,
     _person,
     _run,
+    agent_version,
     at_least,
     in_use,
     mac_session,
@@ -53,6 +58,8 @@ FRAMES = frozenset({"auto", "native", "smooth", "retro"})
 PC_SECONDS = 90.0  # closing another game, the displays, Steam starting
 MAC_SECONDS = 45.0
 SLEEP_AFTER_SECONDS = 120.0  # a PC woken for a game: Steam has this long to save it to the cloud
+FORCE_VERSION = (0, 17)  # the PC's agent that takes the place of who is connected, and the Mac's that makes room
+FREE_VERSION = (0, 4)
 LET_GO_SECONDS = 20.0  # after a game: Vibepollo takes some 10 s to see that its Moonlight is gone
 MISSING_SECONDS = 15.0  # a PC that no longer speaks of the session, nor of how it ended (its agent started again)
 
@@ -124,9 +131,16 @@ class MacPlay:
     # --- what is asked ---------------------------------------------------------------------------
 
     async def play(
-        self, pc_id: str, appid: Any, actor: str = "", mac_id: str | None = None, replace: bool = False
+        self,
+        pc_id: str,
+        appid: Any,
+        actor: str = "",
+        mac_id: str | None = None,
+        replace: bool = False,
+        force: bool = False,
     ) -> dict[str, Any]:
-        """The game on the Mac. The one already being played there is just opened again."""
+        """The game on the Mac. The one already being played there is just opened again. `replace` closes another game
+        on the PC; `force`, the one on the Mac and whatever Moonlight is connected."""
         item = self.pcs.get(pc_id)
         game = next((game for game in item.games if game["appid"] == appid), None) if _appid(appid) else None
         if game is None:
@@ -135,12 +149,14 @@ class MacPlay:
             raise PcError("Ya se está abriendo un juego en el Mac")
         async with self._lock:
             mac, mac_link = self.macs.ready(mac_id)
+            if force and (self._waiting(pc_id) or {}).get("appid") == appid:
+                return await self._take_back(pc_id, mac, mac_link, force)
             if self._alive(pc_id) and self.session["appid"] == appid:
                 return await self._open(mac_link, item.name)
-            link = self.pcs.links.get(pc_id)
+            link, before, mine = self.pcs.links.get(pc_id), self.session, False
             woke = link is None or item.slept is not None
             if link is not None and not woke:
-                self._refuse_busy(link, appid, replace)
+                self._refuse_busy(link, appid, replace, force)
             step = self._step(pc_id, game, "waking" if woke else "preparing")
             try:
                 probe, link = await asyncio.gather(
@@ -150,15 +166,20 @@ class MacPlay:
                 if not at_least(link.version, MAC_VERSION):
                     raise PcError("El PC está terminando de actualizarse: prueba en un momento")
                 step("preparing")
-                link = await self._let_go(pc_id, link)
-                self._refuse_busy(link, appid, replace)
-                picture = network(probe)
+                if not force:
+                    link = await self._let_go(pc_id, link)
+                self._refuse_busy(link, appid, replace, force)
+                if force:
+                    if before and before["pc"] == pc_id and mac_session(link.state):
+                        woke = woke or before["woke"]
+                    link = await self._clear(pc_id, link, mac_link)
+                picture, mine = network(probe), True
                 self.session = {
                     **{"id": secrets.token_hex(4), "pc": pc_id, "mac": mac.id, "appid": appid},
                     **{"picture": picture, "woke": woke},
                 }
                 self._changed()  # kept before the PC changes: a restart here still follows it
-                started = await self._start_pc(link, replace)
+                started = await self._start_pc(link, replace, force)
                 step("opening")
                 try:
                     await self._open(mac_link, item.name)
@@ -167,7 +188,10 @@ class MacPlay:
                         await link.ask("mac", seconds=PC_SECONDS, action="close")
                     raise
             except BaseException:
-                self.session = None
+                if mine:
+                    self.session = None
+                elif before is not None:  # it may have been closed to make room
+                    self._later(self._check_missing(before))
                 raise
             finally:
                 self.starting = None
@@ -196,18 +220,59 @@ class MacPlay:
             link = self.pcs.links.get(pc_id, link)
         return link
 
-    def _refuse_busy(self, link: Link, appid: int, replace: bool) -> None:
+    def _refuse_busy(self, link: Link, appid: int, replace: bool, force: bool = False) -> None:
         """What the page asks about first, said before anything is woken or closed."""
         state = link.state
-        if session := mac_session(state):
-            raise PcError(f"{session.get('name') or 'Otro juego'} sigue abierto en el Mac")
+        session = mac_session(state)
+        if session and not force:
+            name = session.get("name") or "Otro juego"
+            raise PcError(f"{name} sigue abierto en el Mac. Forzar lo cierra sin guardar.", force=True)
         steam = state.get("steam") if isinstance(state.get("steam"), dict) else {}
-        if steam.get("game") and steam["game"] != appid and not replace:
-            raise PcError(f"El PC está con {steam.get('name') or 'otro juego'}")
+        there = steam.get("game")
+        if there and there not in (appid, (session or {}).get("appid")) and not replace:
+            raise PcError(f"El PC está con {steam.get('name') or 'otro juego'}. Forzar lo cierra sin guardar.", True)
         if "mac" in state and state["mac"] is None:
             raise PcError("El PC no tiene Vibepollo, que es lo que envía el juego al Mac")
-        if (state.get("mac") or {}).get("clients") and not self._leaving():
-            raise PcError("Ya hay un Moonlight conectado al PC. Ciérralo y vuelve a probar.")
+        if (state.get("mac") or {}).get("clients") and not self._leaving() and not force:
+            raise PcError("Ya hay otro Moonlight conectado al PC. Forzar lo desconecta y abre el tuyo.", force=True)
+
+    async def _clear(self, pc_id: str, link: Link, mac_link: Link) -> Link:
+        """Everything out of the way of a new game: the one on the Mac closed, and nobody connected."""
+        if not at_least(link.version, FORCE_VERSION):
+            raise PcError("El PC está terminando de actualizarse: prueba en un momento")
+        if mac_session(link.state):
+            await link.ask("mac", seconds=PC_SECONDS, action="close")
+        await self._free(pc_id, mac_link)
+        return self.pcs.links.get(pc_id, link)
+
+    async def _free(self, pc_id: str, mac_link: Link) -> None:
+        """Whoever is connected to the PC, from this Mac or from any other device, put out of it."""
+        if not at_least(mac_link.version, FREE_VERSION):
+            raise PcError("El Mac está terminando de actualizarse: prueba en un momento")
+        said = await mac_link.ask("free", seconds=MAC_SECONDS, host=self.pcs.get(pc_id).name)
+        if isinstance(said, dict) and said.get("free") is True:
+            return
+        end = time.monotonic() + LET_GO_SECONDS  # it could not ask the PC, but it closed its own
+        while (link := self.pcs.links.get(pc_id)) and (link.state.get("mac") or {}).get("clients"):
+            if time.monotonic() > end:
+                raise PcError("No he podido desconectar al otro Moonlight: ciérralo en su aparato", force=True)
+            await asyncio.sleep(0.25)
+
+    async def _take_back(self, pc_id: str, mac: Mac, mac_link: Link, force: bool) -> dict[str, Any]:
+        """The game that already runs for a Mac, on this one, also when it is not the one kept here. `force` puts out
+        first whoever has its picture."""
+        now, kept = self._waiting(pc_id), self.session
+        if now is None:
+            raise PcError("Ya no hay ningún juego esperando")
+        if kept is None or kept["id"] != now["id"]:
+            kept = {"id": now["id"], "pc": pc_id, "mac": None, "appid": now["appid"], "picture": None, "woke": False}
+        if kept["mac"] != mac.id:
+            kept = {**kept, "mac": mac.id, "picture": network(await self._distance(mac_link))}
+        self.session = kept
+        self._changed()
+        if force:
+            await self._free(pc_id, mac_link)
+        return await self._open(mac_link, self.pcs.get(pc_id).name)
 
     @staticmethod
     async def _distance(mac_link: Link) -> float | None:
@@ -217,7 +282,7 @@ class MacPlay:
             return float(ms) if isinstance(ms, int | float) and not isinstance(ms, bool) else None
         return None
 
-    async def _start_pc(self, link: Link, replace: bool) -> dict[str, Any]:
+    async def _start_pc(self, link: Link, replace: bool, force: bool) -> dict[str, Any]:
         session = self.session
         done = await link.ask(
             "mac",
@@ -227,6 +292,7 @@ class MacPlay:
             appid=session["appid"],
             **self._motion(session),
             replace=replace,
+            force=force,
             **SCREEN,
         )
         return done if isinstance(done, dict) else {}
@@ -269,12 +335,20 @@ class MacPlay:
             return False
         return now.get("id") == kept["id"] and now.get("phase") != "ending"
 
-    async def resume(self, pc_id: str, light: bool = False) -> dict[str, Any]:
-        """Back to the game that waits, on the Mac it was on; `light` opens it again with a smaller picture."""
+    def _waiting(self, pc_id: str) -> dict[str, Any] | None:
+        """The game the PC has for a Mac, whether it is the one kept here or not."""
+        link = self.pcs.links.get(pc_id)
+        now = mac_session(link.state) if link else None
+        return now if now and now.get("phase") != "ending" else None
+
+    async def resume(self, pc_id: str, light: bool = False, force: bool = False) -> dict[str, Any]:
+        """Back to the game that waits, on the Mac it was on; `light` opens it again with a smaller picture and
+        `force` from nothing, whatever has its place."""
         async with self._lock:
-            if self.session is None or self.session["pc"] != pc_id or not self._alive(pc_id):
-                raise PcError("Ya no hay ningún juego esperando")
-            _mac, mac_link = self.macs.ready(self.session["mac"])
+            alive = self._alive(pc_id)
+            mac, mac_link = self.macs.ready(self.session["mac"] if alive else None)
+            if force or not alive:
+                return await self._take_back(pc_id, mac, mac_link, force)
             if light and self.session["picture"] != "light":
                 self.session["picture"] = "light"
                 self._changed()
@@ -386,7 +460,8 @@ def setup(app: web.Application, play: MacPlay) -> None:
 
 
 async def _mac(request: web.Request) -> web.Response:
-    """{action: play, appid, replace?} | {action: resume|lighter|close} | {action: frames, appid, frames}."""
+    """{action: play, appid, replace?, force?} | {action: resume, force?} |
+    {action: lighter|close} | {action: frames, appid, frames}."""
     play, pc_id = request.app[MAC_PLAY], request.match_info["id"]
 
     async def job(pcs: Pcs, body: dict[str, Any]) -> Any:
@@ -401,9 +476,10 @@ async def _mac(request: web.Request) -> web.Response:
                 request.remote or "",
                 mac_id=mac if isinstance(mac, str) else None,
                 replace=body.get("replace") is True,
+                force=body.get("force") is True,
             )
         if action in ("resume", "lighter"):
-            return await play.resume(pc_id, light=action == "lighter")
+            return await play.resume(pc_id, light=action == "lighter", force=body.get("force") is True)
         if action == "close":
             return await play.close(pc_id)
         if action == "frames":
@@ -422,6 +498,7 @@ class DemoMac(Link):
 
     def __init__(self) -> None:
         super().__init__(_NoSocket())  # type: ignore[arg-type]
+        self.version = agent_version(AGENT_DIR)
         self.state = {"phase": "off", "session": None, "error": None, "video": None}
         self.said: Callable[[], None] = lambda: None
 
@@ -474,9 +551,9 @@ class DemoMac(Link):
                 **{"phase": "open", "session": args.get("session"), "error": None},
                 **{"client": args.get("client") or "enhanced", "instead": False},
             }
-        elif op == "close":
+        elif op in ("close", "free"):
             self.state = {**self.state, "phase": "off", "session": None, "error": None}
-        return {"ok": True}
+        return {"ok": True, "free": True}
 
 
 def demo(pcs: Pcs) -> MacPlay:

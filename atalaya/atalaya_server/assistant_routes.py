@@ -196,8 +196,8 @@ async def _viewer(request: web.Request) -> Viewer:
     return await request.app[TOOLBOX].hub.identify(normalize_address(request.remote))
 
 
-def _fail(message: str, status: int = 400) -> web.Response:
-    return web.json_response({"ok": False, "error": message}, status=status)
+def _fail(message: str, status: int = 400, **more: Any) -> web.Response:
+    return web.json_response({"ok": False, "error": message, **more}, status=status)
 
 
 async def _chat(request: web.Request) -> web.StreamResponse:

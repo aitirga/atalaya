@@ -49,6 +49,7 @@ class World:
         self.client, self.pcs, self.play = client, pcs, play
         self.tasks = []
         self.ms = 4.0
+        self.free = True  # whether the Mac could ask the PC to put everybody out
 
     async def post(self, path, body, method="post"):
         return await getattr(self.client, method)(path, json=body, headers=origin(self.client))
@@ -81,7 +82,7 @@ class World:
             "/api/mac/agent",
             self.mac_token,
             hello,
-            lambda order: {"ms": self.ms} if order["op"] == "probe" else {"open": True},
+            lambda order: {"ms": self.ms} if order["op"] == "probe" else {"open": True, "free": self.free},
         )
 
     def session(self, phase="playing", **more):
@@ -365,6 +366,59 @@ async def test_somebody_elses_moonlight_is_said_at_once(world):
     await world.pc.say({**IDLE, "mac": {"clients": 1, "session": None, "last": None}})
     status, answer = await world.ask(action="play", appid=HADES)
     assert status != 200 and "Moonlight" in answer["error"] and world.pc.asked("mac") == []
+
+
+async def test_forcing_puts_out_who_is_connected_and_opens_this_one(world):
+    await world.pc.say({**IDLE, "mac": {"clients": 1, "session": None, "last": None}})
+    status, answer = await world.ask(action="play", appid=HADES)
+    assert status != 200 and answer["force"] is True and world.mac.asked("free") == []
+    status, _answer = await world.ask(action="play", appid=HADES, force=True)
+    assert status == 200 and world.mac.asked("free")[0]["host"] == "SALON-PC"
+    (start,) = world.pc.asked("mac")
+    assert start["action"] == "start" and start["force"] is True and start["replace"] is False
+    assert [order["op"] for order in world.mac.orders] == ["probe", "free", "open"]
+
+
+async def test_forcing_another_game_closes_the_one_on_the_mac_but_never_one_not_spoken_of(world):
+    await world.ask(action="play", appid=HADES)
+    await world.pc.say(world.session())
+    status, answer = await world.ask(action="play", appid=PORTAL)
+    assert status != 200 and answer["force"] is True and "Hades" in answer["error"]
+    assert (await world.ask(action="play", appid=PORTAL, force=True))[0] == 200
+    assert [order["action"] for order in world.pc.asked("mac")] == ["start", "close", "start"]
+    assert world.play.session["appid"] == PORTAL
+
+    world.play.session = None
+    await world.pc.say({**IDLE, "steam": {"game": PORTAL, "name": "Portal 2"}, "mac": {"clients": 1, "session": None}})
+    status, answer = await world.ask(action="play", appid=HADES, force=True)  # the page did not know of it
+    assert status != 200 and answer["force"] is True and "Portal 2" in answer["error"]
+    assert len(world.pc.asked("mac")) == 3 and len(world.mac.asked("free")) == 1
+
+
+async def test_reconnecting_keeps_the_game_also_when_it_is_not_the_one_kept_here(world):
+    await world.ask(action="play", appid=HADES)
+    await world.pc.say(world.session())
+    session = world.play.session
+    assert (await world.ask(action="resume", force=True))[0] == 200
+    assert [order["op"] for order in world.mac.orders][-2:] == ["free", "open"] and world.play.session == session
+
+    world.play.session = None  # Atalaya lost its file
+    assert (await world.ask(action="play", appid=HADES, force=True))[0] == 200
+    assert world.play.session["id"] == session["id"] == world.mac.asked("open")[-1]["session"]
+    assert [order["action"] for order in world.pc.asked("mac")] == ["start"]  # the game itself was never touched
+
+
+async def test_a_mac_that_cannot_ask_the_pc_waits_for_it_to_be_free(world, monkeypatch):
+    monkeypatch.setattr(mac_play, "LET_GO_SECONDS", 0.3)
+    world.free = False
+    await world.pc.say({**IDLE, "mac": {"clients": 1, "session": None, "last": None}})
+    status, answer = await world.ask(action="play", appid=HADES, force=True)
+    assert status != 200 and "No he podido" in answer["error"] and world.pc.asked("mac") == []
+    assert world.play.session is None and world.play.starting is None
+    asked = asyncio.create_task(world.ask(action="play", appid=HADES, force=True))
+    await asyncio.sleep(0.1)
+    await world.pc.say(IDLE)
+    assert (await asked)[0] == 200
 
 
 async def test_an_unknown_key_does_not_connect_and_a_code_works_once(world):

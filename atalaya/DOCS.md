@@ -783,6 +783,11 @@ game**. Close Moonlight and the game waits two minutes, with **Back to the game*
 go back to how they were, and so does the Mac's Wi-Fi. A PC that Atalaya woke for this goes
 back to sleep. The PC looks after all of it, so a restart of Atalaya does not stop the game.
 
+When something else has the PC's place (a Moonlight on another device or opened by hand, another
+game on the Mac), Atalaya says what it is with a **Force** button: that one is disconnected or
+closed, and yours opens. **Reconnect**, while you play or when Moonlight takes long to open, does
+the same without closing the game.
+
 While you play, **Native · Smoother · Old game** chooses what Lossless Scaling does with that
 game, at once, and it is remembered for it. **Smoother** makes up the frames missing to the
 picture's rate, for games stuck at 30 or 60 fps, and adds a little lag; **Old game** also

@@ -5,8 +5,8 @@ Atalaya, the Mac or the network never leaves the PC half changed, nor closes a g
 
 - before anything changes, the displays are written to a file (the windows are too, by desktop.py);
 - the monitor becomes the only display, at the size and rate the stream wants, and the game starts;
-- Vibepollo's own log says when somebody connects and leaves (CLIENT CONNECTED / DISCONNECTED). Left
-  alone, the game waits AWAY_SECONDS for somebody to come back, and is then closed as a person would;
+- Vibepollo's own log says when somebody connects and leaves (HostLog). Left alone, the game
+  waits AWAY_SECONDS for somebody to come back, and is then closed as a person would;
 - however it ends (the game closed, nobody came back, asked from Atalaya, or found half done after a
   restart) the same steps undo it: the game, the displays, the windows. Doing them twice does no harm.
 
@@ -45,11 +45,23 @@ SIZES = {(1280, 720), (1920, 1080), (1920, 1200), (2560, 1440), (2560, 1600), (3
 RATES = frozenset({60, 120})
 _ID = re.compile(r"[0-9a-f]{8,32}")
 _CONNECTED, _LEFT = "CLIENT CONNECTED", "CLIENT DISCONNECTED"
+_SESSION = re.compile(r"session_history: (begin|end)_session uuid=([0-9A-Fa-f-]+)")
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
+class Taken(ValueError):
+    """The PC is with something else; asked again with `force`, that is closed (Atalaya offers it)."""
+
+    force = True
+
+
 class HostLog:
-    """How many Moonlights are connected to Vibepollo, from the log it writes (one file per start)."""
+    """How many Moonlights are connected to Vibepollo, from the log it writes (one file per start).
+
+    Each session is followed by its name, from its beginning to its end. Counting CLIENT CONNECTED and DISCONNECTED
+    is only for a Vibepollo that does not name them: it writes no DISCONNECTED for a session it closes itself (left
+    with Moonlight's «Quit»), and that one would be counted as connected for ever.
+    """
 
     def __init__(self, folder: Path | None) -> None:
         self.folder = folder
@@ -57,6 +69,7 @@ class HostLog:
         self._at = 0
         self._rest = b""
         self._clients = 0
+        self._sessions: set[str] | None = None  # None: this log has not named any
 
     def clients(self) -> int | None:
         """Connected now; None when there is no Vibepollo here to ask."""
@@ -67,22 +80,34 @@ class HostLog:
             if newest is None:
                 return None
             if newest != self._path or newest.stat().st_size < self._at:  # it started again: nobody is connected
-                self._path, self._at, self._rest, self._clients = newest, 0, b"", 0
+                self._path, self._at, self._rest, self._clients, self._sessions = newest, 0, b"", 0, None
             with newest.open("rb") as handle:
                 handle.seek(self._at)
                 data = handle.read()
         except OSError as error:
             log.debug("could not read Vibepollo's log: %s", error)
-            return self._clients if self._path else None
+            return self._count() if self._path else None
         self._at += len(data)
         *lines, self._rest = (self._rest + data).split(b"\n")
         for raw in lines:
             line = raw.decode("utf-8", "replace").rstrip()
-            if line.endswith(_CONNECTED):
+            if found := _SESSION.search(line):
+                self._sessions = self._sessions or set()
+                (self._sessions.add if found[1] == "begin" else self._sessions.discard)(found[2])
+            elif line.endswith(_CONNECTED):
                 self._clients += 1
             elif line.endswith(_LEFT):
                 self._clients = max(0, self._clients - 1)
-        return self._clients
+        return self._count()
+
+    def _count(self) -> int:
+        return self._clients if self._sessions is None else len(self._sessions)
+
+    def forget(self) -> None:
+        """Nobody is connected, whatever was read: Vibepollo has just been told to put everybody out."""
+        self._clients = 0
+        if self._sessions is not None:
+            self._sessions = set()
 
 
 def host_logs() -> Path | None:
@@ -332,12 +357,15 @@ class MacPlay:
             if self.session is not None:
                 if self.session.appid == wanted.appid and self.session.phase != "ending":
                     return {"ready": True, "running": True, "session": self.session.id}
-                raise ValueError(f"{self.session.name} sigue abierto en el Mac")
+                raise Taken(f"{self.session.name} sigue abierto en el Mac. Forzar lo cierra sin guardar.")
             await self.look()
             if self.clients is None:
                 raise OSError("No encuentro Vibepollo en este PC")
+            if self.clients and order.get("force") is True:  # Atalaya has made room (the Mac's `free`)
+                self.host.forget()
+                self.clients = 0
             if self.clients:
-                raise ValueError("Ya hay un Moonlight conectado a este PC. Ciérralo y vuelve a probar.")
+                raise Taken("Ya hay otro Moonlight conectado al PC. Forzar lo desconecta y abre el tuyo.")
             steam = self.agent.steam
             steam.require()
             await asyncio.to_thread(steam.games)
@@ -347,7 +375,8 @@ class MacPlay:
             running = await asyncio.to_thread(self._running)
             if running and running != wanted.appid:
                 if order.get("replace") is not True:
-                    raise ValueError(f"El PC está con {steam.names.get(running, 'otro juego')}")
+                    other = steam.names.get(running, "otro juego")
+                    raise Taken(f"El PC está con {other}. Forzar lo cierra sin guardar.")
                 await steam.quit_game()
             wanted.started = wanted.away = self.clock()
             self.session, self.last, self._gone = wanted, None, None

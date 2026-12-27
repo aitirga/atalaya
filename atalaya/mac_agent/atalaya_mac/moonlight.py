@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
-from . import macos
+from . import macos, vibepollo
 
 log = logging.getLogger("atalaya-mac")
 
@@ -51,6 +51,14 @@ _ID = re.compile(r"[0-9a-f]{8,32}")
 class MoonlightError(ValueError):
     """What was asked cannot be done; said to whoever asked."""
 
+    force = False  # whether making room first (`free`) may help: Atalaya offers it
+
+
+class Taken(MoonlightError):
+    """Another Moonlight is in the way, or this one did not open."""
+
+    force = True
+
 
 class System(Protocol):
     """One Moonlight, and what this module needs from macOS; a fake one in the tests."""
@@ -59,6 +67,7 @@ class System(Protocol):
 
     def version(self) -> str | None: ...  # None: it is not installed, or cannot be opened from here
     def hosts(self) -> list[str]: ...  # the PCs it is paired with
+    def doors(self) -> list[vibepollo.Door]: ...  # and how each lets it in
     def args(self, host: str, picture: Picture) -> list[str]: ...
     def mark(self, host: str) -> str: ...  # what tells the one opened from here by its command
     def processes(self) -> dict[int, str]: ...  # pid -> command, of every one of these
@@ -179,7 +188,7 @@ class Player:
                 return {"open": True}
             able = await asyncio.to_thread(self._able, wanted, first)
             if await asyncio.to_thread(self._playing):
-                raise MoonlightError("Ya hay un Moonlight jugando en el Mac. Ciérralo y vuelve a probar.")
+                raise Taken("Ya hay otro Moonlight abierto en el Mac. Forzar lo cierra y abre el tuyo.")
             self.session, self.phase, self.error, self.instead = session, "opening", None, False
             self._picture = shown
             await self._keep_awdl_off()
@@ -193,8 +202,8 @@ class Player:
                     log.warning("%s did not open: %s", client, error)
                     if number == len(able) - 1:
                         await self._over(str(error))
-                        raise MoonlightError(str(error)) from error
-        raise MoonlightError("Moonlight no se ha abierto")
+                        raise Taken(str(error)) from error
+        raise Taken("Moonlight no se ha abierto")
 
     async def _start(self, client: str, host: str) -> None:
         system = self.systems[client]
@@ -205,14 +214,17 @@ class Player:
         self._opened = time.monotonic()
         while not await asyncio.to_thread(self._mine):
             if time.monotonic() - self._opened > OPEN_SECONDS:
-                raise MoonlightError("Moonlight no se ha abierto")
+                raise Taken("Moonlight no se ha abierto")
             await asyncio.sleep(0.25)
         self.phase = "open"
         log.info("%s opened: %s", client, " ".join(args))
 
     async def _end(self) -> None:
-        system = self.systems.get(self.client or "")
-        pids = await asyncio.to_thread(self._mine)
+        if pids := await asyncio.to_thread(self._mine):
+            await self._stop(self.systems[self.client], set(pids))
+
+    @staticmethod
+    async def _stop(system: System, pids: set[int]) -> None:
         for force in (False, True):
             for pid in pids:
                 with contextlib.suppress(OSError):
@@ -220,7 +232,7 @@ class Player:
             end = time.monotonic() + CLOSE_SECONDS
             while pids and time.monotonic() < end:
                 await asyncio.sleep(0.2)
-                pids = await asyncio.to_thread(self._mine)
+                pids &= set(await asyncio.to_thread(system.processes))
             if not pids:
                 break
 
@@ -230,6 +242,35 @@ class Player:
             closed = self.session is not None
             await self._over()
         return {"closed": closed}
+
+    async def free(self, order: dict[str, Any]) -> dict[str, Any]:
+        """Room for one: the Moonlights that play on this Mac are closed, opened from here or by hand, and whoever is
+        connected to the PC from any other device is put out of it. A Moonlight that only has its window open stays."""
+        wanted = str(order.get("host") or "")
+        async with self._lock:
+            await self._end()
+            for system in self.systems.values():
+                await self._stop(system, await asyncio.to_thread(self._in_the_way, system))
+            if self.session is not None:
+                await self._over()
+            free = await asyncio.to_thread(self._let_go, wanted)
+        log.info("made room on %s: %s", wanted or "the PC", "everybody is out" if free else "it could not be asked")
+        return {"free": free}
+
+    @staticmethod
+    def _in_the_way(system: System) -> set[int]:
+        """The ones that play, and the ones opened from here that were lost sight of."""
+        marks = [system.mark(host) for host in system.hosts()]
+        ours = {pid for pid, command in system.processes().items() if any(mark in f"{command} " for mark in marks)}
+        return ours | system.streaming()
+
+    def _let_go(self, wanted: str) -> bool:
+        doors = []
+        for system in self.systems.values():
+            known = system.doors()
+            named = [door for door in known if door.name.casefold() == wanted.casefold()]
+            doors += named or (known if len(known) == 1 else [])  # the PC may have another name in Atalaya
+        return vibepollo.let_go(doors)
 
     # --- looking after it ------------------------------------------------------------------------
 
@@ -370,6 +411,9 @@ class MacSystem:
             return []
         return [str(name) for key, name in kept.items() if re.fullmatch(r"hosts\.\d+\.hostname", key) and name]
 
+    def doors(self) -> list[vibepollo.Door]:
+        return vibepollo.moonlight_doors(_said("/usr/bin/defaults", "export", PREFERENCES, "-").encode())
+
     def processes(self) -> dict[int, str]:
         mine = [pid for pid, path in macos.programs().items() if path == self.program]
         return {pid: " ".join([self.program, *macos.arguments(pid)[1:]]) for pid in mine}
@@ -428,6 +472,9 @@ class EnhancedSystem(MacSystem):
         except (sqlite3.Error, OSError):
             return []
         return [str(name) for (name,) in rows if name]
+
+    def doors(self) -> list[vibepollo.Door]:
+        return vibepollo.enhanced_doors(self.kept.parent)
 
     def args(self, host: str, picture: Picture) -> list[str]:
         asked = {

@@ -144,7 +144,7 @@ try {
 }
 
 let toastTimer;
-/** A short message; `action` ({ label, run }) adds a button, such as Deshacer, and keeps it longer. */
+/** A short message; `action` ({ label, run, ms }) adds a button, such as Deshacer, and keeps it longer. */
 export function toast(message, action = null) {
   store.toast = message;
   store.toastAction = action;
@@ -155,7 +155,7 @@ export function toast(message, action = null) {
       store.toastAction = null;
       changed();
     },
-    action ? 6000 : 4000,
+    action ? action.ms || 6000 : 4000,
   );
   changed();
 }

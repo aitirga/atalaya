@@ -209,6 +209,34 @@ async def test_a_moonlight_somebody_uses_and_a_game_on_the_tv_are_not_interrupte
     assert house.steam.asked == [{77}] and house.agent.mac.active
 
 
+def test_a_session_vibepollo_closes_itself_does_not_count_for_ever(house):
+    host = house.agent.mac.host
+    for name in ("AA-1", "BB-2"):
+        house.say(f"session_history: begin_session uuid={name} protocol=rtsp")
+        house.say("CLIENT CONNECTED")
+    assert host.clients() == 2
+    house.say("Session ended")  # left with Moonlight's «Quit»: there is no CLIENT DISCONNECTED
+    house.say("session_history: end_session uuid=AA-1")
+    assert host.clients() == 1
+    house.say("CLIENT DISCONNECTED")
+    house.say("session_history: end_session uuid=BB-2")
+    assert host.clients() == 0
+
+
+async def test_with_room_made_the_game_takes_the_place_of_who_was_connected(house):
+    house.say("session_history: begin_session uuid=AA-1 protocol=rtsp")
+    with pytest.raises(ValueError, match="otro Moonlight") as refused:
+        await house.agent.handle({**START, "appid": HADES})
+    assert refused.value.force is True
+    await house.agent.handle({**START, "appid": HADES, "force": True})
+    assert house.agent.mac.said()["clients"] == 0
+    house.say("session_history: end_session uuid=AA-1")  # written late: it is not the new one
+    house.say("session_history: begin_session uuid=CC-3 protocol=rtsp")
+    house.play()
+    await house.look()
+    assert house.agent.mac.said()["session"]["phase"] == "playing" and house.agent.mac.said()["clients"] == 1
+
+
 async def test_the_game_already_running_moves_to_the_mac_without_starting_again(house):
     house.agent.steam.games()
     house.play(HADES)

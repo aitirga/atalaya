@@ -52,7 +52,8 @@ const SIZES = { home: "1440p 120 fps", away: "1440p 60 fps", light: "1080p 60 fp
 
 /**
  * The game of this PC on the Mac, for its card: { phase, step, appid, name, left, picture, mac } or null.
- * `phase` is starting, playing, away (Moonlight was closed: `left` seconds to come back) or ending.
+ * `phase` is starting, playing, away (Moonlight was closed: `left` seconds to come back) or ending. `opened`: it is
+ * starting only because its Moonlight has not connected yet, so it can be opened again or closed.
  */
 export function macGame(house, pc) {
   const mac = house?.mac;
@@ -69,7 +70,7 @@ export function macGame(house, pc) {
   const phase = ["playing", "away", "ending"].includes(now.phase) ? now.phase : "starting";
   const frames = FRAMES.includes(now.frames) ? now.frames : "native";
   const lost = frames !== "native" && (now.lsfg === "missing" || now.lsfg === "failed") ? now.lsfg : null; // why there are none
-  return { ...shape, phase, step: phase === "starting" ? "opening" : null, appid: now.appid, name: now.name, left: now.left ?? null, frames, lost };
+  return { ...shape, phase, step: phase === "starting" ? "opening" : null, opened: phase === "starting", appid: now.appid, name: now.name, left: now.left ?? null, frames, lost };
 }
 
 /** «1:43», for the time left to come back. */

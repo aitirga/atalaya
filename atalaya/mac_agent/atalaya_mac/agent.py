@@ -98,6 +98,8 @@ class Agent:
             return await self.player.open(order)
         if op == "close":
             return await self.player.close()
+        if op == "free":
+            return await self.player.free(order)
         if op == "video":
             if self.video is None:
                 raise VideoError("this Mac opens no videos")
@@ -137,6 +139,7 @@ class Agent:
         except (ValueError, OSError, TimeoutError) as error:  # MoonlightError is a ValueError
             log.warning("%s failed: %s", order.get("op"), error)
             reply |= {"ok": False, "error": str(error) or type(error).__name__}
+            reply |= {"force": True} if getattr(error, "force", False) else {}
         with contextlib.suppress(ConnectionError, aiohttp.ClientError):
             await ws.send_json({"type": "state", "state": self.state()})
             await ws.send_json(reply)

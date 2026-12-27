@@ -37,7 +37,10 @@ export async function post(path, body, method = "POST") {
   } catch {
     /* an empty or non-JSON error */
   }
-  if (!response.ok || payload?.ok === false) throw new Error(payload?.error || `HTTP ${response.status}`);
+  if (!response.ok || payload?.ok === false) {
+    // `force`: something is in the way, and the same asked with force takes its place (views/mac-games.js)
+    throw Object.assign(new Error(payload?.error || `HTTP ${response.status}`), { force: payload?.force === true });
+  }
   return payload;
 }
 

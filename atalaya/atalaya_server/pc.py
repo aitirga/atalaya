@@ -143,7 +143,14 @@ _IMAGE_MAGIC = (b"\xff\xd8\xff", b"\x89PNG")
 
 
 class PcError(ValueError):
-    """The PC cannot do what was asked (not paired, not connected, refused)."""
+    """The PC cannot do what was asked (not paired, not connected, refused).
+
+    `force`: something is in the way, and the same asked again with force takes its place (mac_play.py).
+    """
+
+    def __init__(self, message: str, force: bool = False) -> None:
+        super().__init__(message)
+        self.force = force
 
 
 def in_use(state: dict[str, Any]) -> str | None:
@@ -435,7 +442,7 @@ class Link:
         if message.get("ok"):
             future.set_result(message.get("result"))
         else:
-            future.set_exception(PcError(str(message.get("error") or "the PC refused")))
+            future.set_exception(PcError(str(message.get("error") or "the PC refused"), message.get("force") is True))
 
     def drop(self) -> None:
         for future in self._waiting.values():
@@ -1920,7 +1927,7 @@ async def _run(request: web.Request, job: Callable[[Pcs, dict[str, Any]], Any]) 
     try:
         result = await job(request.app[PCS], body)
     except (PcError, tv_mod.TvError) as error:
-        return _fail(str(error))
+        return _fail(str(error), **({"force": True} if getattr(error, "force", False) else {}))
     except HubError as error:
         return _fail(str(error), 502)
     return web.json_response(result if isinstance(result, dict) and "ok" in result else {"ok": True, "result": result})
