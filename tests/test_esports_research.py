@@ -243,6 +243,8 @@ def test_how_big_and_how_wanted_a_championship_is():
     )
     live, soon, over = ({**small, "status": s, "days": 3} for s in ("live", "soon", "over"))
     assert priority(live, False, False) > priority(soon, False, False) > priority(over, False, False)
+    worlds = {"tier": "top", "prize": "5 M$", "asked": True, "status": "over", "days": 0}
+    assert priority({**worlds}, True, True) < priority({"tier": "minor", "status": "live", "days": 0}, False, False)
     assert priority(soon, True, False) > priority(live, False, False)  # their own team comes before
 
 

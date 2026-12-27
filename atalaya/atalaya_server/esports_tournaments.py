@@ -762,6 +762,8 @@ def priority(item: dict[str, Any], followed: bool, filmed: bool) -> int:
     else:
         when = 0
     mine = 40 * followed + 15 * bool(item.get("asked")) + 10 * filmed
+    if item["status"] == "over":  # it can wait: never before what is on, however much it is theirs
+        mine //= 3
     return when + mine + importance(item) // 10
 
 
