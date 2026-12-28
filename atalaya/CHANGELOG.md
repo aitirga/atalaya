@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.191
+
+- Informes: tus agentes publican informes, mediciones y previsualizaciones en Atalaya, y solo tú los abres, en casa o desde fuera (Casa › Tools › Informes).
+
 ## 0.10.190
 
 - Nutrition: si el iPhone deja de enviar datos en mitad de un entreno, Atalaya te avisa a las 23:40 para que llegue entero antes de medianoche. Si aun así se queda a medias, lo indica ese día y el siguiente y deja completarlo con los minutos y las kcal del reloj. El registro del día muestra también el entreno detectado.
