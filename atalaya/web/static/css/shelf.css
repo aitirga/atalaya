@@ -35,6 +35,44 @@ i.sh-cover .icon { width: 24px; height: 24px; }
 .shelf .sh-move.up, .sh-game .sh-move.up { color: var(--ok); font-weight: 620; }
 .shelf .sh-move.down, .sh-game .sh-move.down { color: var(--bad); font-weight: 620; }
 .sh-search { height: 44px; margin-bottom: 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface-2); color: var(--text); font: 16px var(--font); min-width: 0; }
+.sh-following { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.sh-following .sh-search { margin: 0; }
+.sh-following > h3 { margin: 6px 4px -4px; }
+.shelf .choice-pill.on small { color: inherit; opacity: .7; }
+.sh-evolution { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 18px; }
+.sh-evolution p { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-height: 36px; }
+.sh-evolution p strong { font: 720 28px/1.2 var(--display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.sh-evolution footer { display: flex; justify-content: space-between; }
+.shelf .sh-evolution .sh-fine { font-size: 12px; color: var(--text-3); }
+.sh-plot { position: relative; margin-inline: 5px; touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+.sh-plot svg { display: block; width: 100%; height: 150px; overflow: visible; }
+.sh-plot polygon { fill: url(#sh-fade); }
+#sh-fade stop { stop-color: var(--accent); stop-opacity: .26; }
+#sh-fade stop + stop { stop-opacity: 0; }
+.sh-plot polyline, .sh-plot line, .sh-card polyline { fill: none; vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.sh-plot polyline { stroke: var(--accent); stroke-width: 2.5; }
+.sh-plot line { stroke: var(--text-3); stroke-width: 1; }
+.sh-plot i { position: absolute; width: 11px; height: 11px; margin: -5.5px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 3px var(--surface-solid); pointer-events: none; }
+.sh-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(156px, 1fr)); gap: 12px; }
+.sh-card { --tone: var(--text-3); display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; align-content: start; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-m);
+  background: var(--surface); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sh-card.up { --tone: var(--ok); }
+.sh-card.down { --tone: var(--bad); }
+.sh-card > span { display: flex; gap: 10px; min-height: 56px; }
+.sh-card > span > span { display: grid; gap: 2px; align-content: start; min-width: 0; }
+.sh-card strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 14px; font-weight: 630; line-height: 1.25; }
+.shelf .sh-card span small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.sh-card svg:not(.icon) { display: block; width: 100%; height: 44px; margin: 6px 0 4px; overflow: visible; }
+.sh-card polyline { stroke: var(--tone); stroke-width: 2; }
+.sh-card polygon { fill: var(--tone); opacity: .12; }
+.sh-card .still polyline { stroke-dasharray: 2 6; opacity: .6; }
+.sh-card .sh-price { font-size: 21px; }
+.sh-briefings { display: grid; gap: 4px; padding: 18px; background: radial-gradient(ellipse at 0 -10%, rgb(124 92 255 / .16), transparent 65%), var(--surface); }
+.sh-year .sh-list { padding: 0; margin-inline: -6px; }
+.sh-figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.sh-figures span { display: grid; gap: 2px; padding: 14px 12px; border-radius: var(--r-m); background: var(--surface-2); }
+.sh-figures b { font: 700 21px var(--display); }
+.sh-row > .sh-from { flex: none; text-align: right; }
 .sh-hint { font-size: 14px; line-height: 1.5; color: var(--text-2); }
 .sh-game { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-bottom: 20px; }
 .sh-photo { justify-self: center; }
@@ -56,4 +94,4 @@ i.sh-cover .icon { width: 24px; height: 24px; }
 .sh-form > div:not(.sh-choice), .sh-sell > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .sh-form label, .sh-sell label, .sh-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 13px; font-weight: 560; color: var(--text-2); }
 .sh-form input, .sh-sell input { width: 100%; min-width: 0; height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface-2); color: var(--text); font: 16px var(--font); }
-@media (hover: hover) { .sh-row:hover { background: var(--surface-2); } }
+@media (hover: hover) { .sh-row:hover, .sh-card:hover { background: var(--surface-2); } }

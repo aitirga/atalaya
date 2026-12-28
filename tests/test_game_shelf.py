@@ -1,9 +1,9 @@
-"""The shelf of physical games: what a photo becomes, which prices count and when a rise is told."""
+"""The shelf of physical games: what a photo becomes, which prices count and what a year's briefing says."""
 
 import asyncio
 import io
 import json
-from datetime import UTC
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -91,33 +91,41 @@ def test_only_prices_that_can_be_trusted_count():
     assert game_prices.reading([one for one in found if one["kind"] == "shop_pays"], NOW) is None
 
 
-def test_a_rise_is_told_once_a_second_reading_confirms_it():
-    row = {"history": [], "marks": {}}
-    told = []
-    for value in (40, 41, 60, 58, 59, 39, 38, 40):
-        row["history"].append(point(value))
-        told.append(game_prices.follow(row))
-    assert told == [None, None, None, (40, 58), None, None, None, None]
-    # An asking price is never compared with a sale.
-    row["history"].append(point(300, basis="asking"))
-    assert game_prices.follow(row) is None and game_prices.worth(row["history"]) == 300
+def followed(title, *points, **more):
+    return {**game_shelf.blank("", points[0]["at"] if points else NOW), "title": title, "status": "ok", **more} | {
+        "history": list(points)
+    }
 
 
-def test_cheap_games_do_not_ring_for_cents():
-    row = {"history": [point(5)], "marks": {"sold": 5}}
-    row["history"] += [point(8), point(8)]
-    assert game_prices.follow(row) is None
+def test_a_briefing_compares_each_game_with_itself():
+    start, end = NOW, NOW + 365 * DAY
+    late = NOW + 200 * DAY
+    games = [
+        followed("Sube", point(50, NOW - DAY), point(80, late), point(80, late)),
+        followed("Baja", point(40, NOW - DAY), point(20, late), point(20, late), keep=True),
+        followed("Nuevo", point(100, late)),  # its arrival is not a rise
+        followed("Otra base", point(90, NOW - DAY, basis="asking"), point(30, late)),
+        followed("Vendido", point(70, NOW - DAY), sold={"price": 65, "at": late}),
+        followed("Vendido después", point(10, NOW - DAY), sold={"price": 9, "at": end + DAY}),
+        followed("Sin precio"),
+        followed("Posterior", point(500, end + DAY)),
+    ]
+    made = game_prices.briefing(games, start, end)
+    assert (made["games"], made["worth"], made["moved"], made["added"]) == (6, 240, 10, 2)
+    assert [row["title"] for row in made["up"]] == ["Sube"] and made["up"][0]["before"] == 50
+    assert [row["title"] for row in made["down"]] == ["Baja"] and made["sold"] == {"games": 1, "euros": 65}
+    assert [row["title"] for row in made["best"]] == ["Nuevo", "Sube", "Otra base", "Vendido después"]
+    assert game_prices.briefing([], start, end)["worth"] == 0
 
 
-def test_dearer_games_are_looked_at_more_often_and_a_jump_the_next_day():
-    def days(*values, marks=None):
+def test_dearer_games_are_looked_at_more_often():
+    def days(*values):
         history = [point(value) for value in values]
-        return (game_prices.again({"history": history, "marks": marks or {}}, NOW) - NOW) / DAY
+        return (game_prices.again({"history": history}, NOW) - NOW) / DAY
 
     assert [days(60), days(20), days(5), days()] == [7, 14, 30, 1]
     given_up = {"history": [], "misses": game_prices.MISSES}
     assert game_prices.again(given_up, NOW) == NOW + game_prices.NOT_FOUND_DAYS * DAY
-    assert days(60, 90, marks={"sold": 60}) == 1
 
 
 def test_the_ranking_prefers_dear_rising_and_well_backed_games():
@@ -191,17 +199,32 @@ async def archived(shelf, **more):
     return shelf.games[0]
 
 
-async def test_a_rise_reaches_his_phone_after_two_readings(shelf):
+async def test_a_rise_rings_nowhere_and_the_year_is_told_once(shelf):
     one = await archived(shelf)
     assert one["note"] == "Con manual." and one["next"] == NOW + 7 * DAY
     shelf.assistant.offers = [offer(79), offer(80), offer(81)]
-    shelf.time.now = one["next"]
-    await shelf.look_due()
-    assert one["next"] == shelf.time.now + DAY and not shelf.tell.await_count
-    shelf.time.now = one["next"]
-    await shelf.look_due()
-    shelf.tell.assert_awaited_once_with(one, 50, 80)
+    for _ in range(2):
+        shelf.time.now = one["next"]
+        await shelf.look_due()
+    assert game_prices.worth(one["history"]) == 80 and one["next"] == shelf.time.now + 7 * DAY
     assert "ebay.es/itm/1" in shelf.assistant.asked[-1][1] and shelf.assistant.asked[-1][2]["patient"]
+    # Followed since December: that year is too short, so the first briefing is the next year's.
+    assert shelf.briefing_due() == 2027
+
+    def at(*day):
+        return datetime(*day, tzinfo=UTC).timestamp()
+
+    for now in (at(2027, 1, 1, 12), at(2027, 6, 1), at(2028, 1, 1, 9)):
+        shelf.time.now = now
+        await shelf.close_year()
+    shelf.tell.assert_not_awaited()
+    shelf.time.now = at(2028, 1, 1, 10)
+    for _ in range(2):
+        await shelf.close_year()
+    shelf.tell.assert_awaited_once_with(shelf.briefings[0])
+    assert (shelf.briefings[0]["year"], shelf.briefings[0]["worth"], shelf.briefing_due()) == (2027, 80, 2028)
+    again = game_shelf.Shelf(shelf.folder, shelf.assistant, shelf.clock)
+    assert again.describe()["briefings"] == shelf.briefings
 
 
 async def test_it_looks_up_few_a_day_and_not_at_night(shelf):
@@ -275,7 +298,7 @@ async def test_an_answer_for_what_it_was_before_is_dropped(shelf):
 # -- the page's calls --------------------------------------------------------------------------------
 
 
-async def test_his_alone_and_told_on_his_phone(aiohttp_client, monkeypatch, tmp_path):
+async def test_his_alone_and_the_briefing_on_his_phone(aiohttp_client, monkeypatch, tmp_path):
     hub = SimpleNamespace(
         states={"person.geraitor": {"a": {"device_trackers": ["device_tracker.iphone"]}}},
         notify_services=AsyncMock(return_value=["notify.mobile_app_iphone", "notify.mobile_app_other"]),
@@ -301,10 +324,11 @@ async def test_his_alone_and_told_on_his_phone(aiohttp_client, monkeypatch, tmp_
     assert said["worth"] == 50 and said["score"] > 0 and "marks" not in said
     assert (await client.get(f"{API}/photos/{said['photo']}")).content_type == "image/jpeg"
     assert (await client.get(f"{API}/photos/games.json")).status == 404
-    await made.tell(made.games[0], 50, 80)
+    await made.tell({**made.year(2026), "moved": 12, "sold": {"games": 2, "euros": 60}})
     (_, phone, _, words), _ = hub.call_service.await_args
     assert hub.call_service.await_count == 1 and phone == "mobile_app_iphone"
-    assert words["title"] == "Ico sube un 60 %" and "de 50 € a 80 €" in words["message"]
+    assert words["title"] == "Tu briefing de juegos de 2026" and "50 €, 12 € más que hace un año." in words["message"]
+    assert "Has vendido 2 por 60 €. El mejor para vender: Ico." in words["message"]
     assert (await client.put(f"{API}/{said['id']}", json={"keep": True}, headers=origin)).status == 200
     assert (await client.delete(f"{API}/{said['id']}", headers=origin)).status == 200
     assert (await client.delete(f"{API}/{said['id']}", headers=origin)).status == 404

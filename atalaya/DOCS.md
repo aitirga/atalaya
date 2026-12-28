@@ -1458,8 +1458,9 @@ OpenAI only to be read.
 **Casa → Tools → Juegos físicos** archives the owner's physical video games from photos, looks up what used copies sell
 for and ranks the ones worth selling. A photo may show several games. Doubtful and repeated ones wait to be reviewed.
 Prices come from the assistant's web search, each with its link, and are looked up again every 7 to 30 days depending on
-the game's worth, six a day at most. The owner's phone is told when a price rises by 20 % and at least 5 €, once a second
-search confirms it. It needs an OpenAI key or a connected plan, and only the owner's devices see it.
+the game's worth, six a day at most. The page follows the whole shelf and each game. Price changes send no notice: a
+briefing of the year is kept every 1 January, with one notice. It needs an OpenAI key or a connected plan, and only the
+owner's devices see it.
 
 ## Assistant
 

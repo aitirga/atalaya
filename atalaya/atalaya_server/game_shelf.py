@@ -2,8 +2,8 @@
 
 A photo is kept at once and read after, so he can go on taking them; each game in it becomes one of the shelf. The
 ones the AI is not sure of, and the ones he already had, wait for him before anything is spent on their price.
-Every few days (game_prices.CADENCE) a price is looked up again, a few a day at most, and he is told on his phone
-when a game rises enough. His alone: only the owner's devices get any of this.
+Every few days (game_prices.CADENCE) a price is looked up again, a few a day at most. Nothing rings when one moves: he
+asked for one briefing a year instead, kept here and told on his phone once. His alone: only the owner's devices get it.
 """
 
 from __future__ import annotations
@@ -40,7 +40,9 @@ MAX_GAMES = 3000
 KEPT_READINGS = 400
 AT_ONCE = 3
 A_DAY = 6  # prices looked up again by itself; the first one of each game, and those he asks for, are apart
-HOURS = range(9, 22)  # so a notice does not wake anybody
+HOURS = range(9, 22)
+BRIEFING_HOUR = 10  # of the 1st of January
+ENOUGH_MONTHS = 6  # followed in a year for it to have a briefing
 CHECK_SECONDS = 600
 RETRY_SECONDS = 6 * 3600
 _NAME = re.compile(r"[0-9a-f]{20}\.jpg")
@@ -96,7 +98,6 @@ def blank(photo: str, now: float) -> dict[str, Any]:
         "sold": None,
         "history": [],
         "offers": [],
-        "marks": {},
         "note": "",
         "next": 0,
         "looking": False,
@@ -111,20 +112,24 @@ class Shelf:
         self.games: list[dict[str, Any]] = []
         self.day: list[Any] = ["", 0]  # the day, and how many prices it looked up again by itself
         self.unread = False  # the last photo had games that could not be read
-        self.tell: Callable[[dict[str, Any], float, float], Any] | None = None
+        self.briefings: list[dict[str, Any]] = []  # one a year, as it was that day; the newest first
+        self.tell: Callable[[dict[str, Any]], Any] | None = None
         self.zone: Callable[[], tzinfo | None] = lambda: None
         self.photos_wait, self.prices_wait = asyncio.Event(), asyncio.Event()
         if folder and (folder / "games.json").exists():
             kept = json.loads((folder / "games.json").read_text())
             self.games, self.day = kept["games"], kept.get("day") or self.day
+            self.briefings = kept.get("briefings") or []
             for game in self.games:
                 game["looking"] = False
+                game.pop("marks", None)  # of the notices there were until 0.10.198
 
     def save(self) -> None:
         if self.folder is None:
             return
         tmp = self.folder / "games.tmp"
-        tmp.write_text(json.dumps({"games": self.games, "day": self.day}, ensure_ascii=False, allow_nan=False))
+        kept = {"games": self.games, "day": self.day, "briefings": self.briefings}
+        tmp.write_text(json.dumps(kept, ensure_ascii=False, allow_nan=False))
         tmp.replace(self.folder / "games.json")
 
     def find(self, ident: str) -> dict[str, Any]:
@@ -138,9 +143,12 @@ class Shelf:
         return {
             "ai": bool(self.assistant and self.assistant.enabled),
             "unread": self.unread and bool(self.games),
+            "year": self.year(datetime.fromtimestamp(now, self.zone()).year, now),
+            "briefings": self.briefings,
+            "briefing_due": self.briefing_due(),
             "games": [
                 {
-                    **{key: value for key, value in game.items() if key not in ("marks", "failed", "misses")},
+                    **{key: value for key, value in game.items() if key not in ("failed", "misses")},
                     "worth": prices.worth(game["history"]),
                     "change": prices.change(game["history"], now),
                     "score": prices.score(game, now),
@@ -232,16 +240,12 @@ class Shelf:
         now = self.clock()
         game["failed"] = False
         point = prices.reading(offers, now)
-        rose = None
         game["misses"] = 0 if point else game.get("misses", 0) + 1
         if point:
             game["offers"], game["note"] = offers, note or game["note"]
             game["history"] = [*game["history"], point][-KEPT_READINGS:]
-            rose = prices.follow(game)
         game["next"] = prices.again(game, now)
         self.save()
-        if rose and self.tell and not game["keep"] and not game["sold"] and game in self.games:
-            await self.tell(game, *rose)
 
     def _due(self) -> tuple[list[dict[str, Any]], bool]:
         """The next prices to look up, and whether somebody waits for them."""
@@ -265,6 +269,43 @@ class Shelf:
             if not waited:
                 self.day[1] += 1
             await asyncio.gather(*(self.look(game, patient=not waited) for game in games))
+
+    # -- the year ----------------------------------------------------------------------------------
+
+    def _new_year(self, year: int) -> float:
+        return datetime(year, 1, 1, tzinfo=self.zone()).timestamp()
+
+    def year(self, year: int, until: float | None = None) -> dict[str, Any]:
+        end = self._new_year(year + 1) if until is None else until
+        return {"year": year, **prices.briefing(self.games, self._new_year(year), end)}
+
+    def briefing_due(self) -> int | None:
+        """The year of the next briefing: the first one with enough of it followed that has none yet."""
+        first = min((game["history"][0]["at"] for game in self.games if game["history"]), default=None)
+        if first is None:
+            return None
+        day = datetime.fromtimestamp(first, self.zone())
+        year = day.year + (day.month > 12 - ENOUGH_MONTHS)
+        return max([year, *(kept["year"] + 1 for kept in self.briefings)])
+
+    async def close_year(self) -> None:
+        here = datetime.fromtimestamp(self.clock(), self.zone())
+        due = self.briefing_due()
+        if due is None or due >= here.year or (here.month == here.day == 1 and here.hour < BRIEFING_HOUR):
+            return
+        made = self.year(here.year - 1)  # Atalaya may have been off for longer: only the last year matters
+        self.briefings.insert(0, made)
+        self.save()  # before telling: told twice is worse than not told
+        if self.tell:
+            await self.tell(made)
+
+    async def each_year(self) -> None:
+        while True:
+            try:
+                await self.close_year()
+            except Exception:  # noqa: BLE001 - keep going
+                log.exception("the year's briefing of the games")
+            await asyncio.sleep(CHECK_SECONDS)
 
     async def keep_on(self, wake: asyncio.Event, work: Callable[[], Any]) -> None:
         while True:
@@ -293,7 +334,7 @@ class Shelf:
             after["sold"] = self._sale(body["sold"])
         game.update(after, status="ok", doubt="", twin="")
         if before != prices.said({**game, "offers": []}):  # another game, or another state of it: other prices
-            game.update(history=[], offers=[], marks={}, note="", next=0, misses=0)
+            game.update(history=[], offers=[], note="", next=0, misses=0)
         self.save()
         self.prices_wait.set()
 
@@ -325,6 +366,20 @@ def euros(value: float) -> str:
     return f"{value:.0f} €"
 
 
+def told(briefing: dict[str, Any]) -> str:
+    """The briefing in the two lines of a notice."""
+    moved, sold = briefing["moved"], briefing["sold"]
+    text = f"Tus {briefing['games']} juegos valen unos {euros(briefing['worth'])}"
+    if abs(moved) >= 1:
+        text += f", {euros(abs(moved))} {'más' if moved > 0 else 'menos'} que hace un año"
+    text += "."
+    if sold["games"]:
+        text += f" Has vendido {sold['games']} por {euros(sold['euros'])}."
+    if briefing["best"]:
+        text += f" El mejor para vender: {briefing['best'][0]['title']}."
+    return text
+
+
 def setup(
     app: web.Application,
     folder: Path | None,
@@ -340,27 +395,28 @@ def setup(
         shelf.games = demo
     tasks: list[asyncio.Task[None]] = []
 
-    async def tell(game: dict[str, Any], before: float, now: float) -> None:
+    async def tell(briefing: dict[str, Any]) -> None:
         access = app.get(ACCESS)
-        more: dict[str, Any] = {"tag": f"juego-{game['id']}", "group": "juegos"}
+        more: dict[str, Any] = {"tag": "juegos-briefing", "group": "juegos"}
         if access:
             more["url"] = more["clickAction"] = f"https://{access.host}/#/casa/tools/juegos"
         words = {
-            "title": f"{game['title']} sube un {round((now / before - 1) * 100)} %",
-            "message": f"{game['platform']} · de {euros(before)} a {euros(now)}. Puede ser buen momento para venderlo.",
+            "title": f"Tu briefing de juegos de {briefing['year']}",
+            "message": told(briefing),
             "data": more,
         }
         try:
             for phone in person_phones(AITOR, hub.states, await hub.notify_services()):
                 await hub.call_service("notify", phone, {}, words)
-        except Exception as error:  # noqa: BLE001 - the rise still shows on the shelf
-            log.warning("nobody could be told that a game rose: %s", error)
+        except Exception as error:  # noqa: BLE001 - it is on the shelf all the same
+            log.warning("nobody could be told of the briefing of the games: %s", error)
 
     shelf.tell = tell
 
     async def start(_app: web.Application) -> None:
         tasks.append(asyncio.create_task(shelf.keep_on(shelf.photos_wait, shelf.read_waiting)))
         tasks.append(asyncio.create_task(shelf.keep_on(shelf.prices_wait, shelf.look_due)))
+        tasks.append(asyncio.create_task(shelf.each_year()))
 
     async def stop(_app: web.Application) -> None:
         for task in tasks:

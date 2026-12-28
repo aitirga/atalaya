@@ -31,7 +31,8 @@ MAX_OFFERS = 12
 MAX_IN_PHOTO = 40
 SALE_DAYS = 365  # an older sale says little of today
 ENOUGH_SALES = 2
-RISE, RISE_EUROS = 0.20, 5.0  # what is worth telling
+MOVED = 0.05  # from here on a price went up or down; less is noise
+IN_BRIEFING = 5
 TREND_DAYS = 90
 SMOOTH = 3
 # How often a price is looked up again: the dearer the game, the more it matters. (from euros, days)
@@ -197,34 +198,11 @@ def change(history: list[dict[str, Any]], now: float) -> float | None:
     return round((worth(history) or 0) / points[0]["value"] - 1, 4)
 
 
-def _rose(value: float, mark: float) -> bool:
-    return value >= mark * (1 + RISE) and value - mark >= RISE_EUROS
-
-
-def follow(game: dict[str, Any]) -> tuple[float, float] | None:
-    """After a new reading: (from, to) if it rose enough to tell. The mark is the lowest worth since the last notice."""
-    history = game["history"]
-    basis, value = history[-1]["basis"], worth(history)
-    marks = game.setdefault("marks", {})
-    mark = marks.get(basis)
-    if mark is None or value < mark:
-        marks[basis] = value
-        return None
-    if not _rose(value, mark):
-        return None
-    marks[basis] = value
-    return mark, value
-
-
 def again(game: dict[str, Any], now: float) -> float:
-    """When to look its price up again. A jump that is not confirmed yet is looked at the next day."""
-    history = game["history"]
-    if not history:
+    """When to look its price up again."""
+    value = worth(game["history"])
+    if value is None:
         return now + (1 if game.get("misses", 0) < MISSES else NOT_FOUND_DAYS) * DAY
-    last = history[-1]
-    if _rose(last["value"], (game.get("marks") or {}).get(last["basis"], last["value"])):
-        return now + DAY
-    value = worth(history) or 0
     return now + next(days for euros, days in CADENCE if value >= euros) * DAY
 
 
@@ -235,6 +213,40 @@ def score(game: dict[str, Any], now: float) -> float:
         return 0
     moving = max(-0.3, min(0.5, change(game["history"], now) or 0))
     return round(value * (1 + moving) * (1 if game["history"][-1]["n"] >= 3 else 0.75), 2)
+
+
+def briefing(games: list[dict[str, Any]], start: float, end: float) -> dict[str, Any]:
+    """What a stretch of time did to the shelf: what it is worth, what moved, what was sold and what to sell next.
+
+    Each game is compared with itself: with its worth at the start or, if it came later, with its first price. So a new
+    game does not pass for a rise."""
+    rows, best = [], []
+    sold = [game["sold"]["price"] for game in games if game["sold"] and start <= game["sold"]["at"] < end]
+    here = [game for game in games if game["status"] == "ok" and game["added"] < end]
+    owned = [{**game, "sold": None} for game in here if not game["sold"] or game["sold"]["at"] >= end]
+    for game in owned:
+        game["history"] = _alike([point for point in game["history"] if point["at"] < end])
+        value = worth(game["history"])
+        if value is None:
+            continue
+        old = [point for point in game["history"] if point["at"] <= start]
+        before = (worth(old) if old else game["history"][0]["value"]) or value
+        row = {key: game[key] for key in ("id", "title", "platform", "cover")}
+        rows.append({**row, "before": before, "worth": value, "change": round(value / before - 1, 4)})
+        best.append((score(game, end), rows[-1]))
+    by_euros = sorted(rows, key=lambda row: row["worth"] - row["before"])
+    return {
+        "from": int(max(start, min((game["history"][0]["at"] for game in owned if game["history"]), default=start))),
+        "to": int(end),
+        "games": len(owned),
+        "worth": round(sum(row["worth"] for row in rows), 2),
+        "moved": round(sum(row["worth"] - row["before"] for row in rows), 2),
+        "up": [row for row in reversed(by_euros) if row["change"] >= MOVED][:IN_BRIEFING],
+        "down": [row for row in by_euros if row["change"] <= -MOVED][:IN_BRIEFING],
+        "best": [row for points, row in sorted(best, key=lambda one: -one[0]) if points][:IN_BRIEFING],
+        "sold": {"games": len(sold), "euros": round(sum(sold), 2)},
+        "added": sum(game["added"] >= start for game in here),
+    }
 
 
 # -- asking ------------------------------------------------------------------------------------------
