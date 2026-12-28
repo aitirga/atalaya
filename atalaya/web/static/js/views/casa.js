@@ -17,6 +17,7 @@ import { ApplianceEnergy, applianceNow, applianceSummary, appliancesByRoom } fro
 import { ClimateView } from "./climate.js";
 import { Nutrition, canSeeNutrition } from "../nutrition/page.js";
 import { WorkExpenses, canSeeExpenses } from "./expenses.js";
+import { GameShelf, canSeeShelf } from "./shelf.js";
 import { Songbook } from "./songs.js";
 import { MusicStudio } from "./music.js";
 import { playingPodcast, PodcastsPane } from "./podcasts.js";
@@ -167,6 +168,7 @@ export function devicePages() {
     { id: "tools/canciones", group: "music", title: t("casa.songs"), icon: "note", hint: t("casa.songs.hint") },
     canSeeNutrition() && { id: "tools/nutrition", group: "personal", title: "Nutrition", icon: "pulse", hint: "Comidas · Deporte · Peso" },
     canSeeExpenses() && { id: "tools/gastos", group: "personal", title: "Hojas de gastos", icon: "receipt", hint: "Trabajo · Excel" },
+    canSeeShelf() && { id: "tools/juegos", group: "personal", title: "Juegos físicos", icon: "gamepad", hint: "Archivo · Precios · Venta" },
     robots.length > 0 && {
       id: "tools/robot",
       group: "home",
@@ -287,6 +289,8 @@ function DevicesPanel({ home, onOpenAppliance }) {
       : html`<div class="card empty">Abre Nutrition desde un dispositivo vinculado a tu perfil.</div>`) :
     sub === "gastos" ? (canSeeExpenses() ? html`<${WorkExpenses} />`
       : html`<div class="card empty">Las hojas de gastos son privadas. Abre este enlace en el dispositivo vinculado al perfil de propietario de Atalaya.</div>`) :
+    sub === "juegos" ? (canSeeShelf() ? html`<${GameShelf} />`
+      : html`<div class="card empty">La estantería de juegos es privada. Ábrela en un dispositivo del propietario de Atalaya.</div>`) :
     sub === "podcasts" ? html`<${PodcastsPane} />` :
     sub === "canciones" ? html`<${Songbook} />` :
     sub === "robot" && (store.vacuums || []).length

@@ -1,0 +1,59 @@
+/* Casa · the physical games and what they are worth */
+.shelf { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; width: min(100%, 760px); justify-self: center; margin-inline: auto; }
+.shelf h3, .sh-game h3 { font: 650 18px var(--display); }
+.shelf small, .sh-game small { font-size: 13px; color: var(--text-2); }
+.sh-hero { display: grid; gap: 8px; padding: 20px; background: radial-gradient(ellipse at 0 -10%, rgb(124 92 255 / .20), transparent 65%),
+  radial-gradient(ellipse at 105% 115%, var(--accent-soft), transparent 70%), var(--surface); }
+.sh-hero h2 { font: 680 20px var(--display); letter-spacing: -.02em; }
+.sh-hero > strong { font: 720 clamp(34px, 9vw, 50px)/1.15 var(--display); letter-spacing: -.04em; }
+.sh-hero .sh-fine { font-size: 12px; color: var(--text-3); }
+.sh-acts { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 6px; }
+.sh-acts .sh-btn { flex: 1 1 140px; }
+.sh-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 46px; padding: 0 16px; border: 0; cursor: pointer;
+  border-radius: var(--r-m); background: var(--surface-2); color: var(--text); font: 620 15px var(--font); }
+.sh-btn .icon { width: 19px; height: 19px; flex: none; }
+.sh-btn.main { background: var(--accent); color: var(--on-accent); }
+.sh-btn[aria-pressed=true] { background: var(--accent-soft); color: var(--accent); }
+.sh-btn.bad { background: none; color: var(--bad); }
+.sh-btn:disabled { opacity: .55; cursor: default; }
+.sh-list { display: grid; gap: 4px; padding: 16px 12px; }
+.sh-list > small, .sh-list > h3, .sh-list > p { padding: 0 6px 6px; }
+.sh-review { border: 1.5px solid color-mix(in srgb, var(--warn) 50%, transparent); }
+.sh-row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 68px; padding: 8px 6px; border: 0; border-radius: var(--r-s);
+  background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.sh-row > span { flex: 1; min-width: 0; display: grid; gap: 2px; }
+.sh-row strong { font-size: 15px; font-weight: 630; line-height: 1.25; overflow-wrap: anywhere; }
+.sh-row > .icon { width: 17px; height: 17px; color: var(--text-3); }
+.sh-cover { flex: none; width: 46px; height: 56px; border-radius: 9px; object-fit: cover; background: var(--surface-2); }
+i.sh-cover { display: grid; place-items: center; color: var(--text-3); }
+i.sh-cover .icon { width: 24px; height: 24px; }
+.sh-place { flex: none; width: 24px; text-align: center; font: 700 16px var(--display); color: var(--text-3); }
+.sh-place.top { color: var(--accent); font-size: 20px; }
+.sh-price { font: 680 17px var(--display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.shelf .sh-move, .sh-game .sh-move { display: flex; align-items: center; gap: 4px; }
+.sh-move .icon { width: 14px; height: 14px; }
+.shelf .sh-move.up, .sh-game .sh-move.up { color: var(--ok); font-weight: 620; }
+.shelf .sh-move.down, .sh-game .sh-move.down { color: var(--bad); font-weight: 620; }
+.sh-search { height: 44px; margin-bottom: 6px; padding: 0 14px; border: 1px solid var(--line); border-radius: 24px; background: var(--surface-2); color: var(--text); font: 16px var(--font); min-width: 0; }
+.sh-hint { font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.sh-game { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-bottom: 20px; }
+.sh-photo { justify-self: center; }
+.sh-photo img { display: block; max-width: 100%; max-height: 230px; border-radius: var(--r-m); }
+.sh-doubt { padding: 12px 14px; border-radius: var(--r-s); font-size: 14px; background: color-mix(in srgb, var(--warn) 14%, transparent); }
+.sh-worth { display: grid; gap: 4px; }
+.sh-worth strong { font: 720 38px/1.15 var(--display); letter-spacing: -.035em; }
+.sh-trend { margin: 0; }
+.sh-trend svg { display: block; width: 100%; overflow: visible; }
+.sh-trend polyline { fill: none; stroke: var(--accent); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.sh-trend circle { fill: var(--accent); }
+.sh-trend figcaption { display: flex; justify-content: space-between; margin-top: 6px; }
+.sh-offers { display: grid; gap: 2px; }
+.sh-offers a { display: flex; justify-content: space-between; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); color: var(--text); text-decoration: none; }
+.sh-offers a > span { display: grid; gap: 2px; min-width: 0; }
+.sh-offers a > span:last-child { flex: none; text-align: right; }
+.sh-offers a small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sh-form, .sh-sell { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.sh-form > div:not(.sh-choice), .sh-sell > div { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.sh-form label, .sh-sell label, .sh-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-size: 13px; font-weight: 560; color: var(--text-2); }
+.sh-form input, .sh-sell input { width: 100%; min-width: 0; height: 46px; padding: 0 12px; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--surface-2); color: var(--text); font: 16px var(--font); }
+@media (hover: hover) { .sh-row:hover { background: var(--surface-2); } }

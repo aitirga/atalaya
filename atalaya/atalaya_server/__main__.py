@@ -64,6 +64,7 @@ from . import (
     estimates,
     expenses,
     floorplan,
+    game_shelf,
     live_matches,
     mac_play,
     macs,
@@ -275,6 +276,9 @@ def main() -> None:
     nutrition_dir.mkdir(exist_ok=True, mode=0o700)
     expenses_dir = data / "expenses"
     expenses_dir.mkdir(exist_ok=True, mode=0o700)
+    # The physical games Aitor owns, their photos and what they have sold for (game_shelf.py).
+    shelf_dir = data / "shelf"
+    shelf_dir.mkdir(exist_ok=True, mode=0o700)
     # The songbook: its songs, the photos they were read from and the link to share it (songs/).
     songs_dir = data / "songs"
     songs_dir.mkdir(exist_ok=True)
@@ -496,6 +500,14 @@ def main() -> None:
     if hub.mode != "demo":
         reports.setup(app, reports.Reports(reports_dir), hub)
     expenses.setup(app, expenses_dir, assistant, local_demo=hub.mode == "demo" and not supervisor_token)
+    game_shelf.setup(
+        app,
+        shelf_dir if hub.mode != "demo" else None,
+        assistant,
+        hub,
+        toolbox.time_zone,
+        demo=game_shelf.demo_games() if hub.mode == "demo" else None,
+    )
     songs.setup(
         app, songs_dir, assistant, toolbox.time_zone, STATIC_DIR, demo=hub.mode == "demo", outside=hub.mode != "demo"
     )

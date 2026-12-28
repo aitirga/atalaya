@@ -30,7 +30,7 @@ async function request(path = "", method = "GET", data) {
 }
 
 // WebKit can decode the camera's HEIC photos before sending them to the server.
-async function photo(file) {
+export async function photo(file) {
   if (!/hei[cf]/i.test(file.type + file.name)) return file;
   const img = await createImageBitmap(file);
   const canvas = document.createElement("canvas");

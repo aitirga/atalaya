@@ -28,6 +28,12 @@ _TIMES = {
 }
 
 
+def to_euro(amount: float, currency: str) -> float | None:
+    """An amount in euros at the rates above, None for a currency they do not have."""
+    rate = _TO_EURO.get(currency.strip().upper())
+    return amount / rate if rate else None
+
+
 def _either(words: dict[str, object]) -> str:
     return "|".join(re.escape(word) for word in sorted(words, key=len, reverse=True) if word)
 
