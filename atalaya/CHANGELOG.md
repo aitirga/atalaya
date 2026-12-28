@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.200
+
+- Juegos físicos: más fuentes para las ediciones limitadas (solo hoy).
+
 ## 0.10.199
 
 - Juegos físicos: detección de ediciones limitadas (solo hoy).
