@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.188
+
+- Permitir publicar aplicaciones locales de confianza en rutas HTTPS independientes.
+
 ## 0.10.187
 
 - La biblioteca de juegos muestra Monster Train 2 - Mods junto al original cuando el PC tiene Divine War instalado con Doorstop desactivado por defecto. Puedes elegir cómo jugar en la tele o en el Mac. Cierra el juego antes de cambiar de versión.
