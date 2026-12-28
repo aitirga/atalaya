@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.195
+
+- Al reiniciar, Atalaya espera a tu plan de ChatGPT o Claude antes de usar la clave de pago. Juegos físicos: fuera un aviso que sobraba.
+
 ## 0.10.194
 
 - El plan de ChatGPT ya busca en la web: precios de los juegos físicos y Esports con datos de hoy.
