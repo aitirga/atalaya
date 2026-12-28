@@ -35,6 +35,8 @@ map:
 # The sign-ins of Claude Code and Codex (agents/) never go into a backup: after restoring one, connect them again.
 backup_exclude:
   - "*_atalaya/agents"
+  # What the agents publish (informes/): copies of files on the computer that made them, up to 5 GB.
+  - "*_atalaya/informes"
 
 options:
   language: auto

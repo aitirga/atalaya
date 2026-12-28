@@ -139,6 +139,11 @@ ship version notes:
 deploy:
     uv run python tools/deploy.py
 
+# Install the command that publishes reports in Atalaya (atalaya-publica) in ~/.local/bin
+[group('Data')]
+publica-install:
+    install -m 755 tools/atalaya_publica.py ~/.local/bin/atalaya-publica
+
 # Show the last CI and release runs
 [group('Release')]
 runs:

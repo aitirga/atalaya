@@ -87,6 +87,9 @@ OPEN_CALLS = (
 # Calls that are not a device's: they carry a secret of their own and are judged where they are answered
 # (the house's Alexa skill, alexa_skill.py).
 OWN_KEY_CALLS = ("/api/alexa-skill",)
+# What the agents publish (reports.py): with a token instead of a device's key, and a report's files with a ticket.
+PUBLISHING = "/api/informes"
+TICKETED = "/informes/v/"
 
 
 # What the phones of who sees everyone are told when a device gets a key: nobody comes in unnoticed.
@@ -539,6 +542,8 @@ async def outside(
         raise web.HTTPForbidden(text="Atalaya does not answer to that name here.")
     if request.method == "POST" and request.path in OWN_KEY_CALLS:
         return await handler(request)
+    if "Authorization" in request.headers and f"{request.path}/".startswith(f"{PUBLISHING}/"):
+        return await handler(request)  # no cookie counts there: the token is judged where it is answered
     if request.method not in ("GET", "HEAD") and not same_origin(request):
         # A key travels with whatever the browser sends here; only our own page may make it change things.
         raise web.HTTPForbidden(text="cross-origin request refused")
@@ -553,6 +558,8 @@ async def outside(
         response = await handler(request)
         access.renew(request, response, device)
         return response
+    if request.method in ("GET", "HEAD") and request.path.startswith(TICKETED):
+        return await handler(request)
     access.knock(request)
     if access.is_open(request):
         return await handler(request)

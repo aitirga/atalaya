@@ -174,6 +174,28 @@ Authorization header and strips cookies in both directions. Each app must
 handle its own authentication. Only host code you trust as much as Atalaya
 itself because the pages share a browser origin. Restart after changing this list.
 
+**Published reports.** Agents can publish reports, measurements and previews that
+only Aitor reads, at `https://<public_host>/informes` (also in Casa › Tools).
+Install the command with `just publica-install`, then run
+`atalaya-publica setup http://homeassistant.local:8099` once from one of his
+devices, at home or on the tailnet: it keeps a token of its own in
+`~/.config/atalaya/publica.json`. `atalaya-publica add <file or folder>` prints
+the link, and the same project and key replace what was there and keep the link.
+A folder opens at its `index.html`, or at a list of its files.
+
+| Call | With the token (`Authorization: Bearer`) |
+|---|---|
+| `POST /api/informes?name=&project=&key=&title=&group=&note=` | the file as the body; a `.zip` is unpacked |
+| `GET /api/informes`, `GET /api/informes/<id>` | what is published |
+| `GET /api/informes/<id>/<path>` | a file as it was kept |
+| `DELETE /api/informes/<id>` | takes it off |
+
+Up to 200 MB each, 5000 files, 5 GB in all. The token publishes, lists and
+removes; it opens nothing else of the house. Reading needs one of his devices,
+let in as above when outside. Reports must bring everything they use: they run
+without an origin, so they cannot load from other sites, use cookies or storage,
+or call Atalaya. They are not in the backups.
+
 **The certificate** comes from Let's Encrypt by itself a minute after the two
 ports are forwarded, lasts 90 days and is renewed a month before it ends; until
 it arrives the page answers with a self-signed one. Setting `public_host`

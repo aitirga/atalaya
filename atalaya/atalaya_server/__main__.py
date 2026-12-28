@@ -75,6 +75,7 @@ from . import (
     podcasts,
     radar,
     reminders,
+    reports,
     robot_keeper,
     shopping_routes,
     songs,
@@ -321,6 +322,9 @@ def main() -> None:
     # The devices let in from the internet and the public name's certificate (access.py, acme.py).
     access_dir = data / "access"
     access_dir.mkdir(exist_ok=True)
+    # What the agents publish for Aitor to read from anywhere, and the token they do it with (reports.py).
+    reports_dir = data / "informes"
+    reports_dir.mkdir(exist_ok=True, mode=0o700)
     # Every folder of the data and what is in it: the server writes there as nobody. All of them, so a
     # new folder cannot be forgotten (the PC's was, and its pairing was lost at the next restart).
     folders = [folder for folder in data.iterdir() if folder.is_dir()]
@@ -489,6 +493,8 @@ def main() -> None:
     made.setup(app, toolbox.made, hub)
     split_routes.setup(app, demo_split() if hub.mode == "demo" else Split(split_dir / "split.json"), hub, assistant)
     nutrition.setup(app, nutrition_dir, toolbox, assistant, demo=hub.mode == "demo")
+    if hub.mode != "demo":
+        reports.setup(app, reports.Reports(reports_dir), hub)
     expenses.setup(app, expenses_dir, assistant, local_demo=hub.mode == "demo" and not supervisor_token)
     songs.setup(
         app, songs_dir, assistant, toolbox.time_zone, STATIC_DIR, demo=hub.mode == "demo", outside=hub.mode != "demo"

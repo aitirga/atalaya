@@ -14,7 +14,7 @@ from yarl import URL
 
 from .hub import HubError
 
-_RESERVED = {"api", "static", "mcp", "gastos", "foto-comida", "evento", "cancionero", "spotify", "assets"}
+_RESERVED = {"api", "static", "mcp", "gastos", "foto-comida", "evento", "cancionero", "spotify", "assets", "informes"}
 _POLICY = (
     "default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'; object-src 'none'; "
     "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' data:; "
