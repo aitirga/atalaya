@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.198
+
+- Juegos físicos: seguimiento de toda la estantería y de cada juego, y un briefing cada 1 de enero en vez de avisos de subida.
+
 ## 0.10.197
 
 - Sistema distingue los dispositivos con Atalaya abierta de tu presencia en casa e indica cuándo accedes por Tailscale.
