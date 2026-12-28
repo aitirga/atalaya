@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.202
+
+- Espaciar las peticiones de temporadas grandes a PandaScore y reintentar los fallos temporales sin frenar las consultas del chat.
+
 ## 0.10.201
 
 - Integrar vistas y fuentes desde el chat y MCP. Explorar temporadas de esports con series, mapas y vídeos por jornada, importar tablas y guardar búsquedas sin revelar resultados.
