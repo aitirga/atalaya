@@ -69,6 +69,7 @@ options:
   spotify_player: ""
   spotify_moderators: []
   public_host: ""
+  public_webapps: []
   public_port: 8444
   public_http_port: 8098
   twitch_client_id: ""
@@ -164,6 +165,9 @@ schema:
   # devices you let in. The router must forward its port 443 to public_port and its port 80 to
   # public_http_port on this machine; the certificate comes from Let's Encrypt. Empty: closed.
   public_host: str?
+  # Names of trusted local apps to publish at /<name>/ on the public listener only.
+  public_webapps:
+    - str?
   public_port: int(1024,65535)?
   public_http_port: int(1024,65535)?
   # The TV's Esports tab lists what is live on Twitch in League of Legends, chess and StarCraft II with

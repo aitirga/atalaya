@@ -116,6 +116,7 @@ from .tools import Settings, Toolbox
 from .tv import Sleep, keep_inputs
 from .viewer import read_people_devices
 from .watching import Watching, demo_watching
+from .webapps import WebApps
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "web"
 APP_OPTIONS = Path("/data/options.json")
@@ -380,8 +381,13 @@ def main() -> None:
                     await hub.call_service("notify", service, {}, {"title": title, "message": message})
 
         access.tell = tell_owners
+    published = options.get("public_webapps") or []
+    webapps = None
+    if isinstance(published, list) and published and supervisor_token:
+        webapps = WebApps(published, checkup.from_inside(supervisor_token, f"http://{supervisor_host()}"))
     app = create_app(
         hub,
+        webapps=webapps,
         static_dir=STATIC_DIR,
         extra_hosts=extra_hosts,
         language=language if language in LANGUAGES else None,

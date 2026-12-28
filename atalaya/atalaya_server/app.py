@@ -35,6 +35,7 @@ from .reminders import REMINDERS
 from .robot_keeper import KEEPER
 from .vacuums import LAST_RUN_DAYS, find_vacuums, last_run, map_camera
 from .viewer import Viewer, normalize_address, pc_seen
+from .webapps import WebApps
 from .zigbee import GUARD
 
 HUB = web.AppKey("hub", Hub)
@@ -115,6 +116,7 @@ def create_app(
     language: str | None = None,
     room_groups: Collection[str] = (),
     access: Access | None = None,
+    webapps: WebApps | None = None,
     music_dir: Path | None = None,
     spotify_player: str = "",
     spotify_moderators: tuple[str, ...] = music_routes.MODERATORS,
@@ -128,7 +130,9 @@ def create_app(
     async def guard(request: web.Request, handler: Any) -> web.StreamResponse:
         hostname = urlsplit(f"//{request.host}").hostname or ""
         outside = access is not None and access.outside(request)
-        if outside:
+        if outside and access and hostname == access.host and webapps and webapps.matches(request):
+            response = await webapps.serve(request)
+        elif outside:
             # From the internet: only the public name, and only devices that were let in (access.py).
             response = await door.outside(access, request, handler, hostname, static_dir / "gate.html", invited)
         elif not is_private_name(hostname, extra_hosts):

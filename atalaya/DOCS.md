@@ -163,6 +163,17 @@ the machine Home Assistant runs on:
 Nothing else needs forwarding, and ports 8099 and 8443 must not be: they are the
 ones without a login.
 
+**Public web apps**. Leave `public_webapps` empty unless you want to share a
+trusted app with everyone on the internet. For example, add `games` to publish
+the local Home Assistant app `local_games` at `https://<public_host>/games/`.
+Each entry names one installed local app on the Supervisor bridge, listening
+on port 8080 inside its container. Leave host networking and published ports
+off. Use relative URLs for assets and APIs, and scope the manifest and service
+worker to the app directory. Atalaya removes the prefix, forwards the app's
+Authorization header and strips cookies in both directions. Each app must
+handle its own authentication. Only host code you trust as much as Atalaya
+itself because the pages share a browser origin. Restart after changing this list.
+
 **The certificate** comes from Let's Encrypt by itself a minute after the two
 ports are forwarded, lasts 90 days and is renewed a month before it ends; until
 it arrives the page answers with a self-signed one. Setting `public_host`

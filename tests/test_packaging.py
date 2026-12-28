@@ -60,6 +60,7 @@ def test_the_manifest_is_installable():
             "spotify_player",
             "spotify_moderators",
             "public_host",
+            "public_webapps",
             "public_port",
             "public_http_port",
             "twitch_client_id",
