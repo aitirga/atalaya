@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.194
+
+- El plan de ChatGPT ya busca en la web: precios de los juegos físicos y Esports con datos de hoy.
+
 ## 0.10.193
 
 - Juegos físicos, en Casa › Tools › Personal: archiva tus juegos con fotos, sigue su precio de reventa, avisa si suben y ordena los mejores para vender.
