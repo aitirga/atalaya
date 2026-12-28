@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.199
+
+- Juegos físicos: detección de ediciones limitadas (solo hoy).
+
 ## 0.10.198
 
 - Juegos físicos: seguimiento de toda la estantería y de cada juego, y un briefing cada 1 de enero en vez de avisos de subida.
