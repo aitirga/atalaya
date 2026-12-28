@@ -4,6 +4,8 @@ import json
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+import pytest
+from aiohttp import web
 from atalaya_server import pandascore
 from atalaya_server.esports_brief import Briefing, official
 from atalaya_server.pandascore import PandaScoreError, match_row, once, result_row, wanted
@@ -274,6 +276,65 @@ def test_broadcasts_drop_unsafe_and_duplicate_links():
     )
     assert len(options) == 3
     assert options[0]["url"] == "https://www.twitch.tv/lec"
+
+
+async def test_bulk_import_retries_temporary_failures_and_spaces_out_brackets(aiohttp_server, monkeypatch):
+    observed, delays = [], []
+
+    async def serve(request):
+        path = request.path
+        observed.append(path)
+        if observed.count(path) == 1:
+            return web.Response(status=429 if path.endswith("matches") else 503, headers={"Retry-After": "9"})
+        if path.endswith("brackets"):
+            return web.json_response([{"id": 3, "previous_matches": [{"match_id": 1, "type": "winner"}]}])
+        return web.json_response(
+            [
+                match(
+                    id=3,
+                    status="finished",
+                    begin_at="2026-03-03T08:00:00Z",
+                    tournament={"id": 7, "name": "Final", "has_bracket": True},
+                )
+            ]
+        )
+
+    async def pause(seconds):
+        delays.append(seconds)
+
+    app = web.Application()
+    app.router.add_get("/{path:.*}", serve)
+    server = await aiohttp_server(app)
+    monkeypatch.setattr(pandascore, "API", str(server.make_url("/")).rstrip("/"))
+    monkeypatch.setattr(pandascore.asyncio, "sleep", pause)
+    client = pandascore.PandaScore("test")
+    try:
+        rows = await client.edition_matches("sc2", 4, background=True)
+        assert rows[0]["prev"] == [["ps1", "winner"]]
+        assert observed == ["/starcraft-2/matches"] * 2 + ["/tournaments/7/brackets"] * 2
+        assert [round(delay) for delay in delays if delay] == [9, 1, 9]
+    finally:
+        await client.close()
+
+
+async def test_import_never_spins_on_provider_outage_or_delays_interactive_reads(monkeypatch):
+    from unittest.mock import AsyncMock
+
+    client = pandascore.PandaScore("test")
+    pause = AsyncMock()
+    monkeypatch.setattr(pandascore.asyncio, "sleep", pause)
+    get = AsyncMock(side_effect=pandascore._TemporaryError(429, "/matches", "invalid"))
+    monkeypatch.setattr(client, "_get", get)
+    with pytest.raises(PandaScoreError):
+        await client.edition_matches("sc2", 1, background=True)
+    assert get.await_count == 3 and pause.await_count == 2
+    with pytest.raises(PandaScoreError):
+        await client.edition_matches("sc2", 1)
+    assert get.await_count == 4 and pause.await_count == 2
+    get.side_effect = pandascore._TemporaryError(503, "/matches", "600")
+    with pytest.raises(PandaScoreError, match="longer pause"):
+        await client.edition_matches("sc2", 1, background=True)
+    assert get.await_count == 5
 
 
 async def test_an_editions_matches_say_where_each_comes_from(monkeypatch):

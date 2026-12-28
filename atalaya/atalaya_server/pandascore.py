@@ -17,6 +17,7 @@ import asyncio
 import re
 import time
 from datetime import UTC, datetime, timedelta, tzinfo
+from email.utils import parsedate_to_datetime
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -72,6 +73,20 @@ LEAGUE_NAMES = {"Global StarCraft II League": "GSL", "LVP SL": "Superliga LVP"}
 
 class PandaScoreError(RuntimeError):
     pass
+
+
+class _TemporaryError(PandaScoreError):
+    """A temporary response during a long import, with the provider's requested pause."""
+
+    def __init__(self, status: int, path: str, retry: str | None) -> None:
+        super().__init__(f"PandaScore answered {status} to {path}")
+        self.delay = 60.0 if status == 429 else 3.0
+        if retry:
+            try:
+                delay = int(retry) if retry.isdecimal() else parsedate_to_datetime(retry).timestamp() - time.time()
+                self.delay = max(1.0, float(delay))
+            except (TypeError, ValueError, OverflowError, OSError):
+                pass  # malformed Retry-After: keep the fallback
 
 
 def slug_of(key: str) -> str | None:
@@ -381,6 +396,8 @@ class PandaScore:
         self.token = token.strip()
         self._leagues: dict[str, tuple[float, list[dict[str, Any]]]] = {}
         self._session: aiohttp.ClientSession | None = None
+        self._import_lock = asyncio.Lock()
+        self._import_after = 0.0
 
     def session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
@@ -410,16 +427,39 @@ class PandaScore:
         self._leagues[slug] = (time.monotonic() + LEAGUES_SECONDS, found)
         return found
 
-    async def edition_matches(self, key: str, serie: int, *, include_inactive: bool = False) -> list[dict[str, Any]]:
+    async def _import_get(self, path: str, params: dict[str, str]) -> list[dict[str, Any]]:
+        """Pace a season's fixtures and brackets together. Interactive lookups never wait on this lock."""
+        retries = 2
+        while True:
+            async with self._import_lock:
+                wait = self._import_after - time.monotonic()
+                if wait > 120:
+                    raise PandaScoreError("PandaScore requested a longer pause before retrying the import")
+                if wait > 0:
+                    await asyncio.sleep(wait)
+                self._import_after = time.monotonic() + 1
+                try:
+                    return await self._get(path, params)
+                except (_TemporaryError, aiohttp.ClientConnectionError, TimeoutError) as error:
+                    delay = error.delay if isinstance(error, _TemporaryError) else 3
+                    self._import_after = time.monotonic() + delay
+                    if not retries:
+                        raise
+                    retries -= 1
+
+    async def edition_matches(
+        self, key: str, serie: int, *, include_inactive: bool = False, background: bool = False
+    ) -> list[dict[str, Any]]:
         """The matches of one edition, in the order they were played (edition_match)."""
         slug = slug_of(key)
         if slug is None:
             return []
         found: list[dict[str, Any]] = []
         stages: dict[str, int] = {}  # the match -> its stage, for those drawn as a bracket
+        get = self._import_get if background else self._get
         for page in range(1, MAX_PAGES + 2):
             asked = {"filter[serie_id]": str(serie), "per_page": str(PER_PAGE), "page": str(page), "sort": "begin_at"}
-            rows = await self._get(f"/{slug}/matches", asked)
+            rows = await get(f"/{slug}/matches", asked)
             if page > MAX_PAGES and rows:
                 raise PandaScoreError("too many matches to import this edition in full")
             found += [row for match in rows if (row := edition_match(match, include_inactive=include_inactive))]
@@ -427,15 +467,18 @@ class PandaScore:
             if len(rows) < PER_PAGE:
                 break
         unique = {row["id"]: row for row in found}
-        return await self._drawn(sorted(unique.values(), key=lambda row: row["begin"]), stages)
+        return await self._drawn(sorted(unique.values(), key=lambda row: row["begin"]), stages, importing=background)
 
-    async def _drawn(self, matches: list[dict[str, Any]], stages: dict[str, int]) -> list[dict[str, Any]]:
+    async def _drawn(
+        self, matches: list[dict[str, Any]], stages: dict[str, int], *, importing: bool = False
+    ) -> list[dict[str, Any]]:
         """The matches with the ones each comes from (`prev`: [[id, "winner" or "loser"]]). Those of a bracket that did
         not answer go without `prev`, so it is asked again another time."""
 
         async def one(stage: int) -> list[dict[str, Any]] | None:
             try:
-                return await self._get(f"/tournaments/{stage}/brackets", {"per_page": str(PER_PAGE)})
+                get = self._import_get if importing else self._get
+                return await get(f"/tournaments/{stage}/brackets", {"per_page": str(PER_PAGE)})
             except (PandaScoreError, aiohttp.ClientError, TimeoutError) as error:
                 log.info("esports: PandaScore did not say the bracket %s: %s", stage, error)
                 return None
@@ -519,6 +562,8 @@ class PandaScore:
         async with self.session().get(f"{API}{path}", params=params, headers=headers) as response:
             if response.status in (401, 403):
                 raise PandaScoreError("PandaScore refused the token (pandascore_token)")
+            if response.status in (408, 429, 500, 502, 503, 504):
+                raise _TemporaryError(response.status, path, response.headers.get("Retry-After"))
             if response.status != 200:
                 raise PandaScoreError(f"PandaScore answered {response.status} to {path}")
             found = await response.json()

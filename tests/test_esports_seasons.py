@@ -67,8 +67,8 @@ class Calendar:
     async def of_year(self, slug, year):
         return {r["id"]: "top" if r["id"] == 1 else "major" for r in self.events} | {999: "minor"}
 
-    async def edition_matches(self, slug, serie, *, include_inactive=False):
-        assert include_inactive
+    async def edition_matches(self, slug, serie, *, include_inactive=False, background=False):
+        assert include_inactive and background
         self.calls.append(serie)
         if self.stall:
             await self.stall.wait()

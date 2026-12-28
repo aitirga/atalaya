@@ -278,7 +278,7 @@ class Seasons:
         if not provider or not self.brief.slug(game):
             raise EsportsError("no provider")
         matches = await provider.edition_matches(
-            self.brief.slug(game), item["official"]["serie"], include_inactive=True
+            self.brief.slug(game), item["official"]["serie"], include_inactive=True, background=True
         )
         if not matches:
             raise EsportsError("no matches")
