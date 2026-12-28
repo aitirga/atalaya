@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.201
+
+- Integrar vistas y fuentes desde el chat y MCP. Explorar temporadas de esports con series, mapas y vídeos por jornada, importar tablas y guardar búsquedas sin revelar resultados.
+
 ## 0.10.200
 
 - Juegos físicos: más fuentes para las ediciones limitadas (solo hoy).
