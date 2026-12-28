@@ -344,7 +344,7 @@ class MacPlay:
         if system is None:
             return 0
         pid = system.steam_pid()
-        return system.running_app() if pid and system.alive(pid) else 0
+        return self.agent.steam.running_app() if pid and system.alive(pid) else 0
 
     def _game_pids(self, appid: int) -> set[int]:
         folder = self.agent.steam.folders.get(appid)

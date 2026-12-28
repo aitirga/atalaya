@@ -26,7 +26,7 @@ import re
 import subprocess
 import sys
 import time
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -48,6 +48,23 @@ _STARTED = ("changed task to CreatingProcess", "changed task to Completed", "cha
 ACTIONS = frozenset({"launch", "bigpicture", "close_bigpicture", "quit_game", "start", "shutdown"})
 BIG_PICTURE = re.compile(r"\bbig\s*picture\b", re.I)
 _NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+# A second Atalaya library entry, never a Steam app to start or query. Both share playtime.
+MONSTER_TRAIN = 2742830
+MONSTER_TRAIN_MODS = MONSTER_TRAIN | (1 << 31)
+
+
+def _has_mods(folder: str) -> bool:
+    root = Path(folder)
+    try:
+        config = (root / "doorstop_config.ini").read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeError):
+        return False
+    return bool(re.search(r"(?im)^\s*enabled\s*=\s*false\s*$", config)) and all(
+        (root / file).is_file()
+        for file in ("winhttp.dll", "BepInEx/core/BepInEx.Preloader.dll", "BepInEx/plugins/DivineWar/DivineWar.dll")
+    )
 
 
 # --- Valve's text format (VDF / ACF) ----------------------------------------------------------------
@@ -130,6 +147,8 @@ class Game:
         """What Atalaya is told: everything but where it lives on this PC."""
         found = asdict(self)
         del found["folder"]
+        if self.appid == MONSTER_TRAIN_MODS:
+            found["base_appid"] = MONSTER_TRAIN
         return found
 
 
@@ -275,10 +294,31 @@ class Steam:
         for game in found:
             last, minutes = times.get(game.appid, (0, 0))
             game.last_played, game.playtime = max(game.last_played, last), minutes
+        base = next((game for game in found if game.appid == MONSTER_TRAIN and game.installed), None)
+        if base and _has_mods(base.folder) and not any(g.appid == MONSTER_TRAIN_MODS for g in found):
+            found.append(replace(base, appid=MONSTER_TRAIN_MODS, name=f"{base.name} - Mods"))
         found.sort(key=lambda game: (-game.last_played, game.name.lower()))
         self.names = {game.appid: game.name for game in found}
         self.folders = {game.appid: game.folder for game in found}
         return found
+
+    def running_app(self) -> int:
+        """Steam uses the same ID for both launches. Check its process log even after an agent restart."""
+        appid = self.system.running_app() if self.system else 0
+        if appid != MONSTER_TRAIN or not (root := self.root):
+            return appid
+        try:
+            with (root / "logs/gameprocess_log.txt").open("rb") as stream:
+                stream.seek(max(0, stream.seek(0, os.SEEK_END) - 65536))
+                lines = stream.read().splitlines()
+        except OSError:
+            return appid
+        for line in reversed(lines):
+            if f"Remove {MONSTER_TRAIN} from running list".encode() in line:
+                break
+            if f"AppID {MONSTER_TRAIN} adding PID ".encode() in line and b"monstertrain2.exe" in line.lower():
+                return MONSTER_TRAIN_MODS if b"--doorstop-enabled true" in line else appid
+        return appid
 
     def status(self, titles: list[str] = ()) -> dict[str, Any] | None:
         """Whether Steam is there and running, the game running (its id and name) and Big Picture on screen."""
@@ -286,7 +326,7 @@ class Steam:
             return None
         pid = self.system.steam_pid()
         running = bool(pid) and self.system.alive(pid)
-        game = self.system.running_app() if running else 0
+        game = self.running_app() if running else 0
         if game and game not in self.names and game not in self._looked:
             self._looked.add(game)
             with contextlib.suppress(OSError, ValueError):
@@ -318,11 +358,22 @@ class Steam:
 
     def launch(self, appid: int) -> dict[str, Any]:
         system = self.require()
-        if appid not in self.names:
+        if appid == MONSTER_TRAIN_MODS or appid not in self.names:
             self.games()
         if appid not in self.names:
             raise ValueError("that game is not installed on this PC")
-        system.open_link(f"steam://rungameid/{appid}")
+        variants = (MONSTER_TRAIN, MONSTER_TRAIN_MODS)
+        if appid in variants and (pid := system.steam_pid()) and system.alive(pid):
+            running = self.running_app()
+            if running in variants and running != appid:
+                raise ValueError("Close Monster Train 2 before switching between the original and mods")
+        if appid == MONSTER_TRAIN_MODS:
+            exe = system.exe()
+            if not exe:
+                raise OSError("Steam executable not found")
+            system.run([str(exe), "-applaunch", str(MONSTER_TRAIN), "--doorstop-enabled", "true"])
+        else:
+            system.open_link(f"steam://rungameid/{appid}")
         log.info("started %s (%d) in Steam", self.names[appid], appid)
         return {"launched": appid, "name": self.names[appid]}
 
@@ -345,6 +396,8 @@ class Steam:
                 said = handle.read().decode("utf-8", "replace")
         except (OSError, AttributeError):  # a Steam that keeps no log: nothing to follow
             return "done", None
+        if appid == MONSTER_TRAIN_MODS:
+            appid = MONSTER_TRAIN
         steps = [found[2].strip() for found in _LAUNCH.finditer(said) if int(found[1]) == appid]
         if any(step.startswith(_STARTED) for step in steps):
             return "done", None
@@ -379,7 +432,7 @@ class Steam:
         import asyncio
 
         system = self.require()
-        appid = system.running_app()
+        appid = self.running_app()
         if not appid:
             return {"closed": None}
         if appid not in self.folders:

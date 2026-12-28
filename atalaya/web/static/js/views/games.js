@@ -83,7 +83,7 @@ function GameCard({ pc, game, starting, where, onPlay }) {
   return html`<div class=${`tv-show game${running ? " now" : ""}${starting === game.appid ? " opening" : ""}`} role="listitem">
     <button type="button" class="tv-show-open" title=${label} aria-label=${label} disabled=${(!!starting && starting !== game.appid) || game.installed === false} onClick=${() => onPlay(game)}>
       <${Cover} pc=${pc} game=${game}>
-        ${running ? html`<span class="tv-show-badge">${t("games.running")}</span>` : null}
+        ${(running || game.base_appid) && html`<span class="tv-show-badge">${running ? t("games.running") : "Mods"}</span>`}
         <span class="game-play" aria-hidden="true"><${Icon} name=${where === "mac" ? "laptop" : running ? "monitor" : "play"} /></span>
       </${Cover}>
       <b>${game.name}</b>

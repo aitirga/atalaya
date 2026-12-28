@@ -411,3 +411,68 @@ async def test_a_cover_from_steams_servers_comes_whole_even_in_many_pieces(aioht
     server = await aiohttp_server(app)
     monkeypatch.setattr(pc, "COVER_URLS", (f"http://127.0.0.1:{server.port}/{{appid}}/{{name}}",))
     assert await pc._steam_cover(620, "library_600x900.jpg") == big  # noqa: SLF001
+
+
+async def test_monster_train_mods_are_an_optional_launch_of_the_same_install(steam_root):
+    system = FakeSteam(steam_root)
+    library = steam.Steam(system)
+    apps = steam_root / "steamapps"
+    base, mods = steam.MONSTER_TRAIN, steam.MONSTER_TRAIN_MODS
+    manifest(apps, base, "Monster Train 2")
+    folder = apps / "common" / "Monster Train 2"
+    assert mods not in {g.appid for g in library.games()}
+    for path in ("winhttp.dll", "BepInEx/core/BepInEx.Preloader.dll", "BepInEx/plugins/DivineWar/DivineWar.dll"):
+        (folder / path).parent.mkdir(parents=True, exist_ok=True)
+        (folder / path).touch()
+    ini = folder / "doorstop_config.ini"
+    ini.write_text("[General]\nenabled = false\n")
+    games = {g.appid: g for g in library.games()}
+    assert games[mods].said() == {
+        **games[base].said(),
+        "appid": mods,
+        "name": "Monster Train 2 - Mods",
+        "base_appid": base,
+    }
+    library.launch(base)
+    assert system.links == ["steam://rungameid/2742830"]
+    library.launch(mods)
+    assert system.ran == [[str(system.exe()), "-applaunch", "2742830", "--doorstop-enabled", "true"]]
+    system.app = base
+    logs = steam_root / "logs"
+    logs.mkdir()
+    (logs / "console_log.txt").write_text(
+        "GameAction [AppID 2742830, ActionID 3] : LaunchApp changed task to Completed"
+    )
+    assert library.launch_step(mods, 0) == ("done", None)
+    process = logs / "gameprocess_log.txt"
+    launch = 'AppID 2742830 adding PID 22 as a tracked process "MonsterTrain2.exe"'
+    process.write_text(launch + " --doorstop-enabled true\n")
+    assert library.status()["game"] == mods
+    with pytest.raises(ValueError, match="Close Monster Train"):
+        library.launch(base)
+    system.processes = {22: str(folder)}
+    assert await library.quit_game(wait=0.1) == {"closed": mods, "ended": 0}
+    process.write_text(launch + " --doorstop-enabled true\n" + launch)
+    assert library.running_app() == base
+    ini.unlink()
+    with pytest.raises(ValueError, match="not installed"):
+        library.launch(mods)
+
+
+async def test_library_launches_variant_by_its_id_but_reuses_steam_cover(world):  # noqa: F811
+    client, pcs = world
+    pc_id, agent, task, ws = await connected(client)
+    try:
+        mods = 620 | (1 << 31)
+        agent.games = [*GAMES, {"appid": mods, "name": "Portal 2 - Mods", "base_appid": 620}]
+        route = f"/api/pc/{pc_id}"
+        await client.get(f"{route}/games?fresh=1", headers=origin(client))
+        selected = await client.put(f"{route}/games/{mods}", json={"shown": True}, headers=origin(client))
+        assert selected.status == 200 and pcs.describe()["pcs"][0]["games"][0]["base_appid"] == 620
+        assert await (await client.get(f"{route}/games/{mods}/cover")).read() == JPEG
+        assert agent.orders[-1]["appid"] == 620
+        played = await client.post(f"{route}/play", json={"appid": mods}, headers=origin(client))
+        assert played.status == 200 and agent.orders[-1]["appid"] == mods
+    finally:
+        task.cancel()
+        await ws.close()

@@ -1531,7 +1531,11 @@ class Pcs:
                 continue
             numbers = {key: raw[key] if type(raw.get(key)) is int else 0 for key in ("size", "last_played", "playtime")}
             installed = raw.get("installed") is not False
-            games.append({"appid": raw["appid"], "name": name, **numbers, "installed": installed})
+            game = {"appid": raw["appid"], "name": name, **numbers, "installed": installed}
+            base = raw.get("base_appid")
+            if _appid(base) and base < 2**31 and raw["appid"] == (base | (1 << 31)):
+                game["base_appid"] = base
+            games.append(game)
             if len(games) >= MAX_GAMES:
                 break
         seen = {game["appid"] for game in games}
@@ -1621,8 +1625,10 @@ class Pcs:
     async def cover(self, pc_id: str, appid: Any, wide: bool = False) -> bytes | None:
         """A game's cover (tall, or its wide header): kept here, or from the PC's Steam, or from Steam's servers."""
         item = self.get(pc_id)
-        if not _appid(appid) or not any(game["appid"] == appid for game in item.games):
+        game = next((g for g in item.games if g["appid"] == appid), None) if _appid(appid) else None
+        if game is None:
             raise PcError("no such game on this PC")
+        appid = game.get("base_appid", appid)
         name = f"{appid}{'-wide' if wide else ''}.jpg"
         folder = self.path.parent / "steam-covers" if self.path is not None else None
         kept = self._kept_cover(folder, name)

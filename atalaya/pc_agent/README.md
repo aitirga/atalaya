@@ -28,6 +28,9 @@ it stops) and opens one WebSocket to Atalaya, which sends it orders:
   from its folder ended) and Steam started or shut down. The links are opened by Windows' shell, so a
   Steam started from here does not belong to this program's task. What it shows also says the game
   running (the registry's `RunningAppID`) and whether Big Picture is on screen.
+  Monster Train 2 also appears as **Monster Train 2 - Mods** when Divine War and BepInEx are installed
+  with Doorstop disabled by default. Both share the Steam cover and playtime. Only the second entry
+  starts Steam with `-applaunch 2742830 --doorstop-enabled true`. Close the game before switching modes.
 - **mac** (`mac_play.py`): a Steam game streamed to a Mac. `start` puts the windows away, leaves the PC's own
   monitor alone at the size and rate asked for, and starts the game (or keeps the one running). From there
   this program looks after it: Vibepollo's log says who is connected, the game waits two minutes for
