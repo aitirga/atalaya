@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.197
+
+- Sistema distingue los dispositivos con Atalaya abierta de tu presencia en casa e indica cuándo accedes por Tailscale.
+
 ## 0.10.196
 
 - Presencia: el acceso por Tailscale y los ordenadores dejan de contar como señales de llegada. La portada separa tu ubicación de los móviles detectados en la wifi.
