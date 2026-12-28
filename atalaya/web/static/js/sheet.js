@@ -98,6 +98,11 @@ export function Sheet({ expanded = false, label, onClose, beforeClose, className
 
   // Editors with controls at the bottom may opt in to starting fully expanded.
   useLayoutEffect(() => {
+    // A linked championship can be opened from a sandboxed view. Move focus
+    // to the new sheet so keyboard navigation and Escape work outside the frame.
+    if (document.activeElement?.matches("iframe.made-frame")) {
+      panel.current?.querySelector("button")?.focus({ preventScroll: true });
+    }
     if (!matchMedia(PHONE).matches) return;
     const element = panel.current;
     place(element.offsetHeight, false);

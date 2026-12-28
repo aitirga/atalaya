@@ -1,0 +1,197 @@
+<style>
+body{padding:0 2px 20px}
+nav{display:flex;gap:6px;overflow:auto;scrollbar-width:thin;padding-bottom:8px}
+nav button{white-space:nowrap;max-width:85%;overflow:hidden;text-overflow:ellipsis}
+nav button[aria-pressed=true]{color:var(--accent);border-color:currentColor;font-weight:650}
+h2{font-size:19px;margin:0 0 2px}
+#meta,#note,#error{font-size:13px;margin:5px 0;color:var(--muted)}
+#error{color:var(--bad)}
+.controls{display:flex;gap:7px;margin:12px 0}
+#query{flex:1;min-width:0}
+.controls button{font-size:14px;padding-inline:12px}
+#summary{padding:12px 14px;margin-bottom:12px}
+#field{width:100%;font-size:14px;font-weight:650;min-height:44px}
+#analysis{margin-top:9px;font-size:13px}
+#analysis .line{display:grid;grid-template-columns:minmax(0,1.3fr) 2fr auto;align-items:center;gap:11px;padding-top:5px}
+.line span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar{background:var(--line);border-radius:8px;height:7px}
+.bar i{display:block;height:100%;background:var(--accent);border-radius:inherit}
+.metrics{display:flex;flex-wrap:wrap;gap:10px}.metrics b{flex:auto;font-size:17px}
+.metrics small{display:block;font-weight:450;color:var(--muted);font-size:12px}
+.figure{overflow:auto;max-height:65vh;border:1px solid var(--line);border-radius:14px}
+table{width:100%;background:var(--card);border-collapse:separate;border-spacing:0;font-size:14px}
+th,td{text-align:left;min-width:100px;padding:9px 10px;vertical-align:top;border-bottom:1px solid var(--line)}
+td div{min-width:75px;max-width:290px;width:max-content;white-space:pre-wrap;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:5;overflow:hidden}
+td div.full{-webkit-line-clamp:unset}
+th{padding:0;position:sticky;top:0;background:var(--card);color:var(--accent)}
+th button{border:0;border-radius:0;text-align:left;width:100%;font-weight:620;font-size:13px;overflow-wrap:anywhere}
+tr:last-child td{border-bottom:0}
+tbody tr:nth-child(even){background:color-mix(in srgb,var(--line) 32%,transparent)}
+#pages{display:flex;gap:8px;margin:10px 0;align-items:center;justify-content:space-between;font-size:13px}
+#pages button{font-size:14px}
+[hidden]{display:none!important}
+</style>
+<nav id="tabs"></nav>
+<h2 id="title"></h2>
+<p id="meta"></p>
+<div class="controls"><input type="search" maxlength="160" id="query"><button id="refresh"></button></div>
+<p role="alert" id="error"></p>
+<div class="card" id="summary" hidden>
+  <select id="field"></select>
+  <div id="analysis"></div>
+</div>
+<p id="note" role="status"></p>
+<div class="figure" tabindex="0"><table><thead id="head"></thead><tbody id="body"></tbody></table></div>
+<div id="pages"><button id="prev"></button><span id="position"></span><button id="next"></button></div>
+<script>
+(() => {
+  const en = atalaya.lang === "en";
+  const say = (es, english) => en ? english : es;
+  const $ = id => document.getElementById(id);
+  const number = n => new Intl.NumberFormat(en ? "en-GB" : "es-ES",{maximumFractionDigits:3}).format(n);
+  function node(tag,text,cls) {
+    const n = document.createElement(tag);
+    if(text != null) n.textContent = text;
+    if(cls) n.className = cls;
+    return n;
+  }
+  $("query").placeholder = say("Buscar en todas las filas","Search all rows");
+  $("query").value = atalaya.sourceQuery || "";
+  $("query").setAttribute("aria-label",$("query").placeholder);
+  $("field").setAttribute("aria-label",say("Resumir columna","Summarize column"));
+  $("refresh").textContent = say("Actualizar","Refresh");
+  $("prev").textContent = say("‹ Anterior","‹ Previous");
+  $("next").textContent = say("Siguiente ›","Next ›");
+  $("title").textContent = say("Cargando…","Loading…");
+  const limit = 20;
+  const ids = atalaya.sources;
+  $("tabs").hidden = ids.length<2;
+  const starts = [];
+  let following = null;
+  function display(value) {
+    if (typeof value === "boolean") return value ? say("Sí","Yes") : "No";
+    if (typeof value === "string" && value.startsWith("[")) {
+      try {
+        const items = JSON.parse(value);
+        if (Array.isArray(items) && items.every(i=>typeof i!=="object")) return items.join(", ") || "—";
+      } catch {}
+    }
+    return value ?? "—";
+  }
+  let id = ids[0], sort = "", descending = false, offset = 0, debounce, sequence = 0, passage = 0;
+  function failed(error) { $("error").textContent = error.message || String(error); }
+  async function summary() {
+    const current = ++passage;
+    const field = $("field").value, analysis = $("analysis");
+    analysis.replaceChildren();
+    if(!field) return;
+    try {
+      const result = await atalaya.run("source_summary",{id,field,query:$("query").value});
+      if(current !== passage) return;
+      if(result.numeric) {
+        const metrics = node("div",null,"metrics");
+        for (const [k,v] of [["min","Min"],["mean",say("Media","Mean")],["max","Max"],["sum",say("Suma","Sum")]]) {
+          const value = node("b", number(result.numeric[k]));
+          value.append(node("small",v));
+          metrics.append(value);
+        }
+        analysis.append(metrics);
+      } else {
+        for(const item of result.frequent.slice(0,5)) {
+          const line = node("div",null,"line"), bar = node("div",null,"bar"), inner = node("i");
+          inner.style.width = 100*item.count/result.frequent[0].count+"%";
+          bar.append(inner);
+          const label = node("span",display(item.value));
+          label.title = item.value;
+          line.append(label,bar,node("b",number(item.count)));
+          analysis.append(line);
+        }
+      }
+      analysis.append(node("small",result.distinct+(result.distinct===1?say(" valor distinto · "," distinct · "):say(" valores distintos · "," distinct · "))+result.missing+say(" sin datos"," missing"),"muted"));
+    } catch (error) {if (current===passage) failed(error)}
+  }
+  async function load(start=0, step=0) {
+    const request = ++sequence;
+    ++passage;
+    $("error").textContent = "";
+    try {
+      const {source,total,rows,next} = await atalaya.run("source_read",{id,sort,descending,offset:start,limit,query:$("query").value});
+      if(request !== sequence) return;
+      if(step>0) starts.push(offset);
+      else if(step<0) starts.pop();
+      else starts.length = 0;
+      following = next;
+      $("title").hidden = ids.length===1;
+      $("title").textContent = source.title;
+      $("refresh").hidden = !source.url;
+      $("meta").textContent = [source.url?new URL(source.url).hostname:source.title,source.format.toUpperCase(),new Date(source.at*1000).toLocaleString(en?"en-GB":"es-ES")].join(" · ");
+      $("note").textContent = number(total)+(total===1?say(" fila"," row"):say(" filas"," rows"))+" · "+source.fields.length+(source.fields.length===1?say(" columna"," column"):say(" columnas"," columns"))+
+        (source.clipped ? say(" · Textos largos recortados"," · Long text truncated") : "");
+      const field = $("field").value;
+      $("field").replaceChildren(new Option(say("Resumir una columna…","Summarize a column…"),""));
+      const head = node("tr");
+      for(const name of source.fields) {
+        $("field").add(new Option(name,name));
+        const cell = node("th"), button = node("button",name+(name===sort?(descending?" ↓":" ↑"):""));
+        button.onclick = ()=>{descending=sort===name&&!descending;sort=name;load()};
+        cell.append(button);
+        head.append(cell);
+      }
+      $("summary").hidden = false;
+      if(source.fields.includes(field)) $("field").value=field;
+      summary();
+      $("head").replaceChildren(head);
+      $("body").replaceChildren(...rows.map(row=>{
+        const tr = node("tr");
+        for(const name of source.fields) {
+          const td = node("td"), value = node("div",display(Object.hasOwn(row,name)?row[name]:null));
+          value.onclick=()=>value.classList.toggle("full");
+          td.append(value);
+          tr.append(td);
+        }
+        return tr;
+      }));
+      $("body").closest(".figure").scrollTop = 0;
+      offset=start;
+      $("prev").disabled = offset===0;
+      $("next").disabled = next==null;
+      $("position").textContent = total ? (start+1)+"–"+(start+rows.length)+" / "+number(total) : say("Sin coincidencias","No results");
+      $("pages").hidden = offset===0 && next==null && total>0;
+    } catch(error) {if(request===sequence) failed(error)}
+  }
+  $("refresh").onclick = async ()=>{
+    const selected = id;
+    $("refresh").disabled = true;
+    try{
+      await atalaya.run("source_refresh",{id:selected});
+      if(id===selected){sort="";load()}
+    }catch(error){if(id===selected)failed(error)}
+    finally{$("refresh").disabled=false}
+  };
+  $("prev").onclick = ()=>load(starts.at(-1) || 0,-1);
+  $("next").onclick = ()=>load(following,1);
+  $("field").onchange = summary;
+  $("query").oninput = ()=>{clearTimeout(debounce);debounce=setTimeout(()=>load(),300)};
+  if(!id) {
+    $("title").textContent=say("Conecta una fuente a esta vista.","Connect a source to this view.");
+    $("refresh").disabled=true;
+    $("pages").hidden=true;
+    return;
+  }
+  if(ids.length>1) ids.forEach((key,i)=>{
+    const tab = node("button", String(i+1));
+    tab.setAttribute("aria-pressed",String(key===id));
+    tab.onclick = ()=>{
+      id=key;sort="";descending=false;
+      $("field").value="";
+      for(const button of $("tabs").children) button.setAttribute("aria-pressed",String(button===tab));
+      $("head").replaceChildren();$("body").replaceChildren();$("analysis").replaceChildren();
+      $("title").textContent=tab.textContent;$("meta").textContent="";
+      load();
+    };
+    $("tabs").append(tab);
+    atalaya.run("source_read",{id:key,limit:1}).then(res=>tab.textContent=res.source.title).catch(failed);
+  });
+  load();
+})();
+</script>

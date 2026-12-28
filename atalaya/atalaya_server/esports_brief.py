@@ -712,11 +712,11 @@ class Briefing:
         try:
             self.folder.mkdir(parents=True, exist_ok=True)
             temporary = self.folder / f"{name}.tmp"
-            temporary.write_text(json.dumps(content, ensure_ascii=False, indent=1))
+            temporary.write_text(json.dumps(content, ensure_ascii=False, indent=None if name == "archive.json" else 1))
             temporary.replace(self.folder / name)
         except OSError as error:
             log.warning("esports: could not keep %s: %s", name, error)
-            if name == "prefs.json":
+            if name in ("prefs.json", "archive.json", "tournaments.json"):
                 raise EsportsError("save_failed") from error
 
     def read_voice_names(self) -> dict[str, Any]:
@@ -877,19 +877,65 @@ class Briefing:
                     log.warning("esports %s: the AI did not say its sources: %s", key, error)
             skip = {handle.casefold() for handle in known}
             found = await esports_sources.gather(self, key, game, said, skip, catalog.verify)
-            before = self.extra.get(key)
-            self.extra[key] = esports_sources.merged(before or {}, found)
-            self.catalog[key] = esports_sources.with_sources(game, found)
-            try:
-                self.set_prefs({})
-            except EsportsError:
-                self.catalog[key] = game
-                if before is None:
-                    del self.extra[key]
-                else:
-                    self.extra[key] = before
-                raise
+            self._keep_sources(key, found)
             return {"added": [*found["youtube"], *found["twitch"]]}
+        finally:
+            self._sourcing.discard(key)
+
+    def _keep_sources(self, key: str, found: dict[str, Any]) -> None:
+        game, before = self.catalog[key], self.extra.get(key)
+        self.extra[key] = esports_sources.merged(before or {}, found)
+        self.catalog[key] = esports_sources.with_sources(game, found)
+        try:
+            self.set_prefs({})
+        except EsportsError:
+            self.catalog[key] = game
+            if before is None:
+                del self.extra[key]
+            else:
+                self.extra[key] = before
+            raise
+
+    async def add_source(self, key: str, handle: str, language: str) -> dict[str, Any]:
+        """Register a requested broadcaster. Provider identity is not proof of an official role."""
+        if key in self._sourcing:
+            raise EsportsError("busy")
+        if key not in self.catalog or self.demo or self.esports is None:
+            raise EsportsError("unavailable")
+        self._sourcing.add(key)
+        try:
+            try:
+                verified = await catalog.verify(self.esports, handle)
+            except (aiohttp.ClientError, TimeoutError, OSError):
+                raise EsportsError("channel verification failed") from None
+            if not verified:
+                raise EsportsError("unverified channel")
+            game = self.catalog[key]
+            if handle.startswith("@"):
+                new = {
+                    "handle": handle,
+                    "id": verified["channel_id"],
+                    "label": verified["label"],
+                    "language": language,
+                    "role": "archive",
+                }
+                known = {name.casefold() for name, _ in game.archives}
+                exists = handle.casefold() in known or verified["channel_id"] in dict(game.archives).values()
+                if not exists and len(game.archives) >= esports_sources.MAX_ARCHIVES:
+                    raise EsportsError("too many archives")
+                kind = "youtube"
+            else:
+                new = {"login": handle, "role": "caster", "language": language}
+                exists = handle in game.channels
+                if not exists and len(game.channels) >= esports_sources.MAX_TWITCH:
+                    raise EsportsError("too many channels")
+                kind = "twitch"
+            if not exists:
+                if len(self.extra.get(key, {}).get(kind, [])) >= esports_sources.MAX_CHANNELS:
+                    raise EsportsError("too many channels")
+                self._keep_sources(key, {kind: [new]})
+                self.on_change()
+            return {"game": key, "added": not exists, "channel": handle, "url": verified["url"]}
         finally:
             self._sourcing.discard(key)
 

@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import aiohttp
 
-from . import card_design
+from . import card_design, view_chat
 from .agents.accounts import Agents, calling, sparing, split
 from .agents.clients import AgentError, Ask
 from .agents.turn import TurnTool
@@ -240,8 +240,8 @@ run on demand, and you write it:
 
 
 _VIEWS = """
-You are in the workshop of pages («Vistas»). The person describes something to look at or to touch, and you make it
-with view_save:
+You are in the workshop of pages («Vistas»). Use esports_import for seasons and view_from_sources for data
+tables. When the person asks for a custom design, use view_save:
 - Look first at the real data it will show, with the tools the page will run, so that you know their shape.
 - Then save it once, whole and working: read your script again in your head, a small screen first. If an earlier
   page is to be changed, view_get it, keep what they did not ask to change and save it with the same id.
@@ -376,6 +376,8 @@ class Assistant:
         if viewer.person:
             name = self.toolbox.hub.states.get(viewer.person, {}).get("a", {}).get("friendly_name")
             text += f"\n\nYou are talking with {name} ({viewer.person}): 'I', 'me' and 'when I leave' mean them."
+        if mode in ("chat", "views"):
+            text += view_chat.GUIDANCE
         return text + {"build": _BUILD, "views": _VIEWS}.get(mode, "")
 
     def _function_tools(self, audience: str, person: str | None = None) -> list[dict[str, Any]]:
@@ -408,13 +410,19 @@ class Assistant:
         history = _clean_history(messages)
         if not history or history[-1]["role"] != "user":
             raise AssistantError("the last message must be the person's")
+        context = Context(self.toolbox.hub, viewer, CHAT, actor)
+        if not hurry and (direct := view_chat.command(history, mode, self.toolbox.made)):
+            name, args = direct
+            outcome = await self.run_tool(name, args, context)
+            yield _event_for(name, args, outcome)
+            yield {"type": "reply", "text": view_chat.reply(name, outcome, lang)}
+            return
         if self.router is not None and mode == "chat":
             done = await self.router.route(str(history[-1]["content"]), viewer, actor, lang)
             if done is not None:
                 yield _event_for("call_service", done["arguments"], done["outcome"])
                 yield {"type": "reply", "text": done["reply"], "by": "jev"}
                 return
-        context = Context(self.toolbox.hub, viewer, CHAT, actor)
         conversation: list[dict[str, Any]] = list(history)
         tools = self._function_tools(CHAT, viewer.person)
         # Web chat only. Short orders, drafts, Alexa and voice keep their plain-text protocol.
@@ -765,10 +773,48 @@ def _event_for(name: str, arguments: dict[str, Any], outcome: dict[str, Any]) ->
     if name.startswith("shopping_") and outcome.get("ok"):
         # The page draws these as a small list: what was added, ticked, or the whole list.
         return {"type": "shopping", "name": name, "result": result}
-    if name == "view_save":  # the page opens it; its html stays here
+    if name == "view_list" and isinstance(result, dict):
+        return {"type": "views", "views": result["views"]}
+    if isinstance(result, dict) and (
+        name in ("source_search", "view_sources")
+        or (name in ("source_add", "source_file", "source_store") and "source" in result)
+    ):
+        sources = result["sources"] if "sources" in result else [result["source"]]
+        return {
+            "type": "sources",
+            "sources": [
+                {key: item[key] for key in ("id", "title", "format", "count")}
+                | ({"query": result["query"], "matches": item["matches"]} if name == "source_search" else {})
+                for item in sources
+            ],
+        }
+    if name == "esports_from_source" and isinstance(result, dict) and result.get("view"):
+        return {"type": "view", "view": result["view"]}
+    if name in ("view_save", "view_open", "view_manage", "view_from_sources", "view_from_matches", "esports_import"):
         if isinstance(result, dict):
             return {"type": "view", "view": result["view"]}
         arguments = {"title": arguments.get("title")}
+    if name in ("esports_match", "esports_matches", "esports_tournament", "esports_expand") and isinstance(
+        result, dict
+    ):
+        matches = [result["match"]] if name == "esports_match" else result["matches"]
+        if matches:
+            return {
+                "type": "matches",
+                "matches": [
+                    {key: m.get(key) for key in ("championship", "id", "date", "name", "number", "a", "b", "watchable")}
+                    for m in matches[:5]
+                ],
+            }
+    if name in (
+        "source_add",
+        "source_discover",
+        "source_store",
+        "source_file",
+        "esports_recording_add",
+        "esports_broadcast_add",
+    ):
+        arguments = {"title": arguments.get("title")}  # never echo URL parameters to the chat log
     return {
         "type": "tool",
         "name": name,

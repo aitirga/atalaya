@@ -23,7 +23,7 @@ import { html, useEffect, useMemo, useRef, useState } from "../../vendor/preact-
 import { getJson, post } from "../assistant.js";
 import { cardAttrs, DaysBar, LiveMark, compactNumber, dayLabel, daysAway, durationLabel, hourLabel, localDay, useNow } from "../blocks.js";
 import { streamChoices } from "../esports-streams.js";
-import { dayPlace, editionLabel, keepOpen, keepPlace, openingDay, placeIn, placeKept, sessionOf, stageName, stretches, trackOf, versionsOf } from "../esports-timeline.js";
+import { dayPlace, editionLabel, gamesShown, keepOpen, keepPlace, openingDay, placeIn, placeKept, sessionOf, stageName, stretches, trackOf, versionsOf } from "../esports-timeline.js";
 import { Icon } from "../icons.js";
 import { t } from "../i18n.js";
 import { Sheet } from "../sheet.js";
@@ -151,16 +151,51 @@ function SideLogo({ src, name, covered }) {
   return html`<img class="tl-logo" src=${src} alt="" loading="lazy" decoding="async" onError=${() => setBroken(true)} />`;
 }
 
-function TrackMatch({ row, here, left, hidden, revealed, onReveal, busy, now, onGo, lang }) {
+function MapDetails({ match, hidden }) {
+  const [show, setShow] = useState(false);
+  if (!match.maps?.length && !match.rounds?.length) return null;
+  return html`<details class="tl-map-details" onToggle=${e=>setShow(e.currentTarget.open)}>
+    <summary>${t(hidden?"made.reveal_maps":"made.maps")}</summary>
+    ${show && match.rounds?.map(one=>html`<div key=${one.phase}>
+      <b>${one.phase}</b>
+      <span>${one.games===1?t("made.one_game"):t("made.round_games",{n:one.games})}</span>
+      <span>${one.score}</span>
+      <strong><${Icon} name="trophy"/>${match[one.winner]}</strong>
+    </div>`)}
+    ${show && match.maps?.map(game=>html`<div key=${game.n}>
+      <b>${t("made.game_n",{n:game.n})}</b>
+      <span>${game.start ? hourLabel(game.start*1000) : ""}</span>
+      <span>${game.start && game.end>game.start ? clockLabel(game.end-game.start) : ""}</span>
+      ${game.winner && html`<strong><${Icon} name="trophy"/>${match[game.winner]}</strong>`}
+    </div>`)}
+  </details>`;
+}
+
+function TrackMatch({ row, here, left, hidden, revealed, onReveal, busy, now, onGo, lang, sessions, focus }) {
   const { match } = row;
   const covered = hidden && match.spoiler && !revealed.has(match.id);
-  const own = row.at === null ? inLanguage(match.vods, lang)[0] : null; // a video of this match alone
+  const alternatives = inLanguage(match.in.map(spot=>{
+    const session = sessions.find(one=>one.id===spot.session);
+    const part = session?.chapters?.find(c=>c.match===match.id);
+    return session && (!hidden || part?.safe) ? {...spot, url:session.url, channel:session.channel, games:part?.games} : null;
+  }).filter(Boolean),lang);
+  const own = row.at === null ? (inLanguage(match.vods, lang)[0] || alternatives[0]) : null;
+  const language = own?.language?.toUpperCase();
+  const credits = own && [own.channel, own.channel?.toUpperCase().split(" ").includes(language) ? null : language, own.source].filter(Boolean).join(" · ");
+  const games = own ? gamesShown(own.games,match.format,hidden) : row.games;
+  const focused = match.id===focus;
+  const element = useRef(null);
+  useEffect(()=>{
+    if(!focused) return;
+    const timer=setTimeout(()=>element.current?.scrollIntoView({block:"center"}),230);
+    return ()=>clearTimeout(timer);
+  },[focused]);
   const go = row.at !== null ? () => onGo(null, row.at) : own ? () => onGo(own.url, own.at || 0) : null;
   const when = match.start ? hourLabel(match.start * 1000) : null;
   const soon = match.status === "soon" || (!match.status && !match.score && match.date && daysAway(localDay(match.date), now) >= 0);
   const [a, b] = [match.a_name || match.a, match.b_name || match.b];
   const label = row.at !== null ? t("esports.tn.jump", { at: clockLabel(row.at) }) : own ? t("esports.tn.vod", { lang: languageName(own.language) }) : null;
-  return html`<li class=${`tl-match${here ? " here" : ""}${match.followed ? " followed" : ""}${go ? "" : " quiet"}`}>
+  return html`<li ref=${element} class=${`tl-match${focused?" selected":""}${here ? " here" : ""}${match.followed ? " followed" : ""}${go ? "" : " quiet"}`}>
     <span class="tl-node" aria-hidden="true"></span>
     <div class="tl-card">
       ${go && html`<button type="button" class="tl-hit" disabled=${busy} onClick=${go} aria-label=${covered ? label : `${a} vs ${b} · ${label}`} title=${label}></button>`}
@@ -170,6 +205,7 @@ function TrackMatch({ row, here, left, hidden, revealed, onReveal, busy, now, on
           ? html`<span class="tl-left"><${Icon} name="pin" />${t("esports.tl.left_here")}</span>`
           : html`<small>${[row.at !== null && when && soon ? when : null, match.round && match.round !== match.stage ? said(match.round) : null, match.format, soon ? t("esports.tn.to_come") : null].filter(Boolean).join(" · ")}</small>`}
         ${match.status === "live" && html`<${LiveMark} />`}
+        ${["postponed", "canceled"].includes(match.status) && html`<small>${t("made."+match.status)}</small>`}
         ${here && html`<span class="tl-here"><${LiveMark} label=${t("esports.tn.here")} quiet /></span>`}
         ${go && html`<span class="tl-play" aria-hidden="true"><${Icon} name="play" /></span>`}
       </div>
@@ -178,7 +214,12 @@ function TrackMatch({ row, here, left, hidden, revealed, onReveal, busy, now, on
         <${Sides} a=${a} b=${b} covered=${covered} onReveal=${() => onReveal(match.id)} score=${hidden ? null : match.score} winner=${hidden ? null : match.winner} />
         <${SideLogo} key="b" src=${match.b_logo} name=${b} covered=${covered} />
       </div>
-      <${GameJumps} games=${row.games} busy=${busy} onGo=${(at) => onGo(null, at)} />
+      ${credits && html`<small class="tl-recording">${credits}</small>`}
+      ${!soon && match.maps?.length>0 && !games.length && html`<small class="tl-recording">${t(go?"made.no_marks":"made.no_recording")}</small>`}
+      <${GameJumps} games=${games} busy=${busy} onGo=${(at) => onGo(own?.url || null, at)} />
+      ${match.vods.filter(video=>video!==own && video.checked).map(video=>html`<button type="button" class="chip small tl-alternative" disabled=${busy}
+        onClick=${()=>onGo(video.url,video.at||0)}>${t("made.alternative",{channel:video.channel || video.platform})}</button>`)}
+      <${MapDetails} match=${match} hidden=${hidden} />
     </div>
   </li>`;
 }
@@ -198,7 +239,7 @@ const TrackMark = ({ row, here, hidden, revealed, onReveal, busy, onGo }) => {
 };
 
 /** One day: whose broadcast, watching it or going on with it, and its matches along the video. */
-function DayPanel({ day, days, guide, lang, picked, onVersion, hidden, revealed, onReveal, tv, opening, searching, now, onDay, onOpen, onSeek }) {
+function DayPanel({ day, days, guide, lang, picked, onVersion, hidden, revealed, onReveal, tv, opening, searching, now, onDay, onOpen, onSeek, focus }) {
   const versions = versionsOf(day, guide.sessions, lang);
   const session = sessionOf(versions, { picked, state: episodeState });
   const index = days.indexOf(day);
@@ -262,11 +303,11 @@ function DayPanel({ day, days, guide, lang, picked, onVersion, hidden, revealed,
         : html`<small class="hint">${t("bertso.no_phases")}</small>`
       : rows.length > 0 && html`<ol class="tl-track">
           ${rows.map((row) => (row.kind === "match"
-            ? html`<${TrackMatch} key=${row.id} row=${row} here=${here === row} left=${left === row} hidden=${hidden} revealed=${revealed} onReveal=${onReveal} busy=${busy} now=${now} lang=${lang} onGo=${go} />`
+            ? html`<${TrackMatch} key=${row.id} row=${row} here=${here === row} left=${left === row} hidden=${hidden} revealed=${revealed} onReveal=${onReveal} busy=${busy} now=${now} lang=${lang} onGo=${go} sessions=${guide.sessions} focus=${focus} />`
             : html`<${TrackMark} key=${row.id} row=${row} here=${here === row} hidden=${hidden} revealed=${revealed} onReveal=${onReveal} busy=${busy} onGo=${go} />`))}
         </ol>`}
     ${session && !session.phases && !rows.some((row) => row.at !== null) && html`<small class="hint">${t("esports.tn.no_chapters")}</small>`}
-    ${!session && html`<small class="hint tl-none">${t(searching ? "esports.tl.finding_day" : day.state === "past" ? "esports.tl.no_video" : day.state === "today" ? "esports.tl.today" : "esports.tl.soon")}</small>`}
+    ${!session && !rows.some(row=>row.match?.vods?.some(v=>v.checked)) && html`<small class="hint tl-none">${t(searching ? "esports.tl.finding_day" : day.state === "past" ? "esports.tl.no_video" : day.state === "today" ? "esports.tl.today" : "esports.tl.soon")}</small>`}
     ${!hidden && session?.results && html`<${Points} title=${t("bertso.results")} rows=${session.results.rows} />`}
   </section>`;
 }
@@ -328,14 +369,15 @@ function Editions({ info, editions, onExplore }) {
 /** How the search goes, in a line that fills in, and the button to look again once it is over. */
 function Looking({ guide, searching, thinking, onLook }) {
   const found = guide.sessions.length;
+  const recorded = guide.matches.filter(m=>m.vods?.some(v=>v.checked)).length;
   const days = guide.days.filter((day) => day.sessions.length).length;
   const working = searching || thinking;
   return html`<div class=${`tl-looking${working ? " on" : ""}`} role="status">
     ${working
       ? html`<span class="tl-spin" aria-hidden="true"></span><span><b>${t(searching ? "esports.tl.searching" : "esports.tl.thinking")}</b>
           <small>${found ? t(days === 1 ? "esports.tl.found.one" : "esports.tl.found", { n: found, days }) : t("esports.tl.searching.hint")}</small></span>`
-      : html`<span><small>${found ? t(days === 1 ? "esports.tl.found.one" : "esports.tl.found", { n: found, days }) : t("esports.tl.found.none")}</small></span>
-          ${!store.esports?.demo && html`<button type="button" class="chip small" onClick=${onLook}><${Icon} name="search" />${t("esports.tl.look")}</button>`}`}
+      : html`<span><small>${found ? t(days === 1 ? "esports.tl.found.one" : "esports.tl.found", { n: found, days }) : recorded ? t("made.individual", { n: recorded }) : t("esports.tl.found.none")}</small></span>
+          ${!store.esports?.demo && !guide.tournament?.table && html`<button type="button" class="chip small" onClick=${onLook}><${Icon} name="search" />${t("esports.tl.look")}</button>`}`}
   </div>`;
 }
 
@@ -344,12 +386,12 @@ function Looking({ guide, searching, thinking, onLook }) {
  * video or a channel on (the TV through its PC, the Mac, or this device), `onSeek(url, at)` a video from a
  * moment; `onExplore(item)` changes to another championship. `day`: the day to open at, when it is known.
  */
-export function TournamentExplorer({ item, day: asked = null, streams, gameName, pc, opening, onOpen, onSeek, onExplore, onClose }) {
+export function TournamentExplorer({ item, day: asked = null, streams, gameName, pc, opening, onOpen, onSeek, onExplore, onClose, focus, target }) {
   const { guide, searching, thinking, error, look } = useChampionship(item.id);
   const now = useNow();
   const hidden = hiding();
   const kept = useMemo(() => placeKept(readPref, item.id), [item.id]);
-  const [tab, setTab] = useState(kept.tab || "days");
+  const [tab, setTab] = useState(asked ? "days" : kept.tab || "days");
   const [picked, setPicked] = useState(asked || kept.day || null); // the day chosen, else where the house is
   const [version, setVersion] = useState(kept.session || null);
   const [revealed, setRevealed] = useState(() => new Set());
@@ -427,6 +469,7 @@ export function TournamentExplorer({ item, day: asked = null, streams, gameName,
 
   return html`<${Sheet} className=${`tn-panel tl ${info.tier || "minor"}`} title=${info.name} subtitle=${[gameName(info.game), info.start && span(info), info.place].filter(Boolean).join(" · ")} label=${info.name} onClose=${close}>
     <div class="tn-explorer" key=${item.id}>
+      ${target}
       <section ...${cardAttrs(guide?.design)} class=${`tn-hero ${info.tier || "minor"} ${info.status}`}>
         <span class="tn-hero-art" aria-hidden="true"><${Icon} name="trophy" /></span>
         <div class="tn-hero-text">
@@ -437,6 +480,8 @@ export function TournamentExplorer({ item, day: asked = null, streams, gameName,
           </span>
           ${guide?.summary ? html`<p>${guide.summary}</p>` : info.note && html`<p>${info.note}</p>`}
           ${guide?.format && html`<small class="tn-format"><${Icon} name="layers" />${guide.format}</small>`}
+          ${guide?.season && html`<small class="tn-format">${t("made.stats", {played:guide.season.played, games:guide.season.games, videos:guide.season.watchable})}</small>`}
+          ${guide?.season?.error && html`<small class="tn-format">${t("made.fail")}</small>`}
         </div>
         ${info.status === "live" && html`<${DaysBar} start=${info.start} end=${info.end} status="live" progress=${info.progress} days=${info.days} tone="ok" />`}
       </section>
@@ -473,7 +518,7 @@ export function TournamentExplorer({ item, day: asked = null, streams, gameName,
 
         ${shownTab === "days" && days.length > 0 && html`
           <${DayThread} days=${days} sessions=${sessions} picked=${day?.date} onAir=${onAir} now=${now} onPick=${goTo} />
-          ${day && html`<${DayPanel} key=${day.date} day=${day} days=${days} guide=${guide} lang=${current} picked=${version} onVersion=${choose} hidden=${hidden} revealed=${revealed} onReveal=${reveal}
+          ${day && html`<${DayPanel} key=${day.date} day=${day} days=${days} guide=${guide} lang=${current} picked=${version} onVersion=${choose} hidden=${hidden} revealed=${revealed} onReveal=${reveal} focus=${focus}
             tv=${tv} opening=${opening} searching=${searching} now=${now} onDay=${goTo} onOpen=${opens(onOpen)} onSeek=${opens(onSeek)} />`}`}
         ${shownTab === "days" && unsaid.length > 0 && html`<div class="tl-unsaid">
           ${unsaid.map((session) => html`<button type="button" key=${session.id} class="chip" disabled=${!!opening} onClick=${() => onOpen(session.url)}><${Icon} name="play" /><${LangTag} code=${session.language} />${session.title || session.channel}</button>`)}

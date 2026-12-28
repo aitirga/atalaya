@@ -1,0 +1,256 @@
+<style>
+body{padding:0 1px 24px;font-variant-numeric:tabular-nums}
+header{background:linear-gradient(112deg,#111d39,#203967 74%,#224a67);border-radius:18px;color:#fff;padding:17px}
+.lead{letter-spacing:.11em;font-size:11px;font-weight:720;color:#b8d5ff;text-transform:uppercase}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:12px 0}
+.stats b,.stats span{display:block}
+.stats b{font-size:clamp(23px,6.8vw,33px);line-height:1.13;letter-spacing:-.04em}
+.stats span{font-size:13px;color:#d4e4ff}
+.track{height:5px;border-radius:20px;overflow:hidden;background:rgb(255 255 255/.2);margin:7px 0}
+.track i{display:block;background:#54e1c2;border-radius:10px;height:100%;transition:width .25s}
+#counts,#progress{font-size:13px;line-height:1.45}#progress{color:#c6f9ee}
+nav{display:flex;padding:4px;gap:4px;background:var(--line);border-radius:15px;margin-top:12px}
+nav button{background:transparent;flex:1;min-width:0;border:0;font-size:14px;font-weight:650;padding:7px}
+nav button[aria-pressed=true]{background:var(--card);box-shadow:0 1px 3px #0001}
+.filters{display:flex;gap:7px;margin:10px 0;align-items:center}
+.filters input{flex:1;width:90px;min-width:0}
+.filters select{padding-inline:7px;max-width:43%;font-size:14px}
+.context{margin:8px 0;display:flex;align-items:center;gap:10px}
+.context button{padding:5px 12px;color:var(--accent)}
+.summary{display:flex;align-items:center;gap:6px;justify-content:space-between;margin:8px 2px}
+#label{font-size:13px;color:var(--muted)}
+#save{font-size:13px;color:var(--accent);border:0;background:transparent;min-width:max-content;padding:6px 2px}
+#results{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,290px),1fr))}
+.tour{display:flex;flex-direction:column;padding:13px;border-radius:16px;border:1px solid var(--line);background:var(--card)}
+.tour .head{display:flex;gap:8px;align-items:center;font-size:12px;color:var(--muted);font-weight:550}
+.tier{padding:2px 6px;border-radius:6px;background:var(--line);font-size:12px;font-weight:750}
+.top .tier{color:#6b4300;background:#ffe4a0}
+.tour h3{margin:9px 0 2px;font-size:17px;line-height:1.25;letter-spacing:-.018em}
+.tour p{margin:2px 0 8px;font-size:13px}
+.tour .foot{margin-top:auto;display:flex;gap:7px}
+.foot button{flex:auto;font-weight:600;font-size:14px;padding:8px 9px;border-radius:12px}
+.go{background:color-mix(in srgb,var(--accent) 10%,var(--card));border-color:transparent;color:var(--accent)}
+.mark{color:var(--muted);margin-left:auto;font-size:12px;font-weight:650}
+.full{color:var(--good)}.failed{color:var(--bad)}
+.match{display:grid;text-align:left;width:100%;gap:3px;padding:13px;align-content:start}
+.match .meta,.match small{font-size:12px;color:var(--muted)}
+.match b{font-size:16px}.match .watch{color:var(--accent);font-weight:620;font-size:13px}
+#more{margin-top:12px;width:100%}#error{color:var(--bad);margin:6px 0;font-size:14px}
+footer{padding:13px 2px;font-size:12px;color:var(--muted);line-height:1.55}
+[hidden]{display:none!important}
+</style>
+<header>
+  <div class="lead" id="season"></div>
+  <div class="stats" id="stats"></div>
+  <div id="counts"></div>
+  <div class="track"><i id="bar"></i></div>
+  <div id="progress" role="status"></div>
+</header>
+<nav><button id="events"></button><button id="matches"></button></nav>
+<div class="context" id="context" hidden><button id="back"></button><b id="chosen"></b></div>
+<div class="filters">
+  <input id="query" type="search" autocomplete="off" maxlength="160">
+  <select id="filter"></select>
+</div>
+<div id="error" role="alert"></div>
+<div class="summary"><div id="label" role="status"></div><button id="save" hidden></button></div>
+<div id="results"></div>
+<button id="more" hidden></button>
+<footer id="note"></footer>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const en = atalaya.lang === "en";
+  const say = (es, english) => en ? english : es;
+  const noun = (count, singular, plural) => count === 1 ? singular : plural;
+  const clean = s => s.normalize("NFD").replace(/[\u0300-\u036f]/g,"").toLowerCase();
+  const number = n => new Intl.NumberFormat(en ? "en-GB" : "es-ES").format(n);
+  const date = day => day ? new Date(day+"T12:00:00").toLocaleDateString(en ? "en-GB" : "es-ES", {day:"numeric",month:"short"}) : "";
+  function node(tag, label, cls) {
+    const n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (label != null) n.textContent = label;
+    return n;
+  }
+  function button(label, fn, cls) {
+    const b = node("button",label,cls);
+    b.onclick = fn;
+    return b;
+  }
+  const filters = {
+    all:say("Todos","All"), top:"S · "+say("Élite","Premier"), major:"A · Major",
+    video:say("Con vídeo","With video"), gaps:say("Falta vídeo","Video gaps"),
+    over:say("Terminadas","Finished"),live:say("En directo","Live"),soon:say("Por jugar","Upcoming"),
+    postponed:say("Aplazadas","Postponed"), canceled:say("Canceladas","Canceled")
+  };
+  const {game, year, selection} = atalaya.collection;
+  const collection = {game, year};
+  let season = null, showing = "events", chosen = null, pending, sequence = 0, next = null, debounce;
+  $("events").textContent = say("Campeonatos","Tournaments");
+  $("matches").textContent = say("Series","Matches");
+  $("more").textContent = say("Ver más series","More matches");
+  $("back").textContent = say("‹ Todos","‹ All");
+  $("filter").setAttribute("aria-label",say("Filtrar","Filter"));
+  $("note").textContent = say("Las series agrupan varias partidas o mapas. Solo se indica vídeo si hay un enlace comprobado. Se respeta el ajuste de resultados de Atalaya.",
+    "A match may include several maps. Only verified video links count. Atalaya’s spoiler preference applies.");
+  function fail(error){
+    $("error").textContent = error.message || String(error);
+    $("error").append(" ",button(say("Reintentar","Retry"),() => update()));
+  }
+  function open(id,day,match) {
+    atalaya.openTournament(id,day,match).catch(fail);
+  }
+  function head() {
+    const s = season;
+    const origin = [s.tables+s.directory<s.total && "PandaScore · S + A",s.directory>0 && "SC2Links",s.tables>0 && say("Tablas","Tables")].filter(Boolean).join(" + ");
+    $("season").textContent = [collection.game.toUpperCase(),s.year,s.demo ? "Demo" : origin].join("  ·  ");
+    $("stats").replaceChildren();
+    for (const [val, key] of [
+      [s.total,noun(s.total,say("torneo","event"),say("torneos","events"))],
+      [s.played,noun(s.played,say("serie","match"),say("series","matches"))],
+      [s.games,noun(s.games,say("partida","game"),say("partidas","games"))]
+    ]) {
+      const field = node("div");
+      field.append(node("b", number(val)),node("span",key));
+      $("stats").append(field);
+    }
+    $("counts").textContent = [
+      number(s.watchable) + say(" con vídeo"," with video"),
+      number(s.without_video) + say(" sin vídeo"," without video"),
+      number(s.sessions) + noun(s.sessions,say(" emisión"," broadcast"),say(" emisiones"," broadcasts")),
+    ].join(" · ");
+    $("bar").style.width = Math.min(100,100*s.watchable/Math.max(1,s.played))+"%";
+    $("progress").textContent = [
+      s.pending ? say("Actualizando · quedan ","Updating · remaining ")+s.pending : "",
+      s.failed ? say("Por reintentar · ","Retry needed · ")+s.failed : "",
+      s.unchecked ? say("Vídeos por comprobar · ","Unchecked videos · ")+s.unchecked : "",
+      s.games_by_round ? say(s.games_by_round+" partidas por rondas",s.games_by_round+" games by round") : "",
+      s.matches>s.played+s.postponed+s.canceled ? (s.matches-s.played-s.postponed-s.canceled)+say(" por terminar"," unfinished") : "",
+      s.postponed ? s.postponed+noun(s.postponed,say(" aplazada"," postponed"),say(" aplazadas"," postponed")) : "",
+      s.canceled ? s.canceled+noun(s.canceled,say(" cancelada"," canceled"),say(" canceladas"," canceled")) : "",
+    ].filter(Boolean).join(" · ");
+  }
+  function tab(name, event, initial) {
+    showing = name;
+    chosen = event || null;
+    const series = showing==="matches";
+    for (const id of ["events","matches"]) $(id).setAttribute("aria-pressed",String(id===showing));
+    $("context").hidden = !chosen;
+    $("chosen").textContent = chosen?.name || "";
+    $("query").value = initial?.query || "";
+    $("query").placeholder = series ? say("Jugador, fase o torneo","Player, stage or event") : say("Buscar torneo","Find tournament");
+    $("query").setAttribute("aria-label",$("query").placeholder);
+    $("filter").replaceChildren();
+    for(const key of (series?["all","video","gaps","over","live","soon","postponed","canceled"]:["all","top","major","video","gaps"])) $("filter").add(new Option(filters[key],key));
+    if(initial) $("filter").value = initial.filter;
+    render();
+  }
+  function eventCard(row) {
+    const card = node("article",null,"tour "+row.tier);
+    const head = node("div",null,"head");
+    const span = date(row.start)+(row.end!==row.start ? " – "+date(row.end) : "")+(row.end.slice(0,4)!==row.start.slice(0,4) ? " "+row.end.slice(0,4) : "");
+    const coverage = row.watchable+"/"+row.played+" "+say("con vídeo","with video");
+    head.append(node("span",row.table?say("Tabla","Table"):row.directory?"SC2Links":row.tier==="top"?"S":"A","tier"),node("span",span),
+      node("span",row.error ? say("Revisar","Retry") : row.pending ? say("Buscando…","Checking…") : coverage,
+        "mark "+(row.error?"failed":row.played && row.played===row.watchable?"full":"")));
+    const text = [
+      row.played+" "+noun(row.played,say("serie","match"),say("series","matches")),
+      row.games+" "+(row.directory?say("partidas por rondas","games by round"):noun(row.games,say("mapa","map"),say("mapas","maps"))),
+      row.days+" "+noun(row.days,say("jornada","day"),say("jornadas","days"))
+    ];
+    if(row.table && row.table.title!==row.name) text.push(row.table.title);
+    const foot = node("div",null,"foot");
+    foot.append(button(say("Ver series","Matches"),()=>tab("matches",row)),
+      button(say("Abrir torneo ›","Open event ›"),()=>open(row.id),"go"));
+    card.append(head,node("h3",row.name),node("p",text.join(" · "),"muted"),foot);
+    return card;
+  }
+  function matchCard(row) {
+    const title = row.a && row.b ? row.a+" vs "+row.b : say("Serie ","Match ")+row.number;
+    const state = {soon:say("Por jugar","Upcoming"),live:say("En directo","Live"),postponed:say("Aplazada","Postponed"),canceled:say("Cancelada","Canceled")}[row.status];
+    const card = button(null,()=>open(row.championship,row.date,row.id),"match");
+    card.append(node("small",date(row.date)+" · "+row.name),node("b",title),
+      node("span",[state,row.stage,row.round,row.format].filter(Boolean).join(" · "),"meta"),
+      node("span",row.watchable ? say("▶ Ver en la jornada","▶ Watch in schedule") : say("Abrir jornada ›","Open schedule ›"),"watch"));
+    return card;
+  }
+  const current = () => ({id:chosen?.id||"", query:$("query").value.trim(), filter:$("filter").value});
+  const same = (a,b) => !!b && a.id===b.id && a.query===b.query && a.filter===b.filter;
+  let saved = selection;
+  function offerSave(){
+    const now = current();
+    $("save").hidden = showing!=="matches" || (!now.id && !now.query && now.filter==="all");
+    $("save").disabled = same(now,saved);
+    $("save").textContent = same(now,saved) ? say("✓ Guardada","✓ Saved") : say("Guardar vista","Save view");
+  }
+  $("save").onclick = async () => {
+    const now = current();
+    $("save").disabled = true;
+    try {
+      await atalaya.run("view_from_matches",{...collection,...now});
+      saved = now;
+    } catch (error) {fail(error)}
+    finally {offerSave()}
+  };
+  async function render(offset=0) {
+    const request = ++sequence;
+    offerSave();
+    const query = $("query").value.trim(), filter = $("filter").value;
+    $("more").hidden = true;
+    if (!season) return;
+    if (!offset) $("results").replaceChildren();
+    if (showing==="events") {
+      const terms = clean(query).split(/\s+/);
+      const list = season.championships.filter(r=>terms.every(t=>clean(r.name+" "+r.provider).includes(t)) &&
+        (filter==="all" || (!r.directory && r.tier===filter) || (filter==="video" && r.watchable) || (filter==="gaps" && r.watchable<r.played)));
+      $("label").textContent = list.length ? list.length===1 ? say("1 campeonato","1 event") : list.length+" "+say("campeonatos","events") : say("Sin coincidencias","No results");
+      $("results").append(...list.map(eventCard));
+      return;
+    }
+    $("label").textContent = say("Buscando…","Loading…");
+    try {
+      const status = ["all","video","gaps"].includes(filter)?undefined:filter;
+      const data = await atalaya.run("esports_matches",{...collection,id:chosen?.id,query,status,playable:filter==="video",missing_video:filter==="gaps",offset,limit:24});
+      if(request!==sequence) return;
+      $("results").append(...data.matches.map(matchCard));
+      $("label").textContent = number(data.total)+" "+(data.total===1?say("serie","match"):say("series","matches"))+
+        (data.spoilers ? "" : say(" · Resultados ocultos"," · Spoilers hidden"));
+      next = data.next;
+      $("more").hidden = next == null;
+    } catch (error) {if(request===sequence) fail(error)}
+  }
+  async function update(force=false){
+    clearTimeout(pending);
+    if(document.hidden) return;
+    try{
+      const previous = season;
+      season = await atalaya.run("esports_season",collection);
+      $("error").replaceChildren();
+      head();
+      const count = $("results").childElementCount;
+      const changed = !previous || ["matches","played","watchable","pending","failed"].some(k=>previous[k]!==season[k]);
+      if(!previous && selection) {
+        const event = selection.id && season.championships.find(e=>e.id===selection.id);
+        if(selection.id && !event) throw Error(say("Campeonato no disponible","Championship unavailable"));
+        tab("matches",event,selection);
+      } else if(showing==="events" || !count || ((force===true || changed) && count<=24)) render();
+      else if(changed) {
+        // Keep a long paginated list in place while the rest of the season is being imported.
+        $("label").replaceChildren(button(say("Hay cambios · Actualizar series","New data · Refresh matches"),()=>render()));
+      }
+      if(season.pending) pending = setTimeout(update,7000);
+    } catch (error) {fail(error)}
+  }
+  $("query").oninput = ()=>{clearTimeout(debounce);debounce=setTimeout(()=>render(),250)};
+  $("filter").onchange = ()=>render();
+  $("events").onclick = $("back").onclick = ()=>tab("events");
+  $("matches").onclick = ()=>tab("matches");
+  $("more").onclick = ()=>render(next);
+  document.addEventListener("visibilitychange",update);
+  addEventListener("atalaya:refresh",()=>update(true));
+  addEventListener("online",update);
+  tab("events");
+  $("season").textContent = say("Cargando temporada…","Loading season…");
+  update();
+})();
+</script>

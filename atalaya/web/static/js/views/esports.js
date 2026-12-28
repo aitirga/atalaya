@@ -34,9 +34,9 @@ import { leftOpen } from "../esports-timeline.js";
 import { labelOn } from "../watch-target.js";
 import { videoMac } from "../mac-play.js";
 import { MacVideo, seekOnMac, watchOnMac } from "./mac-video.js";
-import { seekOnPc, watchOnPc } from "./pc.js";
+import { pcsOf, seekOnPc, watchOnPc } from "./pc.js";
 import { PodcastsPane } from "./podcasts.js";
-import { hereName, playHere, seekHere } from "./player.js";
+import { hereName, playHere, seekHere, useWatchTarget } from "./player.js";
 import { RemindSheet, reminderLine, reminderOf } from "./reminders.js";
 
 const GAME_PREF = "esports.game"; // the game this device last looked at, or "all"
@@ -422,60 +422,10 @@ export function WhereToWatch({ where, onChange, tv = true, mac = false }) {
   </div>`;
 }
 
-/**
- * Everything about the day's esports. `pc` is the PC on this TV (or null: links play here);
- * `onOpened` is told when something was put on the TV, so the remote can come up.
- */
-/**
- * The tab: «Esports» (the games the house follows) or «Canales» (the YouTube and Twitch channels each person
- * follows, views/creators.js), side by side when there are channels to follow. A link to a channel that was
- * sent (#/canal/…, main.js) opens that channel's offer over it.
- */
-export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "" }) {
-  const esports = store.esports;
-  const games = followedKeys(esports); // in the order of the tabs, with a change being saved already in
-  const [view, setView] = useState(() => {
-    const kept = readPref(VIEW_PREF);
-    return kept === "podcasts" || (kept === "channels" && store.creators) ? kept : "games";
-  });
-  const [askChannels, setAskChannels] = useState(null); // { q }: a search handed over to the channels
-  const [shared, setShared] = useState(takeShared);
-  useEffect(() => {
-    const onShared = () => {
-      const asked = takeShared();
-      if (!asked) return;
-      setShared(asked);
-      setView("channels");
-    };
-    addEventListener("atalaya:channel", onShared);
-    return () => removeEventListener("atalaya:channel", onShared);
-  }, []);
-  const channels = view === "channels" && !!store.creators;
-  useCreatorsFeed(channels || creatorsOfGames(games));
-  const [search, setSearch] = useState(initialQuery || null);
-  const [picking, setPicking] = useState(false); // the list of games (esports-games.js) is open
-  const [chosen, setChosen] = useState(() => readPref(GAME_PREF) || ALL);
+// A season opened from chat or MCP plays through the same targets, shields and seek commands as the TV tab.
+function useEsportsPlayer(pc, where, onOpened) {
   const [opening, setOpening] = useState(null);
   const [channel, setChannel] = useState(null);
-  const [link, setLink] = useState("");
-  // The championship open: left without closing it, this device opens it again for a while.
-  const [exploring, setExploring] = useState(() => leftOpen(readPref));
-  const [exploringDay, setExploringDay] = useState(null);
-  const explore = (item, day = null) => { setExploringDay(day); setExploring(item); };
-  const [looking, setLooking] = useState(null);
-  const [reminding, setReminding] = useState(null); // the match a hold asked to be reminded of (reminders.js)
-  const now = useNow();
-  const live = useAsked("live", games, REFRESH_MS, !channels);
-  const past = useAsked("past", games, PAST_MS, !channels);
-  if (!esports) return null;
-  const game = games.includes(chosen) ? chosen : ALL;
-  const keys = game === ALL ? games : [game];
-  const several = keys.length > 1;
-  const briefs = esports.briefs || {};
-  const choose = (key) => {
-    writePref(GAME_PREF, key);
-    setChosen(key);
-  };
   const mac = where === "mac" ? videoMac(store.pc).mac : null;
   const canWatch = mac ? "mac" : pc && where !== "here" ? "tv" : false; // another screen; else here
   // What Esports opens goes on the TV without spoilers (the video alone); a pasted link, as it is.
@@ -526,6 +476,90 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
       .then((answer) => answer?.opened !== null && onOpened?.())
       .catch((error) => toast(error.message))
       .finally(() => setOpening(null));
+  };
+  return { mac, canWatch, opening, play, open, seek, channel, setChannel };
+}
+
+function channelSheet(channel, setChannel, play, hidden, past = {}) {
+  const replays = channel && Object.values(past).flatMap((feed) => feed.items || []).filter((row) =>
+    row.platform === "youtube" && row.channel?.toLowerCase() === channel.handle.toLowerCase() && !youtubeChannel(row.url));
+  return channel && html`<${Sheet} title=${channel.handle} label=${channel.handle} onClose=${() => setChannel(null)}>
+    <div class="es">
+      <small class="hint">${t(!channel.videos ? "esports.find.partial" : channel.videos.length ? "esports.live" : "esports.channel.offline")}</small>
+      ${(channel.videos?.length ? channel.videos : replays).map((row, i) => html`<button class="btn" type="button" key=${row.id}
+        onClick=${() => { setChannel(null); play(row.url, channel.shield); }}>
+        <${Icon} name="play" />${!hidden && row.title ? row.title : row.start ? [t("esports.replay"), shortDate(row.start * 1000), hourLabel(row.start * 1000)].join(" · ") : row.name + " #" + (i + 1)}
+      </button>`)}
+      <a class="chip" href=${channel.url} target="_blank" rel="noopener noreferrer">YouTube · ${channel.handle} <${Icon} name="external" /></a>
+    </div>
+  <//>`;
+}
+
+export function LinkedTournament({ selected, onClose }) {
+  const [choice, setChoice] = useState(selected);
+  const [where, chooseWhere] = useWatchTarget();
+  const pc = pcsOf().find(one => one.tv && one.online) || pcsOf().find(one => one.tv);
+  const { mac, canWatch, opening, play, open, seek, channel, setChannel } = useEsportsPlayer(pc, where);
+  const target = (pc || (!store.guest && videoMac(store.pc).mac)) && html`<${WhereToWatch}
+    where=${canWatch || "here"} onChange=${chooseWhere} tv=${!!pc} mac />`;
+  return html`<${TournamentExplorer} key=${choice.item.id} item=${choice.item} day=${choice.day} focus=${choice.match} target=${target}
+    streams=${[]} gameName=${gameName} pc=${mac ? { state: { page: mac.state?.video } } : canWatch ? pc : null}
+    opening=${opening} onOpen=${open} onSeek=${seek} onExplore=${(item,day)=>setChoice({item,day})} onClose=${onClose} />
+    ${channelSheet(channel, setChannel, play, !store.esports?.spoilers)}`;
+}
+
+/**
+ * Everything about the day's esports. `pc` is the PC on this TV (or null: links play here);
+ * `onOpened` is told when something was put on the TV, so the remote can come up.
+ */
+/**
+ * The tab: «Esports» (the games the house follows) or «Canales» (the YouTube and Twitch channels each person
+ * follows, views/creators.js), side by side when there are channels to follow. A link to a channel that was
+ * sent (#/canal/…, main.js) opens that channel's offer over it.
+ */
+export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "" }) {
+  const esports = store.esports;
+  const games = followedKeys(esports); // in the order of the tabs, with a change being saved already in
+  const [view, setView] = useState(() => {
+    const kept = readPref(VIEW_PREF);
+    return kept === "podcasts" || (kept === "channels" && store.creators) ? kept : "games";
+  });
+  const [askChannels, setAskChannels] = useState(null); // { q }: a search handed over to the channels
+  const [shared, setShared] = useState(takeShared);
+  useEffect(() => {
+    const onShared = () => {
+      const asked = takeShared();
+      if (!asked) return;
+      setShared(asked);
+      setView("channels");
+    };
+    addEventListener("atalaya:channel", onShared);
+    return () => removeEventListener("atalaya:channel", onShared);
+  }, []);
+  const channels = view === "channels" && !!store.creators;
+  useCreatorsFeed(channels || creatorsOfGames(games));
+  const [search, setSearch] = useState(initialQuery || null);
+  const [picking, setPicking] = useState(false); // the list of games (esports-games.js) is open
+  const [chosen, setChosen] = useState(() => readPref(GAME_PREF) || ALL);
+  const { mac, canWatch, opening, play, open, seek, channel, setChannel } = useEsportsPlayer(pc, where, onOpened);
+  const [link, setLink] = useState("");
+  // The championship open: left without closing it, this device opens it again for a while.
+  const [exploring, setExploring] = useState(() => leftOpen(readPref));
+  const [exploringDay, setExploringDay] = useState(null);
+  const explore = (item, day = null) => { setExploringDay(day); setExploring(item); };
+  const [looking, setLooking] = useState(null);
+  const [reminding, setReminding] = useState(null); // the match a hold asked to be reminded of (reminders.js)
+  const now = useNow();
+  const live = useAsked("live", games, REFRESH_MS, !channels);
+  const past = useAsked("past", games, PAST_MS, !channels);
+  if (!esports) return null;
+  const game = games.includes(chosen) ? chosen : ALL;
+  const keys = game === ALL ? games : [game];
+  const several = keys.length > 1;
+  const briefs = esports.briefs || {};
+  const choose = (key) => {
+    writePref(GAME_PREF, key);
+    setChosen(key);
   };
   const submit = (event) => {
     event.preventDefault();
@@ -649,18 +683,7 @@ export function EsportsPane({ pc, onOpened, where, chooseWhere, initialQuery = "
       <button type="button" aria-pressed=${String(podcasts)} onClick=${() => pickView("podcasts")}><${Icon} name="headphones" />${t("esports.view.podcasts")}</button>
     </div>`;
   const sharedSheet = shared && store.creators && html`<${SharedChannel} platform=${shared.platform} id=${shared.id} onClose=${closeShared} />`;
-  const replays = channel && Object.values(past).flatMap((feed) => feed.items || []).filter((row) =>
-    row.platform === "youtube" && row.channel?.toLowerCase() === channel.handle.toLowerCase() && !youtubeChannel(row.url));
-  const options = channel && html`<${Sheet} title=${channel.handle} label=${channel.handle} onClose=${() => setChannel(null)}>
-    <div class="es">
-      <small class="hint">${t(!channel.videos ? "esports.find.partial" : channel.videos.length ? "esports.live" : "esports.channel.offline")}</small>
-      ${(channel.videos?.length ? channel.videos : replays).map((row, i) => html`<button class="btn" type="button" key=${row.id}
-        onClick=${() => { setChannel(null); play(row.url, channel.shield); }}>
-        <${Icon} name="play" />${!hidden && row.title ? row.title : row.start ? [t("esports.replay"), shortDate(row.start * 1000), hourLabel(row.start * 1000)].join(" · ") : row.name + " #" + (i + 1)}
-      </button>`)}
-      <a class="chip" href=${channel.url} target="_blank" rel="noopener noreferrer">YouTube · ${channel.handle} <${Icon} name="external" /></a>
-    </div>
-  <//>`;
+  const options = channelSheet(channel, setChannel, play, hidden, past);
   if (podcasts) {
     return html`<div class="es">
       ${switcher}

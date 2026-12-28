@@ -14,7 +14,7 @@ from urllib.parse import urlsplit
 
 from aiohttp import web
 
-from . import oven, tv
+from . import oven, tv, view_chat
 from .access import ACCESS
 from .ai import Assistant, AssistantError, BudgetError
 from .automation import ConfigError
@@ -209,10 +209,17 @@ async def _chat(request: web.Request) -> web.StreamResponse:
         assistant.budget.take("chat", address)
     except BudgetError as error:
         return _fail(str(error), 429)
-    if not assistant.enabled:
+    mode = body["mode"] if body.get("mode") in ("build", "views") else "chat"
+    if not assistant.enabled and not view_chat.command(body.get("messages"), mode, request.app[TOOLBOX].made):
+        if mode == "views":
+            message = (
+                "Try “List my views” or “List my sources”. Free-form chat needs an AI connection."
+                if str(body.get("lang", "")).startswith("en")
+                else "Prueba «Lista mis vistas» o «Lista mis fuentes». El chat libre requiere una conexión de IA."
+            )
+            return _fail(message, 503)
         return _fail("the assistant has no OpenAI key: set openai_api_key in the app's options", 503)
     viewer = await _viewer(request)
-    mode = body["mode"] if body.get("mode") in ("build", "views") else "chat"
 
     # One JSON object per line, as things happen: tool calls, drafts, then the reply.
     response = web.StreamResponse(headers={"Content-Type": "application/x-ndjson", "Cache-Control": "no-store"})

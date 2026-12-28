@@ -106,7 +106,7 @@ export function Bracket({ matches, sessions, lang, hidden, opening, onOpen, onSe
     if (!match) return null;
     const options = matchOptions(match, sessions, lang);
     const chapter = sessions.find((session) => session.id === options[0]?.session)?.chapters.find((one) => one.match === match.id);
-    const games = gamesShown(chapter?.games, match.format, hidden);
+    const games = gamesShown(chapter?.games || options[0]?.games, match.format, hidden);
     return html`<${Picked} picked=${{ ...picked, match }} options=${options} games=${games} hidden=${hidden} covered=${!names && !shown.has(match.id)} opening=${opening}
       onReveal=${() => setShown((all) => new Set(all).add(match.id))} onGo=${go} onDay=${onDay} onClose=${() => setPicked(null)} />`;
   };

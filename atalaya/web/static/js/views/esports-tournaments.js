@@ -179,6 +179,12 @@ export function TournamentShelf({ keys, gameName, now, onExplore, feeds, opening
   const can = smart || found[lookFor]?.editions; // the official editions need no AI
   if (!catalog.length && loading) return html`<small class="hint es-note">${t("esports.loading")}</small>`;
   return html`<div class="tn-shelf">
+    <div class="chips tn-seasons">
+      ${(store.made || []).filter(p=>p.collection && keys.includes(p.collection.game)).map(page=>
+        html`<a class="chip small" key=${page.id} href=${page.link}><${Icon} name="trophy" />${page.title}</a>`)}
+      ${keys.includes("sc2") && !(store.made || []).some(p=>p.collection?.game==="sc2" && p.collection.year===2026)
+        && html`<button type="button" class="chip small" onClick=${()=>askForView(t("made.sc2"))}><${Icon} name="plus" />${t("made.sc2_short")}</button>`}
+    </div>
     <form class="tn-search" onSubmit=${(e) => { e.preventDefault(); if (can && !finding) { setFilter("all"); find(lookFor, query.trim()); } }}>
       <input type="search" maxlength="80" placeholder=${t("esports.tn.query")} aria-label=${t("esports.tn.query")}
         value=${query} onInput=${(e) => { setQuery(e.target.value); setFilter("all"); }} />
@@ -308,7 +314,7 @@ export function matchOptions(match, sessions, lang) {
       const session = sessions.find((item) => item.id === spot.session);
       return session && { kind: "session", session: session.id, url: session.url, at: spot.at, language: session.language, label: session.channel };
     }),
-    ...match.vods.map((vod) => ({ kind: "vod", url: vod.url, at: vod.at || 0, language: vod.language, label: vod.channel })),
+    ...match.vods.map((vod) => ({ kind: "vod", url: vod.url, at: vod.at || 0, language: vod.language, label: vod.channel, games:vod.games })),
   ].filter(Boolean);
   return inLanguage(options, lang);
 }

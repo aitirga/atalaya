@@ -601,9 +601,9 @@ p.ai-line > .dot { flex: none; margin-top: 0.5em; }
 .made-emoji { flex: none; font-size: 28px; line-height: 1; }
 .made-text { flex: 1; min-width: 0; display: grid; gap: 2px; }
 .made-text small { color: var(--text-2); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.made-frame { display: block; width: 100%; height: min(68vh, 760px); height: min(68dvh, 760px); border: 0; border-radius: var(--r-m); background: none; color-scheme: normal; }
-.made-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-top: 10px; border-top: 1px solid var(--surface-3); }
-.made-foot .hint { flex-basis: 100%; }
+.made-frame { display: block; width: 100%; flex: 1 1 auto; min-height: min(335px, 55dvh); border: 0; border-radius: var(--r-m); background: none; color-scheme: normal; }
+.panel.made .made-foot { flex: none; justify-content: flex-start; margin: 0; gap: 8px; padding-top: 10px; border-top: 1px solid var(--surface-3); }
+.panel.made .made-foot .hint { flex-basis: 100%; }
 .tv-refine { display: grid; gap: 8px; margin-bottom: 4px; }
 .tv-refine .chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
 .tv-refine .chip { flex: none; }
@@ -621,3 +621,71 @@ p.ai-line > .dot { flex: none; margin-top: 0.5em; }
 .howto li::marker { color: var(--text); font-weight: 620; }
 .howto-all { display: grid; gap: 8px; }
 .ai-empty .howto { margin-bottom: 14px; }
+
+/* Saved views, connections and season imports. The frame owns only its content. */
+@media (min-width: 761px) { .panel.made { width: min(805px, calc(100vw - 44px)); } }
+.panel.assistant .ai-log[hidden], .panel.assistant .ai-log > [hidden] { display: none; }
+.panel.assistant .ai-log > .made-list { width: 100%; }
+.made-pins, .made-sections { display: flex; align-items: center; gap: 7px; overflow-x: auto; scrollbar-width: thin; flex: none; }
+.made-pins { margin: 0 0 14px; padding: 2px 0; }
+.made-pins a, .made-sections button {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 42px; white-space: nowrap; padding: 8px 13px;
+  border-radius: 14px; border: 1px solid var(--line); font-size: 14px; font-weight: 600; color: var(--text-2);
+}
+.made-pins a { background: var(--surface-solid); text-decoration: none; color: var(--text); }
+.made-pins a span { font-size: 19px; }
+.made-sections button[aria-pressed=true], .made-foot .btn[aria-pressed=true] {
+  background: var(--ai-soft); border-color: var(--ai-line); color: var(--ai);
+}
+.panel.made .panel-body { display: flex; flex: 1; min-height: 0; flex-direction: column; }
+@media (max-width: 760px) {
+  .panel.made { height: 100dvh; }
+  .panel.made .panel-body { padding: 4px 14px 14px; }
+  .panel.made .made-foot > .btn { height: 42px; padding: 0 11px; }
+  .panel.made .made-foot > .btn.icon-only { width: 42px; padding: 0; justify-content: center; }
+  .panel.made .made-foot .icon-only span { display: none; }
+  .panel.made .made-foot .icon-only .icon { width: 18px; height: 18px; }
+}
+.made-actions { width: 100%; display: flex; flex-wrap: wrap; gap: 8px; }
+.made-actions > .made-form, .made-actions > .made-library { width: 100%; padding: 10px 0; }
+.made-library, .made-form { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.made-library :is(input, select), .made-form :is(input, select) {
+  display: block; min-width: 0; width: 100%; border: 1px solid var(--line); padding: 10px 12px;
+  border-radius: 13px; font: inherit; font-size: 16px; background: var(--surface-solid); color: var(--text); min-height: 46px;
+}
+.made-library small, .made-form small { font-size: 13px; color: var(--text-2); line-height: 1.4; overflow-wrap: anywhere; }
+.made-library small[role=alert] { color: var(--bad); }
+.made-group { border: 1px solid var(--line); border-radius: var(--r-m); background: var(--surface-2); }
+.made-group.season { background: linear-gradient(128deg, var(--ai-soft), var(--surface-solid)); border-color: var(--ai-line); }
+.made-group summary { display: flex; align-items: center; gap: 10px; cursor: pointer; min-height: 54px; padding: 13px; font-size: 15px; font-weight: 660; }
+.made-group summary::-webkit-details-marker { display:none; }
+.made-group summary .icon { width: 19px; height: 19px; color: var(--ai); }
+.made-group summary .icon:last-child { margin-left: auto; width: 15px; color: var(--text-2); }
+.made-group[open] summary .icon:last-child { transform: rotate(90deg); }
+.made-group .made-form { padding: 0 13px 15px; }
+.made-directory { display: grid; max-height: 260px; overflow-y: auto; overscroll-behavior: contain; }
+.made-directory a { display: flex; padding: 10px 0; gap: 10px; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); font-size: 14px; color: var(--accent); }
+.made-directory a small { flex: none; }
+.made-fields { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 8px; }
+.made-source { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.made-source .made-actions { align-items: center; }
+.made-source .made-actions > small { width: 100%; }
+.made-source .made-actions > .made-group { width: 100%; }
+.made-table-import { width: 100%; min-width: 0; }
+.made-column { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-bottom: 6px; font-size: 13px; }
+.made-form input[type="file"] { padding: 9px; font-size: 14px; }
+.made-form input[type="file"]::file-selector-button { padding: 5px 9px; border-radius: 8px; border: 0; background: var(--ai-soft); color: var(--ai); }
+.made-source .round { flex: none; }
+.made-source .made-pick, .made-candidate {
+  display: flex; min-width: 0; gap: 8px; flex: 1; align-items: center; padding: 11px 12px;
+  text-align: left; border: 1px solid var(--line); border-radius: 13px; background: var(--surface-solid);
+}
+.made-pick[aria-pressed=true] { border-color: var(--ai-line); background: var(--ai-soft); }
+.made-pick .icon { width: 18px; height: 18px; flex: none; color: var(--ai); }
+.made-pick span, .made-candidate { display: grid; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.made-pick small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.made-candidate { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 415px) {
+  .made-sections { gap: 4px; }
+  .made-sections button { font-size: 13px; padding: 8px 9px; }
+}

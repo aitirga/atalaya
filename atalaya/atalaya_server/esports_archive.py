@@ -335,7 +335,12 @@ def editions_of(league_id: Any, leagues: list[dict[str, Any]]) -> list[dict[str,
 
 
 def search_editions(
-    game: str, leagues: list[dict[str, Any]], query: str, of_year: dict[int, str] | None = None
+    game: str,
+    leagues: list[dict[str, Any]],
+    query: str,
+    of_year: dict[int, str] | None = None,
+    *,
+    limit: int | None = MAX_EDITIONS,
 ) -> list[dict[str, Any]]:
     """The editions a search names («Worlds 2023», «LEC verano 2024»), the newest first. With only a year,
     the ones in `of_year` (that year's biggest)."""
@@ -368,7 +373,7 @@ def search_editions(
     found = looked(False) or (looked(True) if rest else [])
     asked = re.search(r"qualif|clasific|promotion|promocion", said)
     found = [one for one in found if asked or not re.search(r"qualifier|promotion", one["name"], re.I)]
-    return sorted(found, key=lambda one: one["start"], reverse=True)[:MAX_EDITIONS]
+    return sorted(found, key=lambda one: one["start"], reverse=True)[:limit]
 
 
 # -- days ------------------------------------------------------------------------------------------
@@ -390,7 +395,43 @@ def covered(video: dict[str, Any], matches: list[dict[str, Any]]) -> list[dict[s
     start, seconds = video.get("start"), video.get("seconds")
     if not start or not seconds:
         return []
-    return [m for m in matches if -LATE_SECONDS <= m["begin"] - start < seconds - 60 and m["status"] != "soon"]
+    fixtures = video.get("fixtures")
+    return [
+        m
+        for m in matches
+        if -LATE_SECONDS <= m["begin"] - start < seconds - 60
+        and m["status"] in ("over", "live")
+        and (fixtures is None or m["id"] in fixtures)
+    ]
+
+
+def unopposed(match: dict[str, Any], matches: list[dict[str, Any]]) -> bool:
+    """Is there a single board on air? Allow up to a minute of overlap in provider clocks."""
+    for other in matches:
+        if other["id"] == match["id"] or other.get("status") in ("soon", "postponed", "canceled"):
+            continue
+        first, second = sorted((match, other), key=lambda m: m["begin"])
+        if (
+            second["begin"] - first["begin"] < 60
+            or (first.get("until") or first["begin"] + 3600) > second["begin"] + 60
+        ):
+            return False
+    return True
+
+
+def _named_group(title: str, assigned: list[dict[str, Any]]) -> bool:
+    """Some finished groups only have scheduled starts. The stream must name
+    the group and all its participants, and the times must be sequential.
+    These chapters are labelled as estimates, never as exact map markers.
+    """
+    group = words(assigned[0].get("stage") or "") if assigned else ""
+    return bool(
+        re.fullmatch(r"group [a-h]", group)
+        and has_words(words(title), group)
+        and len(assigned) >= 3
+        and all(m.get("estimated") and words(m.get("stage") or "") == group and sides_in(title, m) for m in assigned)
+        and all(b["begin"] - a["begin"] >= 900 for a, b in zip(assigned, assigned[1:], strict=False))
+    )
 
 
 def trimmed(video: dict[str, Any]) -> bool:
@@ -423,28 +464,35 @@ def with_moments(session: dict[str, Any], matches: list[dict[str, Any]]) -> list
     sure = bool(session.get("clock"))
     during = covered(session, matches) if sure else []
     today = during or [m for m in matches if session.get("date") and m.get("date") == session["date"]]
+    if session.get("fixtures") is not None:
+        today = [m for m in today if m["id"] in session["fixtures"]]
     for chapter in own:
-        match = next((one for one in today if _is(chapter, one)), None)
+        paired = [one for one in today if _is(chapter, one)]
+        if sure and len(paired) > 1:
+            paired.sort(key=lambda m: abs(m["begin"] - session["start"] - chapter["at"]))
+        match = paired[0] if paired and (sure or len(paired) == 1) else None
         if match:
             chapter.update(match=match["id"], spoiler=match["spoiler"])
+            if sure and match in during and not chapter.get("games"):
+                chapter["games"] = game_moments(session, match)
     told = {chapter.get("match") for chapter in own}
     by_clock = []
     for match in during:
         if match["id"] in told:
             continue
         at = max(0, match["begin"] - session["start"] - LEAD_SECONDS)
-        games = [max(0, g - session["start"] - LEAD_SECONDS) for g in match.get("games") or []]
+        games = game_moments(session, match)
         by_clock.append(
             {
                 "at": at,
                 "title": f"{match['a']} vs {match['b']}",
                 "a": match["a"],
                 "b": match["b"],
-                "exact": True,
+                "exact": not match.get("estimated"),
                 "safe": True,
                 "match": match["id"],
                 "spoiler": match["spoiler"],
-                "games": [g for g in games if g < session["seconds"]][:7],
+                "games": games,
             }
         )
     if by_clock:  # «Intro», «Draft 2»: chapters that name nobody only clutter a day whose matches are known
@@ -454,6 +502,20 @@ def with_moments(session: dict[str, Any], matches: list[dict[str, Any]]) -> list
         chapter.setdefault("match", None)
         chapter.setdefault("spoiler", False)
     return found
+
+
+def game_moments(session: dict[str, Any], match: dict[str, Any]) -> list[int | None]:
+    """Keep the original positions. Missing or implausible clocks must not shift all later game buttons."""
+    maps = match.get("maps") or [{"n": n, "start": at} for n, at in enumerate(match.get("games") or [], 1)]
+    moments: list[int | None] = [None] * max((one["n"] for one in maps), default=0)
+    for one in maps:
+        start, end = one["start"], one.get("end")
+        if not start or (end and end - start < 30):
+            continue
+        at = start - session["start"]
+        if -LATE_SECONDS <= at < session["seconds"]:
+            moments[one["n"] - 1] = max(0, at - LEAD_SECONDS)
+    return moments if any(at is not None for at in moments) else []
 
 
 def days_of(
@@ -506,7 +568,7 @@ def chosen(videos: list[dict[str, Any]], matches: list[dict[str, Any]]) -> list[
         by_day.setdefault(video["date"], []).append(video)
     found = []
     for day in sorted(by_day):
-        played = [m for m in matches if m.get("date") == day and m["status"] != "soon"]
+        played = [m for m in matches if m.get("date") == day and m["status"] in ("over", "live")]
         rows = sorted(
             by_day[day],
             key=lambda v: -worth(v, len(covered(v, played)) / len(played) if played and v.get("clock") else 0.5),
@@ -521,7 +583,7 @@ def chosen(videos: list[dict[str, Any]], matches: list[dict[str, Any]]) -> list[
                 limit = 1 if code == "" and mine < 2 else 0
             if not matches and code in ("es", "en"):
                 limit += 2  # boards of one round, each its own broadcast
-            if count.get(code, 0) >= limit:
+            if count.get(code, 0) >= limit and not video.get("manual"):
                 continue
             count[code] = count.get(code, 0) + 1
             kept.append(video)
@@ -550,15 +612,22 @@ class Archive:
         if isinstance(kept, dict):
             self.kept = {key: row for key, row in kept.items() if isinstance(row, dict)}
 
-    def save(self) -> None:
+    def save(self, *, required: bool = False) -> None:
         if self.briefing.demo:
             return
         if len(self.kept) > MAX_ARCHIVES:
-            newest = sorted(self.kept, key=lambda key: self.kept[key].get("at") or 0, reverse=True)
-            self.kept = {key: self.kept[key] for key in newest[:MAX_ARCHIVES]}
+            newest = sorted(
+                (key for key, row in self.kept.items() if not row.get("imported")),
+                key=lambda key: self.kept[key].get("at") or 0,
+                reverse=True,
+            )
+            for key in newest[MAX_ARCHIVES:]:
+                self.kept.pop(key)
         try:
             self.briefing._write("archive.json", self.kept)  # noqa: SLF001
         except EsportsError:
+            if required:
+                raise
             log.warning("esports: could not keep the championships' broadcasts")
 
     def forget(self, key: str) -> None:
@@ -623,6 +692,8 @@ class Archive:
         ended = (today - date.fromisoformat(item["end"])).days
         if item["start"] > today.isoformat():
             return False
+        if not row.get("at"):
+            return True
         return age > (3600 if ended <= 0 else 3 * 3600 if ended <= 3 else 3 * 86400 if ended <= 30 else 10**12)
 
     def look(self, item: dict[str, Any], *, fresh: bool = False) -> bool:
@@ -633,7 +704,13 @@ class Archive:
         now = self.briefing.clock()
         row = self.kept.get(key)
         today = datetime.fromtimestamp(now, self.briefing.zone()).date()
-        if self.briefing.demo or self.briefing.esports is None:
+        if (
+            self.briefing.demo
+            or self.briefing.esports is None
+            or item.get("pending")
+            or item.get("table")
+            or item.get("directory")
+        ):
             return False
         if fresh and row and now < (row.get("again") or (row.get("at") or 0) + AGAIN_SECONDS):
             return False
@@ -661,13 +738,23 @@ class Archive:
         key, game = item["id"], item["game"]
         before = self.kept.get(key) or {}
         row: dict[str, Any] = {
+            **before,
             "official": before.get("official"),
             "matches": before.get("matches") or [],
             "videos": dict(before.get("videos") or {}),
             "refused": [] if fresh else list(before.get("refused") or []),
             "at": before.get("at"),
         }
-        await self._official(game, item, row)
+        row.pop("again", None)
+        row.pop("twitch", None)
+        if not row.get("imported") or not row["matches"]:
+            await self._official(game, item, row)
+        latest = self.kept.get(key, {})
+        if latest.get("imported"):
+            row["imported"] = latest["imported"]
+            if latest["imported"] != before.get("imported"):
+                row["matches"] = latest["matches"]
+            row["videos"].update(latest.get("videos") or {})
         self.kept[key] = row
         info = self.briefing.catalog.get(game)
         names = names_of(game, item | {"official": item.get("official") or row["official"]})
@@ -895,12 +982,39 @@ class Archive:
         during = covered(facts, matches) if streamed else []
         day = datetime.fromtimestamp(start, zone).date().isoformat() if start else None
         inside = bool(day) and _in_days(day, item["start"], item["end"])
-        good = seconds >= LONG_SECONDS and self._is_of(game, info, names, item, matches, title)
-        met = [match for match in matches if sides_in(title, match)]
+        fixtures = guess.get("fixtures")
+        if fixtures is not None:
+            assigned = [m for m in during if m["id"] in fixtures]
+            if fixtures and not assigned:
+                return
+            # Several boards can have the same generic provider URL. Only use
+            # a clock if the board can be identified. Chapters can still help.
+            if row.get("imported") and clock and not _named_group(title, assigned):
+                fixtures = [m["id"] for m in assigned if unopposed(m, assigned)]
+                if assigned and game == "sc2":
+                    fixtures.extend(m["id"] for m in during if m not in assigned and unopposed(m, matches))
+            if assigned:
+                during = assigned
+        good = seconds >= LONG_SECONDS and (
+            (bool(fixtures) and bool(during)) or self._is_of(game, info, names, item, matches, title)
+        )
+        met = [
+            match for match in matches if match["status"] not in ("canceled", "postponed") and sides_in(title, match)
+        ]
+        if row.get("imported") and fixtures is None and not during:
+            # Opponents frequently meet in different editions. Require an event name
+            # and a plausible upload window before linking a general search result.
+            named = any(has_words(words(title), words(name)) for name in names if words(name) not in SHARED)
+            good = good and named and bool(start)
+            met = [m for m in met if start and -43200 <= start - m["begin"] <= 145 * 86400]
+        if row.get("imported") and fixtures is None and during and clock:
+            # A broad search result has no board assignment from the provider.
+            fixtures = [m["id"] for m in during if unopposed(m, matches)]
         handle = (facts.get("handle") or guess.get("channel") or "").casefold()
         featured = self._featured(info)
         video = {
             "id": key,
+            **({"fixtures": fixtures} if fixtures is not None else {}),
             "platform": facts["platform"],
             "video": facts["id"],
             "url": stream_link(guess.get("url")) or f"https://www.youtube.com/watch?v={facts['id']}",
@@ -921,12 +1035,12 @@ class Archive:
         }
         paired = [match for chapter in video["chapters"] for match in matches if _is(chapter, match)]
         alone = met and not _LATER_GAME.search(title)
-        if good and during and (clock or not alone):
+        if good and during and (clock or not alone or fixtures is not None):
             row["videos"][key] = {**video, "kind": "session", "date": during[0]["date"]}
         elif good and len({match["id"] for match in paired}) >= 2:  # uploaded later, its chapters say which day it is
             dates = [match["date"] for match in paired]
             row["videos"][key] = {**video, "kind": "session", "date": max(set(dates), key=dates.count), "clock": False}
-        elif good and alone:
+        elif good and alone and (not row.get("imported") or len(met) == 1):
             # Uploaded later, or cut: the match alone. Its day is the match's, the nearest before the upload.
             before = [m for m in met if not start or m["begin"] <= start + 86400] or met
             match = before[-1]
@@ -956,7 +1070,13 @@ class Archive:
         for video in ((self.kept.get(key) or {}).get("videos") or {}).values():
             if video.get("kind") == "match":
                 found.setdefault(video["match"], []).append(video)
-        return {match: sorted(rows, key=lambda v: -worth(v, 1))[:3] for match, rows in found.items()}
+        selected = {}
+        for match, rows in found.items():
+            unique = {}
+            for video in sorted(rows, key=lambda v: (not v.get("manual"), -worth(v, 1))):
+                unique.setdefault(video["video"], video)
+            selected[match] = list(unique.values())[:3]
+        return selected
 
     async def close(self) -> None:
         running = list(self.running.values())

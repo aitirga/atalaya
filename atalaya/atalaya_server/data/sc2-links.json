@@ -1,0 +1,22 @@
+{
+  "gstl 2026": {
+    "name": "GSTL 2026",
+    "event": 880,
+    "calendar": "https://www.patreon.com/GSL/posts/2026-gstl-format-166665923",
+    "playoffs": "https://www.patreon.com/GSL/posts/2026-gstl-main-167164656",
+    "channel": "@soopesports_en",
+    "edition": "2026 gstl",
+    "statistics": "https://aligulac.com/results/events/159169/",
+    "broadcasts": [
+      {"day": "2026-08-18", "video": "HfvVFNxDYhs", "series": [{"key": 64247, "at": 0, "teams": "HT", "rounds": [[1, 3], [2, 3]]}, {"key": 64248, "at": 9090, "teams": "SN", "rounds": [[1, 3], [1, 3]]}]},
+      {"day": "2026-08-25", "video": "4wk4HnOYif0", "series": [{"key": 64249, "at": 0, "teams": "BN", "rounds": [[3, 1], [3, 0]]}, {"key": 64250, "at": 9961, "teams": "HS", "rounds": [[3, 2], [0, 3], [1, 0]]}]},
+      {"day": "2026-08-29", "video": "XjcBFNGbwF8", "series": [{"key": 64251, "at": 0, "teams": "ST", "rounds": [[1, 3], [0, 3]]}, {"key": 64252, "at": 8855, "teams": "HB", "rounds": [[1, 3], [0, 3]]}]},
+      {"day": "2026-09-01", "video": "H5IorPidNG8", "series": [{"key": 64253, "at": 0, "teams": "HN", "rounds": [[3, 2], [3, 2]]}, {"key": 64254, "at": 8606, "teams": "BT", "rounds": [[1, 3], [3, 1], [0, 1]]}]},
+      {"day": "2026-09-08", "video": "-3GspLyWroA", "series": [{"key": 64263, "at": 0, "teams": "SB", "rounds": [[0, 3], [0, 3]]}, {"key": 64264, "at": 7685, "teams": "NT", "rounds": [[3, 0], [2, 3], [0, 1]]}]},
+      {"day": "2026-09-15", "video": "ESstmAq-AOA", "series": [{"key": 64275, "at": 0, "teams": "SN", "rounds": [[3, 2], [1, 3], [0, 1]]}]},
+      {"day": "2026-09-19", "video": "V5QhiGoT4uQ", "series": [{"key": 64276, "at": 0, "teams": "NH", "rounds": [[1, 4], [2, 4]]}]},
+      {"day": "2026-09-20", "video": "9NDzthFjLbI", "series": [{"key": 64277, "at": 0, "teams": "HB", "rounds": [[0, 4], [1, 4]]}]},
+      {"day": "2026-09-27", "video": "wK7lcSP-Axk", "series": [{"key": 64278, "at": 0, "teams": "BT", "rounds": [[3, 4], [4, 1], [1, 0]]}]}
+    ]
+  }
+}

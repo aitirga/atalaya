@@ -48,6 +48,12 @@ check:
     uv run pytest -q
     node --test tests/js/*.test.mjs
 
+# Check the assistant, saved views, connected sources, tournaments and web updates
+[group('Checks')]
+check-views:
+    uv run pytest -q tests/test_assistant.py tests/test_made.py tests/test_view_sources.py tests/test_esports*.py tests/test_pandascore.py
+    node --test tests/js/esports*.test.mjs tests/js/howto.test.mjs tests/js/updates.test.mjs
+
 # Format the Python code
 [group('Checks')]
 format:

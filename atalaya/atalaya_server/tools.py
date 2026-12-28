@@ -87,6 +87,8 @@ WHOLE_HOUSE = frozenset({"all", "everything", "everywhere", "home", "house", "ca
 
 # What a tool may fail with, passed on to the model as a ToolError.
 _TOOL_ERRORS = (
+    made_mod.MadeError,
+    made_mod.SourceError,
     EsportsError,
     PolicyError,
     HubError,
@@ -176,8 +178,9 @@ class Toolbox:
         self.creators: Any = None  # the YouTube and Twitch channels each person follows (creators.py)
         self.made: Any = made_mod.Made(None)  # the small pages it makes; __main__ gives it a folder
         from .manage_tools import TOOLS  # noqa: PLC0415 - they are written with this module's Tool
+        from .view_tools import VIEW_TOOLS  # noqa: PLC0415
 
-        self.tools: dict[str, Tool] = {tool.name: tool for tool in (*_TOOLS, *TOOLS)}
+        self.tools: dict[str, Tool] = {tool.name: tool for tool in (*_TOOLS, *TOOLS, *VIEW_TOOLS)}
 
     # -- the list ------------------------------------------------------------
 
@@ -1693,6 +1696,8 @@ _TOOLS: list[Tool] = [
 
 def strict_schema(schema: dict[str, Any]) -> bool:
     """Whether OpenAI's strict mode can take this schema (it cannot with free-form objects)."""
-    if schema.get("additionalProperties") is True:
+    if schema.get("additionalProperties") is True or set(schema.get("properties", {})) != set(
+        schema.get("required", [])
+    ):
         return False
     return all(strict_schema(child) for child in schema.get("properties", {}).values() if isinstance(child, dict))

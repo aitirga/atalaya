@@ -268,16 +268,43 @@ def match_round(match: dict[str, Any]) -> str:
     return " ".join(name.split(":", 1)[0].split())[:40] if ":" in name else ""
 
 
-def edition_match(match: dict[str, Any]) -> dict[str, Any] | None:
+def _maps(match: dict[str, Any], ids: list[Any]) -> list[dict[str, Any]]:
+    """Keep actual games even without a clock. A scheduled Bo5 is not five games played."""
+    found = {}
+    for game in match.get("games") or []:
+        if not isinstance(game, dict):
+            continue
+        n = game.get("position")
+        if type(n) is not int or not 1 <= n <= 100:
+            continue
+        begin = epoch(game.get("begin_at"))
+        done = game.get("status") == "finished" or game.get("finished") is True
+        if not done and (not begin or game.get("status") in ("not_started", "canceled", "postponed")):
+            continue
+        winner = (game.get("winner") or {}).get("id") if done else None
+        found[n] = {
+            "id": f"psg{game['id']}" if type(game.get("id")) is int else None,
+            "n": n,
+            "start": begin,
+            "end": epoch(game.get("end_at")) if done else None,
+            "seconds": game.get("length") if type(game.get("length")) is int else None,
+            "winner": ("a" if winner == ids[0] else "b") if winner and winner in ids else None,
+            "status": "over" if done or match.get("status") == "finished" else "live",
+        }
+    return [found[n] for n in sorted(found)]
+
+
+def edition_match(match: dict[str, Any], *, include_inactive: bool = False) -> dict[str, Any] | None:
     """One match of an edition with the moment it (and each of its games) began, or None when it was not played
     nor is to be. `spoiler`: who plays it gives away an earlier result."""
     status = match.get("status")
     begin = epoch(match.get("begin_at") or match.get("scheduled_at"))
-    if begin is None or status not in ("finished", "running", "not_started"):
+    inactive = status in ("postponed", "canceled")
+    if begin is None or (status not in ("finished", "running", "not_started") and not (inactive and include_inactive)):
         return None
     sides = [*_sides(match), {}, {}][:2]
     a, b = side_name(sides[0]), side_name(sides[1])
-    if status != "not_started" and not (a and b):
+    if not inactive and status != "not_started" and not (a and b):
         return None
     stage = " ".join(str((match.get("tournament") or {}).get("name") or "").split())[:40]
     which = match_round(match)
@@ -288,13 +315,15 @@ def edition_match(match: dict[str, Any]) -> dict[str, Any] | None:
     done = status == "finished"
     winner = match.get("winner_id") if done else None
     full = [str(side.get("name") or "").strip() for side in sides]
+    maps = [] if inactive else _maps(match, ids)
     return {
         "id": f"ps{match.get('id')}",
         "stage": stage or None,
         "round": which or None,
         "begin": begin,
         "until": epoch(match.get("end_at")) if done else None,
-        "status": {"finished": "over", "running": "live"}.get(str(status), "soon"),
+        "status": status if inactive else {"finished": "over", "running": "live"}.get(str(status), "soon"),
+        "estimated": not bool(match.get("begin_at")),
         "a": a or "TBD",
         "b": b or "TBD",
         "names": [[name for name in pair if name] for pair in ((a, full[0]), (b, full[1]))],
@@ -306,11 +335,8 @@ def edition_match(match: dict[str, Any]) -> dict[str, Any] | None:
         "spoiler": bool(_DECIDED.search(which) or (not which and _DECIDED.search(f"{stage} {_playoffs(stage)}"))),
         "score": f"{points[0]}-{points[1]}" if done and None not in points else None,
         "winner": None if not winner else "a" if winner == ids[0] else "b" if winner == ids[1] else None,
-        "games": [
-            at
-            for game in sorted(match.get("games") or [], key=lambda g: g.get("position") or 0)
-            if (at := epoch(game.get("begin_at"))) is not None
-        ],
+        "maps": maps,
+        "games": [one["start"] for one in maps if one["start"] is not None],
         "streams": [
             url
             for stream in match.get("streams_list") or []
@@ -374,29 +400,34 @@ class PandaScore:
         if kept and kept[0] > time.monotonic():
             return kept[1]
         found: list[dict[str, Any]] = []
-        for page in range(1, MAX_PAGES + 1):
+        for page in range(1, MAX_PAGES + 2):
             rows = await self._get(f"/{slug}/leagues", {"per_page": str(PER_PAGE), "page": str(page)})
+            if page > MAX_PAGES and rows:
+                raise PandaScoreError("too many leagues to list this game in full")
             found += rows
             if len(rows) < PER_PAGE:
                 break
         self._leagues[slug] = (time.monotonic() + LEAGUES_SECONDS, found)
         return found
 
-    async def edition_matches(self, key: str, serie: int) -> list[dict[str, Any]]:
+    async def edition_matches(self, key: str, serie: int, *, include_inactive: bool = False) -> list[dict[str, Any]]:
         """The matches of one edition, in the order they were played (edition_match)."""
         slug = slug_of(key)
         if slug is None:
             return []
         found: list[dict[str, Any]] = []
         stages: dict[str, int] = {}  # the match -> its stage, for those drawn as a bracket
-        for page in range(1, MAX_PAGES + 1):
+        for page in range(1, MAX_PAGES + 2):
             asked = {"filter[serie_id]": str(serie), "per_page": str(PER_PAGE), "page": str(page), "sort": "begin_at"}
             rows = await self._get(f"/{slug}/matches", asked)
-            found += [row for match in rows if (row := edition_match(match))]
+            if page > MAX_PAGES and rows:
+                raise PandaScoreError("too many matches to import this edition in full")
+            found += [row for match in rows if (row := edition_match(match, include_inactive=include_inactive))]
             stages |= _bracketed(rows)
             if len(rows) < PER_PAGE:
                 break
-        return await self._drawn(sorted(found, key=lambda row: row["begin"]), stages)
+        unique = {row["id"]: row for row in found}
+        return await self._drawn(sorted(unique.values(), key=lambda row: row["begin"]), stages)
 
     async def _drawn(self, matches: list[dict[str, Any]], stages: dict[str, int]) -> list[dict[str, Any]]:
         """The matches with the ones each comes from (`prev`: [[id, "winner" or "loser"]]). Those of a bracket that did
@@ -440,7 +471,14 @@ class PandaScore:
             "range[begin_at]": f"{year}-01-01T00:00:00Z,{year}-12-31T23:59:59Z",
             "per_page": str(PER_PAGE),
         }
-        return _best_tiers(await self._get(f"/{slug}/tournaments", asked))
+        # A tournament here is just one stage. A single edition can occupy many rows.
+        found: list[dict[str, Any]] = []
+        for page in range(1, 21):
+            rows = await self._get(f"/{slug}/tournaments", {**asked, "page": str(page)})
+            found.extend(rows)
+            if len(rows) < PER_PAGE:
+                return _best_tiers(found)
+        raise PandaScoreError("too many stages to list this year in full")
 
     async def standings(self, key: str) -> list[dict[str, Any]]:
         """The tables of the game's top tournaments running now, or else of the last ones that had one.

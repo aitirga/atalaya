@@ -547,3 +547,16 @@
 
 /* how the championships are sorted, and when they were last looked up */
 .tn-order { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+
+.tn-seasons:empty { display: none; }
+.tn-seasons { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }
+.tn-seasons a { text-decoration: none; }
+.tl-match.selected .tl-card { outline: 2px solid var(--accent); outline-offset: 3px; }
+.tl-card .tl-recording { font-size: 12.5px; color: var(--text-2); }
+.tl-card > .tl-map-details, .tl-card > .tl-alternative { pointer-events: auto; }
+.tl-map-details { border-top: 1px solid var(--line); font-size: 13px; }
+.tl-map-details summary { padding: 11px 0 6px; cursor: pointer; color: var(--text-2); }
+.tl-map-details div { display: flex; gap: 10px; padding: 6px 0; align-items: center; flex-wrap: wrap; font-variant-numeric: tabular-nums; }
+.tl-map-details strong { display: inline-flex; gap: 5px; align-items: center; color: var(--ok); }
+.tl-map-details .icon { width: 14px; height: 14px; }
+.tn-explorer .es-where { margin: 0 0 12px; }

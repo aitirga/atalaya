@@ -50,7 +50,7 @@ from urllib.parse import parse_qs, urlsplit
 import aiohttp
 from aiohttp import web
 
-from . import bertso, card_design, esports_research
+from . import bertso, card_design, esports_research, esports_seasons
 from . import esports_archive as archive_mod
 from . import esports_brief as brief_mod
 from .ai import BudgetError, uncited
@@ -473,6 +473,11 @@ def clean_events(raw: Any, game: str, today: date, past: bool = False) -> list[d
 
 def same_edition(a: dict[str, Any], b: dict[str, Any]) -> bool:
     """Collapse short and long titles only with matching calendar evidence."""
+    if any(item.get("table") or item.get("directory") for item in (a, b)):
+        return a["id"] == b["id"]
+    first, second = (a.get("official") or {}).get("serie"), (b.get("official") or {}).get("serie")
+    if first and second:
+        return first == second
     if a["end"] != b["end"] or abs((date.fromisoformat(a["start"]) - date.fromisoformat(b["start"])).days) > 1:
         return False
 
@@ -783,6 +788,7 @@ class Tournaments:
         self.archive = Archive(briefing, self._asked)
         self.rounds: Any = None  # what is looked up again during the day (esports_research.py)
         self._load()
+        self.seasons = esports_seasons.Seasons(self)
 
     # -- kept -------------------------------------------------------------------------------------
 
@@ -833,7 +839,7 @@ class Tournaments:
             return {**bertso.guide(seed, self._language, self._today()), "id": key, "game": seed["game"], "at": None}
         return self.guides.get(key)
 
-    def _save(self) -> None:
+    def _save(self, *, required: bool = False) -> None:
         if self.briefing.demo:
             return
         try:
@@ -845,6 +851,8 @@ class Tournaments:
                 "tournaments.json", {"history": history, "guides": self.guides, "found": self.found}
             )
         except EsportsError:
+            if required:
+                raise
             log.warning("esports: could not keep the tournaments")
 
     def _today(self) -> date:
@@ -863,16 +871,29 @@ class Tournaments:
             if at and previous.get("updated", 0) > at:
                 continue
             row = {**previous, **fresh, "id": key, "game": game, "updated": at}
+            if previous.get("season"):
+                # The daily brief can add context, but cannot move an imported edition or demote it.
+                row.update({field: previous[field] for field in ("start", "end", "name", "tier")})
             if kept.get(key) != row:
-                kept[key] = row
+                if previous.get("season"):
+                    previous.update(row)  # the season worker may be awaiting a provider with this object
+                else:
+                    kept[key] = row
                 changed = True
         limit = (self._today() - timedelta(days=HISTORY_DAYS)).isoformat()
-        listed = [key for key, item in kept.items() if not item.get("asked") and not bertso.seed_of(key)]
+        listed = [
+            key
+            for key, item in kept.items()
+            if not item.get("asked") and not item.get("season") and not bertso.seed_of(key)
+        ]
         gone = [key for key in listed if (kept[key].get("end") or "") < limit]
         listed = sorted((key for key in listed if key not in gone), key=lambda k: kept[k].get("end") or "")
         gone += listed[: max(0, len(listed) - MAX_KEPT)]
         # Those somebody looked for or opened stay whatever their age, the last ones asked for.
-        asked = sorted((key for key in kept if kept[key].get("asked")), key=lambda k: kept[k]["asked"])
+        asked = sorted(
+            (key for key in kept if kept[key].get("asked") and not kept[key].get("season")),
+            key=lambda k: kept[k]["asked"],
+        )
         gone += asked[: max(0, len(asked) - MAX_ASKED)]
         for key in gone:
             del kept[key]
@@ -920,6 +941,7 @@ class Tournaments:
                         "sessions": len(guide.get("sessions") or []),
                         "days": len({s["date"] for s in guide.get("sessions") or [] if s.get("date")}),
                         "matches": len(guide.get("matches") or []),
+                        "watchable": esports_seasons.overview(item, guide, False)["watchable"],
                         "languages": guide.get("languages") or [],
                         "broadcasts": self.with_youtube(item, guide.get("broadcasts") or [], live),
                     },
@@ -927,7 +949,7 @@ class Tournaments:
             )
         # Keep old guide IDs valid even when two briefings used different titles.
         unique: list[dict[str, Any]] = []
-        for item in sorted(items, key=lambda row: not row["guide"]):
+        for item in sorted(items, key=lambda row: (not row.get("season"), not row["guide"])):
             duplicate = next((other for other in unique if same_edition(item, other)), None)
             if duplicate is None:
                 unique.append(item)
@@ -995,6 +1017,7 @@ class Tournaments:
             len((row or {}).get("videos") or {}),
             len((row or {}).get("matches") or []),
             (row or {}).get("drawn"),
+            (row or {}).get("imported"),
             today,
             tuple(followed),
         )
@@ -1044,7 +1067,18 @@ class Tournaments:
                     for chapter in session["chapters"]
                     if chapter.get("match") == match["id"]
                 ]
-        spoken = {row["language"] for row in [*(guide.get("broadcasts") or []), *sessions] if row.get("language")}
+        recordings = [v for match in matches for v in match.get("vods") or []]
+        spoken = {
+            row["language"] for row in [*(guide.get("broadcasts") or []), *sessions, *recordings] if row.get("language")
+        }
+        index_url = self.archive.kept.get(key, {}).get("index_url")
+        sources = [*(guide.get("sources") or []), *([index_url] if index_url else [])]
+        if item.get("directory"):
+            from .esports_links import EXTRA  # noqa: PLC0415
+
+            entry = EXTRA.get(item["directory"])
+            if entry:
+                sources.extend((entry["calendar"], entry["playoffs"], entry["statistics"]))
         return {
             **{
                 "id": key,
@@ -1056,6 +1090,7 @@ class Tournaments:
                 "sources": [],
             },
             **guide,
+            "sources": list(dict.fromkeys(sources)),
             "sessions": sessions,
             "matches": matches,
             "stages": list(dict.fromkeys(match["stage"] for match in matches if match.get("stage"))),
@@ -1085,7 +1120,9 @@ class Tournaments:
                     "url": video["url"],
                     "platform": video["platform"],
                     "video": video["video"],
-                    "at": None,
+                    "at": video.get("at"),
+                    "games": video.get("games") or [],
+                    "source": video.get("source"),
                     "language": video["language"],
                     "channel": video["channel"],
                     "seconds": video["seconds"],
@@ -1100,8 +1137,15 @@ class Tournaments:
             rows.append(
                 {
                     **{k: match[k] for k in ("id", "stage", "round", "date", "a", "b", "format", "spoiler")},
+                    "spoiler": bool(
+                        match.get("spoiler")
+                        or match.get("prev")
+                        or re.search(r"\b(?:group stage|phase|stage)\s+(?:[2-9]|ii+)\b", match.get("stage") or "", re.I)
+                    ),
                     **{k: match[k] for k in ("score", "winner", "status")},
-                    "start": match["begin"],
+                    "start": None if match.get("date_only") else match["begin"],
+                    "maps": match.get("maps") or [],
+                    **({"rounds": match["rounds"]} if match.get("rounds") else {}),
                     "prev": match.get("prev") or [],
                     "vods": vods[: MAX_VODS + 1],
                     "in": [],
@@ -1152,7 +1196,10 @@ class Tournaments:
             "broadcasts": broadcasts,
             "tournament": {**item, **brief_mod.event_status(item, self._today())},
             "editions": self._editions(item),
-            "searching": key in self.archive.running,
+            "searching": key in self.archive.running or bool(item.get("pending")),
+            "season": esports_seasons.overview(item, guide, key in self.archive.running)
+            if item.get("season")
+            else None,
             "videos_at": (self.archive.kept.get(key) or {}).get("at"),
             "wants_guide": self._wants_guide(key, guide),
         }
@@ -1189,7 +1236,7 @@ class Tournaments:
     def _wants_guide(self, key: str, guide: dict[str, Any]) -> bool:
         """Whether opening it should ask the AI too: not for one already played whose days are all here."""
         item = self.tournament(key) or {}
-        if self.briefing.demo or not self.briefing.smart or bertso.seed_of(key) is not None:
+        if self.briefing.demo or not self.briefing.smart or bertso.seed_of(key) is not None or item.get("season"):
             return False
         kept = self.guides.get(key)
         if kept and self.clock() - kept.get("at", 0) < self._fresh(key):
@@ -1323,18 +1370,33 @@ class Tournaments:
         """An official edition as a tournament of the list: the one already there by another name, or a new one."""
         kept = self.history.setdefault(game, {})
         serie, league = found["official"]["serie"], found["official"]["name"]
+        similar = None
         for item in kept.values():
             known = item.get("official") or (self.archive.kept.get(item["id"]) or {}).get("official")
             if (known or {}).get("serie") == serie:
                 break
             near = all(archive_mod.days_apart(item[end], found[end]) <= 7 for end in ("start", "end"))
-            if known is None and near and archive_mod.same_league(game, item, league):
-                break
+            if (
+                known is None
+                and not item.get("table")
+                and not item.get("directory")
+                and near
+                and not similar
+                and archive_mod.same_league(game, item, league)
+            ):
+                similar = item
         else:
-            key = tournament_id(game, found["name"])
-            blank = dict.fromkeys(("stage", "place", "prize", "channel", "url", "note"))
-            item = kept[key] = {"id": key, "game": game, **blank, "updated": 0, **found}
+            if similar is not None:
+                item = similar
+            else:
+                key = tournament_id(game, found["name"])
+                if key in kept:
+                    key = tournament_id(game, f"{found['name']} {serie}")
+                blank = dict.fromkeys(("stage", "place", "prize", "channel", "url", "note"))
+                item = kept[key] = {"id": key, "game": game, **blank, "updated": 0, **found}
         item["official"] = found["official"]
+        if found.get("tier") in ("top", "major"):
+            item["tier"] = found["tier"]
         self._asked_for(item["id"])
         return item["id"]
 
@@ -1948,6 +2010,7 @@ def setup(app: web.Application, briefing: Any) -> Tournaments:
     ahead: list[asyncio.Task[None]] = []
 
     async def start(_app: web.Application) -> None:
+        tournaments.seasons.resume()
         if not briefing.demo and briefing.esports is not None:
             ahead.append(asyncio.create_task(tournaments.run()))
             if getattr(briefing.assistant, "agents", None) is not None:
@@ -1956,6 +2019,7 @@ def setup(app: web.Application, briefing: Any) -> Tournaments:
     app.on_startup.append(start)
 
     async def stop(_app: web.Application) -> None:
+        await tournaments.seasons.close()
         running = [*ahead, *tournaments._settling, *tournaments._making.values()]  # noqa: SLF001
         for task in running:
             task.cancel()

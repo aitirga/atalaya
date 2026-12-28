@@ -20,6 +20,10 @@ import "./strings-robot.js";
 import "./strings-announce.js";
 import { AppliancePanel } from "./views/appliances.js";
 import { AssistantButton, AssistantPanel } from "./views/assistant.js";
+import { getJson } from "./assistant.js";
+import { Portal } from "./sheet.js";
+import { PinnedViews } from "./views/made.js";
+import { LinkedTournament } from "./views/esports.js";
 import "./strings-house.js";
 import "./strings-spending.js";
 import "./strings-energy.js";
@@ -134,9 +138,17 @@ function App() {
     }
   }, []);
   const [assistantOpen, setAssistantOpen] = useState(false); // or what it opens with: { mode, text }
+  const [tournament, setTournament] = useState(null);
   const [radarId, setRadarId] = useState(null); // a presence radar opened from its room
   const closeRadar = useCallback(() => setRadarId(null), []);
-  const closeAssistant = useCallback(() => setAssistantOpen(false), []);
+  const closeAssistant = useCallback(() => {
+    if (location.hash.startsWith("#/vistas")) history.replaceState(null,"","#/");
+    setAssistantOpen(false);
+  }, []);
+  const closeTournament = useCallback(() => {
+    if (location.hash.startsWith("#/torneo/")) history.replaceState(null,"","#/");
+    setTournament(null);
+  }, []);
   useEffect(() => {
     const asked = ({ detail }) => setAssistantOpen(detail || true); // «Hacer una vista» (views/made.js)
     addEventListener("atalaya:assistant", asked);
@@ -150,6 +162,7 @@ function App() {
       setRoute(currentRoute());
       setRoomId(null);
       setInbox(false);
+      setTournament(null);
       setAssistantOpen(false); // a link in the chat ("open the list") leads to another page
       scrollTo(0, 0);
     };
@@ -163,6 +176,43 @@ function App() {
 
   const loaded = store.mode !== null;
   useLastCasaPage(loaded);
+
+  // Links from MCP can open a view or a specific match. Inside a view, keep the frame and its filters alive.
+  useEffect(() => {
+    if (!loaded) return;
+    let request = 0;
+    const show = async ({detail}) => {
+      if (!detail || !/^[a-z0-9]{10}$/.test(detail.id)) return;
+      const current = ++request;
+      try {
+        const {guide} = await getJson(`api/esports/tournament?id=${encodeURIComponent(detail.id)}`);
+        if (request === current && guide?.tournament) {
+          setTournament({item:guide.tournament, day:detail.day, match:detail.match});
+        }
+      } catch (error) {
+        if (request === current) toast(error.message);
+      }
+    };
+    const fromLink = () => {
+      request++;
+      const view = /^#\/vistas(?:\/([a-z0-9]{10}))?\/?$/.exec(location.hash);
+      if (view) {
+        const page = view[1] && store.made.find(p=>p.id === view[1]);
+        if (view[1] && !page) toast(t("made.not_found"));
+        setAssistantOpen({mode:"views", viewId:page?.id});
+      }
+      const event = /^#\/torneo\/([a-z0-9]{10})(?:\/(\d{4}-\d\d-\d\d)(?:\/([\w-]{1,60}))?)?\/?$/.exec(location.hash);
+      if (event) show({detail:{id:event[1],day:event[2],match:event[3]}});
+    };
+    fromLink();
+    addEventListener("hashchange",fromLink);
+    addEventListener("atalaya:tournament",show);
+    return () => {
+      request++;
+      removeEventListener("hashchange",fromLink);
+      removeEventListener("atalaya:tournament",show);
+    };
+  }, [loaded]);
 
   // A channel sent from another device (#/canal/youtube/UC…, share.js): the TV's «Esports» tab, on its
   // channels, offers it. The link is replaced, so going back does not offer it again.
@@ -193,8 +243,8 @@ function App() {
 
   // The page behind an open room stays where it is.
   useEffect(() => {
-    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen || radarId || checkup.open ? "hidden" : "";
-  }, [!!room, inbox, !!applianceId, assistantOpen, !!radarId, checkup.open]);
+    document.documentElement.style.overflow = room || inbox || applianceId || assistantOpen || tournament || radarId || checkup.open ? "hidden" : "";
+  }, [!!room, inbox, !!applianceId, assistantOpen, tournament, !!radarId, checkup.open]);
   const unread = store.notifications.length;
   const toBuy = store.shopping.items.filter((item) => !item.done).length;
   // Casa's tab says what its panels would: the robot needs somebody, or a series has a new episode.
@@ -320,6 +370,7 @@ function App() {
         </div>
         <${ShoppingView} />`}
       ${loaded && inSettings && html`<${SettingsHead} route=${route} />`}
+      ${loaded && route === "" && html`<${PinnedViews} />`}
       ${loaded && route === "" && html`<${HomeView} temporaryLinks=${html`<${TemporaryLinks} live items=${temps.visible} />`} home=${home} notifications=${store.notifications} onOpenRoom=${setRoomId} onOpenNotifications=${openInbox} onOpenAppliance=${openAppliance} />`}
       ${loaded && route === "casa" && html`<${CasaView} home=${home} onOpenRoom=${setRoomId} onOpenAppliance=${openAppliance} />`}
       ${loaded && route === "gasto" && html`<${SpendingView} home=${home} />`}
@@ -346,6 +397,7 @@ function App() {
     ${inbox && html`<${NotificationsPanel} items=${store.notifications} onClose=${closeInbox} />`}
     ${applianceId && html`<${AppliancePanel} applianceId=${applianceId} onClose=${closeAppliance} />`}
     ${assistantOpen && html`<${AssistantPanel} start=${assistantOpen === true ? null : assistantOpen} onClose=${closeAssistant} />`}
+    ${tournament && html`<${Portal}><${LinkedTournament} key=${tournament.item.id} selected=${tournament} onClose=${closeTournament} /></${Portal}>`}
     <${CheckupSheet} />
     ${quick && html`<${QuickMenu} actions=${shortcuts} anchor=${quick.anchor} active=${quick.active} held=${quick.held} onPick=${pickQuick} onClose=${closeQuick} />`}
     <${Player} />

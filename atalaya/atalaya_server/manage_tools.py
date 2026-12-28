@@ -145,8 +145,15 @@ async def _championships(box: Toolbox, ctx: Context, args: dict[str, Any]) -> An
     keys = ("id", "name", "game", "start", "end", "status", "days", "tier", "prize", "priority", "importance")
     return {
         "order": order,
+        "total": len(rows),
         "championships": [
-            {key: item.get(key) for key in keys} | {"broadcasts": bool((item.get("guide") or {}).get("sessions"))}
+            {key: item.get(key) for key in keys}
+            | {
+                "broadcasts": bool((item.get("guide") or {}).get("sessions")),
+                "matches": (item.get("guide") or {}).get("matches", 0),
+                "watchable": (item.get("guide") or {}).get("watchable", 0),
+                "link": f"#/torneo/{item['id']}",
+            }
             for item in rows[:MAX_LISTED]
         ],
         "note": "priority is how much this house would want it now, importance how big it is by itself. When what they "
@@ -212,8 +219,8 @@ def _fresh(briefing: Any, key: str, actor: str) -> None:
 # -- the pages it makes ----------------------------------------------------------------------------
 
 
-async def _view_list(box: Toolbox, _ctx: Context, _args: dict[str, Any]) -> Any:
-    return {"views": box.made.describe()}
+async def _view_list(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
+    return {"views": box.made.describe(str(args.get("query") or ""))}
 
 
 async def _view_get(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
@@ -221,7 +228,7 @@ async def _view_get(box: Toolbox, _ctx: Context, args: dict[str, Any]) -> Any:
         page = box.made.need(args.get("id"))
     except made_mod.MadeError as error:
         raise ToolError(str(error)) from None
-    return {key: page[key] for key in ("id", "title", "emoji", "about", "tools", "html", "state")}
+    return {**box.made.told(page), "html": page["html"], "state": page["state"]}
 
 
 async def _view_save(box: Toolbox, ctx: Context, args: dict[str, Any]) -> Any:
@@ -320,8 +327,8 @@ TOOLS = [
     ),
     Tool(
         "view_list",
-        "The small pages («vistas») made for this house, to open or change one.",
-        _object(),
+        "Search saved views by title, topic, tool or source, pinned first. Use view_open to show one.",
+        _object({"query": _OR_NULL}),
         _view_list,
         WRITTEN,
     ),
@@ -349,6 +356,12 @@ TOOLS = [
                     "description": "the tools its script runs, and no others",
                 },
                 "html": {"type": "string"},
+                "revision": {"type": ["integer", "null"], "description": "from view_get when editing"},
+                "sources": {
+                    "type": ["array", "null"],
+                    "items": {"type": "string"},
+                    "description": "allowed source ids from view_sources. Omit to keep existing ids",
+                },
             },
             ["id", "title", "emoji", "about", "tools", "html"],
         ),
