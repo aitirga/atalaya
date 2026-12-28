@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.189
+
+- El buscador de juegos de Steam incluye las compras que aún no has instalado. En Elegir, pulsa Nuevos para ver las últimas incorporaciones detectadas por el PC. Puedes instalar un juego desde ahí o elegir Instalar y jugar y dejar la biblioteca abierta mientras Steam lo prepara. Si Steam necesita confirmación, revísala en el PC.
+
 ## 0.10.188
 
 - Permitir publicar aplicaciones locales de confianza en rutas HTTPS independientes.
