@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.196
+
+- Presencia: el acceso por Tailscale y los ordenadores dejan de contar como señales de llegada. La portada separa tu ubicación de los móviles detectados en la wifi.
+
 ## 0.10.195
 
 - Al reiniciar, Atalaya espera a tu plan de ChatGPT o Claude antes de usar la clave de pago. Juegos físicos: fuera un aviso que sobraba.
