@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.192
+
+- Nutrition avisa arriba del todo cuando un entreno llega incompleto, con botones para completarlo a mano o importarlo de Salud.
+
 ## 0.10.191
 
 - Informes: tus agentes publican informes, mediciones y previsualizaciones en Atalaya, y solo tú los abres, en casa o desde fuera (Casa › Tools › Informes).
