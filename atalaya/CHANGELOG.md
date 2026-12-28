@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.190
+
+- Nutrition: si el iPhone deja de enviar datos en mitad de un entreno, Atalaya te avisa a las 23:40 para que llegue entero antes de medianoche. Si aun así se queda a medias, lo indica ese día y el siguiente y deja completarlo con los minutos y las kcal del reloj. El registro del día muestra también el entreno detectado.
+
 ## 0.10.189
 
 - El buscador de juegos de Steam incluye las compras que aún no has instalado. En Elegir, pulsa Nuevos para ver las últimas incorporaciones detectadas por el PC. Puedes instalar un juego desde ahí o elegir Instalar y jugar y dejar la biblioteca abierta mientras Steam lo prepara. Si Steam necesita confirmación, revísala en el PC.
