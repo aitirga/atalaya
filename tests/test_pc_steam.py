@@ -476,3 +476,77 @@ async def test_library_launches_variant_by_its_id_but_reuses_steam_cover(world):
     finally:
         task.cancel()
         await ws.close()
+
+
+def test_purchased_windows_games_are_installable_but_not_launchable_until_ready(steam_root):
+    import struct
+
+    def number(n):
+        return struct.pack("<I", n)
+
+    def package(package_id, ids):
+        appids = b"".join(b"\x02" + str(i).encode() + b"\0" + number(n) for i, n in enumerate(ids))
+        return (
+            number(package_id) + bytes(32) + b"\0" + str(package_id).encode() + b"\0\0appids\0" + appids + b"\x08" * 3
+        )
+
+    cache = steam_root / "appcache"
+    (cache / "appinfo").mkdir(parents=True)
+    (cache / "packageinfo.vdf").write_bytes(
+        number(0x06565528) + number(1) + package(0, [11]) + package(42, [42, 43, 44]) + number(0xFFFFFFFF)
+    )
+    keys = b"appinfo\0common\0name\0type\0oslist\0"
+    table = body = b""
+    for appid in (11, 42, 43, 44, 45):
+        kind = b"DLC" if appid == 43 else b"Game"
+        oslist = b"macos" if appid == 44 else b"windows,macos"
+        data = bytes(20) + b"\0" + number(0) + b"\0" + number(1)
+        for i, value in enumerate((b"Shroom and Gloom", kind, oslist), 2):
+            data += b"\x01" + number(i) + value + b"\0"
+        data += b"\x08" * 3
+        table += struct.pack("<III", appid, len(body), len(data)) + bytes(68)
+        body += data
+    shard = cache / "appinfo/appinfo_f8.vdf"
+    header = struct.pack("<11I", 0x0756442A, 1, 248, 256, 5, len(table), 5, len(keys), len(body), 0, 0)
+    shard.write_bytes(header + table + keys + body)
+    system = FakeSteam(steam_root)
+    client = steam.Steam(system)
+    library = {game.appid: game for game in client.games()}
+    assert set(library) == {620, 1145360, 413150, 42}
+    assert library[42].installable and not library[42].installed and 42 not in client.names
+    with pytest.raises(ValueError, match="not installed"):
+        client.launch(42)
+    for appid in (11, 43, 44, 45, steam.MONSTER_TRAIN_MODS):
+        with pytest.raises(ValueError, match="biblioteca"):
+            client.install(appid)
+    assert not client.install(42)["installed"]
+    manifest(steam_root / "steamapps", 42, "Shroom and Gloom", flags=1026)
+    assert client.install(42)["downloading"]
+    assert system.links == ["steam://install/42"]
+    manifest(steam_root / "steamapps", 42, "Shroom and Gloom")
+    assert client.install(42)["installed"]
+    assert len([game for game in client.games() if game.appid == 42]) == 1
+    client.launch(42)
+    assert system.links[-1] == "steam://rungameid/42"
+    shard.write_bytes(header)
+    (cache / "packageinfo.vdf").write_bytes(number(0x06565528) + bytes(14))
+    assert len(client.games()) == 4
+
+
+async def test_install_wakes_only_the_pc_and_a_missing_game_cannot_be_installed(world):  # noqa: F811
+    client, pcs = world
+    pc_id, agent, task, ws = await connected(client)
+    agent.games = [*GAMES, {"appid": 42, "name": "New", "installed": False, "installable": True}]
+    await pcs.read_games(pc_id, fresh=True)
+    pcs.choose_game(pc_id, 42, {"shown": True})
+    with pytest.raises(pc.PcError, match="instalar"):
+        await pcs.play(pc_id, 42)
+    path = f"/api/pc/{pc_id}/games/42/install"
+    assert (await client.post(path, headers=origin(client), json={})).status == 200
+    assert agent.orders[-1]["op"] == "install_game" and agent.orders[-1]["appid"] == 42
+    agent.games = GAMES
+    await pcs.read_games(pc_id, fresh=True)
+    assert (await client.post(path, headers=origin(client), json={})).status == 400
+    assert not any(order["op"] == "steam" for order in agent.orders)
+    await ws.close()
+    await task

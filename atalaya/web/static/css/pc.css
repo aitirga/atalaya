@@ -125,13 +125,16 @@ button.pc-upscale:hover { color: var(--accent); }
 .iconbtn.spinning .icon { animation: spin 1s linear infinite; }
 .games-picker .hint.warn { color: var(--warn); }
 .games-picker-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.games-picker-tools .pc-segments { flex: none; grid-template-columns: repeat(2, auto); }
+.games-picker-tools .pc-segments { flex: none; grid-template-columns: repeat(3, auto); }
 .games-picker-tools .pc-segments button { padding: 0 12px; }
 .games-search { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 180px; height: 40px; padding: 0 12px; border-radius: 12px; background: var(--surface-2); color: var(--text-2); }
 .games-search .icon { flex: none; width: 17px; height: 17px; }
 .games-search input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; font-size: 14px; outline: none; }
 .games-list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .games-item { display: flex; align-items: center; gap: 12px; padding: 6px; border-radius: 14px; transition: background 0.2s; }
+.game-download { justify-self: start; color: var(--accent); }
+.game-install { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, transparent); font-size: 13px; }
+.game-install .chip { flex: none; }
 .games-item.chosen { background: color-mix(in srgb, var(--accent) 9%, transparent); }
 .tv-show-art.small { flex: none; width: 44px; border-radius: 8px; }
 .tv-show-art.small .tv-show-initials { padding: 0 3px; font-size: 9px; -webkit-line-clamp: 3; }
@@ -140,7 +143,11 @@ button.pc-upscale:hover { color: var(--accent); }
 .games-item-text b { font-size: 14px; }
 .games-item-text small { color: var(--text-2); font-size: 12px; }
 .games-item-keys { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-@media (max-width: 480px) { .games-item-keys .chip { padding-inline: 8px; } }
+@media (max-width: 480px) {
+  .games-item-keys { flex-direction: column; align-items: stretch; }
+  .games-item-keys .chip { padding-inline: 8px; }
+  .games-item { gap: 8px; }
+}
 .game-now-wrap { display: grid; gap: 10px; }
 .game-now { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 18px; background: var(--surface-2); }
 .game-now .tv-show-art.small { width: 52px; }

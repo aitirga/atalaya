@@ -30,6 +30,8 @@ from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+from .steam_catalog import catalog
+
 log = logging.getLogger("atalaya-pc")
 
 # Not games: the runtimes, redistributables and tools Steam installs as apps.
@@ -143,6 +145,10 @@ class Game:
     playtime: int = 0  # minutes played
     installed: bool = True  # all there (not downloading or half-installed)
 
+    installable: bool = False
+    downloading: bool = False
+    seen: int = 0  # first local cover, not an account purchase timestamp
+
     def said(self) -> dict[str, Any]:
         """What Atalaya is told: everything but where it lives on this PC."""
         found = asdict(self)
@@ -195,6 +201,8 @@ def installed_games(root: Path) -> list[Game]:
                 size=_int(pick(state, "SizeOnDisk")),
                 last_played=_int(pick(state, "LastPlayed")),
                 installed=bool(flags & FULLY_INSTALLED),
+                downloading=bool(flags & (512 | 1024 | 1048576 | 2097152 | 4194304))
+                and not bool(flags & FULLY_INSTALLED),
             )
     return list(games.values())
 
@@ -272,6 +280,23 @@ class System(Protocol):
     def end(self, pid: int) -> None: ...
 
 
+def _confirm_install(name: str) -> None:
+    """A missing, ambiguous or different Steam dialog must be left to the user."""
+    try:
+        script = Path(__file__).with_name("install.ps1").read_text(encoding="utf-8")
+        powershell = Path(os.environ["SYSTEMROOT"]) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+        subprocess.run(  # noqa: S603 - fixed packaged script, the title is only data
+            [str(powershell), "-NoProfile", "-NonInteractive", "-Command", script],
+            env={**os.environ, "ATALAYA_GAME_TITLE": name},
+            creationflags=_NO_WINDOW,
+            timeout=14,
+            check=True,
+            capture_output=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        log.info("Steam may need manual installation confirmation")
+
+
 class Steam:
     def __init__(self, system: System | None) -> None:
         self.system = system
@@ -285,12 +310,23 @@ class Steam:
         return self.system.root() if self.system else None
 
     def games(self) -> list[Game]:
-        """The games installed, the ones played last first, with the hours played."""
+        """The local Steam library, the ones played last first, with the hours played."""
         root = self.root
         if root is None:
             return []
         found = installed_games(root)
-        times = played(root, self.system.user() if self.system else None)
+        user = self.system.user() if self.system else None
+        times = played(root, user)
+        products = catalog(root) if user else {}
+        known = {game.appid for game in found}
+        for appid, name in products.items():
+            if appid not in known and is_game(appid, name):
+                found.append(Game(appid, name, "", installed=False))
+        for game in found:
+            game.installable = not game.installed and game.appid in products
+            with contextlib.suppress(OSError):
+                info = (root / "appcache" / "librarycache" / str(game.appid)).stat()
+                game.seen = int(getattr(info, "st_birthtime", info.st_ctime))
         for game in found:
             last, minutes = times.get(game.appid, (0, 0))
             game.last_played, game.playtime = max(game.last_played, last), minutes
@@ -298,9 +334,22 @@ class Steam:
         if base and _has_mods(base.folder) and not any(g.appid == MONSTER_TRAIN_MODS for g in found):
             found.append(replace(base, appid=MONSTER_TRAIN_MODS, name=f"{base.name} - Mods"))
         found.sort(key=lambda game: (-game.last_played, game.name.lower()))
-        self.names = {game.appid: game.name for game in found}
-        self.folders = {game.appid: game.folder for game in found}
+        self.names = {game.appid: game.name for game in found if game.installed}
+        self.folders = {game.appid: game.folder for game in found if game.installed}
         return found
+
+    def install(self, appid: int) -> dict[str, bool]:
+        """Only request one known game. Steam chooses its library and checks the account and space."""
+        system = self.require()
+        game = next((game for game in self.games() if game.appid == appid), None)
+        if not game or appid >= 2**31 or not (game.installed or game.installable):
+            raise ValueError("No encuentro ese juego en la biblioteca de Steam del PC")
+        if game.installed or game.downloading:
+            return {"installed": game.installed, "downloading": game.downloading}
+        system.open_link(f"steam://install/{appid}")
+        if sys.platform == "win32" and isinstance(system, WinSystem):
+            _confirm_install(game.name)
+        return {"installed": False, "downloading": False}
 
     def running_app(self) -> int:
         """Steam uses the same ID for both launches. Check its process log even after an agent restart."""
@@ -358,8 +407,7 @@ class Steam:
 
     def launch(self, appid: int) -> dict[str, Any]:
         system = self.require()
-        if appid == MONSTER_TRAIN_MODS or appid not in self.names:
-            self.games()
+        self.games()
         if appid not in self.names:
             raise ValueError("that game is not installed on this PC")
         variants = (MONSTER_TRAIN, MONSTER_TRAIN_MODS)

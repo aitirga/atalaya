@@ -145,6 +145,8 @@ class MacPlay:
         game = next((game for game in item.games if game["appid"] == appid), None) if _appid(appid) else None
         if game is None:
             raise PcError("no such game on this PC")
+        if game.get("installed") is False:
+            raise PcError("Espera a que Steam termine de instalar el juego en el PC")
         if self._lock.locked():
             raise PcError("Ya se está abriendo un juego en el Mac")
         async with self._lock:

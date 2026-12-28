@@ -260,6 +260,7 @@ class Agent:
         self.steam = steam.Steam(steam_system)  # its games, the one running, Big Picture (steam.py)
         self.usb = virtualhere.VirtualHere(usb_system)  # the controllers and keyboard of a VirtualHere hub
         self._usb_lock = asyncio.Lock()
+        self._install_lock = asyncio.Lock()
         self._usb_tasks: set[asyncio.Task[Any]] = set()
         self.pointer_api = pointer_api  # the mouse pointer, kept off the video (pointer.py); None: left as it is
         self.chrome = chrome
@@ -534,6 +535,10 @@ class Agent:
             return await self.steam.quit_game()
         if action in ("launch", "bigpicture"):
             self.steam.require()  # refused before anything on screen changes
+            if action == "launch":
+                await asyncio.to_thread(self.steam.games)
+                if appid not in self.steam.names:
+                    raise ValueError("that game is not installed on this PC")
             await self.usb_connect()  # before the game starts, so it sees the controller
             await self._quit_mpv()
             await self.chrome.quit()
@@ -1181,6 +1186,13 @@ class Agent:
         if op == "games":
             games = await asyncio.to_thread(self.steam.games)
             return {"steam": self.steam.root is not None, "games": [game.said() for game in games]}
+        if op == "install_game":
+            if not valid_appid(order.get("appid")):
+                raise ValueError("a game is a Steam app id")
+            if self._install_lock.locked():
+                raise ValueError("Steam ya está preparando una instalación")
+            async with self._install_lock:
+                return await asyncio.to_thread(self.steam.install, order["appid"])
         if op == "game_cover":
             if not valid_appid(order.get("appid")):
                 raise ValueError("a game is a Steam app id")

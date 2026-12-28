@@ -1532,6 +1532,11 @@ class Pcs:
             numbers = {key: raw[key] if type(raw.get(key)) is int else 0 for key in ("size", "last_played", "playtime")}
             installed = raw.get("installed") is not False
             game = {"appid": raw["appid"], "name": name, **numbers, "installed": installed}
+            if type(raw.get("seen")) is int:
+                game["seen"] = raw["seen"]
+            if not installed and raw.get("installable") is True and raw["appid"] < 2**31:
+                game["installable"] = True
+                game["downloading"] = raw.get("downloading") is True
             base = raw.get("base_appid")
             if _appid(base) and base < 2**31 and raw["appid"] == (base | (1 << 31)):
                 game["base_appid"] = base
@@ -1541,6 +1546,9 @@ class Pcs:
         seen = {game["appid"] for game in games}
         chosen = set(item.shown) | set(item.playing)
         gone = [{**game, "installed": False} for game in item.games if game["appid"] in chosen - seen]
+        for game in gone:
+            game.pop("installable", None)
+            game.pop("downloading", None)
         item.games = games + gone
         item.games_read = time.time()
 
@@ -1569,6 +1577,17 @@ class Pcs:
         self.changed()
         return {"ok": True, "shown": shown, "playing": playing}
 
+    async def install_game(self, pc_id: str, appid: int) -> dict[str, Any]:
+        """Wake only the selected PC. No TV, streaming or controller changes while downloading."""
+        game = next((g for g in self.get(pc_id).games if g["appid"] == appid), None)
+        if not game or appid >= 2**31 or not (game.get("installed") or game.get("installable")):
+            raise PcError("No encuentro ese juego en la biblioteca de Steam del PC")
+        link = await self._connected(pc_id, quiet=True)
+        if not at_least(link.version, (0, 20)):
+            raise PcError("El PC necesita actualizarse para instalar juegos")
+        answer = await link.ask("install_game", seconds=25, appid=appid)
+        return {"ok": True, "installed": answer.get("installed") is True}
+
     async def play(self, pc_id: str, appid: Any, actor: str = "", away: bool = False) -> dict[str, Any]:
         """The TV on the PC's input and the game started by Steam, what was on screen put away. Asked for from
         outside (`away`), it is also seen through Moonlight: without HDR, which would arrive washed out."""
@@ -1576,6 +1595,8 @@ class Pcs:
         game = next((game for game in item.games if game["appid"] == appid), None) if _appid(appid) else None
         if game is None:
             raise PcError("no such game on this PC")
+        if game.get("installed") is False:
+            raise PcError("Espera a que Steam termine de instalar el juego en el PC")
         self.not_on_mac(item)
         choice = self._choose(item)
         link = await self._connected(pc_id)
@@ -1853,6 +1874,7 @@ def setup(app: web.Application, pcs: Pcs) -> None:
     app.router.add_post("/api/pc/{id}/diagnose", _diagnose)
     app.router.add_get("/api/pc/{id}/games", _games)
     app.router.add_put("/api/pc/{id}/games/{appid}", _choose_game)
+    app.router.add_post("/api/pc/{id}/games/{appid}/install", _install_game)
     app.router.add_get("/api/pc/{id}/games/{appid}/cover", _cover)
     app.router.add_post("/api/pc/{id}/play", _play)
     app.router.add_post("/api/pc/{id}/steam", _steam)
@@ -2145,6 +2167,11 @@ async def _games(request: web.Request) -> web.Response:
     except PcError as error:
         return _fail(str(error))
     return web.json_response(answer)
+
+
+async def _install_game(request: web.Request) -> web.Response:
+    appid = _appid_in(request)
+    return await _run(request, lambda pcs, body: pcs.install_game(request.match_info["id"], appid))
 
 
 async def _choose_game(request: web.Request) -> web.Response:
