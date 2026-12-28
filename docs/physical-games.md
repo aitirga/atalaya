@@ -18,6 +18,6 @@ eBay, CeX, Wallapop y PriceCharting no admiten programas y Todocolección no per
 - Se vuelve a consultar cada 7 días desde 40 €, cada 14 desde 15 € y cada 30 los demás. Como mucho 6 consultas automáticas al día, entre las 9 y las 22 h. La primera de cada juego y las que pides van aparte.
 - El aviso llega al iPhone si el precio sube un 20 % y al menos 5 €, desde el mínimo posterior al último aviso. Hacen falta dos consultas: si una da un salto, se repite al día siguiente.
 
-Cada foto cuesta alrededor de 1 céntimo y cada consulta de precio entre 1 y 2 con la clave de OpenAI. Si hay un plan de Claude o ChatGPT conectado, se usa primero.
+Las fotos y los precios se piden primero al plan de ChatGPT o Claude conectado en Ajustes. Una búsqueda con el plan tarda alrededor de un minuto. Si el plan contesta sin buscar en la web, su respuesta se descarta. Sin plan disponible se usa la clave de OpenAI: alrededor de 1 céntimo por foto y entre 1 y 2 por consulta de precio. Si una búsqueda sale vacía se repite con más esfuerzo, y después al día siguiente, hasta tres veces.
 
 Los datos están en `/data/shelf` y entran en las copias de Home Assistant.

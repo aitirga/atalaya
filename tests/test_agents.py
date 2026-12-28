@@ -119,6 +119,20 @@ async def test_opus_answers_first_then_astra_then_the_key(tmp_path):
     assert any(row.endswith("gpt-6.3-astra plan") for day in ai.usage.days.values() for row in day)
 
 
+async def test_a_plan_that_did_not_search_is_not_believed_when_the_search_is_required(tmp_path):
+    async def guessed(ask):
+        return Answer('{"ok": true}')
+
+    async def searched(ask):
+        return Answer('{"ok": true}', searches=2)
+
+    agents = await plans(tmp_path, claude=[guessed, guessed], codex=[searched, guessed])
+    body = {"input": "now", "tools": [{"type": "web_search"}], "tool_choice": "required"}
+    model, answer = await agents.respond(body, 30, "game_prices")
+    assert model == "gpt-6.3-astra" and len(answer["output"]) == 3
+    assert await agents.respond(body, 30, "game_prices") is None  # the key is asked
+
+
 async def test_a_task_has_its_own_choice_and_keeps_the_rest_behind(tmp_path):
     agents = await plans(tmp_path)
     assert agents.order("esports") == [OPUS, ASTRA]

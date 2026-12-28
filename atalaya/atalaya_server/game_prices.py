@@ -37,6 +37,7 @@ SMOOTH = 3
 # How often a price is looked up again: the dearer the game, the more it matters. (from euros, days)
 CADENCE = ((40, 7), (15, 14), (0, 30))
 NOT_FOUND_DAYS = 14
+MISSES = 3  # days in a row it is looked for before leaving it for longer
 
 _T = {"type": "string"}
 _N = {"type": "number"}
@@ -88,9 +89,11 @@ IDENTIFY_SCHEMA = _object(
 )
 
 PRICES = """Find what a used copy of one physical video game sells for today, for somebody in Spain who may sell theirs.
-Start with PriceCharting's page for its platform and region, which lists eBay's latest sales one by one with their
-dates; for a PAL game its address has "pal-" before the console. Then search eBay.es, Wallapop, CeX (es.webuy.com),
-Vinted, Todocoleccion or shops of used games for copies in Spain.
+Make at least two plain searches, without "site:" or addresses: one in English for its latest sales, with the title,
+the platform, the region and "PriceCharting sold" (its pages list eBay's sales one by one with their dates; for PAL
+games the ones with "pal-" in their address), and one in Spanish for copies in Spain, with the title, the platform and
+"segunda mano" (eBay.es, Wallapop, CeX, Vinted, Todocoleccion, shops of used games). If both find nothing, try the
+title as it is known in the other language.
 Give up to 12 prices you really saw on a page, the latest first, for the same game, platform and region and a like
 state. Leave out graded copies, lots, reproductions, other editions and other states. For each:
 - site: where it was sold or is for sale (eBay, Wallapop, CeX…), and title: the listing's own.
@@ -217,7 +220,7 @@ def again(game: dict[str, Any], now: float) -> float:
     """When to look its price up again. A jump that is not confirmed yet is looked at the next day."""
     history = game["history"]
     if not history:
-        return now + NOT_FOUND_DAYS * DAY
+        return now + (1 if game.get("misses", 0) < MISSES else NOT_FOUND_DAYS) * DAY
     last = history[-1]
     if _rose(last["value"], (game.get("marks") or {}).get(last["basis"], last["value"])):
         return now + DAY
@@ -277,7 +280,19 @@ async def look_up(
     assistant: Any, game: dict[str, Any], *, patient: bool = False, now: float | None = None
 ) -> tuple[list[dict[str, Any]], str]:
     """The prices of a game now, and what they say it is worth knowing to sell it."""
-    answer = await assistant.structured(
-        PRICES, said(game), PRICES_SCHEMA, effort="low", web="required", seconds=240 if patient else 90, patient=patient
-    )
-    return offers_of(answer, now or time.time()), _text(answer.get("note"), 240)
+    offers: list[dict[str, Any]] = []
+    note = ""
+    for effort in ("low", "medium"):  # the second, only when the first finds nothing
+        answer = await assistant.structured(
+            PRICES,
+            said(game),
+            PRICES_SCHEMA,
+            effort=effort,
+            web="required",
+            seconds=240 if patient else 150,  # a plan takes about a minute
+            patient=patient,
+        )
+        offers, note = offers_of(answer, now or time.time()), _text(answer.get("note"), 240)
+        if any(offer["kind"] != "shop_pays" for offer in offers):
+            break
+    return offers, note

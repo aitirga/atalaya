@@ -348,6 +348,10 @@ class Agents:
                 answer = await self.ask(choice, task, ask, helpers)
             except AgentError:
                 continue
+            if body.get("tool_choice") == "required" and tools and not helpers and not answer.searches:
+                # A client cannot be made to search, and one that did not would pass a guess off as today's facts.
+                log.warning("agents: %s answered %s without the search it needed", choice, task)
+                continue
             return split(choice)[1], as_response(answer)
         return None
 

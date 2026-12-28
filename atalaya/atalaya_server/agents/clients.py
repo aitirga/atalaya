@@ -131,7 +131,7 @@ async def _end(process: asyncio.subprocess.Process) -> None:
     if process.returncode is not None:
         return
     for sign in (15, 9):
-        with contextlib.suppress(ProcessLookupError):
+        with contextlib.suppress(ProcessLookupError, PermissionError):  # macOS: it has just ended by itself
             os.killpg(process.pid, sign)  # its children too
         with contextlib.suppress(TimeoutError):
             await asyncio.wait_for(process.wait(), 3)

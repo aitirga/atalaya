@@ -114,7 +114,9 @@ def test_dearer_games_are_looked_at_more_often_and_a_jump_the_next_day():
         history = [point(value) for value in values]
         return (game_prices.again({"history": history, "marks": marks or {}}, NOW) - NOW) / DAY
 
-    assert [days(60), days(20), days(5), days()] == [7, 14, 30, game_prices.NOT_FOUND_DAYS]
+    assert [days(60), days(20), days(5), days()] == [7, 14, 30, 1]
+    given_up = {"history": [], "misses": game_prices.MISSES}
+    assert game_prices.again(given_up, NOW) == NOW + game_prices.NOT_FOUND_DAYS * DAY
     assert days(60, 90, marks={"sold": 60}) == 1
 
 
@@ -226,6 +228,14 @@ async def test_a_failed_search_keeps_what_was_known(shelf):
     shelf.ask(one)
     await shelf.look_due()
     assert len(one["history"]) == 1 and one["offers"]
+
+
+async def test_prices_are_asked_twice_when_none_is_found(shelf):
+    shelf.assistant.offers = [offer(20, "shop_pays")]
+    one = await archived(shelf)
+    _, *searches = [how for _, _, how in shelf.assistant.asked]
+    assert [how["effort"] for how in searches] == ["low", "medium"]
+    assert not one["history"] and one["next"] == NOW + DAY
 
 
 async def test_another_state_is_another_price(shelf):

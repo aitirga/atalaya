@@ -101,6 +101,7 @@ def blank(photo: str, now: float) -> dict[str, Any]:
         "next": 0,
         "looking": False,
         "failed": False,
+        "misses": 0,
     }
 
 
@@ -139,7 +140,7 @@ class Shelf:
             "unread": self.unread,
             "games": [
                 {
-                    **{key: value for key, value in game.items() if key not in ("marks", "failed")},
+                    **{key: value for key, value in game.items() if key not in ("marks", "failed", "misses")},
                     "worth": prices.worth(game["history"]),
                     "change": prices.change(game["history"], now),
                     "score": prices.score(game, now),
@@ -232,6 +233,7 @@ class Shelf:
         game["failed"] = False
         point = prices.reading(offers, now)
         rose = None
+        game["misses"] = 0 if point else game.get("misses", 0) + 1
         if point:
             game["offers"], game["note"] = offers, note or game["note"]
             game["history"] = [*game["history"], point][-KEPT_READINGS:]
@@ -291,7 +293,7 @@ class Shelf:
             after["sold"] = self._sale(body["sold"])
         game.update(after, status="ok", doubt="", twin="")
         if before != prices.said({**game, "offers": []}):  # another game, or another state of it: other prices
-            game.update(history=[], offers=[], marks={}, note="", next=0)
+            game.update(history=[], offers=[], marks={}, note="", next=0, misses=0)
         self.save()
         self.prices_wait.set()
 
