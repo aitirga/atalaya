@@ -31,6 +31,7 @@ RESERVE = 5  # percent of a plan's window left to its owner
 CHECK_SECONDS = 2 * 3600
 FIRST_CHECK_SECONDS = 20
 AT_ONCE = 3  # each client run takes a few hundred MB
+LOOK_SECONDS = 15  # for the first look at the plans, when something is asked as Atalaya starts
 WAIT_SECONDS = 20  # for one of those places; after it, the key answers
 # The modules that ask, by task: what Settings lets one choose for.
 TASKS: dict[str, tuple[str, ...]] = {
@@ -333,6 +334,9 @@ class Agents:
             return None  # the chat, which gives its tools another way (Assistant.chat)
         # The chat never comes this way: what assistant_routes asks here is the photo of the gas meter.
         task = "papers" if module == "assistant_routes" else task_of(module)
+        if fresh := [name for name in self.owner if name in self.clients and self.status[name].state == "unknown"]:
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.check(fresh), LOOK_SECONDS)
         for choice in await self.candidates(task):
             text = body.get("text") or {}
             ask = Ask(

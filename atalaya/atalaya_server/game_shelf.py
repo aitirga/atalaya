@@ -137,7 +137,7 @@ class Shelf:
         now = self.clock()
         return {
             "ai": bool(self.assistant and self.assistant.enabled),
-            "unread": self.unread,
+            "unread": self.unread and bool(self.games),
             "games": [
                 {
                     **{key: value for key, value in game.items() if key not in ("marks", "failed", "misses")},

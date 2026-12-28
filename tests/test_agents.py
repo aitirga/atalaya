@@ -119,6 +119,14 @@ async def test_opus_answers_first_then_astra_then_the_key(tmp_path):
     assert any(row.endswith("gpt-6.3-astra plan") for day in ai.usage.days.values() for row in day)
 
 
+async def test_what_is_asked_as_atalaya_starts_waits_for_the_plans(tmp_path):
+    agents = await plans(tmp_path)
+    for name in agents.clients:
+        agents.status[name] = Status()
+    model, _ = await agents.respond({"input": "now"}, 30, "game_prices")
+    assert model == "claude-opus-5-6"
+
+
 async def test_a_plan_that_did_not_search_is_not_believed_when_the_search_is_required(tmp_path):
     async def guessed(ask):
         return Answer('{"ok": true}')

@@ -157,6 +157,8 @@ async def test_a_photo_of_several_games_becomes_one_each(shelf, tmp_path):
         shelf.drop(one)
         assert (tmp_path / one["photo"]).exists() == bool(left)
     assert not list(tmp_path.glob("*.jpg"))
+    shelf.games.clear()
+    assert not shelf.describe()["unread"]
 
 
 async def test_a_photo_that_cannot_be_read_waits_for_him(shelf):
