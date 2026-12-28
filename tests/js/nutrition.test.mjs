@@ -14,6 +14,7 @@ import {
   nutrients,
   shift,
   trend,
+  workoutCut,
 } from "../../atalaya/web/static/js/nutrition/model.js";
 import {
   ellipse,
@@ -562,6 +563,22 @@ test("an Apple Watch workout detected by Atalaya counts until a session with kca
   assert.equal(stats.estimated, false);
   assert.equal(calorieBalance(stats).credit, 200);
   assert.equal(model(daysOf(entries, false), end, plan, false).credit, undefined);
+});
+
+test("a workout the iPhone sent only in part is marked until its kcal are written by hand", () => {
+  const entries = [
+    { day: end, kind: "energy", active: 273, exercise: 27 },
+    { day: end, kind: "energy", workoutKcal: 172, workoutMinutes: 26, workoutCut: "22:27" },
+  ];
+  assert.equal(workoutCut(daysOf(entries, true)[end]), "22:27");
+  entries.push({ day: end, kind: "workout", name: "Entreno", minutes: 80 });
+  assert.equal(workoutCut(daysOf(entries, true)[end]), "22:27");
+  assert.equal(daysOf(entries, true)[end].motion, 273);
+  entries.at(-1).kcal = 472;
+  const day = daysOf(entries, true)[end];
+  assert.equal(workoutCut(day), null);
+  assert.equal(day.motion, 573);
+  assert.equal(workoutCut(undefined), null);
 });
 
 test("the full workout counts at the intake floor, on day one and before setting a goal", () => {

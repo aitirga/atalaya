@@ -119,7 +119,7 @@ def setup(app, folder, box, assistant, *, demo=False):
             return forecast.record(journal, person, moment, rows, simulated), told
 
     async def poll():
-        estimated = None
+        estimated = settled = reminded = None
         while True:
             try:
                 moment = now()
@@ -132,6 +132,13 @@ def setup(app, folder, box, assistant, *, demo=False):
                 if mark != estimated:
                     await companion.workouts(journal, box.hub, moment)
                     estimated = mark
+                if settled != moment.date() and state["available"]:
+                    # Yesterday ends with what the phone sent last, also when Atalaya was off at the time.
+                    if await companion.workouts(journal, box.hub, moment, back=1):
+                        await learn(AITOR)
+                    settled = moment.date()
+                if reminded != moment.date() and await companion.remind(journal, box.hub, moment):
+                    reminded = moment.date()
             except Exception:
                 logging.getLogger("atalaya").exception("Companion sync failed")
             await asyncio.sleep(30)

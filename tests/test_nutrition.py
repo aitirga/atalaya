@@ -654,6 +654,70 @@ async def test_yesterdays_totals_repeated_after_a_restart_are_not_a_workout_toda
     journal.db.close()
 
 
+async def test_a_workout_the_phone_sent_only_in_part_is_asked_for_and_told():
+    """The real 27 December: the last sync came 26 minutes into the workout, the next one after midnight."""
+    companion = nutrition.companion
+    moment = NOW.replace(hour=23, minute=39)
+    midnight = moment.replace(hour=0, minute=0)
+    hub = SimpleNamespace()
+    mobile(hub, moment)
+    phone = next(iter(hub.states[AITOR]["a"]["device_trackers"])).removeprefix("device_tracker.")
+    hub.notify_services = AsyncMock(return_value=[f"notify.mobile_app_{phone}"])
+    hub.call_service = AsyncMock()
+
+    def sent(*rows):
+        return [((midnight + timedelta(hours=h, minutes=m)).timestamp(), str(v)) for h, m, v in rows]
+
+    active = [(0, 0, 403), (1, 11, 16), (9, 30, 49), (10, 42, 56), (12, 21, 76), (13, 52, 99), (21, 55, 100)]
+    history = {
+        "sensor.activa": sent(*active, (22, 27, 273)),
+        "sensor.exercise": sent((0, 0, 23), (13, 52, 1), (22, 27, 27)),
+    }
+    hub.state_changes = AsyncMock(return_value=history)
+    for entity, value in (("sensor.activa", "273"), ("sensor.exercise", "27")):
+        hub.health_states[entity].update(s=value, lc=moment.replace(hour=22, minute=27).isoformat())
+    hub.health_states["sensor.activa"]["a"] = {"unit_of_measurement": "kcal"}
+    journal = Journal(":memory:")
+    companion.sync(journal, hub, moment)
+    assert await companion.workouts(journal, hub, moment)
+
+    def kept():
+        (row,) = [r for r in journal.rows(AITOR) if "workoutKcal" in r]
+        return row
+
+    assert (kept()["workoutMinutes"], kept()["workoutCut"]) == (26, "22:27")
+    assert not await companion.remind(journal, hub, moment)
+    assert await companion.remind(journal, hub, moment + timedelta(minutes=1))
+    assert hub.call_service.await_args.args[:2] == ("notify", f"mobile_app_{phone}")
+    # The forecast knows nothing of that day's movement until the session is written by hand.
+    day = moment.date()
+    moved = dict(kind="energy", day=day.isoformat(), active=273)
+    assert "active" not in forecast.aggregate([*journal.rows(AITOR), moved], True)[day]
+    session = dict(kind="workout", day=day.isoformat(), minutes=80, kcal=kept()["workoutKcal"] + 300)
+    assert forecast.aggregate([*journal.rows(AITOR), moved, session], True)[day]["active"] == 573
+
+    # After midnight the new day's totals say nothing of yesterday, which stays marked. Lost history takes nothing away.
+    late = moment + timedelta(hours=2)
+    history["sensor.activa"] += sent((25, 25, 2))
+    for entity, value in (("sensor.activa", "2"), ("sensor.exercise", "27")):
+        hub.health_states[entity].update(s=value)
+    hub.health_states["sensor.activa"].update(lc=late.isoformat())
+    before = kept()
+    assert not await companion.workouts(journal, hub, late, back=1)
+    hub.state_changes = AsyncMock(return_value={})
+    assert not await companion.workouts(journal, hub, late, back=1)
+    assert kept() == before
+
+    # Had the rest arrived in time, there would be nothing to ask.
+    history["sensor.activa"] = sent(*active, (22, 27, 273), (23, 30, 700), (23, 38, 705))
+    history["sensor.exercise"] = sent((0, 0, 23), (13, 52, 1), (22, 27, 27), (23, 30, 85))
+    hub.state_changes = AsyncMock(return_value=history)
+    assert await companion.workouts(journal, hub, late, back=1)
+    assert kept()["workoutMinutes"] == 84 and "workoutCut" not in kept()
+    assert not await companion.remind(journal, hub, moment + timedelta(minutes=5))
+    journal.db.close()
+
+
 def test_label_serving_becomes_the_default_amount():
     serving_grams = foods.serving_grams
     assert serving_grams("33") == 33

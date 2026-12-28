@@ -44,7 +44,7 @@ export function daysOf(entries, energy) {
       if (r.exercise != null) d.exercise = r.exercise;
       if (r.steps != null) d.steps = r.steps;
       if (r.active != null) d.active = r.active;
-      if (r.workoutKcal != null) d.appleWorkouts = { kcal: r.workoutKcal, minutes: r.workoutMinutes };
+      if (r.workoutKcal != null) d.appleWorkouts = { kcal: r.workoutKcal, minutes: r.workoutMinutes, cut: r.workoutCut };
       if (r.resting != null) {
         d.resting = r.resting;
         d.restingHour = r.restingHour;
@@ -61,7 +61,10 @@ export function daysOf(entries, energy) {
     if (energy) {
       Object.assign(d, nutrients(d.meals.flatMap((m) => m.parts)));
       // Apple active totals already include workout calories. Never add resting or total workout energy.
-      d.motion = d.active ?? (d.workouts.some((x) => x.kcal != null) ? sum(d.workouts, "kcal") : null);
+      const logged = d.workouts.some((x) => x.kcal != null) ? sum(d.workouts, "kcal") : null;
+      d.motion = d.active ?? logged;
+      // The phone stopped halfway through the workout: what it never sent is in the session written by hand.
+      if (d.active != null && logged != null && d.appleWorkouts?.cut) d.motion += Math.max(0, logged - d.appleWorkouts.kcal);
     }
   }
   return days;
@@ -123,6 +126,9 @@ function activityTotals(list) {
     steps: sum(list, "steps"),
   };
 }
+
+/** When the phone stopped sending halfway through that day's workout, until its kcal are written by hand. */
+export const workoutCut = (d) => (d?.workouts.some((r) => r.kcal != null) ? null : d?.appleWorkouts?.cut) || null;
 
 // The live card follows the home's date, even while inspecting a past day.
 export function activityWeek(days, end) {

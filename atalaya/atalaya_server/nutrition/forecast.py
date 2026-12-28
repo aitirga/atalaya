@@ -54,6 +54,8 @@ def aggregate(rows, energy):
             d["events"] = r["tags"]
         elif r["kind"] == "workout":
             d["minutes"] = d.get("minutes", 0) + r["minutes"]
+            if energy and r.get("kcal") is not None:
+                d["logged"] = d.get("logged", 0) + r["kcal"]
         elif energy:
             if r["kind"] == "meal":
                 kcal = sum(p["grams"] * p["kcal"] / 100 for p in r["parts"])
@@ -69,6 +71,8 @@ def aggregate(rows, energy):
                 for key in ("active", "exercise", "fat", "lean"):
                     if key in r:
                         d[key] = r[key]
+                if r.get("workoutCut"):
+                    d["cut"] = r["workoutKcal"]
                 if "resting" in r:
                     d["burnt"] = r["resting"], r.get("restingHour", 23)
                 if "sleep" in r:
@@ -84,6 +88,13 @@ def aggregate(rows, energy):
         resting, hour = day.pop("burnt", (1000, 23))
         if resting < 1000 or hour < 20:
             day.pop("active", None)
+        # Nor has one that stopped in the middle of a workout, until its kcal are written by hand.
+        cut, logged = day.pop("cut", None), day.pop("logged", None)
+        if cut is not None and "active" in day:
+            if logged is None:
+                del day["active"]
+            else:
+                day["active"] += max(0, logged - cut)
         if "exercise" in day:
             day["minutes"] = max(day.get("minutes", 0), day.pop("exercise"))
         if not day.get("intake"):

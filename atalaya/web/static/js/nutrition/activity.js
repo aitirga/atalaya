@@ -5,7 +5,7 @@ import { html, useState, useRef, useEffect } from "../../vendor/preact-htm.js";
 import { Shortcuts, takeFocus, Field, Remove, DecimalInput, ico, fmt, dateLabel, delta } from "./common.js";
 import { Forecast } from "./brief.js";
 import { Physique, comparable } from "./physique.js";
-import { activityWeek } from "./model.js";
+import { activityWeek, workoutCut } from "./model.js";
 import { Changes, Graph } from "./weight.js";
 import { Metabolism, WhatIf } from "./metabolism.js";
 import { MeasurePhotos } from "./album.js";
@@ -123,6 +123,7 @@ export function Activity(props) {
         <strong>Salud de Apple · ${d.exercise != null ? fmt(d.exercise) + " min de ejercicio" : "Sin lectura de ejercicio del día"}</strong>
         ${d.exercise == null && lastExercise && html`<small>Última lectura de ejercicio · ${dateLabel(lastExercise)}. No se cuenta hoy.</small>`}
         ${details && html`<small>${details}</small>`}
+        ${d.appleWorkouts?.minutes > 0 && html`<small>Entreno detectado · ${fmt(d.appleWorkouts.minutes)} min · ≈ ${fmt(d.appleWorkouts.kcal)} kcal${workoutCut(d) ? " · Datos hasta las " + workoutCut(d) : ""}</small>`}
         ${!!d.workouts.length && d.exercise != null && html`<small>Sesiones · ${fmt(d.sessionMinutes)} min. Se cuenta el mayor de los dos totales.</small>`}
       </div>`}
       ${!d.workouts.length && !d.measures.length && !activity && html`<p>Sin entrenamientos ni medidas.</p>`}

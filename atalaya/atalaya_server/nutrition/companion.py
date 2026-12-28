@@ -1,8 +1,9 @@
 """Private, per-phone Apple Health readings from the HA Companion integration."""
 
 import json
-from datetime import datetime
+from datetime import datetime, timedelta
 
+from ..reminders import person_phones
 from .records import AITOR, number, require
 
 FIELDS = {
@@ -26,6 +27,7 @@ SESSION = 15  # exercise minutes that make a workout, not a brisk walk
 DENSE = 0.5  # of the minutes between two syncs with exercise: one went on while the phone sent its totals
 QUIET = 240  # minutes: a longer stretch without exercise is mostly sleep
 LIGHT = 0.4  # kcal/min of light movement when the day gives no rate of its own
+REMIND = (23, 40)  # the phone only ever sends the day in course: what is missing by midnight never comes
 
 
 def devices(hub):
@@ -115,10 +117,14 @@ def sync(store, hub, now, selection=...):
     return result, bool(updates)
 
 
+def _dense(minutes, moved):
+    return moved > 0 and moved >= DENSE * minutes
+
+
 def _whole(stretches):
-    """The (minutes, kcal, exercise) stretches that belong to a workout."""
+    """Which of the (minutes, kcal, exercise) stretches belong to a workout, by position."""
     kept = set()
-    core = [moved >= SESSION or (moved > 0 and moved >= DENSE * minutes) for minutes, _, moved in stretches]
+    core = [moved >= SESSION or _dense(minutes, moved) for minutes, _, moved in stretches]
     n = 0
     while n < len(stretches):
         first = n
@@ -131,19 +137,11 @@ def _whole(stretches):
         run = [i for i in range(max(0, first - 1), min(len(stretches), n + 1)) if stretches[i][2] > 0]
         if sum(stretches[i][2] for i in run) >= SESSION:
             kept.update(run)
-    return [stretches[i] for i in sorted(kept)]
+    return sorted(kept)
 
 
-def sessions(active, exercise, midnight):
-    """Kcal and minutes of the day's workouts, from the syncs where Apple's exercise minutes jumped.
-
-    `active` and `exercise` are today's (timestamp, value) changes of the two daily totals.
-    Home Assistant gets no workouts, only these totals. A stretch between two syncs is a
-    workout when it added SESSION exercise minutes or more. A sync halfway cuts a workout in
-    two, so the stretches with exercise right before and after one belong to it, and dense
-    ones in a row add up. Its non-exercise minutes pay the day's own quiet rate, at most
-    QUIET minutes of it, and the rest is the workout.
-    """
+def _stretches(active, exercise, midnight):
+    """The (minutes, kcal, exercise) between each two syncs of a day, and when the last sync was."""
     syncs = []
     for t in sorted({t for t, _ in (*active, *exercise)}):
         if syncs and t - syncs[-1] <= SYNC:
@@ -155,23 +153,46 @@ def sessions(active, exercise, midnight):
         return next((v for when, v in reversed(series) if when <= t), 0.0)
 
     points = [(midnight, 0.0, 0.0)] + [(t, at(active, t), at(exercise, t)) for t in syncs]
-    stretches, quiet_kcal, quiet_minutes = [], 0.0, 0.0
+    stretches = []
     for (t0, a0, e0), (t1, a1, e1) in zip(points, points[1:], strict=False):
-        minutes, kcal, moved = (t1 - t0) / 60, a1 - a0, e1 - e0
-        if kcal < 0 or moved < 0:  # a reset or a correction
-            moved = 0
-        elif not moved and minutes <= QUIET:
-            quiet_kcal += kcal
-            quiet_minutes += minutes
-        stretches.append((minutes, kcal, moved))
-    workouts = _whole(stretches)
+        kcal, moved = a1 - a0, e1 - e0
+        # Less than before is a reset or a correction: no exercise, nor a quiet stretch either.
+        stretches.append(((t1 - t0) / 60, kcal, None if kcal < 0 or moved < 0 else moved))
+    return stretches, points[-1][0]
+
+
+def sessions(active, exercise, midnight):
+    """Kcal and minutes of the day's workouts, from the syncs where Apple's exercise minutes jumped.
+
+    `active` and `exercise` are the day's (timestamp, value) changes of the two daily totals.
+    Home Assistant gets no workouts, only these totals. A stretch between two syncs is a
+    workout when it added SESSION exercise minutes or more. A sync halfway cuts a workout in
+    two, so the stretches with exercise right before and after one belong to it, and dense
+    ones in a row add up. Its non-exercise minutes pay the day's own quiet rate, at most
+    QUIET minutes of it, and the rest is the workout.
+    """
+    found, _ = _stretches(active, exercise, midnight)
+    quiet = [(m, k) for m, k, moved in found if moved == 0 and m <= QUIET]
+    quiet_minutes, quiet_kcal = sum(m for m, _ in quiet), sum(k for _, k in quiet)
+    stretches = [(m, k, moved or 0) for m, k, moved in found]
+    kept = [stretches[i] for i in _whole(stretches)]
     rate = min(quiet_kcal / quiet_minutes, 1.5) if quiet_minutes >= 60 else LIGHT
-    kcal = sum(max(0.0, k - rate * min(QUIET, max(0.0, m - e))) for m, k, e in workouts)
-    return round(kcal), round(sum(e for *_, e in workouts))
+    kcal = sum(max(0.0, k - rate * min(QUIET, max(0.0, m - e))) for m, k, e in kept)
+    return round(kcal), round(sum(e for *_, e in kept))
 
 
-async def workouts(store, hub, now):
-    """Keep today's Apple workout estimate beside the daily totals. True when it changed."""
+def unfinished(active, exercise, midnight):
+    """When the last sync was, if a workout was still going on in it: its rest has not come. Or None."""
+    found, last = _stretches(active, exercise, midnight)
+    stretches = [(m, k, moved or 0) for m, k, moved in found]
+    kept = _whole(stretches)
+    if kept and kept[-1] == len(stretches) - 1 and _dense(stretches[-1][0], stretches[-1][2]):
+        return last
+    return None
+
+
+async def workouts(store, hub, now, back=0):
+    """Keep a day's Apple workout estimate beside its totals: today's, or `back` days ago. True when it changed."""
     row = store.db.execute("SELECT phone FROM companion WHERE person=?", (AITOR,)).fetchone()
     phones = devices(hub)
     if not row or row[0] not in phones or not getattr(hub, "connected", False):
@@ -180,35 +201,72 @@ async def workouts(store, hub, now):
     active, exercise = sensors.get("active_energy_burned"), sensors.get("apple_exercise_time")
     if not active or not exercise:
         return False
-    midnight = now.replace(hour=0, minute=0, second=0, microsecond=0)
-    changes = await hub.state_changes([active, exercise], (now - midnight).total_seconds() / 3600)
+    today = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    midnight, end = today - timedelta(days=back), today + timedelta(days=1 - back)
+    changes = await hub.state_changes([active, exercise], (now.timestamp() - midnight.timestamp()) / 3600)
+    if back and not (changes.get(active) and changes.get(exercise)):
+        return False  # nothing kept of that day: its estimate stays
     unit = str((hub.health_states.get(active) or {}).get("a", {}).get("unit_of_measurement")).lower()
 
     def series(entity, scale=1.0):
         found, yesterday = [], None
         state = hub.health_states.get(entity)
         latest = [(datetime.fromisoformat(state["lc"]).timestamp(), state["s"])] if state else []
-        # The first row is the state at midnight, still yesterday's total. A restart repeats
-        # it with a new time until the phone sends today's. The live state may be newer than
+        # The first row is the state at midnight, still the day before's total. A restart repeats
+        # it with a new time until the phone sends the new day's. The live state may be newer than
         # what the recorder has written.
         for when, value in [*changes.get(entity, []), *latest]:
             try:
                 value = float(value) * scale
             except (TypeError, ValueError):
                 continue
+            if when >= end.timestamp():
+                break
             if when <= midnight.timestamp() + 1:
                 yesterday = value
             elif when > found[-1][0] if found else value != yesterday:
                 found.append((when, value))
         return found
 
-    kcal, minutes = sessions(series(active, 1 / 4.184 if unit == "kj" else 1), series(exercise), midnight.timestamp())
-    today = now.date().isoformat()
-    key = f"apple-workouts-{today}"
-    data = dict(day=today, source="Apple", workoutKcal=kcal, workoutMinutes=minutes)
-    old = store.db.execute("SELECT value FROM records WHERE person=? AND id=?", (AITOR, key)).fetchone()
-    if (not old and not minutes) or (old and json.loads(old[0]) == data):
+    totals = series(active, 1 / 4.184 if unit == "kj" else 1), series(exercise), midnight.timestamp()
+    kcal, minutes = sessions(*totals)
+    day = midnight.date().isoformat()
+    data = dict(day=day, source="Apple", workoutKcal=kcal, workoutMinutes=minutes)
+    if cut := unfinished(*totals):
+        data["workoutCut"] = datetime.fromtimestamp(cut, now.tzinfo).strftime("%H:%M")
+    old = _estimate(store, day)
+    # A past day only gains: Home Assistant may have lost part of its history since.
+    if (not old and not minutes) or old == data or (back and old and minutes < old["workoutMinutes"]):
         return False
     with store.db:
-        store.put(AITOR, key, "energy", data)
+        store.put(AITOR, f"apple-workouts-{day}", "energy", data)
     return True
+
+
+def _estimate(store, day):
+    key = f"apple-workouts-{day}"
+    row = store.db.execute("SELECT value FROM records WHERE person=? AND id=?", (AITOR, key)).fetchone()
+    return json.loads(row[0]) if row else None
+
+
+async def remind(store, hub, now):
+    """Late in the day, ask for the rest of a workout the phone sent only in part. True once it asked.
+
+    iOS lets no app read Health while the phone is locked, so asking silently is no use:
+    opening the notice unlocks it and the Home Assistant app sends the day's totals.
+    """
+    if (now.hour, now.minute) < REMIND:
+        return False
+    found = _estimate(store, now.date().isoformat())
+    if not found or not found.get("workoutCut"):
+        return False
+    phones = person_phones(AITOR, hub.states, await hub.notify_services())
+    data = {
+        "title": "Tu entreno está a medias",
+        "message": f"El iPhone no envía datos desde las {found['workoutCut']}. "
+        "Abre este aviso antes de medianoche para que cuente entero.",
+        "data": {"tag": "nutrition-workout", "push": {"interruption-level": "time-sensitive"}},
+    }
+    for phone in phones:
+        await hub.call_service("notify", phone, {}, data)
+    return bool(phones)
