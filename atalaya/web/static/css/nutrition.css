@@ -1174,6 +1174,12 @@
 
 .nu-motion,.nu-plan-meal { border-top:1px solid #ffffff24; padding-top:12px; font-size:13px }
 .nu-motion { display:grid; gap:7px }
+/* A workout with a part missing. It asks for something, so it stands out above the day. */
+.nu-gap { gap:10px; border:1.5px solid color-mix(in srgb,var(--warn) 55%,transparent); background:color-mix(in srgb,var(--warn) 13%,var(--surface-solid)) }
+.nu-gap .nu-badge { background:var(--warn); color:var(--surface-solid) }
+.nu-gap h3 { font-size:18px }
+.nu-gap p { margin:0; color:var(--text) }
+.nu-gap-actions { flex-wrap:wrap }
 .nu-plan-meal summary { cursor:pointer; font-weight:650; color:#aff6d4; padding-block:4px }
 .nu-plan-fields { display:flex; gap:10px; margin:9px 0 }
 .nu-plan-fields label { flex:1; color:#c0d7dc; font-size:12px }

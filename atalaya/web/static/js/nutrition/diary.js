@@ -58,28 +58,42 @@ function PlanMeal({ margin, plan, setPlan }) {
   </details>`;
 }
 
-function WorkoutSummary({ today, estimated, preview, actual, show, days, data, visit }) {
+/**
+ * A workout the iPhone sent only in part, above everything else: today shows yesterday's, a past day its own.
+ * One still going today is not a gap, its card says so.
+ */
+export function WorkoutGap({ days, day, data, show, visit }) {
+  const target = day === data.today ? shift(day, -1) : day;
+  const cut = workoutCut(days[target]);
+  if (!cut) return null;
+  const { minutes, kcal } = days[target].appleWorkouts;
+  // How long it really was is not known: the session opens without minutes.
+  const complete = () => {
+    if (target !== day) visit(target);
+    show("workout", "Completar el entreno", { name: "Entreno" });
+  };
+  return html`<div class="nu-card nu-gap" role="status">
+    <div class="nu-line"><span class="nu-badge">${ico("walk")}</span>
+      <h3>${target === shift(data.today, -1) ? "El entreno de ayer está incompleto" : "El entreno está incompleto"}</h3></div>
+    <p>El iPhone dejó de enviar datos a las ${cut} y solo llegaron ${fmt(minutes)} min, ≈ ${fmt(kcal)} kcal. Pon los minutos y las kcal del reloj.</p>
+    <div class="nu-line nu-gap-actions"><button class="nu-btn primary" onClick=${complete}>Completar a mano</button>
+      <button class="nu-btn" onClick=${() => show("apple", "Salud de Apple", { importDay: target })}>Importar de Salud</button></div>
+  </div>`;
+}
+
+function WorkoutSummary({ today, estimated, preview, actual, show, live }) {
   const missing = today.workouts.some((r) => r.kcal == null);
   const apple = today.appleWorkouts;
   // The detected minutes seed a session. Its kcal stay empty for the watch's own figure.
   const adjust = () => show("workout", "Entrenamiento", { name: "Entreno", minutes: apple.minutes });
-  const live = today.day === data.today;
   const cut = workoutCut(today);
-  const before = live ? shift(today.day, -1) : null;
-  const yesterday = before && workoutCut(days[before]);
-  // How long it really was is not known: the session opens without minutes.
-  const complete = () => show("workout", "Completar el entreno", { name: "Entreno" });
   return html`<div class="nu-motion">
-    ${yesterday && html`<small>Al entreno de ayer le falta una parte. El iPhone dejó de enviar datos a las ${yesterday}.</small>
-      <div class="nu-line nu-space"><button class="nu-link" onClick=${() => { visit(before); complete(); }}>Completar el de ayer</button></div>`}
     ${preview ? html`<small>Saldo real · ${fmt(Math.abs(actual.remaining))} kcal ${actual.remaining < 0 ? "sobre la meta" : "libres"}</small>`
       : !today.workouts.length && estimated ? html`<small>Entreno detectado en el Apple Watch · ${fmt(apple.minutes)} min · ≈ ${fmt(apple.kcal)} kcal. Es una estimación a partir de los totales del día.</small>
-        ${cut && html`<small>${live
-          ? "Seguía en marcha en el último envío del iPhone, a las " + cut + ". El resto se suma cuando llegue."
-          : "Está incompleto: el iPhone dejó de enviar datos a las " + cut + ", con el entreno en marcha. Pon los minutos y las kcal del reloj."}</small>`}
-        <div class="nu-line nu-space">
-          <button class="nu-link" onClick=${cut && !live ? complete : adjust}>${cut && !live ? "Completar el entreno" : "Poner las kcal del reloj"}</button>
-        </div>`
+        ${cut && live && html`<small>Seguía en marcha en el último envío del iPhone, a las ${cut}. El resto se suma cuando llegue.</small>`}
+        ${(!cut || live) && html`<div class="nu-line nu-space">
+          <button class="nu-link" onClick=${adjust}>Poner las kcal del reloj</button>
+        </div>`}`
       : !today.workouts.length ? html`<small>Sin entrenamientos. Los que detecta el Apple Watch se descuentan solos.</small>`
       : html`<small>${today.workouts.map((r) => r.name + (r.kcal == null ? " · sin kcal" : " · " + fmt(r.kcal) + " kcal")).join(" / ")}</small>
         ${estimated ? html`<small>Sin kcal en las sesiones. Se descuenta lo detectado en el Apple Watch · ≈ ${fmt(apple.kcal)} kcal.</small>`
@@ -87,7 +101,7 @@ function WorkoutSummary({ today, estimated, preview, actual, show, days, data, v
   </div>`;
 }
 
-function Balance({ stats, energy, cfg, show, days, data, visit }) {
+function Balance({ stats, energy, cfg, show, data }) {
   const { today: d } = stats;
   const [plan, setPlan] = useState({ open: false, meal: "", workout: "" });
   const { open, meal, workout } = plan;
@@ -133,7 +147,7 @@ function Balance({ stats, energy, cfg, show, days, data, visit }) {
       }
       </div>
     </div>
-    ${energy && html`<${WorkoutSummary} today=${d} estimated=${stats.estimated} preview=${preview} actual=${actual} show=${show} days=${days} data=${data} visit=${visit}/>`}
+    ${energy && html`<${WorkoutSummary} today=${d} estimated=${stats.estimated} preview=${preview} actual=${actual} show=${show} live=${d.day === data.today}/>`}
     ${energy && !!goal && html`<${PlanMeal} margin=${diff} plan=${plan} setPlan=${setPlan}/>`}
     ${energy && cfg.adaptive && cfg.autoBase && html`<small>${stats.total
       ? "Mantenimiento habitual estimado · " + fmt(stats.total) + " kcal/día"

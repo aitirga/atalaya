@@ -5,7 +5,7 @@ import { store, toast } from "../store.js";
 import { ico, dateLabel, requestNutrition } from "./common.js";
 import { daysOf, shift, model } from "./model.js";
 import { Yesterday, Brief, CurrentPeriods } from "./brief.js";
-import { Diary } from "./diary.js";
+import { Diary, WorkoutGap } from "./diary.js";
 import { Fast } from "./fasting.js";
 import { Meal } from "./meal.js";
 import { Activity, Log } from "./activity.js";
@@ -186,6 +186,7 @@ function Journal({ person }) {
       ${day !== today && html`<button class="nu-link" onClick=${() => setDay(today)}>Volver a hoy</button>`}
     </div>
     ${!sheet && alert}
+    ${energy && html`<${WorkoutGap} ...${common}/>`}
     <${tab === 0 ? Diary : Activity} ...${common} evolution=${() => setTab(1)}>
       <div class="nu-stack nu-summaries">
         <${Yesterday} ...${common} onOpen=${(end) => show("brief", "Resumen personal", { end })}/>

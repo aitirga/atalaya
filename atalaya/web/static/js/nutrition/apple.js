@@ -20,19 +20,24 @@ const metrics = [
 const workoutDay = new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Madrid" });
 const workoutTime = new Intl.DateTimeFormat("es-ES", { timeZone: "Europe/Madrid", hour: "2-digit", minute: "2-digit" });
 
-function ImportWorkouts({ data, task, api, busy, setData }) {
+// `only` is the day of an incomplete workout: just its sessions start ticked.
+function ImportWorkouts({ data, task, api, busy, setData, only }) {
   const [message, report] = useState(""), [rows, offer] = useState([]), [range, period] = useState(90);
   const [reading, load] = useState(false);
   const [choices, chooseRow] = useState({});
   const pending = useRef();
-  useEffect(() => () => pending.current?.abort(), []);
+  const box = useRef();
+  useEffect(() => {
+    if (only) box.current.scrollIntoView({ block: "center" });
+    return () => pending.current?.abort();
+  }, []);
   const existing = new Set(data.entries.filter((r) => r.kind === "workout" && r.start).map((r) => r.start));
   const manual = data.entries.filter((r) => r.kind === "workout" && r.source !== "Apple");
   const since = shift(data.today, 1 - range);
   const available = rows.filter((r) => !existing.has(r.start) && r.day <= data.today && (!range || r.day >= since));
   const matches = new Set(available.filter((r) => manual.some((m) =>
     m.day === r.day && Math.abs(m.minutes - r.minutes) <= 2)).map((r) => r.start));
-  const checked = (r) => choices[r.start] ?? !matches.has(r.start);
+  const checked = (r) => choices[r.start] ?? (!matches.has(r.start) && (!only || r.day === only));
   const selected = available.filter(checked).slice(0, 5000);
   async function choose(e) {
     const file = e.target.files[0];
@@ -56,7 +61,7 @@ function ImportWorkouts({ data, task, api, busy, setData }) {
     offer([]);
     setData(result);
   });
-  return html`<details class="nu-inset nu-apple-import">
+  return html`<details ref=${box} class="nu-inset nu-apple-import" open=${!!only}>
     <summary>Importar entrenamientos de Salud</summary>
     <p>En Salud, toca tu foto y «Exportar todos los datos de salud». Elige aquí el ZIP o el XML. El archivo se lee solo en tu dispositivo.</p>
     ${reading ? html`<button class="nu-link" onClick=${() => pending.current.abort()}>Cancelar lectura</button>` :
@@ -112,7 +117,7 @@ export function Apple(props) {
     ${Object.keys(stale).length > 0 && html`<small>Los totales de otros días quedan fuera del cálculo de hoy. Si faltan lecturas, abre Home Assistant en el iPhone desbloqueado y comprueba los permisos de Salud.</small>`}
     <small>Las fechas indican cambios del sensor. Solo se anotan cambios de peso desde la conexión. Se usa el mayor de los minutos de Apple y las sesiones, sin sumarlos. Sueño y composición corporal son solo de consulta.</small>`}
     <small>Home Assistant recibe totales del día. Para ver cada deporte, importa los entrenamientos desde Salud.</small>
-    ${!data.demo && html`<${ImportWorkouts} ...${props}/>`}
+    ${!data.demo && html`<${ImportWorkouts} only=${props.row?.importDay} ...${props}/>`}
     ${!data.demo && phones.filter((p) => p.id !== phone).map((p) =>
       html`<button class="nu-btn primary" disabled=${busy} onClick=${() => connect(p.id)}>Usar ${p.name}</button>`)}
     <div class="nu-line nu-space">
