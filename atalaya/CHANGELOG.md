@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.193
+
+- Juegos físicos, en Casa › Tools › Personal: archiva tus juegos con fotos, sigue su precio de reventa, avisa si suben y ordena los mejores para vender.
+
 ## 0.10.192
 
 - Nutrition avisa arriba del todo cuando un entreno llega incompleto, con botones para completarlo a mano o importarlo de Salud.
