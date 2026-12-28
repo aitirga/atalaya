@@ -109,7 +109,8 @@ i.sh-cover .icon { width: 24px; height: 24px; }
 .in-cover b { position: absolute; left: 50%; bottom: -8px; transform: translateX(-50%); padding: 2px 9px; border-radius: 10px; background: #f1c232; color: #2b2100; font-size: 11px; white-space: nowrap; }
 .in-why { font-size: 14px; line-height: 1.45; color: var(--text-2); }
 .in-source { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14px; }
-.in-source > b { white-space: nowrap; }
+.in-source > b { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.in-source .icon { width: 15px; height: 15px; color: var(--accent); }
 .in-go { display: flex; align-items: center; justify-content: center; gap: 6px; min-height: 46px; border-radius: var(--r-m); background: var(--accent); color: var(--on-accent); font-weight: 620; }
 .in-out { position: fixed; inset: 0; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 24px; border: 0; overflow: hidden; text-align: center; color: #fff; background: linear-gradient(160deg, #e0317a, #7a2ff0); }
 .in-out[open] { display: grid; justify-items: center; align-content: center; gap: 16px; }

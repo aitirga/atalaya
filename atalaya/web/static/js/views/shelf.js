@@ -5,7 +5,7 @@ import { Pills } from "../pills.js";
 import { Sheet } from "../sheet.js";
 import { toast } from "../store.js";
 import { canSeeExpenses, photo } from "./expenses.js";
-import { fooled, Inocente, PRIZE, victim } from "./inocente.js";
+import { dearer, fooled, Inocente, victim } from "./inocente.js";
 import { ago, drawn, followed, headline, matches, movement, moving, lately, newest, ranking, together, totals, worths } from "../shelf-model.js";
 
 /** The owner's alone, as his work expenses. */
@@ -283,18 +283,18 @@ export function GameShelf() {
   if (!data) return html`<button class="card empty" onClick=${() => run()}>${error ? error + " · Reintentar" : "Abriendo tu estantería…"}</button>`;
   const reading = games.filter((g) => g.status === "reading").length;
   const review = games.filter((g) => g.status === "review");
-  const { sum, moved, own, priced } = totals(games);
   const priceless = prank && victim(games);
-  const shown = priceless ? sum - (priceless.worth || 0) + PRIZE : sum;  // the prank counts in the headline alone
-  const best = ranking(games), sold = games.filter((g) => g.sold);
+  const seen = priceless ? dearer(games, priceless) : games;
+  const { sum, moved, own, priced } = totals(seen);
+  const best = ranking(seen), sold = games.filter((g) => g.sold);
   const list = tab === "sell" ? best : sold;
   const game = games.find((g) => g.id === opened);
   return html`<section class="shelf" aria-busy=${left > 0}>
-    ${priceless && html`<${Inocente} game=${priceless} cover=${html`<${Cover} game=${priceless}/>`} worth=${priceless.worth && money(priceless.worth)} done=${() => joke(false)}/>`}
+    ${priceless && html`<${Inocente} game=${priceless} cover=${html`<${Cover} game=${priceless}/>`} worth=${priceless.worth && money(priceless.worth)} opened=${opened === priceless.id} done=${() => { joke(false); open(""); }}/>`}
     <div class="card sh-hero">
       <h2>Juegos físicos</h2>
       <small>${own === 1 ? "1 juego" : `${own} juegos`}${priced < own ? ` · ${priced} con precio` : ""}</small>
-      <strong>${priced ? "≈ " + money(shown) : "Tu estantería"}</strong>
+      <strong>${priced ? "≈ " + money(sum) : "Tu estantería"}</strong>
       <small>${priced ? headline(moved, money) : "Haz una foto a la carátula. También vale una balda con los lomos a la vista."}</small>
       <input hidden ref=${camera} type="file" accept="image/*" capture="environment" onChange=${pick}/>
       <input hidden ref=${files} type="file" accept="image/*" multiple onChange=${pick}/>
@@ -312,7 +312,7 @@ export function GameShelf() {
     ${own + sold.length > 0 && html`
       <${Pills} label="Ver" value=${tab} onChange=${choose} options=${[{ value: "follow", label: "Seguimiento" }, { value: "sell", label: "Para vender" },
         ...(sold.length ? [{ value: "sold", label: "Vendidos", hint: String(sold.length) }] : [])]}/>
-      ${tab === "follow" ? html`<${Following} games=${games} open=${open}>
+      ${tab === "follow" ? html`<${Following} games=${seen} open=${open}>
         ${priced > 0 && html`<div class="card sh-briefings"><h3>Briefing anual</h3>
           <small>${data.briefing_due ? `El próximo llega el 1 de enero de ${data.briefing_due + 1}. No hay más avisos.` : "Llega cada 1 de enero."}</small>
           <div class="sh-acts">${data.briefings.map((b) => html`<button class="sh-btn main" key=${b.year} onClick=${() => tell(b)}>${icon("calendar")} Tu ${b.year}</button>`)}
@@ -324,6 +324,6 @@ export function GameShelf() {
         ${!list.length && html`<p class="sh-hint">${tab === "sell" ? (working ? "Buscando precios…" : "Aún no hay juegos con precio para vender.") : "No hay ninguno."}</p>`}
       </div>`}`}
     ${told && html`<${Briefing} year=${told} close=${() => tell(null)} open=${(id) => { if (games.some((g) => g.id === id)) { tell(null); open(id); } else toast("Ese juego ya no está"); }}/>`}
-    ${game && game.status !== "reading" && html`<${Game} key=${game.id} game=${game} run=${run} close=${() => open("")}/>`}
+    ${game && game !== priceless && game.status !== "reading" && html`<${Game} key=${game.id} game=${game} run=${run} close=${() => open("")}/>`}
   </section>`;
 }
