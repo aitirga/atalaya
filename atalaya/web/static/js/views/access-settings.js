@@ -349,15 +349,17 @@ export function AccessSettings({ home }) {
                     <h3>${t("access.people")}${online > 0 && html` <small>${t("access.online_count", { n: online })}</small>`}</h3>
                     <button type="button" class="btn small" onClick=${() => setInviting({ person: null })}><${Icon} name="plus" />${t("access.invite_short")}</button>
                   </div>
+                  <p class="muted access-hint">${t("access.sessions")}</p>
                   <div class="access-people">
                     ${owners.map((person) => {
                       const theirs = devicesOf(person);
                       const live = theirs.filter((device) => device.online).length;
+                      const me = home.me?.id === person && home.me.reading;
                       return html`<div class="access-person" key=${person}>
                         <button type="button" class="access-person-head" onClick=${() => setOpenPerson(person)}>
                           <span class="access-avatar">${initialOf(nameOf(person))}</span>
                           <span class="row-text">
-                            <b>${nameOf(person)}</b>
+                            <b>${nameOf(person)}${me?.where && html` · ${t("who.me." + me.where, { zone: me.zone })}`}</b>
                             <small>${[countOf(theirs.length), live > 0 && t("access.online_count", { n: live })].filter(Boolean).join(" · ")}</small>
                           </span>
                           <${Icon} name="chevron" />

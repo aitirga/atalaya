@@ -198,5 +198,7 @@ async def test_tailnet_keeps_explicit_identity_without_lan_neighbour_lookup(addr
     key = normalize_address(address)
     assert (await hub.identify(key)).person is None
     hub.people_devices[key] = "person.leo"
-    assert (await hub.identify(key)).person == "person.leo"
+    viewer = await hub.identify(key)
+    assert viewer.person == "person.leo"
+    assert viewer.describe()["tailnet"] is True
     assert hub.presence.compute()["people"]["person.leo"]["where"] == "away"

@@ -66,6 +66,10 @@ function ThisDevice({ home, store }) {
         <span class="row-icon"><${Icon} name="user" /></span>
         <span class="row-text"><b>${t("sys.viewer.who")}</b><small>${viewer}</small></span>
       </div>
+      ${store.viewer.tailnet && html`<div class="row">
+        <span class="row-icon"><${Icon} name="globe" /></span>
+        <span class="row-text"><b>${t("access.link")}</b><small>Tailscale</small></span>
+      </div>`}
     </div>
   </section>`;
 }

@@ -64,6 +64,8 @@ class Viewer:
 
     def describe(self) -> dict[str, Any]:
         described = {"address": self.address, "person": self.person, "everyone": self.everyone}
+        if tailnet_address(self.address):
+            described["tailnet"] = True
         return {**described, "guest": True} if self.guest else described
 
 
