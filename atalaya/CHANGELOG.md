@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.187
+
+- La biblioteca de juegos muestra Monster Train 2 - Mods junto al original cuando el PC tiene Divine War instalado con Doorstop desactivado por defecto. Puedes elegir cómo jugar en la tele o en el Mac. Cierra el juego antes de cambiar de versión.
+
 ## 0.10.186
 
 - Moonlight: cuando alguien se conecta para ver lo que hay en la tele, el sonido se oye en los dos sitios. Antes la tele se quedaba muda. Los juegos abiertos solo en el Mac siguen sin sonar en casa.
