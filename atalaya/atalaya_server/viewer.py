@@ -221,10 +221,23 @@ def person_of(
     return None
 
 
+TAILNET_V4 = ipaddress.IPv4Network("100.64.0.0/10")
+TAILNET_V6 = ipaddress.IPv6Network("fd7a:115c:a1e0::/48")
+
+
+def tailnet_address(address: str) -> bool:
+    """A tailnet address identifies a device anywhere, including over IPv4-mapped IPv6."""
+    try:
+        parsed = ipaddress.ip_address(normalize_address(address))
+    except ValueError:
+        return False
+    return parsed in TAILNET_V4 or parsed in TAILNET_V6
+
+
 def needs_mac(address: str) -> bool:
     """Only a device on the home network has a MAC address we can look up."""
     try:
         parsed = ipaddress.ip_address(address)
     except ValueError:
         return False
-    return not parsed.is_loopback
+    return not parsed.is_loopback and not tailnet_address(address)

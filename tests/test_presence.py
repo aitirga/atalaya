@@ -604,3 +604,71 @@ async def test_on_the_metro_the_journey_home_beats_the_speed():
 async def test_without_a_router_nothing_is_asked():
     presence = Presence(lambda: states(), dict, dict, set, lambda _m: None)
     assert await presence.route_once(NOW) == []
+
+
+@pytest.mark.parametrize(
+    "attrs",
+    [
+        {"ip": "100.100.40.2"},
+        {"ip_address": "fd7a:115c:a1e0::3"},
+        {"ip": "::ffff:100.110.0.4"},
+        {"host_name": "MacBookPro"},
+        {"friendly_name": "Aitor-PC"},
+    ],
+)
+def test_remote_and_computer_trackers_do_not_locate_a_person(attrs):
+    data = states(fix_age=90)
+    data["device_tracker.iphone"]["a"].update(attrs)
+    data["person.aitor"]["a"]["source"] = "device_tracker.iphone"
+    presence = Presence(lambda: data, dict, dict, set, lambda _: None)
+    reading = presence.compute(NOW)
+    assert reading["people"]["person.aitor"]["where"] == "away"
+    assert reading["household"]["total"] == 0
+    # When the GPS expires, don't fall back to the same virtual tracker's HA home state.
+    assert presence.compute(NOW + 1800)["people"]["person.aitor"]["where"] == "unknown"
+
+
+def test_tailnet_platform_does_not_count_as_a_visitor_or_hide_a_real_arrival():
+    data = states(wifi="not_home")
+    data["person.aitor"]["s"] = "not_home"
+    data["device_tracker.extra"] = {"s": "home", "a": {"source_type": "router", "mac": "ea:00:00:00:00:01"}}
+    presence = Presence(
+        lambda: data,
+        lambda: {"100.100.1.1": "person.aitor"},
+        dict,
+        set,
+        lambda _: None,
+        platform=lambda t: "tailscale" if t == "device_tracker.extra" else "asuswrt",
+    )
+    assert presence.compute(NOW)["household"]["total"] == 0
+    data["device_tracker.iphone"]["s"] = "home"
+    assert presence.compute(NOW)["people"]["person.aitor"]["where"] == "home"
+
+
+def test_a_distant_phone_cannot_arrive_via_a_pc_or_a_stale_router():
+    data = states(fix_age=30 * 60, fix_lat=44.0)
+    data["device_tracker.app"]["a"].update(gps_accuracy=28, ip="100.100.1.2")
+    browser = {"latitude": 40.4168, "longitude": -3.7038, "accuracy": 35, "at": NOW}
+    for wifi in ("home", "not_home"):
+        data["device_tracker.iphone"]["s"] = wifi
+        reading = read_person("person.aitor", data, set(), set(), NOW, browser)
+        assert reading["where"] == "away" and reading["km"] > 390
+        assert reading["via"] == "gps" and reading["fix_minutes"] == 30
+    data["device_tracker.iphone"]["s"] = "home"
+    assert read_person("person.aitor", data, set(), set(), NOW + 3600)["where"] == "home"
+    data["device_tracker.app"]["a"]["latitude"] = 40.420
+    assert read_person("person.aitor", data, set(), set(), NOW)["via"] == "wifi"
+
+
+def test_a_browser_ip_estimate_cannot_put_someone_home():
+    data = states(wifi="not_home", fix_age=60)
+    browser = {"latitude": 40.4168, "longitude": -3.7038, "accuracy": 1200, "at": NOW}
+    assert read_person("person.aitor", data, set(), set(), NOW, browser)["where"] == "away"
+    browser["accuracy"] = 12
+    assert read_person("person.aitor", data, set(), set(), NOW, browser)["where"] == "home"
+
+
+def test_neighbour_on_vpn_with_overlapping_lan_address_is_ignored():
+    assert not parse_reachable(
+        "192.168.1.7 dev tailscale0 lladdr ea:ea:f5:00:75:da REACHABLE", [ipaddress.IPv4Network("192.168.1.0/24")]
+    )

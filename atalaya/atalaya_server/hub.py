@@ -158,6 +158,7 @@ class Hub:
             states=lambda: self.states,
             people_devices=lambda: self.people_devices,
             lan_names=lambda: self.lan_names,
+            platform=lambda tracker: self.entities.get(tracker, {}).get("platform"),
             owners=lambda: self.sees_everyone,
             publish=self.broadcast,
             ask_location=self._ask_location,

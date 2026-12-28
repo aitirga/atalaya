@@ -275,7 +275,11 @@ each person from two sources:
 1. **The home Wi-Fi.** The router's trackers of their phone, and a sweep of the
    home network that Atalaya makes itself every two minutes (it asks every
    address who has it, so it also sees devices whose tracker Home Assistant has
-   disabled). A phone on the Wi-Fi means home, whatever its last location says.
+   disabled). A tailnet address identifies the viewer anywhere. Virtual trackers
+   and computers do not establish that someone is home, even when Home Assistant
+   copied that tracker's state to the person. A real phone on Wi-Fi usually wins.
+   A precise location from the phone within the past hour can rule out an
+   implausibly fast return from far away.
 2. **The phone's location**, from the Home Assistant app, or from Atalaya
    itself when you open it on your phone away from home (see below). The
    freshest location less than 15 minutes old decides when the Wi-Fi does not
@@ -294,7 +298,8 @@ remembered on the phone: from then on the page tells Atalaya where the phone is
 whenever you look at it and every three minutes while it stays open, at home too
 (so a phone the Wi-Fi misses is still found at home). Only a precise location
 counts: one wider than 1.5 km (located by IP, or with iOS's "Precise Location"
-off) is ignored, and each one received is logged with its distance and accuracy,
+off) is ignored. A browser fix needs accuracy within 250 m to indicate home.
+Each one received is logged with its distance and accuracy,
 never its coordinates. Only a device Atalaya recognises as yours can say where you
 are, the location is kept in memory only (forgotten after a day), and while it
 is fresh the Home Assistant app is not woken up for one.

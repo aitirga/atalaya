@@ -16,8 +16,9 @@ for hours while they sit on the sofa. Here each person is read from two sources:
   not see it, the phone is asked for a new one (a silent push of the app), at most
   every half hour.
 
-Wi-Fi at home wins: a phone on the home network is at home whatever its last fix
-says. Without it, the freshest fresh fix decides. Without either, a phone the
+A tailnet connection is identity only. A phone on the home Wi-Fi normally wins,
+unless a recent precise phone fix rules out a return. Otherwise the newest fresh
+fix decides. Without either, a phone the
 router saw leave after its last fix is away (its app may not reach Home Assistant
 from outside, and so never says it left); otherwise, Home Assistant's word.
 
@@ -67,7 +68,7 @@ from datetime import datetime
 from typing import Any
 
 from .routing import TransitRouter, walking_minutes
-from .viewer import normalize_mac
+from .viewer import TAILNET_V4, normalize_mac, tailnet_address
 
 log = logging.getLogger(__name__)
 
@@ -97,7 +98,9 @@ ROUTER_SOURCES = {"router", "bluetooth", "bluetooth_le"}
 # Network interfaces that are not the home network.
 _SKIP_INTERFACES = re.compile(r"^(lo|docker|hassio|veth|br-|tailscale|ts\d|wg|tun|zt|virbr)")
 _ADDRESS_LINE = re.compile(r"^\d+:\s+(\S+)\s+inet\s+(\S+)")
-_NEIGHBOUR_LINE = re.compile(r"^(\S+)\s.*\blladdr\s+(\S+)\s+(?:\S+\s+)*?([A-Z]+)\s*$")
+_NEIGHBOUR_LINE = re.compile(
+    r"^(\S+)\s+dev\s+(?P<interface>\S+)\s+.*?\blladdr\s+(?P<mac>\S+)\s+(?:\S+\s+)*?(?P<status>[A-Z]+)\s*$"
+)
 
 # A phone model in the name is a phone. A generic name ("android", "phone") only with a private
 # address: Android TV boxes call themselves android-<n> too, with their real address.
@@ -136,7 +139,7 @@ def parse_networks(text: str) -> list[tuple[str, ipaddress.IPv4Network]]:
         except ValueError:
             continue
         network = interface.network
-        if not network.is_private or network.overlaps(ipaddress.IPv4Network("100.64.0.0/10")):
+        if not network.is_private or network.overlaps(TAILNET_V4):
             continue  # public, or a tailnet
         if network.num_addresses > MAX_HOSTS or network.prefixlen > 30:
             continue
@@ -160,8 +163,8 @@ def parse_reachable(text: str, networks: Iterable[ipaddress.IPv4Network]) -> set
             continue
         if address is None or address.version != 4 or not any(address in network for network in networks):
             continue
-        if match.group(3) == "REACHABLE":
-            mac = normalize_mac(match.group(2))
+        if match["status"] == "REACHABLE" and not _SKIP_INTERFACES.match(match["interface"]):
+            mac = normalize_mac(match["mac"])
             if mac:
                 macs.add(mac)
     return macs
@@ -322,6 +325,20 @@ def _accuracy(attributes: Mapping[str, Any]) -> float | None:
         return None
 
 
+def _remote_or_computer(tracker: str, attributes: Mapping[str, Any], platform: str | None) -> bool:
+    """A virtual tracker or a computer can identify a viewer without locating the owner."""
+    if platform == "tailscale" or tracker.startswith("device_tracker.tailscale_"):
+        return True
+    if attributes.get("source_type") not in ROUTER_SOURCES:
+        return False  # a phone may supply real GPS while using a VPN
+    if any(tailnet_address(str(attributes[k])) for k in ("ip", "ip_address") if attributes.get(k)):
+        return True
+    name = str(
+        attributes.get("host_name") or attributes.get("friendly_name") or tracker.removeprefix("device_tracker.")
+    )
+    return bool(NOT_PHONE_NAME.search(name) and not PHONE_MODEL.search(name))
+
+
 def read_person(
     person_id: str,
     states: Mapping[str, Mapping[str, Any]],
@@ -329,10 +346,17 @@ def read_person(
     present: set[str],
     now: float,
     browser_fix: Mapping[str, Any] | None = None,
+    excluded: set[str] | None = None,
 ) -> dict[str, Any]:
     """Where one person is, from their Wi-Fi, their phone's location and what their browser shared."""
     person = states.get(person_id) or {}
-    trackers = [(t, states.get(t) or {}) for t in (person.get("a") or {}).get("device_trackers") or []]
+    attributes = person.get("a") or {}
+    ids = attributes.get("device_trackers") or []
+    if excluded is None:
+        excluded = {t for t in ids if _remote_or_computer(t, (states.get(t) or {}).get("a") or {}, None)}
+    trackers = [(t, states.get(t) or {}) for t in ids if t not in excluded]
+    source = attributes.get("source")
+    unreliable = source in excluded or (not source and any(t in excluded for t in ids))
     wifi = bool(person_macs & present) or any(
         (state.get("a") or {}).get("source_type") in ROUTER_SOURCES and state.get("s") == "home"
         for _, state in trackers
@@ -354,12 +378,17 @@ def read_person(
         metres = distance_m(fix[1], home_zone)
         if metres is not None and fix[0] != "home":
             reading["km"] = distance_km(metres, fix[2])
-    if wifi:
+    if fix and _still_far(fix, home_zone) and (wifi or person.get("s") == "home"):
+        reading.update(where=_where(fix[0]), zone=_zone(fix[0]), via=fix[4])
+    elif wifi:
         reading.update(where="home", via="wifi+gps" if fresh and fix[0] == "home" else "wifi")
     elif fresh:
         reading.update(where=_where(fix[0]), zone=_zone(fix[0]), via=fix[4])
     elif left_since and _where(person.get("s")) == "home":
         reading.update(where="away", via="left")
+    elif unreliable and person.get("s") == "home":
+        # HA may have copied the very same virtual tracker's "home" into person.*.
+        reading.update(where="unknown", km=None)
     else:
         reading.update(where=_where(person.get("s")), zone=_zone(person.get("s")))
     if reading["where"] == "home":
@@ -368,6 +397,18 @@ def read_person(
 
 
 Fix = tuple[Any, Mapping[str, Any], float | None, float, str]
+
+
+def _still_far(fix: Fix, home: Mapping[str, Any]) -> bool:
+    """A recent, precise phone fix can rule out a return even after the normal freshness window."""
+    zone, point, accuracy, age, source = fix
+    if source != "gps" or _where(zone) not in ("away", "zone") or age > 3600:
+        return False
+    if accuracy is None or not 0 <= accuracy <= FINE_ACCURACY:
+        return False
+    metres = distance_m(point, home)
+    # Allow for GPS drift, delayed reports and the zone's extent. Nearby arrivals still use the Wi-Fi.
+    return metres is not None and metres > max(10_000, MAX_SPEED * (age + 60)) + accuracy
 
 
 def freshest_fix(
@@ -388,7 +429,15 @@ def freshest_fix(
     if browser_fix is not None:
         age = max(0.0, now - float(browser_fix["at"]))
         accuracy = browser_fix.get("accuracy")
-        fixes.append((zone_of(browser_fix, accuracy, states), browser_fix, accuracy, age, "browser"))
+        zone = zone_of(browser_fix, accuracy, states)
+        home = (states.get("zone.home") or {}).get("a") or {}
+        # A PC may be geolocated at its VPN exit. A broad uncertainty circle merely touching
+        # home, or a jump home from a distant phone fix, cannot establish an arrival.
+        phone = min(fixes, key=lambda fix: fix[3], default=None)
+        if zone != "home" or (
+            accuracy is not None and 0 <= accuracy <= FINE_ACCURACY and not (phone and _still_far(phone, home))
+        ):
+            fixes.append((zone, browser_fix, accuracy, age, "browser"))
     fixes.sort(key=lambda fix: fix[3])
     return fixes[0] if fixes else None
 
@@ -457,8 +506,10 @@ class Presence:
         publish: Callable[[dict[str, Any]], None],
         ask_location: Callable[[str], Awaitable[bool]] | None = None,
         sweep: Sweep | None = None,
+        platform: Callable[[str], str | None] | None = None,
     ) -> None:
         self._states, self._people_devices, self._lan_names, self._owners = states, people_devices, lan_names, owners
+        self._platform = platform or (lambda _tracker: None)
         self._publish = publish
         self._ask_location = ask_location
         self.sweep = sweep if sweep is not None else Sweep()
@@ -494,10 +545,19 @@ class Presence:
                     owned.setdefault(person_id, set()).add(mac)
         on_wifi = set(present)
         names: dict[str, str] = dict(self._lan_names())
+        excluded = set()
         for entity_id, state in states.items():
+            if not entity_id.startswith("device_tracker."):
+                continue
             attributes = state.get("a") or {}
             mac = normalize_mac(attributes.get("mac"))
-            if entity_id.startswith("device_tracker.") and mac:
+            if _remote_or_computer(entity_id, attributes, self._platform(entity_id)):
+                excluded.add(entity_id)
+                if mac:
+                    present.discard(mac)
+                    on_wifi.discard(mac)
+                continue
+            if mac:
                 names.setdefault(mac, attributes.get("host_name") or attributes.get("friendly_name") or "")
                 if state.get("s") == "home" and attributes.get("source_type") in ROUTER_SOURCES:
                     on_wifi.add(mac)
@@ -515,7 +575,7 @@ class Presence:
             browser_fix = self.browser_fixes.get(person_id)
             # Only a phone goes where its owner goes: a laptop left at home says nothing about them.
             phones = {mac for mac in owned.get(person_id, set()) if is_phone(mac, names.get(mac))}
-            reading = read_person(person_id, states, phones, present, now, browser_fix)
+            reading = read_person(person_id, states, phones, present, now, browser_fix, excluded)
             reading.update(trend=None, eta_minutes=None, trip_km=None)
             if reading["where"] != "home":
                 track = self._track(person_id, states, now, browser_fix)
@@ -538,6 +598,7 @@ class Presence:
         trackers = [
             (t, states.get(t) or {})
             for t in ((states.get(person_id) or {}).get("a") or {}).get("device_trackers") or []
+            if not _remote_or_computer(t, (states.get(t) or {}).get("a") or {}, self._platform(t))
         ]
         fix = freshest_fix(trackers, states, now, browser_fix)
         home_zone = (states.get("zone.home") or {}).get("a") or {}

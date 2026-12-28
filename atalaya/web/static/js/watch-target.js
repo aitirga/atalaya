@@ -3,7 +3,7 @@ export function watchPresence({ viewer, presence, states }) {
   const id = viewer?.person;
   if (!id) return "unknown";
   const where = presence?.people?.[id]?.where;
-  if (where === "home") return "home";
+  if (where === "home" || where === "unknown") return where;
   if (where === "away" || where === "zone") return "away";
   const state = states?.[id]?.s;
   if (!state || state === "unknown" || state === "unavailable") return "unknown";

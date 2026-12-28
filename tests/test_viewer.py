@@ -184,3 +184,19 @@ async def test_a_phone_under_a_new_wifi_address_is_still_its_owner():
     hub.presence.readdressed = {"4e:e9:4a:87:9c:17": "person.leo"}
     assert (await hub.identify("192.168.50.77")).person == "person.leo"
     assert (await hub.identify("192.168.50.78")).person is None
+
+
+@pytest.mark.parametrize("address", ["100.64.0.10", "fd7a:115c:a1e0::10", "::ffff:100.64.0.10"])
+async def test_tailnet_keeps_explicit_identity_without_lan_neighbour_lookup(address, monkeypatch):
+    hub = DemoHub()
+    hub.unrecognised_person = None
+
+    async def no_lookup(_address):
+        pytest.fail("tailnet addresses have no local MAC")
+
+    monkeypatch.setattr(hub._neighbours, "mac_of", no_lookup)
+    key = normalize_address(address)
+    assert (await hub.identify(key)).person is None
+    hub.people_devices[key] = "person.leo"
+    assert (await hub.identify(key)).person == "person.leo"
+    assert hub.presence.compute()["people"]["person.leo"]["where"] == "away"

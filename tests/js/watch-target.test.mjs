@@ -9,6 +9,8 @@ test("the active viewer chooses the default, not the household or an old prefere
     states: { a: { s: "home" }, b: { s: "not_home" } },
   };
   assert.equal(watchTarget(watchPresence(snapshot), null, "tv"), "here");
+  snapshot.presence.people.a.where = "unknown";
+  assert.equal(watchPresence(snapshot), "unknown"); // HA can still say home via a VPN tracker
   snapshot.presence.people.a.where = "away";
   assert.equal(watchTarget(watchPresence(snapshot), "tv"), "tv");
   snapshot.viewer.person = "b";

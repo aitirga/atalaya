@@ -116,8 +116,10 @@ function Household({ home }) {
   const title = visitors
     ? t(visitors === 1 ? "house.visitor.one" : "house.visitor.many", { names: list || t("house.nobody_known"), n: visitors })
     : list || t("house.nobody");
+  const residents = household.people ? t("house.count", { n: household.people }) : "";
+  const phones = visitors ? t(visitors === 1 ? "house.extra.one" : "house.extra.many", { n: visitors }) : "";
   return html`<span class="pill" title=${title}>
-    <${Icon} name="users" />${household.total ? t("house.count", { n: household.total }) : t("house.nobody")}
+    <${Icon} name="users" />${[residents, phones].filter(Boolean).join(" · ") || t("house.nobody")}
   </span>`;
 }
 
@@ -231,8 +233,8 @@ function Hero({ home, temporaryLinks }) {
       </div>`}
     </div>
     <div class="glance">
-      <${Household} home=${home} />
       ${home.me && html`<${Presence} person=${home.me} />`}
+      <${Household} home=${home} />
     </div>
   </header>`;
 }
