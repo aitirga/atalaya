@@ -102,7 +102,7 @@ function Statement() {
   return html`<details ref=${card} class="card housing" aria-busy=${String(busy || !!preview)}>
     <summary>
       <span class="row-icon"><${Icon} name="home" /></span>
-      <span><b>${en ? "Mortgage" : "Hipoteca"} · Settle Up</b>
+      <span><b>${en ? "Mortgage" : "Hipoteca"}</b>
         <small>${balance || (en ? "Separate statement" : "Cuenta independiente")}</small>
       </span>
       ${data && html`<span class="housing-amount">
