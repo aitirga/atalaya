@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.205
+
+- Abrir la biblioteca privada en /assets/, buscar por proyecto o grupo, copiar enlaces, descargar, editar y borrar publicaciones.
+
 ## 0.10.204
 
 - Mostrar solo «Hipoteca» como título de la cuenta de vivienda en Compra → Gastos.
