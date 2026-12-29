@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.204
+
+- Mostrar solo «Hipoteca» como título de la cuenta de vivienda en Compra → Gastos.
+
 ## 0.10.203
 
 - Añadir Hipoteca en Compra → Gastos para importar Settle Up, registrar gastos y pagos y corregir movimientos sin cambiar el saldo diario.
