@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.203
+
+- Añadir Hipoteca en Compra → Gastos para importar Settle Up, registrar gastos y pagos y corregir movimientos sin cambiar el saldo diario.
+
 ## 0.10.202
 
 - Espaciar las peticiones de temporadas grandes a PandaScore y reintentar los fallos temporales sin frenar las consultas del chat.
